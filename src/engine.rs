@@ -127,23 +127,23 @@ impl LocalWriter<'_> {
         self.tx
     }
 
-    /// Sets one field. Fails with the rejection if the value is invalid.
+    /// Sets one field. A rejected value comes back as an error holding the
+    /// [`Reject`], and the whole write rolls back.
     pub fn set(
         &mut self,
         entity: Entity,
         id: &str,
         field: &str,
         value: Value,
-    ) -> anyhow::Result<Result<(), Reject>> {
+    ) -> anyhow::Result<()> {
         let wall = hlc::wall_ms();
         let stamp = self.clock.tick(wall);
         match apply(self.tx, entity, id, field, &value, &stamp, Writer::Client)? {
-            Outcome::Rejected(r) => Ok(Err(r)),
+            Outcome::Rejected(r) => Err(r.into()),
             Outcome::Accepted if entity == Entity::Issue => {
-                assign_number(self.tx, self.clock, id, wall)?;
-                Ok(Ok(()))
+                assign_number(self.tx, self.clock, id, wall)
             }
-            _ => Ok(Ok(())),
+            _ => Ok(()),
         }
     }
 }
@@ -671,8 +671,7 @@ mod tests {
         let reopened = Engine::open(db).await.unwrap();
         reopened
             .write(|w| {
-                w.set(Entity::Issue, "i1", "title", json!("server edit"))?
-                    .unwrap();
+                w.set(Entity::Issue, "i1", "title", json!("server edit"))?;
                 Ok(())
             })
             .await

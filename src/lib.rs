@@ -5,6 +5,7 @@ pub mod engine;
 pub mod error;
 pub mod hlc;
 pub mod model;
+pub mod rest;
 pub mod sync;
 #[cfg(test)]
 pub(crate) mod testutil;
@@ -19,6 +20,7 @@ pub fn app(engine: Engine) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .merge(sync::routes())
+        .merge(rest::routes())
         .with_state(engine)
 }
 
