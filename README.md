@@ -281,6 +281,14 @@ sudo systemctl enable --now slate slate-backup
   Each gets a short id counted per space, like `WRK-12` or `PER-3`. Moving
   an issue to another space gives it the next number there.
 - **Labels**: per space or shared.
+- **Habits**: in a space, with a schedule (`{"every":"day"}`,
+  `{"days":[1,3,5]}` with Monday = 1, or `{"per_week":3}`), a daily
+  `target` (1 for a plain tick), notes, an optional `starts` date and
+  `archived` to pause one.
+- **Check-ins**: one per habit per day, with id `<habit id>_<yyyymmdd>` so
+  every device names the same day the same way. `count` (0 is not done)
+  and `skipped` (a day off that doesn't break a streak). Never removed;
+  undo sets `count` back to 0.
 
 Ids are made by clients (UUIDv7) so they can create things offline. Deletes
 are soft so they sync.
