@@ -286,4 +286,52 @@
     text-align: center;
     color: var(--sub);
   }
+
+  /* Fingers, not a mouse: no hover to reveal the handle and ×, so show
+     them; rows and targets big enough to tap. */
+  @media (hover: none) {
+    .handle,
+    .del {
+      opacity: 1;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .item {
+      height: 44px;
+      gap: 12px;
+      padding: 0 4px 0 14px;
+    }
+
+    .check {
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+    }
+
+    .check svg {
+      width: 13px;
+      height: 13px;
+    }
+
+    /* 16px keeps iOS from zooming in when the field gets focus. */
+    .text,
+    .new input {
+      font-size: 16px;
+    }
+
+    .handle,
+    .del {
+      width: 36px;
+      height: 40px;
+    }
+
+    .del {
+      font-size: 20px;
+    }
+
+    .plus {
+      width: 22px;
+    }
+  }
 </style>
