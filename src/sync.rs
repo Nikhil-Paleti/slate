@@ -6,10 +6,11 @@
 //! the same last-writer-wins rule, so every device ends up with the same
 //! data.
 
-use axum::extract::State;
-use axum::routing::post;
+use axum::extract::{Query, State};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::engine::{Change, Engine, Outcome};
 use crate::error::{ApiError, ApiResult};
@@ -19,8 +20,13 @@ use crate::hlc;
 pub const MAX_PUSH: usize = 1000;
 
 pub fn routes() -> Router<Engine> {
-    Router::new().route("/api/sync/push", post(push))
+    Router::new()
+        .route("/api/sync/push", post(push))
+        .route("/api/sync/pull", get(pull))
 }
+
+/// Most changes returned by one pull unless the client asks for fewer.
+pub const MAX_PULL: i64 = 1000;
 
 #[derive(Debug, Deserialize)]
 pub struct PushRequest {
@@ -53,6 +59,78 @@ async fn push(
     }
     let results = engine.push(req.client_id, req.changes).await?;
     Ok(Json(PushResponse { results }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PullQuery {
+    /// Last seq the device has; 0 for everything.
+    #[serde(default)]
+    pub since: i64,
+    pub limit: Option<i64>,
+}
+
+/// A change as the server stores it, with its position in the log.
+#[derive(Debug, Serialize)]
+pub struct LoggedChange {
+    pub seq: i64,
+    pub entity: String,
+    pub id: String,
+    pub field: String,
+    pub value: Value,
+    pub hlc: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PullResponse {
+    pub changes: Vec<LoggedChange>,
+    /// Pass as `since` next time.
+    pub cursor: i64,
+    /// More changes are waiting; pull again right away.
+    pub more: bool,
+}
+
+/// `GET /api/sync/pull?since=SEQ&limit=N`: every field whose winning value
+/// changed after `since`, oldest first. `since=0` is a full snapshot.
+async fn pull(
+    State(engine): State<Engine>,
+    Query(q): Query<PullQuery>,
+) -> ApiResult<Json<PullResponse>> {
+    if q.since < 0 {
+        return Err(ApiError::BadRequest("since must be 0 or more".into()));
+    }
+    let limit = q.limit.unwrap_or(MAX_PULL).clamp(1, MAX_PULL);
+    let since = q.since;
+    let mut changes = engine
+        .db
+        .call(move |c| {
+            let mut stmt = c.prepare_cached(
+                "SELECT seq, entity, entity_id, field, value, hlc FROM changes
+                 WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+            )?;
+            let rows = stmt
+                .query_map([since, limit + 1], |r| {
+                    let value: String = r.get(4)?;
+                    Ok(LoggedChange {
+                        seq: r.get(0)?,
+                        entity: r.get(1)?,
+                        id: r.get(2)?,
+                        field: r.get(3)?,
+                        value: serde_json::from_str(&value).unwrap_or(Value::Null),
+                        hlc: r.get(5)?,
+                    })
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .await?;
+    let more = changes.len() as i64 > limit;
+    changes.truncate(limit as usize);
+    let cursor = changes.last().map_or(since, |c| c.seq);
+    Ok(Json(PullResponse {
+        changes,
+        cursor,
+        more,
+    }))
 }
 
 #[cfg(test)]
@@ -97,6 +175,57 @@ mod tests {
             assert_eq!(status, StatusCode::BAD_REQUEST, "{id}");
             assert_eq!(body["error"]["code"], "bad_request");
         }
+    }
+
+    #[tokio::test]
+    async fn pull_pages_through_the_log_by_cursor() {
+        let app = TestApp::new().await;
+        let set = |field: &str, value: serde_json::Value, ms| json!({"entity": "space", "id": "s1", "field": field, "value": value, "hlc": hlc_at(ms, "mac")});
+        app.post(
+            "/api/sync/push",
+            json!({"client_id": "mac", "changes": [set("name", json!("Work"), 1), set("key", json!("WRK"), 2), set("deleted", json!(false), 3)]}),
+        )
+        .await;
+
+        let (status, page) = app.get("/api/sync/pull?since=0&limit=2").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(page["more"], true);
+        let fields: Vec<_> = page["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["field"].clone())
+            .collect();
+        assert_eq!(fields, [json!("name"), json!("key")]);
+        assert_eq!(page["changes"][0]["value"], "Work");
+        assert_eq!(page["changes"][0]["id"], "s1");
+
+        let cursor = page["cursor"].as_i64().unwrap();
+        let (_, rest) = app.get(&format!("/api/sync/pull?since={cursor}")).await;
+        assert_eq!(rest["more"], false);
+        assert_eq!(rest["changes"].as_array().unwrap().len(), 1);
+        assert_eq!(rest["changes"][0]["value"], false);
+
+        // An edit moves the field to the end of the log.
+        app.post(
+            "/api/sync/push",
+            json!({"client_id": "mac", "changes": [set("name", json!("Job"), 4)]}),
+        )
+        .await;
+        let last = rest["cursor"].as_i64().unwrap();
+        let (_, new) = app.get(&format!("/api/sync/pull?since={last}")).await;
+        assert_eq!(new["changes"][0]["value"], "Job");
+        let (_, empty) = app
+            .get(&format!("/api/sync/pull?since={}", new["cursor"]))
+            .await;
+        assert_eq!(empty["changes"], json!([]));
+        assert_eq!(empty["cursor"], new["cursor"]);
+    }
+
+    #[tokio::test]
+    async fn pull_rejects_negative_cursor() {
+        let (status, _) = TestApp::new().await.get("/api/sync/pull?since=-1").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
