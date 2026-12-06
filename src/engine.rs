@@ -9,9 +9,10 @@
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::watch;
 
 use crate::db::Db;
 use crate::hlc::{self, Clock, Hlc};
@@ -51,13 +52,20 @@ pub enum Outcome {
 pub struct Engine {
     pub db: Db,
     clock: Arc<Mutex<Clock>>,
+    /// The change log's newest seq, so open streams can tell devices to pull.
+    cursor: watch::Sender<i64>,
+    /// Set when the server shuts down, so open streams end.
+    closing: watch::Sender<bool>,
 }
 
 impl Engine {
     /// Starts the engine, moving the server clock past every stored change.
     pub async fn open(db: Db) -> anyhow::Result<Self> {
-        let max: Option<String> = db
-            .call(|c| Ok(c.query_row("SELECT max(hlc) FROM changes", [], |r| r.get(0))?))
+        let (max, cursor): (Option<String>, i64) = db
+            .call(|c| {
+                let max = c.query_row("SELECT max(hlc) FROM changes", [], |r| r.get(0))?;
+                Ok((max, last_seq(c)?))
+            })
             .await?;
         let mut clock = Clock::new(SERVER_NODE);
         if let Some(max) = max {
@@ -67,7 +75,35 @@ impl Engine {
         Ok(Self {
             db,
             clock: Arc::new(Mutex::new(clock)),
+            cursor: watch::Sender::new(cursor),
+            closing: watch::Sender::new(false),
         })
+    }
+
+    /// Watches the change log's newest seq. It moves after every write that
+    /// logged a change.
+    pub fn subscribe(&self) -> watch::Receiver<i64> {
+        self.cursor.subscribe()
+    }
+
+    /// Watches for shutdown.
+    pub fn closing(&self) -> watch::Receiver<bool> {
+        self.closing.subscribe()
+    }
+
+    /// Ends open change streams, so a graceful shutdown doesn't wait on them.
+    pub fn close(&self) {
+        self.closing.send_replace(true);
+    }
+
+    fn announce(&self, seq: i64) {
+        self.cursor.send_if_modified(|current| {
+            let moved = seq > *current;
+            if moved {
+                *current = seq;
+            }
+            moved
+        });
     }
 
     /// Applies a device's changes in order, in one transaction.
@@ -88,9 +124,13 @@ impl Engine {
                     .map(|c| apply_remote(&tx, &mut clock, &author, &client_id, c, wall))
                     .collect::<anyhow::Result<Vec<_>>>()?;
                 tx.commit()?;
-                Ok(outcomes)
+                Ok((outcomes, last_seq(conn)?))
             })
             .await
+            .map(|(outcomes, seq)| {
+                self.announce(seq);
+                outcomes
+            })
     }
 
     /// Runs `f` in a transaction with a [`Writer`] that stamps server-side
@@ -112,10 +152,24 @@ impl Engine {
                 };
                 let out = f(&mut w)?;
                 tx.commit()?;
-                Ok(out)
+                Ok((out, last_seq(conn)?))
             })
             .await
+            .map(|(out, seq)| {
+                self.announce(seq);
+                out
+            })
     }
+}
+
+/// The newest seq in the change log, 0 when it's empty. AUTOINCREMENT
+/// keeps it in sqlite_sequence, which survives the log's row replacement.
+fn last_seq(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row(
+        "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'changes'), 0)",
+        [],
+        |r| r.get(0),
+    )
 }
 
 /// Who made a change: the person, and the token or app they used, if any.

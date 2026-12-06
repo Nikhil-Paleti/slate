@@ -14,6 +14,7 @@ use crate::hlc::{self, Hlc};
 
 pub struct TestApp {
     pub router: Router,
+    pub engine: Engine,
 }
 
 impl TestApp {
@@ -30,7 +31,8 @@ impl TestApp {
     async fn build(auth: Auth) -> Self {
         let engine = Engine::open(Db::open_in_memory().unwrap()).await.unwrap();
         Self {
-            router: crate::app(engine, auth),
+            router: crate::app(engine.clone(), auth),
+            engine,
         }
     }
 

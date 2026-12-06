@@ -4,11 +4,17 @@
 //! stamped with its hybrid logical clock. It pushes the outbox, then pulls
 //! everything the server has after its cursor, and applies both sides with
 //! the same last-writer-wins rule, so every device ends up with the same
-//! data.
+//! data. A device that's open keeps a change stream open too, which tells it
+//! when there's something new to pull.
+
+use std::convert::Infallible;
+use std::time::Duration;
 
 use axum::extract::{Query, State};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use futures_util::stream::{self, Stream};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -24,6 +30,48 @@ pub fn routes() -> Router<Engine> {
     Router::new()
         .route("/api/sync/push", post(push))
         .route("/api/sync/pull", get(pull))
+        .route("/api/sync/stream", get(stream))
+}
+
+/// A stream ends after this long and the browser opens a new one, so a
+/// revoked login stops getting news without waiting for the device to pull.
+pub const STREAM_LIFETIME: Duration = Duration::from_secs(10 * 60);
+
+/// How often an idle stream sends a comment, so proxies keep it open.
+pub const STREAM_KEEP_ALIVE: Duration = Duration::from_secs(20);
+
+/// `GET /api/sync/stream`: server-sent events. Each `changes` event carries
+/// the change log's newest seq as `{"cursor": N}`; a device whose own cursor
+/// is behind pulls. The first event comes right away, then one after every
+/// write. Events can be merged, so only the newest cursor matters. The
+/// stream ends on shutdown or after [`STREAM_LIFETIME`].
+async fn stream(
+    State(engine): State<Engine>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let deadline = tokio::time::Instant::now() + STREAM_LIFETIME;
+    let start = (engine.subscribe(), engine.closing(), true);
+    let events = stream::unfold(start, move |(mut cursor, mut closing, first)| async move {
+        if *closing.borrow() {
+            return None;
+        }
+        if !first {
+            tokio::select! {
+                changed = cursor.changed() => changed.ok()?,
+                _ = closing.wait_for(|c| *c) => return None,
+                _ = tokio::time::sleep_until(deadline) => return None,
+            }
+        }
+        let seq = *cursor.borrow_and_update();
+        let mut event = Event::default()
+            .event("changes")
+            .data(format!("{{\"cursor\":{seq}}}"));
+        if first {
+            // How long the browser waits before opening a new stream.
+            event = event.retry(Duration::from_secs(2));
+        }
+        Some((Ok(event), (cursor, closing, false)))
+    });
+    Sse::new(events).keep_alive(KeepAlive::new().interval(STREAM_KEEP_ALIVE))
 }
 
 /// Most changes returned by one pull unless the client asks for fewer.
@@ -232,6 +280,114 @@ mod tests {
             .await;
         assert_eq!(empty["changes"], json!([]));
         assert_eq!(empty["cursor"], new["cursor"]);
+    }
+
+    /// Reads the next server-sent event's text, skipping keep-alive comments.
+    async fn next_event(body: &mut axum::body::Body) -> Option<String> {
+        use http_body_util::BodyExt;
+        loop {
+            let frame = tokio::time::timeout(std::time::Duration::from_secs(5), body.frame())
+                .await
+                .expect("an event within 5s")?
+                .unwrap();
+            let text = String::from_utf8(frame.into_data().unwrap().to_vec()).unwrap();
+            if !text.starts_with(':') {
+                return Some(text);
+            }
+        }
+    }
+
+    fn cursor_of(event: &str) -> i64 {
+        let data = event
+            .lines()
+            .find_map(|l| l.strip_prefix("data: "))
+            .expect("a data line");
+        serde_json::from_str::<serde_json::Value>(data).unwrap()["cursor"]
+            .as_i64()
+            .unwrap()
+    }
+
+    async fn open_stream(app: &TestApp) -> axum::response::Response {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+        let req = Request::get("/api/sync/stream")
+            .body(Body::empty())
+            .unwrap();
+        app.router.clone().oneshot(req).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn stream_sends_the_cursor_now_and_after_each_write() {
+        let app = TestApp::new().await;
+        app.post("/api/spaces", json!({"name": "Work", "key": "WRK"}))
+            .await;
+        let res = open_stream(&app).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()["content-type"], "text/event-stream");
+        let mut body = res.into_body();
+
+        let first = next_event(&mut body).await.unwrap();
+        assert!(first.contains("event: changes"), "{first}");
+        assert!(first.contains("retry: 2000"), "{first}");
+        let (_, pulled) = app.get("/api/sync/pull?since=0").await;
+        assert_eq!(cursor_of(&first), pulled["cursor"].as_i64().unwrap());
+
+        // A REST write and a device push both move it.
+        app.post("/api/spaces", json!({"name": "Home", "key": "PER"}))
+            .await;
+        let second = cursor_of(&next_event(&mut body).await.unwrap());
+        assert!(second > cursor_of(&first));
+        app.post(
+            "/api/sync/push",
+            json!({"client_id": "mac", "changes": [
+                {"entity": "space", "id": "s9", "field": "name", "value": "X", "hlc": hlc_at(1, "mac")}
+            ]}),
+        )
+        .await;
+        let third = cursor_of(&next_event(&mut body).await.unwrap());
+        assert!(third > second);
+        let (_, pulled) = app.get("/api/sync/pull?since=0").await;
+        assert_eq!(third, pulled["cursor"].as_i64().unwrap());
+    }
+
+    #[tokio::test]
+    async fn stale_pushes_send_no_event() {
+        let app = TestApp::new().await;
+        let change = json!({"entity": "space", "id": "s1", "field": "name", "value": "W", "hlc": hlc_at(5, "mac")});
+        app.post(
+            "/api/sync/push",
+            json!({"client_id": "mac", "changes": [change.clone()]}),
+        )
+        .await;
+        let mut rx = app.engine.subscribe();
+        rx.borrow_and_update();
+        let (_, body) = app
+            .post(
+                "/api/sync/push",
+                json!({"client_id": "mac", "changes": [change]}),
+            )
+            .await;
+        assert_eq!(body["results"][0]["result"], "stale");
+        assert!(!rx.has_changed().unwrap(), "nothing was logged");
+    }
+
+    #[tokio::test]
+    async fn stream_ends_when_the_server_closes() {
+        let app = TestApp::new().await;
+        let mut body = open_stream(&app).await.into_body();
+        next_event(&mut body).await.unwrap();
+        app.engine.close();
+        assert_eq!(next_event(&mut body).await, None);
+        // And a stream opened while closing ends straight away.
+        let mut late = open_stream(&app).await.into_body();
+        assert_eq!(next_event(&mut late).await, None);
+    }
+
+    #[tokio::test]
+    async fn stream_needs_a_login() {
+        let app = TestApp::with_tessera().await;
+        assert_eq!(open_stream(&app).await.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]
