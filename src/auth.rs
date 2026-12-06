@@ -58,7 +58,7 @@ impl Caller {
         }
     }
 
-    fn can_write(&self) -> bool {
+    pub fn can_write(&self) -> bool {
         self.scope == "read-write"
     }
 }
@@ -78,7 +78,9 @@ pub async fn identify(State(auth): State<Auth>, mut req: Request, next: Next) ->
             None => return ApiError::Unauthorized.into_response(),
         },
     };
-    let reads_only = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    // MCP sends reads as POSTs too; it refuses read-only tokens per tool.
+    let reads_only = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS)
+        || req.uri().path() == "/mcp";
     if !reads_only && !caller.can_write() {
         return ApiError::Forbidden("this token is read-only".into()).into_response();
     }

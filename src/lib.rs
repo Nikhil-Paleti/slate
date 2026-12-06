@@ -5,6 +5,7 @@ pub mod db;
 pub mod engine;
 pub mod error;
 pub mod hlc;
+pub mod mcp;
 pub mod model;
 pub mod rest;
 pub mod sync;
@@ -17,13 +18,14 @@ use serde_json::{Value, json};
 
 use crate::engine::Engine;
 
-/// Builds the HTTP router. Everything under `/api` needs a caller (see
+/// Builds the HTTP router. Everything under `/api`, and `/mcp`, needs a caller (see
 /// [`auth`]); `/healthz` and the web app's files stay open (Caddy still asks
 /// tessera before any of it reaches slate).
 pub fn app(engine: Engine, auth: auth::Auth) -> Router {
     let api = Router::new()
         .merge(sync::routes())
         .merge(rest::routes())
+        .merge(mcp::routes())
         .route_layer(axum::middleware::from_fn_with_state(auth, auth::identify));
     Router::new()
         .route("/healthz", get(healthz))
