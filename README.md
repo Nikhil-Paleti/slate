@@ -78,6 +78,32 @@ Bind `SLATE_ADDR` to the Jetson's Tailscale IP so it's reachable only on
 your tailnet, and set `SLATE_TOKEN`. Keep the database on an SSD rather
 than the SD card if you can, and back it up off the box.
 
+## Deploy on the VPS
+
+slate runs as its own systemd service, like tessera, listening on
+`127.0.0.1:8001` with its data in `/var/lib/slate` (owned by `slate`,
+mode 700).
+
+1. Copy the `slate-x86_64-linux` binary and the unit over, then:
+
+   ```sh
+   sudo install -m 755 slate /usr/local/bin/slate
+   sudo useradd --system --no-create-home --shell /usr/sbin/nologin slate
+   sudo install -m 644 deploy/slate.service /etc/systemd/system/slate.service
+   sudo systemctl daemon-reload && sudo systemctl enable --now slate
+   curl -s 127.0.0.1:8001/healthz
+   ```
+
+2. Add [`deploy/Caddyfile`](deploy/Caddyfile) to Caddy's config (skip the
+   `(tessera)` snippet if it's already there), point
+   `slate.nikhilpaleti.com` at the VPS, and restart Caddy.
+3. Check: `https://slate.nikhilpaleti.com/api/spaces` sends a browser to
+   tessera's login and answers `401` to `curl`. After you sign in it answers
+   `[]`. `journalctl -u slate` shows what slate saw.
+
+To update, install the new binary and `sudo systemctl restart slate`.
+Migrations run on start.
+
 ## Data
 
 - **Spaces**: Work, Personal. Leave the space out of a query for the All view.
