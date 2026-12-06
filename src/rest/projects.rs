@@ -1,0 +1,222 @@
+//! `/api/projects`, with progress computed from their issues.
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum::{Json, Router};
+use rusqlite::{Connection, OptionalExtension, Row};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{Fields, create, not_found, remove, update};
+use crate::engine::Engine;
+use crate::error::ApiResult;
+use crate::model::Entity;
+
+pub fn routes() -> Router<Engine> {
+    Router::new()
+        .route("/api/projects", get(list).post(post))
+        .route("/api/projects/{id}", get(one).patch(patch).delete(delete))
+}
+
+/// Progress counts every live issue in the project, sub-issues included.
+/// Canceled issues don't count toward the total.
+const SELECT: &str = "
+    SELECT p.id, p.space_id, p.name, p.description, p.status, p.position,
+           p.created_at, p.updated_at,
+           count(i.id) FILTER (WHERE i.status != 'canceled'),
+           count(i.id) FILTER (WHERE i.status = 'done')
+    FROM projects p
+    LEFT JOIN issues i ON i.project_id = p.id AND i.deleted = 0
+    WHERE p.deleted = 0";
+
+fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
+    let total: i64 = r.get(8)?;
+    let done: i64 = r.get(9)?;
+    Ok(json!({
+        "id": r.get::<_, String>(0)?,
+        "space_id": r.get::<_, Option<String>>(1)?,
+        "name": r.get::<_, String>(2)?,
+        "description": r.get::<_, String>(3)?,
+        "status": r.get::<_, String>(4)?,
+        "position": r.get::<_, String>(5)?,
+        "created_at": r.get::<_, i64>(6)?,
+        "updated_at": r.get::<_, i64>(7)?,
+        "progress": {
+            "done": done,
+            "total": total,
+            "fraction": if total == 0 { 0.0 } else { done as f64 / total as f64 },
+        },
+    }))
+}
+
+fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
+    c.query_row(
+        &format!("{SELECT} AND p.id = ?1 GROUP BY p.id"),
+        [id],
+        to_json,
+    )
+    .optional()
+}
+
+async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
+    engine
+        .db
+        .call(move |c| Ok(read(c, &id)?))
+        .await?
+        .map(Json)
+        .ok_or_else(|| not_found(Entity::Project))
+}
+
+#[derive(Debug, Deserialize)]
+struct ListQuery {
+    space: Option<String>,
+    status: Option<String>,
+}
+
+/// `GET /api/projects[?space=ID][&status=active]`, in position order.
+async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
+    let projects = engine
+        .db
+        .call(move |c| {
+            let mut stmt = c.prepare_cached(&format!(
+                "{SELECT} AND (?1 IS NULL OR p.space_id = ?1) AND (?2 IS NULL OR p.status = ?2)
+                 GROUP BY p.id ORDER BY p.position, p.created_at"
+            ))?;
+            let rows = stmt
+                .query_map([q.space, q.status], to_json)?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .await?;
+    Ok(Json(json!({ "projects": projects })))
+}
+
+async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    fetch(&engine, id).await
+}
+
+/// `POST /api/projects` with `space_id` and `name`.
+async fn post(
+    State(engine): State<Engine>,
+    Json(body): Json<Fields>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let defaults = [
+        ("description", json!("")),
+        ("status", json!("planned")),
+        ("position", json!("")),
+        ("deleted", json!(false)),
+    ];
+    let id = create(
+        &engine,
+        Entity::Project,
+        body,
+        &defaults,
+        &["space_id", "name"],
+    )
+    .await?;
+    Ok((StatusCode::CREATED, fetch(&engine, id).await?))
+}
+
+async fn patch(
+    State(engine): State<Engine>,
+    Path(id): Path<String>,
+    Json(body): Json<Fields>,
+) -> ApiResult<Json<Value>> {
+    update(&engine, Entity::Project, id.clone(), body).await?;
+    fetch(&engine, id).await
+}
+
+async fn delete(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    remove(&engine, Entity::Project, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::hlc::{self, Hlc};
+    use crate::testutil::TestApp;
+    use axum::http::{Method, StatusCode};
+    use serde_json::{Value, json};
+
+    /// Issues come through sync here; the issues API lands in a later PR.
+    async fn issue(app: &TestApp, id: &str, status: &str) {
+        let at = |n: u32| {
+            Hlc {
+                ms: hlc::wall_ms(),
+                counter: n,
+                node: "mac".into(),
+            }
+            .to_string()
+        };
+        let set = |field: &str, value: Value, n| json!({"entity": "issue", "id": id, "field": field, "value": value, "hlc": at(n)});
+        app.post(
+            "/api/sync/push",
+            json!({"client_id": "mac", "changes": [
+                set("space_id", json!("w"), 0),
+                set("project_id", json!("launch"), 1),
+                set("status", json!(status), 2),
+            ]}),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn progress_counts_done_over_live_issues() {
+        let app = TestApp::new().await;
+        app.post(
+            "/api/spaces",
+            json!({"id": "w", "name": "Work", "key": "WRK"}),
+        )
+        .await;
+        let (status, p) = app
+            .post(
+                "/api/projects",
+                json!({"id": "launch", "space_id": "w", "name": "Launch", "status": "active"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(
+            p["progress"],
+            json!({"done": 0, "total": 0, "fraction": 0.0})
+        );
+
+        issue(&app, "a", "done").await;
+        issue(&app, "b", "todo").await;
+        issue(&app, "c", "canceled").await;
+        issue(&app, "d", "in_progress").await;
+        let (_, p) = app.get("/api/projects/launch").await;
+        assert_eq!(p["progress"]["done"], 1);
+        assert_eq!(p["progress"]["total"], 3);
+
+        let (_, list) = app.get("/api/projects?space=w&status=active").await;
+        assert_eq!(list["projects"].as_array().unwrap().len(), 1);
+        let (_, none) = app.get("/api/projects?status=done").await;
+        assert_eq!(none["projects"], json!([]));
+
+        let (status, p) = app
+            .request(
+                Method::PATCH,
+                "/api/projects/launch",
+                Some(json!({"status": "done"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(p["status"], "done");
+    }
+
+    #[tokio::test]
+    async fn project_needs_a_real_space() {
+        let app = TestApp::new().await;
+        let (status, _) = app.post("/api/projects", json!({"name": "Launch"})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, body) = app
+            .post(
+                "/api/projects",
+                json!({"name": "Launch", "space_id": "nope"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "missing_reference");
+    }
+}

@@ -5,6 +5,7 @@
 //! can make one offline); otherwise the server makes a UUIDv7.
 
 pub mod labels;
+pub mod projects;
 pub mod spaces;
 
 use axum::Router;
@@ -21,6 +22,7 @@ pub fn routes() -> Router<Engine> {
     Router::new()
         .merge(spaces::routes())
         .merge(labels::routes())
+        .merge(projects::routes())
 }
 
 /// Creates a row. `defaults` fill fields the body leaves out; `required`
