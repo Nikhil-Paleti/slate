@@ -6,7 +6,7 @@
 
 use serde_json::{Value, json};
 
-use super::{INVALID_PARAMS, read, write};
+use super::{INVALID_PARAMS, projects, read, write};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiError;
@@ -70,6 +70,30 @@ pub const TOOLS: &[Tool] = &[
         or space. Send only what changes; null clears due, project or parent. Mark work \
         finished with status done, dropped with canceled. Returns the issue as it now is.",
         schema: write::update_issue_schema,
+        writes: true,
+    },
+    Tool {
+        name: "create_project",
+        title: "Create a project",
+        description: "Creates a project (a group of issues with progress) in a space. Status \
+        is planned, active, paused, done or canceled; default planned.",
+        schema: projects::create_project_schema,
+        writes: true,
+    },
+    Tool {
+        name: "update_project",
+        title: "Update a project",
+        description: "Renames a project or changes its description or status, found by name \
+        or id. Send only what changes.",
+        schema: projects::update_project_schema,
+        writes: true,
+    },
+    Tool {
+        name: "create_label",
+        title: "Create a label",
+        description: "Creates a label in one space, or shared by every space when no space is \
+        given. Only make one when Nikhil asks or no existing label fits.",
+        schema: projects::create_label_schema,
         writes: true,
     },
 ];
@@ -170,6 +194,9 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "get_issue" => read::get_issue(ctx, args).await,
         "create_issue" => write::create_issue(ctx, args).await,
         "update_issue" => write::update_issue(ctx, args).await,
+        "create_project" => projects::create_project(ctx, args).await,
+        "update_project" => projects::update_project(ctx, args).await,
+        "create_label" => projects::create_label(ctx, args).await,
         _ => Err(ToolError(format!("{name} isn't built yet"))),
     }
 }
