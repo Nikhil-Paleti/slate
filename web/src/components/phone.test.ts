@@ -10,10 +10,10 @@ import { isoDate } from '../lib/view';
 import { Ui } from '../lib/ui.svelte';
 import Phone from './Phone.svelte';
 
-async function setup() {
+async function setup(open?: string) {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'issue' | 'project', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'space' | 'issue' | 'project' | 'checkitem', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   put('space', 'p', { name: 'Personal', key: 'PER', position: 'a' });
@@ -21,6 +21,7 @@ async function setup() {
   put('issue', 'rent', { space_id: 'p', title: 'Pay rent', due: isoDate(new Date()), number: 1 });
   put('issue', 'paint', { space_id: 'p', title: 'Paint the fence', status: 'in_progress', number: 2 });
   put('issue', 'idea', { space_id: 'p', title: 'Someday idea', priority: 4, number: 3 });
+  put('checkitem', 'k1', { issue_id: 'paint', text: 'Buy paint', done: false, position: 'i' });
   localStorage.clear();
   const session = new Session({
     storage: localStorage,
@@ -35,10 +36,10 @@ async function setup() {
   const screen = new Screen(session, ui);
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(Phone, { target, props: { screen, open: undefined } });
+  const comp = mount(Phone, { target, props: { screen, open: open ? session.replica.issues.get(open) : undefined } });
   flushSync();
   const tab = (name: string) => [...target.querySelectorAll('.tabs button')].find((b) => b.textContent?.trim() === name)! as HTMLButtonElement;
-  return { ui, target, comp, tab };
+  return { ui, session, target, comp, tab };
 }
 
 describe('phone', () => {
@@ -84,6 +85,20 @@ describe('phone', () => {
     tab('Issues').click();
     flushSync();
     expect([ui.page, ui.tab]).toEqual(['issues', 'issues']);
+    unmount(comp);
+  });
+
+  it("shows an issue's checklist count on Today and the checklist when it's open", async () => {
+    const today = await setup();
+    expect(today.target.querySelector('.today [aria-label="Checklist 0 of 1 done"]')).not.toBeNull();
+    unmount(today.comp);
+
+    const { session, target, comp } = await setup('paint');
+    const tick = target.querySelector<HTMLButtonElement>('[role="checkbox"][aria-label="Buy paint"]')!;
+    tick.click();
+    flushSync();
+    expect(session.replica.checkitems.get('k1')!.done).toBe(true);
+    expect(target.textContent).toContain('1 of 1');
     unmount(comp);
   });
 });
