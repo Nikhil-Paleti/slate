@@ -141,7 +141,7 @@
   .back {
     position: fixed;
     inset: 0;
-    background: var(--scrim);
+    background: var(--mica-scrim);
     z-index: 20;
   }
 
@@ -152,7 +152,7 @@
     transform: translateX(-50%);
     width: min(620px, calc(100vw - 24px));
     padding: 14px 16px 12px;
-    border-radius: var(--radius-panel);
+    border-radius: var(--mica-radius-2xl);
     z-index: 21;
   }
 
@@ -166,16 +166,16 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: var(--text-sm);
-    color: var(--sub);
+    font-size: var(--mica-font-size-sm);
+    color: var(--mica-text-2);
   }
 
   .space {
     padding: 2px 8px;
-    border-radius: var(--radius-sm);
-    background: var(--fill);
+    border-radius: var(--mica-radius-sm);
+    background: var(--mica-gray-3);
     font-weight: 500;
-    color: var(--ink);
+    color: var(--mica-text);
   }
 
   .num {
@@ -189,7 +189,7 @@
 
   .field input,
   .mirror {
-    font: 500 var(--text-title) / 1.3 var(--font);
+    font: 500 var(--mica-font-size-2xl) / 1.3 var(--mica-font-sans);
     padding: 4px 0;
     white-space: pre;
     letter-spacing: normal;
@@ -200,13 +200,13 @@
     border: 0;
     background: transparent;
     color: transparent;
-    caret-color: var(--ink);
+    caret-color: var(--mica-text);
     outline: none;
     position: relative;
   }
 
   .field input::placeholder {
-    color: var(--sub);
+    color: var(--mica-text-2);
     opacity: 0.6;
   }
 
@@ -215,31 +215,31 @@
     inset: 0;
     overflow: hidden;
     pointer-events: none;
-    color: var(--ink);
+    color: var(--mica-text);
   }
 
   .mirror .priority {
-    color: var(--orange);
+    color: var(--mica-warn);
   }
 
   .mirror .label {
-    color: var(--green);
+    color: var(--mica-ok);
   }
 
   .mirror .due {
-    color: var(--blue);
+    color: var(--mica-accent);
   }
 
   .mirror .project {
-    color: var(--pink);
+    color: var(--mica-label-pink);
   }
 
   textarea {
     border: 0;
     background: transparent;
     resize: none;
-    font: var(--text) / 1.45 var(--font);
-    color: var(--ink);
+    font: var(--mica-font-size-md) / 1.45 var(--mica-font-sans);
+    color: var(--mica-text);
     outline: none;
   }
 
@@ -256,13 +256,13 @@
     gap: 6px;
     padding: 3px 9px;
     border-radius: 999px;
-    font-size: var(--text-sm);
-    background: var(--fill);
-    color: var(--ink);
+    font-size: var(--mica-font-size-sm);
+    background: var(--mica-gray-3);
+    color: var(--mica-text);
   }
 
   .chip.due {
-    color: var(--blue);
+    color: var(--mica-accent);
   }
 
   .chip.project {
@@ -283,20 +283,20 @@
     align-items: center;
     gap: 8px;
     padding-top: 8px;
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--mica-line);
   }
 
   .hint {
     flex: 1;
-    font-size: var(--text-xs);
-    color: var(--sub);
+    font-size: var(--mica-font-size-xs);
+    color: var(--mica-text-2);
   }
 
   .cancel,
   .go {
     padding: 6px 12px;
-    border-radius: var(--radius);
-    font-size: var(--text-sm);
+    border-radius: var(--mica-radius-md);
+    font-size: var(--mica-font-size-sm);
     font-weight: 500;
   }
 
@@ -304,12 +304,12 @@
     display: inline-flex;
     gap: 8px;
     align-items: center;
-    background: var(--blue);
-    color: var(--on-accent);
+    background: var(--mica-accent);
+    color: var(--mica-on-accent);
   }
 
   .go .kbd {
-    background: rgba(255, 255, 255, 0.2);
+    background: color-mix(in srgb, var(--mica-on-accent) 20%, transparent);
     color: inherit;
   }
 

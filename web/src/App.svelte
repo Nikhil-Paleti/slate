@@ -235,7 +235,7 @@
     min-width: 0;
     display: flex;
     position: relative;
-    background: var(--solid);
+    background: var(--mica-raised);
     /* Keep clear of the notch, status bar and home bar on iPad and iPhone. */
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
   }
@@ -256,8 +256,8 @@
     align-items: center;
     gap: 14px;
     padding: 10px 14px;
-    border-radius: var(--radius-box);
-    font-size: var(--text-sm);
+    border-radius: var(--mica-radius-xl);
+    font-size: var(--mica-font-size-sm);
     max-width: 420px;
   }
 
@@ -266,7 +266,7 @@
   }
 
   .toast button {
-    color: var(--blue);
+    color: var(--mica-accent);
     font-weight: 500;
     white-space: nowrap;
   }

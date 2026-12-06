@@ -38,34 +38,34 @@
   }
 
   .track {
-    stroke: var(--fill2);
+    stroke: var(--mica-gray-5);
   }
 
   .fill {
-    stroke: var(--c, var(--green));
+    stroke: var(--c, var(--mica-ok));
     stroke-linecap: round;
-    transition: stroke-dasharray var(--fast) var(--ease);
+    transition: stroke-dasharray var(--mica-duration-fast) var(--mica-ease);
   }
 
   .done .fill {
-    fill: var(--c, var(--green));
+    fill: var(--c, var(--mica-ok));
   }
 
   .mark {
     fill: none;
-    stroke: var(--on-accent);
+    stroke: var(--mica-on-accent);
     stroke-width: 2.4;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
 
   .skip {
-    stroke: var(--sub);
+    stroke: var(--mica-text-2);
   }
 
   text {
-    font: 600 9px var(--font);
-    fill: var(--ink);
+    font: 600 9px var(--mica-font-sans);
+    fill: var(--mica-text);
     text-anchor: middle;
   }
 </style>

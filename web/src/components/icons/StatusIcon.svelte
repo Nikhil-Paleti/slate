@@ -12,7 +12,7 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    border: 1.6px solid var(--sub);
+    border: 1.6px solid var(--mica-text-2);
     flex: none;
     display: inline-block;
   }
@@ -36,8 +36,8 @@
   }
 
   .canceled {
-    border-color: var(--sub);
-    background: var(--sub);
+    border-color: var(--mica-text-2);
+    background: var(--mica-text-2);
   }
 
   .done::after {
@@ -47,7 +47,7 @@
     top: 1.2px;
     width: 3px;
     height: 6px;
-    border: solid var(--on-accent);
+    border: solid var(--mica-on-accent);
     border-width: 0 1.6px 1.6px 0;
     transform: rotate(45deg);
   }
@@ -59,8 +59,8 @@
     top: 4.6px;
     width: 6px;
     height: 1.6px;
-    background: var(--on-accent);
+    background: var(--mica-on-accent);
     transform: rotate(45deg);
-    box-shadow: 0 0 0 0 var(--on-accent);
+    box-shadow: 0 0 0 0 var(--mica-on-accent);
   }
 </style>

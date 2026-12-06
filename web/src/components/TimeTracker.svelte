@@ -199,13 +199,13 @@
 
   .of {
     font-weight: 400;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .box {
-    border-radius: var(--radius-box);
+    border-radius: var(--mica-radius-xl);
     overflow: hidden;
-    background: var(--fill);
+    background: var(--mica-gray-3);
   }
 
   .row {
@@ -215,7 +215,7 @@
     width: 100%;
     min-height: 34px;
     padding: 0 12px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--mica-line);
     font-size: 13px;
     text-align: left;
   }
@@ -237,21 +237,21 @@
     border-radius: 7px;
     font-size: 12px;
     font-weight: 600;
-    background: var(--blue);
-    color: var(--on-accent);
+    background: var(--mica-accent);
+    color: var(--mica-on-accent);
   }
 
   .go.on {
-    background: var(--solid);
-    color: var(--ink);
-    box-shadow: inset 0 0 0 1px var(--line);
+    background: var(--mica-raised);
+    color: var(--mica-text);
+    box-shadow: inset 0 0 0 1px var(--mica-line);
   }
 
   .live {
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--green);
+    background: var(--mica-ok);
     animation: pulse 1.6s ease-in-out infinite;
   }
 
@@ -268,7 +268,7 @@
 
   .link {
     font-size: 12px;
-    color: var(--blue);
+    color: var(--mica-accent);
   }
 
   .entry {
@@ -276,16 +276,16 @@
   }
 
   .entry:hover {
-    background: var(--fill2);
+    background: var(--mica-gray-5);
   }
 
   .when {
     flex: none;
-    color: var(--ink);
+    color: var(--mica-text);
   }
 
   .span {
-    color: var(--sub);
+    color: var(--mica-text-2);
     margin-left: 4px;
   }
 
@@ -295,21 +295,21 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .len {
     flex: none;
-    color: var(--ink);
+    color: var(--mica-text);
   }
 
   .entry.running .len {
-    color: var(--green);
+    color: var(--mica-ok);
   }
 
   .more {
     justify-content: center;
-    color: var(--sub);
+    color: var(--mica-text-2);
     font-size: 12px;
   }
 
@@ -317,7 +317,7 @@
     display: grid;
     gap: 8px;
     padding: 10px 12px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--mica-line);
   }
 
   .fields {
@@ -329,10 +329,10 @@
 
   .form input {
     font-size: 13px;
-    color: var(--ink);
-    background: var(--solid);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
+    color: var(--mica-text);
+    background: var(--mica-raised);
+    border: 1px solid var(--mica-line);
+    border-radius: var(--mica-radius-sm);
     padding: 4px 6px;
   }
 
@@ -341,7 +341,7 @@
   }
 
   .to {
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .problem {
@@ -361,15 +361,15 @@
 
   .pill {
     font-size: 12px;
-    color: var(--sub);
+    color: var(--mica-text-2);
     padding: 5px 9px;
     border-radius: 7px;
-    background: var(--fill2);
+    background: var(--mica-gray-5);
   }
 
   .pill.save {
-    background: var(--blue);
-    color: var(--on-accent);
+    background: var(--mica-accent);
+    color: var(--mica-on-accent);
   }
 
   .pill.danger:hover {

@@ -105,7 +105,7 @@
   .back {
     position: fixed;
     inset: 0;
-    background: var(--scrim);
+    background: var(--mica-scrim);
     z-index: 20;
   }
 
@@ -116,7 +116,7 @@
     transform: translateX(-50%);
     width: min(460px, calc(100vw - 24px));
     padding: 6px 16px 16px;
-    border-radius: var(--radius-panel);
+    border-radius: var(--mica-radius-2xl);
     z-index: 21;
     outline: none;
   }
@@ -130,21 +130,21 @@
   h2 {
     flex: 1;
     margin: 0;
-    font-size: var(--text-lg);
+    font-size: var(--mica-font-size-lg);
     font-weight: 600;
   }
 
   .done {
-    color: var(--blue);
+    color: var(--mica-accent);
     font-weight: 600;
-    font-size: var(--text);
+    font-size: var(--mica-font-size-md);
   }
 
   section {
     margin-top: 10px;
-    border-radius: var(--radius-box);
-    background: var(--solid);
-    box-shadow: inset 0 0 0 1px var(--line);
+    border-radius: var(--mica-radius-xl);
+    background: var(--mica-raised);
+    box-shadow: inset 0 0 0 1px var(--mica-line);
     padding: 4px 14px;
   }
 
@@ -156,7 +156,7 @@
   }
 
   .row + .row {
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--mica-line);
   }
 
   .text {
@@ -167,14 +167,14 @@
   }
 
   .name {
-    font-size: var(--text);
+    font-size: var(--mica-font-size-md);
     font-weight: 500;
   }
 
   .note,
   .warn {
-    font-size: var(--text-sm);
-    color: var(--sub);
+    font-size: var(--mica-font-size-sm);
+    color: var(--mica-text-2);
   }
 
   input[type='checkbox'] {
@@ -183,9 +183,9 @@
     width: 42px;
     height: 26px;
     border-radius: 13px;
-    background: var(--fill2);
+    background: var(--mica-gray-5);
     position: relative;
-    transition: background var(--fast) var(--ease);
+    transition: background var(--mica-duration-fast) var(--mica-ease);
   }
 
   input[type='checkbox']::after {
@@ -196,13 +196,13 @@
     width: 22px;
     height: 22px;
     border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-    transition: transform var(--fast) var(--ease);
+    background: var(--mica-on-accent);
+    box-shadow: var(--mica-shadow-sm);
+    transition: transform var(--mica-duration-fast) var(--mica-ease);
   }
 
   input[type='checkbox']:checked {
-    background: var(--green);
+    background: var(--mica-ok);
   }
 
   input[type='checkbox']:checked::after {
@@ -212,9 +212,9 @@
   .out {
     width: 100%;
     padding: 10px 0;
-    color: var(--red);
+    color: var(--mica-danger-text);
     font-weight: 500;
-    font-size: var(--text);
+    font-size: var(--mica-font-size-md);
   }
 
   .warn {
@@ -229,7 +229,7 @@
   .pair button {
     flex: 1;
     padding: 10px 0;
-    font-size: var(--text);
+    font-size: var(--mica-font-size-md);
     font-weight: 500;
   }
 </style>

@@ -76,15 +76,15 @@
     transform: translateX(-50%);
     width: 260px;
     padding: 6px;
-    border-radius: var(--radius-box);
+    border-radius: var(--mica-radius-xl);
     z-index: 21;
     outline: none;
   }
 
   .title {
-    font-size: var(--text-xs);
+    font-size: var(--mica-font-size-xs);
     font-weight: 600;
-    color: var(--sub);
+    color: var(--mica-text-2);
     padding: 6px 8px;
   }
 
@@ -100,7 +100,7 @@
   }
 
   button.at {
-    background: var(--sel);
+    background: var(--mica-accent-soft);
   }
 
   .label {
@@ -108,6 +108,6 @@
   }
 
   .check {
-    color: var(--blue);
+    color: var(--mica-accent);
   }
 </style>

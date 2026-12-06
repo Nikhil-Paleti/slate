@@ -132,7 +132,7 @@
   .back {
     position: fixed;
     inset: 0;
-    background: var(--scrim);
+    background: var(--mica-scrim);
     z-index: 20;
   }
 
@@ -142,7 +142,7 @@
     left: 50%;
     transform: translateX(-50%);
     width: min(640px, calc(100vw - 24px));
-    border-radius: var(--radius-panel);
+    border-radius: var(--mica-radius-2xl);
     z-index: 21;
     display: flex;
     flex-direction: column;
@@ -153,10 +153,10 @@
     border: 0;
     background: transparent;
     padding: 16px 18px;
-    font: var(--text-lg) / 1.3 var(--font);
-    color: var(--ink);
+    font: var(--mica-font-size-lg) / 1.3 var(--mica-font-sans);
+    color: var(--mica-text);
     outline: none;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--mica-line);
   }
 
   .results {
@@ -171,20 +171,20 @@
     gap: 10px;
     width: 100%;
     padding: 8px 10px;
-    border-radius: var(--radius);
-    font-size: var(--text);
+    border-radius: var(--mica-radius-md);
+    font-size: var(--mica-font-size-md);
     text-align: left;
-    color: var(--ink);
+    color: var(--mica-text);
   }
 
   button.at {
-    background: var(--sel);
+    background: var(--mica-accent-soft);
   }
 
   .key {
     flex: none;
-    font-size: var(--text-sm);
-    color: var(--sub);
+    font-size: var(--mica-font-size-sm);
+    color: var(--mica-text-2);
     font-variant-numeric: tabular-nums;
   }
 
@@ -198,28 +198,28 @@
 
   mark {
     background: none;
-    color: var(--blue);
+    color: var(--mica-accent);
     font-weight: 600;
   }
 
   .cmd {
     width: 16px;
     text-align: center;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .empty {
     padding: 14px 10px;
-    font-size: var(--text-sm);
-    color: var(--sub);
+    font-size: var(--mica-font-size-sm);
+    color: var(--mica-text-2);
   }
 
   .foot {
     display: flex;
     gap: 14px;
     padding: 8px 14px;
-    border-top: 1px solid var(--line);
-    font-size: var(--text-xs);
-    color: var(--sub);
+    border-top: 1px solid var(--mica-line);
+    font-size: var(--mica-font-size-xs);
+    color: var(--mica-text-2);
   }
 </style>

@@ -113,7 +113,7 @@
     inset: 0;
     display: flex;
     flex-direction: column;
-    background: var(--canvas);
+    background: var(--mica-bg-subtle);
     padding-top: env(safe-area-inset-top);
   }
 
@@ -129,7 +129,7 @@
     display: flex;
     padding: 2px;
     border-radius: 9px;
-    background: var(--fill);
+    background: var(--mica-gray-3);
     gap: 2px;
   }
 
@@ -137,15 +137,15 @@
     flex: 1;
     padding: 6px 8px;
     border-radius: 7px;
-    font-size: var(--text-sm);
+    font-size: var(--mica-font-size-sm);
     font-weight: 500;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .seg button.on {
-    background: var(--solid);
-    color: var(--ink);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+    background: var(--mica-raised);
+    color: var(--mica-text);
+    box-shadow: var(--mica-shadow-sm);
   }
 
   .round {
@@ -154,8 +154,8 @@
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    background: var(--fill);
-    color: var(--ink);
+    background: var(--mica-gray-3);
+    color: var(--mica-text);
   }
 
   .timing {
@@ -179,8 +179,8 @@
     width: 56px;
     height: 56px;
     border-radius: 50%;
-    background: var(--blue);
-    color: var(--on-accent);
+    background: var(--mica-accent);
+    color: var(--mica-on-accent);
     box-shadow: var(--mica-shadow);
     z-index: 8;
   }
@@ -203,12 +203,12 @@
     align-items: center;
     gap: 2px;
     padding: 4px;
-    font-size: var(--text-xs);
+    font-size: var(--mica-font-size-xs);
     font-weight: 500;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .tabs button.on {
-    color: var(--blue);
+    color: var(--mica-accent);
   }
 </style>

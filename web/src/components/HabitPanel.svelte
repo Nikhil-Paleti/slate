@@ -219,7 +219,7 @@
   .scrim {
     position: absolute;
     inset: 0;
-    background: var(--scrim);
+    background: var(--mica-scrim);
     z-index: 5;
   }
 
@@ -229,13 +229,13 @@
     right: 10px;
     bottom: 10px;
     width: min(var(--panel-width), calc(100% - 20px));
-    border-radius: var(--radius-panel);
+    border-radius: var(--mica-radius-2xl);
     display: flex;
     flex-direction: column;
     overflow: hidden;
     z-index: 6;
     outline: none;
-    animation: slide var(--slow) var(--ease);
+    animation: slide var(--mica-duration-slow) var(--mica-ease);
   }
 
   @keyframes slide {
@@ -250,7 +250,7 @@
     align-items: center;
     gap: 8px;
     padding: 12px 14px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--mica-line);
   }
 
   .ring {
@@ -260,7 +260,7 @@
 
   .where {
     font-size: 12px;
-    color: var(--sub);
+    color: var(--mica-text-2);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -274,7 +274,7 @@
     width: 30px;
     height: 30px;
     border-radius: 50%;
-    background: var(--fill);
+    background: var(--mica-gray-3);
     display: grid;
     place-items: center;
     flex: none;
@@ -293,15 +293,15 @@
     padding: 2px 0;
     border: 0;
     background: none;
-    font-size: var(--text-title);
+    font-size: var(--mica-font-size-2xl);
     font-weight: 600;
     letter-spacing: -0.01em;
-    color: var(--ink);
+    color: var(--mica-text);
     outline: none;
   }
 
   .title:focus-visible {
-    box-shadow: 0 2px 0 var(--blue);
+    box-shadow: 0 2px 0 var(--mica-accent);
   }
 
   .stats {
@@ -315,19 +315,19 @@
     flex-direction: column;
     gap: 2px;
     padding: 10px 12px;
-    border-radius: var(--radius);
-    background: var(--fill);
+    border-radius: var(--mica-radius-md);
+    background: var(--mica-gray-3);
   }
 
   .stats strong {
-    font-size: var(--text-lg);
+    font-size: var(--mica-font-size-lg);
   }
 
   .stats span,
   .hint,
   .sched {
-    font-size: var(--text-xs);
-    color: var(--sub);
+    font-size: var(--mica-font-size-xs);
+    color: var(--mica-text-2);
   }
 
   .map {
@@ -346,7 +346,7 @@
 
   .months span {
     font-size: 9px;
-    color: var(--sub);
+    color: var(--mica-text-2);
     white-space: nowrap;
   }
 
@@ -360,7 +360,7 @@
     width: 9px;
     height: 9px;
     border-radius: 2px;
-    background: var(--fill);
+    background: var(--mica-gray-3);
     padding: 0;
   }
 
@@ -377,11 +377,11 @@
   }
 
   .cell.skipped {
-    background: var(--fill2);
+    background: var(--mica-gray-5);
   }
 
   .cell.today {
-    box-shadow: 0 0 0 1px var(--ink);
+    box-shadow: 0 0 0 1px var(--mica-text);
   }
 
   .props {
@@ -394,17 +394,17 @@
 
   .props label,
   .lab {
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .props input,
   .props select {
     padding: 5px 8px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--line);
-    background: var(--solid);
-    color: var(--ink);
-    font: 13px var(--font);
+    border-radius: var(--mica-radius-sm);
+    border: 1px solid var(--mica-line);
+    background: var(--mica-raised);
+    color: var(--mica-text);
+    font: 13px var(--mica-font-sans);
     justify-self: start;
   }
 
@@ -416,15 +416,15 @@
 
   .days button {
     padding: 3px 8px;
-    border-radius: var(--radius-sm);
-    font-size: var(--text-sm);
-    background: var(--fill);
-    color: var(--sub);
+    border-radius: var(--mica-radius-sm);
+    font-size: var(--mica-font-size-sm);
+    background: var(--mica-gray-3);
+    color: var(--mica-text-2);
   }
 
   .days button.on {
-    background: var(--blue);
-    color: var(--on-accent);
+    background: var(--mica-accent);
+    color: var(--mica-on-accent);
   }
 
   .sched {
@@ -434,11 +434,11 @@
   .notes {
     min-height: 90px;
     padding: 8px 10px;
-    border-radius: var(--radius);
-    border: 1px solid var(--line);
-    background: var(--solid);
-    color: var(--ink);
-    font: var(--text) var(--font);
+    border-radius: var(--mica-radius-md);
+    border: 1px solid var(--mica-line);
+    background: var(--mica-raised);
+    color: var(--mica-text);
+    font: var(--mica-font-size-md) var(--mica-font-sans);
     resize: vertical;
   }
 
@@ -449,13 +449,13 @@
 
   .pill {
     font-size: 12px;
-    color: var(--sub);
+    color: var(--mica-text-2);
     padding: 5px 10px;
     border-radius: 7px;
-    background: var(--fill);
+    background: var(--mica-gray-3);
   }
 
   .danger {
-    color: var(--red);
+    color: var(--mica-danger-text);
   }
 </style>

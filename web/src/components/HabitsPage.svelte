@@ -202,29 +202,29 @@
   header {
     display: flex;
     align-items: center;
-    gap: var(--gap);
+    gap: var(--mica-space-3);
     padding: 16px 20px 10px;
   }
 
   h1 {
     flex: 1;
-    font-size: var(--text-lg);
+    font-size: var(--mica-font-size-lg);
     font-weight: 600;
   }
 
   .crumb {
-    color: var(--sub);
+    color: var(--mica-text-2);
     font-weight: 500;
   }
 
   .new,
   .add button[type='submit'] {
     padding: 5px 12px;
-    border-radius: var(--radius);
-    font-size: var(--text-sm);
+    border-radius: var(--mica-radius-md);
+    font-size: var(--mica-font-size-sm);
     font-weight: 500;
-    background: var(--blue);
-    color: var(--on-accent);
+    background: var(--mica-accent);
+    color: var(--mica-on-accent);
   }
 
   .add {
@@ -238,11 +238,11 @@
   .add input,
   .add select {
     padding: 6px 10px;
-    border-radius: var(--radius);
-    border: 1px solid var(--line);
-    background: var(--solid);
-    color: var(--ink);
-    font: var(--text) var(--font);
+    border-radius: var(--mica-radius-md);
+    border: 1px solid var(--mica-line);
+    background: var(--mica-raised);
+    color: var(--mica-text);
+    font: var(--mica-font-size-md) var(--mica-font-sans);
   }
 
   .name-in {
@@ -254,8 +254,8 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: var(--text-sm);
-    color: var(--sub);
+    font-size: var(--mica-font-size-sm);
+    color: var(--mica-text-2);
   }
 
   .target input {
@@ -268,10 +268,10 @@
 
   .add .cancel {
     padding: 5px 12px;
-    border-radius: var(--radius);
-    font-size: var(--text-sm);
-    background: var(--fill);
-    color: var(--ink);
+    border-radius: var(--mica-radius-md);
+    font-size: var(--mica-font-size-sm);
+    background: var(--mica-gray-3);
+    color: var(--mica-text);
   }
 
   .days {
@@ -282,15 +282,15 @@
 
   .days button {
     padding: 4px 9px;
-    border-radius: var(--radius-sm);
-    font-size: var(--text-sm);
-    background: var(--fill);
-    color: var(--sub);
+    border-radius: var(--mica-radius-sm);
+    font-size: var(--mica-font-size-sm);
+    background: var(--mica-gray-3);
+    color: var(--mica-text-2);
   }
 
   .days button.on {
-    background: var(--blue);
-    color: var(--on-accent);
+    background: var(--mica-accent);
+    color: var(--mica-on-accent);
   }
 
   ul {
@@ -308,8 +308,8 @@
 
   .head {
     padding: 0 20px 4px;
-    font-size: var(--text-xs);
-    color: var(--sub);
+    font-size: var(--mica-font-size-xs);
+    color: var(--mica-text-2);
   }
 
   .head span:first-child {
@@ -321,7 +321,7 @@
   }
 
   .dn.today {
-    color: var(--ink);
+    color: var(--mica-text);
     font-weight: 600;
   }
 
@@ -335,15 +335,15 @@
 
   li {
     padding: 6px 8px;
-    border-radius: var(--radius);
+    border-radius: var(--mica-radius-md);
   }
 
   li:hover {
-    background: var(--fill);
+    background: var(--mica-gray-3);
   }
 
   li.rest .name {
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .ring {
@@ -359,13 +359,13 @@
     flex-direction: column;
     min-width: 0;
     text-align: left;
-    color: var(--ink);
+    color: var(--mica-text);
   }
 
   .archived {
     padding: 4px 20px;
-    font-size: var(--text-sm);
-    color: var(--sub);
+    font-size: var(--mica-font-size-sm);
+    color: var(--mica-text-2);
   }
 
   .archived summary {
@@ -376,7 +376,7 @@
   .archived button {
     display: block;
     padding: 4px 0 4px 14px;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .name {
@@ -387,18 +387,18 @@
   }
 
   .sub {
-    font-size: var(--text-xs);
-    color: var(--sub);
+    font-size: var(--mica-font-size-xs);
+    color: var(--mica-text-2);
   }
 
   .streak {
-    font-size: var(--text-sm);
-    color: var(--sub);
+    font-size: var(--mica-font-size-sm);
+    color: var(--mica-text-2);
     text-align: right;
   }
 
   .streak.on {
-    color: var(--ink);
+    color: var(--mica-text);
     font-weight: 500;
   }
 
@@ -407,12 +407,12 @@
     height: 18px;
     margin: auto;
     border-radius: 6px;
-    background: var(--fill);
+    background: var(--mica-gray-3);
   }
 
   .day.off {
     background: transparent;
-    box-shadow: inset 0 0 0 1px var(--line);
+    box-shadow: inset 0 0 0 1px var(--mica-line);
   }
 
   .day.some {
@@ -424,18 +424,18 @@
   }
 
   .day.skipped {
-    background: repeating-linear-gradient(135deg, var(--fill2) 0 2px, transparent 2px 5px);
+    background: repeating-linear-gradient(135deg, var(--mica-gray-5) 0 2px, transparent 2px 5px);
   }
 
   .empty,
   .hint {
     padding: 12px 20px;
-    font-size: var(--text-sm);
-    color: var(--sub);
+    font-size: var(--mica-font-size-sm);
+    color: var(--mica-text-2);
   }
 
   .hint {
     padding-top: 4px;
-    font-size: var(--text-xs);
+    font-size: var(--mica-font-size-xs);
   }
 </style>

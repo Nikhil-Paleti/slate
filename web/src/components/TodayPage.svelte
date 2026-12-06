@@ -146,9 +146,9 @@
 
   .date {
     margin: 0;
-    font-size: var(--text-sm);
+    font-size: var(--mica-font-size-sm);
     font-weight: 600;
-    color: var(--sub);
+    color: var(--mica-text-2);
     text-transform: uppercase;
     letter-spacing: 0.02em;
   }
@@ -161,8 +161,8 @@
 
   .sum {
     margin: 0;
-    color: var(--sub);
-    font-size: var(--text);
+    color: var(--mica-text-2);
+    font-size: var(--mica-font-size-md);
   }
 
   .agents {
@@ -172,10 +172,10 @@
     width: 100%;
     margin-bottom: 14px;
     padding: 10px 12px;
-    border-radius: var(--radius-box);
+    border-radius: var(--mica-radius-xl);
     background: color-mix(in srgb, var(--agent) 12%, transparent);
     color: var(--agent);
-    font-size: var(--text);
+    font-size: var(--mica-font-size-md);
     font-weight: 500;
     text-align: left;
   }
@@ -193,7 +193,7 @@
     align-items: baseline;
     gap: 6px;
     margin: 0 4px 6px;
-    font-size: var(--text);
+    font-size: var(--mica-font-size-md);
     font-weight: 600;
   }
 
@@ -202,15 +202,15 @@
   }
 
   .n {
-    color: var(--sub);
+    color: var(--mica-text-2);
     font-weight: 400;
   }
 
   .box {
-    border-radius: var(--radius-box);
-    background: var(--solid);
+    border-radius: var(--mica-radius-xl);
+    background: var(--mica-raised);
     overflow: hidden;
-    box-shadow: inset 0 0 0 1px var(--line);
+    box-shadow: inset 0 0 0 1px var(--mica-line);
   }
 
   .to {
@@ -241,8 +241,8 @@
 
   .hab span {
     max-width: 100%;
-    font-size: var(--text-xs);
-    color: var(--sub);
+    font-size: var(--mica-font-size-xs);
+    color: var(--mica-text-2);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -251,6 +251,6 @@
   .clear {
     margin: 40px 0;
     text-align: center;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 </style>

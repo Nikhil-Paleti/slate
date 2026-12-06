@@ -81,17 +81,17 @@
     width: 100%;
     padding: 10px 11px;
     border-radius: 11px;
-    background: var(--solid);
-    box-shadow: inset 0 0 0 1px var(--line);
+    background: var(--mica-raised);
+    box-shadow: inset 0 0 0 1px var(--mica-line);
     text-align: left;
     cursor: grab;
-    transition: box-shadow var(--fast) var(--ease);
+    transition: box-shadow var(--mica-duration-fast) var(--mica-ease);
   }
 
   .card.selected {
     box-shadow:
-      inset 0 0 0 1px var(--line),
-      0 0 0 2px var(--sel);
+      inset 0 0 0 1px var(--mica-line),
+      0 0 0 2px var(--mica-accent-soft);
   }
 
   .card.lifted {
@@ -111,7 +111,7 @@
   .id {
     font-size: 11.5px;
     font-weight: 500;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .agent {
@@ -124,7 +124,7 @@
   }
 
   .title {
-    font-size: var(--text);
+    font-size: var(--mica-font-size-md);
     font-weight: 500;
     line-height: 1.35;
     overflow-wrap: anywhere;
@@ -136,7 +136,7 @@
     gap: 6px;
     align-items: center;
     font-size: 12px;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .meta:empty {
@@ -144,10 +144,10 @@
   }
 
   .sub {
-    color: var(--blue);
+    color: var(--mica-accent);
     padding: 1px 7px;
     border-radius: 999px;
-    background: var(--fill);
+    background: var(--mica-gray-3);
   }
 
   .urgent {

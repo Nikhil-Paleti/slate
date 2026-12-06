@@ -155,13 +155,13 @@
     flex-direction: column;
     gap: 8px;
     padding: 8px;
-    border-radius: var(--radius-panel);
-    background: var(--fill);
+    border-radius: var(--mica-radius-2xl);
+    background: var(--mica-gray-3);
     min-height: 120px;
   }
 
   .col.over {
-    box-shadow: inset 0 0 0 2px var(--blue);
+    box-shadow: inset 0 0 0 2px var(--mica-accent);
   }
 
   h2 {
@@ -173,17 +173,17 @@
   }
 
   .count {
-    color: var(--sub);
+    color: var(--mica-text-2);
     font-weight: 400;
   }
 
   .hole {
     height: 64px;
     border-radius: 11px;
-    border: 1.5px dashed var(--blue);
+    border: 1.5px dashed var(--mica-accent);
     display: grid;
     place-items: center;
     font-size: 12px;
-    color: var(--blue);
+    color: var(--mica-accent);
   }
 </style>
