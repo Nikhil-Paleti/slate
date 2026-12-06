@@ -436,6 +436,7 @@ fn check_references(
     let target = match field {
         "space_id" => Some(("spaces", "space")),
         "habit_id" => Some(("habits", "habit")),
+        "issue_id" => Some(("issues", "issue")),
         "project_id" => Some(("projects", "project")),
         "parent_id" => Some(("issues", "issue")),
         _ => None,
@@ -976,5 +977,44 @@ mod tests {
             ]
         );
         assert_eq!(checkin_id("h", "2026-12-06"), "h_20261206");
+    }
+
+    #[test]
+    fn checklist_items_belong_to_issues() {
+        let mut c = conn();
+        let ok = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
+                change("issue", "i", "space_id", json!("p"), WALL, "mac"),
+                change("checkitem", "k", "issue_id", json!("i"), WALL, "mac"),
+                change("checkitem", "k", "text", json!("Eggs"), WALL, "mac"),
+                change("checkitem", "k", "done", json!(true), WALL, "mac"),
+            ],
+        );
+        assert!(ok.iter().all(|o| *o == Outcome::Accepted), "{ok:?}");
+        let (text, done): (String, bool) = c
+            .query_row(
+                "SELECT text, done FROM checkitems WHERE id = 'k'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((text.as_str(), done), ("Eggs", true));
+
+        let bad = push(
+            &mut c,
+            "mac",
+            &[change(
+                "checkitem",
+                "j",
+                "issue_id",
+                json!("nope"),
+                WALL,
+                "mac",
+            )],
+        );
+        assert_eq!(codes(bad), ["missing_reference"]);
     }
 }

@@ -305,6 +305,9 @@ sudo systemctl enable --now slate slate-backup
   every device names the same day the same way. `count` (0 is not done)
   and `skipped` (a day off that doesn't break a streak). Never removed;
   undo sets `count` back to 0.
+- **Checklist items**: on an issue (`issue_id`), with `text`, `done` and a
+  `position` for their order. Any issue can hold a checklist, like a
+  shopping list.
 
 Ids are made by clients (UUIDv7) so they can create things offline. Deletes
 are soft so they sync.
