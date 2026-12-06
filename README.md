@@ -89,6 +89,20 @@ slate login                    # paste a token (see below)
 slate whoami
 ```
 
+Or download a binary: the **slate command** workflow builds `slate` for
+Mac (arm64, x86_64), Linux (x86_64, arm64; static, so WSL too) and Windows.
+Pushing a tag like `cli-v0.1.0` puts them on a GitHub release:
+
+```sh
+gh release download cli-v0.1.0 -R Nikhil-Paleti/slate -p 'slate-mac-arm64.tar.gz'
+tar xzf slate-mac-arm64.tar.gz && mv slate-mac-arm64/slate ~/.local/bin/
+```
+
+Without a release, take them from a run: `gh run download <run id> -R
+Nikhil-Paleti/slate -n slate-mac-arm64`. Files fetched with `gh` or `curl`
+aren't quarantined on macOS; one saved from a browser needs
+`xattr -d com.apple.quarantine slate` first.
+
 To get a token, sign in to tessera's admin site (admin.nikhilpaleti.com)
 and make a read-write token for slate.nikhilpaleti.com. A read-only token
 works for `ls` and `show`; slate says so when you log in with one.

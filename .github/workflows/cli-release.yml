@@ -1,0 +1,84 @@
+name: slate command
+
+# Builds the `slate` command for Mac, Linux and Windows. Every run keeps the
+# binaries as artifacts; pushing a tag like `cli-v0.1.0` also puts them on a
+# GitHub release. Run it by hand from the Actions tab for fresh binaries
+# without a release.
+
+on:
+  push:
+    tags: ["cli-v*"]
+  pull_request:
+    paths: ["cli/**", ".github/workflows/cli-release.yml"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Static musl builds run on any Linux, WSL included.
+          - { name: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true }
+          - { name: linux-arm64, os: ubuntu-latest, target: aarch64-unknown-linux-musl, zig: true }
+          - { name: mac-arm64, os: macos-latest, target: aarch64-apple-darwin }
+          - { name: mac-x86_64, os: macos-latest, target: x86_64-apple-darwin }
+          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, exe: .exe }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: cli
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: cli
+          key: ${{ matrix.target }}
+      - if: matrix.zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.13.0
+      - if: matrix.zig
+        run: cargo install cargo-zigbuild --locked
+      - if: matrix.zig
+        run: cargo zigbuild --release --locked --target ${{ matrix.target }}
+      - if: ${{ !matrix.zig }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Check it runs
+        if: matrix.name != 'linux-arm64' && matrix.name != 'mac-x86_64'
+        run: target/${{ matrix.target }}/release/slate${{ matrix.exe }} --version
+      - name: Package
+        run: |
+          dir=slate-${{ matrix.name }}
+          mkdir -p ../dist/$dir
+          cp target/${{ matrix.target }}/release/slate${{ matrix.exe }} ../dist/$dir/
+          cd ../dist
+          if [ -n "${{ matrix.exe }}" ]; then 7z a -bd $dir.zip $dir >/dev/null; else tar czf $dir.tar.gz $dir; fi
+          rm -r $dir
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slate-${{ matrix.name }}
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/cli-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum * > SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
