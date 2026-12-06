@@ -98,6 +98,16 @@ enum Command {
     /// Make a label.
     #[command(subcommand)]
     Label(labels::Command),
+    /// Print a shell completion script: slate completions zsh > _slate
+    ///
+    /// bash: slate completions bash > ~/.local/share/bash-completion/completions/slate
+    /// zsh:  slate completions zsh > ~/.zfunc/_slate (with ~/.zfunc in $fpath)
+    /// fish: slate completions fish > ~/.config/fish/completions/slate.fish
+    /// PowerShell: slate completions powershell >> $PROFILE
+    Completions {
+        /// bash, zsh, fish, powershell or elvish.
+        shell: clap_complete::Shell,
+    },
     /// List spaces (* marks the default).
     Spaces,
     /// Set the space commands use when --space is left off.
@@ -129,6 +139,12 @@ impl Ctx {
 }
 
 fn run(cli: Cli, out: Out) -> Done {
+    if let Command::Completions { shell } = cli.command {
+        // Needs no settings or server.
+        use clap::CommandFactory;
+        clap_complete::generate(shell, &mut Cli::command(), "slate", &mut std::io::stdout());
+        return Ok(());
+    }
     let mut ctx = Ctx::new(out)?;
     match cli.command {
         Command::Login(args) => auth::login(&mut ctx, args),
@@ -147,6 +163,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Project(c) => projects::run(&ctx, c),
         Command::Labels(a) => labels::list(&ctx, a),
         Command::Label(c) => labels::run(&ctx, c),
+        Command::Completions { .. } => unreachable!("handled above"),
         Command::Spaces => spaces::list(&ctx),
         Command::Use { space } => spaces::use_space(&ctx, &space),
     }

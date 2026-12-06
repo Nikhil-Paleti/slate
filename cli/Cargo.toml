@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive", "env"] }
+clap_complete = "4"
 jiff = "1"
 rpassword = "7"
 # ring rather than aws-lc-rs: no cmake or clang needed to cross-build.
