@@ -258,6 +258,17 @@ pub fn apply_remote(
             "this device's clock is more than a day ahead".into(),
         );
     }
+    // A start or end in the future would win the one-running-timer rule
+    // and stretch every report, so devices get the same check as the API.
+    if entity == Entity::TimeEntry
+        && matches!(change.field.as_str(), "started_at" | "ended_at")
+        && change
+            .value
+            .as_i64()
+            .is_some_and(|t| t > wall as i64 + crate::timer::SLACK_MS)
+    {
+        return reject("invalid_time", format!("{} is in the future", change.field));
+    }
     clock.observe(&stamp, wall);
     let outcome = apply(
         tx,
@@ -491,6 +502,33 @@ fn check_references(
         {
             if !exists("labels", label)? {
                 return Ok(missing("label", label));
+            }
+        }
+    }
+
+    // Agents are scoped by space key, so two live spaces with one key
+    // would let an agent for one see the other.
+    if entity == Entity::Space && matches!(field, "key" | "deleted") {
+        let key: Option<String> = match field {
+            "key" => value.as_str().map(str::to_owned),
+            _ if value == &Value::Bool(false) => tx
+                .query_row("SELECT key FROM spaces WHERE id = ?1", [id], |r| r.get(0))
+                .optional()?
+                .flatten(),
+            _ => None,
+        };
+        if let Some(key) = key {
+            let taken: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM spaces
+                 WHERE upper(key) = upper(?1) AND id <> ?2 AND deleted = 0)",
+                [key.as_str(), id],
+                |r| r.get(0),
+            )?;
+            if taken {
+                return Ok(Err(Reject::new(
+                    "key_taken",
+                    format!("another space already uses the key {key:?}"),
+                )));
             }
         }
     }
@@ -1069,6 +1107,28 @@ mod tests {
     }
 
     #[test]
+    fn two_live_spaces_cannot_share_a_key() {
+        let mut c = conn();
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "w", "key", json!("WRK"), WALL, "mac"),
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
+                change("space", "p", "key", json!("WRK"), WALL + 1, "mac"),
+                change("space", "w", "deleted", json!(true), WALL + 2, "mac"),
+                change("space", "p", "key", json!("WRK"), WALL + 3, "mac"),
+                change("space", "w", "deleted", json!(false), WALL + 4, "mac"),
+            ],
+        );
+        assert_eq!(
+            codes(out),
+            ["ok", "ok", "key_taken", "ok", "ok", "key_taken"],
+            "a deleted space frees its key, and can't come back while it's taken"
+        );
+    }
+
+    #[test]
     fn time_entries_belong_to_issues() {
         let mut c = conn();
         let out = push(
@@ -1082,6 +1142,34 @@ mod tests {
             ],
         );
         assert_eq!(codes(out), ["ok", "ok", "ok", "missing_reference"]);
+    }
+
+    #[test]
+    fn time_entries_cannot_start_or_end_in_the_future() {
+        let mut c = conn();
+        let later = WALL + 6 * 60 * 1000;
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                change("issue", "i", "title", json!("Write"), WALL, "mac"),
+                change("timeentry", "t", "issue_id", json!("i"), WALL, "mac"),
+                change("timeentry", "t", "started_at", json!(later), WALL, "mac"),
+                change(
+                    "timeentry",
+                    "t",
+                    "started_at",
+                    json!(WALL + 60_000),
+                    WALL + 1,
+                    "mac",
+                ),
+                change("timeentry", "t", "ended_at", json!(later), WALL + 2, "mac"),
+            ],
+        );
+        assert_eq!(
+            codes(out),
+            ["ok", "ok", "invalid_time", "ok", "invalid_time"]
+        );
     }
 
     #[test]

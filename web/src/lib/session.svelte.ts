@@ -61,6 +61,12 @@ export class Session {
       },
       deps.openStream,
     );
+    this.replica.onWriteError = () => {
+      this.problems = [
+        ...this.problems.slice(-4),
+        "Couldn't save to this device's storage. Keep slate open until your changes sync.",
+      ];
+    };
   }
 
   /** Loads the device copy, then syncs. Resolves once the copy is on screen. */
@@ -84,11 +90,15 @@ export class Session {
 
   /**
    * Online-only keeps nothing on the device; the app pulls everything on
-   * each open. Switching reloads so the right store is used.
+   * each open. Switching reloads so the right store is used. Turning it on
+   * sends what's waiting first, and returns false, changing nothing, if
+   * any change still hasn't synced: wiping then would lose it.
    */
-  async setOnlineOnly(on: boolean): Promise<void> {
-    if (on === this.onlineOnly) return;
+  async setOnlineOnly(on: boolean): Promise<boolean> {
+    if (on === this.onlineOnly) return true;
     if (on) {
+      await this.sendWaiting();
+      if (this.unsynced) return false;
       await this.replica.flush();
       this.storage.setItem(ONLINE_ONLY_KEY, '1');
       await Promise.resolve()
@@ -99,6 +109,7 @@ export class Session {
       this.storage.removeItem(ONLINE_ONLY_KEY);
     }
     this.navigate(null);
+    return true;
   }
 
   /** Changes made here that the server hasn't taken yet. */
@@ -108,12 +119,17 @@ export class Session {
 
   /** Sends what's waiting if it can, wipes this device's copy, then goes to tessera. */
   async signOut(): Promise<void> {
+    await this.sendWaiting();
+    return this.wipe(SIGN_OUT_URL);
+  }
+
+  /** Pushes what's waiting while online. */
+  private async sendWaiting(): Promise<void> {
     // A cycle already running returns at once, so try for up to two seconds.
     for (let k = 0; k < 20 && this.unsynced && this.sync.connection === 'online'; k++) {
       await this.sync.cycle();
       if (this.unsynced) await new Promise((r) => setTimeout(r, 100));
     }
-    return this.wipe(SIGN_OUT_URL);
   }
 
   /**
