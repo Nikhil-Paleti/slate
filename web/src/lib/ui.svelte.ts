@@ -6,6 +6,8 @@ import type { GroupBy, SpaceChoice, ViewName } from './view';
 const KEY = 'slate.ui';
 
 export type Layout = 'list' | 'board';
+/** Issues (a view or one project), or the page of project cards. */
+export type Page = 'issues' | 'projects';
 
 interface Saved {
   space: SpaceChoice | null;
@@ -13,6 +15,7 @@ interface Saved {
   project: string | null;
   layout: Layout;
   groupBy: GroupBy;
+  page: Page;
 }
 
 export interface Toast {
@@ -28,6 +31,7 @@ export class Ui {
   project = $state<string | null>(null);
   layout = $state<Layout>('list');
   groupBy = $state<GroupBy>('status');
+  page = $state<Page>('issues');
   /** The row the keyboard is on. */
   selected = $state<string | null>(null);
   /** The issue open in the panel. */
@@ -49,6 +53,7 @@ export class Ui {
         this.project = saved.project ?? null;
         this.layout = saved.layout ?? 'list';
         this.groupBy = saved.groupBy ?? 'status';
+        this.page = saved.page ?? 'issues';
       }
     } catch {
       // Start fresh.
@@ -62,6 +67,7 @@ export class Ui {
       project: this.project,
       layout: this.layout,
       groupBy: this.groupBy,
+      page: this.page,
     };
     this.storage?.setItem(KEY, JSON.stringify(saved));
   }
@@ -69,11 +75,19 @@ export class Ui {
   showView(view: ViewName): void {
     this.view = view;
     this.project = null;
+    this.page = 'issues';
     this.save();
   }
 
   showProject(id: string): void {
     this.project = id;
+    this.page = 'issues';
+    this.save();
+  }
+
+  showProjects(): void {
+    this.page = 'projects';
+    this.project = null;
     this.save();
   }
 

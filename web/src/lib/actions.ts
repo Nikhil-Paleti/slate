@@ -1,9 +1,9 @@
 // Edits the screens make to issues, each a few fields at once. They go
 // through the replica, so they show at once and sync in the background.
 
-import { placeAt } from './order';
+import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
-import type { Issue, IssueStatus, Priority } from './types';
+import type { Issue, IssueStatus, Priority, Project, ProjectStatus } from './types';
 import type { Column } from './view';
 
 export function setStatus(r: Replica, i: Issue, status: IssueStatus): void {
@@ -90,4 +90,16 @@ export function moveCard(r: Replica, col: Column, i: Issue, index: number): void
     else r.edit('issue', id, { position });
   }
   if (Object.keys(fields).length) r.edit('issue', i.id, fields);
+}
+
+/** A new project at the end of its space's list. */
+export function createProject(r: Replica, spaceId: string, name: string, after: Project[]): string | null {
+  const n = name.trim();
+  if (!n) return null;
+  const last = after.filter((p) => p.space_id === spaceId).at(-1)?.position ?? '';
+  return r.create('project', { space_id: spaceId, name: n, status: 'active', position: between(last, null) ?? '' });
+}
+
+export function setProjectStatus(r: Replica, p: Project, status: ProjectStatus): void {
+  if (p.status !== status) r.edit('project', p.id, { status });
 }

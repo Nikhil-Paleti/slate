@@ -5,6 +5,7 @@
   import IssueList from './components/IssueList.svelte';
   import IssuePanel from './components/IssuePanel.svelte';
   import Picker from './components/Picker.svelte';
+  import ProjectsPage from './components/ProjectsPage.svelte';
   import QuickAdd from './components/QuickAdd.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import PriorityIcon from './components/icons/PriorityIcon.svelte';
@@ -79,6 +80,13 @@
     } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
     else if (ui.open) return; // The panel handles its own keys.
+    else if (/^[1-9]$/.test(key)) {
+      const n = Number(key) - 1;
+      const space = screen.spaces[n];
+      if (space) ui.showSpace(space.id);
+      else if (n === screen.spaces.length) ui.showSpace('all');
+      else return;
+    } else if (ui.page === 'projects' && !ui.project) return; // The rest act on the issue list.
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
@@ -87,12 +95,6 @@
       ui.save();
     } else if (key === 'Enter' && ui.selected) {
       ui.open = ui.selected;
-    } else if (/^[1-9]$/.test(key)) {
-      const n = Number(key) - 1;
-      const space = screen.spaces[n];
-      if (space) ui.showSpace(space.id);
-      else if (n === screen.spaces.length) ui.showSpace('all');
-      else return;
     } else return;
     e.preventDefault();
   }
@@ -127,7 +129,11 @@
 <div class="window glass">
   <Sidebar {screen} />
   <div class="main">
-    <IssueList {screen} />
+    {#if ui.page === 'projects' && !ui.project}
+      <ProjectsPage {screen} />
+    {:else}
+      <IssueList {screen} />
+    {/if}
     {#if openIssue && !openIssue.deleted}
       <IssuePanel {screen} issue={openIssue} />
     {/if}

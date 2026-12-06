@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { addSubIssue, moveCard, moveToSpace, rename, toggleLabel } from './actions';
-import { boardColumns } from './view';
+import {
+  addSubIssue,
+  createProject,
+  moveCard,
+  moveToSpace,
+  rename,
+  setProjectStatus,
+  toggleLabel,
+} from './actions';
+import { boardColumns, visible } from './view';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 
@@ -60,5 +68,18 @@ describe('actions', () => {
     high = boardColumns(all(), 'priority')[1]!;
     expect(high.issues.map((i) => i.id)).toEqual(['a', 'i', 'b']);
     expect(r.issues.get('i')!.priority).toBe(2);
+  });
+});
+
+describe('projects', () => {
+  it('adds a project at the end of its space and sets its status', () => {
+    const r = replica();
+    const a = createProject(r, 'w', ' Launch ', [])!;
+    const b = createProject(r, 'w', 'Hiring', visible(r.projects.values(), 'w'))!;
+    expect(createProject(r, 'w', '  ', [])).toBeNull();
+    expect(visible(r.projects.values(), 'w').map((p) => p.name)).toEqual(['Launch', 'Hiring']);
+    expect(r.projects.get(a)!.status).toBe('active');
+    setProjectStatus(r, r.projects.get(b)!, 'paused');
+    expect(r.projects.get(b)!.status).toBe('paused');
   });
 });

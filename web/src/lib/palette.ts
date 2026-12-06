@@ -94,6 +94,7 @@ export function commands(screen: Screen, newIssue: (text: string) => void): Comm
     keys: String(screen.spaces.length + 1),
     run: () => ui.showSpace('all'),
   });
+  out.push({ id: 'projects', label: 'Go to Projects', run: () => ui.showProjects() });
   for (const p of screen.projects) out.push({ id: `project-${p.id}`, label: `Open project ${p.name}`, run: () => ui.showProject(p.id) });
   const set = (f: () => void) => () => {
     f();
