@@ -6,8 +6,8 @@ import type { GroupBy, SpaceChoice, ViewName } from './view';
 const KEY = 'slate.ui';
 
 export type Layout = 'list' | 'board';
-/** Issues (a view or one project), or the page of project cards. */
-export type Page = 'issues' | 'projects';
+/** Issues (a view or one project), the page of project cards, or habits. */
+export type Page = 'issues' | 'projects' | 'habits';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
 export type Tab = 'today' | 'issues' | 'projects';
 
@@ -103,6 +103,12 @@ export class Ui {
     this.toast = undo ? { text, undo } : { text };
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => (this.toast = null), 6000);
+  }
+
+  showHabits(): void {
+    this.page = 'habits';
+    this.project = null;
+    this.save();
   }
 
   showSpace(space: SpaceChoice): void {

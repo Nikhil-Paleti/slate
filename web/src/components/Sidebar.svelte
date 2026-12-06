@@ -7,6 +7,10 @@
   const ui = $derived(screen.ui);
   const sync = $derived(screen.session.sync);
   const VIEWS: ViewName[] = ['all', 'in_progress', 'due_soon', 'agents'];
+  /** Habits still to do today. */
+  const habitsLeft = $derived(
+    [...screen.habitStats.values()].filter((s) => s.today.due && !s.today.done && !s.today.skipped).length,
+  );
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
   const syncText = $derived(
@@ -69,6 +73,15 @@
         {VIEW_NAMES[view]}<span class="n">{screen.counts[view] || ''}</span>
       </button>
     {/each}
+  </nav>
+
+  <nav aria-label="Habits">
+    <button type="button" class="nv" class:on={ui.page === 'habits'} onclick={() => ui.showHabits()}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="12" cy="12" r="8" /><path d="M8.5 12.2l2.4 2.4 4.6-4.8" />
+      </svg>
+      Habits<span class="n">{habitsLeft || ''}</span>
+    </button>
   </nav>
 
   <nav aria-label="Projects">

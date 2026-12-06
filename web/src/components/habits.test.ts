@@ -1,0 +1,99 @@
+// @vitest-environment happy-dom
+import { flushSync, mount, unmount } from 'svelte';
+import { describe, expect, it } from 'vitest';
+import { Api } from '../lib/api';
+import { addDays, habitDay } from '../lib/habits';
+import { MemoryStore } from '../lib/persist';
+import { Screen } from '../lib/screen.svelte';
+import { Session } from '../lib/session.svelte';
+import { fakeServer, hlc } from '../lib/test/fake-server';
+import type { Entity } from '../lib/types';
+import { Ui } from '../lib/ui.svelte';
+import HabitsPage from './HabitsPage.svelte';
+
+async function setup() {
+  const server = fakeServer();
+  let t = 1000;
+  const put = (entity: Entity, id: string, fields: Record<string, unknown>) => {
+    for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
+  };
+  const today = habitDay();
+  put('space', 'p', { name: 'Personal', key: 'PER', position: 'a' });
+  put('habit', 'read', { space_id: 'p', name: 'Read', schedule: { every: 'day' }, target: 1, starts: addDays(today, -3), position: 'a' });
+  put('habit', 'water', { space_id: 'p', name: 'Water', schedule: { every: 'day' }, target: 8, starts: today, position: 'b' });
+  put('habit', 'old', { space_id: 'p', name: 'Old one', archived: true, position: 'c' });
+  for (const n of [1, 2, 3]) {
+    const d = addDays(today, -n);
+    put('checkin', `read_${d.replaceAll('-', '')}`, { habit_id: 'read', date: d, count: 1 });
+  }
+  localStorage.clear();
+  const session = new Session({
+    storage: localStorage,
+    store: new MemoryStore(),
+    api: new Api('', server.fetch),
+    openStream: null,
+    navigate: () => {},
+  });
+  await session.open();
+  const ui = new Ui(localStorage);
+  ui.showHabits();
+  const screen = new Screen(session, ui);
+  const target = document.createElement('div');
+  document.body.append(target);
+  const comp = mount(HabitsPage, { target, props: { screen } });
+  flushSync();
+  const row = (name: string) => [...target.querySelectorAll('li')].find((li) => li.textContent?.includes(name))!;
+  return { session, target, comp, row, today };
+}
+
+describe('habits page', () => {
+  it('shows live habits with streaks and ticks today', async () => {
+    const { target, session, comp, row, today } = await setup();
+    expect([...target.querySelectorAll('li .name')].map((n) => n.textContent)).toEqual(['Read', 'Water']);
+    expect(row('Read').querySelector('.streak')!.textContent).toBe('3 days');
+    expect(row('Read').querySelectorAll('.day.done')).toHaveLength(3);
+
+    row('Read').querySelector<HTMLButtonElement>('.ring')!.click();
+    flushSync();
+    expect(row('Read').querySelector('.streak')!.textContent).toBe('4 days');
+    expect(session.replica.checkins.get(`read_${today.replaceAll('-', '')}`)!.count).toBe(1);
+
+    const water = row('Water').querySelector<HTMLButtonElement>('.ring')!;
+    water.click();
+    water.click();
+    flushSync();
+    expect(water.textContent).toContain('2');
+    expect(row('Water').querySelector('.day.some')).not.toBeNull();
+    unmount(comp);
+  });
+
+  it('skips a day with Alt-click and adds a habit on set days', async () => {
+    const { target, session, comp, row, today } = await setup();
+    const days = row('Water').querySelectorAll<HTMLButtonElement>('.day');
+    days[6]!.dispatchEvent(new MouseEvent('click', { altKey: true, bubbles: true }));
+    flushSync();
+    expect(session.replica.checkins.get(`water_${today.replaceAll('-', '')}`)!.skipped).toBe(true);
+
+    [...target.querySelectorAll('button')].find((b) => b.textContent === 'New habit')!.click();
+    flushSync();
+    const input = target.querySelector<HTMLInputElement>('input[aria-label="Habit name"]')!;
+    input.value = 'Run';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const often = target.querySelector<HTMLSelectElement>('select[aria-label="How often"]')!;
+    often.value = 'days';
+    often.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    // Mon to Fri start picked; drop Tuesday and Thursday.
+    const dayButton = (d: string) =>
+      [...target.querySelectorAll<HTMLButtonElement>('.days button')].find((b) => b.textContent?.trim() === d)!;
+    dayButton('Tue').click();
+    dayButton('Thu').click();
+    target.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    flushSync();
+    const run = [...session.replica.habits.values()].find((h) => h.name === 'Run')!;
+    expect(run).toMatchObject({ space_id: 'p', schedule: { days: [1, 3, 5] }, target: 1, starts: today });
+    expect(run.position > 'b').toBe(true);
+    expect([...target.querySelectorAll('li .name')].map((n) => n.textContent)).toEqual(['Read', 'Water', 'Run']);
+    unmount(comp);
+  });
+});
