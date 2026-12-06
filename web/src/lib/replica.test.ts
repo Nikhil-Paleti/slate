@@ -18,6 +18,17 @@ describe('Replica', () => {
     expect(r.outbox[0]!.hlc.endsWith('-web-test0001')).toBe(true);
   });
 
+  it('takes habits and check-ins, and skips kinds it does not know', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
+      ({ entity, id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as unknown as LoggedChange;
+    r.applyRemote(pulled('habit', 'h1', 'schedule', { days: [1, 3] }, 1000), true);
+    r.applyRemote(pulled('checkin', 'h1_20261207', 'count', 2, 1001), true);
+    expect(r.habits.get('h1')).toMatchObject({ schedule: { days: [1, 3] }, target: 1, archived: false });
+    expect(r.checkins.get('h1_20261207')).toMatchObject({ count: 2, skipped: false });
+    expect(r.applyRemote(pulled('reminder', 'x', 'name', 'later', 1002), true)).toBe(false);
+  });
+
   it('keeps the newest change per field, whichever arrives first', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     expect(r.applyRemote(remote('title', 'new', 2000), true)).toBe(true);

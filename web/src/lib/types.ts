@@ -1,8 +1,8 @@
 // What slate stores, as the server's sync log describes it. Field names
 // match the server's columns so a pulled change maps straight onto a row.
 
-export type Entity = 'space' | 'label' | 'project' | 'issue';
-export const ENTITIES: readonly Entity[] = ['space', 'label', 'project', 'issue'];
+export type Entity = 'space' | 'label' | 'project' | 'issue' | 'habit' | 'checkin';
+export const ENTITIES: readonly Entity[] = ['space', 'label', 'project', 'issue', 'habit', 'checkin'];
 
 export const ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
@@ -58,11 +58,38 @@ export interface Issue extends Base {
   completed: number | null;
 }
 
+/** Every day, set weekdays (Monday = 1 ... Sunday = 7), or any N days a week. */
+export type Schedule = { every: 'day' } | { days: number[] } | { per_week: number };
+
+export interface Habit extends Base {
+  space_id: string | null;
+  name: string;
+  notes: string;
+  schedule: Schedule;
+  /** Times a day that count as done: 1, or 8 for glasses of water. */
+  target: number;
+  /** YYYY-MM-DD the streak counts from; null for the first check-in. */
+  starts: string | null;
+  archived: boolean;
+  position: string;
+}
+
+/** One habit on one day. Its id is `<habit id>_<yyyymmdd>`. */
+export interface Checkin extends Base {
+  habit_id: string | null;
+  date: string | null;
+  count: number;
+  /** A day off: it doesn't break the streak. */
+  skipped: boolean;
+}
+
 export interface Rows {
   space: Space;
   label: Label;
   project: Project;
   issue: Issue;
+  habit: Habit;
+  checkin: Checkin;
 }
 
 export type Row = Rows[Entity];
@@ -106,6 +133,18 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       number: null,
       completed: null,
     },
+    habit: {
+      ...base,
+      space_id: null,
+      name: '',
+      notes: '',
+      schedule: { every: 'day' },
+      target: 1,
+      starts: null,
+      archived: false,
+      position: '',
+    },
+    checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
   };
   return rows[entity] as Rows[E];
 }
