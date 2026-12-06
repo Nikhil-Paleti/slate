@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseQuickAdd } from './quickadd';
+import { MemoryStore } from './persist';
+import { createIssue, parseQuickAdd, segments } from './quickadd';
+import { Replica } from './replica.svelte';
 import { blank, type Label, type Project } from './types';
 
 const SUN = new Date(2026, 11, 6); // Sunday, Dec 6, 2026
@@ -55,10 +57,7 @@ describe('parseQuickAdd', () => {
 });
 
 describe('createIssue', () => {
-  it('makes new labels in the space, then the issue', async () => {
-    const { MemoryStore } = await import('./persist');
-    const { Replica } = await import('./replica.svelte');
-    const { createIssue, segments } = await import('./quickadd');
+  it('makes new labels in the space, then the issue', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const p = parse('Book dentist !h #errand #health tomorrow @home');
     const id = createIssue(r, p, { spaceId: 'p', status: 'todo', notes: ' Call first ', priority: null })!;
