@@ -17,9 +17,23 @@ cargo run
 | --- | --- | --- |
 | `SLATE_ADDR` | `--addr` | `127.0.0.1:7878` |
 | `SLATE_DB` | `--db` | `slate.db` |
-| `SLATE_TOKEN` | `--token` | none: API open to anyone who can connect |
+| `SLATE_DEV` | `--dev <user>` | unset |
 
-`GET /healthz` answers without a token.
+For local work, `cargo run -- --dev me` skips login and treats every request
+as `me`.
+
+## Login
+
+slate has no login of its own. On the server, Caddy asks
+[tessera](https://github.com/Nikhil-Paleti/tessera) about every request
+(`forward_auth`), drops any `X-Tessera-*` headers the client sent, and passes
+on tessera's: `X-Tessera-User`, `X-Tessera-Via` (`session`, `token` or
+`oauth`), `X-Tessera-Token` and `X-Tessera-Scope` (`read` or `read-write`).
+slate refuses API requests without a user, and writes from `read` tokens.
+
+Those headers only mean something if nothing can reach slate except Caddy,
+so outside `--dev` slate refuses to listen on anything but loopback.
+`GET /healthz` needs no login.
 
 ## The Jetson
 
