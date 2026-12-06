@@ -3,11 +3,12 @@
 mod api;
 mod auth;
 mod config;
-#[allow(dead_code)] // used by the next commands
 mod dates;
+mod issues;
 mod out;
 mod resolve;
 mod spaces;
+mod view;
 
 use clap::{Parser, Subcommand};
 
@@ -28,6 +29,8 @@ struct Cli {
     command: Command,
 }
 
+// Parsed once, so the size of the biggest variant doesn't matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Save a tessera token for slate.
@@ -36,6 +39,9 @@ enum Command {
     Logout,
     /// Show who the saved token signs you in as.
     Whoami,
+    /// List issues: open ones in the default space, by priority.
+    #[command(visible_alias = "list")]
+    Ls(issues::LsArgs),
     /// List spaces (* marks the default).
     Spaces,
     /// Set the space commands use when --space is left off.
@@ -72,6 +78,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Login(args) => auth::login(&mut ctx, args),
         Command::Logout => auth::logout(&ctx),
         Command::Whoami => auth::whoami(&ctx),
+        Command::Ls(a) => issues::ls(&ctx, a),
         Command::Spaces => spaces::list(&ctx),
         Command::Use { space } => spaces::use_space(&ctx, &space),
     }
