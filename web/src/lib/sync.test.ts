@@ -22,6 +22,27 @@ function setup() {
 }
 
 describe('Sync', () => {
+  it('splits a push that would be too big into smaller ones', async () => {
+    const { server, replica, sync } = setup();
+    const long = 'x'.repeat(300_000);
+    for (let i = 0; i < 5; i++) replica.edit('issue', `i${i}`, { description: long });
+    await sync.cycle();
+    expect(replica.outbox).toHaveLength(0);
+    expect(server.pushes).toEqual([3, 2]);
+  });
+
+  it('sends less at a time when something on the way says too big', async () => {
+    const { server, replica, sync, problems } = setup();
+    server.maxBody = 700_000;
+    const long = 'x'.repeat(200_000);
+    for (let i = 0; i < 4; i++) replica.edit('issue', `i${i}`, { description: long });
+    await sync.cycle();
+    expect(replica.outbox).toHaveLength(0);
+    expect(server.pushes).toEqual([2, 2]);
+    expect(problems).toEqual([]);
+    expect(sync.connection).toBe('online');
+  });
+
   it('pushes local edits, then pulls everything else', async () => {
     const { server, replica, sync } = setup();
     server.add({ entity: 'space', id: 'w', field: 'name', value: 'Work', hlc: hlc(1000) });

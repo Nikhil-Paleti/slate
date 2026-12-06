@@ -5,10 +5,15 @@
 
 import { Api, HttpError, SignedOut } from './api';
 import type { Replica } from './replica.svelte';
-import type { LoggedChange } from './types';
+import type { Change, LoggedChange } from './types';
 
 /** Most changes in one push; the server takes up to 1000. */
 const PUSH_BATCH = 500;
+/**
+ * Most bytes in one push. The server refuses bodies over 2 MB, and one
+ * long description can be 400 KB, so a count alone isn't enough.
+ */
+const PUSH_BYTES = 1_000_000;
 const MAX_BACKOFF_MS = 60_000;
 
 export type Connection = 'connecting' | 'online' | 'offline' | 'signed-out';
@@ -123,10 +128,21 @@ export class Sync {
   /** Pushes the outbox. Returns whether the server refused anything. */
   private async push(): Promise<boolean> {
     let refused = false;
+    let maxBytes = PUSH_BYTES;
     while (this.replica.outbox.length) {
-      const batch = this.replica.outbox.slice(0, PUSH_BATCH);
-      const changes = batch.map(({ entity, id, field, value, hlc }) => ({ entity, id, field, value, hlc }));
-      const { results } = await this.api.push(this.replica.clientId, changes);
+      const changes = takeBatch(this.replica.outbox, maxBytes);
+      const batch = this.replica.outbox.slice(0, changes.length);
+      let results;
+      try {
+        ({ results } = await this.api.push(this.replica.clientId, changes));
+      } catch (e) {
+        // Too big for something on the way: send less at a time.
+        if (e instanceof HttpError && e.status === 413 && changes.length > 1) {
+          maxBytes = Math.floor(maxBytes / 2);
+          continue;
+        }
+        throw e;
+      }
       const messages = new Set<string>();
       results.forEach((r) => {
         if (r.result === 'rejected') {
@@ -209,3 +225,20 @@ const browserStream: StreamOpener = (onCursor, onClosed) => {
   };
   return () => es.close();
 };
+
+const encoder = new TextEncoder();
+
+/** The next changes to push: at most PUSH_BATCH and about maxBytes, never none. */
+function takeBatch(outbox: readonly Change[], maxBytes: number): Change[] {
+  const out: Change[] = [];
+  let bytes = 0;
+  for (const { entity, id, field, value, hlc } of outbox) {
+    if (out.length === PUSH_BATCH) break;
+    const change = { entity, id, field, value, hlc };
+    const size = encoder.encode(JSON.stringify(change)).length + 1;
+    if (out.length && bytes + size > maxBytes) break;
+    out.push(change);
+    bytes += size;
+  }
+  return out;
+}
