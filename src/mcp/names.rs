@@ -315,6 +315,9 @@ impl Names {
         if i["sub_issues"]["total"].as_i64().unwrap_or(0) > 0 {
             o.insert("sub_issues".into(), i["sub_issues"].clone());
         }
+        if i["checklist"]["total"].as_i64().unwrap_or(0) > 0 {
+            o.insert("checklist".into(), i["checklist"].clone());
+        }
         if full {
             o.insert("description".into(), i["description"].clone());
             o.insert("uid".into(), i["id"].clone());

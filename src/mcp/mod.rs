@@ -8,6 +8,7 @@
 //! go through the change engine with the agent as author, so the web app shows
 //! who changed what.
 
+mod checklist;
 mod habits;
 mod names;
 mod projects;
@@ -95,7 +96,8 @@ const INSTRUCTIONS: &str = "slate is Nikhil's task tracker. Issues live in space
 (usually Work, key WRK, and Personal, key PER) and have short ids like WRK-12; use \
 those ids when you talk about an issue. Start with list_spaces to learn the spaces, \
 projects and labels, then search with list_issues before creating, so you don't add \
-duplicates. Everything you change is marked as yours in Nikhil's app, and he can undo \
+duplicates. Any issue can hold a checklist (like a shopping list): add to it with \
+add_checklist_items and tick items with update_checklist_item. Everything you change is marked as yours in Nikhil's app, and he can undo \
 it. Don't delete or cancel work unless he asked you to. He also keeps habits (list_habits, \
 check_in): tick one only when he says he did it.";
 

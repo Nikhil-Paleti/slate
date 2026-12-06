@@ -6,7 +6,7 @@
 
 use serde_json::{Value, json};
 
-use super::{INVALID_PARAMS, habits, projects, read, write};
+use super::{INVALID_PARAMS, checklist, habits, projects, read, write};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiError;
@@ -48,7 +48,7 @@ pub const TOOLS: &[Tool] = &[
         name: "get_issue",
         title: "Show an issue",
         description: "Shows one issue in full by its short id (e.g. WRK-12): description (markdown), \
-        labels, project, due date, parent and sub-issues.",
+        labels, project, due date, parent, sub-issues and checklist (numbered from 1).",
         schema: read::get_issue_schema,
         writes: false,
     },
@@ -70,6 +70,22 @@ pub const TOOLS: &[Tool] = &[
         or space. Send only what changes; null clears due, project or parent. Mark work \
         finished with status done, dropped with canceled. Returns the issue as it now is.",
         schema: write::update_issue_schema,
+        writes: true,
+    },
+    Tool {
+        name: "add_checklist_items",
+        title: "Add to a checklist",
+        description: "Adds items to the end of an issue's checklist (any issue can hold one, \
+        like a shopping list or packing list). Returns the checklist, numbered from 1.",
+        schema: checklist::add_checklist_items_schema,
+        writes: true,
+    },
+    Tool {
+        name: "update_checklist_item",
+        title: "Tick a checklist item",
+        description: "Ticks or unticks, renames or removes one item on an issue's checklist, \
+        named by its number (1 is the first) or its text. Returns the checklist.",
+        schema: checklist::update_checklist_item_schema,
         writes: true,
     },
     Tool {
@@ -229,6 +245,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "get_issue" => read::get_issue(ctx, args).await,
         "create_issue" => write::create_issue(ctx, args).await,
         "update_issue" => write::update_issue(ctx, args).await,
+        "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
+        "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
         "create_project" => projects::create_project(ctx, args).await,
         "update_project" => projects::update_project(ctx, args).await,
         "create_label" => projects::create_label(ctx, args).await,
