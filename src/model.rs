@@ -1,0 +1,339 @@
+//! What can be synced: the entities, their fields, and the rules for each
+//! field's value. Every write, from sync or from the REST API, passes
+//! through [`check`] before it touches the database.
+
+use rusqlite::types::Value as Sql;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Entity {
+    Space,
+    Label,
+    Project,
+    Issue,
+}
+
+impl Entity {
+    pub fn table(self) -> &'static str {
+        match self {
+            Entity::Space => "spaces",
+            Entity::Label => "labels",
+            Entity::Project => "projects",
+            Entity::Issue => "issues",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Entity::Space => "space",
+            Entity::Label => "label",
+            Entity::Project => "project",
+            Entity::Issue => "issue",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "space" => Entity::Space,
+            "label" => Entity::Label,
+            "project" => Entity::Project,
+            "issue" => Entity::Issue,
+            _ => return None,
+        })
+    }
+}
+
+/// Why a change was turned away. The code is stable API for clients.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Reject {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl Reject {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for Reject {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+pub const PROJECT_STATUSES: &[&str] = &["planned", "active", "paused", "done", "canceled"];
+pub const ISSUE_STATUSES: &[&str] = &["backlog", "todo", "in_progress", "done", "canceled"];
+
+/// Who may write a field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Writer {
+    Client,
+    Server,
+}
+
+/// The kind of value a field holds.
+#[derive(Debug, Clone, Copy)]
+enum Kind {
+    Text(usize),
+    Key,
+    Color,
+    Id,
+    OptId,
+    Bool,
+    Enum(&'static [&'static str]),
+    Priority,
+    Labels,
+    OptDate,
+    ServerInt,
+}
+
+fn kind(entity: Entity, field: &str) -> Option<Kind> {
+    use Kind::*;
+    const NAME: usize = 200;
+    const POSITION: usize = 64;
+    const MARKDOWN: usize = 100_000;
+    Some(match (entity, field) {
+        (_, "deleted") => Bool,
+        (Entity::Space, "name") => Text(NAME),
+        (Entity::Space, "key") => Key,
+        (Entity::Space, "position") => Text(POSITION),
+        (Entity::Label, "space_id") => OptId,
+        (Entity::Label, "name") => Text(NAME),
+        (Entity::Label, "color") => Color,
+        (Entity::Project, "space_id") => Id,
+        (Entity::Project, "name") => Text(NAME),
+        (Entity::Project, "description") => Text(MARKDOWN),
+        (Entity::Project, "status") => Enum(PROJECT_STATUSES),
+        (Entity::Project, "position") => Text(POSITION),
+        (Entity::Issue, "space_id") => Id,
+        (Entity::Issue, "project_id") => OptId,
+        (Entity::Issue, "parent_id") => OptId,
+        (Entity::Issue, "title") => Text(500),
+        (Entity::Issue, "description") => Text(MARKDOWN),
+        (Entity::Issue, "status") => Enum(ISSUE_STATUSES),
+        (Entity::Issue, "priority") => Priority,
+        (Entity::Issue, "labels") => Labels,
+        (Entity::Issue, "due") => OptDate,
+        (Entity::Issue, "position") => Text(POSITION),
+        (Entity::Issue, "number") => ServerInt,
+        _ => return None,
+    })
+}
+
+/// Checks one field's value and returns what to store in its column.
+pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<Sql, Reject> {
+    let Some(kind) = kind(entity, field) else {
+        return Err(Reject::new(
+            "unknown_field",
+            format!("{} has no field {field:?}", entity.as_str()),
+        ));
+    };
+    let bad = |what: &str| Reject::new("invalid_value", format!("{field} must be {what}"));
+    match kind {
+        Kind::ServerInt if who == Writer::Client => Err(Reject::new(
+            "read_only",
+            format!("{field} is set by the server"),
+        )),
+        Kind::ServerInt => value
+            .as_i64()
+            .map(Sql::Integer)
+            .ok_or_else(|| bad("an integer")),
+        Kind::Text(max) => match value.as_str() {
+            Some(s) if s.chars().count() <= max => Ok(Sql::Text(s.to_owned())),
+            _ => Err(bad(&format!("a string of at most {max} characters"))),
+        },
+        Kind::Key => match value.as_str() {
+            Some(s) if valid_key(s) => Ok(Sql::Text(s.to_owned())),
+            _ => Err(bad("1-5 capital letters or digits, starting with a letter")),
+        },
+        Kind::Color => match value.as_str() {
+            Some(s) if valid_color(s) => Ok(Sql::Text(s.to_owned())),
+            _ => Err(bad("a #rrggbb color")),
+        },
+        Kind::Id => match value.as_str() {
+            Some(s) if valid_id(s) => Ok(Sql::Text(s.to_owned())),
+            _ => Err(bad("an id")),
+        },
+        Kind::OptId => match value {
+            Value::Null => Ok(Sql::Null),
+            Value::String(s) if valid_id(s) => Ok(Sql::Text(s.clone())),
+            _ => Err(bad("an id or null")),
+        },
+        Kind::Bool => value
+            .as_bool()
+            .map(|b| Sql::Integer(b.into()))
+            .ok_or_else(|| bad("true or false")),
+        Kind::Enum(allowed) => match value.as_str() {
+            Some(s) if allowed.contains(&s) => Ok(Sql::Text(s.to_owned())),
+            _ => Err(bad(&format!("one of {}", allowed.join(", ")))),
+        },
+        Kind::Priority => match value.as_i64() {
+            Some(p @ 0..=4) => Ok(Sql::Integer(p)),
+            _ => Err(bad("0 (none), 1 (urgent), 2 (high), 3 (medium) or 4 (low)")),
+        },
+        Kind::Labels => {
+            let ids: Vec<&str> = value
+                .as_array()
+                .and_then(|a| a.iter().map(Value::as_str).collect())
+                .ok_or_else(|| bad("an array of label ids"))?;
+            let mut seen = std::collections::HashSet::new();
+            if ids.len() > 50 || !ids.iter().all(|id| valid_id(id) && seen.insert(*id)) {
+                return Err(bad("at most 50 distinct label ids"));
+            }
+            Ok(Sql::Text(value.to_string()))
+        }
+        Kind::OptDate => match value {
+            Value::Null => Ok(Sql::Null),
+            Value::String(s) if valid_date(s) => Ok(Sql::Text(s.clone())),
+            _ => Err(bad("a YYYY-MM-DD date or null")),
+        },
+    }
+}
+
+/// Ids are made by clients: 1-64 ASCII letters, digits, `_` or `-`.
+pub fn valid_id(s: &str) -> bool {
+    crate::hlc::valid_node(s)
+}
+
+fn valid_key(s: &str) -> bool {
+    let b = s.as_bytes();
+    (1..=5).contains(&b.len())
+        && b[0].is_ascii_uppercase()
+        && b.iter()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+}
+
+fn valid_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// A real calendar date in YYYY-MM-DD form.
+pub fn valid_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let num = |r: std::ops::Range<usize>| -> Option<u32> {
+        let p = &s[r];
+        p.bytes()
+            .all(|c| c.is_ascii_digit())
+            .then(|| p.parse().ok())?
+    };
+    let (Some(y), Some(m), Some(d)) = (num(0..4), num(5..7), num(8..10)) else {
+        return false;
+    };
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn ok(e: Entity, f: &str, v: Value) -> Sql {
+        check(e, f, &v, Writer::Client).unwrap()
+    }
+
+    fn code(e: Entity, f: &str, v: Value) -> &'static str {
+        check(e, f, &v, Writer::Client).unwrap_err().code
+    }
+
+    #[test]
+    fn accepts_good_values() {
+        assert_eq!(
+            ok(Entity::Issue, "title", json!("Ship it")),
+            Sql::Text("Ship it".into())
+        );
+        assert_eq!(ok(Entity::Issue, "priority", json!(2)), Sql::Integer(2));
+        assert_eq!(ok(Entity::Issue, "deleted", json!(true)), Sql::Integer(1));
+        assert_eq!(ok(Entity::Issue, "parent_id", json!(null)), Sql::Null);
+        assert_eq!(
+            ok(Entity::Issue, "due", json!("2028-02-29")),
+            Sql::Text("2028-02-29".into())
+        );
+        assert_eq!(
+            ok(Entity::Issue, "labels", json!(["a", "b"])),
+            Sql::Text(r#"["a","b"]"#.into())
+        );
+        assert_eq!(
+            ok(Entity::Space, "key", json!("WRK")),
+            Sql::Text("WRK".into())
+        );
+        assert_eq!(
+            ok(Entity::Label, "color", json!("#ff8800")),
+            Sql::Text("#ff8800".into())
+        );
+    }
+
+    #[test]
+    fn rejects_bad_values() {
+        assert_eq!(code(Entity::Issue, "nope", json!(1)), "unknown_field");
+        assert_eq!(
+            code(Entity::Space, "status", json!("todo")),
+            "unknown_field"
+        );
+        assert_eq!(
+            code(Entity::Issue, "status", json!("doing")),
+            "invalid_value"
+        );
+        assert_eq!(code(Entity::Issue, "priority", json!(5)), "invalid_value");
+        assert_eq!(
+            code(Entity::Issue, "due", json!("2027-02-29")),
+            "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::Issue, "labels", json!(["a", "a"])),
+            "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::Issue, "space_id", json!(null)),
+            "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::Issue, "title", json!("x".repeat(501))),
+            "invalid_value"
+        );
+        assert_eq!(code(Entity::Space, "key", json!("wrk")), "invalid_value");
+        assert_eq!(code(Entity::Label, "color", json!("red")), "invalid_value");
+    }
+
+    #[test]
+    fn number_is_server_only() {
+        assert_eq!(code(Entity::Issue, "number", json!(1)), "read_only");
+        assert_eq!(
+            check(Entity::Issue, "number", &json!(7), Writer::Server).unwrap(),
+            Sql::Integer(7)
+        );
+    }
+
+    #[test]
+    fn dates() {
+        for good in ["2026-12-06", "2000-02-29", "1999-12-31"] {
+            assert!(valid_date(good), "{good}");
+        }
+        for bad in [
+            "2026-13-01",
+            "2026-00-10",
+            "1900-02-29",
+            "2026-1-01",
+            "2026-12-6x",
+            "+026-12-06",
+        ] {
+            assert!(!valid_date(bad), "{bad}");
+        }
+    }
+}

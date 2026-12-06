@@ -2,6 +2,7 @@
 
 pub mod db;
 pub mod hlc;
+pub mod model;
 
 use axum::{Json, Router, extract::State, routing::get};
 use serde_json::{Value, json};
