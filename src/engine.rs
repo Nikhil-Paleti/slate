@@ -209,6 +209,9 @@ pub fn apply(
     if current.is_some_and(|c| c >= stamp_text) {
         return Ok(Outcome::Stale);
     }
+    if let Err(r) = check_references(tx, entity, id, field, value)? {
+        return Ok(Outcome::Rejected(r));
+    }
 
     // Replace rather than update, so the field gets a fresh seq.
     tx.execute(
@@ -251,6 +254,82 @@ pub fn apply(
         )?;
     }
     Ok(Outcome::Accepted)
+}
+
+/// Checks that ids a field points at exist, and that sub-issues stay one
+/// level deep. Deleted rows still count as existing, so a device that
+/// hasn't seen a delete yet isn't turned away.
+fn check_references(
+    tx: &Transaction<'_>,
+    entity: Entity,
+    id: &str,
+    field: &str,
+    value: &Value,
+) -> anyhow::Result<Result<(), Reject>> {
+    let exists = |table: &str, ref_id: &str| -> rusqlite::Result<bool> {
+        tx.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?1)"),
+            [ref_id],
+            |r| r.get(0),
+        )
+    };
+    let missing = |what: &str, ref_id: &str| {
+        Err(Reject::new(
+            "missing_reference",
+            format!("no {what} with id {ref_id:?}; push it first"),
+        ))
+    };
+
+    let target = match field {
+        "space_id" => Some(("spaces", "space")),
+        "project_id" => Some(("projects", "project")),
+        "parent_id" => Some(("issues", "issue")),
+        _ => None,
+    };
+    if let (Some((table, what)), Some(ref_id)) = (target, value.as_str()) {
+        if !exists(table, ref_id)? {
+            return Ok(missing(what, ref_id));
+        }
+    }
+
+    if entity == Entity::Issue && field == "labels" {
+        for label in value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            if !exists("labels", label)? {
+                return Ok(missing("label", label));
+            }
+        }
+    }
+
+    if entity == Entity::Issue && field == "parent_id" {
+        if let Some(parent) = value.as_str() {
+            let depth = |msg: &str| Ok(Err(Reject::new("sub_issue_depth", msg)));
+            if parent == id {
+                return depth("an issue can't be its own parent");
+            }
+            let grandparent: Option<String> = tx.query_row(
+                "SELECT parent_id FROM issues WHERE id = ?1",
+                [parent],
+                |r| r.get(0),
+            )?;
+            if grandparent.is_some() {
+                return depth("the parent is itself a sub-issue; sub-issues go one level deep");
+            }
+            let has_children: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM issues WHERE parent_id = ?1 AND deleted = 0)",
+                [id],
+                |r| r.get(0),
+            )?;
+            if has_children {
+                return depth("this issue has sub-issues, so it can't become one");
+            }
+        }
+    }
+    Ok(Ok(()))
 }
 
 #[cfg(test)]
@@ -421,6 +500,77 @@ mod tests {
             .query_row("SELECT count(*) FROM issues", [], |r| r.get(0))
             .unwrap();
         assert_eq!(rows, 0);
+    }
+
+    fn codes(out: Vec<Outcome>) -> Vec<&'static str> {
+        out.into_iter()
+            .map(|o| match o {
+                Outcome::Rejected(r) => r.code,
+                Outcome::Accepted => "ok",
+                Outcome::Stale => "stale",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn references_must_exist() {
+        let mut c = conn();
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                change("issue", "i1", "space_id", json!("s1"), WALL, "mac"),
+                change("space", "s1", "name", json!("Work"), WALL, "mac"),
+                change("issue", "i1", "space_id", json!("s1"), WALL + 1, "mac"),
+                change("issue", "i1", "project_id", json!("p1"), WALL, "mac"),
+                change("issue", "i1", "labels", json!(["l1"]), WALL, "mac"),
+                change("label", "l1", "name", json!("bug"), WALL, "mac"),
+                change("issue", "i1", "labels", json!(["l1"]), WALL + 1, "mac"),
+                change("issue", "i1", "project_id", json!(null), WALL, "mac"),
+            ],
+        );
+        assert_eq!(
+            codes(out),
+            [
+                "missing_reference",
+                "ok",
+                "ok",
+                "missing_reference",
+                "missing_reference",
+                "ok",
+                "ok",
+                "ok"
+            ]
+        );
+    }
+
+    #[test]
+    fn sub_issues_go_one_level_deep() {
+        let mut c = conn();
+        let t = |id: &str| change("issue", id, "title", json!(id), WALL, "mac");
+        push(&mut c, "mac", &[t("a"), t("b"), t("c"), t("d")]);
+        let parent = |id: &str, p: &str, ms| change("issue", id, "parent_id", json!(p), ms, "mac");
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                parent("b", "a", WALL + 1), // b under a
+                parent("c", "b", WALL + 1), // c under b: too deep
+                parent("a", "d", WALL + 1), // a has children: can't move under d
+                parent("d", "d", WALL + 1), // own parent
+                parent("c", "a", WALL + 2), // c under a: fine
+            ],
+        );
+        assert_eq!(
+            codes(out),
+            [
+                "ok",
+                "sub_issue_depth",
+                "sub_issue_depth",
+                "sub_issue_depth",
+                "ok"
+            ]
+        );
     }
 
     #[tokio::test]
