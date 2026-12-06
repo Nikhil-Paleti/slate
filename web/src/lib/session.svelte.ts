@@ -164,14 +164,24 @@ function onlineOnly(storage: Pick<Storage, 'getItem'>): boolean {
   return storage.getItem(ONLINE_ONLY_KEY) === '1';
 }
 
-/** This browser's name in the change log: `web-` and eight random letters. */
+/**
+ * This tab's name in the change log: the browser's lasting `web-` and eight
+ * letters, then four for this tab. Tabs share the device copy, so each needs
+ * its own clock: two tabs stamping the same clock text would have one
+ * edit thrown away as stale.
+ */
 function clientId(storage: Pick<Storage, 'getItem' | 'setItem'>): string {
-  const saved = storage.getItem(CLIENT_KEY);
-  if (saved && /^web-[a-z0-9]{8}$/.test(saved)) return saved;
+  let device = storage.getItem(CLIENT_KEY);
+  if (!device || !/^web-[a-z0-9]{8}$/.test(device)) {
+    device = 'web-' + randomLetters(8);
+    storage.setItem(CLIENT_KEY, device);
+  }
+  return `${device}-${randomLetters(4)}`;
+}
+
+function randomLetters(n: number): string {
   const letters = 'abcdefghijklmnopqrstuvwxyz0123456789';
-  const id = 'web-' + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => letters[b % 36]).join('');
-  storage.setItem(CLIENT_KEY, id);
-  return id;
+  return [...crypto.getRandomValues(new Uint8Array(n))].map((b) => letters[b % 36]).join('');
 }
 
 function browserNavigate(url: string | null): void {

@@ -32,10 +32,38 @@ function setup() {
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
 describe('Session', () => {
-  it('gives this browser a lasting client id', () => {
+  it('names each tab under a lasting name for the browser', () => {
     const { storage, session } = setup();
-    expect(session.replica.clientId).toMatch(/^web-[a-z0-9]{8}$/);
-    expect(storage.m.get('slate.client')).toBe(session.replica.clientId);
+    const other = new Session({ storage, store: new MemoryStore(), navigate: () => {} });
+    const device = storage.m.get('slate.client')!;
+    expect(device).toMatch(/^web-[a-z0-9]{8}$/);
+    expect(session.replica.clientId).toMatch(new RegExp(`^${device}-[a-z0-9]{4}$`));
+    expect(other.replica.clientId.startsWith(`${device}-`)).toBe(true);
+    expect(other.replica.clientId).not.toBe(session.replica.clientId);
+  });
+
+  it("sends a closed tab's leftover changes under that tab's name", async () => {
+    const { server, storage, store, session } = setup();
+    await session.open();
+    await settle();
+    session.sync.stop();
+    server.status = 503;
+    session.replica.edit('issue', 'x', { space_id: 'space-work', title: 'From the old tab' });
+    await session.sync.cycle();
+    expect(store.outbox.size).toBe(2);
+
+    server.status = null;
+    const next = new Session({ storage, store, api: new Api('', server.fetch), openStream: null, navigate: () => {} });
+    next.replica.onLocalEdit = null;
+    await next.open();
+    next.replica.edit('issue', 'y', { space_id: 'space-work', title: 'From the new tab' });
+    await next.sync.cycle();
+    next.sync.stop();
+    expect(next.unsynced).toBe(0);
+    const titles = server.log.filter((c) => c.field === 'title');
+    expect(titles.map((c) => c.id).sort()).toEqual(['x', 'y']);
+    expect(titles.find((c) => c.id === 'x')!.hlc.endsWith(session.replica.clientId)).toBe(true);
+    expect(titles.find((c) => c.id === 'y')!.hlc.endsWith(next.replica.clientId)).toBe(true);
   });
 
   it('makes Work and Personal on a new account', async () => {
@@ -86,12 +114,12 @@ describe('Session', () => {
     expect(store.rows.size).toBe(0);
     expect(store.outbox.size).toBe(2);
     const id = storage.m.get('slate.client');
-    expect(id).toBe(session.replica.clientId);
+    expect(session.replica.clientId.startsWith(`${id}-`)).toBe(true);
 
     // Signed in again: the same device picks up where it was.
     server.status = null;
     const again = new Session({ storage, store, api: new Api('', server.fetch), openStream: null, navigate: () => {} });
-    expect(again.replica.clientId).toBe(id);
+    expect(again.replica.clientId.startsWith(`${id}-`)).toBe(true);
     await again.open();
     await settle();
     expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);
