@@ -6,7 +6,8 @@ import { checklistCounts, itemsOf } from './checklist';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
-import type { CheckItem, Habit, Issue, Label, Project, Space } from './types';
+import { entriesOf, issueTimes, projectTimes, runningEntry, type IssueTime } from './time';
+import type { CheckItem, Habit, Issue, Label, Project, Space, TimeEntry } from './types';
 import type { Ui } from './ui.svelte';
 import {
   VIEW_NAMES,
@@ -104,6 +105,26 @@ export class Screen {
     checklistCounts(this.session.replica.checkitems.values()),
   );
 
+  /** The one running timer, if any. */
+  readonly running = $derived.by<TimeEntry | null>(() => runningEntry(this.session.replica.timeentries.values()));
+
+  /** The issue the running timer is on. */
+  readonly runningIssue = $derived.by<Issue | null>(() => {
+    const id = this.running?.issue_id;
+    const i = id ? this.session.replica.issues.get(id) : undefined;
+    return i && !i.deleted ? i : null;
+  });
+
+  /** Time by issue id, as of the last minute tick. */
+  readonly times = $derived.by<Map<string, IssueTime>>(() =>
+    issueTimes(this.session.replica.timeentries.values(), this.session.replica.issues.values(), this.now.getTime()),
+  );
+
+  /** Time by project id, as of the last minute tick. */
+  readonly projectTimes = $derived.by<Map<string, number>>(() =>
+    projectTimes(this.session.replica.timeentries.values(), this.session.replica.issues, this.now.getTime()),
+  );
+
   /** The habit day: today until 4 AM tomorrow. */
   readonly day = $derived.by(() => habitDay(this.now));
 
@@ -180,6 +201,21 @@ export class Screen {
   /** An issue's checklist done out of all, or null with no checklist. */
   checklistProgressOf(i: Issue): Progress | null {
     return this.checklists.get(i.id) ?? null;
+  }
+
+  /** An issue's time, or null when none is tracked. */
+  timeOf(i: Issue): IssueTime | null {
+    return this.times.get(i.id) ?? null;
+  }
+
+  /** An issue's time entries, newest first. */
+  timeEntriesOf(i: Issue): TimeEntry[] {
+    return entriesOf(this.session.replica.timeentries.values(), i.id);
+  }
+
+  /** Time on a project's issues, in ms. */
+  projectTimeOf(p: Project): number {
+    return this.projectTimes.get(p.id) ?? 0;
   }
 
   progressOf(i: Issue): Progress | null {

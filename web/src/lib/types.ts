@@ -1,8 +1,17 @@
 // What slate stores, as the server's sync log describes it. Field names
 // match the server's columns so a pulled change maps straight onto a row.
 
-export type Entity = 'space' | 'label' | 'project' | 'issue' | 'habit' | 'checkin' | 'checkitem';
-export const ENTITIES: readonly Entity[] = ['space', 'label', 'project', 'issue', 'habit', 'checkin', 'checkitem'];
+export type Entity = 'space' | 'label' | 'project' | 'issue' | 'habit' | 'checkin' | 'checkitem' | 'timeentry';
+export const ENTITIES: readonly Entity[] = [
+  'space',
+  'label',
+  'project',
+  'issue',
+  'habit',
+  'checkin',
+  'checkitem',
+  'timeentry',
+];
 
 export const ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
@@ -91,6 +100,16 @@ export interface CheckItem extends Base {
   position: string;
 }
 
+/** Time spent on an issue. Runs while it has a start and no end. */
+export interface TimeEntry extends Base {
+  issue_id: string | null;
+  /** Unix ms. */
+  started_at: number | null;
+  /** Unix ms; null while the timer runs. */
+  ended_at: number | null;
+  note: string;
+}
+
 export interface Rows {
   space: Space;
   label: Label;
@@ -99,6 +118,7 @@ export interface Rows {
   habit: Habit;
   checkin: Checkin;
   checkitem: CheckItem;
+  timeentry: TimeEntry;
 }
 
 export type Row = Rows[Entity];
@@ -155,6 +175,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     },
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, issue_id: null, text: '', done: false, position: '' },
+    timeentry: { ...base, issue_id: null, started_at: null, ended_at: null, note: '' },
   };
   return rows[entity] as Rows[E];
 }

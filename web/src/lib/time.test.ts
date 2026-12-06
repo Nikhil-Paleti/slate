@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import { MemoryStore } from './persist';
+import { Replica } from './replica.svelte';
+import { hlc } from './test/fake-server';
+import {
+  addEntry,
+  durationOf,
+  editEntry,
+  entriesOf,
+  formatClock,
+  formatLength,
+  issueTimes,
+  projectTimes,
+  removeEntry,
+  runningEntry,
+  spanProblem,
+  startTimer,
+  stopTimer,
+} from './time';
+import type { LoggedChange } from './types';
+
+const MIN = 60_000;
+const T = Date.UTC(2026, 11, 6, 17, 0);
+const fresh = () => new Replica(new MemoryStore(), 'web-test0001');
+
+describe('time tracking', () => {
+  it('runs one timer at a time', () => {
+    const r = fresh();
+    const a = startTimer(r, 'i1', T, ' receipts ');
+    expect(runningEntry(r.timeentries.values())?.id).toBe(a);
+    expect(r.timeentries.get(a)).toMatchObject({ issue_id: 'i1', note: 'receipts', ended_at: null });
+    // The start is the last field sent, so the entry isn't running before it lands.
+    expect(r.outbox.filter((c) => c.id === a).at(-1)?.field).toBe('started_at');
+
+    expect(startTimer(r, 'i1', T + MIN)).toBe(a);
+    const b = startTimer(r, 'i2', T + 30 * MIN);
+    expect(r.timeentries.get(a)?.ended_at).toBe(T + 30 * MIN);
+    expect(runningEntry(r.timeentries.values())?.id).toBe(b);
+
+    expect(stopTimer(r, T + 45 * MIN).map((e) => e.id)).toEqual([b]);
+    expect(runningEntry(r.timeentries.values())).toBeNull();
+    expect(stopTimer(r, T + 50 * MIN)).toEqual([]);
+    expect(durationOf(r.timeentries.get(b)!, T + 99 * MIN)).toBe(15 * MIN);
+  });
+
+  it('picks the timer started last when two devices race', () => {
+    const r = fresh();
+    const pulled = (id: string, field: string, value: unknown, ms: number) =>
+      ({ entity: 'timeentry', id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as LoggedChange;
+    const mine = startTimer(r, 'i1', T);
+    r.applyRemote(pulled('phone', 'issue_id', 'i2', 1), true);
+    r.applyRemote(pulled('phone', 'started_at', T + 5 * MIN, 2), true);
+    expect(r.timeentries.get(mine)?.ended_at).toBeNull();
+    // Until the server settles it, the phone's later start is the one running.
+    expect(runningEntry(r.timeentries.values())?.id).toBe('phone');
+    expect(r.agentEdits.size).toBe(0);
+  });
+
+  it('adds, fixes and removes time after the fact', () => {
+    const r = fresh();
+    const now = T + 10 * 60 * MIN;
+    expect(addEntry(r, 'i1', T + MIN, T, now)).toBeNull();
+    expect(addEntry(r, 'i1', T, now + 60 * MIN, now)).toBeNull();
+    const id = addEntry(r, 'i1', T, T + 90 * MIN, now, 'forms')!;
+    const fields = r.outbox.filter((c) => c.id === id).map((c) => c.field);
+    expect(fields.indexOf('ended_at')).toBeLessThan(fields.indexOf('started_at'));
+    expect(runningEntry(r.timeentries.values())).toBeNull();
+
+    const e = r.timeentries.get(id)!;
+    expect(editEntry(r, e, { ended_at: T - MIN }, now)).toBe(false);
+    expect(editEntry(r, e, { started_at: T + 30 * MIN, note: ' call ' }, now)).toBe(true);
+    expect(r.timeentries.get(id)).toMatchObject({ started_at: T + 30 * MIN, ended_at: T + 90 * MIN, note: 'call' });
+
+    const older = addEntry(r, 'i1', T - 60 * MIN, T - 30 * MIN, now)!;
+    expect(entriesOf(r.timeentries.values(), 'i1').map((x) => x.id)).toEqual([id, older]);
+    removeEntry(r, r.timeentries.get(older)!);
+    expect(entriesOf(r.timeentries.values(), 'i1').map((x) => x.id)).toEqual([id]);
+  });
+
+  it('adds sub-issues into parents and issues into projects', () => {
+    const r = fresh();
+    const issue = (id: string, parent_id: string | null, project_id: string | null, deleted = false) =>
+      r.edit('issue', id, { parent_id, project_id, deleted });
+    issue('parent', null, 'p1');
+    issue('child', 'parent', 'p1');
+    issue('gone', 'parent', 'p1', true);
+    issue('other', null, null);
+    addEntry(r, 'parent', T, T + 10 * MIN, T + 99 * MIN);
+    addEntry(r, 'child', T, T + 20 * MIN, T + 99 * MIN);
+    addEntry(r, 'gone', T, T + 40 * MIN, T + 99 * MIN);
+    startTimer(r, 'other', T + 90 * MIN);
+
+    const now = T + 95 * MIN;
+    const times = issueTimes(r.timeentries.values(), r.issues.values(), now);
+    expect(times.get('parent')).toEqual({ own: 10 * MIN, total: 30 * MIN });
+    expect(times.get('child')).toEqual({ own: 20 * MIN, total: 20 * MIN });
+    expect(times.get('other')).toEqual({ own: 5 * MIN, total: 5 * MIN });
+    expect(projectTimes(r.timeentries.values(), r.issues, now).get('p1')).toBe(30 * MIN);
+  });
+
+  it('writes lengths the way the CLI does', () => {
+    expect(formatLength(0)).toBe('0m');
+    expect(formatLength(25 * MIN + 59_000)).toBe('25m');
+    expect(formatLength(125 * MIN)).toBe('2h 05m');
+    expect(formatClock(247_000)).toBe('4:07');
+    expect(formatClock(3_847_000)).toBe('1:04:07');
+    expect(spanProblem(T, null, T)).toBeNull();
+    expect(spanProblem(Number.NaN, null, T)).toBe('Pick a start time.');
+  });
+});
