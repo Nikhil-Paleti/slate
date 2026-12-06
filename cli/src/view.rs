@@ -53,6 +53,16 @@ pub fn priority(word: &str) -> Option<i64> {
     )
 }
 
+pub fn priority_name(p: i64) -> &'static str {
+    match p {
+        1 => "Urgent",
+        2 => "High",
+        3 => "Medium",
+        4 => "Low",
+        _ => "No priority",
+    }
+}
+
 fn status_cell(st: Style, s: &str) -> String {
     let (mark, paint): (&str, fn(&Style, &str) -> String) = match s {
         "backlog" => ("◌", Style::dim),
@@ -150,6 +160,79 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     ]
 }
 
+/// The full view of one issue for `slate show`.
+pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today: Date) -> String {
+    let mut out = format!(
+        "{}  {}\n",
+        st.bold(i["identifier"].as_str().unwrap_or("?")),
+        st.bold(i["title"].as_str().unwrap_or(""))
+    );
+    let closed = matches!(i["status"].as_str(), Some("done" | "canceled"));
+    let mut facts = vec![
+        status_cell(st, i["status"].as_str().unwrap_or("")),
+        priority_name(i["priority"].as_i64().unwrap_or(0)).to_owned(),
+    ];
+    if let Some(due) = i["due"].as_str() {
+        facts.push(format!("due {}", due_cell(st, due, today, closed)));
+    }
+    if let Some(p) = i["project_id"].as_str() {
+        facts.push(st.cyan(&format!(
+            "@{}",
+            names.projects.get(p).map(String::as_str).unwrap_or(p)
+        )));
+    }
+    let labels: Vec<String> = i["labels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|id| {
+            st.magenta(&format!(
+                "#{}",
+                names.labels.get(id).map(String::as_str).unwrap_or(id)
+            ))
+        })
+        .collect();
+    if !labels.is_empty() {
+        facts.push(labels.join(" "));
+    }
+    out.push_str(&facts.join(&st.dim(" · ")));
+    out.push('\n');
+    if let Some(p) = parent {
+        out.push_str(&st.dim(&format!(
+            "Sub-issue of {} {}\n",
+            p["identifier"].as_str().unwrap_or("?"),
+            p["title"].as_str().unwrap_or("")
+        )));
+    }
+    let description = i["description"].as_str().unwrap_or("").trim();
+    if !description.is_empty() {
+        out.push('\n');
+        out.push_str(description);
+        out.push('\n');
+    }
+    let children = i["children"].as_array().cloned().unwrap_or_default();
+    if !children.is_empty() {
+        let done = children.iter().filter(|c| c["status"] == "done").count();
+        out.push_str(&format!(
+            "\n{}\n",
+            st.bold(&format!("Sub-issues {done}/{}", children.len()))
+        ));
+        let rows: Vec<Vec<String>> = children
+            .iter()
+            .map(|c| {
+                let mut r = row(st, c, names, today);
+                r[0] = format!("  {}", r[0]);
+                r
+            })
+            .collect();
+        out.push_str(&crate::out::table(&rows));
+        out.push('\n');
+    }
+    out.pop();
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,6 +248,30 @@ mod tests {
         assert_eq!(priority("U"), Some(1));
         assert_eq!(priority("0"), Some(0));
         assert_eq!(priority("5"), None);
+    }
+
+    #[test]
+    fn the_detail_view() {
+        let st = Style { on: false };
+        let names = Names::new(&[json!({"id": "e", "name": "errand"})], &[]);
+        let i = json!({
+            "identifier": "PER-3", "title": "Renew car registration", "status": "in_progress",
+            "priority": 2, "labels": ["e"], "due": "2026-12-11", "description": "Bring the **form**.\n",
+            "children": [{"identifier": "PER-4", "title": "Find form", "status": "done", "priority": 0, "labels": []}],
+        });
+        let parent = json!({"identifier": "PER-1", "title": "Car"});
+        let today = jiff::civil::date(2026, 12, 6);
+        assert_eq!(
+            detail(st, &i, Some(&parent), &names, today),
+            "PER-3  Renew car registration\n\
+             ◐ In progress · High · due Fri · #errand\n\
+             Sub-issue of PER-1 Car\n\
+             \n\
+             Bring the **form**.\n\
+             \n\
+             Sub-issues 1/1\n  \
+             PER-4  ● Done  ·  Find form"
+        );
     }
 
     #[test]

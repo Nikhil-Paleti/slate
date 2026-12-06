@@ -177,3 +177,22 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     });
     Ok(())
 }
+
+/// `slate show WRK-12`: everything about one issue.
+pub fn show(ctx: &Ctx, key: &str) -> Done {
+    let issue = get(ctx, key)?;
+    let space = issue["space_id"].as_str();
+    let labels = resolve::labels(ctx, space)?;
+    let projects = resolve::projects(ctx, space)?;
+    let parent = match issue["parent_id"].as_str() {
+        Some(p) => get(ctx, p).ok(),
+        None => None,
+    };
+    let names = Names::new(&labels, &projects);
+    let st = ctx.style;
+    let today = dates::today();
+    ctx.out.show(&issue, || {
+        view::detail(st, &issue, parent.as_ref(), &names, today)
+    });
+    Ok(())
+}
