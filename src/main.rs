@@ -16,6 +16,11 @@ struct Args {
     /// Path to the SQLite database file. Created if missing.
     #[arg(long, env = "SLATE_DB", default_value = "slate.db")]
     db: PathBuf,
+
+    /// Require `Authorization: Bearer <token>` on the API. Prefer the
+    /// environment variable so the token stays out of `ps`.
+    #[arg(long, env = "SLATE_TOKEN", hide_env_values = true)]
+    token: Option<String>,
 }
 
 #[tokio::main]
@@ -30,7 +35,10 @@ async fn main() -> anyhow::Result<()> {
     let db = slate::db::Db::open(&args.db)?;
     tracing::info!(path = %args.db.display(), "database ready");
     let engine = slate::engine::Engine::open(db).await?;
-    let app = slate::app(engine);
+    if args.token.is_none() {
+        tracing::warn!("SLATE_TOKEN not set: anyone who can reach this address can use the API");
+    }
+    let app = slate::app(engine, args.token.filter(|t| !t.is_empty()));
 
     let listener = tokio::net::TcpListener::bind(args.addr)
         .await

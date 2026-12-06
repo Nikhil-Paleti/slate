@@ -17,9 +17,17 @@ pub struct TestApp {
 
 impl TestApp {
     pub async fn new() -> Self {
+        Self::build(None).await
+    }
+
+    pub async fn with_token(token: &str) -> Self {
+        Self::build(Some(token.to_owned())).await
+    }
+
+    async fn build(token: Option<String>) -> Self {
         let engine = Engine::open(Db::open_in_memory().unwrap()).await.unwrap();
         Self {
-            router: crate::app(engine),
+            router: crate::app(engine, token),
         }
     }
 
