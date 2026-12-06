@@ -3,6 +3,7 @@
   // issue panel over the list when one is open. Phones get Phone instead.
   import { MediaQuery } from 'svelte/reactivity';
   import CommandPalette from './components/CommandPalette.svelte';
+  import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
   import IssueList from './components/IssueList.svelte';
   import IssuePanel from './components/IssuePanel.svelte';
@@ -36,6 +37,10 @@
   const phone = new MediaQuery('(max-width: 760px)');
 
   const openIssue = $derived(ui.open ? session.replica.issues.get(ui.open) : undefined);
+  const openHabit = $derived.by(() => {
+    const h = ui.habit ? session.replica.habits.get(ui.habit) : undefined;
+    return h && !h.deleted ? h : undefined;
+  });
   const selectedIssue = $derived(ui.selected ? session.replica.issues.get(ui.selected) : undefined);
   /** The issue S and P act on: the open one, else the selected row. */
   const target = $derived(openIssue ?? selectedIssue);
@@ -82,8 +87,8 @@
       ui.palette = !ui.palette;
       return;
     }
-    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.palette || ui.adding !== null || ui.settings)
-      return;
+    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking) return;
+    if (ui.palette || ui.adding !== null || ui.settings || openHabit) return;
     const key = e.key;
     if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
@@ -152,6 +157,8 @@
       {/if}
       {#if openIssue && !openIssue.deleted}
         <IssuePanel {screen} issue={openIssue} />
+      {:else if ui.page === 'habits' && openHabit}
+        <HabitPanel {screen} habit={openHabit} />
       {/if}
     </div>
   </div>

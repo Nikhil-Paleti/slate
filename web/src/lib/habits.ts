@@ -230,3 +230,30 @@ export function activeHabits(habits: Iterable<Habit>, spaceId: string | null = n
     .filter((h) => !h.deleted && !h.archived && (spaceId === null || h.space_id === spaceId))
     .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created));
 }
+
+/**
+ * The heat-map's days: `weeks` columns of Monday-to-Sunday, the last one
+ * holding today. Days after today are null.
+ */
+export function grid(today: string, weeks = 53): (string | null)[][] {
+  const first = addDays(weekStart(today), -7 * (weeks - 1));
+  return Array.from({ length: weeks }, (_, w) =>
+    Array.from({ length: 7 }, (_, d) => {
+      const date = addDays(first, w * 7 + d);
+      return date <= today ? date : null;
+    }),
+  );
+}
+
+/** "Jan" over the column where each month starts, else "". */
+export function monthLabels(weeks: (string | null)[][]): string[] {
+  const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  let last = '';
+  return weeks.map((w) => {
+    const m = (w[0] ?? '').slice(5, 7);
+    if (!m || m === last) return '';
+    const label = last ? names[Number(m) - 1]! : '';
+    last = m;
+    return label;
+  });
+}
