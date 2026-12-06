@@ -1,0 +1,37 @@
+[package]
+name = "slate-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "The slate command: your slate tasks from any terminal"
+publish = false
+
+# Its own workspace: the server's binary is also called `slate`, so the two
+# build into separate target directories.
+[workspace]
+
+[[bin]]
+name = "slate"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive", "env"] }
+rpassword = "7"
+# ring rather than aws-lc-rs: no cmake or clang needed to cross-build.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+# The system's trust store, so it works behind corporate TLS proxies too.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "json"] }
+
+[dev-dependencies]
+axum = "0.8"
+slate-server = { package = "slate", path = ".." }
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+opt-level = "s"
