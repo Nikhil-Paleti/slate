@@ -2,6 +2,7 @@
 //! fetched by it.
 
 use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use rusqlite::types::Value as Sql;
@@ -9,15 +10,15 @@ use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::not_found;
+use super::{Fields, create, not_found, remove, update};
 use crate::engine::Engine;
 use crate::error::{ApiError, ApiResult};
 use crate::model::{self, Entity};
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/issues", get(list))
-        .route("/api/issues/{id}", get(one))
+        .route("/api/issues", get(list).post(post))
+        .route("/api/issues/{id}", get(one).patch(patch).delete(delete))
 }
 
 const SELECT: &str = "
@@ -242,6 +243,70 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
     issue.map(Json).ok_or_else(|| not_found(Entity::Issue))
 }
 
+async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
+    engine
+        .db
+        .call(move |c| Ok(read(c, &id)?))
+        .await?
+        .map(Json)
+        .ok_or_else(|| not_found(Entity::Issue))
+}
+
+/// Turns a short id (WRK-12) into the issue's id.
+async fn resolve(engine: &Engine, id_or_key: String) -> ApiResult<String> {
+    let found = engine.db.call(move |c| Ok(read(c, &id_or_key)?)).await?;
+    found
+        .and_then(|i| i["id"].as_str().map(str::to_owned))
+        .ok_or_else(|| not_found(Entity::Issue))
+}
+
+/// `POST /api/issues` with `space_id` and `title`; everything else is
+/// optional. The new issue's short id comes back in `identifier`.
+async fn post(
+    State(engine): State<Engine>,
+    Json(body): Json<Fields>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let defaults = [
+        ("description", json!("")),
+        ("status", json!("todo")),
+        ("priority", json!(0)),
+        ("labels", json!([])),
+        ("due", Value::Null),
+        ("project_id", Value::Null),
+        ("parent_id", Value::Null),
+        ("position", json!("")),
+        ("deleted", json!(false)),
+    ];
+    let id = create(
+        &engine,
+        Entity::Issue,
+        body,
+        &defaults,
+        &["space_id", "title"],
+    )
+    .await?;
+    Ok((StatusCode::CREATED, fetch(&engine, id).await?))
+}
+
+/// `PATCH /api/issues/{id or WRK-12}` with the fields to change.
+async fn patch(
+    State(engine): State<Engine>,
+    Path(id): Path<String>,
+    Json(body): Json<Fields>,
+) -> ApiResult<Json<Value>> {
+    let id = resolve(&engine, id).await?;
+    update(&engine, Entity::Issue, id.clone(), body).await?;
+    fetch(&engine, id).await
+}
+
+/// `DELETE /api/issues/{id or WRK-12}`. Sub-issues stay; they just lose
+/// their parent from view.
+async fn delete(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    let id = resolve(&engine, id).await?;
+    remove(&engine, Entity::Issue, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use crate::hlc::{self, Hlc};
@@ -331,6 +396,80 @@ mod tests {
             let (status, _) = app.get(&format!("/api/issues{q}")).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{q}");
         }
+    }
+
+    #[tokio::test]
+    async fn create_edit_delete() {
+        let app = setup().await;
+        let (status, new) = app
+            .post(
+                "/api/issues",
+                json!({"space_id": "p", "title": "Book dentist", "due": "2026-12-20"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{new}");
+        assert_eq!(new["identifier"], "PER-6");
+        assert_eq!(new["status"], "todo");
+        assert_eq!(new["labels"], json!([]));
+
+        let (status, edited) = app
+            .request(
+                axum::http::Method::PATCH,
+                "/api/issues/per-6",
+                Some(json!({"status": "done", "priority": 2})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(edited["status"], "done");
+        assert!(edited["completed_at"].is_i64());
+
+        let (status, _) = app
+            .request(axum::http::Method::DELETE, "/api/issues/PER-6", None)
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = app.get("/api/issues/PER-6").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn write_rules_apply() {
+        let app = setup().await;
+        let (status, _) = app.post("/api/issues", json!({"title": "No space"})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, body) = app
+            .post(
+                "/api/issues",
+                json!({"space_id": "w", "title": "Too deep", "parent_id": "a1"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "sub_issue_depth");
+
+        let (status, body) = app
+            .request(
+                axum::http::Method::PATCH,
+                "/api/issues/b",
+                Some(json!({"title": "ok", "priority": 7})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "invalid_value");
+        let (_, b) = app.get("/api/issues/b").await;
+        assert_eq!(
+            b["title"], "Write launch post",
+            "the whole patch rolled back"
+        );
+
+        let (status, body) = app
+            .request(
+                axum::http::Method::PATCH,
+                "/api/issues/b",
+                Some(json!({"number": 99})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "read_only");
     }
 
     #[tokio::test]
