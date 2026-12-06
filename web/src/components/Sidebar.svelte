@@ -29,6 +29,21 @@
     <button type="button" class:on={screen.space === 'all'} onclick={() => ui.showSpace('all')}>All</button>
   </div>
 
+  <div class="acts">
+    <button type="button" class="nv" onclick={() => (ui.palette = true)}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" />
+      </svg>
+      Search or jump<span class="kbd">⌘K</span>
+    </button>
+    <button type="button" class="nv" onclick={() => (ui.adding = '')}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" />
+      </svg>
+      New issue<span class="kbd">C</span>
+    </button>
+  </div>
+
   <nav aria-label="Views">
     <div class="cap">Views</div>
     {#each VIEWS as view (view)}
@@ -158,6 +173,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .nv .kbd {
+    margin-left: auto;
   }
 
   .n {

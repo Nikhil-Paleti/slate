@@ -1,0 +1,130 @@
+// @vitest-environment happy-dom
+import { flushSync, mount, unmount } from 'svelte';
+import { describe, expect, it } from 'vitest';
+import { Api } from '../lib/api';
+import { MemoryStore } from '../lib/persist';
+import { Screen } from '../lib/screen.svelte';
+import { Session } from '../lib/session.svelte';
+import { fakeServer, hlc } from '../lib/test/fake-server';
+import { Ui } from '../lib/ui.svelte';
+import CommandPalette from './CommandPalette.svelte';
+import QuickAdd from './QuickAdd.svelte';
+
+async function setup(component: typeof QuickAdd | typeof CommandPalette) {
+  const server = fakeServer();
+  let t = 1000;
+  const put = (entity: 'space' | 'issue' | 'label' | 'project', id: string, fields: Record<string, unknown>) => {
+    for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
+  };
+  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
+  put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
+  put('label', 'errand', { space_id: 'p', name: 'errand', color: '#0b7f8f' });
+  put('project', 'home', { space_id: 'p', name: 'Home', position: 'a' });
+  put('issue', 'i1', { space_id: 'w', title: 'Profile the sweep', number: 41 });
+  put('issue', 'i2', { space_id: 'p', title: 'Renew passport', number: 3 });
+  localStorage.clear();
+  const session = new Session({
+    storage: localStorage,
+    store: new MemoryStore(),
+    api: new Api('', server.fetch),
+    openStream: null,
+    navigate: () => {},
+  });
+  await session.open();
+  const ui = new Ui(localStorage);
+  ui.space = 'p';
+  const screen = new Screen(session, ui);
+  const target = document.createElement('div');
+  document.body.append(target);
+  const comp = mount(component, { target, props: { screen } });
+  flushSync();
+  return { session, screen, ui, target, comp };
+}
+
+function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  el.value = value;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+}
+
+function key(el: Element, key: string, mods: KeyboardEventInit = {}) {
+  el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...mods }));
+  flushSync();
+}
+
+describe('quick-add', () => {
+  it('colours what it read and creates the issue in the space showing', async () => {
+    const { target, session, ui, comp } = await setup(QuickAdd);
+    ui.adding = '';
+    expect(target.querySelector('.crumb')?.textContent).toContain('Personal');
+    expect(target.querySelector('.num')?.textContent).toBe('PER-4');
+
+    const title = target.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
+    type(title, 'Renew car registration !high #errand #dmv fri @home');
+    const kinds = [...target.querySelectorAll('.mirror span')].flatMap((s) => [...s.classList].filter((c) => !c.startsWith('svelte-')));
+    expect(kinds).toEqual(['priority', 'label', 'label', 'due', 'project']);
+    expect(target.querySelector('.chips')?.textContent).toContain('High');
+    expect(target.querySelector('.chips')?.textContent).toContain('+ dmv');
+    expect(target.querySelector('.chips')?.textContent).toContain('Home');
+
+    type(target.querySelector('textarea')!, 'Bring the old card');
+    key(title, 'Enter');
+    const made = [...session.replica.issues.values()].find((i) => i.title === 'Renew car registration')!;
+    expect(made).toMatchObject({ space_id: 'p', priority: 2, project_id: 'home', description: 'Bring the old card' });
+    expect(made.labels).toHaveLength(2);
+    expect(ui.adding).toBeNull();
+    expect(ui.toast?.text).toBe('Created “Renew car registration”');
+    ui.toast!.undo!();
+    expect(session.replica.issues.get(made.id)!.deleted).toBe(true);
+    unmount(comp);
+  });
+
+  it('switches space from the crumb and cycles status', async () => {
+    const { target, session, comp } = await setup(QuickAdd);
+    target.querySelector<HTMLButtonElement>('.space')!.click();
+    flushSync();
+    expect(target.querySelector('.num')?.textContent).toBe('WRK-42');
+    const status = [...target.querySelectorAll('button')].find((b) => b.title === 'Status')!;
+    status.click();
+    flushSync();
+    type(target.querySelector<HTMLInputElement>('input[aria-label="Title"]')!, 'Write the plan');
+    key(target.querySelector('textarea')!, 'Enter', { metaKey: true });
+    const made = [...session.replica.issues.values()].find((i) => i.title === 'Write the plan')!;
+    expect(made).toMatchObject({ space_id: 'w', status: 'in_progress' });
+    unmount(comp);
+  });
+});
+
+describe('command palette', () => {
+  it('finds issues in every space and opens one', async () => {
+    const { target, ui, comp } = await setup(CommandPalette);
+    ui.palette = true;
+    const input = target.querySelector<HTMLInputElement>('input')!;
+    type(input, 'sweep');
+    const first = target.querySelector('[data-at="0"]')!;
+    expect(first.textContent).toContain('WRK-41');
+    expect(first.querySelector('mark')?.textContent).toBe('sweep');
+    key(input, 'Enter');
+    expect(ui.open).toBe('i1');
+    expect(ui.space).toBe('w');
+    expect(ui.palette).toBe(false);
+    unmount(comp);
+  });
+
+  it('marks done with ⌘↵, runs commands, and hands text to quick-add with ⌥↵', async () => {
+    const { target, session, ui, comp } = await setup(CommandPalette);
+    const input = target.querySelector<HTMLInputElement>('input')!;
+    type(input, 'PER-3');
+    key(input, 'Enter', { metaKey: true });
+    expect(session.replica.issues.get('i2')!.status).toBe('done');
+
+    type(input, 'board');
+    key(input, 'Enter');
+    expect(ui.layout).toBe('board');
+
+    type(input, 'Buy stamps');
+    key(input, 'Enter', { altKey: true });
+    expect(ui.adding).toBe('Buy stamps');
+    unmount(comp);
+  });
+});

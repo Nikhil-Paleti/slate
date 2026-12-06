@@ -1,9 +1,11 @@
 <script lang="ts">
   // The app window: sidebar on the left, the issue list beside it, and the
   // issue panel over the list when one is open.
+  import CommandPalette from './components/CommandPalette.svelte';
   import IssueList from './components/IssueList.svelte';
   import IssuePanel from './components/IssuePanel.svelte';
   import Picker from './components/Picker.svelte';
+  import QuickAdd from './components/QuickAdd.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import PriorityIcon from './components/icons/PriorityIcon.svelte';
   import StatusIcon from './components/icons/StatusIcon.svelte';
@@ -62,9 +64,17 @@
   });
 
   function onkeydown(e: KeyboardEvent) {
-    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking) return;
+    // ⌘K (Ctrl+K off the Mac) works from anywhere, even while typing.
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      ui.adding = null;
+      ui.palette = !ui.palette;
+      return;
+    }
+    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.palette || ui.adding !== null) return;
     const key = e.key;
-    if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
+    if (key === 'c' && !e.shiftKey) ui.adding = '';
+    else if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
       if (!moveSelectedCard(key)) return;
     } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
@@ -144,6 +154,12 @@
   >
     {#snippet icon(p: Priority)}<PriorityIcon priority={p} />{/snippet}
   </Picker>
+{/if}
+
+{#if ui.palette}
+  <CommandPalette {screen} />
+{:else if ui.adding !== null}
+  <QuickAdd {screen} />
 {/if}
 
 {#if ui.toast || session.problems.length}

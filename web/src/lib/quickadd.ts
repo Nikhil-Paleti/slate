@@ -1,0 +1,248 @@
+// Reads the quick-add line: "Renew car registration !high #errand fri @home"
+// becomes the title "Renew car registration" with priority, label, due date
+// and project set. Each recognised word becomes a token the box highlights;
+// anything not recognised stays in the title.
+//
+//   !urgent !high !medium !low !none (or !u !h !m !l, !1 to !4)
+//   #label         an existing label, or a new one made on create
+//   @project       a project in the space; its name without spaces works
+//   due            today, tomorrow, a weekday (mon, friday), "next fri",
+//                  dec 11, 11 dec, 12/11, 2026-12-11
+
+import type { Replica } from './replica.svelte';
+import type { IssueStatus, Label, Priority, Project } from './types';
+import { isoDate } from './view';
+
+export type TokenKind = 'priority' | 'label' | 'project' | 'due';
+
+export interface Token {
+  kind: TokenKind;
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface Parsed {
+  title: string;
+  priority: Priority | null;
+  /** Existing labels named with #. */
+  labels: Label[];
+  /** # names with no label yet; made when the issue is created. */
+  newLabels: string[];
+  project: Project | null;
+  due: string | null;
+  tokens: Token[];
+}
+
+const PRIORITIES: Record<string, Priority> = {
+  urgent: 1, u: 1, '1': 1,
+  high: 2, h: 2, '2': 2,
+  medium: 3, med: 3, m: 3, '3': 3,
+  low: 4, l: 4, '4': 4,
+  none: 0, no: 0, '0': 0,
+};
+
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+function weekday(word: string): number {
+  const w = word.toLowerCase();
+  if (w.length < 3) return -1;
+  return WEEKDAYS.findIndex((d) => d.startsWith(w) && (w.length >= 3));
+}
+
+function month(word: string): number {
+  const w = word.toLowerCase().replace(/\.$/, '');
+  if (w.length < 3) return -1;
+  return MONTHS.findIndex((m) => w.startsWith(m) && 'january february march april may june july august september october november december'.includes(w));
+}
+
+function addDays(d: Date, n: number): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+}
+
+/** The next date with this month and day: this year, or next if it's passed. */
+function nextDate(today: Date, m: number, day: number): string | null {
+  if (day < 1 || day > 31) return null;
+  let d = new Date(today.getFullYear(), m, day);
+  if (d.getMonth() !== m) return null;
+  if (d < new Date(today.getFullYear(), today.getMonth(), today.getDate())) d = new Date(today.getFullYear() + 1, m, day);
+  return isoDate(d);
+}
+
+interface Word {
+  text: string;
+  start: number;
+  end: number;
+}
+
+/** Tries to read a due date starting at words[i]; returns it and how many words it took. */
+function readDue(words: Word[], i: number, today: Date): { due: string; take: number } | null {
+  const w = words[i]!.text.toLowerCase();
+  const next = words[i + 1]?.text;
+  if (w === 'today' || w === 'tod') return { due: isoDate(today), take: 1 };
+  if (w === 'tomorrow' || w === 'tmr' || w === 'tmrw') return { due: isoDate(addDays(today, 1)), take: 1 };
+  if (w === 'next' && next && weekday(next) !== -1) {
+    const ahead = (weekday(next) - today.getDay() + 7) % 7 || 7;
+    return { due: isoDate(addDays(today, ahead + 7)), take: 2 };
+  }
+  const wd = weekday(w);
+  if (wd !== -1) {
+    const ahead = (wd - today.getDay() + 7) % 7;
+    return { due: isoDate(addDays(today, ahead)), take: 1 };
+  }
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(w);
+  if (iso) {
+    const d = new Date(+iso[1]!, +iso[2]! - 1, +iso[3]!);
+    return isoDate(d) === w ? { due: w, take: 1 } : null;
+  }
+  const md = /^(\d{1,2})\/(\d{1,2})$/.exec(w);
+  if (md) {
+    const due = nextDate(today, +md[1]! - 1, +md[2]!);
+    return due ? { due, take: 1 } : null;
+  }
+  const m = month(w);
+  if (m !== -1 && next && /^\d{1,2}(st|nd|rd|th)?$/i.test(next)) {
+    const due = nextDate(today, m, parseInt(next, 10));
+    return due ? { due, take: 2 } : null;
+  }
+  if (/^\d{1,2}(st|nd|rd|th)?$/i.test(w) && next && month(next) !== -1) {
+    const due = nextDate(today, month(next), parseInt(w, 10));
+    return due ? { due, take: 2 } : null;
+  }
+  return null;
+}
+
+const squash = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
+
+export function parseQuickAdd(
+  text: string,
+  ctx: { labels: Label[]; projects: Project[]; today: Date },
+): Parsed {
+  const words: Word[] = [];
+  for (const m of text.matchAll(/\S+/g)) words.push({ text: m[0], start: m.index, end: m.index + m[0].length });
+
+  const out: Parsed = { title: '', priority: null, labels: [], newLabels: [], project: null, due: null, tokens: [] };
+  const used = new Set<number>();
+  const token = (kind: TokenKind, from: number, take: number) => {
+    for (let k = from; k < from + take; k++) used.add(k);
+    out.tokens.push({
+      kind,
+      start: words[from]!.start,
+      end: words[from + take - 1]!.end,
+      text: text.slice(words[from]!.start, words[from + take - 1]!.end),
+    });
+  };
+
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!.text;
+    if (w.length > 1 && w.startsWith('!')) {
+      const p = PRIORITIES[w.slice(1).toLowerCase()];
+      if (p !== undefined) {
+        out.priority = p;
+        token('priority', i, 1);
+      }
+      continue;
+    }
+    if (w.length > 1 && w.startsWith('#')) {
+      const name = w.slice(1);
+      const label = ctx.labels.find((l) => l.name.toLowerCase() === name.toLowerCase() || squash(l.name) === squash(name));
+      if (label) {
+        if (!out.labels.includes(label)) out.labels.push(label);
+      } else if (!out.newLabels.some((n) => n.toLowerCase() === name.toLowerCase())) {
+        out.newLabels.push(name);
+      }
+      token('label', i, 1);
+      continue;
+    }
+    if (w.length > 1 && w.startsWith('@')) {
+      const name = squash(w.slice(1));
+      const project =
+        ctx.projects.find((p) => squash(p.name) === name) ?? ctx.projects.find((p) => squash(p.name).startsWith(name));
+      if (project) {
+        out.project = project;
+        token('project', i, 1);
+      }
+      continue;
+    }
+    // A due date never starts the title: "Monday standup notes" stays a title.
+    if (i > 0) {
+      const due = readDue(words, i, ctx.today);
+      if (due) {
+        out.due = due.due;
+        token('due', i, due.take);
+        i += due.take - 1;
+      }
+    }
+  }
+
+  out.title = words
+    .filter((_, k) => !used.has(k))
+    .map((w) => w.text)
+    .join(' ');
+  return out;
+}
+
+const LABEL_COLORS = ['#4b4acf', '#e07800', '#0b7f8f', '#c4165a', '#8944ab', '#248a3d', '#007aff', '#d70015'];
+
+/** A colour for a label made from quick-add, steady for the same name. */
+export function labelColor(name: string): string {
+  let h = 0;
+  for (const ch of name.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return LABEL_COLORS[h % LABEL_COLORS.length]!;
+}
+
+export interface NewIssue {
+  spaceId: string;
+  status: IssueStatus;
+  /** Set from the priority chip; wins over a !word. */
+  priority?: Priority | null;
+  notes: string;
+}
+
+/**
+ * Makes the issue the quick-add box describes, and any #labels it names
+ * that don't exist yet. Returns the new issue's id, or null with no title.
+ */
+export function createIssue(r: Replica, parsed: Parsed, opts: NewIssue): string | null {
+  const title = parsed.title.trim();
+  if (!title) return null;
+  const labels = parsed.labels.map((l) => l.id);
+  for (const name of parsed.newLabels) {
+    labels.push(r.create('label', { space_id: opts.spaceId, name, color: labelColor(name) }));
+  }
+  return r.create('issue', {
+    space_id: opts.spaceId,
+    project_id: parsed.project?.id ?? null,
+    title,
+    description: opts.notes.trim(),
+    status: opts.status,
+    priority: opts.priority ?? parsed.priority ?? 0,
+    labels,
+    due: parsed.due,
+  });
+}
+
+export interface Segment {
+  text: string;
+  kind: TokenKind | null;
+}
+
+/** The text cut into plain runs and tokens, for the box's coloured mirror. */
+export function segments(text: string, tokens: Token[]): Segment[] {
+  const out: Segment[] = [];
+  let at = 0;
+  for (const t of [...tokens].sort((a, b) => a.start - b.start)) {
+    if (t.start > at) out.push({ text: text.slice(at, t.start), kind: null });
+    out.push({ text: text.slice(t.start, t.end), kind: t.kind });
+    at = t.end;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), kind: null });
+  return out;
+}
+
+/** "Fri, Dec 11" for a YYYY-MM-DD date. */
+export function dayName(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y!, m! - 1, d!).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
