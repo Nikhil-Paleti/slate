@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { MemoryStore } from './persist';
+import { Replica, uuidv7 } from './replica.svelte';
+import { hlc } from './test/fake-server';
+import type { LoggedChange } from './types';
+
+function remote(field: string, value: unknown, ms: number, agent?: string, id = 'i1'): LoggedChange {
+  return { entity: 'issue', id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil', ...(agent ? { agent } : {}) };
+}
+
+describe('Replica', () => {
+  it('applies a local edit at once and queues it', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    const id = r.create('issue', { space_id: 's', title: 'Buy milk' });
+    expect(r.issues.get(id)?.title).toBe('Buy milk');
+    expect(r.issues.get(id)?.status).toBe('todo');
+    expect(r.outbox.map((c) => c.field)).toEqual(['space_id', 'title']);
+    expect(r.outbox[0]!.hlc.endsWith('-web-test0001')).toBe(true);
+  });
+
+  it('keeps the newest change per field, whichever arrives first', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    expect(r.applyRemote(remote('title', 'new', 2000), true)).toBe(true);
+    expect(r.applyRemote(remote('title', 'old', 1000), true)).toBe(false);
+    r.applyRemote(remote('status', 'done', 1500), true);
+    const issue = r.issues.get('i1')!;
+    expect(issue.title).toBe('new');
+    expect(issue.completed).toBe(1500);
+    expect(issue.created).toBe(1500);
+    expect(issue.updated).toBe(2000);
+  });
+
+  it('clears the number when an issue moves space', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    r.applyRemote(remote('space_id', 'w', 1000), false);
+    r.applyRemote(remote('number', 4, 1001), false);
+    r.applyRemote(remote('space_id', 'p', 1002), false);
+    expect(r.issues.get('i1')!.number).toBeNull();
+  });
+
+  it('marks an agent change and undoes it back to the old value', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    r.applyRemote(remote('priority', 3, 1000), true);
+    r.applyRemote(remote('priority', 1, 2000, 'claude'), true);
+    r.applyRemote(remote('priority', 2, 3000, 'claude'), true);
+    const mark = r.agentEdits.get('issue/i1/priority')!;
+    expect(mark.agent).toBe('claude');
+    expect(mark.prev).toBe(3);
+
+    r.undoAgentEdit(mark.key);
+    expect(r.issues.get('i1')!.priority).toBe(3);
+    expect(r.agentEdits.size).toBe(0);
+    expect(r.outbox.at(-1)).toMatchObject({ field: 'priority', value: 3 });
+  });
+
+  it('undoes an issue an agent made by deleting it', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    r.applyRemote(remote('title', 'From n8n', 1000, 'n8n', 'i2'), true);
+    r.applyRemote(remote('status', 'todo', 1000, 'n8n', 'i2'), true);
+    r.undoAgentEdit('issue/i2/title');
+    expect(r.issues.get('i2')!.deleted).toBe(true);
+    expect(r.agentEdits.size).toBe(0);
+  });
+
+  it("doesn't mark the first full pull, server numbers or the person's own changes", () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    r.applyRemote(remote('title', 'a', 1000, 'claude'), false);
+    r.applyRemote(remote('number', 9, 1001, 'claude'), true);
+    r.applyRemote(remote('title', 'b', 1002), true);
+    expect(r.agentEdits.size).toBe(0);
+  });
+
+  it('drops the mark when the person edits that field', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    r.applyRemote(remote('title', 'a', 1000), true);
+    r.applyRemote(remote('title', 'b', 2000, 'claude'), true);
+    r.edit('issue', 'i1', { title: 'c' });
+    expect(r.agentEdits.size).toBe(0);
+  });
+
+  it('saves to the store and loads back the same state', async () => {
+    const store = new MemoryStore();
+    const r = new Replica(store, 'web-test0001');
+    r.applyRemote(remote('title', 'a', 1000), true);
+    r.applyRemote(remote('title', 'b', 2000, 'claude'), true);
+    r.create('issue', { space_id: 's', title: 'local' });
+    r.setCursor(2000);
+    await r.flush();
+
+    const again = new Replica(store, 'web-test0001');
+    again.load(await store.load());
+    expect(again.issues.get('i1')!.title).toBe('b');
+    expect(again.agentEdits.size).toBe(1);
+    expect(again.outbox).toHaveLength(2);
+    expect(again.cursor).toBe(2000);
+    // The loaded clocks still decide: an older change can't win.
+    expect(again.applyRemote(remote('title', 'z', 1500), true)).toBe(false);
+    // New edits keep counting after the loaded ones.
+    again.edit('issue', 'i1', { title: 'later' });
+    expect(again.outbox.at(-1)!.n).toBe(3);
+  });
+
+  it('makes time-ordered v7 ids', () => {
+    const a = uuidv7(1000);
+    const b = uuidv7(2000);
+    expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(a < b).toBe(true);
+  });
+});

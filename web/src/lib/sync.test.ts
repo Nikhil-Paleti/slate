@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { Api } from './api';
+import { MemoryStore } from './persist';
+import { Replica } from './replica.svelte';
+import { Sync } from './sync.svelte';
+import { fakeServer, hlc } from './test/fake-server';
+
+function setup() {
+  const server = fakeServer();
+  const replica = new Replica(new MemoryStore(), 'web-test0001');
+  const problems: string[] = [];
+  let signedOut = 0;
+  const sync = new Sync(
+    replica,
+    new Api('', server.fetch),
+    { signedOut: () => signedOut++, problem: (m) => problems.push(m) },
+    null,
+  );
+  // Tests run cycles themselves.
+  replica.onLocalEdit = null;
+  return { server, replica, sync, problems, signedOut: () => signedOut };
+}
+
+describe('Sync', () => {
+  it('pushes local edits, then pulls everything else', async () => {
+    const { server, replica, sync } = setup();
+    server.add({ entity: 'space', id: 'w', field: 'name', value: 'Work', hlc: hlc(1000) });
+    replica.edit('space', 'p', { name: 'Personal' });
+    await sync.cycle();
+
+    expect(replica.outbox).toHaveLength(0);
+    expect(server.log.map((c) => c.id)).toEqual(['w', 'p']);
+    expect(replica.spaces.get('w')!.name).toBe('Work');
+    expect(replica.cursor).toBe(2);
+    expect(sync.connection).toBe('online');
+  });
+
+  it('pulls page after page', async () => {
+    const { server, replica, sync } = setup();
+    server.pageSize = 2;
+    for (let i = 0; i < 5; i++) {
+      server.add({ entity: 'issue', id: `i${i}`, field: 'title', value: `t${i}`, hlc: hlc(1000 + i) });
+    }
+    await sync.cycle();
+    expect(replica.issues.size).toBe(5);
+    expect(replica.cursor).toBe(5);
+  });
+
+  it('marks agent changes after the first pull only', async () => {
+    const { server, replica, sync } = setup();
+    server.add({ entity: 'issue', id: 'i1', field: 'title', value: 'a', hlc: hlc(1000) }, 'Nikhil', 'claude');
+    await sync.cycle();
+    expect(replica.agentEdits.size).toBe(0);
+    server.add({ entity: 'issue', id: 'i1', field: 'title', value: 'b', hlc: hlc(2000) }, 'Nikhil', 'claude');
+    await sync.cycle();
+    expect(replica.agentEdits.get('issue/i1/title')).toMatchObject({ agent: 'claude', prev: 'a' });
+  });
+
+  it("puts the server's value back when it refuses a change", async () => {
+    const { server, replica, sync, problems } = setup();
+    server.add({ entity: 'issue', id: 'i1', field: 'title', value: 'kept', hlc: hlc(1000) });
+    await sync.cycle();
+    server.reject = (c) => (c.field === 'due' ? 'due must be a YYYY-MM-DD date or null' : null);
+    replica.edit('issue', 'i1', { due: 'friday' });
+    replica.edit('issue', 'i1', { title: 'renamed' });
+    await sync.cycle();
+
+    expect(replica.outbox).toHaveLength(0);
+    expect(replica.issues.get('i1')!.due).toBeNull();
+    expect(replica.issues.get('i1')!.title).toBe('renamed');
+    expect(problems).toEqual(["slate didn't save a change: due must be a YYYY-MM-DD date or null"]);
+  });
+
+  it('keeps edits made while offline and sends them later', async () => {
+    const { server, replica, sync } = setup();
+    server.status = 503;
+    replica.edit('space', 'w', { name: 'Work' });
+    await sync.cycle();
+    expect(sync.connection).toBe('offline');
+    expect(replica.outbox).toHaveLength(1);
+
+    server.status = null;
+    await sync.cycle();
+    expect(sync.connection).toBe('online');
+    expect(replica.outbox).toHaveLength(0);
+    sync.stop();
+  });
+
+  it.each([401, 302])('treats a %i from tessera as signed out', async (status) => {
+    const { server, sync, signedOut } = setup();
+    server.status = status;
+    await sync.cycle();
+    expect(sync.connection).toBe('signed-out');
+    expect(signedOut()).toBe(1);
+    sync.request();
+    expect(server.requests).toHaveLength(1);
+  });
+});

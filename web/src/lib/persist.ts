@@ -1,0 +1,194 @@
+// The device's copy of slate, kept in IndexedDB so the app opens instantly
+// and works offline. `MemoryStore` keeps nothing on the device, for the
+// online-only mode and for tests.
+
+import { openDB, deleteDB, type IDBPDatabase } from 'idb';
+import type { Change, Entity, Row } from './types';
+
+/** A row plus the clock that set each of its fields. */
+export interface RowRecord {
+  key: string;
+  entity: Entity;
+  row: Row;
+  hlc: Record<string, string>;
+}
+
+/** A local change waiting to be pushed. */
+export interface OutboxItem extends Change {
+  n: number;
+}
+
+/** A change an agent made, kept until it's looked at or undone. */
+export interface AgentEdit {
+  /** entity/id/field: one per field, the newest. */
+  key: string;
+  entity: Entity;
+  id: string;
+  field: string;
+  agent: string;
+  value: unknown;
+  /** The value before, if this device had one. */
+  prev: unknown;
+  hadPrev: boolean;
+  /** Whether the row was new to this device. */
+  created: boolean;
+  at: number;
+}
+
+export interface Snapshot {
+  rows: RowRecord[];
+  outbox: OutboxItem[];
+  agentEdits: AgentEdit[];
+  meta: Map<string, unknown>;
+}
+
+export interface Store {
+  load(): Promise<Snapshot>;
+  putRows(rows: RowRecord[], deleted: string[]): Promise<void>;
+  putOutbox(items: OutboxItem[]): Promise<void>;
+  dropOutbox(ns: number[]): Promise<void>;
+  putAgentEdits(edits: AgentEdit[], dropped: string[]): Promise<void>;
+  setMeta(key: string, value: unknown): Promise<void>;
+  /** Forgets every row and the cursor, keeping the outbox and settings. */
+  clearRows(): Promise<void>;
+  /** Removes everything this device holds. */
+  wipe(): Promise<void>;
+}
+
+export const DB_NAME = 'slate';
+
+export class IdbStore implements Store {
+  private db: Promise<IDBPDatabase>;
+
+  constructor(private name = DB_NAME) {
+    this.db = openDB(name, 1, {
+      upgrade(db) {
+        db.createObjectStore('rows', { keyPath: 'key' });
+        db.createObjectStore('outbox', { keyPath: 'n' });
+        db.createObjectStore('agentEdits', { keyPath: 'key' });
+        db.createObjectStore('meta');
+      },
+    });
+  }
+
+  async load(): Promise<Snapshot> {
+    const db = await this.db;
+    const tx = db.transaction(['rows', 'outbox', 'agentEdits', 'meta']);
+    const [rows, outbox, agentEdits, keys, values] = await Promise.all([
+      tx.objectStore('rows').getAll(),
+      tx.objectStore('outbox').getAll(),
+      tx.objectStore('agentEdits').getAll(),
+      tx.objectStore('meta').getAllKeys(),
+      tx.objectStore('meta').getAll(),
+    ]);
+    const meta = new Map<string, unknown>(keys.map((k, i) => [String(k), values[i]]));
+    return { rows, outbox, agentEdits, meta };
+  }
+
+  async putRows(rows: RowRecord[], deleted: string[]): Promise<void> {
+    const db = await this.db;
+    const tx = db.transaction('rows', 'readwrite');
+    for (const r of rows) tx.store.put(plain(r));
+    for (const k of deleted) tx.store.delete(k);
+    await tx.done;
+  }
+
+  async putOutbox(items: OutboxItem[]): Promise<void> {
+    const db = await this.db;
+    const tx = db.transaction('outbox', 'readwrite');
+    for (const i of items) tx.store.put(plain(i));
+    await tx.done;
+  }
+
+  async dropOutbox(ns: number[]): Promise<void> {
+    const db = await this.db;
+    const tx = db.transaction('outbox', 'readwrite');
+    for (const n of ns) tx.store.delete(n);
+    await tx.done;
+  }
+
+  async putAgentEdits(edits: AgentEdit[], dropped: string[]): Promise<void> {
+    const db = await this.db;
+    const tx = db.transaction('agentEdits', 'readwrite');
+    for (const e of edits) tx.store.put(plain(e));
+    for (const k of dropped) tx.store.delete(k);
+    await tx.done;
+  }
+
+  async setMeta(key: string, value: unknown): Promise<void> {
+    const db = await this.db;
+    await db.put('meta', plain(value), key);
+  }
+
+  async clearRows(): Promise<void> {
+    const db = await this.db;
+    const tx = db.transaction(['rows', 'agentEdits', 'meta'], 'readwrite');
+    await Promise.all([
+      tx.objectStore('rows').clear(),
+      tx.objectStore('agentEdits').clear(),
+      tx.objectStore('meta').delete('cursor'),
+      tx.done,
+    ]);
+  }
+
+  async wipe(): Promise<void> {
+    const db = await this.db;
+    db.close();
+    await deleteDB(this.name);
+  }
+}
+
+/** Keeps nothing; the app pulls everything again on every open. */
+export class MemoryStore implements Store {
+  meta = new Map<string, unknown>();
+  rows = new Map<string, RowRecord>();
+  outbox = new Map<number, OutboxItem>();
+  agentEdits = new Map<string, AgentEdit>();
+
+  constructor(private keepsData = true) {}
+
+  async load(): Promise<Snapshot> {
+    return {
+      rows: [...this.rows.values()],
+      outbox: [...this.outbox.values()],
+      agentEdits: [...this.agentEdits.values()],
+      meta: new Map(this.meta),
+    };
+  }
+  async putRows(rows: RowRecord[], deleted: string[]) {
+    if (!this.keepsData) return;
+    for (const r of rows) this.rows.set(r.key, structuredClone(r));
+    for (const k of deleted) this.rows.delete(k);
+  }
+  async putOutbox(items: OutboxItem[]) {
+    if (!this.keepsData) return;
+    for (const i of items) this.outbox.set(i.n, structuredClone(i));
+  }
+  async dropOutbox(ns: number[]) {
+    for (const n of ns) this.outbox.delete(n);
+  }
+  async putAgentEdits(edits: AgentEdit[], dropped: string[]) {
+    if (!this.keepsData) return;
+    for (const e of edits) this.agentEdits.set(e.key, structuredClone(e));
+    for (const k of dropped) this.agentEdits.delete(k);
+  }
+  async setMeta(key: string, value: unknown) {
+    this.meta.set(key, value);
+  }
+  async clearRows() {
+    this.rows.clear();
+    this.agentEdits.clear();
+    this.meta.delete('cursor');
+  }
+  async wipe() {
+    this.rows.clear();
+    this.outbox.clear();
+    this.agentEdits.clear();
+    this.meta.clear();
+  }
+}
+
+/** IndexedDB can't store Svelte's state proxies; a plain copy can. */
+function plain<T>(v: T): T {
+  return v === undefined ? v : JSON.parse(JSON.stringify(v));
+}

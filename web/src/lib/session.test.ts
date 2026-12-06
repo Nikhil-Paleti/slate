@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { Api } from './api';
+import { MemoryStore } from './persist';
+import { DEFAULT_SPACES, Session } from './session.svelte';
+import { fakeServer, hlc } from './test/fake-server';
+
+function memoryStorage() {
+  const m = new Map<string, string>();
+  return {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+    m,
+  };
+}
+
+function setup() {
+  const server = fakeServer();
+  const storage = memoryStorage();
+  const store = new MemoryStore();
+  const went: (string | null)[] = [];
+  const session = new Session({
+    storage,
+    store,
+    api: new Api('', server.fetch),
+    openStream: null,
+    navigate: (url) => went.push(url),
+  });
+  return { server, storage, store, session, went };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+describe('Session', () => {
+  it('gives this browser a lasting client id', () => {
+    const { storage, session } = setup();
+    expect(session.replica.clientId).toMatch(/^web-[a-z0-9]{8}$/);
+    expect(storage.m.get('slate.client')).toBe(session.replica.clientId);
+  });
+
+  it('makes Work and Personal on a new account', async () => {
+    const { server, session } = setup();
+    await session.open();
+    await settle();
+    expect([...session.replica.spaces.values()].map((s) => s.key)).toEqual(['WRK', 'PER']);
+    expect(server.log.filter((c) => c.field === 'key').map((c) => c.id)).toEqual(
+      DEFAULT_SPACES.map((s) => s.id),
+    );
+    session.sync.stop();
+  });
+
+  it('leaves existing spaces alone', async () => {
+    const { server, session } = setup();
+    server.add({ entity: 'space', id: 'mine', field: 'key', value: 'HOME', hlc: hlc(1000) });
+    await session.open();
+    await settle();
+    expect([...session.replica.spaces.keys()]).toEqual(['mine']);
+    session.sync.stop();
+  });
+
+  it('wipes the device copy when tessera stops knowing the browser', async () => {
+    const { server, storage, store, session, went } = setup();
+    server.add({ entity: 'space', id: 'mine', field: 'key', value: 'HOME', hlc: hlc(1000) });
+    await session.open();
+    await session.replica.flush();
+    expect(store.rows.size).toBe(1);
+
+    server.status = 401;
+    await session.sync.cycle();
+    await settle();
+    expect(store.rows.size).toBe(0);
+    expect(storage.m.has('slate.client')).toBe(false);
+    expect(went).toEqual([null]);
+  });
+
+  it('wipes, then goes to tessera on sign-out', async () => {
+    const { store, session, went } = setup();
+    await session.open();
+    await session.replica.flush();
+    await session.signOut();
+    expect(store.rows.size).toBe(0);
+    expect(store.outbox.size).toBe(0);
+    expect(went).toEqual(['https://tessera.nikhilpaleti.com/']);
+  });
+});
