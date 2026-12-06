@@ -1,0 +1,135 @@
+// Opens slate on this device: picks where the copy lives, loads it, starts
+// sync, and makes the two spaces on a brand-new account. Also handles
+// signing out, which always wipes the device's copy first.
+
+import { Api } from './api';
+import { IdbStore, MemoryStore, DB_NAME, type Store } from './persist';
+import { Replica } from './replica.svelte';
+import { Sync, type StreamOpener } from './sync.svelte';
+import { deleteDB } from 'idb';
+
+/** Where "Sign out" goes once the device copy is gone. tessera owns sign-in. */
+export const SIGN_OUT_URL = 'https://tessera.nikhilpaleti.com/';
+
+const CLIENT_KEY = 'slate.client';
+const ONLINE_ONLY_KEY = 'slate.onlineOnly';
+
+/**
+ * The spaces every account starts with. Fixed ids, so two devices opening a
+ * new account at once make the same two rows instead of four.
+ */
+export const DEFAULT_SPACES = [
+  { id: 'space-work', name: 'Work', key: 'WRK', position: 'a' },
+  { id: 'space-personal', name: 'Personal', key: 'PER', position: 'b' },
+] as const;
+
+export interface SessionDeps {
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  api?: Api;
+  store?: Store;
+  openStream?: StreamOpener | null;
+  /** What happens after the copy is wiped: reload, or go to tessera. */
+  navigate?: (url: string | null) => void;
+}
+
+export class Session {
+  readonly replica: Replica;
+  readonly sync: Sync;
+  /** Messages for the person, newest last. */
+  problems = $state<string[]>([]);
+  /** True once the device copy is loaded; screens can render. */
+  loaded = $state(false);
+
+  private storage: NonNullable<SessionDeps['storage']>;
+  private navigate: NonNullable<SessionDeps['navigate']>;
+
+  constructor(deps: SessionDeps = {}) {
+    this.storage = deps.storage ?? localStorage;
+    this.navigate = deps.navigate ?? browserNavigate;
+    const store = deps.store ?? (onlineOnly(this.storage) ? new MemoryStore(false) : new IdbStore());
+    this.replica = new Replica(store, clientId(this.storage));
+    this.sync = new Sync(
+      this.replica,
+      deps.api ?? new Api(),
+      {
+        signedOut: () => void this.wipe(null),
+        problem: (m) => {
+          this.problems = [...this.problems.slice(-4), m];
+        },
+        synced: () => this.ensureSpaces(),
+      },
+      deps.openStream,
+    );
+  }
+
+  /** Loads the device copy, then syncs. Resolves once the copy is on screen. */
+  async open(): Promise<void> {
+    this.replica.load(await this.replica.store.load());
+    this.loaded = true;
+    await this.sync.start();
+  }
+
+  /** A new account has no spaces; make Work and Personal once it's synced. */
+  private ensureSpaces(): void {
+    if (this.replica.spaces.size) return;
+    for (const s of DEFAULT_SPACES) {
+      this.replica.edit('space', s.id, { name: s.name, key: s.key, position: s.position });
+    }
+  }
+
+  get onlineOnly(): boolean {
+    return onlineOnly(this.storage);
+  }
+
+  /**
+   * Online-only keeps nothing on the device; the app pulls everything on
+   * each open. Switching reloads so the right store is used.
+   */
+  async setOnlineOnly(on: boolean): Promise<void> {
+    if (on === this.onlineOnly) return;
+    if (on) {
+      await this.replica.flush();
+      this.storage.setItem(ONLINE_ONLY_KEY, '1');
+      await deleteDB(DB_NAME).catch(() => {});
+    } else {
+      this.storage.removeItem(ONLINE_ONLY_KEY);
+    }
+    this.navigate(null);
+  }
+
+  /** Wipes this device's copy, then goes to tessera. */
+  signOut(): Promise<void> {
+    return this.wipe(SIGN_OUT_URL);
+  }
+
+  /**
+   * Removes everything slate keeps on this device. Used on sign-out and
+   * when tessera stops knowing the browser (session ended or revoked);
+   * reloading then lands on tessera's sign-in.
+   */
+  private async wipe(url: string | null): Promise<void> {
+    this.sync.stop();
+    await this.replica.store.wipe().catch(() => {});
+    this.storage.removeItem(CLIENT_KEY);
+    this.navigate(url);
+  }
+}
+
+function onlineOnly(storage: Pick<Storage, 'getItem'>): boolean {
+  return storage.getItem(ONLINE_ONLY_KEY) === '1';
+}
+
+/** This browser's name in the change log: `web-` and eight random letters. */
+function clientId(storage: Pick<Storage, 'getItem' | 'setItem'>): string {
+  const saved = storage.getItem(CLIENT_KEY);
+  if (saved && /^web-[a-z0-9]{8}$/.test(saved)) return saved;
+  const letters = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const id = 'web-' + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => letters[b % 36]).join('');
+  storage.setItem(CLIENT_KEY, id);
+  return id;
+}
+
+function browserNavigate(url: string | null): void {
+  if (url) location.assign(url);
+  else location.reload();
+}

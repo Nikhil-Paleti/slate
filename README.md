@@ -61,6 +61,15 @@ with a strict Content-Security-Policy: only slate's own scripts and styles,
 no inline ones, and the page can only talk to slate. In components that
 means `style:` directives or classes, never a `style="..."` attribute.
 
+The app keeps a copy of everything in IndexedDB and works from that copy
+(`web/src/lib`): edits apply at once, queue in an outbox and are pushed;
+new changes come in by pull, prompted by the change stream. If slate
+refuses a change, the app drops it and rebuilds its copy from the server.
+When tessera stops knowing the browser (a 401 or a redirect to sign-in),
+or on sign-out, the copy is wiped. Online-only mode keeps nothing on the
+device. A new account gets two spaces, Work (WRK) and Personal (PER), with
+fixed ids so two devices opening it at once don't make four.
+
 ## Build for the server
 
 CI builds a static `x86_64-unknown-linux-musl` binary (artifact

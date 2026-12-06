@@ -1,0 +1,73 @@
+// A small stand-in for the slate server, behind a fake `fetch`, so the
+// sync code runs against real HTTP shapes: per-field newest clock wins,
+// a change log with seqs, pull pages.
+
+import type { Change, LoggedChange } from '../types';
+
+export interface FakeServer {
+  fetch: typeof fetch;
+  /** Changes the server has, as an agent or another device would add them. */
+  add(c: Change, author?: string, agent?: string): void;
+  log: LoggedChange[];
+  /** Answer every request with this status instead (401, 302, 503...). */
+  status: number | null;
+  /** Refuse a pushed change with this message. */
+  reject: ((c: Change) => string | null) | null;
+  pageSize: number;
+  requests: string[];
+}
+
+export function fakeServer(): FakeServer {
+  const winning = new Map<string, LoggedChange>();
+  let seq = 0;
+  const server: FakeServer = {
+    log: [],
+    status: null,
+    reject: null,
+    pageSize: 1000,
+    requests: [],
+    add(c, author = 'Nikhil', agent) {
+      const key = `${c.entity}/${c.id}/${c.field}`;
+      const cur = winning.get(key);
+      if (cur && cur.hlc >= c.hlc) return;
+      const logged: LoggedChange = { ...c, seq: ++seq, author, ...(agent ? { agent } : {}) };
+      winning.set(key, logged);
+      server.log.push(logged);
+    },
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://slate.test');
+      server.requests.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+      if (server.status !== null) return new Response('{}', { status: server.status });
+      if (url.pathname === '/api/sync/push') {
+        const body = JSON.parse(String(init?.body)) as { client_id: string; changes: Change[] };
+        const results = body.changes.map((c) => {
+          const why = server.reject?.(c);
+          if (why) return { result: 'rejected', code: 'invalid_value', message: why };
+          const key = `${c.entity}/${c.id}/${c.field}`;
+          const cur = winning.get(key);
+          if (cur && cur.hlc >= c.hlc) return { result: 'stale' };
+          server.add(c);
+          return { result: 'accepted' };
+        });
+        return Response.json({ results });
+      }
+      if (url.pathname === '/api/sync/pull') {
+        const since = Number(url.searchParams.get('since'));
+        const all = [...winning.values()].filter((c) => c.seq > since).sort((a, b) => a.seq - b.seq);
+        const changes = all.slice(0, server.pageSize);
+        return Response.json({
+          changes,
+          cursor: changes.at(-1)?.seq ?? since,
+          more: all.length > changes.length,
+        });
+      }
+      return Response.json({ error: { message: 'not found' } }, { status: 404 });
+    }) as typeof fetch,
+  };
+  return server;
+}
+
+/** A clock text for tests: ms, counter, node. */
+export function hlc(ms: number, node = 'other', counter = 0): string {
+  return `${String(ms).padStart(16, '0')}-${String(counter).padStart(5, '0')}-${node}`;
+}

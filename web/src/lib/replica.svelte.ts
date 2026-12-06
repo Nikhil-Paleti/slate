@@ -1,0 +1,302 @@
+// The app's in-memory copy of slate. Screens read the maps here and call
+// `edit`/`create`; every edit is applied locally first, stamped with this
+// device's clock and queued in the outbox for sync.ts to push. Changes from
+// the server go through `applyRemote`. Both use the server's rule: per
+// field, the newest clock wins.
+
+import { SvelteMap } from 'svelte/reactivity';
+import { Clock, msOf } from './hlc';
+import type { AgentEdit, OutboxItem, RowRecord, Snapshot, Store } from './persist';
+import {
+  ENTITIES,
+  blank,
+  type Change,
+  type Entity,
+  type Issue,
+  type Label,
+  type LoggedChange,
+  type Project,
+  type Row,
+  type Rows,
+  type Space,
+} from './types';
+
+/** Agent edits to these are marked and can be undone. */
+const TRACKED: ReadonlySet<Entity> = new Set(['issue', 'project']);
+
+/** Fields slate fills in, never shown as an agent's edit. */
+const SERVER_FIELDS = new Set(['number']);
+
+export function rowKey(entity: Entity, id: string): string {
+  return `${entity}/${id}`;
+}
+
+export class Replica {
+  readonly spaces = new SvelteMap<string, Space>();
+  readonly labels = new SvelteMap<string, Label>();
+  readonly projects = new SvelteMap<string, Project>();
+  readonly issues = new SvelteMap<string, Issue>();
+  readonly agentEdits = new SvelteMap<string, AgentEdit>();
+  /** Local changes the server hasn't taken yet. */
+  outbox = $state<OutboxItem[]>([]);
+  /** Last server seq this device has. */
+  cursor = $state(0);
+
+  clock: Clock;
+  private hlc = new Map<string, Record<string, string>>();
+  private nextN = 1;
+  private dirtyRows = new Set<string>();
+  private dirtyEdits = new Set<string>();
+  private droppedEdits = new Set<string>();
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private flushing: Promise<void> = Promise.resolve();
+
+  constructor(
+    readonly store: Store,
+    readonly clientId: string,
+  ) {
+    this.clock = new Clock(clientId);
+  }
+
+  table<E extends Entity>(entity: E): SvelteMap<string, Rows[E]> {
+    const tables = {
+      space: this.spaces,
+      label: this.labels,
+      project: this.projects,
+      issue: this.issues,
+    };
+    return tables[entity] as unknown as SvelteMap<string, Rows[E]>;
+  }
+
+  /** Fills the maps from what the device saved. */
+  load(snap: Snapshot): void {
+    for (const rec of snap.rows) {
+      this.table(rec.entity).set(rec.row.id, rec.row as never);
+      this.hlc.set(rec.key, rec.hlc);
+      for (const h of Object.values(rec.hlc)) this.clock.observe(h, 0);
+    }
+    for (const e of snap.agentEdits) this.agentEdits.set(e.key, e);
+    this.outbox = [...snap.outbox].sort((a, b) => a.n - b.n);
+    this.nextN = (this.outbox.at(-1)?.n ?? 0) + 1;
+    for (const c of this.outbox) this.clock.observe(c.hlc, 0);
+    this.cursor = Number(snap.meta.get('cursor') ?? 0);
+  }
+
+  /**
+   * Sets fields on a row, locally first, and queues them for the server.
+   * Fields go in the order given, so put references (space_id) before
+   * anything that depends on them.
+   */
+  edit<E extends Entity>(entity: E, id: string, fields: Partial<Rows[E]>): void {
+    const items: OutboxItem[] = [];
+    for (const [field, value] of Object.entries(fields)) {
+      if (field === 'id' || value === undefined) continue;
+      const change: Change = { entity, id, field, value, hlc: this.clock.tick() };
+      this.apply(change);
+      items.push({ ...change, n: this.nextN++ });
+      // Editing a field an agent changed settles it: no mark left to undo.
+      this.dismissAgentEdit(`${entity}/${id}/${field}`);
+    }
+    if (!items.length) return;
+    this.outbox = [...this.outbox, ...items];
+    this.flushing = this.flushing.then(() => this.store.putOutbox(items)).catch(report);
+    this.scheduleFlush();
+    this.onLocalEdit?.();
+  }
+
+  /** Makes a new row and returns its id. */
+  create<E extends Entity>(entity: E, fields: Partial<Rows[E]>): string {
+    const id = uuidv7();
+    this.edit(entity, id, fields);
+    return id;
+  }
+
+  /** Called after a local edit; sync.ts pushes. */
+  onLocalEdit: (() => void) | null = null;
+
+  /**
+   * Applies a change pulled from the server. Returns whether it changed
+   * anything. With `trackAgents`, an agent's change is kept as an
+   * AgentEdit so the app can mark it and undo it.
+   */
+  applyRemote(c: LoggedChange, trackAgents: boolean): boolean {
+    this.clock.observe(c.hlc);
+    const before = this.table(c.entity).get(c.id) as Row | undefined;
+    const hadPrev = before !== undefined;
+    const prev = before ? (before as unknown as Record<string, unknown>)[c.field] : undefined;
+    if (!this.apply(c)) return false;
+    if (
+      trackAgents &&
+      c.agent &&
+      TRACKED.has(c.entity) &&
+      !SERVER_FIELDS.has(c.field) &&
+      !sameValue(prev, c.value)
+    ) {
+      const key = `${c.entity}/${c.id}/${c.field}`;
+      const older = this.agentEdits.get(key);
+      this.agentEdits.set(key, {
+        key,
+        entity: c.entity,
+        id: c.id,
+        field: c.field,
+        agent: c.agent,
+        value: c.value,
+        // Undo goes back to what the device had before the first agent edit.
+        prev: older ? older.prev : prev,
+        hadPrev: older ? older.hadPrev : hadPrev,
+        created: older ? older.created : before === undefined,
+        at: msOf(c.hlc),
+      });
+      this.dirtyEdits.add(key);
+      this.droppedEdits.delete(key);
+      this.scheduleFlush();
+    }
+    return true;
+  }
+
+  /** The core write: newest clock per field wins. */
+  private apply(c: Change): boolean {
+    const key = rowKey(c.entity, c.id);
+    const clocks = this.hlc.get(key) ?? {};
+    const current = clocks[c.field];
+    if (current !== undefined && current >= c.hlc) return false;
+    this.hlc.set(key, { ...clocks, [c.field]: c.hlc });
+
+    const table = this.table(c.entity);
+    const row = { ...(table.get(c.id) ?? blank(c.entity, c.id)) } as Record<string, unknown> & Row;
+    const ms = msOf(c.hlc);
+    row[c.field] = c.value;
+    row.created = row.created ? Math.min(row.created, ms) : ms;
+    row.updated = Math.max(row.updated, ms);
+    if (c.entity === 'issue') {
+      const issue = row as unknown as Issue;
+      if (c.field === 'status') issue.completed = c.value === 'done' ? ms : null;
+      // A move to another space gets a new number from the server.
+      if (c.field === 'space_id' && (table.get(c.id) as Issue | undefined)?.space_id !== c.value) {
+        issue.number = null;
+      }
+    }
+    table.set(c.id, row as never);
+    this.dirtyRows.add(key);
+    this.scheduleFlush();
+    return true;
+  }
+
+  /** Takes pushed changes out of the outbox. */
+  settle(ns: number[]): void {
+    if (!ns.length) return;
+    const done = new Set(ns);
+    this.outbox = this.outbox.filter((i) => !done.has(i.n));
+    this.flushing = this.flushing.then(() => this.store.dropOutbox(ns)).catch(report);
+  }
+
+  setCursor(cursor: number): void {
+    this.cursor = cursor;
+    this.flushing = this.flushing.then(() => this.store.setMeta('cursor', cursor)).catch(report);
+  }
+
+  /**
+   * Forgets every row so a full pull can rebuild them; the outbox stays
+   * and is laid back on top by `replayOutbox`.
+   */
+  async clear(): Promise<void> {
+    for (const e of ENTITIES) this.table(e).clear();
+    this.agentEdits.clear();
+    this.hlc.clear();
+    this.dirtyRows.clear();
+    this.dirtyEdits.clear();
+    this.droppedEdits.clear();
+    this.cursor = 0;
+    await this.flushing;
+    await this.store.clearRows();
+  }
+
+  /** Applies pending local changes again, after a rebuild. */
+  replayOutbox(): void {
+    for (const c of this.outbox) this.apply(c);
+  }
+
+  /** Puts a field back the way it was before an agent changed it. */
+  undoAgentEdit(key: string): void {
+    const e = this.agentEdits.get(key);
+    if (!e) return;
+    if (e.created) {
+      this.edit(e.entity, e.id, { deleted: true });
+      for (const k of [...this.agentEdits.keys()]) {
+        if (k.startsWith(`${e.entity}/${e.id}/`)) this.dismissAgentEdit(k);
+      }
+      return;
+    }
+    if (e.hadPrev) this.edit(e.entity, e.id, { [e.field]: e.prev } as Partial<Rows[Entity]>);
+    this.dismissAgentEdit(key);
+  }
+
+  /** Clears an agent mark without changing anything. */
+  dismissAgentEdit(key: string): void {
+    if (!this.agentEdits.delete(key)) return;
+    this.dirtyEdits.delete(key);
+    this.droppedEdits.add(key);
+    this.scheduleFlush();
+  }
+
+  /** Writes changed rows and agent edits to the device, batched. */
+  private scheduleFlush(): void {
+    if (this.flushTimer) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      void this.flush();
+    }, 50);
+  }
+
+  async flush(): Promise<void> {
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+    const rows: RowRecord[] = [];
+    for (const key of this.dirtyRows) {
+      const [entity, id] = splitKey(key);
+      const row = this.table(entity).get(id);
+      if (row) rows.push({ key, entity, row, hlc: this.hlc.get(key) ?? {} });
+    }
+    const edits = [...this.dirtyEdits].flatMap((k) => this.agentEdits.get(k) ?? []);
+    const dropped = [...this.droppedEdits];
+    this.dirtyRows.clear();
+    this.dirtyEdits.clear();
+    this.droppedEdits.clear();
+    this.flushing = this.flushing
+      .then(async () => {
+        if (rows.length) await this.store.putRows(rows, []);
+        if (edits.length || dropped.length) await this.store.putAgentEdits(edits, dropped);
+      })
+      .catch(report);
+    await this.flushing;
+  }
+}
+
+function splitKey(key: string): [Entity, string] {
+  const i = key.indexOf('/');
+  return [key.slice(0, i) as Entity, key.slice(i + 1)];
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+function report(e: unknown): void {
+  console.error('slate: saving to this device failed', e);
+}
+
+/** A UUIDv7: time-ordered, made on the device so it can create offline. */
+export function uuidv7(now = Date.now()): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  let ms = now;
+  for (let i = 5; i >= 0; i--) {
+    b[i] = ms % 256;
+    ms = Math.floor(ms / 256);
+  }
+  b[6] = (b[6]! & 0x0f) | 0x70;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}

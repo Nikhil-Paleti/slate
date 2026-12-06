@@ -1,0 +1,211 @@
+// Keeps the replica and the server in step: push the outbox, then pull
+// what's new, one cycle at a time. A cycle runs after every local edit,
+// when the change stream says the server moved, when the app comes back to
+// the foreground, and on a backoff timer while offline.
+
+import { Api, HttpError, SignedOut } from './api';
+import type { Replica } from './replica.svelte';
+import type { LoggedChange } from './types';
+
+/** Most changes in one push; the server takes up to 1000. */
+const PUSH_BATCH = 500;
+const MAX_BACKOFF_MS = 60_000;
+
+export type Connection = 'connecting' | 'online' | 'offline' | 'signed-out';
+
+export interface SyncHooks {
+  /** tessera no longer knows this browser. */
+  signedOut(): void;
+  /** Something the person should know, like a change the server refused. */
+  problem(message: string): void;
+  /** A cycle finished with the device and server in step. */
+  synced?(): void;
+}
+
+/** Opens the change stream; returns a function that closes it. */
+export type StreamOpener = (onCursor: (cursor: number) => void, onClosed: () => void) => () => void;
+
+export class Sync {
+  connection = $state<Connection>('connecting');
+  /** When the last cycle finished, Unix ms. */
+  syncedAt = $state<number | null>(null);
+
+  private running = false;
+  private again = false;
+  private backoff = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private closeStream: (() => void) | null = null;
+  private stopped = false;
+
+  constructor(
+    private replica: Replica,
+    private api: Api,
+    private hooks: SyncHooks,
+    private openStream: StreamOpener | null = browserStream,
+  ) {
+    replica.onLocalEdit = () => this.request();
+  }
+
+  /** Runs a first cycle and starts listening for changes. */
+  async start(): Promise<void> {
+    await this.cycle();
+    this.listen();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.wake);
+      document.addEventListener('visibilitychange', this.wake);
+    }
+  }
+
+  private wake = (): void => {
+    if (document.visibilityState === 'visible') this.request();
+  };
+
+  stop(): void {
+    this.stopped = true;
+    this.closeStream?.();
+    this.closeStream = null;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.wake);
+      document.removeEventListener('visibilitychange', this.wake);
+    }
+  }
+
+  /** Asks for a cycle; runs one now, or right after the current one. */
+  request(): void {
+    if (this.stopped || this.connection === 'signed-out') return;
+    if (this.running) {
+      this.again = true;
+      return;
+    }
+    void this.cycle();
+  }
+
+  /** Push, then pull. Never throws. */
+  async cycle(): Promise<void> {
+    if (this.running) {
+      this.again = true;
+      return;
+    }
+    this.running = true;
+    try {
+      do {
+        this.again = false;
+        const rebuild = await this.push();
+        if (rebuild) await this.rebuild();
+        else await this.pull();
+      } while (this.again && !this.stopped);
+      this.connection = 'online';
+      this.syncedAt = Date.now();
+      this.backoff = 0;
+      this.hooks.synced?.();
+    } catch (e) {
+      if (e instanceof SignedOut) {
+        this.connection = 'signed-out';
+        this.stop();
+        this.hooks.signedOut();
+      } else {
+        // A 4xx won't fix itself on retry; say so once, then keep trying in
+        // case the server is updated.
+        if (e instanceof HttpError && e.status < 500 && this.connection !== 'offline') {
+          this.hooks.problem(`slate refused to sync: ${e.message}`);
+        }
+        this.connection = 'offline';
+        this.retryLater();
+      }
+    } finally {
+      this.running = false;
+    }
+    // Asked for while the last pass was wrapping up.
+    if (this.again && this.connection === 'online') this.request();
+  }
+
+  /** Pushes the outbox. Returns whether the server refused anything. */
+  private async push(): Promise<boolean> {
+    let refused = false;
+    while (this.replica.outbox.length) {
+      const batch = this.replica.outbox.slice(0, PUSH_BATCH);
+      const changes = batch.map(({ entity, id, field, value, hlc }) => ({ entity, id, field, value, hlc }));
+      const { results } = await this.api.push(this.replica.clientId, changes);
+      const messages = new Set<string>();
+      results.forEach((r) => {
+        if (r.result === 'rejected') {
+          refused = true;
+          messages.add(r.message);
+        }
+      });
+      // Accepted and stale are done; refused ones are dropped, and the
+      // rebuild below puts the server's values back.
+      this.replica.settle(batch.map((i) => i.n));
+      for (const m of messages) this.hooks.problem(`slate didn't save a change: ${m}`);
+    }
+    return refused;
+  }
+
+  private async pull(): Promise<void> {
+    // The first pull is everything there is: nothing in it is news.
+    const trackAgents = this.replica.cursor > 0;
+    for (;;) {
+      const page = await this.api.pull(this.replica.cursor);
+      this.applyPage(page.changes, trackAgents);
+      this.replica.setCursor(page.cursor);
+      if (!page.more) break;
+    }
+  }
+
+  private applyPage(changes: LoggedChange[], trackAgents: boolean): void {
+    for (const c of changes) this.replica.applyRemote(c, trackAgents);
+  }
+
+  /**
+   * Starts over from the server's copy, keeping what's still in the outbox.
+   * Used after the server refuses a change, so the device drops it.
+   */
+  private async rebuild(): Promise<void> {
+    await this.replica.clear();
+    await this.pull();
+    this.replica.replayOutbox();
+  }
+
+  private retryLater(): void {
+    if (this.stopped || this.retryTimer) return;
+    this.backoff = Math.min(this.backoff ? this.backoff * 2 : 2000, MAX_BACKOFF_MS);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      this.request();
+    }, this.backoff);
+  }
+
+  private listen(): void {
+    if (!this.openStream || this.stopped) return;
+    this.closeStream = this.openStream(
+      (cursor) => {
+        if (cursor > this.replica.cursor) this.request();
+      },
+      () => {
+        // The server turned the stream away; a cycle finds out why (often
+        // a sign-in), then the stream opens again.
+        this.closeStream = null;
+        this.request();
+        setTimeout(() => this.listen(), 5000);
+      },
+    );
+  }
+}
+
+/** The change stream, with the browser's EventSource. */
+const browserStream: StreamOpener = (onCursor, onClosed) => {
+  const es = new EventSource('/api/sync/stream');
+  es.addEventListener('changes', (ev) => {
+    try {
+      onCursor(Number((JSON.parse((ev as MessageEvent).data) as { cursor: number }).cursor));
+    } catch {
+      // Ignore a malformed event; the next one carries the cursor too.
+    }
+  });
+  es.onerror = () => {
+    // CONNECTING means the browser is retrying on its own.
+    if (es.readyState === EventSource.CLOSED) onClosed();
+  };
+  return () => es.close();
+};

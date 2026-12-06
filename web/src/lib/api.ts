@@ -1,0 +1,77 @@
+// Talking to the slate server. Every request goes through Caddy and tessera;
+// when tessera no longer knows this browser (signed out, session ended or
+// revoked) the answer is a 401 or a redirect to its sign-in page, and the
+// app treats both as signed out.
+
+import type { Change, LoggedChange } from './types';
+
+export class SignedOut extends Error {
+  constructor() {
+    super('signed out');
+  }
+}
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export type PushResult =
+  | { result: 'accepted' }
+  | { result: 'stale' }
+  | { result: 'rejected'; code: string; message: string };
+
+export interface PullPage {
+  changes: LoggedChange[];
+  cursor: number;
+  more: boolean;
+}
+
+export class Api {
+  constructor(
+    private base = '',
+    private fetcher: typeof fetch = (...args) => fetch(...args),
+  ) {}
+
+  private async json<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers: Record<string, string> = { accept: 'application/json' };
+    if (init.body) headers['content-type'] = 'application/json';
+    const res = await this.fetcher(this.base + path, {
+      ...init,
+      headers,
+      credentials: 'same-origin',
+      // A redirect means tessera wants a sign-in; don't follow it here.
+      redirect: 'manual',
+      cache: 'no-store',
+    });
+    if (res.type === 'opaqueredirect' || res.status === 401 || (res.status >= 300 && res.status < 400)) {
+      throw new SignedOut();
+    }
+    if (!res.ok) {
+      let message = `slate answered ${res.status}`;
+      try {
+        const body = (await res.json()) as { error?: { message?: string } };
+        message = body.error?.message ?? message;
+      } catch {
+        // Not JSON; keep the status.
+      }
+      throw new HttpError(res.status, message);
+    }
+    return (await res.json()) as T;
+  }
+
+  push(clientId: string, changes: Change[]): Promise<{ results: PushResult[] }> {
+    return this.json('/api/sync/push', {
+      method: 'POST',
+      body: JSON.stringify({ client_id: clientId, changes }),
+    });
+  }
+
+  pull(since: number): Promise<PullPage> {
+    return this.json(`/api/sync/pull?since=${since}`);
+  }
+}

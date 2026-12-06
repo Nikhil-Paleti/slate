@@ -1,11 +1,19 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
 // The built app ends up inside the slate binary (see src/web.rs), which
 // serves it with a strict Content-Security-Policy: no inline scripts or
 // styles, nothing from other origins. Keep the build inside those lines.
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [svelte()],
+  // Tests run the browser build of Svelte, so runes and SvelteMap behave
+  // the way they do in the app.
+  resolve: mode === 'test' ? { conditions: ['browser'] } : undefined,
+  test: {
+    include: ['src/**/*.test.ts'],
+    environment: 'node',
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -18,4 +26,4 @@ export default defineConfig({
     // `cargo run -- --dev me` in the repo root, then `npm run dev` here.
     proxy: { '/api': 'http://127.0.0.1:7878' },
   },
-});
+}));

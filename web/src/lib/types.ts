@@ -1,0 +1,111 @@
+// What slate stores, as the server's sync log describes it. Field names
+// match the server's columns so a pulled change maps straight onto a row.
+
+export type Entity = 'space' | 'label' | 'project' | 'issue';
+export const ENTITIES: readonly Entity[] = ['space', 'label', 'project', 'issue'];
+
+export const ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'done', 'canceled'] as const;
+export type IssueStatus = (typeof ISSUE_STATUSES)[number];
+
+export const PROJECT_STATUSES = ['planned', 'active', 'paused', 'done', 'canceled'] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+/** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
+export type Priority = 0 | 1 | 2 | 3 | 4;
+
+interface Base {
+  id: string;
+  deleted: boolean;
+  /** Unix ms of the row's oldest and newest field change. */
+  created: number;
+  updated: number;
+}
+
+export interface Space extends Base {
+  name: string;
+  key: string;
+  position: string;
+}
+
+export interface Label extends Base {
+  space_id: string | null;
+  name: string;
+  color: string;
+}
+
+export interface Project extends Base {
+  space_id: string | null;
+  name: string;
+  description: string;
+  status: ProjectStatus;
+  position: string;
+}
+
+export interface Issue extends Base {
+  space_id: string | null;
+  project_id: string | null;
+  parent_id: string | null;
+  title: string;
+  description: string;
+  status: IssueStatus;
+  priority: Priority;
+  labels: string[];
+  due: string | null;
+  position: string;
+  /** Set by the server: the 12 in WRK-12. */
+  number: number | null;
+  /** When status last became done, from that change's clock. */
+  completed: number | null;
+}
+
+export interface Rows {
+  space: Space;
+  label: Label;
+  project: Project;
+  issue: Issue;
+}
+
+export type Row = Rows[Entity];
+
+/** One field of one row, as devices push it. */
+export interface Change {
+  entity: Entity;
+  id: string;
+  field: string;
+  value: unknown;
+  hlc: string;
+}
+
+/** A change as the server logged it. */
+export interface LoggedChange extends Change {
+  seq: number;
+  author: string;
+  /** The token or app used; absent when the person signed in themselves. */
+  agent?: string;
+}
+
+/** What a fresh row of each kind looks like, matching the server's defaults. */
+export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
+  const base = { id, deleted: false, created: 0, updated: 0 };
+  const rows: Rows = {
+    space: { ...base, name: '', key: '', position: '' },
+    label: { ...base, space_id: null, name: '', color: '' },
+    project: { ...base, space_id: null, name: '', description: '', status: 'planned', position: '' },
+    issue: {
+      ...base,
+      space_id: null,
+      project_id: null,
+      parent_id: null,
+      title: '',
+      description: '',
+      status: 'todo',
+      priority: 0,
+      labels: [],
+      due: null,
+      position: '',
+      number: null,
+      completed: null,
+    },
+  };
+  return rows[entity] as Rows[E];
+}
