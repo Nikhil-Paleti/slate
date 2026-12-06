@@ -8,6 +8,8 @@ const KEY = 'slate.ui';
 export type Layout = 'list' | 'board';
 /** Issues (a view or one project), or the page of project cards. */
 export type Page = 'issues' | 'projects';
+/** The iPhone's tabs. It always opens on Today, so this isn't saved. */
+export type Tab = 'today' | 'issues' | 'projects';
 
 interface Saved {
   space: SpaceChoice | null;
@@ -32,6 +34,7 @@ export class Ui {
   layout = $state<Layout>('list');
   groupBy = $state<GroupBy>('status');
   page = $state<Page>('issues');
+  tab = $state<Tab>('today');
   /** The row the keyboard is on. */
   selected = $state<string | null>(null);
   /** The issue open in the panel. */
@@ -76,17 +79,20 @@ export class Ui {
     this.view = view;
     this.project = null;
     this.page = 'issues';
+    this.tab = 'issues';
     this.save();
   }
 
   showProject(id: string): void {
     this.project = id;
     this.page = 'issues';
+    this.tab = 'issues';
     this.save();
   }
 
   showProjects(): void {
     this.page = 'projects';
+    this.tab = 'projects';
     this.project = null;
     this.save();
   }

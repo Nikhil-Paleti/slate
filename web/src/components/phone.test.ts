@@ -1,0 +1,76 @@
+// @vitest-environment happy-dom
+import { flushSync, mount, unmount } from 'svelte';
+import { describe, expect, it } from 'vitest';
+import { Api } from '../lib/api';
+import { MemoryStore } from '../lib/persist';
+import { Screen } from '../lib/screen.svelte';
+import { Session } from '../lib/session.svelte';
+import { fakeServer, hlc } from '../lib/test/fake-server';
+import { isoDate } from '../lib/view';
+import { Ui } from '../lib/ui.svelte';
+import Phone from './Phone.svelte';
+
+async function setup() {
+  const server = fakeServer();
+  let t = 1000;
+  const put = (entity: 'space' | 'issue' | 'project', id: string, fields: Record<string, unknown>) => {
+    for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
+  };
+  put('space', 'p', { name: 'Personal', key: 'PER', position: 'a' });
+  put('project', 'home', { space_id: 'p', name: 'Home', position: 'a' });
+  put('issue', 'rent', { space_id: 'p', title: 'Pay rent', due: isoDate(new Date()), number: 1 });
+  put('issue', 'paint', { space_id: 'p', title: 'Paint the fence', status: 'in_progress', number: 2 });
+  put('issue', 'idea', { space_id: 'p', title: 'Someday idea', priority: 4, number: 3 });
+  localStorage.clear();
+  const session = new Session({
+    storage: localStorage,
+    store: new MemoryStore(),
+    api: new Api('', server.fetch),
+    openStream: null,
+    navigate: () => {},
+  });
+  await session.open();
+  const ui = new Ui(localStorage);
+  ui.layout = 'board';
+  const screen = new Screen(session, ui);
+  const target = document.createElement('div');
+  document.body.append(target);
+  const comp = mount(Phone, { target, props: { screen, open: undefined } });
+  flushSync();
+  const tab = (name: string) => [...target.querySelectorAll('.tabs button')].find((b) => b.textContent?.trim() === name)! as HTMLButtonElement;
+  return { ui, target, comp, tab };
+}
+
+describe('phone', () => {
+  it('opens on Today with what is due and under way', async () => {
+    const { target, comp } = await setup();
+    expect(target.querySelector('h1')?.textContent).toBe('Today');
+    expect(target.querySelector('.sum')?.textContent).toBe('1 due today, 1 in progress');
+    const text = target.querySelector('.today')!.textContent!;
+    expect(text).toContain('Pay rent');
+    expect(text).toContain('Paint the fence');
+    expect(text).not.toContain('Someday idea');
+    unmount(comp);
+  });
+
+  it('switches tabs, shows the list and never the board, and opens quick-add', async () => {
+    const { ui, target, comp, tab } = await setup();
+    tab('Issues').click();
+    flushSync();
+    expect(target.querySelector('.list')).not.toBeNull();
+    expect(target.querySelector('.board')).toBeNull();
+    expect(target.textContent).toContain('Someday idea');
+
+    tab('Projects').click();
+    flushSync();
+    expect(target.querySelector('.card')?.textContent).toContain('Home');
+    target.querySelector<HTMLButtonElement>('.card .open')!.click();
+    flushSync();
+    expect(ui.tab).toBe('issues');
+    expect(ui.project).toBe('home');
+
+    target.querySelector<HTMLButtonElement>('.fab')!.click();
+    expect(ui.adding).toBe('');
+    unmount(comp);
+  });
+});
