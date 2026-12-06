@@ -1,0 +1,191 @@
+<script lang="ts">
+  import type { Screen } from '../lib/screen.svelte';
+  import { VIEW_NAMES, projectColor, type ViewName } from '../lib/view';
+  import ProgressRing from './icons/ProgressRing.svelte';
+
+  let { screen }: { screen: Screen } = $props();
+  const ui = $derived(screen.ui);
+  const sync = $derived(screen.session.sync);
+  const VIEWS: ViewName[] = ['all', 'in_progress', 'due_soon', 'agents'];
+  const host = typeof location === 'undefined' ? 'slate' : location.host;
+
+  const syncText = $derived(
+    {
+      connecting: 'Connecting…',
+      online: `Synced to ${host}`,
+      offline: 'Offline. Changes are kept here.',
+      'signed-out': 'Signing you in again…',
+    }[sync.connection],
+  );
+</script>
+
+<aside>
+  <div class="seg" role="group" aria-label="Space">
+    {#each screen.spaces as space (space.id)}
+      <button type="button" class:on={screen.space === space.id} onclick={() => ui.showSpace(space.id)}>
+        {space.name}
+      </button>
+    {/each}
+    <button type="button" class:on={screen.space === 'all'} onclick={() => ui.showSpace('all')}>All</button>
+  </div>
+
+  <nav aria-label="Views">
+    <div class="cap">Views</div>
+    {#each VIEWS as view (view)}
+      <button
+        type="button"
+        class="nv"
+        class:on={!screen.project && ui.view === view}
+        class:agents={view === 'agents' && screen.counts.agents > 0}
+        onclick={() => ui.showView(view)}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          {#if view === 'all'}
+            <rect x="4" y="4" width="16" height="16" rx="4" />
+          {:else if view === 'in_progress'}
+            <circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" />
+          {:else if view === 'due_soon'}
+            <circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" />
+          {:else}
+            <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+            <path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z" />
+          {/if}
+        </svg>
+        {VIEW_NAMES[view]}<span class="n">{screen.counts[view] || ''}</span>
+      </button>
+    {/each}
+  </nav>
+
+  {#if screen.projects.length}
+    <nav aria-label="Projects">
+      <div class="cap">Projects</div>
+      {#each screen.projects as project (project.id)}
+        {@const p = screen.projectProgress.get(project.id)}
+        <button
+          type="button"
+          class="nv"
+          class:on={ui.project === project.id}
+          style:--c={projectColor(project.id)}
+          onclick={() => ui.showProject(project.id)}
+        >
+          <ProgressRing done={p?.done ?? 0} total={p?.total ?? 0} />
+          <span class="name">{project.name}</span>
+        </button>
+      {/each}
+    </nav>
+  {/if}
+
+  <div class="sync" class:online={sync.connection === 'online'} role="status">{syncText}</div>
+</aside>
+
+<style>
+  aside {
+    width: var(--sidebar-width);
+    flex: none;
+    padding: 14px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+  }
+
+  .seg {
+    display: flex;
+    padding: 2px;
+    border-radius: 9px;
+    background: var(--fill);
+    gap: 2px;
+  }
+
+  .seg button {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 8px;
+    border-radius: 7px;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--sub);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .seg button.on {
+    background: var(--solid);
+    color: var(--ink);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  }
+
+  .cap {
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--sub);
+    padding: 0 10px 2px;
+  }
+
+  .nv {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 6px 10px;
+    border-radius: var(--radius);
+    font-size: 13px;
+    color: var(--ink);
+    text-align: left;
+    min-height: 32px;
+  }
+
+  .nv:hover {
+    background: var(--fill);
+  }
+
+  .nv.on {
+    background: var(--sel);
+  }
+
+  .nv svg {
+    flex: none;
+    color: var(--sub);
+  }
+
+  .nv.agents svg {
+    color: var(--agent);
+  }
+
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .n {
+    margin-left: auto;
+    color: var(--sub);
+    font-size: 12px;
+  }
+
+  .sync {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    color: var(--sub);
+  }
+
+  .sync::before {
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--fill2);
+  }
+
+  .sync.online::before {
+    background: var(--green);
+  }
+</style>

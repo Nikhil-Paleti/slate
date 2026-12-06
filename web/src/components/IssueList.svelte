@@ -1,0 +1,173 @@
+<script lang="ts">
+  import type { Screen } from '../lib/screen.svelte';
+  import IssueRow from './IssueRow.svelte';
+  import PriorityIcon from './icons/PriorityIcon.svelte';
+  import StatusIcon from './icons/StatusIcon.svelte';
+
+  let { screen }: { screen: Screen } = $props();
+  const ui = $derived(screen.ui);
+
+  /** Done and canceled start folded; the rest start open. */
+  let unfolded = $state<Record<string, boolean>>({});
+  const isOpen = (key: string) => unfolded[key] ?? !(key === 'done' || key === 'canceled');
+</script>
+
+<main class="list">
+  <header>
+    <h1><span class="crumb">{screen.spaceName} ›</span> {screen.title}</h1>
+    <div class="seg" role="group" aria-label="Group by">
+      <button type="button" class:on={ui.groupBy === 'status'} onclick={() => ((ui.groupBy = 'status'), ui.save())}>
+        Status
+      </button>
+      <button type="button" class:on={ui.groupBy === 'priority'} onclick={() => ((ui.groupBy = 'priority'), ui.save())}>
+        Priority
+      </button>
+    </div>
+  </header>
+
+  <div class="rows">
+    {#each screen.groups as group (group.key)}
+      <section>
+        <button
+          type="button"
+          class="group"
+          aria-expanded={isOpen(group.key)}
+          onclick={() => (unfolded[group.key] = !isOpen(group.key))}
+        >
+          {#if group.status}<StatusIcon status={group.status} />{/if}
+          {#if group.priority !== undefined}<PriorityIcon priority={group.priority} />{/if}
+          {group.name}<span class="count">{group.count}</span>
+        </button>
+        {#if isOpen(group.key)}
+          {#each group.rows as row (row.issue.id)}
+            <IssueRow
+              issue={row.issue}
+              key={screen.key(row.issue)}
+              child={row.child}
+              selected={ui.selected === row.issue.id}
+              labels={screen.labelsOf(row.issue)}
+              project={screen.project ? undefined : screen.projectOf(row.issue)}
+              progress={row.child ? null : screen.progressOf(row.issue)}
+              mark={screen.markOf(row.issue)}
+              showSpace={screen.space === 'all'}
+              now={screen.now}
+              onselect={() => (ui.selected = row.issue.id)}
+              onopen={() => (ui.open = row.issue.id)}
+            />
+          {/each}
+        {/if}
+      </section>
+    {:else}
+      <p class="empty">
+        {#if screen.session.loaded}Nothing here yet.{:else}Loading your issues…{/if}
+      </p>
+    {/each}
+  </div>
+
+  <footer aria-hidden="true">
+    <span><span class="kbd">J</span> <span class="kbd">K</span> move</span>
+    <span><span class="kbd">↵</span> open</span>
+    <span>
+      {#each screen.spaces as _, n (n)}<span class="kbd">{n + 1}</span>{' '}{/each}<span class="kbd">{screen.spaces.length + 1}</span>
+      space
+    </span>
+  </footer>
+</main>
+
+<style>
+  .list {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--solid);
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line);
+    min-height: 52px;
+  }
+
+  h1 {
+    margin: 0 auto 0 0;
+    font-size: var(--text-lg);
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .crumb {
+    font-weight: 400;
+    color: var(--sub);
+  }
+
+  .seg {
+    display: flex;
+    padding: 2px;
+    border-radius: 9px;
+    background: var(--fill);
+    gap: 2px;
+  }
+
+  .seg button {
+    padding: 5px 10px;
+    border-radius: 7px;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--sub);
+  }
+
+  .seg button.on {
+    background: var(--solid);
+    color: var(--ink);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  }
+
+  .rows {
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .group {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 16px;
+    /* Opaque enough that rows don't show through while it sticks. */
+    background: linear-gradient(var(--fill), var(--fill)), var(--solid);
+    font-weight: 600;
+    font-size: 13px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+  }
+
+  .count {
+    color: var(--sub);
+    font-weight: 400;
+  }
+
+  .empty {
+    padding: 40px 16px;
+    text-align: center;
+    color: var(--sub);
+  }
+
+  footer {
+    display: flex;
+    gap: 16px;
+    padding: 8px 16px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--sub);
+  }
+</style>

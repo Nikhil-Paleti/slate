@@ -1,0 +1,303 @@
+// What the screens show, worked out from the replica: which issues a view
+// holds, how they group and sort, and the small labels on each row. Plain
+// functions, so they're easy to test and cheap to rerun.
+
+import type { AgentEdit } from './persist';
+import type { Issue, IssueStatus, Priority, Project, Space } from './types';
+
+/** A space id, or every space at once. */
+export type SpaceChoice = string | 'all';
+export type ViewName = 'all' | 'in_progress' | 'due_soon' | 'agents';
+export type GroupBy = 'status' | 'priority';
+
+/** Days ahead that count as due soon. */
+export const DUE_SOON_DAYS = 7;
+
+export const STATUS_ORDER: readonly IssueStatus[] = ['in_progress', 'todo', 'backlog', 'done', 'canceled'];
+export const STATUS_NAMES: Record<IssueStatus, string> = {
+  backlog: 'Backlog',
+  todo: 'Todo',
+  in_progress: 'In progress',
+  done: 'Done',
+  canceled: 'Canceled',
+};
+
+/** Urgent first, no priority last. */
+export const PRIORITY_ORDER: readonly Priority[] = [1, 2, 3, 4, 0];
+export const PRIORITY_NAMES: Record<Priority, string> = {
+  0: 'No priority',
+  1: 'Urgent',
+  2: 'High',
+  3: 'Medium',
+  4: 'Low',
+};
+
+export const VIEW_NAMES: Record<ViewName, string> = {
+  all: 'All issues',
+  in_progress: 'In progress',
+  due_soon: 'Due soon',
+  agents: 'Changed by agents',
+};
+
+export function isClosed(i: Issue): boolean {
+  return i.status === 'done' || i.status === 'canceled';
+}
+
+/** Today as YYYY-MM-DD on this device's calendar. */
+export function today(now = new Date()): string {
+  return isoDate(now);
+}
+
+export function isoDate(d: Date): string {
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+/** Whole days from `from` to `to`, both YYYY-MM-DD. */
+export function daysBetween(from: string, to: string): number {
+  const a = Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10));
+  const b = Date.UTC(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8, 10));
+  return Math.round((b - a) / 86_400_000);
+}
+
+export interface Due {
+  text: string;
+  /** Overdue or due today, and still open. */
+  urgent: boolean;
+}
+
+/** "Today", "Tomorrow", "Yesterday", or "Dec 10" ("Dec 10, 2027" in another year). */
+export function dueLabel(i: Issue, now = new Date()): Due | null {
+  if (!i.due) return null;
+  const t = today(now);
+  const days = daysBetween(t, i.due);
+  const urgent = days <= 0 && !isClosed(i);
+  if (days === 0) return { text: 'Today', urgent };
+  if (days === 1) return { text: 'Tomorrow', urgent };
+  if (days === -1) return { text: 'Yesterday', urgent };
+  const d = new Date(+i.due.slice(0, 4), +i.due.slice(5, 7) - 1, +i.due.slice(8, 10));
+  const sameYear = d.getFullYear() === now.getFullYear();
+  const text = d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+  return { text, urgent };
+}
+
+/** "WRK-41", or "WRK-…" until the server numbers it. */
+export function issueKey(i: Issue, spaces: ReadonlyMap<string, Space>): string {
+  const key = (i.space_id && spaces.get(i.space_id)?.key) || '?';
+  return `${key}-${i.number ?? '…'}`;
+}
+
+/** "now", "2m", "3h", "4d" since a Unix ms. */
+export function ago(ms: number, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return 'now';
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86_400)}d`;
+}
+
+/** Live rows in a space choice, sorted by position. */
+export function visible<T extends { deleted: boolean; position: string; space_id?: string | null }>(
+  rows: Iterable<T>,
+  space: SpaceChoice,
+): T[] {
+  return [...rows]
+    .filter((r) => !r.deleted && (space === 'all' || r.space_id === space))
+    .sort((a, b) => cmp(a.position, b.position));
+}
+
+export function sortedSpaces(spaces: Iterable<Space>): Space[] {
+  return [...spaces].filter((s) => !s.deleted).sort((a, b) => cmp(a.position, b.position) || cmp(a.name, b.name));
+}
+
+/** Issue ids with an agent mark, newest mark first. */
+export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]> {
+  const out = new Map<string, AgentEdit[]>();
+  for (const e of edits) {
+    if (e.entity !== 'issue') continue;
+    const list = out.get(e.id) ?? [];
+    list.push(e);
+    out.set(e.id, list);
+  }
+  for (const list of out.values()) list.sort((a, b) => b.at - a.at);
+  return out;
+}
+
+export function inView(
+  i: Issue,
+  view: ViewName,
+  marks: ReadonlyMap<string, unknown>,
+  now = new Date(),
+): boolean {
+  switch (view) {
+    case 'all':
+      return true;
+    case 'in_progress':
+      return i.status === 'in_progress';
+    case 'due_soon':
+      return !isClosed(i) && i.due !== null && daysBetween(today(now), i.due) <= DUE_SOON_DAYS;
+    case 'agents':
+      return marks.has(i.id);
+  }
+}
+
+/** Issues in a space and view, live only. */
+export function issuesIn(
+  issues: Iterable<Issue>,
+  space: SpaceChoice,
+  view: ViewName,
+  marks: ReadonlyMap<string, unknown>,
+  now = new Date(),
+): Issue[] {
+  const out: Issue[] = [];
+  for (const i of issues) {
+    if (i.deleted || (space !== 'all' && i.space_id !== space)) continue;
+    if (inView(i, view, marks, now)) out.push(i);
+  }
+  return out;
+}
+
+/** Most urgent first, then soonest due, then the person's own order, then oldest. */
+export function compareIssues(a: Issue, b: Issue): number {
+  return (
+    rank(a.priority) - rank(b.priority) ||
+    cmp(a.due ?? '9999', b.due ?? '9999') ||
+    cmp(a.position, b.position) ||
+    a.created - b.created ||
+    cmp(a.id, b.id)
+  );
+}
+
+function rank(p: Priority): number {
+  return PRIORITY_ORDER.indexOf(p);
+}
+
+export interface ListRow {
+  issue: Issue;
+  /** A sub-issue shown under its parent. */
+  child: boolean;
+}
+
+export interface Group {
+  key: string;
+  name: string;
+  status?: IssueStatus;
+  priority?: Priority;
+  rows: ListRow[];
+  /** Top-level issues in the group, sub-issues not counted. */
+  count: number;
+}
+
+/**
+ * Groups issues for the list. A sub-issue sits under its parent when the
+ * parent is in the list too, whatever its own status; otherwise it stands
+ * on its own. Empty groups are left out.
+ */
+export function groupIssues(issues: Issue[], by: GroupBy): Group[] {
+  const ids = new Set(issues.map((i) => i.id));
+  const children = new Map<string, Issue[]>();
+  const top: Issue[] = [];
+  for (const i of issues) {
+    if (i.parent_id && ids.has(i.parent_id)) {
+      const list = children.get(i.parent_id) ?? [];
+      list.push(i);
+      children.set(i.parent_id, list);
+    } else {
+      top.push(i);
+    }
+  }
+  const keys: readonly (IssueStatus | Priority)[] = by === 'status' ? STATUS_ORDER : PRIORITY_ORDER;
+  return keys.flatMap((k) => {
+    const inGroup = top.filter((i) => (by === 'status' ? i.status : i.priority) === k).sort(compareIssues);
+    if (!inGroup.length) return [];
+    const rows: ListRow[] = [];
+    for (const issue of inGroup) {
+      rows.push({ issue, child: false });
+      for (const c of (children.get(issue.id) ?? []).sort(compareChildren)) rows.push({ issue: c, child: true });
+    }
+    return [
+      by === 'status'
+        ? { key: String(k), name: STATUS_NAMES[k as IssueStatus], status: k as IssueStatus, rows, count: inGroup.length }
+        : { key: String(k), name: PRIORITY_NAMES[k as Priority], priority: k as Priority, rows, count: inGroup.length },
+    ];
+  });
+}
+
+/** Sub-issues read as a checklist: in the person's order, then oldest first. */
+function compareChildren(a: Issue, b: Issue): number {
+  return cmp(a.position, b.position) || a.created - b.created || cmp(a.id, b.id);
+}
+
+export interface Progress {
+  done: number;
+  total: number;
+}
+
+/** Sub-issues done out of all, canceled ones left out. */
+export function subProgress(parent: Issue, issues: Iterable<Issue>): Progress | null {
+  let done = 0;
+  let total = 0;
+  for (const i of issues) {
+    if (i.deleted || i.parent_id !== parent.id || i.status === 'canceled') continue;
+    total++;
+    if (i.status === 'done') done++;
+  }
+  return total ? { done, total } : null;
+}
+
+/** A project's issues done out of all, canceled left out. */
+export function projectProgress(p: Project, issues: Iterable<Issue>): Progress {
+  let done = 0;
+  let total = 0;
+  for (const i of issues) {
+    if (i.deleted || i.project_id !== p.id || i.status === 'canceled') continue;
+    total++;
+    if (i.status === 'done') done++;
+  }
+  return { done, total };
+}
+
+/** Plain code-point order, the same on every device. */
+function cmp(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+const PROJECT_COLORS = ['--indigo', '--orange', '--teal', '--pink', '--purple', '--green', '--blue'];
+
+/** Projects have no colour field; each gets a steady one from its id. */
+export function projectColor(id: string): string {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `var(${PROJECT_COLORS[h % PROJECT_COLORS.length]})`;
+}
+
+const FIELD_NAMES: Record<string, string> = {
+  title: 'Title',
+  description: 'Description',
+  status: 'Status',
+  priority: 'Priority',
+  labels: 'Labels',
+  due: 'Due date',
+  project_id: 'Project',
+  parent_id: 'Parent',
+  space_id: 'Space',
+  position: 'Order',
+  deleted: 'Deleted',
+  name: 'Name',
+};
+
+/** "Priority raised by claude", "Status changed by n8n", "Made by claude". */
+export function describeAgentEdit(e: AgentEdit): string {
+  if (e.created) return `Made by ${e.agent}`;
+  if (e.field === 'priority' && typeof e.prev === 'number' && typeof e.value === 'number') {
+    const up = PRIORITY_ORDER.indexOf(e.value as Priority) < PRIORITY_ORDER.indexOf(e.prev as Priority);
+    return `Priority ${up ? 'raised' : 'lowered'} by ${e.agent}`;
+  }
+  if (e.field === 'deleted' && e.value === true) return `Deleted by ${e.agent}`;
+  return `${FIELD_NAMES[e.field] ?? e.field} changed by ${e.agent}`;
+}

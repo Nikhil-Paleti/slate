@@ -1,0 +1,66 @@
+// @vitest-environment happy-dom
+import { flushSync, mount, unmount } from 'svelte';
+import { describe, expect, it } from 'vitest';
+import { Api } from '../lib/api';
+import { MemoryStore } from '../lib/persist';
+import { Screen } from '../lib/screen.svelte';
+import { Session } from '../lib/session.svelte';
+import { fakeServer, hlc } from '../lib/test/fake-server';
+import { Ui } from '../lib/ui.svelte';
+import IssueList from './IssueList.svelte';
+import Sidebar from './Sidebar.svelte';
+
+async function screen() {
+  const server = fakeServer();
+  let t = 1000;
+  const put = (entity: 'space' | 'issue' | 'project' | 'label', id: string, fields: Record<string, unknown>) => {
+    for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
+  };
+  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
+  put('label', 'perf', { space_id: 'w', name: 'perf', color: '#4b4acf' });
+  put('project', 'dash', { space_id: 'w', name: 'Perf dashboard' });
+  put('issue', 'i1', { space_id: 'w', title: 'Fix flaky test', priority: 1, labels: ['perf'], project_id: 'dash', number: 45 });
+  put('issue', 'i2', { space_id: 'w', title: 'Old thing', status: 'done', number: 40 });
+  const session = new Session({
+    storage: localStorage,
+    store: new MemoryStore(),
+    api: new Api('', server.fetch),
+    openStream: null,
+    navigate: () => {},
+  });
+  await session.open();
+  return new Screen(session, new Ui(localStorage));
+}
+
+describe('list screen', () => {
+  it('draws the sidebar and the rows', async () => {
+    const s = await screen();
+    const target = document.createElement('div');
+    document.body.append(target);
+    const side = mount(Sidebar, { target, props: { screen: s } });
+    const list = mount(IssueList, { target, props: { screen: s } });
+    flushSync();
+
+    const text = target.textContent ?? '';
+    expect(text).toContain('Synced to');
+    expect(text).toContain('Perf dashboard');
+    expect(text).toContain('WRK-45');
+    expect(text).toContain('Fix flaky test');
+    // Done starts folded.
+    expect(text).not.toContain('Old thing');
+    const chip = target.querySelector<HTMLElement>('.chip')!;
+    expect(chip.style.getPropertyValue('--c')).toBe('#4b4acf');
+
+    target.querySelector<HTMLButtonElement>('[aria-expanded="false"]')!.click();
+    flushSync();
+    expect(target.textContent).toContain('Old thing');
+
+    target.querySelector<HTMLButtonElement>('[data-issue="i1"]')!.click();
+    flushSync();
+    expect(s.ui.open).toBe('i1');
+    expect(target.querySelector('[data-issue="i1"]')!.getAttribute('aria-current')).toBe('true');
+
+    unmount(side);
+    unmount(list);
+  });
+});

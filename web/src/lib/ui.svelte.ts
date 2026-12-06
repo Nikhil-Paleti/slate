@@ -1,0 +1,73 @@
+// What the person is looking at: space, view, layout, grouping, and which
+// issue is selected. Kept in localStorage so the app reopens where it was.
+
+import type { GroupBy, SpaceChoice, ViewName } from './view';
+
+const KEY = 'slate.ui';
+
+export type Layout = 'list' | 'board';
+
+interface Saved {
+  space: SpaceChoice | null;
+  view: ViewName;
+  project: string | null;
+  layout: Layout;
+  groupBy: GroupBy;
+}
+
+export class Ui {
+  /** null until the spaces load; then the first space. */
+  space = $state<SpaceChoice | null>(null);
+  view = $state<ViewName>('all');
+  /** A project picked in the sidebar; replaces the view while set. */
+  project = $state<string | null>(null);
+  layout = $state<Layout>('list');
+  groupBy = $state<GroupBy>('status');
+  /** The row the keyboard is on. */
+  selected = $state<string | null>(null);
+  /** The issue open in the panel. */
+  open = $state<string | null>(null);
+
+  constructor(private storage: Pick<Storage, 'getItem' | 'setItem'> | null = globalThis.localStorage ?? null) {
+    try {
+      const saved = JSON.parse(storage?.getItem(KEY) ?? 'null') as Partial<Saved> | null;
+      if (saved) {
+        this.space = saved.space ?? null;
+        this.view = saved.view ?? 'all';
+        this.project = saved.project ?? null;
+        this.layout = saved.layout ?? 'list';
+        this.groupBy = saved.groupBy ?? 'status';
+      }
+    } catch {
+      // Start fresh.
+    }
+  }
+
+  save(): void {
+    const saved: Saved = {
+      space: this.space,
+      view: this.view,
+      project: this.project,
+      layout: this.layout,
+      groupBy: this.groupBy,
+    };
+    this.storage?.setItem(KEY, JSON.stringify(saved));
+  }
+
+  showView(view: ViewName): void {
+    this.view = view;
+    this.project = null;
+    this.save();
+  }
+
+  showProject(id: string): void {
+    this.project = id;
+    this.save();
+  }
+
+  showSpace(space: SpaceChoice): void {
+    this.space = space;
+    this.project = null;
+    this.save();
+  }
+}
