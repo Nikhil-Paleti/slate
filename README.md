@@ -130,6 +130,10 @@ slate start PER-12; slate done PER-12 PER-13
 slate rm PER-12                        # asks first; --yes to skip
 slate projects; slate project add 'Kitchen redo'
 slate labels; slate label add bills --shared
+slate checklist PER-12                 # its checklist, numbered
+slate check add PER-12 eggs 'oat milk' # one item per argument
+slate check done PER-12 1 milk         # by number or text; undo unticks
+slate check mv PER-12 4 1; slate check rm PER-12 2
 slate habits                           # today: ✓ done, ○ to do, – skipped
 slate habit add Run --days mon,wed,fri # or --per-week 3, --target 8
 slate habit done run; slate habit done water --count 8
