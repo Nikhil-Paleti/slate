@@ -130,3 +130,12 @@ export function createHabit(
     position: between(last ?? '', null) ?? '',
   });
 }
+
+/** Changes a habit's fields, sending only the ones that differ. */
+export function editHabit(r: Replica, h: Habit, fields: Partial<Habit>): void {
+  const changed: Partial<Habit> = {};
+  for (const [k, v] of Object.entries(fields) as [keyof Habit, unknown][]) {
+    if (JSON.stringify(h[k]) !== JSON.stringify(v)) (changed as Record<string, unknown>)[k] = v;
+  }
+  if (Object.keys(changed).length) r.edit('habit', h.id, changed);
+}

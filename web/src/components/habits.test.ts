@@ -43,7 +43,7 @@ async function setup() {
   const comp = mount(HabitsPage, { target, props: { screen } });
   flushSync();
   const row = (name: string) => [...target.querySelectorAll('li')].find((li) => li.textContent?.includes(name))!;
-  return { session, target, comp, row, today };
+  return { session, ui, target, comp, row, today };
 }
 
 describe('habits page', () => {
@@ -94,6 +94,56 @@ describe('habits page', () => {
     expect(run).toMatchObject({ space_id: 'p', schedule: { days: [1, 3, 5] }, target: 1, starts: today });
     expect(run.position > 'b').toBe(true);
     expect([...target.querySelectorAll('li .name')].map((n) => n.textContent)).toEqual(['Read', 'Water', 'Run']);
+    unmount(comp);
+  });
+});
+
+describe('habit panel', () => {
+  async function open() {
+    const s = await setup();
+    s.target.querySelector<HTMLButtonElement>('li .what')!.click();
+    flushSync();
+    expect(s.session.replica.habits.get('read')).toBeDefined();
+    const panelTarget = document.createElement('div');
+    document.body.append(panelTarget);
+    const { default: HabitPanel } = await import('./HabitPanel.svelte');
+    const screen = new Screen(s.session, s.ui);
+    const panel = mount(HabitPanel, { target: panelTarget, props: { screen, habit: s.session.replica.habits.get('read')! } });
+    flushSync();
+    return { ...s, panelTarget, panel };
+  }
+
+  it('opens from the page with streaks and a year of days', async () => {
+    const { ui, panelTarget, panel, comp } = await open();
+    expect(ui.habit).toBe('read');
+    const stats = [...panelTarget.querySelectorAll('.stats strong')].map((n) => n.textContent);
+    expect(stats).toEqual(['3 days', '3 days', '100%']);
+    expect(panelTarget.querySelectorAll('.cell.done')).toHaveLength(3);
+    expect(panelTarget.querySelectorAll('.col')).toHaveLength(53);
+    unmount(panel);
+    unmount(comp);
+  });
+
+  it('edits the schedule and target, archives and deletes', async () => {
+    const { session, ui, panelTarget, panel, comp } = await open();
+    const often = panelTarget.querySelector<HTMLSelectElement>('#h-often')!;
+    often.value = '3';
+    often.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(session.replica.habits.get('read')!.schedule).toEqual({ per_week: 3 });
+    const target = panelTarget.querySelector<HTMLInputElement>('#h-target')!;
+    target.value = '2';
+    target.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(session.replica.habits.get('read')!.target).toBe(2);
+    const button = (t: string) => [...panelTarget.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === t)!;
+    button('Archive').click();
+    expect(session.replica.habits.get('read')!.archived).toBe(true);
+    button('Delete').click();
+    expect(session.replica.habits.get('read')!.deleted).toBe(true);
+    expect(ui.habit).toBeNull();
+    expect(ui.toast?.text).toBe('Deleted Read');
+    ui.toast!.undo!();
+    expect(session.replica.habits.get('read')!.deleted).toBe(false);
+    unmount(panel);
     unmount(comp);
   });
 });

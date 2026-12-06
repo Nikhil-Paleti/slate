@@ -13,6 +13,12 @@
   const spaceId = $derived(screen.space !== 'all' ? screen.space : null);
   const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+  const archived = $derived(
+    [...replica.habits.values()]
+      .filter((h) => !h.deleted && h.archived && (spaceId === null || h.space_id === spaceId))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  );
+
   /** The last seven days, oldest first. */
   const week = $derived(Array.from({ length: 7 }, (_, i) => addDays(screen.day, i - 6)));
 
@@ -137,14 +143,14 @@
         >
           <HabitRing count={t?.count ?? 0} target={h.target} skipped={t?.skipped} />
         </button>
-        <div class="what">
+        <button type="button" class="what" onclick={() => (screen.ui.habit = h.id)}>
           <span class="name">{h.name}</span>
           <span class="sub">
             {scheduleText(h)}
             {#if 'per_week' in h.schedule}· {st?.weekDone ?? 0} of {h.schedule.per_week} this week{/if}
             {#if screen.space === 'all'}· {screen.spaces.find((s) => s.id === h.space_id)?.name ?? ''}{/if}
           </span>
-        </div>
+        </button>
         <span class="streak" class:on={(st?.current ?? 0) > 0}>{streak(st?.current ?? 0, st?.unit ?? 'day')}</span>
         {#each week as date (date)}
           {@const c = dayOf(h, date)}
@@ -167,6 +173,14 @@
       </p>
     {/each}
   </ul>
+  {#if archived.length}
+    <details class="archived">
+      <summary>Archived ({archived.length})</summary>
+      {#each archived as h (h.id)}
+        <button type="button" onclick={() => (screen.ui.habit = h.id)}>{h.name}</button>
+      {/each}
+    </details>
+  {/if}
   {#if screen.habits.length}
     <p class="hint">Click a day to tick it, Alt-click to skip it. A day runs until 4 AM.</p>
   {/if}
@@ -332,6 +346,25 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+    text-align: left;
+    color: var(--ink);
+  }
+
+  .archived {
+    padding: 4px 20px;
+    font-size: var(--text-sm);
+    color: var(--sub);
+  }
+
+  .archived summary {
+    cursor: pointer;
+    padding: 4px 0;
+  }
+
+  .archived button {
+    display: block;
+    padding: 4px 0 4px 14px;
+    color: var(--sub);
   }
 
   .name {

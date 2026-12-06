@@ -5,7 +5,9 @@ import {
   checkIn,
   checkinId,
   habitDay,
+  grid,
   habitStats,
+  monthLabels,
   scheduleText,
   stats,
   tap,
@@ -142,5 +144,16 @@ describe('check-ins', () => {
       { ...blank('habit', 'y'), deleted: true },
     ];
     expect(activeHabits(hs).map((h) => h.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('heat-map', () => {
+  it('ends on this week, Monday first, nothing after today', () => {
+    const g = grid('2026-12-09', 3);
+    expect(g.map((w) => w[0])).toEqual(['2026-11-23', '2026-11-30', '2026-12-07']);
+    expect(g[2]).toEqual(['2026-12-07', '2026-12-08', '2026-12-09', null, null, null, null]);
+    // The first column's month isn't named: it may be cut short.
+    expect(monthLabels(g)).toEqual(['', '', 'Dec']);
+    expect(monthLabels(grid('2026-12-09', 53)).filter(Boolean)).toHaveLength(12);
   });
 });

@@ -39,6 +39,8 @@ export class Ui {
   selected = $state<string | null>(null);
   /** The issue open in the panel. */
   open = $state<string | null>(null);
+  /** The habit open in its panel. */
+  habit = $state<string | null>(null);
   /** The settings sheet is open. */
   settings = $state(false);
   /** The ⌘K palette is open. */
