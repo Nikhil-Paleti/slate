@@ -198,6 +198,7 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 
 | Endpoint | |
 | --- | --- |
+| `GET /api/me` | who is calling: `user`, `via`, `token`, `scope` |
 | `GET/POST /api/spaces`, `GET/PATCH/DELETE /api/spaces/{id}` | |
 | `GET/POST /api/labels`, `GET/PATCH/DELETE /api/labels/{id}` | `?space=` |
 | `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=` |
