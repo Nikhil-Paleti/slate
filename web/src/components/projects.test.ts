@@ -12,7 +12,7 @@ import ProjectsPage from './ProjectsPage.svelte';
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'issue' | 'project', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'space' | 'issue' | 'project' | 'timeentry', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
@@ -20,6 +20,7 @@ async function setup() {
   put('issue', 'a', { space_id: 'w', project_id: 'q1', title: 'One', status: 'done' });
   put('issue', 'b', { space_id: 'w', project_id: 'q1', title: 'Two', status: 'todo' });
   put('issue', 'c', { space_id: 'w', project_id: 'q1', title: 'Three', status: 'canceled' });
+  put('timeentry', 'e1', { issue_id: 'b', ended_at: 1_800_000_000_000, started_at: 1_800_000_000_000 - 45 * 60_000 });
   localStorage.clear();
   const session = new Session({
     storage: localStorage,
@@ -47,6 +48,7 @@ describe('projects page', () => {
     expect(card.textContent).toContain('Set the goals');
     expect(card.textContent).toContain('50%');
     expect(card.textContent).toContain('1 of 2 done');
+    expect(card.textContent).toContain('45m tracked');
     card.querySelector<HTMLButtonElement>('.open')!.click();
     expect(ui.project).toBe('q1');
     expect(ui.page).toBe('issues');

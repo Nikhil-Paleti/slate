@@ -6,6 +6,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
+import { startTimer } from '../lib/time';
 import { isoDate } from '../lib/view';
 import { Ui } from '../lib/ui.svelte';
 import Phone from './Phone.svelte';
@@ -99,6 +100,21 @@ describe('phone', () => {
     flushSync();
     expect(session.replica.checkitems.get('k1')!.done).toBe(true);
     expect(target.textContent).toContain('1 of 1');
+    unmount(comp);
+  });
+
+  it('shows the running timer above every tab', async () => {
+    const { session, target, comp, tab } = await setup();
+    expect(target.querySelector('.timing')).toBeNull();
+    startTimer(session.replica, 'paint', Date.now());
+    flushSync();
+    expect(target.querySelector('.timing')!.textContent).toContain('Paint the fence');
+    tab('Projects').click();
+    flushSync();
+    expect(target.querySelector('.timing')!.textContent).toContain('PER-2');
+    target.querySelector<HTMLButtonElement>('[aria-label="Stop timer"]')!.click();
+    flushSync();
+    expect(target.querySelector('.timing')).toBeNull();
     unmount(comp);
   });
 });
