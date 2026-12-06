@@ -422,8 +422,20 @@ fn check_references(
         ))
     };
 
+    if entity == Entity::Checkin {
+        if let Some(v) = value.as_str() {
+            if !checkin_id_fits(id, field, v) {
+                return Ok(Err(Reject::new(
+                    "checkin_id",
+                    "a check-in's id is <habit id>_<yyyymmdd>, matching its habit_id and date",
+                )));
+            }
+        }
+    }
+
     let target = match field {
         "space_id" => Some(("spaces", "space")),
+        "habit_id" => Some(("habits", "habit")),
         "project_id" => Some(("projects", "project")),
         "parent_id" => Some(("issues", "issue")),
         _ => None,
@@ -472,6 +484,24 @@ fn check_references(
         }
     }
     Ok(Ok(()))
+}
+
+/// The id of a habit's check-in on a day: `<habit id>_<yyyymmdd>`.
+pub fn checkin_id(habit_id: &str, date: &str) -> String {
+    format!("{habit_id}_{}", date.replace('-', ""))
+}
+
+/// Whether a check-in's habit_id or date agrees with its id, so every
+/// device names a habit's day the same way and edits to it meet in one row.
+fn checkin_id_fits(id: &str, field: &str, value: &str) -> bool {
+    let Some((habit, day)) = id.rsplit_once('_') else {
+        return false;
+    };
+    match field {
+        "habit_id" => habit == value,
+        "date" => day == value.replace('-', ""),
+        _ => true,
+    }
 }
 
 #[cfg(test)]
@@ -887,5 +917,64 @@ mod tests {
             .unwrap();
         let t = reopened.db.call(|c| Ok(title(c, "i1"))).await.unwrap();
         assert_eq!(t, "server edit", "server's later write beats the device's");
+    }
+
+    #[test]
+    fn checkins_are_named_by_habit_and_day() {
+        let mut c = conn();
+        let ok = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
+                change("habit", "h", "space_id", json!("p"), WALL, "mac"),
+                change("checkin", "h_20261206", "habit_id", json!("h"), WALL, "mac"),
+                change(
+                    "checkin",
+                    "h_20261206",
+                    "date",
+                    json!("2026-12-06"),
+                    WALL,
+                    "mac",
+                ),
+                change("checkin", "h_20261206", "count", json!(1), WALL, "mac"),
+            ],
+        );
+        assert!(ok.iter().all(|o| *o == Outcome::Accepted), "{ok:?}");
+
+        let bad = push(
+            &mut c,
+            "mac",
+            &[
+                change(
+                    "checkin",
+                    "h_20261207",
+                    "date",
+                    json!("2026-12-06"),
+                    WALL,
+                    "mac",
+                ),
+                change("checkin", "x_20261206", "habit_id", json!("h"), WALL, "mac"),
+                change(
+                    "checkin",
+                    "nounderscore",
+                    "habit_id",
+                    json!("h"),
+                    WALL,
+                    "mac",
+                ),
+                change("checkin", "g_20261206", "habit_id", json!("g"), WALL, "mac"),
+            ],
+        );
+        assert_eq!(
+            codes(bad),
+            [
+                "checkin_id",
+                "checkin_id",
+                "checkin_id",
+                "missing_reference"
+            ]
+        );
+        assert_eq!(checkin_id("h", "2026-12-06"), "h_20261206");
     }
 }

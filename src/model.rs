@@ -13,6 +13,8 @@ pub enum Entity {
     Label,
     Project,
     Issue,
+    Habit,
+    Checkin,
 }
 
 impl Entity {
@@ -22,6 +24,8 @@ impl Entity {
             Entity::Label => "labels",
             Entity::Project => "projects",
             Entity::Issue => "issues",
+            Entity::Habit => "habits",
+            Entity::Checkin => "checkins",
         }
     }
 
@@ -31,6 +35,8 @@ impl Entity {
             Entity::Label => "label",
             Entity::Project => "project",
             Entity::Issue => "issue",
+            Entity::Habit => "habit",
+            Entity::Checkin => "checkin",
         }
     }
 
@@ -40,6 +46,8 @@ impl Entity {
             "label" => Entity::Label,
             "project" => Entity::Project,
             "issue" => Entity::Issue,
+            "habit" => Entity::Habit,
+            "checkin" => Entity::Checkin,
             _ => return None,
         })
     }
@@ -92,6 +100,9 @@ enum Kind {
     Priority,
     Labels,
     OptDate,
+    Date,
+    Int(i64, i64),
+    Schedule,
     ServerInt,
 }
 
@@ -124,6 +135,18 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Issue, "due") => OptDate,
         (Entity::Issue, "position") => Text(POSITION),
         (Entity::Issue, "number") => ServerInt,
+        (Entity::Habit, "space_id") => Id,
+        (Entity::Habit, "name") => Text(NAME),
+        (Entity::Habit, "notes") => Text(MARKDOWN),
+        (Entity::Habit, "schedule") => Schedule,
+        (Entity::Habit, "target") => Int(1, 99),
+        (Entity::Habit, "starts") => OptDate,
+        (Entity::Habit, "archived") => Bool,
+        (Entity::Habit, "position") => Text(POSITION),
+        (Entity::Checkin, "habit_id") => Id,
+        (Entity::Checkin, "date") => Date,
+        (Entity::Checkin, "count") => Int(0, 999),
+        (Entity::Checkin, "skipped") => Bool,
         _ => return None,
     })
 }
@@ -195,6 +218,49 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
             Value::String(s) if valid_date(s) => Ok(Sql::Text(s.clone())),
             _ => Err(bad("a YYYY-MM-DD date or null")),
         },
+        Kind::Date => match value.as_str() {
+            Some(s) if valid_date(s) => Ok(Sql::Text(s.to_owned())),
+            _ => Err(bad("a YYYY-MM-DD date")),
+        },
+        Kind::Int(lo, hi) => match value.as_i64() {
+            Some(n) if (lo..=hi).contains(&n) => Ok(Sql::Integer(n)),
+            _ => Err(bad(&format!("a whole number from {lo} to {hi}"))),
+        },
+        Kind::Schedule => match valid_schedule(value) {
+            Some(canonical) => Ok(Sql::Text(canonical.to_string())),
+            None => Err(bad(
+                r#"{"every":"day"}, {"days":[1,3,5]} (Monday = 1) or {"per_week":3}"#,
+            )),
+        },
+    }
+}
+
+/// A habit's schedule, in the one form slate stores: every day, set
+/// weekdays (Monday = 1 ... Sunday = 7, sorted, no repeats) or a number of
+/// days a week.
+pub fn valid_schedule(value: &Value) -> Option<Value> {
+    let obj = value.as_object().filter(|o| o.len() == 1)?;
+    let (key, v) = obj.iter().next()?;
+    match key.as_str() {
+        "every" if v == "day" => Some(serde_json::json!({ "every": "day" })),
+        "days" => {
+            let mut days: Vec<i64> = v
+                .as_array()?
+                .iter()
+                .map(Value::as_i64)
+                .collect::<Option<_>>()?;
+            days.sort_unstable();
+            days.dedup();
+            let ok = !days.is_empty()
+                && days.len() == v.as_array()?.len()
+                && days.iter().all(|d| (1..=7).contains(d));
+            ok.then(|| serde_json::json!({ "days": days }))
+        }
+        "per_week" => v
+            .as_i64()
+            .filter(|n| (1..=7).contains(n))
+            .map(|n| serde_json::json!({ "per_week": n })),
+        _ => None,
     }
 }
 
@@ -311,6 +377,54 @@ mod tests {
         );
         assert_eq!(code(Entity::Space, "key", json!("wrk")), "invalid_value");
         assert_eq!(code(Entity::Label, "color", json!("red")), "invalid_value");
+    }
+
+    #[test]
+    fn habit_fields() {
+        assert_eq!(ok(Entity::Habit, "target", json!(3)), Sql::Integer(3));
+        assert_eq!(code(Entity::Habit, "target", json!(0)), "invalid_value");
+        assert_eq!(ok(Entity::Checkin, "count", json!(0)), Sql::Integer(0));
+        assert_eq!(code(Entity::Checkin, "count", json!(-1)), "invalid_value");
+        assert_eq!(code(Entity::Checkin, "date", json!(null)), "invalid_value");
+        assert_eq!(code(Entity::Checkin, "title", json!("x")), "unknown_field");
+        assert_eq!(
+            code(Entity::Habit, "status", json!("todo")),
+            "unknown_field"
+        );
+    }
+
+    #[test]
+    fn schedules() {
+        let sched = |v: Value| ok(Entity::Habit, "schedule", v);
+        assert_eq!(
+            sched(json!({"every": "day"})),
+            Sql::Text(r#"{"every":"day"}"#.into())
+        );
+        assert_eq!(
+            sched(json!({"days": [5, 1, 3]})),
+            Sql::Text(r#"{"days":[1,3,5]}"#.into())
+        );
+        assert_eq!(
+            sched(json!({"per_week": 3})),
+            Sql::Text(r#"{"per_week":3}"#.into())
+        );
+        for bad in [
+            json!({"every": "week"}),
+            json!({"days": []}),
+            json!({"days": [0]}),
+            json!({"days": [8]}),
+            json!({"days": [1, 1]}),
+            json!({"per_week": 0}),
+            json!({"per_week": 8}),
+            json!({"every": "day", "per_week": 2}),
+            json!("daily"),
+        ] {
+            assert_eq!(
+                code(Entity::Habit, "schedule", bad.clone()),
+                "invalid_value",
+                "{bad}"
+            );
+        }
     }
 
     #[test]
