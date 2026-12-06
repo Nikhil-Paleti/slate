@@ -51,14 +51,18 @@ async fn main() -> anyhow::Result<()> {
     let db = slate::db::Db::open(&args.db)?;
     tracing::info!(path = %args.db.display(), "database ready");
     let engine = slate::engine::Engine::open(db).await?;
-    let app = slate::app(engine, auth);
+    let app = slate::app(engine.clone(), auth);
 
     let listener = tokio::net::TcpListener::bind(args.addr)
         .await
         .with_context(|| format!("binding {}", args.addr))?;
     tracing::info!(addr = %args.addr, "slate listening");
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            // Open change streams never end on their own.
+            engine.close();
+        })
         .await?;
     Ok(())
 }

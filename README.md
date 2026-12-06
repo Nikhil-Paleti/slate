@@ -160,6 +160,7 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=` |
 | `GET/POST /api/issues`, `GET/PATCH/DELETE /api/issues/{id or WRK-12}` | see below |
 | `POST /api/sync/push`, `GET /api/sync/pull?since=` | sync |
+| `GET /api/sync/stream` | server-sent events: when to pull |
 
 Issue list filters: `space`, `status` (comma separated), `project`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`, `q`
@@ -185,6 +186,12 @@ POST /api/sync/push
 and gets `accepted`, `stale` or `rejected` (with a code) for each. Then it
 pulls `GET /api/sync/pull?since=<cursor>` until `more` is false, applying
 the same rule. `since=0` is a full snapshot.
+
+While it's open, a device listens on `GET /api/sync/stream`. It's
+server-sent events: a `changes` event with `{"cursor": N}` right away and
+after every write, where `N` is the newest seq. When `N` is past the
+device's cursor, it pulls. The stream ends every 10 minutes and the browser
+opens a new one, which checks the login again.
 
 Each pulled change also says who made it: `author` is the person tessera
 named, and `agent` the token or app they used (left out when they signed in

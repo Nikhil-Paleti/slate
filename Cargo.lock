@@ -711,6 +711,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "futures-util",
  "http-body-util",
  "rusqlite",
  "serde",
