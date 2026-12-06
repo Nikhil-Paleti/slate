@@ -74,6 +74,7 @@
                 labels={screen.labelsOf(row.issue)}
                 project={screen.project ? undefined : screen.projectOf(row.issue)}
                 progress={row.child ? null : screen.progressOf(row.issue)}
+                checklist={screen.checklistProgressOf(row.issue)}
                 mark={screen.markOf(row.issue)}
                 showSpace={screen.space === 'all'}
                 now={screen.now}

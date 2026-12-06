@@ -13,12 +13,13 @@ describe('board', () => {
   it('draws a column per priority and opens a card on click', async () => {
     const server = fakeServer();
     let t = 1000;
-    const put = (entity: 'space' | 'issue', id: string, fields: Record<string, unknown>) => {
+    const put = (entity: 'space' | 'issue' | 'checkitem', id: string, fields: Record<string, unknown>) => {
       for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
     };
     put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
     put('issue', 'i1', { space_id: 'w', title: 'Fix flaky test', priority: 1, number: 45 });
     put('issue', 'i2', { space_id: 'w', title: 'Done thing', priority: 2, status: 'done', number: 46 });
+    put('checkitem', 'k1', { issue_id: 'i1', text: 'Repro', done: true, position: 'i' });
     const session = new Session({
       storage: localStorage,
       store: new MemoryStore(),
@@ -48,6 +49,7 @@ describe('board', () => {
     expect(screen.order).toEqual(['i1']);
 
     const card = target.querySelector<HTMLElement>('[data-card="i1"]')!;
+    expect(card.querySelector('[aria-label="Checklist 1 of 1 done"]')?.textContent?.trim()).toBe('1/1');
     card.dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerType: 'mouse', bubbles: true }));
     window.dispatchEvent(new PointerEvent('pointerup', { button: 0 }));
     expect(ui.open).toBe('i1');

@@ -113,6 +113,7 @@
             labels={screen.labelsOf(issue)}
             project={screen.projectOf(issue)}
             progress={screen.progressOf(issue)}
+            checklist={screen.checklistProgressOf(issue)}
             mark={screen.markOf(issue)}
             showSpace={screen.space === 'all'}
             now={screen.now}

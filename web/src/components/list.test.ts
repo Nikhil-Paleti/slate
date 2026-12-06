@@ -13,7 +13,7 @@ import Sidebar from './Sidebar.svelte';
 async function screen() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'issue' | 'project' | 'label', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'space' | 'issue' | 'project' | 'label' | 'checkitem', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
@@ -21,6 +21,8 @@ async function screen() {
   put('project', 'dash', { space_id: 'w', name: 'Perf dashboard' });
   put('issue', 'i1', { space_id: 'w', title: 'Fix flaky test', priority: 1, labels: ['perf'], project_id: 'dash', number: 45 });
   put('issue', 'i2', { space_id: 'w', title: 'Old thing', status: 'done', number: 40 });
+  put('checkitem', 'k1', { issue_id: 'i1', text: 'Repro', done: true, position: 'i' });
+  put('checkitem', 'k2', { issue_id: 'i1', text: 'Fix', done: false, position: 'r' });
   const session = new Session({
     storage: localStorage,
     store: new MemoryStore(),
@@ -48,6 +50,7 @@ describe('list screen', () => {
     expect(text).toContain('Fix flaky test');
     // Done starts folded.
     expect(text).not.toContain('Old thing');
+    expect(target.querySelector('[data-issue="i1"] [aria-label="Checklist 1 of 2 done"]')?.textContent?.trim()).toBe('1/2');
     const chip = target.querySelector<HTMLElement>('.chip')!;
     expect(chip.style.getPropertyValue('--c')).toBe('#4b4acf');
 
