@@ -1,6 +1,7 @@
 //! slate server library: the HTTP app and everything behind it.
 
 pub mod db;
+pub mod hlc;
 
 use axum::{Json, Router, extract::State, routing::get};
 use serde_json::{Value, json};
