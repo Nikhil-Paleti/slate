@@ -97,6 +97,10 @@ export class Replica {
     this.nextN = (this.outbox.at(-1)?.n ?? 0) + 1;
     for (const c of this.outbox) this.clock.observe(c.hlc, 0);
     this.cursor = Number(snap.meta.get('cursor') ?? 0);
+    // Rows are written 50ms after an edit, the outbox at once: a tab closed
+    // in between left a row without the edit. Laying the outbox back on top
+    // shows it again; anything already in the row is skipped by its clock.
+    this.replayOutbox();
   }
 
   /**
