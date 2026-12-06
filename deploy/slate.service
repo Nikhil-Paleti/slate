@@ -1,0 +1,32 @@
+# systemd unit for slate. Install with:
+#   sudo install -m 755 slate /usr/local/bin/slate
+#   sudo useradd --system --home /var/lib/slate --create-home slate
+#   sudo install -m 644 slate.service /etc/systemd/system/slate.service
+#   sudo systemctl edit slate      # set SLATE_ADDR and SLATE_TOKEN (see below)
+#   sudo systemctl enable --now slate
+
+[Unit]
+Description=slate task tracker
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=slate
+Group=slate
+ExecStart=/usr/local/bin/slate
+Environment=SLATE_DB=/var/lib/slate/slate.db
+# Put these in an override (systemctl edit slate), not here:
+#   Environment=SLATE_ADDR=<tailscale ip>:7878
+#   Environment=SLATE_TOKEN=<long random string>
+Restart=on-failure
+RestartSec=2
+
+# Lock it down: slate only needs its data directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/slate
+
+[Install]
+WantedBy=multi-user.target
