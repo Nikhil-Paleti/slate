@@ -16,6 +16,8 @@
 
 slate.nikhilpaleti.com {
 	import tessera
+	# Compress the web app and API answers.
+	encode zstd gzip
 	reverse_proxy 127.0.0.1:8001 {
 		# The session cookie opens every app; slate never needs it.
 		header_up Cookie "tessera_session=[^;]*;?\s*" ""

@@ -10,6 +10,7 @@ pub mod rest;
 pub mod sync;
 #[cfg(test)]
 pub(crate) mod testutil;
+pub mod web;
 
 use axum::{Json, Router, extract::State, routing::get};
 use serde_json::{Value, json};
@@ -17,7 +18,8 @@ use serde_json::{Value, json};
 use crate::engine::Engine;
 
 /// Builds the HTTP router. Everything under `/api` needs a caller (see
-/// [`auth`]); `/healthz` stays open.
+/// [`auth`]); `/healthz` and the web app's files stay open (Caddy still asks
+/// tessera before any of it reaches slate).
 pub fn app(engine: Engine, auth: auth::Auth) -> Router {
     let api = Router::new()
         .merge(sync::routes())
@@ -26,6 +28,7 @@ pub fn app(engine: Engine, auth: auth::Auth) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .merge(api)
+        .fallback(web::serve)
         .with_state(engine)
 }
 
