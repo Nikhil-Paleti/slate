@@ -1,0 +1,450 @@
+//! Tools that change slate. Every write goes through the same paths as the
+//! REST API, so the same rules apply, and is recorded with the agent as its
+//! author, so the web app marks it and can undo it.
+
+use serde_json::{Map, Value, json};
+
+use super::names::{Names, priority_number};
+use super::tools::{Ctx, ToolError, ToolResult};
+use crate::model::Entity;
+use crate::rest::{self, Fields, issues};
+
+const STATUS: &str = "backlog, todo, in_progress, done or canceled";
+
+fn issue_fields() -> Map<String, Value> {
+    let props = json!({
+        "title": { "type": "string", "description": "Short and specific, like a commit subject." },
+        "description": { "type": "string", "description": "Markdown." },
+        "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "done", "canceled"] },
+        "priority": { "type": "string", "enum": ["none", "urgent", "high", "medium", "low"] },
+        "labels": { "type": "array", "items": { "type": "string" }, "description": "Label names. Each must exist in the issue's space or be shared." },
+        "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null for no due date." },
+        "project": { "type": ["string", "null"], "description": "Project name or id in the issue's space, or null for none." },
+        "parent": { "type": ["string", "null"], "description": "Short id of the parent issue (one level deep), or null." }
+    });
+    props.as_object().cloned().unwrap_or_default()
+}
+
+pub fn create_issue_schema() -> Value {
+    let mut props = issue_fields();
+    props.insert(
+        "space".into(),
+        json!({ "type": "string", "description": "Space key or name, e.g. WRK or Personal." }),
+    );
+    json!({ "type": "object", "properties": props, "required": ["space", "title"],
+            "additionalProperties": false })
+}
+
+pub fn update_issue_schema() -> Value {
+    let mut props = issue_fields();
+    props.insert(
+        "id".into(),
+        json!({ "type": "string", "description": "Short id, e.g. WRK-12." }),
+    );
+    props.insert("space".into(), json!({ "type": "string", "description": "Move to this space (the issue gets a new short id there)." }));
+    props.insert("add_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to add, keeping the others." }));
+    props.insert("remove_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to take off." }));
+    json!({ "type": "object", "properties": props, "required": ["id"],
+            "additionalProperties": false })
+}
+
+fn names_list(v: &Value, what: &str) -> Result<Vec<String>, ToolError> {
+    match v {
+        Value::Null => Ok(vec![]),
+        Value::Array(a) => a
+            .iter()
+            .map(|x| x.as_str().map(str::to_owned))
+            .collect::<Option<_>>()
+            .ok_or_else(|| ToolError(format!("{what} must be a list of names"))),
+        _ => Err(ToolError(format!("{what} must be a list of names"))),
+    }
+}
+
+/// Turns an agent's arguments into issue fields. `space` is the issue's space
+/// id after the change; `labels` the current label ids, for add/remove.
+fn fields(
+    c: &rusqlite::Connection,
+    names: &Names,
+    args: &Value,
+    space: &str,
+    current_labels: Vec<String>,
+) -> Result<Fields, ToolError> {
+    let mut f = Fields::new();
+    for key in ["title", "description"] {
+        match &args[key] {
+            Value::Null => {}
+            Value::String(s) => {
+                f.insert(key.into(), json!(s.trim()));
+            }
+            _ => return Err(ToolError(format!("{key} must be text"))),
+        }
+    }
+    if let Some(s) = args.get("status") {
+        match s.as_str() {
+            Some(s) => f.insert("status".into(), json!(s)),
+            None => return Err(ToolError(format!("status must be {STATUS}"))),
+        };
+    }
+    if let Some(p) = args.get("priority") {
+        let p = p
+            .as_str()
+            .ok_or_else(|| ToolError("priority must be text".into()))?;
+        f.insert("priority".into(), json!(priority_number(p)?));
+    }
+    if let Some(due) = args.get("due") {
+        f.insert("due".into(), due.clone());
+    }
+    if let Some(project) = args.get("project") {
+        let id = match project.as_str() {
+            None => Value::Null,
+            Some(p) => json!(names.project(p, Some(space))?.id),
+        };
+        f.insert("project_id".into(), id);
+    }
+    if let Some(parent) = args.get("parent") {
+        let id = match parent.as_str() {
+            None => Value::Null,
+            Some(p) => issues::read(c, p.trim())
+                .map_err(|e| ToolError(e.to_string()))?
+                .map(|i| i["id"].clone())
+                .ok_or_else(|| ToolError(format!("no parent issue {p:?}")))?,
+        };
+        f.insert("parent_id".into(), id);
+    }
+    let label_id = |n: &String| names.label(n, Some(space)).map(|l| l.id.clone());
+    let set = names_list(&args["labels"], "labels")?;
+    let add = names_list(&args["add_labels"], "add_labels")?;
+    let remove = names_list(&args["remove_labels"], "remove_labels")?;
+    if args.get("labels").is_some() || !add.is_empty() || !remove.is_empty() {
+        let mut labels = if args.get("labels").is_some() {
+            set.iter().map(label_id).collect::<Result<Vec<_>, _>>()?
+        } else {
+            current_labels
+        };
+        for id in add.iter().map(label_id) {
+            let id = id?;
+            if !labels.contains(&id) {
+                labels.push(id);
+            }
+        }
+        for id in remove.iter().map(label_id) {
+            let id = id?;
+            labels.retain(|l| *l != id);
+        }
+        f.insert("labels".into(), json!(labels));
+    }
+    Ok(f)
+}
+
+/// Reads an issue back in the agent's shape.
+async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
+    ctx.engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c)?;
+            let Some(issue) = issues::read(c, &id)? else {
+                return Ok(Err(ToolError("the issue is gone".into())));
+            };
+            let parent = match issue["parent_id"].as_str() {
+                Some(p) => {
+                    issues::read(c, p)?.and_then(|p| p["identifier"].as_str().map(str::to_owned))
+                }
+                None => None,
+            };
+            Ok(Ok(names.issue(&issue, parent.as_deref(), false)))
+        })
+        .await?
+}
+
+/// `create_issue`.
+pub async fn create_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let prepared = ctx
+        .engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c)?;
+            Ok((|| {
+                let space = names
+                    .space(args["space"].as_str().unwrap_or_default())?
+                    .id
+                    .clone();
+                if args["title"].as_str().is_none_or(|t| t.trim().is_empty()) {
+                    return Err(ToolError("title is required".into()));
+                }
+                let mut f = fields(c, &names, &args, &space, vec![])?;
+                f.insert("space_id".into(), json!(space));
+                Ok(f)
+            })())
+        })
+        .await??;
+    let defaults = [
+        ("description", json!("")),
+        ("status", json!("todo")),
+        ("priority", json!(0)),
+        ("labels", json!([])),
+        ("due", Value::Null),
+        ("project_id", Value::Null),
+        ("parent_id", Value::Null),
+        ("position", json!("")),
+        ("deleted", json!(false)),
+    ];
+    let id = rest::create(
+        ctx.engine,
+        ctx.caller.author(),
+        Entity::Issue,
+        prepared,
+        &defaults,
+        &["space_id", "title"],
+    )
+    .await?;
+    show(ctx, id).await
+}
+
+/// `update_issue`.
+pub async fn update_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let Some(given) = args["id"].as_str().map(str::to_owned) else {
+        return Err(ToolError("id is required, e.g. WRK-12".into()));
+    };
+    let (id, f) = ctx
+        .engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c)?;
+            let Some(issue) = issues::read(c, given.trim())? else {
+                return Ok(Err(ToolError(format!("no issue {given:?}"))));
+            };
+            Ok((|| {
+                let mut space = issue["space_id"].as_str().unwrap_or_default().to_owned();
+                let mut moved = None;
+                if let Some(s) = args["space"].as_str() {
+                    space = names.space(s)?.id.clone();
+                    moved = Some(space.clone());
+                }
+                let labels = issue["labels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|l| l.as_str().map(str::to_owned))
+                    .collect();
+                let mut f = fields(c, &names, &args, &space, labels)?;
+                if let Some(s) = moved {
+                    f.insert("space_id".into(), json!(s));
+                }
+                if f.is_empty() {
+                    return Err(ToolError("nothing to change".into()));
+                }
+                let id = issue["id"].as_str().unwrap_or_default().to_owned();
+                Ok((id, f))
+            })())
+        })
+        .await??;
+    rest::update(
+        ctx.engine,
+        ctx.caller.author(),
+        Entity::Issue,
+        id.clone(),
+        f,
+    )
+    .await?;
+    show(ctx, id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::mcp::test::{seed, tool, tool_error};
+    use crate::testutil::TestApp;
+    use axum::http::{Method, StatusCode};
+    use serde_json::{Value, json};
+
+    #[tokio::test]
+    async fn create_with_names() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let new = tool(
+            &app,
+            "create_issue",
+            json!({"space": "Work", "title": "  Ship the beta ", "priority": "high",
+                   "labels": ["bug"], "project": "launch", "due": "2026-12-24",
+                   "parent": "WRK-1"}),
+        )
+        .await;
+        assert_eq!(new["id"], "WRK-3");
+        assert_eq!(new["title"], "Ship the beta");
+        assert_eq!(new["status"], "todo");
+        assert_eq!(new["priority"], "high");
+        assert_eq!(new["labels"], json!(["bug"]));
+        assert_eq!(new["project"], "Launch");
+        assert_eq!(new["due"], "2026-12-24");
+        assert_eq!(new["parent"], "WRK-1");
+
+        let plain = tool(
+            &app,
+            "create_issue",
+            json!({"space": "PER", "title": "Call mom"}),
+        )
+        .await;
+        assert_eq!(plain["id"], "PER-2");
+        assert!(plain.get("labels").is_none());
+    }
+
+    #[tokio::test]
+    async fn create_explains_mistakes() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let bad = [
+            (json!({"title": "No space"}), "no space"),
+            (json!({"space": "WRK", "title": " "}), "title is required"),
+            (
+                json!({"space": "PER", "title": "x", "labels": ["bug"]}),
+                "no label",
+            ),
+            (
+                json!({"space": "PER", "title": "x", "project": "Launch"}),
+                "no project",
+            ),
+            (
+                json!({"space": "WRK", "title": "x", "due": "tomorrow"}),
+                "YYYY-MM-DD",
+            ),
+            (
+                json!({"space": "WRK", "title": "x", "status": "doing"}),
+                "status must be",
+            ),
+            (
+                json!({"space": "WRK", "title": "x", "parent": "WRK-9"}),
+                "no parent",
+            ),
+        ];
+        for (args, want) in bad {
+            let msg = tool_error(&app, "create_issue", args.clone()).await;
+            assert!(msg.contains(want), "{args}: {msg}");
+        }
+        let (_, list) = app.get("/api/issues").await;
+        assert_eq!(
+            list["issues"].as_array().unwrap().len(),
+            3,
+            "nothing was made"
+        );
+    }
+
+    #[tokio::test]
+    async fn update_changes_only_what_is_sent() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let out = tool(
+            &app,
+            "update_issue",
+            json!({"id": "wrk-1", "status": "in_progress", "add_labels": ["errand"]}),
+        )
+        .await;
+        assert_eq!(out["status"], "in_progress");
+        assert_eq!(out["labels"], json!(["bug", "errand"]));
+        assert_eq!(out["project"], "Launch", "untouched");
+
+        let out = tool(
+            &app,
+            "update_issue",
+            json!({"id": "WRK-1", "remove_labels": ["bug"], "project": null, "due": "2027-01-02"}),
+        )
+        .await;
+        assert_eq!(out["labels"], json!(["errand"]));
+        assert!(out.get("project").is_none());
+        assert_eq!(out["due"], "2027-01-02");
+
+        let moved = tool(&app, "update_issue", json!({"id": "PER-1", "space": "WRK"})).await;
+        assert_eq!(moved["id"], "WRK-3");
+        assert_eq!(moved["space"], "WRK");
+
+        let msg = tool_error(&app, "update_issue", json!({"id": "WRK-1"})).await;
+        assert!(msg.contains("nothing to change"), "{msg}");
+        let msg = tool_error(
+            &app,
+            "update_issue",
+            json!({"id": "WRK-1", "priority": "asap"}),
+        )
+        .await;
+        assert!(msg.contains("priority"), "{msg}");
+        let msg = tool_error(&app, "update_issue", json!({"id": "WRK-77", "title": "x"})).await;
+        assert!(msg.contains("no issue"), "{msg}");
+    }
+
+    /// Calls a tool as a tessera caller and returns the JSON-RPC result.
+    async fn call_as(app: &TestApp, via: &str, scope: &str, name: &str, args: Value) -> Value {
+        let headers = [
+            ("x-tessera-user", "Nikhil"),
+            ("x-tessera-via", via),
+            ("x-tessera-token", "Claude"),
+            ("x-tessera-scope", scope),
+        ];
+        let (status, body) = app
+            .request_with(
+                Method::POST,
+                "/mcp",
+                Some(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": {"name": name, "arguments": args}})),
+                &headers,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["result"].clone()
+    }
+
+    #[tokio::test]
+    async fn writes_are_marked_as_the_agents() {
+        let app = TestApp::with_tessera().await;
+        let me = [
+            ("x-tessera-user", "Nikhil"),
+            ("x-tessera-via", "session"),
+            ("x-tessera-token", "-"),
+            ("x-tessera-scope", "read-write"),
+        ];
+        app.request_with(
+            Method::POST,
+            "/api/spaces",
+            Some(json!({"id": "w", "name": "Work", "key": "WRK"})),
+            &me,
+        )
+        .await;
+        let r = call_as(
+            &app,
+            "oauth",
+            "read-write",
+            "create_issue",
+            json!({"space": "WRK", "title": "From Claude"}),
+        )
+        .await;
+        assert_eq!(r["isError"], false, "{r}");
+        let (_, pulled) = app
+            .request_with(Method::GET, "/api/sync/pull", None, &me)
+            .await;
+        let title = pulled["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["field"] == "title")
+            .unwrap();
+        assert_eq!(title["agent"], "Claude");
+    }
+
+    #[tokio::test]
+    async fn read_tokens_can_read_but_not_write() {
+        let app = TestApp::with_tessera().await;
+        let r = call_as(&app, "token", "read", "list_issues", json!({})).await;
+        assert_eq!(r["isError"], false, "{r}");
+        let r = call_as(
+            &app,
+            "token",
+            "read",
+            "create_issue",
+            json!({"space": "WRK", "title": "x"}),
+        )
+        .await;
+        assert_eq!(r["isError"], true);
+        assert!(
+            r["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("read-only")
+        );
+    }
+}
