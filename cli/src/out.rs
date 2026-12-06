@@ -145,6 +145,15 @@ impl Style {
     pub fn cyan(&self, s: &str) -> String {
         self.paint("36", s)
     }
+    /// `s` in a `#rrggbb` colour; plain if the colour doesn't parse.
+    pub fn rgb(&self, hex: &str, s: &str) -> String {
+        let h = hex.trim_start_matches('#');
+        let c = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok());
+        match (h.len(), c(0), c(2), c(4)) {
+            (6, Some(r), Some(g), Some(b)) => self.paint(&format!("38;2;{r};{g};{b}"), s),
+            _ => s.to_owned(),
+        }
+    }
 }
 
 /// Lines up rows of cells into columns, two spaces apart. Widths count

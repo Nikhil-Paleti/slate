@@ -6,7 +6,10 @@ mod config;
 mod dates;
 mod edit;
 mod issues;
+mod labels;
+mod order;
 mod out;
+mod projects;
 mod quickadd;
 mod resolve;
 mod spaces;
@@ -85,6 +88,16 @@ enum Command {
     /// Delete issues (asks first unless --yes).
     #[command(visible_alias = "delete")]
     Rm(edit::RmArgs),
+    /// List projects with their progress.
+    Projects(projects::ListArgs),
+    /// Make or change a project.
+    #[command(subcommand)]
+    Project(projects::Command),
+    /// List labels.
+    Labels(labels::ListArgs),
+    /// Make a label.
+    #[command(subcommand)]
+    Label(labels::Command),
     /// List spaces (* marks the default).
     Spaces,
     /// Set the space commands use when --space is left off.
@@ -130,6 +143,10 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Cancel { issues } => edit::set_status(&ctx, &issues, "canceled"),
         Command::Reopen { issues } => edit::set_status(&ctx, &issues, "todo"),
         Command::Rm(a) => edit::rm(&ctx, a),
+        Command::Projects(a) => projects::list(&ctx, a),
+        Command::Project(c) => projects::run(&ctx, c),
+        Command::Labels(a) => labels::list(&ctx, a),
+        Command::Label(c) => labels::run(&ctx, c),
         Command::Spaces => spaces::list(&ctx),
         Command::Use { space } => spaces::use_space(&ctx, &space),
     }
