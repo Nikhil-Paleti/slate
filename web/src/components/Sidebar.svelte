@@ -118,6 +118,9 @@
     gap: 14px;
     border-right: 1px solid var(--line);
     overflow-y: auto;
+    background: var(--glass);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
   }
 
   .seg {
