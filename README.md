@@ -36,13 +36,39 @@ Those headers only mean something if nothing can reach slate except Caddy,
 so outside `--dev` slate refuses to listen on anything but loopback.
 `GET /healthz` needs no login.
 
+## Web app
+
+The web app lives in [`web/`](web): Svelte 5 and TypeScript, built with
+Vite into `web/dist`, which is embedded in the slate binary. Release builds
+need it built first:
+
+```sh
+(cd web && npm ci && npm run build)
+cargo build --release
+```
+
+To work on it, run the server in dev mode and Vite next to it; Vite passes
+`/api` through to slate:
+
+```sh
+cargo run -- --dev me          # http://127.0.0.1:7878
+(cd web && npm run dev)        # http://127.0.0.1:5173
+```
+
+The whole look (colours, glass, sizes, fonts) is CSS variables in
+[`web/src/styles/theme.css`](web/src/styles/theme.css). Pages are served
+with a strict Content-Security-Policy: only slate's own scripts and styles,
+no inline ones, and the page can only talk to slate. In components that
+means `style:` directives or classes, never a `style="..."` attribute.
+
 ## Build for the server
 
 CI builds a static `x86_64-unknown-linux-musl` binary (artifact
-`slate-x86_64-linux`) that runs on the VPS with no dependencies. To build it
-yourself:
+`slate-x86_64-linux`), with the web app in it, that runs on the VPS with no
+dependencies. To build it yourself:
 
 ```sh
+(cd web && npm ci && npm run build)
 rustup target add x86_64-unknown-linux-musl
 pip install ziglang cargo-zigbuild
 cargo zigbuild --release --target x86_64-unknown-linux-musl
