@@ -52,6 +52,15 @@ impl Db {
         })
     }
 
+    /// Takes the connection out, for tests that work on it directly.
+    #[cfg(test)]
+    pub fn into_connection(self) -> Connection {
+        match Arc::try_unwrap(self.conn) {
+            Ok(m) => m.into_inner().unwrap(),
+            Err(_) => panic!("other Db handles alive"),
+        }
+    }
+
     /// Runs `f` with the connection on the blocking thread pool.
     pub async fn call<T, F>(&self, f: F) -> anyhow::Result<T>
     where

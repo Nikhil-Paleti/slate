@@ -1,0 +1,457 @@
+//! The change engine: the one path every write takes.
+//!
+//! A change sets one field of one row. The engine checks it, keeps it only
+//! if its clock beats the field's current clock (last writer wins), records
+//! it in the change log and updates the row in its table. Sync pushes from
+//! devices and REST writes both come through here, so devices see REST
+//! edits and the other way round.
+
+use std::sync::{Arc, Mutex};
+
+use anyhow::Context;
+use rusqlite::{OptionalExtension, Transaction, params};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::db::Db;
+use crate::hlc::{self, Clock, Hlc};
+use crate::model::{self, Entity, Reject, Writer};
+
+/// Device id the server uses for its own writes.
+pub const SERVER_NODE: &str = "server";
+
+/// Clocks further ahead of the server than this are refused, so a device
+/// with a wrong clock can't win every future edit.
+pub const MAX_CLOCK_LEAD_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// One field of one row, as a device sends it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Change {
+    pub entity: String,
+    pub id: String,
+    pub field: String,
+    pub value: Value,
+    pub hlc: String,
+}
+
+/// What happened to a change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "result", rename_all = "lowercase")]
+pub enum Outcome {
+    /// Stored: it is now the field's value.
+    Accepted,
+    /// A newer value already won; nothing changed.
+    Stale,
+    /// Turned away; the device should drop it and pull.
+    Rejected(Reject),
+}
+
+/// The server's clock plus the database.
+#[derive(Clone)]
+pub struct Engine {
+    pub db: Db,
+    clock: Arc<Mutex<Clock>>,
+}
+
+impl Engine {
+    /// Starts the engine, moving the server clock past every stored change.
+    pub async fn open(db: Db) -> anyhow::Result<Self> {
+        let max: Option<String> = db
+            .call(|c| Ok(c.query_row("SELECT max(hlc) FROM changes", [], |r| r.get(0))?))
+            .await?;
+        let mut clock = Clock::new(SERVER_NODE);
+        if let Some(max) = max {
+            let seen: Hlc = max.parse().context("corrupt hlc in change log")?;
+            clock.observe(&seen, hlc::wall_ms());
+        }
+        Ok(Self {
+            db,
+            clock: Arc::new(Mutex::new(clock)),
+        })
+    }
+
+    /// Applies a device's changes in order, in one transaction.
+    pub async fn push(
+        &self,
+        client_id: String,
+        changes: Vec<Change>,
+    ) -> anyhow::Result<Vec<Outcome>> {
+        let clock = self.clock.clone();
+        self.db
+            .call(move |conn| {
+                let tx = conn.transaction()?;
+                let mut clock = clock.lock().unwrap_or_else(|e| e.into_inner());
+                let wall = hlc::wall_ms();
+                let outcomes = changes
+                    .iter()
+                    .map(|c| apply_remote(&tx, &mut clock, &client_id, c, wall))
+                    .collect::<anyhow::Result<Vec<_>>>()?;
+                tx.commit()?;
+                Ok(outcomes)
+            })
+            .await
+    }
+
+    /// Runs `f` in a transaction with a [`Writer`] that stamps server-side
+    /// edits, for the REST API.
+    pub async fn write<T, F>(&self, f: F) -> anyhow::Result<T>
+    where
+        F: FnOnce(&mut LocalWriter<'_>) -> anyhow::Result<T> + Send + 'static,
+        T: Send + 'static,
+    {
+        let clock = self.clock.clone();
+        self.db
+            .call(move |conn| {
+                let tx = conn.transaction()?;
+                let mut clock = clock.lock().unwrap_or_else(|e| e.into_inner());
+                let mut w = LocalWriter {
+                    tx: &tx,
+                    clock: &mut clock,
+                };
+                let out = f(&mut w)?;
+                tx.commit()?;
+                Ok(out)
+            })
+            .await
+    }
+}
+
+/// Writes changes stamped by the server's own clock.
+pub struct LocalWriter<'a> {
+    tx: &'a Transaction<'a>,
+    clock: &'a mut Clock,
+}
+
+impl LocalWriter<'_> {
+    pub fn tx(&self) -> &Transaction<'_> {
+        self.tx
+    }
+
+    /// Sets one field. Fails with the rejection if the value is invalid.
+    pub fn set(
+        &mut self,
+        entity: Entity,
+        id: &str,
+        field: &str,
+        value: Value,
+    ) -> anyhow::Result<Result<(), Reject>> {
+        let stamp = self.clock.tick(hlc::wall_ms());
+        match apply(self.tx, entity, id, field, &value, &stamp, Writer::Client)? {
+            Outcome::Rejected(r) => Ok(Err(r)),
+            _ => Ok(Ok(())),
+        }
+    }
+}
+
+/// Checks and applies a change from a device.
+pub fn apply_remote(
+    tx: &Transaction<'_>,
+    clock: &mut Clock,
+    client_id: &str,
+    change: &Change,
+    wall: u64,
+) -> anyhow::Result<Outcome> {
+    let reject = |code, msg: String| Ok(Outcome::Rejected(Reject::new(code, msg)));
+    let Some(entity) = Entity::parse(&change.entity) else {
+        return reject("unknown_entity", format!("no entity {:?}", change.entity));
+    };
+    if !model::valid_id(&change.id) {
+        return reject("invalid_id", "ids are 1-64 letters, digits, _ or -".into());
+    }
+    let stamp: Hlc = match change.hlc.parse() {
+        Ok(h) => h,
+        Err(e) => return reject("bad_hlc", e.to_string()),
+    };
+    if stamp.node != client_id {
+        return reject("bad_hlc", "hlc node must be the pushing client's id".into());
+    }
+    if stamp.ms > wall + MAX_CLOCK_LEAD_MS {
+        return reject(
+            "clock_skew",
+            "this device's clock is more than a day ahead".into(),
+        );
+    }
+    clock.observe(&stamp, wall);
+    apply(
+        tx,
+        entity,
+        &change.id,
+        &change.field,
+        &change.value,
+        &stamp,
+        Writer::Client,
+    )
+}
+
+/// The core write: validate, last-writer-wins, log, update the row.
+pub fn apply(
+    tx: &Transaction<'_>,
+    entity: Entity,
+    id: &str,
+    field: &str,
+    value: &Value,
+    stamp: &Hlc,
+    who: Writer,
+) -> anyhow::Result<Outcome> {
+    let sql_value = match model::check(entity, field, value, who) {
+        Ok(v) => v,
+        Err(r) => return Ok(Outcome::Rejected(r)),
+    };
+    let stamp_text = stamp.to_string();
+
+    let current: Option<String> = tx
+        .query_row(
+            "SELECT hlc FROM changes WHERE entity = ?1 AND entity_id = ?2 AND field = ?3",
+            params![entity.as_str(), id, field],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if current.is_some_and(|c| c >= stamp_text) {
+        return Ok(Outcome::Stale);
+    }
+
+    // Replace rather than update, so the field gets a fresh seq.
+    tx.execute(
+        "DELETE FROM changes WHERE entity = ?1 AND entity_id = ?2 AND field = ?3",
+        params![entity.as_str(), id, field],
+    )?;
+    tx.execute(
+        "INSERT INTO changes (entity, entity_id, field, value, hlc, client_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            entity.as_str(),
+            id,
+            field,
+            value.to_string(),
+            stamp_text,
+            stamp.node
+        ],
+    )?;
+
+    let table = entity.table();
+    let ms = stamp.ms as i64;
+    tx.execute(
+        &format!(
+            "INSERT INTO {table} (id, created_at, updated_at) VALUES (?1, ?2, ?2)
+             ON CONFLICT (id) DO UPDATE SET
+                 created_at = min(created_at, excluded.created_at),
+                 updated_at = max(updated_at, excluded.updated_at)"
+        ),
+        params![id, ms],
+    )?;
+    // `field` is a known column name: model::check accepted it.
+    tx.execute(
+        &format!("UPDATE {table} SET {field} = ?1 WHERE id = ?2"),
+        params![sql_value, id],
+    )?;
+    if entity == Entity::Issue && field == "status" {
+        tx.execute(
+            "UPDATE issues SET completed_at = CASE WHEN status = 'done' THEN ?1 END WHERE id = ?2",
+            params![ms, id],
+        )?;
+    }
+    Ok(Outcome::Accepted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+    use serde_json::json;
+
+    fn conn() -> Connection {
+        let db = Db::open_in_memory().unwrap();
+        db.into_connection()
+    }
+
+    fn change(entity: &str, id: &str, field: &str, value: Value, ms: u64, node: &str) -> Change {
+        Change {
+            entity: entity.into(),
+            id: id.into(),
+            field: field.into(),
+            value,
+            hlc: Hlc {
+                ms,
+                counter: 0,
+                node: node.into(),
+            }
+            .to_string(),
+        }
+    }
+
+    const WALL: u64 = 1_800_000_000_000;
+
+    fn push(conn: &mut Connection, client: &str, changes: &[Change]) -> Vec<Outcome> {
+        let tx = conn.transaction().unwrap();
+        let mut clock = Clock::new(SERVER_NODE);
+        let out = changes
+            .iter()
+            .map(|c| apply_remote(&tx, &mut clock, client, c, WALL).unwrap())
+            .collect();
+        tx.commit().unwrap();
+        out
+    }
+
+    fn title(conn: &Connection, id: &str) -> String {
+        conn.query_row("SELECT title FROM issues WHERE id = ?1", [id], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn newer_value_wins_older_is_stale() {
+        let mut c = conn();
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                change("issue", "i1", "title", json!("first"), WALL, "mac"),
+                change("issue", "i1", "title", json!("second"), WALL + 5, "mac"),
+                change("issue", "i1", "title", json!("late"), WALL + 1, "mac"),
+            ],
+        );
+        assert_eq!(
+            out,
+            vec![Outcome::Accepted, Outcome::Accepted, Outcome::Stale]
+        );
+        assert_eq!(title(&c, "i1"), "second");
+        let rows: i64 = c
+            .query_row("SELECT count(*) FROM changes", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1, "one log row per field");
+    }
+
+    #[test]
+    fn edits_to_different_fields_both_survive() {
+        let mut c = conn();
+        push(
+            &mut c,
+            "mac",
+            &[change(
+                "issue",
+                "i1",
+                "title",
+                json!("from mac"),
+                WALL,
+                "mac",
+            )],
+        );
+        push(
+            &mut c,
+            "phone",
+            &[change(
+                "issue",
+                "i1",
+                "status",
+                json!("done"),
+                WALL - 50,
+                "phone",
+            )],
+        );
+        let (t, s, done): (String, String, Option<i64>) = c
+            .query_row("SELECT title, status, completed_at FROM issues", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .unwrap();
+        assert_eq!((t.as_str(), s.as_str()), ("from mac", "done"));
+        assert_eq!(done, Some((WALL - 50) as i64));
+    }
+
+    #[test]
+    fn a_winning_edit_gets_a_fresh_seq() {
+        let mut c = conn();
+        push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "s1", "name", json!("Work"), WALL, "mac"),
+                change("space", "s1", "key", json!("WRK"), WALL, "mac"),
+                change("space", "s1", "name", json!("Job"), WALL + 1, "mac"),
+            ],
+        );
+        let order: Vec<String> = c
+            .prepare("SELECT field FROM changes ORDER BY seq")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(order, ["key", "name"]);
+    }
+
+    #[test]
+    fn rejects_bad_changes() {
+        let mut c = conn();
+        let codes: Vec<_> = push(
+            &mut c,
+            "mac",
+            &[
+                change("widget", "w", "name", json!("x"), WALL, "mac"),
+                change("issue", "bad id", "title", json!("x"), WALL, "mac"),
+                change("issue", "i1", "title", json!("x"), WALL, "phone"),
+                change(
+                    "issue",
+                    "i1",
+                    "title",
+                    json!("x"),
+                    WALL + MAX_CLOCK_LEAD_MS + 1,
+                    "mac",
+                ),
+                change("issue", "i1", "number", json!(3), WALL, "mac"),
+                change("issue", "i1", "priority", json!(9), WALL, "mac"),
+            ],
+        )
+        .into_iter()
+        .map(|o| match o {
+            Outcome::Rejected(r) => r.code,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+        assert_eq!(
+            codes,
+            [
+                "unknown_entity",
+                "invalid_id",
+                "bad_hlc",
+                "clock_skew",
+                "read_only",
+                "invalid_value"
+            ]
+        );
+        let rows: i64 = c
+            .query_row("SELECT count(*) FROM issues", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+    }
+
+    #[tokio::test]
+    async fn engine_clock_starts_past_stored_changes() {
+        let db = Db::open_in_memory().unwrap();
+        let engine = Engine::open(db.clone()).await.unwrap();
+        let out = engine
+            .push(
+                "mac".into(),
+                vec![change(
+                    "issue",
+                    "i1",
+                    "title",
+                    json!("x"),
+                    hlc::wall_ms() + 1000,
+                    "mac",
+                )],
+            )
+            .await
+            .unwrap();
+        assert_eq!(out, vec![Outcome::Accepted]);
+        let reopened = Engine::open(db).await.unwrap();
+        reopened
+            .write(|w| {
+                w.set(Entity::Issue, "i1", "title", json!("server edit"))?
+                    .unwrap();
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let t = reopened.db.call(|c| Ok(title(c, "i1"))).await.unwrap();
+        assert_eq!(t, "server edit", "server's later write beats the device's");
+    }
+}
