@@ -10,6 +10,7 @@
   import IssueList from './IssueList.svelte';
   import IssuePanel from './IssuePanel.svelte';
   import ProjectsPage from './ProjectsPage.svelte';
+  import RunningTimer from './RunningTimer.svelte';
   import TodayPage from './TodayPage.svelte';
 
   let { screen, open }: { screen: Screen; open: Issue | undefined } = $props();
@@ -55,6 +56,10 @@
       </svg>
     </button>
   </div>
+
+  {#if screen.running && screen.runningIssue}
+    <div class="timing"><RunningTimer {screen} /></div>
+  {/if}
 
   <div class="body">
     {#if ui.tab === 'today'}
@@ -151,6 +156,10 @@
     border-radius: 50%;
     background: var(--fill);
     color: var(--ink);
+  }
+
+  .timing {
+    padding: 0 12px 8px;
   }
 
   .body {

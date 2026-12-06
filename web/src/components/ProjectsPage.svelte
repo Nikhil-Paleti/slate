@@ -3,6 +3,7 @@
   // opens the project's issues; New project adds one at the end.
   import { createProject, setProjectStatus } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
+  import { formatLength } from '../lib/time';
   import { PROJECT_STATUSES, type ProjectStatus } from '../lib/types';
   import { PROJECT_STATUS_NAMES, firstLine, percent, projectColor } from '../lib/view';
   import ProgressRing from './icons/ProgressRing.svelte';
@@ -69,6 +70,9 @@
           <span class="nums">
             <strong>{pct}%</strong>
             {p.total ? `${p.done} of ${p.total} done` : 'No issues yet'}
+            {#if screen.projectTimeOf(project) > 0}
+              <span class="time">· {formatLength(screen.projectTimeOf(project))} tracked</span>
+            {/if}
           </span>
         </button>
         <select
