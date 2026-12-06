@@ -75,6 +75,10 @@ impl Client {
         self.send("PATCH", path, Some(body))
     }
 
+    pub fn put(&self, path: &str, body: &Value) -> Result<Value> {
+        self.send("PUT", path, Some(body))
+    }
+
     pub fn delete(&self, path: &str) -> Result<Value> {
         self.send("DELETE", path, None)
     }

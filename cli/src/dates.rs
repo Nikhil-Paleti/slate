@@ -142,6 +142,49 @@ pub fn flag(text: &str, today: Date) -> Result<Option<Date>, String> {
     }
 }
 
+/// A habit's day: like the server, a day runs until 4 AM, so a tick at
+/// 1 AM still counts for the evening before.
+pub fn habit_today() -> Date {
+    let now = jiff::ZonedDateTime::now();
+    now.checked_sub(jiff::Span::new().hours(4))
+        .map(|z| z.date())
+        .unwrap_or_else(|_| now.date())
+}
+
+/// A day that has already come, for ticking a habit: today, yesterday,
+/// a weekday (the last one), dec 3, 12/3 or 2026-12-03.
+pub fn past(text: &str, today: Date) -> Result<Date, String> {
+    let t = text.trim().to_ascii_lowercase();
+    let words: Vec<&str> = t.split_whitespace().collect();
+    let d = match words.as_slice() {
+        ["yesterday" | "yest" | "yday"] => Some(add(today, -1)),
+        [w] if weekday(w).is_some() => {
+            let wd = weekday(w).unwrap_or_default();
+            Some(add(today, -((weekday_index(today) - wd + 7) % 7)))
+        }
+        _ => match read(&words, today) {
+            Some((d, take))
+                if take == words.len()
+                    && d > today
+                    && (t.contains('/')
+                        || (take == 2 && words.iter().any(|w| month(w).is_some()))) =>
+            {
+                // dec 3 and 12/3 mean the last one, not the next.
+                Date::new(d.year() - 1, d.month(), d.day()).ok()
+            }
+            Some((d, take)) if take == words.len() => Some(d),
+            _ => None,
+        },
+    };
+    match d {
+        Some(d) if d <= today => Ok(d),
+        Some(_) => Err(format!("{text:?} hasn't come yet")),
+        None => Err(format!(
+            "can't read the day {text:?}; try today, yesterday, mon, dec 3 or 2026-12-03"
+        )),
+    }
+}
+
 /// How close a due date is, for colouring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum When {
@@ -210,6 +253,23 @@ mod tests {
         assert_eq!(flag("none", SUN).unwrap(), None);
         assert!(flag("fri please", SUN).is_err());
         assert!(flag("soon", SUN).is_err());
+    }
+
+    #[test]
+    fn past_days_for_habits() {
+        let p = |s: &str| past(s, SUN).map(|d| d.to_string());
+        assert_eq!(p("today").as_deref(), Ok("2026-12-06"));
+        assert_eq!(p("yesterday").as_deref(), Ok("2026-12-05"));
+        assert_eq!(p("sun").as_deref(), Ok("2026-12-06"));
+        assert_eq!(p("fri").as_deref(), Ok("2026-12-04"));
+        assert_eq!(p("Monday").as_deref(), Ok("2026-11-30"));
+        assert_eq!(p("dec 3").as_deref(), Ok("2026-12-03"));
+        assert_eq!(p("12/24").as_deref(), Ok("2025-12-24"));
+        assert_eq!(p("24 dec").as_deref(), Ok("2025-12-24"));
+        assert_eq!(p("2026-11-01").as_deref(), Ok("2026-11-01"));
+        assert!(p("tomorrow").is_err());
+        assert!(p("2027-01-01").is_err());
+        assert!(p("someday").is_err());
     }
 
     #[test]

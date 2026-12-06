@@ -130,7 +130,16 @@ slate start PER-12; slate done PER-12 PER-13
 slate rm PER-12                        # asks first; --yes to skip
 slate projects; slate project add 'Kitchen redo'
 slate labels; slate label add bills --shared
+slate habits                           # today: ✓ done, ○ to do, – skipped
+slate habit add Run --days mon,wed,fri # or --per-week 3, --target 8
+slate habit done run; slate habit done water --count 8
+slate habit done read --date yesterday; slate habit skip gym
+slate habit log read                   # the last 12 weeks, with streaks
 ```
+
+A habit's day runs until 4 AM, so a tick after midnight counts for the
+evening before. `slate habit undo` clears a day; `archive` puts a habit
+away with its history.
 
 The quick-add line is the web app's: `!high` (or `!1`..`!4`) sets the
 priority, `#label` adds a label (made if new), `@project` sets the project,
