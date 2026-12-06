@@ -1,0 +1,433 @@
+//! Tools for habits: see how they're going, tick a day, add one.
+
+use jiff::civil::Date;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+use super::names::Names;
+use super::tools::{Ctx, ToolError, ToolResult};
+use crate::habits::{self, Filter, Tick};
+use crate::model::Entity;
+use crate::rest::{self, Fields};
+
+const DATE: &str = "YYYY-MM-DD, today or yesterday. Default today (Nikhil's day, which \
+ends at 4 AM).";
+
+pub fn list_habits_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "space": { "type": "string", "description": "Space key or name. Leave out for every space." },
+            "date": { "type": "string", "description": DATE },
+            "archived": { "type": "boolean", "description": "List paused habits instead. Default false." }
+        },
+        "additionalProperties": false
+    })
+}
+
+pub fn check_in_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "habit": { "type": "string", "description": "The habit's name (or the start of it) or id." },
+            "action": {
+                "type": "string",
+                "enum": ["done", "skip", "undo"],
+                "description": "done ticks the day (one more time, for habits done several times a day), \
+                skip marks a planned day off that keeps the streak, undo clears the day."
+            },
+            "count": { "type": "integer", "minimum": 0, "description": "Set how many times it was done that day instead of adding one." },
+            "date": { "type": "string", "description": DATE }
+        },
+        "required": ["habit", "action"],
+        "additionalProperties": false
+    })
+}
+
+pub fn create_habit_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "space": { "type": "string", "description": "Space key or name." },
+            "name": { "type": "string" },
+            "days": {
+                "type": "array",
+                "items": { "type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] },
+                "description": "Only these weekdays. Leave out (and per_week) for every day."
+            },
+            "per_week": { "type": "integer", "minimum": 1, "maximum": 7, "description": "Any this many days a week, instead of set days." },
+            "target": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Times a day that count as done. Default 1." },
+            "notes": { "type": "string", "description": "Markdown." }
+        },
+        "required": ["space", "name"],
+        "additionalProperties": false
+    })
+}
+
+const WEEKDAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+fn date_arg(args: &Value) -> Result<Date, ToolError> {
+    let today = habits::server_today();
+    match args["date"].as_str().map(str::trim) {
+        None | Some("") | Some("today") => Ok(today),
+        Some("yesterday") => today
+            .yesterday()
+            .map_err(|_| ToolError("that date is out of range".into())),
+        Some(s) => habits::parse_date(s).ok_or_else(|| {
+            ToolError(format!(
+                "date {s:?} should be YYYY-MM-DD, today or yesterday"
+            ))
+        }),
+    }
+}
+
+/// A habit as an agent sees it: names, not ids.
+fn short(h: &Value) -> Value {
+    let s = &h["stats"];
+    json!({
+        "id": h["id"],
+        "name": h["name"],
+        "space": h["space_key"],
+        "schedule": h["schedule"],
+        "target": h["target"],
+        "archived": h["archived"],
+        "streak": { "current": s["current"], "best": s["best"], "unit": s["unit"] },
+        "rate_30_days": s["rate"],
+        "week_done": s["week_done"],
+        "today": s["today"],
+    })
+}
+
+async fn names(ctx: &Ctx<'_>) -> Result<Names, ToolError> {
+    let only = ctx.spaces.clone();
+    Ok(ctx
+        .engine
+        .db
+        .call(move |c| Ok(Names::load(c, only.as_deref())?))
+        .await?)
+}
+
+/// Finds one habit the caller may see: by id, exact name, then start of
+/// the name, ignoring case.
+fn find(c: &Connection, names: &Names, given: &str, today: Date) -> Result<Value, ToolError> {
+    let all = habits::list(
+        c,
+        &Filter {
+            spaces: names.space_ids(),
+            all: true,
+            ..Filter::default()
+        },
+        today,
+    )
+    .map_err(anyhow::Error::from)?;
+    let given = given.trim();
+    let lower = given.to_lowercase();
+    let name = |h: &&Value| h["name"].as_str().unwrap_or_default().to_lowercase();
+    if let Some(h) = all.iter().find(|h| h["id"] == given) {
+        return Ok(h.clone());
+    }
+    let exact: Vec<&Value> = all.iter().filter(|h| name(h) == lower).collect();
+    let pick = if exact.is_empty() {
+        all.iter().filter(|h| name(h).starts_with(&lower)).collect()
+    } else {
+        exact
+    };
+    match pick.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] => Err(ToolError(format!(
+            "no habit {given:?}; call list_habits for the names"
+        ))),
+        many => Err(ToolError(format!(
+            "{given:?} could be {}; say which",
+            many.iter()
+                .map(|h| h["name"].as_str().unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))),
+    }
+}
+
+pub async fn list_habits(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let today = date_arg(&args)?;
+    let names = names(ctx).await?;
+    let space = match args["space"].as_str() {
+        Some(s) => Some(names.space(s)?.id.clone()),
+        None => None,
+    };
+    let filter = Filter {
+        space,
+        spaces: names.space_ids(),
+        archived: Some(args["archived"].as_bool() == Some(true)),
+        all: false,
+    };
+    let list = ctx
+        .engine
+        .db
+        .call(move |c| Ok(habits::list(c, &filter, today)?))
+        .await?;
+    Ok(json!({
+        "date": today.to_string(),
+        "habits": list.iter().map(short).collect::<Vec<_>>(),
+    }))
+}
+
+pub async fn check_in(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let date = date_arg(&args)?;
+    let given = args["habit"]
+        .as_str()
+        .ok_or_else(|| ToolError("habit is required".into()))?
+        .to_owned();
+    let names = names(ctx).await?;
+    let habit = ctx
+        .engine
+        .db
+        .call(move |c| Ok(find(c, &names, &given, date)))
+        .await??;
+    let id = habit["id"].as_str().unwrap_or_default().to_owned();
+    let count_now = ctx
+        .engine
+        .db
+        .call({
+            let id = id.clone();
+            move |c| Ok(habits::read(c, &id, date, Some(1))?)
+        })
+        .await?
+        .and_then(|h| h["checkins"].get(0).and_then(|d| d["count"].as_i64()))
+        .unwrap_or(0);
+    let tick = match (args["action"].as_str(), args["count"].as_i64()) {
+        (Some("done"), Some(n)) => Tick {
+            count: Some(n),
+            skipped: None,
+        },
+        (Some("done"), None) => Tick {
+            count: Some((count_now + 1).min(999)),
+            skipped: None,
+        },
+        (Some("skip"), _) => Tick {
+            count: None,
+            skipped: Some(true),
+        },
+        (Some("undo"), _) => Tick {
+            count: Some(0),
+            skipped: Some(false),
+        },
+        _ => return Err(ToolError("action must be done, skip or undo".into())),
+    };
+    let target = id.clone();
+    ctx.engine
+        .write(ctx.caller.author(), move |w| {
+            habits::check_in(w, &target, date, tick)
+        })
+        .await?;
+    let today = habits::server_today().max(date);
+    let h = ctx
+        .engine
+        .db
+        .call(move |c| Ok(habits::read(c, &id, today, None)?))
+        .await?
+        .ok_or_else(|| ToolError("that habit was just deleted".into()))?;
+    Ok(json!({ "date": date.to_string(), "habit": short(&h) }))
+}
+
+pub async fn create_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let names = names(ctx).await?;
+    let space = names.space(args["space"].as_str().unwrap_or_default())?;
+    let name = args["name"].as_str().map(str::trim).unwrap_or_default();
+    if name.is_empty() {
+        return Err(ToolError("name can't be empty".into()));
+    }
+    let schedule = match (args["days"].as_array(), args["per_week"].as_i64()) {
+        (Some(_), Some(_)) => {
+            return Err(ToolError("give days or per_week, not both".into()));
+        }
+        (Some(days), None) => {
+            let mut nums = Vec::new();
+            for d in days {
+                let d = d.as_str().unwrap_or_default().to_ascii_lowercase();
+                let n = WEEKDAYS
+                    .iter()
+                    .position(|w| d.starts_with(w))
+                    .ok_or_else(|| ToolError(format!("{d:?} isn't a weekday (mon ... sun)")))?;
+                nums.push(n + 1);
+            }
+            nums.sort_unstable();
+            nums.dedup();
+            json!({ "days": nums })
+        }
+        (None, Some(n)) => json!({ "per_week": n }),
+        (None, None) => json!({ "every": "day" }),
+    };
+    let space_id = space.id.clone();
+    let lower = name.to_lowercase();
+    let taken = ctx
+        .engine
+        .db
+        .call(move |c| {
+            Ok(c.query_row(
+                "SELECT EXISTS (SELECT 1 FROM habits
+                 WHERE deleted = 0 AND space_id = ?1 AND lower(name) = ?2)",
+                rusqlite::params![space_id, lower],
+                |r| r.get::<_, bool>(0),
+            )?)
+        })
+        .await?;
+    if taken {
+        return Err(ToolError(format!("{name:?} already exists in that space")));
+    }
+    let mut body = Fields::new();
+    body.insert("space_id".into(), json!(space.id));
+    body.insert("name".into(), json!(name));
+    body.insert("schedule".into(), schedule);
+    if let Some(t) = args.get("target").filter(|t| !t.is_null()) {
+        body.insert("target".into(), t.clone());
+    }
+    if let Some(n) = args["notes"].as_str() {
+        body.insert("notes".into(), json!(n));
+    }
+    let defaults = [
+        ("notes", json!("")),
+        ("target", json!(1)),
+        ("archived", json!(false)),
+        ("position", json!("")),
+        ("deleted", json!(false)),
+    ];
+    let id = rest::create(
+        ctx.engine,
+        ctx.caller.author(),
+        Entity::Habit,
+        body,
+        &defaults,
+        &["space_id", "name"],
+    )
+    .await?;
+    let today = habits::server_today();
+    let h = ctx
+        .engine
+        .db
+        .call(move |c| Ok(habits::read(c, &id, today, None)?))
+        .await?
+        .ok_or_else(|| ToolError("the habit vanished".into()))?;
+    Ok(short(&h))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::mcp::test::{seed, tool, tool_as, tool_error};
+    use crate::testutil::TestApp;
+    use serde_json::{Value, json};
+
+    #[tokio::test]
+    async fn habits_over_mcp() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let h = tool(
+            &app,
+            "create_habit",
+            json!({"space": "PER", "name": "Piano practice", "days": ["mon", "WED", "fri"]}),
+        )
+        .await;
+        assert_eq!(h["schedule"], json!({"days": [1, 3, 5]}));
+        assert_eq!(h["space"], "PER");
+        tool(
+            &app,
+            "create_habit",
+            json!({"space": "PER", "name": "Water", "target": 8}),
+        )
+        .await;
+        let msg = tool_error(
+            &app,
+            "create_habit",
+            json!({"space": "PER", "name": "water"}),
+        )
+        .await;
+        assert!(msg.contains("already"), "{msg}");
+
+        let r = tool(
+            &app,
+            "check_in",
+            json!({"habit": "piano", "action": "done", "date": "2026-12-07"}),
+        )
+        .await;
+        assert_eq!(r["habit"]["today"]["done"], true, "{r}");
+        assert_eq!(r["date"], "2026-12-07");
+
+        // done adds one at a time toward the target.
+        for _ in 0..3 {
+            tool(
+                &app,
+                "check_in",
+                json!({"habit": "Water", "action": "done", "date": "2026-12-07"}),
+            )
+            .await;
+        }
+        let r = tool(&app, "list_habits", json!({"date": "2026-12-07"})).await;
+        let water = r["habits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["name"] == "Water")
+            .unwrap()
+            .clone();
+        assert_eq!(water["today"]["count"], 3);
+        assert_eq!(water["today"]["done"], false);
+
+        let r = tool(
+            &app,
+            "check_in",
+            json!({"habit": "water", "action": "undo", "date": "2026-12-07"}),
+        )
+        .await;
+        assert_eq!(r["habit"]["today"]["count"], 0);
+
+        for (args, want) in [
+            (json!({"habit": "guitar", "action": "done"}), "no habit"),
+            (json!({"habit": "piano", "action": "jump"}), "action"),
+            (
+                json!({"habit": "piano", "action": "done", "date": "tmrw"}),
+                "YYYY",
+            ),
+        ] {
+            let msg = tool_error(&app, "check_in", args).await;
+            assert!(msg.contains(want), "{msg}");
+        }
+    }
+
+    #[tokio::test]
+    async fn limited_agents_only_see_their_habits() {
+        let mut app = TestApp::with_tessera().await;
+        app.router = app.router.layer(axum::Extension(
+            "n8n=WRK".parse::<crate::mcp::AgentSpaces>().unwrap(),
+        ));
+        seed(&app).await;
+        let text = |r: &Value| -> Value {
+            serde_json::from_str(r["content"][0]["text"].as_str().unwrap())
+                .unwrap_or_else(|_| r["content"][0]["text"].clone())
+        };
+        let r = tool_as(
+            &app,
+            "Claude",
+            "create_habit",
+            json!({"space": "PER", "name": "Run"}),
+        )
+        .await;
+        assert_eq!(r["isError"], false, "{r}");
+        let r = tool_as(&app, "n8n", "list_habits", json!({})).await;
+        assert_eq!(text(&r)["habits"], json!([]));
+        let r = tool_as(
+            &app,
+            "n8n",
+            "check_in",
+            json!({"habit": "Run", "action": "done"}),
+        )
+        .await;
+        assert_eq!(r["isError"], true);
+        let r = tool_as(
+            &app,
+            "n8n",
+            "create_habit",
+            json!({"space": "PER", "name": "x"}),
+        )
+        .await;
+        assert_eq!(r["isError"], true);
+    }
+}

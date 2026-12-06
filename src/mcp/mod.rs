@@ -8,6 +8,7 @@
 //! go through the change engine with the agent as author, so the web app shows
 //! who changed what.
 
+mod habits;
 mod names;
 mod projects;
 mod read;
@@ -95,7 +96,8 @@ const INSTRUCTIONS: &str = "slate is Nikhil's task tracker. Issues live in space
 those ids when you talk about an issue. Start with list_spaces to learn the spaces, \
 projects and labels, then search with list_issues before creating, so you don't add \
 duplicates. Everything you change is marked as yours in Nikhil's app, and he can undo \
-it. Don't delete or cancel work unless he asked you to.";
+it. Don't delete or cancel work unless he asked you to. He also keeps habits (list_habits, \
+check_in): tick one only when he says he did it.";
 
 async fn handle(
     State(engine): State<Engine>,
