@@ -121,7 +121,7 @@ impl Names {
 }
 
 /// One issue as table cells: id, status, priority, then the title with its
-/// labels, project, sub-issue count and due date.
+/// labels, project, sub-issue and checklist counts and due date.
 pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     let closed = matches!(i["status"].as_str(), Some("done" | "canceled"));
     let mut title = i["title"].as_str().unwrap_or("").to_owned();
@@ -145,6 +145,10 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     let subs = &i["sub_issues"];
     if subs["total"].as_i64().unwrap_or(0) > 0 {
         extra.push(st.dim(&format!("{}/{}", subs["done"], subs["total"])));
+    }
+    let list = &i["checklist"];
+    if list["total"].as_i64().unwrap_or(0) > 0 {
+        extra.push(st.dim(&format!("☑{}/{}", list["done"], list["total"])));
     }
     if let Some(due) = i["due"].as_str() {
         extra.push(due_cell(st, due, today, closed));
@@ -211,6 +215,12 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
         out.push_str(description);
         out.push('\n');
     }
+    let items = i["checklist_items"].as_array().cloned().unwrap_or_default();
+    if !items.is_empty() {
+        out.push('\n');
+        out.push_str(&crate::checklist::text(st, &items));
+        out.push('\n');
+    }
     let children = i["children"].as_array().cloned().unwrap_or_default();
     if !children.is_empty() {
         let done = children.iter().filter(|c| c["status"] == "done").count();
@@ -258,6 +268,7 @@ mod tests {
             "identifier": "PER-3", "title": "Renew car registration", "status": "in_progress",
             "priority": 2, "labels": ["e"], "due": "2026-12-11", "description": "Bring the **form**.\n",
             "children": [{"identifier": "PER-4", "title": "Find form", "status": "done", "priority": 0, "labels": []}],
+            "checklist_items": [{"text": "Insurance card", "done": true}, {"text": "Smog check", "done": false}],
         });
         let parent = json!({"identifier": "PER-1", "title": "Car"});
         let today = jiff::civil::date(2026, 12, 6);
@@ -268,6 +279,10 @@ mod tests {
              Sub-issue of PER-1 Car\n\
              \n\
              Bring the **form**.\n\
+             \n\
+             Checklist 1/2\n  \
+             1 ✓ Insurance card\n  \
+             2 ○ Smog check\n\
              \n\
              Sub-issues 1/1\n  \
              PER-4  ● Done  ·  Find form"
@@ -284,7 +299,7 @@ mod tests {
         let i = json!({
             "identifier": "PER-3", "title": "Renew car registration", "status": "todo",
             "priority": 2, "labels": ["e"], "project_id": "h", "due": "2026-12-11",
-            "sub_issues": {"total": 2, "done": 1},
+            "sub_issues": {"total": 2, "done": 1}, "checklist": {"total": 3, "done": 0},
         });
         let today = jiff::civil::date(2026, 12, 6);
         assert_eq!(
@@ -293,7 +308,7 @@ mod tests {
                 "PER-3",
                 "○ Todo",
                 "High",
-                "Renew car registration  #errand @HomeStuff 1/2 Fri"
+                "Renew car registration  #errand @HomeStuff 1/2 ☑0/3 Fri"
             ]
         );
     }

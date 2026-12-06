@@ -2,6 +2,7 @@
 
 mod api;
 mod auth;
+mod checklist;
 mod config;
 mod dates;
 mod edit;
@@ -55,7 +56,7 @@ enum Command {
     /// List issues: open ones in the default space, by priority.
     #[command(visible_alias = "list")]
     Ls(issues::LsArgs),
-    /// Show one issue: details, description and sub-issues.
+    /// Show one issue: details, description, checklist and sub-issues.
     Show {
         /// Its short id, like WRK-12.
         issue: String,
@@ -89,6 +90,14 @@ enum Command {
     /// Delete issues (asks first unless --yes).
     #[command(visible_alias = "delete")]
     Rm(edit::RmArgs),
+    /// Show an issue's checklist, numbered: slate checklist PER-12
+    Checklist {
+        /// Its short id, like PER-12.
+        issue: String,
+    },
+    /// Add, tick, change, move or remove checklist items on an issue.
+    #[command(subcommand)]
+    Check(checklist::Command),
     /// List projects with their progress.
     Projects(projects::ListArgs),
     /// Make or change a project.
@@ -165,6 +174,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Cancel { issues } => edit::set_status(&ctx, &issues, "canceled"),
         Command::Reopen { issues } => edit::set_status(&ctx, &issues, "todo"),
         Command::Rm(a) => edit::rm(&ctx, a),
+        Command::Checklist { issue } => checklist::show(&ctx, &issue),
+        Command::Check(c) => checklist::run(&ctx, c),
         Command::Projects(a) => projects::list(&ctx, a),
         Command::Project(c) => projects::run(&ctx, c),
         Command::Labels(a) => labels::list(&ctx, a),
