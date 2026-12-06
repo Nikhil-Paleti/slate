@@ -4,6 +4,7 @@
   import { dueLabel } from '../lib/view';
   import ChecklistCount from './ChecklistCount.svelte';
   import LabelChip from './LabelChip.svelte';
+  import TimeBadge from './TimeBadge.svelte';
   import Sparkle from './icons/Sparkle.svelte';
   import StatusIcon from './icons/StatusIcon.svelte';
 
@@ -66,6 +67,7 @@
     {#each screen.labelsOf(issue) as label (label.id)}<LabelChip {label} />{/each}
     {#if progress}<span class="sub">{progress.done}/{progress.total}</span>{/if}
     {#if checklist}<ChecklistCount progress={checklist} />{/if}
+    <TimeBadge time={screen.timeOf(issue)} running={screen.running?.issue_id === issue.id} />
     {#if project}<span>{project.name}</span>{/if}
     {#if due}<span class:urgent={due.urgent}>{due.text}</span>{/if}
   </span>

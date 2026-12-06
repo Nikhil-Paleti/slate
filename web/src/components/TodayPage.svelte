@@ -114,6 +114,8 @@
             project={screen.projectOf(issue)}
             progress={screen.progressOf(issue)}
             checklist={screen.checklistProgressOf(issue)}
+            time={screen.timeOf(issue)}
+            running={screen.running?.issue_id === issue.id}
             mark={screen.markOf(issue)}
             showSpace={screen.space === 'all'}
             now={screen.now}
