@@ -152,6 +152,9 @@ and other agents can read and change issues. Tools:
 | `get_issue` | one issue by short id, with description and sub-issues |
 | `create_issue`, `update_issue` | by names and short ids (`WRK`, `bug`, `Launch`, `WRK-12`) |
 | `create_project`, `update_project`, `create_label` | |
+| `list_habits` | habits with streaks and where each stands today |
+| `check_in` | tick, skip or undo a habit's day (by name) |
+| `create_habit` | every day, set weekdays or N a week, with a daily target |
 
 Everything an agent changes is recorded with its name, so the web app marks
 it and you can undo it. `read` tokens can use the read tools only.

@@ -6,7 +6,7 @@
 
 use serde_json::{Value, json};
 
-use super::{INVALID_PARAMS, projects, read, write};
+use super::{INVALID_PARAMS, habits, projects, read, write};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiError;
@@ -94,6 +94,34 @@ pub const TOOLS: &[Tool] = &[
         description: "Creates a label in one space, or shared by every space when no space is \
         given. Only make one when Nikhil asks or no existing label fits.",
         schema: projects::create_label_schema,
+        writes: true,
+    },
+    Tool {
+        name: "list_habits",
+        title: "List habits",
+        description: "Lists Nikhil's habits with their streaks and where each stands for a day \
+        (default today): whether it's due, done, skipped, and how many times so far for \
+        habits with a daily target. Use it for \"how are my habits going\" and to learn the \
+        names check_in takes.",
+        schema: habits::list_habits_schema,
+        writes: false,
+    },
+    Tool {
+        name: "check_in",
+        title: "Tick a habit",
+        description: "Marks a habit done for a day (default today), skips the day (a planned day \
+        off that keeps the streak) or undoes it. Only tick a habit when Nikhil says he did it. \
+        Returns the habit's streak after the change.",
+        schema: habits::check_in_schema,
+        writes: true,
+    },
+    Tool {
+        name: "create_habit",
+        title: "Create a habit",
+        description: "Adds a habit to a space: every day by default, or set weekdays (days), or \
+        any number of days a week (per_week), with a daily target for things done several times \
+        a day. Check list_habits first that it isn't already there.",
+        schema: habits::create_habit_schema,
         writes: true,
     },
 ];
@@ -204,6 +232,9 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "create_project" => projects::create_project(ctx, args).await,
         "update_project" => projects::update_project(ctx, args).await,
         "create_label" => projects::create_label(ctx, args).await,
+        "list_habits" => habits::list_habits(ctx, args).await,
+        "check_in" => habits::check_in(ctx, args).await,
+        "create_habit" => habits::create_habit(ctx, args).await,
         _ => Err(ToolError(format!("{name} isn't built yet"))),
     }
 }
