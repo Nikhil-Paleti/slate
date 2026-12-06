@@ -71,6 +71,22 @@ describe('Sync', () => {
     expect(problems).toEqual(["slate didn't save a change: due must be a YYYY-MM-DD date or null"]);
   });
 
+  it('says so when a web page answers instead of slate', async () => {
+    const replica = new Replica(new MemoryStore(), 'web-test0001');
+    const problems: string[] = [];
+    const page = async () =>
+      new Response('<html>Sign in to the Wi-Fi</html>', { headers: { 'content-type': 'text/html' } });
+    const hooks = { signedOut: () => {}, problem: (m: string) => problems.push(m) };
+    const sync = new Sync(replica, new Api('', page as typeof fetch), hooks, null);
+    replica.onLocalEdit = null;
+    replica.edit('space', 'w', { name: 'Work' });
+    await sync.cycle();
+    sync.stop();
+    expect(sync.connection).toBe('offline');
+    expect(replica.outbox).toHaveLength(1);
+    expect(problems).toEqual(["slate refused to sync: the answer was a web page, not slate's data"]);
+  });
+
   it('keeps edits made while offline and sends them later', async () => {
     const { server, replica, sync } = setup();
     server.status = 503;
