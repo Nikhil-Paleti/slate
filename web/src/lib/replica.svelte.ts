@@ -11,7 +11,9 @@ import {
   ENTITIES,
   blank,
   type Change,
+  type Checkin,
   type Entity,
+  type Habit,
   type Issue,
   type Label,
   type LoggedChange,
@@ -36,6 +38,8 @@ export class Replica {
   readonly labels = new SvelteMap<string, Label>();
   readonly projects = new SvelteMap<string, Project>();
   readonly issues = new SvelteMap<string, Issue>();
+  readonly habits = new SvelteMap<string, Habit>();
+  readonly checkins = new SvelteMap<string, Checkin>();
   readonly agentEdits = new SvelteMap<string, AgentEdit>();
   /** Local changes the server hasn't taken yet. */
   outbox = $state<OutboxItem[]>([]);
@@ -64,6 +68,8 @@ export class Replica {
       label: this.labels,
       project: this.projects,
       issue: this.issues,
+      habit: this.habits,
+      checkin: this.checkins,
     };
     return tables[entity] as unknown as SvelteMap<string, Rows[E]>;
   }
@@ -71,6 +77,7 @@ export class Replica {
   /** Fills the maps from what the device saved. */
   load(snap: Snapshot): void {
     for (const rec of snap.rows) {
+      if (!known(rec.entity)) continue;
       this.table(rec.entity).set(rec.row.id, rec.row as never);
       this.hlc.set(rec.key, rec.hlc);
       for (const h of Object.values(rec.hlc)) this.clock.observe(h, 0);
@@ -120,6 +127,9 @@ export class Replica {
    * AgentEdit so the app can mark it and undo it.
    */
   applyRemote(c: LoggedChange, trackAgents: boolean): boolean {
+    // A kind of row from a newer server than this app knows: skip it
+    // rather than fail the whole pull.
+    if (!known(c.entity)) return false;
     this.clock.observe(c.hlc);
     const before = this.table(c.entity).get(c.id) as Row | undefined;
     const hadPrev = before !== undefined;
@@ -272,6 +282,10 @@ export class Replica {
       .catch(report);
     await this.flushing;
   }
+}
+
+function known(e: string): e is Entity {
+  return (ENTITIES as readonly string[]).includes(e);
 }
 
 function splitKey(key: string): [Entity, string] {
