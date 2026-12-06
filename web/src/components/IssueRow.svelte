@@ -3,6 +3,7 @@
   import type { Issue, Label, Project } from '../lib/types';
   import { dueLabel, isClosed, type Progress } from '../lib/view';
   import AgentMark from './AgentMark.svelte';
+  import ChecklistCount from './ChecklistCount.svelte';
   import LabelChip from './LabelChip.svelte';
   import PriorityIcon from './icons/PriorityIcon.svelte';
   import StatusIcon from './icons/StatusIcon.svelte';
@@ -15,6 +16,7 @@
     labels,
     project,
     progress,
+    checklist,
     mark,
     showSpace,
     now,
@@ -28,6 +30,8 @@
     labels: Label[];
     project: Project | undefined;
     progress: Progress | null;
+    /** Ticked and total checklist items, if the issue has a checklist. */
+    checklist: Progress | null;
     mark: AgentEdit | undefined;
     /** Shown in All, where the key alone doesn't say which space. */
     showSpace: boolean;
@@ -58,6 +62,7 @@
   <span class="title">{issue.title || 'Untitled'}</span>
   {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
   {#if progress}<span class="sub">{progress.done}/{progress.total}</span>{/if}
+  {#if checklist}<ChecklistCount progress={checklist} />{/if}
   {#if !child}
     {#each labels as label (label.id)}<LabelChip {label} />{/each}
     {#if project}<span class="meta project">{project.name}</span>{/if}

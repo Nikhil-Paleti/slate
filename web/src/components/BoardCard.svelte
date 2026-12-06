@@ -2,6 +2,7 @@
   import type { Screen } from '../lib/screen.svelte';
   import type { Issue } from '../lib/types';
   import { dueLabel } from '../lib/view';
+  import ChecklistCount from './ChecklistCount.svelte';
   import LabelChip from './LabelChip.svelte';
   import Sparkle from './icons/Sparkle.svelte';
   import StatusIcon from './icons/StatusIcon.svelte';
@@ -25,6 +26,7 @@
 
   const due = $derived(dueLabel(issue, screen.now));
   const progress = $derived(screen.progressOf(issue));
+  const checklist = $derived(screen.checklistProgressOf(issue));
   const mark = $derived(screen.markOf(issue));
   const project = $derived(screen.project ? undefined : screen.projectOf(issue));
   /** How the last press came: the mouse drags, a tap opens. */
@@ -63,6 +65,7 @@
   <span class="meta">
     {#each screen.labelsOf(issue) as label (label.id)}<LabelChip {label} />{/each}
     {#if progress}<span class="sub">{progress.done}/{progress.total}</span>{/if}
+    {#if checklist}<ChecklistCount progress={checklist} />{/if}
     {#if project}<span>{project.name}</span>{/if}
     {#if due}<span class:urgent={due.urgent}>{due.text}</span>{/if}
   </span>
