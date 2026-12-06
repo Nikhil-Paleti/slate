@@ -15,6 +15,11 @@ interface Saved {
   groupBy: GroupBy;
 }
 
+export interface Toast {
+  text: string;
+  undo?: () => void;
+}
+
 export class Ui {
   /** null until the spaces load; then the first space. */
   space = $state<SpaceChoice | null>(null);
@@ -27,6 +32,9 @@ export class Ui {
   selected = $state<string | null>(null);
   /** The issue open in the panel. */
   open = $state<string | null>(null);
+  /** A short note at the bottom, like "Deleted WRK-41", with an Undo. */
+  toast = $state<Toast | null>(null);
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private storage: Pick<Storage, 'getItem' | 'setItem'> | null = globalThis.localStorage ?? null) {
     try {
@@ -63,6 +71,12 @@ export class Ui {
   showProject(id: string): void {
     this.project = id;
     this.save();
+  }
+
+  say(text: string, undo?: () => void): void {
+    this.toast = undo ? { text, undo } : { text };
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => (this.toast = null), 6000);
   }
 
   showSpace(space: SpaceChoice): void {
