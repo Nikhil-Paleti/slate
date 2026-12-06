@@ -2,9 +2,10 @@
 // grouped by what the Ui says is showing. Everything here is $derived, so
 // it reruns only when the rows or the choices it reads change.
 
+import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
-import type { Issue, Label, Project, Space } from './types';
+import type { Habit, Issue, Label, Project, Space } from './types';
 import type { Ui } from './ui.svelte';
 import {
   VIEW_NAMES,
@@ -95,6 +96,21 @@ export class Screen {
 
   readonly projectProgress = $derived.by<Map<string, Progress>>(() =>
     new Map(this.projects.map((p) => [p.id, projectProgress(p, this.spaceIssues)])),
+  );
+
+  /** The habit day: today until 4 AM tomorrow. */
+  readonly day = $derived.by(() => habitDay(this.now));
+
+  /** Live habits in the space showing, in order. */
+  readonly habits = $derived.by<Habit[]>(() =>
+    this.space
+      ? activeHabits(this.session.replica.habits.values(), this.space === 'all' ? null : this.space)
+      : [],
+  );
+
+  /** Each habit's streaks as of today. */
+  readonly habitStats = $derived.by<Map<string, Stats>>(
+    () => new Map(this.habits.map((h) => [h.id, habitStats(this.session.replica, h, this.day)])),
   );
 
   constructor(session: Session, ui: Ui) {

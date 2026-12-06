@@ -3,7 +3,7 @@
 
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
-import type { Issue, IssueStatus, Priority, Project, ProjectStatus } from './types';
+import type { Habit, Issue, IssueStatus, Priority, Project, ProjectStatus, Schedule } from './types';
 import type { Column } from './view';
 
 export function setStatus(r: Replica, i: Issue, status: IssueStatus): void {
@@ -102,4 +102,31 @@ export function createProject(r: Replica, spaceId: string, name: string, after: 
 
 export function setProjectStatus(r: Replica, p: Project, status: ProjectStatus): void {
   if (p.status !== status) r.edit('project', p.id, { status });
+}
+
+/** A new habit at the end of its space's list, counting from `today`. */
+export function createHabit(
+  r: Replica,
+  spaceId: string,
+  name: string,
+  schedule: Schedule,
+  target: number,
+  today: string,
+  after: Habit[],
+): string | null {
+  const n = name.trim();
+  if (!n) return null;
+  const last = after
+    .filter((h) => h.space_id === spaceId)
+    .map((h) => h.position)
+    .sort()
+    .at(-1);
+  return r.create('habit', {
+    space_id: spaceId,
+    name: n,
+    schedule,
+    target: Math.min(Math.max(Math.round(target) || 1, 1), 99),
+    starts: today,
+    position: between(last ?? '', null) ?? '',
+  });
 }
