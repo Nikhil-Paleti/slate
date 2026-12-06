@@ -45,7 +45,8 @@ than the SD card if you can, and back it up off the box.
 - **Issues**: title, markdown description, status (`backlog`, `todo`,
   `in_progress`, `done`, `canceled`), priority (0 none, 1 urgent, 2 high,
   3 medium, 4 low), labels, due date, project, and one level of sub-issues.
-  Each gets a short id like `WRK-12`.
+  Each gets a short id counted per space, like `WRK-12` or `PER-3`. Moving
+  an issue to another space gives it the next number there.
 - **Labels**: per space or shared.
 
 Ids are made by clients (UUIDv7) so they can create things offline. Deletes

@@ -192,26 +192,35 @@ pub fn apply_remote(
     Ok(outcome)
 }
 
-/// Gives a new issue the next number (for ids like WRK-12), as a server
-/// change so every device learns it. Numbers are global, not per space, so
-/// moving an issue between spaces never collides.
+/// Gives an issue the next number in its space (for ids like WRK-12), as a
+/// server change so every device learns it. An issue gets its number once it
+/// has a space, and a new one when it moves to another space (the move clears
+/// the old number in `apply`). A per-space counter hands numbers out, so one
+/// is never reused in a space, even after a delete or a move.
 fn assign_number(
     tx: &Transaction<'_>,
     clock: &mut Clock,
     id: &str,
     wall: u64,
 ) -> anyhow::Result<()> {
-    let has: bool = tx.query_row(
-        "SELECT number IS NOT NULL FROM issues WHERE id = ?1",
+    let (space, has): (Option<String>, bool) = tx.query_row(
+        "SELECT space_id, number IS NOT NULL FROM issues WHERE id = ?1",
         [id],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    let Some(space) = space else {
+        return Ok(());
+    };
     if has {
         return Ok(());
     }
-    let next: i64 = tx.query_row("SELECT coalesce(max(number), 0) + 1 FROM issues", [], |r| {
-        r.get(0)
-    })?;
+    let next: i64 = tx.query_row(
+        "INSERT INTO issue_counters (space_id, last) VALUES (?1, 1)
+         ON CONFLICT (space_id) DO UPDATE SET last = last + 1
+         RETURNING last",
+        [space],
+        |r| r.get(0),
+    )?;
     let stamp = clock.tick(wall);
     apply(
         tx,
@@ -284,6 +293,15 @@ pub fn apply(
         ),
         params![id, ms],
     )?;
+    // Moving an issue to another space drops its old number first, so it
+    // can't clash with UNIQUE (space_id, number), and assign_number then gives
+    // it the next number in the new space.
+    if entity == Entity::Issue && field == "space_id" {
+        tx.execute(
+            "UPDATE issues SET number = NULL WHERE id = ?1 AND space_id IS NOT ?2",
+            params![id, sql_value],
+        )?;
+    }
     // `field` is a known column name: model::check accepted it.
     tx.execute(
         &format!("UPDATE {table} SET {field} = ?1 WHERE id = ?2"),
@@ -626,19 +644,19 @@ mod tests {
             &mut c,
             "mac",
             &[
+                change("space", "w", "key", json!("WRK"), WALL, "mac"),
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
                 change("issue", "a", "title", json!("a"), WALL, "mac"),
+                change("issue", "a", "space_id", json!("w"), WALL, "mac"),
                 change("issue", "a", "status", json!("done"), WALL, "mac"),
-                change("issue", "b", "title", json!("b"), WALL, "mac"),
+                change("issue", "b", "space_id", json!("w"), WALL, "mac"),
+                change("issue", "c", "space_id", json!("p"), WALL, "mac"),
             ],
         );
-        let numbers: Vec<(String, i64)> = c
-            .prepare("SELECT id, number FROM issues ORDER BY id")
-            .unwrap()
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        assert_eq!(numbers, [("a".to_string(), 1), ("b".to_string(), 2)]);
+        assert_eq!(
+            numbers(&c),
+            [("a", Some(1)), ("b", Some(2)), ("c", Some(1))]
+        );
         let logged: String = c
             .query_row(
                 "SELECT client_id FROM changes WHERE entity_id = 'b' AND field = 'number'",
@@ -647,6 +665,114 @@ mod tests {
             )
             .unwrap();
         assert_eq!(logged, SERVER_NODE, "devices learn the number through sync");
+    }
+
+    #[test]
+    fn issues_without_a_space_wait_for_a_number() {
+        let mut c = conn();
+        push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "w", "key", json!("WRK"), WALL, "mac"),
+                change("issue", "a", "title", json!("a"), WALL, "mac"),
+            ],
+        );
+        assert_eq!(numbers(&c), [("a", None)]);
+        push(
+            &mut c,
+            "mac",
+            &[change(
+                "issue",
+                "a",
+                "space_id",
+                json!("w"),
+                WALL + 1,
+                "mac",
+            )],
+        );
+        assert_eq!(numbers(&c), [("a", Some(1))]);
+    }
+
+    #[test]
+    fn moving_an_issue_gives_it_the_next_number_in_the_new_space() {
+        let mut c = conn();
+        push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "w", "key", json!("WRK"), WALL, "mac"),
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
+                change("issue", "a", "space_id", json!("w"), WALL, "mac"),
+                change("issue", "b", "space_id", json!("w"), WALL, "mac"),
+                change("issue", "c", "space_id", json!("p"), WALL, "mac"),
+                change("issue", "d", "space_id", json!("p"), WALL, "mac"),
+                change("issue", "d", "deleted", json!(true), WALL, "mac"),
+            ],
+        );
+        // b is WRK-2 and PER-2 exists (deleted), so a clash would fail here.
+        push(
+            &mut c,
+            "mac",
+            &[change(
+                "issue",
+                "b",
+                "space_id",
+                json!("p"),
+                WALL + 1,
+                "mac",
+            )],
+        );
+        assert_eq!(
+            numbers(&c),
+            [
+                ("a", Some(1)),
+                ("b", Some(3)),
+                ("c", Some(1)),
+                ("d", Some(2))
+            ],
+            "deleted issues keep their numbers"
+        );
+        // Setting the same space again keeps the number.
+        push(
+            &mut c,
+            "mac",
+            &[change(
+                "issue",
+                "b",
+                "space_id",
+                json!("p"),
+                WALL + 2,
+                "mac",
+            )],
+        );
+        assert_eq!(numbers(&c)[1], ("b", Some(3)));
+        // A new Work issue doesn't reuse WRK-2, which b had before it moved.
+        push(
+            &mut c,
+            "mac",
+            &[change(
+                "issue",
+                "e",
+                "space_id",
+                json!("w"),
+                WALL + 3,
+                "mac",
+            )],
+        );
+        assert_eq!(numbers(&c)[4], ("e", Some(3)));
+    }
+
+    fn numbers(c: &Connection) -> Vec<(&'static str, Option<i64>)> {
+        c.prepare("SELECT id, number FROM issues ORDER BY id")
+            .unwrap()
+            .query_map([], |r| {
+                let id: String = r.get(0)?;
+                Ok((&*id.leak(), r.get(1)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
     }
 
     #[tokio::test]

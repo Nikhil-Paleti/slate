@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/002_projects.sql"),
     include_str!("../migrations/003_issues.sql"),
     include_str!("../migrations/004_changes.sql"),
+    include_str!("../migrations/005_per_space_numbers.sql"),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -156,6 +157,48 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         migrate(&mut conn).unwrap();
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len());
+    }
+
+    #[test]
+    fn per_space_numbers_migration_keeps_issues() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..4]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO issues (id, number, space_id, title, created_at, updated_at)
+             VALUES ('a', 1, 'w', 'a', 0, 0), ('b', 2, 'p', 'b', 0, 0),
+                    ('c', 3, 'w', 'c', 0, 0);",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let titles: i64 = conn
+            .query_row("SELECT count(*) FROM issues WHERE title != ''", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(titles, 3);
+        let counters: Vec<(String, i64)> = conn
+            .prepare("SELECT space_id, last FROM issue_counters ORDER BY space_id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(counters, [("p".to_string(), 2), ("w".to_string(), 3)]);
+        // The same number in two spaces is fine now; twice in one is not.
+        conn.execute(
+            "INSERT INTO issues (id, number, space_id, created_at, updated_at)
+             VALUES ('d', 1, 'p', 0, 0)",
+            [],
+        )
+        .unwrap();
+        assert!(
+            conn.execute(
+                "INSERT INTO issues (id, number, space_id, created_at, updated_at)
+                 VALUES ('e', 1, 'p', 0, 0)",
+                [],
+            )
+            .is_err()
+        );
     }
 
     #[tokio::test]
