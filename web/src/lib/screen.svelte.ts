@@ -2,10 +2,11 @@
 // grouped by what the Ui says is showing. Everything here is $derived, so
 // it reruns only when the rows or the choices it reads change.
 
+import { checklistCounts, itemsOf } from './checklist';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
-import type { Habit, Issue, Label, Project, Space } from './types';
+import type { CheckItem, Habit, Issue, Label, Project, Space } from './types';
 import type { Ui } from './ui.svelte';
 import {
   VIEW_NAMES,
@@ -98,6 +99,11 @@ export class Screen {
     new Map(this.projects.map((p) => [p.id, projectProgress(p, this.spaceIssues)])),
   );
 
+  /** Checklist items done out of all, by issue id. */
+  readonly checklists = $derived.by<Map<string, Progress>>(() =>
+    checklistCounts(this.session.replica.checkitems.values()),
+  );
+
   /** The habit day: today until 4 AM tomorrow. */
   readonly day = $derived.by(() => habitDay(this.now));
 
@@ -164,6 +170,16 @@ export class Screen {
       const l = this.session.replica.labels.get(id);
       return l && !l.deleted ? [l] : [];
     });
+  }
+
+  /** An issue's checklist, in order. */
+  checklistOf(i: Issue): CheckItem[] {
+    return itemsOf(this.session.replica.checkitems.values(), i.id);
+  }
+
+  /** An issue's checklist done out of all, or null with no checklist. */
+  checklistProgressOf(i: Issue): Progress | null {
+    return this.checklists.get(i.id) ?? null;
   }
 
   progressOf(i: Issue): Progress | null {

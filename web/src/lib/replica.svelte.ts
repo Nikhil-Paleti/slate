@@ -11,6 +11,7 @@ import {
   ENTITIES,
   blank,
   type Change,
+  type CheckItem,
   type Checkin,
   type Entity,
   type Habit,
@@ -40,6 +41,7 @@ export class Replica {
   readonly issues = new SvelteMap<string, Issue>();
   readonly habits = new SvelteMap<string, Habit>();
   readonly checkins = new SvelteMap<string, Checkin>();
+  readonly checkitems = new SvelteMap<string, CheckItem>();
   readonly agentEdits = new SvelteMap<string, AgentEdit>();
   /** Local changes the server hasn't taken yet. */
   outbox = $state<OutboxItem[]>([]);
@@ -70,6 +72,7 @@ export class Replica {
       issue: this.issues,
       habit: this.habits,
       checkin: this.checkins,
+      checkitem: this.checkitems,
     };
     return tables[entity] as unknown as SvelteMap<string, Rows[E]>;
   }
