@@ -13,7 +13,7 @@ use rusqlite::Connection;
 /// Schema migrations, applied in order. Index `i` moves the database from
 /// `user_version = i` to `i + 1`. Never edit a migration that has shipped;
 /// add a new one.
-const MIGRATIONS: &[&str] = &[];
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_spaces_labels.sql")];
 
 /// Handle to the database, cheap to clone.
 #[derive(Clone)]
@@ -135,6 +135,13 @@ mod tests {
             .pragma_query_value(None, "journal_mode", |r| r.get(0))
             .unwrap();
         assert_eq!(mode, "wal");
+    }
+
+    #[test]
+    fn real_migrations_apply() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len());
     }
 
     #[tokio::test]
