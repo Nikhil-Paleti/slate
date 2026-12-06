@@ -98,3 +98,107 @@ impl Out {
         }
     }
 }
+
+/// ANSI styling, off when stdout isn't a terminal or `NO_COLOR` is set.
+#[derive(Debug, Clone, Copy)]
+pub struct Style {
+    pub on: bool,
+}
+
+impl Style {
+    pub fn detect() -> Self {
+        use std::io::IsTerminal;
+        Style {
+            on: std::env::var_os("NO_COLOR").is_none() && std::io::stdout().is_terminal(),
+        }
+    }
+
+    fn paint(&self, code: &str, s: &str) -> String {
+        if self.on && !s.is_empty() {
+            format!("\x1b[{code}m{s}\x1b[0m")
+        } else {
+            s.to_owned()
+        }
+    }
+
+    pub fn bold(&self, s: &str) -> String {
+        self.paint("1", s)
+    }
+    pub fn dim(&self, s: &str) -> String {
+        self.paint("2", s)
+    }
+    pub fn red(&self, s: &str) -> String {
+        self.paint("31", s)
+    }
+    pub fn green(&self, s: &str) -> String {
+        self.paint("32", s)
+    }
+    pub fn yellow(&self, s: &str) -> String {
+        self.paint("33", s)
+    }
+    pub fn blue(&self, s: &str) -> String {
+        self.paint("34", s)
+    }
+    pub fn magenta(&self, s: &str) -> String {
+        self.paint("35", s)
+    }
+    pub fn cyan(&self, s: &str) -> String {
+        self.paint("36", s)
+    }
+}
+
+/// Lines up rows of cells into columns, two spaces apart. Widths count
+/// characters, ignoring colour codes. The last column isn't padded.
+pub fn table(rows: &[Vec<String>]) -> String {
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let mut width = vec![0; cols];
+    for row in rows {
+        for (n, cell) in row.iter().enumerate() {
+            width[n] = width[n].max(visible_len(cell));
+        }
+    }
+    let mut out = String::new();
+    for row in rows {
+        let mut line = String::new();
+        for (n, cell) in row.iter().enumerate() {
+            line.push_str(cell);
+            if n + 1 < row.len() {
+                line.push_str(&" ".repeat(width[n] - visible_len(cell) + 2));
+            }
+        }
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out.pop();
+    out
+}
+
+pub fn visible_len(s: &str) -> usize {
+    let mut n = 0;
+    let mut in_code = false;
+    for c in s.chars() {
+        match (in_code, c) {
+            (false, '\x1b') => in_code = true,
+            (true, 'm') => in_code = false,
+            (true, _) => {}
+            (false, _) => n += 1,
+        }
+    }
+    n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tables_line_up_and_ignore_colour() {
+        let st = Style { on: true };
+        let t = table(&[
+            vec![st.bold("WRK"), "Work".into(), "x".into()],
+            vec!["PERSO".into(), "P".into(), String::new()],
+        ]);
+        assert_eq!(t, "\x1b[1mWRK\x1b[0m    Work  x\nPERSO  P");
+        assert_eq!(Style { on: false }.red("x"), "x");
+    }
+}
