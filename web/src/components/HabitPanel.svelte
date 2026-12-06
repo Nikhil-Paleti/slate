@@ -1,6 +1,7 @@
 <script lang="ts">
   // A habit's panel: its name, schedule and notes, the streaks, and a year
   // of days as a heat-map to fill in or skip any day that has passed.
+  import { Panel } from 'mica';
   import { editHabit } from '../lib/actions';
   import { checkIn, checkinId, grid, habitStats, monthLabels, scheduleText, tap, weekday } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
@@ -83,7 +84,7 @@
 <div class="scrim" role="presentation" onclick={close}></div>
 
 <div
-  class="panel glass"
+  class="sheet"
   role="dialog"
   aria-label={habit.name}
   tabindex="-1"
@@ -91,128 +92,128 @@
   bind:this={panel}
   {onkeydown}
 >
-  <header>
-    <button type="button" class="ring" aria-label="Tick {habit.name} for today" onclick={() => tap(replica, habit, screen.day)}>
-      <HabitRing count={st.today.count} target={habit.target} skipped={st.today.skipped} size={22} />
-    </button>
-    <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
-    <span class="grow"></span>
-    <span class="kbd" aria-hidden="true">esc</span>
-    <button type="button" class="x" aria-label="Close" onclick={close}>
-      <svg width="11" height="11" viewBox="0 0 12 12" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m2 2 8 8M10 2l-8 8" /></svg>
-    </button>
-  </header>
+  <Panel element="div" padded={false} onclose={close} closeLabel="Close">
+    {#snippet header()}
+      <button type="button" class="ring" aria-label="Tick {habit.name} for today" onclick={() => tap(replica, habit, screen.day)}>
+        <HabitRing count={st.today.count} target={habit.target} skipped={st.today.skipped} size={22} />
+      </button>
+      <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
+    {/snippet}
+    {#snippet actions()}
+      <span class="kbd" aria-hidden="true">esc</span>
+    {/snippet}
 
-  <div class="body">
-    <input
-      class="title"
-      aria-label="Name"
-      value={habit.name}
-      onchange={(e) => {
-        const n = e.currentTarget.value.trim();
-        if (n) editHabit(replica, habit, { name: n });
-        else e.currentTarget.value = habit.name;
-      }}
-      onkeydown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur();
-      }}
-    />
-
-    <div class="stats">
-      <div><strong>{count(st.current, st.unit)}</strong><span>Streak</span></div>
-      <div><strong>{count(st.best, st.unit)}</strong><span>Best</span></div>
-      <div>
-        <strong>{st.rate === null ? '–' : `${Math.round(st.rate * 100)}%`}</strong><span>Last 30 days</span>
-      </div>
-    </div>
-
-    <div class="map" role="group" aria-label="The last year">
-      <div class="months" aria-hidden="true">
-        {#each months as m, i (i)}<span>{m}</span>{/each}
-      </div>
-      <div class="cols">
-        {#each weeks as week, w (w)}
-          <div class="col">
-            {#each week as date, d (d)}
-              {#if date}
-                {@const c = dayOf(date)}
-                <button
-                  type="button"
-                  class="cell"
-                  class:done={c !== null && c.count >= habit.target}
-                  class:some={c !== null && c.count > 0 && c.count < habit.target}
-                  class:skipped={c?.skipped}
-                  class:today={date === screen.day}
-                  title={title(date)}
-                  aria-label={title(date)}
-                  onclick={(e) => onday(e, date)}
-                ></button>
-              {:else}
-                <span class="cell none"></span>
-              {/if}
-            {/each}
-          </div>
-        {/each}
-      </div>
-      <p class="hint">Click a day to tick it, Alt-click to skip it.</p>
-    </div>
-
-    <div class="props">
-      <label for="h-often">How often</label>
-      <select id="h-often" value={often} onchange={(e) => setOften(e.currentTarget.value)}>
-        <option value="day">Every day</option>
-        <option value="days">On set days</option>
-        {#each [1, 2, 3, 4, 5, 6] as n (n)}<option value={String(n)}>{n}× a week</option>{/each}
-      </select>
-      <label for="h-target">Times a day</label>
+    <div class="body">
       <input
-        id="h-target"
-        type="number"
-        min="1"
-        max="99"
-        value={habit.target}
+        class="title"
+        aria-label="Name"
+        value={habit.name}
         onchange={(e) => {
-          const n = Math.round(Number(e.currentTarget.value));
-          if (n >= 1 && n <= 99) editHabit(replica, habit, { target: n });
-          else e.currentTarget.value = String(habit.target);
+          const n = e.currentTarget.value.trim();
+          if (n) editHabit(replica, habit, { name: n });
+          else e.currentTarget.value = habit.name;
+        }}
+        onkeydown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
         }}
       />
-      {#if often === 'days'}
-        <span class="lab">Days</span>
-        <div class="days" role="group" aria-label="Days">
-          {#each DAY_NAMES as d, i (d)}
-            <button type="button" class:on={setDays.includes(i + 1)} aria-pressed={setDays.includes(i + 1)} onclick={() => toggleDay(i + 1)}>
-              {d}
-            </button>
+
+      <div class="stats">
+        <div><strong>{count(st.current, st.unit)}</strong><span>Streak</span></div>
+        <div><strong>{count(st.best, st.unit)}</strong><span>Best</span></div>
+        <div>
+          <strong>{st.rate === null ? '–' : `${Math.round(st.rate * 100)}%`}</strong><span>Last 30 days</span>
+        </div>
+      </div>
+
+      <div class="map" role="group" aria-label="The last year">
+        <div class="months" aria-hidden="true">
+          {#each months as m, i (i)}<span>{m}</span>{/each}
+        </div>
+        <div class="cols">
+          {#each weeks as week, w (w)}
+            <div class="col">
+              {#each week as date, d (d)}
+                {#if date}
+                  {@const c = dayOf(date)}
+                  <button
+                    type="button"
+                    class="cell"
+                    class:done={c !== null && c.count >= habit.target}
+                    class:some={c !== null && c.count > 0 && c.count < habit.target}
+                    class:skipped={c?.skipped}
+                    class:today={date === screen.day}
+                    title={title(date)}
+                    aria-label={title(date)}
+                    onclick={(e) => onday(e, date)}
+                  ></button>
+                {:else}
+                  <span class="cell none"></span>
+                {/if}
+              {/each}
+            </div>
           {/each}
         </div>
-      {/if}
-      <label for="h-starts">Counting from</label>
-      <input
-        id="h-starts"
-        type="date"
-        value={habit.starts ?? ''}
-        max={screen.day}
-        onchange={(e) => editHabit(replica, habit, { starts: e.currentTarget.value || null })}
-      />
-    </div>
-    <p class="sched">{scheduleText(habit)}</p>
+        <p class="hint">Click a day to tick it, Alt-click to skip it.</p>
+      </div>
 
-    <textarea
-      class="notes"
-      aria-label="Notes"
-      placeholder="Notes: why this habit, what counts"
-      value={habit.notes}
-      onchange={(e) => editHabit(replica, habit, { notes: e.currentTarget.value })}
-    ></textarea>
+      <div class="props">
+        <label for="h-often">How often</label>
+        <select id="h-often" value={often} onchange={(e) => setOften(e.currentTarget.value)}>
+          <option value="day">Every day</option>
+          <option value="days">On set days</option>
+          {#each [1, 2, 3, 4, 5, 6] as n (n)}<option value={String(n)}>{n}× a week</option>{/each}
+        </select>
+        <label for="h-target">Times a day</label>
+        <input
+          id="h-target"
+          type="number"
+          min="1"
+          max="99"
+          value={habit.target}
+          onchange={(e) => {
+            const n = Math.round(Number(e.currentTarget.value));
+            if (n >= 1 && n <= 99) editHabit(replica, habit, { target: n });
+            else e.currentTarget.value = String(habit.target);
+          }}
+        />
+        {#if often === 'days'}
+          <span class="lab">Days</span>
+          <div class="days" role="group" aria-label="Days">
+            {#each DAY_NAMES as d, i (d)}
+              <button type="button" class:on={setDays.includes(i + 1)} aria-pressed={setDays.includes(i + 1)} onclick={() => toggleDay(i + 1)}>
+                {d}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        <label for="h-starts">Counting from</label>
+        <input
+          id="h-starts"
+          type="date"
+          value={habit.starts ?? ''}
+          max={screen.day}
+          onchange={(e) => editHabit(replica, habit, { starts: e.currentTarget.value || null })}
+        />
+      </div>
+      <p class="sched">{scheduleText(habit)}</p>
 
-    <div class="foot">
-      <button type="button" class="pill" onclick={() => editHabit(replica, habit, { archived: !habit.archived })}>
-        {habit.archived ? 'Bring back' : 'Archive'}
-      </button>
-      <button type="button" class="pill danger" onclick={remove}>Delete</button>
+      <textarea
+        class="notes"
+        aria-label="Notes"
+        placeholder="Notes: why this habit, what counts"
+        value={habit.notes}
+        onchange={(e) => editHabit(replica, habit, { notes: e.currentTarget.value })}
+      ></textarea>
+
+      <div class="foot">
+        <button type="button" class="pill" onclick={() => editHabit(replica, habit, { archived: !habit.archived })}>
+          {habit.archived ? 'Bring back' : 'Archive'}
+        </button>
+        <button type="button" class="pill danger" onclick={remove}>Delete</button>
+      </div>
     </div>
-  </div>
+  </Panel>
 </div>
 
 <style>
@@ -220,22 +221,28 @@
     position: absolute;
     inset: 0;
     background: var(--mica-scrim);
-    z-index: 5;
+    z-index: var(--mica-z-panel);
   }
 
-  .panel {
+  /* Places the panel; mica's Panel draws the solid surface, the header and
+     the close button. */
+  .sheet {
     position: absolute;
-    top: 10px;
-    right: 10px;
-    bottom: 10px;
-    width: min(var(--panel-width), calc(100% - 20px));
-    border-radius: var(--mica-radius-2xl);
+    top: var(--mica-space-3);
+    right: var(--mica-space-3);
+    bottom: var(--mica-space-3);
+    width: min(var(--panel-width), calc(100% - 2 * var(--mica-space-3)));
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-    z-index: 6;
+    border-radius: var(--mica-radius-xl);
+    box-shadow: var(--mica-shadow-lg);
+    z-index: var(--mica-z-panel);
     outline: none;
-    animation: slide var(--mica-duration-slow) var(--mica-ease);
+    animation: slide var(--mica-duration-slow) var(--mica-ease-out);
+  }
+
+  .sheet > :global(.panel) {
+    flex: 1;
   }
 
   @keyframes slide {
@@ -243,14 +250,6 @@
       transform: translateX(24px);
       opacity: 0;
     }
-  }
-
-  header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--mica-line);
   }
 
   .ring {
@@ -266,24 +265,8 @@
     text-overflow: ellipsis;
   }
 
-  .grow {
-    flex: 1;
-  }
-
-  .x {
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    background: var(--mica-gray-3);
-    display: grid;
-    place-items: center;
-    flex: none;
-  }
-
   .body {
-    flex: 1;
-    overflow-y: auto;
-    padding: 14px 18px 24px;
+    padding: var(--mica-space-4) var(--mica-space-5) var(--mica-space-6);
     display: flex;
     flex-direction: column;
     gap: 16px;

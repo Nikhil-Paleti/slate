@@ -39,7 +39,7 @@
 
 <div class="back" role="presentation" onclick={close}></div>
 <div
-  class="sheet glass"
+  class="sheet"
   role="dialog"
   aria-label="Settings"
   tabindex="-1"
@@ -117,6 +117,8 @@
     width: min(460px, calc(100vw - 24px));
     padding: 6px 16px 16px;
     border-radius: var(--mica-radius-2xl);
+    background: var(--mica-raised);
+    box-shadow: var(--mica-shadow-lg), inset 0 0 0 var(--mica-line-width) var(--mica-line);
     z-index: 21;
     outline: none;
   }
