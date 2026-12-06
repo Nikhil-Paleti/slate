@@ -238,7 +238,7 @@
           label="Project"
           searchable={projectOptions.length > 8}
           options={projectOptions}
-          value={issue.project_id}
+          value={project?.id ?? null}
           onchange={(v) => act.setProject(replica, issue, v)}
         />
       </div>

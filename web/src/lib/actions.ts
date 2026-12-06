@@ -104,6 +104,24 @@ export function setProjectStatus(r: Replica, p: Project, status: ProjectStatus):
   if (p.status !== status) r.edit('project', p.id, { status });
 }
 
+/** Renames and re-describes a project; a blank name keeps the old one. */
+export function editProject(r: Replica, p: Project, name: string, description: string): void {
+  const fields: Partial<Project> = {};
+  const n = name.trim();
+  if (n && n !== p.name) fields.name = n;
+  if (description !== p.description) fields.description = description;
+  if (Object.keys(fields).length) r.edit('project', p.id, fields);
+}
+
+/** Deletes a project. Its issues keep their link, so restoring brings it all back. */
+export function removeProject(r: Replica, p: Project): void {
+  r.edit('project', p.id, { deleted: true });
+}
+
+export function restoreProject(r: Replica, p: Project): void {
+  r.edit('project', p.id, { deleted: false });
+}
+
 /** A new habit at the end of its space's list, counting from `today`. */
 export function createHabit(
   r: Replica,
