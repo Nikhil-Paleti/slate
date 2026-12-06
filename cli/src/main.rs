@@ -15,6 +15,7 @@ mod projects;
 mod quickadd;
 mod resolve;
 mod spaces;
+mod time;
 mod view;
 
 use clap::{Parser, Subcommand};
@@ -113,6 +114,14 @@ enum Command {
     /// Tick, skip, make or look back at a habit.
     #[command(subcommand)]
     Habit(habits::Command),
+    /// Show the running timer, or start or stop it: slate timer start PER-2
+    Timer {
+        #[command(subcommand)]
+        command: Option<time::TimerCommand>,
+    },
+    /// List, add, fix or remove time spent on issues.
+    #[command(subcommand)]
+    Time(time::Command),
     /// Print a shell completion script: slate completions zsh > _slate
     ///
     /// bash: slate completions bash > ~/.local/share/bash-completion/completions/slate
@@ -182,6 +191,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Label(c) => labels::run(&ctx, c),
         Command::Habits(a) => habits::list(&ctx, a),
         Command::Habit(c) => habits::run(&ctx, c),
+        Command::Timer { command } => time::run_timer(&ctx, command),
+        Command::Time(c) => time::run(&ctx, c),
         Command::Completions { .. } => unreachable!("handled above"),
         Command::Spaces => spaces::list(&ctx),
         Command::Use { space } => spaces::use_space(&ctx, &space),
