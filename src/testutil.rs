@@ -7,6 +7,7 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
 
+use crate::auth::Auth;
 use crate::db::Db;
 use crate::engine::Engine;
 use crate::hlc::{self, Hlc};
@@ -16,18 +17,20 @@ pub struct TestApp {
 }
 
 impl TestApp {
+    /// Every request is the user "dev".
     pub async fn new() -> Self {
-        Self::build(None).await
+        Self::build(Auth::Dev("dev".into())).await
     }
 
-    pub async fn with_token(token: &str) -> Self {
-        Self::build(Some(token.to_owned())).await
+    /// Requests need tessera's headers.
+    pub async fn with_tessera() -> Self {
+        Self::build(Auth::Tessera).await
     }
 
-    async fn build(token: Option<String>) -> Self {
+    async fn build(auth: Auth) -> Self {
         let engine = Engine::open(Db::open_in_memory().unwrap()).await.unwrap();
         Self {
-            router: crate::app(engine, token),
+            router: crate::app(engine, auth),
         }
     }
 

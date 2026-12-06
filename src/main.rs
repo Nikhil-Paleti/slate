@@ -9,7 +9,8 @@ use tracing_subscriber::EnvFilter;
 #[derive(Debug, Parser)]
 #[command(version, about)]
 struct Args {
-    /// Address to listen on. Use the Tailscale IP to keep it off the LAN.
+    /// Address to listen on. Must be loopback (Caddy sits in front) unless
+    /// `--dev` is set.
     #[arg(long, env = "SLATE_ADDR", default_value = "127.0.0.1:7878")]
     addr: SocketAddr,
 
@@ -17,10 +18,10 @@ struct Args {
     #[arg(long, env = "SLATE_DB", default_value = "slate.db")]
     db: PathBuf,
 
-    /// Require `Authorization: Bearer <token>` on the API. Prefer the
-    /// environment variable so the token stays out of `ps`.
-    #[arg(long, env = "SLATE_TOKEN", hide_env_values = true)]
-    token: Option<String>,
+    /// Local development: skip tessera and treat every request as this user.
+    /// Never set this on the server.
+    #[arg(long, env = "SLATE_DEV", value_name = "USER")]
+    dev: Option<String>,
 }
 
 #[tokio::main]
@@ -32,13 +33,25 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let args = Args::parse();
+    let auth = match args.dev.filter(|u| !u.trim().is_empty()) {
+        Some(user) => {
+            tracing::warn!(%user, "dev mode: no login, every request is this user");
+            slate::auth::Auth::Dev(user)
+        }
+        None => {
+            // tessera's headers prove nothing to a request that skips Caddy.
+            anyhow::ensure!(
+                args.addr.ip().is_loopback(),
+                "SLATE_ADDR must be a loopback address behind Caddy (got {}); use --dev to test",
+                args.addr
+            );
+            slate::auth::Auth::Tessera
+        }
+    };
     let db = slate::db::Db::open(&args.db)?;
     tracing::info!(path = %args.db.display(), "database ready");
     let engine = slate::engine::Engine::open(db).await?;
-    if args.token.is_none() {
-        tracing::warn!("SLATE_TOKEN not set: anyone who can reach this address can use the API");
-    }
-    let app = slate::app(engine, args.token.filter(|t| !t.is_empty()));
+    let app = slate::app(engine, auth);
 
     let listener = tokio::net::TcpListener::bind(args.addr)
         .await

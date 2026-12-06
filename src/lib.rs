@@ -16,14 +16,13 @@ use serde_json::{Value, json};
 
 use crate::engine::Engine;
 
-/// Builds the HTTP router. With a token, everything under `/api` needs
-/// `Authorization: Bearer <token>`; `/healthz` stays open.
-pub fn app(engine: Engine, token: Option<String>) -> Router {
-    let mut api = Router::new().merge(sync::routes()).merge(rest::routes());
-    if let Some(token) = token {
-        let token = auth::Token(token.into());
-        api = api.route_layer(axum::middleware::from_fn_with_state(token, auth::require));
-    }
+/// Builds the HTTP router. Everything under `/api` needs a caller (see
+/// [`auth`]); `/healthz` stays open.
+pub fn app(engine: Engine, auth: auth::Auth) -> Router {
+    let api = Router::new()
+        .merge(sync::routes())
+        .merge(rest::routes())
+        .route_layer(axum::middleware::from_fn_with_state(auth, auth::identify));
     Router::new()
         .route("/healthz", get(healthz))
         .merge(api)
