@@ -6,6 +6,8 @@ mod config;
 mod dates;
 mod issues;
 mod out;
+#[allow(dead_code)] // `slate add` uses it next
+mod quickadd;
 mod resolve;
 mod spaces;
 mod view;
