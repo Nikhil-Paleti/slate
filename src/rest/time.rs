@@ -1,0 +1,462 @@
+//! Time tracking. One timer runs at a time:
+//!
+//! - `GET /api/timer`: the running timer, or null.
+//! - `POST /api/issues/{id or WRK-12}/timer`: starts one on an issue and
+//!   stops the one that ran.
+//! - `POST /api/timer/stop`: stops it.
+//!
+//! Entries can also be added by hand and fixed after the fact:
+//! `POST /api/issues/{id}/time`, `PATCH`/`DELETE /api/time/{id}`, and
+//! `GET /api/time?from=DATE&to=DATE` lists the time spent on those days.
+//! `GET /api/issues/{id}` lists an issue's entries as `time_entries`.
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, patch, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{Fields, create, issues, not_found, remove};
+use crate::auth::Caller;
+use crate::engine::Engine;
+use crate::error::{ApiError, ApiResult};
+use crate::habits::{parse_date, server_today};
+use crate::model::Entity;
+use crate::timer;
+
+pub fn routes() -> Router<Engine> {
+    Router::new()
+        .route("/api/timer", get(running))
+        .route("/api/timer/stop", post(stop))
+        .route("/api/issues/{id}/timer", post(start))
+        .route("/api/issues/{id}/time", post(add))
+        .route("/api/time", get(report))
+        .route("/api/time/{id}", patch(edit).delete(delete))
+}
+
+async fn fetch(engine: &Engine, id: String) -> ApiResult<Value> {
+    engine
+        .db
+        .call(move |c| Ok(timer::read(c, &id)?))
+        .await?
+        .ok_or_else(|| not_found(Entity::TimeEntry))
+}
+
+async fn fetch_all(engine: &Engine, ids: Vec<String>) -> ApiResult<Vec<Value>> {
+    let mut out = Vec::new();
+    for id in ids {
+        out.push(fetch(engine, id).await?);
+    }
+    Ok(out)
+}
+
+/// `GET /api/timer`: `{"running": entry or null}`.
+async fn running(State(engine): State<Engine>) -> ApiResult<Json<Value>> {
+    let entry = engine.db.call(|c| Ok(timer::running(c)?)).await?;
+    Ok(Json(json!({ "running": entry })))
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct StartBody {
+    #[serde(default)]
+    note: String,
+}
+
+/// `POST /api/issues/{id or WRK-12}/timer`, optionally with a `note`.
+/// Returns `{"started": entry, "stopped": [entries it stopped]}`.
+async fn start(
+    State(engine): State<Engine>,
+    caller: Caller,
+    Path(issue): Path<String>,
+    body: Option<Json<StartBody>>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let issue = issues::resolve(&engine, issue).await?;
+    let note = body.map(|b| b.0.note).unwrap_or_default();
+    let (id, stopped) = engine
+        .write(caller.author(), move |w| {
+            timer::start(w, &issue, timer::now_ms(), &note)
+        })
+        .await?;
+    let started = fetch(&engine, id).await?;
+    let stopped = fetch_all(&engine, stopped).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "started": started, "stopped": stopped })),
+    ))
+}
+
+/// `POST /api/timer/stop`: `{"stopped": entry or null}`.
+async fn stop(State(engine): State<Engine>, caller: Caller) -> ApiResult<Json<Value>> {
+    let stopped = engine
+        .write(caller.author(), |w| timer::stop(w, timer::now_ms()))
+        .await?;
+    let stopped = fetch_all(&engine, stopped).await?;
+    Ok(Json(json!({ "stopped": stopped.into_iter().next() })))
+}
+
+fn time_field(body: &Fields, field: &str) -> ApiResult<Option<i64>> {
+    match body.get(field) {
+        None => Ok(None),
+        Some(v) => v.as_i64().map(Some).ok_or_else(|| {
+            ApiError::BadRequest(format!("{field} must be a time in Unix milliseconds"))
+        }),
+    }
+}
+
+/// `POST /api/issues/{id or WRK-12}/time` with `started_at` and `ended_at`
+/// (Unix ms), and optionally `note`: time added by hand.
+async fn add(
+    State(engine): State<Engine>,
+    caller: Caller,
+    Path(issue): Path<String>,
+    Json(mut body): Json<Fields>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let issue = issues::resolve(&engine, issue).await?;
+    let (Some(started), Some(ended)) = (
+        time_field(&body, "started_at")?,
+        time_field(&body, "ended_at")?,
+    ) else {
+        return Err(ApiError::BadRequest(
+            "started_at and ended_at are required; start a timer with POST /api/issues/{id}/timer"
+                .into(),
+        ));
+    };
+    timer::check_span(started, Some(ended), timer::now_ms())?;
+    // The end goes in before the start, so the entry never looks like a
+    // running timer.
+    let mut fields = Fields::new();
+    fields.insert("issue_id".into(), json!(issue));
+    fields.insert("ended_at".into(), json!(ended));
+    body.remove("issue_id");
+    body.remove("ended_at");
+    fields.extend(body);
+    let defaults = [("note", json!("")), ("deleted", json!(false))];
+    let id = create(
+        &engine,
+        caller.author(),
+        Entity::TimeEntry,
+        fields,
+        &defaults,
+        &[],
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(fetch(&engine, id).await?)))
+}
+
+/// `PATCH /api/time/{id}` with `started_at`, `ended_at`, `note` or
+/// `issue_id`. A stopped entry can't be set running again; start a timer.
+async fn edit(
+    State(engine): State<Engine>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(mut body): Json<Fields>,
+) -> ApiResult<Json<Value>> {
+    if body.get("ended_at").is_some_and(Value::is_null) {
+        return Err(ApiError::BadRequest(
+            "ended_at can't be cleared; start a timer instead".into(),
+        ));
+    }
+    if let Some(issue) = body.get("issue_id").and_then(Value::as_str) {
+        let issue = issues::resolve(&engine, issue.to_owned()).await?;
+        body.insert("issue_id".into(), json!(issue));
+    }
+    let started = time_field(&body, "started_at")?;
+    let ended = time_field(&body, "ended_at")?;
+    let key = id.clone();
+    let found = engine
+        .write(caller.author(), move |w| {
+            let Some((was_started, was_ended)) = timer::span(w.tx(), &key)? else {
+                return Ok(false);
+            };
+            let started = started.or(was_started).unwrap_or_default();
+            timer::check_span(started, ended.or(was_ended), timer::now_ms())?;
+            // Set the end before the start, as when adding.
+            let mut fields: Vec<(String, Value)> = body.into_iter().collect();
+            fields.sort_by_key(|(f, _)| f == "started_at");
+            for (field, value) in fields {
+                w.set(Entity::TimeEntry, &key, &field, value)?;
+            }
+            Ok(true)
+        })
+        .await?;
+    if !found {
+        return Err(not_found(Entity::TimeEntry));
+    }
+    Ok(Json(fetch(&engine, id).await?))
+}
+
+/// `DELETE /api/time/{id}`. Deleting the running timer stops it for good.
+async fn delete(
+    State(engine): State<Engine>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    remove(&engine, caller.author(), Entity::TimeEntry, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ReportQuery {
+    /// First day, YYYY-MM-DD; today if left out.
+    from: Option<String>,
+    /// Last day, included; `from` if left out.
+    to: Option<String>,
+    /// Only this issue (id or WRK-12).
+    issue: Option<String>,
+}
+
+/// `GET /api/time[?from=DATE][&to=DATE][&issue=WRK-12]`: entries that
+/// overlap those days, oldest first, with `in_range_ms` for the part inside
+/// them and `total_ms` for all of it. Days run 4 AM to 4 AM in the server's
+/// time zone, like habits.
+async fn report(
+    State(engine): State<Engine>,
+    Query(q): Query<ReportQuery>,
+) -> ApiResult<Json<Value>> {
+    let day = |s: Option<&str>| -> ApiResult<Option<jiff::civil::Date>> {
+        s.map(|s| parse_date(s).ok_or_else(|| ApiError::BadRequest("dates are YYYY-MM-DD".into())))
+            .transpose()
+    };
+    let from = day(q.from.as_deref())?.unwrap_or_else(server_today);
+    let to = day(q.to.as_deref())?.unwrap_or(from);
+    if to < from {
+        return Err(ApiError::BadRequest("to is before from".into()));
+    }
+    let issue = match q.issue {
+        Some(i) => Some(issues::resolve(&engine, i).await?),
+        None => None,
+    };
+    let (start, end) = timer::days_ms(from, to)?;
+    let (entries, total) = engine
+        .db
+        .call(move |c| Ok(timer::report(c, start, end, issue.as_deref(), None)?))
+        .await?;
+    Ok(Json(json!({
+        "from": from.to_string(),
+        "to": to.to_string(),
+        "total_ms": total,
+        "entries": entries,
+    })))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testutil::TestApp;
+    use crate::timer::now_ms;
+    use axum::http::{Method, StatusCode};
+    use serde_json::{Value, json};
+
+    const HOUR: i64 = 3_600_000;
+
+    async fn setup() -> TestApp {
+        let app = TestApp::new().await;
+        app.post(
+            "/api/spaces",
+            json!({"id": "p", "name": "Personal", "key": "PER"}),
+        )
+        .await;
+        app.post(
+            "/api/projects",
+            json!({"id": "home", "space_id": "p", "name": "Home"}),
+        )
+        .await;
+        for (id, title, parent) in [
+            ("a", "Paint", Value::Null),
+            ("b", "Sand", json!("a")),
+            ("c", "Taxes", Value::Null),
+        ] {
+            let (status, body) = app
+                .post(
+                    "/api/issues",
+                    json!({"id": id, "space_id": "p", "title": title,
+                           "parent_id": parent, "project_id": "home"}),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+        }
+        app
+    }
+
+    #[tokio::test]
+    async fn one_timer_runs_at_a_time() {
+        let app = setup().await;
+        let (_, none) = app.get("/api/timer").await;
+        assert_eq!(none["running"], Value::Null);
+
+        let (status, first) = app
+            .post("/api/issues/PER-1/timer", json!({"note": "first coat"}))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{first}");
+        assert_eq!(first["started"]["issue"], "PER-1");
+        assert_eq!(first["started"]["running"], true);
+        assert_eq!(first["started"]["note"], "first coat");
+        assert_eq!(first["stopped"], json!([]));
+
+        let (_, issue) = app.get("/api/issues/PER-1").await;
+        assert_eq!(issue["time"]["running"], true);
+        assert_eq!(issue["time_entries"].as_array().unwrap().len(), 1);
+
+        // Starting another stops the first; no body is fine.
+        let (status, second) = app.request(Method::POST, "/api/issues/c/timer", None).await;
+        assert_eq!(status, StatusCode::CREATED, "{second}");
+        assert_eq!(second["stopped"][0]["id"], first["started"]["id"]);
+        assert_eq!(second["stopped"][0]["running"], false);
+        let (_, now) = app.get("/api/timer").await;
+        assert_eq!(now["running"]["issue"], "PER-3");
+
+        let (_, stopped) = app.post("/api/timer/stop", json!({})).await;
+        assert_eq!(stopped["stopped"]["issue"], "PER-3");
+        let (_, after) = app.post("/api/timer/stop", json!({})).await;
+        assert_eq!(after["stopped"], Value::Null, "nothing left to stop");
+        let (_, none) = app.get("/api/timer").await;
+        assert_eq!(none["running"], Value::Null);
+
+        let (status, _) = app.post("/api/issues/PER-9/timer", json!({})).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn totals_add_up_to_parents_and_projects() {
+        let app = setup().await;
+        let now = now_ms();
+        let add = |issue: &'static str, hours: i64| {
+            let app = &app;
+            async move {
+                let (status, body) = app
+                    .post(
+                        &format!("/api/issues/{issue}/time"),
+                        json!({"started_at": now - hours * HOUR - HOUR,
+                               "ended_at": now - HOUR, "note": "by hand"}),
+                    )
+                    .await;
+                assert_eq!(status, StatusCode::CREATED, "{body}");
+                body
+            }
+        };
+        let entry = add("PER-1", 2).await;
+        assert_eq!(entry["duration_ms"], 2 * HOUR);
+        assert_eq!(entry["running"], false);
+        add("PER-2", 1).await;
+        add("PER-3", 3).await;
+
+        let (_, a) = app.get("/api/issues/PER-1").await;
+        assert_eq!(a["time"]["own_ms"], 2 * HOUR);
+        assert_eq!(
+            a["time"]["total_ms"],
+            3 * HOUR,
+            "the sub-issue's hour counts"
+        );
+        assert_eq!(a["time"]["running"], false);
+        let (_, list) = app.get("/api/issues?parent=none&sort=created").await;
+        assert_eq!(list["issues"][0]["time"]["total_ms"], 3 * HOUR);
+        let (_, home) = app.get("/api/projects/home").await;
+        assert_eq!(home["time_ms"], 6 * HOUR);
+
+        // A deleted sub-issue's time drops out.
+        app.request(Method::DELETE, "/api/issues/PER-2", None).await;
+        let (_, a) = app.get("/api/issues/PER-1").await;
+        assert_eq!(a["time"]["total_ms"], 2 * HOUR);
+        // Manual entries don't touch the running timer.
+        let (_, t) = app.get("/api/timer").await;
+        assert_eq!(t["running"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn fix_and_delete_entries() {
+        let app = setup().await;
+        let now = now_ms();
+        let (_, e) = app
+            .post(
+                "/api/issues/PER-1/time",
+                json!({"started_at": now - 2 * HOUR, "ended_at": now - HOUR}),
+            )
+            .await;
+        let url = format!("/api/time/{}", e["id"].as_str().unwrap());
+
+        let (status, fixed) = app
+            .request(
+                Method::PATCH,
+                &url,
+                Some(json!({"started_at": now - 3 * HOUR, "note": "longer", "issue_id": "PER-3"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{fixed}");
+        assert_eq!(fixed["duration_ms"], 2 * HOUR);
+        assert_eq!(fixed["issue"], "PER-3");
+
+        for (body, code) in [
+            (json!({"started_at": now}), StatusCode::UNPROCESSABLE_ENTITY),
+            (
+                json!({"ended_at": now + 10 * HOUR}),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+            (json!({"ended_at": null}), StatusCode::BAD_REQUEST),
+            (json!({"ended_at": "noon"}), StatusCode::BAD_REQUEST),
+        ] {
+            let (status, out) = app.request(Method::PATCH, &url, Some(body.clone())).await;
+            assert_eq!(status, code, "{body} -> {out}");
+        }
+
+        let (status, _) = app.request(Method::DELETE, &url, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = app
+            .request(Method::PATCH, &url, Some(json!({"note": "x"})))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (_, c) = app.get("/api/issues/PER-3").await;
+        assert_eq!(c["time"]["own_ms"], 0);
+
+        let (status, _) = app
+            .post("/api/issues/PER-1/time", json!({"started_at": now - HOUR}))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "an end is needed");
+        let (status, _) = app
+            .post(
+                "/api/issues/PER-1/time",
+                json!({"started_at": now, "ended_at": now - HOUR}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn report_counts_the_part_inside_the_days() {
+        let app = setup().await;
+        let today = crate::habits::server_today();
+        let yesterday = today.yesterday().unwrap();
+        let before = yesterday.yesterday().unwrap();
+        let (start, _) = crate::timer::days_ms(yesterday, yesterday).unwrap();
+        // Two hours that started an hour before yesterday began.
+        app.post(
+            "/api/issues/PER-1/time",
+            json!({"started_at": start - HOUR, "ended_at": start + HOUR}),
+        )
+        .await;
+        let (status, r) = app.get(&format!("/api/time?from={yesterday}")).await;
+        assert_eq!(status, StatusCode::OK, "{r}");
+        assert_eq!(r["from"], yesterday.to_string());
+        assert_eq!(r["to"], yesterday.to_string());
+        assert_eq!(r["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(r["entries"][0]["duration_ms"], 2 * HOUR);
+        assert_eq!(r["entries"][0]["in_range_ms"], HOUR);
+        assert_eq!(r["total_ms"], HOUR);
+
+        let (_, both) = app
+            .get(&format!(
+                "/api/time?from={before}&to={yesterday}&issue=PER-1"
+            ))
+            .await;
+        assert_eq!(both["total_ms"], 2 * HOUR);
+        let (_, other) = app
+            .get(&format!("/api/time?from={before}&to={today}&issue=PER-3"))
+            .await;
+        assert_eq!(other["entries"], json!([]));
+        let (_, empty_today) = app.get("/api/time").await;
+        assert_eq!(empty_today["from"], today.to_string());
+        let (status, _) = app
+            .get(&format!("/api/time?from={today}&to={yesterday}"))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+}

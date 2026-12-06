@@ -339,6 +339,12 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
 | `POST /api/issues/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
 | `PATCH/DELETE /api/checklist/{id}` | `text`, `done`, `position` |
+| `GET /api/timer` | the running timer, or `null` |
+| `POST /api/issues/{id or WRK-12}/timer` | starts a timer (optional `note`) and stops the one that ran |
+| `POST /api/timer/stop` | stops the running timer |
+| `POST /api/issues/{id or WRK-12}/time` | time added by hand: `started_at`, `ended_at` (Unix ms), `note` |
+| `PATCH/DELETE /api/time/{id}` | `started_at`, `ended_at`, `note`, `issue_id` |
+| `GET /api/time` | entries on some days: `?from=`, `?to=` (YYYY-MM-DD, default today), `?issue=` |
 | `POST /api/sync/push`, `GET /api/sync/pull?since=` | sync |
 | `GET /api/sync/stream` | server-sent events: when to pull |
 | `POST /mcp` | MCP (Streamable HTTP); see Agents |
@@ -349,8 +355,14 @@ for per-week habits), `rate` over the last 30 days, `week_done` and
 day, so pass `?today=YYYY-MM-DD`; a day ends at 4 AM. `GET` one habit adds
 a year of `checkins` (`?history=` days).
 
-Issues come with `checklist` (`total`, `done`) and `sub_issues` counts;
-`GET` one issue adds its `children` and its `checklist_items` in order.
+Issues come with `checklist` (`total`, `done`) and `sub_issues` counts,
+and `time`: `own_ms` on the issue itself, `total_ms` with its sub-issues,
+and whether a timer `running` on it. `GET` one issue adds its `children`,
+its `checklist_items` in order and its `time_entries`, newest first.
+Projects come with `time_ms`, all the time on their issues. A running
+timer counts up to now. In `GET /api/time`, each entry's `in_range_ms` is
+the part inside those days and `total_ms` adds them up; a day runs 4 AM to
+4 AM in `SLATE_TIMEZONE`, like habits.
 
 Issue list filters: `space`, `status` (comma separated), `project`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`, `q`

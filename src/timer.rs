@@ -1,0 +1,247 @@
+//! Time tracking: time entries on issues, totals, and the one timer that
+//! runs at a time. Shared by the REST API and the MCP tools.
+//!
+//! An entry runs while it has a start and no end. Durations of running
+//! entries count up to now, so totals move while a timer runs.
+
+use jiff::civil::Date;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::{Value, json};
+
+use crate::engine::LocalWriter;
+use crate::model::{Entity, Reject};
+
+/// Now in Unix ms, in SQL.
+pub const NOW_MS: &str = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
+
+/// Entries that count: not deleted and started.
+pub const LIVE: &str = "e.deleted = 0 AND e.started_at IS NOT NULL";
+
+/// One entry's length in ms, counting a running one up to now.
+pub fn duration_sql() -> String {
+    format!("max(0, coalesce(e.ended_at, {NOW_MS}) - e.started_at)")
+}
+
+/// Time on one issue's own entries, given the issue's id column.
+pub fn own_sql(issue_col: &str) -> String {
+    format!(
+        "(SELECT coalesce(sum({}), 0) FROM timeentries e WHERE e.issue_id = {issue_col} AND {LIVE})",
+        duration_sql()
+    )
+}
+
+/// Time on an issue's live sub-issues, given the issue's id column.
+pub fn children_sql(issue_col: &str) -> String {
+    format!(
+        "(SELECT coalesce(sum({}), 0) FROM timeentries e JOIN issues c ON c.id = e.issue_id
+          WHERE c.parent_id = {issue_col} AND c.deleted = 0 AND {LIVE})",
+        duration_sql()
+    )
+}
+
+/// Whether an issue has a running timer, given the issue's id column.
+pub fn running_sql(issue_col: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM timeentries e WHERE e.issue_id = {issue_col} AND {LIVE} AND e.ended_at IS NULL)"
+    )
+}
+
+/// Time on a project's live issues (sub-issues carry the project too).
+pub fn project_sql(project_col: &str) -> String {
+    format!(
+        "(SELECT coalesce(sum({}), 0) FROM timeentries e JOIN issues pi ON pi.id = e.issue_id
+          WHERE pi.project_id = {project_col} AND pi.deleted = 0 AND {LIVE})",
+        duration_sql()
+    )
+}
+
+fn select() -> String {
+    format!(
+        "SELECT e.id, e.issue_id, s.key, i.number, i.title, e.started_at, e.ended_at,
+                e.note, e.created_at, e.updated_at, {}
+         FROM timeentries e
+         LEFT JOIN issues i ON i.id = e.issue_id
+         LEFT JOIN spaces s ON s.id = i.space_id
+         WHERE {LIVE}",
+        duration_sql()
+    )
+}
+
+pub fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
+    let key: Option<String> = r.get(2)?;
+    let number: Option<i64> = r.get(3)?;
+    let ended: Option<i64> = r.get(6)?;
+    Ok(json!({
+        "id": r.get::<_, String>(0)?,
+        "issue_id": r.get::<_, Option<String>>(1)?,
+        "issue": match (key, number) {
+            (Some(k), Some(n)) if !k.is_empty() => Some(format!("{k}-{n}")),
+            _ => None,
+        },
+        "issue_title": r.get::<_, Option<String>>(4)?,
+        "started_at": r.get::<_, i64>(5)?,
+        "ended_at": ended,
+        "running": ended.is_none(),
+        "duration_ms": r.get::<_, i64>(10)?,
+        "note": r.get::<_, String>(7)?,
+        "created_at": r.get::<_, i64>(8)?,
+        "updated_at": r.get::<_, i64>(9)?,
+    }))
+}
+
+/// One entry by id, unless it's deleted.
+pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
+    c.query_row(&format!("{} AND e.id = ?1", select()), [id], to_json)
+        .optional()
+}
+
+/// An issue's own entries, newest first.
+pub fn entries(c: &Connection, issue_id: &str) -> rusqlite::Result<Vec<Value>> {
+    let mut stmt = c.prepare_cached(&format!(
+        "{} AND e.issue_id = ?1 ORDER BY e.started_at DESC, e.id DESC",
+        select()
+    ))?;
+    stmt.query_map([issue_id], to_json)?.collect()
+}
+
+/// The running timer, if one runs. If two do for a moment (before the
+/// engine settles them), the one started last.
+pub fn running(c: &Connection) -> rusqlite::Result<Option<Value>> {
+    c.query_row(
+        &format!(
+            "{} AND e.ended_at IS NULL ORDER BY e.started_at DESC, e.id DESC LIMIT 1",
+            select()
+        ),
+        [],
+        to_json,
+    )
+    .optional()
+}
+
+/// Entries that overlap `[from, to)` (Unix ms), oldest first, and the time
+/// inside that window. `spaces` limits them to issues in those spaces.
+pub fn report(
+    c: &Connection,
+    from: i64,
+    to: i64,
+    issue: Option<&str>,
+    spaces: Option<&[String]>,
+) -> rusqlite::Result<(Vec<Value>, i64)> {
+    let mut args: Vec<rusqlite::types::Value> = vec![from.into(), to.into()];
+    let mut where_ = format!(" AND e.started_at < ?2 AND coalesce(e.ended_at, {NOW_MS}) > ?1");
+    if let Some(issue) = issue {
+        args.push(issue.to_owned().into());
+        where_.push_str(&format!(" AND e.issue_id = ?{}", args.len()));
+    }
+    if let Some(spaces) = spaces {
+        where_.push_str(" AND i.space_id IN (''");
+        for s in spaces {
+            args.push(s.clone().into());
+            where_.push_str(&format!(",?{}", args.len()));
+        }
+        where_.push(')');
+    }
+    let sql = format!(
+        "SELECT e.id, e.issue_id, s.key, i.number, i.title, e.started_at, e.ended_at,
+                e.note, e.created_at, e.updated_at, {dur},
+                max(0, min(coalesce(e.ended_at, {NOW_MS}), ?2) - max(e.started_at, ?1))
+         FROM timeentries e
+         LEFT JOIN issues i ON i.id = e.issue_id
+         LEFT JOIN spaces s ON s.id = i.space_id
+         WHERE {LIVE}{where_}
+         ORDER BY e.started_at, e.id",
+        dur = duration_sql()
+    );
+    let mut stmt = c.prepare(&sql)?;
+    let mut total = 0;
+    let rows = stmt
+        .query_map(rusqlite::params_from_iter(args), |r| {
+            let mut v = to_json(r)?;
+            let inside: i64 = r.get(11)?;
+            v["in_range_ms"] = json!(inside);
+            Ok((v, inside))
+        })?
+        .map(|r| {
+            r.map(|(v, inside)| {
+                total += inside;
+                v
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((rows, total))
+}
+
+/// Starts a timer on an issue at `now`, stopping the one that runs. Returns
+/// the new entry's id and the ids it stopped.
+pub fn start(
+    w: &mut LocalWriter<'_>,
+    issue_id: &str,
+    now: i64,
+    note: &str,
+) -> anyhow::Result<(String, Vec<String>)> {
+    let stopped = stop(w, now)?;
+    let id = uuid::Uuid::now_v7().to_string();
+    w.set(Entity::TimeEntry, &id, "issue_id", json!(issue_id))?;
+    w.set(Entity::TimeEntry, &id, "note", json!(note))?;
+    w.set(Entity::TimeEntry, &id, "deleted", json!(false))?;
+    w.set(Entity::TimeEntry, &id, "started_at", json!(now))?;
+    Ok((id, stopped))
+}
+
+/// Stops every running timer at `now` (or at its start, if that's later).
+/// Returns the ids it stopped.
+pub fn stop(w: &mut LocalWriter<'_>, now: i64) -> anyhow::Result<Vec<String>> {
+    let running: Vec<(String, i64)> = w
+        .tx()
+        .prepare_cached(&format!(
+            "SELECT e.id, e.started_at FROM timeentries e WHERE {LIVE} AND e.ended_at IS NULL"
+        ))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (id, started) in &running {
+        w.set(Entity::TimeEntry, id, "ended_at", json!(now.max(*started)))?;
+    }
+    Ok(running.into_iter().map(|(id, _)| id).collect())
+}
+
+/// Turns away a start after its end, or a time too far in the future.
+pub fn check_span(started: i64, ended: Option<i64>, now: i64) -> Result<(), Reject> {
+    const SLACK_MS: i64 = 5 * 60 * 1000;
+    let bad = |m: &str| Err(Reject::new("invalid_time", m));
+    if started > now + SLACK_MS {
+        return bad("started_at is in the future");
+    }
+    match ended {
+        Some(e) if e < started => bad("ended_at is before started_at"),
+        Some(e) if e > now + SLACK_MS => bad("ended_at is in the future"),
+        _ => Ok(()),
+    }
+}
+
+/// An entry's start and end, for checking an edit against.
+pub fn span(c: &Connection, id: &str) -> rusqlite::Result<Option<(Option<i64>, Option<i64>)>> {
+    c.query_row(
+        "SELECT started_at, ended_at FROM timeentries WHERE id = ?1 AND deleted = 0",
+        params![id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+}
+
+/// The Unix ms span of slate days `from` to `to`, both included. A day runs
+/// from 4 AM to 4 AM in the server's time zone, like habits.
+pub fn days_ms(from: Date, to: Date) -> anyhow::Result<(i64, i64)> {
+    let zone = crate::habits::server_zone();
+    let at = |d: Date| -> anyhow::Result<i64> {
+        let t = d.at(crate::habits::DAY_ENDS_HOUR as i8, 0, 0, 0);
+        let t = zone.to_ambiguous_zoned_datetime(t).compatible()?;
+        Ok(t.timestamp().as_millisecond())
+    };
+    let end = to.checked_add(jiff::Span::new().days(1))?;
+    Ok((at(from)?, at(end)?))
+}
+
+/// Now in Unix ms.
+pub fn now_ms() -> i64 {
+    jiff::Timestamp::now().as_millisecond()
+}
