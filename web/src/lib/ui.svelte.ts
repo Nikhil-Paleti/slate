@@ -32,6 +32,10 @@ export class Ui {
   selected = $state<string | null>(null);
   /** The issue open in the panel. */
   open = $state<string | null>(null);
+  /** The ⌘K palette is open. */
+  palette = $state(false);
+  /** The quick-add box is open, starting with this text. */
+  adding = $state<string | null>(null);
   /** A short note at the bottom, like "Deleted WRK-41", with an Undo. */
   toast = $state<Toast | null>(null);
   private toastTimer: ReturnType<typeof setTimeout> | null = null;

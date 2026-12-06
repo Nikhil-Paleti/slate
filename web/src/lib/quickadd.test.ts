@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { parseQuickAdd } from './quickadd';
+import { blank, type Label, type Project } from './types';
+
+const SUN = new Date(2026, 11, 6); // Sunday, Dec 6, 2026
+const labels: Label[] = [{ ...blank('label', 'e'), name: 'errand', space_id: 'p' }];
+const projects: Project[] = [
+  { ...blank('project', 'h'), name: 'Home', space_id: 'p' },
+  { ...blank('project', 'q'), name: 'Q1 planning', space_id: 'p' },
+];
+const parse = (t: string, today = SUN) => parseQuickAdd(t, { labels, projects, today });
+
+describe('parseQuickAdd', () => {
+  it('reads the example from the design', () => {
+    const p = parse('Renew car registration !high #errand fri @home');
+    expect(p.title).toBe('Renew car registration');
+    expect(p.priority).toBe(2);
+    expect(p.labels.map((l) => l.id)).toEqual(['e']);
+    expect(p.due).toBe('2026-12-11');
+    expect(p.project?.id).toBe('h');
+    expect(p.tokens.map((t) => [t.kind, t.text])).toEqual([
+      ['priority', '!high'],
+      ['label', '#errand'],
+      ['due', 'fri'],
+      ['project', '@home'],
+    ]);
+  });
+
+  it('reads due dates', () => {
+    expect(parse('Pay rent today').due).toBe('2026-12-06');
+    expect(parse('Pay rent tomorrow').due).toBe('2026-12-07');
+    expect(parse('Pay rent sunday').due).toBe('2026-12-06');
+    expect(parse('Pay rent next mon').due).toBe('2026-12-14');
+    expect(parse('Pay rent dec 24').due).toBe('2026-12-24');
+    expect(parse('Pay rent 3 jan').due).toBe('2027-01-03');
+    expect(parse('Pay rent 1/15').due).toBe('2027-01-15');
+    expect(parse('Pay rent 2027-02-01').due).toBe('2027-02-01');
+    expect(parse('Pay rent 2027-02-31').due).toBeNull();
+  });
+
+  it('leaves the title alone where nothing matches', () => {
+    const p = parse('Monday standup notes @nowhere !soon');
+    expect(p.title).toBe('Monday standup notes @nowhere !soon');
+    expect(p.due).toBeNull();
+    expect(p.priority).toBeNull();
+    expect(p.project).toBeNull();
+  });
+
+  it('matches projects without spaces and keeps new labels for later', () => {
+    const p = parse('Draft goals @q1 #planning #Planning !1');
+    expect(p.project?.id).toBe('q');
+    expect(p.newLabels).toEqual(['planning']);
+    expect(p.priority).toBe(1);
+  });
+});
+
+describe('createIssue', () => {
+  it('makes new labels in the space, then the issue', async () => {
+    const { MemoryStore } = await import('./persist');
+    const { Replica } = await import('./replica.svelte');
+    const { createIssue, segments } = await import('./quickadd');
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    const p = parse('Book dentist !h #errand #health tomorrow @home');
+    const id = createIssue(r, p, { spaceId: 'p', status: 'todo', notes: ' Call first ', priority: null })!;
+    const issue = r.issues.get(id)!;
+    expect(issue).toMatchObject({ title: 'Book dentist', priority: 2, due: '2026-12-07', project_id: 'h', description: 'Call first' });
+    const made = r.labels.get(issue.labels[1]!)!;
+    expect(issue.labels[0]).toBe('e');
+    expect(made).toMatchObject({ name: 'health', space_id: 'p' });
+    expect(made.color).toMatch(/^#[0-9a-f]{6}$/);
+    expect(createIssue(r, parse('!high #errand'), { spaceId: 'p', status: 'todo', notes: '' })).toBeNull();
+
+    const text = 'Pay rent !h fri';
+    expect(segments(text, parse(text).tokens)).toEqual([
+      { text: 'Pay rent ', kind: null },
+      { text: '!h', kind: 'priority' },
+      { text: ' ', kind: null },
+      { text: 'fri', kind: 'due' },
+    ]);
+  });
+
+  it('keeps a lone weekday as the title', () => {
+    expect(parse('Friday').title).toBe('Friday');
+    expect(parse('Friday').due).toBeNull();
+  });
+});
