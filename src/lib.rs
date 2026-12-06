@@ -2,21 +2,29 @@
 
 pub mod db;
 pub mod engine;
+pub mod error;
 pub mod hlc;
 pub mod model;
+pub mod sync;
+#[cfg(test)]
+pub(crate) mod testutil;
 
 use axum::{Json, Router, extract::State, routing::get};
 use serde_json::{Value, json};
 
-use crate::db::Db;
+use crate::engine::Engine;
 
 /// Builds the HTTP router.
-pub fn app(db: Db) -> Router {
-    Router::new().route("/healthz", get(healthz)).with_state(db)
+pub fn app(engine: Engine) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .merge(sync::routes())
+        .with_state(engine)
 }
 
-async fn healthz(State(db): State<Db>) -> Json<Value> {
-    let schema = db
+async fn healthz(State(engine): State<Engine>) -> Json<Value> {
+    let schema = engine
+        .db
         .call(|c| Ok(db::schema_version(c)?))
         .await
         .unwrap_or_default();
@@ -25,21 +33,14 @@ async fn healthz(State(db): State<Db>) -> Json<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
+    use crate::testutil::TestApp;
+    use axum::http::StatusCode;
 
     #[tokio::test]
     async fn healthz_reports_ok() {
-        let res = app(Db::open_in_memory().unwrap())
-            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        let body = res.into_body().collect().await.unwrap().to_bytes();
-        let v: Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(v["ok"], true);
+        let (status, body) = TestApp::new().await.get("/healthz").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["schema"], 4);
     }
 }
