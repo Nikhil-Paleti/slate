@@ -495,6 +495,33 @@ fn check_references(
         }
     }
 
+    // Agents are scoped by space key, so two live spaces with one key
+    // would let an agent for one see the other.
+    if entity == Entity::Space && matches!(field, "key" | "deleted") {
+        let key: Option<String> = match field {
+            "key" => value.as_str().map(str::to_owned),
+            _ if value == &Value::Bool(false) => tx
+                .query_row("SELECT key FROM spaces WHERE id = ?1", [id], |r| r.get(0))
+                .optional()?
+                .flatten(),
+            _ => None,
+        };
+        if let Some(key) = key {
+            let taken: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM spaces
+                 WHERE upper(key) = upper(?1) AND id <> ?2 AND deleted = 0)",
+                [key.as_str(), id],
+                |r| r.get(0),
+            )?;
+            if taken {
+                return Ok(Err(Reject::new(
+                    "key_taken",
+                    format!("another space already uses the key {key:?}"),
+                )));
+            }
+        }
+    }
+
     if entity == Entity::Issue && field == "parent_id" {
         if let Some(parent) = value.as_str() {
             let depth = |msg: &str| Ok(Err(Reject::new("sub_issue_depth", msg)));
@@ -1066,6 +1093,28 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
+    }
+
+    #[test]
+    fn two_live_spaces_cannot_share_a_key() {
+        let mut c = conn();
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "w", "key", json!("WRK"), WALL, "mac"),
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
+                change("space", "p", "key", json!("WRK"), WALL + 1, "mac"),
+                change("space", "w", "deleted", json!(true), WALL + 2, "mac"),
+                change("space", "p", "key", json!("WRK"), WALL + 3, "mac"),
+                change("space", "w", "deleted", json!(false), WALL + 4, "mac"),
+            ],
+        );
+        assert_eq!(
+            codes(out),
+            ["ok", "ok", "key_taken", "ok", "ok", "key_taken"],
+            "a deleted space frees its key, and can't come back while it's taken"
+        );
     }
 
     #[test]
