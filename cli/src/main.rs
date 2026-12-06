@@ -6,7 +6,6 @@ mod config;
 mod dates;
 mod issues;
 mod out;
-#[allow(dead_code)] // `slate add` uses it next
 mod quickadd;
 mod resolve;
 mod spaces;
@@ -41,6 +40,13 @@ enum Command {
     Logout,
     /// Show who the saved token signs you in as.
     Whoami,
+    /// Add an issue. Quote the line: slate add 'Pay rent !high #home fri'
+    ///
+    /// The line reads like the web app's quick-add: !high sets the
+    /// priority, #label adds a label (made if new), @project sets the
+    /// project, and today, fri, next mon, dec 24 set the due date. With no
+    /// line, slate asks for one, so no quoting is needed.
+    Add(issues::AddArgs),
     /// List issues: open ones in the default space, by priority.
     #[command(visible_alias = "list")]
     Ls(issues::LsArgs),
@@ -85,6 +91,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Login(args) => auth::login(&mut ctx, args),
         Command::Logout => auth::logout(&ctx),
         Command::Whoami => auth::whoami(&ctx),
+        Command::Add(a) => issues::add(&ctx, a),
         Command::Ls(a) => issues::ls(&ctx, a),
         Command::Show { issue } => issues::show(&ctx, &issue),
         Command::Spaces => spaces::list(&ctx),

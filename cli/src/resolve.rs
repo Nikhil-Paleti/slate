@@ -46,6 +46,13 @@ pub fn space(ctx: &Ctx, flag: Option<&str>) -> Result<Option<Value>, Fail> {
     }
 }
 
+/// Like [`space`], but one is needed.
+pub fn need_space(ctx: &Ctx, flag: Option<&str>) -> Result<Value, Fail> {
+    space(ctx, flag)?.ok_or_else(|| {
+        Fail::new("which space? pass --space WRK (or set a default with `slate use WRK`)")
+    })
+}
+
 /// Lowercase with spaces, `-` and `_` taken out: "Q1 planning" -> "q1planning".
 pub fn squash(s: &str) -> String {
     s.chars()
