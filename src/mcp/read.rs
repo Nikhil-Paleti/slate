@@ -203,7 +203,7 @@ pub async fn get_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let mut out = names.issue(&issue, parent.as_deref(), true);
             let mut stmt = c.prepare_cached(&format!(
                 "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.number",
-                issues::SELECT
+                *issues::SELECT
             ))?;
             let children: Vec<Value> = stmt
                 .query_map([issue["id"].as_str().unwrap_or_default()], issues::to_json)?

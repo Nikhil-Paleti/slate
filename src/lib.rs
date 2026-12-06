@@ -13,6 +13,7 @@ pub mod rest;
 pub mod sync;
 #[cfg(test)]
 pub(crate) mod testutil;
+pub mod timer;
 pub mod web;
 
 use axum::{Json, Router, extract::State, routing::get};

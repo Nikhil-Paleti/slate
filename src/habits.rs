@@ -29,7 +29,7 @@ pub const DAY_ENDS_HOUR: i64 = 4;
 /// The time zone the server uses when a caller doesn't say what day it is
 /// (`SLATE_TIMEZONE`, an IANA name like America/Los_Angeles; otherwise the
 /// system's).
-fn server_zone() -> &'static TimeZone {
+pub(crate) fn server_zone() -> &'static TimeZone {
     static ZONE: OnceLock<TimeZone> = OnceLock::new();
     ZONE.get_or_init(|| {
         std::env::var("SLATE_TIMEZONE")

@@ -21,15 +21,21 @@ pub fn routes() -> Router<Engine> {
 }
 
 /// Progress counts every live issue in the project, sub-issues included.
-/// Canceled issues don't count toward the total.
-const SELECT: &str = "
-    SELECT p.id, p.space_id, p.name, p.description, p.status, p.position,
-           p.created_at, p.updated_at,
-           count(i.id) FILTER (WHERE i.status != 'canceled'),
-           count(i.id) FILTER (WHERE i.status = 'done')
-    FROM projects p
-    LEFT JOIN issues i ON i.project_id = p.id AND i.deleted = 0
-    WHERE p.deleted = 0";
+/// Canceled issues don't count toward the total. Time adds up every
+/// entry on the project's issues.
+static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "SELECT p.id, p.space_id, p.name, p.description, p.status, p.position,
+                p.created_at, p.updated_at,
+                count(i.id) FILTER (WHERE i.status != 'canceled'),
+                count(i.id) FILTER (WHERE i.status = 'done'),
+                {}
+         FROM projects p
+         LEFT JOIN issues i ON i.project_id = p.id AND i.deleted = 0
+         WHERE p.deleted = 0",
+        crate::timer::project_sql("p.id")
+    )
+});
 
 fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     let total: i64 = r.get(8)?;
@@ -48,12 +54,13 @@ fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
             "total": total,
             "fraction": if total == 0 { 0.0 } else { done as f64 / total as f64 },
         },
+        "time_ms": r.get::<_, i64>(10)?,
     }))
 }
 
 fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     c.query_row(
-        &format!("{SELECT} AND p.id = ?1 GROUP BY p.id"),
+        &format!("{} AND p.id = ?1 GROUP BY p.id", *SELECT),
         [id],
         to_json,
     )
@@ -81,8 +88,9 @@ async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiRe
         .db
         .call(move |c| {
             let mut stmt = c.prepare_cached(&format!(
-                "{SELECT} AND (?1 IS NULL OR p.space_id = ?1) AND (?2 IS NULL OR p.status = ?2)
-                 GROUP BY p.id ORDER BY p.position, p.created_at"
+                "{} AND (?1 IS NULL OR p.space_id = ?1) AND (?2 IS NULL OR p.status = ?2)
+                 GROUP BY p.id ORDER BY p.position, p.created_at",
+                *SELECT
             ))?;
             let rows = stmt
                 .query_map([q.space, q.status], to_json)?

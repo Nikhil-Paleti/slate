@@ -22,7 +22,14 @@ pub fn routes() -> Router<Engine> {
         .route("/api/issues/{id}", get(one).patch(patch).delete(delete))
 }
 
-pub(crate) const SELECT: &str = "
+pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let (own, children, running) = (
+        crate::timer::own_sql("i.id"),
+        crate::timer::children_sql("i.id"),
+        crate::timer::running_sql("i.id"),
+    );
+    format!(
+        "
     SELECT i.id, i.number, s.key, i.space_id, i.project_id, i.parent_id, i.title,
            i.description, i.status, i.priority, i.labels, i.due, i.position,
            i.completed_at, i.created_at, i.updated_at,
@@ -31,10 +38,13 @@ pub(crate) const SELECT: &str = "
              WHERE c.parent_id = i.id AND c.deleted = 0 AND c.status = 'done'),
            (SELECT count(*) FROM checkitems k WHERE k.issue_id = i.id AND k.deleted = 0),
            (SELECT count(*) FROM checkitems k
-             WHERE k.issue_id = i.id AND k.deleted = 0 AND k.done = 1)
+             WHERE k.issue_id = i.id AND k.deleted = 0 AND k.done = 1),
+           {own}, {children}, {running}
     FROM issues i
     LEFT JOIN spaces s ON s.id = i.space_id
-    WHERE i.deleted = 0";
+    WHERE i.deleted = 0"
+    )
+});
 
 pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     let number: Option<i64> = r.get(1)?;
@@ -62,6 +72,11 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "updated_at": r.get::<_, i64>(15)?,
         "sub_issues": { "total": r.get::<_, i64>(16)?, "done": r.get::<_, i64>(17)? },
         "checklist": { "total": r.get::<_, i64>(18)?, "done": r.get::<_, i64>(19)? },
+        "time": {
+            "own_ms": r.get::<_, i64>(20)?,
+            "total_ms": r.get::<_, i64>(20)? + r.get::<_, i64>(21)?,
+            "running": r.get::<_, bool>(22)?,
+        },
     }))
 }
 
@@ -72,7 +87,7 @@ pub(crate) fn read(c: &Connection, id_or_key: &str) -> rusqlite::Result<Option<V
     if let Some((key, n)) = parse_identifier(id_or_key) {
         let found = c
             .query_row(
-                &format!("{SELECT} AND i.number = ?1 AND upper(s.key) = ?2"),
+                &format!("{} AND i.number = ?1 AND upper(s.key) = ?2", *SELECT),
                 rusqlite::params![n, key],
                 to_json,
             )
@@ -81,7 +96,7 @@ pub(crate) fn read(c: &Connection, id_or_key: &str) -> rusqlite::Result<Option<V
             return Ok(found);
         }
     }
-    c.query_row(&format!("{SELECT} AND i.id = ?1"), [id_or_key], to_json)
+    c.query_row(&format!("{} AND i.id = ?1", *SELECT), [id_or_key], to_json)
         .optional()
 }
 
@@ -121,7 +136,7 @@ pub struct ListQuery {
 pub const MAX_LIST: i64 = 5000;
 
 pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
-    let mut sql = String::from(SELECT);
+    let mut sql = SELECT.clone();
     let mut args: Vec<Sql> = Vec::new();
     let mut arg = |sql: &mut String, clause: &str, v: Sql| {
         args.push(v);
@@ -238,7 +253,8 @@ async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiRe
     Ok(Json(json!({ "issues": issues })))
 }
 
-/// `GET /api/issues/{id or WRK-12}`, with its sub-issues and checklist.
+/// `GET /api/issues/{id or WRK-12}`, with its sub-issues, checklist and
+/// time entries.
 async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let issue = engine
         .db
@@ -247,7 +263,8 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
                 return Ok(None);
             };
             let mut stmt = c.prepare_cached(&format!(
-                "{SELECT} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.number"
+                "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.number",
+                *SELECT
             ))?;
             let children = stmt
                 .query_map([issue["id"].as_str().unwrap_or_default()], to_json)?
@@ -255,6 +272,8 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
             issue["children"] = Value::Array(children);
             let items = crate::checklist::items(c, issue["id"].as_str().unwrap_or_default())?;
             issue["checklist_items"] = Value::Array(items);
+            let entries = crate::timer::entries(c, issue["id"].as_str().unwrap_or_default())?;
+            issue["time_entries"] = Value::Array(entries);
             Ok(Some(issue))
         })
         .await?;

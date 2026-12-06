@@ -10,6 +10,7 @@ pub mod issues;
 pub mod labels;
 pub mod projects;
 pub mod spaces;
+pub mod time;
 
 use axum::Router;
 use rusqlite::Connection;
@@ -29,6 +30,7 @@ pub fn routes() -> Router<Engine> {
         .merge(issues::routes())
         .merge(habits::routes())
         .merge(checklist::routes())
+        .merge(time::routes())
         .route("/api/me", axum::routing::get(crate::auth::me))
 }
 
