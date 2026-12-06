@@ -94,7 +94,7 @@
     inset: 0;
     display: flex;
     flex-direction: column;
-    background: var(--wallpaper);
+    background: var(--canvas);
     padding-top: env(safe-area-inset-top);
   }
 

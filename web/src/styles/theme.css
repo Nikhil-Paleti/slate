@@ -17,7 +17,6 @@
   --text-title: 21px;
 
   /* Shape and spacing */
-  --radius-window: 16px;
   --radius-panel: 14px;
   --radius-box: 12px;
   --radius: 8px;
@@ -26,8 +25,6 @@
   --sidebar-width: 232px;
   --panel-width: 560px;
   --gap: 10px;
-  /* Gap around the window on wide screens, so the wallpaper shows. */
-  --window-inset: 24px;
 
   /* Glass */
   --blur: blur(40px) saturate(1.8);
@@ -59,12 +56,9 @@
   --pink: #c4165a;
   --indigo: #4b4acf;
   --on-accent: #fff;
-  --wallpaper:
-    radial-gradient(40% 50% at 8% 4%, #b8d3ff, transparent 70%),
-    radial-gradient(35% 45% at 92% 18%, #ffd3e8, transparent 70%),
-    radial-gradient(40% 50% at 45% 100%, #c9f1e4, transparent 70%),
-    radial-gradient(25% 35% at 86% 96%, #ffe3c2, transparent 70%),
-    #e9eef8;
+  /* What sits behind everything. slate fills the window, so this is the
+     plain base the sidebar's glass and the main pane sit on. */
+  --canvas: #e9eef8;
 
   /* What each thing is coloured with. */
   --agent: var(--purple);
@@ -97,11 +91,6 @@
     --teal: #64d2ff;
     --pink: #ff375f;
     --indigo: #7d7aff;
-    --wallpaper:
-      radial-gradient(40% 50% at 8% 4%, #1d3a78, transparent 70%),
-      radial-gradient(35% 45% at 92% 18%, #4a1d4f, transparent 70%),
-      radial-gradient(40% 50% at 45% 100%, #103d3a, transparent 70%),
-      radial-gradient(25% 35% at 86% 96%, #4a2e12, transparent 70%),
-      #0b0d14;
+    --canvas: #0b0d14;
   }
 }

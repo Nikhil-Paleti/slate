@@ -139,7 +139,7 @@
 {#if phone.current}
   <Phone {screen} open={openIssue} />
 {:else}
-  <div class="window glass">
+  <div class="shell">
     <Sidebar {screen} />
     <div class="main">
       {#if ui.page === 'projects' && !ui.project}
@@ -212,10 +212,10 @@
 {/if}
 
 <style>
-  .window {
+  /* slate fills the whole window, like a native app: no frame around it. */
+  .shell {
     position: fixed;
-    inset: var(--window-inset);
-    border-radius: var(--radius-window);
+    inset: 0;
     overflow: hidden;
     display: flex;
   }
@@ -225,12 +225,13 @@
     min-width: 0;
     display: flex;
     position: relative;
+    background: var(--solid);
   }
 
   .toasts {
     position: fixed;
     left: 50%;
-    bottom: calc(var(--window-inset) + 16px);
+    bottom: 16px;
     transform: translateX(-50%);
     display: flex;
     flex-direction: column;
