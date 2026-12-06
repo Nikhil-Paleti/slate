@@ -6,7 +6,7 @@
 
 use serde_json::{Value, json};
 
-use super::{INVALID_PARAMS, checklist, habits, projects, read, write};
+use super::{INVALID_PARAMS, checklist, habits, projects, read, time, write};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiError;
@@ -87,6 +87,45 @@ pub const TOOLS: &[Tool] = &[
         named by its number (1 is the first) or its text. Returns the checklist.",
         schema: checklist::update_checklist_item_schema,
         writes: true,
+    },
+    Tool {
+        name: "get_timer",
+        title: "See the running timer",
+        description: "Shows the timer that's running, if any: which issue, when it started \
+        and minutes so far.",
+        schema: time::no_args_schema,
+        writes: false,
+    },
+    Tool {
+        name: "start_timer",
+        title: "Start a timer",
+        description: "Starts timing work on an issue (short id, e.g. PER-12). One timer runs at a \
+        time, so this stops the one that was running and says which.",
+        schema: time::start_timer_schema,
+        writes: true,
+    },
+    Tool {
+        name: "stop_timer",
+        title: "Stop the timer",
+        description: "Stops the running timer and says how long it ran.",
+        schema: time::no_args_schema,
+        writes: true,
+    },
+    Tool {
+        name: "log_time",
+        title: "Log time",
+        description: "Adds time spent on an issue after the fact: minutes, ending now or at a \
+        given time (YYYY-MM-DDTHH:MM in Nikhil's time zone).",
+        schema: time::log_time_schema,
+        writes: true,
+    },
+    Tool {
+        name: "time_report",
+        title: "Where time went",
+        description: "Time spent over some days (today by default), in minutes: the total, by \
+        issue, and each entry. Days end at 4 AM. Can be limited to one issue.",
+        schema: time::time_report_schema,
+        writes: false,
     },
     Tool {
         name: "create_project",
@@ -247,6 +286,11 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "update_issue" => write::update_issue(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
+        "get_timer" => time::get_timer(ctx).await,
+        "start_timer" => time::start_timer(ctx, args).await,
+        "stop_timer" => time::stop_timer(ctx).await,
+        "log_time" => time::log_time(ctx, args).await,
+        "time_report" => time::time_report(ctx, args).await,
         "create_project" => projects::create_project(ctx, args).await,
         "update_project" => projects::update_project(ctx, args).await,
         "create_label" => projects::create_label(ctx, args).await,

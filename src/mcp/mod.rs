@@ -13,6 +13,7 @@ mod habits;
 mod names;
 mod projects;
 mod read;
+mod time;
 pub mod tools;
 mod write;
 
@@ -97,7 +98,9 @@ const INSTRUCTIONS: &str = "slate is Nikhil's task tracker. Issues live in space
 those ids when you talk about an issue. Start with list_spaces to learn the spaces, \
 projects and labels, then search with list_issues before creating, so you don't add \
 duplicates. Any issue can hold a checklist (like a shopping list): add to it with \
-add_checklist_items and tick items with update_checklist_item. Everything you change is marked as yours in Nikhil's app, and he can undo \
+add_checklist_items and tick items with update_checklist_item. He tracks time on issues: \
+start_timer and stop_timer (one runs at a time), log_time for time after the fact, \
+time_report for where it went; start or log time only when he asks. Everything you change is marked as yours in Nikhil's app, and he can undo \
 it. Don't delete or cancel work unless he asked you to. He also keeps habits (list_habits, \
 check_in): tick one only when he says he did it.";
 

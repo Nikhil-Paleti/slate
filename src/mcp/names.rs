@@ -318,6 +318,17 @@ impl Names {
         if i["checklist"]["total"].as_i64().unwrap_or(0) > 0 {
             o.insert("checklist".into(), i["checklist"].clone());
         }
+        let total = i["time"]["total_ms"].as_i64().unwrap_or(0);
+        let running = i["time"]["running"].as_bool().unwrap_or(false);
+        if total > 0 || running {
+            let min = |ms: i64| (ms + 30_000) / 60_000;
+            let own = i["time"]["own_ms"].as_i64().unwrap_or(0);
+            let mut time = json!({ "minutes": min(own), "running": running });
+            if total != own {
+                time["with_sub_issues"] = json!(min(total));
+            }
+            o.insert("time".into(), time);
+        }
         if full {
             o.insert("description".into(), i["description"].clone());
             o.insert("uid".into(), i["id"].clone());
