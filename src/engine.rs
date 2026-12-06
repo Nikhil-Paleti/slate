@@ -135,9 +135,14 @@ impl LocalWriter<'_> {
         field: &str,
         value: Value,
     ) -> anyhow::Result<Result<(), Reject>> {
-        let stamp = self.clock.tick(hlc::wall_ms());
+        let wall = hlc::wall_ms();
+        let stamp = self.clock.tick(wall);
         match apply(self.tx, entity, id, field, &value, &stamp, Writer::Client)? {
             Outcome::Rejected(r) => Ok(Err(r)),
+            Outcome::Accepted if entity == Entity::Issue => {
+                assign_number(self.tx, self.clock, id, wall)?;
+                Ok(Ok(()))
+            }
             _ => Ok(Ok(())),
         }
     }
@@ -172,7 +177,7 @@ pub fn apply_remote(
         );
     }
     clock.observe(&stamp, wall);
-    apply(
+    let outcome = apply(
         tx,
         entity,
         &change.id,
@@ -180,7 +185,44 @@ pub fn apply_remote(
         &change.value,
         &stamp,
         Writer::Client,
-    )
+    )?;
+    if outcome == Outcome::Accepted && entity == Entity::Issue {
+        assign_number(tx, clock, &change.id, wall)?;
+    }
+    Ok(outcome)
+}
+
+/// Gives a new issue the next number (for ids like WRK-12), as a server
+/// change so every device learns it. Numbers are global, not per space, so
+/// moving an issue between spaces never collides.
+fn assign_number(
+    tx: &Transaction<'_>,
+    clock: &mut Clock,
+    id: &str,
+    wall: u64,
+) -> anyhow::Result<()> {
+    let has: bool = tx.query_row(
+        "SELECT number IS NOT NULL FROM issues WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    if has {
+        return Ok(());
+    }
+    let next: i64 = tx.query_row("SELECT coalesce(max(number), 0) + 1 FROM issues", [], |r| {
+        r.get(0)
+    })?;
+    let stamp = clock.tick(wall);
+    apply(
+        tx,
+        Entity::Issue,
+        id,
+        "number",
+        &Value::from(next),
+        &stamp,
+        Writer::Server,
+    )?;
+    Ok(())
 }
 
 /// The core write: validate, last-writer-wins, log, update the row.
@@ -394,7 +436,11 @@ mod tests {
         );
         assert_eq!(title(&c, "i1"), "second");
         let rows: i64 = c
-            .query_row("SELECT count(*) FROM changes", [], |r| r.get(0))
+            .query_row(
+                "SELECT count(*) FROM changes WHERE field = 'title'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(rows, 1, "one log row per field");
     }
@@ -571,6 +617,36 @@ mod tests {
                 "ok"
             ]
         );
+    }
+
+    #[test]
+    fn new_issues_get_numbers_once() {
+        let mut c = conn();
+        push(
+            &mut c,
+            "mac",
+            &[
+                change("issue", "a", "title", json!("a"), WALL, "mac"),
+                change("issue", "a", "status", json!("done"), WALL, "mac"),
+                change("issue", "b", "title", json!("b"), WALL, "mac"),
+            ],
+        );
+        let numbers: Vec<(String, i64)> = c
+            .prepare("SELECT id, number FROM issues ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(numbers, [("a".to_string(), 1), ("b".to_string(), 2)]);
+        let logged: String = c
+            .query_row(
+                "SELECT client_id FROM changes WHERE entity_id = 'b' AND field = 'number'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(logged, SERVER_NODE, "devices learn the number through sync");
     }
 
     #[tokio::test]
