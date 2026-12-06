@@ -64,7 +64,8 @@ cargo run -- --dev me          # http://127.0.0.1:7878
 (cd web && npm run dev)        # http://127.0.0.1:5173
 ```
 
-The whole look (colours, glass, sizes, fonts) is CSS variables in
+The whole look comes from mica's CSS variables; slate only names what its
+things are coloured with, in
 [`web/src/styles/theme.css`](web/src/styles/theme.css). Pages are served
 with a strict Content-Security-Policy: only slate's own scripts and styles,
 no inline ones, and the page can only talk to slate. In components that

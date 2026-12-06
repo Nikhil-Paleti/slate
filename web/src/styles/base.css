@@ -1,33 +1,19 @@
-/* Page basics and the few shared pieces every screen uses. */
+/*
+ * Page basics on top of mica's base (fonts, body text, headings, code,
+ * focus) and the few shared pieces every screen uses.
+ */
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+@import 'mica/base.css';
 
 html,
 body {
-  margin: 0;
   height: 100%;
 }
 
 body {
-  font-family: var(--font);
-  font-size: var(--text);
-  color: var(--ink);
-  background: var(--canvas);
-  -webkit-font-smoothing: antialiased;
+  background: var(--mica-bg-subtle);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
-}
-
-button,
-input,
-textarea,
-select {
-  font: inherit;
-  color: inherit;
 }
 
 button {
@@ -38,34 +24,32 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
+  outline: var(--mica-focus-outline);
+  outline-offset: var(--mica-focus-offset);
 }
 
-a {
-  color: var(--blue);
-}
-
+/* Floating layers only (menus, palette, quick add, toasts): mica keeps
+   glass off panels and pages so nothing bleeds through content. */
 .glass {
-  background: var(--glass);
-  backdrop-filter: var(--blur);
-  -webkit-backdrop-filter: var(--blur);
+  background: var(--mica-glass);
+  backdrop-filter: var(--mica-glass-filter);
+  -webkit-backdrop-filter: var(--mica-glass-filter);
   box-shadow:
-    0 30px 80px var(--shade),
-    inset 0 0 0 1px var(--edge);
+    var(--mica-shadow-lg),
+    inset 0 0 0 var(--mica-line-width) var(--mica-glass-line);
 }
 
 .kbd {
-  font: 500 11px/1 var(--font);
+  font: var(--mica-weight-medium) var(--mica-font-size-xs) / var(--mica-leading-none) var(--mica-font-sans);
   padding: 3px 5px;
-  border-radius: var(--radius-sm);
-  background: var(--fill);
-  color: var(--sub);
+  border-radius: var(--mica-radius-xs);
+  background: var(--mica-press);
+  color: var(--mica-text-2);
   white-space: nowrap;
 }
 
 .mono {
-  font-family: var(--font-mono);
+  font-family: var(--mica-font-mono);
 }
 
 .visually-hidden {
@@ -75,11 +59,4 @@ a {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --fast: 0ms;
-    --slow: 0ms;
-  }
 }

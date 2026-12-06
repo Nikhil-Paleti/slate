@@ -213,7 +213,7 @@
   .item.lifted {
     z-index: 1;
     background: var(--solid);
-    box-shadow: 0 12px 30px var(--shade);
+    box-shadow: var(--mica-shadow);
   }
 
   .check {
