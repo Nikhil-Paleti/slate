@@ -209,6 +209,10 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
             p["title"].as_str().unwrap_or("")
         )));
     }
+    if let Some(time) = crate::time::summary(st, i) {
+        out.push_str(&time);
+        out.push('\n');
+    }
     let description = i["description"].as_str().unwrap_or("").trim();
     if !description.is_empty() {
         out.push('\n');

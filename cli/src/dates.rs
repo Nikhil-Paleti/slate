@@ -36,7 +36,7 @@ pub fn today() -> Date {
     jiff::ZonedDateTime::now().date()
 }
 
-fn add(d: Date, days: i64) -> Date {
+pub fn add(d: Date, days: i64) -> Date {
     d.checked_add(jiff::Span::new().days(days)).unwrap_or(d)
 }
 
