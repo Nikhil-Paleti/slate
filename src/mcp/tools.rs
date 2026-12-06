@@ -1,0 +1,138 @@
+//! The tools slate offers agents, and how a call reaches them.
+//!
+//! A tool that fails (a bad value, an issue that isn't there) answers with
+//! `isError` and a message the model can act on; only a call to a tool that
+//! doesn't exist, or with arguments that aren't an object, is a JSON-RPC error.
+
+use serde_json::{Value, json};
+
+use super::INVALID_PARAMS;
+use crate::auth::Caller;
+use crate::engine::Engine;
+use crate::error::ApiError;
+
+/// One tool, as `tools/list` shows it.
+pub struct Tool {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    /// JSON Schema for the arguments.
+    pub schema: fn() -> Value,
+    /// Changes data: refused for read-only tokens.
+    pub writes: bool,
+}
+
+/// Every tool, in the order models see them.
+pub const TOOLS: &[Tool] = &[];
+
+/// What a tool gets to work with.
+pub struct Ctx<'a> {
+    pub engine: &'a Engine,
+    pub caller: &'a Caller,
+}
+
+/// Why a tool call failed, in words for the model.
+pub struct ToolError(pub String);
+
+impl From<ApiError> for ToolError {
+    fn from(e: ApiError) -> Self {
+        ToolError(match e {
+            ApiError::BadRequest(m)
+            | ApiError::Forbidden(m)
+            | ApiError::NotFound(m)
+            | ApiError::Conflict(m) => m,
+            ApiError::Rejected(r) => r.message,
+            ApiError::Unauthorized => "not signed in".into(),
+            ApiError::Internal(e) => {
+                tracing::error!(error = format!("{e:#}"), "mcp tool failed");
+                "slate hit an internal error; try again".into()
+            }
+        })
+    }
+}
+
+impl From<anyhow::Error> for ToolError {
+    fn from(e: anyhow::Error) -> Self {
+        ApiError::from(e).into()
+    }
+}
+
+pub type ToolResult = Result<Value, ToolError>;
+
+pub fn list() -> Vec<Value> {
+    TOOLS
+        .iter()
+        .map(|t| {
+            json!({
+                "name": t.name,
+                "title": t.title,
+                "description": t.description,
+                "inputSchema": (t.schema)(),
+                "annotations": {
+                    "title": t.title,
+                    "readOnlyHint": !t.writes,
+                    "destructiveHint": false,
+                    "openWorldHint": false,
+                },
+            })
+        })
+        .collect()
+}
+
+/// `tools/call`: finds the tool, checks the caller may use it, runs it.
+pub async fn call(
+    engine: &Engine,
+    caller: &Caller,
+    params: &Value,
+) -> Result<Value, (i64, String)> {
+    let name = params["name"].as_str().unwrap_or_default();
+    let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
+        return Err((INVALID_PARAMS, format!("slate has no tool {name:?}")));
+    };
+    let args = match &params["arguments"] {
+        Value::Null => json!({}),
+        Value::Object(_) => params["arguments"].clone(),
+        _ => return Err((INVALID_PARAMS, "arguments must be an object".into())),
+    };
+    let ctx = Ctx { engine, caller };
+    let outcome = if tool.writes && !caller.can_write() {
+        Err(ToolError(
+            "this token is read-only; ask Nikhil for a read-write one".into(),
+        ))
+    } else {
+        run(&ctx, tool.name, args).await
+    };
+    Ok(match outcome {
+        Ok(value) => json!({
+            "content": [{ "type": "text", "text": value.to_string() }],
+            "isError": false,
+        }),
+        Err(ToolError(message)) => json!({
+            "content": [{ "type": "text", "text": message }],
+            "isError": true,
+        }),
+    })
+}
+
+async fn run(_ctx: &Ctx<'_>, name: &str, _args: Value) -> ToolResult {
+    Err(ToolError(format!("{name} isn't built yet")))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testutil::TestApp;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn unknown_tools_are_an_error() {
+        let app = TestApp::new().await;
+        let (_, body) = app
+            .post(
+                "/mcp",
+                json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": "launch_rockets", "arguments": {}}}),
+            )
+            .await;
+        assert_eq!(body["error"]["code"], -32602);
+    }
+}
