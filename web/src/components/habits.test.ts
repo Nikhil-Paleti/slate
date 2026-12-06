@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
 import { addDays, habitDay } from '../lib/habits';
 import { MemoryStore } from '../lib/persist';
@@ -145,5 +145,57 @@ describe('habit panel', () => {
     expect(session.replica.habits.get('read')!.deleted).toBe(false);
     unmount(panel);
     unmount(comp);
+  });
+});
+
+describe('today rings', () => {
+  it('shows the day’s habits, ticks on tap and skips on a hold', async () => {
+    const { session, ui, comp, today } = await setup();
+    unmount(comp);
+    const { default: TodayPage } = await import('./TodayPage.svelte');
+    const target = document.createElement('div');
+    document.body.append(target);
+    const page = mount(TodayPage, { target, props: { screen: new Screen(session, ui) } });
+    flushSync();
+    const ring = (name: string) =>
+      [...target.querySelectorAll<HTMLButtonElement>('.hab')].find((b) => b.textContent?.includes(name))!;
+    expect([...target.querySelectorAll('.hab span')].map((s) => s.textContent)).toEqual(['Read', 'Water']);
+    expect(target.querySelector('.habits .n')!.textContent).toBe('0 of 2');
+
+    ring('Read').click();
+    flushSync();
+    expect(target.querySelector('.habits .n')!.textContent).toBe('1 of 2');
+
+    vi.useFakeTimers();
+    ring('Water').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    vi.advanceTimersByTime(600);
+    ring('Water').dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    ring('Water').click(); // The click that ends the hold does nothing more.
+    vi.useRealTimers();
+    flushSync();
+    expect(session.replica.checkins.get(`water_${today.replaceAll('-', '')}`)).toMatchObject({ count: 0, skipped: true });
+
+    target.querySelector<HTMLButtonElement>('.habits .to')!.click();
+    expect([ui.page, ui.tab]).toEqual(['habits', 'habits']);
+    unmount(page);
+  });
+});
+
+describe('palette', () => {
+  it('goes to Habits and ticks one that is not done', async () => {
+    const { session, ui, comp, today } = await setup();
+    unmount(comp);
+    const { commands } = await import('../lib/palette');
+    const screen = new Screen(session, ui);
+    const list = commands(screen, () => {});
+    expect(list.filter((c) => c.id.startsWith('tick-')).map((c) => c.label)).toEqual([
+      'Tick Read for today',
+      'Tick Water for today',
+    ]);
+    list.find((c) => c.id === 'tick-read')!.run();
+    expect(session.replica.checkins.get(`read_${today.replaceAll('-', '')}`)!.count).toBe(1);
+    ui.showView('all');
+    list.find((c) => c.id === 'habits')!.run();
+    expect(ui.page).toBe('habits');
   });
 });

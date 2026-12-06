@@ -8,7 +8,8 @@
   import { projectColor } from '../lib/view';
   import HabitRing from './icons/HabitRing.svelte';
 
-  let { screen }: { screen: Screen } = $props();
+  /** On a phone the last seven days are left off; a habit's panel has them all. */
+  let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const replica = $derived(screen.session.replica);
   const spaceId = $derived(screen.space !== 'all' ? screen.space : null);
   const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -76,7 +77,7 @@
   const streak = (n: number, unit: string) => (n ? `${n} ${unit}${n === 1 ? '' : 's'}` : 'No streak');
 </script>
 
-<main class="habits">
+<main class="habits" class:phone>
   <header>
     <h1><span class="crumb">{screen.spaceName} ›</span> Habits</h1>
     {#if spaceId}
@@ -122,7 +123,7 @@
     </form>
   {/if}
 
-  {#if screen.habits.length}
+  {#if screen.habits.length && !phone}
     <div class="head" aria-hidden="true">
       <span></span>
       {#each week as date (date)}<span class="dn" class:today={date === screen.day}>{DAY_NAMES[weekday(date) - 1]![0]}</span>{/each}
@@ -152,7 +153,7 @@
           </span>
         </button>
         <span class="streak" class:on={(st?.current ?? 0) > 0}>{streak(st?.current ?? 0, st?.unit ?? 'day')}</span>
-        {#each week as date (date)}
+        {#each phone ? [] : week as date (date)}
           {@const c = dayOf(h, date)}
           <button
             type="button"
@@ -182,7 +183,10 @@
     </details>
   {/if}
   {#if screen.habits.length}
-    <p class="hint">Click a day to tick it, Alt-click to skip it. A day runs until 4 AM.</p>
+    <p class="hint">
+      {phone ? 'Tap a ring to tick today. Open a habit for other days.' : 'Click a day to tick it, Alt-click to skip it.'}
+      A day runs until 4 AM.
+    </p>
   {/if}
 </main>
 
@@ -319,6 +323,14 @@
   .dn.today {
     color: var(--ink);
     font-weight: 600;
+  }
+
+  .phone li {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+  }
+
+  .phone ul {
+    padding-bottom: 96px;
   }
 
   li {

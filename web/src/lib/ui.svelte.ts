@@ -9,7 +9,7 @@ export type Layout = 'list' | 'board';
 /** Issues (a view or one project), the page of project cards, or habits. */
 export type Page = 'issues' | 'projects' | 'habits';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
-export type Tab = 'today' | 'issues' | 'projects';
+export type Tab = 'today' | 'issues' | 'habits' | 'projects';
 
 interface Saved {
   space: SpaceChoice | null;
@@ -109,6 +109,7 @@ export class Ui {
 
   showHabits(): void {
     this.page = 'habits';
+    this.tab = 'habits';
     this.project = null;
     this.save();
   }

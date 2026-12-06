@@ -1,14 +1,51 @@
 <script lang="ts">
   // The iPhone's first screen: the day's date, what's late or due, what's
   // under way, and what comes next, in the space showing.
+  import { checkIn, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
+  import type { Habit } from '../lib/types';
+  import { projectColor } from '../lib/view';
   import { longDate, todaySections } from '../lib/today';
   import IssueRow from './IssueRow.svelte';
+  import HabitRing from './icons/HabitRing.svelte';
   import Sparkle from './icons/Sparkle.svelte';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
   const sections = $derived(todaySections(screen.spaceIssues, screen.now));
+  /** Today's habits: the ones it asks for, and any already ticked. */
+  const habits = $derived(
+    screen.habits.filter((h) => {
+      const t = screen.habitStats.get(h.id)?.today;
+      return t && (t.due || t.count > 0 || t.skipped);
+    }),
+  );
+  const habitsDone = $derived(habits.filter((h) => screen.habitStats.get(h.id)?.today.done).length);
+
+  // A tap ticks; holding a ring for half a second skips the day (or takes the skip back).
+  const HOLD_MS = 500;
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
+  let held = false;
+
+  function press(h: Habit) {
+    held = false;
+    holdTimer = setTimeout(() => {
+      held = true;
+      const skipped = screen.habitStats.get(h.id)?.today.skipped;
+      checkIn(screen.session.replica, h, screen.day, { skipped: !skipped });
+    }, HOLD_MS);
+  }
+
+  function release() {
+    if (holdTimer) clearTimeout(holdTimer);
+    holdTimer = null;
+  }
+
+  function click(h: Habit) {
+    if (held) held = false;
+    else tap(screen.session.replica, h, screen.day);
+  }
+
   const count = (key: string) => sections.find((s) => s.key === key)?.issues.length ?? 0;
   const summary = $derived.by(() => {
     const parts: string[] = [];
@@ -25,6 +62,35 @@
     <h1>Today</h1>
     <p class="sum">{screen.session.loaded ? summary : 'Loading your issues…'}</p>
   </header>
+
+  {#if habits.length}
+    <section class="habits">
+      <h2>
+        <button type="button" class="to" onclick={() => ui.showHabits()}>Habits</button>
+        <span class="n">{habitsDone} of {habits.length}</span>
+      </h2>
+      <div class="rings">
+        {#each habits as h (h.id)}
+          {@const t = screen.habitStats.get(h.id)!.today}
+          <button
+            type="button"
+            class="hab"
+            style:--c={projectColor(h.id)}
+            aria-label="{h.name}: {t.done ? 'done' : t.skipped ? 'skipped' : 'tick'}"
+            aria-pressed={t.done}
+            onpointerdown={() => press(h)}
+            onpointerup={release}
+            onpointerleave={release}
+            oncontextmenu={(e) => e.preventDefault()}
+            onclick={() => click(h)}
+          >
+            <HabitRing count={t.count} target={h.target} skipped={t.skipped} size={46} />
+            <span>{h.name}</span>
+          </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
 
   {#if screen.counts.agents}
     <button type="button" class="agents" onclick={() => ui.showView('agents')}>
@@ -142,6 +208,41 @@
     background: var(--solid);
     overflow: hidden;
     box-shadow: inset 0 0 0 1px var(--line);
+  }
+
+  .to {
+    font: inherit;
+    color: inherit;
+  }
+
+  .rings {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 2px 0 4px;
+    scrollbar-width: none;
+  }
+
+  .hab {
+    flex: none;
+    width: 70px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+  }
+
+  .hab span {
+    max-width: 100%;
+    font-size: var(--text-xs);
+    color: var(--sub);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .clear {

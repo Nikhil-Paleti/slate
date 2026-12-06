@@ -5,6 +5,8 @@
   import type { Screen } from '../lib/screen.svelte';
   import type { Issue } from '../lib/types';
   import type { Tab } from '../lib/ui.svelte';
+  import HabitPanel from './HabitPanel.svelte';
+  import HabitsPage from './HabitsPage.svelte';
   import IssueList from './IssueList.svelte';
   import IssuePanel from './IssuePanel.svelte';
   import ProjectsPage from './ProjectsPage.svelte';
@@ -12,16 +14,22 @@
 
   let { screen, open }: { screen: Screen; open: Issue | undefined } = $props();
   const ui = $derived(screen.ui);
+  const habit = $derived.by(() => {
+    const h = ui.habit ? screen.session.replica.habits.get(ui.habit) : undefined;
+    return h && !h.deleted ? h : undefined;
+  });
 
   const TABS: { tab: Tab; name: string }[] = [
     { tab: 'today', name: 'Today' },
     { tab: 'issues', name: 'Issues' },
+    { tab: 'habits', name: 'Habits' },
     { tab: 'projects', name: 'Projects' },
   ];
 
   function show(tab: Tab) {
     if (tab === 'projects') ui.showProjects();
-    else if (tab === 'issues' && ui.page === 'projects') ui.showView(ui.view);
+    else if (tab === 'habits') ui.showHabits();
+    else if (tab === 'issues' && ui.page !== 'issues') ui.showView(ui.view);
     else ui.tab = tab;
   }
 </script>
@@ -53,15 +61,19 @@
       <TodayPage {screen} />
     {:else if ui.tab === 'projects'}
       <ProjectsPage {screen} />
+    {:else if ui.tab === 'habits'}
+      <HabitsPage {screen} phone />
     {:else}
       <IssueList {screen} phone />
     {/if}
     {#if open && !open.deleted}
       <IssuePanel {screen} issue={open} />
+    {:else if habit}
+      <HabitPanel {screen} {habit} />
     {/if}
   </div>
 
-  {#if !open}
+  {#if !open && !habit}
     <button type="button" class="fab" aria-label="New issue" onclick={() => (ui.adding = '')}>
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
         <path d="M12 5v14M5 12h14" />
@@ -75,6 +87,8 @@
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           {#if t.tab === 'today'}
             <rect x="4" y="5" width="16" height="15" rx="3" /><path d="M4 10h16M9 3v4M15 3v4" />
+          {:else if t.tab === 'habits'}
+            <circle cx="12" cy="12" r="8" /><path d="M8.5 12.2l2.4 2.4 4.6-4.8" />
           {:else if t.tab === 'issues'}
             <path d="M8 7h11M8 12h11M8 17h11" /><circle cx="4.5" cy="7" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="17" r="1" />
           {:else}

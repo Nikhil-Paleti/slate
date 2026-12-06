@@ -73,4 +73,17 @@ describe('phone', () => {
     expect(ui.adding).toBe('');
     unmount(comp);
   });
+
+  it('has a Habits tab without the seven-day columns, and back to Issues', async () => {
+    const { ui, target, comp, tab } = await setup();
+    tab('Habits').click();
+    flushSync();
+    expect([ui.page, ui.tab]).toEqual(['habits', 'habits']);
+    expect(target.querySelector('.habits h1')?.textContent).toContain('Habits');
+    expect(target.querySelector('.habits .head')).toBeNull();
+    tab('Issues').click();
+    flushSync();
+    expect([ui.page, ui.tab]).toEqual(['issues', 'issues']);
+    unmount(comp);
+  });
 });

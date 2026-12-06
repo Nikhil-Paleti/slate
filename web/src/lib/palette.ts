@@ -2,6 +2,7 @@
 // and the commands that move around the app. Plain functions so the
 // matching is easy to test.
 
+import { tap } from './habits';
 import type { Screen } from './screen.svelte';
 import type { Issue } from './types';
 import { VIEW_NAMES, type ViewName } from './view';
@@ -95,6 +96,11 @@ export function commands(screen: Screen, newIssue: (text: string) => void): Comm
     run: () => ui.showSpace('all'),
   });
   out.push({ id: 'projects', label: 'Go to Projects', run: () => ui.showProjects() });
+  out.push({ id: 'habits', label: 'Go to Habits', run: () => ui.showHabits() });
+  for (const h of screen.habits) {
+    if (screen.habitStats.get(h.id)?.today.done) continue;
+    out.push({ id: `tick-${h.id}`, label: `Tick ${h.name} for today`, run: () => tap(screen.session.replica, h, screen.day) });
+  }
   for (const p of screen.projects) out.push({ id: `project-${p.id}`, label: `Open project ${p.name}`, run: () => ui.showProject(p.id) });
   const set = (f: () => void) => () => {
     f();
