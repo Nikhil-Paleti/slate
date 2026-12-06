@@ -4,6 +4,7 @@
 //! clients see them. Ids may be given by the caller (so a local-first CLI
 //! can make one offline); otherwise the server makes a UUIDv7.
 
+pub mod issues;
 pub mod labels;
 pub mod projects;
 pub mod spaces;
@@ -23,6 +24,7 @@ pub fn routes() -> Router<Engine> {
         .merge(spaces::routes())
         .merge(labels::routes())
         .merge(projects::routes())
+        .merge(issues::routes())
 }
 
 /// Creates a row. `defaults` fill fields the body leaves out; `required`
