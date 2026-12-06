@@ -61,6 +61,12 @@ export class Session {
       },
       deps.openStream,
     );
+    this.replica.onWriteError = () => {
+      this.problems = [
+        ...this.problems.slice(-4),
+        "Couldn't save to this device's storage. Keep slate open until your changes sync.",
+      ];
+    };
   }
 
   /** Loads the device copy, then syncs. Resolves once the copy is on screen. */
