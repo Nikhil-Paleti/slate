@@ -22,7 +22,7 @@ pub fn routes() -> Router<Engine> {
         .route("/api/issues/{id}", get(one).patch(patch).delete(delete))
 }
 
-const SELECT: &str = "
+pub(crate) const SELECT: &str = "
     SELECT i.id, i.number, s.key, i.space_id, i.project_id, i.parent_id, i.title,
            i.description, i.status, i.priority, i.labels, i.due, i.position,
            i.completed_at, i.created_at, i.updated_at,
@@ -33,7 +33,7 @@ const SELECT: &str = "
     LEFT JOIN spaces s ON s.id = i.space_id
     WHERE i.deleted = 0";
 
-fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
+pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     let number: Option<i64> = r.get(1)?;
     let key: Option<String> = r.get(2)?;
     let labels: String = r.get(10)?;
@@ -112,7 +112,7 @@ pub struct ListQuery {
 /// Most issues one list returns.
 pub const MAX_LIST: i64 = 5000;
 
-fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
+pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
     let mut sql = String::from(SELECT);
     let mut args: Vec<Sql> = Vec::new();
     let mut arg = |sql: &mut String, clause: &str, v: Sql| {
