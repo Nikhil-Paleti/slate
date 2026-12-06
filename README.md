@@ -19,6 +19,10 @@ cargo run
 | `SLATE_ADDR` | `--addr` | `127.0.0.1:7878` |
 | `SLATE_DB` | `--db` | `slate.db` |
 | `SLATE_DEV` | `--dev <user>` | unset |
+| `SLATE_TIMEZONE` | | the system's |
+
+`SLATE_TIMEZONE` (like `America/Los_Angeles`) is the day habits use when a
+caller doesn't say what day it is, such as an agent over MCP.
 
 For local work, `cargo run -- --dev me` skips login and treats every request
 as `me`.
@@ -304,9 +308,17 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET/POST /api/labels`, `GET/PATCH/DELETE /api/labels/{id}` | `?space=` |
 | `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=` |
 | `GET/POST /api/issues`, `GET/PATCH/DELETE /api/issues/{id or WRK-12}` | see below |
+| `GET/POST /api/habits`, `GET/PATCH/DELETE /api/habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
+| `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
 | `POST /api/sync/push`, `GET /api/sync/pull?since=` | sync |
 | `GET /api/sync/stream` | server-sent events: when to pull |
 | `POST /mcp` | MCP (Streamable HTTP); see Agents |
+
+Habits come with `stats`: `current` and `best` streak (in days, or weeks
+for per-week habits), `rate` over the last 30 days, `week_done` and
+`today` (`count`, `done`, `skipped`, `due`). Streaks depend on the caller's
+day, so pass `?today=YYYY-MM-DD`; a day ends at 4 AM. `GET` one habit adds
+a year of `checkins` (`?history=` days).
 
 Issue list filters: `space`, `status` (comma separated), `project`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`, `q`
