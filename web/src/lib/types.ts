@@ -1,8 +1,8 @@
 // What slate stores, as the server's sync log describes it. Field names
 // match the server's columns so a pulled change maps straight onto a row.
 
-export type Entity = 'space' | 'label' | 'project' | 'issue' | 'habit' | 'checkin';
-export const ENTITIES: readonly Entity[] = ['space', 'label', 'project', 'issue', 'habit', 'checkin'];
+export type Entity = 'space' | 'label' | 'project' | 'issue' | 'habit' | 'checkin' | 'checkitem';
+export const ENTITIES: readonly Entity[] = ['space', 'label', 'project', 'issue', 'habit', 'checkin', 'checkitem'];
 
 export const ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
@@ -83,6 +83,14 @@ export interface Checkin extends Base {
   skipped: boolean;
 }
 
+/** One line of an issue's checklist. */
+export interface CheckItem extends Base {
+  issue_id: string | null;
+  text: string;
+  done: boolean;
+  position: string;
+}
+
 export interface Rows {
   space: Space;
   label: Label;
@@ -90,6 +98,7 @@ export interface Rows {
   issue: Issue;
   habit: Habit;
   checkin: Checkin;
+  checkitem: CheckItem;
 }
 
 export type Row = Rows[Entity];
@@ -145,6 +154,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       position: '',
     },
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
+    checkitem: { ...base, issue_id: null, text: '', done: false, position: '' },
   };
   return rows[entity] as Rows[E];
 }
