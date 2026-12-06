@@ -258,6 +258,17 @@ pub fn apply_remote(
             "this device's clock is more than a day ahead".into(),
         );
     }
+    // A start or end in the future would win the one-running-timer rule
+    // and stretch every report, so devices get the same check as the API.
+    if entity == Entity::TimeEntry
+        && matches!(change.field.as_str(), "started_at" | "ended_at")
+        && change
+            .value
+            .as_i64()
+            .is_some_and(|t| t > wall as i64 + crate::timer::SLACK_MS)
+    {
+        return reject("invalid_time", format!("{} is in the future", change.field));
+    }
     clock.observe(&stamp, wall);
     let outcome = apply(
         tx,
@@ -1082,6 +1093,34 @@ mod tests {
             ],
         );
         assert_eq!(codes(out), ["ok", "ok", "ok", "missing_reference"]);
+    }
+
+    #[test]
+    fn time_entries_cannot_start_or_end_in_the_future() {
+        let mut c = conn();
+        let later = WALL + 6 * 60 * 1000;
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                change("issue", "i", "title", json!("Write"), WALL, "mac"),
+                change("timeentry", "t", "issue_id", json!("i"), WALL, "mac"),
+                change("timeentry", "t", "started_at", json!(later), WALL, "mac"),
+                change(
+                    "timeentry",
+                    "t",
+                    "started_at",
+                    json!(WALL + 60_000),
+                    WALL + 1,
+                    "mac",
+                ),
+                change("timeentry", "t", "ended_at", json!(later), WALL + 2, "mac"),
+            ],
+        );
+        assert_eq!(
+            codes(out),
+            ["ok", "ok", "invalid_time", "ok", "invalid_time"]
+        );
     }
 
     #[test]
