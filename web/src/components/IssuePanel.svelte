@@ -310,9 +310,9 @@
 
   .panel {
     position: absolute;
-    top: 10px;
-    right: 10px;
-    bottom: 10px;
+    top: calc(10px + env(safe-area-inset-top));
+    right: calc(10px + env(safe-area-inset-right));
+    bottom: calc(10px + env(safe-area-inset-bottom));
     width: min(var(--panel-width), calc(100% - 20px));
     border-radius: var(--radius-panel);
     display: flex;
@@ -757,6 +757,8 @@
       inset: 0;
       width: auto;
       border-radius: 0;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+        env(safe-area-inset-left);
       animation-name: rise;
     }
   }
