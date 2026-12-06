@@ -1,6 +1,8 @@
 <script lang="ts">
-  // The glass panel on the right that opens an issue, with the list still
-  // behind it. Every property edits in place and syncs as it changes.
+  // The panel on the right that opens an issue, with the list still behind
+  // it. A solid mica Panel, so nothing behind it shows through. Every
+  // property edits in place and syncs as it changes.
+  import { Panel } from 'mica';
   import * as act from '../lib/actions';
   import { renderMarkdown } from '../lib/markdown';
   import type { Screen } from '../lib/screen.svelte';
@@ -98,212 +100,212 @@
 <div class="scrim" role="presentation" onclick={close}></div>
 
 <div
-  class="panel glass"
+  class="sheet"
   role="dialog"
   aria-label="{key} {issue.title}"
   tabindex="-1"
   bind:this={panel}
   {onkeydown}
 >
-  <header>
-    <StatusIcon status={issue.status} />
-    <span class="id mono">{key}</span>
-    {#if project}<span class="where">· {project.name}</span>{/if}
-    <span class="grow"></span>
-    <button type="button" class="pill" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</button>
-    <span class="kbd" aria-hidden="true">esc</span>
-    <button type="button" class="x" aria-label="Close" onclick={close}>
-      <svg width="11" height="11" viewBox="0 0 12 12" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m2 2 8 8M10 2l-8 8" /></svg>
-    </button>
-  </header>
+  <Panel element="div" padded={false} onclose={close} closeLabel="Close">
+    {#snippet header()}
+      <StatusIcon status={issue.status} />
+      <span class="id mono">{key}</span>
+      {#if project}<span class="where">· {project.name}</span>{/if}
+    {/snippet}
+    {#snippet actions()}
+      <button type="button" class="pill" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</button>
+      <span class="kbd" aria-hidden="true">esc</span>
+    {/snippet}
 
-  <div class="body">
-    {#if parent}
-      <button type="button" class="parent" onclick={() => (ui.open = parent.id)}>
-        <StatusIcon status={parent.status} />
-        <span class="mono">{screen.key(parent)}</span>
-        {parent.title}
-      </button>
-    {/if}
+    <div class="body">
+      {#if parent}
+        <button type="button" class="parent" onclick={() => (ui.open = parent.id)}>
+          <StatusIcon status={parent.status} />
+          <span class="mono">{screen.key(parent)}</span>
+          {parent.title}
+        </button>
+      {/if}
 
-    <textarea
-      class="title"
-      rows="1"
-      aria-label="Title"
-      value={issue.title}
-      onchange={(e) => act.rename(replica, issue, e.currentTarget.value)}
-      onkeydown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          e.currentTarget.blur();
-        }
-      }}
-    ></textarea>
+      <textarea
+        class="title"
+        rows="1"
+        aria-label="Title"
+        value={issue.title}
+        onchange={(e) => act.rename(replica, issue, e.currentTarget.value)}
+        onkeydown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+      ></textarea>
 
-    <div class="props">
-      <label for="p-status">Status</label>
-      <div class="field">
-        <StatusIcon status={issue.status} />
-        <select id="p-status" value={issue.status} onchange={(e) => act.setStatus(replica, issue, e.currentTarget.value as Issue['status'])}>
-          {#each ISSUE_STATUSES as s (s)}<option value={s}>{STATUS_NAMES[s]}</option>{/each}
-        </select>
-      </div>
-
-      <label for="p-priority">Priority</label>
-      <div class="field">
-        <PriorityIcon priority={issue.priority} />
-        <select
-          id="p-priority"
-          value={String(issue.priority)}
-          onchange={(e) => act.setPriority(replica, issue, Number(e.currentTarget.value) as Priority)}
-        >
-          {#each PRIORITY_ORDER as p (p)}<option value={String(p)}>{PRIORITY_NAMES[p]}</option>{/each}
-        </select>
-      </div>
-
-      <span class="label">Labels</span>
-      <div class="field wrap">
-        {#each screen.labelsOf(issue) as label (label.id)}<LabelChip {label} />{/each}
-        {#if labels.length}
-          <button type="button" class="add" aria-expanded={labelsOpen} onclick={() => (labelsOpen = !labelsOpen)}>
-            {issue.labels.length ? 'Edit' : 'Add'}
-          </button>
-        {:else}
-          <span class="none">No labels yet</span>
-        {/if}
-      </div>
-      {#if labelsOpen}
-        <div class="labels" role="group" aria-label="Labels">
-          {#each labels as label (label.id)}
-            <label class="pick">
-              <input
-                type="checkbox"
-                checked={issue.labels.includes(label.id)}
-                onchange={() => act.toggleLabel(replica, issue, label.id)}
-              />
-              <LabelChip {label} />
-            </label>
-          {/each}
+      <div class="props">
+        <label for="p-status">Status</label>
+        <div class="field">
+          <StatusIcon status={issue.status} />
+          <select id="p-status" value={issue.status} onchange={(e) => act.setStatus(replica, issue, e.currentTarget.value as Issue['status'])}>
+            {#each ISSUE_STATUSES as s (s)}<option value={s}>{STATUS_NAMES[s]}</option>{/each}
+          </select>
         </div>
-      {/if}
 
-      <label for="p-due">Due</label>
-      <div class="field">
-        <input
-          id="p-due"
-          type="date"
-          value={issue.due ?? ''}
-          class:overdue={dueLabel(issue, screen.now)?.urgent}
-          onchange={(e) => act.setDue(replica, issue, e.currentTarget.value || null)}
-        />
-        {#if issue.due}
-          <button type="button" class="clear" aria-label="Clear due date" onclick={() => act.setDue(replica, issue, null)}>×</button>
-        {/if}
-      </div>
+        <label for="p-priority">Priority</label>
+        <div class="field">
+          <PriorityIcon priority={issue.priority} />
+          <select
+            id="p-priority"
+            value={String(issue.priority)}
+            onchange={(e) => act.setPriority(replica, issue, Number(e.currentTarget.value) as Priority)}
+          >
+            {#each PRIORITY_ORDER as p (p)}<option value={String(p)}>{PRIORITY_NAMES[p]}</option>{/each}
+          </select>
+        </div>
 
-      <label for="p-space">Space</label>
-      <div class="field">
-        <select id="p-space" value={issue.space_id ?? ''} onchange={(e) => act.moveToSpace(replica, issue, e.currentTarget.value)}>
-          {#each screen.spaces as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
-        </select>
-      </div>
-
-      <label for="p-project">Project</label>
-      <div class="field">
-        <select
-          id="p-project"
-          value={issue.project_id ?? ''}
-          onchange={(e) => act.setProject(replica, issue, e.currentTarget.value || null)}
-        >
-          <option value="">None</option>
-          {#each screen.projectsFor(issue) as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-        </select>
-      </div>
-    </div>
-
-    <div class="description">
-      {#if editingDescription}
-        <!-- svelte-ignore a11y_autofocus -->
-        <textarea
-          class="md-edit"
-          aria-label="Description"
-          bind:value={draft}
-          onblur={saveDescription}
-          placeholder="Notes, in Markdown"
-          autofocus
-        ></textarea>
-        <span class="hint">Markdown · <span class="kbd">⌘↵</span> save</span>
-      {:else if issue.description.trim()}
-        <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
-        <div class="md">{@html html}</div>
-        <button type="button" class="link" onclick={editDescription}>Edit description</button>
-      {:else}
-        <button type="button" class="link" onclick={editDescription}>Add a description…</button>
-      {/if}
-    </div>
-
-    <Checklist {screen} {issue} />
-
-    <TimeTracker {screen} {issue} />
-
-    {#if !issue.parent_id}
-      <div class="subs">
-        <div class="subhead">
-          Sub-issues
-          {#if progress}
-            <span class="bar" role="img" aria-label="{progress.done} of {progress.total} done">
-              <span style:width="{(progress.done / progress.total) * 100}%"></span>
-            </span>
-            <span class="of">{progress.done} of {progress.total}</span>
+        <span class="label">Labels</span>
+        <div class="field wrap">
+          {#each screen.labelsOf(issue) as label (label.id)}<LabelChip {label} />{/each}
+          {#if labels.length}
+            <button type="button" class="add" aria-expanded={labelsOpen} onclick={() => (labelsOpen = !labelsOpen)}>
+              {issue.labels.length ? 'Edit' : 'Add'}
+            </button>
+          {:else}
+            <span class="none">No labels yet</span>
           {/if}
         </div>
-        <div class="box">
-          {#each children as kid (kid.id)}
-            <div class="kid" class:closed={isClosed(kid)}>
-              <button
-                type="button"
-                class="tick"
-                aria-label={kid.status === 'done' ? 'Mark not done' : 'Mark done'}
-                onclick={() => act.setStatus(replica, kid, kid.status === 'done' ? 'todo' : 'done')}
-              >
-                <StatusIcon status={kid.status} />
-              </button>
-              <button type="button" class="kidopen" onclick={() => (ui.open = kid.id)}>
-                <span class="id mono">{screen.key(kid)}</span>
-                <span class="kt">{kid.title}</span>
-                {#if screen.markOf(kid)}<span class="agent">{screen.markOf(kid)!.agent}</span>{/if}
-              </button>
-            </div>
-          {/each}
-          <form class="kid new" onsubmit={addChild}>
-            <span class="plus" aria-hidden="true">+</span>
-            <input aria-label="New sub-issue" placeholder="Add a sub-issue" bind:value={newChild} />
-          </form>
+        {#if labelsOpen}
+          <div class="labels" role="group" aria-label="Labels">
+            {#each labels as label (label.id)}
+              <label class="pick">
+                <input
+                  type="checkbox"
+                  checked={issue.labels.includes(label.id)}
+                  onchange={() => act.toggleLabel(replica, issue, label.id)}
+                />
+                <LabelChip {label} />
+              </label>
+            {/each}
+          </div>
+        {/if}
+
+        <label for="p-due">Due</label>
+        <div class="field">
+          <input
+            id="p-due"
+            type="date"
+            value={issue.due ?? ''}
+            class:overdue={dueLabel(issue, screen.now)?.urgent}
+            onchange={(e) => act.setDue(replica, issue, e.currentTarget.value || null)}
+          />
+          {#if issue.due}
+            <button type="button" class="clear" aria-label="Clear due date" onclick={() => act.setDue(replica, issue, null)}>×</button>
+          {/if}
+        </div>
+
+        <label for="p-space">Space</label>
+        <div class="field">
+          <select id="p-space" value={issue.space_id ?? ''} onchange={(e) => act.moveToSpace(replica, issue, e.currentTarget.value)}>
+            {#each screen.spaces as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+          </select>
+        </div>
+
+        <label for="p-project">Project</label>
+        <div class="field">
+          <select
+            id="p-project"
+            value={issue.project_id ?? ''}
+            onchange={(e) => act.setProject(replica, issue, e.currentTarget.value || null)}
+          >
+            <option value="">None</option>
+            {#each screen.projectsFor(issue) as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+          </select>
         </div>
       </div>
-    {/if}
 
-    <div class="history">
-      <div class="subhead">History</div>
-      {#each marks as m (m.key)}
-        <div class="event agent">
-          <span class="avatar"><Sparkle size={11} /></span>
-          <div class="what">
-            <b>{m.agent}</b> <span class="sub">agent · {ago(m.at, screen.now.getTime())} ago</span>
-            <div>{describeAgentEdit(m)}</div>
+      <div class="description">
+        {#if editingDescription}
+          <!-- svelte-ignore a11y_autofocus -->
+          <textarea
+            class="md-edit"
+            aria-label="Description"
+            bind:value={draft}
+            onblur={saveDescription}
+            placeholder="Notes, in Markdown"
+            autofocus
+          ></textarea>
+          <span class="hint">Markdown · <span class="kbd">⌘↵</span> save</span>
+        {:else if issue.description.trim()}
+          <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
+          <div class="md">{@html html}</div>
+          <button type="button" class="link" onclick={editDescription}>Edit description</button>
+        {:else}
+          <button type="button" class="link" onclick={editDescription}>Add a description…</button>
+        {/if}
+      </div>
+
+      <Checklist {screen} {issue} />
+
+      <TimeTracker {screen} {issue} />
+
+      {#if !issue.parent_id}
+        <div class="subs">
+          <div class="subhead">
+            Sub-issues
+            {#if progress}
+              <span class="bar" role="img" aria-label="{progress.done} of {progress.total} done">
+                <span style:width="{(progress.done / progress.total) * 100}%"></span>
+              </span>
+              <span class="of">{progress.done} of {progress.total}</span>
+            {/if}
           </div>
-          <button type="button" class="pill" onclick={() => replica.dismissAgentEdit(m.key)}>Keep</button>
-          <button type="button" class="pill undo" onclick={() => replica.undoAgentEdit(m.key)}>Undo</button>
+          <div class="box">
+            {#each children as kid (kid.id)}
+              <div class="kid" class:closed={isClosed(kid)}>
+                <button
+                  type="button"
+                  class="tick"
+                  aria-label={kid.status === 'done' ? 'Mark not done' : 'Mark done'}
+                  onclick={() => act.setStatus(replica, kid, kid.status === 'done' ? 'todo' : 'done')}
+                >
+                  <StatusIcon status={kid.status} />
+                </button>
+                <button type="button" class="kidopen" onclick={() => (ui.open = kid.id)}>
+                  <span class="id mono">{screen.key(kid)}</span>
+                  <span class="kt">{kid.title}</span>
+                  {#if screen.markOf(kid)}<span class="agent">{screen.markOf(kid)!.agent}</span>{/if}
+                </button>
+              </div>
+            {/each}
+            <form class="kid new" onsubmit={addChild}>
+              <span class="plus" aria-hidden="true">+</span>
+              <input aria-label="New sub-issue" placeholder="Add a sub-issue" bind:value={newChild} />
+            </form>
+          </div>
         </div>
-      {/each}
-      {#if issue.updated > issue.created}
-        <div class="event"><span class="dot"></span>Last changed {ago(issue.updated, screen.now.getTime())} ago</div>
       {/if}
-      <div class="event"><span class="dot"></span>Created {new Date(issue.created).toLocaleDateString()}</div>
-    </div>
 
-    <button type="button" class="delete" onclick={remove}>Delete issue</button>
-  </div>
+      <div class="history">
+        <div class="subhead">History</div>
+        {#each marks as m (m.key)}
+          <div class="event agent">
+            <span class="avatar"><Sparkle size={11} /></span>
+            <div class="what">
+              <b>{m.agent}</b> <span class="sub">agent · {ago(m.at, screen.now.getTime())} ago</span>
+              <div>{describeAgentEdit(m)}</div>
+            </div>
+            <button type="button" class="pill" onclick={() => replica.dismissAgentEdit(m.key)}>Keep</button>
+            <button type="button" class="pill undo" onclick={() => replica.undoAgentEdit(m.key)}>Undo</button>
+          </div>
+        {/each}
+        {#if issue.updated > issue.created}
+          <div class="event"><span class="dot"></span>Last changed {ago(issue.updated, screen.now.getTime())} ago</div>
+        {/if}
+        <div class="event"><span class="dot"></span>Created {new Date(issue.created).toLocaleDateString()}</div>
+      </div>
+
+      <button type="button" class="delete" onclick={remove}>Delete issue</button>
+    </div>
+  </Panel>
 </div>
 
 <style>
@@ -311,22 +313,28 @@
     position: absolute;
     inset: 0;
     background: var(--mica-scrim);
-    z-index: 5;
+    z-index: var(--mica-z-panel);
   }
 
-  .panel {
+  /* Places the panel; mica's Panel draws the solid surface, the header and
+     the close button. */
+  .sheet {
     position: absolute;
-    top: calc(10px + env(safe-area-inset-top));
-    right: calc(10px + env(safe-area-inset-right));
-    bottom: calc(10px + env(safe-area-inset-bottom));
-    width: min(var(--panel-width), calc(100% - 20px));
-    border-radius: var(--mica-radius-2xl);
+    top: calc(var(--mica-space-3) + env(safe-area-inset-top));
+    right: calc(var(--mica-space-3) + env(safe-area-inset-right));
+    bottom: calc(var(--mica-space-3) + env(safe-area-inset-bottom));
+    width: min(var(--panel-width), calc(100% - 2 * var(--mica-space-3)));
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-    z-index: 6;
+    border-radius: var(--mica-radius-xl);
+    box-shadow: var(--mica-shadow-lg);
+    z-index: var(--mica-z-panel);
     outline: none;
-    animation: slide var(--mica-duration-slow) var(--mica-ease);
+    animation: slide var(--mica-duration-slow) var(--mica-ease-out);
+  }
+
+  .sheet > :global(.panel) {
+    flex: 1;
   }
 
   @keyframes slide {
@@ -334,14 +342,6 @@
       transform: translateX(24px);
       opacity: 0;
     }
-  }
-
-  header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--mica-line);
   }
 
   .id {
@@ -359,10 +359,6 @@
     text-overflow: ellipsis;
   }
 
-  .grow {
-    flex: 1;
-  }
-
   .pill {
     font-size: 12px;
     color: var(--mica-text-2);
@@ -372,20 +368,8 @@
     white-space: nowrap;
   }
 
-  .x {
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    background: var(--mica-gray-3);
-    display: grid;
-    place-items: center;
-    flex: none;
-  }
-
   .body {
-    flex: 1;
-    overflow-y: auto;
-    padding: 14px 18px 24px;
+    padding: var(--mica-space-4) var(--mica-space-5) var(--mica-space-6);
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -759,13 +743,20 @@
   }
 
   @media (max-width: 760px) {
-    .panel {
+    .sheet {
       inset: 0;
       width: auto;
       border-radius: 0;
+      box-shadow: none;
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
         env(safe-area-inset-left);
+      background: var(--mica-surface);
       animation-name: rise;
+    }
+
+    .sheet > :global(.panel) {
+      border: 0;
+      border-radius: 0;
     }
   }
 
