@@ -1,0 +1,335 @@
+//! Changing issues: `slate edit`, the status shortcuts and `slate rm`.
+
+use clap::Args;
+use serde_json::{Map, Value, json};
+
+use crate::issues::get;
+use crate::out::{Done, EXIT_FAILED, Fail, table};
+use crate::quickadd;
+use crate::resolve;
+use crate::view::{self, Names};
+use crate::{Ctx, dates};
+
+#[derive(Debug, Args)]
+pub struct EditArgs {
+    /// Its short id, like WRK-12.
+    issue: String,
+
+    /// New title.
+    #[arg(short, long)]
+    title: Option<String>,
+
+    /// backlog, todo, in_progress, done or canceled.
+    #[arg(long)]
+    status: Option<String>,
+
+    /// urgent, high, medium, low or none.
+    #[arg(short, long)]
+    priority: Option<String>,
+
+    /// Due day: today, fri, dec 24, 2026-12-24, or none to clear it.
+    #[arg(long, value_name = "DAY")]
+    due: Option<String>,
+
+    /// A project in the issue's space, or none.
+    #[arg(long)]
+    project: Option<String>,
+
+    /// Add a label; repeat for more. Made if it doesn't exist.
+    #[arg(short, long)]
+    label: Vec<String>,
+
+    /// Take a label off; repeat for more.
+    #[arg(long, value_name = "LABEL")]
+    unlabel: Vec<String>,
+
+    /// Make it a sub-issue of this issue (WRK-12), or none.
+    #[arg(long, value_name = "ISSUE")]
+    parent: Option<String>,
+
+    /// New description, in markdown.
+    #[arg(short, long, conflicts_with = "editor")]
+    description: Option<String>,
+
+    /// Edit the description in $VISUAL or $EDITOR.
+    #[arg(short, long)]
+    editor: bool,
+}
+
+/// True for the words that clear a field.
+fn clears(s: &str) -> bool {
+    matches!(
+        s.trim().to_ascii_lowercase().as_str(),
+        "none" | "clear" | "no" | "-"
+    )
+}
+
+fn id(v: &Value) -> String {
+    v["id"].as_str().unwrap_or_default().to_owned()
+}
+
+pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
+    let issue = get(ctx, &a.issue)?;
+    let issue_id = id(&issue);
+    let space_id = issue["space_id"].as_str().unwrap_or_default().to_owned();
+    let today = dates::today();
+    let mut body = Map::new();
+
+    if let Some(t) = &a.title {
+        if t.trim().is_empty() {
+            return Err("the title can't be empty".into());
+        }
+        body.insert("title".into(), json!(t.trim()));
+    }
+    if let Some(s) = &a.status {
+        let s = view::status(s).ok_or_else(|| Fail::new(format!("unknown status {s:?}")))?;
+        body.insert("status".into(), json!(s));
+    }
+    if let Some(p) = &a.priority {
+        let p = view::priority(p).ok_or_else(|| Fail::new(format!("unknown priority {p:?}")))?;
+        body.insert("priority".into(), json!(p));
+    }
+    if let Some(d) = &a.due {
+        let due = dates::flag(d, today)?;
+        body.insert("due".into(), json!(due.map(|d| d.to_string())));
+    }
+
+    let projects = resolve::projects(ctx, Some(&space_id))?;
+    if let Some(p) = &a.project {
+        let project = if clears(p) {
+            Value::Null
+        } else {
+            json!(id(resolve::pick_project(&projects, p)?))
+        };
+        body.insert("project_id".into(), project);
+    }
+
+    let mut labels = resolve::labels(ctx, Some(&space_id))?;
+    if !a.label.is_empty() || !a.unlabel.is_empty() {
+        let mut ids: Vec<String> = issue["labels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|l| l.as_str().map(str::to_owned))
+            .collect();
+        for name in &a.unlabel {
+            let gone = resolve::label_ids(&labels, name);
+            if gone.is_empty() {
+                return Err(Fail::new(format!("no label {name:?}")));
+            }
+            ids.retain(|l| !gone.contains(l));
+        }
+        for name in &a.label {
+            let found = resolve::label_ids(&labels, name);
+            let label = match found.iter().find(|l| ids.contains(l)).or(found.first()) {
+                Some(l) => l.clone(),
+                None => {
+                    let name = name.trim_start_matches('#').trim();
+                    if name.is_empty() {
+                        return Err("a label needs a name".into());
+                    }
+                    let made = ctx.api.post(
+                        "/api/labels",
+                        &json!({"space_id": space_id, "name": name, "color": quickadd::label_color(name)}),
+                    )?;
+                    labels.push(made.clone());
+                    id(&made)
+                }
+            };
+            if !ids.contains(&label) {
+                ids.push(label);
+            }
+        }
+        body.insert("labels".into(), json!(ids));
+    }
+
+    if let Some(p) = &a.parent {
+        let parent = if clears(p) {
+            Value::Null
+        } else {
+            json!(id(&get(ctx, p)?))
+        };
+        body.insert("parent_id".into(), parent);
+    }
+
+    if let Some(d) = &a.description {
+        body.insert("description".into(), json!(d));
+    } else if a.editor {
+        let old = issue["description"].as_str().unwrap_or_default();
+        let new = in_editor(old)?;
+        if new != old {
+            body.insert("description".into(), json!(new));
+        }
+    }
+
+    if body.is_empty() {
+        if a.editor {
+            // They opened the editor and changed nothing.
+            return show_row(ctx, "Unchanged", &issue, &labels, &projects);
+        }
+        return Err(Fail::new(
+            "nothing to change; pass a flag like --status done or -p high (see slate edit --help)",
+        ));
+    }
+    let updated = ctx
+        .api
+        .patch(&format!("/api/issues/{issue_id}"), &Value::Object(body))?;
+    show_row(ctx, "Updated", &updated, &labels, &projects)
+}
+
+fn show_row(ctx: &Ctx, verb: &str, issue: &Value, labels: &[Value], projects: &[Value]) -> Done {
+    let names = Names::new(labels, projects);
+    let st = ctx.style;
+    let today = dates::today();
+    ctx.out.show(issue, || {
+        format!("{verb} {}", table(&[view::row(st, issue, &names, today)]))
+    });
+    Ok(())
+}
+
+/// Opens `text` in the user's editor and returns what they saved.
+fn in_editor(text: &str) -> Result<String, Fail> {
+    let editor = ["VISUAL", "EDITOR"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .find(|e| !e.trim().is_empty())
+        .unwrap_or_else(|| if cfg!(windows) { "notepad" } else { "vi" }.into());
+    let path = std::env::temp_dir().join(format!(
+        "slate-{}-{}.md",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default()
+    ));
+    std::fs::write(&path, text).map_err(|e| format!("writing {}: {e}", path.display()))?;
+    let status = editor_command(&editor, &path).status();
+    let read = std::fs::read_to_string(&path);
+    let _ = std::fs::remove_file(&path);
+    match status {
+        Ok(s) if s.success() => {}
+        Ok(_) => {
+            return Err(Fail::new(format!(
+                "{editor} quit with an error; nothing saved"
+            )));
+        }
+        Err(e) => return Err(Fail::new(format!("couldn't start {editor}: {e}"))),
+    }
+    let new = read.map_err(|e| format!("reading the description back: {e}"))?;
+    // Editors add a newline at the end; don't count that as a change.
+    Ok(if new.trim_end() == text.trim_end() {
+        text.to_owned()
+    } else {
+        new.trim_end().to_owned()
+    })
+}
+
+/// `$EDITOR` can carry arguments (`code --wait`), so run it the way git does.
+fn editor_command(editor: &str, path: &std::path::Path) -> std::process::Command {
+    if cfg!(windows) {
+        let mut words = editor.split_whitespace();
+        let mut cmd = std::process::Command::new(words.next().unwrap_or("notepad"));
+        cmd.args(words).arg(path);
+        cmd
+    } else {
+        let mut cmd = std::process::Command::new("sh");
+        cmd.arg("-c")
+            .arg(format!("{editor} \"$@\""))
+            .arg(editor)
+            .arg(path);
+        cmd
+    }
+}
+
+/// `slate done`, `start`, `cancel` and `reopen`: set the status of one or
+/// more issues.
+pub fn set_status(ctx: &Ctx, keys: &[String], status: &str) -> Done {
+    let mut changed = Vec::new();
+    for key in keys {
+        let issue = get(ctx, key)?;
+        let updated = ctx.api.patch(
+            &format!("/api/issues/{}", id(&issue)),
+            &json!({ "status": status }),
+        )?;
+        changed.push(updated);
+    }
+    let found = json!({ "issues": changed });
+    let st = ctx.style;
+    let today = dates::today();
+    // Names only matter for labels and projects, which the row shows; one
+    // lookup across spaces covers every issue.
+    let names = Names::new(&resolve::labels(ctx, None)?, &resolve::projects(ctx, None)?);
+    ctx.out.show(&found, || {
+        let rows: Vec<Vec<String>> = changed
+            .iter()
+            .map(|i| view::row(st, i, &names, today))
+            .collect();
+        table(&rows)
+    });
+    Ok(())
+}
+
+#[derive(Debug, Args)]
+pub struct RmArgs {
+    /// Short ids, like WRK-12 PER-3.
+    #[arg(required = true)]
+    issues: Vec<String>,
+
+    /// Don't ask first.
+    #[arg(short, long)]
+    yes: bool,
+}
+
+/// `slate rm`: deletes issues, asking first on a terminal.
+pub fn rm(ctx: &Ctx, a: RmArgs) -> Done {
+    let issues = a
+        .issues
+        .iter()
+        .map(|k| get(ctx, k))
+        .collect::<Result<Vec<_>, _>>()?;
+    if !a.yes {
+        use std::io::{BufRead, IsTerminal, Write};
+        if !std::io::stdin().is_terminal() {
+            return Err(Fail::new(
+                "slate rm asks first; pass --yes to delete without asking",
+            ));
+        }
+        for i in &issues {
+            eprintln!(
+                "  {}  {}",
+                i["identifier"].as_str().unwrap_or_default(),
+                i["title"].as_str().unwrap_or_default()
+            );
+        }
+        let n = issues.len();
+        eprint!(
+            "Delete {}? This can't be undone from slate. [y/N] ",
+            if n == 1 {
+                "it".to_owned()
+            } else {
+                format!("these {n}")
+            }
+        );
+        let _ = std::io::stderr().flush();
+        let mut answer = String::new();
+        let _ = std::io::stdin().lock().read_line(&mut answer);
+        if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+            return Err(Fail {
+                code: "cancelled",
+                message: "nothing deleted".into(),
+                exit: EXIT_FAILED,
+            });
+        }
+    }
+    let mut gone = Vec::new();
+    for i in &issues {
+        ctx.api.delete(&format!("/api/issues/{}", id(i)))?;
+        gone.push(i["identifier"].clone());
+    }
+    let found = json!({ "deleted": gone });
+    ctx.out.show(&found, || {
+        let keys: Vec<&str> = gone.iter().filter_map(Value::as_str).collect();
+        format!("Deleted {}", keys.join(", "))
+    });
+    Ok(())
+}

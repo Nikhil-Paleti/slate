@@ -1,0 +1,180 @@
+mod common;
+
+use common::Server;
+use serde_json::json;
+
+fn seed() -> Server {
+    let s = Server::with_spaces();
+    s.api(
+        "POST",
+        "/api/labels",
+        Some(json!({"id": "errand", "space_id": "p", "name": "errand", "color": "#ff0000"})),
+    );
+    s.api(
+        "POST",
+        "/api/projects",
+        Some(json!({"id": "home", "space_id": "p", "name": "Home"})),
+    );
+    s.api(
+        "POST",
+        "/api/issues",
+        Some(json!({"id": "a", "space_id": "p", "title": "Pay rent", "labels": ["errand"], "due": "2030-01-04", "description": "old notes"})),
+    );
+    s.api(
+        "POST",
+        "/api/issues",
+        Some(json!({"id": "b", "space_id": "p", "title": "Fix the sink"})),
+    );
+    s
+}
+
+#[test]
+fn edits_fields() {
+    let s = seed();
+    let issue = s
+        .slate(&[
+            "edit",
+            "PER-1",
+            "-t",
+            "Pay March rent",
+            "--status",
+            "started",
+            "-p",
+            "urgent",
+            "--project",
+            "home",
+            "-l",
+            "bills",
+            "--unlabel",
+            "errand",
+            "--json",
+        ])
+        .json();
+    assert_eq!(issue["title"], "Pay March rent");
+    assert_eq!(issue["status"], "in_progress");
+    assert_eq!(issue["priority"], 1);
+    assert_eq!(issue["project_id"], "home");
+    assert_eq!(issue["due"], "2030-01-04", "untouched");
+    let labels = issue["labels"].as_array().unwrap();
+    assert_eq!(labels.len(), 1);
+    let made = s.api(
+        "GET",
+        &format!("/api/labels/{}", labels[0].as_str().unwrap()),
+        None,
+    );
+    assert_eq!(made["name"], "bills");
+
+    let issue = s
+        .slate(&[
+            "edit",
+            "per-1",
+            "--due",
+            "none",
+            "--project",
+            "none",
+            "--json",
+        ])
+        .json();
+    assert_eq!(issue["due"], serde_json::Value::Null);
+    assert_eq!(issue["project_id"], serde_json::Value::Null);
+
+    let out = s.slate(&["edit", "PER-2", "--parent", "PER-1"]).ok();
+    assert!(out.starts_with("Updated PER-2"), "{out}");
+    assert_eq!(s.api("GET", "/api/issues/PER-2", None)["parent_id"], "a");
+    s.slate(&["edit", "PER-2", "--parent", "none"]).ok();
+    assert_eq!(
+        s.api("GET", "/api/issues/PER-2", None)["parent_id"],
+        serde_json::Value::Null
+    );
+}
+
+#[test]
+fn edit_needs_a_change_and_good_values() {
+    let s = seed();
+    let run = s.slate(&["edit", "PER-1"]);
+    assert_eq!(run.code(), 1);
+    assert!(
+        run.stderr().contains("nothing to change"),
+        "{}",
+        run.stderr()
+    );
+
+    let run = s.slate(&["edit", "PER-1", "-p", "huge"]);
+    assert_eq!(run.stderr(), "slate: unknown priority \"huge\"\n");
+
+    let run = s.slate(&["edit", "PER-9", "-p", "high"]);
+    assert_eq!(run.stderr(), "slate: no issue PER-9\n");
+
+    let run = s.slate(&["edit", "PER-1", "--unlabel", "nope"]);
+    assert_eq!(run.stderr(), "slate: no label \"nope\"\n");
+}
+
+#[test]
+fn edits_the_description_in_the_editor() {
+    let s = seed();
+    let run = s.slate_with(
+        &["edit", "PER-1", "-e", "--json"],
+        &[
+            ("SLATE_TOKEN", common::TOKEN),
+            ("EDITOR", "sed -i s/old/new/"),
+        ],
+        None,
+    );
+    assert_eq!(run.json()["description"], "new notes");
+
+    // Saving without changes leaves it alone.
+    let run = s.slate_with(
+        &["edit", "PER-1", "-e"],
+        &[("SLATE_TOKEN", common::TOKEN), ("EDITOR", "true")],
+        None,
+    );
+    assert!(run.ok().starts_with("Unchanged PER-1"));
+
+    let run = s.slate_with(
+        &["edit", "PER-1", "-e"],
+        &[("SLATE_TOKEN", common::TOKEN), ("EDITOR", "false")],
+        None,
+    );
+    assert_eq!(run.code(), 1);
+    assert!(run.stderr().contains("nothing saved"), "{}", run.stderr());
+}
+
+#[test]
+fn status_shortcuts() {
+    let s = seed();
+    let found = s.slate(&["done", "PER-1", "PER-2", "--json"]).json();
+    let issues = found["issues"].as_array().unwrap();
+    assert_eq!(issues.len(), 2);
+    assert!(issues.iter().all(|i| i["status"] == "done"));
+
+    let out = s.slate(&["start", "PER-2"]).ok();
+    assert!(out.starts_with("PER-2  ◐"), "{out}");
+    s.slate(&["cancel", "PER-1"]).ok();
+    assert_eq!(
+        s.api("GET", "/api/issues/PER-1", None)["status"],
+        "canceled"
+    );
+    s.slate(&["reopen", "PER-1"]).ok();
+    assert_eq!(s.api("GET", "/api/issues/PER-1", None)["status"], "todo");
+
+    let run = s.slate(&["done", "PER-1", "PER-9"]);
+    assert_eq!(run.stderr(), "slate: no issue PER-9\n");
+}
+
+#[test]
+fn rm_asks_first() {
+    let s = seed();
+    let run = s.slate(&["rm", "PER-1"]);
+    assert_eq!(run.code(), 1);
+    assert!(run.stderr().contains("--yes"), "{}", run.stderr());
+    s.api("GET", "/api/issues/PER-1", None);
+
+    let out = s.slate(&["rm", "PER-1", "PER-2", "-y"]).ok();
+    assert_eq!(out, "Deleted PER-1, PER-2\n");
+    let run = s.slate(&["show", "PER-1"]);
+    assert_eq!(run.code(), 1);
+
+    let s = seed();
+    let found = s.slate(&["delete", "-y", "PER-2", "--json"]).json();
+    assert_eq!(found, json!({"deleted": ["PER-2"]}));
+}

@@ -4,6 +4,7 @@ mod api;
 mod auth;
 mod config;
 mod dates;
+mod edit;
 mod issues;
 mod out;
 mod quickadd;
@@ -55,6 +56,35 @@ enum Command {
         /// Its short id, like WRK-12.
         issue: String,
     },
+    /// Change an issue: slate edit WRK-12 --status done -p high --due fri
+    Edit(edit::EditArgs),
+    /// Mark issues done.
+    Done {
+        /// Short ids, like WRK-12 PER-3.
+        #[arg(required = true)]
+        issues: Vec<String>,
+    },
+    /// Mark issues in progress.
+    Start {
+        /// Short ids, like WRK-12 PER-3.
+        #[arg(required = true)]
+        issues: Vec<String>,
+    },
+    /// Mark issues canceled.
+    Cancel {
+        /// Short ids, like WRK-12 PER-3.
+        #[arg(required = true)]
+        issues: Vec<String>,
+    },
+    /// Put issues back to todo.
+    Reopen {
+        /// Short ids, like WRK-12 PER-3.
+        #[arg(required = true)]
+        issues: Vec<String>,
+    },
+    /// Delete issues (asks first unless --yes).
+    #[command(visible_alias = "delete")]
+    Rm(edit::RmArgs),
     /// List spaces (* marks the default).
     Spaces,
     /// Set the space commands use when --space is left off.
@@ -94,6 +124,12 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Add(a) => issues::add(&ctx, a),
         Command::Ls(a) => issues::ls(&ctx, a),
         Command::Show { issue } => issues::show(&ctx, &issue),
+        Command::Edit(a) => edit::edit(&ctx, a),
+        Command::Done { issues } => edit::set_status(&ctx, &issues, "done"),
+        Command::Start { issues } => edit::set_status(&ctx, &issues, "in_progress"),
+        Command::Cancel { issues } => edit::set_status(&ctx, &issues, "canceled"),
+        Command::Reopen { issues } => edit::set_status(&ctx, &issues, "todo"),
+        Command::Rm(a) => edit::rm(&ctx, a),
         Command::Spaces => spaces::list(&ctx),
         Command::Use { space } => spaces::use_space(&ctx, &space),
     }
