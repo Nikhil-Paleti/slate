@@ -14,7 +14,11 @@ export interface FakeServer {
   /** Refuse a pushed change with this message. */
   reject: ((c: Change) => string | null) | null;
   pageSize: number;
+  /** Refuse push bodies longer than this with a 413. */
+  maxBody: number | null;
   requests: string[];
+  /** How many changes each accepted push carried. */
+  pushes: number[];
 }
 
 export function fakeServer(): FakeServer {
@@ -25,7 +29,9 @@ export function fakeServer(): FakeServer {
     status: null,
     reject: null,
     pageSize: 1000,
+    maxBody: null,
     requests: [],
+    pushes: [],
     add(c, author = 'Nikhil', agent) {
       const key = `${c.entity}/${c.id}/${c.field}`;
       const cur = winning.get(key);
@@ -39,7 +45,11 @@ export function fakeServer(): FakeServer {
       server.requests.push(`${init?.method ?? 'GET'} ${url.pathname}`);
       if (server.status !== null) return new Response('{}', { status: server.status });
       if (url.pathname === '/api/sync/push') {
+        if (server.maxBody !== null && String(init?.body).length > server.maxBody) {
+          return Response.json({ error: { message: 'too big' } }, { status: 413 });
+        }
         const body = JSON.parse(String(init?.body)) as { client_id: string; changes: Change[] };
+        server.pushes.push(body.changes.length);
         const results = body.changes.map((c) => {
           const why = server.reject?.(c);
           if (why) return { result: 'rejected', code: 'invalid_value', message: why };
