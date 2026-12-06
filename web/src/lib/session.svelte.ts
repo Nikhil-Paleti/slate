@@ -3,6 +3,7 @@
 // signing out, which always wipes the device's copy first.
 
 import { Api } from './api';
+import { forgetOffline } from './offline';
 import { IdbStore, MemoryStore, DB_NAME, type Store } from './persist';
 import { Replica } from './replica.svelte';
 import { Sync, type StreamOpener } from './sync.svelte';
@@ -90,15 +91,28 @@ export class Session {
     if (on) {
       await this.replica.flush();
       this.storage.setItem(ONLINE_ONLY_KEY, '1');
-      await deleteDB(DB_NAME).catch(() => {});
+      await Promise.resolve()
+        .then(() => deleteDB(DB_NAME))
+        .catch(() => {});
+      await forgetOffline().catch(() => {});
     } else {
       this.storage.removeItem(ONLINE_ONLY_KEY);
     }
     this.navigate(null);
   }
 
-  /** Wipes this device's copy, then goes to tessera. */
-  signOut(): Promise<void> {
+  /** Changes made here that the server hasn't taken yet. */
+  get unsynced(): number {
+    return this.replica.outbox.length;
+  }
+
+  /** Sends what's waiting if it can, wipes this device's copy, then goes to tessera. */
+  async signOut(): Promise<void> {
+    // A cycle already running returns at once, so try for up to two seconds.
+    for (let k = 0; k < 20 && this.unsynced && this.sync.connection === 'online'; k++) {
+      await this.sync.cycle();
+      if (this.unsynced) await new Promise((r) => setTimeout(r, 100));
+    }
     return this.wipe(SIGN_OUT_URL);
   }
 
@@ -110,6 +124,7 @@ export class Session {
   private async wipe(url: string | null): Promise<void> {
     this.sync.stop();
     await this.replica.store.wipe().catch(() => {});
+    await forgetOffline().catch(() => {});
     this.storage.removeItem(CLIENT_KEY);
     this.navigate(url);
   }

@@ -105,6 +105,7 @@ export function commands(screen: Screen, newIssue: (text: string) => void): Comm
     { id: 'board', label: 'Show as board', keys: 'B', run: set(() => (ui.layout = 'board')) },
     { id: 'group-status', label: 'Group by status', run: set(() => (ui.groupBy = 'status')) },
     { id: 'group-priority', label: 'Group by priority', run: set(() => (ui.groupBy = 'priority')) },
+    { id: 'settings', label: 'Open settings', run: () => (ui.settings = true) },
   );
   return out;
 }

@@ -36,9 +36,14 @@
       {/each}
       <button type="button" class:on={screen.space === 'all'} onclick={() => ui.showSpace('all')}>All</button>
     </div>
-    <button type="button" class="search" aria-label="Search" onclick={() => (ui.palette = true)}>
+    <button type="button" class="round" aria-label="Search" onclick={() => (ui.palette = true)}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" />
+      </svg>
+    </button>
+    <button type="button" class="round" aria-label="Settings" onclick={() => (ui.settings = true)}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="12" cy="5" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="12" cy="19" r="1.4" />
       </svg>
     </button>
   </div>
@@ -124,7 +129,7 @@
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
   }
 
-  .search {
+  .round {
     display: grid;
     place-items: center;
     width: 36px;
