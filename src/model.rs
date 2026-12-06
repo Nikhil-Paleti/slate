@@ -15,6 +15,7 @@ pub enum Entity {
     Issue,
     Habit,
     Checkin,
+    CheckItem,
 }
 
 impl Entity {
@@ -26,6 +27,7 @@ impl Entity {
             Entity::Issue => "issues",
             Entity::Habit => "habits",
             Entity::Checkin => "checkins",
+            Entity::CheckItem => "checkitems",
         }
     }
 
@@ -37,6 +39,7 @@ impl Entity {
             Entity::Issue => "issue",
             Entity::Habit => "habit",
             Entity::Checkin => "checkin",
+            Entity::CheckItem => "checkitem",
         }
     }
 
@@ -48,6 +51,7 @@ impl Entity {
             "issue" => Entity::Issue,
             "habit" => Entity::Habit,
             "checkin" => Entity::Checkin,
+            "checkitem" => Entity::CheckItem,
             _ => return None,
         })
     }
@@ -147,6 +151,10 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Checkin, "date") => Date,
         (Entity::Checkin, "count") => Int(0, 999),
         (Entity::Checkin, "skipped") => Bool,
+        (Entity::CheckItem, "issue_id") => Id,
+        (Entity::CheckItem, "text") => Text(500),
+        (Entity::CheckItem, "done") => Bool,
+        (Entity::CheckItem, "position") => Text(POSITION),
         _ => return None,
     })
 }
@@ -391,6 +399,28 @@ mod tests {
             code(Entity::Habit, "status", json!("todo")),
             "unknown_field"
         );
+    }
+
+    #[test]
+    fn checkitem_fields() {
+        assert_eq!(ok(Entity::CheckItem, "done", json!(true)), Sql::Integer(1));
+        assert_eq!(
+            ok(Entity::CheckItem, "text", json!("Eggs")),
+            Sql::Text("Eggs".into())
+        );
+        assert_eq!(
+            code(Entity::CheckItem, "text", json!("x".repeat(501))),
+            "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::CheckItem, "issue_id", json!(null)),
+            "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::CheckItem, "status", json!("done")),
+            "unknown_field"
+        );
+        assert_eq!(Entity::parse("checkitem"), Some(Entity::CheckItem));
     }
 
     #[test]
