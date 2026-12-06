@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Fields, create, not_found, remove, update};
+use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiResult;
 use crate::model::Entity;
@@ -99,6 +100,7 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
 /// `POST /api/projects` with `space_id` and `name`.
 async fn post(
     State(engine): State<Engine>,
+    caller: Caller,
     Json(body): Json<Fields>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let defaults = [
@@ -109,6 +111,7 @@ async fn post(
     ];
     let id = create(
         &engine,
+        caller.author(),
         Entity::Project,
         body,
         &defaults,
@@ -120,15 +123,20 @@ async fn post(
 
 async fn patch(
     State(engine): State<Engine>,
+    caller: Caller,
     Path(id): Path<String>,
     Json(body): Json<Fields>,
 ) -> ApiResult<Json<Value>> {
-    update(&engine, Entity::Project, id.clone(), body).await?;
+    update(&engine, caller.author(), Entity::Project, id.clone(), body).await?;
     fetch(&engine, id).await
 }
 
-async fn delete(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<StatusCode> {
-    remove(&engine, Entity::Project, id).await?;
+async fn delete(
+    State(engine): State<Engine>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    remove(&engine, caller.author(), Entity::Project, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

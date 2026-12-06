@@ -13,7 +13,7 @@ use axum::Router;
 use rusqlite::Connection;
 use serde_json::{Map, Value};
 
-use crate::engine::Engine;
+use crate::engine::{Author, Engine};
 use crate::error::{ApiError, ApiResult};
 use crate::model::{self, Entity};
 
@@ -31,6 +31,7 @@ pub fn routes() -> Router<Engine> {
 /// must be in the body. Returns the new id.
 pub async fn create(
     engine: &Engine,
+    author: Author,
     entity: Entity,
     mut body: Fields,
     defaults: &[(&str, Value)],
@@ -57,7 +58,7 @@ pub async fn create(
 
     let new_id = id.clone();
     let created = engine
-        .write(move |w| {
+        .write(author, move |w| {
             if exists(w.tx(), entity, &new_id)? {
                 return Ok(false);
             }
@@ -77,9 +78,15 @@ pub async fn create(
 }
 
 /// Sets the fields in `body` on an existing row, all or nothing.
-pub async fn update(engine: &Engine, entity: Entity, id: String, body: Fields) -> ApiResult<()> {
+pub async fn update(
+    engine: &Engine,
+    author: Author,
+    entity: Entity,
+    id: String,
+    body: Fields,
+) -> ApiResult<()> {
     let found = engine
-        .write(move |w| {
+        .write(author, move |w| {
             if !exists(w.tx(), entity, &id)? {
                 return Ok(false);
             }
@@ -97,10 +104,10 @@ pub async fn update(engine: &Engine, entity: Entity, id: String, body: Fields) -
 }
 
 /// Soft-deletes a row, so the delete syncs.
-pub async fn remove(engine: &Engine, entity: Entity, id: String) -> ApiResult<()> {
+pub async fn remove(engine: &Engine, author: Author, entity: Entity, id: String) -> ApiResult<()> {
     let mut body = Fields::new();
     body.insert("deleted".into(), Value::Bool(true));
-    update(engine, entity, id, body).await
+    update(engine, author, entity, id, body).await
 }
 
 pub fn not_found(entity: Entity) -> ApiError {

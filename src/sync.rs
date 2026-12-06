@@ -12,6 +12,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::auth::Caller;
 use crate::engine::{Change, Engine, Outcome};
 use crate::error::{ApiError, ApiResult};
 use crate::hlc;
@@ -45,6 +46,7 @@ pub struct PushResponse {
 /// `POST /api/sync/push`: applies a device's changes in one transaction.
 async fn push(
     State(engine): State<Engine>,
+    caller: Caller,
     Json(req): Json<PushRequest>,
 ) -> ApiResult<Json<PushResponse>> {
     if !hlc::valid_node(&req.client_id) || req.client_id == crate::engine::SERVER_NODE {
@@ -57,7 +59,9 @@ async fn push(
             "at most {MAX_PUSH} changes per push; send the rest in another"
         )));
     }
-    let results = engine.push(req.client_id, req.changes).await?;
+    let results = engine
+        .push(caller.author(), req.client_id, req.changes)
+        .await?;
     Ok(Json(PushResponse { results }))
 }
 
@@ -78,6 +82,12 @@ pub struct LoggedChange {
     pub field: String,
     pub value: Value,
     pub hlc: String,
+    /// Who made it, as tessera named them; empty for changes from before
+    /// slate recorded it.
+    pub author: String,
+    /// The token or app they used; absent when they signed in themselves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -104,7 +114,7 @@ async fn pull(
         .db
         .call(move |c| {
             let mut stmt = c.prepare_cached(
-                "SELECT seq, entity, entity_id, field, value, hlc FROM changes
+                "SELECT seq, entity, entity_id, field, value, hlc, author, agent FROM changes
                  WHERE seq > ?1 ORDER BY seq LIMIT ?2",
             )?;
             let rows = stmt
@@ -117,6 +127,8 @@ async fn pull(
                         field: r.get(3)?,
                         value: serde_json::from_str(&value).unwrap_or(Value::Null),
                         hlc: r.get(5)?,
+                        author: r.get(6)?,
+                        agent: r.get(7)?,
                     })
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
@@ -240,5 +252,61 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn changes_record_who_made_them() {
+        use axum::http::Method;
+        let app = TestApp::with_tessera().await;
+        let me = [
+            ("x-tessera-user", "Nikhil"),
+            ("x-tessera-via", "session"),
+            ("x-tessera-token", "-"),
+            ("x-tessera-scope", "read-write"),
+        ];
+        let n8n = [
+            ("x-tessera-user", "Nikhil"),
+            ("x-tessera-via", "token"),
+            ("x-tessera-token", "n8n"),
+            ("x-tessera-scope", "read-write"),
+        ];
+        let (status, _) = app
+            .request_with(
+                Method::POST,
+                "/api/spaces",
+                Some(json!({"id": "w", "name": "Work", "key": "WRK"})),
+                &me,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (status, _) = app
+            .request_with(
+                Method::POST,
+                "/api/sync/push",
+                Some(json!({"client_id": "n8n", "changes": [{
+                    "entity": "space", "id": "w", "field": "name",
+                    "value": "Job", "hlc": hlc_at(60_000, "n8n"),
+                }]})),
+                &n8n,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (_, body) = app
+            .request_with(Method::GET, "/api/sync/pull?since=0", None, &me)
+            .await;
+        let by_field = |f: &str| {
+            body["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["field"] == f)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(by_field("key")["author"], "Nikhil");
+        assert!(by_field("key").get("agent").is_none(), "signed in himself");
+        assert_eq!(by_field("name")["author"], "Nikhil");
+        assert_eq!(by_field("name")["agent"], "n8n");
     }
 }

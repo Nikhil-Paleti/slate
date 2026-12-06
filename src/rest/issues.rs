@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Fields, create, not_found, remove, update};
+use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::{ApiError, ApiResult};
 use crate::model::{self, Entity};
@@ -264,6 +265,7 @@ async fn resolve(engine: &Engine, id_or_key: String) -> ApiResult<String> {
 /// optional. The new issue's short id comes back in `identifier`.
 async fn post(
     State(engine): State<Engine>,
+    caller: Caller,
     Json(body): Json<Fields>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let defaults = [
@@ -279,6 +281,7 @@ async fn post(
     ];
     let id = create(
         &engine,
+        caller.author(),
         Entity::Issue,
         body,
         &defaults,
@@ -291,19 +294,24 @@ async fn post(
 /// `PATCH /api/issues/{id or WRK-12}` with the fields to change.
 async fn patch(
     State(engine): State<Engine>,
+    caller: Caller,
     Path(id): Path<String>,
     Json(body): Json<Fields>,
 ) -> ApiResult<Json<Value>> {
     let id = resolve(&engine, id).await?;
-    update(&engine, Entity::Issue, id.clone(), body).await?;
+    update(&engine, caller.author(), Entity::Issue, id.clone(), body).await?;
     fetch(&engine, id).await
 }
 
 /// `DELETE /api/issues/{id or WRK-12}`. Sub-issues stay; they just lose
 /// their parent from view.
-async fn delete(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+async fn delete(
+    State(engine): State<Engine>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
     let id = resolve(&engine, id).await?;
-    remove(&engine, Entity::Issue, id).await?;
+    remove(&engine, caller.author(), Entity::Issue, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

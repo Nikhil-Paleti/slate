@@ -73,6 +73,7 @@ impl Engine {
     /// Applies a device's changes in order, in one transaction.
     pub async fn push(
         &self,
+        author: Author,
         client_id: String,
         changes: Vec<Change>,
     ) -> anyhow::Result<Vec<Outcome>> {
@@ -84,7 +85,7 @@ impl Engine {
                 let wall = hlc::wall_ms();
                 let outcomes = changes
                     .iter()
-                    .map(|c| apply_remote(&tx, &mut clock, &client_id, c, wall))
+                    .map(|c| apply_remote(&tx, &mut clock, &author, &client_id, c, wall))
                     .collect::<anyhow::Result<Vec<_>>>()?;
                 tx.commit()?;
                 Ok(outcomes)
@@ -94,7 +95,7 @@ impl Engine {
 
     /// Runs `f` in a transaction with a [`Writer`] that stamps server-side
     /// edits, for the REST API.
-    pub async fn write<T, F>(&self, f: F) -> anyhow::Result<T>
+    pub async fn write<T, F>(&self, author: Author, f: F) -> anyhow::Result<T>
     where
         F: FnOnce(&mut LocalWriter<'_>) -> anyhow::Result<T> + Send + 'static,
         T: Send + 'static,
@@ -107,6 +108,7 @@ impl Engine {
                 let mut w = LocalWriter {
                     tx: &tx,
                     clock: &mut clock,
+                    author: &author,
                 };
                 let out = f(&mut w)?;
                 tx.commit()?;
@@ -116,10 +118,32 @@ impl Engine {
     }
 }
 
+/// Who made a change: the person, and the token or app they used, if any.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Author {
+    pub user: String,
+    pub agent: Option<String>,
+}
+
+impl Author {
+    pub fn user(user: impl Into<String>) -> Self {
+        Author {
+            user: user.into(),
+            agent: None,
+        }
+    }
+
+    /// slate itself, for values it fills in (issue numbers).
+    pub fn server() -> Self {
+        Author::user(SERVER_NODE)
+    }
+}
+
 /// Writes changes stamped by the server's own clock.
 pub struct LocalWriter<'a> {
     tx: &'a Transaction<'a>,
     clock: &'a mut Clock,
+    author: &'a Author,
 }
 
 impl LocalWriter<'_> {
@@ -138,7 +162,8 @@ impl LocalWriter<'_> {
     ) -> anyhow::Result<()> {
         let wall = hlc::wall_ms();
         let stamp = self.clock.tick(wall);
-        match apply(self.tx, entity, id, field, &value, &stamp, Writer::Client)? {
+        let who = (Writer::Client, self.author);
+        match apply(self.tx, entity, id, field, &value, &stamp, who)? {
             Outcome::Rejected(r) => Err(r.into()),
             Outcome::Accepted if entity == Entity::Issue => {
                 assign_number(self.tx, self.clock, id, wall)
@@ -152,6 +177,7 @@ impl LocalWriter<'_> {
 pub fn apply_remote(
     tx: &Transaction<'_>,
     clock: &mut Clock,
+    author: &Author,
     client_id: &str,
     change: &Change,
     wall: u64,
@@ -184,7 +210,7 @@ pub fn apply_remote(
         &change.field,
         &change.value,
         &stamp,
-        Writer::Client,
+        (Writer::Client, author),
     )?;
     if outcome == Outcome::Accepted && entity == Entity::Issue {
         assign_number(tx, clock, &change.id, wall)?;
@@ -229,7 +255,7 @@ fn assign_number(
         "number",
         &Value::from(next),
         &stamp,
-        Writer::Server,
+        (Writer::Server, &Author::server()),
     )?;
     Ok(())
 }
@@ -242,7 +268,7 @@ pub fn apply(
     field: &str,
     value: &Value,
     stamp: &Hlc,
-    who: Writer,
+    (who, author): (Writer, &Author),
 ) -> anyhow::Result<Outcome> {
     let sql_value = match model::check(entity, field, value, who) {
         Ok(v) => v,
@@ -270,15 +296,17 @@ pub fn apply(
         params![entity.as_str(), id, field],
     )?;
     tx.execute(
-        "INSERT INTO changes (entity, entity_id, field, value, hlc, client_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO changes (entity, entity_id, field, value, hlc, client_id, author, agent)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             entity.as_str(),
             id,
             field,
             value.to_string(),
             stamp_text,
-            stamp.node
+            stamp.node,
+            author.user,
+            author.agent
         ],
     )?;
 
@@ -425,7 +453,7 @@ mod tests {
         let mut clock = Clock::new(SERVER_NODE);
         let out = changes
             .iter()
-            .map(|c| apply_remote(&tx, &mut clock, client, c, WALL).unwrap())
+            .map(|c| apply_remote(&tx, &mut clock, &Author::user("me"), client, c, WALL).unwrap())
             .collect();
         tx.commit().unwrap();
         out
@@ -781,6 +809,7 @@ mod tests {
         let engine = Engine::open(db.clone()).await.unwrap();
         let out = engine
             .push(
+                Author::user("me"),
                 "mac".into(),
                 vec![change(
                     "issue",
@@ -796,7 +825,7 @@ mod tests {
         assert_eq!(out, vec![Outcome::Accepted]);
         let reopened = Engine::open(db).await.unwrap();
         reopened
-            .write(|w| {
+            .write(Author::user("me"), |w| {
                 w.set(Entity::Issue, "i1", "title", json!("server edit"))?;
                 Ok(())
             })

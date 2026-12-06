@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Value, json};
 
 use super::{Fields, create, not_found, remove, update};
+use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiResult;
 use crate::model::Entity;
@@ -73,24 +74,38 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
 /// `POST /api/spaces` with `name` and `key` (e.g. "WRK").
 async fn post(
     State(engine): State<Engine>,
+    caller: Caller,
     Json(body): Json<Fields>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let defaults = [("position", json!("")), ("deleted", json!(false))];
-    let id = create(&engine, Entity::Space, body, &defaults, &["name", "key"]).await?;
+    let id = create(
+        &engine,
+        caller.author(),
+        Entity::Space,
+        body,
+        &defaults,
+        &["name", "key"],
+    )
+    .await?;
     Ok((StatusCode::CREATED, fetch(&engine, id).await?))
 }
 
 async fn patch(
     State(engine): State<Engine>,
+    caller: Caller,
     Path(id): Path<String>,
     Json(body): Json<Fields>,
 ) -> ApiResult<Json<Value>> {
-    update(&engine, Entity::Space, id.clone(), body).await?;
+    update(&engine, caller.author(), Entity::Space, id.clone(), body).await?;
     fetch(&engine, id).await
 }
 
-async fn delete(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<StatusCode> {
-    remove(&engine, Entity::Space, id).await?;
+async fn delete(
+    State(engine): State<Engine>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    remove(&engine, caller.author(), Entity::Space, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

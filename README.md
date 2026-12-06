@@ -102,3 +102,7 @@ POST /api/sync/push
 and gets `accepted`, `stale` or `rejected` (with a code) for each. Then it
 pulls `GET /api/sync/pull?since=<cursor>` until `more` is false, applying
 the same rule. `since=0` is a full snapshot.
+
+Each pulled change also says who made it: `author` is the person tessera
+named, and `agent` the token or app they used (left out when they signed in
+themselves), so a client can mark changes made by agents.
