@@ -752,6 +752,22 @@
     color: var(--urgent);
   }
 
+  @media (max-width: 760px) {
+    .panel {
+      inset: 0;
+      width: auto;
+      border-radius: 0;
+      animation-name: rise;
+    }
+  }
+
+  @keyframes rise {
+    from {
+      transform: translateY(24px);
+      opacity: 0;
+    }
+  }
+
   @media (max-width: 600px) {
     .props {
       grid-template-columns: 70px minmax(0, 1fr);

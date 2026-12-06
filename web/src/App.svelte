@@ -1,9 +1,11 @@
 <script lang="ts">
   // The app window: sidebar on the left, the issue list beside it, and the
-  // issue panel over the list when one is open.
+  // issue panel over the list when one is open. Phones get Phone instead.
+  import { MediaQuery } from 'svelte/reactivity';
   import CommandPalette from './components/CommandPalette.svelte';
   import IssueList from './components/IssueList.svelte';
   import IssuePanel from './components/IssuePanel.svelte';
+  import Phone from './components/Phone.svelte';
   import Picker from './components/Picker.svelte';
   import ProjectsPage from './components/ProjectsPage.svelte';
   import QuickAdd from './components/QuickAdd.svelte';
@@ -24,6 +26,9 @@
   void session.open();
 
   $effect(() => screen.tick());
+
+  /** Phone-sized screens get the Today tabs instead of the sidebar window. */
+  const phone = new MediaQuery('(max-width: 760px)');
 
   const openIssue = $derived(ui.open ? session.replica.issues.get(ui.open) : undefined);
   const selectedIssue = $derived(ui.selected ? session.replica.issues.get(ui.selected) : undefined);
@@ -126,19 +131,23 @@
 
 <svelte:window {onkeydown} />
 
-<div class="window glass">
-  <Sidebar {screen} />
-  <div class="main">
-    {#if ui.page === 'projects' && !ui.project}
-      <ProjectsPage {screen} />
-    {:else}
-      <IssueList {screen} />
-    {/if}
-    {#if openIssue && !openIssue.deleted}
-      <IssuePanel {screen} issue={openIssue} />
-    {/if}
+{#if phone.current}
+  <Phone {screen} open={openIssue} />
+{:else}
+  <div class="window glass">
+    <Sidebar {screen} />
+    <div class="main">
+      {#if ui.page === 'projects' && !ui.project}
+        <ProjectsPage {screen} />
+      {:else}
+        <IssueList {screen} />
+      {/if}
+      {#if openIssue && !openIssue.deleted}
+        <IssuePanel {screen} issue={openIssue} />
+      {/if}
+    </div>
   </div>
-</div>
+{/if}
 
 {#if picking === 'status' && target}
   <Picker
@@ -209,17 +218,6 @@
     min-width: 0;
     display: flex;
     position: relative;
-  }
-
-  @media (max-width: 760px) {
-    .window {
-      inset: 0;
-      border-radius: 0;
-    }
-
-    .window > :global(aside) {
-      display: none;
-    }
   }
 
   .toasts {

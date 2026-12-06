@@ -1,11 +1,13 @@
 <script lang="ts">
   import type { Screen } from '../lib/screen.svelte';
+  import { VIEW_NAMES, type ViewName } from '../lib/view';
   import Board from './Board.svelte';
   import IssueRow from './IssueRow.svelte';
   import PriorityIcon from './icons/PriorityIcon.svelte';
   import StatusIcon from './icons/StatusIcon.svelte';
 
-  let { screen }: { screen: Screen } = $props();
+  let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
+  const VIEWS: ViewName[] = ['all', 'in_progress', 'due_soon', 'agents'];
   const ui = $derived(screen.ui);
 
   /** Done and canceled start folded; the rest start open. */
@@ -16,14 +18,16 @@
 <main class="list">
   <header>
     <h1><span class="crumb">{screen.spaceName} ›</span> {screen.title}</h1>
-    <div class="seg" role="group" aria-label="Layout">
-      <button type="button" class:on={ui.layout === 'list'} onclick={() => ((ui.layout = 'list'), ui.save())}>
-        List <span class="kbd">L</span>
-      </button>
-      <button type="button" class:on={ui.layout === 'board'} onclick={() => ((ui.layout = 'board'), ui.save())}>
-        Board <span class="kbd">B</span>
-      </button>
-    </div>
+    {#if !phone}
+      <div class="seg" role="group" aria-label="Layout">
+        <button type="button" class:on={ui.layout === 'list'} onclick={() => ((ui.layout = 'list'), ui.save())}>
+          List <span class="kbd">L</span>
+        </button>
+        <button type="button" class:on={ui.layout === 'board'} onclick={() => ((ui.layout = 'board'), ui.save())}>
+          Board <span class="kbd">B</span>
+        </button>
+      </div>
+    {/if}
     <div class="seg" role="group" aria-label="Group by">
       <button type="button" class:on={ui.groupBy === 'status'} onclick={() => ((ui.groupBy = 'status'), ui.save())}>
         Status
@@ -34,7 +38,17 @@
     </div>
   </header>
 
-  {#if ui.layout === 'board'}
+  {#if phone}
+    <div class="views" role="group" aria-label="Views">
+      {#each VIEWS as view (view)}
+        <button type="button" class:on={!screen.project && ui.view === view} onclick={() => ui.showView(view)}>
+          {VIEW_NAMES[view]}
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  {#if ui.layout === 'board' && !phone}
     <Board {screen} />
   {:else}
     <div class="rows">
@@ -69,32 +83,58 @@
             {/each}
           {/if}
         </section>
-    {:else}
+      {:else}
         <p class="empty">
           {#if screen.session.loaded}Nothing here yet.{:else}Loading your issues…{/if}
         </p>
       {/each}
     </div>
-    {/if}
+  {/if}
 
+  {#if !phone}
     <footer aria-hidden="true">
       {#if ui.layout === 'board'}
         <span>Drag a card to change its {ui.groupBy}. Done issues stay on the list.</span>
         <span class="right"><span class="kbd">⇧</span> + arrows move a card without the mouse</span>
-    {:else}
-      <span><span class="kbd">J</span> <span class="kbd">K</span> move</span>
-      <span><span class="kbd">↵</span> open</span>
-      <span><span class="kbd">S</span> status</span>
-      <span><span class="kbd">P</span> priority</span>
-      <span>
-        {#each screen.spaces as _, n (n)}<span class="kbd">{n + 1}</span>{' '}{/each}<span class="kbd">{screen.spaces.length + 1}</span>
-        space
-      </span>
-    {/if}
-  </footer>
+      {:else}
+        <span><span class="kbd">J</span> <span class="kbd">K</span> move</span>
+        <span><span class="kbd">↵</span> open</span>
+        <span><span class="kbd">S</span> status</span>
+        <span><span class="kbd">P</span> priority</span>
+        <span>
+          {#each screen.spaces as _, n (n)}<span class="kbd">{n + 1}</span>{' '}{/each}<span class="kbd">{screen.spaces.length + 1}</span>
+          space
+        </span>
+      {/if}
+    </footer>
+  {/if}
 </main>
 
 <style>
+  .views {
+    display: flex;
+    gap: 6px;
+    padding: 8px 12px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+    scrollbar-width: none;
+  }
+
+  .views button {
+    flex: none;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--fill);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--sub);
+  }
+
+  .views button.on {
+    background: var(--ink);
+    color: var(--solid);
+  }
+
   .list {
     flex: 1;
     min-width: 0;
