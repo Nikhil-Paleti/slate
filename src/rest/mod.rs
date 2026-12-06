@@ -25,6 +25,7 @@ pub fn routes() -> Router<Engine> {
         .merge(labels::routes())
         .merge(projects::routes())
         .merge(issues::routes())
+        .route("/api/me", axum::routing::get(crate::auth::me))
 }
 
 /// Creates a row. `defaults` fill fields the body leaves out; `required`

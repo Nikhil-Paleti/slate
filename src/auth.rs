@@ -21,7 +21,7 @@ pub enum Auth {
 }
 
 /// The caller, as tessera described them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Caller {
     /// `X-Tessera-User`: the person.
     pub user: String,
@@ -84,6 +84,12 @@ pub async fn identify(State(auth): State<Auth>, mut req: Request, next: Next) ->
     }
     req.extensions_mut().insert(caller);
     next.run(req).await
+}
+
+/// `GET /api/me`: who slate thinks is calling, so the CLI can check a
+/// token and say which one it is.
+pub async fn me(caller: Caller) -> axum::Json<Caller> {
+    axum::Json(caller)
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for Caller {
@@ -189,6 +195,25 @@ mod tests {
             status(&app, Method::POST, "/api/spaces", &read).await,
             StatusCode::FORBIDDEN
         );
+    }
+
+    #[tokio::test]
+    async fn me_says_who_is_calling() {
+        let app = TestApp::with_tessera().await;
+        let token = [
+            ("x-tessera-user", "Nikhil"),
+            ("x-tessera-via", "token"),
+            ("x-tessera-token", "mac-cli"),
+            ("x-tessera-scope", "read-write"),
+        ];
+        let (status, body) = app.request_with(Method::GET, "/api/me", None, &token).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            serde_json::json!({"user": "Nikhil", "via": "token", "token": "mac-cli", "scope": "read-write"})
+        );
+        let (status, _) = app.request_with(Method::GET, "/api/me", None, &[]).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]
