@@ -42,6 +42,11 @@ enum Command {
     /// List issues: open ones in the default space, by priority.
     #[command(visible_alias = "list")]
     Ls(issues::LsArgs),
+    /// Show one issue: details, description and sub-issues.
+    Show {
+        /// Its short id, like WRK-12.
+        issue: String,
+    },
     /// List spaces (* marks the default).
     Spaces,
     /// Set the space commands use when --space is left off.
@@ -79,6 +84,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Logout => auth::logout(&ctx),
         Command::Whoami => auth::whoami(&ctx),
         Command::Ls(a) => issues::ls(&ctx, a),
+        Command::Show { issue } => issues::show(&ctx, &issue),
         Command::Spaces => spaces::list(&ctx),
         Command::Use { space } => spaces::use_space(&ctx, &space),
     }
