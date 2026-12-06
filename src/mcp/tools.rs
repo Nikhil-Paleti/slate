@@ -6,7 +6,7 @@
 
 use serde_json::{Value, json};
 
-use super::{INVALID_PARAMS, read};
+use super::{INVALID_PARAMS, read, write};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiError;
@@ -51,6 +51,26 @@ pub const TOOLS: &[Tool] = &[
         labels, project, due date, parent and sub-issues.",
         schema: read::get_issue_schema,
         writes: false,
+    },
+    Tool {
+        name: "create_issue",
+        title: "Create an issue",
+        description: "Creates an issue in a space and returns it with its new short id. Only \
+        space and title are needed; status defaults to todo and priority to none. Check with \
+        list_issues first that it isn't already there. Labels and the project must already \
+        exist (see list_spaces). For a sub-issue, give the parent's short id.",
+        schema: write::create_issue_schema,
+        writes: true,
+    },
+    Tool {
+        name: "update_issue",
+        title: "Update an issue",
+        description: "Changes an issue by its short id: title, description, status, priority, \
+        due date, project, parent, labels (replace with labels, or add_labels / remove_labels) \
+        or space. Send only what changes; null clears due, project or parent. Mark work \
+        finished with status done, dropped with canceled. Returns the issue as it now is.",
+        schema: write::update_issue_schema,
+        writes: true,
     },
 ];
 
@@ -148,6 +168,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "list_spaces" => read::list_spaces(ctx).await,
         "list_issues" => read::list_issues(ctx, args).await,
         "get_issue" => read::get_issue(ctx, args).await,
+        "create_issue" => write::create_issue(ctx, args).await,
+        "update_issue" => write::update_issue(ctx, args).await,
         _ => Err(ToolError(format!("{name} isn't built yet"))),
     }
 }
