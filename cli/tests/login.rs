@@ -1,0 +1,71 @@
+mod common;
+
+use common::{READ_TOKEN, Server, TOKEN};
+
+#[test]
+fn login_checks_the_token_and_saves_it() {
+    let s = Server::start();
+    let run = s.slate_with(&["login", "--with-token"], &[], Some(&format!("{TOKEN}\n")));
+    let out = run.ok();
+    assert!(
+        out.contains("as Nikhil, token \"test-cli\" (read-write)"),
+        "{out}"
+    );
+
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(s.config_file()).unwrap()).unwrap();
+    assert_eq!(saved["token"], TOKEN);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(s.config_file())
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600, "only you can read the token");
+    }
+
+    // Now signed in without SLATE_TOKEN.
+    let me = s.slate_with(&["whoami", "--json"], &[], None).json();
+    assert_eq!(me["user"], "Nikhil");
+    assert_eq!(me["token"], "test-cli");
+
+    let out = s.slate_with(&["logout"], &[], None).ok();
+    assert!(out.contains("Forgot the saved token"), "{out}");
+    let run = s.slate_with(&["whoami"], &[], None);
+    assert_eq!(run.code(), 3);
+    assert!(run.stderr().contains("not signed in"), "{}", run.stderr());
+}
+
+#[test]
+fn a_bad_token_is_not_saved() {
+    let s = Server::start();
+    let run = s.slate_with(&["login", "--with-token"], &[], Some("tsr_nope"));
+    assert_eq!(run.code(), 3, "{}", run.stderr());
+    assert!(!common::exists(&s.config_file()));
+}
+
+#[test]
+fn a_read_only_token_is_flagged() {
+    let s = Server::start();
+    let run = s.slate_with(&["login", "--with-token"], &[], Some(READ_TOKEN));
+    run.ok();
+    assert!(run.stderr().contains("read-only"), "{}", run.stderr());
+}
+
+#[test]
+fn json_errors_go_to_stderr() {
+    let s = Server::start();
+    let run = s.slate_with(&["whoami", "--json"], &[("SLATE_TOKEN", "tsr_nope")], None);
+    assert_eq!(run.code(), 3);
+    assert_eq!(run.stdout(), "");
+    let err: serde_json::Value = serde_json::from_str(&run.stderr()).unwrap();
+    assert_eq!(err["error"]["code"], "unauthorized");
+}
+
+#[test]
+fn env_token_works_without_a_file() {
+    let s = Server::start();
+    let out = s.slate(&["whoami"]).ok();
+    assert!(out.starts_with("Nikhil, token \"test-cli\""), "{out}");
+}

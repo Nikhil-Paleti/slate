@@ -1,0 +1,168 @@
+//! Talking to the slate server. Every request carries the tessera token as
+//! `Authorization: Bearer …`; Caddy hands it to tessera, which tells slate
+//! who is calling. Redirects are never followed: a redirect means tessera
+//! wants a browser sign-in, which for the CLI means a missing or bad token.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+use ureq::tls::{RootCerts, TlsConfig};
+
+/// Why a request failed. `Auth` gets its own exit code so scripts can tell
+/// "sign in again" from everything else.
+#[derive(Debug)]
+pub enum Error {
+    Auth(String),
+    Api {
+        status: u16,
+        code: String,
+        message: String,
+    },
+    Network(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Auth(m) | Error::Network(m) => f.write_str(m),
+            Error::Api { message, .. } => f.write_str(message),
+        }
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+pub struct Client {
+    agent: ureq::Agent,
+    pub url: String,
+    token: Option<String>,
+}
+
+impl Client {
+    pub fn new(url: &str, token: Option<String>) -> Self {
+        #[allow(deprecated)] // ring has no post-quantum key exchange yet; fine here.
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let tls = TlsConfig::builder()
+            .unversioned_rustls_crypto_provider(provider)
+            .root_certs(RootCerts::PlatformVerifier)
+            .build();
+        let agent = ureq::Agent::config_builder()
+            .tls_config(tls)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .timeout_global(Some(Duration::from_secs(60)))
+            .user_agent(concat!("slate-cli/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .into();
+        Client {
+            agent,
+            url: url.trim_end_matches('/').to_owned(),
+            token,
+        }
+    }
+
+    pub fn get(&self, path: &str) -> Result<Value> {
+        self.send("GET", path, None)
+    }
+
+    pub fn post(&self, path: &str, body: &Value) -> Result<Value> {
+        self.send("POST", path, Some(body))
+    }
+
+    pub fn patch(&self, path: &str, body: &Value) -> Result<Value> {
+        self.send("PATCH", path, Some(body))
+    }
+
+    pub fn delete(&self, path: &str) -> Result<Value> {
+        self.send("DELETE", path, None)
+    }
+
+    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
+        let Some(token) = &self.token else {
+            return Err(Error::Auth("not signed in: run `slate login`".into()));
+        };
+        let url = format!("{}{path}", self.url);
+        let req = ureq::http::Request::builder()
+            .method(method)
+            .uri(&url)
+            .header("authorization", format!("Bearer {token}"))
+            .header("accept", "application/json");
+        let res = match body {
+            Some(b) => self.agent.run(
+                req.header("content-type", "application/json")
+                    .body(b.to_string())
+                    .map_err(|e| Error::Network(e.to_string()))?,
+            ),
+            None => self
+                .agent
+                .run(req.body(()).map_err(|e| Error::Network(e.to_string()))?),
+        };
+        let mut res = res.map_err(|e| Error::Network(format!("can't reach {}: {e}", self.url)))?;
+        let status = res.status().as_u16();
+        let text = res
+            .body_mut()
+            .with_config()
+            .limit(64 * 1024 * 1024)
+            .read_to_string()
+            .map_err(|e| Error::Network(format!("reading the answer from {}: {e}", self.url)))?;
+        let json: Option<Value> = serde_json::from_str(&text).ok();
+        if (200..300).contains(&status) {
+            return Ok(json.unwrap_or(Value::Null));
+        }
+        Err(error_for(status, json.as_ref()))
+    }
+}
+
+fn error_for(status: u16, json: Option<&Value>) -> Error {
+    let field = |k: &str| json.and_then(|j| j["error"][k].as_str()).map(str::to_owned);
+    match status {
+        300..=399 | 401 => Error::Auth(
+            "the server didn't accept your token: run `slate login` with a new one".into(),
+        ),
+        403 => Error::Auth(
+            field("message").unwrap_or_else(|| "this token isn't allowed to do that".into()),
+        ),
+        _ => Error::Api {
+            status,
+            code: field("code").unwrap_or_else(|| "http_error".into()),
+            message: field("message").unwrap_or_else(|| format!("the server answered {status}")),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn errors_read_the_servers_json() {
+        let e = error_for(
+            422,
+            Some(&json!({"error": {"code": "invalid_value", "message": "priority must be 0-4"}})),
+        );
+        assert!(
+            matches!(&e, Error::Api { status: 422, code, .. } if code == "invalid_value"),
+            "{e:?}"
+        );
+        assert_eq!(e.to_string(), "priority must be 0-4");
+        assert_eq!(error_for(502, None).to_string(), "the server answered 502");
+    }
+
+    #[test]
+    fn sign_in_pages_mean_a_bad_token() {
+        for status in [302, 303, 401] {
+            assert!(
+                matches!(error_for(status, None), Error::Auth(_)),
+                "{status}"
+            );
+        }
+        let e = error_for(
+            403,
+            Some(&json!({"error": {"message": "this token is read-only"}})),
+        );
+        assert_eq!(e.to_string(), "this token is read-only");
+    }
+}

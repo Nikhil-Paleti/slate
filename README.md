@@ -78,6 +78,23 @@ Online-only mode and sign-out remove it along with the copy. Settings (the
 gear in the sidebar, or ⋮ on the phone) has the online-only switch and
 Sign out.
 
+## The slate command
+
+`slate` is the command-line client, in [`cli/`](cli). It talks to the
+server's API with a tessera token, so it needs no login code of its own.
+
+```sh
+cargo install --path cli       # puts `slate` in ~/.cargo/bin
+slate login                    # paste a read-write token from tessera's admin site
+slate whoami
+```
+
+`slate login --with-token < file` reads the token from stdin instead.
+Settings live in `~/.config/slate/config.json` (readable by you alone);
+`SLATE_URL`, `SLATE_TOKEN` and `SLATE_SPACE` override it. Add `--json` to
+any command for output scripts and agents can read. Exit codes: 0 worked,
+1 failed, 2 bad arguments, 3 sign in again.
+
 ## Build for the server
 
 CI builds a static `x86_64-unknown-linux-musl` binary (artifact
