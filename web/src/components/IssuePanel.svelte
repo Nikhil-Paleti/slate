@@ -14,6 +14,7 @@
     dueLabel,
     isClosed,
   } from '../lib/view';
+  import Checklist from './Checklist.svelte';
   import LabelChip from './LabelChip.svelte';
   import PriorityIcon from './icons/PriorityIcon.svelte';
   import Sparkle from './icons/Sparkle.svelte';
@@ -239,6 +240,8 @@
         <button type="button" class="link" onclick={editDescription}>Add a description…</button>
       {/if}
     </div>
+
+    <Checklist {screen} {issue} />
 
     {#if !issue.parent_id}
       <div class="subs">

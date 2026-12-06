@@ -65,7 +65,7 @@ describe('issue panel', () => {
     const input = target.querySelector<HTMLInputElement>('input[aria-label="New sub-issue"]')!;
     input.value = 'Run the sweep';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    target.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    input.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
     const kids = [...session.replica.issues.values()].filter((i) => i.parent_id === 'i1');
     expect(kids.map((k) => k.title)).toEqual(['Run the sweep']);
