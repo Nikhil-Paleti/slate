@@ -1,0 +1,517 @@
+//! Time tracking tools: start and stop the timer, see what runs, log time
+//! after the fact and see where time went. Times are shown in the server's
+//! time zone (`SLATE_TIMEZONE`) as `YYYY-MM-DDTHH:MM`, and lengths in
+//! minutes, so agents never handle Unix milliseconds.
+
+use jiff::Timestamp;
+use jiff::civil::DateTime;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+use super::names::Names;
+use super::tools::{Ctx, ToolError, ToolResult};
+use crate::habits::{parse_date, server_today, server_zone};
+use crate::model::Entity;
+use crate::timer;
+
+/// Most entries a report lists one by one.
+const MAX_REPORT_ENTRIES: usize = 200;
+
+/// Longest stretch `log_time` takes: a day.
+const MAX_MINUTES: i64 = 24 * 60;
+
+pub fn start_timer_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "id": { "type": "string", "description": "The issue's short id, e.g. PER-12." },
+            "note": { "type": "string", "description": "What the time is for, if worth saying." }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+    })
+}
+
+pub fn no_args_schema() -> Value {
+    json!({ "type": "object", "properties": {}, "additionalProperties": false })
+}
+
+pub fn log_time_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "id": { "type": "string", "description": "The issue's short id, e.g. PER-12." },
+            "minutes": { "type": "integer", "minimum": 1, "maximum": MAX_MINUTES,
+                         "description": "How long the work took." },
+            "ended": { "type": "string",
+                       "description": "When it ended, YYYY-MM-DDTHH:MM in Nikhil's time zone. Now if left out." },
+            "note": { "type": "string" }
+        },
+        "required": ["id", "minutes"],
+        "additionalProperties": false
+    })
+}
+
+pub fn time_report_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "from": { "type": "string", "description": "First day, YYYY-MM-DD. Today if left out." },
+            "to": { "type": "string", "description": "Last day, included. Same as from if left out." },
+            "id": { "type": "string", "description": "Only this issue (short id)." }
+        },
+        "additionalProperties": false
+    })
+}
+
+fn minutes(ms: i64) -> i64 {
+    (ms + 30_000) / 60_000
+}
+
+fn local(ms: i64) -> Value {
+    match Timestamp::from_millisecond(ms) {
+        Ok(t) => json!(
+            server_zone()
+                .to_datetime(t)
+                .strftime("%Y-%m-%dT%H:%M")
+                .to_string()
+        ),
+        Err(_) => Value::Null,
+    }
+}
+
+/// A time entry in the agent's shape.
+fn entry(e: &Value) -> Value {
+    let mut out = json!({
+        "issue": e["issue"].as_str().or(e["issue_id"].as_str()),
+        "title": e["issue_title"],
+        "started": local(e["started_at"].as_i64().unwrap_or_default()),
+        "minutes": minutes(e["duration_ms"].as_i64().unwrap_or_default()),
+    });
+    let o = out.as_object_mut().expect("object");
+    match e["ended_at"].as_i64() {
+        Some(end) => {
+            o.insert("ended".into(), local(end));
+        }
+        None => {
+            o.insert("running".into(), json!(true));
+        }
+    }
+    if e["note"].as_str().is_some_and(|n| !n.is_empty()) {
+        o.insert("note".into(), e["note"].clone());
+    }
+    out
+}
+
+/// Whether the caller may see an entry's issue.
+fn visible(c: &Connection, names: &Names, e: &Value) -> rusqlite::Result<bool> {
+    let id = e["issue_id"].as_str().unwrap_or_default();
+    Ok(id.is_empty() || names.find_issue(c, id)?.is_some())
+}
+
+/// The issue an agent named, if it may see it: its id.
+fn issue(
+    c: &Connection,
+    names: &Names,
+    given: &str,
+) -> rusqlite::Result<Result<String, ToolError>> {
+    Ok(match names.find_issue(c, given)? {
+        None => Err(ToolError(format!("no issue {given:?}"))),
+        Some(i) => Ok(i["id"].as_str().unwrap_or_default().to_owned()),
+    })
+}
+
+/// The running timer, if the caller may see it.
+fn running(c: &Connection, names: &Names) -> rusqlite::Result<Option<Value>> {
+    Ok(match timer::running(c)? {
+        Some(e) if visible(c, names, &e)? => Some(e),
+        _ => None,
+    })
+}
+
+/// `get_timer`.
+pub async fn get_timer(ctx: &Ctx<'_>) -> ToolResult {
+    let only = ctx.spaces.clone();
+    let found = ctx
+        .engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c, only.as_deref())?;
+            Ok(running(c, &names)?)
+        })
+        .await?;
+    Ok(json!({ "running": found.as_ref().map(entry) }))
+}
+
+/// `start_timer`.
+pub async fn start_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let given = args["id"].as_str().unwrap_or_default().to_owned();
+    let note = match &args["note"] {
+        Value::Null => String::new(),
+        Value::String(n) => n.trim().to_owned(),
+        _ => return Err(ToolError("note must be text".into())),
+    };
+    let only = ctx.spaces.clone();
+    let (id, before) = ctx
+        .engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c, only.as_deref())?;
+            let id = match issue(c, &names, &given)? {
+                Ok(id) => id,
+                Err(e) => return Ok(Err(e)),
+            };
+            Ok(Ok((id, running(c, &names)?)))
+        })
+        .await??;
+    let (started, _) = ctx
+        .engine
+        .write(ctx.caller.author(), move |w| {
+            timer::start(w, &id, timer::now_ms(), &note)
+        })
+        .await?;
+    let started = ctx
+        .engine
+        .db
+        .call(move |c| Ok(timer::read(c, &started)?))
+        .await?;
+    let mut out = json!({ "started": started.as_ref().map(entry) });
+    if let Some(stopped) = before {
+        let id = stopped["id"].as_str().unwrap_or_default().to_owned();
+        let stopped = ctx
+            .engine
+            .db
+            .call(move |c| Ok(timer::read(c, &id)?))
+            .await?;
+        out["stopped"] = json!(stopped.as_ref().map(entry));
+    }
+    Ok(out)
+}
+
+/// `stop_timer`.
+pub async fn stop_timer(ctx: &Ctx<'_>) -> ToolResult {
+    let only = ctx.spaces.clone();
+    let visible = ctx
+        .engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c, only.as_deref())?;
+            let hidden = timer::running(c)?.is_some() && running(c, &names)?.is_none();
+            Ok(!hidden)
+        })
+        .await?;
+    if !visible {
+        return Err(ToolError(
+            "the running timer is on an issue you can't see, so it stays running".into(),
+        ));
+    }
+    let stopped = ctx
+        .engine
+        .write(ctx.caller.author(), |w| timer::stop(w, timer::now_ms()))
+        .await?;
+    let Some(id) = stopped.into_iter().next() else {
+        return Ok(json!({ "stopped": null, "message": "no timer was running" }));
+    };
+    let stopped = ctx
+        .engine
+        .db
+        .call(move |c| Ok(timer::read(c, &id)?))
+        .await?;
+    Ok(json!({ "stopped": stopped.as_ref().map(entry) }))
+}
+
+/// Reads `YYYY-MM-DDTHH:MM` in the server's zone, or an RFC 3339 time.
+fn parse_time(s: &str) -> Option<i64> {
+    let s = s.trim();
+    if let Ok(t) = s.parse::<Timestamp>() {
+        return Some(t.as_millisecond());
+    }
+    let dt: DateTime = s.replace(' ', "T").parse().ok()?;
+    let zoned = server_zone()
+        .to_ambiguous_zoned_datetime(dt)
+        .compatible()
+        .ok()?;
+    Some(zoned.timestamp().as_millisecond())
+}
+
+/// `log_time`.
+pub async fn log_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let given = args["id"].as_str().unwrap_or_default().to_owned();
+    let Some(mins) = args["minutes"]
+        .as_i64()
+        .filter(|m| (1..=MAX_MINUTES).contains(m))
+    else {
+        return Err(ToolError(format!(
+            "minutes must be a whole number from 1 to {MAX_MINUTES}"
+        )));
+    };
+    let now = timer::now_ms();
+    let ended = match &args["ended"] {
+        Value::Null => now,
+        Value::String(s) => parse_time(s).ok_or_else(|| {
+            ToolError("ended must be YYYY-MM-DDTHH:MM in Nikhil's time zone".into())
+        })?,
+        _ => return Err(ToolError("ended must be text".into())),
+    };
+    let started = ended - mins * 60_000;
+    timer::check_span(started, Some(ended), now).map_err(|r| ToolError(r.message))?;
+    let note = args["note"].as_str().unwrap_or_default().trim().to_owned();
+    let only = ctx.spaces.clone();
+    let id = ctx
+        .engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c, only.as_deref())?;
+            Ok(issue(c, &names, &given)?)
+        })
+        .await??;
+    let entry_id = uuid::Uuid::now_v7().to_string();
+    let key = entry_id.clone();
+    ctx.engine
+        .write(ctx.caller.author(), move |w| {
+            // The end before the start, so it never looks like a running timer.
+            w.set(Entity::TimeEntry, &key, "issue_id", json!(id))?;
+            w.set(Entity::TimeEntry, &key, "ended_at", json!(ended))?;
+            w.set(Entity::TimeEntry, &key, "note", json!(note))?;
+            w.set(Entity::TimeEntry, &key, "deleted", json!(false))?;
+            w.set(Entity::TimeEntry, &key, "started_at", json!(started))?;
+            Ok(())
+        })
+        .await?;
+    let saved = ctx
+        .engine
+        .db
+        .call(move |c| Ok(timer::read(c, &entry_id)?))
+        .await?;
+    Ok(json!({ "logged": saved.as_ref().map(entry) }))
+}
+
+/// `time_report`.
+pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let day = |field: &str| -> Result<Option<jiff::civil::Date>, ToolError> {
+        match &args[field] {
+            Value::Null => Ok(None),
+            Value::String(s) => parse_date(s)
+                .map(Some)
+                .ok_or_else(|| ToolError(format!("{field} must be YYYY-MM-DD"))),
+            _ => Err(ToolError(format!("{field} must be YYYY-MM-DD"))),
+        }
+    };
+    let from = day("from")?.unwrap_or_else(server_today);
+    let to = day("to")?.unwrap_or(from);
+    if to < from {
+        return Err(ToolError("to is before from".into()));
+    }
+    let (start, end) = timer::days_ms(from, to).map_err(|e| ToolError(e.to_string()))?;
+    let given = args["id"].as_str().map(str::to_owned);
+    let only = ctx.spaces.clone();
+    let (entries, total) = ctx
+        .engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c, only.as_deref())?;
+            let issue_id = match given {
+                None => None,
+                Some(g) => match issue(c, &names, &g)? {
+                    Ok(id) => Some(id),
+                    Err(e) => return Ok(Err(e)),
+                },
+            };
+            let spaces = names.space_ids();
+            Ok(Ok(timer::report(
+                c,
+                start,
+                end,
+                issue_id.as_deref(),
+                spaces.as_deref(),
+            )?))
+        })
+        .await??;
+
+    // Time by issue, most first.
+    let mut by: Vec<(Value, Value, i64)> = Vec::new();
+    for e in &entries {
+        let key = e["issue"].clone();
+        let ms = e["in_range_ms"].as_i64().unwrap_or_default();
+        match by.iter_mut().find(|(k, _, _)| *k == key) {
+            Some(row) => row.2 += ms,
+            None => by.push((key, e["issue_title"].clone(), ms)),
+        }
+    }
+    by.sort_by_key(|b| std::cmp::Reverse(b.2));
+    let listed: Vec<Value> = entries.iter().take(MAX_REPORT_ENTRIES).map(entry).collect();
+    let mut out = json!({
+        "from": from.to_string(),
+        "to": to.to_string(),
+        "total_minutes": minutes(total),
+        "by_issue": by.into_iter().map(|(id, title, ms)| json!({
+            "id": id, "title": title, "minutes": minutes(ms)
+        })).collect::<Vec<_>>(),
+        "entries": listed,
+        "days_end": format!("{}:00", crate::habits::DAY_ENDS_HOUR),
+    });
+    if entries.len() > MAX_REPORT_ENTRIES {
+        out["more_entries"] = json!(entries.len() - MAX_REPORT_ENTRIES);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::mcp::test::{seed, tool, tool_as, tool_error};
+    use crate::testutil::TestApp;
+    use serde_json::{Value, json};
+
+    #[tokio::test]
+    async fn start_switch_and_stop() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let none = tool(&app, "get_timer", json!({})).await;
+        assert_eq!(none["running"], Value::Null);
+
+        let out = tool(&app, "start_timer", json!({"id": "wrk-1", "note": "repro"})).await;
+        assert_eq!(out["started"]["issue"], "WRK-1");
+        assert_eq!(out["started"]["running"], true);
+        assert_eq!(out["started"]["note"], "repro");
+        assert!(out.get("stopped").is_none());
+
+        let out = tool(&app, "start_timer", json!({"id": "PER-1"})).await;
+        assert_eq!(out["stopped"]["issue"], "WRK-1");
+        assert!(out["stopped"]["ended"].is_string());
+        let now = tool(&app, "get_timer", json!({})).await;
+        assert_eq!(now["running"]["issue"], "PER-1");
+        assert_eq!(now["running"]["title"], "Buy groceries");
+
+        let out = tool(&app, "stop_timer", json!({})).await;
+        assert_eq!(out["stopped"]["issue"], "PER-1");
+        let out = tool(&app, "stop_timer", json!({})).await;
+        assert_eq!(out["stopped"], Value::Null);
+
+        let issue = tool(&app, "get_issue", json!({"id": "WRK-1"})).await;
+        assert_eq!(issue["time"]["running"], false);
+    }
+
+    #[tokio::test]
+    async fn log_time_and_report() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let out = tool(
+            &app,
+            "log_time",
+            json!({"id": "WRK-1", "minutes": 90, "note": "pairing"}),
+        )
+        .await;
+        assert_eq!(out["logged"]["minutes"], 90);
+        assert_eq!(out["logged"]["note"], "pairing");
+        assert!(out["logged"].get("running").is_none());
+        tool(&app, "log_time", json!({"id": "PER-1", "minutes": 20})).await;
+        tool(&app, "log_time", json!({"id": "WRK-1", "minutes": 10})).await;
+
+        let issue = tool(&app, "get_issue", json!({"id": "WRK-1"})).await;
+        assert_eq!(issue["time"]["minutes"], 100);
+        // Logged "now" may fall before today's 4 AM, so report on both days.
+        let today = crate::habits::server_today();
+        let yesterday = today.yesterday().unwrap();
+        let r = tool(
+            &app,
+            "time_report",
+            json!({"from": yesterday.to_string(), "to": today.to_string()}),
+        )
+        .await;
+        assert_eq!(r["total_minutes"], 120);
+        assert_eq!(
+            r["by_issue"][0],
+            json!({"id": "WRK-1", "title": "Fix login bug", "minutes": 100})
+        );
+        assert_eq!(r["entries"].as_array().unwrap().len(), 3);
+        let r = tool(
+            &app,
+            "time_report",
+            json!({"from": yesterday.to_string(), "to": today.to_string(), "id": "PER-1"}),
+        )
+        .await;
+        assert_eq!(r["total_minutes"], 20);
+
+        let msg = tool_error(&app, "log_time", json!({"id": "WRK-1", "minutes": 0})).await;
+        assert!(msg.contains("minutes"), "{msg}");
+        let msg = tool_error(
+            &app,
+            "log_time",
+            json!({"id": "WRK-1", "minutes": 5, "ended": "2099-01-01T10:00"}),
+        )
+        .await;
+        assert!(msg.contains("future"), "{msg}");
+        let msg = tool_error(
+            &app,
+            "log_time",
+            json!({"id": "WRK-1", "minutes": 5, "ended": "teatime"}),
+        )
+        .await;
+        assert!(msg.contains("YYYY-MM-DDTHH:MM"), "{msg}");
+        let msg = tool_error(&app, "start_timer", json!({"id": "WRK-9"})).await;
+        assert!(msg.contains("no issue"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn logged_at_a_set_time() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let out = tool(
+            &app,
+            "log_time",
+            json!({"id": "PER-1", "minutes": 45, "ended": "2026-12-01T10:00"}),
+        )
+        .await;
+        assert_eq!(out["logged"]["started"], "2026-12-01T09:15");
+        assert_eq!(out["logged"]["ended"], "2026-12-01T10:00");
+        let r = tool(&app, "time_report", json!({"from": "2026-12-01"})).await;
+        assert_eq!(r["total_minutes"], 45);
+    }
+
+    #[tokio::test]
+    async fn limited_agents_only_touch_their_spaces() {
+        let mut app = TestApp::with_tessera().await;
+        app.router = app.router.layer(axum::Extension(
+            "n8n=PER".parse::<crate::mcp::AgentSpaces>().unwrap(),
+        ));
+        seed(&app).await;
+        let text = |r: &Value| -> Value {
+            serde_json::from_str(r["content"][0]["text"].as_str().unwrap())
+                .unwrap_or_else(|_| r["content"][0]["text"].clone())
+        };
+        let r = tool_as(&app, "Claude", "start_timer", json!({"id": "WRK-1"})).await;
+        assert_eq!(r["isError"], false, "{r}");
+        let r = tool_as(&app, "n8n", "get_timer", json!({})).await;
+        assert_eq!(text(&r)["running"], Value::Null, "a Work timer is hidden");
+        let r = tool_as(&app, "n8n", "stop_timer", json!({})).await;
+        assert_eq!(r["isError"], true);
+        for (name, args) in [
+            ("start_timer", json!({"id": "WRK-1"})),
+            ("log_time", json!({"id": "WRK-1", "minutes": 5})),
+            ("time_report", json!({"id": "WRK-1"})),
+        ] {
+            let r = tool_as(&app, "n8n", name, args.clone()).await;
+            assert_eq!(r["isError"], true, "{name} {args}: {r}");
+        }
+        let r = tool_as(
+            &app,
+            "Claude",
+            "log_time",
+            json!({"id": "WRK-1", "minutes": 30}),
+        )
+        .await;
+        assert_eq!(r["isError"], false, "{r}");
+        let r = tool_as(
+            &app,
+            "n8n",
+            "log_time",
+            json!({"id": "PER-1", "minutes": 5}),
+        )
+        .await;
+        assert_eq!(r["isError"], false, "{r}");
+        let today = crate::habits::server_today();
+        let args = json!({"from": today.yesterday().unwrap().to_string(), "to": today.to_string()});
+        let r = tool_as(&app, "n8n", "time_report", args).await;
+        assert_eq!(text(&r)["total_minutes"], 5, "{r}");
+    }
+}
