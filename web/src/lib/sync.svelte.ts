@@ -148,6 +148,8 @@ export class Sync {
     for (;;) {
       const page = await this.api.pull(this.replica.cursor);
       this.applyPage(page.changes, trackAgents);
+      // Rows first, so a reload never finds a cursor past rows it lacks.
+      await this.replica.flush();
       this.replica.setCursor(page.cursor);
       if (!page.more) break;
     }

@@ -58,6 +58,10 @@ export class Replica {
   private droppedEdits = new Set<string>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private flushing: Promise<void> = Promise.resolve();
+  /** Set once a write to the device failed; the saved cursor then stays put. */
+  private writeFailed = false;
+  /** Called the first time a write to the device fails (disk full, say). */
+  onWriteError: ((e: unknown) => void) | null = null;
 
   constructor(
     readonly store: Store,
@@ -112,7 +116,7 @@ export class Replica {
     }
     if (!items.length) return;
     this.outbox = [...this.outbox, ...items];
-    this.flushing = this.flushing.then(() => this.store.putOutbox(items)).catch(report);
+    this.flushing = this.flushing.then(() => this.store.putOutbox(items)).catch((e) => this.writeError(e));
     this.scheduleFlush();
     this.onLocalEdit?.();
   }
@@ -203,12 +207,25 @@ export class Replica {
     if (!ns.length) return;
     const done = new Set(ns);
     this.outbox = this.outbox.filter((i) => !done.has(i.n));
-    this.flushing = this.flushing.then(() => this.store.dropOutbox(ns)).catch(report);
+    this.flushing = this.flushing.then(() => this.store.dropOutbox(ns)).catch((e) => this.writeError(e));
   }
 
+  /**
+   * Moves the cursor. Saved only after the rows it covers (call `flush`
+   * first), and never once a write has failed: a reload then pulls those
+   * changes again instead of skipping them.
+   */
   setCursor(cursor: number): void {
     this.cursor = cursor;
-    this.flushing = this.flushing.then(() => this.store.setMeta('cursor', cursor)).catch(report);
+    this.flushing = this.flushing
+      .then(() => (this.writeFailed ? undefined : this.store.setMeta('cursor', cursor)))
+      .catch((e) => this.writeError(e));
+  }
+
+  private writeError(e: unknown): void {
+    console.error('slate: saving to this device failed', e);
+    if (!this.writeFailed) this.onWriteError?.(e);
+    this.writeFailed = true;
   }
 
   /**
@@ -285,7 +302,7 @@ export class Replica {
         if (rows.length) await this.store.putRows(rows, []);
         if (edits.length || dropped.length) await this.store.putAgentEdits(edits, dropped);
       })
-      .catch(report);
+      .catch((e) => this.writeError(e));
     await this.flushing;
   }
 }
@@ -301,10 +318,6 @@ function splitKey(key: string): [Entity, string] {
 
 function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-}
-
-function report(e: unknown): void {
-  console.error('slate: saving to this device failed', e);
 }
 
 /** A UUIDv7: time-ordered, made on the device so it can create offline. */
