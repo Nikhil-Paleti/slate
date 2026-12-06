@@ -226,12 +226,14 @@
     display: flex;
     position: relative;
     background: var(--solid);
+    /* Keep clear of the notch, status bar and home bar on iPad and iPhone. */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
   }
 
   .toasts {
     position: fixed;
     left: 50%;
-    bottom: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
     transform: translateX(-50%);
     display: flex;
     flex-direction: column;

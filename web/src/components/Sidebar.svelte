@@ -112,7 +112,8 @@
   aside {
     width: var(--sidebar-width);
     flex: none;
-    padding: 14px 10px;
+    padding: max(14px, env(safe-area-inset-top)) 10px max(14px, env(safe-area-inset-bottom))
+      calc(10px + env(safe-area-inset-left));
     display: flex;
     flex-direction: column;
     gap: 14px;
