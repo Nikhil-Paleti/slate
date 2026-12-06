@@ -2,8 +2,9 @@
 
 A personal, Linear-style task tracker for work and personal tasks.
 
-slate is one small Rust binary backed by SQLite. It runs on a home server
-(a Jetson Nano over Tailscale) and is used from a terminal CLI and a web app.
+slate is one small Rust binary backed by SQLite. It runs on a VPS behind
+Caddy, with [tessera](https://github.com/Nikhil-Paleti/tessera) doing the
+login, and is used from the `slate` CLI, a web app and agents.
 Clients are local-first: they keep their own copy of the data and sync
 changes with the server.
 
@@ -21,6 +22,31 @@ cargo run
 
 For local work, `cargo run -- --dev me` skips login and treats every request
 as `me`.
+
+## Login
+
+slate has no login of its own. On the server, Caddy asks
+[tessera](https://github.com/Nikhil-Paleti/tessera) about every request
+(`forward_auth`), drops any `X-Tessera-*` headers the client sent, and passes
+on tessera's: `X-Tessera-User`, `X-Tessera-Via` (`session`, `token` or
+`oauth`), `X-Tessera-Token` and `X-Tessera-Scope` (`read` or `read-write`).
+slate refuses API requests without a user, and writes from `read` tokens.
+
+Those headers only mean something if nothing can reach slate except Caddy,
+so outside `--dev` slate refuses to listen on anything but loopback.
+`GET /healthz` needs no login.
+
+## Build for the server
+
+CI builds a static `x86_64-unknown-linux-musl` binary (artifact
+`slate-x86_64-linux`) that runs on the VPS with no dependencies. To build it
+yourself:
+
+```sh
+rustup target add x86_64-unknown-linux-musl
+pip install ziglang cargo-zigbuild
+cargo zigbuild --release --target x86_64-unknown-linux-musl
+```
 
 ## Login
 

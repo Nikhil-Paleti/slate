@@ -21,22 +21,22 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
-  # A static binary for the Jetson Nano (aarch64, Ubuntu 18.04). musl keeps
-  # it free of the old glibc there; zig cross-compiles the bundled SQLite.
-  aarch64:
+  # A static binary for the VPS (x86_64 Linux). musl makes it run on any
+  # distro with no dependencies; zig compiles the bundled SQLite for musl.
+  x86_64:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-unknown-linux-musl
+          targets: x86_64-unknown-linux-musl
       - uses: Swatinem/rust-cache@v2
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.13.0
       - run: cargo install cargo-zigbuild --locked
-      - run: cargo zigbuild --release --target aarch64-unknown-linux-musl
+      - run: cargo zigbuild --release --target x86_64-unknown-linux-musl
       - uses: actions/upload-artifact@v4
         with:
-          name: slate-aarch64-linux
-          path: target/aarch64-unknown-linux-musl/release/slate
+          name: slate-x86_64-linux
+          path: target/x86_64-unknown-linux-musl/release/slate
