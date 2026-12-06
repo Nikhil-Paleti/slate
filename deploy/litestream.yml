@@ -1,0 +1,16 @@
+# Litestream streams slate's SQLite database to an S3-compatible bucket
+# (Cloudflare R2 here) so a lost VPS loses at most a few seconds of edits.
+# Install at /etc/slate/litestream.yml. The bucket, endpoint and keys come
+# from /etc/slate/litestream.env (see deploy/litestream.env.example), so
+# this file needs no edits.
+
+dbs:
+  - path: /var/lib/slate/slate.db
+    replicas:
+      - type: s3
+        bucket: ${SLATE_BACKUP_BUCKET}
+        path: slate
+        endpoint: ${SLATE_BACKUP_ENDPOINT}
+        region: auto
+        # Keep a week of snapshots and changes to restore from.
+        retention: 168h
