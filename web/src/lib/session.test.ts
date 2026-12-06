@@ -82,4 +82,16 @@ describe('Session', () => {
     expect(store.outbox.size).toBe(0);
     expect(went).toEqual(['https://tessera.nikhilpaleti.com/']);
   });
+
+  it('sends waiting changes before it signs out', async () => {
+    const { server, session, went } = setup();
+    await session.open();
+    await settle();
+    session.sync.stop();
+    session.replica.edit('issue', 'x', { space_id: 'space-work', title: 'Last thing' });
+    expect(session.unsynced).toBe(2);
+    await session.signOut();
+    expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);
+    expect(went).toEqual(['https://tessera.nikhilpaleti.com/']);
+  });
 });

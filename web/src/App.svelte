@@ -9,6 +9,7 @@
   import Picker from './components/Picker.svelte';
   import ProjectsPage from './components/ProjectsPage.svelte';
   import QuickAdd from './components/QuickAdd.svelte';
+  import Settings from './components/Settings.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import PriorityIcon from './components/icons/PriorityIcon.svelte';
   import StatusIcon from './components/icons/StatusIcon.svelte';
@@ -17,6 +18,7 @@
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
   import { ISSUE_STATUSES, type IssueStatus, type Priority } from './lib/types';
+  import { setUpOffline } from './lib/offline';
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
 
@@ -24,6 +26,8 @@
   const ui = new Ui();
   const screen = new Screen(session, ui);
   void session.open();
+  // Only the built app gets the offline worker; dev serves files that change.
+  if (import.meta.env.PROD) void setUpOffline(session.onlineOnly).catch(() => {});
 
   $effect(() => screen.tick());
 
@@ -77,7 +81,8 @@
       ui.palette = !ui.palette;
       return;
     }
-    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.palette || ui.adding !== null) return;
+    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.palette || ui.adding !== null || ui.settings)
+      return;
     const key = e.key;
     if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
@@ -175,6 +180,8 @@
   <CommandPalette {screen} />
 {:else if ui.adding !== null}
   <QuickAdd {screen} />
+{:else if ui.settings}
+  <Settings {screen} />
 {/if}
 
 {#if ui.toast || session.problems.length}

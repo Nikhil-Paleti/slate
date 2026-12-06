@@ -39,6 +39,8 @@ export class Ui {
   selected = $state<string | null>(null);
   /** The issue open in the panel. */
   open = $state<string | null>(null);
+  /** The settings sheet is open. */
+  settings = $state(false);
   /** The ⌘K palette is open. */
   palette = $state(false);
   /** The quick-add box is open, starting with this text. */

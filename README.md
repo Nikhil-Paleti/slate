@@ -70,6 +70,14 @@ or on sign-out, the copy is wiped. Online-only mode keeps nothing on the
 device. A new account gets two spaces, Work (WRK) and Personal (PER), with
 fixed ids so two devices opening it at once don't make four.
 
+It installs as an app (Add to Home Screen on the iPhone, Add to Dock on the
+Mac). A service worker, [`web/public/sw.js`](web/public/sw.js), keeps only
+the app's own files so it opens offline; it never touches `/api`, and pages
+come from the network first, so a signed-out browser still goes to tessera.
+Online-only mode and sign-out remove it along with the copy. Settings (the
+gear in the sidebar, or ⋮ on the phone) has the online-only switch and
+Sign out.
+
 ## Build for the server
 
 CI builds a static `x86_64-unknown-linux-musl` binary (artifact
