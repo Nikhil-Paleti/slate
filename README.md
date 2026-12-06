@@ -325,6 +325,8 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET/POST /api/issues`, `GET/PATCH/DELETE /api/issues/{id or WRK-12}` | see below |
 | `GET/POST /api/habits`, `GET/PATCH/DELETE /api/habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
 | `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
+| `POST /api/issues/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
+| `PATCH/DELETE /api/checklist/{id}` | `text`, `done`, `position` |
 | `POST /api/sync/push`, `GET /api/sync/pull?since=` | sync |
 | `GET /api/sync/stream` | server-sent events: when to pull |
 | `POST /mcp` | MCP (Streamable HTTP); see Agents |
@@ -334,6 +336,9 @@ for per-week habits), `rate` over the last 30 days, `week_done` and
 `today` (`count`, `done`, `skipped`, `due`). Streaks depend on the caller's
 day, so pass `?today=YYYY-MM-DD`; a day ends at 4 AM. `GET` one habit adds
 a year of `checkins` (`?history=` days).
+
+Issues come with `checklist` (`total`, `done`) and `sub_issues` counts;
+`GET` one issue adds its `children` and its `checklist_items` in order.
 
 Issue list filters: `space`, `status` (comma separated), `project`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`, `q`

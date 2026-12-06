@@ -28,7 +28,10 @@ pub(crate) const SELECT: &str = "
            i.completed_at, i.created_at, i.updated_at,
            (SELECT count(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted = 0),
            (SELECT count(*) FROM issues c
-             WHERE c.parent_id = i.id AND c.deleted = 0 AND c.status = 'done')
+             WHERE c.parent_id = i.id AND c.deleted = 0 AND c.status = 'done'),
+           (SELECT count(*) FROM checkitems k WHERE k.issue_id = i.id AND k.deleted = 0),
+           (SELECT count(*) FROM checkitems k
+             WHERE k.issue_id = i.id AND k.deleted = 0 AND k.done = 1)
     FROM issues i
     LEFT JOIN spaces s ON s.id = i.space_id
     WHERE i.deleted = 0";
@@ -58,6 +61,7 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "created_at": r.get::<_, i64>(14)?,
         "updated_at": r.get::<_, i64>(15)?,
         "sub_issues": { "total": r.get::<_, i64>(16)?, "done": r.get::<_, i64>(17)? },
+        "checklist": { "total": r.get::<_, i64>(18)?, "done": r.get::<_, i64>(19)? },
     }))
 }
 
@@ -234,7 +238,7 @@ async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiRe
     Ok(Json(json!({ "issues": issues })))
 }
 
-/// `GET /api/issues/{id or WRK-12}`, with its sub-issues.
+/// `GET /api/issues/{id or WRK-12}`, with its sub-issues and checklist.
 async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let issue = engine
         .db
@@ -249,6 +253,8 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
                 .query_map([issue["id"].as_str().unwrap_or_default()], to_json)?
                 .collect::<Result<Vec<_>, _>>()?;
             issue["children"] = Value::Array(children);
+            let items = crate::checklist::items(c, issue["id"].as_str().unwrap_or_default())?;
+            issue["checklist_items"] = Value::Array(items);
             Ok(Some(issue))
         })
         .await?;
@@ -265,7 +271,7 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
 }
 
 /// Turns a short id (WRK-12) into the issue's id.
-async fn resolve(engine: &Engine, id_or_key: String) -> ApiResult<String> {
+pub(crate) async fn resolve(engine: &Engine, id_or_key: String) -> ApiResult<String> {
     let found = engine.db.call(move |c| Ok(read(c, &id_or_key)?)).await?;
     found
         .and_then(|i| i["id"].as_str().map(str::to_owned))
