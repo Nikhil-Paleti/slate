@@ -1,0 +1,207 @@
+//! `/api/spaces`: Work, Personal and any others.
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum::{Json, Router};
+use rusqlite::{Connection, OptionalExtension, Row};
+use serde_json::{Value, json};
+
+use super::{Fields, create, not_found, remove, update};
+use crate::engine::Engine;
+use crate::error::ApiResult;
+use crate::model::Entity;
+
+pub fn routes() -> Router<Engine> {
+    Router::new()
+        .route("/api/spaces", get(list).post(post))
+        .route("/api/spaces/{id}", get(one).patch(patch).delete(delete))
+}
+
+const COLUMNS: &str = "id, name, key, position, created_at, updated_at";
+
+fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
+    Ok(json!({
+        "id": r.get::<_, String>(0)?,
+        "name": r.get::<_, String>(1)?,
+        "key": r.get::<_, String>(2)?,
+        "position": r.get::<_, String>(3)?,
+        "created_at": r.get::<_, i64>(4)?,
+        "updated_at": r.get::<_, i64>(5)?,
+    }))
+}
+
+fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
+    c.query_row(
+        &format!("SELECT {COLUMNS} FROM spaces WHERE id = ?1 AND deleted = 0"),
+        [id],
+        to_json,
+    )
+    .optional()
+}
+
+async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
+    engine
+        .db
+        .call(move |c| Ok(read(c, &id)?))
+        .await?
+        .map(Json)
+        .ok_or_else(|| not_found(Entity::Space))
+}
+
+/// `GET /api/spaces`, in position order.
+async fn list(State(engine): State<Engine>) -> ApiResult<Json<Value>> {
+    let spaces = engine
+        .db
+        .call(|c| {
+            let mut stmt = c.prepare_cached(&format!(
+                "SELECT {COLUMNS} FROM spaces WHERE deleted = 0 ORDER BY position, created_at"
+            ))?;
+            let rows = stmt
+                .query_map([], to_json)?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .await?;
+    Ok(Json(json!({ "spaces": spaces })))
+}
+
+async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    fetch(&engine, id).await
+}
+
+/// `POST /api/spaces` with `name` and `key` (e.g. "WRK").
+async fn post(
+    State(engine): State<Engine>,
+    Json(body): Json<Fields>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let defaults = [("position", json!("")), ("deleted", json!(false))];
+    let id = create(&engine, Entity::Space, body, &defaults, &["name", "key"]).await?;
+    Ok((StatusCode::CREATED, fetch(&engine, id).await?))
+}
+
+async fn patch(
+    State(engine): State<Engine>,
+    Path(id): Path<String>,
+    Json(body): Json<Fields>,
+) -> ApiResult<Json<Value>> {
+    update(&engine, Entity::Space, id.clone(), body).await?;
+    fetch(&engine, id).await
+}
+
+async fn delete(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    remove(&engine, Entity::Space, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testutil::TestApp;
+    use axum::http::{Method, StatusCode};
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn create_list_edit_delete() {
+        let app = TestApp::new().await;
+        let (status, work) = app
+            .post(
+                "/api/spaces",
+                json!({"name": "Work", "key": "WRK", "position": "a"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(work["key"], "WRK");
+        let id = work["id"].as_str().unwrap().to_owned();
+        app.post(
+            "/api/spaces",
+            json!({"id": "personal", "name": "Personal", "key": "PER", "position": "b"}),
+        )
+        .await;
+
+        let (_, list) = app.get("/api/spaces").await;
+        let names: Vec<_> = list["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].clone())
+            .collect();
+        assert_eq!(names, [json!("Work"), json!("Personal")]);
+
+        let (status, edited) = app
+            .request(
+                Method::PATCH,
+                &format!("/api/spaces/{id}"),
+                Some(json!({"name": "Job"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(edited["name"], "Job");
+
+        let (status, _) = app
+            .request(Method::DELETE, "/api/spaces/personal", None)
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = app.get("/api/spaces/personal").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // The edits went through the change log, so devices see them.
+        let (_, pulled) = app.get("/api/sync/pull").await;
+        let deleted = pulled["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "personal" && c["field"] == "deleted")
+            .unwrap();
+        assert_eq!(deleted["value"], true);
+    }
+
+    #[tokio::test]
+    async fn bad_requests() {
+        let app = TestApp::new().await;
+        let (status, _) = app.post("/api/spaces", json!({"name": "Work"})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "key is required");
+
+        let (status, body) = app
+            .post("/api/spaces", json!({"name": "Work", "key": "work"}))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "invalid_value");
+        let (_, list) = app.get("/api/spaces").await;
+        assert_eq!(
+            list["spaces"],
+            json!([]),
+            "a rejected create leaves nothing behind"
+        );
+
+        app.post(
+            "/api/spaces",
+            json!({"id": "w", "name": "Work", "key": "WRK"}),
+        )
+        .await;
+        let (status, _) = app
+            .post(
+                "/api/spaces",
+                json!({"id": "w", "name": "Again", "key": "AGN"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        let (status, _) = app
+            .request(
+                Method::PATCH,
+                "/api/spaces/nope",
+                Some(json!({"name": "x"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, body) = app
+            .request(
+                Method::PATCH,
+                "/api/spaces/w",
+                Some(json!({"color": "#fff000"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "unknown_field");
+    }
+}

@@ -11,6 +11,7 @@ use crate::model::Reject;
 pub enum ApiError {
     BadRequest(String),
     NotFound(String),
+    Conflict(String),
     /// A write the engine turned away.
     Rejected(Reject),
     Internal(anyhow::Error),
@@ -18,7 +19,10 @@ pub enum ApiError {
 
 impl From<anyhow::Error> for ApiError {
     fn from(e: anyhow::Error) -> Self {
-        ApiError::Internal(e)
+        match e.downcast::<Reject>() {
+            Ok(r) => ApiError::Rejected(r),
+            Err(e) => ApiError::Internal(e),
+        }
     }
 }
 
@@ -33,6 +37,7 @@ impl IntoResponse for ApiError {
         let (status, code, message) = match self {
             ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m),
             ApiError::NotFound(m) => (StatusCode::NOT_FOUND, "not_found", m),
+            ApiError::Conflict(m) => (StatusCode::CONFLICT, "conflict", m),
             ApiError::Rejected(r) => (StatusCode::UNPROCESSABLE_ENTITY, r.code, r.message),
             ApiError::Internal(e) => {
                 tracing::error!(error = format!("{e:#}"), "request failed");
