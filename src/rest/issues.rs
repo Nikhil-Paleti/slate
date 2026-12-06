@@ -92,6 +92,10 @@ fn parse_identifier(s: &str) -> Option<(String, i64)> {
 pub struct ListQuery {
     /// Leave out for the All view across spaces.
     pub space: Option<String>,
+    /// Only these spaces (an agent limited to some spaces). Not a query
+    /// parameter.
+    #[serde(skip)]
+    pub spaces: Option<Vec<String>>,
     /// One status or several, comma separated: `todo,in_progress`.
     pub status: Option<String>,
     pub project: Option<String>,
@@ -121,6 +125,13 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
     };
     if let Some(space) = &q.space {
         arg(&mut sql, " AND i.space_id = ?", Sql::Text(space.clone()));
+    }
+    if let Some(spaces) = &q.spaces {
+        sql.push_str(" AND i.space_id IN (''");
+        for s in spaces {
+            arg(&mut sql, ",?", Sql::Text(s.clone()));
+        }
+        sql.push(')');
     }
     if let Some(statuses) = &q.status {
         let list: Vec<&str> = statuses

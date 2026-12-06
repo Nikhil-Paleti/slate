@@ -70,7 +70,12 @@ fn text_fields(args: &Value) -> Result<Fields, ToolError> {
 }
 
 async fn names(ctx: &Ctx<'_>) -> Result<Names, ToolError> {
-    Ok(ctx.engine.db.call(|c| Ok(Names::load(c)?)).await?)
+    let only = ctx.spaces.clone();
+    Ok(ctx
+        .engine
+        .db
+        .call(move |c| Ok(Names::load(c, only.as_deref())?))
+        .await?)
 }
 
 async fn show_project(ctx: &Ctx<'_>, id: String) -> ToolResult {
@@ -78,7 +83,7 @@ async fn show_project(ctx: &Ctx<'_>, id: String) -> ToolResult {
         .engine
         .db
         .call(move |c| {
-            let names = Names::load(c)?;
+            let names = Names::load(c, None)?;
             let out = c.query_row(
                 "SELECT p.name, p.status, p.space_id, p.description,
                         count(i.id) FILTER (WHERE i.status = 'done'),
@@ -180,6 +185,11 @@ pub async fn create_label(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }
     let space = match args["space"].as_str() {
         Some(s) => Some(names.space(s)?),
+        None if names.limited => {
+            return Err(ToolError(
+                "you may only make labels in your own spaces; give a space".into(),
+            ));
+        }
         None => None,
     };
     if names.label(name, space.map(|s| s.id.as_str())).is_ok() {

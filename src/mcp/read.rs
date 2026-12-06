@@ -16,11 +16,12 @@ pub fn list_spaces_schema() -> Value {
 
 /// `list_spaces`: the map an agent needs before anything else.
 pub async fn list_spaces(ctx: &Ctx<'_>) -> ToolResult {
+    let only = ctx.spaces.clone();
     let overview = ctx
         .engine
         .db
-        .call(|c| {
-            let names = Names::load(c)?;
+        .call(move |c| {
+            let names = Names::load(c, only.as_deref())?;
             let mut stmt = c.prepare_cached(
                 "SELECT p.id, p.status,
                         count(i.id) FILTER (WHERE i.status = 'done'),
@@ -96,10 +97,12 @@ pub async fn list_issues(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         limit: Some(limit + 1),
         ..Default::default()
     };
+    let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
-            let names = Names::load(c)?;
+            let names = Names::load(c, only.as_deref())?;
+            q.spaces = names.space_ids();
             let resolved = (|| -> Result<(), ToolError> {
                 if let Some(s) = &space {
                     q.space = Some(names.space(s)?.id.clone());
@@ -113,7 +116,8 @@ pub async fn list_issues(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 q.parent = match parent.as_deref() {
                     None | Some("none") => parent.clone(),
                     Some(p) => Some(
-                        issues::read(c, p)
+                        names
+                            .find_issue(c, p)
                             .map_err(|e| ToolError(e.to_string()))?
                             .and_then(|i| i["id"].as_str().map(str::to_owned))
                             .ok_or_else(|| ToolError(format!("no issue {p:?}")))?,
@@ -186,13 +190,14 @@ pub async fn get_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let Some(id) = args["id"].as_str().map(str::to_owned) else {
         return Err(ToolError("id is required, e.g. WRK-12".into()));
     };
+    let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
-            let Some(issue) = issues::read(c, id.trim())? else {
+            let names = Names::load(c, only.as_deref())?;
+            let Some(issue) = names.find_issue(c, &id)? else {
                 return Ok(Err(ToolError(format!("no issue {id:?}"))));
             };
-            let names = Names::load(c)?;
             let mut seen = HashMap::new();
             let parent = parent_key(c, &mut seen, &issue["parent_id"])?;
             let mut out = names.issue(&issue, parent.as_deref(), true);
