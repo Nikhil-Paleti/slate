@@ -6,7 +6,7 @@
 
 use serde_json::{Value, json};
 
-use super::INVALID_PARAMS;
+use super::{INVALID_PARAMS, read};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiError;
@@ -23,7 +23,36 @@ pub struct Tool {
 }
 
 /// Every tool, in the order models see them.
-pub const TOOLS: &[Tool] = &[];
+pub const TOOLS: &[Tool] = &[
+    Tool {
+        name: "list_spaces",
+        title: "List spaces",
+        description: "Lists slate's spaces (like Work, key WRK, and Personal, key PER), each with \
+        its projects (status and done/total issues) and its labels, plus labels shared by \
+        every space. Call this first: other tools take these keys and names.",
+        schema: read::list_spaces_schema,
+        writes: false,
+    },
+    Tool {
+        name: "list_issues",
+        title: "Find issues",
+        description: "Searches issues. By default returns open issues (backlog, todo, in progress) \
+        across every space, most urgent first, 50 at most; `more` says if there were more. \
+        Filter by space, status, title words, project, label, priority, due date or parent. \
+        Use it to answer \"what's on my plate\" and to check an issue doesn't already exist \
+        before creating one. Results are short; call get_issue for the description.",
+        schema: read::list_issues_schema,
+        writes: false,
+    },
+    Tool {
+        name: "get_issue",
+        title: "Show an issue",
+        description: "Shows one issue in full by its short id (e.g. WRK-12): description (markdown), \
+        labels, project, due date, parent and sub-issues.",
+        schema: read::get_issue_schema,
+        writes: false,
+    },
+];
 
 /// What a tool gets to work with.
 pub struct Ctx<'a> {
@@ -114,8 +143,13 @@ pub async fn call(
     })
 }
 
-async fn run(_ctx: &Ctx<'_>, name: &str, _args: Value) -> ToolResult {
-    Err(ToolError(format!("{name} isn't built yet")))
+async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
+    match name {
+        "list_spaces" => read::list_spaces(ctx).await,
+        "list_issues" => read::list_issues(ctx, args).await,
+        "get_issue" => read::get_issue(ctx, args).await,
+        _ => Err(ToolError(format!("{name} isn't built yet"))),
+    }
 }
 
 #[cfg(test)]

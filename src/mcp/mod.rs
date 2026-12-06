@@ -8,6 +8,8 @@
 //! go through the change engine with the agent as author, so the web app shows
 //! who changed what.
 
+mod names;
+mod read;
 pub mod tools;
 
 use axum::body::Bytes;
@@ -156,6 +158,58 @@ pub(crate) mod test {
         assert_eq!(body["id"], 1);
         assert!(body.get("error").is_none(), "{body}");
         body["result"].clone()
+    }
+
+    /// Calls a tool and returns its JSON answer, or panics if it failed.
+    pub async fn tool(app: &TestApp, name: &str, args: Value) -> Value {
+        let r = call(app, "tools/call", json!({"name": name, "arguments": args})).await;
+        let text = r["content"][0]["text"].as_str().unwrap_or_default();
+        assert_eq!(r["isError"], false, "{name}: {text}");
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// Calls a tool that should fail and returns its message.
+    pub async fn tool_error(app: &TestApp, name: &str, args: Value) -> String {
+        let r = call(app, "tools/call", json!({"name": name, "arguments": args})).await;
+        assert_eq!(r["isError"], true, "{name} should fail: {r}");
+        r["content"][0]["text"].as_str().unwrap().to_owned()
+    }
+
+    /// Work (WRK) with a Launch project and a bug label, Personal (PER), a
+    /// shared errand label, and a few issues.
+    pub async fn seed(app: &TestApp) {
+        let post = |uri: &'static str, body: Value| async move {
+            let (status, out) = app.post(uri, body).await;
+            assert_eq!(status, StatusCode::CREATED, "{out}");
+        };
+        post(
+            "/api/spaces",
+            json!({"id": "w", "name": "Work", "key": "WRK", "position": "a"}),
+        )
+        .await;
+        post(
+            "/api/spaces",
+            json!({"id": "p", "name": "Personal", "key": "PER", "position": "b"}),
+        )
+        .await;
+        post(
+            "/api/labels",
+            json!({"id": "bug", "space_id": "w", "name": "bug", "color": "#ff0000"}),
+        )
+        .await;
+        post(
+            "/api/labels",
+            json!({"id": "errand", "space_id": null, "name": "errand", "color": "#00ff00"}),
+        )
+        .await;
+        post(
+            "/api/projects",
+            json!({"id": "launch", "space_id": "w", "name": "Launch", "status": "active"}),
+        )
+        .await;
+        post("/api/issues", json!({"id": "a", "space_id": "w", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "project_id": "launch"})).await;
+        post("/api/issues", json!({"id": "b", "space_id": "w", "title": "Write launch post", "status": "done", "project_id": "launch"})).await;
+        post("/api/issues", json!({"id": "c", "space_id": "p", "title": "Buy groceries", "due": "2026-12-07", "labels": ["errand"]})).await;
     }
 
     #[tokio::test]
