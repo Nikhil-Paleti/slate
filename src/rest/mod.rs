@@ -4,6 +4,7 @@
 //! clients see them. Ids may be given by the caller (so a local-first CLI
 //! can make one offline); otherwise the server makes a UUIDv7.
 
+pub mod labels;
 pub mod spaces;
 
 use axum::Router;
@@ -17,7 +18,9 @@ use crate::model::{self, Entity};
 pub type Fields = Map<String, Value>;
 
 pub fn routes() -> Router<Engine> {
-    Router::new().merge(spaces::routes())
+    Router::new()
+        .merge(spaces::routes())
+        .merge(labels::routes())
 }
 
 /// Creates a row. `defaults` fill fields the body leaves out; `required`
