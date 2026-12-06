@@ -9,6 +9,7 @@ import type { Ui } from './ui.svelte';
 import {
   VIEW_NAMES,
   agentMarks,
+  boardColumns,
   groupIssues,
   isClosed,
   issueKey,
@@ -17,6 +18,7 @@ import {
   sortedSpaces,
   subProgress,
   visible,
+  type Column,
   type Group,
   type Progress,
   type SpaceChoice,
@@ -69,9 +71,13 @@ export class Screen {
 
   readonly groups = $derived.by<Group[]>(() => groupIssues(this.issues, this.ui.groupBy));
 
-  /** Issue ids top to bottom, for J and K. */
+  readonly columns = $derived.by<Column[]>(() => boardColumns(this.issues, this.ui.groupBy));
+
+  /** Issue ids in reading order, for J and K: down the list, or column by column. */
   readonly order = $derived.by<string[]>(() =>
-    this.groups.flatMap((g) => g.rows.map((r) => r.issue.id)),
+    this.ui.layout === 'board'
+      ? this.columns.flatMap((c) => c.issues.map((i) => i.id))
+      : this.groups.flatMap((g) => g.rows.map((r) => r.issue.id)),
   );
 
   readonly title = $derived.by(() => (this.project ? this.project.name : VIEW_NAMES[this.ui.view]));

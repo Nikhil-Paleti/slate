@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { blank, type Issue, type Space } from './types';
 import {
   ago,
+  boardColumns,
   dueLabel,
   groupIssues,
   issueKey,
@@ -100,5 +101,25 @@ describe('view', () => {
     expect(subProgress(parent, all)).toEqual({ done: 1, total: 2 });
     expect(subProgress(all[1]!, all)).toBeNull();
     expect(projectProgress({ ...blank('project', 'proj') }, all)).toEqual({ done: 1, total: 2 });
+  });
+
+  it('lays out board columns, open issues in their own order', () => {
+    const cols = boardColumns(
+      [
+        issue('a', { priority: 2, position: 'm' }),
+        issue('b', { priority: 2, position: 'c' }),
+        issue('c', { priority: 2, status: 'done' }),
+        issue('d', { priority: 1, status: 'in_progress' }),
+      ],
+      'priority',
+    );
+    expect(cols.map((c) => c.name)).toEqual(['Urgent', 'High', 'Medium', 'Low', 'No priority']);
+    expect(cols[1]!.issues.map((i) => i.id)).toEqual(['b', 'a']);
+    const byStatus = boardColumns([issue('d', { status: 'in_progress' })], 'status');
+    expect(byStatus.map((c) => [c.name, c.issues.length])).toEqual([
+      ['Backlog', 0],
+      ['Todo', 0],
+      ['In progress', 1],
+    ]);
   });
 });

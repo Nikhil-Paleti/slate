@@ -1,8 +1,10 @@
 // Edits the screens make to issues, each a few fields at once. They go
 // through the replica, so they show at once and sync in the background.
 
+import { placeAt } from './order';
 import type { Replica } from './replica.svelte';
 import type { Issue, IssueStatus, Priority } from './types';
+import type { Column } from './view';
 
 export function setStatus(r: Replica, i: Issue, status: IssueStatus): void {
   if (i.status !== status) r.edit('issue', i.id, { status });
@@ -73,4 +75,19 @@ export function remove(r: Replica, i: Issue): void {
 
 export function restore(r: Replica, i: Issue): void {
   r.edit('issue', i.id, { deleted: false });
+}
+
+/**
+ * Drops a card into a board column at `index` (counted among the column's
+ * other cards): sets the column's status or priority, and the order.
+ */
+export function moveCard(r: Replica, col: Column, i: Issue, index: number): void {
+  const fields: Partial<Issue> = {};
+  if (col.status !== undefined && i.status !== col.status) fields.status = col.status;
+  if (col.priority !== undefined && i.priority !== col.priority) fields.priority = col.priority;
+  for (const [id, position] of placeAt(col.issues, i.id, index)) {
+    if (id === i.id) fields.position = position;
+    else r.edit('issue', id, { position });
+  }
+  if (Object.keys(fields).length) r.edit('issue', i.id, fields);
 }

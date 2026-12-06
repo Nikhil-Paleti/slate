@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addSubIssue, moveToSpace, rename, toggleLabel } from './actions';
+import { addSubIssue, moveCard, moveToSpace, rename, toggleLabel } from './actions';
+import { boardColumns } from './view';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 
@@ -47,5 +48,17 @@ describe('actions', () => {
     expect(r.outbox.length).toBe(before);
     toggleLabel(r, r.issues.get('i')!, 'bug');
     expect(r.issues.get('i')!.labels).toEqual(['any']);
+  });
+
+  it('drops a card into another column and place', () => {
+    const r = replica();
+    r.edit('issue', 'a', { space_id: 'w', title: 'a', priority: 2 });
+    r.edit('issue', 'b', { space_id: 'w', title: 'b', priority: 2 });
+    const all = () => [...r.issues.values()];
+    let high = boardColumns(all(), 'priority')[1]!;
+    moveCard(r, high, r.issues.get('i')!, 1);
+    high = boardColumns(all(), 'priority')[1]!;
+    expect(high.issues.map((i) => i.id)).toEqual(['a', 'i', 'b']);
+    expect(r.issues.get('i')!.priority).toBe(2);
   });
 });
