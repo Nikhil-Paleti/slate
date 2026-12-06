@@ -136,6 +136,41 @@ Quote it in single quotes, since `!` and `#` mean something to the shell.
 Tab completion: `slate completions zsh > ~/.zfunc/_slate` (or `bash`,
 `fish`, `powershell`); `slate completions --help` says where each goes.
 
+## Agents (MCP)
+
+slate is an MCP server at `https://slate.nikhilpaleti.com/mcp`, so Claude
+and other agents can read and change issues. Tools:
+
+| Tool | |
+| --- | --- |
+| `list_spaces` | spaces with their projects and labels; agents call it first |
+| `list_issues` | open issues by default; filter by space, status, title words, project, label, priority, due, parent |
+| `get_issue` | one issue by short id, with description and sub-issues |
+| `create_issue`, `update_issue` | by names and short ids (`WRK`, `bug`, `Launch`, `WRK-12`) |
+| `create_project`, `update_project`, `create_label` | |
+
+Everything an agent changes is recorded with its name, so the web app marks
+it and you can undo it. `read` tokens can use the read tools only.
+
+**Connect Claude:** in Claude, Settings > Connectors > Add custom connector,
+URL `https://slate.nikhilpaleti.com/mcp`. Claude sends you to tessera: sign
+in with your passkey and click Allow (only right after you clicked Connect
+yourself). Remove it from tessera's admin site to cut it off.
+
+**Other agents** (n8n, scripts) send a tessera token for
+slate.nikhilpaleti.com as `Authorization: Bearer tsr_…` to the same URL.
+
+**Limit an agent to some spaces** with `SLATE_AGENT_SPACES` in slate's
+environment, by token or app name: `n8n=PER;Claude=WRK,PER`. A listed agent
+sees only those spaces over MCP and is refused on `/api`. Agents not listed
+keep every space.
+
+**Server setup**, once: add `https://slate.nikhilpaleti.com` to tessera's
+`TESSERA_MCP_RESOURCES` and restart tessera, and use the slate site in
+[`deploy/Caddyfile`](deploy/Caddyfile), which sends `/mcp` to tessera's
+`/verify/mcp` (bearer tokens only, with the OAuth discovery answer) and
+tessera's OAuth metadata path to tessera.
+
 ## Build for the server
 
 CI builds a static `x86_64-unknown-linux-musl` binary (artifact
@@ -263,6 +298,7 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET/POST /api/issues`, `GET/PATCH/DELETE /api/issues/{id or WRK-12}` | see below |
 | `POST /api/sync/push`, `GET /api/sync/pull?since=` | sync |
 | `GET /api/sync/stream` | server-sent events: when to pull |
+| `POST /mcp` | MCP (Streamable HTTP); see Agents |
 
 Issue list filters: `space`, `status` (comma separated), `project`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`, `q`

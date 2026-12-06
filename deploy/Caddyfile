@@ -15,11 +15,37 @@
 }
 
 slate.nikhilpaleti.com {
-	import tessera
 	# Compress the web app and API answers.
 	encode zstd gzip
-	reverse_proxy 127.0.0.1:8001 {
-		# The session cookie opens every app; slate never needs it.
-		header_up Cookie "tessera_session=[^;]*;?\s*" ""
+
+	# MCP clients find tessera, their OAuth server, here.
+	handle /.well-known/oauth-protected-resource* {
+		reverse_proxy 127.0.0.1:7000
+	}
+
+	# The MCP server: bearer tokens only (tessera OAuth or agent tokens), no
+	# cookies. Needs https://slate.nikhilpaleti.com in TESSERA_MCP_RESOURCES.
+	handle /mcp {
+		route {
+			request_header -X-Tessera-*
+			request_header -X_Tessera_*
+			forward_auth 127.0.0.1:7000 {
+				uri /verify/mcp
+				copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
+			}
+		}
+		reverse_proxy 127.0.0.1:8001 {
+			# slate never needs the token or the session cookie itself.
+			header_up -Authorization
+			header_up Cookie "tessera_session=[^;]*;?\s*" ""
+		}
+	}
+
+	handle {
+		import tessera
+		reverse_proxy 127.0.0.1:8001 {
+			# The session cookie opens every app; slate never needs it.
+			header_up Cookie "tessera_session=[^;]*;?\s*" ""
+		}
 	}
 }
