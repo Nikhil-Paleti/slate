@@ -1,32 +1,56 @@
-# systemd unit for slate. Install with:
+# systemd unit for slate on the VPS. Install with:
 #   sudo install -m 755 slate /usr/local/bin/slate
-#   sudo useradd --system --home /var/lib/slate --create-home slate
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin slate
 #   sudo install -m 644 slate.service /etc/systemd/system/slate.service
-#   sudo systemctl edit slate      # set SLATE_ADDR and SLATE_TOKEN (see below)
-#   sudo systemctl enable --now slate
+#   sudo systemctl daemon-reload && sudo systemctl enable --now slate
+#
+# slate listens on loopback only; Caddy (deploy/Caddyfile) is the way in,
+# and tessera decides who gets through.
 
 [Unit]
 Description=slate task tracker
-After=network-online.target tailscaled.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=slate
 Group=slate
 ExecStart=/usr/local/bin/slate
+# The port tessera's Caddy example uses for slate.
+Environment=SLATE_ADDR=127.0.0.1:8001
 Environment=SLATE_DB=/var/lib/slate/slate.db
-# Put these in an override (systemctl edit slate), not here:
-#   Environment=SLATE_ADDR=<tailscale ip>:7878
-#   Environment=SLATE_TOKEN=<long random string>
 Restart=on-failure
 RestartSec=2
 
-# Lock it down: slate only needs its data directory.
+# /var/lib/slate, owned by slate, mode 700.
+StateDirectory=slate
+StateDirectoryMode=0700
+UMask=0077
+
+# slate needs its data directory and loopback, nothing else.
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/lib/slate
+PrivateDevices=true
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
 
 [Install]
 WantedBy=multi-user.target
