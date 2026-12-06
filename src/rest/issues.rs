@@ -408,14 +408,14 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{new}");
-        assert_eq!(new["identifier"], "PER-6");
+        assert_eq!(new["identifier"], "PER-3");
         assert_eq!(new["status"], "todo");
         assert_eq!(new["labels"], json!([]));
 
         let (status, edited) = app
             .request(
                 axum::http::Method::PATCH,
-                "/api/issues/per-6",
+                "/api/issues/per-3",
                 Some(json!({"status": "done", "priority": 2})),
             )
             .await;
@@ -424,10 +424,10 @@ mod tests {
         assert!(edited["completed_at"].is_i64());
 
         let (status, _) = app
-            .request(axum::http::Method::DELETE, "/api/issues/PER-6", None)
+            .request(axum::http::Method::DELETE, "/api/issues/PER-3", None)
             .await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        let (status, _) = app.get("/api/issues/PER-6").await;
+        let (status, _) = app.get("/api/issues/PER-3").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
@@ -484,12 +484,10 @@ mod tests {
         let (status, by_key) = app.get("/api/issues/wrk-1").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(by_key["id"], "a");
-        let (status, _) = app.get("/api/issues/PER-1").await;
-        assert_eq!(
-            status,
-            StatusCode::NOT_FOUND,
-            "number 1 is in Work, not Personal"
-        );
+        let (_, per) = app.get("/api/issues/PER-1").await;
+        assert_eq!(per["id"], "c", "each space counts from 1");
+        let (status, _) = app.get("/api/issues/PER-9").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _) = app.get("/api/issues/gone").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
