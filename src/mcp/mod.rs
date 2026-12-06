@@ -14,6 +14,9 @@ mod read;
 pub mod tools;
 mod write;
 
+use std::collections::HashMap;
+
+use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
@@ -42,6 +45,45 @@ async fn no_stream() -> Response {
         .into_response()
 }
 
+/// Which spaces each agent may use: `SLATE_AGENT_SPACES`, like
+/// `Claude=WRK,PER;n8n=PER`. Names are tessera's token or OAuth app names.
+/// An agent not listed may use every space; people signed in themselves
+/// always may.
+#[derive(Clone, Debug, Default)]
+pub struct AgentSpaces(HashMap<String, Vec<String>>);
+
+impl std::str::FromStr for AgentSpaces {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        let mut map = HashMap::new();
+        for entry in s.split(';').map(str::trim).filter(|e| !e.is_empty()) {
+            let (agent, keys) = entry
+                .split_once('=')
+                .ok_or_else(|| format!("{entry:?} should be agent=KEY,KEY"))?;
+            let keys: Vec<String> = keys
+                .split(',')
+                .map(|k| k.trim().to_ascii_uppercase())
+                .filter(|k| !k.is_empty())
+                .collect();
+            if agent.trim().is_empty() || keys.is_empty() {
+                return Err(format!("{entry:?} should be agent=KEY,KEY"));
+            }
+            map.insert(agent.trim().to_owned(), keys);
+        }
+        Ok(AgentSpaces(map))
+    }
+}
+
+impl AgentSpaces {
+    /// The space keys this caller is limited to, if any.
+    pub fn for_caller(&self, caller: &Caller) -> Option<Vec<String>> {
+        matches!(caller.via.as_str(), "token" | "oauth")
+            .then(|| self.0.get(&caller.token).cloned())
+            .flatten()
+    }
+}
+
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -58,6 +100,7 @@ it. Don't delete or cancel work unless he asked you to.";
 async fn handle(
     State(engine): State<Engine>,
     caller: Caller,
+    scopes: Option<Extension<AgentSpaces>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -96,7 +139,10 @@ async fn handle(
         "initialize" => Ok(initialize(&params)),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools::list() })),
-        "tools/call" => tools::call(&engine, &caller, &params).await,
+        "tools/call" => {
+            let spaces = scopes.and_then(|Extension(s)| s.for_caller(&caller));
+            tools::call(&engine, &caller, spaces, &params).await
+        }
         other => Err((METHOD_NOT_FOUND, format!("slate has no method {other:?}"))),
     };
     Json(match answer {
@@ -162,6 +208,35 @@ pub(crate) mod test {
         body["result"].clone()
     }
 
+    /// Nikhil, signed in himself (ignored in dev mode).
+    pub const ME: [(&str, &str); 4] = [
+        ("x-tessera-user", "Nikhil"),
+        ("x-tessera-via", "session"),
+        ("x-tessera-token", "-"),
+        ("x-tessera-scope", "read-write"),
+    ];
+
+    /// Calls a tool as an agent token and returns the tool's result.
+    pub async fn tool_as(app: &TestApp, agent: &str, name: &str, args: Value) -> Value {
+        let headers = [
+            ("x-tessera-user", "Nikhil"),
+            ("x-tessera-via", "token"),
+            ("x-tessera-token", agent),
+            ("x-tessera-scope", "read-write"),
+        ];
+        let (status, body) = app
+            .request_with(
+                Method::POST,
+                "/mcp",
+                Some(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": {"name": name, "arguments": args}})),
+                &headers,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["result"].clone()
+    }
+
     /// Calls a tool and returns its JSON answer, or panics if it failed.
     pub async fn tool(app: &TestApp, name: &str, args: Value) -> Value {
         let r = call(app, "tools/call", json!({"name": name, "arguments": args})).await;
@@ -181,7 +256,9 @@ pub(crate) mod test {
     /// shared errand label, and a few issues.
     pub async fn seed(app: &TestApp) {
         let post = |uri: &'static str, body: Value| async move {
-            let (status, out) = app.post(uri, body).await;
+            let (status, out) = app
+                .request_with(Method::POST, uri, Some(body), &crate::mcp::test::ME)
+                .await;
             assert_eq!(status, StatusCode::CREATED, "{out}");
         };
         post(
@@ -285,6 +362,81 @@ pub(crate) mod test {
             )
             .await;
         assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn agent_spaces_parse() {
+        let s: super::AgentSpaces = "Claude = wrk, PER ; n8n=PER;".parse().unwrap();
+        assert_eq!(s.0["Claude"], ["WRK", "PER"]);
+        assert_eq!(s.0["n8n"], ["PER"]);
+        assert!("".parse::<super::AgentSpaces>().unwrap().0.is_empty());
+        assert!("Claude".parse::<super::AgentSpaces>().is_err());
+        assert!("Claude=".parse::<super::AgentSpaces>().is_err());
+    }
+
+    #[tokio::test]
+    async fn limited_agents_see_and_change_only_their_spaces() {
+        let mut app = TestApp::with_tessera().await;
+        app.router = app.router.layer(axum::Extension(
+            "n8n=PER".parse::<super::AgentSpaces>().unwrap(),
+        ));
+        seed(&app).await;
+        let text = |r: &Value| -> Value {
+            serde_json::from_str(r["content"][0]["text"].as_str().unwrap())
+                .unwrap_or_else(|_| r["content"][0]["text"].clone())
+        };
+
+        let r = tool_as(&app, "n8n", "list_spaces", json!({})).await;
+        let spaces = text(&r)["spaces"].clone();
+        assert_eq!(spaces.as_array().unwrap().len(), 1);
+        assert_eq!(spaces[0]["key"], "PER");
+        let r = tool_as(&app, "n8n", "list_issues", json!({"status": "all"})).await;
+        assert_eq!(text(&r)["issues"].as_array().unwrap().len(), 1);
+        assert_eq!(text(&r)["issues"][0]["id"], "PER-1");
+
+        for (name, args) in [
+            ("list_issues", json!({"space": "WRK"})),
+            ("get_issue", json!({"id": "WRK-1"})),
+            ("update_issue", json!({"id": "WRK-1", "title": "x"})),
+            ("update_issue", json!({"id": "PER-1", "space": "WRK"})),
+            ("create_issue", json!({"space": "WRK", "title": "x"})),
+            (
+                "create_issue",
+                json!({"space": "PER", "title": "x", "parent": "WRK-1"}),
+            ),
+            (
+                "update_project",
+                json!({"project": "Launch", "status": "done"}),
+            ),
+            ("create_label", json!({"name": "shared"})),
+        ] {
+            let r = tool_as(&app, "n8n", name, args.clone()).await;
+            assert_eq!(r["isError"], true, "{name} {args}: {r}");
+        }
+        let r = tool_as(
+            &app,
+            "n8n",
+            "update_issue",
+            json!({"id": "PER-1", "status": "done"}),
+        )
+        .await;
+        assert_eq!(r["isError"], false, "{r}");
+
+        // Nor can it go round the limit through the REST API.
+        let n8n = [
+            ("x-tessera-user", "Nikhil"),
+            ("x-tessera-via", "token"),
+            ("x-tessera-token", "n8n"),
+            ("x-tessera-scope", "read-write"),
+        ];
+        let (status, _) = app
+            .request_with(Method::GET, "/api/issues", None, &n8n)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        // An agent that isn't listed sees everything.
+        let r = tool_as(&app, "Claude", "list_spaces", json!({})).await;
+        assert_eq!(text(&r)["spaces"].as_array().unwrap().len(), 2);
     }
 
     #[tokio::test]

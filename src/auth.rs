@@ -84,6 +84,18 @@ pub async fn identify(State(auth): State<Auth>, mut req: Request, next: Next) ->
     if !reads_only && !caller.can_write() {
         return ApiError::Forbidden("this token is read-only".into()).into_response();
     }
+    // An agent limited to some spaces gets MCP only, where the limit is kept.
+    let limited = req
+        .extensions()
+        .get::<crate::mcp::AgentSpaces>()
+        .and_then(|s| s.for_caller(&caller))
+        .is_some();
+    if limited && req.uri().path() != "/mcp" {
+        return ApiError::Forbidden(
+            "this agent is limited to some spaces, so it may only use /mcp".into(),
+        )
+        .into_response();
+    }
     req.extensions_mut().insert(caller);
     next.run(req).await
 }

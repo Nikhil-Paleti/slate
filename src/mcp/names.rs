@@ -36,11 +36,15 @@ pub struct Names {
     space_key: HashMap<String, String>,
     label_name: HashMap<String, String>,
     project_name: HashMap<String, String>,
+    /// Limited to some spaces (an agent with a space scope).
+    pub limited: bool,
 }
 
 impl Names {
-    pub fn load(c: &Connection) -> rusqlite::Result<Self> {
-        let spaces: Vec<Space> = c
+    /// Loads what the caller may see: every space, or only the space keys
+    /// in `only`, with their projects and labels plus the shared labels.
+    pub fn load(c: &Connection, only: Option<&[String]>) -> rusqlite::Result<Self> {
+        let mut spaces: Vec<Space> = c
             .prepare_cached(
                 "SELECT id, key, name FROM spaces WHERE deleted = 0 ORDER BY position, created_at",
             )?
@@ -52,7 +56,14 @@ impl Names {
                 })
             })?
             .collect::<Result<_, _>>()?;
-        let labels: Vec<Label> = c
+        if let Some(only) = only {
+            spaces.retain(|s| only.iter().any(|k| k.eq_ignore_ascii_case(&s.key)));
+        }
+        let visible = |id: &Option<String>| match id {
+            None => true,
+            Some(id) => spaces.iter().any(|s| &s.id == id),
+        };
+        let mut labels: Vec<Label> = c
             .prepare_cached(
                 "SELECT id, name, space_id FROM labels WHERE deleted = 0 ORDER BY name",
             )?
@@ -64,7 +75,8 @@ impl Names {
                 })
             })?
             .collect::<Result<_, _>>()?;
-        let projects: Vec<Project> = c
+        labels.retain(|l| visible(&l.space_id));
+        let mut projects: Vec<Project> = c
             .prepare_cached(
                 "SELECT id, name, space_id FROM projects WHERE deleted = 0
                  ORDER BY position, created_at",
@@ -77,7 +89,9 @@ impl Names {
                 })
             })?
             .collect::<Result<_, _>>()?;
+        projects.retain(|p| p.space_id.is_some() && visible(&p.space_id));
         Ok(Names {
+            limited: only.is_some(),
             space_key: spaces
                 .iter()
                 .map(|s| (s.id.clone(), s.key.clone()))
@@ -94,6 +108,21 @@ impl Names {
             labels,
             projects,
         })
+    }
+
+    /// An issue by short id or id, if it is in a space the caller may see.
+    pub fn find_issue(&self, c: &Connection, given: &str) -> rusqlite::Result<Option<Value>> {
+        Ok(crate::rest::issues::read(c, given.trim())?.filter(|i| {
+            i["space_id"]
+                .as_str()
+                .is_some_and(|s| self.space_key.contains_key(s))
+        }))
+    }
+
+    /// Space ids the caller may see, when limited.
+    pub fn space_ids(&self) -> Option<Vec<String>> {
+        self.limited
+            .then(|| self.spaces.iter().map(|s| s.id.clone()).collect())
     }
 
     pub fn space_key(&self, id: &str) -> Option<&str> {

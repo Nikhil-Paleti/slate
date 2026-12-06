@@ -22,6 +22,11 @@ struct Args {
     /// Never set this on the server.
     #[arg(long, env = "SLATE_DEV", value_name = "USER")]
     dev: Option<String>,
+
+    /// Limit agents to some spaces over MCP, by tessera token or app name:
+    /// `Claude=WRK,PER;n8n=PER`. Agents not listed may use every space.
+    #[arg(long, env = "SLATE_AGENT_SPACES", default_value = "")]
+    agent_spaces: slate::mcp::AgentSpaces,
 }
 
 #[tokio::main]
@@ -51,7 +56,7 @@ async fn main() -> anyhow::Result<()> {
     let db = slate::db::Db::open(&args.db)?;
     tracing::info!(path = %args.db.display(), "database ready");
     let engine = slate::engine::Engine::open(db).await?;
-    let app = slate::app(engine.clone(), auth);
+    let app = slate::app(engine.clone(), auth).layer(axum::Extension(args.agent_spaces));
 
     let listener = tokio::net::TcpListener::bind(args.addr)
         .await

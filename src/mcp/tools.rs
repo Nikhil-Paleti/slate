@@ -102,6 +102,8 @@ pub const TOOLS: &[Tool] = &[
 pub struct Ctx<'a> {
     pub engine: &'a Engine,
     pub caller: &'a Caller,
+    /// Space keys this agent is limited to, if any.
+    pub spaces: Option<Vec<String>>,
 }
 
 /// Why a tool call failed, in words for the model.
@@ -156,6 +158,7 @@ pub fn list() -> Vec<Value> {
 pub async fn call(
     engine: &Engine,
     caller: &Caller,
+    spaces: Option<Vec<String>>,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
     let name = params["name"].as_str().unwrap_or_default();
@@ -167,7 +170,11 @@ pub async fn call(
         Value::Object(_) => params["arguments"].clone(),
         _ => return Err((INVALID_PARAMS, "arguments must be an object".into())),
     };
-    let ctx = Ctx { engine, caller };
+    let ctx = Ctx {
+        engine,
+        caller,
+        spaces,
+    };
     let outcome = if tool.writes && !caller.can_write() {
         Err(ToolError(
             "this token is read-only; ask Nikhil for a read-write one".into(),
