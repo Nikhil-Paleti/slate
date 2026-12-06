@@ -6,6 +6,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
+import { pick } from '../lib/test/pick';
 import { Ui } from '../lib/ui.svelte';
 import IssuePanel from './IssuePanel.svelte';
 
@@ -57,9 +58,7 @@ describe('issue panel', () => {
 
   it('edits status and adds a sub-issue', async () => {
     const { target, session, comp } = await setup();
-    const status = target.querySelector<HTMLSelectElement>('#p-status')!;
-    status.value = 'in_progress';
-    status.dispatchEvent(new Event('change', { bubbles: true }));
+    pick(target.querySelector<HTMLElement>('#p-status')!, 'In progress');
     expect(session.replica.issues.get('i1')!.status).toBe('in_progress');
 
     const input = target.querySelector<HTMLInputElement>('input[aria-label="New sub-issue"]')!;

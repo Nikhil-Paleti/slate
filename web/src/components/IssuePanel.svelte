@@ -2,11 +2,11 @@
   // The panel on the right that opens an issue, with the list still behind
   // it. A solid mica Panel, so nothing behind it shows through. Every
   // property edits in place and syncs as it changes.
-  import { Panel } from 'mica';
+  import { Panel, Select } from 'mica';
   import * as act from '../lib/actions';
   import { renderMarkdown } from '../lib/markdown';
   import type { Screen } from '../lib/screen.svelte';
-  import { ISSUE_STATUSES, type Issue, type Priority } from '../lib/types';
+  import { ISSUE_STATUSES, type Issue } from '../lib/types';
   import {
     PRIORITY_NAMES,
     PRIORITY_ORDER,
@@ -35,6 +35,14 @@
   const marks = $derived(screen.marks.get(issue.id) ?? []);
   const labels = $derived(screen.labelsFor(issue));
   const html = $derived(renderMarkdown(issue.description));
+
+  const statusOptions = ISSUE_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));
+  const priorityOptions = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
+  const spaceOptions = $derived(screen.spaces.map((s) => ({ value: s.id, label: s.name })));
+  const projectOptions = $derived([
+    { value: null as string | null, label: 'None' },
+    ...screen.projectsFor(issue).map((p) => ({ value: p.id as string | null, label: p.name })),
+  ]);
 
   let editingDescription = $state(false);
   let draft = $state('');
@@ -86,7 +94,7 @@
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       const t = e.target as HTMLElement;
-      if (t.matches('input, textarea, select')) t.blur();
+      if (t.matches('input, textarea')) t.blur();
       else close();
       e.stopPropagation();
       e.preventDefault();
@@ -143,26 +151,34 @@
 
       <div class="props">
         <label for="p-status">Status</label>
-        <div class="field">
-          <StatusIcon status={issue.status} />
-          <select id="p-status" value={issue.status} onchange={(e) => act.setStatus(replica, issue, e.currentTarget.value as Issue['status'])}>
-            {#each ISSUE_STATUSES as s (s)}<option value={s}>{STATUS_NAMES[s]}</option>{/each}
-          </select>
-        </div>
+      <div class="field">
+        <Select
+          id="p-status"
+          size="sm"
+          label="Status"
+          options={statusOptions}
+          value={issue.status}
+          onchange={(v) => act.setStatus(replica, issue, v)}
+        >
+          {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
+        </Select>
+      </div>
 
-        <label for="p-priority">Priority</label>
-        <div class="field">
-          <PriorityIcon priority={issue.priority} />
-          <select
-            id="p-priority"
-            value={String(issue.priority)}
-            onchange={(e) => act.setPriority(replica, issue, Number(e.currentTarget.value) as Priority)}
-          >
-            {#each PRIORITY_ORDER as p (p)}<option value={String(p)}>{PRIORITY_NAMES[p]}</option>{/each}
-          </select>
-        </div>
+      <label for="p-priority">Priority</label>
+      <div class="field">
+        <Select
+          id="p-priority"
+          size="sm"
+          label="Priority"
+          options={priorityOptions}
+          value={issue.priority}
+          onchange={(v) => act.setPriority(replica, issue, v)}
+        >
+          {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
+        </Select>
+      </div>
 
-        <span class="label">Labels</span>
+      <span class="label">Labels</span>
         <div class="field wrap">
           {#each screen.labelsOf(issue) as label (label.id)}<LabelChip {label} />{/each}
           {#if labels.length}
@@ -203,26 +219,32 @@
         </div>
 
         <label for="p-space">Space</label>
-        <div class="field">
-          <select id="p-space" value={issue.space_id ?? ''} onchange={(e) => act.moveToSpace(replica, issue, e.currentTarget.value)}>
-            {#each screen.spaces as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
-          </select>
-        </div>
-
-        <label for="p-project">Project</label>
-        <div class="field">
-          <select
-            id="p-project"
-            value={issue.project_id ?? ''}
-            onchange={(e) => act.setProject(replica, issue, e.currentTarget.value || null)}
-          >
-            <option value="">None</option>
-            {#each screen.projectsFor(issue) as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-          </select>
-        </div>
+      <div class="field">
+        <Select
+          id="p-space"
+          size="sm"
+          label="Space"
+          options={spaceOptions}
+          value={issue.space_id ?? undefined}
+          onchange={(v) => act.moveToSpace(replica, issue, v)}
+        />
       </div>
 
-      <div class="description">
+      <label for="p-project">Project</label>
+      <div class="field">
+        <Select
+          id="p-project"
+          size="sm"
+          label="Project"
+          searchable={projectOptions.length > 8}
+          options={projectOptions}
+          value={issue.project_id}
+          onchange={(v) => act.setProject(replica, issue, v)}
+        />
+      </div>
+    </div>
+
+    <div class="description">
         {#if editingDescription}
           <!-- svelte-ignore a11y_autofocus -->
           <textarea
@@ -429,7 +451,10 @@
     flex-wrap: wrap;
   }
 
-  select,
+  .field > :global(.trigger) {
+    flex: 1;
+  }
+
   input[type='date'] {
     min-width: 0;
     flex: 1;

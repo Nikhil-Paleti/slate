@@ -1,10 +1,11 @@
 <script lang="ts">
   // Every project in the space as a card with how far along it is. A card
   // opens the project's issues; New project adds one at the end.
+  import { Select } from 'mica';
   import { createProject, setProjectStatus } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
   import { formatLength } from '../lib/time';
-  import { PROJECT_STATUSES, type ProjectStatus } from '../lib/types';
+  import { PROJECT_STATUSES } from '../lib/types';
   import { PROJECT_STATUS_NAMES, firstLine, percent, projectColor } from '../lib/view';
   import ProgressRing from './icons/ProgressRing.svelte';
 
@@ -25,6 +26,8 @@
       adding = false;
     }
   }
+
+  const statusOptions = PROJECT_STATUSES.map((s) => ({ value: s, label: PROJECT_STATUS_NAMES[s] }));
 
   const spaceOf = (id: string | null) => screen.spaces.find((s) => s.id === id)?.name ?? '';
 </script>
@@ -75,13 +78,15 @@
             {/if}
           </span>
         </button>
-        <select
-          aria-label="Status of {project.name}"
-          value={project.status}
-          onchange={(e) => setProjectStatus(replica, project, e.currentTarget.value as ProjectStatus)}
-        >
-          {#each PROJECT_STATUSES as s (s)}<option value={s}>{PROJECT_STATUS_NAMES[s]}</option>{/each}
-        </select>
+        <div class="status">
+          <Select
+            size="sm"
+            label="Status of {project.name}"
+            options={statusOptions}
+            value={project.status}
+            onchange={(v) => setProjectStatus(replica, project, v)}
+          />
+        </div>
       </article>
     {:else}
       <p class="empty">
@@ -229,21 +234,14 @@
     color: var(--mica-text);
   }
 
-  select {
-    position: absolute;
-    top: 11px;
-    right: 10px;
-    max-width: 80px;
-    padding: 2px 4px;
-    border-radius: var(--mica-radius-sm);
-    border: 0;
-    background: var(--mica-gray-3);
-    color: var(--mica-text-2);
-    font: var(--mica-font-size-xs) var(--mica-font-sans);
-  }
-
   .empty {
     color: var(--mica-text-2);
     font-size: var(--mica-font-size-sm);
+  }
+
+  .status {
+    position: absolute;
+    top: var(--mica-space-2);
+    right: var(--mica-space-2);
   }
 </style>

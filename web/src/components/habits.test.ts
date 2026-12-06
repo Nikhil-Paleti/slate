@@ -7,6 +7,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
+import { pick } from '../lib/test/pick';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
 import HabitsPage from './HabitsPage.svelte';
@@ -79,9 +80,7 @@ describe('habits page', () => {
     const input = target.querySelector<HTMLInputElement>('input[aria-label="Habit name"]')!;
     input.value = 'Run';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    const often = target.querySelector<HTMLSelectElement>('select[aria-label="How often"]')!;
-    often.value = 'days';
-    often.dispatchEvent(new Event('change', { bubbles: true }));
+    pick(target.querySelector<HTMLElement>('button[aria-label^="How often"]')!, 'On set days');
     flushSync();
     // Mon to Fri start picked; drop Tuesday and Thursday.
     const dayButton = (d: string) =>
@@ -126,9 +125,7 @@ describe('habit panel', () => {
 
   it('edits the schedule and target, archives and deletes', async () => {
     const { session, ui, panelTarget, panel, comp } = await open();
-    const often = panelTarget.querySelector<HTMLSelectElement>('#h-often')!;
-    often.value = '3';
-    often.dispatchEvent(new Event('change', { bubbles: true }));
+    pick(panelTarget.querySelector<HTMLElement>('#h-often')!, '3× a week');
     expect(session.replica.habits.get('read')!.schedule).toEqual({ per_week: 3 });
     const target = panelTarget.querySelector<HTMLInputElement>('#h-target')!;
     target.value = '2';

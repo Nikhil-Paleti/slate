@@ -1,9 +1,9 @@
 <script lang="ts">
   // A habit's panel: its name, schedule and notes, the streaks, and a year
   // of days as a heat-map to fill in or skip any day that has passed.
-  import { Panel } from 'mica';
+  import { Panel, Select } from 'mica';
   import { editHabit } from '../lib/actions';
-  import { checkIn, checkinId, grid, habitStats, monthLabels, scheduleText, tap, weekday } from '../lib/habits';
+  import { OFTEN_OPTIONS, checkIn, checkinId, grid, habitStats, monthLabels, scheduleText, tap, weekday } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit, Schedule } from '../lib/types';
   import { projectColor } from '../lib/view';
@@ -72,7 +72,7 @@
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== 'Escape') return;
     const t = e.target as HTMLElement;
-    if (t.matches('input, textarea, select')) t.blur();
+    if (t.matches('input, textarea')) t.blur();
     else close();
     e.stopPropagation();
     e.preventDefault();
@@ -159,11 +159,7 @@
 
       <div class="props">
         <label for="h-often">How often</label>
-        <select id="h-often" value={often} onchange={(e) => setOften(e.currentTarget.value)}>
-          <option value="day">Every day</option>
-          <option value="days">On set days</option>
-          {#each [1, 2, 3, 4, 5, 6] as n (n)}<option value={String(n)}>{n}× a week</option>{/each}
-        </select>
+        <Select id="h-often" size="sm" label="How often" options={OFTEN_OPTIONS} value={often} onchange={setOften} />
         <label for="h-target">Times a day</label>
         <input
           id="h-target"
@@ -381,15 +377,6 @@
   }
 
   .props input,
-  .props select {
-    padding: 5px 8px;
-    border-radius: var(--mica-radius-sm);
-    border: 1px solid var(--mica-line);
-    background: var(--mica-raised);
-    color: var(--mica-text);
-    font: 13px var(--mica-font-sans);
-    justify-self: start;
-  }
 
   .days {
     display: flex;
@@ -440,5 +427,9 @@
 
   .danger {
     color: var(--mica-danger-text);
+  }
+
+  .props > :global(.trigger) {
+    justify-self: start;
   }
 </style>

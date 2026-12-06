@@ -6,6 +6,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
+import { pick } from '../lib/test/pick';
 import { Ui } from '../lib/ui.svelte';
 import ProjectsPage from './ProjectsPage.svelte';
 
@@ -66,9 +67,7 @@ describe('projects page', () => {
     flushSync();
     expect([...target.querySelectorAll('.card .name')].map((n) => n.textContent)).toEqual(['Q1 planning', 'Hiring']);
 
-    const select = target.querySelector<HTMLSelectElement>('select')!;
-    select.value = 'paused';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    pick(target.querySelector<HTMLElement>('button[aria-label^="Status of"]')!, 'Paused');
     expect(session.replica.projects.get('q1')!.status).toBe('paused');
     unmount(comp);
   });

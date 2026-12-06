@@ -1,8 +1,9 @@
 <script lang="ts">
   // Habits in the space: a ring to tick today, the streak, and the last
   // seven days to fill in a day that was missed. New habit adds one.
+  import { Select } from 'mica';
   import { createHabit } from '../lib/actions';
-  import { addDays, checkIn, checkinId, scheduleText, scheduledOn, tap, weekday } from '../lib/habits';
+  import { OFTEN_OPTIONS, addDays, checkIn, checkinId, scheduleText, scheduledOn, tap, weekday } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit, Schedule } from '../lib/types';
   import { projectColor } from '../lib/view';
@@ -101,11 +102,7 @@
           }
         }}
       />
-      <select value={often} aria-label="How often" onchange={(e) => (often = e.currentTarget.value)}>
-        <option value="day">Every day</option>
-        <option value="days">On set days</option>
-        {#each [1, 2, 3, 4, 5, 6] as n (n)}<option value={String(n)}>{n}× a week</option>{/each}
-      </select>
+      <Select size="sm" label="How often" options={OFTEN_OPTIONS} bind:value={often} />
       <label class="target">
         <input type="number" min="1" max="99" bind:value={target} aria-label="Times a day" />× a day
       </label>
@@ -236,14 +233,6 @@
   }
 
   .add input,
-  .add select {
-    padding: 6px 10px;
-    border-radius: var(--mica-radius-md);
-    border: 1px solid var(--mica-line);
-    background: var(--mica-raised);
-    color: var(--mica-text);
-    font: var(--mica-font-size-md) var(--mica-font-sans);
-  }
 
   .name-in {
     flex: 1;
