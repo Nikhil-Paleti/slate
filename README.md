@@ -104,6 +104,37 @@ mode 700).
 To update, install the new binary and `sudo systemctl restart slate`.
 Migrations run on start.
 
+## Backups
+
+[Litestream](https://litestream.io) streams the database to an
+S3-compatible bucket as it changes. The config is set up for Cloudflare R2,
+but any S3-compatible store works by changing the endpoint.
+
+1. Install Litestream (a single binary at `/usr/local/bin/litestream`).
+2. Make the bucket and a key that can only reach it, then:
+
+   ```sh
+   sudo install -d -m 755 /etc/slate
+   sudo install -m 644 deploy/litestream.yml /etc/slate/litestream.yml
+   sudo install -m 600 deploy/litestream.env.example /etc/slate/litestream.env
+   sudoedit /etc/slate/litestream.env   # bucket, endpoint, key
+   sudo install -m 644 deploy/litestream.service /etc/systemd/system/slate-backup.service
+   sudo systemctl daemon-reload && sudo systemctl enable --now slate-backup
+   ```
+
+3. Check: `journalctl -u slate-backup` shows it writing, and the bucket has
+   a `slate/` folder.
+
+To restore onto a fresh server, do steps 1 and 2 first (without enabling
+`slate-backup`), then before starting slate:
+
+```sh
+sudo install -d -o slate -g slate -m 700 /var/lib/slate
+sudo systemd-run --wait --pipe -p User=slate -p EnvironmentFile=/etc/slate/litestream.env \
+  /usr/local/bin/litestream restore -config /etc/slate/litestream.yml /var/lib/slate/slate.db
+sudo systemctl enable --now slate slate-backup
+```
+
 ## Data
 
 - **Spaces**: Work, Personal. Leave the space out of a query for the All view.
