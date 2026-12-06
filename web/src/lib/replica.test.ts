@@ -118,3 +118,21 @@ describe('Replica', () => {
     expect(a < b).toBe(true);
   });
 });
+
+describe('Replica load', () => {
+  it('shows an edit whose row was not saved before the tab closed', async () => {
+    const store = new MemoryStore();
+    const first = new Replica(store, 'web-test0001');
+    first.applyRemote(remote('title', 'Buy milk', 1000), true);
+    await first.flush();
+    first.edit('issue', 'i1', { title: 'Buy oat milk' });
+    // The outbox is saved; the row's 50ms write never happens.
+    await Promise.resolve();
+    expect(store.rows.get('issue/i1')?.row).toMatchObject({ title: 'Buy milk' });
+
+    const next = new Replica(store, 'web-test0001');
+    next.load(await store.load());
+    expect(next.issues.get('i1')?.title).toBe('Buy oat milk');
+    expect(next.outbox).toHaveLength(1);
+  });
+});
