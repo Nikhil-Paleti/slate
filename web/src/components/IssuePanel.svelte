@@ -19,6 +19,7 @@
   import PriorityIcon from './icons/PriorityIcon.svelte';
   import Sparkle from './icons/Sparkle.svelte';
   import StatusIcon from './icons/StatusIcon.svelte';
+  import TimeTracker from './TimeTracker.svelte';
 
   let { screen, issue }: { screen: Screen; issue: Issue } = $props();
   const replica = $derived(screen.session.replica);
@@ -242,6 +243,8 @@
     </div>
 
     <Checklist {screen} {issue} />
+
+    <TimeTracker {screen} {issue} />
 
     {#if !issue.parent_id}
       <div class="subs">

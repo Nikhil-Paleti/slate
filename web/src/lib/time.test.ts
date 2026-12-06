@@ -10,9 +10,11 @@ import {
   formatClock,
   formatLength,
   issueTimes,
+  localParts,
   projectTimes,
   removeEntry,
   runningEntry,
+  spanFromForm,
   spanProblem,
   startTimer,
   stopTimer,
@@ -106,5 +108,16 @@ describe('time tracking', () => {
     expect(formatClock(3_847_000)).toBe('1:04:07');
     expect(spanProblem(T, null, T)).toBeNull();
     expect(spanProblem(Number.NaN, null, T)).toBe('Pick a start time.');
+  });
+});
+
+describe('time forms', () => {
+  it('reads a day and two clocks, running past midnight', () => {
+    const at = (day: string, clock: string) => new Date(`${day}T${clock}:00`).getTime();
+    expect(localParts(at('2026-12-06', '09:05'))).toEqual(['2026-12-06', '09:05']);
+    expect(spanFromForm('2026-12-06', '9:00', '10:30')).toEqual([at('2026-12-06', '09:00'), at('2026-12-06', '10:30')]);
+    expect(spanFromForm('2026-12-06', '23:00', '01:00')).toEqual([at('2026-12-06', '23:00'), at('2026-12-07', '01:00')]);
+    expect(spanFromForm('2026-12-06', '09:00', '')).toEqual([at('2026-12-06', '09:00'), null]);
+    expect(spanFromForm('2026-12-06', 'soon', '')[0]).toBeNaN();
   });
 });
