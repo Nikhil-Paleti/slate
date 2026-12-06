@@ -16,6 +16,7 @@ pub enum Entity {
     Habit,
     Checkin,
     CheckItem,
+    TimeEntry,
 }
 
 impl Entity {
@@ -28,6 +29,7 @@ impl Entity {
             Entity::Habit => "habits",
             Entity::Checkin => "checkins",
             Entity::CheckItem => "checkitems",
+            Entity::TimeEntry => "timeentries",
         }
     }
 
@@ -40,6 +42,7 @@ impl Entity {
             Entity::Habit => "habit",
             Entity::Checkin => "checkin",
             Entity::CheckItem => "checkitem",
+            Entity::TimeEntry => "timeentry",
         }
     }
 
@@ -52,6 +55,7 @@ impl Entity {
             "habit" => Entity::Habit,
             "checkin" => Entity::Checkin,
             "checkitem" => Entity::CheckItem,
+            "timeentry" => Entity::TimeEntry,
             _ => return None,
         })
     }
@@ -108,6 +112,8 @@ enum Kind {
     Int(i64, i64),
     Schedule,
     ServerInt,
+    Time,
+    OptTime,
 }
 
 fn kind(entity: Entity, field: &str) -> Option<Kind> {
@@ -155,6 +161,10 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::CheckItem, "text") => Text(500),
         (Entity::CheckItem, "done") => Bool,
         (Entity::CheckItem, "position") => Text(POSITION),
+        (Entity::TimeEntry, "issue_id") => Id,
+        (Entity::TimeEntry, "started_at") => Time,
+        (Entity::TimeEntry, "ended_at") => OptTime,
+        (Entity::TimeEntry, "note") => Text(500),
         _ => return None,
     })
 }
@@ -234,6 +244,17 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
             Some(n) if (lo..=hi).contains(&n) => Ok(Sql::Integer(n)),
             _ => Err(bad(&format!("a whole number from {lo} to {hi}"))),
         },
+        Kind::Time => match value.as_i64() {
+            Some(ms) if valid_time(ms) => Ok(Sql::Integer(ms)),
+            _ => Err(bad("a time in Unix milliseconds")),
+        },
+        Kind::OptTime => match value {
+            Value::Null => Ok(Sql::Null),
+            v => match v.as_i64() {
+                Some(ms) if valid_time(ms) => Ok(Sql::Integer(ms)),
+                _ => Err(bad("a time in Unix milliseconds, or null while running")),
+            },
+        },
         Kind::Schedule => match valid_schedule(value) {
             Some(canonical) => Ok(Sql::Text(canonical.to_string())),
             None => Err(bad(
@@ -270,6 +291,14 @@ pub fn valid_schedule(value: &Value) -> Option<Value> {
             .map(|n| serde_json::json!({ "per_week": n })),
         _ => None,
     }
+}
+
+/// Earliest and latest times slate takes: 2000-01-01 and 2100-01-01 (UTC),
+/// so a time sent in seconds instead of milliseconds is turned away.
+pub const TIME_RANGE: std::ops::RangeInclusive<i64> = 946_684_800_000..=4_102_444_800_000;
+
+pub fn valid_time(ms: i64) -> bool {
+    TIME_RANGE.contains(&ms)
 }
 
 /// Ids are made by clients: 1-64 ASCII letters, digits, `_` or `-`.
@@ -421,6 +450,35 @@ mod tests {
             "unknown_field"
         );
         assert_eq!(Entity::parse("checkitem"), Some(Entity::CheckItem));
+    }
+
+    #[test]
+    fn timeentry_fields() {
+        let t = 1_800_000_000_000_i64;
+        assert_eq!(
+            ok(Entity::TimeEntry, "started_at", json!(t)),
+            Sql::Integer(t)
+        );
+        assert_eq!(ok(Entity::TimeEntry, "ended_at", json!(null)), Sql::Null);
+        assert_eq!(ok(Entity::TimeEntry, "ended_at", json!(t)), Sql::Integer(t));
+        assert_eq!(
+            code(Entity::TimeEntry, "started_at", json!(null)),
+            "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::TimeEntry, "started_at", json!(1_800_000_000)),
+            "invalid_value",
+            "seconds, not ms"
+        );
+        assert_eq!(
+            code(Entity::TimeEntry, "ended_at", json!("10:00")),
+            "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::TimeEntry, "minutes", json!(5)),
+            "unknown_field"
+        );
+        assert_eq!(Entity::parse("timeentry"), Some(Entity::TimeEntry));
     }
 
     #[test]

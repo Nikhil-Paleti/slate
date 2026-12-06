@@ -123,6 +123,7 @@ impl Engine {
                     .iter()
                     .map(|c| apply_remote(&tx, &mut clock, &author, &client_id, c, wall))
                     .collect::<anyhow::Result<Vec<_>>>()?;
+                settle_timers(&tx, &mut clock, wall)?;
                 tx.commit()?;
                 Ok((outcomes, last_seq(conn)?))
             })
@@ -151,6 +152,7 @@ impl Engine {
                     author: &author,
                 };
                 let out = f(&mut w)?;
+                settle_timers(&tx, &mut clock, hlc::wall_ms())?;
                 tx.commit()?;
                 Ok((out, last_seq(conn)?))
             })
@@ -311,6 +313,39 @@ fn assign_number(
         &stamp,
         (Writer::Server, &Author::server()),
     )?;
+    Ok(())
+}
+
+/// Keeps one timer running. Two devices apart can each start one; once both
+/// have pushed, the timer that started last keeps running and the others
+/// stop when it started. These are server changes, so every device learns
+/// them. Runs at the end of every write, after all of a push's changes, so
+/// an entry added by hand isn't mistaken for a running timer halfway.
+pub fn settle_timers(tx: &Transaction<'_>, clock: &mut Clock, wall: u64) -> anyhow::Result<()> {
+    let running: Vec<(String, i64)> = tx
+        .prepare_cached(
+            "SELECT id, started_at FROM timeentries
+             WHERE ended_at IS NULL AND started_at IS NOT NULL AND deleted = 0
+             ORDER BY started_at DESC, id DESC",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let Some((_, latest)) = running.first() else {
+        return Ok(());
+    };
+    let stop_at = Value::from(*latest);
+    for (id, _) in &running[1..] {
+        let stamp = clock.tick(wall);
+        apply(
+            tx,
+            Entity::TimeEntry,
+            id,
+            "ended_at",
+            &stop_at,
+            &stamp,
+            (Writer::Server, &Author::server()),
+        )?;
+    }
     Ok(())
 }
 
@@ -1016,5 +1051,153 @@ mod tests {
             )],
         );
         assert_eq!(codes(bad), ["missing_reference"]);
+    }
+
+    fn settle(c: &mut Connection) {
+        let tx = c.transaction().unwrap();
+        settle_timers(&tx, &mut Clock::new(SERVER_NODE), WALL).unwrap();
+        tx.commit().unwrap();
+    }
+
+    fn timers(c: &Connection) -> Vec<(String, Option<i64>)> {
+        c.prepare("SELECT id, ended_at FROM timeentries ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn time_entries_belong_to_issues() {
+        let mut c = conn();
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                change("issue", "i", "title", json!("Write"), WALL, "mac"),
+                change("timeentry", "t", "issue_id", json!("i"), WALL, "mac"),
+                change("timeentry", "t", "started_at", json!(WALL), WALL, "mac"),
+                change("timeentry", "u", "issue_id", json!("nope"), WALL, "mac"),
+            ],
+        );
+        assert_eq!(codes(out), ["ok", "ok", "ok", "missing_reference"]);
+    }
+
+    #[test]
+    fn the_timer_started_last_keeps_running() {
+        let mut c = conn();
+        let start = |id: &str, at: u64, node: &str| {
+            vec![
+                change("issue", "i", "title", json!("x"), WALL, node),
+                change("timeentry", id, "issue_id", json!("i"), at, node),
+                change("timeentry", id, "started_at", json!(at), at, node),
+            ]
+        };
+        // The phone started one an hour ago while offline, the Mac one now.
+        push(&mut c, "mac", &start("mac1", WALL, "mac"));
+        push(&mut c, "phone", &start("phone1", WALL - 3_600_000, "phone"));
+        settle(&mut c);
+        assert_eq!(
+            timers(&c),
+            [("mac1".into(), None), ("phone1".into(), Some(WALL as i64))],
+            "the older one stops when the newer one started"
+        );
+        let by: String = c
+            .query_row(
+                "SELECT client_id FROM changes WHERE entity_id = 'phone1' AND field = 'ended_at'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(by, SERVER_NODE, "devices learn the stop through sync");
+
+        // A deleted or stopped entry doesn't count as running.
+        push(&mut c, "mac", &start("mac2", WALL + 10, "mac"));
+        push(
+            &mut c,
+            "mac",
+            &[change(
+                "timeentry",
+                "mac2",
+                "deleted",
+                json!(true),
+                WALL + 11,
+                "mac",
+            )],
+        );
+        settle(&mut c);
+        assert_eq!(timers(&c)[0], ("mac1".into(), None));
+    }
+
+    #[test]
+    fn an_entry_added_by_hand_stops_nothing() {
+        let mut c = conn();
+        push(
+            &mut c,
+            "mac",
+            &[
+                change("issue", "i", "title", json!("x"), WALL, "mac"),
+                change("timeentry", "run", "issue_id", json!("i"), WALL, "mac"),
+                change("timeentry", "run", "started_at", json!(WALL), WALL, "mac"),
+                // Added later for yesterday: end first, then start.
+                change("timeentry", "old", "issue_id", json!("i"), WALL + 1, "mac"),
+                change(
+                    "timeentry",
+                    "old",
+                    "ended_at",
+                    json!(WALL - 80_000_000),
+                    WALL + 1,
+                    "mac",
+                ),
+                change(
+                    "timeentry",
+                    "old",
+                    "started_at",
+                    json!(WALL - 86_400_000),
+                    WALL + 1,
+                    "mac",
+                ),
+            ],
+        );
+        settle(&mut c);
+        assert_eq!(
+            timers(&c),
+            [
+                ("old".into(), Some((WALL - 80_000_000) as i64)),
+                ("run".into(), None)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn pushes_and_rest_writes_settle_timers() {
+        let engine = Engine::open(Db::open_in_memory().unwrap()).await.unwrap();
+        let now = hlc::wall_ms();
+        engine
+            .push(
+                Author::user("me"),
+                "mac".into(),
+                vec![
+                    change("issue", "i", "title", json!("x"), now, "mac"),
+                    change("timeentry", "a", "issue_id", json!("i"), now, "mac"),
+                    change("timeentry", "a", "started_at", json!(now), now, "mac"),
+                ],
+            )
+            .await
+            .unwrap();
+        engine
+            .write(Author::user("me"), move |w| {
+                w.set(Entity::TimeEntry, "b", "issue_id", json!("i"))?;
+                w.set(Entity::TimeEntry, "b", "started_at", json!(now as i64 + 5))?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let rows = engine.db.call(|c| Ok(timers(c))).await.unwrap();
+        assert_eq!(
+            rows,
+            [("a".into(), Some(now as i64 + 5)), ("b".into(), None)]
+        );
     }
 }
