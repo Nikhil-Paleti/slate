@@ -29,7 +29,8 @@ async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     let db = slate::db::Db::open(&args.db)?;
     tracing::info!(path = %args.db.display(), "database ready");
-    let app = slate::app(db);
+    let engine = slate::engine::Engine::open(db).await?;
+    let app = slate::app(engine);
 
     let listener = tokio::net::TcpListener::bind(args.addr)
         .await
