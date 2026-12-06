@@ -19,6 +19,8 @@ ExecStart=/usr/local/bin/slate
 # The port tessera's Caddy example uses for slate.
 Environment=SLATE_ADDR=127.0.0.1:8001
 Environment=SLATE_DB=/var/lib/slate/slate.db
+# The day habits use when a caller doesn't say (agents over MCP).
+Environment=SLATE_TIMEZONE=America/Los_Angeles
 Restart=on-failure
 RestartSec=2
 
