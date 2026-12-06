@@ -174,3 +174,36 @@ export function formatClock(ms: number): string {
   const ss = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
 }
+
+function pad(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+/** A moment as this device's date and clock: ['2026-12-06', '09:05']. */
+export function localParts(ms: number): [string, string] {
+  const d = new Date(ms);
+  return [`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, `${pad(d.getHours())}:${pad(d.getMinutes())}`];
+}
+
+/** A date and clock on this device back to Unix ms; NaN if either is off. */
+export function fromLocalParts(day: string, clock: string): number {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  const c = /^(\d{1,2}):(\d{2})$/.exec(clock);
+  if (!d || !c) return Number.NaN;
+  return new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(c[1]), Number(c[2])).getTime();
+}
+
+/**
+ * Start and end from a form: one day, two clocks. An end before the start
+ * means it ran past midnight. A blank end is null (still running).
+ */
+export function spanFromForm(day: string, start: string, end: string): [number, number | null] {
+  const s = fromLocalParts(day, start);
+  if (!end.trim()) return [s, null];
+  let e = fromLocalParts(day, end);
+  if (e < s) {
+    const [next] = localParts(fromLocalParts(day, '12:00') + 24 * 3_600_000);
+    e = fromLocalParts(next, end);
+  }
+  return [s, e];
+}
