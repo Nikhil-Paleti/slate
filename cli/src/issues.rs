@@ -4,6 +4,7 @@ use clap::Args;
 use serde_json::{Value, json};
 
 use crate::out::{Done, Fail, table};
+use crate::quickadd;
 use crate::resolve::{self, enc};
 use crate::view::{self, Names};
 use crate::{Ctx, dates};
@@ -193,6 +194,150 @@ pub fn show(ctx: &Ctx, key: &str) -> Done {
     let today = dates::today();
     ctx.out.show(&issue, || {
         view::detail(st, &issue, parent.as_ref(), &names, today)
+    });
+    Ok(())
+}
+
+#[derive(Debug, Args)]
+pub struct AddArgs {
+    /// The quick-add line: title plus !priority #label @project and a due day.
+    text: Vec<String>,
+
+    /// Space key or name. Default: the parent's, else the one from `slate use`.
+    #[arg(short, long)]
+    space: Option<String>,
+
+    /// backlog, todo (default), in_progress, done or canceled.
+    #[arg(long)]
+    status: Option<String>,
+
+    /// urgent, high, medium, low or none.
+    #[arg(short, long)]
+    priority: Option<String>,
+
+    /// A label; repeat for more. Made if it doesn't exist.
+    #[arg(short, long)]
+    label: Vec<String>,
+
+    /// A project in the space.
+    #[arg(long)]
+    project: Option<String>,
+
+    /// Due day: today, fri, next mon, dec 24, 2026-12-24.
+    #[arg(long, value_name = "DAY")]
+    due: Option<String>,
+
+    /// Make it a sub-issue of this issue (WRK-12).
+    #[arg(long, value_name = "ISSUE")]
+    parent: Option<String>,
+
+    /// Description, in markdown.
+    #[arg(short, long)]
+    description: Option<String>,
+}
+
+/// The line to add: the arguments, else one line from stdin (asking for
+/// it on a terminal).
+fn line(text: &[String]) -> Result<String, Fail> {
+    if !text.is_empty() {
+        return Ok(text.join(" "));
+    }
+    use std::io::{BufRead, IsTerminal, Write};
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        eprint!("New issue: ");
+        let _ = std::io::stderr().flush();
+    }
+    let mut s = String::new();
+    stdin
+        .lock()
+        .read_line(&mut s)
+        .map_err(|e| format!("reading the issue: {e}"))?;
+    Ok(s.trim().to_owned())
+}
+
+pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
+    let text = line(&a.text)?;
+    let parent = a.parent.as_deref().map(|p| get(ctx, p)).transpose()?;
+    let space = match (&a.space, &parent) {
+        (None, Some(p)) => json!({"id": p["space_id"]}),
+        _ => resolve::need_space(ctx, a.space.as_deref())?,
+    };
+    let space_id = space["id"].as_str().unwrap_or_default().to_owned();
+    let labels = resolve::labels(ctx, Some(&space_id))?;
+    let projects = resolve::projects(ctx, Some(&space_id))?;
+    let today = dates::today();
+
+    let mut parsed = quickadd::parse(&text, &labels, &projects, today);
+    if parsed.title.trim().is_empty() {
+        return Err("the issue needs a title".into());
+    }
+    if let Some(p) = &a.priority {
+        parsed.priority =
+            Some(view::priority(p).ok_or_else(|| Fail::new(format!("unknown priority {p:?}")))?);
+    }
+    if let Some(d) = &a.due {
+        parsed.due = dates::flag(d, today)?;
+    }
+    if let Some(p) = &a.project {
+        parsed.project = Some(
+            resolve::pick_project(&projects, p)?["id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        );
+    }
+    for name in &a.label {
+        match resolve::label_ids(&labels, name).first() {
+            Some(id) if !parsed.labels.contains(id) => parsed.labels.push(id.clone()),
+            Some(_) => {}
+            None => {
+                let name = name.trim_start_matches('#').to_owned();
+                if !parsed
+                    .new_labels
+                    .iter()
+                    .any(|n| n.eq_ignore_ascii_case(&name))
+                {
+                    parsed.new_labels.push(name);
+                }
+            }
+        }
+    }
+    let status = match &a.status {
+        Some(s) => view::status(s).ok_or_else(|| Fail::new(format!("unknown status {s:?}")))?,
+        None => "todo",
+    };
+
+    for name in &parsed.new_labels {
+        let made = ctx.api.post(
+            "/api/labels",
+            &json!({"space_id": space_id, "name": name, "color": quickadd::label_color(name)}),
+        )?;
+        parsed
+            .labels
+            .push(made["id"].as_str().unwrap_or_default().to_owned());
+    }
+    let mut body = json!({
+        "space_id": space_id,
+        "title": parsed.title,
+        "status": status,
+        "priority": parsed.priority.unwrap_or(0),
+        "labels": parsed.labels,
+        "project_id": parsed.project,
+        "due": parsed.due.map(|d| d.to_string()),
+        "parent_id": parent.as_ref().map(|p| p["id"].clone()),
+    });
+    if let Some(d) = &a.description {
+        body["description"] = json!(d);
+    }
+    let issue = ctx.api.post("/api/issues", &body)?;
+
+    let all_labels = resolve::labels(ctx, Some(&space_id))?;
+    let names = Names::new(&all_labels, &projects);
+    let st = ctx.style;
+    ctx.out.show(&issue, || {
+        let row = view::row(st, &issue, &names, today);
+        format!("Added {}", table(&[row]))
     });
     Ok(())
 }
