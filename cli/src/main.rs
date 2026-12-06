@@ -5,6 +5,7 @@ mod auth;
 mod config;
 mod dates;
 mod edit;
+mod habits;
 mod issues;
 mod labels;
 mod order;
@@ -98,6 +99,11 @@ enum Command {
     /// Make a label.
     #[command(subcommand)]
     Label(labels::Command),
+    /// Today's habits: ✓ done, ○ still to do, – skipped, · not today.
+    Habits(habits::ListArgs),
+    /// Tick, skip, make or look back at a habit.
+    #[command(subcommand)]
+    Habit(habits::Command),
     /// Print a shell completion script: slate completions zsh > _slate
     ///
     /// bash: slate completions bash > ~/.local/share/bash-completion/completions/slate
@@ -163,6 +169,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Project(c) => projects::run(&ctx, c),
         Command::Labels(a) => labels::list(&ctx, a),
         Command::Label(c) => labels::run(&ctx, c),
+        Command::Habits(a) => habits::list(&ctx, a),
+        Command::Habit(c) => habits::run(&ctx, c),
         Command::Completions { .. } => unreachable!("handled above"),
         Command::Spaces => spaces::list(&ctx),
         Command::Use { space } => spaces::use_space(&ctx, &space),
