@@ -1,0 +1,129 @@
+// The live figures the screens draw from: the session's data, filtered and
+// grouped by what the Ui says is showing. Everything here is $derived, so
+// it reruns only when the rows or the choices it reads change.
+
+import type { AgentEdit } from './persist';
+import type { Session } from './session.svelte';
+import type { Issue, Label, Project, Space } from './types';
+import type { Ui } from './ui.svelte';
+import {
+  VIEW_NAMES,
+  agentMarks,
+  groupIssues,
+  isClosed,
+  issueKey,
+  issuesIn,
+  projectProgress,
+  sortedSpaces,
+  subProgress,
+  visible,
+  type Group,
+  type Progress,
+  type SpaceChoice,
+  type ViewName,
+} from './view';
+
+export class Screen {
+  readonly session: Session;
+  readonly ui: Ui;
+
+  /** Ticks every minute so "Today" and "2m ago" stay right. */
+  now = $state(new Date());
+
+  readonly spaces = $derived.by(() => sortedSpaces(this.session.replica.spaces.values()));
+
+  /** The space showing: the saved choice if it still exists, else the first. */
+  readonly space = $derived.by<SpaceChoice | null>(() => {
+    const chosen = this.ui.space;
+    if (chosen === 'all') return 'all';
+    if (chosen && this.spaces.some((s) => s.id === chosen)) return chosen;
+    return this.spaces[0]?.id ?? null;
+  });
+
+  readonly spaceName = $derived.by(() =>
+    this.space === 'all' ? 'All' : (this.spaces.find((s) => s.id === this.space)?.name ?? ''),
+  );
+
+  readonly marks = $derived.by<Map<string, AgentEdit[]>>(() =>
+    agentMarks(this.session.replica.agentEdits.values()),
+  );
+
+  readonly projects = $derived.by<Project[]>(() =>
+    this.space ? visible(this.session.replica.projects.values(), this.space) : [],
+  );
+
+  readonly project = $derived.by(() =>
+    this.ui.project ? (this.session.replica.projects.get(this.ui.project) ?? null) : null,
+  );
+
+  /** Live issues, in the space showing. */
+  readonly spaceIssues = $derived.by<Issue[]>(() =>
+    this.space ? issuesIn(this.session.replica.issues.values(), this.space, 'all', this.marks, this.now) : [],
+  );
+
+  readonly issues = $derived.by<Issue[]>(() => {
+    const p = this.project;
+    if (p) return this.spaceIssues.filter((i) => i.project_id === p.id);
+    return issuesIn(this.spaceIssues, 'all', this.ui.view, this.marks, this.now);
+  });
+
+  readonly groups = $derived.by<Group[]>(() => groupIssues(this.issues, this.ui.groupBy));
+
+  /** Issue ids top to bottom, for J and K. */
+  readonly order = $derived.by<string[]>(() =>
+    this.groups.flatMap((g) => g.rows.map((r) => r.issue.id)),
+  );
+
+  readonly title = $derived.by(() => (this.project ? this.project.name : VIEW_NAMES[this.ui.view]));
+
+  /** Sidebar counts: open issues for All, the rest as they are. */
+  readonly counts = $derived.by<Record<ViewName, number>>(() => {
+    const count = (v: ViewName) => issuesIn(this.spaceIssues, 'all', v, this.marks, this.now).length;
+    return {
+      all: this.spaceIssues.filter((i) => !isClosed(i)).length,
+      in_progress: count('in_progress'),
+      due_soon: count('due_soon'),
+      agents: count('agents'),
+    };
+  });
+
+  readonly projectProgress = $derived.by<Map<string, Progress>>(() =>
+    new Map(this.projects.map((p) => [p.id, projectProgress(p, this.spaceIssues)])),
+  );
+
+  constructor(session: Session, ui: Ui) {
+    this.session = session;
+    this.ui = ui;
+  }
+
+  /** Starts the minute tick; returns a stop function. */
+  tick(): () => void {
+    const t = setInterval(() => (this.now = new Date()), 60_000);
+    return () => clearInterval(t);
+  }
+
+  key(i: Issue): string {
+    return issueKey(i, this.session.replica.spaces as ReadonlyMap<string, Space>);
+  }
+
+  labelsOf(i: Issue): Label[] {
+    return i.labels.flatMap((id) => {
+      const l = this.session.replica.labels.get(id);
+      return l && !l.deleted ? [l] : [];
+    });
+  }
+
+  progressOf(i: Issue): Progress | null {
+    return subProgress(i, this.spaceIssues);
+  }
+
+  projectOf(i: Issue): Project | undefined {
+    const p = i.project_id ? this.session.replica.projects.get(i.project_id) : undefined;
+    return p && !p.deleted ? p : undefined;
+  }
+
+  /** The newest agent mark on an issue. */
+  markOf(i: Issue): AgentEdit | undefined {
+    return this.marks.get(i.id)?.[0];
+  }
+}

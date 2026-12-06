@@ -1,37 +1,65 @@
 <script lang="ts">
-  // The app shell. For now it opens the device copy and shows that sync
-  // works; the screens come in the next PRs.
+  // The app window: sidebar on the left, the issue list beside it.
+  import IssueList from './components/IssueList.svelte';
+  import Sidebar from './components/Sidebar.svelte';
+  import { isTyping, moveSelection, plain } from './lib/keys';
+  import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
+  import { Ui } from './lib/ui.svelte';
 
   const session = new Session();
+  const ui = new Ui();
+  const screen = new Screen(session, ui);
   void session.open();
 
-  const issues = $derived([...session.replica.issues.values()].filter((i) => !i.deleted));
-  const open = $derived(issues.filter((i) => i.status !== 'done' && i.status !== 'canceled').length);
-  const label = $derived(
-    {
-      connecting: 'Connecting…',
-      online: 'Synced to slate.nikhilpaleti.com',
-      offline: 'Offline. Changes are saved here and sent later.',
-      'signed-out': 'Signing you in again…',
-    }[session.sync.connection],
-  );
+  $effect(() => screen.tick());
+
+  // Keep the selected row in view as J and K move it.
+  $effect(() => {
+    const id = ui.selected;
+    if (!id) return;
+    document.querySelector(`[data-issue="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+  });
+
+  function onkeydown(e: KeyboardEvent) {
+    if (isTyping(e) || !plain(e) || e.defaultPrevented) return;
+    const key = e.key;
+    if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
+      const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
+      ui.selected = moveSelection(screen.order, ui.selected, step);
+      e.preventDefault();
+    } else if (key === 'Enter' && ui.selected) {
+      ui.open = ui.selected;
+      e.preventDefault();
+    } else if (key === 'Escape' && ui.open) {
+      ui.open = null;
+    } else if (/^[1-9]$/.test(key)) {
+      const n = Number(key) - 1;
+      const space = screen.spaces[n];
+      if (space) ui.showSpace(space.id);
+      else if (n === screen.spaces.length) ui.showSpace('all');
+      else return;
+      e.preventDefault();
+    }
+  }
+
+  // Shown until the screens that use them arrive.
+  const problems = $derived(session.problems);
 </script>
 
+<svelte:window {onkeydown} />
+
 <div class="window glass">
-  <main>
-    <h1>slate</h1>
-    {#if session.loaded}
-      <p>{open} open {open === 1 ? 'issue' : 'issues'}</p>
-    {:else}
-      <p>Loading your issues…</p>
-    {/if}
-    <p class="sync" class:online={session.sync.connection === 'online'}>{label}</p>
-    {#each session.problems as problem, i (i)}
-      <p class="problem">{problem}</p>
-    {/each}
-  </main>
+  <Sidebar {screen} />
+  <IssueList {screen} />
 </div>
+
+{#if problems.length}
+  <div class="problems glass" role="alert">
+    {#each problems as problem, i (i)}<p>{problem}</p>{/each}
+    <button type="button" onclick={() => (session.problems = [])}>Dismiss</button>
+  </div>
+{/if}
 
 <style>
   .window {
@@ -39,36 +67,37 @@
     inset: var(--window-inset);
     border-radius: var(--radius-window);
     overflow: hidden;
-    display: grid;
-    place-items: center;
-    text-align: center;
+    display: flex;
   }
 
-  h1 {
-    margin: 0;
-    font-size: var(--text-title);
-    letter-spacing: -0.01em;
+  @media (max-width: 760px) {
+    .window {
+      inset: 0;
+      border-radius: 0;
+    }
+
+    .window > :global(aside) {
+      display: none;
+    }
   }
 
-  p {
-    color: var(--sub);
+  .problems {
+    position: fixed;
+    right: calc(var(--window-inset) + 16px);
+    bottom: calc(var(--window-inset) + 16px);
+    max-width: 360px;
+    padding: 12px 14px;
+    border-radius: var(--radius-box);
+    font-size: var(--text-sm);
   }
 
-  .sync::before {
-    content: '';
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    margin-right: 6px;
-    border-radius: 50%;
-    background: var(--fill2);
-  }
-
-  .sync.online::before {
-    background: var(--green);
-  }
-
-  .problem {
+  .problems p {
+    margin: 0 0 8px;
     color: var(--urgent);
+  }
+
+  .problems button {
+    color: var(--blue);
+    font-weight: 500;
   }
 </style>
