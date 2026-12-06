@@ -314,6 +314,12 @@ sudo systemctl enable --now slate slate-backup
 - **Checklist items**: on an issue (`issue_id`), with `text`, `done` and a
   `position` for their order. Any issue can hold a checklist, like a
   shopping list.
+- **Time entries**: time spent on an issue (`issue_id`), from `started_at`
+  to `ended_at` (Unix ms), with an optional `note`. A running timer is an
+  entry with no `ended_at` yet. One timer runs at a time: if two devices
+  start one while apart, the one started last keeps running and the server
+  stops the other when it started. Entries added by hand send `ended_at`
+  before `started_at`.
 
 Ids are made by clients (UUIDv7) so they can create things offline. Deletes
 are soft so they sync.
