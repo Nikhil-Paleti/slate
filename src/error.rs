@@ -10,6 +10,7 @@ use crate::model::Reject;
 #[derive(Debug)]
 pub enum ApiError {
     BadRequest(String),
+    Unauthorized,
     NotFound(String),
     Conflict(String),
     /// A write the engine turned away.
@@ -36,6 +37,11 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
             ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m),
+            ApiError::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+                "send Authorization: Bearer <token>".into(),
+            ),
             ApiError::NotFound(m) => (StatusCode::NOT_FOUND, "not_found", m),
             ApiError::Conflict(m) => (StatusCode::CONFLICT, "conflict", m),
             ApiError::Rejected(r) => (StatusCode::UNPROCESSABLE_ENTITY, r.code, r.message),

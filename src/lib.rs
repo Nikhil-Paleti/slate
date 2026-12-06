@@ -1,5 +1,6 @@
 //! slate server library: the HTTP app and everything behind it.
 
+pub mod auth;
 pub mod db;
 pub mod engine;
 pub mod error;
@@ -15,12 +16,17 @@ use serde_json::{Value, json};
 
 use crate::engine::Engine;
 
-/// Builds the HTTP router.
-pub fn app(engine: Engine) -> Router {
+/// Builds the HTTP router. With a token, everything under `/api` needs
+/// `Authorization: Bearer <token>`; `/healthz` stays open.
+pub fn app(engine: Engine, token: Option<String>) -> Router {
+    let mut api = Router::new().merge(sync::routes()).merge(rest::routes());
+    if let Some(token) = token {
+        let token = auth::Token(token.into());
+        api = api.route_layer(axum::middleware::from_fn_with_state(token, auth::require));
+    }
     Router::new()
         .route("/healthz", get(healthz))
-        .merge(sync::routes())
-        .merge(rest::routes())
+        .merge(api)
         .with_state(engine)
 }
 
