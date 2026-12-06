@@ -1,15 +1,23 @@
 //! slate server library: the HTTP app and everything behind it.
 
-use axum::{Json, Router, routing::get};
+pub mod db;
+
+use axum::{Json, Router, extract::State, routing::get};
 use serde_json::{Value, json};
 
+use crate::db::Db;
+
 /// Builds the HTTP router.
-pub fn app() -> Router {
-    Router::new().route("/healthz", get(healthz))
+pub fn app(db: Db) -> Router {
+    Router::new().route("/healthz", get(healthz)).with_state(db)
 }
 
-async fn healthz() -> Json<Value> {
-    Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }))
+async fn healthz(State(db): State<Db>) -> Json<Value> {
+    let schema = db
+        .call(|c| Ok(db::schema_version(c)?))
+        .await
+        .unwrap_or_default();
+    Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "schema": schema }))
 }
 
 #[cfg(test)]
@@ -22,7 +30,7 @@ mod tests {
 
     #[tokio::test]
     async fn healthz_reports_ok() {
-        let res = app()
+        let res = app(Db::open_in_memory().unwrap())
             .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
             .await
             .unwrap();

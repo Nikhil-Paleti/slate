@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use anyhow::Context;
 use clap::Parser;
@@ -11,6 +12,10 @@ struct Args {
     /// Address to listen on. Use the Tailscale IP to keep it off the LAN.
     #[arg(long, env = "SLATE_ADDR", default_value = "127.0.0.1:7878")]
     addr: SocketAddr,
+
+    /// Path to the SQLite database file. Created if missing.
+    #[arg(long, env = "SLATE_DB", default_value = "slate.db")]
+    db: PathBuf,
 }
 
 #[tokio::main]
@@ -22,7 +27,9 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let args = Args::parse();
-    let app = slate::app();
+    let db = slate::db::Db::open(&args.db)?;
+    tracing::info!(path = %args.db.display(), "database ready");
+    let app = slate::app(db);
 
     let listener = tokio::net::TcpListener::bind(args.addr)
         .await
