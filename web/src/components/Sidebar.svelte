@@ -50,7 +50,7 @@
       <button
         type="button"
         class="nv"
-        class:on={!screen.project && ui.view === view}
+        class:on={!screen.project && ui.page === 'issues' && ui.view === view}
         class:agents={view === 'agents' && screen.counts.agents > 0}
         onclick={() => ui.showView(view)}
       >
@@ -71,24 +71,29 @@
     {/each}
   </nav>
 
-  {#if screen.projects.length}
-    <nav aria-label="Projects">
-      <div class="cap">Projects</div>
-      {#each screen.projects as project (project.id)}
-        {@const p = screen.projectProgress.get(project.id)}
-        <button
-          type="button"
-          class="nv"
-          class:on={ui.project === project.id}
-          style:--c={projectColor(project.id)}
-          onclick={() => ui.showProject(project.id)}
-        >
-          <ProgressRing done={p?.done ?? 0} total={p?.total ?? 0} />
-          <span class="name">{project.name}</span>
-        </button>
-      {/each}
-    </nav>
-  {/if}
+  <nav aria-label="Projects">
+    <div class="cap">Projects</div>
+    <button type="button" class="nv" class:on={ui.page === 'projects' && !ui.project} onclick={() => ui.showProjects()}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" />
+        <rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" />
+      </svg>
+      All projects<span class="n">{screen.projects.length || ''}</span>
+    </button>
+    {#each screen.projects as project (project.id)}
+      {@const p = screen.projectProgress.get(project.id)}
+      <button
+        type="button"
+        class="nv"
+        class:on={ui.project === project.id}
+        style:--c={projectColor(project.id)}
+        onclick={() => ui.showProject(project.id)}
+      >
+        <ProgressRing done={p?.done ?? 0} total={p?.total ?? 0} />
+        <span class="name">{project.name}</span>
+      </button>
+    {/each}
+  </nav>
 
   <div class="sync" class:online={sync.connection === 'online'} role="status">{syncText}</div>
 </aside>

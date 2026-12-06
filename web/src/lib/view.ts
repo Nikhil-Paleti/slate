@@ -3,7 +3,7 @@
 // functions, so they're easy to test and cheap to rerun.
 
 import type { AgentEdit } from './persist';
-import type { Issue, IssueStatus, Priority, Project, Space } from './types';
+import type { Issue, IssueStatus, Priority, Project, ProjectStatus, Space } from './types';
 
 /** A space id, or every space at once. */
 export type SpaceChoice = string | 'all';
@@ -30,6 +30,14 @@ export const PRIORITY_NAMES: Record<Priority, string> = {
   2: 'High',
   3: 'Medium',
   4: 'Low',
+};
+
+export const PROJECT_STATUS_NAMES: Record<ProjectStatus, string> = {
+  planned: 'Planned',
+  active: 'Active',
+  paused: 'Paused',
+  done: 'Done',
+  canceled: 'Canceled',
 };
 
 export const VIEW_NAMES: Record<ViewName, string> = {
@@ -260,6 +268,21 @@ export function projectProgress(p: Project, issues: Iterable<Issue>): Progress {
     if (i.status === 'done') done++;
   }
   return { done, total };
+}
+
+/** Whole-number percent done; 0 for an empty project. */
+export function percent(p: Progress): number {
+  return p.total ? Math.round((p.done / p.total) * 100) : 0;
+}
+
+/** The first line of a markdown description as plain text, for a card. */
+export function firstLine(md: string): string {
+  const line = md.split('\n').find((l) => l.trim()) ?? '';
+  return line
+    .replace(/^\s*(#+|[-*+]|\d+\.|>)\s*/, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`~]/g, '')
+    .trim();
 }
 
 /** Plain code-point order, the same on every device. */

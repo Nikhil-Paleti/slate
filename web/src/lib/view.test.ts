@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { blank, type Issue, type Space } from './types';
 import {
   ago,
+  firstLine,
+  percent,
   boardColumns,
   dueLabel,
   groupIssues,
@@ -121,5 +123,13 @@ describe('view', () => {
       ['Todo', 0],
       ['In progress', 1],
     ]);
+  });
+});
+
+describe('project cards', () => {
+  it('rounds the percent and reads the first line', () => {
+    expect(percent({ done: 1, total: 3 })).toBe(33);
+    expect(percent({ done: 0, total: 0 })).toBe(0);
+    expect(firstLine('\n## Ship **v1** by [Friday](https://x.test)\nmore')).toBe('Ship v1 by Friday');
   });
 });
