@@ -7,7 +7,7 @@
   import Sidebar from './components/Sidebar.svelte';
   import PriorityIcon from './components/icons/PriorityIcon.svelte';
   import StatusIcon from './components/icons/StatusIcon.svelte';
-  import { setPriority, setStatus } from './lib/actions';
+  import { moveCard, setPriority, setStatus } from './lib/actions';
   import { isTyping, moveSelection, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
@@ -64,12 +64,17 @@
   function onkeydown(e: KeyboardEvent) {
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking) return;
     const key = e.key;
-    if (key === 's' && target) picking = 'status';
+    if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
+      if (!moveSelectedCard(key)) return;
+    } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
     else if (ui.open) return; // The panel handles its own keys.
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
+    } else if (key === 'l' || key === 'b') {
+      ui.layout = key === 'l' ? 'list' : 'board';
+      ui.save();
     } else if (key === 'Enter' && ui.selected) {
       ui.open = ui.selected;
     } else if (/^[1-9]$/.test(key)) {
@@ -80,6 +85,27 @@
       else return;
     } else return;
     e.preventDefault();
+  }
+
+  /** Shift with an arrow moves the selected card: across columns or up and down its own. */
+  function moveSelectedCard(key: string): boolean {
+    const issue = selectedIssue;
+    if (!issue) return false;
+    const cols = screen.columns;
+    const c = cols.findIndex((col) => col.issues.some((i) => i.id === issue.id));
+    if (c === -1) return false;
+    const col = cols[c]!;
+    const at = col.issues.findIndex((i) => i.id === issue.id);
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const next = cols[c + (key === 'ArrowLeft' ? -1 : 1)];
+      if (!next) return true;
+      moveCard(session.replica, next, issue, Math.min(at, next.issues.length));
+    } else if (key === 'ArrowUp' || key === 'ArrowDown') {
+      const to = at + (key === 'ArrowUp' ? -1 : 1);
+      if (to < 0 || to >= col.issues.length) return true;
+      moveCard(session.replica, col, issue, to);
+    } else return false;
+    return true;
   }
 
   const STATUS_OPTIONS = ISSUE_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));

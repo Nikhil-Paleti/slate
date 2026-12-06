@@ -301,3 +301,38 @@ export function describeAgentEdit(e: AgentEdit): string {
   if (e.field === 'deleted' && e.value === true) return `Deleted by ${e.agent}`;
   return `${FIELD_NAMES[e.field] ?? e.field} changed by ${e.agent}`;
 }
+
+export interface Column {
+  key: string;
+  name: string;
+  status?: IssueStatus;
+  priority?: Priority;
+  issues: Issue[];
+}
+
+/** The board's columns, left to right. */
+export const BOARD_STATUSES: readonly IssueStatus[] = ['backlog', 'todo', 'in_progress'];
+
+/**
+ * Columns for the board: open issues only (done and canceled stay on the
+ * list), every column shown even when empty so it can take a drop. Cards
+ * follow the person's own order, then the list's.
+ */
+export function boardColumns(issues: Issue[], by: GroupBy): Column[] {
+  const open = issues.filter((i) => !isClosed(i));
+  const sort = (xs: Issue[]) => xs.sort((a, b) => cmp(a.position, b.position) || compareIssues(a, b));
+  if (by === 'status') {
+    return BOARD_STATUSES.map((s) => ({
+      key: s,
+      name: STATUS_NAMES[s],
+      status: s,
+      issues: sort(open.filter((i) => i.status === s)),
+    }));
+  }
+  return PRIORITY_ORDER.map((p) => ({
+    key: String(p),
+    name: PRIORITY_NAMES[p],
+    priority: p,
+    issues: sort(open.filter((i) => i.priority === p)),
+  }));
+}

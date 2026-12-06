@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Screen } from '../lib/screen.svelte';
+  import Board from './Board.svelte';
   import IssueRow from './IssueRow.svelte';
   import PriorityIcon from './icons/PriorityIcon.svelte';
   import StatusIcon from './icons/StatusIcon.svelte';
@@ -15,6 +16,14 @@
 <main class="list">
   <header>
     <h1><span class="crumb">{screen.spaceName} ›</span> {screen.title}</h1>
+    <div class="seg" role="group" aria-label="Layout">
+      <button type="button" class:on={ui.layout === 'list'} onclick={() => ((ui.layout = 'list'), ui.save())}>
+        List <span class="kbd">L</span>
+      </button>
+      <button type="button" class:on={ui.layout === 'board'} onclick={() => ((ui.layout = 'board'), ui.save())}>
+        Board <span class="kbd">B</span>
+      </button>
+    </div>
     <div class="seg" role="group" aria-label="Group by">
       <button type="button" class:on={ui.groupBy === 'status'} onclick={() => ((ui.groupBy = 'status'), ui.save())}>
         Status
@@ -25,54 +34,63 @@
     </div>
   </header>
 
-  <div class="rows">
-    {#each screen.groups as group (group.key)}
-      <section>
-        <button
-          type="button"
-          class="group"
-          aria-expanded={isOpen(group.key)}
-          onclick={() => (unfolded[group.key] = !isOpen(group.key))}
-        >
-          {#if group.status}<StatusIcon status={group.status} />{/if}
-          {#if group.priority !== undefined}<PriorityIcon priority={group.priority} />{/if}
-          {group.name}<span class="count">{group.count}</span>
-        </button>
-        {#if isOpen(group.key)}
-          {#each group.rows as row (row.issue.id)}
-            <IssueRow
-              issue={row.issue}
-              key={screen.key(row.issue)}
-              child={row.child}
-              selected={ui.selected === row.issue.id}
-              labels={screen.labelsOf(row.issue)}
-              project={screen.project ? undefined : screen.projectOf(row.issue)}
-              progress={row.child ? null : screen.progressOf(row.issue)}
-              mark={screen.markOf(row.issue)}
-              showSpace={screen.space === 'all'}
-              now={screen.now}
-              onselect={() => (ui.selected = row.issue.id)}
-              onopen={() => (ui.open = row.issue.id)}
-            />
-          {/each}
-        {/if}
-      </section>
+  {#if ui.layout === 'board'}
+    <Board {screen} />
+  {:else}
+    <div class="rows">
+      {#each screen.groups as group (group.key)}
+        <section>
+          <button
+            type="button"
+            class="group"
+            aria-expanded={isOpen(group.key)}
+            onclick={() => (unfolded[group.key] = !isOpen(group.key))}
+          >
+            {#if group.status}<StatusIcon status={group.status} />{/if}
+            {#if group.priority !== undefined}<PriorityIcon priority={group.priority} />{/if}
+            {group.name}<span class="count">{group.count}</span>
+          </button>
+          {#if isOpen(group.key)}
+            {#each group.rows as row (row.issue.id)}
+              <IssueRow
+                issue={row.issue}
+                key={screen.key(row.issue)}
+                child={row.child}
+                selected={ui.selected === row.issue.id}
+                labels={screen.labelsOf(row.issue)}
+                project={screen.project ? undefined : screen.projectOf(row.issue)}
+                progress={row.child ? null : screen.progressOf(row.issue)}
+                mark={screen.markOf(row.issue)}
+                showSpace={screen.space === 'all'}
+                now={screen.now}
+                onselect={() => (ui.selected = row.issue.id)}
+                onopen={() => (ui.open = row.issue.id)}
+              />
+            {/each}
+          {/if}
+        </section>
     {:else}
-      <p class="empty">
-        {#if screen.session.loaded}Nothing here yet.{:else}Loading your issues…{/if}
-      </p>
-    {/each}
-  </div>
+        <p class="empty">
+          {#if screen.session.loaded}Nothing here yet.{:else}Loading your issues…{/if}
+        </p>
+      {/each}
+    </div>
+    {/if}
 
-  <footer aria-hidden="true">
-    <span><span class="kbd">J</span> <span class="kbd">K</span> move</span>
-    <span><span class="kbd">↵</span> open</span>
-    <span><span class="kbd">S</span> status</span>
-    <span><span class="kbd">P</span> priority</span>
-    <span>
-      {#each screen.spaces as _, n (n)}<span class="kbd">{n + 1}</span>{' '}{/each}<span class="kbd">{screen.spaces.length + 1}</span>
-      space
-    </span>
+    <footer aria-hidden="true">
+      {#if ui.layout === 'board'}
+        <span>Drag a card to change its {ui.groupBy}. Done issues stay on the list.</span>
+        <span class="right"><span class="kbd">⇧</span> + arrows move a card without the mouse</span>
+    {:else}
+      <span><span class="kbd">J</span> <span class="kbd">K</span> move</span>
+      <span><span class="kbd">↵</span> open</span>
+      <span><span class="kbd">S</span> status</span>
+      <span><span class="kbd">P</span> priority</span>
+      <span>
+        {#each screen.spaces as _, n (n)}<span class="kbd">{n + 1}</span>{' '}{/each}<span class="kbd">{screen.spaces.length + 1}</span>
+        space
+      </span>
+    {/if}
   </footer>
 </main>
 
@@ -162,6 +180,10 @@
     padding: 40px 16px;
     text-align: center;
     color: var(--sub);
+  }
+
+  .right {
+    margin-left: auto;
   }
 
   footer {
