@@ -3,6 +3,8 @@
 mod api;
 mod auth;
 mod config;
+#[allow(dead_code)] // used by the next commands
+mod dates;
 mod out;
 mod resolve;
 mod spaces;

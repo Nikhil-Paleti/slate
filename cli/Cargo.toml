@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive", "env"] }
+jiff = "1"
 rpassword = "7"
 # ring rather than aws-lc-rs: no cmake or clang needed to cross-build.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
