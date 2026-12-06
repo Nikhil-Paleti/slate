@@ -50,6 +50,14 @@ impl Caller {
         })
     }
 
+    /// The change author slate records for this caller.
+    pub fn author(&self) -> crate::engine::Author {
+        crate::engine::Author {
+            user: self.user.clone(),
+            agent: matches!(self.via.as_str(), "token" | "oauth").then(|| self.token.clone()),
+        }
+    }
+
     fn can_write(&self) -> bool {
         self.scope == "read-write"
     }

@@ -40,7 +40,20 @@ impl TestApp {
         uri: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
-        let req = Request::builder().method(method).uri(uri);
+        self.request_with(method, uri, body, &[]).await
+    }
+
+    pub async fn request_with(
+        &self,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+        headers: &[(&str, &str)],
+    ) -> (StatusCode, Value) {
+        let mut req = Request::builder().method(method).uri(uri);
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
         let req = match body {
             Some(b) => req
                 .header("content-type", "application/json")
