@@ -4,6 +4,7 @@ pub mod auth;
 pub mod db;
 pub mod engine;
 pub mod error;
+pub mod habits;
 pub mod hlc;
 pub mod mcp;
 pub mod model;
