@@ -185,7 +185,7 @@ pub fn get_issue_schema() -> Value {
     })
 }
 
-/// `get_issue`: one issue in full, with its sub-issues.
+/// `get_issue`: one issue in full, with its sub-issues and checklist.
 pub async fn get_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let Some(id) = args["id"].as_str().map(str::to_owned) else {
         return Err(ToolError("id is required, e.g. WRK-12".into()));
@@ -211,6 +211,10 @@ pub async fn get_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 .collect::<Result<_, _>>()?;
             if !children.is_empty() {
                 out["children"] = Value::Array(children);
+            }
+            let items = crate::checklist::items(c, issue["id"].as_str().unwrap_or_default())?;
+            if !items.is_empty() {
+                out["checklist"] = super::checklist::shape(&items);
             }
             Ok(Ok(out))
         })

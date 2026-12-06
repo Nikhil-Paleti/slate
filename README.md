@@ -158,9 +158,11 @@ and other agents can read and change issues. Tools:
 | --- | --- |
 | `list_spaces` | spaces with their projects and labels; agents call it first |
 | `list_issues` | open issues by default; filter by space, status, title words, project, label, priority, due, parent |
-| `get_issue` | one issue by short id, with description and sub-issues |
+| `get_issue` | one issue by short id, with description, sub-issues and checklist |
 | `create_issue`, `update_issue` | by names and short ids (`WRK`, `bug`, `Launch`, `WRK-12`) |
 | `create_project`, `update_project`, `create_label` | |
+| `add_checklist_items` | add items to the end of an issue's checklist |
+| `update_checklist_item` | tick, untick, rename or remove one, by number or text |
 | `list_habits` | habits with streaks and where each stands today |
 | `check_in` | tick, skip or undo a habit's day (by name) |
 | `create_habit` | every day, set weekdays or N a week, with a daily target |
