@@ -1,0 +1,288 @@
+//! Tools for projects and labels.
+
+use serde_json::{Value, json};
+
+use super::names::Names;
+use super::tools::{Ctx, ToolError, ToolResult};
+use crate::model::Entity;
+use crate::rest::{self, Fields};
+
+const PROJECT_STATUS: [&str; 5] = ["planned", "active", "paused", "done", "canceled"];
+
+pub fn create_project_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "space": { "type": "string", "description": "Space key or name." },
+            "name": { "type": "string" },
+            "description": { "type": "string", "description": "Markdown." },
+            "status": { "type": "string", "enum": PROJECT_STATUS, "description": "Default planned." }
+        },
+        "required": ["space", "name"],
+        "additionalProperties": false
+    })
+}
+
+pub fn update_project_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "project": { "type": "string", "description": "The project's name or id." },
+            "space": { "type": "string", "description": "Space key, only needed if two projects share the name." },
+            "name": { "type": "string", "description": "A new name." },
+            "description": { "type": "string", "description": "Markdown." },
+            "status": { "type": "string", "enum": PROJECT_STATUS }
+        },
+        "required": ["project"],
+        "additionalProperties": false
+    })
+}
+
+pub fn create_label_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "name": { "type": "string" },
+            "space": { "type": "string", "description": "Space key or name. Leave out for a label every space can use." },
+            "color": { "type": "string", "description": "#rrggbb. Default gray." }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+    })
+}
+
+/// The text fields an agent may set on a project.
+fn text_fields(args: &Value) -> Result<Fields, ToolError> {
+    let mut f = Fields::new();
+    for key in ["name", "description", "status"] {
+        match &args[key] {
+            Value::Null => {}
+            Value::String(s) => {
+                f.insert(key.into(), json!(s.trim()));
+            }
+            _ => return Err(ToolError(format!("{key} must be text"))),
+        }
+    }
+    if f.get("name").is_some_and(|n| n == "") {
+        return Err(ToolError("name can't be empty".into()));
+    }
+    Ok(f)
+}
+
+async fn names(ctx: &Ctx<'_>) -> Result<Names, ToolError> {
+    Ok(ctx.engine.db.call(|c| Ok(Names::load(c)?)).await?)
+}
+
+async fn show_project(ctx: &Ctx<'_>, id: String) -> ToolResult {
+    Ok(ctx
+        .engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c)?;
+            let out = c.query_row(
+                "SELECT p.name, p.status, p.space_id, p.description,
+                        count(i.id) FILTER (WHERE i.status = 'done'),
+                        count(i.id) FILTER (WHERE i.status != 'canceled')
+                 FROM projects p LEFT JOIN issues i ON i.project_id = p.id AND i.deleted = 0
+                 WHERE p.id = ?1 GROUP BY p.id",
+                [&id],
+                |r| {
+                    let space: Option<String> = r.get(2)?;
+                    Ok(json!({
+                        "id": id,
+                        "name": r.get::<_, String>(0)?,
+                        "space": space.as_deref().and_then(|s| names.space_key(s)),
+                        "status": r.get::<_, String>(1)?,
+                        "description": r.get::<_, String>(3)?,
+                        "done": r.get::<_, i64>(4)?,
+                        "total": r.get::<_, i64>(5)?,
+                    }))
+                },
+            )?;
+            Ok(out)
+        })
+        .await?)
+}
+
+/// `create_project`.
+pub async fn create_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let names = names(ctx).await?;
+    let space = names
+        .space(args["space"].as_str().unwrap_or_default())?
+        .id
+        .clone();
+    let mut f = text_fields(&args)?;
+    if !f.contains_key("name") {
+        return Err(ToolError("name is required".into()));
+    }
+    if names
+        .project(f["name"].as_str().unwrap_or_default(), Some(&space))
+        .is_ok()
+    {
+        return Err(ToolError(
+            "that space already has a project with this name".into(),
+        ));
+    }
+    f.insert("space_id".into(), json!(space));
+    let defaults = [
+        ("description", json!("")),
+        ("status", json!("planned")),
+        ("position", json!("")),
+        ("deleted", json!(false)),
+    ];
+    let id = rest::create(
+        ctx.engine,
+        ctx.caller.author(),
+        Entity::Project,
+        f,
+        &defaults,
+        &["space_id", "name"],
+    )
+    .await?;
+    show_project(ctx, id).await
+}
+
+/// `update_project`.
+pub async fn update_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let names = names(ctx).await?;
+    let space = match args["space"].as_str() {
+        Some(s) => Some(names.space(s)?.id.clone()),
+        None => None,
+    };
+    let id = names
+        .project(
+            args["project"].as_str().unwrap_or_default(),
+            space.as_deref(),
+        )?
+        .id
+        .clone();
+    let f = text_fields(&args)?;
+    if f.is_empty() {
+        return Err(ToolError("nothing to change".into()));
+    }
+    rest::update(
+        ctx.engine,
+        ctx.caller.author(),
+        Entity::Project,
+        id.clone(),
+        f,
+    )
+    .await?;
+    show_project(ctx, id).await
+}
+
+/// `create_label`.
+pub async fn create_label(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let names = names(ctx).await?;
+    let name = args["name"].as_str().map(str::trim).unwrap_or_default();
+    if name.is_empty() {
+        return Err(ToolError("name is required".into()));
+    }
+    let space = match args["space"].as_str() {
+        Some(s) => Some(names.space(s)?),
+        None => None,
+    };
+    if names.label(name, space.map(|s| s.id.as_str())).is_ok() {
+        return Err(ToolError(format!("a label {name:?} already exists there")));
+    }
+    let mut f = Fields::new();
+    f.insert("name".into(), json!(name));
+    f.insert("space_id".into(), json!(space.map(|s| &s.id)));
+    f.insert(
+        "color".into(),
+        args.get("color").cloned().unwrap_or(json!("#8e8e93")),
+    );
+    rest::create(
+        ctx.engine,
+        ctx.caller.author(),
+        Entity::Label,
+        f,
+        &[("deleted", json!(false))],
+        &["name"],
+    )
+    .await?;
+    Ok(json!({ "name": name, "space": space.map(|s| &s.key) }))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::mcp::test::{seed, tool, tool_error};
+    use crate::testutil::TestApp;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn projects() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let p = tool(
+            &app,
+            "create_project",
+            json!({"space": "PER", "name": "Move house", "status": "active"}),
+        )
+        .await;
+        assert_eq!(p["name"], "Move house");
+        assert_eq!(p["space"], "PER");
+        assert_eq!(p["status"], "active");
+        assert_eq!(p["total"], 0);
+        let msg = tool_error(
+            &app,
+            "create_project",
+            json!({"space": "PER", "name": "move house"}),
+        )
+        .await;
+        assert!(msg.contains("already"), "{msg}");
+
+        let p = tool(
+            &app,
+            "update_project",
+            json!({"project": "launch", "status": "done", "description": "Shipped"}),
+        )
+        .await;
+        assert_eq!(p["status"], "done");
+        assert_eq!(p["done"], 1);
+        assert_eq!(p["total"], 2);
+        let msg = tool_error(
+            &app,
+            "update_project",
+            json!({"project": "Launch", "status": "over"}),
+        )
+        .await;
+        assert!(msg.contains("status must be"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn labels() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let l = tool(
+            &app,
+            "create_label",
+            json!({"name": "home", "space": "PER"}),
+        )
+        .await;
+        assert_eq!(l, json!({"name": "home", "space": "PER"}));
+        let shared = tool(
+            &app,
+            "create_label",
+            json!({"name": "waiting", "color": "#ffaa00"}),
+        )
+        .await;
+        assert_eq!(shared["space"], json!(null));
+        let msg = tool_error(
+            &app,
+            "create_label",
+            json!({"name": "errand", "space": "WRK"}),
+        )
+        .await;
+        assert!(msg.contains("already exists"), "{msg}");
+        let msg = tool_error(&app, "create_label", json!({"name": "x", "color": "red"})).await;
+        assert!(msg.contains("color"), "{msg}");
+        let issue = tool(
+            &app,
+            "create_issue",
+            json!({"space": "PER", "title": "Fix tap", "labels": ["home", "waiting"]}),
+        )
+        .await;
+        assert_eq!(issue["labels"], json!(["home", "waiting"]));
+    }
+}
