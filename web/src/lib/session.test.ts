@@ -94,4 +94,31 @@ describe('Session', () => {
     expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);
     expect(went).toEqual(['https://tessera.nikhilpaleti.com/']);
   });
+
+  it('keeps the device copy while changes are still waiting', async () => {
+    const { server, storage, session, went } = setup();
+    await session.open();
+    await settle();
+    server.status = 503;
+    session.replica.edit('issue', 'x', { space_id: 'space-work', title: 'Offline thing' });
+    await session.sync.cycle();
+    expect(await session.setOnlineOnly(true)).toBe(false);
+    expect(storage.m.has('slate.onlineOnly')).toBe(false);
+    expect(session.unsynced).toBe(2);
+    expect(went).toEqual([]);
+    session.sync.stop();
+  });
+
+  it('sends waiting changes, then turns the device copy off', async () => {
+    const { server, storage, session, went } = setup();
+    await session.open();
+    await settle();
+    session.sync.stop();
+    session.replica.edit('issue', 'x', { space_id: 'space-work', title: 'Last thing' });
+    session.sync.connection = 'online';
+    expect(await session.setOnlineOnly(true)).toBe(true);
+    expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);
+    expect(storage.m.get('slate.onlineOnly')).toBe('1');
+    expect(went).toEqual([null]);
+  });
 });
