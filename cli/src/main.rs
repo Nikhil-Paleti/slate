@@ -4,11 +4,13 @@ mod api;
 mod auth;
 mod config;
 mod out;
+mod resolve;
+mod spaces;
 
 use clap::{Parser, Subcommand};
 
 use crate::config::Config;
-use crate::out::{Done, Fail, Out};
+use crate::out::{Done, Fail, Out, Style};
 
 /// slate from the terminal.
 ///
@@ -32,6 +34,13 @@ enum Command {
     Logout,
     /// Show who the saved token signs you in as.
     Whoami,
+    /// List spaces (* marks the default).
+    Spaces,
+    /// Set the space commands use when --space is left off.
+    Use {
+        /// A space's key or name: WRK, personal.
+        space: String,
+    },
 }
 
 /// Everything a command needs: settings, the server and how to print.
@@ -39,13 +48,19 @@ pub struct Ctx {
     pub config: Config,
     pub api: api::Client,
     pub out: Out,
+    pub style: Style,
 }
 
 impl Ctx {
     fn new(out: Out) -> Result<Self, Fail> {
         let config = Config::load()?;
         let api = api::Client::new(&config.url, config.token.clone());
-        Ok(Ctx { config, api, out })
+        Ok(Ctx {
+            config,
+            api,
+            out,
+            style: Style::detect(),
+        })
     }
 }
 
@@ -55,6 +70,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Login(args) => auth::login(&mut ctx, args),
         Command::Logout => auth::logout(&ctx),
         Command::Whoami => auth::whoami(&ctx),
+        Command::Spaces => spaces::list(&ctx),
+        Command::Use { space } => spaces::use_space(&ctx, &space),
     }
 }
 
