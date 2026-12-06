@@ -106,6 +106,37 @@ export class Screen {
     return issueKey(i, this.session.replica.spaces as ReadonlyMap<string, Space>);
   }
 
+  /** An issue by its "WRK-41" name, in any space. */
+  findByKey(key: string): Issue | undefined {
+    const m = /^([A-Z][A-Z0-9]{0,4})-(\d+)$/.exec(key);
+    if (!m) return undefined;
+    const space = this.spaces.find((s) => s.key === m[1]);
+    if (!space) return undefined;
+    const n = Number(m[2]);
+    for (const i of this.session.replica.issues.values()) {
+      if (!i.deleted && i.space_id === space.id && i.number === n) return i;
+    }
+    return undefined;
+  }
+
+  /** Labels that can go on an issue: its space's and the shared ones. */
+  labelsFor(i: Issue): Label[] {
+    return [...this.session.replica.labels.values()]
+      .filter((l) => !l.deleted && (l.space_id === null || l.space_id === i.space_id))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  projectsFor(i: Issue): Project[] {
+    return i.space_id ? visible(this.session.replica.projects.values(), i.space_id) : [];
+  }
+
+  /** Live sub-issues, in list order. */
+  childrenOf(i: Issue): Issue[] {
+    return [...this.session.replica.issues.values()]
+      .filter((x) => !x.deleted && x.parent_id === i.id)
+      .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created));
+  }
+
   labelsOf(i: Issue): Label[] {
     return i.labels.flatMap((id) => {
       const l = this.session.replica.labels.get(id);

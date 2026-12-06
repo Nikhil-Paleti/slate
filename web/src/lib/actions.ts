@@ -1,0 +1,76 @@
+// Edits the screens make to issues, each a few fields at once. They go
+// through the replica, so they show at once and sync in the background.
+
+import type { Replica } from './replica.svelte';
+import type { Issue, IssueStatus, Priority } from './types';
+
+export function setStatus(r: Replica, i: Issue, status: IssueStatus): void {
+  if (i.status !== status) r.edit('issue', i.id, { status });
+}
+
+export function setPriority(r: Replica, i: Issue, priority: Priority): void {
+  if (i.priority !== priority) r.edit('issue', i.id, { priority });
+}
+
+export function setDue(r: Replica, i: Issue, due: string | null): void {
+  if (i.due !== due) r.edit('issue', i.id, { due });
+}
+
+export function toggleLabel(r: Replica, i: Issue, labelId: string): void {
+  const labels = i.labels.includes(labelId) ? i.labels.filter((l) => l !== labelId) : [...i.labels, labelId];
+  r.edit('issue', i.id, { labels });
+}
+
+export function setProject(r: Replica, i: Issue, projectId: string | null): void {
+  if (i.project_id !== projectId) r.edit('issue', i.id, { project_id: projectId });
+}
+
+export function rename(r: Replica, i: Issue, title: string): void {
+  const t = title.trim();
+  if (t && t !== i.title) r.edit('issue', i.id, { title: t });
+}
+
+export function describe(r: Replica, i: Issue, description: string): void {
+  if (description !== i.description) r.edit('issue', i.id, { description });
+}
+
+/**
+ * Moves an issue, and its sub-issues, to another space. The project and
+ * labels belong to the old space, so they come off; the server gives each
+ * a new number there.
+ */
+export function moveToSpace(r: Replica, i: Issue, spaceId: string): void {
+  if (i.space_id === spaceId) return;
+  const keep = (labels: string[]) => labels.filter((l) => r.labels.get(l)?.space_id !== i.space_id);
+  const move = (x: Issue) =>
+    r.edit('issue', x.id, {
+      space_id: spaceId,
+      project_id: null,
+      labels: keep(x.labels),
+    });
+  move(i);
+  for (const kid of r.issues.values()) {
+    if (kid.parent_id === i.id && !kid.deleted) move(kid);
+  }
+}
+
+/** A new sub-issue under `parent`, in its space and project. Only one level deep. */
+export function addSubIssue(r: Replica, parent: Issue, title: string): string | null {
+  const t = title.trim();
+  if (!t || parent.parent_id || !parent.space_id) return null;
+  return r.create('issue', {
+    space_id: parent.space_id,
+    project_id: parent.project_id,
+    parent_id: parent.id,
+    title: t,
+    status: 'todo',
+  });
+}
+
+export function remove(r: Replica, i: Issue): void {
+  r.edit('issue', i.id, { deleted: true });
+}
+
+export function restore(r: Replica, i: Issue): void {
+  r.edit('issue', i.id, { deleted: false });
+}

@@ -67,6 +67,8 @@
   <footer aria-hidden="true">
     <span><span class="kbd">J</span> <span class="kbd">K</span> move</span>
     <span><span class="kbd">↵</span> open</span>
+    <span><span class="kbd">S</span> status</span>
+    <span><span class="kbd">P</span> priority</span>
     <span>
       {#each screen.spaces as _, n (n)}<span class="kbd">{n + 1}</span>{' '}{/each}<span class="kbd">{screen.spaces.length + 1}</span>
       space

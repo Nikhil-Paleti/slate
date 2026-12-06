@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { renderMarkdown as md } from './markdown';
+
+describe('renderMarkdown', () => {
+  it('renders the common pieces', () => {
+    expect(md('# Goal\nFind the **batch** size, see `results/sweep.csv`.')).toBe(
+      '<h3>Goal</h3><p>Find the <strong>batch</strong> size, see <code>results/sweep.csv</code>.</p>',
+    );
+    expect(md('- one\n- [x] two\n- [ ] *three*')).toBe(
+      '<ul><li>one</li><li class="task"><input type="checkbox" disabled checked> two</li>' +
+        '<li class="task"><input type="checkbox" disabled> <em>three</em></li></ul>',
+    );
+    expect(md('1. a\n2. b')).toBe('<ol><li>a</li><li>b</li></ol>');
+    expect(md('> quoted')).toBe('<blockquote><p>quoted</p></blockquote>');
+    expect(md('```\n<b>x</b>\n```')).toBe('<pre><code>&lt;b&gt;x&lt;/b&gt;</code></pre>');
+    expect(md('line one\nline two')).toBe('<p>line one<br>line two</p>');
+  });
+
+  it('links http, https and mailto only', () => {
+    expect(md('[docs](https://example.com/a?b=1)')).toBe(
+      '<p><a href="https://example.com/a?b=1" target="_blank" rel="noopener noreferrer">docs</a></p>',
+    );
+    expect(md('see https://example.com.')).toBe(
+      '<p>see <a href="https://example.com" target="_blank" rel="noopener noreferrer">https://example.com</a>.</p>',
+    );
+    expect(md('[x](javascript:alert(1))')).not.toContain('<a');
+    expect(md('[x](data:text/html,hi)')).not.toContain('<a');
+  });
+
+  it('never lets markup through', () => {
+    const evil = [
+      '<script>alert(1)</script>',
+      '<img src=x onerror=alert(1)>',
+      '[a](https://x.com" onmouseover="alert(1))',
+      '**<i>**',
+      '`</code><script>`',
+      '[<img src=x>](https://x.com)',
+    ];
+    for (const e of evil) {
+      const html = md(e);
+      expect(html).not.toMatch(/<(script|img|i)\b/);
+      expect(html).not.toMatch(/<[a-z]+[^>]*\son\w+=/);
+      expect(html).not.toMatch(/href="[^"]*&quot/);
+    }
+  });
+});

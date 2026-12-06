@@ -1,11 +1,19 @@
 <script lang="ts">
-  // The app window: sidebar on the left, the issue list beside it.
+  // The app window: sidebar on the left, the issue list beside it, and the
+  // issue panel over the list when one is open.
   import IssueList from './components/IssueList.svelte';
+  import IssuePanel from './components/IssuePanel.svelte';
+  import Picker from './components/Picker.svelte';
   import Sidebar from './components/Sidebar.svelte';
+  import PriorityIcon from './components/icons/PriorityIcon.svelte';
+  import StatusIcon from './components/icons/StatusIcon.svelte';
+  import { setPriority, setStatus } from './lib/actions';
   import { isTyping, moveSelection, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
+  import { ISSUE_STATUSES, type IssueStatus, type Priority } from './lib/types';
   import { Ui } from './lib/ui.svelte';
+  import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
 
   const session = new Session();
   const ui = new Ui();
@@ -13,6 +21,38 @@
   void session.open();
 
   $effect(() => screen.tick());
+
+  const openIssue = $derived(ui.open ? session.replica.issues.get(ui.open) : undefined);
+  const selectedIssue = $derived(ui.selected ? session.replica.issues.get(ui.selected) : undefined);
+  /** The issue S and P act on: the open one, else the selected row. */
+  const target = $derived(openIssue ?? selectedIssue);
+  let picking = $state<'status' | 'priority' | null>(null);
+
+  // A link like /i/WRK-41 opens that issue once it has synced.
+  let linked = $state(typeof location === 'undefined' ? null : (/^\/i\/([A-Z0-9-]+)$/.exec(location.pathname)?.[1] ?? null));
+  $effect(() => {
+    if (!linked) return;
+    const found = screen.findByKey(linked);
+    if (found) {
+      ui.open = found.id;
+      ui.selected = found.id;
+      linked = null;
+    } else if (session.sync.syncedAt) {
+      linked = null;
+    }
+  });
+
+  // Keep the address bar on the open issue, so a reload or a copied URL comes back to it.
+  $effect(() => {
+    if (linked) return;
+    const path = openIssue && openIssue.number !== null ? `/i/${screen.key(openIssue)}` : '/';
+    if (location.pathname !== path) history.replaceState(null, '', path);
+  });
+
+  // A deleted issue closes its panel.
+  $effect(() => {
+    if (ui.open && (!openIssue || openIssue.deleted)) ui.open = null;
+  });
 
   // Keep the selected row in view as J and K move it.
   $effect(() => {
@@ -22,42 +62,88 @@
   });
 
   function onkeydown(e: KeyboardEvent) {
-    if (isTyping(e) || !plain(e) || e.defaultPrevented) return;
+    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking) return;
     const key = e.key;
-    if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
+    if (key === 's' && target) picking = 'status';
+    else if (key === 'p' && target) picking = 'priority';
+    else if (ui.open) return; // The panel handles its own keys.
+    else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
-      e.preventDefault();
     } else if (key === 'Enter' && ui.selected) {
       ui.open = ui.selected;
-      e.preventDefault();
-    } else if (key === 'Escape' && ui.open) {
-      ui.open = null;
     } else if (/^[1-9]$/.test(key)) {
       const n = Number(key) - 1;
       const space = screen.spaces[n];
       if (space) ui.showSpace(space.id);
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
-      e.preventDefault();
-    }
+    } else return;
+    e.preventDefault();
   }
 
-  // Shown until the screens that use them arrive.
-  const problems = $derived(session.problems);
+  const STATUS_OPTIONS = ISSUE_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));
+  const PRIORITY_OPTIONS = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
 </script>
 
 <svelte:window {onkeydown} />
 
 <div class="window glass">
   <Sidebar {screen} />
-  <IssueList {screen} />
+  <div class="main">
+    <IssueList {screen} />
+    {#if openIssue && !openIssue.deleted}
+      <IssuePanel {screen} issue={openIssue} />
+    {/if}
+  </div>
 </div>
 
-{#if problems.length}
-  <div class="problems glass" role="alert">
-    {#each problems as problem, i (i)}<p>{problem}</p>{/each}
-    <button type="button" onclick={() => (session.problems = [])}>Dismiss</button>
+{#if picking === 'status' && target}
+  <Picker
+    title="Status"
+    options={STATUS_OPTIONS}
+    current={target.status}
+    onpick={(s: IssueStatus) => setStatus(session.replica, target, s)}
+    onclose={() => (picking = null)}
+  >
+    {#snippet icon(s: IssueStatus)}<StatusIcon status={s} />{/snippet}
+  </Picker>
+{:else if picking === 'priority' && target}
+  <Picker
+    title="Priority"
+    options={PRIORITY_OPTIONS}
+    current={target.priority}
+    onpick={(p: Priority) => setPriority(session.replica, target, p)}
+    onclose={() => (picking = null)}
+  >
+    {#snippet icon(p: Priority)}<PriorityIcon priority={p} />{/snippet}
+  </Picker>
+{/if}
+
+{#if ui.toast || session.problems.length}
+  <div class="toasts">
+    {#each session.problems as problem, i (i)}
+      <div class="toast glass problem" role="alert">
+        {problem}
+        <button type="button" onclick={() => (session.problems = session.problems.filter((_, j) => j !== i))}>
+          Dismiss
+        </button>
+      </div>
+    {/each}
+    {#if ui.toast}
+      <div class="toast glass" role="status">
+        {ui.toast.text}
+        {#if ui.toast.undo}
+          <button
+            type="button"
+            onclick={() => {
+              ui.toast?.undo?.();
+              ui.toast = null;
+            }}>Undo</button
+          >
+        {/if}
+      </div>
+    {/if}
   </div>
 {/if}
 
@@ -68,6 +154,13 @@
     border-radius: var(--radius-window);
     overflow: hidden;
     display: flex;
+  }
+
+  .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    position: relative;
   }
 
   @media (max-width: 760px) {
@@ -81,23 +174,34 @@
     }
   }
 
-  .problems {
+  .toasts {
     position: fixed;
-    right: calc(var(--window-inset) + 16px);
+    left: 50%;
     bottom: calc(var(--window-inset) + 16px);
-    max-width: 360px;
-    padding: 12px 14px;
-    border-radius: var(--radius-box);
-    font-size: var(--text-sm);
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 30;
   }
 
-  .problems p {
-    margin: 0 0 8px;
+  .toast {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 14px;
+    border-radius: var(--radius-box);
+    font-size: var(--text-sm);
+    max-width: 420px;
+  }
+
+  .toast.problem {
     color: var(--urgent);
   }
 
-  .problems button {
+  .toast button {
     color: var(--blue);
     font-weight: 500;
+    white-space: nowrap;
   }
 </style>
