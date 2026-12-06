@@ -85,15 +85,42 @@ server's API with a tessera token, so it needs no login code of its own.
 
 ```sh
 cargo install --path cli       # puts `slate` in ~/.cargo/bin
-slate login                    # paste a read-write token from tessera's admin site
+slate login                    # paste a token (see below)
 slate whoami
 ```
 
+To get a token, sign in to tessera's admin site (admin.nikhilpaleti.com)
+and make a read-write token for slate.nikhilpaleti.com. A read-only token
+works for `ls` and `show`; slate says so when you log in with one.
 `slate login --with-token < file` reads the token from stdin instead.
+
 Settings live in `~/.config/slate/config.json` (readable by you alone);
 `SLATE_URL`, `SLATE_TOKEN` and `SLATE_SPACE` override it. Add `--json` to
 any command for output scripts and agents can read. Exit codes: 0 worked,
 1 failed, 2 bad arguments, 3 sign in again.
+
+```sh
+slate use PER                          # default space; --space overrides it
+slate ls                               # open issues, by priority
+slate ls -a -p high -l errand --due fri
+slate add 'Renew registration !high #errand fri @home'
+slate add                              # asks for the line: no quoting needed
+slate show PER-12
+slate edit PER-12 --due none -l car --unlabel errand
+slate edit PER-12 -e                   # description in $EDITOR
+slate start PER-12; slate done PER-12 PER-13
+slate rm PER-12                        # asks first; --yes to skip
+slate projects; slate project add 'Kitchen redo'
+slate labels; slate label add bills --shared
+```
+
+The quick-add line is the web app's: `!high` (or `!1`..`!4`) sets the
+priority, `#label` adds a label (made if new), `@project` sets the project,
+and `today`, `fri`, `next mon`, `dec 24` or `2026-12-24` set the due date.
+Quote it in single quotes, since `!` and `#` mean something to the shell.
+
+Tab completion: `slate completions zsh > ~/.zfunc/_slate` (or `bash`,
+`fish`, `powershell`); `slate completions --help` says where each goes.
 
 ## Build for the server
 
