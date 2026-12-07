@@ -92,6 +92,44 @@ describe('Sync', () => {
     expect(problems).toEqual(["slate didn't save a change: due must be a YYYY-MM-DD date or null"]);
   });
 
+  it("starts over from the server's copy after its data was restored", async () => {
+    const { server, replica, sync, problems } = setup();
+    server.add({ entity: 'issue', id: 'i1', field: 'title', value: 'backed up', hlc: hlc(1000) });
+    await sync.cycle();
+    server.add({ entity: 'issue', id: 'i1', field: 'title', value: 'lost', hlc: hlc(2000) });
+    server.add({ entity: 'issue', id: 'i2', field: 'title', value: 'also lost', hlc: hlc(2001) });
+    await sync.cycle();
+    expect(replica.issues.get('i1')!.title).toBe('lost');
+
+    server.restoreTo(1);
+    server.status = 503;
+    replica.edit('issue', 'i3', { title: 'made offline' });
+    await sync.cycle();
+    server.status = null;
+    await sync.cycle();
+
+    expect(sync.connection).toBe('online');
+    expect(replica.issues.get('i1')!.title).toBe('backed up');
+    expect(replica.issues.has('i2')).toBe(false);
+    // An edit that hadn't synced yet goes up after the restore.
+    expect(replica.issues.get('i3')!.title).toBe('made offline');
+    expect(server.log.map((c) => c.id)).toEqual(['i1', 'i3']);
+    expect(replica.cursor).toBe(1002);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/restored from a backup/);
+  });
+
+  it('moves past the jump a server makes when it starts', async () => {
+    const { server, replica, sync, problems } = setup();
+    server.add({ entity: 'space', id: 'w', field: 'name', value: 'Work', hlc: hlc(1000) });
+    await sync.cycle();
+    server.restoreTo(1);
+    await sync.cycle();
+    expect(replica.cursor).toBe(1001);
+    expect(replica.spaces.get('w')!.name).toBe('Work');
+    expect(problems).toEqual([]);
+  });
+
   it('says so when a web page answers instead of slate', async () => {
     const replica = new Replica(new MemoryStore(), 'web-test0001');
     const problems: string[] = [];

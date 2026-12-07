@@ -19,11 +19,17 @@ export interface FakeServer {
   requests: string[];
   /** How many changes each accepted push carried. */
   pushes: number[];
+  /**
+   * Goes back to a backup taken at `seq`, then jumps the seq ahead as the
+   * server does when it starts again.
+   */
+  restoreTo(seq: number): void;
 }
 
 export function fakeServer(): FakeServer {
   const winning = new Map<string, LoggedChange>();
   let seq = 0;
+  const gaps: [number, number][] = [];
   const server: FakeServer = {
     log: [],
     status: null,
@@ -39,6 +45,13 @@ export function fakeServer(): FakeServer {
       const logged: LoggedChange = { ...c, seq: ++seq, author, ...(agent ? { agent } : {}) };
       winning.set(key, logged);
       server.log.push(logged);
+    },
+    restoreTo(at) {
+      server.log = server.log.filter((c) => c.seq <= at);
+      winning.clear();
+      for (const c of server.log) winning.set(`${c.entity}/${c.id}/${c.field}`, c);
+      gaps.push([at, at + 1000]);
+      seq = at + 1000;
     },
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://slate.test');
@@ -67,11 +80,15 @@ export function fakeServer(): FakeServer {
       }
       if (url.pathname === '/api/sync/pull') {
         const since = Number(url.searchParams.get('since'));
+        if (since > seq || gaps.some(([after, upto]) => after < since && since < upto)) {
+          const error = { code: 'cursor_unknown', message: "the server's data was restored or replaced; pull again from 0" };
+          return Response.json({ error }, { status: 409 });
+        }
         const all = [...winning.values()].filter((c) => c.seq > since).sort((a, b) => a.seq - b.seq);
         const changes = all.slice(0, server.pageSize);
         return Response.json({
           changes,
-          cursor: changes.at(-1)?.seq ?? since,
+          cursor: all.length > changes.length ? changes.at(-1)!.seq : Math.max(seq, since),
           more: all.length > changes.length,
         });
       }

@@ -64,7 +64,8 @@ impl Engine {
         let (max, cursor): (Option<String>, i64) = db
             .call(|c| {
                 let max = c.query_row("SELECT max(hlc) FROM changes", [], |r| r.get(0))?;
-                Ok((max, last_seq(c)?))
+                let cursor = skip_ahead(c, hlc::wall_ms() as i64)?;
+                Ok((max, cursor))
             })
             .await?;
         let mut clock = Clock::new(SERVER_NODE);
@@ -164,9 +165,54 @@ impl Engine {
     }
 }
 
+/// Moves the change log's next seq past `floor` (the clock at start, in
+/// Unix ms) and notes the jump in log_gaps. A device can then tell a copy
+/// restored from a backup, which hands out its old seqs again, from the
+/// log it pulled from. Returns the log's newest seq.
+fn skip_ahead(conn: &mut Connection, floor: i64) -> rusqlite::Result<i64> {
+    let tx = conn.transaction()?;
+    let last = last_seq(&tx)?;
+    if floor <= last {
+        return Ok(last);
+    }
+    tx.execute(
+        "INSERT INTO log_gaps (after, upto) VALUES (?1, ?2)",
+        params![last, floor],
+    )?;
+    let moved = tx.execute(
+        "UPDATE sqlite_sequence SET seq = ?1 WHERE name = 'changes'",
+        [floor],
+    )?;
+    if moved == 0 {
+        tx.execute(
+            "INSERT INTO sqlite_sequence (name, seq) VALUES ('changes', ?1)",
+            [floor],
+        )?;
+    }
+    tx.commit()?;
+    Ok(floor)
+}
+
+/// Whether `since` is a cursor this copy of the log could have given out:
+/// 0, or at most its newest seq and not inside a jump.
+pub(crate) fn known_cursor(conn: &Connection, since: i64) -> rusqlite::Result<bool> {
+    if since == 0 {
+        return Ok(true);
+    }
+    if since > last_seq(conn)? {
+        return Ok(false);
+    }
+    let inside: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM log_gaps WHERE after < ?1 AND ?1 < upto)",
+        [since],
+        |r| r.get(0),
+    )?;
+    Ok(!inside)
+}
+
 /// The newest seq in the change log, 0 when it's empty. AUTOINCREMENT
 /// keeps it in sqlite_sequence, which survives the log's row replacement.
-fn last_seq(conn: &Connection) -> rusqlite::Result<i64> {
+pub(crate) fn last_seq(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row(
         "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'changes'), 0)",
         [],

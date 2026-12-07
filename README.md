@@ -406,9 +406,16 @@ and gets `accepted`, `stale` or `rejected` (with a code) for each. Then it
 pulls `GET /api/sync/pull?since=<cursor>` until `more` is false, applying
 the same rule. `since=0` is a full snapshot.
 
+Each time slate starts, the change log's seq jumps ahead to the clock, and
+the jump is noted. A copy restored from a backup hands out its old seqs
+again, so a device whose cursor is past the copy's end, or inside a jump,
+gets `409 cursor_unknown`: it clears its copy, pulls from 0 and lays its
+unsynced edits back on top. Edits that had synced after the backup are
+gone everywhere, as they are on the server.
+
 While it's open, a device listens on `GET /api/sync/stream`. It's
 server-sent events: a `changes` event with `{"cursor": N}` right away and
-after every write, where `N` is the newest seq. When `N` is past the
+after every write, where `N` is the newest seq. When `N` differs from the
 device's cursor, it pulls. The stream ends every 10 minutes and the browser
 opens a new one, which checks the login again.
 
