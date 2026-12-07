@@ -24,3 +24,33 @@ export function isTyping(e: KeyboardEvent): boolean {
 export function plain(e: KeyboardEvent): boolean {
   return !e.metaKey && !e.ctrlKey && !e.altKey;
 }
+
+/** The modifier for shortcuts like ⌘K: ⌘ on Apple devices, Ctrl elsewhere. */
+export const MOD =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
+
+/**
+ * A two-key shortcut such as N then P. `press` answers 'start' for the first
+ * key, the second key when it is one of `then` and comes soon enough, and
+ * null for anything else (which the app handles as usual).
+ */
+export class Chord {
+  private at = -Infinity;
+
+  constructor(
+    private first: string,
+    private then: readonly string[],
+    private wait = 1500,
+  ) {}
+
+  press(key: string, now: number): string | null {
+    const started = now - this.at <= this.wait;
+    this.at = -Infinity;
+    if (started && this.then.includes(key)) return key;
+    if (key === this.first) {
+      this.at = now;
+      return 'start';
+    }
+    return null;
+  }
+}
