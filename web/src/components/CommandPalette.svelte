@@ -1,7 +1,7 @@
 <script lang="ts">
   // ⌘K: type to find any issue in any space by key or title, or to run a
-  // command. ↵ opens or runs, ⌘↵ marks the issue done, ⌥↵ makes a new
-  // issue from what's typed.
+  // command. ↵ opens or runs, ⌘↵ (Ctrl+↵ off Apple) marks the issue done,
+  // ⌥↵ makes a new issue from what's typed.
   import { CommandPalette, StatusIcon, type Command } from 'mica';
   import { setStatus } from '../lib/actions';
   import { commands, searchIssues } from '../lib/palette';
@@ -27,7 +27,9 @@
       detail: key,
       keywords: `${key} ${query}`,
       group: 'Issues',
+      enterLabel: 'Open',
       run: () => open(issue),
+      actions: isClosed(issue) ? [] : [{ modifier: 'mod' as const, label: 'Mark done', run: () => markDone(issue) }],
     })),
     ...commands(screen, (text) => (ui.adding = text)),
   ]);
@@ -38,54 +40,40 @@
     ui.open = issue.id;
   }
 
-  /** The issue the highlighted row stands for, read from its key. */
-  function highlighted(input: HTMLInputElement): Issue | undefined {
-    const row = document.getElementById(input.getAttribute('aria-activedescendant') ?? '');
-    const key = row?.querySelector('.detail')?.textContent?.trim();
-    return key ? screen.findByKey(key) : undefined;
+  function markDone(issue: Issue) {
+    const was = issue.status;
+    setStatus(replica, issue, 'done');
+    ui.say(`${screen.key(issue)} marked done`, () => setStatus(replica, issue, was));
   }
 
-  // The palette runs the highlighted row on ↵; ⌘↵ and ⌥↵ are slate's own.
+  /**
+   * ⌥↵ makes a new issue from what's typed, also when nothing matches and
+   * the palette has no row to run, so it's caught before the palette sees it.
+   */
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return;
-    if (e.altKey) {
-      const text = query.trim();
-      ui.palette = false;
-      ui.adding = text;
-    } else if (e.metaKey || e.ctrlKey) {
-      const issue = highlighted(e.target);
-      if (!issue) return;
-      ui.palette = false;
-      if (!isClosed(issue)) {
-        const was = issue.status;
-        setStatus(replica, issue, 'done');
-        ui.say(`${screen.key(issue)} marked done`, () => setStatus(replica, issue, was));
-      }
-    } else return;
+    if (!ui.palette || e.key !== 'Enter' || !e.altKey || !(e.target instanceof HTMLInputElement)) return;
     e.preventDefault();
     e.stopPropagation();
+    const text = query.trim();
+    ui.palette = false;
+    ui.adding = text;
   }
 </script>
 
-<div class="palette" onkeydowncapture={onkeydown}>
-  <CommandPalette
-    bind:open={() => ui.palette, (v) => (ui.palette = v)}
-    bind:query
-    commands={all}
-    groups={['Issues', 'Create', 'Go to', 'Habits', 'View', 'Settings']}
-    label="Search or jump"
-    placeholder="Search issues or type a command"
-    emptyText="Nothing matches. ⌥↵ makes it a new issue."
-  >
-    {#snippet icon(command)}
-      {@const issue = byId.get(command.id)}
-      {#if issue}<StatusIcon status={issue.status} />{/if}
-    {/snippet}
-  </CommandPalette>
-</div>
+<svelte:window onkeydowncapture={onkeydown} />
 
-<style>
-  .palette {
-    display: contents;
-  }
-</style>
+<CommandPalette
+  bind:open={() => ui.palette, (v) => (ui.palette = v)}
+  bind:query
+  commands={all}
+  groups={['Issues', 'Create', 'Go to', 'Habits', 'View', 'Settings']}
+  label="Search or jump"
+  placeholder="Search issues or type a command"
+  emptyText="Nothing matches. ⌥↵ makes it a new issue."
+  hints
+>
+  {#snippet icon(command)}
+    {@const issue = byId.get(command.id)}
+    {#if issue}<StatusIcon status={issue.status} />{/if}
+  {/snippet}
+</CommandPalette>

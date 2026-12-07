@@ -8,7 +8,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
-import { pick } from '../lib/test/pick';
+import { choose, pick } from '../lib/test/pick';
 import { Ui } from '../lib/ui.svelte';
 import IssuePanel from './IssuePanel.svelte';
 
@@ -112,8 +112,7 @@ describe('issue panel', () => {
     const add = target.querySelector<HTMLInputElement>('input[aria-label="Add label"]')!;
     add.click();
     flushSync();
-    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'perf')!.click();
-    flushSync();
+    choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'perf')!);
     expect(session.replica.issues.get('i1')!.labels).toEqual(['perf']);
     expect(target.querySelector('input[aria-label="Add label"]')).toBeNull();
 
@@ -149,7 +148,7 @@ describe('issue panel', () => {
     expect(target.querySelector('[aria-label="Sub-issues of WRK-41"]')).not.toBeNull();
     expect(target.textContent).toContain('0 of 2 done');
 
-    target.querySelector<HTMLInputElement>('input[type="checkbox"][aria-label="Run the sweep"]')!.click();
+    target.querySelector<HTMLElement>('[role="checkbox"][aria-label="Run the sweep"]')!.click();
     flushSync();
     expect(session.replica.issues.get(kid)!.status).toBe('done');
     expect(target.textContent).toContain('1 of 2 done');

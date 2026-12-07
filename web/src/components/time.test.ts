@@ -62,13 +62,29 @@ function fill(target: HTMLElement, label: string, value: string) {
 function pickDay(target: HTMLElement, label: string, iso: string) {
   target.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!.click();
   flushSync();
-  for (let i = 0; i < 24 && !document.querySelector(`[data-date="${iso}"]`); i++) {
-    const shown = document.querySelector<HTMLElement>('[role="grid"] [data-date]')!.dataset.date!;
+  const day = (d: string) => document.querySelector<HTMLElement>(`.day[data-value="${d}"]:not([data-outside-month])`);
+  for (let i = 0; i < 24 && !day(iso); i++) {
+    const shown = document.querySelector<HTMLElement>('.day[data-value]:not([data-outside-month])')!.dataset.value!;
     document.querySelector<HTMLButtonElement>(`[aria-label="${shown < iso ? 'Next' : 'Previous'} month"]`)!.click();
     flushSync();
   }
-  document.querySelector<HTMLButtonElement>(`[data-date="${iso}"]`)!.click();
+  day(iso)!.click();
   flushSync();
+}
+
+/** Types a 24-hour "HH:MM" into a mica TimeField's hour, minute and AM/PM parts, as a person would. */
+function setTime(target: HTMLElement, label: string, hhmm: string) {
+  const group = target.querySelector<HTMLElement>(`[role="group"][aria-label="${label}"]`)!;
+  const [hour, minute, period] = [...group.querySelectorAll<HTMLElement>('[role="spinbutton"]')];
+  const [h, m] = hhmm.split(':').map(Number) as [number, number];
+  const type = (el: HTMLElement, keys: string) => {
+    el.focus();
+    for (const key of keys) el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    flushSync();
+  };
+  type(hour!, String(h % 12 || 12).padStart(2, '0'));
+  type(minute!, String(m).padStart(2, '0'));
+  type(period!, h < 12 ? 'a' : 'p');
 }
 
 function submit(target: HTMLElement) {
@@ -107,8 +123,8 @@ describe('time in the issue panel', () => {
     flushSync();
     const day = localParts(Date.now() - 40 * 86_400_000)[0];
     pickDay(target, 'Day', day);
-    fill(target, 'Start', '9:00 AM');
-    fill(target, 'End', '10:30');
+    setTime(target, 'Start', '09:00');
+    setTime(target, 'End', '10:30');
     fill(target, 'Note', 'call');
     submit(target);
     const added = entries().find((e) => e.note === 'call')!;
@@ -118,8 +134,8 @@ describe('time in the issue panel', () => {
     // An end before the start runs into the next day: from today, that's tomorrow.
     button(target, 'Add time').click();
     flushSync();
-    fill(target, 'Start', '23:00');
-    fill(target, 'End', '1:00');
+    setTime(target, 'Start', '23:00');
+    setTime(target, 'End', '01:00');
     submit(target);
     expect(target.querySelector('[role="alert"]')!.textContent).toBe("It can't end in the future.");
     unmount(comp);

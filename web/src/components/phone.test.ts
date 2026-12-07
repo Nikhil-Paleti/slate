@@ -108,7 +108,7 @@ describe('phone', () => {
     unmount(today.comp);
 
     const { session, target, comp } = await setup('paint');
-    const tick = target.querySelector<HTMLInputElement>('input[type="checkbox"][aria-label="Buy paint"]')!;
+    const tick = target.querySelector<HTMLElement>('[role="checkbox"][aria-label="Buy paint"]')!;
     tick.click();
     flushSync();
     expect(session.replica.checkitems.get('k1')!.done).toBe(true);

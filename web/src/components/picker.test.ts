@@ -37,7 +37,7 @@ async function setup() {
 describe('picker', () => {
   it('starts on the current value and moves with the arrows and J/K', async () => {
     const { target, comp, focused, press } = await setup();
-    expect(target.querySelector('dialog')?.textContent).toContain('Priority');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Priority');
     expect(focused()).toBe('High');
     press('ArrowDown');
     await tick();
@@ -73,7 +73,7 @@ describe('picker', () => {
 
   it('picks with a click', async () => {
     const { target, comp, picked } = await setup();
-    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Urgent')!.click();
+    [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Urgent')!.click();
     flushSync();
     expect(picked).toEqual([1]);
     unmount(comp);

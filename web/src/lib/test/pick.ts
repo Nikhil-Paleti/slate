@@ -1,5 +1,13 @@
 import { flushSync } from 'svelte';
 
+/** Picks a listbox option the way a mouse does: mica's lists choose on the pointer's release. */
+export function choose(option: HTMLElement): void {
+  const at = { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse' };
+  option.dispatchEvent(new PointerEvent('pointerdown', at));
+  option.dispatchEvent(new PointerEvent('pointerup', at));
+  flushSync();
+}
+
 /** Opens a mica Select by its trigger and picks the option with this label. */
 export function pick(trigger: HTMLElement, label: string): void {
   trigger.click();
@@ -8,6 +16,5 @@ export function pick(trigger: HTMLElement, label: string): void {
     (o) => o.textContent?.trim() === label,
   );
   if (!option) throw new Error(`no option "${label}"`);
-  option.click();
-  flushSync();
+  choose(option);
 }

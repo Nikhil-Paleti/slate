@@ -47,7 +47,7 @@ async function setup() {
   flushSync();
   /** A mica TextField's input, found by its visible label. */
   const field = (label: string) => {
-    const l = [...target.querySelectorAll('label')].find((n) => n.textContent?.trim() === label);
+    const l = [...document.querySelectorAll('label')].find((n) => n.textContent?.trim() === label);
     return (l ? document.getElementById(l.htmlFor) : null) as HTMLInputElement | null;
   };
   const row = (name: string) => [...target.querySelectorAll('.habit')].find((li) => li.textContent?.includes(name))!;
@@ -83,14 +83,14 @@ describe('habits page', () => {
     const input = field('Habit name')!;
     input.value = 'Run';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    pick(target.querySelector<HTMLElement>('button[aria-label^="How often"]')!, 'On set days');
+    pick(document.querySelector<HTMLElement>('[aria-label^="How often"]')!, 'On set days');
     flushSync();
     // Mon to Fri start picked; drop Tuesday and Thursday.
     const dayButton = (d: string) =>
-      [...target.querySelectorAll<HTMLButtonElement>('.days button')].find((b) => b.textContent?.trim() === d)!;
+      [...document.querySelectorAll<HTMLButtonElement>('.days button')].find((b) => b.textContent?.trim() === d)!;
     dayButton('Tue').click();
     dayButton('Thu').click();
-    target.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
     const run = [...session.replica.habits.values()].find((h) => h.name === 'Run')!;
     expect(run).toMatchObject({ space_id: 'p', schedule: { days: [1, 3, 5] }, target: 1, starts: today });

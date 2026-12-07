@@ -51,8 +51,8 @@ const newItem = (target: HTMLElement) => fields(target, 'New checklist item')[0]
 describe('checklist in the issue panel', () => {
   it('shows items and progress', async () => {
     const { target, comp } = await setup();
-    const boxes = [...target.querySelectorAll<HTMLInputElement>('.checklist input[type="checkbox"]')];
-    expect(boxes.map((b) => [b.getAttribute('aria-label'), b.checked])).toEqual([
+    const boxes = [...target.querySelectorAll<HTMLElement>('.checklist [role="checkbox"]')];
+    expect(boxes.map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-checked') === 'true'])).toEqual([
       ['Eggs', true],
       ['Milk', false],
     ]);
@@ -71,7 +71,7 @@ describe('checklist in the issue panel', () => {
     expect(texts()).toEqual(['Eggs', 'Milk', 'Bread']);
     expect(input.value).toBe('');
 
-    target.querySelector<HTMLInputElement>('input[aria-label="Milk"]')!.click();
+    target.querySelector<HTMLElement>('[role="checkbox"][aria-label="Milk"]')!.click();
     flushSync();
     expect(session.replica.checkitems.get('k2')!.done).toBe(true);
     expect(target.textContent).toContain('2 of 3');

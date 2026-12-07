@@ -28,17 +28,17 @@ async function setup() {
   document.body.append(target);
   const comp = mount(Settings, { target, props: { screen } });
   flushSync();
-  const button = (text: string) => [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!;
+  // The dialog renders at the end of the body, outside target.
+  const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!;
   return { session, ui, target, comp, went, button };
 }
 
 describe('settings', () => {
   it('turns the device copy off, which reloads into online-only', async () => {
     const { target, comp, went } = await setup();
-    const toggle = target.querySelector<HTMLInputElement>('input[role="switch"]')!;
-    expect(toggle.checked).toBe(true);
-    toggle.checked = false;
-    toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    const toggle = document.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    toggle.click();
     await new Promise((r) => setTimeout(r, 20));
     expect(localStorage.getItem('slate.onlineOnly')).toBe('1');
     expect(went).toEqual([null]);
@@ -50,14 +50,13 @@ describe('settings', () => {
     session.sync.stop();
     session.replica.edit('issue', 'x', { space_id: 'space-work', title: 'Offline thing' });
     session.sync.connection = 'offline';
-    const toggle = target.querySelector<HTMLInputElement>('input[role="switch"]')!;
-    toggle.checked = false;
-    toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    const toggle = document.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    toggle.click();
     await new Promise((r) => setTimeout(r, 20));
     flushSync();
-    expect(toggle.checked).toBe(true);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(toggle.disabled).toBe(false);
-    expect(target.querySelector('[role="alert"]')?.textContent).toContain('2 changes haven’t synced yet');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('2 changes haven’t synced yet');
     expect(localStorage.getItem('slate.onlineOnly')).toBeNull();
     expect(went).toEqual([]);
     unmount(comp);
@@ -68,7 +67,7 @@ describe('settings', () => {
     session.sync.stop();
     button('Sign out').click();
     flushSync();
-    expect(target.querySelector('.warn')?.textContent).toContain('wipes slate');
+    expect(document.querySelector('.warn')?.textContent).toContain('wipes slate');
     button('Sign out and wipe').click();
     await new Promise((r) => setTimeout(r, 20));
     expect(went).toEqual(['https://tessera.nikhilpaleti.com/']);
@@ -77,7 +76,7 @@ describe('settings', () => {
 
   it('closes on Escape', async () => {
     const { ui, comp, target } = await setup();
-    target.querySelector('dialog')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     flushSync();
     await new Promise((r) => setTimeout(r, 0));
     expect(ui.settings).toBe(false);

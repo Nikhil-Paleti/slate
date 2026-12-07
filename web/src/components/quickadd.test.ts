@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
+import { isApple } from 'mica';
 import { describe, expect, it } from 'vitest';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
@@ -35,6 +36,8 @@ async function setup(component: typeof QuickAdd | typeof CommandPalette, prep?: 
   ui.space = 'p';
   prep?.(ui);
   const screen = new Screen(session, ui);
+  // Dialogs render at the end of the body: start each test with an empty one.
+  document.body.replaceChildren();
   const target = document.createElement('div');
   document.body.append(target);
   const comp = mount(component, { target, props: { screen } });
@@ -62,10 +65,10 @@ describe('quick-add', () => {
       ui.adding = '';
     });
     expect(ui.addTo).toBeNull();
-    expect(target.querySelector('.crumb')?.textContent).toContain('Personal');
-    expect(target.querySelector('.chips')?.textContent).toContain('In progress');
-    expect(target.querySelector<HTMLInputElement>('input[aria-label="Project"]')?.value).toBe('Home');
-    const title = target.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
+    expect(document.querySelector('.crumb')?.textContent).toContain('Personal');
+    expect(document.querySelector('.chips')?.textContent).toContain('In progress');
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Project"]')?.value).toBe('Home');
+    const title = document.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
     type(title, 'Fix the gate');
     key(title, 'Enter');
     const made = [...session.replica.issues.values()].find((i) => i.title === 'Fix the gate')!;
@@ -75,18 +78,18 @@ describe('quick-add', () => {
 
   it('colours what it read and creates the issue in the space showing', async () => {
     const { target, session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
-    expect(target.querySelector('.crumb')?.textContent).toContain('Personal');
-    expect(target.querySelector('.num')?.textContent).toBe('PER-4');
+    expect(document.querySelector('.crumb')?.textContent).toContain('Personal');
+    expect(document.querySelector('.num')?.textContent).toBe('PER-4');
 
-    const title = target.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
+    const title = document.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
     type(title, 'Renew car registration !high #errand #dmv fri @home');
-    const kinds = [...target.querySelectorAll('.mirror span')].flatMap((s) => [...s.classList].filter((c) => !c.startsWith('svelte-')));
+    const kinds = [...document.querySelectorAll('.mirror span')].flatMap((s) => [...s.classList].filter((c) => !c.startsWith('svelte-')));
     expect(kinds).toEqual(['priority', 'label', 'label', 'due', 'project']);
-    expect(target.querySelector('.chips')?.textContent).toContain('High');
-    expect(target.querySelector('.chips')?.textContent).toContain('+ dmv');
-    expect(target.querySelector<HTMLInputElement>('input[aria-label="Project"]')?.value).toBe('Home');
+    expect(document.querySelector('.chips')?.textContent).toContain('High');
+    expect(document.querySelector('.chips')?.textContent).toContain('+ dmv');
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Project"]')?.value).toBe('Home');
 
-    type(target.querySelector('textarea')!, 'Bring the old card');
+    type(document.querySelector('textarea')!, 'Bring the old card');
     key(title, 'Enter');
     const made = [...session.replica.issues.values()].find((i) => i.title === 'Renew car registration')!;
     expect(made).toMatchObject({ space_id: 'p', priority: 2, project_id: 'home', description: 'Bring the old card' });
@@ -100,19 +103,19 @@ describe('quick-add', () => {
 
   it('switches space from the crumb and cycles status', async () => {
     const { target, session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
-    target.querySelector<HTMLButtonElement>('.space')!.click();
+    document.querySelector<HTMLButtonElement>('.space')!.click();
     flushSync();
-    expect(target.querySelector('.num')?.textContent).toBe('WRK-42');
-    const status = [...target.querySelectorAll('button')].find((b) => b.title === 'Status')!;
+    expect(document.querySelector('.num')?.textContent).toBe('WRK-42');
+    const status = [...document.querySelectorAll('button')].find((b) => b.title === 'Status')!;
     status.click();
     flushSync();
-    type(target.querySelector<HTMLInputElement>('input[aria-label="Title"]')!, 'Write the plan');
-    key(target.querySelector('textarea')!, 'Enter', { metaKey: true });
+    type(document.querySelector<HTMLInputElement>('input[aria-label="Title"]')!, 'Write the plan');
+    key(document.querySelector('textarea')!, 'Enter', { metaKey: true });
     const made = [...session.replica.issues.values()].find((i) => i.title === 'Write the plan')!;
     expect(made).toMatchObject({ space_id: 'w', status: 'in_progress' });
     // ⌘↵ keeps the box open, empty, for the next one.
     expect(ui.adding).not.toBeNull();
-    expect(target.querySelector<HTMLInputElement>('input[aria-label="Title"]')!.value).toBe('');
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Title"]')!.value).toBe('');
     unmount(comp);
   });
 });
@@ -120,9 +123,9 @@ describe('quick-add', () => {
 describe('command palette', () => {
   it('finds issues in every space and opens one', async () => {
     const { target, ui, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
-    const input = target.querySelector<HTMLInputElement>('input')!;
+    const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'sweep');
-    const first = target.querySelector('[role="option"]')!;
+    const first = document.querySelector('[role="option"]')!;
     expect(first.textContent).toContain('WRK-41');
     expect(first.querySelector('mark')?.textContent?.trim()).toBe('sweep');
     key(input, 'Enter');
@@ -135,9 +138,10 @@ describe('command palette', () => {
 
   it('marks done with ⌘↵, runs commands, and hands text to quick-add with ⌥↵', async () => {
     const { target, session, ui, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
-    const input = () => target.querySelector<HTMLInputElement>('input')!;
+    const input = () => document.querySelector<HTMLInputElement>('input')!;
     type(input(), 'PER-3');
-    key(input(), 'Enter', { metaKey: true });
+    key(input(), 'Enter', isApple() ? { metaKey: true } : { ctrlKey: true });
+    await Promise.resolve();
     expect(session.replica.issues.get('i2')!.status).toBe('done');
     expect(ui.palette).toBe(false);
 
@@ -158,9 +162,9 @@ describe('command palette', () => {
 
   it('creates a project or a habit with the New menu shortcuts', async () => {
     const { target, ui, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
-    const input = target.querySelector<HTMLInputElement>('input')!;
+    const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'create');
-    const rows = [...target.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
+    const rows = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
     expect(rows).toEqual(['Create issue C', 'Create project NP', 'Create habit NH']);
     type(input, 'create project');
     key(input, 'Enter');

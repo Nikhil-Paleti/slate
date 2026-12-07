@@ -50,8 +50,7 @@ describe('board', () => {
 
     const card = target.querySelector<HTMLElement>('[data-card="i1"]')!;
     expect(card.querySelector('[aria-label="Checklist 1 of 1 done"]')?.parentElement?.textContent?.trim()).toBe('1/1');
-    card.dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerType: 'mouse', bubbles: true }));
-    window.dispatchEvent(new PointerEvent('pointerup', { button: 0 }));
+    card.click();
     expect(ui.open).toBe('i1');
     expect(card.dataset.issue).toBe('i1');
 
@@ -134,7 +133,7 @@ describe('board', () => {
     expect(bar.getAttribute('aria-label')).toBe('Sub-issues of WRK-4: 1 of 2 done');
     bar.click();
     flushSync();
-    const tick = card.querySelector<HTMLInputElement>('input[aria-label="Done: Capture a trace"]')!;
+    const tick = card.querySelector<HTMLButtonElement>('[role="checkbox"][aria-label="Done: Capture a trace"]')!;
     tick.click();
     flushSync();
     expect(session.replica.issues.get('k1')!.status).toBe('done');
