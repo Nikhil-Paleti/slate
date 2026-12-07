@@ -209,8 +209,8 @@ describe('today rings', () => {
     const page = mount(TodayPage, { target, props: { screen: new Screen(session, ui) } });
     flushSync();
     const ring = (name: string) =>
-      [...target.querySelectorAll<HTMLButtonElement>('.hab')].find((b) => b.textContent?.includes(name))!;
-    expect([...target.querySelectorAll('.hab span')].map((s) => s.textContent)).toEqual(['Read', 'Water']);
+      [...target.querySelectorAll('.hab')].find((b) => b.textContent?.includes(name))!.querySelector<HTMLButtonElement>('.ring')!;
+    expect([...target.querySelectorAll('.hab .name')].map((s) => s.textContent)).toEqual(['Read', 'Water']);
     expect(target.querySelector('.habits .n')!.textContent).toBe('0 of 2');
 
     ring('Read').click();
@@ -225,6 +225,11 @@ describe('today rings', () => {
     vi.useRealTimers();
     flushSync();
     expect(session.replica.checkins.get(`water_${today.replaceAll('-', '')}`)).toMatchObject({ count: 0, skipped: true });
+
+    // Shift+Enter is the hold from the keyboard: it takes the skip back.
+    ring('Water').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }));
+    flushSync();
+    expect(session.replica.checkins.get(`water_${today.replaceAll('-', '')}`)).toMatchObject({ skipped: false });
 
     target.querySelector<HTMLButtonElement>('.habits .to')!.click();
     expect([ui.page, ui.tab]).toEqual(['habits', 'habits']);

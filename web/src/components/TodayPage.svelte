@@ -1,14 +1,13 @@
 <script lang="ts">
   // The iPhone's first screen: the day's date, what's late or due, what's
   // under way, and what comes next, in the space showing.
-  import { Button, EmptyState, ListGroup, PageHeader, Subhead } from 'mica';
+  import { Button, EmptyState, Icon, ListGroup, PageHeader, ProgressRing, Subhead } from 'mica';
   import { checkIn, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit } from '../lib/types';
   import { projectColor } from '../lib/view';
   import { longDate, todaySections } from '../lib/today';
   import IssueRow from './IssueRow.svelte';
-  import HabitRing from './icons/HabitRing.svelte';
   import Sparkle from './icons/Sparkle.svelte';
 
   let { screen }: { screen: Screen } = $props();
@@ -23,28 +22,10 @@
   );
   const habitsDone = $derived(habits.filter((h) => screen.habitStats.get(h.id)?.today.done).length);
 
-  // A tap ticks; holding a ring for half a second skips the day (or takes the skip back).
-  const HOLD_MS = 500;
-  let holdTimer: ReturnType<typeof setTimeout> | null = null;
-  let held = false;
-
-  function press(h: Habit) {
-    held = false;
-    holdTimer = setTimeout(() => {
-      held = true;
-      const skipped = screen.habitStats.get(h.id)?.today.skipped;
-      checkIn(screen.session.replica, h, screen.day, { skipped: !skipped });
-    }, HOLD_MS);
-  }
-
-  function release() {
-    if (holdTimer) clearTimeout(holdTimer);
-    holdTimer = null;
-  }
-
-  function click(h: Habit) {
-    if (held) held = false;
-    else tap(screen.session.replica, h, screen.day);
+  // A tap ticks; holding a ring (or Shift+Enter) skips the day, or takes the skip back.
+  function skip(h: Habit) {
+    const skipped = screen.habitStats.get(h.id)?.today.skipped;
+    checkIn(screen.session.replica, h, screen.day, { skipped: !skipped });
   }
 
   const count = (key: string) => sections.find((s) => s.key === key)?.issues.length ?? 0;
@@ -74,21 +55,29 @@
       <div class="rings">
         {#each habits as h (h.id)}
           {@const t = screen.habitStats.get(h.id)!.today}
-          <button
-            type="button"
-            class="hab"
-            style:--c={projectColor(h.id)}
-            aria-label="{h.name}: {t.done ? 'done' : t.skipped ? 'skipped' : 'tick'}"
-            aria-pressed={t.done}
-            onpointerdown={() => press(h)}
-            onpointerup={release}
-            onpointerleave={release}
-            oncontextmenu={(e) => e.preventDefault()}
-            onclick={() => click(h)}
-          >
-            <HabitRing count={t.count} target={h.target} skipped={t.skipped} size={46} />
-            <span>{h.name}</span>
-          </button>
+          <div class="hab">
+            <ProgressRing
+              class="ring"
+              value={t.count}
+              max={h.target}
+              color={projectColor(h.id)}
+              size={46}
+              thickness={5}
+              label="{h.name}: {t.done ? 'done' : t.skipped ? 'skipped' : 'tick'}"
+              longPressLabel={t.skipped ? 'Take back the skip' : 'Skip today'}
+              onpress={() => tap(screen.session.replica, h, screen.day)}
+              onlongpress={() => skip(h)}
+            >
+              {#if t.done}
+                <Icon name="check" size={18} />
+              {:else if t.skipped}
+                <Icon name="minus" size={18} />
+              {:else if h.target > 1 && t.count > 0}
+                {t.count}
+              {/if}
+            </ProgressRing>
+            <span class="name">{h.name}</span>
+          </div>
         {/each}
       </div>
     </section>
@@ -158,7 +147,7 @@
     scrollbar-width: none;
   }
 
-  /* A habit's ring and name; the ring is the whole control. */
+  /* A habit's ring and name; the ring is the control. */
   .hab {
     flex: none;
     width: 70px;
@@ -166,17 +155,10 @@
     flex-direction: column;
     align-items: center;
     gap: var(--mica-space-1);
-    padding: 0;
-    border: 0;
-    background: none;
     color: var(--mica-text-2);
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-touch-callout: none;
-    touch-action: manipulation;
   }
 
-  .hab span {
+  .name {
     font: var(--mica-type-caption);
     max-width: 100%;
     overflow: hidden;
