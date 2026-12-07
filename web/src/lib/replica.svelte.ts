@@ -30,6 +30,8 @@ const TRACKED: ReadonlySet<Entity> = new Set(['issue', 'project']);
 
 /** Fields slate fills in, never shown as an agent's edit. */
 const SERVER_FIELDS = new Set(['number']);
+/** The server refuses stamps further ahead of its clock than this. */
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function rowKey(entity: Entity, id: string): string {
   return `${entity}/${id}`;
@@ -251,6 +253,39 @@ export class Replica {
     this.cursor = 0;
     await this.flushing;
     await this.store.clearRows();
+  }
+
+  /**
+   * Stamps changes again by the corrected clock, after the server refused
+   * them for a clock too far ahead, and queues the new ones in their
+   * place. The clock starts over first, from every stamp it still trusts,
+   * since its own ticks ran ahead too. Rows keep the old stamps until a
+   * rebuild lays the outbox back on top.
+   */
+  requeue(items: OutboxItem[]): OutboxItem[] {
+    if (!items.length) return [];
+    const old = new Set(items.map((i) => i.n));
+    const limit = this.clock.now() + DAY_MS;
+    const clock = new Clock(this.clientId);
+    clock.offset = this.clock.offset;
+    const trust = (h: string) => {
+      if (msOf(h) <= limit) clock.observe(h, 0);
+    };
+    for (const clocks of this.hlc.values()) Object.values(clocks).forEach(trust);
+    for (const i of this.outbox) if (!old.has(i.n)) trust(i.hlc);
+    this.clock = clock;
+    const fresh = items.map(({ entity, id, field, value }) => ({
+      entity,
+      id,
+      field,
+      value,
+      hlc: clock.tick(),
+      n: this.nextN++,
+    }));
+    this.settle([...old]);
+    this.outbox = [...this.outbox, ...fresh];
+    this.flushing = this.flushing.then(() => this.store.putOutbox(fresh)).catch((e) => this.writeError(e));
+    return fresh;
   }
 
   /** Applies pending local changes again, after a rebuild. */

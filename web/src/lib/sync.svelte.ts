@@ -16,6 +16,8 @@ const PUSH_BATCH = 500;
  */
 const PUSH_BYTES = 1_000_000;
 const MAX_BACKOFF_MS = 60_000;
+/** A device clock this far off the server's is corrected by it. */
+const CLOCK_SLACK_MS = 30_000;
 
 export type Connection = 'connecting' | 'online' | 'offline' | 'signed-out';
 
@@ -42,6 +44,7 @@ export class Sync {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private closeStream: (() => void) | null = null;
   private stopped = false;
+  private toldClock = false;
 
   constructor(
     private replica: Replica,
@@ -99,7 +102,7 @@ export class Sync {
         this.again = false;
         const rebuild = await this.push();
         if (rebuild) await this.rebuild();
-        else await this.pull();
+        else await this.pullOrRestart();
       } while (this.again && !this.stopped);
       this.connection = 'online';
       this.syncedAt = Date.now();
@@ -130,6 +133,8 @@ export class Sync {
   private async push(): Promise<boolean> {
     let refused = false;
     let maxBytes = PUSH_BYTES;
+    // Stamped again by the server's time once; refused again means dropped.
+    const restamped = new Set<number>();
     while (this.replica.outbox.length) {
       // Changes carry the clock of the tab that made them, and go up under
       // that tab's name, one tab at a time: other tabs' leftovers included.
@@ -138,30 +143,75 @@ export class Sync {
       const mine = this.replica.outbox.filter((i) => nodeOf(i.hlc) === node);
       const changes = takeBatch(mine, maxBytes);
       const batch = mine.slice(0, changes.length);
-      let results;
+      let results, now;
       try {
-        ({ results } = await this.api.push(node, changes));
+        ({ results, now } = await this.api.push(node, changes));
       } catch (e) {
-        // Too big for something on the way: send less at a time.
-        if (e instanceof HttpError && e.status === 413 && changes.length > 1) {
-          maxBytes = Math.floor(maxBytes / 2);
+        if (e instanceof HttpError && e.status === 413) {
+          // Too big for something on the way: send less at a time.
+          if (changes.length > 1) {
+            maxBytes = Math.floor(maxBytes / 2);
+            continue;
+          }
+          // One change alone is too big, and always will be: drop it, or it
+          // holds back everything after it. The rebuild puts back the
+          // server's value.
+          this.replica.settle(batch.map((i) => i.n));
+          this.hooks.problem("slate didn't save a change: it was too big to save");
+          refused = true;
           continue;
         }
         throw e;
       }
+      this.heardTime(now);
       const messages = new Set<string>();
-      results.forEach((r) => {
-        if (r.result === 'rejected') {
-          refused = true;
+      const skewed: typeof batch = [];
+      results.forEach((r, i) => {
+        if (r.result !== 'rejected') return;
+        const item = batch[i]!;
+        if (r.code === 'clock_skew' && !restamped.has(item.n)) {
+          skewed.push(item);
+        } else {
           messages.add(r.message);
         }
+        refused = true;
       });
       // Accepted and stale are done; refused ones are dropped, and the
       // rebuild below puts the server's values back.
       this.replica.settle(batch.map((i) => i.n));
+      for (const i of this.replica.requeue(skewed)) restamped.add(i.n);
       for (const m of messages) this.hooks.problem(`slate didn't save a change: ${m}`);
+      if (skewed.length && !this.toldClock) {
+        this.toldClock = true;
+        this.hooks.problem(
+          "This device's clock is more than a day ahead, so slate stamped your edits by the server's time. Setting the clock right fixes it.",
+        );
+      }
     }
     return refused;
+  }
+
+  /**
+   * Pulls; if the server no longer knows this device's cursor (its data
+   * was restored from a backup), starts over from its copy instead.
+   */
+  private async pullOrRestart(): Promise<void> {
+    try {
+      await this.pull();
+    } catch (e) {
+      if (!(e instanceof HttpError && e.status === 409)) throw e;
+      await this.rebuild();
+      this.hooks.problem(
+        "slate's server data was restored from a backup, so this device reloaded it. Edits that hadn't synced yet are kept.",
+      );
+    }
+  }
+
+  /** Takes the server's clock from an answer, if this device's is far off. */
+  private heardTime(now: number | undefined): void {
+    if (now === undefined) return;
+    const offset = now - Date.now();
+    this.replica.clock.offset = Math.abs(offset) > CLOCK_SLACK_MS ? offset : 0;
   }
 
   private async pull(): Promise<void> {
@@ -169,6 +219,7 @@ export class Sync {
     const trackAgents = this.replica.cursor > 0;
     for (;;) {
       const page = await this.api.pull(this.replica.cursor);
+      this.heardTime(page.now);
       this.applyPage(page.changes, trackAgents);
       // Rows first, so a reload never finds a cursor past rows it lacks.
       await this.replica.flush();
@@ -183,7 +234,8 @@ export class Sync {
 
   /**
    * Starts over from the server's copy, keeping what's still in the outbox.
-   * Used after the server refuses a change, so the device drops it.
+   * Used after the server refuses a change, so the device drops it, and
+   * after the server's data was restored.
    */
   private async rebuild(): Promise<void> {
     await this.replica.clear();
@@ -204,7 +256,9 @@ export class Sync {
     if (!this.openStream || this.stopped) return;
     this.closeStream = this.openStream(
       (cursor) => {
-        if (cursor > this.replica.cursor) this.request();
+        // Behind means news; ahead of the server means its data was
+        // restored, and a cycle finds out.
+        if (cursor !== this.replica.cursor) this.request();
       },
       () => {
         // The server turned the stream away; a cycle finds out why (often
