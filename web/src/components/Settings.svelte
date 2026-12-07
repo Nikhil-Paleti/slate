@@ -1,7 +1,8 @@
 <script lang="ts">
   // Settings: whether this device keeps a copy, the sync state, and sign
   // out. Signing out wipes the device's copy before going to tessera.
-  import { Button, Dialog } from 'mica';
+  import { Button, Dialog, Switch } from 'mica';
+  import { untrack } from 'svelte';
   import type { Screen } from '../lib/screen.svelte';
   import { ago } from '../lib/view';
 
@@ -29,14 +30,15 @@
   }
 
   let held = $state(0);
+  let keep = $state(untrack(() => !screen.session.onlineOnly));
 
-  async function keepCopy(on: boolean, input: HTMLInputElement) {
+  async function keepCopy(on: boolean) {
     busy = true;
     held = 0;
     if (!(await session.setOnlineOnly(!on))) {
       // Turning the copy off now would lose changes that haven't synced.
       held = session.unsynced;
-      input.checked = true;
+      keep = true;
       busy = false;
     }
   }
@@ -48,147 +50,70 @@
 </script>
 
 <Dialog bind:open title="Settings" size="sm" onclose={close}>
-  <section>
-    <label class="row">
-      <span class="text">
-        <span class="name">Keep a copy on this device</span>
-        <span class="note">
-          Opens instantly and works offline. Off keeps nothing here and loads everything each time. Changing it reloads
-          slate.
-        </span>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={!session.onlineOnly}
-        disabled={busy}
-        onchange={(e) => keepCopy(e.currentTarget.checked, e.currentTarget)}
-      />
-    </label>
+  <div class="rows">
+    <Switch
+      bind:checked={keep}
+      disabled={busy}
+      description="Opens instantly and works offline. Off keeps nothing here and loads everything each time. Changing it reloads slate."
+      onchange={() => keepCopy(keep)}
+    >
+      Keep a copy on this device
+    </Switch>
     {#if held}
-      <p class="warn" role="alert">
+      <p class="note" role="alert">
         {held === 1 ? '1 change hasn’t' : `${held} changes haven’t`} synced yet, so the copy stays on for now. Try again
         once you're online.
       </p>
     {/if}
-    <div class="row">
-      <span class="text">
-        <span class="name">Sync</span>
-        <span class="note" role="status">{status}</span>
-      </span>
+    <div class="text">
+      <strong>Sync</strong>
+      <small class="note" role="status">{status}</small>
     </div>
-  </section>
-
-  <section class="out">
-    {#if !confirming}
+    <div>
       <Button variant="danger" onclick={() => (confirming = true)}>Sign out</Button>
-    {:else}
-      <p class="warn">
-        This wipes slate's copy on this device, then signs you out with tessera.
-        {#if session.unsynced}
-          {session.unsynced === 1 ? '1 change hasn’t' : `${session.unsynced} changes haven’t`} synced yet{sync.connection ===
-          'online'
-            ? ' and will be sent first.'
-            : ' and will be lost.'}
-        {/if}
-      </p>
-      <div class="pair">
-        <Button onclick={() => (confirming = false)}>Cancel</Button>
-        <Button variant="danger" loading={busy} onclick={signOut}>Sign out and wipe</Button>
-      </div>
-    {/if}
-  </section>
+    </div>
+  </div>
 
   {#snippet footer()}
     <Button variant="primary" onclick={() => (open = false)}>Done</Button>
   {/snippet}
 </Dialog>
 
+<Dialog bind:open={confirming} alert size="sm" title="Sign out and wipe this device?">
+  <p class="warn">
+    This wipes slate's copy on this device, then signs you out with tessera.
+    {#if session.unsynced}
+      {session.unsynced === 1 ? '1 change hasn’t' : `${session.unsynced} changes haven’t`} synced yet{sync.connection ===
+      'online'
+        ? ' and will be sent first.'
+        : ' and will be lost.'}
+    {/if}
+  </p>
+  {#snippet footer()}
+    <Button autofocus onclick={() => (confirming = false)}>Cancel</Button>
+    <Button variant="danger" loading={busy} onclick={signOut}>Sign out and wipe</Button>
+  {/snippet}
+</Dialog>
+
 <style>
-  section {
-    border-radius: var(--mica-radius-xl);
-    background: var(--mica-raised);
-    box-shadow: inset 0 0 0 1px var(--mica-line);
-    padding: 4px 14px;
-  }
-
-  .row {
+  .rows {
     display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 0;
+    flex-direction: column;
+    gap: var(--mica-space-4);
   }
 
-  .row + .row {
-    border-top: 1px solid var(--mica-line);
+  .rows :global(.switch) {
+    width: 100%;
   }
 
   .text {
-    flex: 1;
     display: flex;
     flex-direction: column;
     gap: 2px;
   }
 
-  .name {
-    font-size: var(--mica-font-size-md);
-    font-weight: 500;
-  }
-
   .note,
   .warn {
-    font-size: var(--mica-font-size-sm);
     color: var(--mica-text-2);
   }
-
-  input[type='checkbox'] {
-    appearance: none;
-    flex: none;
-    width: 42px;
-    height: 26px;
-    border-radius: 13px;
-    background: var(--mica-gray-5);
-    position: relative;
-    transition: background var(--mica-duration-fast) var(--mica-ease);
-  }
-
-  input[type='checkbox']::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: var(--mica-on-accent);
-    box-shadow: var(--mica-shadow-sm);
-    transition: transform var(--mica-duration-fast) var(--mica-ease);
-  }
-
-  input[type='checkbox']:checked {
-    background: var(--mica-ok);
-  }
-
-  input[type='checkbox']:checked::after {
-    transform: translateX(16px);
-  }
-
-  .warn {
-    margin: 10px 0 4px;
-  }
-
-  .out {
-    padding: 12px 14px;
-  }
-
-  section + section {
-    margin-top: 10px;
-  }
-
-  .pair {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-  }
-
 </style>
