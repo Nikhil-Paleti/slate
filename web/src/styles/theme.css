@@ -14,8 +14,6 @@
 
   /* What each thing is coloured with. */
   --agent: var(--mica-label-purple);
-  --work: var(--mica-label-blue);
-  --personal: var(--mica-label-green);
   --status-progress: var(--mica-warn);
   --status-done: var(--mica-accent);
   --urgent: var(--mica-danger-text);
