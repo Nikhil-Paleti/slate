@@ -11,6 +11,9 @@ import { pick } from '../lib/test/pick';
 import { Ui } from '../lib/ui.svelte';
 import ProjectsPage from './ProjectsPage.svelte';
 
+const newProject = (root: ParentNode) =>
+  [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.querySelector('.text')?.textContent?.trim() === 'New project')!;
+
 async function setup() {
   const server = fakeServer();
   let t = 1000;
@@ -45,7 +48,7 @@ async function setup() {
 describe('projects page', () => {
   it('shows each project with its progress and opens it', async () => {
     const { target, ui, comp } = await setup();
-    const card = target.querySelector('.card')!;
+    const card = target.querySelector('.project')!;
     expect(card.textContent).toContain('Q1 planning');
     expect(card.textContent).toContain('Set the goals');
     expect(card.textContent).toContain('50%');
@@ -59,15 +62,15 @@ describe('projects page', () => {
 
   it('adds a project and changes a status', async () => {
     const { target, session, comp } = await setup();
-    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New project')!.click();
+    newProject(target).click();
     flushSync();
     const input = field(target, 'Project name');
     input.value = 'Hiring';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     target.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
-    expect([...target.querySelectorAll('.card .name')].map((n) => n.textContent)).toEqual(['Q1 planning', 'Hiring']);
-    const empty = target.querySelectorAll('.card')[1]!;
+    expect([...target.querySelectorAll('.project .name')].map((n) => n.textContent)).toEqual(['Q1 planning', 'Hiring']);
+    const empty = target.querySelectorAll('.project')[1]!;
     expect(empty.querySelector('.nums')!.textContent!.trim()).toBe('No issues yet');
     expect(empty.querySelector('.bar')).toBeNull();
 
@@ -81,7 +84,7 @@ describe('projects page', () => {
     ui.showSpace('all');
     ui.showProjects();
     flushSync();
-    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New project')!.click();
+    newProject(target).click();
     flushSync();
     const input = field(target, 'Project name');
     input.value = 'Garden';
@@ -107,10 +110,12 @@ describe('projects page', () => {
     expect(session.replica.projects.get('q1')!.name).toBe('Q1 goals');
 
     pick(target.querySelector<HTMLElement>('button[aria-label^="Status of"]')!, 'Done');
-    expect(target.querySelector('.card')).toBeNull();
-    [...target.querySelectorAll('button')].find((b) => b.textContent?.includes('Show closed (1)'))!.click();
+    expect(target.querySelector('.project')).toBeNull();
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.replace(/\s+/g, '') === 'Closed1')!.click();
     flushSync();
-    expect(target.querySelector('.card')!.textContent).toContain('Q1 goals');
+    expect(target.querySelector('.project')!.textContent).toContain('Q1 goals');
+    // Let the group finish sliding open before the delete takes it away.
+    await new Promise((r) => setTimeout(r, 200));
 
     target.querySelector<HTMLButtonElement>('button[aria-label="More for Q1 goals"]')!.click();
     flushSync();
@@ -119,6 +124,20 @@ describe('projects page', () => {
     expect(session.replica.projects.get('q1')!.deleted).toBe(true);
     ui.toast!.undo!();
     expect(session.replica.projects.get('q1')!.deleted).toBe(false);
+    unmount(comp);
+  });
+
+  it('opens New project when asked from elsewhere, and offers it when empty', async () => {
+    const { target, session, ui, comp } = await setup();
+    ui.create('project');
+    flushSync();
+    expect(ui.creating).toBeNull();
+    expect(target.querySelector('dialog[open]')?.textContent).toContain('New project');
+
+    session.replica.edit('project', 'q1', { deleted: true });
+    flushSync();
+    expect(target.textContent).toContain('No projects yet');
+    expect(target.querySelector('.empty')!.textContent).toContain('New project');
     unmount(comp);
   });
 

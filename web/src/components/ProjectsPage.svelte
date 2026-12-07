@@ -1,20 +1,34 @@
 <script lang="ts">
-  // Every project in the space as a card with how far along it is. A card
+  // Every project in the space as a row with how far along it is. A row
   // opens the project's issues; New project adds one at the end, and each
-  // card's menu edits or deletes it. Done and canceled projects fold away
+  // row's menu edits or deletes it. Done and canceled projects fold away
   // under Closed.
-  import { Button, Menu, Select, TextField, type MenuItem } from 'mica';
+  import {
+    Button,
+    Dialog,
+    EmptyState,
+    ListGroup,
+    ListRow,
+    Menu,
+    PageHeader,
+    ProgressBar,
+    ProgressRing,
+    Select,
+    TextField,
+    type MenuItem,
+  } from 'mica';
   import { createProject, editProject, removeProject, restoreProject, setProjectStatus } from '../lib/actions';
+  import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import { formatLength } from '../lib/time';
   import { PROJECT_STATUSES, type Project } from '../lib/types';
   import { PROJECT_STATUS_NAMES, firstLine, percent, projectColor } from '../lib/view';
-  import ProgressRing from './icons/ProgressRing.svelte';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
   const replica = $derived(screen.session.replica);
   const spaceId = $derived(screen.space !== 'all' ? screen.space : null);
+  const uid = $props.id();
 
   let adding = $state(false);
   let name = $state('');
@@ -23,14 +37,26 @@
   const addTo = $derived(spaceId ?? chosenSpace ?? screen.spaces[0]?.id);
   const spaceOptions = $derived(screen.spaces.map((s) => ({ value: s.id, label: s.name })));
 
+  // New project from anywhere (the New menu, N then P, the palette) lands here.
+  $effect(() => {
+    if (ui.creating !== 'project') return;
+    ui.creating = null;
+    startAdding();
+  });
+
   const isClosed = (p: Project) => p.status === 'done' || p.status === 'canceled';
   const open = $derived(screen.projects.filter((p) => !isClosed(p)));
   const closed = $derived(screen.projects.filter(isClosed));
-  let showClosed = $state(false);
+  let hideClosed = $state(true);
 
-  let editing = $state<string | null>(null);
+  let editing = $state<Project | null>(null);
   let editName = $state('');
   let editDescription = $state('');
+
+  function startAdding() {
+    name = '';
+    adding = true;
+  }
 
   function add(e: SubmitEvent) {
     e.preventDefault();
@@ -43,14 +69,14 @@
   }
 
   function startEdit(p: Project) {
-    editing = p.id;
+    editing = p;
     editName = p.name;
     editDescription = p.description;
   }
 
-  function saveEdit(e: SubmitEvent, p: Project) {
+  function saveEdit(e: SubmitEvent) {
     e.preventDefault();
-    editProject(replica, p, editName, editDescription);
+    if (editing) editProject(replica, editing, editName, editDescription);
     editing = null;
   }
 
@@ -71,120 +97,102 @@
   const spaceOf = (id: string | null) => screen.spaces.find((s) => s.id === id)?.name ?? '';
 </script>
 
-{#snippet card(project: Project)}
+{#snippet newButton(variant: 'primary' | 'secondary')}
+  <Button {variant} shortcut={CREATE_KEYS.project.join(' ')} onclick={startAdding}>New project</Button>
+{/snippet}
+
+{#snippet row(project: Project)}
   {@const p = screen.projectProgress.get(project.id) ?? { done: 0, total: 0 }}
-  {@const pct = percent(p)}
-  <article class="card" style:--c={projectColor(project.id)} style:--p={pct}>
-    {#if editing === project.id}
-      <form class="edit" onsubmit={(e) => saveEdit(e, project)}>
-        <TextField label="Project name" hideLabel size="sm" bind:value={editName} autofocus />
-        <TextField
-          label="Description"
-          hideLabel
-          size="sm"
-          multiline
-          bind:value={editDescription}
-          placeholder="What it's for, in Markdown"
-          rows={3}
-        />
-        <div class="buttons">
-          <Button size="sm" onclick={() => (editing = null)}>Cancel</Button>
-          <Button variant="primary" size="sm" type="submit" disabled={!editName.trim()}>Save</Button>
-        </div>
-      </form>
-    {:else}
-      <button type="button" class="open" onclick={() => ui.showProject(project.id)}>
-        <span class="name"><ProgressRing done={p.done} total={p.total} size={16} />{project.name}</span>
-        {#if screen.space === 'all'}<span class="space">{spaceOf(project.space_id)}</span>{/if}
-        {#if project.description}<span class="desc">{firstLine(project.description)}</span>{/if}
-        {#if p.total}
-          <span class="bar" aria-hidden="true"><span></span></span>
-        {/if}
-        <span class="nums">
-          {#if p.total}<strong>{pct}%</strong> {p.done} of {p.total} done{:else}No issues yet{/if}
-          {#if screen.projectTimeOf(project) > 0}
-            <span class="time">· {formatLength(screen.projectTimeOf(project))} tracked</span>
-          {/if}
-        </span>
-      </button>
-      <div class="status">
-        <Select
-          size="sm"
-          label="Status of {project.name}"
-          options={statusOptions}
-          value={project.status}
-          onchange={(v) => setProjectStatus(replica, project, v)}
-        />
-        <Menu label="Actions for {project.name}" items={menuFor(project)} align="end">
-          {#snippet trigger(props)}
-            <Button {...props as object} variant="ghost" size="sm" label="More for {project.name}">
-              {#snippet icon()}
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
-                </svg>
-              {/snippet}
-            </Button>
-          {/snippet}
-        </Menu>
-      </div>
-    {/if}
-  </article>
+  {@const tracked = screen.projectTimeOf(project)}
+  <ListRow class="project" onclick={() => ui.showProject(project.id)} muted={isClosed(project)}>
+    {#snippet leading()}
+      <ProgressRing value={p.done} max={p.total} size={16} color={projectColor(project.id)} />
+    {/snippet}
+    <span class="name">{project.name}</span>
+    {#snippet description()}
+      {#if screen.space === 'all'}{spaceOf(project.space_id)} ·{/if}
+      {#if project.description}<span class="desc">{firstLine(project.description)}</span> ·{/if}
+      <span class="nums">
+        {#if p.total}{percent(p)}% · {p.done} of {p.total} done{:else}No issues yet{/if}{#if tracked > 0}
+          · {formatLength(tracked)} tracked{/if}
+      </span>
+    {/snippet}
+    {#snippet end()}
+      {#if p.total}<ProgressBar class="bar" size="sm" label="{project.name} progress" value={p.done} max={p.total} color={projectColor(project.id)} />{/if}
+      <Select
+        size="sm"
+        label="Status of {project.name}"
+        options={statusOptions}
+        value={project.status}
+        onchange={(v) => setProjectStatus(replica, project, v)}
+      />
+      <Menu label="Actions for {project.name}" items={menuFor(project)} align="end">
+        {#snippet trigger(props)}
+          <Button {...props as object} variant="ghost" size="sm" label="More for {project.name}">
+            {#snippet icon()}
+              <svg viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+              </svg>
+            {/snippet}
+          </Button>
+        {/snippet}
+      </Menu>
+    {/snippet}
+  </ListRow>
 {/snippet}
 
 <main class="projects">
-  <header>
-    <h1><span class="crumb">{screen.spaceName} ›</span> Projects</h1>
-    {#if screen.spaces.length}
-      <Button variant="primary" size="sm" onclick={() => (adding = true)}>New project</Button>
-    {/if}
-  </header>
+  <PageHeader title="Projects" breadcrumb={[{ label: screen.spaceName }]}>
+    {#snippet actions()}
+      {#if screen.spaces.length}{@render newButton('secondary')}{/if}
+    {/snippet}
+  </PageHeader>
 
-  {#if adding}
-    <form class="add" onsubmit={add}>
-      <TextField
-        class="grow"
-        label="Project name"
-        hideLabel
-        size="sm"
-        bind:value={name}
-        placeholder="Project name"
-        autofocus
-        onkeydown={(e: KeyboardEvent) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            adding = false;
-          }
-        }}
-      />
-      {#if !spaceId}
-        <Select label="Space" options={spaceOptions} value={addTo} onchange={(v) => (chosenSpace = v)} />
-      {/if}
-      <Button size="sm" onclick={() => (adding = false)}>Cancel</Button>
-      <Button variant="primary" size="sm" type="submit" disabled={!name.trim()}>Add</Button>
-    </form>
-  {/if}
-
-  <div class="grid">
-    {#each open as project (project.id)}
-      {@render card(project)}
+  {#if !screen.projects.length}
+    <EmptyState title="No projects yet" description="A project gathers the issues for one goal and shows how far along it is.">
+      {#snippet action()}
+        {#if screen.spaces.length}{@render newButton('primary')}{/if}
+      {/snippet}
+    </EmptyState>
+  {:else}
+    {#if open.length}
+      <ListGroup title="Open" count={open.length} collapsible={false}>
+        {#each open as project (project.id)}{@render row(project)}{/each}
+      </ListGroup>
     {:else}
-      <p class="empty">
-        {closed.length ? 'Every project here is closed.' : 'No projects yet. Add one with New project.'}
-      </p>
-    {/each}
-  </div>
-
-  {#if closed.length}
-    <Button class="fold" variant="ghost" size="sm" aria-expanded={showClosed} onclick={() => (showClosed = !showClosed)}>
-      {showClosed ? 'Hide' : 'Show'} closed ({closed.length})
-    </Button>
-    {#if showClosed}
-      <div class="grid">
-        {#each closed as project (project.id)}{@render card(project)}{/each}
-      </div>
+      <EmptyState variant="inline" title="Every project here is closed" />
+    {/if}
+    {#if closed.length}
+      <ListGroup title="Closed" count={closed.length} bind:collapsed={hideClosed}>
+        {#each closed as project (project.id)}{@render row(project)}{/each}
+      </ListGroup>
     {/if}
   {/if}
 </main>
+
+<Dialog bind:open={adding} title="New project" size="sm">
+  <form id="{uid}-new" class="fields" onsubmit={add}>
+    <TextField label="Project name" bind:value={name} placeholder="Website redesign" autofocus />
+    {#if !spaceId}
+      <Select label="Space" options={spaceOptions} value={addTo} onchange={(v) => (chosenSpace = v)} />
+    {/if}
+  </form>
+  {#snippet footer()}
+    <Button onclick={() => (adding = false)}>Cancel</Button>
+    <Button variant="primary" type="submit" form="{uid}-new" disabled={!name.trim()}>Create project</Button>
+  {/snippet}
+</Dialog>
+
+<Dialog bind:open={() => editing !== null, (v) => !v && (editing = null)} title="Edit {editing?.name ?? 'project'}">
+  <form id="{uid}-edit" class="fields edit" onsubmit={saveEdit}>
+    <TextField label="Project name" bind:value={editName} autofocus />
+    <TextField label="Description" multiline rows={3} bind:value={editDescription} placeholder="What it's for, in Markdown" />
+  </form>
+  {#snippet footer()}
+    <Button onclick={() => (editing = null)}>Cancel</Button>
+    <Button variant="primary" type="submit" form="{uid}-edit" disabled={!editName.trim()}>Save</Button>
+  {/snippet}
+</Dialog>
 
 <style>
   .projects {
@@ -195,141 +203,13 @@
     overflow-y: auto;
   }
 
-  header {
+  .fields {
     display: flex;
-    align-items: center;
+    flex-direction: column;
     gap: var(--mica-space-3);
-    padding: 16px 20px 10px;
   }
 
-  h1 {
-    flex: 1;
-    font-size: var(--mica-font-size-lg);
-    font-weight: 600;
+  .projects :global(.bar) {
+    width: 80px;
   }
-
-  .crumb {
-    color: var(--mica-text-2);
-    font-weight: 500;
-  }
-
-  .add {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 20px 10px;
-  }
-
-  .add > :global(.grow) {
-    flex: 1;
-  }
-
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 12px;
-    padding: 4px 20px 20px;
-  }
-
-  .card {
-    position: relative;
-    border-radius: var(--mica-radius-xl);
-    background: var(--mica-raised);
-    box-shadow: inset 0 0 0 1px var(--mica-line);
-  }
-
-  .open {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    width: 100%;
-    padding: 14px 14px 12px;
-    text-align: left;
-    color: var(--mica-text);
-    border-radius: inherit;
-  }
-
-  .open:hover {
-    background: var(--mica-gray-3);
-  }
-
-  .name {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding-right: 140px;
-    font-weight: 600;
-    color: var(--c);
-  }
-
-  .space,
-  .desc {
-    font-size: var(--mica-font-size-sm);
-    color: var(--mica-text-2);
-  }
-
-  .desc {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .bar {
-    height: 5px;
-    border-radius: 3px;
-    background: var(--mica-gray-3);
-    overflow: hidden;
-  }
-
-  .bar span {
-    display: block;
-    height: 100%;
-    width: calc(var(--p) * 1%);
-    background: var(--c);
-    border-radius: inherit;
-  }
-
-  .nums {
-    display: flex;
-    gap: 8px;
-    font-size: var(--mica-font-size-sm);
-    color: var(--mica-text-2);
-  }
-
-  .nums strong {
-    color: var(--mica-text);
-  }
-
-  .empty {
-    color: var(--mica-text-2);
-    font-size: var(--mica-font-size-sm);
-  }
-
-  .status {
-    position: absolute;
-    top: var(--mica-space-2);
-    right: var(--mica-space-2);
-    display: flex;
-    align-items: center;
-    gap: var(--mica-space-1);
-  }
-
-  .projects > :global(.fold) {
-    align-self: flex-start;
-    margin: 0 20px 8px;
-  }
-
-  .edit {
-    display: flex;
-    flex-direction: column;
-    gap: var(--mica-space-2);
-    padding: var(--mica-space-3);
-  }
-
-  .buttons {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--mica-space-2);
-  }
-
 </style>
