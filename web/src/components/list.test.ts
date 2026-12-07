@@ -51,17 +51,20 @@ describe('list screen', () => {
     // Done starts folded.
     expect(text).not.toContain('Old thing');
     expect(target.querySelector('[data-issue="i1"] [aria-label="Checklist 1 of 2 done"]')?.parentElement?.textContent?.trim()).toBe('1/2');
-    const chip = target.querySelector<HTMLElement>('.chip')!;
-    expect(chip.style.getPropertyValue('--c')).toBe('#4b4acf');
+    const badge = target.querySelector<HTMLElement>('[data-issue="i1"] .badge')!;
+    expect(badge.textContent?.trim()).toBe('perf');
+    expect(badge.style.getPropertyValue('--hue')).toBe('#4b4acf');
 
     target.querySelector<HTMLButtonElement>('.rows [aria-expanded="false"]')!.click();
     flushSync();
+    // Let the group's slide finish before the list goes away.
+    await new Promise((r) => setTimeout(r, 200));
     expect(target.textContent).toContain('Old thing');
 
-    target.querySelector<HTMLButtonElement>('[data-issue="i1"]')!.click();
+    target.querySelector<HTMLButtonElement>('[data-issue="i1"] .open')!.click();
     flushSync();
     expect(s.ui.open).toBe('i1');
-    expect(target.querySelector('[data-issue="i1"]')!.getAttribute('aria-current')).toBe('true');
+    expect(target.querySelector('[data-issue="i1"] .open')!.getAttribute('aria-current')).toBe('true');
 
     unmount(side);
     unmount(list);

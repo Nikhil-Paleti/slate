@@ -1,12 +1,21 @@
 <script lang="ts">
-  import { Button, Kbd, Menu, PageHeader, SegmentedControl, type MenuItem, type Segment } from 'mica';
+  import {
+    Button,
+    Kbd,
+    ListGroup,
+    Menu,
+    PageHeader,
+    PriorityIcon,
+    SegmentedControl,
+    StatusIcon,
+    type MenuItem,
+    type Segment,
+  } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
   import type { Layout } from '../lib/ui.svelte';
   import { VIEW_NAMES, type ViewName } from '../lib/view';
   import Board from './Board.svelte';
   import IssueRow from './IssueRow.svelte';
-  import PriorityIcon from './icons/PriorityIcon.svelte';
-  import StatusIcon from './icons/StatusIcon.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const VIEWS: Segment<ViewName>[] = (['all', 'in_progress', 'due_soon', 'agents'] as const).map((v) => ({
@@ -78,39 +87,36 @@
   {:else}
     <div class="rows">
       {#each screen.groups as group (group.key)}
-        <section>
-          <button
-            type="button"
-            class="group"
-            aria-expanded={isOpen(group.key)}
-            onclick={() => (unfolded[group.key] = !isOpen(group.key))}
-          >
-            {#if group.status}<StatusIcon status={group.status} />{/if}
-            {#if group.priority !== undefined}<PriorityIcon priority={group.priority} />{/if}
-            {group.name}<span class="count">{group.count}</span>
-          </button>
-          {#if isOpen(group.key)}
-            {#each group.rows as row (row.issue.id)}
-              <IssueRow
-                issue={row.issue}
-                key={screen.key(row.issue)}
-                child={row.child}
-                selected={ui.selected === row.issue.id}
-                labels={screen.labelsOf(row.issue)}
-                project={screen.project ? undefined : screen.projectOf(row.issue)}
-                progress={row.child ? null : screen.progressOf(row.issue)}
-                checklist={screen.checklistProgressOf(row.issue)}
-                time={screen.timeOf(row.issue)}
-                running={screen.running?.issue_id === row.issue.id}
-                mark={screen.markOf(row.issue)}
-                showSpace={screen.space === 'all'}
-                now={screen.now}
-                onselect={() => (ui.selected = row.issue.id)}
-                onopen={() => (ui.open = row.issue.id)}
-              />
-            {/each}
-          {/if}
-        </section>
+        <ListGroup
+          title={group.name}
+          count={group.count}
+          sticky
+          bind:collapsed={() => !isOpen(group.key), (folded) => (unfolded[group.key] = !folded)}
+        >
+          {#snippet icon()}
+            {#if group.status}<StatusIcon status={group.status} label="" />{/if}
+            {#if group.priority !== undefined}<PriorityIcon priority={group.priority} label="" />{/if}
+          {/snippet}
+          {#each group.rows as row (row.issue.id)}
+            <IssueRow
+              issue={row.issue}
+              key={screen.key(row.issue)}
+              child={row.child}
+              selected={ui.selected === row.issue.id}
+              labels={screen.labelsOf(row.issue)}
+              project={screen.project ? undefined : screen.projectOf(row.issue)}
+              progress={row.child ? null : screen.progressOf(row.issue)}
+              checklist={screen.checklistProgressOf(row.issue)}
+              time={screen.timeOf(row.issue)}
+              running={screen.running?.issue_id === row.issue.id}
+              mark={screen.markOf(row.issue)}
+              showSpace={screen.space === 'all'}
+              now={screen.now}
+              onselect={() => (ui.selected = row.issue.id)}
+              onopen={() => (ui.open = row.issue.id)}
+            />
+          {/each}
+        </ListGroup>
       {:else}
         <p class="empty">
           {#if screen.session.loaded}Nothing here yet.{:else}Loading your issues…{/if}
@@ -159,28 +165,6 @@
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
-  }
-
-  .group {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 8px 16px;
-    /* Opaque enough that rows don't show through while it sticks. */
-    background: linear-gradient(var(--mica-gray-3), var(--mica-gray-3)), var(--mica-raised);
-    font-weight: 600;
-    font-size: 13px;
-    border-bottom: 1px solid var(--mica-line);
-    text-align: left;
-  }
-
-  .count {
-    color: var(--mica-text-2);
-    font-weight: 400;
   }
 
   .empty {
