@@ -23,12 +23,7 @@ button {
   padding: 0;
 }
 
-:focus-visible {
-  outline: var(--mica-focus-outline);
-  outline-offset: var(--mica-focus-offset);
-}
-
-/* Floating layers only (menus, palette, quick add, toasts): mica keeps
+/* Floating layers that aren't mica's yet (the S and P picker): mica keeps
    glass off panels and pages so nothing bleeds through content. */
 .glass {
   background: var(--mica-glass);
@@ -50,13 +45,4 @@ button {
 
 .mono {
   font-family: var(--mica-font-mono);
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
 }
