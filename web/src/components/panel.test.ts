@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
+import { toISODate } from 'mica';
 import { describe, expect, it } from 'vitest';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
@@ -92,6 +93,24 @@ describe('issue panel', () => {
     target.querySelector<HTMLButtonElement>('[aria-label="Remove perf"]')!.click();
     flushSync();
     expect(session.replica.issues.get('i1')!.labels).toEqual([]);
+    unmount(comp);
+  });
+
+  it('sets and clears the due date', async () => {
+    const { target, session, comp } = await setup();
+    const shortcut = (name: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === name)!;
+    target.querySelector<HTMLButtonElement>('#p-due')!.click();
+    flushSync();
+    shortcut('Today').click();
+    flushSync();
+    expect(session.replica.issues.get('i1')!.due).toBe(toISODate(new Date()));
+
+    target.querySelector<HTMLButtonElement>('#p-due')!.click();
+    flushSync();
+    shortcut('Clear').click();
+    flushSync();
+    expect(session.replica.issues.get('i1')!.due).toBeNull();
     unmount(comp);
   });
 

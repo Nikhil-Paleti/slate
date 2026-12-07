@@ -2,7 +2,7 @@
   // The panel on the right that opens an issue, with the list still behind
   // it. A solid mica Panel, so nothing behind it shows through. Every
   // property edits in place and syncs as it changes.
-  import { Badge, Combobox, Panel, PriorityIcon, Select, StatusIcon } from 'mica';
+  import { Badge, Combobox, DateField, Panel, PriorityIcon, Select, StatusIcon } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { renderMarkdown } from '../lib/markdown';
@@ -14,7 +14,6 @@
     STATUS_NAMES,
     ago,
     describeAgentEdit,
-    dueLabel,
     isClosed,
   } from '../lib/view';
   import Checklist from './Checklist.svelte';
@@ -210,16 +209,14 @@
 
         <label for="p-due">Due</label>
         <div class="field">
-          <input
+          <DateField
             id="p-due"
-            type="date"
-            value={issue.due ?? ''}
-            class:overdue={dueLabel(issue, screen.now)?.urgent}
-            onchange={(e) => act.setDue(replica, issue, e.currentTarget.value || null)}
+            size="sm"
+            label="Due"
+            value={issue.due ?? undefined}
+            warnPast={!isClosed(issue)}
+            onchange={(v) => act.setDue(replica, issue, v ?? null)}
           />
-          {#if issue.due}
-            <button type="button" class="clear" aria-label="Clear due date" onclick={() => act.setDue(replica, issue, null)}>×</button>
-          {/if}
         </div>
 
         <label for="p-space">Space</label>
@@ -462,28 +459,6 @@
 
   .field > :global(.trigger) {
     flex: 1;
-  }
-
-  input[type='date'] {
-    min-width: 0;
-    flex: 1;
-    border: 0;
-    background: none;
-    padding: 2px 0;
-    font-size: 13px;
-    color: var(--mica-text);
-    cursor: pointer;
-  }
-
-  input[type='date'].overdue {
-    color: var(--overdue);
-    font-weight: 500;
-  }
-
-  .clear {
-    color: var(--mica-text-2);
-    font-size: 15px;
-    padding: 0 4px;
   }
 
   .none {
