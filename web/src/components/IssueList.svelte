@@ -12,7 +12,9 @@
     type MenuItem,
     type Segment,
   } from 'mica';
+  import { isTyping, plain } from '../lib/keys';
   import type { Screen } from '../lib/screen.svelte';
+  import type { Issue } from '../lib/types';
   import type { Layout } from '../lib/ui.svelte';
   import { VIEW_NAMES, type ViewName } from '../lib/view';
   import Board from './Board.svelte';
@@ -48,7 +50,32 @@
     ui.groupBy === 'status'
       ? { label: 'Group by priority', onselect: () => ((ui.groupBy = 'priority'), ui.save()) }
       : { label: 'Group by status', onselect: () => ((ui.groupBy = 'status'), ui.save()) },
+    { separator: true },
+    ui.subtasks === 'nested'
+      ? { label: 'Show sub-issues separately', onselect: () => ((ui.subtasks = 'separate'), ui.save()) }
+      : { label: 'Nest sub-issues under parents', onselect: () => ((ui.subtasks = 'nested'), ui.save()) },
   ]);
+
+  function openIssue(id: string) {
+    ui.selected = id;
+    ui.open = id;
+  }
+
+  /** Left on a sub-issue's row: select its parent and move focus there. */
+  function toParent(issue: Issue) {
+    if (!issue.parent_id) return;
+    ui.selected = issue.parent_id;
+    document.querySelector<HTMLElement>(`[data-issue="${CSS.escape(issue.parent_id)}"] .open`)?.focus();
+  }
+
+  /** Left and Right fold the selected row's sub-issues, as they do on a focused row. */
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (e.defaultPrevented || e.shiftKey || !plain(e) || isTyping(e)) return;
+    if (ui.layout === 'board' && !phone) return;
+    if (ui.open || ui.palette || ui.adding !== null || ui.settings) return;
+    if (screen.foldSelected(e.key)) e.preventDefault();
+  }
 
   /** Quick-add, in the project being looked at, like a board column's +. */
   function newIssue() {
@@ -56,6 +83,8 @@
     ui.adding = '';
   }
 </script>
+
+<svelte:window {onkeydown} />
 
 <main class="list">
   <PageHeader title={screen.title} {breadcrumb}>
@@ -107,6 +136,7 @@
             {#if group.priority !== undefined}<PriorityIcon priority={group.priority} label="" />{/if}
           {/snippet}
           {#each group.rows as row (row.issue.id)}
+            {@const parent = row.away ? screen.parentOf(row.issue) : undefined}
             <IssueRow
               issue={row.issue}
               key={screen.key(row.issue)}
@@ -114,13 +144,19 @@
               selected={ui.selected === row.issue.id}
               labels={screen.labelsOf(row.issue)}
               project={screen.project ? undefined : screen.projectOf(row.issue)}
-              progress={row.child ? null : screen.progressOf(row.issue)}
+              progress={screen.progressOf(row.issue)}
               checklist={screen.checklistProgressOf(row.issue)}
               time={screen.timeOf(row.issue)}
               running={screen.running?.issue_id === row.issue.id}
               mark={screen.markOf(row.issue)}
               showSpace={screen.space === 'all'}
               now={screen.now}
+              tree={ui.subtasks === 'nested'}
+              expanded={row.kids ? !screen.folded.has(row.issue.id) : undefined}
+              ontoggle={(open) => screen.fold(row.issue.id, !open)}
+              onparent={() => toParent(row.issue)}
+              parent={parent ? { key: screen.key(parent), title: parent.title || 'Untitled' } : null}
+              onopenparent={() => parent && openIssue(parent.id)}
               onselect={() => (ui.selected = row.issue.id)}
               onopen={() => (ui.open = row.issue.id)}
             />

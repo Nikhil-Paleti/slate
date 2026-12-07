@@ -138,4 +138,42 @@ describe('list screen', () => {
     expect(s.ui.view).toBe('all');
     unmount(list);
   });
+
+  it('nests sub-issues under their parent, folds them, and can list them separately', async () => {
+    const s = await screen();
+    const kid = s.session.replica.create('issue', { space_id: 'w', title: 'Write the repro', parent_id: 'i1', status: 'done' });
+    s.ui.layout = 'list';
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(IssueList, { target, props: { screen: s } });
+    flushSync();
+
+    // Under its parent, once, though it's done and the parent isn't.
+    expect(target.querySelectorAll(`[data-issue="${kid}"]`)).toHaveLength(1);
+    expect(target.querySelector(`[data-issue="${kid}"]`)!.classList.contains('mica-tree-child')).toBe(true);
+    expect(target.querySelector(`[data-issue="${kid}"] .parent-line`)).toBeNull();
+    expect(target.querySelector('[data-issue="i1"] .progress-count')?.textContent?.trim()).toBe('1/1');
+
+    target.querySelector<HTMLButtonElement>('[data-issue="i1"] button.mica-tree-fold')!.click();
+    flushSync();
+    expect(target.querySelector(`[data-issue="${kid}"]`)).toBeNull();
+    s.ui.selected = 'i1';
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    flushSync();
+    expect(target.querySelector(`[data-issue="${kid}"]`)).not.toBeNull();
+
+    const more = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'More')!;
+    more.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes('separately'))!.click();
+    flushSync();
+    expect(s.ui.subtasks).toBe('separate');
+    const line = target.querySelector<HTMLButtonElement>(`[data-issue="${kid}"] .parent-line`)!;
+    expect(line.textContent).toContain('WRK-45');
+    line.click();
+    expect(s.ui.open).toBe('i1');
+    s.ui.subtasks = 'nested';
+    s.ui.save();
+    unmount(list);
+  });
 });
