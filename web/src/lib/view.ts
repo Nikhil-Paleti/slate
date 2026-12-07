@@ -361,10 +361,15 @@ export const BOARD_STATUSES: readonly IssueStatus[] = ['backlog', 'todo', 'in_pr
 /**
  * Columns for the board: open issues only (done and canceled stay on the
  * list), every column shown even when empty so it can take a drop. Cards
- * follow the person's own order, then the list's.
+ * follow the person's own order, then the list's. Nested: a sub-issue
+ * whose parent has a card rides inside that card, not in a column too.
  */
-export function boardColumns(issues: Issue[], by: GroupBy): Column[] {
-  const open = issues.filter((i) => !isClosed(i));
+export function boardColumns(issues: Issue[], by: GroupBy, mode: SubtaskMode = 'nested'): Column[] {
+  let open = issues.filter((i) => !isClosed(i));
+  if (mode === 'nested') {
+    const carded = new Set(open.map((i) => i.id));
+    open = open.filter((i) => !i.parent_id || !carded.has(i.parent_id));
+  }
   const sort = (xs: Issue[]) => xs.sort((a, b) => cmp(a.position, b.position) || compareIssues(a, b));
   if (by === 'status') {
     return BOARD_STATUSES.map((s) => ({

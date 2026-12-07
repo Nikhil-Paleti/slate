@@ -168,6 +168,18 @@ describe('view', () => {
       ['In progress', 1],
     ]);
   });
+
+  it('puts sub-issues inside their parent card unless the parent has none', () => {
+    const issues = [
+      issue('parent', { status: 'todo' }),
+      issue('kid', { parent_id: 'parent', status: 'in_progress' }),
+      issue('done', { status: 'done' }),
+      issue('stray', { parent_id: 'done', status: 'todo' }),
+    ];
+    const ids = (cols: ReturnType<typeof boardColumns>) => cols.map((c) => c.issues.map((i) => i.id));
+    expect(ids(boardColumns(issues, 'status'))).toEqual([[], ['parent', 'stray'], []]);
+    expect(ids(boardColumns(issues, 'status', 'separate'))).toEqual([[], ['parent', 'stray'], ['kid']]);
+  });
 });
 
 describe('project cards', () => {

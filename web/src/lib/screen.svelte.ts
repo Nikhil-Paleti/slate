@@ -102,7 +102,7 @@ export class Screen {
     groupIssues(this.issues, this.ui.groupBy, this.ui.subtasks, this.folded),
   );
 
-  readonly columns = $derived.by<Column[]>(() => boardColumns(this.issues, this.ui.groupBy));
+  readonly columns = $derived.by<Column[]>(() => boardColumns(this.issues, this.ui.groupBy, this.ui.subtasks));
 
   /** Issue ids in reading order, for J and K: down the list, or column by column. */
   readonly order = $derived.by<string[]>(() =>

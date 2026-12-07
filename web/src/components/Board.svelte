@@ -73,6 +73,6 @@
     </EmptyState>
   {/snippet}
   {#snippet card(issue)}
-    <BoardCard {screen} {issue} onopen={() => open(issue)} />
+    <BoardCard {screen} {issue} onopen={() => open(issue)} onopenparent={open} />
   {/snippet}
 </Board>
