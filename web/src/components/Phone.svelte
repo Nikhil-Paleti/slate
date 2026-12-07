@@ -1,10 +1,14 @@
 <script lang="ts">
-  // The app on an iPhone: Today, Issues and Projects tabs at the bottom, a
-  // floating + for quick-add, and spaces and search at the top. No board:
-  // dragging cards on a phone is fiddly, and the list does the same work.
+  // The app on an iPhone: Today, Issues, Habits and Projects tabs at the
+  // bottom with the same New menu as the sidebar, and spaces and search at
+  // the top. No board: dragging cards on a phone is fiddly, and the list
+  // does the same work.
+  import { Button, Menu, SegmentedControl, TabBar, type Tab as BarTab } from 'mica';
+  import { newMenu } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import type { Issue } from '../lib/types';
   import type { Tab } from '../lib/ui.svelte';
+  import type { SpaceChoice } from '../lib/view';
   import HabitPanel from './HabitPanel.svelte';
   import HabitsPage from './HabitsPage.svelte';
   import IssueList from './IssueList.svelte';
@@ -20,12 +24,16 @@
     return h && !h.deleted ? h : undefined;
   });
 
-  const TABS: { tab: Tab; name: string }[] = [
-    { tab: 'today', name: 'Today' },
-    { tab: 'issues', name: 'Issues' },
-    { tab: 'habits', name: 'Habits' },
-    { tab: 'projects', name: 'Projects' },
+  const TABS: BarTab<Tab>[] = [
+    { value: 'today', label: 'Today' },
+    { value: 'issues', label: 'Issues' },
+    { value: 'habits', label: 'Habits' },
+    { value: 'projects', label: 'Projects' },
   ];
+  const spaces = $derived([
+    ...screen.spaces.map((s) => ({ value: s.id as SpaceChoice, label: s.name })),
+    { value: 'all' as SpaceChoice, label: 'All' },
+  ]);
 
   function show(tab: Tab) {
     if (tab === 'projects') ui.showProjects();
@@ -37,24 +45,17 @@
 
 <div class="phone">
   <div class="top">
-    <div class="seg" role="group" aria-label="Space">
-      {#each screen.spaces as space (space.id)}
-        <button type="button" class:on={screen.space === space.id} onclick={() => ui.showSpace(space.id)}>
-          {space.name}
-        </button>
-      {/each}
-      <button type="button" class:on={screen.space === 'all'} onclick={() => ui.showSpace('all')}>All</button>
-    </div>
-    <button type="button" class="round" aria-label="Search" onclick={() => (ui.palette = true)}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-        <circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" />
-      </svg>
-    </button>
-    <button type="button" class="round" aria-label="Settings" onclick={() => (ui.settings = true)}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-        <circle cx="12" cy="5" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="12" cy="19" r="1.4" />
-      </svg>
-    </button>
+    <SegmentedControl label="Space" fill class="spaces" options={spaces} value={screen.space ?? undefined} onchange={(s) => ui.showSpace(s)} />
+    <Button variant="ghost" size="lg" label="Search" onclick={() => (ui.palette = true)}>
+      {#snippet icon()}
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
+      {/snippet}
+    </Button>
+    <Button variant="ghost" size="lg" label="Settings" onclick={() => (ui.settings = true)}>
+      {#snippet icon()}
+        <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
+      {/snippet}
+    </Button>
   </div>
 
   {#if screen.running && screen.runningIssue}
@@ -78,33 +79,35 @@
     {/if}
   </div>
 
-  {#if !open && !habit}
-    <button type="button" class="fab" aria-label="New issue" onclick={() => (ui.adding = '')}>
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
-        <path d="M12 5v14M5 12h14" />
+  <TabBar tabs={TABS} value={ui.tab} onchange={show} label="Tabs">
+    {#snippet icon(tab)}
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        {#if tab.value === 'today'}
+          <rect x="4" y="5" width="16" height="15" rx="3" /><path d="M4 10h16M9 3v4M15 3v4" />
+        {:else if tab.value === 'habits'}
+          <circle cx="12" cy="12" r="8" /><path d="M8.5 12.2l2.4 2.4 4.6-4.8" />
+        {:else if tab.value === 'issues'}
+          <path d="M8 7h11M8 12h11M8 17h11" /><circle cx="4.5" cy="7" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="17" r="1" />
+        {:else}
+          <rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" />
+          <rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" />
+        {/if}
       </svg>
-    </button>
-  {/if}
-
-  <nav class="tabs glass" aria-label="Tabs">
-    {#each TABS as t (t.tab)}
-      <button type="button" class:on={ui.tab === t.tab} aria-current={ui.tab === t.tab ? 'page' : undefined} onclick={() => show(t.tab)}>
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          {#if t.tab === 'today'}
-            <rect x="4" y="5" width="16" height="15" rx="3" /><path d="M4 10h16M9 3v4M15 3v4" />
-          {:else if t.tab === 'habits'}
-            <circle cx="12" cy="12" r="8" /><path d="M8.5 12.2l2.4 2.4 4.6-4.8" />
-          {:else if t.tab === 'issues'}
-            <path d="M8 7h11M8 12h11M8 17h11" /><circle cx="4.5" cy="7" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="17" r="1" />
-          {:else}
-            <rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" />
-            <rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" />
-          {/if}
-        </svg>
-        {t.name}
-      </button>
-    {/each}
-  </nav>
+    {/snippet}
+    {#snippet action()}
+      {#if !open && !habit}
+        <Menu label="New" align="end" items={newMenu(ui)}>
+          {#snippet trigger(props)}
+            <Button {...props as object} variant="primary" size="lg" label="New">
+              {#snippet icon()}
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14" /></svg>
+              {/snippet}
+            </Button>
+          {/snippet}
+        </Menu>
+      {/if}
+    {/snippet}
+  </TabBar>
 </div>
 
 <style>
@@ -120,95 +123,24 @@
   .top {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 12px;
+    gap: var(--mica-space-2);
+    padding: var(--mica-space-2) var(--mica-space-3);
   }
 
-  .seg {
+  .top :global(.spaces) {
     flex: 1;
-    display: flex;
-    padding: 2px;
-    border-radius: 9px;
-    background: var(--mica-gray-3);
-    gap: 2px;
-  }
-
-  .seg button {
-    flex: 1;
-    padding: 6px 8px;
-    border-radius: 7px;
-    font-size: var(--mica-font-size-sm);
-    font-weight: 500;
-    color: var(--mica-text-2);
-  }
-
-  .seg button.on {
-    background: var(--mica-raised);
-    color: var(--mica-text);
-    box-shadow: var(--mica-shadow-sm);
-  }
-
-  .round {
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    background: var(--mica-gray-3);
-    color: var(--mica-text);
   }
 
   .timing {
-    padding: 0 12px 8px;
+    padding: 0 var(--mica-space-3) var(--mica-space-2);
   }
 
+  /* Room for the floating tab bar. */
   .body {
     flex: 1;
     min-height: 0;
     display: flex;
     position: relative;
-    padding-bottom: calc(64px + env(safe-area-inset-bottom));
-  }
-
-  .fab {
-    position: fixed;
-    right: 18px;
-    bottom: calc(80px + env(safe-area-inset-bottom));
-    display: grid;
-    place-items: center;
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    background: var(--mica-accent);
-    color: var(--mica-on-accent);
-    box-shadow: var(--mica-shadow);
-    z-index: 8;
-  }
-
-  .tabs {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    display: flex;
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-    border-radius: 0;
-    z-index: 9;
-  }
-
-  .tabs button {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    padding: 4px;
-    font-size: var(--mica-font-size-xs);
-    font-weight: 500;
-    color: var(--mica-text-2);
-  }
-
-  .tabs button.on {
-    color: var(--mica-accent);
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
   }
 </style>

@@ -71,7 +71,11 @@ describe('phone', () => {
     expect(ui.tab).toBe('issues');
     expect(ui.project).toBe('home');
 
-    target.querySelector<HTMLButtonElement>('.fab')!.click();
+    target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
+    flushSync();
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items.map((i) => i.querySelector('.label')?.textContent)).toEqual(['Issue', 'Project', 'Habit']);
+    items[0]!.click();
     expect(ui.adding).toBe('');
     unmount(comp);
   });
