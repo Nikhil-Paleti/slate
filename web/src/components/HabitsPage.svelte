@@ -16,9 +16,21 @@
     Select,
     TextField,
     ToggleButton,
+    ToggleGroup,
   } from 'mica';
   import { createHabit } from '../lib/actions';
-  import { OFTEN_OPTIONS, checkIn, habitHue, habitOn, scheduleText, stripMarks, tap } from '../lib/habits';
+  import {
+    COLOR_OPTIONS,
+    HABIT_ICONS,
+    OFTEN_OPTIONS,
+    checkIn,
+    habitHue,
+    habitOn,
+    nextHue,
+    scheduleText,
+    stripMarks,
+    tap,
+  } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit, Schedule } from '../lib/types';
 
@@ -40,6 +52,13 @@
     screen.ui.creating = null;
     adding = true;
   });
+  /** The new habit's look: the least used hue to start, and no icon. */
+  let color = $state('blue');
+  let icon = $state('');
+  $effect(() => {
+    if (adding) color = nextHue(replica.habits.values());
+  });
+  const ICON_ITEMS = HABIT_ICONS.map((i) => ({ value: i, label: i[0]!.toUpperCase() + i.slice(1), icon: i }));
   const uid = $props.id();
   const formId = `${uid}-new`;
   let name = $state('');
@@ -62,8 +81,9 @@
     e.preventDefault();
     const s = schedule();
     if (!addTo || !s) return;
-    if (createHabit(replica, addTo, name, s, Number(target), screen.day, screen.habits)) {
+    if (createHabit(replica, addTo, name, s, Number(target), screen.day, screen.habits, { color, icon })) {
       name = '';
+      icon = '';
       often = 'day';
       target = '1';
       adding = false;
@@ -130,6 +150,19 @@
         </div>
       {/if}
       <TextField label="Times a day" type="number" min="1" max="99" bind:value={target} />
+      <div class="field">
+        <label class="label" for="{formId}-color">Color</label>
+        <div class="look">
+          <IconChip icon={icon || undefined} color={color} size="sm">
+            {#if !icon}{name.trim().slice(0, 1).toUpperCase()}{/if}
+          </IconChip>
+          <Select id="{formId}-color" label="Color" options={COLOR_OPTIONS} bind:value={color} />
+        </div>
+      </div>
+      <div class="field">
+        <span class="label" aria-hidden="true">Icon</span>
+        <ToggleGroup label="Icon" items={ICON_ITEMS} iconOnly size="sm" bind:value={icon} />
+      </div>
     </form>
     {#snippet footer()}
       <Button onclick={() => (adding = false)}>Cancel</Button>
@@ -244,6 +277,12 @@
     font: var(--mica-type-label);
     font-size: var(--mica-font-size-sm);
     color: var(--mica-text-2);
+  }
+
+  .look {
+    display: flex;
+    align-items: center;
+    gap: var(--mica-space-2);
   }
 
   .days {

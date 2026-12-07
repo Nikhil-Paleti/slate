@@ -268,6 +268,15 @@ export function habitHue(h: Pick<Habit, 'id' | 'color'>): string {
   return HABIT_HUES[n % HABIT_HUES.length]!;
 }
 
+/** Hues as the habit screens offer them, with gray last. */
+export const COLOR_OPTIONS: { value: string; label: string }[] = HABIT_COLORS.map((c) => ({
+  value: c,
+  label: c[0]!.toUpperCase() + c.slice(1),
+}));
+
+/** Icons the habit screens offer, from mica's set. */
+export const HABIT_ICONS = ['book', 'dumbbell', 'drop', 'pen', 'music', 'moon', 'sun', 'flame', 'star', 'target', 'clock', 'note'] as const;
+
 /** The hue for a new habit: the one fewest live habits use, first in order on a tie. */
 export function nextHue(habits: Iterable<Habit>): string {
   const used = new Map<string, number>(HABIT_HUES.map((h) => [h, 0]));
