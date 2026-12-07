@@ -84,6 +84,7 @@ impl Client {
     }
 
     fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
+        check_url(&self.url).map_err(Error::Network)?;
         let Some(token) = &self.token else {
             return Err(Error::Auth("not signed in: run `slate login`".into()));
         };
@@ -117,6 +118,31 @@ impl Client {
         }
         Err(error_for(status, json.as_ref()))
     }
+}
+
+/// The token goes in every request, so the server must be https. Plain
+/// http is fine only to this computer, as when running slate locally.
+fn check_url(url: &str) -> std::result::Result<(), String> {
+    let uri: ureq::http::Uri = url
+        .parse()
+        .map_err(|_| format!("{url} isn't a valid server address"))?;
+    let host = uri.host().unwrap_or_default();
+    let scheme = uri.scheme_str().unwrap_or_default().to_ascii_lowercase();
+    if scheme == "https" && !host.is_empty() {
+        return Ok(());
+    }
+    let ip = host.trim_start_matches('[').trim_end_matches(']');
+    let loopback = host.eq_ignore_ascii_case("localhost")
+        || ip
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    if scheme == "http" && loopback {
+        return Ok(());
+    }
+    Err(format!(
+        "won't use {url}: the server address must start with https://, \
+         or your token would be sent in the clear (http is allowed only for localhost)"
+    ))
 }
 
 fn error_for(status: u16, json: Option<&Value>) -> Error {
@@ -153,6 +179,34 @@ mod tests {
         );
         assert_eq!(e.to_string(), "priority must be 0-4");
         assert_eq!(error_for(502, None).to_string(), "the server answered 502");
+    }
+
+    #[test]
+    fn only_https_or_loopback_servers() {
+        for ok in [
+            "https://slate.nikhilpaleti.com",
+            "HTTPS://slate.example.com:8443",
+            "http://localhost:3000",
+            "http://127.0.0.1:41234",
+            "http://[::1]:8080",
+        ] {
+            assert!(check_url(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "http://slate.nikhilpaleti.com",
+            "http://192.168.1.5:3000",
+            "http://localhost.example.com",
+            "ftp://slate.example.com",
+            "slate.example.com",
+            "not a url",
+        ] {
+            assert!(check_url(bad).is_err(), "{bad}");
+        }
+        assert!(
+            check_url("http://slate.example.com")
+                .unwrap_err()
+                .contains("sent in the clear")
+        );
     }
 
     #[test]
