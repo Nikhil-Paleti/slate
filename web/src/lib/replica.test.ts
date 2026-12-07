@@ -107,8 +107,18 @@ describe('Replica', () => {
     // The loaded clocks still decide: an older change can't win.
     expect(again.applyRemote(remote('title', 'z', 1500), true)).toBe(false);
     // New edits keep counting after the loaded ones.
+    const last = again.outbox.at(-1)!.n;
     again.edit('issue', 'i1', { title: 'later' });
-    expect(again.outbox.at(-1)!.n).toBe(3);
+    expect(again.outbox.at(-1)!.n).toBeGreaterThan(last);
+  });
+
+  it('numbers two tabs\' outbox items apart', () => {
+    const store = new MemoryStore();
+    const a = new Replica(store, 'web-test0001-aaaa');
+    const b = new Replica(store, 'web-test0001-bbbb');
+    a.edit('issue', 'i1', { title: 'from a' });
+    b.edit('issue', 'i2', { title: 'from b' });
+    expect(a.outbox[0]!.n).not.toBe(b.outbox[0]!.n);
   });
 
   it('makes time-ordered v7 ids', () => {
@@ -116,5 +126,72 @@ describe('Replica', () => {
     const b = uuidv7(2000);
     expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(a < b).toBe(true);
+  });
+});
+
+describe('Replica load', () => {
+  it('shows an edit whose row was not saved before the tab closed', async () => {
+    const store = new MemoryStore();
+    const first = new Replica(store, 'web-test0001');
+    first.applyRemote(remote('title', 'Buy milk', 1000), true);
+    await first.flush();
+    first.edit('issue', 'i1', { title: 'Buy oat milk' });
+    // The outbox is saved; the row's 50ms write never happens.
+    await Promise.resolve();
+    expect(store.rows.get('issue/i1')?.row).toMatchObject({ title: 'Buy milk' });
+
+    const next = new Replica(store, 'web-test0001');
+    next.load(await store.load());
+    expect(next.issues.get('i1')?.title).toBe('Buy oat milk');
+    expect(next.outbox).toHaveLength(1);
+  });
+});
+
+describe('Replica device writes', () => {
+  class FailingStore extends MemoryStore {
+    fail = false;
+    override async putRows(rows: Parameters<MemoryStore['putRows']>[0], deleted: string[]) {
+      if (this.fail) throw new Error('disk full');
+      return super.putRows(rows, deleted);
+    }
+  }
+
+  it('saves the pull cursor only after the rows it covers', async () => {
+    const store = new FailingStore();
+    const r = new Replica(store, 'web-test0001');
+    r.applyRemote(remote('title', 'Buy milk', 1000), true);
+    await r.flush();
+    r.setCursor(1000);
+    await r.flush();
+    expect(store.rows.size).toBe(1);
+    expect(store.meta.get('cursor')).toBe(1000);
+  });
+
+  it('stops moving the cursor after a failed write, and says so once', async () => {
+    const store = new FailingStore();
+    const r = new Replica(store, 'web-test0001');
+    const seen: unknown[] = [];
+    r.onWriteError = (e) => seen.push(e);
+    store.fail = true;
+    r.applyRemote(remote('title', 'Buy milk', 1000), true);
+    await r.flush();
+    r.setCursor(1000);
+    r.applyRemote(remote('title', 'Buy oat milk', 2000), true);
+    await r.flush();
+    r.setCursor(2000);
+    await r.flush();
+    expect(store.meta.has('cursor')).toBe(false);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('resets the saved cursor when it clears the device', async () => {
+    const store = new MemoryStore();
+    const r = new Replica(store, 'web-test0001');
+    r.applyRemote(remote('title', 'Buy milk', 1000), true);
+    r.setCursor(1000);
+    await r.flush();
+    await r.clear();
+    expect(store.meta.has('cursor')).toBe(false);
+    expect(store.rows.size).toBe(0);
   });
 });
