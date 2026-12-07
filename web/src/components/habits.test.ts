@@ -143,7 +143,16 @@ describe('habit panel', () => {
     const stats = [...panelTarget.querySelectorAll('.stats strong')].map((n) => n.textContent);
     expect(stats).toEqual(['3 days', '3 days', '100%']);
     expect(panelTarget.querySelectorAll('.cell.done')).toHaveLength(3);
-    expect(panelTarget.querySelectorAll('.col')).toHaveLength(53);
+    expect(panelTarget.querySelectorAll('.year .column')).toHaveLength(53);
+
+    // A click on a day ticks it; Alt-click skips it.
+    const days = panelTarget.querySelectorAll<HTMLButtonElement>('.year .cell.empty');
+    const day = days[days.length - 1]!;
+    const date = day.dataset.date!;
+    day.dispatchEvent(new MouseEvent('click', { altKey: true, bubbles: true }));
+    flushSync();
+    expect(panelTarget.querySelector(`[data-date="${date}"]`)!.classList.contains('skipped')).toBe(true);
+    expect(panelTarget.querySelector(`[data-date="${date}"]`)!.getAttribute('aria-label')).toMatch(/: skipped$/);
     unmount(panel);
     unmount(comp);
   });
