@@ -24,11 +24,11 @@
     gap: 4px;
     flex: none;
     font-size: 11.5px;
-    color: var(--sub);
+    color: var(--mica-text-2);
     font-variant-numeric: tabular-nums;
   }
 
   .running {
-    color: var(--green);
+    color: var(--mica-ok);
   }
 </style>

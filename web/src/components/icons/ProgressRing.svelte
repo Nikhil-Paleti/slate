@@ -20,10 +20,10 @@
   }
 
   .track {
-    stroke: var(--fill2);
+    stroke: var(--mica-gray-5);
   }
 
   .fill {
-    stroke: var(--c, var(--blue));
+    stroke: var(--c, var(--mica-accent));
   }
 </style>

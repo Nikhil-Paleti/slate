@@ -183,7 +183,8 @@ export function parseQuickAdd(
   return out;
 }
 
-const LABEL_COLORS = ['#4b4acf', '#e07800', '#0b7f8f', '#c4165a', '#8944ab', '#248a3d', '#007aff', '#d70015'];
+// mica's label hues (--mica-label-*), stored as colours so the CLI and agents see them too.
+const LABEL_COLORS = ['#0090ff', '#f76b15', '#12a594', '#d6409f', '#8e4ec6', '#30a46c', '#ffc53d', '#e5484d'];
 
 /** A colour for a label made from quick-add, steady for the same name. */
 export function labelColor(name: string): string {

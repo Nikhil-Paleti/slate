@@ -127,25 +127,25 @@
 
 <style>
   aside {
-    width: var(--sidebar-width);
+    width: var(--mica-sidebar-width);
     flex: none;
     padding: max(14px, env(safe-area-inset-top)) 10px max(14px, env(safe-area-inset-bottom))
       calc(10px + env(safe-area-inset-left));
     display: flex;
     flex-direction: column;
     gap: 14px;
-    border-right: 1px solid var(--line);
+    border-right: 1px solid var(--mica-line);
     overflow-y: auto;
-    background: var(--glass);
-    backdrop-filter: var(--blur);
-    -webkit-backdrop-filter: var(--blur);
+    background: var(--mica-glass);
+    backdrop-filter: var(--mica-glass-filter);
+    -webkit-backdrop-filter: var(--mica-glass-filter);
   }
 
   .seg {
     display: flex;
     padding: 2px;
     border-radius: 9px;
-    background: var(--fill);
+    background: var(--mica-gray-3);
     gap: 2px;
   }
 
@@ -154,24 +154,24 @@
     min-width: 0;
     padding: 5px 8px;
     border-radius: 7px;
-    font-size: var(--text-sm);
+    font-size: var(--mica-font-size-sm);
     font-weight: 500;
-    color: var(--sub);
+    color: var(--mica-text-2);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .seg button.on {
-    background: var(--solid);
-    color: var(--ink);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+    background: var(--mica-raised);
+    color: var(--mica-text);
+    box-shadow: var(--mica-shadow-sm);
   }
 
   .cap {
-    font-size: var(--text-xs);
+    font-size: var(--mica-font-size-xs);
     font-weight: 600;
-    color: var(--sub);
+    color: var(--mica-text-2);
     padding: 0 10px 2px;
   }
 
@@ -181,24 +181,24 @@
     gap: 9px;
     width: 100%;
     padding: 6px 10px;
-    border-radius: var(--radius);
+    border-radius: var(--mica-radius-md);
     font-size: 13px;
-    color: var(--ink);
+    color: var(--mica-text);
     text-align: left;
     min-height: 32px;
   }
 
   .nv:hover {
-    background: var(--fill);
+    background: var(--mica-gray-3);
   }
 
   .nv.on {
-    background: var(--sel);
+    background: var(--mica-accent-soft);
   }
 
   .nv svg {
     flex: none;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .nv.agents svg {
@@ -217,7 +217,7 @@
 
   .n {
     margin-left: auto;
-    color: var(--sub);
+    color: var(--mica-text-2);
     font-size: 12px;
   }
 
@@ -239,12 +239,12 @@
     place-items: center;
     width: 30px;
     height: 30px;
-    border-radius: var(--radius);
-    color: var(--sub);
+    border-radius: var(--mica-radius-md);
+    color: var(--mica-text-2);
   }
 
   .gear:hover {
-    background: var(--fill);
+    background: var(--mica-gray-3);
   }
 
   .sync {
@@ -255,7 +255,7 @@
     gap: 8px;
     padding: 6px 10px;
     font-size: 12px;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .sync::before {
@@ -264,10 +264,10 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--fill2);
+    background: var(--mica-gray-5);
   }
 
   .sync.online::before {
-    background: var(--green);
+    background: var(--mica-ok);
   }
 </style>

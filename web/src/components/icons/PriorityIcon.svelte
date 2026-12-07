@@ -28,7 +28,7 @@
   i {
     width: 3px;
     border-radius: 1px;
-    background: var(--fill2);
+    background: var(--mica-gray-5);
   }
 
   i:nth-child(1) {
@@ -44,7 +44,7 @@
   }
 
   i.on {
-    background: var(--ink);
+    background: var(--mica-text);
   }
 
   .none i {
@@ -56,8 +56,8 @@
     height: 14px;
     border-radius: 4px;
     background: var(--urgent);
-    color: var(--on-accent);
-    font: 700 10px/14px var(--font);
+    color: var(--mica-on-accent);
+    font: 700 10px/14px var(--mica-font-sans);
     text-align: center;
     flex: none;
   }

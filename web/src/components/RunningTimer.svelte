@@ -37,8 +37,8 @@
     align-items: center;
     gap: 8px;
     padding: 7px 6px 7px 10px;
-    border-radius: var(--radius-box);
-    background: var(--fill);
+    border-radius: var(--mica-radius-xl);
+    background: var(--mica-gray-3);
     font-size: 12.5px;
   }
 
@@ -47,7 +47,7 @@
     height: 7px;
     flex: none;
     border-radius: 50%;
-    background: var(--green);
+    background: var(--mica-ok);
     animation: pulse 1.6s ease-in-out infinite;
   }
 
@@ -63,12 +63,12 @@
     display: flex;
     gap: 6px;
     text-align: left;
-    color: var(--ink);
+    color: var(--mica-text);
   }
 
   .key {
     flex: none;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .title {
@@ -79,7 +79,7 @@
 
   .clock {
     flex: none;
-    color: var(--green);
+    color: var(--mica-ok);
     font-variant-numeric: tabular-nums;
   }
 
@@ -90,12 +90,12 @@
     display: grid;
     place-items: center;
     border-radius: 7px;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .stop:hover {
     color: var(--urgent);
-    background: var(--fill2);
+    background: var(--mica-gray-5);
   }
 
   @media (max-width: 760px) {

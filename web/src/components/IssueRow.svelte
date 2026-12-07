@@ -83,24 +83,24 @@
   .row {
     display: flex;
     align-items: center;
-    gap: var(--gap);
+    gap: var(--mica-space-3);
     width: 100%;
     height: var(--row-height);
     padding: 0 16px;
-    border-bottom: 1px solid var(--line);
-    font-size: var(--text);
-    color: var(--ink);
+    border-bottom: 1px solid var(--mica-line);
+    font-size: var(--mica-font-size-md);
+    color: var(--mica-text);
     white-space: nowrap;
     text-align: left;
-    transition: background var(--fast) var(--ease);
+    transition: background var(--mica-duration-fast) var(--mica-ease);
   }
 
   .row:hover {
-    background: var(--fill);
+    background: var(--mica-gray-3);
   }
 
   .row.selected {
-    background: var(--sel);
+    background: var(--mica-accent-soft);
   }
 
   .row:focus-visible {
@@ -114,7 +114,7 @@
   .id {
     font-size: 11.5px;
     font-weight: 500;
-    color: var(--sub);
+    color: var(--mica-text-2);
     width: 58px;
     flex: none;
   }
@@ -131,7 +131,7 @@
   }
 
   .closed .title {
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .closed.child .title {
@@ -140,15 +140,15 @@
 
   .sub {
     font-size: 11.5px;
-    color: var(--blue);
+    color: var(--mica-accent);
     padding: 1px 7px;
     border-radius: 999px;
-    background: var(--fill);
+    background: var(--mica-gray-3);
   }
 
   .meta {
     font-size: 12px;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .project {

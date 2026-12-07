@@ -173,26 +173,26 @@
     width: 80px;
     height: 6px;
     border-radius: 3px;
-    background: var(--fill2);
+    background: var(--mica-gray-5);
     overflow: hidden;
   }
 
   .bar span {
     display: block;
     height: 100%;
-    background: var(--blue);
+    background: var(--mica-accent);
   }
 
   .of {
     font-size: 12px;
     font-weight: 400;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .box {
-    border-radius: var(--radius-box);
+    border-radius: var(--mica-radius-xl);
     overflow: hidden;
-    background: var(--fill);
+    background: var(--mica-gray-3);
   }
 
   .item {
@@ -202,7 +202,7 @@
     gap: 10px;
     height: 34px;
     padding: 0 8px 0 12px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--mica-line);
     font-size: 13px;
   }
 
@@ -212,7 +212,7 @@
 
   .item.lifted {
     z-index: 1;
-    background: var(--solid);
+    background: var(--mica-raised);
     box-shadow: var(--mica-shadow);
   }
 
@@ -221,15 +221,15 @@
     height: 16px;
     flex: none;
     border-radius: 5px;
-    border: 1.5px solid var(--sub);
+    border: 1.5px solid var(--mica-text-2);
     display: grid;
     place-items: center;
-    color: var(--on-accent);
+    color: var(--mica-on-accent);
   }
 
   .done .check {
-    background: var(--blue);
-    border-color: var(--blue);
+    background: var(--mica-accent);
+    border-color: var(--mica-accent);
   }
 
   .text,
@@ -239,13 +239,13 @@
     border: 0;
     background: none;
     font-size: 13px;
-    color: var(--ink);
+    color: var(--mica-text);
     outline: none;
     text-overflow: ellipsis;
   }
 
   .done .text {
-    color: var(--sub);
+    color: var(--mica-text-2);
     text-decoration: line-through;
   }
 
@@ -256,7 +256,7 @@
     height: 26px;
     display: grid;
     place-items: center;
-    color: var(--sub);
+    color: var(--mica-text-2);
     opacity: 0;
   }
 
@@ -284,7 +284,7 @@
   .plus {
     width: 16px;
     text-align: center;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   /* Fingers, not a mouse: no hover to reveal the handle and ×, so show

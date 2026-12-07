@@ -103,29 +103,29 @@
   header {
     display: flex;
     align-items: center;
-    gap: var(--gap);
+    gap: var(--mica-space-3);
     padding: 16px 20px 10px;
   }
 
   h1 {
     flex: 1;
-    font-size: var(--text-lg);
+    font-size: var(--mica-font-size-lg);
     font-weight: 600;
   }
 
   .crumb {
-    color: var(--sub);
+    color: var(--mica-text-2);
     font-weight: 500;
   }
 
   .new,
   .add button {
     padding: 5px 12px;
-    border-radius: var(--radius);
-    font-size: var(--text-sm);
+    border-radius: var(--mica-radius-md);
+    font-size: var(--mica-font-size-sm);
     font-weight: 500;
-    background: var(--blue);
-    color: var(--on-accent);
+    background: var(--mica-accent);
+    color: var(--mica-on-accent);
   }
 
   .add {
@@ -137,11 +137,11 @@
   .add input {
     flex: 1;
     padding: 6px 10px;
-    border-radius: var(--radius);
-    border: 1px solid var(--line);
-    background: var(--solid);
-    color: var(--ink);
-    font: var(--text) var(--font);
+    border-radius: var(--mica-radius-md);
+    border: 1px solid var(--mica-line);
+    background: var(--mica-raised);
+    color: var(--mica-text);
+    font: var(--mica-font-size-md) var(--mica-font-sans);
   }
 
   .add button:disabled {
@@ -149,8 +149,8 @@
   }
 
   .add .cancel {
-    background: var(--fill);
-    color: var(--ink);
+    background: var(--mica-gray-3);
+    color: var(--mica-text);
   }
 
   .grid {
@@ -162,9 +162,9 @@
 
   .card {
     position: relative;
-    border-radius: var(--radius-box);
-    background: var(--solid);
-    box-shadow: inset 0 0 0 1px var(--line);
+    border-radius: var(--mica-radius-xl);
+    background: var(--mica-raised);
+    box-shadow: inset 0 0 0 1px var(--mica-line);
   }
 
   .open {
@@ -174,12 +174,12 @@
     width: 100%;
     padding: 14px 14px 12px;
     text-align: left;
-    color: var(--ink);
+    color: var(--mica-text);
     border-radius: inherit;
   }
 
   .open:hover {
-    background: var(--fill);
+    background: var(--mica-gray-3);
   }
 
   .name {
@@ -193,8 +193,8 @@
 
   .space,
   .desc {
-    font-size: var(--text-sm);
-    color: var(--sub);
+    font-size: var(--mica-font-size-sm);
+    color: var(--mica-text-2);
   }
 
   .desc {
@@ -206,7 +206,7 @@
   .bar {
     height: 5px;
     border-radius: 3px;
-    background: var(--fill);
+    background: var(--mica-gray-3);
     overflow: hidden;
   }
 
@@ -221,12 +221,12 @@
   .nums {
     display: flex;
     gap: 8px;
-    font-size: var(--text-sm);
-    color: var(--sub);
+    font-size: var(--mica-font-size-sm);
+    color: var(--mica-text-2);
   }
 
   .nums strong {
-    color: var(--ink);
+    color: var(--mica-text);
   }
 
   select {
@@ -235,15 +235,15 @@
     right: 10px;
     max-width: 80px;
     padding: 2px 4px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--mica-radius-sm);
     border: 0;
-    background: var(--fill);
-    color: var(--sub);
-    font: var(--text-xs) var(--font);
+    background: var(--mica-gray-3);
+    color: var(--mica-text-2);
+    font: var(--mica-font-size-xs) var(--mica-font-sans);
   }
 
   .empty {
-    color: var(--sub);
-    font-size: var(--text-sm);
+    color: var(--mica-text-2);
+    font-size: var(--mica-font-size-sm);
   }
 </style>

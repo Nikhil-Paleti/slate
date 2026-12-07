@@ -310,7 +310,7 @@
   .scrim {
     position: absolute;
     inset: 0;
-    background: var(--scrim);
+    background: var(--mica-scrim);
     z-index: 5;
   }
 
@@ -320,13 +320,13 @@
     right: calc(10px + env(safe-area-inset-right));
     bottom: calc(10px + env(safe-area-inset-bottom));
     width: min(var(--panel-width), calc(100% - 20px));
-    border-radius: var(--radius-panel);
+    border-radius: var(--mica-radius-2xl);
     display: flex;
     flex-direction: column;
     overflow: hidden;
     z-index: 6;
     outline: none;
-    animation: slide var(--slow) var(--ease);
+    animation: slide var(--mica-duration-slow) var(--mica-ease);
   }
 
   @keyframes slide {
@@ -341,19 +341,19 @@
     align-items: center;
     gap: 8px;
     padding: 12px 14px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--mica-line);
   }
 
   .id {
     font-size: 11.5px;
     font-weight: 500;
-    color: var(--sub);
+    color: var(--mica-text-2);
     white-space: nowrap;
   }
 
   .where {
     font-size: 12px;
-    color: var(--sub);
+    color: var(--mica-text-2);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -365,10 +365,10 @@
 
   .pill {
     font-size: 12px;
-    color: var(--sub);
+    color: var(--mica-text-2);
     padding: 5px 9px;
     border-radius: 7px;
-    background: var(--fill);
+    background: var(--mica-gray-3);
     white-space: nowrap;
   }
 
@@ -376,7 +376,7 @@
     width: 30px;
     height: 30px;
     border-radius: 50%;
-    background: var(--fill);
+    background: var(--mica-gray-3);
     display: grid;
     place-items: center;
     flex: none;
@@ -396,7 +396,7 @@
     align-items: center;
     gap: 6px;
     font-size: 12.5px;
-    color: var(--sub);
+    color: var(--mica-text-2);
     text-align: left;
   }
 
@@ -407,7 +407,7 @@
     background: none;
     resize: none;
     field-sizing: content;
-    font-size: var(--text-title);
+    font-size: var(--mica-font-size-2xl);
     font-weight: 600;
     line-height: 1.2;
     letter-spacing: -0.01em;
@@ -415,7 +415,7 @@
   }
 
   .title:focus-visible {
-    box-shadow: 0 2px 0 var(--blue);
+    box-shadow: 0 2px 0 var(--mica-accent);
   }
 
   .props {
@@ -425,13 +425,13 @@
     align-items: center;
     font-size: 13px;
     padding: 10px 12px;
-    border-radius: var(--radius-box);
-    background: var(--fill);
+    border-radius: var(--mica-radius-xl);
+    background: var(--mica-gray-3);
   }
 
   .props > label,
   .props > .label {
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .field {
@@ -453,7 +453,7 @@
     background: none;
     padding: 2px 0;
     font-size: 13px;
-    color: var(--ink);
+    color: var(--mica-text);
     cursor: pointer;
   }
 
@@ -465,17 +465,17 @@
   .add,
   .clear {
     font-size: 12px;
-    color: var(--blue);
+    color: var(--mica-accent);
   }
 
   .clear {
-    color: var(--sub);
+    color: var(--mica-text-2);
     font-size: 15px;
     padding: 0 4px;
   }
 
   .none {
-    color: var(--sub);
+    color: var(--mica-text-2);
     font-size: 12px;
   }
 
@@ -502,7 +502,7 @@
   }
 
   .md {
-    font-size: var(--text);
+    font-size: var(--mica-font-size-md);
     line-height: 1.55;
     width: 100%;
     overflow-wrap: anywhere;
@@ -524,7 +524,7 @@
   .md :global(h4),
   .md :global(h5) {
     margin: 10px 0 2px;
-    font-size: var(--text);
+    font-size: var(--mica-font-size-md);
     font-weight: 600;
   }
 
@@ -539,16 +539,16 @@
   }
 
   .md :global(code) {
-    font: 12px var(--font-mono);
-    background: var(--fill);
+    font: 12px var(--mica-font-mono);
+    background: var(--mica-gray-3);
     padding: 1px 5px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--mica-radius-sm);
   }
 
   .md :global(pre) {
-    background: var(--fill);
+    background: var(--mica-gray-3);
     padding: 8px 10px;
-    border-radius: var(--radius);
+    border-radius: var(--mica-radius-md);
     overflow-x: auto;
   }
 
@@ -558,9 +558,9 @@
   }
 
   .md :global(blockquote) {
-    border-left: 3px solid var(--fill2);
+    border-left: 3px solid var(--mica-gray-5);
     padding-left: 10px;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .md-edit {
@@ -568,25 +568,25 @@
     min-height: 140px;
     field-sizing: content;
     padding: 10px 12px;
-    border-radius: var(--radius-box);
-    border: 1px solid var(--line);
-    background: var(--solid);
-    font: 13px/1.5 var(--font-mono);
+    border-radius: var(--mica-radius-xl);
+    border: 1px solid var(--mica-line);
+    background: var(--mica-raised);
+    font: 13px/1.5 var(--mica-font-mono);
     resize: vertical;
   }
 
   .hint {
     font-size: 12px;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .link {
     font-size: 12.5px;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .link:hover {
-    color: var(--blue);
+    color: var(--mica-accent);
   }
 
   .subhead {
@@ -604,26 +604,26 @@
     width: 80px;
     height: 6px;
     border-radius: 3px;
-    background: var(--fill2);
+    background: var(--mica-gray-5);
     overflow: hidden;
   }
 
   .bar span {
     display: block;
     height: 100%;
-    background: var(--blue);
+    background: var(--mica-accent);
   }
 
   .of {
     font-size: 12px;
     font-weight: 400;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .box {
-    border-radius: var(--radius-box);
+    border-radius: var(--mica-radius-xl);
     overflow: hidden;
-    background: var(--fill);
+    background: var(--mica-gray-3);
   }
 
   .kid {
@@ -632,7 +632,7 @@
     gap: 10px;
     height: 34px;
     padding: 0 12px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--mica-line);
     font-size: 13px;
   }
 
@@ -668,7 +668,7 @@
   }
 
   .closed .kt {
-    color: var(--sub);
+    color: var(--mica-text-2);
     text-decoration: line-through;
   }
 
@@ -680,7 +680,7 @@
   .plus {
     width: 14px;
     text-align: center;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .new input {
@@ -692,12 +692,12 @@
   }
 
   .history {
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--mica-line);
     padding-top: 10px;
     display: flex;
     flex-direction: column;
     gap: 9px;
-    font-size: var(--text-sm);
+    font-size: var(--mica-font-size-sm);
   }
 
   .event {
@@ -705,14 +705,14 @@
     gap: 9px;
     align-items: center;
     padding: 0 10px;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .event.agent {
     align-items: flex-start;
     padding: 8px 10px;
     border-radius: 10px;
-    color: var(--ink);
+    color: var(--mica-text);
     background: color-mix(in srgb, var(--agent) 9%, transparent);
   }
 
@@ -721,7 +721,7 @@
     height: 20px;
     border-radius: 50%;
     background: var(--agent);
-    color: var(--on-accent);
+    color: var(--mica-on-accent);
     display: grid;
     place-items: center;
     flex: none;
@@ -732,11 +732,11 @@
   }
 
   .sub {
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .undo {
-    color: var(--blue);
+    color: var(--mica-accent);
   }
 
   .dot {
@@ -744,14 +744,14 @@
     height: 6px;
     margin: 0 7px;
     border-radius: 50%;
-    background: var(--fill2);
+    background: var(--mica-gray-5);
     flex: none;
   }
 
   .delete {
     align-self: flex-start;
     font-size: 12.5px;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .delete:hover {

@@ -119,7 +119,7 @@
     gap: 6px;
     padding: 8px 12px;
     overflow-x: auto;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--mica-line);
     scrollbar-width: none;
   }
 
@@ -127,15 +127,15 @@
     flex: none;
     padding: 5px 12px;
     border-radius: 999px;
-    background: var(--fill);
-    font-size: var(--text-sm);
+    background: var(--mica-gray-3);
+    font-size: var(--mica-font-size-sm);
     font-weight: 500;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .views button.on {
-    background: var(--ink);
-    color: var(--solid);
+    background: var(--mica-text);
+    color: var(--mica-raised);
   }
 
   .list {
@@ -143,7 +143,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    background: var(--solid);
+    background: var(--mica-raised);
   }
 
   header {
@@ -151,13 +151,13 @@
     align-items: center;
     gap: 12px;
     padding: 10px 16px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--mica-line);
     min-height: 52px;
   }
 
   h1 {
     margin: 0 auto 0 0;
-    font-size: var(--text-lg);
+    font-size: var(--mica-font-size-lg);
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -166,29 +166,29 @@
 
   .crumb {
     font-weight: 400;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .seg {
     display: flex;
     padding: 2px;
     border-radius: 9px;
-    background: var(--fill);
+    background: var(--mica-gray-3);
     gap: 2px;
   }
 
   .seg button {
     padding: 5px 10px;
     border-radius: 7px;
-    font-size: var(--text-sm);
+    font-size: var(--mica-font-size-sm);
     font-weight: 500;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .seg button.on {
-    background: var(--solid);
-    color: var(--ink);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+    background: var(--mica-raised);
+    color: var(--mica-text);
+    box-shadow: var(--mica-shadow-sm);
   }
 
   .rows {
@@ -207,22 +207,22 @@
     width: 100%;
     padding: 8px 16px;
     /* Opaque enough that rows don't show through while it sticks. */
-    background: linear-gradient(var(--fill), var(--fill)), var(--solid);
+    background: linear-gradient(var(--mica-gray-3), var(--mica-gray-3)), var(--mica-raised);
     font-weight: 600;
     font-size: 13px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--mica-line);
     text-align: left;
   }
 
   .count {
-    color: var(--sub);
+    color: var(--mica-text-2);
     font-weight: 400;
   }
 
   .empty {
     padding: 40px 16px;
     text-align: center;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 
   .right {
@@ -233,8 +233,8 @@
     display: flex;
     gap: 16px;
     padding: 8px 16px;
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--mica-line);
     font-size: 12px;
-    color: var(--sub);
+    color: var(--mica-text-2);
   }
 </style>
