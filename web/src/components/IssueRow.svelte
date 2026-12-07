@@ -1,14 +1,12 @@
 <script lang="ts">
+  import { Badge, ListRow, PriorityIcon, ProgressCount, StatusIcon } from 'mica';
   import type { AgentEdit } from '../lib/persist';
   import type { IssueTime } from '../lib/time';
   import type { Issue, Label, Project } from '../lib/types';
   import { dueLabel, isClosed, type Progress } from '../lib/view';
   import AgentMark from './AgentMark.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
-  import LabelChip from './LabelChip.svelte';
   import TimeBadge from './TimeBadge.svelte';
-  import PriorityIcon from './icons/PriorityIcon.svelte';
-  import StatusIcon from './icons/StatusIcon.svelte';
 
   let {
     issue,
@@ -49,128 +47,90 @@
   } = $props();
 
   const due = $derived(dueLabel(issue, now));
+
+  /** ListRow takes no data attributes, so the row is marked from inside: the app finds rows by data-issue. */
+  function markRow(id: string) {
+    return (node: HTMLElement) => {
+      const row = node.closest('li');
+      row?.setAttribute('data-issue', id);
+      return () => row?.removeAttribute('data-issue');
+    };
+  }
 </script>
 
-<button
-  type="button"
-  class="row"
-  class:child
-  class:selected
-  class:closed={isClosed(issue)}
-  data-issue={issue.id}
-  aria-current={selected ? 'true' : undefined}
+<ListRow
+  class={child ? 'issue-child' : ''}
+  {selected}
+  muted={isClosed(issue)}
   onclick={() => {
     onselect();
     onopen();
   }}
 >
-  <PriorityIcon priority={issue.priority} />
-  <span class="id mono" class:spaced={showSpace}>{key}</span>
-  <StatusIcon status={issue.status} />
-  <span class="title">{issue.title || 'Untitled'}</span>
-  {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
-  {#if progress}<span class="sub">{progress.done}/{progress.total}</span>{/if}
-  {#if checklist}<ChecklistCount progress={checklist} />{/if}
-  <TimeBadge {time} {running} />
-  {#if !child}
-    {#each labels as label (label.id)}<LabelChip {label} />{/each}
-    {#if project}<span class="meta project">{project.name}</span>{/if}
-    <span class="meta due" class:urgent={due?.urgent}>{due?.text ?? ''}</span>
-  {/if}
-</button>
+  {#snippet leading()}
+    <PriorityIcon priority={issue.priority} />
+    <span class="key" class:spaced={showSpace}>{key}</span>
+    <StatusIcon status={issue.status} />
+  {/snippet}
+  <span {@attach markRow(issue.id)}>{issue.title || 'Untitled'}</span>
+  {#snippet end()}
+    {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
+    {#if progress}<ProgressCount done={progress.done} total={progress.total} label="Sub-issues of {key}" />{/if}
+    {#if checklist}<ChecklistCount progress={checklist} />{/if}
+    <TimeBadge {time} {running} />
+    {#if !child}
+      {#if labels.length}
+        <span class="labels">
+          {#each labels as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
+        </span>
+      {/if}
+      {#if project}<span class="project">{project.name}</span>{/if}
+      <span class="due" class:urgent={due?.urgent}>{due?.text ?? ''}</span>
+    {/if}
+  {/snippet}
+</ListRow>
 
 <style>
-  .row {
-    display: flex;
-    align-items: center;
-    gap: var(--mica-space-3);
-    width: 100%;
-    height: var(--row-height);
-    padding: 0 16px;
-    border-bottom: 1px solid var(--mica-line);
-    font-size: var(--mica-font-size-md);
-    color: var(--mica-text);
-    white-space: nowrap;
-    text-align: left;
-    transition: background var(--mica-duration-fast) var(--mica-ease);
-  }
-
-  .row:hover {
-    background: var(--mica-gray-3);
-  }
-
-  .row.selected {
-    background: var(--mica-accent-soft);
-  }
-
-  .row:focus-visible {
-    outline-offset: -2px;
-  }
-
-  .child {
+  :global(li.list-row.issue-child) {
     padding-left: 44px;
   }
 
-  .id {
-    font-size: 11.5px;
-    font-weight: 500;
-    color: var(--mica-text-2);
+  .key {
     width: 58px;
-    flex: none;
+    color: var(--mica-text-2);
+    font: var(--mica-weight-medium) var(--mica-font-size-xs) / 1 var(--mica-font-mono);
+    white-space: nowrap;
   }
 
-  .id.spaced {
+  .key.spaced {
     width: 64px;
   }
 
-  .title {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .closed .title {
-    color: var(--mica-text-2);
-  }
-
-  .closed.child .title {
-    text-decoration: line-through;
-  }
-
-  .sub {
-    font-size: 11.5px;
-    color: var(--mica-accent);
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--mica-gray-3);
-  }
-
-  .meta {
-    font-size: 12px;
-    color: var(--mica-text-2);
+  .labels {
+    display: flex;
+    gap: var(--mica-space-1);
   }
 
   .project {
     max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .due {
     width: 64px;
     text-align: right;
-    flex: none;
   }
 
   .due.urgent {
     color: var(--overdue);
-    font-weight: 500;
+    font-weight: var(--mica-weight-medium);
   }
 
   @media (max-width: 900px) {
     .project,
-    .row :global(.chip) {
+    .labels {
       display: none;
     }
   }
