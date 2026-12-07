@@ -45,6 +45,24 @@ describe('settings', () => {
     unmount(comp);
   });
 
+  it('keeps the device copy on while changes have not synced', async () => {
+    const { target, comp, went, session } = await setup();
+    session.sync.stop();
+    session.replica.edit('issue', 'x', { space_id: 'space-work', title: 'Offline thing' });
+    session.sync.connection = 'offline';
+    const toggle = target.querySelector<HTMLInputElement>('input[role="switch"]')!;
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    flushSync();
+    expect(toggle.checked).toBe(true);
+    expect(toggle.disabled).toBe(false);
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('2 changes haven’t synced yet');
+    expect(localStorage.getItem('slate.onlineOnly')).toBeNull();
+    expect(went).toEqual([]);
+    unmount(comp);
+  });
+
   it('asks before signing out, then wipes and goes to tessera', async () => {
     const { target, comp, went, button, session } = await setup();
     session.sync.stop();

@@ -53,7 +53,7 @@ export class Session {
       this.replica,
       deps.api ?? new Api(),
       {
-        signedOut: () => void this.wipe(null),
+        signedOut: () => void this.signedOut(),
         problem: (m) => {
           this.problems = [...this.problems.slice(-4), m];
         },
@@ -61,6 +61,12 @@ export class Session {
       },
       deps.openStream,
     );
+    this.replica.onWriteError = () => {
+      this.problems = [
+        ...this.problems.slice(-4),
+        "Couldn't save to this device's storage. Keep slate open until your changes sync.",
+      ];
+    };
   }
 
   /** Loads the device copy, then syncs. Resolves once the copy is on screen. */
@@ -84,11 +90,15 @@ export class Session {
 
   /**
    * Online-only keeps nothing on the device; the app pulls everything on
-   * each open. Switching reloads so the right store is used.
+   * each open. Switching reloads so the right store is used. Turning it on
+   * sends what's waiting first, and returns false, changing nothing, if
+   * any change still hasn't synced: wiping then would lose it.
    */
-  async setOnlineOnly(on: boolean): Promise<void> {
-    if (on === this.onlineOnly) return;
+  async setOnlineOnly(on: boolean): Promise<boolean> {
+    if (on === this.onlineOnly) return true;
     if (on) {
+      await this.sendWaiting();
+      if (this.unsynced) return false;
       await this.replica.flush();
       this.storage.setItem(ONLINE_ONLY_KEY, '1');
       await Promise.resolve()
@@ -99,6 +109,7 @@ export class Session {
       this.storage.removeItem(ONLINE_ONLY_KEY);
     }
     this.navigate(null);
+    return true;
   }
 
   /** Changes made here that the server hasn't taken yet. */
@@ -108,12 +119,31 @@ export class Session {
 
   /** Sends what's waiting if it can, wipes this device's copy, then goes to tessera. */
   async signOut(): Promise<void> {
+    await this.sendWaiting();
+    return this.wipe(SIGN_OUT_URL);
+  }
+
+  /** Pushes what's waiting while online. */
+  private async sendWaiting(): Promise<void> {
     // A cycle already running returns at once, so try for up to two seconds.
     for (let k = 0; k < 20 && this.unsynced && this.sync.connection === 'online'; k++) {
       await this.sync.cycle();
       if (this.unsynced) await new Promise((r) => setTimeout(r, 100));
     }
-    return this.wipe(SIGN_OUT_URL);
+  }
+
+  /**
+   * tessera stopped knowing this browser (session ended or revoked). Wipes
+   * the copy, but keeps changes that haven't synced, and the device id
+   * they're stamped with, so they go up once tessera lets it in again.
+   */
+  private async signedOut(): Promise<void> {
+    if (!this.unsynced) return this.wipe(null);
+    this.sync.stop();
+    await this.replica.flush();
+    await this.replica.store.clearRows().catch(() => {});
+    await forgetOffline().catch(() => {});
+    this.navigate(null);
   }
 
   /**
@@ -134,14 +164,24 @@ function onlineOnly(storage: Pick<Storage, 'getItem'>): boolean {
   return storage.getItem(ONLINE_ONLY_KEY) === '1';
 }
 
-/** This browser's name in the change log: `web-` and eight random letters. */
+/**
+ * This tab's name in the change log: the browser's lasting `web-` and eight
+ * letters, then four for this tab. Tabs share the device copy, so each needs
+ * its own clock: two tabs stamping the same clock text would have one
+ * edit thrown away as stale.
+ */
 function clientId(storage: Pick<Storage, 'getItem' | 'setItem'>): string {
-  const saved = storage.getItem(CLIENT_KEY);
-  if (saved && /^web-[a-z0-9]{8}$/.test(saved)) return saved;
+  let device = storage.getItem(CLIENT_KEY);
+  if (!device || !/^web-[a-z0-9]{8}$/.test(device)) {
+    device = 'web-' + randomLetters(8);
+    storage.setItem(CLIENT_KEY, device);
+  }
+  return `${device}-${randomLetters(4)}`;
+}
+
+function randomLetters(n: number): string {
   const letters = 'abcdefghijklmnopqrstuvwxyz0123456789';
-  const id = 'web-' + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => letters[b % 36]).join('');
-  storage.setItem(CLIENT_KEY, id);
-  return id;
+  return [...crypto.getRandomValues(new Uint8Array(n))].map((b) => letters[b % 36]).join('');
 }
 
 function browserNavigate(url: string | null): void {

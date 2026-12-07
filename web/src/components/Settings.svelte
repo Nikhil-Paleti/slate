@@ -26,9 +26,17 @@
     ui.settings = false;
   }
 
-  async function keepCopy(on: boolean) {
+  let held = $state(0);
+
+  async function keepCopy(on: boolean, input: HTMLInputElement) {
     busy = true;
-    await session.setOnlineOnly(!on);
+    held = 0;
+    if (!(await session.setOnlineOnly(!on))) {
+      // Turning the copy off now would lose changes that haven't synced.
+      held = session.unsynced;
+      input.checked = true;
+      busy = false;
+    }
   }
 
   async function signOut() {
@@ -69,9 +77,15 @@
         role="switch"
         checked={!session.onlineOnly}
         disabled={busy}
-        onchange={(e) => keepCopy(e.currentTarget.checked)}
+        onchange={(e) => keepCopy(e.currentTarget.checked, e.currentTarget)}
       />
     </label>
+    {#if held}
+      <p class="warn" role="alert">
+        {held === 1 ? '1 change hasn’t' : `${held} changes haven’t`} synced yet, so the copy stays on for now. Try again
+        once you're online.
+      </p>
+    {/if}
     <div class="row">
       <span class="text">
         <span class="name">Sync</span>
