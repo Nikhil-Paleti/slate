@@ -2,7 +2,7 @@
   // An issue's checklist, in its panel: tick, edit in place, add at the end,
   // drag the handle (or press ↑/↓ on it) to reorder. Pasting several lines
   // into the new-item box adds one item per line, for shopping lists.
-  import { Button, Checkbox, DragHandle, ListGroup, ListRow, ProgressCount, TextField } from 'mica';
+  import { Button, Checkbox, DragHandle, Icon, ListGroup, ListRow, ProgressCount, TextField } from 'mica';
   import { addItem, moveItem, removeItem, renameItem, restoreItem, toggleItem } from '../lib/checklist';
   import type { Screen } from '../lib/screen.svelte';
   import type { CheckItem, Issue } from '../lib/types';
@@ -130,11 +130,7 @@
             onkeydown={(e) => nudge(e, k)}
           />
           <Button variant="ghost" size="sm" label="Remove {k.text}" onclick={() => remove(k)}>
-            {#snippet icon()}
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <path d="M6 6l12 12M18 6 6 18" />
-              </svg>
-            {/snippet}
+            {#snippet icon()}<Icon name="close" size="sm" />{/snippet}
           </Button>
         {/snippet}
       </ListRow>

@@ -2,7 +2,7 @@
   // The board: a column per priority (or status), open issues as cards.
   // mica's Board does the dragging and Shift with the arrow keys; this
   // turns a move into the issue's new priority or status and place.
-  import { Board, Button, EmptyState, PriorityIcon, StatusIcon, type BoardColumn } from 'mica';
+  import { Board, Button, EmptyState, Icon, PriorityIcon, StatusIcon, type BoardColumn } from 'mica';
   import { moveCard } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
   import type { Issue } from '../lib/types';
@@ -37,11 +37,7 @@
   }
 </script>
 
-{#snippet plus()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-    <path d="M12 5v14M5 12h14" />
-  </svg>
-{/snippet}
+{#snippet plus()}<Icon name="plus" size="sm" />{/snippet}
 
 <Board
   {columns}

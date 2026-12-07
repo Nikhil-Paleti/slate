@@ -3,7 +3,7 @@
   // bottom with the same New menu as the sidebar, and spaces and search at
   // the top. No board: dragging cards on a phone is fiddly, and the list
   // does the same work.
-  import { Button, Menu, SegmentedControl, TabBar, type Tab as BarTab } from 'mica';
+  import { Button, Icon, Menu, SegmentedControl, TabBar, type IconName, type Tab as BarTab } from 'mica';
   import { newMenu } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import type { Issue } from '../lib/types';
@@ -30,6 +30,7 @@
     { value: 'habits', label: 'Habits' },
     { value: 'projects', label: 'Projects' },
   ];
+  const TAB_ICONS: Record<Tab, IconName> = { today: 'today', issues: 'list', habits: 'repeat', projects: 'projects' };
   const spaces = $derived([
     ...screen.spaces.map((s) => ({ value: s.id as SpaceChoice, label: s.name })),
     { value: 'all' as SpaceChoice, label: 'All' },
@@ -48,12 +49,12 @@
     <SegmentedControl label="Space" fill class="spaces" options={spaces} value={screen.space ?? undefined} onchange={(s) => ui.showSpace(s)} />
     <Button variant="ghost" size="lg" label="Search" onclick={() => (ui.palette = true)}>
       {#snippet icon()}
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
+        <Icon name="search" size="lg" />
       {/snippet}
     </Button>
     <Button variant="ghost" size="lg" label="Settings" onclick={() => (ui.settings = true)}>
       {#snippet icon()}
-        <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
+        <Icon name="settings" size="lg" />
       {/snippet}
     </Button>
   </div>
@@ -81,18 +82,7 @@
 
   <TabBar tabs={TABS} value={ui.tab} onchange={show} label="Tabs">
     {#snippet icon(tab)}
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        {#if tab.value === 'today'}
-          <rect x="4" y="5" width="16" height="15" rx="3" /><path d="M4 10h16M9 3v4M15 3v4" />
-        {:else if tab.value === 'habits'}
-          <circle cx="12" cy="12" r="8" /><path d="M8.5 12.2l2.4 2.4 4.6-4.8" />
-        {:else if tab.value === 'issues'}
-          <path d="M8 7h11M8 12h11M8 17h11" /><circle cx="4.5" cy="7" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="17" r="1" />
-        {:else}
-          <rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" />
-          <rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" />
-        {/if}
-      </svg>
+      <Icon name={TAB_ICONS[tab.value]} size="lg" />
     {/snippet}
     {#snippet action()}
       {#if !open && !habit}
@@ -100,7 +90,7 @@
           {#snippet trigger(props)}
             <Button {...props as object} variant="primary" size="lg" label="New">
               {#snippet icon()}
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14" /></svg>
+                <Icon name="plus" size="lg" />
               {/snippet}
             </Button>
           {/snippet}

@@ -7,6 +7,7 @@
     Button,
     Dialog,
     EmptyState,
+    Icon,
     ListGroup,
     ListRow,
     Menu,
@@ -129,11 +130,7 @@
       <Menu label="Actions for {project.name}" items={menuFor(project)} align="end">
         {#snippet trigger(props)}
           <Button {...props as object} variant="ghost" size="sm" label="More for {project.name}">
-            {#snippet icon()}
-              <svg viewBox="0 0 24 24" fill="currentColor">
-                <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
-              </svg>
-            {/snippet}
+            {#snippet icon()}<Icon name="more" size="sm" />{/snippet}
           </Button>
         {/snippet}
       </Menu>
