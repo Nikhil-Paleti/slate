@@ -64,7 +64,7 @@ describe('quick-add', () => {
     expect(ui.addTo).toBeNull();
     expect(target.querySelector('.crumb')?.textContent).toContain('Personal');
     expect(target.querySelector('.chips')?.textContent).toContain('In progress');
-    expect(target.querySelector('.chips')?.textContent).toContain('Home');
+    expect(target.querySelector<HTMLInputElement>('input[aria-label="Project"]')?.value).toBe('Home');
     const title = target.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
     type(title, 'Fix the gate');
     key(title, 'Enter');
@@ -74,8 +74,7 @@ describe('quick-add', () => {
   });
 
   it('colours what it read and creates the issue in the space showing', async () => {
-    const { target, session, ui, comp } = await setup(QuickAdd);
-    ui.adding = '';
+    const { target, session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
     expect(target.querySelector('.crumb')?.textContent).toContain('Personal');
     expect(target.querySelector('.num')?.textContent).toBe('PER-4');
 
@@ -85,7 +84,7 @@ describe('quick-add', () => {
     expect(kinds).toEqual(['priority', 'label', 'label', 'due', 'project']);
     expect(target.querySelector('.chips')?.textContent).toContain('High');
     expect(target.querySelector('.chips')?.textContent).toContain('+ dmv');
-    expect(target.querySelector('.chips')?.textContent).toContain('Home');
+    expect(target.querySelector<HTMLInputElement>('input[aria-label="Project"]')?.value).toBe('Home');
 
     type(target.querySelector('textarea')!, 'Bring the old card');
     key(title, 'Enter');
@@ -100,7 +99,7 @@ describe('quick-add', () => {
   });
 
   it('switches space from the crumb and cycles status', async () => {
-    const { target, session, comp } = await setup(QuickAdd);
+    const { target, session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
     target.querySelector<HTMLButtonElement>('.space')!.click();
     flushSync();
     expect(target.querySelector('.num')?.textContent).toBe('WRK-42');
@@ -111,6 +110,9 @@ describe('quick-add', () => {
     key(target.querySelector('textarea')!, 'Enter', { metaKey: true });
     const made = [...session.replica.issues.values()].find((i) => i.title === 'Write the plan')!;
     expect(made).toMatchObject({ space_id: 'w', status: 'in_progress' });
+    // ⌘↵ keeps the box open, empty, for the next one.
+    expect(ui.adding).not.toBeNull();
+    expect(target.querySelector<HTMLInputElement>('input[aria-label="Title"]')!.value).toBe('');
     unmount(comp);
   });
 });
