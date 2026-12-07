@@ -47,6 +47,19 @@ describe('habit days', () => {
   it('ends the day at 4 AM', () => {
     expect(habitDay(new Date(2026, 11, 7, 3, 59))).toBe('2026-12-06');
     expect(habitDay(new Date(2026, 11, 7, 4, 0))).toBe('2026-12-07');
+    expect(habitDay(new Date(2026, 0, 1, 1, 0))).toBe('2025-12-31');
+  });
+
+  it('still ends the day at 4 AM on the nights the clocks change', () => {
+    const was = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles';
+    try {
+      // Clocks go forward at 2 AM on March 8, 2026 and back on November 1.
+      expect(habitDay(new Date('2026-03-08T04:30:00-07:00'))).toBe('2026-03-08');
+      expect(habitDay(new Date('2026-11-01T03:30:00-08:00'))).toBe('2026-10-31');
+    } finally {
+      process.env.TZ = was;
+    }
   });
 });
 
