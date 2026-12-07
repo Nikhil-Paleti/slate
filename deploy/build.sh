@@ -12,6 +12,7 @@ trap 'rm -rf "$out"' EXIT
 
 DOCKER_BUILDKIT=1 docker build \
     --platform linux/amd64 \
+    -f deploy/Dockerfile \
     --target out \
     --output "type=local,dest=$out" \
     "$@" \

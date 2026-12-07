@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Builds slate's x86_64 Linux release binary with the web app embedded.
 # The binary is statically linked against musl, so it runs on any x86_64
-# Linux regardless of the host's glibc. Use scripts/build-docker.sh, which
+# Linux regardless of the host's glibc. Use deploy/build.sh, which
 # copies the result to ./slate.
 
 # 1. The web app (web/dist), which src/web.rs embeds at compile time.
