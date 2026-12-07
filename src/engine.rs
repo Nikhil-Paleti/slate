@@ -373,12 +373,42 @@ fn assign_number(
     Ok(())
 }
 
-/// Keeps one timer running. Two devices apart can each start one; once both
-/// have pushed, the timer that started last keeps running and the others
-/// stop when it started. These are server changes, so every device learns
-/// them. Runs at the end of every write, after all of a push's changes, so
-/// an entry added by hand isn't mistaken for a running timer halfway.
+/// Keeps one timer running. A timer on a deleted issue stops when the issue
+/// was deleted, so it can't run on where no one sees it. Two devices apart
+/// can each start one; once both have pushed, the timer that started last
+/// keeps running and the others stop when it started. These are server
+/// changes, so every device learns them. Runs at the end of every write,
+/// after all of a push's changes, so an entry added by hand isn't mistaken
+/// for a running timer halfway.
 pub fn settle_timers(tx: &Transaction<'_>, clock: &mut Clock, wall: u64) -> anyhow::Result<()> {
+    let orphans: Vec<(String, i64, Option<String>)> = tx
+        .prepare_cached(
+            "SELECT e.id, e.started_at, d.hlc FROM timeentries e
+             LEFT JOIN issues i ON i.id = e.issue_id
+             LEFT JOIN changes d
+               ON d.entity = 'issue' AND d.entity_id = e.issue_id AND d.field = 'deleted'
+             WHERE e.ended_at IS NULL AND e.started_at IS NOT NULL AND e.deleted = 0
+               AND e.issue_id IS NOT NULL AND (i.id IS NULL OR i.deleted = 1)",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    for (id, started, deleted) in orphans {
+        // When the delete happened, never in the future or before the start.
+        let at = deleted
+            .and_then(|h| h.parse::<Hlc>().ok())
+            .map_or(wall, |h| h.ms.min(wall));
+        let stamp = clock.tick(wall);
+        apply(
+            tx,
+            Entity::TimeEntry,
+            &id,
+            "ended_at",
+            &Value::from((at as i64).max(started)),
+            &stamp,
+            (Writer::Server, &Author::server()),
+        )?;
+    }
+
     let running: Vec<(String, i64)> = tx
         .prepare_cached(
             "SELECT id, started_at FROM timeentries
@@ -1301,6 +1331,44 @@ mod tests {
                 ("old".into(), Some((WALL - 80_000_000) as i64)),
                 ("run".into(), None)
             ]
+        );
+    }
+
+    #[test]
+    fn deleting_an_issue_stops_its_timer() {
+        let mut c = conn();
+        let start = |id: &str, issue: &str, at: u64| {
+            vec![
+                change("issue", issue, "title", json!("x"), WALL, "mac"),
+                change("timeentry", id, "issue_id", json!(issue), WALL, "mac"),
+                change("timeentry", id, "started_at", json!(at), WALL, "mac"),
+            ]
+        };
+        // j was timed first, then i, and i was deleted half an hour ago
+        // by a device that had been offline.
+        let mut changes = start("on_j", "j", WALL - 7_200_000);
+        changes.extend(start("on_i", "i", WALL - 3_600_000));
+        changes.push(change(
+            "issue",
+            "i",
+            "deleted",
+            json!(true),
+            WALL - 1_800_000,
+            "mac",
+        ));
+        assert!(
+            codes(push(&mut c, "mac", &changes))
+                .iter()
+                .all(|c| *c == "ok")
+        );
+        settle(&mut c);
+        assert_eq!(
+            timers(&c),
+            [
+                ("on_i".into(), Some((WALL - 1_800_000) as i64)),
+                ("on_j".into(), None)
+            ],
+            "the timer on the deleted issue stops when it was deleted, so j's keeps running"
         );
     }
 
