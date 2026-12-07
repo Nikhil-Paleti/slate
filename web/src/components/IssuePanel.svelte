@@ -5,13 +5,16 @@
   import {
     Badge,
     Button,
+    Checkbox,
     Combobox,
     DateField,
     Kbd,
     ListGroup,
     ListRow,
     Panel,
+    ParentLine,
     PriorityIcon,
+    ProgressCount,
     Select,
     StatusIcon,
     TextField,
@@ -145,11 +148,7 @@
 
     <div class="body">
       {#if parent}
-        <button type="button" class="parent" onclick={() => (ui.open = parent.id)}>
-          <StatusIcon status={parent.status} />
-          <span class="mono">{screen.key(parent)}</span>
-          {parent.title}
-        </button>
+        <ParentLine tag={screen.key(parent)} title={parent.title} onclick={() => (ui.open = parent.id)} />
       {/if}
 
       <TextField
@@ -286,38 +285,38 @@
 
       {#if !issue.parent_id}
         <div class="subs">
-          <div class="subhead">
-            Sub-issues
-            {#if progress}
-              <span class="bar" role="img" aria-label="{progress.done} of {progress.total} done">
-                <span style:width="{(progress.done / progress.total) * 100}%"></span>
-              </span>
-              <span class="of">{progress.done} of {progress.total}</span>
-            {/if}
-          </div>
-          <div class="box">
+          <ListGroup title="Sub-issues" collapsible={false}>
+            {#snippet actions()}
+              {#if progress}
+                <ProgressCount format="long" done={progress.done} total={progress.total} label="Sub-issues of {key}" />
+              {/if}
+            {/snippet}
             {#each children as kid (kid.id)}
-              <div class="kid" class:closed={isClosed(kid)}>
-                <button
-                  type="button"
-                  class="tick"
-                  aria-label={kid.status === 'done' ? 'Mark not done' : 'Mark done'}
-                  onclick={() => act.setStatus(replica, kid, kid.status === 'done' ? 'todo' : 'done')}
-                >
-                  <StatusIcon status={kid.status} />
-                </button>
-                <button type="button" class="kidopen" onclick={() => (ui.open = kid.id)}>
-                  <span class="id mono">{screen.key(kid)}</span>
-                  <span class="kt">{kid.title}</span>
-                  {#if screen.markOf(kid)}<span class="agent">{screen.markOf(kid)!.agent}</span>{/if}
-                </button>
-              </div>
+              <ListRow size="sm" muted={isClosed(kid)} onclick={() => (ui.open = kid.id)}>
+                {#snippet leading()}
+                  <Checkbox
+                    shape="round"
+                    aria-label={kid.title}
+                    checked={kid.status === 'done'}
+                    onchange={() => act.setStatus(replica, kid, kid.status === 'done' ? 'todo' : 'done')}
+                  />
+                {/snippet}
+                {kid.title}
+                {#snippet end()}
+                  {#if screen.markOf(kid)}
+                    <Badge size="sm" variant="soft" color="var(--agent)">
+                      {#snippet icon()}<Sparkle size={11} />{/snippet}
+                      {screen.markOf(kid)!.agent}
+                    </Badge>
+                  {/if}
+                  <span class="mono">{screen.key(kid)}</span>
+                {/snippet}
+              </ListRow>
             {/each}
-            <form class="kid new" onsubmit={addChild}>
-              <span class="plus" aria-hidden="true">+</span>
-              <input aria-label="New sub-issue" placeholder="Add a sub-issue" bind:value={newChild} />
-            </form>
-          </div>
+          </ListGroup>
+          <form onsubmit={addChild}>
+            <TextField size="sm" label="New sub-issue" hideLabel placeholder="Add a sub-issue" bind:value={newChild} />
+          </form>
         </div>
       {/if}
 
@@ -407,15 +406,6 @@
     gap: 14px;
   }
 
-  .parent {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12.5px;
-    color: var(--mica-text-2);
-    text-align: left;
-  }
-
   .props {
     display: grid;
     grid-template-columns: 70px minmax(0, 1fr) 70px minmax(0, 1fr);
@@ -473,106 +463,10 @@
     width: 100%;
   }
 
-  .subhead {
+  .subs {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 600;
-    font-size: 13px;
-    margin-bottom: 6px;
-  }
-
-  .bar {
-    margin-left: auto;
-    display: block;
-    width: 80px;
-    height: 6px;
-    border-radius: 3px;
-    background: var(--mica-gray-5);
-    overflow: hidden;
-  }
-
-  .bar span {
-    display: block;
-    height: 100%;
-    background: var(--mica-accent);
-  }
-
-  .of {
-    font-size: 12px;
-    font-weight: 400;
-    color: var(--mica-text-2);
-  }
-
-  .box {
-    border-radius: var(--mica-radius-xl);
-    overflow: hidden;
-    background: var(--mica-gray-3);
-  }
-
-  .kid {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 34px;
-    padding: 0 12px;
-    border-bottom: 1px solid var(--mica-line);
-    font-size: 13px;
-  }
-
-  .kid.new {
-    border-bottom: 0;
-  }
-
-  .tick {
-    display: grid;
-    place-items: center;
-  }
-
-  .kidopen {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    text-align: left;
-    height: 100%;
-  }
-
-  .kidopen .id {
-    width: 52px;
-    flex: none;
-  }
-
-  .kt {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .closed .kt {
-    color: var(--mica-text-2);
-    text-decoration: line-through;
-  }
-
-  .agent {
-    font-size: 11px;
-    color: var(--agent);
-  }
-
-  .plus {
-    width: 14px;
-    text-align: center;
-    color: var(--mica-text-2);
-  }
-
-  .new input {
-    flex: 1;
-    border: 0;
-    background: none;
-    font-size: 13px;
-    outline: none;
+    flex-direction: column;
+    gap: var(--mica-space-2);
   }
 
   .delete {

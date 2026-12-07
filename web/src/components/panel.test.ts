@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { toISODate } from 'mica';
 import { describe, expect, it } from 'vitest';
+import { addSubIssue } from '../lib/actions';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
@@ -54,6 +55,12 @@ async function setup() {
   return { session, screen, target, comp };
 }
 
+/** The text field with this label. */
+function field(target: HTMLElement, name: string): HTMLInputElement {
+  const label = [...target.querySelectorAll('label')].find((l) => l.textContent?.trim() === name)!;
+  return target.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`)!;
+}
+
 describe('issue panel', () => {
   it('shows the issue with its description rendered safely', async () => {
     const { target, comp } = await setup();
@@ -70,7 +77,7 @@ describe('issue panel', () => {
     pick(target.querySelector<HTMLElement>('#p-status')!, 'In progress');
     expect(session.replica.issues.get('i1')!.status).toBe('in_progress');
 
-    const input = target.querySelector<HTMLInputElement>('input[aria-label="New sub-issue"]')!;
+    const input = field(target, 'New sub-issue');
     input.value = 'Run the sweep';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
@@ -132,6 +139,33 @@ describe('issue panel', () => {
     flushSync();
     expect(session.replica.issues.get('i1')!.due).toBeNull();
     unmount(comp);
+  });
+
+  it('shows sub-issue progress, ticks one done and links back to the parent', async () => {
+    const { target, session, screen, comp } = await setup();
+    const kid = addSubIssue(session.replica, session.replica.issues.get('i1')!, 'Run the sweep')!;
+    const other = addSubIssue(session.replica, session.replica.issues.get('i1')!, 'Write it up')!;
+    flushSync();
+    expect(target.querySelector('[aria-label="Sub-issues of WRK-41"]')).not.toBeNull();
+    expect(target.textContent).toContain('0 of 2 done');
+
+    target.querySelector<HTMLInputElement>('input[type="checkbox"][aria-label="Run the sweep"]')!.click();
+    flushSync();
+    expect(session.replica.issues.get(kid)!.status).toBe('done');
+    expect(target.textContent).toContain('1 of 2 done');
+
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Write it up')!.click();
+    expect(screen.ui.open).toBe(other);
+    unmount(comp);
+
+    const child = document.createElement('div');
+    document.body.append(child);
+    const sub = mount(IssuePanel, { target: child, props: { screen, issue: session.replica.issues.get(kid)! } });
+    flushSync();
+    expect(child.textContent).not.toContain('Sub-issues');
+    child.querySelector<HTMLButtonElement>('[aria-label="Sub-task of WRK-41, Profile the sweep"]')!.click();
+    expect(screen.ui.open).toBe('i1');
+    unmount(sub);
   });
 
   it("undoes an agent's change", async () => {
