@@ -2,6 +2,7 @@
 // and the commands that move around the app. Plain functions so the
 // matching is easy to test.
 
+import type { MenuItem } from 'mica';
 import { tap } from './habits';
 import type { Screen } from './screen.svelte';
 import type { Issue } from './types';
@@ -77,6 +78,18 @@ export interface Command {
   /** A shortcut to show beside it. */
   keys?: string;
   run: () => void;
+}
+
+/** The shortcut for each thing slate creates, as shown in the New menu and the palette. */
+export const CREATE_KEYS = { issue: ['C'], project: ['N', 'P'], habit: ['N', 'H'] } as const;
+
+/** The global New menu: what slate creates, most common first, with its shortcut. */
+export function newMenu(ui: Screen['ui']): MenuItem[] {
+  return [
+    { label: 'Issue', shortcut: CREATE_KEYS.issue.join(' '), onselect: () => (ui.adding = '') },
+    { label: 'Project', shortcut: CREATE_KEYS.project.join(' '), onselect: () => ui.create('project') },
+    { label: 'Habit', shortcut: CREATE_KEYS.habit.join(' '), onselect: () => ui.create('habit') },
+  ];
 }
 
 const VIEWS: ViewName[] = ['all', 'in_progress', 'due_soon', 'agents'];

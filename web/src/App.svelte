@@ -17,7 +17,7 @@
   import PriorityIcon from './components/icons/PriorityIcon.svelte';
   import StatusIcon from './components/icons/StatusIcon.svelte';
   import { moveCard, setPriority, setStatus } from './lib/actions';
-  import { isTyping, moveSelection, plain } from './lib/keys';
+  import { Chord, isTyping, moveSelection, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
   import { ISSUE_STATUSES, type IssueStatus, type Priority } from './lib/types';
@@ -82,6 +82,9 @@
     document.querySelector(`[data-issue="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
 
+  /** N then P makes a project, N then H a habit. */
+  const newChord = new Chord('n', ['p', 'h']);
+
   function onkeydown(e: KeyboardEvent) {
     // ⌘K (Ctrl+K off the Mac) works from anywhere, even while typing.
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
@@ -93,7 +96,13 @@
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking) return;
     if (ui.palette || ui.adding !== null || ui.settings || openHabit) return;
     const key = e.key;
-    if (key === 'c' && !e.shiftKey) ui.adding = '';
+    const chord = e.shiftKey ? null : newChord.press(key, Date.now());
+    if (chord === 'start') {
+      e.preventDefault();
+      return;
+    }
+    if (chord) ui.create(chord === 'p' ? 'project' : 'habit');
+    else if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
       if (!moveSelectedCard(key)) return;
     } else if (key === 's' && target) picking = 'status';
