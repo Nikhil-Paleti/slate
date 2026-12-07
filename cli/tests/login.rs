@@ -69,3 +69,17 @@ fn env_token_works_without_a_file() {
     let out = s.slate(&["whoami"]).ok();
     assert!(out.starts_with("Nikhil, token \"test-cli\""), "{out}");
 }
+
+#[test]
+fn a_web_page_is_not_slate() {
+    let s = Server::web_page();
+    let run = s.slate_with(&["login", "--with-token"], &[], Some(TOKEN));
+    assert_ne!(run.code(), 0, "{}", run.stdout());
+    assert!(
+        run.stderr().contains("was a web page, not slate's data"),
+        "{}",
+        run.stderr()
+    );
+    assert!(!common::exists(&s.config_file()));
+    assert_ne!(s.slate(&["ls"]).code(), 0);
+}

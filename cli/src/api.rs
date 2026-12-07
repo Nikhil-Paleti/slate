@@ -105,18 +105,47 @@ impl Client {
         };
         let mut res = res.map_err(|e| Error::Network(format!("can't reach {}: {e}", self.url)))?;
         let status = res.status().as_u16();
+        let content_type = res
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         let text = res
             .body_mut()
             .with_config()
             .limit(64 * 1024 * 1024)
             .read_to_string()
             .map_err(|e| Error::Network(format!("reading the answer from {}: {e}", self.url)))?;
-        let json: Option<Value> = serde_json::from_str(&text).ok();
-        if (200..300).contains(&status) {
-            return Ok(json.unwrap_or(Value::Null));
-        }
-        Err(error_for(status, json.as_ref()))
+        answer(&self.url, status, content_type.as_deref(), &text)
     }
+}
+
+/// Reads an answer. A success must be slate's JSON: a Wi-Fi sign-in page or
+/// a misrouted proxy answers 200 with a web page, which isn't success.
+fn answer(url: &str, status: u16, content_type: Option<&str>, text: &str) -> Result<Value> {
+    let json: Option<Value> = serde_json::from_str(text).ok();
+    if !(200..300).contains(&status) {
+        return Err(error_for(status, json.as_ref()));
+    }
+    if status == 204 {
+        return Ok(Value::Null);
+    }
+    let media = content_type
+        .and_then(|c| c.split(';').next())
+        .map(|c| c.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    if media != "application/json" && !media.ends_with("+json") {
+        let what = match media.as_str() {
+            "text/html" => "a web page",
+            "" => "of no stated type",
+            m => m,
+        };
+        return Err(Error::Network(format!(
+            "the answer from {url} was {what}, not slate's data: \
+             check the server address, or sign in to the network first"
+        )));
+    }
+    json.ok_or_else(|| Error::Network(format!("the answer from {url} wasn't valid JSON")))
 }
 
 fn error_for(status: u16, json: Option<&Value>) -> Error {
@@ -153,6 +182,36 @@ mod tests {
         );
         assert_eq!(e.to_string(), "priority must be 0-4");
         assert_eq!(error_for(502, None).to_string(), "the server answered 502");
+    }
+
+    #[test]
+    fn successes_must_be_json() {
+        let url = "https://slate.test";
+        let ok = answer(
+            url,
+            200,
+            Some("application/json; charset=utf-8"),
+            r#"{"a":1}"#,
+        );
+        assert_eq!(ok.unwrap(), json!({"a": 1}));
+        assert_eq!(answer(url, 204, None, "").unwrap(), Value::Null);
+
+        let page = answer(
+            url,
+            200,
+            Some("text/html"),
+            "<html>Sign in to the Wi-Fi</html>",
+        );
+        let e = page.unwrap_err();
+        assert!(matches!(e, Error::Network(_)), "{e:?}");
+        assert!(
+            e.to_string().contains("was a web page, not slate's data"),
+            "{e}"
+        );
+
+        assert!(answer(url, 200, None, r#"{"a":1}"#).is_err());
+        assert!(answer(url, 201, Some("text/plain"), "ok").is_err());
+        assert!(answer(url, 200, Some("application/json"), "<html>").is_err());
     }
 
     #[test]
