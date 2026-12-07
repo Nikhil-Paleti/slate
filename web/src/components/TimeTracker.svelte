@@ -2,7 +2,7 @@
   // An issue's time, in its panel: start or stop the timer (starting it
   // stops whatever ran), the entries newest first, time added after the
   // fact, and an entry fixed or removed in place.
-  import { Button, DateField, TextField, TimeField } from 'mica';
+  import { Button, DateField, ListRow, Subhead, TextField, TimeField } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
   import {
     addEntry,
@@ -118,210 +118,90 @@
 </script>
 
 <div class="time">
-  <div class="subhead">
-    Time
-    {#if own || fromKids}
-      <span class="sum">
-        {formatLength(own)}{#if fromKids}<span class="of"> · {formatLength(own + fromKids)} with sub-issues</span>{/if}
-      </span>
+  <Subhead title="Time" level={3}>
+    {#snippet actions()}
+      {#if own || fromKids}
+        <span class="sum">
+          {formatLength(own)}{#if fromKids}<span class="of"> · {formatLength(own + fromKids)} with sub-issues</span>{/if}
+        </span>
+      {/if}
+    {/snippet}
+  </Subhead>
+
+  <div class="bar">
+    <Button size="sm" variant={running ? 'secondary' : 'primary'} onclick={toggle}>
+      {#if running}
+        Stop <span class="clock">{formatClock(durationOf(running, now))}</span>
+      {:else}
+        Start timer
+      {/if}
+    </Button>
+    {#if !form}
+      <Button size="sm" variant="ghost" onclick={openAdd}>Add time</Button>
     {/if}
   </div>
-  <div class="box">
-    <div class="row head">
-      <button type="button" class="go" class:on={running} onclick={toggle}>
-        {#if running}
-          <span class="live" aria-hidden="true"></span>
-          Stop <span class="clock mono">{formatClock(durationOf(running, now))}</span>
-        {:else}
-          <svg width="9" height="10" viewBox="0 0 9 10" fill="currentColor" aria-hidden="true"><path d="M1 1v8l7-4z" /></svg>
-          Start timer
+
+  {#if form}
+    <form class="form" onsubmit={save} aria-label={form.id ? 'Fix time' : 'Add time'}>
+      <div class="fields">
+        <DateField size="sm" label="Day" value={f.day || undefined} max={localParts(now)[0]} onchange={(v) => (f.day = v ?? '')} />
+        <TimeField size="sm" label="Start" bind:value={() => f.start || undefined, (v) => (f.start = v ?? '')} />
+        <span class="to" aria-hidden="true">–</span>
+        <TimeField size="sm" label="End" bind:value={() => f.end || undefined, (v) => (f.end = v ?? '')} />
+      </div>
+      <TextField size="sm" label="Note" hideLabel placeholder="What was it for? (optional)" bind:value={f.note} />
+      {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+      <div class="actions">
+        {#if form.id}
+          {@const e = replica.timeentries.get(form.id)}
+          {#if e}<Button size="sm" variant="danger" onclick={() => remove(e)}>Remove</Button>{/if}
         {/if}
-      </button>
-      {#if !form}
-        <button type="button" class="link" onclick={openAdd}>Add time</button>
-      {/if}
-    </div>
+        <span class="grow"></span>
+        <Button size="sm" onclick={() => (form = null)}>Cancel</Button>
+        <Button size="sm" variant="primary" type="submit">{form.id ? 'Save' : 'Add'}</Button>
+      </div>
+    </form>
+  {/if}
 
-    {#if form}
-      <form class="form" onsubmit={save} aria-label={form.id ? 'Fix time' : 'Add time'}>
-        <div class="fields">
-          <DateField size="sm" label="Day" value={f.day || undefined} max={localParts(now)[0]} onchange={(v) => (f.day = v ?? '')} />
-          <TimeField size="sm" label="Start" bind:value={() => f.start || undefined, (v) => (f.start = v ?? '')} />
-          <span class="to" aria-hidden="true">–</span>
-          <TimeField size="sm" label="End" bind:value={() => f.end || undefined, (v) => (f.end = v ?? '')} />
-        </div>
-        <TextField size="sm" label="Note" hideLabel placeholder="What was it for? (optional)" bind:value={f.note} />
-        {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-        <div class="actions">
-          {#if form.id}
-            {@const e = replica.timeentries.get(form.id)}
-            {#if e}<Button size="sm" variant="danger" onclick={() => remove(e)}>Remove</Button>{/if}
-          {/if}
-          <span class="grow"></span>
-          <Button size="sm" onclick={() => (form = null)}>Cancel</Button>
-          <Button size="sm" variant="primary" type="submit">{form.id ? 'Save' : 'Add'}</Button>
-        </div>
-      </form>
-    {/if}
-
-    {#each shown as e (e.id)}
-      <button type="button" class="row entry" class:running={e.ended_at === null} onclick={() => openEdit(e)}>
-        <span class="when">
+  {#if entries.length}
+    <ul class="entries">
+      {#each shown as e (e.id)}
+        <ListRow size="sm" class="entry" onclick={() => openEdit(e)}>
           {dayName(e.started_at!)}
           <span class="span">{clock(e.started_at!)}–{e.ended_at === null ? 'now' : clock(e.ended_at)}</span>
-        </span>
-        <span class="note-text">{e.note}</span>
-        <span class="len mono">{formatLength(durationOf(e, now))}</span>
-      </button>
-    {/each}
-    {#if entries.length > 5}
-      <button type="button" class="row more" onclick={() => (all = !all)}>
-        {all ? 'Show fewer' : `Show all ${entries.length}`}
-      </button>
-    {/if}
-  </div>
+          {#snippet description()}{e.note}{/snippet}
+          {#snippet end()}<span class="len" class:running={e.ended_at === null}>{formatLength(durationOf(e, now))}</span>{/snippet}
+        </ListRow>
+      {/each}
+    </ul>
+  {/if}
+  {#if entries.length > 5}
+    <Button size="sm" variant="ghost" onclick={() => (all = !all)}>
+      {all ? 'Show fewer' : `Show all ${entries.length}`}
+    </Button>
+  {/if}
 </div>
 
 <style>
-  .subhead {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 600;
-    font-size: 13px;
-    margin-bottom: 6px;
-  }
-
-  .sum {
-    margin-left: auto;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .of {
-    font-weight: 400;
-    color: var(--mica-text-2);
-  }
-
-  .box {
-    border-radius: var(--mica-radius-xl);
-    overflow: hidden;
-    background: var(--mica-gray-3);
-  }
-
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    min-height: 34px;
-    padding: 0 12px;
-    border-bottom: 1px solid var(--mica-line);
-    font-size: 13px;
-    text-align: left;
-  }
-
-  .row:last-child {
-    border-bottom: 0;
-  }
-
-  .head {
-    justify-content: space-between;
-    padding: 6px 8px 6px 6px;
-  }
-
-  .go {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 10px;
-    border-radius: 7px;
-    font-size: 12px;
-    font-weight: 600;
-    background: var(--mica-accent);
-    color: var(--mica-on-accent);
-  }
-
-  .go.on {
-    background: var(--mica-raised);
-    color: var(--mica-text);
-    box-shadow: inset 0 0 0 1px var(--mica-line);
-  }
-
-  .live {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--mica-ok);
-    animation: pulse 1.6s ease-in-out infinite;
-  }
-
-  @keyframes pulse {
-    50% {
-      opacity: 0.35;
-    }
-  }
-
-  .clock,
-  .len {
-    font-variant-numeric: tabular-nums;
-  }
-
-  .link {
-    font-size: 12px;
-    color: var(--mica-accent);
-  }
-
-  .entry {
-    cursor: pointer;
-  }
-
-  .entry:hover {
-    background: var(--mica-gray-5);
-  }
-
-  .when {
-    flex: none;
-    color: var(--mica-text);
-  }
-
-  .span {
-    color: var(--mica-text-2);
-    margin-left: 4px;
-  }
-
-  .note-text {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    color: var(--mica-text-2);
-  }
-
-  .len {
-    flex: none;
-    color: var(--mica-text);
-  }
-
-  .entry.running .len {
-    color: var(--mica-ok);
-  }
-
-  .more {
-    justify-content: center;
-    color: var(--mica-text-2);
-    font-size: 12px;
-  }
-
+  .time,
   .form {
     display: flex;
     flex-direction: column;
     gap: var(--mica-space-2);
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--mica-line);
   }
 
+  .sum {
+    font: var(--mica-type-small);
+    font-weight: var(--mica-weight-medium);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .of {
+    font-weight: var(--mica-weight-regular);
+    color: var(--mica-text-2);
+  }
+
+  .bar,
   .fields,
   .actions {
     display: flex;
@@ -330,8 +210,26 @@
     flex-wrap: wrap;
   }
 
+  .clock,
+  .len {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .entries {
+    list-style: none;
+  }
+
+  .span,
   .to {
     color: var(--mica-text-2);
+  }
+
+  .span {
+    margin-left: var(--mica-space-1);
+  }
+
+  .len.running {
+    color: var(--mica-ok-text);
   }
 
   .problem {
@@ -341,21 +239,5 @@
 
   .grow {
     flex: 1;
-  }
-
-  @media (max-width: 760px) {
-    .row {
-      min-height: 44px;
-    }
-
-    .go {
-      padding: 9px 14px;
-      font-size: 15px;
-    }
-
-    .link {
-      font-size: 15px;
-      padding: 8px 12px;
-    }
   }
 </style>
