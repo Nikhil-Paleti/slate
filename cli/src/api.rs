@@ -84,6 +84,7 @@ impl Client {
     }
 
     fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
+        check_url(&self.url).map_err(Error::Network)?;
         let Some(token) = &self.token else {
             return Err(Error::Auth("not signed in: run `slate login`".into()));
         };
@@ -105,18 +106,72 @@ impl Client {
         };
         let mut res = res.map_err(|e| Error::Network(format!("can't reach {}: {e}", self.url)))?;
         let status = res.status().as_u16();
+        let content_type = res
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         let text = res
             .body_mut()
             .with_config()
             .limit(64 * 1024 * 1024)
             .read_to_string()
             .map_err(|e| Error::Network(format!("reading the answer from {}: {e}", self.url)))?;
-        let json: Option<Value> = serde_json::from_str(&text).ok();
-        if (200..300).contains(&status) {
-            return Ok(json.unwrap_or(Value::Null));
-        }
-        Err(error_for(status, json.as_ref()))
+        answer(&self.url, status, content_type.as_deref(), &text)
     }
+}
+
+/// The token goes in every request, so the server must be https. Plain
+/// http is fine only to this computer, as when running slate locally.
+fn check_url(url: &str) -> std::result::Result<(), String> {
+    let uri: ureq::http::Uri = url
+        .parse()
+        .map_err(|_| format!("{url} isn't a valid server address"))?;
+    let host = uri.host().unwrap_or_default();
+    let scheme = uri.scheme_str().unwrap_or_default().to_ascii_lowercase();
+    if scheme == "https" && !host.is_empty() {
+        return Ok(());
+    }
+    let ip = host.trim_start_matches('[').trim_end_matches(']');
+    let loopback = host.eq_ignore_ascii_case("localhost")
+        || ip
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    if scheme == "http" && loopback {
+        return Ok(());
+    }
+    Err(format!(
+        "won't use {url}: the server address must start with https://, \
+         or your token would be sent in the clear (http is allowed only for localhost)"
+    ))
+}
+
+/// Reads an answer. A success must be slate's JSON: a Wi-Fi sign-in page or
+/// a misrouted proxy answers 200 with a web page, which isn't success.
+fn answer(url: &str, status: u16, content_type: Option<&str>, text: &str) -> Result<Value> {
+    let json: Option<Value> = serde_json::from_str(text).ok();
+    if !(200..300).contains(&status) {
+        return Err(error_for(status, json.as_ref()));
+    }
+    if status == 204 {
+        return Ok(Value::Null);
+    }
+    let media = content_type
+        .and_then(|c| c.split(';').next())
+        .map(|c| c.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    if media != "application/json" && !media.ends_with("+json") {
+        let what = match media.as_str() {
+            "text/html" => "a web page",
+            "" => "of no stated type",
+            m => m,
+        };
+        return Err(Error::Network(format!(
+            "the answer from {url} was {what}, not slate's data: \
+             check the server address, or sign in to the network first"
+        )));
+    }
+    json.ok_or_else(|| Error::Network(format!("the answer from {url} wasn't valid JSON")))
 }
 
 fn error_for(status: u16, json: Option<&Value>) -> Error {
@@ -153,6 +208,64 @@ mod tests {
         );
         assert_eq!(e.to_string(), "priority must be 0-4");
         assert_eq!(error_for(502, None).to_string(), "the server answered 502");
+    }
+
+    #[test]
+    fn only_https_or_loopback_servers() {
+        for ok in [
+            "https://slate.nikhilpaleti.com",
+            "HTTPS://slate.example.com:8443",
+            "http://localhost:3000",
+            "http://127.0.0.1:41234",
+            "http://[::1]:8080",
+        ] {
+            assert!(check_url(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "http://slate.nikhilpaleti.com",
+            "http://192.168.1.5:3000",
+            "http://localhost.example.com",
+            "ftp://slate.example.com",
+            "slate.example.com",
+            "not a url",
+        ] {
+            assert!(check_url(bad).is_err(), "{bad}");
+        }
+        assert!(
+            check_url("http://slate.example.com")
+                .unwrap_err()
+                .contains("sent in the clear")
+        );
+    }
+
+    #[test]
+    fn successes_must_be_json() {
+        let url = "https://slate.test";
+        let ok = answer(
+            url,
+            200,
+            Some("application/json; charset=utf-8"),
+            r#"{"a":1}"#,
+        );
+        assert_eq!(ok.unwrap(), json!({"a": 1}));
+        assert_eq!(answer(url, 204, None, "").unwrap(), Value::Null);
+
+        let page = answer(
+            url,
+            200,
+            Some("text/html"),
+            "<html>Sign in to the Wi-Fi</html>",
+        );
+        let e = page.unwrap_err();
+        assert!(matches!(e, Error::Network(_)), "{e:?}");
+        assert!(
+            e.to_string().contains("was a web page, not slate's data"),
+            "{e}"
+        );
+
+        assert!(answer(url, 200, None, r#"{"a":1}"#).is_err());
+        assert!(answer(url, 201, Some("text/plain"), "ok").is_err());
+        assert!(answer(url, 200, Some("application/json"), "<html>").is_err());
     }
 
     #[test]

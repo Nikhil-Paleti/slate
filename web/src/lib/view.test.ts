@@ -8,6 +8,7 @@ import {
   dueLabel,
   groupIssues,
   issueKey,
+  deletedSpaces,
   issuesIn,
   projectProgress,
   subProgress,
@@ -59,6 +60,13 @@ describe('view', () => {
     expect(ids(issuesIn(all, 'w', 'in_progress', new Map(), NOW))).toEqual(['a']);
     expect(ids(issuesIn(all, 'w', 'due_soon', new Map(), NOW))).toEqual(['c']);
     expect(ids(issuesIn(all, 'w', 'agents', new Map([['d', 1]]), NOW))).toEqual(['d']);
+  });
+
+  it("leaves a deleted space's issues out of the All view", () => {
+    const all = [issue('a'), issue('b', { space_id: 'old' })];
+    const spaces: Space[] = [blank('space', 'w'), { ...blank('space', 'old'), deleted: true }];
+    const gone = deletedSpaces(spaces);
+    expect(issuesIn(all, 'all', 'all', new Map(), NOW, gone).map((i) => i.id)).toEqual(['a']);
   });
 
   it('groups by status, urgent first, sub-issues under their parent', () => {
