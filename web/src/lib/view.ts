@@ -9,6 +9,8 @@ import type { Issue, IssueStatus, Priority, Project, ProjectStatus, Space } from
 export type SpaceChoice = string | 'all';
 export type ViewName = 'all' | 'in_progress' | 'due_soon' | 'agents';
 export type GroupBy = 'status' | 'priority';
+/** Sub-issues under their parent (the default), or each on its own like any issue. */
+export type SubtaskMode = 'nested' | 'separate';
 
 /** Days ahead that count as due soon. */
 export const DUE_SOON_DAYS = 7;
@@ -196,6 +198,10 @@ export interface ListRow {
   issue: Issue;
   /** A sub-issue shown under its parent. */
   child: boolean;
+  /** How many sub-issues sit under it, folded or not; 0 when none do. */
+  kids: number;
+  /** A sub-issue shown away from its parent, so its row names the parent. */
+  away: boolean;
 }
 
 export interface Group {
@@ -204,21 +210,28 @@ export interface Group {
   status?: IssueStatus;
   priority?: Priority;
   rows: ListRow[];
-  /** Top-level issues in the group, sub-issues not counted. */
+  /** Issues in the group, not counting sub-issues under a parent. */
   count: number;
 }
 
 /**
- * Groups issues for the list. A sub-issue sits under its parent when the
- * parent is in the list too, whatever its own status; otherwise it stands
- * on its own. Empty groups are left out.
+ * Groups issues for the list. Nested: a sub-issue sits under its parent
+ * when the parent is in the list too, whatever its own status, and never
+ * also on its own; otherwise it stands alone, away from its parent.
+ * Separate: every issue is its own row. Sub-issues of a folded parent are
+ * left out. Empty groups are left out.
  */
-export function groupIssues(issues: Issue[], by: GroupBy): Group[] {
+export function groupIssues(
+  issues: Issue[],
+  by: GroupBy,
+  mode: SubtaskMode = 'nested',
+  folded: ReadonlySet<string> = new Set(),
+): Group[] {
   const ids = new Set(issues.map((i) => i.id));
   const children = new Map<string, Issue[]>();
   const top: Issue[] = [];
   for (const i of issues) {
-    if (i.parent_id && ids.has(i.parent_id)) {
+    if (mode === 'nested' && i.parent_id && ids.has(i.parent_id)) {
       const list = children.get(i.parent_id) ?? [];
       list.push(i);
       children.set(i.parent_id, list);
@@ -232,8 +245,10 @@ export function groupIssues(issues: Issue[], by: GroupBy): Group[] {
     if (!inGroup.length) return [];
     const rows: ListRow[] = [];
     for (const issue of inGroup) {
-      rows.push({ issue, child: false });
-      for (const c of (children.get(issue.id) ?? []).sort(compareChildren)) rows.push({ issue: c, child: true });
+      const kids = (children.get(issue.id) ?? []).sort(compareChildren);
+      rows.push({ issue, child: false, kids: kids.length, away: issue.parent_id !== null });
+      if (folded.has(issue.id)) continue;
+      for (const c of kids) rows.push({ issue: c, child: true, kids: 0, away: false });
     }
     return [
       by === 'status'

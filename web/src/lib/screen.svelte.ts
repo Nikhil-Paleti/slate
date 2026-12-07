@@ -2,6 +2,7 @@
 // grouped by what the Ui says is showing. Everything here is $derived, so
 // it reruns only when the rows or the choices it reads change.
 
+import { SvelteSet } from 'svelte/reactivity';
 import { checklistCounts, itemsOf } from './checklist';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import type { AgentEdit } from './persist';
@@ -94,7 +95,12 @@ export class Screen {
     return 'filtered';
   });
 
-  readonly groups = $derived.by<Group[]>(() => groupIssues(this.issues, this.ui.groupBy));
+  /** Parents whose sub-issues are folded away in the list. Not saved: every parent opens unfolded. */
+  readonly folded = new SvelteSet<string>();
+
+  readonly groups = $derived.by<Group[]>(() =>
+    groupIssues(this.issues, this.ui.groupBy, this.ui.subtasks, this.folded),
+  );
 
   readonly columns = $derived.by<Column[]>(() => boardColumns(this.issues, this.ui.groupBy));
 
@@ -206,6 +212,40 @@ export class Screen {
     return [...this.session.replica.issues.values()]
       .filter((x) => !x.deleted && x.parent_id === i.id)
       .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created));
+  }
+
+  /** An issue's parent, while it's live. */
+  parentOf(i: Issue): Issue | undefined {
+    const p = i.parent_id ? this.session.replica.issues.get(i.parent_id) : undefined;
+    return p && !p.deleted ? p : undefined;
+  }
+
+  /** Folds a parent's sub-issues away in the list, or shows them again. */
+  fold(id: string, folded: boolean): void {
+    if (folded) this.folded.add(id);
+    else this.folded.delete(id);
+  }
+
+  /**
+   * Left and Right on the selected row: Right shows a parent's sub-issues,
+   * Left folds them, and Left on a sub-issue selects its parent. False
+   * when the key does nothing there.
+   */
+  foldSelected(key: 'ArrowLeft' | 'ArrowRight'): boolean {
+    const id = this.ui.selected;
+    const row = id ? this.groups.flatMap((g) => g.rows).find((r) => r.issue.id === id) : undefined;
+    if (!row) return false;
+    if (row.kids) {
+      const fold = key === 'ArrowLeft';
+      if (this.folded.has(row.issue.id) === fold) return false;
+      this.fold(row.issue.id, fold);
+      return true;
+    }
+    if (row.child && key === 'ArrowLeft' && row.issue.parent_id) {
+      this.ui.selected = row.issue.parent_id;
+      return true;
+    }
+    return false;
   }
 
   labelsOf(i: Issue): Label[] {
