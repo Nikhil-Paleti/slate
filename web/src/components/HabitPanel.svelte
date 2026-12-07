@@ -4,6 +4,7 @@
   import {
     Button,
     DateField,
+    Kbd,
     Panel,
     ProgressRing,
     Select,
@@ -121,20 +122,20 @@
       <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
     {/snippet}
     {#snippet actions()}
-      <span class="kbd" aria-hidden="true">esc</span>
+      <span aria-hidden="true"><Kbd keys="esc" variant="outline" /></span>
     {/snippet}
 
     <div class="body">
-      <input
-        class="title"
-        aria-label="Name"
+      <TextField
+        label="Name"
+        size="lg"
         value={habit.name}
-        onchange={(e) => {
+        onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
           const n = e.currentTarget.value.trim();
           if (n) editHabit(replica, habit, { name: n });
           else e.currentTarget.value = habit.name;
         }}
-        onkeydown={(e) => {
+        onkeydown={(e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
           if (e.key === 'Enter') e.currentTarget.blur();
         }}
       />
@@ -212,19 +213,19 @@
         <p class="hint">{scheduleText(habit)}</p>
       </section>
 
-      <textarea
-        class="notes"
-        aria-label="Notes"
-        placeholder="Notes: why this habit, what counts"
+      <TextField
+        label="Notes"
+        multiline
+        placeholder="Why this habit, what counts"
         value={habit.notes}
-        onchange={(e) => editHabit(replica, habit, { notes: e.currentTarget.value })}
-      ></textarea>
+        onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => editHabit(replica, habit, { notes: e.currentTarget.value })}
+      />
 
       <div class="foot">
-        <button type="button" class="pill" onclick={() => editHabit(replica, habit, { archived: !habit.archived })}>
+        <Button size="sm" onclick={() => editHabit(replica, habit, { archived: !habit.archived })}>
           {habit.archived ? 'Bring back' : 'Archive'}
-        </button>
-        <button type="button" class="pill danger" onclick={remove}>Delete</button>
+        </Button>
+        <Button size="sm" variant="danger" onclick={remove}>Delete</Button>
       </div>
     </div>
   </Panel>
@@ -279,21 +280,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--mica-space-4);
-  }
-
-  .title {
-    padding: 2px 0;
-    border: 0;
-    background: none;
-    font-size: var(--mica-font-size-2xl);
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--mica-text);
-    outline: none;
-  }
-
-  .title:focus-visible {
-    box-shadow: 0 2px 0 var(--mica-accent);
   }
 
   .group,
@@ -355,32 +341,8 @@
     flex-wrap: wrap;
   }
 
-  .notes {
-    min-height: 90px;
-    padding: 8px 10px;
-    border-radius: var(--mica-radius-md);
-    border: 1px solid var(--mica-line);
-    background: var(--mica-raised);
-    color: var(--mica-text);
-    font: var(--mica-font-size-md) var(--mica-font-sans);
-    resize: vertical;
-  }
-
   .foot {
     display: flex;
-    gap: 8px;
+    gap: var(--mica-space-2);
   }
-
-  .pill {
-    font-size: 12px;
-    color: var(--mica-text-2);
-    padding: 5px 10px;
-    border-radius: 7px;
-    background: var(--mica-gray-3);
-  }
-
-  .danger {
-    color: var(--mica-danger-text);
-  }
-
 </style>
