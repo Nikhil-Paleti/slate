@@ -29,7 +29,12 @@ impl TestApp {
     }
 
     async fn build(auth: Auth) -> Self {
-        let engine = Engine::open(Db::open_in_memory().unwrap()).await.unwrap();
+        Self::on(Db::open_in_memory().unwrap(), auth).await
+    }
+
+    /// A server on a given database, as after a restart or a restore.
+    pub async fn on(db: Db, auth: Auth) -> Self {
+        let engine = Engine::open(db).await.unwrap();
         Self {
             router: crate::app(engine.clone(), auth),
             engine,
