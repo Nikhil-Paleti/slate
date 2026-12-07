@@ -90,6 +90,26 @@ describe('habits page', () => {
     unmount(comp);
   });
 
+  it('fills in another day picked on the strip', async () => {
+    const { target, session, comp, row, today } = await setup();
+    const yesterday = addDays(today, -1);
+    const days = [...target.querySelectorAll<HTMLButtonElement>('[role="radiogroup"] [role="radio"]')];
+    const pick = days.find((b) => b.dataset.date === yesterday) ?? null;
+    if (!pick) {
+      // Today is the first day of the week shown: step back a week.
+      [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.getAttribute('aria-label') === 'Previous week')!.click();
+      flushSync();
+    }
+    target.querySelector<HTMLButtonElement>(`[role="radio"][data-date="${yesterday}"]`)!.click();
+    flushSync();
+    row('Water').querySelector<HTMLElement>('.ring')!.click();
+    flushSync();
+    expect(session.replica.checkins.get(`water_${yesterday.replaceAll('-', '')}`)!.count).toBe(1);
+    expect(session.replica.checkins.get(`water_${today.replaceAll('-', '')}`)).toBeUndefined();
+    expect(row('Water').textContent).not.toContain('of 8 today');
+    unmount(comp);
+  });
+
   it('adds a habit on set days', async () => {
     const { target, session, comp, field, today } = await setup();
     [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New habit')!.click();
