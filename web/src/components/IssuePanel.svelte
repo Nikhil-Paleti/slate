@@ -2,7 +2,18 @@
   // The panel on the right that opens an issue, with the list still behind
   // it. A solid mica Panel, so nothing behind it shows through. Every
   // property edits in place and syncs as it changes.
-  import { Badge, Combobox, DateField, Panel, PriorityIcon, Select, StatusIcon } from 'mica';
+  import {
+    Badge,
+    Button,
+    Combobox,
+    DateField,
+    Kbd,
+    Panel,
+    PriorityIcon,
+    Select,
+    StatusIcon,
+    TextField,
+  } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { renderMarkdown } from '../lib/markdown';
@@ -126,8 +137,8 @@
       {#if project}<span class="where">· {project.name}</span>{/if}
     {/snippet}
     {#snippet actions()}
-      <button type="button" class="pill" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</button>
-      <span class="kbd" aria-hidden="true">esc</span>
+      <Button variant="ghost" size="sm" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</Button>
+      <span aria-hidden="true"><Kbd keys="Esc" /></span>
     {/snippet}
 
     <div class="body">
@@ -139,19 +150,19 @@
         </button>
       {/if}
 
-      <textarea
-        class="title"
-        rows="1"
-        aria-label="Title"
+      <TextField
+        size="lg"
+        label="Title"
+        hideLabel
         value={issue.title}
-        onchange={(e) => act.rename(replica, issue, e.currentTarget.value)}
-        onkeydown={(e) => {
+        onchange={(e: Event & { currentTarget: HTMLInputElement }) => act.rename(replica, issue, e.currentTarget.value)}
+        onkeydown={(e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
           if (e.key === 'Enter') {
             e.preventDefault();
             e.currentTarget.blur();
           }
         }}
-      ></textarea>
+      />
 
       <div class="props">
         <label for="p-status">Status</label>
@@ -247,22 +258,23 @@
 
     <div class="description">
         {#if editingDescription}
-          <!-- svelte-ignore a11y_autofocus -->
-          <textarea
+          <TextField
+            multiline
+            label="Description"
+            hideLabel
+            description="Markdown · ⌘↵ to save"
+            placeholder="Notes, in Markdown"
             class="md-edit"
-            aria-label="Description"
             bind:value={draft}
             onblur={saveDescription}
-            placeholder="Notes, in Markdown"
             autofocus
-          ></textarea>
-          <span class="hint">Markdown · <span class="kbd">⌘↵</span> save</span>
+          />
         {:else if issue.description.trim()}
           <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
           <div class="mica-prose md">{@html html}</div>
-          <button type="button" class="link" onclick={editDescription}>Edit description</button>
+          <Button variant="ghost" size="sm" onclick={editDescription}>Edit description</Button>
         {:else}
-          <button type="button" class="link" onclick={editDescription}>Add a description…</button>
+          <Button variant="ghost" size="sm" onclick={editDescription}>Add a description…</Button>
         {/if}
       </div>
 
@@ -326,7 +338,7 @@
         <div class="event"><span class="dot"></span>Created {new Date(issue.created).toLocaleDateString()}</div>
       </div>
 
-      <button type="button" class="delete" onclick={remove}>Delete issue</button>
+      <div class="delete"><Button variant="ghost" size="sm" onclick={remove}>Delete issue</Button></div>
     </div>
   </Panel>
 </div>
@@ -407,24 +419,6 @@
     text-align: left;
   }
 
-  .title {
-    margin: 0;
-    padding: 2px 0;
-    border: 0;
-    background: none;
-    resize: none;
-    field-sizing: content;
-    font-size: var(--mica-font-size-2xl);
-    font-weight: 600;
-    line-height: 1.2;
-    letter-spacing: -0.01em;
-    outline: none;
-  }
-
-  .title:focus-visible {
-    box-shadow: 0 2px 0 var(--mica-accent);
-  }
-
   .props {
     display: grid;
     grid-template-columns: 70px minmax(0, 1fr) 70px minmax(0, 1fr);
@@ -480,34 +474,9 @@
     align-items: flex-start;
   }
 
-  .md {
+  .md,
+  .description > :global(.md-edit) {
     width: 100%;
-  }
-
-  .md-edit {
-    width: 100%;
-    min-height: 140px;
-    field-sizing: content;
-    padding: 10px 12px;
-    border-radius: var(--mica-radius-xl);
-    border: 1px solid var(--mica-line);
-    background: var(--mica-raised);
-    font: 13px/1.5 var(--mica-font-mono);
-    resize: vertical;
-  }
-
-  .hint {
-    font-size: 12px;
-    color: var(--mica-text-2);
-  }
-
-  .link {
-    font-size: 12.5px;
-    color: var(--mica-text-2);
-  }
-
-  .link:hover {
-    color: var(--mica-accent);
   }
 
   .subhead {
@@ -671,12 +640,6 @@
 
   .delete {
     align-self: flex-start;
-    font-size: 12.5px;
-    color: var(--mica-text-2);
-  }
-
-  .delete:hover {
-    color: var(--urgent);
   }
 
   @media (max-width: 760px) {
