@@ -2,24 +2,7 @@
   // The panel on the right that opens an issue, with the list still behind
   // it: a mica Sheet (the whole screen on phones). Every property edits in
   // place and syncs as it changes.
-  import {
-    Badge,
-    Button,
-    Checkbox,
-    Combobox,
-    DateField,
-    Field,
-    Kbd,
-    ListGroup,
-    ListRow,
-    ParentLine,
-    PriorityIcon,
-    ProgressCount,
-    Select,
-    Sheet,
-    StatusIcon,
-    TextField,
-  } from 'mica';
+  import { Badge, Button, Checkbox, Combobox, DateField, Field, Icon, Kbd, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, Select, Sheet, StatusIcon, TextField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { renderMarkdown } from '../lib/markdown';
@@ -34,7 +17,7 @@
     isClosed,
   } from '../lib/view';
   import Checklist from './Checklist.svelte';
-  import Sparkle from './icons/Sparkle.svelte';
+  import '../lib/glyphs';
   import TimeTracker from './TimeTracker.svelte';
 
   let { screen, issue }: { screen: Screen; issue: Issue } = $props();
@@ -318,7 +301,7 @@
               {#snippet end()}
                 {#if screen.markOf(kid)}
                   <Badge size="sm" variant="soft" color="var(--agent)">
-                    {#snippet icon()}<Sparkle size={11} />{/snippet}
+                    {#snippet icon()}<Icon name="sparkle" size="sm" />{/snippet}
                     {screen.markOf(kid)!.agent}
                   </Badge>
                 {/if}
@@ -338,7 +321,7 @@
         <ListRow size="sm">
           {#snippet leading()}
             <Badge size="sm" variant="soft" color="var(--agent)">
-              {#snippet icon()}<Sparkle size={11} />{/snippet}
+              {#snippet icon()}<Icon name="sparkle" size="sm" />{/snippet}
               {m.agent}
             </Badge>
           {/snippet}

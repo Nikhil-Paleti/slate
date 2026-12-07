@@ -8,7 +8,7 @@
   import { projectColor } from '../lib/view';
   import { longDate, todaySections } from '../lib/today';
   import IssueRow from './IssueRow.svelte';
-  import Sparkle from './icons/Sparkle.svelte';
+  import '../lib/glyphs';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -85,7 +85,7 @@
 
   {#if screen.counts.agents}
     <Button onclick={() => ui.showView('agents')}>
-      {#snippet icon()}<Sparkle />{/snippet}
+      {#snippet icon()}<Icon name="sparkle" />{/snippet}
       {screen.counts.agents === 1 ? '1 issue' : `${screen.counts.agents} issues`} changed by agents
     </Button>
   {/if}
