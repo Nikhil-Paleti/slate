@@ -1,6 +1,7 @@
 <script lang="ts">
   // Settings: whether this device keeps a copy, the sync state, and sign
   // out. Signing out wipes the device's copy before going to tessera.
+  import { Button, Dialog } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
   import { ago } from '../lib/view';
 
@@ -10,6 +11,7 @@
   const sync = $derived(session.sync);
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
+  let open = $state(true);
   let confirming = $state(false);
   let busy = $state(false);
 
@@ -45,24 +47,7 @@
   }
 </script>
 
-<div class="back" role="presentation" onclick={close}></div>
-<div
-  class="sheet"
-  role="dialog"
-  aria-label="Settings"
-  tabindex="-1"
-  onkeydown={(e) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      close();
-    }
-  }}
->
-  <header>
-    <h2>Settings</h2>
-    <button type="button" class="done" onclick={close}>Done</button>
-  </header>
-
+<Dialog bind:open title="Settings" size="sm" onclose={close}>
   <section>
     <label class="row">
       <span class="text">
@@ -94,9 +79,9 @@
     </div>
   </section>
 
-  <section>
+  <section class="out">
     {#if !confirming}
-      <button type="button" class="out" onclick={() => (confirming = true)}>Sign out</button>
+      <Button variant="danger" onclick={() => (confirming = true)}>Sign out</Button>
     {:else}
       <p class="warn">
         This wipes slate's copy on this device, then signs you out with tessera.
@@ -108,56 +93,19 @@
         {/if}
       </p>
       <div class="pair">
-        <button type="button" onclick={() => (confirming = false)}>Cancel</button>
-        <button type="button" class="out" disabled={busy} onclick={signOut}>Sign out and wipe</button>
+        <Button onclick={() => (confirming = false)}>Cancel</Button>
+        <Button variant="danger" loading={busy} onclick={signOut}>Sign out and wipe</Button>
       </div>
     {/if}
   </section>
-</div>
+
+  {#snippet footer()}
+    <Button variant="primary" onclick={() => (open = false)}>Done</Button>
+  {/snippet}
+</Dialog>
 
 <style>
-  .back {
-    position: fixed;
-    inset: 0;
-    background: var(--mica-scrim);
-    z-index: 20;
-  }
-
-  .sheet {
-    position: fixed;
-    top: 14%;
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(460px, calc(100vw - 24px));
-    padding: 6px 16px 16px;
-    border-radius: var(--mica-radius-2xl);
-    background: var(--mica-raised);
-    box-shadow: var(--mica-shadow-lg), inset 0 0 0 var(--mica-line-width) var(--mica-line);
-    z-index: 21;
-    outline: none;
-  }
-
-  header {
-    display: flex;
-    align-items: center;
-    padding: 8px 0;
-  }
-
-  h2 {
-    flex: 1;
-    margin: 0;
-    font-size: var(--mica-font-size-lg);
-    font-weight: 600;
-  }
-
-  .done {
-    color: var(--mica-accent);
-    font-weight: 600;
-    font-size: var(--mica-font-size-md);
-  }
-
   section {
-    margin-top: 10px;
     border-radius: var(--mica-radius-xl);
     background: var(--mica-raised);
     box-shadow: inset 0 0 0 1px var(--mica-line);
@@ -225,27 +173,22 @@
     transform: translateX(16px);
   }
 
-  .out {
-    width: 100%;
-    padding: 10px 0;
-    color: var(--mica-danger-text);
-    font-weight: 500;
-    font-size: var(--mica-font-size-md);
-  }
-
   .warn {
     margin: 10px 0 4px;
   }
 
+  .out {
+    padding: 12px 14px;
+  }
+
+  section + section {
+    margin-top: 10px;
+  }
+
   .pair {
     display: flex;
+    justify-content: flex-end;
     gap: 8px;
   }
 
-  .pair button {
-    flex: 1;
-    padding: 10px 0;
-    font-size: var(--mica-font-size-md);
-    font-weight: 500;
-  }
 </style>

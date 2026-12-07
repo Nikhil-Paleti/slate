@@ -75,9 +75,20 @@ describe('settings', () => {
     unmount(comp);
   });
 
+  it('closes on Escape', async () => {
+    const { ui, comp, target } = await setup();
+    target.querySelector('dialog')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    flushSync();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ui.settings).toBe(false);
+    unmount(comp);
+  });
+
   it('closes on Done', async () => {
     const { ui, comp, button } = await setup();
     button('Done').click();
+    flushSync();
+    await new Promise((r) => setTimeout(r, 0));
     expect(ui.settings).toBe(false);
     unmount(comp);
   });
