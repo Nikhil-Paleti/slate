@@ -136,7 +136,7 @@ describe('issue panel', () => {
 
   it("undoes an agent's change", async () => {
     const { target, session, comp } = await setup();
-    const undo = [...target.querySelectorAll('button')].find((b) => b.textContent === 'Undo')!;
+    const undo = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Undo')!;
     undo.click();
     flushSync();
     expect(session.replica.issues.get('i1')!.priority).toBe(3);
