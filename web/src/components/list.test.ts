@@ -54,7 +54,7 @@ describe('list screen', () => {
     const chip = target.querySelector<HTMLElement>('.chip')!;
     expect(chip.style.getPropertyValue('--c')).toBe('#4b4acf');
 
-    target.querySelector<HTMLButtonElement>('[aria-expanded="false"]')!.click();
+    target.querySelector<HTMLButtonElement>('.rows [aria-expanded="false"]')!.click();
     flushSync();
     expect(target.textContent).toContain('Old thing');
 
@@ -64,6 +64,38 @@ describe('list screen', () => {
     expect(target.querySelector('[data-issue="i1"]')!.getAttribute('aria-current')).toBe('true');
 
     unmount(side);
+    unmount(list);
+  });
+
+  it('has a page header with the layout, More and New issue', async () => {
+    const s = await screen();
+    s.ui.showProject('dash');
+    s.ui.addTo = { status: 'todo' };
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(IssueList, { target, props: { screen: s } });
+    flushSync();
+
+    expect(target.querySelector('h1')?.textContent).toBe('Perf dashboard');
+    expect(target.querySelector('nav[aria-label="Breadcrumb"]')?.textContent).toContain('Work');
+
+    const board = [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.includes('Board'))!;
+    board.click();
+    flushSync();
+    expect(s.ui.layout).toBe('board');
+
+    const more = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'More')!;
+    more.click();
+    flushSync();
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes('Group by priority'))!;
+    item.click();
+    flushSync();
+    expect(s.ui.groupBy).toBe('priority');
+
+    const add = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New issue'))!;
+    add.click();
+    expect(s.ui.adding).toBe('');
+    expect(s.ui.addTo).toBeNull();
     unmount(list);
   });
 });
