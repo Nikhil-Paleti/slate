@@ -1,13 +1,12 @@
 <script lang="ts">
   // A habit's panel: its name, schedule and notes, the streaks, and a year
   // of days as a heat-map to fill in or skip any day that has passed.
-  import { Panel, Select } from 'mica';
+  import { Button, Panel, ProgressRing, Select, YearGrid, fromISODate, type YearDay } from 'mica';
   import { editHabit } from '../lib/actions';
-  import { OFTEN_OPTIONS, checkIn, checkinId, grid, habitStats, monthLabels, scheduleText, tap, weekday } from '../lib/habits';
+  import { OFTEN_OPTIONS, checkIn, checkinId, habitStats, scheduleText, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit, Schedule } from '../lib/types';
   import { projectColor } from '../lib/view';
-  import HabitRing from './icons/HabitRing.svelte';
 
   let { screen, habit }: { screen: Screen; habit: Habit } = $props();
   const replica = $derived(screen.session.replica);
@@ -15,8 +14,6 @@
   const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   const st = $derived(habitStats(replica, habit, screen.day));
-  const weeks = $derived(grid(screen.day));
-  const months = $derived(monthLabels(weeks));
   const space = $derived(screen.spaces.find((s) => s.id === habit.space_id)?.name ?? '');
   const often = $derived('per_week' in habit.schedule ? String(habit.schedule.per_week) : 'days' in habit.schedule ? 'days' : 'day');
   const setDays = $derived('days' in habit.schedule ? habit.schedule.days : []);
@@ -47,19 +44,31 @@
     return c && !c.deleted ? c : null;
   }
 
-  function onday(e: MouseEvent, date: string) {
+  /** A click (or Enter) ticks the day; with Alt or Shift it skips it (or clears the skip). */
+  function onday(date: string, e: MouseEvent | KeyboardEvent) {
     if (e.altKey || e.shiftKey) {
       checkIn(replica, habit, date, dayOf(date)?.skipped ? { skipped: false } : { skipped: true });
     } else tap(replica, habit, date);
   }
 
-  function title(date: string): string {
+  function dayState(date: string): YearDay {
     const c = dayOf(date);
-    const when = `${DAY_NAMES[weekday(date) - 1]} ${date}`;
-    if (c?.skipped) return `${when}: skipped`;
-    if (c && c.count >= habit.target) return `${when}: done`;
-    if (c && c.count > 0) return `${when}: ${c.count} of ${habit.target}`;
-    return when;
+    if (c?.skipped) return 'skipped';
+    if (c && c.count >= habit.target) return 'done';
+    if (c && c.count > 0) return 'some';
+    return 'empty';
+  }
+
+  function describe(date: string, state: YearDay): string {
+    const when = fromISODate(date)!.toLocaleDateString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    const c = dayOf(date);
+    const how = { empty: 'not done', some: `${c?.count ?? 0} of ${habit.target}`, done: 'done', skipped: 'skipped' }[state];
+    return `${when}: ${how}`;
   }
 
   function remove() {
@@ -88,15 +97,16 @@
   role="dialog"
   aria-label={habit.name}
   tabindex="-1"
-  style:--c={projectColor(habit.id)}
   bind:this={panel}
   {onkeydown}
 >
   <Panel element="div" padded={false} onclose={close} closeLabel="Close">
     {#snippet header()}
-      <button type="button" class="ring" aria-label="Tick {habit.name} for today" onclick={() => tap(replica, habit, screen.day)}>
-        <HabitRing count={st.today.count} target={habit.target} skipped={st.today.skipped} size={22} />
-      </button>
+      <Button variant="ghost" size="sm" label="Tick {habit.name} for today" onclick={() => tap(replica, habit, screen.day)}>
+        {#snippet icon()}
+          <ProgressRing value={st.today.count} max={habit.target} color={projectColor(habit.id)} size={16} />
+        {/snippet}
+      </Button>
       <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
     {/snippet}
     {#snippet actions()}
@@ -126,34 +136,15 @@
         </div>
       </div>
 
-      <div class="map" role="group" aria-label="The last year">
-        <div class="months" aria-hidden="true">
-          {#each months as m, i (i)}<span>{m}</span>{/each}
-        </div>
-        <div class="cols">
-          {#each weeks as week, w (w)}
-            <div class="col">
-              {#each week as date, d (d)}
-                {#if date}
-                  {@const c = dayOf(date)}
-                  <button
-                    type="button"
-                    class="cell"
-                    class:done={c !== null && c.count >= habit.target}
-                    class:some={c !== null && c.count > 0 && c.count < habit.target}
-                    class:skipped={c?.skipped}
-                    class:today={date === screen.day}
-                    title={title(date)}
-                    aria-label={title(date)}
-                    onclick={(e) => onday(e, date)}
-                  ></button>
-                {:else}
-                  <span class="cell none"></span>
-                {/if}
-              {/each}
-            </div>
-          {/each}
-        </div>
+      <div class="map">
+        <YearGrid
+          label="{habit.name}, the last year"
+          day={dayState}
+          today={screen.day}
+          color={projectColor(habit.id)}
+          {describe}
+          onselect={onday}
+        />
         <p class="hint">Click a day to tick it, Alt-click to skip it.</p>
       </div>
 
@@ -248,11 +239,6 @@
     }
   }
 
-  .ring {
-    display: grid;
-    place-items: center;
-  }
-
   .where {
     font-size: 12px;
     color: var(--mica-text-2);
@@ -314,53 +300,6 @@
     flex-direction: column;
     gap: 3px;
     overflow-x: auto;
-  }
-
-  .months,
-  .cols {
-    display: grid;
-    grid-template-columns: repeat(53, 9px);
-    gap: 1px;
-  }
-
-  .months span {
-    font-size: 9px;
-    color: var(--mica-text-2);
-    white-space: nowrap;
-  }
-
-  .col {
-    display: grid;
-    grid-template-rows: repeat(7, 9px);
-    gap: 1px;
-  }
-
-  .cell {
-    width: 9px;
-    height: 9px;
-    border-radius: 2px;
-    background: var(--mica-gray-3);
-    padding: 0;
-  }
-
-  .cell.none {
-    background: transparent;
-  }
-
-  .cell.some {
-    background: color-mix(in srgb, var(--c) 40%, transparent);
-  }
-
-  .cell.done {
-    background: var(--c);
-  }
-
-  .cell.skipped {
-    background: var(--mica-gray-5);
-  }
-
-  .cell.today {
-    box-shadow: 0 0 0 1px var(--mica-text);
   }
 
   .props {
