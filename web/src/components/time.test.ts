@@ -127,13 +127,13 @@ describe('time in the issue panel', () => {
 
   it('fixes and removes an entry, with undo', async () => {
     const { target, session, screen, comp, entries } = await setup();
-    target.querySelector<HTMLButtonElement>('.time .entry')!.click();
+    target.querySelector<HTMLButtonElement>('.time .entry .open')!.click();
     flushSync();
     fill(target, 'Note', 'tax forms');
     submit(target);
     expect(session.replica.timeentries.get('e1')!.note).toBe('tax forms');
 
-    target.querySelector<HTMLButtonElement>('.time .entry')!.click();
+    target.querySelector<HTMLButtonElement>('.time .entry .open')!.click();
     flushSync();
     button(target, 'Remove').click();
     flushSync();
