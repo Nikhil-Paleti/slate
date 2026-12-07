@@ -55,4 +55,42 @@ describe('board', () => {
     expect(ui.open).toBe('i1');
     unmount(comp);
   });
+
+  it("adds an issue from a column's + or an empty column", async () => {
+    const server = fakeServer();
+    let t = 1000;
+    const put = (entity: 'space' | 'project', id: string, fields: Record<string, unknown>) => {
+      for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
+    };
+    put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
+    put('project', 'wm', { space_id: 'w', name: 'WM', position: 'a' });
+    const session = new Session({
+      storage: localStorage,
+      store: new MemoryStore(),
+      api: new Api('', server.fetch),
+      openStream: null,
+      navigate: () => {},
+    });
+    await session.open();
+    const ui = new Ui(localStorage);
+    ui.layout = 'board';
+    ui.groupBy = 'status';
+    ui.showProject('wm');
+    const screen = new Screen(session, ui);
+    const target = document.createElement('div');
+    document.body.append(target);
+    const comp = mount(Board, { target, props: { screen } });
+    flushSync();
+
+    target.querySelector<HTMLButtonElement>('button[aria-label="New issue in Todo"]')!.click();
+    expect(ui.addTo).toEqual({ status: 'todo' });
+    expect(ui.adding).toBe('');
+
+    ui.adding = null;
+    const backlog = target.querySelectorAll('.col')[0]!;
+    const add = [...backlog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New issue')!;
+    add.click();
+    expect(ui.addTo).toEqual({ status: 'backlog' });
+    unmount(comp);
+  });
 });
