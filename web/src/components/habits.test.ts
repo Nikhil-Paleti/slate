@@ -75,7 +75,7 @@ describe('habits page', () => {
     flushSync();
     expect(session.replica.checkins.get(`water_${today.replaceAll('-', '')}`)!.skipped).toBe(true);
 
-    [...target.querySelectorAll('button')].find((b) => b.textContent === 'New habit')!.click();
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New habit')!.click();
     flushSync();
     const input = target.querySelector<HTMLInputElement>('input[aria-label="Habit name"]')!;
     input.value = 'Run';
@@ -93,6 +93,26 @@ describe('habits page', () => {
     expect(run).toMatchObject({ space_id: 'p', schedule: { days: [1, 3, 5] }, target: 1, starts: today });
     expect(run.position > 'b').toBe(true);
     expect([...target.querySelectorAll('li .name')].map((n) => n.textContent)).toEqual(['Read', 'Water', 'Run']);
+    unmount(comp);
+  });
+
+  it('opens New habit when asked from elsewhere', async () => {
+    const { target, ui, comp } = await setup();
+    expect(target.querySelector('input[aria-label="Habit name"]')).toBeNull();
+    ui.create('habit');
+    flushSync();
+    expect(ui.creating).toBeNull();
+    expect(target.querySelector('input[aria-label="Habit name"]')).not.toBeNull();
+    unmount(comp);
+  });
+
+  it('says so when there are no habits', async () => {
+    const { target, session, comp } = await setup();
+    for (const id of ['read', 'water']) session.replica.edit('habit', id, { deleted: true });
+    flushSync();
+    expect(target.querySelector('h1')!.textContent).toBe('Habits');
+    expect(target.textContent).toContain('No habits yet');
+    expect([...target.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'New habit')).toHaveLength(2);
     unmount(comp);
   });
 });
