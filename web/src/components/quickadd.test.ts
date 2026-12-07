@@ -45,6 +45,12 @@ async function setup(component: typeof QuickAdd | typeof CommandPalette, prep?: 
   return { session, screen, ui, target, comp };
 }
 
+/** The quick-add title: a mica TextField whose label is hidden. */
+function titleField() {
+  const label = [...document.querySelectorAll('label')].find((l) => l.textContent?.trim() === 'Title')!;
+  return document.getElementById(label.htmlFor) as HTMLInputElement;
+}
+
 function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   el.value = value;
   el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -68,7 +74,7 @@ describe('quick-add', () => {
     expect(document.querySelector('.crumb')?.textContent).toContain('Personal');
     expect(document.querySelector('.chips')?.textContent).toContain('In progress');
     expect(document.querySelector<HTMLInputElement>('input[aria-label="Project"]')?.value).toBe('Home');
-    const title = document.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
+    const title = titleField();
     type(title, 'Fix the gate');
     key(title, 'Enter');
     const made = [...session.replica.issues.values()].find((i) => i.title === 'Fix the gate')!;
@@ -81,9 +87,9 @@ describe('quick-add', () => {
     expect(document.querySelector('.crumb')?.textContent).toContain('Personal');
     expect(document.querySelector('.num')?.textContent).toBe('PER-4');
 
-    const title = document.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
+    const title = titleField();
     type(title, 'Renew car registration !high #errand #dmv fri @home');
-    const kinds = [...document.querySelectorAll('.mirror span')].flatMap((s) => [...s.classList].filter((c) => !c.startsWith('svelte-')));
+    const kinds = [...document.querySelectorAll<HTMLElement>('.mirror .mark')].map((s) => s.dataset.kind);
     expect(kinds).toEqual(['priority', 'label', 'label', 'due', 'project']);
     expect(document.querySelector('.chips')?.textContent).toContain('High');
     expect(document.querySelector('.chips')?.textContent).toContain('+ dmv');
@@ -109,13 +115,13 @@ describe('quick-add', () => {
     const status = [...document.querySelectorAll('button')].find((b) => b.title === 'Status')!;
     status.click();
     flushSync();
-    type(document.querySelector<HTMLInputElement>('input[aria-label="Title"]')!, 'Write the plan');
+    type(titleField(), 'Write the plan');
     key(document.querySelector('textarea')!, 'Enter', { metaKey: true });
     const made = [...session.replica.issues.values()].find((i) => i.title === 'Write the plan')!;
     expect(made).toMatchObject({ space_id: 'w', status: 'in_progress' });
     // ⌘↵ keeps the box open, empty, for the next one.
     expect(ui.adding).not.toBeNull();
-    expect(document.querySelector<HTMLInputElement>('input[aria-label="Title"]')!.value).toBe('');
+    expect(titleField().value).toBe('');
     unmount(comp);
   });
 });

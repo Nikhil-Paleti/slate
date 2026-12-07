@@ -9,6 +9,7 @@
 //   due            today, tomorrow, a weekday (mon, friday), "next fri",
 //                  dec 11, 11 dec, 12/11, 2026-12-11
 
+import { tidyMarks, type TextMark } from 'mica';
 import type { Replica } from './replica.svelte';
 import type { IssueStatus, Label, Priority, Project } from './types';
 import { isoDate } from './view';
@@ -226,22 +227,20 @@ export function createIssue(r: Replica, parsed: Parsed, opts: NewIssue): string 
   });
 }
 
-export interface Segment {
-  text: string;
-  kind: TokenKind | null;
-}
+/** How the title field colours each kind of token. */
+const TOKEN_COLORS: Record<TokenKind, string> = {
+  priority: 'var(--mica-warn-text)',
+  label: 'var(--mica-ok-text)',
+  due: 'var(--mica-accent-text)',
+  project: 'pink',
+};
 
-/** The text cut into plain runs and tokens, for the box's coloured mirror. */
-export function segments(text: string, tokens: Token[]): Segment[] {
-  const out: Segment[] = [];
-  let at = 0;
-  for (const t of [...tokens].sort((a, b) => a.start - b.start)) {
-    if (t.start > at) out.push({ text: text.slice(at, t.start), kind: null });
-    out.push({ text: text.slice(t.start, t.end), kind: t.kind });
-    at = t.end;
-  }
-  if (at < text.length) out.push({ text: text.slice(at), kind: null });
-  return out;
+/** The tokens as marks for mica's TextField `highlight`, each with its kind. */
+export function tokenMarks(text: string, tokens: Token[]): TextMark[] {
+  return tidyMarks(
+    text,
+    tokens.map((t) => ({ start: t.start, end: t.end, kind: t.kind, color: TOKEN_COLORS[t.kind] })),
+  );
 }
 
 /** "Fri, Dec 11" for a YYYY-MM-DD date. */

@@ -1,6 +1,7 @@
+import { splitMarks } from 'mica';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from './persist';
-import { createIssue, parseQuickAdd, segments } from './quickadd';
+import { createIssue, parseQuickAdd, tokenMarks } from './quickadd';
 import { Replica } from './replica.svelte';
 import { blank, type Label, type Project } from './types';
 
@@ -70,7 +71,8 @@ describe('createIssue', () => {
     expect(createIssue(r, parse('!high #errand'), { spaceId: 'p', status: 'todo', notes: '' })).toBeNull();
 
     const text = 'Pay rent !h fri';
-    expect(segments(text, parse(text).tokens)).toEqual([
+    const runs = splitMarks(text, tokenMarks(text, parse(text).tokens)).map((r) => ({ text: r.text, kind: r.mark?.kind ?? null }));
+    expect(runs).toEqual([
       { text: 'Pay rent ', kind: null },
       { text: '!h', kind: 'priority' },
       { text: ' ', kind: null },
