@@ -29,6 +29,8 @@ export interface PullPage {
   changes: LoggedChange[];
   cursor: number;
   more: boolean;
+  /** The server's clock, Unix ms. */
+  now?: number;
 }
 
 export class Api {
@@ -69,7 +71,7 @@ export class Api {
     return (await res.json()) as T;
   }
 
-  push(clientId: string, changes: Change[]): Promise<{ results: PushResult[] }> {
+  push(clientId: string, changes: Change[]): Promise<{ results: PushResult[]; now?: number }> {
     return this.json('/api/sync/push', {
       method: 'POST',
       body: JSON.stringify({ client_id: clientId, changes }),

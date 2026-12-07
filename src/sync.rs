@@ -89,6 +89,9 @@ pub struct PushResponse {
     /// One outcome per change, in order. `stale` means a newer value
     /// already won; `rejected` changes should be dropped. Pull either way.
     pub results: Vec<Outcome>,
+    /// The server's clock, Unix ms, so a device with a wrong clock can
+    /// stamp its changes by the server's time instead.
+    pub now: u64,
 }
 
 /// `POST /api/sync/push`: applies a device's changes in one transaction.
@@ -110,7 +113,10 @@ async fn push(
     let results = engine
         .push(caller.author(), req.client_id, req.changes)
         .await?;
-    Ok(Json(PushResponse { results }))
+    Ok(Json(PushResponse {
+        results,
+        now: hlc::wall_ms(),
+    }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -145,10 +151,14 @@ pub struct PullResponse {
     pub cursor: i64,
     /// More changes are waiting; pull again right away.
     pub more: bool,
+    /// The server's clock, Unix ms.
+    pub now: u64,
 }
 
 /// `GET /api/sync/pull?since=SEQ&limit=N`: every field whose winning value
-/// changed after `since`, oldest first. `since=0` is a full snapshot.
+/// changed after `since`, oldest first. `since=0` is a full snapshot. A
+/// `since` this copy of the log never gave out, as after a restore from a
+/// backup, gets 409 `cursor_unknown`: the device starts over from 0.
 async fn pull(
     State(engine): State<Engine>,
     Query(q): Query<PullQuery>,
@@ -158,9 +168,12 @@ async fn pull(
     }
     let limit = q.limit.unwrap_or(MAX_PULL).clamp(1, MAX_PULL);
     let since = q.since;
-    let mut changes = engine
+    let page = engine
         .db
         .call(move |c| {
+            if !crate::engine::known_cursor(c, since)? {
+                return Ok(None);
+            }
             let mut stmt = c.prepare_cached(
                 "SELECT seq, entity, entity_id, field, value, hlc, author, agent FROM changes
                  WHERE seq > ?1 ORDER BY seq LIMIT ?2",
@@ -180,21 +193,33 @@ async fn pull(
                     })
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(rows)
+            Ok(Some((rows, crate::engine::last_seq(c)?)))
         })
         .await?;
+    let Some((mut changes, newest)) = page else {
+        return Err(ApiError::CursorUnknown);
+    };
     let more = changes.len() as i64 > limit;
     changes.truncate(limit as usize);
-    let cursor = changes.last().map_or(since, |c| c.seq);
+    // Caught up: hand out the log's newest seq, so the device moves past
+    // the jump the server makes when it starts (engine::skip_ahead).
+    let cursor = if more {
+        changes.last().map_or(since, |c| c.seq)
+    } else {
+        newest.max(since)
+    };
     Ok(Json(PullResponse {
         changes,
         cursor,
         more,
+        now: hlc::wall_ms(),
     }))
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::auth::Auth;
+    use crate::db::Db;
     use crate::testutil::{TestApp, hlc_at};
     use axum::http::StatusCode;
     use serde_json::json;
@@ -464,5 +489,120 @@ mod tests {
         assert!(by_field("key").get("agent").is_none(), "signed in himself");
         assert_eq!(by_field("name")["author"], "Nikhil");
         assert_eq!(by_field("name")["agent"], "n8n");
+    }
+
+    /// Pushes one change setting the space's name.
+    async fn rename(app: &TestApp, name: &str, ms: u64) {
+        let (status, _) = app
+            .post(
+                "/api/sync/push",
+                json!({"client_id": "mac", "changes": [
+                    {"entity": "space", "id": "s1", "field": "name", "value": name, "hlc": hlc_at(ms, "mac")},
+                ]}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    async fn cursor_after(app: &TestApp, since: i64) -> (StatusCode, serde_json::Value) {
+        app.get(&format!("/api/sync/pull?since={since}")).await
+    }
+
+    fn wait_a_moment() {
+        // Each start jumps the log's seq to the clock, in ms.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    #[tokio::test]
+    async fn a_restart_keeps_every_cursor_good() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("slate.db");
+        let app = TestApp::on(Db::open(&path).unwrap(), Auth::Dev("dev".into())).await;
+        rename(&app, "Work", 1).await;
+        let (_, first) = cursor_after(&app, 0).await;
+        let mine = first["cursor"].as_i64().unwrap();
+        drop(app);
+
+        wait_a_moment();
+        let app = TestApp::on(Db::open(&path).unwrap(), Auth::Dev("dev".into())).await;
+        // Nothing new: the device moves to the log's end, past the jump.
+        let (status, page) = cursor_after(&app, mine).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(page["changes"], json!([]));
+        let end = page["cursor"].as_i64().unwrap();
+        assert!(end > mine);
+        rename(&app, "Home", 2).await;
+        let (status, page) = cursor_after(&app, end).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(page["changes"][0]["value"], "Home");
+        // A device that slept through the restart still gets the change.
+        let (_, page) = cursor_after(&app, mine).await;
+        assert_eq!(page["changes"][0]["value"], "Home");
+    }
+
+    #[tokio::test]
+    async fn a_restored_log_turns_away_cursors_it_never_gave() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("slate.db");
+        let backup = dir.path().join("backup.db");
+        let app = TestApp::on(Db::open(&path).unwrap(), Auth::Dev("dev".into())).await;
+        rename(&app, "Work", 1).await;
+        let (_, page) = cursor_after(&app, 0).await;
+        let before_backup = page["cursor"].as_i64().unwrap();
+        let to = backup.to_str().unwrap().to_owned();
+        app.engine
+            .db
+            .call(move |c| Ok(c.execute("VACUUM INTO ?1", [to])?))
+            .await
+            .unwrap();
+        // Written after the backup, so lost by the restore.
+        rename(&app, "Lost", 2).await;
+        let (_, page) = cursor_after(&app, before_backup).await;
+        let after_backup = page["cursor"].as_i64().unwrap();
+        drop(app);
+
+        wait_a_moment();
+        let app = TestApp::on(Db::open(&backup).unwrap(), Auth::Dev("dev".into())).await;
+        // The restored copy never handed out this cursor: start over.
+        let (status, body) = cursor_after(&app, after_backup).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["error"]["code"], "cursor_unknown");
+        // Still turned away once the restored copy has moved on.
+        rename(&app, "New", 3).await;
+        let (status, _) = cursor_after(&app, after_backup).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        // A device from before the backup is fine, and so is a fresh start.
+        let (status, page) = cursor_after(&app, before_backup).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(page["changes"][0]["value"], "New");
+        let (status, _) = cursor_after(&app, 0).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_cursor_past_the_log_is_turned_away() {
+        let app = TestApp::new().await;
+        rename(&app, "Work", 1).await;
+        let (_, page) = cursor_after(&app, 0).await;
+        let end = page["cursor"].as_i64().unwrap();
+        let (status, _) = cursor_after(&app, end).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = cursor_after(&app, end + 1).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn push_and_pull_say_what_time_the_server_has() {
+        let app = TestApp::new().await;
+        let before = crate::hlc::wall_ms();
+        let (_, pushed) = app
+            .post("/api/sync/push", json!({"client_id": "mac", "changes": []}))
+            .await;
+        let (_, pulled) = app.get("/api/sync/pull?since=0").await;
+        let after = crate::hlc::wall_ms();
+        for now in [&pushed["now"], &pulled["now"]] {
+            let now = now.as_u64().unwrap();
+            assert!(before <= now && now <= after);
+        }
     }
 }

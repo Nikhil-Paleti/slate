@@ -28,11 +28,23 @@ export function msOf(text: string): number {
 export class Clock {
   ms = 0;
   counter = 0;
+  /**
+   * Added to this device's clock: the server's time minus ours, once a
+   * sync has heard it and it's far off. The server refuses changes stamped
+   * more than a day ahead, so a device with a wrong clock stamps by the
+   * server's time instead.
+   */
+  offset = 0;
 
   constructor(readonly node: string) {}
 
+  /** The time, corrected by the server's when this device's is off. */
+  now(): number {
+    return Date.now() + this.offset;
+  }
+
   /** A stamp for a local change. */
-  tick(wall = Date.now()): string {
+  tick(wall = this.now()): string {
     if (wall > this.ms) {
       this.ms = wall;
       this.counter = 0;
@@ -43,7 +55,7 @@ export class Clock {
   }
 
   /** Moves past a clock seen from another device. */
-  observe(text: string, wall = Date.now()): void {
+  observe(text: string, wall = this.now()): void {
     const seen = parse(text);
     if (!seen) return;
     const ms = Math.max(wall, this.ms, seen.ms);
