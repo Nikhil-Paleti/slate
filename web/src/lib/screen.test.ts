@@ -68,4 +68,20 @@ describe('Screen', () => {
     expect(screen.markOf(screen.issues[0]!)?.agent).toBe('claude');
     expect(screen.counts.agents).toBe(1);
   });
+
+  it('says why the list is empty', async () => {
+    const { screen, ui, session } = await setup();
+    expect(screen.empty).toBeNull();
+    ui.showView('due_soon');
+    expect(screen.empty).toBe('filtered');
+    ui.showView('agents');
+    expect(screen.empty).toBe('filtered');
+    ui.showSpace('p');
+    session.replica.edit('issue', 'i3', { status: 'done' });
+    ui.showView('in_progress');
+    expect(screen.empty).toBe('done');
+    session.replica.edit('project', 'perf', { space_id: 'p' });
+    ui.showProject('perf');
+    expect(screen.empty).toBe('none');
+  });
 });

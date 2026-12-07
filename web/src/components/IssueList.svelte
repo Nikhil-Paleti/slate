@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     Button,
+    EmptyState,
     Kbd,
     ListGroup,
     Menu,
@@ -27,6 +28,14 @@
     { value: 'board', label: 'Board', hint: 'B' },
   ];
   const ui = $derived(screen.ui);
+
+  /** What an empty view was looking for. */
+  const MISSING: Record<ViewName, string> = {
+    all: '',
+    in_progress: 'Nothing is in progress right now.',
+    due_soon: 'Nothing open is due in the next week.',
+    agents: 'No agent has changed an issue here.',
+  };
 
   /** Done and canceled start folded; the rest start open. */
   let unfolded = $state<Record<string, boolean>>({});
@@ -118,9 +127,24 @@
           {/each}
         </ListGroup>
       {:else}
-        <p class="empty">
-          {#if screen.session.loaded}Nothing here yet.{:else}Loading your issues…{/if}
-        </p>
+        {#if screen.empty === 'loading'}
+          <EmptyState title="Loading your issues…" />
+        {:else if screen.empty === 'filtered'}
+          <EmptyState title="No issues match" description={MISSING[ui.view]}>
+            {#snippet action()}<Button onclick={() => ui.showView('all')}>Show all issues</Button>{/snippet}
+          </EmptyState>
+        {:else if screen.empty === 'done'}
+          <EmptyState title="Nothing left to do" description="Every issue here is done. Nice work." />
+        {:else}
+          <EmptyState
+            title="No issues yet"
+            description={screen.project
+              ? `Issues you add to ${screen.project.name} show up here.`
+              : 'Issues you add show up here.'}
+          >
+            {#snippet action()}<Button variant="primary" shortcut="C" onclick={newIssue}>New issue</Button>{/snippet}
+          </EmptyState>
+        {/if}
       {/each}
     </div>
   {/if}
@@ -165,12 +189,6 @@
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
-  }
-
-  .empty {
-    padding: 40px 16px;
-    text-align: center;
-    color: var(--mica-text-2);
   }
 
   .right {

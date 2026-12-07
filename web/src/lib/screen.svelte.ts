@@ -82,6 +82,18 @@ export class Screen {
     return issuesIn(this.spaceIssues, 'all', this.ui.view, this.marks, this.now);
   });
 
+  /**
+   * Why the list is empty, when it is: still loading, nothing added yet,
+   * nothing in this view though there's work elsewhere, or all of it done.
+   */
+  readonly empty = $derived.by<'loading' | 'none' | 'filtered' | 'done' | null>(() => {
+    if (this.issues.length) return null;
+    if (!this.session.loaded) return 'loading';
+    if (this.project || this.ui.view === 'all' || !this.spaceIssues.length) return 'none';
+    if (this.ui.view !== 'agents' && this.spaceIssues.every(isClosed)) return 'done';
+    return 'filtered';
+  });
+
   readonly groups = $derived.by<Group[]>(() => groupIssues(this.issues, this.ui.groupBy));
 
   readonly columns = $derived.by<Column[]>(() => boardColumns(this.issues, this.ui.groupBy));
