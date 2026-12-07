@@ -3,7 +3,7 @@
   // opens the project's issues; New project adds one at the end, and each
   // card's menu edits or deletes it. Done and canceled projects fold away
   // under Closed.
-  import { Menu, Select, type MenuItem } from 'mica';
+  import { Button, Menu, Select, TextField, type MenuItem } from 'mica';
   import { createProject, editProject, removeProject, restoreProject, setProjectStatus } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
   import { formatLength } from '../lib/time';
@@ -77,12 +77,19 @@
   <article class="card" style:--c={projectColor(project.id)} style:--p={pct}>
     {#if editing === project.id}
       <form class="edit" onsubmit={(e) => saveEdit(e, project)}>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input bind:value={editName} aria-label="Project name" autofocus />
-        <textarea bind:value={editDescription} aria-label="Description" placeholder="What it's for, in Markdown" rows="3"></textarea>
+        <TextField label="Project name" hideLabel size="sm" bind:value={editName} autofocus />
+        <TextField
+          label="Description"
+          hideLabel
+          size="sm"
+          multiline
+          bind:value={editDescription}
+          placeholder="What it's for, in Markdown"
+          rows={3}
+        />
         <div class="buttons">
-          <button type="submit" disabled={!editName.trim()}>Save</button>
-          <button type="button" class="cancel" onclick={() => (editing = null)}>Cancel</button>
+          <Button size="sm" onclick={() => (editing = null)}>Cancel</Button>
+          <Button variant="primary" size="sm" type="submit" disabled={!editName.trim()}>Save</Button>
         </div>
       </form>
     {:else}
@@ -110,11 +117,13 @@
         />
         <Menu label="Actions for {project.name}" items={menuFor(project)} align="end">
           {#snippet trigger(props)}
-            <button {...props} type="button" class="more" aria-label="More for {project.name}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
-              </svg>
-            </button>
+            <Button {...props as object} variant="ghost" size="sm" label="More for {project.name}">
+              {#snippet icon()}
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+                </svg>
+              {/snippet}
+            </Button>
           {/snippet}
         </Menu>
       </div>
@@ -126,19 +135,21 @@
   <header>
     <h1><span class="crumb">{screen.spaceName} ›</span> Projects</h1>
     {#if screen.spaces.length}
-      <button type="button" class="new" onclick={() => (adding = true)}>New project</button>
+      <Button variant="primary" size="sm" onclick={() => (adding = true)}>New project</Button>
     {/if}
   </header>
 
   {#if adding}
     <form class="add" onsubmit={add}>
-      <!-- svelte-ignore a11y_autofocus -->
-      <input
+      <TextField
+        class="grow"
+        label="Project name"
+        hideLabel
+        size="sm"
         bind:value={name}
-        aria-label="Project name"
         placeholder="Project name"
         autofocus
-        onkeydown={(e) => {
+        onkeydown={(e: KeyboardEvent) => {
           if (e.key === 'Escape') {
             e.stopPropagation();
             adding = false;
@@ -148,8 +159,8 @@
       {#if !spaceId}
         <Select label="Space" options={spaceOptions} value={addTo} onchange={(v) => (chosenSpace = v)} />
       {/if}
-      <button type="submit" disabled={!name.trim()}>Add</button>
-      <button type="button" class="cancel" onclick={() => (adding = false)}>Cancel</button>
+      <Button size="sm" onclick={() => (adding = false)}>Cancel</Button>
+      <Button variant="primary" size="sm" type="submit" disabled={!name.trim()}>Add</Button>
     </form>
   {/if}
 
@@ -164,9 +175,9 @@
   </div>
 
   {#if closed.length}
-    <button type="button" class="fold" aria-expanded={showClosed} onclick={() => (showClosed = !showClosed)}>
+    <Button class="fold" variant="ghost" size="sm" aria-expanded={showClosed} onclick={() => (showClosed = !showClosed)}>
       {showClosed ? 'Hide' : 'Show'} closed ({closed.length})
-    </button>
+    </Button>
     {#if showClosed}
       <div class="grid">
         {#each closed as project (project.id)}{@render card(project)}{/each}
@@ -202,39 +213,15 @@
     font-weight: 500;
   }
 
-  .new,
-  .add button {
-    padding: 5px 12px;
-    border-radius: var(--mica-radius-md);
-    font-size: var(--mica-font-size-sm);
-    font-weight: 500;
-    background: var(--mica-accent);
-    color: var(--mica-on-accent);
-  }
-
   .add {
     display: flex;
+    align-items: center;
     gap: 8px;
     padding: 0 20px 10px;
   }
 
-  .add input {
+  .add > :global(.grow) {
     flex: 1;
-    padding: 6px 10px;
-    border-radius: var(--mica-radius-md);
-    border: 1px solid var(--mica-line);
-    background: var(--mica-raised);
-    color: var(--mica-text);
-    font: var(--mica-font-size-md) var(--mica-font-sans);
-  }
-
-  .add button:disabled {
-    opacity: 0.45;
-  }
-
-  .add .cancel {
-    background: var(--mica-gray-3);
-    color: var(--mica-text);
   }
 
   .grid {
@@ -327,28 +314,9 @@
     gap: var(--mica-space-1);
   }
 
-  .more {
-    display: grid;
-    place-items: center;
-    width: var(--mica-control-sm);
-    height: var(--mica-control-sm);
-    border-radius: var(--mica-radius-sm);
-    color: var(--mica-text-2);
-  }
-
-  .more:hover {
-    background: var(--mica-hover);
-  }
-
-  .fold {
+  .projects > :global(.fold) {
     align-self: flex-start;
     margin: 0 20px 8px;
-    font-size: var(--mica-font-size-sm);
-    color: var(--mica-text-2);
-  }
-
-  .fold:hover {
-    color: var(--mica-text);
   }
 
   .edit {
@@ -358,37 +326,10 @@
     padding: var(--mica-space-3);
   }
 
-  .edit input,
-  .edit textarea {
-    padding: 6px 10px;
-    border-radius: var(--mica-radius-md);
-    border: 1px solid var(--mica-line);
-    background: var(--mica-surface);
-    color: var(--mica-text);
-    font: var(--mica-type-body);
-    resize: vertical;
-  }
-
   .buttons {
     display: flex;
+    justify-content: flex-end;
     gap: var(--mica-space-2);
   }
 
-  .buttons button {
-    padding: 5px 12px;
-    border-radius: var(--mica-radius-md);
-    font-size: var(--mica-font-size-sm);
-    font-weight: 500;
-    background: var(--mica-accent);
-    color: var(--mica-on-accent);
-  }
-
-  .buttons button:disabled {
-    opacity: var(--mica-disabled-opacity);
-  }
-
-  .buttons .cancel {
-    background: var(--mica-gray-3);
-    color: var(--mica-text);
-  }
 </style>
