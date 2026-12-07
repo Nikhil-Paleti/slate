@@ -50,7 +50,7 @@ describe('list screen', () => {
     expect(text).toContain('Fix flaky test');
     // Done starts folded.
     expect(text).not.toContain('Old thing');
-    expect(target.querySelector('[data-issue="i1"] [aria-label="Checklist 1 of 2 done"]')?.textContent?.trim()).toBe('1/2');
+    expect(target.querySelector('[data-issue="i1"] [aria-label="Checklist 1 of 2 done"]')?.parentElement?.textContent?.trim()).toBe('1/2');
     const chip = target.querySelector<HTMLElement>('.chip')!;
     expect(chip.style.getPropertyValue('--c')).toBe('#4b4acf');
 

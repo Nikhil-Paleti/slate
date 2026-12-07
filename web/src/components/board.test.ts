@@ -49,7 +49,7 @@ describe('board', () => {
     expect(screen.order).toEqual(['i1']);
 
     const card = target.querySelector<HTMLElement>('[data-card="i1"]')!;
-    expect(card.querySelector('[aria-label="Checklist 1 of 1 done"]')?.textContent?.trim()).toBe('1/1');
+    expect(card.querySelector('[aria-label="Checklist 1 of 1 done"]')?.parentElement?.textContent?.trim()).toBe('1/1');
     card.dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerType: 'mouse', bubbles: true }));
     window.dispatchEvent(new PointerEvent('pointerup', { button: 0 }));
     expect(ui.open).toBe('i1');
