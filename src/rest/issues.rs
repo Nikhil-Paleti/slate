@@ -82,12 +82,17 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
 
 // Every sort ends on the issue number, so ties come back in a stable order.
 
-/// Finds an issue by id or by its short id (WRK-12, case-insensitive).
+/// Finds an issue by id or by its short id (WRK-12, case-insensitive). A
+/// short id only names an issue in a live space: a deleted space's key can
+/// be taken by a new one, whose WRK-1 is a different issue.
 pub(crate) fn read(c: &Connection, id_or_key: &str) -> rusqlite::Result<Option<Value>> {
     if let Some((key, n)) = parse_identifier(id_or_key) {
         let found = c
             .query_row(
-                &format!("{} AND i.number = ?1 AND upper(s.key) = ?2", *SELECT),
+                &format!(
+                    "{} AND i.number = ?1 AND upper(s.key) = ?2 AND s.deleted = 0",
+                    *SELECT
+                ),
                 rusqlite::params![n, key],
                 to_json,
             )
@@ -137,6 +142,8 @@ pub const MAX_LIST: i64 = 5000;
 
 pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
     let mut sql = SELECT.clone();
+    // A deleted space's issues stay out of every list, All included.
+    sql.push_str(" AND coalesce(s.deleted, 0) = 0");
     let mut args: Vec<Sql> = Vec::new();
     let mut arg = |sql: &mut String, clause: &str, v: Sql| {
         args.push(v);
@@ -534,5 +541,57 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _) = app.get("/api/issues/gone").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn short_id_skips_deleted_spaces() {
+        let app = setup().await;
+        let (status, _) = app
+            .request(axum::http::Method::DELETE, "/api/spaces/w", None)
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        seed(
+            &app,
+            &[
+                ("space", "w2", json!({"name": "Work", "key": "WRK"})),
+                ("issue", "n", json!({"space_id": "w2", "title": "New work"})),
+            ],
+        )
+        .await;
+
+        let (status, one) = app.get("/api/issues/WRK-1").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(one["id"], "n", "the live space's WRK-1");
+        let (status, _) = app.get("/api/issues/WRK-2").await;
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "only the deleted space had a WRK-2"
+        );
+    }
+
+    #[tokio::test]
+    async fn lists_leave_out_deleted_spaces() {
+        let app = setup().await;
+        let (_, before) = app.get("/api/issues").await;
+        let count = before["issues"].as_array().unwrap().len();
+        let in_w = |v: &serde_json::Value| {
+            v["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|i| i["space_id"] == "w")
+                .count()
+        };
+        let gone = in_w(&before);
+        assert!(gone > 0);
+        app.request(axum::http::Method::DELETE, "/api/spaces/w", None)
+            .await;
+
+        let (_, after) = app.get("/api/issues").await;
+        assert_eq!(in_w(&after), 0);
+        assert_eq!(after["issues"].as_array().unwrap().len(), count - gone);
+        let (_, only) = app.get("/api/issues?space=w").await;
+        assert_eq!(only["issues"], json!([]));
     }
 }

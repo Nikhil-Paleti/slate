@@ -77,6 +77,23 @@ impl Server {
         }
     }
 
+    /// A Wi-Fi sign-in page in place of slate: 200 and HTML for everything.
+    pub fn web_page() -> Self {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let listener = rt
+            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+            .unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let app = axum::Router::new()
+            .fallback(|| async { axum::response::Html("<html>Sign in to the Wi-Fi</html>") });
+        rt.spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Server {
+            url,
+            config: tempfile::tempdir().unwrap(),
+            _rt: rt,
+        }
+    }
+
     /// Starts the server with Work (WRK) and Personal (PER) spaces.
     pub fn with_spaces() -> Self {
         let s = Self::start();
