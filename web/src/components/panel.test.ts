@@ -40,7 +40,15 @@ async function setup() {
   const screen = new Screen(session, new Ui(localStorage));
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(IssuePanel, { target, props: { screen, issue: session.replica.issues.get('i1')! } });
+  const comp = mount(IssuePanel, {
+    target,
+    props: {
+      screen,
+      get issue() {
+        return session.replica.issues.get('i1')!;
+      },
+    },
+  });
   flushSync();
   return { session, screen, target, comp };
 }
@@ -68,6 +76,22 @@ describe('issue panel', () => {
     flushSync();
     const kids = [...session.replica.issues.values()].filter((i) => i.parent_id === 'i1');
     expect(kids.map((k) => k.title)).toEqual(['Run the sweep']);
+    unmount(comp);
+  });
+
+  it('adds a label from the picker and removes it from its badge', async () => {
+    const { target, session, comp } = await setup();
+    const add = target.querySelector<HTMLInputElement>('input[aria-label="Add label"]')!;
+    add.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'perf')!.click();
+    flushSync();
+    expect(session.replica.issues.get('i1')!.labels).toEqual(['perf']);
+    expect(target.querySelector('input[aria-label="Add label"]')).toBeNull();
+
+    target.querySelector<HTMLButtonElement>('[aria-label="Remove perf"]')!.click();
+    flushSync();
+    expect(session.replica.issues.get('i1')!.labels).toEqual([]);
     unmount(comp);
   });
 
