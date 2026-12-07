@@ -84,7 +84,9 @@ pub async fn create(
     Ok(id)
 }
 
-/// Sets the fields in `body` on an existing row, all or nothing.
+/// Sets the fields in `body` on a live row, all or nothing. A deleted row
+/// answers 404 and nothing is saved, unless the body brings it back with
+/// `"deleted": false`.
 pub async fn update(
     engine: &Engine,
     author: Author,
@@ -92,9 +94,41 @@ pub async fn update(
     id: String,
     body: Fields,
 ) -> ApiResult<()> {
+    let undelete = body.get("deleted") == Some(&Value::Bool(false));
+    let state = if undelete { Row::Any } else { Row::Live };
+    write(engine, author, entity, id, body, state).await
+}
+
+/// Soft-deletes a row, so the delete syncs. Deleting a deleted row is
+/// still fine.
+pub async fn remove(engine: &Engine, author: Author, entity: Entity, id: String) -> ApiResult<()> {
+    let mut body = Fields::new();
+    body.insert("deleted".into(), Value::Bool(true));
+    write(engine, author, entity, id, body, Row::Any).await
+}
+
+/// Which rows a write may land on.
+#[derive(Clone, Copy)]
+enum Row {
+    Live,
+    Any,
+}
+
+async fn write(
+    engine: &Engine,
+    author: Author,
+    entity: Entity,
+    id: String,
+    body: Fields,
+    state: Row,
+) -> ApiResult<()> {
     let found = engine
         .write(author, move |w| {
-            if !exists(w.tx(), entity, &id)? {
+            let found = match state {
+                Row::Live => live(w.tx(), entity, &id)?,
+                Row::Any => exists(w.tx(), entity, &id)?,
+            };
+            if !found {
                 return Ok(false);
             }
             for (field, value) in body {
@@ -110,13 +144,6 @@ pub async fn update(
     }
 }
 
-/// Soft-deletes a row, so the delete syncs.
-pub async fn remove(engine: &Engine, author: Author, entity: Entity, id: String) -> ApiResult<()> {
-    let mut body = Fields::new();
-    body.insert("deleted".into(), Value::Bool(true));
-    update(engine, author, entity, id, body).await
-}
-
 pub fn not_found(entity: Entity) -> ApiError {
     ApiError::NotFound(format!("no such {}", entity.as_str()))
 }
@@ -130,4 +157,109 @@ fn exists(conn: &Connection, entity: Entity, id: &str) -> rusqlite::Result<bool>
         [id],
         |r| r.get(0),
     )
+}
+
+fn live(conn: &Connection, entity: Entity, id: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM {} WHERE id = ?1 AND deleted = 0)",
+            entity.table()
+        ),
+        [id],
+        |r| r.get(0),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testutil::TestApp;
+    use axum::http::{Method, StatusCode};
+    use serde_json::{Value, json};
+
+    async fn column(app: &TestApp, table: &str, field: &str, id: &str) -> Value {
+        let sql = format!("SELECT {field} FROM {table} WHERE id = ?1");
+        let id = id.to_owned();
+        app.engine
+            .db
+            .call(move |c| {
+                Ok(c.query_row(&sql, [id], |r| {
+                    Ok(match r.get_ref(0)? {
+                        rusqlite::types::ValueRef::Text(t) => {
+                            json!(String::from_utf8_lossy(t))
+                        }
+                        rusqlite::types::ValueRef::Integer(n) => json!(n),
+                        _ => Value::Null,
+                    })
+                })?)
+            })
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn patch_on_deleted_row_saves_nothing() {
+        let app = TestApp::new().await;
+        let made = [
+            (
+                "/api/spaces",
+                json!({"id": "p", "name": "Personal", "key": "PER"}),
+            ),
+            (
+                "/api/spaces",
+                json!({"id": "s", "name": "Side", "key": "SID"}),
+            ),
+            ("/api/labels", json!({"id": "l", "name": "bug"})),
+            (
+                "/api/projects",
+                json!({"id": "pr", "space_id": "p", "name": "Car"}),
+            ),
+            (
+                "/api/issues",
+                json!({"id": "i", "space_id": "p", "title": "Renew"}),
+            ),
+            (
+                "/api/habits",
+                json!({"id": "h", "space_id": "p", "name": "Piano"}),
+            ),
+            (
+                "/api/issues/i/checklist",
+                json!({"id": "k", "text": "Form"}),
+            ),
+        ];
+        for (at, body) in made {
+            let (status, body) = app.post(at, body).await;
+            assert_eq!(status, StatusCode::CREATED, "{at}: {body}");
+        }
+        // (row, table, id, field, can be brought back by PATCH). Issues are
+        // looked up among live ones first, so a deleted one stays gone.
+        let rows = [
+            ("/api/spaces/s", "spaces", "s", "name", true),
+            ("/api/labels/l", "labels", "l", "name", true),
+            ("/api/projects/pr", "projects", "pr", "name", true),
+            ("/api/habits/h", "habits", "h", "name", true),
+            ("/api/checklist/k", "checkitems", "k", "text", true),
+            ("/api/issues/i", "issues", "i", "title", false),
+        ];
+        for (row, table, id, field, undelete) in rows {
+            let before = column(&app, table, field, id).await;
+            let (status, _) = app.request(Method::DELETE, row, None).await;
+            assert_eq!(status, StatusCode::NO_CONTENT, "{row}");
+
+            let (status, _) = app
+                .request(Method::PATCH, row, Some(json!({ field: "Changed" })))
+                .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{row}");
+            assert_eq!(column(&app, table, field, id).await, before, "{row} kept");
+            assert_eq!(column(&app, table, "deleted", id).await, 1, "{row}");
+            if !undelete {
+                continue;
+            }
+
+            let back = json!({ "deleted": false, field: "Back" });
+            let (status, body) = app.request(Method::PATCH, row, Some(back)).await;
+            assert_eq!(status, StatusCode::OK, "{row} undelete: {body}");
+            assert_eq!(column(&app, table, field, id).await, "Back", "{row}");
+            assert_eq!(column(&app, table, "deleted", id).await, 0, "{row}");
+        }
+    }
 }
