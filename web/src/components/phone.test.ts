@@ -47,11 +47,20 @@ describe('phone', () => {
   it('opens on Today with what is due and under way', async () => {
     const { target, comp } = await setup();
     expect(target.querySelector('h1')?.textContent).toBe('Today');
-    expect(target.querySelector('.sum')?.textContent).toBe('1 due today, 1 in progress');
+    expect(target.querySelector('.page-header')?.textContent).toContain('1 due today, 1 in progress');
     const text = target.querySelector('.today')!.textContent!;
     expect(text).toContain('Pay rent');
     expect(text).toContain('Paint the fence');
     expect(text).not.toContain('Someday idea');
+    unmount(comp);
+  });
+
+  it('says so kindly when nothing is left for today', async () => {
+    const { session, target, comp } = await setup();
+    for (const id of ['rent', 'paint']) session.replica.edit('issue', id, { status: 'done' });
+    flushSync();
+    expect(target.querySelector('.today .empty')?.textContent).toContain('Nothing left for today');
+    expect(target.querySelector('.today .empty button')).toBeNull();
     unmount(comp);
   });
 
