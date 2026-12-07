@@ -101,4 +101,41 @@ describe('list screen', () => {
     expect(s.ui.addTo).toBeNull();
     unmount(list);
   });
+
+  it('shows an empty project as a place to add the first issue', async () => {
+    const s = await screen();
+    s.session.replica.create('project', { space_id: 'w', name: 'Empty one', status: 'active', position: 'z' });
+    const empty = [...s.session.replica.projects.values()].find((p) => p.name === 'Empty one')!;
+    s.ui.showProject(empty.id);
+    s.ui.layout = 'list';
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(IssueList, { target, props: { screen: s } });
+    flushSync();
+
+    expect(target.textContent).toContain('No issues yet');
+    expect(target.querySelector('[role="progressbar"]')).toBeNull();
+    expect(target.textContent).not.toContain('0%');
+    const add = target.querySelector<HTMLButtonElement>('.empty .primary')!;
+    expect(add.textContent).toContain('New issue');
+    add.click();
+    expect(s.ui.adding).toBe('');
+    unmount(list);
+  });
+
+  it('offers to show all issues when a view is empty', async () => {
+    const s = await screen();
+    s.ui.showView('due_soon');
+    s.ui.layout = 'list';
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(IssueList, { target, props: { screen: s } });
+    flushSync();
+
+    expect(target.textContent).toContain('No issues match');
+    const all = [...target.querySelectorAll<HTMLButtonElement>('.empty button')].find((b) => b.textContent?.includes('Show all issues'))!;
+    all.click();
+    expect(s.ui.view).toBe('all');
+    unmount(list);
+  });
 });
