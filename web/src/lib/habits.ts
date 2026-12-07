@@ -237,6 +237,36 @@ export function activeHabits(habits: Iterable<Habit>, spaceId: string | null = n
     .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created));
 }
 
+/** The hues a habit can take, in the order new habits get them. */
+export const HABIT_HUES = ['blue', 'orange', 'teal', 'amber', 'purple', 'pink', 'green', 'red'] as const;
+
+/** Every color the server takes; gray is allowed but never picked for you. */
+export const HABIT_COLORS: readonly string[] = [...HABIT_HUES, 'gray'];
+
+/**
+ * A habit's hue: its own color, or for one left to the app, a hue worked out
+ * from its id, so it never shifts when habits are added or moved.
+ */
+export function habitHue(h: Pick<Habit, 'id' | 'color'>): string {
+  if (HABIT_COLORS.includes(h.color)) return h.color;
+  let n = 0;
+  for (const c of h.id) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  return HABIT_HUES[n % HABIT_HUES.length]!;
+}
+
+/** The hue for a new habit: the one fewest live habits use, first in order on a tie. */
+export function nextHue(habits: Iterable<Habit>): string {
+  const used = new Map<string, number>(HABIT_HUES.map((h) => [h, 0]));
+  for (const h of habits) {
+    if (h.deleted || h.archived) continue;
+    const hue = habitHue(h);
+    if (used.has(hue)) used.set(hue, used.get(hue)! + 1);
+  }
+  let best: string = HABIT_HUES[0];
+  for (const hue of HABIT_HUES) if (used.get(hue)! < used.get(best)!) best = hue;
+  return best;
+}
+
 /** The choices for how often a habit is due, as the habit screens offer them. */
 export const OFTEN_OPTIONS: { value: string; label: string }[] = [
   { value: 'day', label: 'Every day' },

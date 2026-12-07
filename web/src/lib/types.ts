@@ -81,6 +81,10 @@ export interface Habit extends Base {
   starts: string | null;
   archived: boolean;
   position: string;
+  /** One of mica's label hues, or '' to let the app pick (see habitHue). */
+  color: string;
+  /** A mica icon name like 'book', or '' for a plain dot. */
+  icon: string;
 }
 
 /** One habit on one day. Its id is `<habit id>_<yyyymmdd>`. */
@@ -172,6 +176,8 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       starts: null,
       archived: false,
       position: '',
+      color: '',
+      icon: '',
     },
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, issue_id: null, text: '', done: false, position: '' },

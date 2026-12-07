@@ -5,6 +5,9 @@ import {
   checkIn,
   checkinId,
   habitDay,
+  habitHue,
+  HABIT_HUES,
+  nextHue,
   habitStats,
   scheduleText,
   stats,
@@ -155,5 +158,26 @@ describe('check-ins', () => {
       { ...blank('habit', 'y'), deleted: true },
     ];
     expect(activeHabits(hs).map((h) => h.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('habit hues', () => {
+  const habit = (id: string, more: Partial<Habit> = {}): Habit => ({ ...blank('habit', id), ...more });
+
+  it("keeps a habit's own color and works one out from the id otherwise", () => {
+    expect(habitHue(habit('read', { color: 'pink' }))).toBe('pink');
+    expect(habitHue(habit('read', { color: 'gray' }))).toBe('gray');
+    const picked = habitHue(habit('read'));
+    expect(HABIT_HUES).toContain(picked);
+    expect(habitHue(habit('read'))).toBe(picked);
+    expect(habitHue(habit('read', { color: 'chartreuse' }))).toBe(picked);
+  });
+
+  it('gives a new habit the least used hue', () => {
+    expect(nextHue([])).toBe('blue');
+    const hs = [habit('a', { color: 'blue' }), habit('b', { color: 'orange' }), habit('c', { color: 'blue', archived: true })];
+    expect(nextHue(hs)).toBe('teal');
+    const all = HABIT_HUES.map((c, i) => habit(`h${i}`, { color: c }));
+    expect(nextHue([...all, habit('x', { color: 'blue' })])).toBe('orange');
   });
 });
