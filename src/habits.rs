@@ -63,11 +63,16 @@ pub fn habit_day(at: jiff::Timestamp, zone: &TimeZone) -> Date {
     }
 }
 
-/// Reads a YYYY-MM-DD date.
+/// Years a day given to the API may fall in. Streaks walk day by day up to
+/// the day given, so one near the end of the calendar would step past it.
+pub const YEARS: std::ops::RangeInclusive<i16> = 2000..=2200;
+
+/// Reads a YYYY-MM-DD date in [`YEARS`].
 pub fn parse_date(s: &str) -> Option<Date> {
     crate::model::valid_date(s)
-        .then(|| s.parse().ok())
+        .then(|| s.parse::<Date>().ok())
         .flatten()
+        .filter(|d| YEARS.contains(&d.year()))
 }
 
 /// When a habit is meant to be done.
