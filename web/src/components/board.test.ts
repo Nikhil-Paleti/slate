@@ -37,7 +37,7 @@ describe('board', () => {
     const comp = mount(Board, { target, props: { screen } });
     flushSync();
 
-    expect([...target.querySelectorAll('h2')].map((h) => h.textContent?.replace(/[\d!]/g, '').trim())).toEqual([
+    expect([...target.querySelectorAll('section h3')].map((h) => h.textContent?.replace(/[\d!]/g, '').trim())).toEqual([
       'Urgent',
       'High',
       'Medium',
@@ -53,6 +53,13 @@ describe('board', () => {
     card.dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerType: 'mouse', bubbles: true }));
     window.dispatchEvent(new PointerEvent('pointerup', { button: 0 }));
     expect(ui.open).toBe('i1');
+    expect(card.dataset.issue).toBe('i1');
+
+    // Shift and an arrow on the focused card moves it, and keeps it selected.
+    ui.selected = null;
+    card.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+    expect(session.replica.issues.get('i1')!.priority).toBe(2);
+    expect(ui.selected).toBe('i1');
     unmount(comp);
   });
 
@@ -87,7 +94,7 @@ describe('board', () => {
     expect(ui.adding).toBe('');
 
     ui.adding = null;
-    const backlog = target.querySelectorAll('.col')[0]!;
+    const backlog = target.querySelectorAll('section')[0]!;
     const add = [...backlog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New issue')!;
     add.click();
     expect(ui.addTo).toEqual({ status: 'backlog' });
