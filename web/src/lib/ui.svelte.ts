@@ -50,6 +50,8 @@ export class Ui {
   adding = $state<string | null>(null);
   /** The status or priority the next quick-add starts with, from a board column's +. */
   addTo = $state<{ status?: IssueStatus; priority?: Priority } | null>(null);
+  /** A project or habit to create next: its page opens its new-item dialog and clears this. */
+  creating = $state<'project' | 'habit' | null>(null);
   /** A short note at the bottom, like "Deleted WRK-41", with an Undo. */
   toast = $state<Toast | null>(null);
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -115,6 +117,13 @@ export class Ui {
     this.tab = 'habits';
     this.project = null;
     this.save();
+  }
+
+  /** New project or New habit from anywhere: go to its page and open its new-item dialog. */
+  create(kind: 'project' | 'habit'): void {
+    if (kind === 'project') this.showProjects();
+    else this.showHabits();
+    this.creating = kind;
   }
 
   showSpace(space: SpaceChoice): void {
