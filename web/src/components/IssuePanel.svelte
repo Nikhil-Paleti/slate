@@ -2,7 +2,7 @@
   // The panel on the right that opens an issue, with the list still behind
   // it. A solid mica Panel, so nothing behind it shows through. Every
   // property edits in place and syncs as it changes.
-  import { Panel, Select } from 'mica';
+  import { Badge, Combobox, Panel, PriorityIcon, Select, StatusIcon } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { renderMarkdown } from '../lib/markdown';
@@ -18,10 +18,7 @@
     isClosed,
   } from '../lib/view';
   import Checklist from './Checklist.svelte';
-  import LabelChip from './LabelChip.svelte';
-  import PriorityIcon from './icons/PriorityIcon.svelte';
   import Sparkle from './icons/Sparkle.svelte';
-  import StatusIcon from './icons/StatusIcon.svelte';
   import TimeTracker from './TimeTracker.svelte';
 
   let { screen, issue }: { screen: Screen; issue: Issue } = $props();
@@ -35,6 +32,9 @@
   const progress = $derived(screen.progressOf(issue));
   const marks = $derived(screen.marks.get(issue.id) ?? []);
   const labels = $derived(screen.labelsFor(issue));
+  const unusedLabels = $derived(
+    labels.filter((l) => !issue.labels.includes(l.id)).map((l) => ({ value: l.id, label: l.name })),
+  );
   const html = $derived(renderMarkdown(issue.description));
 
   const statusOptions = ISSUE_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));
@@ -49,14 +49,13 @@
   let draft = $state('');
   let newChild = $state('');
   let copied = $state(false);
-  let labelsOpen = $state(false);
+  let labelPick = $state<string | undefined>();
   let panel: HTMLElement | undefined = $state();
 
   // Focus the panel when it opens so Escape and the screen reader land here.
   $effect(() => {
     void issue.id;
     editingDescription = false;
-    labelsOpen = false;
     panel?.focus({ preventScroll: true });
   });
 
@@ -83,6 +82,11 @@
   function addChild(e: SubmitEvent) {
     e.preventDefault();
     if (act.addSubIssue(replica, issue, newChild)) newChild = '';
+  }
+
+  function addLabel(id: string) {
+    act.toggleLabel(replica, issue, id);
+    labelPick = undefined;
   }
 
   function remove() {
@@ -181,29 +185,28 @@
 
       <span class="label">Labels</span>
         <div class="field wrap">
-          {#each screen.labelsOf(issue) as label (label.id)}<LabelChip {label} />{/each}
-          {#if labels.length}
-            <button type="button" class="add" aria-expanded={labelsOpen} onclick={() => (labelsOpen = !labelsOpen)}>
-              {issue.labels.length ? 'Edit' : 'Add'}
-            </button>
-          {:else}
+          {#each screen.labelsOf(issue) as label (label.id)}
+            <Badge
+              size="sm"
+              color={label.color || 'gray'}
+              removeLabel="Remove {label.name}"
+              onremove={() => act.toggleLabel(replica, issue, label.id)}>{label.name}</Badge
+            >
+          {/each}
+          {#if unusedLabels.length}
+            <Combobox
+              size="sm"
+              label="Add label"
+              placeholder="Add label"
+              class="add-label"
+              options={unusedLabels}
+              bind:value={labelPick}
+              onchange={addLabel}
+            />
+          {:else if !labels.length}
             <span class="none">No labels yet</span>
           {/if}
         </div>
-        {#if labelsOpen}
-          <div class="labels" role="group" aria-label="Labels">
-            {#each labels as label (label.id)}
-              <label class="pick">
-                <input
-                  type="checkbox"
-                  checked={issue.labels.includes(label.id)}
-                  onchange={() => act.toggleLabel(replica, issue, label.id)}
-                />
-                <LabelChip {label} />
-              </label>
-            {/each}
-          </div>
-        {/if}
 
         <label for="p-due">Due</label>
         <div class="field">
@@ -452,6 +455,11 @@
     flex-wrap: wrap;
   }
 
+  .props > .label {
+    align-self: start;
+    padding-top: 4px;
+  }
+
   .field > :global(.trigger) {
     flex: 1;
   }
@@ -472,12 +480,6 @@
     font-weight: 500;
   }
 
-  .add,
-  .clear {
-    font-size: 12px;
-    color: var(--mica-accent);
-  }
-
   .clear {
     color: var(--mica-text-2);
     font-size: 15px;
@@ -486,22 +488,14 @@
 
   .none {
     color: var(--mica-text-2);
-    font-size: 12px;
   }
 
-  .labels {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 12px;
-    padding: 6px 0 2px;
+  .field.wrap {
+    grid-column: 2 / -1;
   }
 
-  .pick {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    cursor: pointer;
+  .field > :global(.add-label) {
+    width: 140px;
   }
 
   .description {
