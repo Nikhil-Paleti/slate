@@ -402,7 +402,10 @@ POST /api/sync/push
 ]}
 ```
 
-and gets `accepted`, `stale` or `rejected` (with a code) for each. Then it
+and gets `accepted`, `stale` or `rejected` (with a code) for each. Push
+and pull answers carry the server's clock as `now`; a device whose clock is
+more than 30 seconds off stamps its changes by the server's time, and
+stamps again any change refused as `clock_skew` (more than a day ahead). Then it
 pulls `GET /api/sync/pull?since=<cursor>` until `more` is false, applying
 the same rule. `since=0` is a full snapshot.
 

@@ -605,5 +605,4 @@ mod tests {
             assert!(before <= now && now <= after);
         }
     }
-
 }
