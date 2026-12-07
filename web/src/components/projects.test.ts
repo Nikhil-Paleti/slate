@@ -66,6 +66,9 @@ describe('projects page', () => {
     target.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
     expect([...target.querySelectorAll('.card .name')].map((n) => n.textContent)).toEqual(['Q1 planning', 'Hiring']);
+    const empty = target.querySelectorAll('.card')[1]!;
+    expect(empty.querySelector('.nums')!.textContent!.trim()).toBe('No issues yet');
+    expect(empty.querySelector('.bar')).toBeNull();
 
     pick(target.querySelector<HTMLElement>('button[aria-label^="Status of"]')!, 'Paused');
     expect(session.replica.projects.get('q1')!.status).toBe('paused');
