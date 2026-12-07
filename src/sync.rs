@@ -89,6 +89,9 @@ pub struct PushResponse {
     /// One outcome per change, in order. `stale` means a newer value
     /// already won; `rejected` changes should be dropped. Pull either way.
     pub results: Vec<Outcome>,
+    /// The server's clock, Unix ms, so a device with a wrong clock can
+    /// stamp its changes by the server's time instead.
+    pub now: u64,
 }
 
 /// `POST /api/sync/push`: applies a device's changes in one transaction.
@@ -110,7 +113,10 @@ async fn push(
     let results = engine
         .push(caller.author(), req.client_id, req.changes)
         .await?;
-    Ok(Json(PushResponse { results }))
+    Ok(Json(PushResponse {
+        results,
+        now: hlc::wall_ms(),
+    }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -145,6 +151,8 @@ pub struct PullResponse {
     pub cursor: i64,
     /// More changes are waiting; pull again right away.
     pub more: bool,
+    /// The server's clock, Unix ms.
+    pub now: u64,
 }
 
 /// `GET /api/sync/pull?since=SEQ&limit=N`: every field whose winning value
@@ -204,6 +212,7 @@ async fn pull(
         changes,
         cursor,
         more,
+        now: hlc::wall_ms(),
     }))
 }
 
@@ -581,4 +590,20 @@ mod tests {
         let (status, _) = cursor_after(&app, end + 1).await;
         assert_eq!(status, StatusCode::CONFLICT);
     }
+
+    #[tokio::test]
+    async fn push_and_pull_say_what_time_the_server_has() {
+        let app = TestApp::new().await;
+        let before = crate::hlc::wall_ms();
+        let (_, pushed) = app
+            .post("/api/sync/push", json!({"client_id": "mac", "changes": []}))
+            .await;
+        let (_, pulled) = app.get("/api/sync/pull?since=0").await;
+        let after = crate::hlc::wall_ms();
+        for now in [&pushed["now"], &pulled["now"]] {
+            let now = now.as_u64().unwrap();
+            assert!(before <= now && now <= after);
+        }
+    }
+
 }
