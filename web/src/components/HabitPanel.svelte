@@ -1,7 +1,18 @@
 <script lang="ts">
   // A habit's panel: its name, schedule and notes, the streaks, and a year
   // of days as a heat-map to fill in or skip any day that has passed.
-  import { Button, Panel, ProgressRing, Select, YearGrid, fromISODate, type YearDay } from 'mica';
+  import {
+    Button,
+    DateField,
+    Panel,
+    ProgressRing,
+    Select,
+    TextField,
+    ToggleButton,
+    YearGrid,
+    fromISODate,
+    type YearDay,
+  } from 'mica';
   import { editHabit } from '../lib/actions';
   import { OFTEN_OPTIONS, checkIn, checkinId, habitStats, scheduleText, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
@@ -128,62 +139,78 @@
         }}
       />
 
-      <div class="stats">
-        <div><strong>{count(st.current, st.unit)}</strong><span>Streak</span></div>
-        <div><strong>{count(st.best, st.unit)}</strong><span>Best</span></div>
-        <div>
-          <strong>{st.rate === null ? '–' : `${Math.round(st.rate * 100)}%`}</strong><span>Last 30 days</span>
+      <section class="group">
+        <div class="stats">
+          <div><strong>{count(st.current, st.unit)}</strong><span>Streak</span></div>
+          <div><strong>{count(st.best, st.unit)}</strong><span>Best</span></div>
+          <div>
+            <strong>{st.rate === null ? '–' : `${Math.round(st.rate * 100)}%`}</strong><span>Last 30 days</span>
+          </div>
         </div>
-      </div>
-
-      <div class="map">
-        <YearGrid
-          label="{habit.name}, the last year"
-          day={dayState}
-          today={screen.day}
-          color={projectColor(habit.id)}
-          {describe}
-          onselect={onday}
-        />
+        <div class="map">
+          <YearGrid
+            label="{habit.name}, the last year"
+            day={dayState}
+            today={screen.day}
+            color={projectColor(habit.id)}
+            {describe}
+            onselect={onday}
+          />
+        </div>
         <p class="hint">Click a day to tick it, Alt-click to skip it.</p>
-      </div>
+      </section>
 
-      <div class="props">
-        <label for="h-often">How often</label>
-        <Select id="h-often" size="sm" label="How often" options={OFTEN_OPTIONS} value={often} onchange={setOften} />
-        <label for="h-target">Times a day</label>
-        <input
-          id="h-target"
-          type="number"
-          min="1"
-          max="99"
-          value={habit.target}
-          onchange={(e) => {
-            const n = Math.round(Number(e.currentTarget.value));
-            if (n >= 1 && n <= 99) editHabit(replica, habit, { target: n });
-            else e.currentTarget.value = String(habit.target);
-          }}
-        />
+      <section class="group">
+        <div class="row">
+          <div class="field">
+            <label class="label" for="h-often">How often</label>
+            <Select id="h-often" label="How often" options={OFTEN_OPTIONS} value={often} onchange={setOften} />
+          </div>
+          <TextField
+            id="h-target"
+            label="Times a day"
+            type="number"
+            min="1"
+            max="99"
+            value={String(habit.target)}
+            onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
+              const n = Math.round(Number(e.currentTarget.value));
+              if (n >= 1 && n <= 99) editHabit(replica, habit, { target: n });
+              else e.currentTarget.value = String(habit.target);
+            }}
+          />
+        </div>
         {#if often === 'days'}
-          <span class="lab">Days</span>
-          <div class="days" role="group" aria-label="Days">
-            {#each DAY_NAMES as d, i (d)}
-              <button type="button" class:on={setDays.includes(i + 1)} aria-pressed={setDays.includes(i + 1)} onclick={() => toggleDay(i + 1)}>
-                {d}
-              </button>
-            {/each}
+          <div class="field">
+            <span class="label" id="h-days">Days</span>
+            <div class="days" role="group" aria-labelledby="h-days">
+              {#each DAY_NAMES as d, i (d)}
+                <!-- The last day left can't be turned off. -->
+                <ToggleButton
+                  size="sm"
+                  pressed={setDays.includes(i + 1)}
+                  disabled={setDays.length === 1 && setDays.includes(i + 1)}
+                  onclick={() => toggleDay(i + 1)}
+                >
+                  {d}
+                </ToggleButton>
+              {/each}
+            </div>
           </div>
         {/if}
-        <label for="h-starts">Counting from</label>
-        <input
-          id="h-starts"
-          type="date"
-          value={habit.starts ?? ''}
-          max={screen.day}
-          onchange={(e) => editHabit(replica, habit, { starts: e.currentTarget.value || null })}
-        />
-      </div>
-      <p class="sched">{scheduleText(habit)}</p>
+        <div class="field">
+          <label class="label" for="h-starts">Counting from</label>
+          <DateField
+            id="h-starts"
+            label="Counting from"
+            value={habit.starts ?? undefined}
+            max={screen.day}
+            weekStart={1}
+            onchange={(v) => editHabit(replica, habit, { starts: v ?? null })}
+          />
+        </div>
+        <p class="hint">{scheduleText(habit)}</p>
+      </section>
 
       <textarea
         class="notes"
@@ -240,7 +267,7 @@
   }
 
   .where {
-    font-size: 12px;
+    font: var(--mica-type-small);
     color: var(--mica-text-2);
     white-space: nowrap;
     overflow: hidden;
@@ -251,7 +278,7 @@
     padding: var(--mica-space-4) var(--mica-space-5) var(--mica-space-6);
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--mica-space-4);
   }
 
   .title {
@@ -267,6 +294,26 @@
 
   .title:focus-visible {
     box-shadow: 0 2px 0 var(--mica-accent);
+  }
+
+  .group,
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mica-space-2);
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 120px;
+    gap: var(--mica-space-3);
+    align-items: end;
+  }
+
+  .label {
+    font: var(--mica-type-label);
+    font-size: var(--mica-font-size-sm);
+    color: var(--mica-text-2);
   }
 
   .stats {
@@ -288,56 +335,24 @@
     font-size: var(--mica-font-size-lg);
   }
 
-  .stats span,
-  .hint,
-  .sched {
+  .stats span {
     font-size: var(--mica-font-size-xs);
     color: var(--mica-text-2);
   }
 
+  .hint {
+    font: var(--mica-type-caption);
+    color: var(--mica-text-2);
+  }
+
   .map {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
     overflow-x: auto;
   }
 
-  .props {
-    display: grid;
-    grid-template-columns: 100px minmax(0, 1fr);
-    gap: 8px 10px;
-    align-items: center;
-    font-size: 13px;
-  }
-
-  .props label,
-  .lab {
-    color: var(--mica-text-2);
-  }
-
-  .props input,
-
   .days {
     display: flex;
-    gap: 4px;
+    gap: var(--mica-space-1);
     flex-wrap: wrap;
-  }
-
-  .days button {
-    padding: 3px 8px;
-    border-radius: var(--mica-radius-sm);
-    font-size: var(--mica-font-size-sm);
-    background: var(--mica-gray-3);
-    color: var(--mica-text-2);
-  }
-
-  .days button.on {
-    background: var(--mica-accent);
-    color: var(--mica-on-accent);
-  }
-
-  .sched {
-    margin-top: -8px;
   }
 
   .notes {
@@ -368,7 +383,4 @@
     color: var(--mica-danger-text);
   }
 
-  .props > :global(.trigger) {
-    justify-self: start;
-  }
 </style>

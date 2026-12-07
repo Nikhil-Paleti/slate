@@ -130,7 +130,16 @@ describe('habit panel', () => {
     document.body.append(panelTarget);
     const { default: HabitPanel } = await import('./HabitPanel.svelte');
     const screen = new Screen(s.session, s.ui);
-    const panel = mount(HabitPanel, { target: panelTarget, props: { screen, habit: s.session.replica.habits.get('read')! } });
+    const panel = mount(HabitPanel, {
+      target: panelTarget,
+      props: {
+        screen,
+        // The app passes the habit's latest row; edits replace it.
+        get habit() {
+          return s.session.replica.habits.get('read')!;
+        },
+      },
+    });
     flushSync();
     return { ...s, panelTarget, panel };
   }
@@ -163,6 +172,16 @@ describe('habit panel', () => {
     target.value = '2';
     target.dispatchEvent(new Event('change', { bubbles: true }));
     expect(session.replica.habits.get('read')!.target).toBe(2);
+    pick(panelTarget.querySelector<HTMLElement>('#h-often')!, 'On set days');
+    expect(session.replica.habits.get('read')!.schedule).toEqual({ days: [1, 2, 3, 4, 5] });
+    const day = (d: string) =>
+      [...panelTarget.querySelectorAll<HTMLButtonElement>('[aria-labelledby="h-days"] button')].find(
+        (b) => b.textContent?.trim() === d,
+      )!;
+    day('Mon').click();
+    flushSync();
+    expect(session.replica.habits.get('read')!.schedule).toEqual({ days: [2, 3, 4, 5] });
+    expect(day('Mon').getAttribute('aria-pressed')).toBe('false');
     const button = (t: string) => [...panelTarget.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === t)!;
     button('Archive').click();
     expect(session.replica.habits.get('read')!.archived).toBe(true);
