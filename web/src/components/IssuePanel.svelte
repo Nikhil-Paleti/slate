@@ -3,6 +3,7 @@
   // it. A solid mica Panel, so nothing behind it shows through. Every
   // property edits in place and syncs as it changes.
   import { Panel, Select } from 'mica';
+  import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { renderMarkdown } from '../lib/markdown';
   import type { Screen } from '../lib/screen.svelte';
@@ -258,7 +259,7 @@
           <span class="hint">Markdown · <span class="kbd">⌘↵</span> save</span>
         {:else if issue.description.trim()}
           <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
-          <div class="md">{@html html}</div>
+          <div class="mica-prose md">{@html html}</div>
           <button type="button" class="link" onclick={editDescription}>Edit description</button>
         {:else}
           <button type="button" class="link" onclick={editDescription}>Add a description…</button>
@@ -511,65 +512,7 @@
   }
 
   .md {
-    font-size: var(--mica-font-size-md);
-    line-height: 1.55;
     width: 100%;
-    overflow-wrap: anywhere;
-  }
-
-  .md :global(:first-child) {
-    margin-top: 0;
-  }
-
-  .md :global(p),
-  .md :global(ul),
-  .md :global(ol),
-  .md :global(blockquote),
-  .md :global(pre) {
-    margin: 0 0 8px;
-  }
-
-  .md :global(h3),
-  .md :global(h4),
-  .md :global(h5) {
-    margin: 10px 0 2px;
-    font-size: var(--mica-font-size-md);
-    font-weight: 600;
-  }
-
-  .md :global(ul),
-  .md :global(ol) {
-    padding-left: 20px;
-  }
-
-  .md :global(li.task) {
-    list-style: none;
-    margin-left: -20px;
-  }
-
-  .md :global(code) {
-    font: 12px var(--mica-font-mono);
-    background: var(--mica-gray-3);
-    padding: 1px 5px;
-    border-radius: var(--mica-radius-sm);
-  }
-
-  .md :global(pre) {
-    background: var(--mica-gray-3);
-    padding: 8px 10px;
-    border-radius: var(--mica-radius-md);
-    overflow-x: auto;
-  }
-
-  .md :global(pre code) {
-    background: none;
-    padding: 0;
-  }
-
-  .md :global(blockquote) {
-    border-left: 3px solid var(--mica-gray-5);
-    padding-left: 10px;
-    color: var(--mica-text-2);
   }
 
   .md-edit {
