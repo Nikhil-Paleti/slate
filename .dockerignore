@@ -1,0 +1,10 @@
+.git
+/target
+/cli/target
+/bin
+/slate
+web/node_modules
+web/dist
+*.db
+*.db-wal
+*.db-shm
