@@ -90,8 +90,12 @@ describe('list screen', () => {
     const more = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'More')!;
     more.click();
     flushSync();
-    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes('Group by priority'))!;
-    item.click();
+    const choice = (text: string) =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes(text))!;
+    expect(choice('Group by status').getAttribute('aria-checked')).toBe('true');
+    expect(choice('Group by priority').getAttribute('aria-checked')).toBe('false');
+    expect(choice('Nest sub-issues').getAttribute('aria-checked')).toBe('true');
+    choice('Group by priority').click();
     flushSync();
     expect(s.ui.groupBy).toBe('priority');
 
@@ -165,7 +169,7 @@ describe('list screen', () => {
     const more = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'More')!;
     more.click();
     flushSync();
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes('separately'))!.click();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes('separately'))!.click();
     flushSync();
     expect(s.ui.subtasks).toBe('separate');
     const line = target.querySelector<HTMLButtonElement>(`[data-issue="${kid}"] .parent-line`)!;

@@ -46,6 +46,8 @@ describe('picker', () => {
     press('k');
     await tick();
     expect(focused()).toBe('Urgent');
+    // The value it opened on stays marked current while the keyboard moves.
+    expect(document.querySelector('[aria-current="true"]')?.textContent?.trim()).toBe('High');
     unmount(comp);
   });
 
