@@ -104,9 +104,8 @@ fn add_list_fix_and_remove_entries() {
     let json = s.slate(&["time", "ls", "PER-1", "--json"]).json();
     assert_eq!(json["entries"][0]["duration_ms"], 3_600_000);
 
-    let run = s.slate(&[
-        "time", "edit", "PER-1", "1", "--start", "23:59", "--end", "0:01",
-    ]);
+    // Ending in the future is refused. Entry 1 began about 1h30m ago.
+    let run = s.slate(&["time", "edit", "PER-1", "1", "--duration", "20h"]);
     assert_eq!(run.code(), 1, "{}", run.stderr());
 
     let run = s.slate(&["time", "rm", "PER-1", "3"]);
@@ -116,6 +115,24 @@ fn add_list_fix_and_remove_entries() {
     let json = s.slate(&["time", "ls", "PER-1", "--json"]).json();
     assert_eq!(json["entries"].as_array().unwrap().len(), 1);
     assert_eq!(json["own_ms"], 3_600_000);
+
+    // An end before the start runs into the next day. Yesterday keeps that
+    // next day in the past, whatever the hour the test runs at.
+    s.slate(&[
+        "time",
+        "edit",
+        "PER-1",
+        "1",
+        "--on",
+        "yesterday",
+        "--start",
+        "23:59",
+        "--end",
+        "0:01",
+    ])
+    .ok();
+    let json = s.slate(&["time", "ls", "PER-1", "--json"]).json();
+    assert_eq!(json["entries"][0]["duration_ms"], 120_000);
 
     let run = s.slate(&["time", "add", "PER-1", "soon"]);
     assert_eq!(run.code(), 1);

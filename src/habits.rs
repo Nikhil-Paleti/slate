@@ -48,10 +48,19 @@ pub(crate) fn server_zone() -> &'static TimeZone {
 
 /// Today, as the server's time zone sees it, with the 4 AM day end.
 pub fn server_today() -> Date {
-    let now = jiff::Timestamp::now()
-        .checked_sub(jiff::SignedDuration::from_hours(DAY_ENDS_HOUR))
-        .unwrap_or_else(|_| jiff::Timestamp::now());
-    server_zone().to_datetime(now).date()
+    habit_day(jiff::Timestamp::now(), server_zone())
+}
+
+/// The day `at` counts for in `zone`: before 4 AM on the clock, the one
+/// before. Read off the wall clock, not 4 hours back, so the day still
+/// turns at 4 AM when the clocks change that night.
+pub fn habit_day(at: jiff::Timestamp, zone: &TimeZone) -> Date {
+    let local = zone.to_datetime(at);
+    if i64::from(local.hour()) < DAY_ENDS_HOUR {
+        local.date().yesterday().unwrap_or(local.date())
+    } else {
+        local.date()
+    }
 }
 
 /// Reads a YYYY-MM-DD date.
@@ -503,6 +512,21 @@ mod tests {
     /// 2026-12-07 is a Monday.
     fn d(day: i8) -> Date {
         date(2026, 12, day)
+    }
+
+    #[test]
+    fn the_day_turns_at_4_am_on_the_clock_even_when_clocks_change() {
+        let la = TimeZone::get("America/Los_Angeles").unwrap();
+        let at = |s: &str| {
+            la.to_ambiguous_timestamp(s.parse::<jiff::civil::DateTime>().unwrap())
+                .later()
+                .unwrap()
+        };
+        assert_eq!(habit_day(at("2026-12-07T03:59"), &la), d(6));
+        assert_eq!(habit_day(at("2026-12-07T04:00"), &la), d(7));
+        // Clocks go forward at 2 AM on March 8 and back at 2 AM on November 1.
+        assert_eq!(habit_day(at("2026-03-08T04:30"), &la), date(2026, 3, 8));
+        assert_eq!(habit_day(at("2026-11-01T03:30"), &la), date(2026, 10, 31));
     }
 
     fn ticks(done: &[i8], skipped: &[i8]) -> BTreeMap<Date, Day> {

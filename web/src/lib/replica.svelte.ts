@@ -52,12 +52,21 @@ export class Replica {
 
   clock: Clock;
   private hlc = new Map<string, Record<string, string>>();
-  private nextN = 1;
+  /**
+   * Outbox numbers start from when the tab opened, times 1000, plus a
+   * little randomness, so two tabs writing the shared outbox don't reuse
+   * each other's numbers.
+   */
+  private nextN = Date.now() * 1000 + Math.floor(Math.random() * 1000);
   private dirtyRows = new Set<string>();
   private dirtyEdits = new Set<string>();
   private droppedEdits = new Set<string>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private flushing: Promise<void> = Promise.resolve();
+  /** Set once a write to the device failed; the saved cursor then stays put. */
+  private writeFailed = false;
+  /** Called the first time a write to the device fails (disk full, say). */
+  onWriteError: ((e: unknown) => void) | null = null;
 
   constructor(
     readonly store: Store,
@@ -90,9 +99,13 @@ export class Replica {
     }
     for (const e of snap.agentEdits) this.agentEdits.set(e.key, e);
     this.outbox = [...snap.outbox].sort((a, b) => a.n - b.n);
-    this.nextN = (this.outbox.at(-1)?.n ?? 0) + 1;
+    this.nextN = Math.max(this.nextN, (this.outbox.at(-1)?.n ?? 0) + 1);
     for (const c of this.outbox) this.clock.observe(c.hlc, 0);
     this.cursor = Number(snap.meta.get('cursor') ?? 0);
+    // Rows are written 50ms after an edit, the outbox at once: a tab closed
+    // in between left a row without the edit. Laying the outbox back on top
+    // shows it again; anything already in the row is skipped by its clock.
+    this.replayOutbox();
   }
 
   /**
@@ -112,7 +125,7 @@ export class Replica {
     }
     if (!items.length) return;
     this.outbox = [...this.outbox, ...items];
-    this.flushing = this.flushing.then(() => this.store.putOutbox(items)).catch(report);
+    this.flushing = this.flushing.then(() => this.store.putOutbox(items)).catch((e) => this.writeError(e));
     this.scheduleFlush();
     this.onLocalEdit?.();
   }
@@ -203,12 +216,25 @@ export class Replica {
     if (!ns.length) return;
     const done = new Set(ns);
     this.outbox = this.outbox.filter((i) => !done.has(i.n));
-    this.flushing = this.flushing.then(() => this.store.dropOutbox(ns)).catch(report);
+    this.flushing = this.flushing.then(() => this.store.dropOutbox(ns)).catch((e) => this.writeError(e));
   }
 
+  /**
+   * Moves the cursor. Saved only after the rows it covers (call `flush`
+   * first), and never once a write has failed: a reload then pulls those
+   * changes again instead of skipping them.
+   */
   setCursor(cursor: number): void {
     this.cursor = cursor;
-    this.flushing = this.flushing.then(() => this.store.setMeta('cursor', cursor)).catch(report);
+    this.flushing = this.flushing
+      .then(() => (this.writeFailed ? undefined : this.store.setMeta('cursor', cursor)))
+      .catch((e) => this.writeError(e));
+  }
+
+  private writeError(e: unknown): void {
+    console.error('slate: saving to this device failed', e);
+    if (!this.writeFailed) this.onWriteError?.(e);
+    this.writeFailed = true;
   }
 
   /**
@@ -285,7 +311,7 @@ export class Replica {
         if (rows.length) await this.store.putRows(rows, []);
         if (edits.length || dropped.length) await this.store.putAgentEdits(edits, dropped);
       })
-      .catch(report);
+      .catch((e) => this.writeError(e));
     await this.flushing;
   }
 }
@@ -301,10 +327,6 @@ function splitKey(key: string): [Entity, string] {
 
 function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-}
-
-function report(e: unknown): void {
-  console.error('slate: saving to this device failed', e);
 }
 
 /** A UUIDv7: time-ordered, made on the device so it can create offline. */
