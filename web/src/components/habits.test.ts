@@ -12,6 +12,8 @@ import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
 import HabitsPage from './HabitsPage.svelte';
 
+const names = (target: HTMLElement) => [...target.querySelectorAll('.habit .text')].map((n) => n.textContent?.trim());
+
 async function setup() {
   const server = fakeServer();
   let t = 1000;
@@ -48,16 +50,15 @@ async function setup() {
     const l = [...target.querySelectorAll('label')].find((n) => n.textContent?.trim() === label);
     return (l ? document.getElementById(l.htmlFor) : null) as HTMLInputElement | null;
   };
-  const row = (name: string) => [...target.querySelectorAll('li')].find((li) => li.textContent?.includes(name))!;
+  const row = (name: string) => [...target.querySelectorAll('.habit')].find((li) => li.textContent?.includes(name))!;
   return { session, ui, target, comp, row, field, today };
 }
 
 describe('habits page', () => {
   it('shows live habits with streaks and ticks today', async () => {
-    const { target, session, comp, row, today } = await setup();
-    expect([...target.querySelectorAll('li .name')].map((n) => n.textContent)).toEqual(['Read', 'Water']);
+    const { target, session, ui, comp, row, today } = await setup();
+    expect(names(target)).toEqual(['Read', 'Water']);
     expect(row('Read').querySelector('.streak')!.textContent).toBe('3 days');
-    expect(row('Read').querySelectorAll('.day.done')).toHaveLength(3);
 
     row('Read').querySelector<HTMLButtonElement>('.ring')!.click();
     flushSync();
@@ -68,18 +69,15 @@ describe('habits page', () => {
     water.click();
     water.click();
     flushSync();
-    expect(water.textContent).toContain('2');
-    expect(row('Water').querySelector('.day.some')).not.toBeNull();
+    expect(row('Water').textContent).toContain('2 of 8 today');
+
+    row('Water').querySelector<HTMLButtonElement>('.text')!.click();
+    expect(ui.habit).toBe('water');
     unmount(comp);
   });
 
-  it('skips a day with Alt-click and adds a habit on set days', async () => {
-    const { target, session, comp, row, field, today } = await setup();
-    const days = row('Water').querySelectorAll<HTMLButtonElement>('.day');
-    days[6]!.dispatchEvent(new MouseEvent('click', { altKey: true, bubbles: true }));
-    flushSync();
-    expect(session.replica.checkins.get(`water_${today.replaceAll('-', '')}`)!.skipped).toBe(true);
-
+  it('adds a habit on set days', async () => {
+    const { target, session, comp, field, today } = await setup();
     [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New habit')!.click();
     flushSync();
     const input = field('Habit name')!;
@@ -97,7 +95,7 @@ describe('habits page', () => {
     const run = [...session.replica.habits.values()].find((h) => h.name === 'Run')!;
     expect(run).toMatchObject({ space_id: 'p', schedule: { days: [1, 3, 5] }, target: 1, starts: today });
     expect(run.position > 'b').toBe(true);
-    expect([...target.querySelectorAll('li .name')].map((n) => n.textContent)).toEqual(['Read', 'Water', 'Run']);
+    expect(names(target)).toEqual(['Read', 'Water', 'Run']);
     unmount(comp);
   });
 
@@ -125,7 +123,7 @@ describe('habits page', () => {
 describe('habit panel', () => {
   async function open() {
     const s = await setup();
-    s.target.querySelector<HTMLButtonElement>('li .what')!.click();
+    s.target.querySelector<HTMLButtonElement>('.habit .text')!.click();
     flushSync();
     expect(s.session.replica.habits.get('read')).toBeDefined();
     const panelTarget = document.createElement('div');
