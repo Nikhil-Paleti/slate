@@ -20,6 +20,8 @@ pub struct Tool {
     pub schema: fn() -> Value,
     /// Changes data: refused for read-only tokens.
     pub writes: bool,
+    /// Can remove or undo something, not only add or update.
+    pub destructive: bool,
 }
 
 /// Every tool, in the order models see them.
@@ -32,6 +34,7 @@ pub const TOOLS: &[Tool] = &[
         every space. Call this first: other tools take these keys and names.",
         schema: read::list_spaces_schema,
         writes: false,
+        destructive: false,
     },
     Tool {
         name: "list_issues",
@@ -43,6 +46,7 @@ pub const TOOLS: &[Tool] = &[
         before creating one. Results are short; call get_issue for the description.",
         schema: read::list_issues_schema,
         writes: false,
+        destructive: false,
     },
     Tool {
         name: "get_issue",
@@ -51,6 +55,7 @@ pub const TOOLS: &[Tool] = &[
         labels, project, due date, parent, sub-issues and checklist (numbered from 1).",
         schema: read::get_issue_schema,
         writes: false,
+        destructive: false,
     },
     Tool {
         name: "create_issue",
@@ -61,6 +66,7 @@ pub const TOOLS: &[Tool] = &[
         exist (see list_spaces). For a sub-issue, give the parent's short id.",
         schema: write::create_issue_schema,
         writes: true,
+        destructive: false,
     },
     Tool {
         name: "update_issue",
@@ -71,6 +77,7 @@ pub const TOOLS: &[Tool] = &[
         finished with status done, dropped with canceled. Returns the issue as it now is.",
         schema: write::update_issue_schema,
         writes: true,
+        destructive: false,
     },
     Tool {
         name: "add_checklist_items",
@@ -79,6 +86,7 @@ pub const TOOLS: &[Tool] = &[
         like a shopping list or packing list). Returns the checklist, numbered from 1.",
         schema: checklist::add_checklist_items_schema,
         writes: true,
+        destructive: false,
     },
     Tool {
         name: "update_checklist_item",
@@ -87,6 +95,7 @@ pub const TOOLS: &[Tool] = &[
         named by its number (1 is the first) or its text. Returns the checklist.",
         schema: checklist::update_checklist_item_schema,
         writes: true,
+        destructive: true,
     },
     Tool {
         name: "get_timer",
@@ -95,6 +104,7 @@ pub const TOOLS: &[Tool] = &[
         and minutes so far.",
         schema: time::no_args_schema,
         writes: false,
+        destructive: false,
     },
     Tool {
         name: "start_timer",
@@ -103,6 +113,7 @@ pub const TOOLS: &[Tool] = &[
         time, so this stops the one that was running and says which.",
         schema: time::start_timer_schema,
         writes: true,
+        destructive: false,
     },
     Tool {
         name: "stop_timer",
@@ -110,6 +121,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Stops the running timer and says how long it ran.",
         schema: time::no_args_schema,
         writes: true,
+        destructive: false,
     },
     Tool {
         name: "log_time",
@@ -118,6 +130,7 @@ pub const TOOLS: &[Tool] = &[
         given time (YYYY-MM-DDTHH:MM in Nikhil's time zone).",
         schema: time::log_time_schema,
         writes: true,
+        destructive: false,
     },
     Tool {
         name: "time_report",
@@ -126,6 +139,7 @@ pub const TOOLS: &[Tool] = &[
         issue, and each entry. Days end at 4 AM. Can be limited to one issue.",
         schema: time::time_report_schema,
         writes: false,
+        destructive: false,
     },
     Tool {
         name: "create_project",
@@ -134,6 +148,7 @@ pub const TOOLS: &[Tool] = &[
         is planned, active, paused, done or canceled; default planned.",
         schema: projects::create_project_schema,
         writes: true,
+        destructive: false,
     },
     Tool {
         name: "update_project",
@@ -142,6 +157,7 @@ pub const TOOLS: &[Tool] = &[
         or id. Send only what changes.",
         schema: projects::update_project_schema,
         writes: true,
+        destructive: false,
     },
     Tool {
         name: "create_label",
@@ -150,6 +166,7 @@ pub const TOOLS: &[Tool] = &[
         given. Only make one when Nikhil asks or no existing label fits.",
         schema: projects::create_label_schema,
         writes: true,
+        destructive: false,
     },
     Tool {
         name: "list_habits",
@@ -160,6 +177,7 @@ pub const TOOLS: &[Tool] = &[
         names check_in takes.",
         schema: habits::list_habits_schema,
         writes: false,
+        destructive: false,
     },
     Tool {
         name: "check_in",
@@ -169,6 +187,7 @@ pub const TOOLS: &[Tool] = &[
         Returns the habit's streak after the change.",
         schema: habits::check_in_schema,
         writes: true,
+        destructive: false,
     },
     Tool {
         name: "create_habit",
@@ -178,6 +197,7 @@ pub const TOOLS: &[Tool] = &[
         a day. Check list_habits first that it isn't already there.",
         schema: habits::create_habit_schema,
         writes: true,
+        destructive: false,
     },
 ];
 
@@ -229,7 +249,7 @@ pub fn list() -> Vec<Value> {
                 "annotations": {
                     "title": t.title,
                     "readOnlyHint": !t.writes,
-                    "destructiveHint": false,
+                    "destructiveHint": t.destructive,
                     "openWorldHint": false,
                 },
             })
@@ -253,12 +273,15 @@ pub async fn call(
         Value::Object(_) => params["arguments"].clone(),
         _ => return Err((INVALID_PARAMS, "arguments must be an object".into())),
     };
+    let unknown = unknown_argument(tool, &args);
     let ctx = Ctx {
         engine,
         caller,
         spaces,
     };
-    let outcome = if tool.writes && !caller.can_write() {
+    let outcome = if let Some(e) = unknown {
+        Err(e)
+    } else if tool.writes && !caller.can_write() {
         Err(ToolError(
             "this token is read-only; ask Nikhil for a read-write one".into(),
         ))
@@ -275,6 +298,26 @@ pub async fn call(
             "isError": true,
         }),
     })
+}
+
+/// An argument the tool's schema doesn't name, so a misspelled one isn't
+/// quietly ignored.
+fn unknown_argument(tool: &Tool, args: &Value) -> Option<ToolError> {
+    let schema = (tool.schema)();
+    if schema["additionalProperties"] != false {
+        return None;
+    }
+    let known = schema["properties"].as_object()?;
+    let given = args.as_object()?.keys().find(|k| !known.contains_key(*k))?;
+    let names: Vec<&str> = known.keys().map(String::as_str).collect();
+    let takes = match names.as_slice() {
+        [] => "none".to_owned(),
+        _ => names.join(", "),
+    };
+    Some(ToolError(format!(
+        "{} has no argument {given:?}; it takes {takes}",
+        tool.name
+    )))
 }
 
 async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
@@ -303,6 +346,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
 
 #[cfg(test)]
 mod tests {
+    use crate::mcp::test::{call, seed, tool, tool_error};
     use crate::testutil::TestApp;
     use serde_json::json;
 
@@ -317,5 +361,38 @@ mod tests {
             )
             .await;
         assert_eq!(body["error"]["code"], -32602);
+    }
+
+    #[tokio::test]
+    async fn misspelled_arguments_are_an_error() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let msg = tool_error(
+            &app,
+            "update_issue",
+            json!({"id": "WRK-1", "priority": "low", "titel": "Fix the login bug"}),
+        )
+        .await;
+        assert!(msg.contains("\"titel\""), "{msg}");
+        assert!(msg.contains("title") && msg.contains("add_labels"), "{msg}");
+        let issue = tool(&app, "get_issue", json!({"id": "WRK-1"})).await;
+        assert_eq!(issue["title"], "Fix login bug", "nothing changed");
+        assert_eq!(issue["priority"], "urgent", "nothing changed");
+        let msg = tool_error(&app, "get_timer", json!({"id": "WRK-1"})).await;
+        assert!(msg.ends_with("it takes none"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn only_tools_that_remove_things_are_destructive() {
+        let app = TestApp::new().await;
+        let r = call(&app, "tools/list", json!({})).await;
+        let destructive: Vec<&str> = r["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["annotations"]["destructiveHint"] == true)
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(destructive, ["update_checklist_item"]);
     }
 }
