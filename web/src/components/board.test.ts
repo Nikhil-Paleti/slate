@@ -100,4 +100,53 @@ describe('board', () => {
     expect(ui.addTo).toEqual({ status: 'backlog' });
     unmount(comp);
   });
+
+  it('carries sub-issues inside the parent card, to tick there', async () => {
+    const server = fakeServer();
+    let t = 1000;
+    const put = (entity: 'space' | 'issue', id: string, fields: Record<string, unknown>) => {
+      for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
+    };
+    put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
+    put('issue', 'p', { space_id: 'w', title: 'Profile the decoder', status: 'todo', number: 4 });
+    put('issue', 'k1', { space_id: 'w', title: 'Capture a trace', status: 'in_progress', parent_id: 'p', number: 5 });
+    put('issue', 'k2', { space_id: 'w', title: 'Write it up', status: 'done', parent_id: 'p', number: 6 });
+    const session = new Session({
+      storage: localStorage,
+      store: new MemoryStore(),
+      api: new Api('', server.fetch),
+      openStream: null,
+      navigate: () => {},
+    });
+    await session.open();
+    const ui = new Ui(localStorage);
+    ui.layout = 'board';
+    ui.groupBy = 'status';
+    const screen = new Screen(session, ui);
+    const target = document.createElement('div');
+    document.body.append(target);
+    const comp = mount(Board, { target, props: { screen } });
+    flushSync();
+
+    expect(target.querySelector('[data-card="k1"]')).toBeNull();
+    const card = target.querySelector<HTMLElement>('[data-card="p"]')!;
+    const bar = card.querySelector<HTMLButtonElement>('[aria-expanded]')!;
+    expect(bar.getAttribute('aria-label')).toBe('Sub-issues of WRK-4: 1 of 2 done');
+    bar.click();
+    flushSync();
+    const tick = card.querySelector<HTMLInputElement>('input[aria-label="Done: Capture a trace"]')!;
+    tick.click();
+    flushSync();
+    expect(session.replica.issues.get('k1')!.status).toBe('done');
+    expect(ui.open).toBeNull();
+
+    ui.subtasks = 'separate';
+    session.replica.edit('issue', 'k1', { status: 'todo' });
+    flushSync();
+    const line = target.querySelector<HTMLButtonElement>('[data-card="k1"] .parent-line')!;
+    expect(line.textContent).toContain('WRK-4');
+    line.click();
+    expect(ui.open).toBe('p');
+    unmount(comp);
+  });
 });
