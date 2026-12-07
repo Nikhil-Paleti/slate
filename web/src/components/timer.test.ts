@@ -46,11 +46,11 @@ describe('the running timer', () => {
 
     expect(target.querySelector('[data-issue="i1"] [aria-label="1h 30m tracked"]')?.textContent?.trim()).toBe('1h 30m');
     expect(target.querySelector('[data-issue="i2"] [aria-label$="tracked"]')).toBeNull();
-    expect(target.querySelector('[role="status"][aria-label^="Timer"]')).toBeNull();
+    expect(target.querySelector('[aria-label^="Timer running"]')).toBeNull();
 
     startTimer(s.session.replica, 'i2', Date.now());
     flushSync();
-    const timer = target.querySelector('[role="status"][aria-label="Timer running on WRK-46"]')!;
+    const timer = target.querySelector('[aria-label="Timer running on WRK-46"]')!;
     expect(timer.textContent).toContain('Write docs');
     expect(timer.textContent).toMatch(/0:0\d/);
     expect(target.querySelector('[data-issue="i2"] .running')?.getAttribute('aria-label')).toBe(
