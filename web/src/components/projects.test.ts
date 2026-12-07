@@ -72,6 +72,52 @@ describe('projects page', () => {
     unmount(comp);
   });
 
+  it('adds a project from All spaces into the chosen space', async () => {
+    const { target, session, ui, comp } = await setup();
+    ui.showSpace('all');
+    ui.showProjects();
+    flushSync();
+    [...target.querySelectorAll('button')].find((b) => b.textContent === 'New project')!.click();
+    flushSync();
+    const input = target.querySelector<HTMLInputElement>('input[aria-label="Project name"]')!;
+    input.value = 'Garden';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    target.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    flushSync();
+    const made = [...session.replica.projects.values()].find((p) => p.name === 'Garden')!;
+    expect(made.space_id).toBe('w');
+    unmount(comp);
+  });
+
+  it('edits, deletes and restores a project, and folds closed ones away', async () => {
+    const { target, session, ui, comp } = await setup();
+    target.querySelector<HTMLButtonElement>('button[aria-label="More for Q1 planning"]')!.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes('Edit'))!.click();
+    flushSync();
+    const name = target.querySelector<HTMLInputElement>('.edit input')!;
+    name.value = 'Q1 goals';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    target.querySelector('.edit')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    flushSync();
+    expect(session.replica.projects.get('q1')!.name).toBe('Q1 goals');
+
+    pick(target.querySelector<HTMLElement>('button[aria-label^="Status of"]')!, 'Done');
+    expect(target.querySelector('.card')).toBeNull();
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.includes('Show closed (1)'))!.click();
+    flushSync();
+    expect(target.querySelector('.card')!.textContent).toContain('Q1 goals');
+
+    target.querySelector<HTMLButtonElement>('button[aria-label="More for Q1 goals"]')!.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes('Delete'))!.click();
+    flushSync();
+    expect(session.replica.projects.get('q1')!.deleted).toBe(true);
+    ui.toast!.undo!();
+    expect(session.replica.projects.get('q1')!.deleted).toBe(false);
+    unmount(comp);
+  });
+
   it('remembers the page across reloads', () => {
     const store = new Map<string, string>();
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
