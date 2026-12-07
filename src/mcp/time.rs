@@ -161,7 +161,17 @@ pub async fn start_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 Ok(id) => id,
                 Err(e) => return Ok(Err(e)),
             };
-            Ok(Ok((id, running(c, &names)?)))
+            // Starting stops the running timer, so like stop_timer, leave
+            // one on an issue the caller can't see alone.
+            let before = running(c, &names)?;
+            if before.is_none() && timer::running(c)?.is_some() {
+                return Ok(Err(ToolError(
+                    "a timer is running on an issue you can't see, so it stays running \
+                     and this one doesn't start"
+                        .into(),
+                )));
+            }
+            Ok(Ok((id, before)))
         })
         .await??;
     let (started, _) = ctx
@@ -485,6 +495,17 @@ mod tests {
         assert_eq!(text(&r)["running"], Value::Null, "a Work timer is hidden");
         let r = tool_as(&app, "n8n", "stop_timer", json!({})).await;
         assert_eq!(r["isError"], true);
+        let r = tool_as(&app, "n8n", "start_timer", json!({"id": "PER-1"})).await;
+        assert_eq!(
+            r["isError"], true,
+            "starting would stop the hidden timer: {r}"
+        );
+        let r = tool_as(&app, "Claude", "get_timer", json!({})).await;
+        assert_eq!(
+            text(&r)["running"]["issue"],
+            "WRK-1",
+            "the Work timer still runs"
+        );
         for (name, args) in [
             ("start_timer", json!({"id": "WRK-1"})),
             ("log_time", json!({"id": "WRK-1", "minutes": 5})),
@@ -513,5 +534,11 @@ mod tests {
         let args = json!({"from": today.yesterday().unwrap().to_string(), "to": today.to_string()});
         let r = tool_as(&app, "n8n", "time_report", args).await;
         assert_eq!(text(&r)["total_minutes"], 5, "{r}");
+
+        // Once nothing hidden runs, it can start one in its own space.
+        tool_as(&app, "Claude", "stop_timer", json!({})).await;
+        let r = tool_as(&app, "n8n", "start_timer", json!({"id": "PER-1"})).await;
+        assert_eq!(r["isError"], false, "{r}");
+        assert_eq!(text(&r)["started"]["issue"], "PER-1");
     }
 }
