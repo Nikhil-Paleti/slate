@@ -64,10 +64,10 @@ describe('projects page', () => {
     const { target, session, comp } = await setup();
     newProject(target).click();
     flushSync();
-    const input = field(target, 'Project name');
+    const input = field(document, 'Project name');
     input.value = 'Hiring';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    target.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
     expect([...target.querySelectorAll('.project .name')].map((n) => n.textContent)).toEqual(['Q1 planning', 'Hiring']);
     const empty = target.querySelectorAll('.project')[1]!;
@@ -86,10 +86,10 @@ describe('projects page', () => {
     flushSync();
     newProject(target).click();
     flushSync();
-    const input = field(target, 'Project name');
+    const input = field(document, 'Project name');
     input.value = 'Garden';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    target.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
     const made = [...session.replica.projects.values()].find((p) => p.name === 'Garden')!;
     expect(made.space_id).toBe('w');
@@ -102,10 +102,10 @@ describe('projects page', () => {
     flushSync();
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes('Edit'))!.click();
     flushSync();
-    const name = target.querySelector<HTMLInputElement>('.edit input')!;
+    const name = document.querySelector<HTMLInputElement>('.edit input')!;
     name.value = 'Q1 goals';
     name.dispatchEvent(new Event('input', { bubbles: true }));
-    target.querySelector('.edit')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    document.querySelector('.edit')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
     expect(session.replica.projects.get('q1')!.name).toBe('Q1 goals');
 
@@ -132,7 +132,7 @@ describe('projects page', () => {
     ui.create('project');
     flushSync();
     expect(ui.creating).toBeNull();
-    expect(target.querySelector('dialog[open]')?.textContent).toContain('New project');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('New project');
 
     session.replica.edit('project', 'q1', { deleted: true });
     flushSync();

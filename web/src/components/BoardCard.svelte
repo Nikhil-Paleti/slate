@@ -12,13 +12,10 @@
   let {
     screen,
     issue,
-    onopen,
     onopenparent,
   }: {
     screen: Screen;
     issue: Issue;
-    /** Opens the issue: a tap on touch screens, where the board doesn't drag. */
-    onopen: () => void;
     /** Opens the parent of a sub-issue that has a card of its own. */
     onopenparent: (parent: Issue) => void;
   } = $props();
@@ -34,33 +31,12 @@
   const kids = $derived(progress ? screen.childrenOf(issue).filter((k) => k.status !== 'canceled') : []);
   let unfolded = $state(false);
 
-  /**
-   * Keys pressed in the card's sub-list stay there: the board would take
-   * Enter, Space and the arrows as opening or moving the whole card.
-   */
-  function keepKeys(e: KeyboardEvent) {
-    if (e.key === 'Enter' || e.key === ' ' || e.key.startsWith('Arrow')) e.stopPropagation();
-  }
-
-  /**
-   * Marks mica's card with data-issue, which the app scrolls into view, and
-   * opens it on a tap: the board leaves touch to scrolling.
-   */
+  /** Marks mica's card with data-issue, which the app scrolls into view. */
   function hook(node: HTMLElement) {
     const card = node.closest<HTMLElement>('[data-card]');
     if (!card) return;
     card.dataset.issue = issue.id;
-    let touch = false;
-    const down = (e: PointerEvent) => (touch = e.pointerType === 'touch');
-    const click = (e: MouseEvent) => {
-      if (touch && !(e.target as Element).closest('button, a, input, label, [data-no-drag]')) onopen();
-      touch = false;
-    };
-    card.addEventListener('pointerdown', down);
-    card.addEventListener('click', click);
     return () => {
-      card.removeEventListener('pointerdown', down);
-      card.removeEventListener('click', click);
       delete card.dataset.issue;
     };
   }
@@ -73,7 +49,7 @@
 </span>
 <span class="title">{issue.title || 'Untitled'}</span>
 {#if parent}
-  <span class="parent" onkeydown={keepKeys} role="presentation">
+  <span class="parent">
     <ParentLine tag={screen.key(parent)} title={parent.title || 'Untitled'} onclick={() => onopenparent(parent)} />
   </span>
 {/if}
@@ -85,7 +61,7 @@
   {#if due}<span class:urgent={due.urgent}>{due.text}</span>{/if}
 </span>
 {#if progress}
-  <div class="kids" onkeydown={keepKeys} role="presentation">
+  <div class="kids">
     <CardDisclosure done={progress.done} total={progress.total} label="Sub-issues of {key}" bind:open={unfolded}>
       {#each kids as kid (kid.id)}
         <ListRow size="sm" muted={kid.status === 'done'}>
@@ -95,7 +71,7 @@
               size="sm"
               checked={kid.status === 'done'}
               aria-label="Done: {kid.title || 'Untitled'}"
-              onchange={(e) => setStatus(screen.session.replica, kid, e.currentTarget.checked ? 'done' : 'todo')}
+              onchange={(on) => setStatus(screen.session.replica, kid, on ? 'done' : 'todo')}
             />
           {/snippet}
           {kid.title || 'Untitled'}
