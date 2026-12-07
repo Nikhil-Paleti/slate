@@ -119,6 +119,7 @@
   bind:open
   label="{key} {issue.title}"
   width="var(--panel-width)"
+  fullscreenBelow={760}
   padded={false}
   class="issue-panel"
   onclose={() => {
