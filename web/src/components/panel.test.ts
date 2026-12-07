@@ -80,6 +80,26 @@ describe('issue panel', () => {
     unmount(comp);
   });
 
+  it('edits the description and title in place', async () => {
+    const { target, session, comp } = await setup();
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit description')!.click();
+    flushSync();
+    const area = target.querySelector<HTMLTextAreaElement>('textarea')!;
+    area.value = 'Done by Friday';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    area.dispatchEvent(new FocusEvent('blur'));
+    flushSync();
+    expect(session.replica.issues.get('i1')!.description).toBe('Done by Friday');
+    expect(target.querySelector('.md')?.textContent).toBe('Done by Friday');
+
+    const title = target.querySelector<HTMLInputElement>('input[type="text"]')!;
+    expect(title.labels?.[0]?.textContent).toBe('Title');
+    title.value = 'Profile the full sweep';
+    title.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(session.replica.issues.get('i1')!.title).toBe('Profile the full sweep');
+    unmount(comp);
+  });
+
   it('adds a label from the picker and removes it from its badge', async () => {
     const { target, session, comp } = await setup();
     const add = target.querySelector<HTMLInputElement>('input[aria-label="Add label"]')!;
@@ -126,7 +146,7 @@ describe('issue panel', () => {
 
   it('deletes with an undo note', async () => {
     const { target, session, screen, comp } = await setup();
-    [...target.querySelectorAll('button')].find((b) => b.textContent === 'Delete issue')!.click();
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Delete issue')!.click();
     expect(session.replica.issues.get('i1')!.deleted).toBe(true);
     expect(screen.ui.toast?.text).toBe('Deleted WRK-41');
     screen.ui.toast!.undo!();
