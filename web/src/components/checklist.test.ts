@@ -39,17 +39,25 @@ async function setup() {
   return { session, screen, target, comp, texts };
 }
 
-const newItem = (target: HTMLElement) => target.querySelector<HTMLInputElement>('input[aria-label="New checklist item"]')!;
+/** The text fields with this label. */
+function fields(target: HTMLElement, name: string): HTMLInputElement[] {
+  return [...target.querySelectorAll('label')]
+    .filter((l) => l.textContent?.trim() === name)
+    .map((l) => target.querySelector<HTMLInputElement>(`#${CSS.escape(l.htmlFor)}`)!);
+}
+
+const newItem = (target: HTMLElement) => fields(target, 'New checklist item')[0]!;
 
 describe('checklist in the issue panel', () => {
   it('shows items and progress', async () => {
     const { target, comp } = await setup();
-    const boxes = [...target.querySelectorAll('[role="checkbox"]')];
-    expect(boxes.map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-checked')])).toEqual([
-      ['Eggs', 'true'],
-      ['Milk', 'false'],
+    const boxes = [...target.querySelectorAll<HTMLInputElement>('.checklist input[type="checkbox"]')];
+    expect(boxes.map((b) => [b.getAttribute('aria-label'), b.checked])).toEqual([
+      ['Eggs', true],
+      ['Milk', false],
     ]);
-    expect(target.textContent).toContain('1 of 2');
+    expect(target.querySelector('[aria-label="Checklist of PER-2"]')).not.toBeNull();
+    expect(target.textContent).toContain('1 of 2 done');
     unmount(comp);
   });
 
@@ -63,7 +71,7 @@ describe('checklist in the issue panel', () => {
     expect(texts()).toEqual(['Eggs', 'Milk', 'Bread']);
     expect(input.value).toBe('');
 
-    target.querySelector<HTMLButtonElement>('[aria-label="Milk"]')!.click();
+    target.querySelector<HTMLInputElement>('input[aria-label="Milk"]')!.click();
     flushSync();
     expect(session.replica.checkitems.get('k2')!.done).toBe(true);
     expect(target.textContent).toContain('2 of 3');
@@ -77,7 +85,7 @@ describe('checklist in the issue panel', () => {
 
   it('renames in place', async () => {
     const { target, session, comp } = await setup();
-    const text = target.querySelectorAll<HTMLInputElement>('input[aria-label="Item text"]')[1]!;
+    const text = fields(target, 'Item text')[1]!;
     text.value = 'Oat milk';
     text.dispatchEvent(new Event('change', { bubbles: true }));
     expect(session.replica.checkitems.get('k2')!.text).toBe('Oat milk');
