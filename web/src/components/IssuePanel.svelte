@@ -167,34 +167,34 @@
 
       <div class="props">
         <label for="p-status">Status</label>
-      <div class="field">
-        <Select
-          id="p-status"
-          size="sm"
-          label="Status"
-          options={statusOptions}
-          value={issue.status}
-          onchange={(v) => act.setStatus(replica, issue, v)}
-        >
-          {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
-        </Select>
-      </div>
+        <div class="field">
+          <Select
+            id="p-status"
+            size="sm"
+            label="Status"
+            options={statusOptions}
+            value={issue.status}
+            onchange={(v) => act.setStatus(replica, issue, v)}
+          >
+            {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
+          </Select>
+        </div>
 
-      <label for="p-priority">Priority</label>
-      <div class="field">
-        <Select
-          id="p-priority"
-          size="sm"
-          label="Priority"
-          options={priorityOptions}
-          value={issue.priority}
-          onchange={(v) => act.setPriority(replica, issue, v)}
-        >
-          {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
-        </Select>
-      </div>
+        <label for="p-priority">Priority</label>
+        <div class="field">
+          <Select
+            id="p-priority"
+            size="sm"
+            label="Priority"
+            options={priorityOptions}
+            value={issue.priority}
+            onchange={(v) => act.setPriority(replica, issue, v)}
+          >
+            {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
+          </Select>
+        </div>
 
-      <span class="label">Labels</span>
+        <span class="label">Labels</span>
         <div class="field wrap">
           {#each screen.labelsOf(issue) as label (label.id)}
             <Badge
@@ -232,32 +232,32 @@
         </div>
 
         <label for="p-space">Space</label>
-      <div class="field">
-        <Select
-          id="p-space"
-          size="sm"
-          label="Space"
-          options={spaceOptions}
-          value={issue.space_id ?? undefined}
-          onchange={(v) => act.moveToSpace(replica, issue, v)}
-        />
+        <div class="field">
+          <Select
+            id="p-space"
+            size="sm"
+            label="Space"
+            options={spaceOptions}
+            value={issue.space_id ?? undefined}
+            onchange={(v) => act.moveToSpace(replica, issue, v)}
+          />
+        </div>
+
+        <label for="p-project">Project</label>
+        <div class="field">
+          <Select
+            id="p-project"
+            size="sm"
+            label="Project"
+            searchable={projectOptions.length > 8}
+            options={projectOptions}
+            value={project?.id ?? null}
+            onchange={(v) => act.setProject(replica, issue, v)}
+          />
+        </div>
       </div>
 
-      <label for="p-project">Project</label>
-      <div class="field">
-        <Select
-          id="p-project"
-          size="sm"
-          label="Project"
-          searchable={projectOptions.length > 8}
-          options={projectOptions}
-          value={project?.id ?? null}
-          onchange={(v) => act.setProject(replica, issue, v)}
-        />
-      </div>
-    </div>
-
-    <div class="description">
+      <div class="description">
         {#if editingDescription}
           <TextField
             multiline
@@ -427,6 +427,7 @@
   }
 
   .field.wrap {
+    grid-column: 2 / -1;
     flex-wrap: wrap;
   }
 
@@ -441,10 +442,6 @@
 
   .none {
     color: var(--mica-text-2);
-  }
-
-  .field.wrap {
-    grid-column: 2 / -1;
   }
 
   .field > :global(.add-label) {
