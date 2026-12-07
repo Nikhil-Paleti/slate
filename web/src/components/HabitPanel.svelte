@@ -8,6 +8,7 @@
     Panel,
     ProgressRing,
     Select,
+    Subhead,
     TextField,
     ToggleButton,
     YearGrid,
@@ -141,13 +142,12 @@
       />
 
       <section class="group">
-        <div class="stats">
-          <div><strong>{count(st.current, st.unit)}</strong><span>Streak</span></div>
-          <div><strong>{count(st.best, st.unit)}</strong><span>Best</span></div>
-          <div>
-            <strong>{st.rate === null ? '–' : `${Math.round(st.rate * 100)}%`}</strong><span>Last 30 days</span>
-          </div>
-        </div>
+        <Subhead title="History" level={3} />
+        <dl class="stats">
+          <div><dt>Streak</dt><dd>{count(st.current, st.unit)}</dd></div>
+          <div><dt>Best</dt><dd>{count(st.best, st.unit)}</dd></div>
+          <div><dt>Last 30 days</dt><dd>{st.rate === null ? '–' : `${Math.round(st.rate * 100)}%`}</dd></div>
+        </dl>
         <div class="map">
           <YearGrid
             label="{habit.name}, the last year"
@@ -162,6 +162,7 @@
       </section>
 
       <section class="group">
+        <Subhead title="Schedule" level={3} />
         <div class="row">
           <div class="field">
             <label class="label" for="h-often">How often</label>
@@ -305,25 +306,19 @@
   .stats {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
+    gap: var(--mica-space-2);
+    margin: 0;
   }
 
-  .stats div {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 10px 12px;
-    border-radius: var(--mica-radius-md);
-    background: var(--mica-gray-3);
-  }
-
-  .stats strong {
-    font-size: var(--mica-font-size-lg);
-  }
-
-  .stats span {
-    font-size: var(--mica-font-size-xs);
+  .stats dt {
+    font: var(--mica-type-small);
     color: var(--mica-text-2);
+  }
+
+  .stats dd {
+    margin: 0;
+    font: var(--mica-type-h4);
+    font-variant-numeric: tabular-nums;
   }
 
   .hint {
