@@ -55,9 +55,9 @@ export const CREATE_KEYS = { issue: ['C'], project: ['N', 'P'], habit: ['N', 'H'
 /** The global New menu: what slate creates, most common first, with its shortcut. */
 export function newMenu(ui: Screen['ui']): MenuItem[] {
   return [
-    { label: 'Issue', shortcut: CREATE_KEYS.issue.join(' '), onselect: () => (ui.adding = '') },
-    { label: 'Project', shortcut: CREATE_KEYS.project.join(' '), onselect: () => ui.create('project') },
-    { label: 'Habit', shortcut: CREATE_KEYS.habit.join(' '), onselect: () => ui.create('habit') },
+    { label: 'Issue', keys: [...CREATE_KEYS.issue], onselect: () => (ui.adding = '') },
+    { label: 'Project', keys: [...CREATE_KEYS.project], onselect: () => ui.create('project') },
+    { label: 'Habit', keys: [...CREATE_KEYS.habit], onselect: () => ui.create('habit') },
   ];
 }
 
