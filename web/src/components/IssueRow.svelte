@@ -68,25 +68,12 @@
     onselect();
     onopen();
   }
-
-  /** ListRow takes no data attributes, so the row is marked from inside: the app finds rows by data-issue. */
-  function markRow(id: string) {
-    return (node: HTMLElement) => {
-      const row = node.closest('li');
-      row?.setAttribute('data-issue', id);
-      return () => row?.removeAttribute('data-issue');
-    };
-  }
 </script>
 
 {#snippet lead()}
   <PriorityIcon priority={issue.priority} />
   <span class="key" class:spaced={showSpace}>{key}</span>
   <StatusIcon status={issue.status} />
-{/snippet}
-
-{#snippet text()}
-  <span {@attach markRow(issue.id)}>{issue.title || 'Untitled'}</span>
 {/snippet}
 
 {#snippet under()}
@@ -117,6 +104,7 @@
     {ontoggle}
     {onparent}
     size={child ? 'sm' : 'md'}
+    data-issue={issue.id}
     {selected}
     muted={isClosed(issue)}
     onclick={open}
@@ -124,10 +112,11 @@
     end={tail}
     description={parent ? under : undefined}
   >
-    {@render text()}
+    {issue.title || 'Untitled'}
   </TreeRow>
 {:else}
   <ListRow
+    data-issue={issue.id}
     {selected}
     muted={isClosed(issue)}
     onclick={open}
@@ -135,7 +124,7 @@
     end={tail}
     description={parent ? under : undefined}
   >
-    {@render text()}
+    {issue.title || 'Untitled'}
   </ListRow>
 {/if}
 

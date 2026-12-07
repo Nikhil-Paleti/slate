@@ -56,13 +56,17 @@
 <Dialog bind:open {title} headerless glass size="sm" {onclose}>
   <ListGroup {title} collapsible={false}>
     {#each options as o, i (i)}
-      <ListRow size="sm" id={rowId(i)} selected={i === at} onclick={() => pick(i)} {onkeydown}>
+      <ListRow
+        size="sm"
+        id={rowId(i)}
+        selected={i === at}
+        current={o.value === current}
+        onclick={() => pick(i)}
+        {onkeydown}
+      >
         {#snippet leading()}{@render icon(o.value)}{/snippet}
         {o.label}
-        {#snippet end()}
-          {#if o.value === current}<span role="img" aria-label="Current">✓</span>{/if}
-          <span aria-hidden="true"><Kbd keys={String(i + 1)} /></span>
-        {/snippet}
+        {#snippet end()}<span aria-hidden="true"><Kbd keys={String(i + 1)} /></span>{/snippet}
       </ListRow>
     {/each}
   </ListGroup>

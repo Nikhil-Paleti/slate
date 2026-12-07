@@ -46,14 +46,33 @@
   /** The project's space as a crumb; a view stands on its own. */
   const breadcrumb = $derived(screen.project ? [{ label: screen.spaceName }] : []);
 
+  /** View options: how rows group and where sub-issues sit, each choice ticked. */
   const more = $derived<MenuItem[]>([
-    ui.groupBy === 'status'
-      ? { label: 'Group by priority', onselect: () => ((ui.groupBy = 'priority'), ui.save()) }
-      : { label: 'Group by status', onselect: () => ((ui.groupBy = 'status'), ui.save()) },
+    {
+      label: 'Group by status',
+      radio: true,
+      checked: ui.groupBy === 'status',
+      onselect: () => ((ui.groupBy = 'status'), ui.save()),
+    },
+    {
+      label: 'Group by priority',
+      radio: true,
+      checked: ui.groupBy === 'priority',
+      onselect: () => ((ui.groupBy = 'priority'), ui.save()),
+    },
     { separator: true },
-    ui.subtasks === 'nested'
-      ? { label: 'Show sub-issues separately', onselect: () => ((ui.subtasks = 'separate'), ui.save()) }
-      : { label: 'Nest sub-issues under parents', onselect: () => ((ui.subtasks = 'nested'), ui.save()) },
+    {
+      label: 'Nest sub-issues under parents',
+      radio: true,
+      checked: ui.subtasks === 'nested',
+      onselect: () => ((ui.subtasks = 'nested'), ui.save()),
+    },
+    {
+      label: 'Show sub-issues separately',
+      radio: true,
+      checked: ui.subtasks === 'separate',
+      onselect: () => ((ui.subtasks = 'separate'), ui.save()),
+    },
   ]);
 
   function openIssue(id: string) {
