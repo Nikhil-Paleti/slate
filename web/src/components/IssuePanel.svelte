@@ -8,6 +8,8 @@
     Combobox,
     DateField,
     Kbd,
+    ListGroup,
+    ListRow,
     Panel,
     PriorityIcon,
     Select,
@@ -319,24 +321,28 @@
         </div>
       {/if}
 
-      <div class="history">
-        <div class="subhead">History</div>
+      <ListGroup title="History" collapsible={false}>
         {#each marks as m (m.key)}
-          <div class="event agent">
-            <span class="avatar"><Sparkle size={11} /></span>
-            <div class="what">
-              <b>{m.agent}</b> <span class="sub">agent · {ago(m.at, screen.now.getTime())} ago</span>
-              <div>{describeAgentEdit(m)}</div>
-            </div>
-            <button type="button" class="pill" onclick={() => replica.dismissAgentEdit(m.key)}>Keep</button>
-            <button type="button" class="pill undo" onclick={() => replica.undoAgentEdit(m.key)}>Undo</button>
-          </div>
+          <ListRow size="sm">
+            {#snippet leading()}
+              <Badge size="sm" variant="soft" color="var(--agent)">
+                {#snippet icon()}<Sparkle size={11} />{/snippet}
+                {m.agent}
+              </Badge>
+            {/snippet}
+            {describeAgentEdit(m)}
+            {#snippet description()}agent · {ago(m.at, screen.now.getTime())} ago{/snippet}
+            {#snippet end()}
+              <Button variant="ghost" size="sm" onclick={() => replica.dismissAgentEdit(m.key)}>Keep</Button>
+              <Button variant="ghost" size="sm" onclick={() => replica.undoAgentEdit(m.key)}>Undo</Button>
+            {/snippet}
+          </ListRow>
         {/each}
         {#if issue.updated > issue.created}
-          <div class="event"><span class="dot"></span>Last changed {ago(issue.updated, screen.now.getTime())} ago</div>
+          <ListRow size="sm">Last changed {ago(issue.updated, screen.now.getTime())} ago</ListRow>
         {/if}
-        <div class="event"><span class="dot"></span>Created {new Date(issue.created).toLocaleDateString()}</div>
-      </div>
+        <ListRow size="sm">Created {new Date(issue.created).toLocaleDateString()}</ListRow>
+      </ListGroup>
 
       <div class="delete"><Button variant="ghost" size="sm" onclick={remove}>Delete issue</Button></div>
     </div>
@@ -392,15 +398,6 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .pill {
-    font-size: 12px;
-    color: var(--mica-text-2);
-    padding: 5px 9px;
-    border-radius: 7px;
-    background: var(--mica-gray-3);
-    white-space: nowrap;
   }
 
   .body {
@@ -579,63 +576,6 @@
     background: none;
     font-size: 13px;
     outline: none;
-  }
-
-  .history {
-    border-top: 1px solid var(--mica-line);
-    padding-top: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-    font-size: var(--mica-font-size-sm);
-  }
-
-  .event {
-    display: flex;
-    gap: 9px;
-    align-items: center;
-    padding: 0 10px;
-    color: var(--mica-text-2);
-  }
-
-  .event.agent {
-    align-items: flex-start;
-    padding: 8px 10px;
-    border-radius: 10px;
-    color: var(--mica-text);
-    background: color-mix(in srgb, var(--agent) 9%, transparent);
-  }
-
-  .avatar {
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    background: var(--agent);
-    color: var(--mica-on-accent);
-    display: grid;
-    place-items: center;
-    flex: none;
-  }
-
-  .what {
-    flex: 1;
-  }
-
-  .sub {
-    color: var(--mica-text-2);
-  }
-
-  .undo {
-    color: var(--mica-accent);
-  }
-
-  .dot {
-    width: 6px;
-    height: 6px;
-    margin: 0 7px;
-    border-radius: 50%;
-    background: var(--mica-gray-5);
-    flex: none;
   }
 
   .delete {
