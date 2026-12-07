@@ -6,7 +6,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
-import { entriesOf, runningEntry } from '../lib/time';
+import { entriesOf, localParts, runningEntry } from '../lib/time';
 import { Ui } from '../lib/ui.svelte';
 import IssuePanel from './IssuePanel.svelte';
 
@@ -47,10 +47,28 @@ async function setup() {
 const button = (target: HTMLElement, text: string) =>
   [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim().startsWith(text))!;
 
+/** Types into a field found by its name, then leaves it, as a person would. */
 function fill(target: HTMLElement, label: string, value: string) {
-  const input = target.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const named = target.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+  const labelled = [...target.querySelectorAll('label')].find((l) => l.textContent?.trim() === label);
+  const input = named ?? (document.getElementById(labelled!.htmlFor) as HTMLInputElement);
   input.value = value;
   input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('blur'));
+  flushSync();
+}
+
+/** Picks a day in a mica DateField, moving month by month to it. */
+function pickDay(target: HTMLElement, label: string, iso: string) {
+  target.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!.click();
+  flushSync();
+  for (let i = 0; i < 24 && !document.querySelector(`[data-date="${iso}"]`); i++) {
+    const shown = document.querySelector<HTMLElement>('[role="grid"] [data-date]')!.dataset.date!;
+    document.querySelector<HTMLButtonElement>(`[aria-label="${shown < iso ? 'Next' : 'Previous'} month"]`)!.click();
+    flushSync();
+  }
+  document.querySelector<HTMLButtonElement>(`[data-date="${iso}"]`)!.click();
+  flushSync();
 }
 
 function submit(target: HTMLElement) {
@@ -87,18 +105,21 @@ describe('time in the issue panel', () => {
     const { target, comp, entries } = await setup();
     button(target, 'Add time').click();
     flushSync();
-    fill(target, 'Day', '2026-12-01');
-    fill(target, 'Start', '09:00');
+    const day = localParts(Date.now() - 40 * 86_400_000)[0];
+    pickDay(target, 'Day', day);
+    fill(target, 'Start', '9:00 AM');
     fill(target, 'End', '10:30');
     fill(target, 'Note', 'call');
     submit(target);
     const added = entries().find((e) => e.note === 'call')!;
-    expect([added.started_at, added.ended_at]).toEqual([at('2026-12-01', '09:00'), at('2026-12-01', '10:30')]);
+    expect([added.started_at, added.ended_at]).toEqual([at(day, '09:00'), at(day, '10:30')]);
     expect(target.querySelector('form.form')).toBeNull();
 
+    // An end before the start runs into the next day: from today, that's tomorrow.
     button(target, 'Add time').click();
     flushSync();
-    fill(target, 'Day', '2099-01-01');
+    fill(target, 'Start', '23:00');
+    fill(target, 'End', '1:00');
     submit(target);
     expect(target.querySelector('[role="alert"]')!.textContent).toBe("It can't end in the future.");
     unmount(comp);

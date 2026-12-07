@@ -2,6 +2,7 @@
   // An issue's time, in its panel: start or stop the timer (starting it
   // stops whatever ran), the entries newest first, time added after the
   // fact, and an entry fixed or removed in place.
+  import { Button, DateField, TextField, TimeField } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
   import {
     addEntry,
@@ -144,21 +145,21 @@
     {#if form}
       <form class="form" onsubmit={save} aria-label={form.id ? 'Fix time' : 'Add time'}>
         <div class="fields">
-          <input type="date" aria-label="Day" bind:value={f.day} required />
-          <input type="time" aria-label="Start" bind:value={f.start} required />
-          <span class="to">–</span>
-          <input type="time" aria-label="End" bind:value={f.end} required={!form.id || !!replica.timeentries.get(form.id)?.ended_at} />
+          <DateField size="sm" label="Day" value={f.day || undefined} max={localParts(now)[0]} onchange={(v) => (f.day = v ?? '')} />
+          <TimeField size="sm" label="Start" bind:value={() => f.start || undefined, (v) => (f.start = v ?? '')} />
+          <span class="to" aria-hidden="true">–</span>
+          <TimeField size="sm" label="End" bind:value={() => f.end || undefined, (v) => (f.end = v ?? '')} />
         </div>
-        <input class="note" aria-label="Note" placeholder="What was it for? (optional)" bind:value={f.note} />
+        <TextField size="sm" label="Note" hideLabel placeholder="What was it for? (optional)" bind:value={f.note} />
         {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
         <div class="actions">
           {#if form.id}
             {@const e = replica.timeentries.get(form.id)}
-            {#if e}<button type="button" class="pill danger" onclick={() => remove(e)}>Remove</button>{/if}
+            {#if e}<Button size="sm" variant="danger" onclick={() => remove(e)}>Remove</Button>{/if}
           {/if}
           <span class="grow"></span>
-          <button type="button" class="pill" onclick={() => (form = null)}>Cancel</button>
-          <button type="submit" class="pill save">{form.id ? 'Save' : 'Add'}</button>
+          <Button size="sm" onclick={() => (form = null)}>Cancel</Button>
+          <Button size="sm" variant="primary" type="submit">{form.id ? 'Save' : 'Add'}</Button>
         </div>
       </form>
     {/if}
@@ -314,30 +315,19 @@
   }
 
   .form {
-    display: grid;
-    gap: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--mica-space-2);
     padding: 10px 12px;
     border-bottom: 1px solid var(--mica-line);
   }
 
-  .fields {
+  .fields,
+  .actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--mica-space-2);
     flex-wrap: wrap;
-  }
-
-  .form input {
-    font-size: 13px;
-    color: var(--mica-text);
-    background: var(--mica-raised);
-    border: 1px solid var(--mica-line);
-    border-radius: var(--mica-radius-sm);
-    padding: 4px 6px;
-  }
-
-  .note {
-    width: 100%;
   }
 
   .to {
@@ -345,35 +335,12 @@
   }
 
   .problem {
-    margin: 0;
-    font-size: 12px;
-    color: var(--urgent);
-  }
-
-  .actions {
-    display: flex;
-    gap: 6px;
+    font: var(--mica-type-small);
+    color: var(--mica-danger-text);
   }
 
   .grow {
     flex: 1;
-  }
-
-  .pill {
-    font-size: 12px;
-    color: var(--mica-text-2);
-    padding: 5px 9px;
-    border-radius: 7px;
-    background: var(--mica-gray-5);
-  }
-
-  .pill.save {
-    background: var(--mica-accent);
-    color: var(--mica-on-accent);
-  }
-
-  .pill.danger:hover {
-    color: var(--urgent);
   }
 
   @media (max-width: 760px) {
@@ -386,16 +353,9 @@
       font-size: 15px;
     }
 
-    .link,
-    .pill {
+    .link {
       font-size: 15px;
       padding: 8px 12px;
-    }
-
-    /* 16px keeps iOS from zooming in when a field gets focus. */
-    .form input {
-      font-size: 16px;
-      padding: 7px 8px;
     }
   }
 </style>
