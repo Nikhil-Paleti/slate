@@ -5,7 +5,7 @@
   // ⌘↵ creates it and keeps the box open for the next one.
   import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, StatusIcon, TextField } from 'mica';
   import { untrack } from 'svelte';
-  import { createIssue, labelColor, parseQuickAdd, segments } from '../lib/quickadd';
+  import { createIssue, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
   import type { Screen } from '../lib/screen.svelte';
   import type { IssueStatus, Priority } from '../lib/types';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, visible } from '../lib/view';
@@ -54,8 +54,9 @@
     return n + 1;
   });
 
-  let input: HTMLInputElement | undefined = $state();
-  let mirror: HTMLElement | undefined = $state();
+  const uid = $props.id();
+  const titleId = `${uid}-title`;
+  const focusTitle = () => document.getElementById(titleId)?.focus();
 
   const STATUSES: IssueStatus[] = ['todo', 'in_progress', 'backlog'];
   const nextOf = <T,>(list: readonly T[], v: T) => list[(list.indexOf(v) + 1) % list.length]!;
@@ -80,7 +81,7 @@
       { spaceId, status, priority, notes, projectId: project?.id ?? null },
     );
     if (!id) {
-      input?.focus();
+      focusTitle();
       return;
     }
     const title = parsed.title;
@@ -90,20 +91,17 @@
     text = '';
     notes = '';
     chosenDue = null;
-    input?.focus();
+    focusTitle();
   }
 
-  function onkeydown(e: KeyboardEvent) {
+  /** ⌘↵ creates and keeps the box open from either field; a plain ↵ creates from the title. */
+  function keys(e: KeyboardEvent, title: boolean) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) create(true);
-    else if (e.key === 'Enter' && e.target === input && !e.shiftKey && !e.altKey) create();
+    else if (e.key === 'Enter' && title && !e.shiftKey && !e.altKey) create();
     else return;
     e.preventDefault();
     e.stopPropagation();
   }
-
-  const follow = () => {
-    if (mirror && input) mirror.scrollLeft = input.scrollLeft;
-  };
 </script>
 
 <Dialog
@@ -124,27 +122,29 @@
       {#if space}<span class="num">{space.key}-{nextNumber}</span>{/if}
     </div>
 
-    <div class="field">
-      <div class="mirror" aria-hidden="true" bind:this={mirror}>
-        {#each segments(text, parsed.tokens) as seg, k (k)}<span class={seg.kind}>{seg.text}</span>{/each}
-      </div>
-      <!-- svelte-ignore a11y_autofocus -->
-      <input
-        bind:this={input}
-        bind:value={text}
-        oninput={follow}
-        onscroll={follow}
-        onkeyup={follow}
-        aria-label="Title"
-        placeholder="Issue title"
-        autocomplete="off"
-        spellcheck="false"
-        autofocus
-        {onkeydown}
-      />
-    </div>
+    <TextField
+      id={titleId}
+      label="Title"
+      hideLabel
+      size="lg"
+      placeholder="Issue title"
+      autocomplete="off"
+      spellcheck="false"
+      autofocus
+      bind:value={text}
+      highlight={tokenMarks(text, parsed.tokens)}
+      onkeydown={(e: KeyboardEvent) => keys(e, true)}
+    />
 
-    <TextField label="Notes" hideLabel multiline rows={2} placeholder="Notes (markdown)" bind:value={notes} {onkeydown} />
+    <TextField
+      label="Notes"
+      hideLabel
+      multiline
+      rows={2}
+      placeholder="Notes (markdown)"
+      bind:value={notes}
+      onkeydown={(e: KeyboardEvent) => keys(e, false)}
+    />
 
     <div class="chips">
       <Button size="sm" title="Status" onclick={() => (status = nextOf(STATUSES, status))}>
@@ -193,56 +193,6 @@
 
   .num {
     margin-left: auto;
-  }
-
-  /* The title is typed into a clear input over a mirror that colours each word quick-add understood. */
-  .field {
-    position: relative;
-  }
-
-  .field input,
-  .mirror {
-    font: var(--mica-type-h3);
-    padding: var(--mica-space-1) 0;
-    white-space: pre;
-  }
-
-  .field input {
-    width: 100%;
-    border: 0;
-    background: transparent;
-    color: transparent;
-    caret-color: var(--mica-text);
-    outline: none;
-    position: relative;
-  }
-
-  .field input::placeholder {
-    color: var(--mica-text-3);
-  }
-
-  .mirror {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    pointer-events: none;
-    color: var(--mica-text);
-  }
-
-  .mirror .priority {
-    color: var(--mica-warn-text);
-  }
-
-  .mirror .label {
-    color: var(--mica-ok-text);
-  }
-
-  .mirror .due {
-    color: var(--mica-accent-text);
-  }
-
-  .mirror .project {
-    color: var(--mica-label-pink);
   }
 
   .chips {
