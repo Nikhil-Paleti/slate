@@ -1,15 +1,14 @@
 <script lang="ts">
   // The quick-add box (C): one line that reads "!high #errand fri @home" as
-  // it's typed, colouring each word it understood, with chips that show
-  // what the issue will get. Enter or ⌘↵ creates it.
+  // it's typed, colouring each word it understood, with the issue's status,
+  // priority, labels, due date and project under it. Enter creates it;
+  // ⌘↵ creates it and keeps the box open for the next one.
+  import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, StatusIcon, TextField } from 'mica';
   import { untrack } from 'svelte';
-  import { createIssue, dayName, labelColor, parseQuickAdd, segments } from '../lib/quickadd';
+  import { createIssue, labelColor, parseQuickAdd, segments } from '../lib/quickadd';
   import type { Screen } from '../lib/screen.svelte';
   import type { IssueStatus, Priority } from '../lib/types';
-  import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, projectColor, visible } from '../lib/view';
-  import LabelChip from './LabelChip.svelte';
-  import PriorityIcon from './icons/PriorityIcon.svelte';
-  import StatusIcon from './icons/StatusIcon.svelte';
+  import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, visible } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -23,6 +22,9 @@
   let status = $state<IssueStatus>(preset?.status ?? 'todo');
   let priority = $state<Priority | null>(preset?.priority ?? null);
   let chosenSpace = $state<string | null>(null);
+  /** A due date or project picked below the title; '' picks none. Each wins over the text. */
+  let chosenDue = $state<string | null>(null);
+  let chosenProject = $state<string | null>(null);
 
   // Adding while looking at a project puts the issue in it, in its space.
   const viewProject = $derived.by(() => {
@@ -39,7 +41,13 @@
   const projects = $derived(spaceId ? visible(replica.projects.values(), spaceId) : []);
   const parsed = $derived(parseQuickAdd(text, { labels, projects, today: screen.now }));
   const shownPriority = $derived<Priority>(priority ?? parsed.priority ?? 0);
-  const project = $derived(parsed.project ?? (viewProject?.space_id === spaceId ? viewProject : null));
+  const project = $derived(
+    chosenProject !== null
+      ? (projects.find((p) => p.id === chosenProject) ?? null)
+      : (parsed.project ?? (viewProject?.space_id === spaceId ? viewProject : null)),
+  );
+  const due = $derived(chosenDue !== null ? chosenDue || null : parsed.due);
+  const projectOptions = $derived([{ value: '', label: 'No project' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]);
   const nextNumber = $derived.by(() => {
     let n = 0;
     for (const i of replica.issues.values()) if (i.space_id === spaceId && i.number !== null) n = Math.max(n, i.number);
@@ -48,7 +56,6 @@
 
   let input: HTMLInputElement | undefined = $state();
   let mirror: HTMLElement | undefined = $state();
-  $effect(() => input?.focus());
 
   const STATUSES: IssueStatus[] = ['todo', 'in_progress', 'backlog'];
   const nextOf = <T,>(list: readonly T[], v: T) => list[(list.indexOf(v) + 1) % list.length]!;
@@ -57,28 +64,37 @@
     const list = screen.spaces;
     if (list.length < 2) return;
     chosenSpace = list[(list.findIndex((s) => s.id === spaceId) + 1) % list.length]!.id;
+    chosenProject = null;
   }
 
   function close() {
     ui.adding = null;
   }
 
-  function create() {
+  /** Creates the issue; `again` keeps the box open, empty, for the next one. */
+  function create(again = false) {
     if (!spaceId) return;
-    const id = createIssue(replica, parsed, { spaceId, status, priority, notes, projectId: project?.id ?? null });
+    const id = createIssue(
+      replica,
+      { ...parsed, project, due },
+      { spaceId, status, priority, notes, projectId: project?.id ?? null },
+    );
     if (!id) {
       input?.focus();
       return;
     }
     const title = parsed.title;
-    close();
     ui.selected = id;
     ui.say(`Created “${title}”`, () => replica.edit('issue', id, { deleted: true }));
+    if (!again) return close();
+    text = '';
+    notes = '';
+    chosenDue = null;
+    input?.focus();
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') close();
-    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) create();
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) create(true);
     else if (e.key === 'Enter' && e.target === input && !e.shiftKey && !e.altKey) create();
     else return;
     e.preventDefault();
@@ -90,8 +106,12 @@
   };
 </script>
 
-<div class="back" role="presentation" onclick={close}></div>
-<div class="add glass" role="dialog" aria-label="New issue" tabindex="-1" {onkeydown}>
+<Dialog
+  bind:open={() => ui.adding !== null, (v) => !v && close()}
+  title="New issue"
+  headerless
+  placement="top"
+>
   <form
     onsubmit={(e) => {
       e.preventDefault();
@@ -99,7 +119,7 @@
     }}
   >
     <div class="crumb">
-      <button type="button" class="space" onclick={nextSpace} title="Change space">{space?.name ?? 'No space yet'}</button>
+      <Button variant="ghost" size="sm" class="space" title="Change space" onclick={nextSpace}>{space?.name ?? 'No space yet'}</Button>
       <span aria-hidden="true">›</span> New issue
       {#if space}<span class="num">{space.key}-{nextNumber}</span>{/if}
     </div>
@@ -108,6 +128,7 @@
       <div class="mirror" aria-hidden="true" bind:this={mirror}>
         {#each segments(text, parsed.tokens) as seg, k (k)}<span class={seg.kind}>{seg.text}</span>{/each}
       </div>
+      <!-- svelte-ignore a11y_autofocus -->
       <input
         bind:this={input}
         bind:value={text}
@@ -118,92 +139,72 @@
         placeholder="Issue title"
         autocomplete="off"
         spellcheck="false"
+        autofocus
+        {onkeydown}
       />
     </div>
 
-    <textarea bind:value={notes} aria-label="Notes" placeholder="Notes (markdown)" rows="2"></textarea>
+    <TextField label="Notes" hideLabel multiline rows={2} placeholder="Notes (markdown)" bind:value={notes} {onkeydown} />
 
     <div class="chips">
-      <button type="button" class="chip" onclick={() => (status = nextOf(STATUSES, status))} title="Status">
-        <StatusIcon {status} />{STATUS_NAMES[status]}
-      </button>
-      <button type="button" class="chip" onclick={() => (priority = nextOf(PRIORITY_ORDER, shownPriority))} title="Priority">
-        <PriorityIcon priority={shownPriority} />{PRIORITY_NAMES[shownPriority]}
-      </button>
-      {#each parsed.labels as label (label.id)}<LabelChip {label} />{/each}
-      {#each parsed.newLabels as name (name)}
-        <span class="new" style:--c={labelColor(name)} title="New label">+ {name}</span>
-      {/each}
-      {#if parsed.due}<span class="chip due">{dayName(parsed.due)}</span>{/if}
-      {#if project}
-        <span class="chip project" style:--c={projectColor(project.id)}>{project.name}</span>
-      {/if}
+      <Button size="sm" title="Status" onclick={() => (status = nextOf(STATUSES, status))}>
+        {#snippet icon()}<StatusIcon {status} label="" />{/snippet}
+        {STATUS_NAMES[status]}
+      </Button>
+      <Button size="sm" title="Priority" onclick={() => (priority = nextOf(PRIORITY_ORDER, shownPriority))}>
+        {#snippet icon()}<PriorityIcon priority={shownPriority} label="" />{/snippet}
+        {PRIORITY_NAMES[shownPriority]}
+      </Button>
+      {#each parsed.labels as label (label.id)}<Badge color={label.color || 'gray'}>{label.name}</Badge>{/each}
+      {#each parsed.newLabels as name (name)}<Badge variant="outline" color={labelColor(name)}>+ {name}</Badge>{/each}
+      <DateField label="Due date" size="sm" value={due ?? undefined} onchange={(v) => (chosenDue = v ?? '')} />
+      <Combobox
+        label="Project"
+        size="sm"
+        placeholder="No project"
+        options={projectOptions}
+        value={project?.id ?? ''}
+        onchange={(v) => (chosenProject = v)}
+      />
     </div>
 
     <div class="foot">
-      <span class="hint">! priority · # label · @ project · a day or date for due</span>
-      <button type="button" class="cancel" onclick={close}>Cancel</button>
-      <button type="submit" class="go" disabled={!parsed.title.trim() || !spaceId}>Create <span class="kbd">⌘↵</span></button>
+      <small class="hint">! priority · # label · @ project · a day or date for due</small>
+      <Button onclick={close}>Cancel</Button>
+      <Button type="submit" variant="primary" shortcut="↵" disabled={!parsed.title.trim() || !spaceId}>Create</Button>
     </div>
   </form>
-</div>
+</Dialog>
 
 <style>
-  .back {
-    position: fixed;
-    inset: 0;
-    background: var(--mica-scrim);
-    z-index: 20;
-  }
-
-  .add {
-    position: fixed;
-    top: 16%;
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(620px, calc(100vw - 24px));
-    padding: 14px 16px 12px;
-    border-radius: var(--mica-radius-2xl);
-    z-index: 21;
-  }
-
   form {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--mica-space-2);
   }
 
   .crumb {
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: var(--mica-font-size-sm);
+    gap: var(--mica-space-1);
+    font: var(--mica-type-small);
     color: var(--mica-text-2);
-  }
-
-  .space {
-    padding: 2px 8px;
-    border-radius: var(--mica-radius-sm);
-    background: var(--mica-gray-3);
-    font-weight: 500;
-    color: var(--mica-text);
   }
 
   .num {
     margin-left: auto;
-    opacity: 0.6;
   }
 
+  /* The title is typed into a clear input over a mirror that colours each word quick-add understood. */
   .field {
     position: relative;
   }
 
   .field input,
   .mirror {
-    font: 500 var(--mica-font-size-2xl) / 1.3 var(--mica-font-sans);
-    padding: 4px 0;
+    font: var(--mica-type-h3);
+    padding: var(--mica-space-1) 0;
     white-space: pre;
-    letter-spacing: normal;
   }
 
   .field input {
@@ -217,8 +218,7 @@
   }
 
   .field input::placeholder {
-    color: var(--mica-text-2);
-    opacity: 0.6;
+    color: var(--mica-text-3);
   }
 
   .mirror {
@@ -230,101 +230,36 @@
   }
 
   .mirror .priority {
-    color: var(--mica-warn);
+    color: var(--mica-warn-text);
   }
 
   .mirror .label {
-    color: var(--mica-ok);
+    color: var(--mica-ok-text);
   }
 
   .mirror .due {
-    color: var(--mica-accent);
+    color: var(--mica-accent-text);
   }
 
   .mirror .project {
     color: var(--mica-label-pink);
   }
 
-  textarea {
-    border: 0;
-    background: transparent;
-    resize: none;
-    font: var(--mica-font-size-md) / 1.45 var(--mica-font-sans);
-    color: var(--mica-text);
-    outline: none;
-  }
-
   .chips {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-  }
-
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 9px;
-    border-radius: 999px;
-    font-size: var(--mica-font-size-sm);
-    background: var(--mica-gray-3);
-    color: var(--mica-text);
-  }
-
-  .chip.due {
-    color: var(--mica-accent);
-  }
-
-  .chip.project {
-    color: var(--c);
-  }
-
-  .new {
-    padding: 1px 8px;
-    border-radius: 999px;
-    font-size: 11.5px;
-    font-weight: 500;
-    color: var(--c);
-    border: 1px dashed currentColor;
+    gap: var(--mica-space-2);
   }
 
   .foot {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding-top: 8px;
-    border-top: 1px solid var(--mica-line);
+    gap: var(--mica-space-2);
   }
 
   .hint {
     flex: 1;
-    font-size: var(--mica-font-size-xs);
     color: var(--mica-text-2);
-  }
-
-  .cancel,
-  .go {
-    padding: 6px 12px;
-    border-radius: var(--mica-radius-md);
-    font-size: var(--mica-font-size-sm);
-    font-weight: 500;
-  }
-
-  .go {
-    display: inline-flex;
-    gap: 8px;
-    align-items: center;
-    background: var(--mica-accent);
-    color: var(--mica-on-accent);
-  }
-
-  .go .kbd {
-    background: color-mix(in srgb, var(--mica-on-accent) 20%, transparent);
-    color: inherit;
-  }
-
-  .go:disabled {
-    opacity: 0.45;
   }
 </style>
