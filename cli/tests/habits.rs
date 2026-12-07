@@ -48,6 +48,22 @@ fn make_and_tick_habits() {
         ])
         .json();
     assert_eq!(gym["schedule"], json!({"per_week": 3}));
+    assert_eq!(
+        (gym["color"].as_str(), gym["icon"].as_str()),
+        (Some(""), Some(""))
+    );
+    let piano = s
+        .slate(&[
+            "habit", "add", "Piano", "-s", "per", "--color", "pink", "--icon", "Music", "--json",
+        ])
+        .json();
+    assert_eq!(piano["color"], "pink");
+    assert_eq!(piano["icon"], "music");
+    let r = s.slate(&["habit", "add", "Swim", "-s", "per", "--icon", "a b"]);
+    assert_eq!(
+        r.stderr(),
+        "slate: \"a b\" isn't an icon name; use lowercase letters, digits and -, like book\n"
+    );
     let r = s.slate(&["habit", "add", "read", "-s", "per"]);
     assert_eq!(r.stderr(), "slate: there's already a habit \"read\"\n");
     let r = s.slate(&["habit", "add", "Swim", "-s", "per", "--days", "funday"]);
