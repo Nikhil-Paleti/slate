@@ -1,7 +1,7 @@
 <script lang="ts">
   // Habits in the space: a ring to tick today, the streak, and the last
   // seven days to fill in a day that was missed. New habit adds one.
-  import { Select } from 'mica';
+  import { Button, EmptyState, PageHeader, Select } from 'mica';
   import { createHabit } from '../lib/actions';
   import { OFTEN_OPTIONS, addDays, checkIn, checkinId, scheduleText, scheduledOn, tap, weekday } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
@@ -25,6 +25,12 @@
   const week = $derived(Array.from({ length: 7 }, (_, i) => addDays(screen.day, i - 6)));
 
   let adding = $state(false);
+  // New habit from anywhere (the sidebar's New menu, a shortcut) lands here.
+  $effect(() => {
+    if (screen.ui.creating !== 'habit') return;
+    screen.ui.creating = null;
+    adding = true;
+  });
   let name = $state('');
   /** `day`, `days`, or a number of days a week. */
   let often = $state('day');
@@ -78,13 +84,18 @@
   const streak = (n: number, unit: string) => (n ? `${n} ${unit}${n === 1 ? '' : 's'}` : 'No streak');
 </script>
 
+{#snippet newHabit()}
+  <Button variant="primary" onclick={() => (adding = true)}>New habit</Button>
+{/snippet}
+
 <main class="habits" class:phone>
-  <header>
-    <h1><span class="crumb">{screen.spaceName} ›</span> Habits</h1>
-    {#if spaceId}
-      <button type="button" class="new" onclick={() => (adding = true)}>New habit</button>
-    {/if}
-  </header>
+  <PageHeader title="Habits" breadcrumb={[{ label: screen.spaceName }]}>
+    {#snippet actions()}
+      {#if spaceId}
+        <Button onclick={() => (adding = true)}>New habit</Button>
+      {/if}
+    {/snippet}
+  </PageHeader>
 
   {#if adding}
     <form class="add" onsubmit={add}>
@@ -165,12 +176,15 @@
           ></button>
         {/each}
       </li>
-    {:else}
-      <p class="empty">
-        {spaceId ? 'No habits here yet. Add one to start a streak.' : 'No habits yet. Pick a space to add one.'}
-      </p>
     {/each}
   </ul>
+  {#if !screen.habits.length}
+    <EmptyState
+      title="No habits yet"
+      description={spaceId ? 'Something to do every day or week, with a streak to keep.' : 'Pick a space to add one.'}
+      action={spaceId ? newHabit : undefined}
+    />
+  {/if}
   {#if archived.length}
     <details class="archived">
       <summary>Archived ({archived.length})</summary>
@@ -196,25 +210,6 @@
     overflow-y: auto;
   }
 
-  header {
-    display: flex;
-    align-items: center;
-    gap: var(--mica-space-3);
-    padding: 16px 20px 10px;
-  }
-
-  h1 {
-    flex: 1;
-    font-size: var(--mica-font-size-lg);
-    font-weight: 600;
-  }
-
-  .crumb {
-    color: var(--mica-text-2);
-    font-weight: 500;
-  }
-
-  .new,
   .add button[type='submit'] {
     padding: 5px 12px;
     border-radius: var(--mica-radius-md);
@@ -416,7 +411,6 @@
     background: repeating-linear-gradient(135deg, var(--mica-gray-5) 0 2px, transparent 2px 5px);
   }
 
-  .empty,
   .hint {
     padding: 12px 20px;
     font-size: var(--mica-font-size-sm);
