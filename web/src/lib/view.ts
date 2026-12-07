@@ -154,17 +154,24 @@ export function inView(
   }
 }
 
-/** Issues in a space and view, live only. */
+/** Ids of deleted spaces, whose issues stay out of the All view. */
+export function deletedSpaces(spaces: Iterable<Space>): Set<string> {
+  return new Set([...spaces].filter((s) => s.deleted).map((s) => s.id));
+}
+
+/** Issues in a space and view, live only, and none from a deleted space. */
 export function issuesIn(
   issues: Iterable<Issue>,
   space: SpaceChoice,
   view: ViewName,
   marks: ReadonlyMap<string, unknown>,
   now = new Date(),
+  gone: ReadonlySet<string> = new Set(),
 ): Issue[] {
   const out: Issue[] = [];
   for (const i of issues) {
     if (i.deleted || (space !== 'all' && i.space_id !== space)) continue;
+    if (i.space_id && gone.has(i.space_id)) continue;
     if (inView(i, view, marks, now)) out.push(i);
   }
   return out;
