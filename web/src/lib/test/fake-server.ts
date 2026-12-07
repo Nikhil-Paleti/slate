@@ -16,6 +16,8 @@ export interface FakeServer {
   pageSize: number;
   /** Refuse push bodies longer than this with a 413. */
   maxBody: number | null;
+  /** The server's clock; answers carry it, and pushes more than a day past it are refused. */
+  now: number | null;
   requests: string[];
   /** How many changes each accepted push carried. */
   pushes: number[];
@@ -36,6 +38,7 @@ export function fakeServer(): FakeServer {
     reject: null,
     pageSize: 1000,
     maxBody: null,
+    now: null,
     requests: [],
     pushes: [],
     add(c, author = 'Nikhil', agent) {
@@ -68,6 +71,9 @@ export function fakeServer(): FakeServer {
           if (!c.hlc.endsWith(`-${body.client_id}`)) {
             return { result: 'rejected', code: 'bad_hlc', message: "hlc node must be the pushing client's id" };
           }
+          if (server.now !== null && Number(c.hlc.slice(0, 16)) > server.now + 24 * 60 * 60 * 1000) {
+            return { result: 'rejected', code: 'clock_skew', message: "this device's clock is more than a day ahead" };
+          }
           const why = server.reject?.(c);
           if (why) return { result: 'rejected', code: 'invalid_value', message: why };
           const key = `${c.entity}/${c.id}/${c.field}`;
@@ -76,7 +82,7 @@ export function fakeServer(): FakeServer {
           server.add(c);
           return { result: 'accepted' };
         });
-        return Response.json({ results });
+        return Response.json({ results, ...(server.now !== null ? { now: server.now } : {}) });
       }
       if (url.pathname === '/api/sync/pull') {
         const since = Number(url.searchParams.get('since'));
@@ -90,6 +96,7 @@ export function fakeServer(): FakeServer {
           changes,
           cursor: all.length > changes.length ? changes.at(-1)!.seq : Math.max(seq, since),
           more: all.length > changes.length,
+          ...(server.now !== null ? { now: server.now } : {}),
         });
       }
       return Response.json({ error: { message: 'not found' } }, { status: 404 });

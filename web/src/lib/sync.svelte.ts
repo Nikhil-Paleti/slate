@@ -16,6 +16,8 @@ const PUSH_BATCH = 500;
  */
 const PUSH_BYTES = 1_000_000;
 const MAX_BACKOFF_MS = 60_000;
+/** A device clock this far off the server's is corrected by it. */
+const CLOCK_SLACK_MS = 30_000;
 
 export type Connection = 'connecting' | 'online' | 'offline' | 'signed-out';
 
@@ -42,6 +44,7 @@ export class Sync {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private closeStream: (() => void) | null = null;
   private stopped = false;
+  private toldClock = false;
 
   constructor(
     private replica: Replica,
@@ -130,6 +133,8 @@ export class Sync {
   private async push(): Promise<boolean> {
     let refused = false;
     let maxBytes = PUSH_BYTES;
+    // Stamped again by the server's time once; refused again means dropped.
+    const restamped = new Set<number>();
     while (this.replica.outbox.length) {
       // Changes carry the clock of the tab that made them, and go up under
       // that tab's name, one tab at a time: other tabs' leftovers included.
@@ -138,9 +143,9 @@ export class Sync {
       const mine = this.replica.outbox.filter((i) => nodeOf(i.hlc) === node);
       const changes = takeBatch(mine, maxBytes);
       const batch = mine.slice(0, changes.length);
-      let results;
+      let results, now;
       try {
-        ({ results } = await this.api.push(node, changes));
+        ({ results, now } = await this.api.push(node, changes));
       } catch (e) {
         // Too big for something on the way: send less at a time.
         if (e instanceof HttpError && e.status === 413 && changes.length > 1) {
@@ -149,17 +154,30 @@ export class Sync {
         }
         throw e;
       }
+      this.heardTime(now);
       const messages = new Set<string>();
-      results.forEach((r) => {
-        if (r.result === 'rejected') {
-          refused = true;
+      const skewed: typeof batch = [];
+      results.forEach((r, i) => {
+        if (r.result !== 'rejected') return;
+        const item = batch[i]!;
+        if (r.code === 'clock_skew' && !restamped.has(item.n)) {
+          skewed.push(item);
+        } else {
           messages.add(r.message);
         }
+        refused = true;
       });
       // Accepted and stale are done; refused ones are dropped, and the
       // rebuild below puts the server's values back.
       this.replica.settle(batch.map((i) => i.n));
+      for (const i of this.replica.requeue(skewed)) restamped.add(i.n);
       for (const m of messages) this.hooks.problem(`slate didn't save a change: ${m}`);
+      if (skewed.length && !this.toldClock) {
+        this.toldClock = true;
+        this.hooks.problem(
+          "This device's clock is more than a day ahead, so slate stamped your edits by the server's time. Setting the clock right fixes it.",
+        );
+      }
     }
     return refused;
   }
@@ -180,11 +198,19 @@ export class Sync {
     }
   }
 
+  /** Takes the server's clock from an answer, if this device's is far off. */
+  private heardTime(now: number | undefined): void {
+    if (now === undefined) return;
+    const offset = now - Date.now();
+    this.replica.clock.offset = Math.abs(offset) > CLOCK_SLACK_MS ? offset : 0;
+  }
+
   private async pull(): Promise<void> {
     // The first pull is everything there is: nothing in it is news.
     const trackAgents = this.replica.cursor > 0;
     for (;;) {
       const page = await this.api.pull(this.replica.cursor);
+      this.heardTime(page.now);
       this.applyPage(page.changes, trackAgents);
       // Rows first, so a reload never finds a cursor past rows it lacks.
       await this.replica.flush();

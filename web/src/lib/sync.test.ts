@@ -3,6 +3,7 @@ import { Api } from './api';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 import { Sync } from './sync.svelte';
+import { msOf } from './hlc';
 import { fakeServer, hlc } from './test/fake-server';
 
 function setup() {
@@ -128,6 +129,38 @@ describe('Sync', () => {
     expect(replica.cursor).toBe(1001);
     expect(replica.spaces.get('w')!.name).toBe('Work');
     expect(problems).toEqual([]);
+  });
+
+  it("stamps edits by the server's time when this device's clock is days ahead", async () => {
+    const { server, replica, sync, problems } = setup();
+    const day = 24 * 60 * 60 * 1000;
+    server.now = Date.now() - 2 * day;
+    replica.edit('issue', 'i1', { title: 'made with a wrong clock' });
+    await sync.cycle();
+
+    expect(replica.outbox).toHaveLength(0);
+    expect(server.log).toHaveLength(1);
+    expect(server.log[0]!.value).toBe('made with a wrong clock');
+    expect(Math.abs(msOf(server.log[0]!.hlc) - server.now)).toBeLessThan(1000);
+    expect(replica.issues.get('i1')!.title).toBe('made with a wrong clock');
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/clock is more than a day ahead/);
+
+    // Later edits go by the server's time from the start, with no word.
+    replica.edit('issue', 'i1', { title: 'renamed' });
+    await sync.cycle();
+    expect(server.log.at(-1)!.value).toBe('renamed');
+    expect(problems).toHaveLength(1);
+  });
+
+  it('leaves a clock that is only a little off alone', async () => {
+    const { server, replica, sync } = setup();
+    server.now = Date.now() - 5_000;
+    await sync.cycle();
+    expect(replica.clock.offset).toBe(0);
+    server.now = Date.now() - 60 * 60 * 1000;
+    await sync.cycle();
+    expect(replica.clock.offset).toBeLessThan(-59 * 60 * 1000);
   });
 
   it('says so when a web page answers instead of slate', async () => {
