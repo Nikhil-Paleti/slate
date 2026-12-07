@@ -65,8 +65,8 @@ describe('phone', () => {
 
     tab('Projects').click();
     flushSync();
-    expect(target.querySelector('.card')?.textContent).toContain('Home');
-    target.querySelector<HTMLButtonElement>('.card .open')!.click();
+    expect(target.querySelector('.project')?.textContent).toContain('Home');
+    target.querySelector<HTMLButtonElement>('.project .open')!.click();
     flushSync();
     expect(ui.tab).toBe('issues');
     expect(ui.project).toBe('home');
