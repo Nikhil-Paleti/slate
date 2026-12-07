@@ -51,6 +51,10 @@ need it built first:
 cargo build --release
 ```
 
+The look comes from [mica](https://github.com/Nikhil-Paleti/mica), the shared
+styles for all my apps, pinned in `web/package.json`. It's public, so
+`npm ci` fetches it with no login.
+
 To work on it, run the server in dev mode and Vite next to it; Vite passes
 `/api` through to slate:
 
