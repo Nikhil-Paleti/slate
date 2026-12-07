@@ -67,4 +67,12 @@ describe('sidebar', () => {
     expect(target.querySelector('[aria-current="page"] .count')).toBeNull();
     unmount(comp);
   });
+
+  it('shows sync as a status dot that announces changes', async () => {
+    const { target, comp } = await setup();
+    const status = target.querySelector<HTMLElement>('[role="status"]')!;
+    expect(status.dataset.state).toBe('ok');
+    expect(status.textContent).toContain('Synced to');
+    unmount(comp);
+  });
 });

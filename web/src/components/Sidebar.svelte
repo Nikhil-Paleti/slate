@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Icon, Menu, NavItem, NavSection, ProgressRing, SegmentedControl, Sidebar, StatusIcon, type IconName } from 'mica';
+  import { Button, Icon, Menu, NavItem, NavSection, ProgressRing, SegmentedControl, Sidebar, StatusDot, StatusIcon, type DotState, type IconName } from 'mica';
   import '../lib/glyphs';
   import { MOD } from '../lib/keys';
   import { newMenu } from '../lib/palette';
@@ -26,13 +26,15 @@
   ]);
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
-  const syncText = $derived(
-    {
-      connecting: 'Connecting…',
-      online: `Synced to ${host}`,
-      offline: 'Offline. Changes are kept here.',
-      'signed-out': 'Signing you in again…',
-    }[sync.connection],
+  const syncState = $derived(
+    (
+      {
+        connecting: { state: 'busy', text: 'Connecting…' },
+        online: { state: 'ok', text: `Synced to ${host}` },
+        offline: { state: 'warn', text: 'Offline. Changes are kept here.' },
+        'signed-out': { state: 'busy', text: 'Signing you in again…' },
+      } satisfies Record<typeof sync.connection, { state: DotState; text: string }>
+    )[sync.connection],
   );
 </script>
 
@@ -96,7 +98,7 @@
   {#snippet footer()}
     <RunningTimer {screen} />
     <div class="foot">
-      <small class="sync" role="status">{syncText}</small>
+      <StatusDot class="sync" size="sm" live state={syncState.state} label={syncState.text} />
       <Button variant="ghost" size="sm" label="Settings" onclick={() => (ui.settings = true)}>
         {#snippet icon()}<Icon name="settings" size="sm" />{/snippet}
       </Button>
@@ -116,11 +118,9 @@
     gap: var(--mica-space-2);
   }
 
-  .sync {
+  .foot :global(.sync) {
     flex: 1;
-    min-width: 0;
     padding-left: 10px;
-    color: var(--mica-text-2);
   }
 
   .new {
