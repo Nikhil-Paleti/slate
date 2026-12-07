@@ -13,6 +13,7 @@ import {
   VIEW_NAMES,
   agentMarks,
   boardColumns,
+  deletedSpaces,
   groupIssues,
   isClosed,
   issueKey,
@@ -63,7 +64,16 @@ export class Screen {
 
   /** Live issues, in the space showing. */
   readonly spaceIssues = $derived.by<Issue[]>(() =>
-    this.space ? issuesIn(this.session.replica.issues.values(), this.space, 'all', this.marks, this.now) : [],
+    this.space
+      ? issuesIn(
+          this.session.replica.issues.values(),
+          this.space,
+          'all',
+          this.marks,
+          this.now,
+          deletedSpaces(this.session.replica.spaces.values()),
+        )
+      : [],
   );
 
   readonly issues = $derived.by<Issue[]>(() => {

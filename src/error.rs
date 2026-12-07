@@ -14,6 +14,9 @@ pub enum ApiError {
     Forbidden(String),
     NotFound(String),
     Conflict(String),
+    /// A sync cursor this copy of the log never gave out, as after a
+    /// restore from a backup: the device should start over from 0.
+    CursorUnknown,
     /// A write the engine turned away.
     Rejected(Reject),
     Internal(anyhow::Error),
@@ -46,6 +49,11 @@ impl IntoResponse for ApiError {
             ApiError::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", m),
             ApiError::NotFound(m) => (StatusCode::NOT_FOUND, "not_found", m),
             ApiError::Conflict(m) => (StatusCode::CONFLICT, "conflict", m),
+            ApiError::CursorUnknown => (
+                StatusCode::CONFLICT,
+                "cursor_unknown",
+                "the server's data was restored or replaced; pull again from 0".into(),
+            ),
             ApiError::Rejected(r) => (StatusCode::UNPROCESSABLE_ENTITY, r.code, r.message),
             ApiError::Internal(e) => {
                 tracing::error!(error = format!("{e:#}"), "request failed");

@@ -41,6 +41,18 @@ slate.nikhilpaleti.com {
 		}
 	}
 
+	# The home-screen icon and the app manifest, with no login: iOS fetches
+	# them without cookies, and a sign-in page in their place leaves the
+	# icon blank. Exact paths only; slate serves them as plain files.
+	@public path /apple-touch-icon.png /manifest.webmanifest /icon.svg /icon-192.png /icon-512.png /icon-maskable-512.png
+	handle @public {
+		request_header -X-Tessera-*
+		request_header -X_Tessera_*
+		reverse_proxy 127.0.0.1:8001 {
+			header_up Cookie "tessera_session=[^;]*;?\s*" ""
+		}
+	}
+
 	handle {
 		import tessera
 		reverse_proxy 127.0.0.1:8001 {

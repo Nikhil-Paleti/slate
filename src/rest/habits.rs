@@ -33,8 +33,9 @@ pub const HISTORY_DAYS: i64 = 371;
 fn day(s: Option<&str>) -> ApiResult<Date> {
     match s {
         None => Ok(habits::server_today()),
-        Some(s) => habits::parse_date(s)
-            .ok_or_else(|| ApiError::BadRequest("today must be a YYYY-MM-DD date".into())),
+        Some(s) => habits::parse_date(s).ok_or_else(|| {
+            ApiError::BadRequest("today must be a YYYY-MM-DD date from 2000 to 2200".into())
+        }),
     }
 }
 
@@ -157,8 +158,9 @@ async fn check_in(
     Query(q): Query<OneQuery>,
     Json(body): Json<TickBody>,
 ) -> ApiResult<Json<Value>> {
-    let date = habits::parse_date(&date)
-        .ok_or_else(|| ApiError::BadRequest("the date must be YYYY-MM-DD".into()))?;
+    let date = habits::parse_date(&date).ok_or_else(|| {
+        ApiError::BadRequest("the date must be YYYY-MM-DD, from 2000 to 2200".into())
+    })?;
     if body.count.is_none() && body.skipped.is_none() {
         return Err(ApiError::BadRequest("send count, skipped or both".into()));
     }
@@ -307,5 +309,26 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         let (status, _) = app.get("/api/habits?today=tomorrow").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn far_off_dates_are_refused() {
+        let app = setup().await;
+        tick(&app, "2026-12-07", json!({"count": 1})).await;
+        for date in ["9999-12-31", "2201-01-01", "1999-12-31", "0001-01-01"] {
+            for uri in [
+                format!("/api/habits?today={date}"),
+                format!("/api/habits/piano?today={date}"),
+            ] {
+                let (status, body) = app.get(&uri).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {body}");
+            }
+            let (status, body) = tick(&app, date, json!({"count": 1})).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "check-in {date}: {body}");
+        }
+        for date in ["2000-01-01", "2200-12-31"] {
+            let (status, body) = app.get(&format!("/api/habits/piano?today={date}")).await;
+            assert_eq!(status, StatusCode::OK, "{date}: {body}");
+        }
     }
 }
