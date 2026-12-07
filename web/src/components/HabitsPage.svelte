@@ -1,7 +1,7 @@
 <script lang="ts">
   // Habits in the space: a ring to tick today, the streak, and the last
   // seven days to fill in a day that was missed. New habit adds one.
-  import { Button, EmptyState, PageHeader, Select } from 'mica';
+  import { Button, Dialog, EmptyState, PageHeader, Select, TextField, ToggleButton } from 'mica';
   import { createHabit } from '../lib/actions';
   import { OFTEN_OPTIONS, addDays, checkIn, checkinId, scheduleText, scheduledOn, tap, weekday } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
@@ -31,11 +31,17 @@
     screen.ui.creating = null;
     adding = true;
   });
+  const uid = $props.id();
+  const formId = `${uid}-new`;
   let name = $state('');
   /** `day`, `days`, or a number of days a week. */
   let often = $state('day');
   let days = $state<number[]>([1, 2, 3, 4, 5]);
-  let target = $state(1);
+  let target = $state('1');
+  /** In all spaces, the space the new habit goes to. */
+  let chosenSpace = $state<string | undefined>();
+  const addTo = $derived(spaceId ?? chosenSpace ?? screen.spaces[0]?.id);
+  const spaceOptions = $derived(screen.spaces.map((s) => ({ value: s.id, label: s.name })));
 
   function schedule(): Schedule | null {
     if (often === 'day') return { every: 'day' };
@@ -46,11 +52,11 @@
   function add(e: SubmitEvent) {
     e.preventDefault();
     const s = schedule();
-    if (!spaceId || !s) return;
-    if (createHabit(replica, spaceId, name, s, target, screen.day, screen.habits)) {
+    if (!addTo || !s) return;
+    if (createHabit(replica, addTo, name, s, Number(target), screen.day, screen.habits)) {
       name = '';
       often = 'day';
-      target = 1;
+      target = '1';
       adding = false;
     }
   }
@@ -91,45 +97,42 @@
 <main class="habits" class:phone>
   <PageHeader title="Habits" breadcrumb={[{ label: screen.spaceName }]}>
     {#snippet actions()}
-      {#if spaceId}
+      {#if screen.spaces.length}
         <Button onclick={() => (adding = true)}>New habit</Button>
       {/if}
     {/snippet}
   </PageHeader>
 
-  {#if adding}
-    <form class="add" onsubmit={add}>
-      <!-- svelte-ignore a11y_autofocus -->
-      <input
-        bind:value={name}
-        class="name-in"
-        aria-label="Habit name"
-        placeholder="Habit, like Read"
-        autofocus
-        onkeydown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            adding = false;
-          }
-        }}
-      />
-      <Select size="sm" label="How often" options={OFTEN_OPTIONS} bind:value={often} />
-      <label class="target">
-        <input type="number" min="1" max="99" bind:value={target} aria-label="Times a day" />× a day
-      </label>
-      <button type="submit" disabled={!name.trim() || !schedule()}>Add</button>
-      <button type="button" class="cancel" onclick={() => (adding = false)}>Cancel</button>
-      {#if often === 'days'}
-        <div class="days" role="group" aria-label="Days">
-          {#each DAY_NAMES as d, i (d)}
-            <button type="button" class:on={days.includes(i + 1)} aria-pressed={days.includes(i + 1)} onclick={() => toggleDay(i + 1)}>
-              {d}
-            </button>
-          {/each}
+  <Dialog bind:open={adding} title="New habit" size="sm">
+    <form id={formId} class="add" onsubmit={add}>
+      <TextField label="Habit name" placeholder="Read" bind:value={name} autofocus />
+      {#if !spaceId}
+        <div class="field">
+          <label class="label" for="{formId}-space">Space</label>
+          <Select id="{formId}-space" label="Space" options={spaceOptions} value={addTo} onchange={(v) => (chosenSpace = v)} />
         </div>
       {/if}
+      <div class="field">
+        <label class="label" for="{formId}-often">How often</label>
+        <Select id="{formId}-often" label="How often" options={OFTEN_OPTIONS} bind:value={often} />
+      </div>
+      {#if often === 'days'}
+        <div class="field">
+          <span class="label" id="{formId}-days">Days</span>
+          <div class="days" role="group" aria-labelledby="{formId}-days">
+            {#each DAY_NAMES as d, i (d)}
+              <ToggleButton size="sm" pressed={days.includes(i + 1)} onchange={() => toggleDay(i + 1)}>{d}</ToggleButton>
+            {/each}
+          </div>
+        </div>
+      {/if}
+      <TextField label="Times a day" type="number" min="1" max="99" bind:value={target} />
     </form>
-  {/if}
+    {#snippet footer()}
+      <Button onclick={() => (adding = false)}>Cancel</Button>
+      <Button variant="primary" type="submit" form={formId} disabled={!name.trim() || !schedule()}>Create habit</Button>
+    {/snippet}
+  </Dialog>
 
   {#if screen.habits.length && !phone}
     <div class="head" aria-hidden="true">
@@ -181,8 +184,8 @@
   {#if !screen.habits.length}
     <EmptyState
       title="No habits yet"
-      description={spaceId ? 'Something to do every day or week, with a streak to keep.' : 'Pick a space to add one.'}
-      action={spaceId ? newHabit : undefined}
+      description="Something to do every day or week, with a streak to keep."
+      action={screen.spaces.length ? newHabit : undefined}
     />
   {/if}
   {#if archived.length}
@@ -210,71 +213,27 @@
     overflow-y: auto;
   }
 
-  .add button[type='submit'] {
-    padding: 5px 12px;
-    border-radius: var(--mica-radius-md);
-    font-size: var(--mica-font-size-sm);
-    font-weight: 500;
-    background: var(--mica-accent);
-    color: var(--mica-on-accent);
-  }
-
-  .add {
+  .add,
+  .field {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 0 20px 12px;
+    flex-direction: column;
+    gap: var(--mica-space-3);
   }
 
-  .add input,
-
-  .name-in {
-    flex: 1;
-    min-width: 160px;
-  }
-
-  .target {
-    display: flex;
-    align-items: center;
+  .field {
     gap: 6px;
+  }
+
+  .label {
+    font: var(--mica-type-label);
     font-size: var(--mica-font-size-sm);
     color: var(--mica-text-2);
-  }
-
-  .target input {
-    width: 58px;
-  }
-
-  .add button:disabled {
-    opacity: 0.45;
-  }
-
-  .add .cancel {
-    padding: 5px 12px;
-    border-radius: var(--mica-radius-md);
-    font-size: var(--mica-font-size-sm);
-    background: var(--mica-gray-3);
-    color: var(--mica-text);
   }
 
   .days {
-    flex-basis: 100%;
     display: flex;
-    gap: 4px;
-  }
-
-  .days button {
-    padding: 4px 9px;
-    border-radius: var(--mica-radius-sm);
-    font-size: var(--mica-font-size-sm);
-    background: var(--mica-gray-3);
-    color: var(--mica-text-2);
-  }
-
-  .days button.on {
-    background: var(--mica-accent);
-    color: var(--mica-on-accent);
+    flex-wrap: wrap;
+    gap: var(--mica-space-1);
   }
 
   ul {
