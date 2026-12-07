@@ -57,7 +57,17 @@ pub fn create_habit_schema() -> Value {
             },
             "per_week": { "type": "integer", "minimum": 1, "maximum": 7, "description": "Any this many days a week, instead of set days." },
             "target": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Times a day that count as done. Default 1." },
-            "notes": { "type": "string", "description": "Markdown." }
+            "notes": { "type": "string", "description": "Markdown." },
+            "color": {
+                "type": "string",
+                "enum": ["blue", "orange", "teal", "amber", "purple", "pink", "green", "red", "gray"],
+                "description": "The habit's color in the app. Leave out to let the app choose."
+            },
+            "icon": {
+                "type": "string",
+                "description": "An icon name from the app's set, like book, dumbbell, drop, pen, music or moon. \
+                Leave out for a plain dot."
+            }
         },
         "required": ["space", "name"],
         "additionalProperties": false
@@ -90,6 +100,8 @@ fn short(h: &Value) -> Value {
         "space": h["space_key"],
         "schedule": h["schedule"],
         "target": h["target"],
+        "color": h["color"],
+        "icon": h["icon"],
         "archived": h["archived"],
         "streak": { "current": s["current"], "best": s["best"], "unit": s["unit"] },
         "rate_30_days": s["rate"],
@@ -284,11 +296,18 @@ pub async fn create_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     if let Some(n) = args["notes"].as_str() {
         body.insert("notes".into(), json!(n));
     }
+    for field in ["color", "icon"] {
+        if let Some(v) = args[field].as_str() {
+            body.insert(field.into(), json!(v.trim().to_lowercase()));
+        }
+    }
     let defaults = [
         ("notes", json!("")),
         ("target", json!(1)),
         ("archived", json!(false)),
         ("position", json!("")),
+        ("color", json!("")),
+        ("icon", json!("")),
         ("deleted", json!(false)),
     ];
     let id = rest::create(
@@ -328,12 +347,18 @@ mod tests {
         .await;
         assert_eq!(h["schedule"], json!({"days": [1, 3, 5]}));
         assert_eq!(h["space"], "PER");
-        tool(
+        assert_eq!(
+            (h["color"].as_str(), h["icon"].as_str()),
+            (Some(""), Some(""))
+        );
+        let water = tool(
             &app,
             "create_habit",
-            json!({"space": "PER", "name": "Water", "target": 8}),
+            json!({"space": "PER", "name": "Water", "target": 8, "color": "Teal", "icon": "drop"}),
         )
         .await;
+        assert_eq!(water["color"], "teal");
+        assert_eq!(water["icon"], "drop");
         let msg = tool_error(
             &app,
             "create_habit",
