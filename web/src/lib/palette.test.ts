@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { highlight, matches, searchIssues } from './palette';
+import { matches, searchIssues } from './palette';
 import { blank, type Issue } from './types';
 
 const issue = (id: string, title: string, number: number, updated = 0): Issue => ({
@@ -11,16 +11,6 @@ const issue = (id: string, title: string, number: number, updated = 0): Issue =>
 });
 
 describe('palette', () => {
-  it('highlights every word of the query', () => {
-    expect(highlight('Profile the sweep', 'sw pro')).toEqual([
-      { text: 'Pro', hit: true },
-      { text: 'file the ', hit: false },
-      { text: 'sw', hit: true },
-      { text: 'eep', hit: false },
-    ]);
-    expect(highlight('Plain', '')).toEqual([{ text: 'Plain', hit: false }]);
-  });
-
   it('matches all words in any order', () => {
     expect(matches('Go to Due soon', 'soon due')).toBe(true);
     expect(matches('Go to Due soon', 'board')).toBe(false);

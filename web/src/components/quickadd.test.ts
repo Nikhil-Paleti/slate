@@ -117,14 +117,14 @@ describe('quick-add', () => {
 
 describe('command palette', () => {
   it('finds issues in every space and opens one', async () => {
-    const { target, ui, comp } = await setup(CommandPalette);
-    ui.palette = true;
+    const { target, ui, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
     const input = target.querySelector<HTMLInputElement>('input')!;
     type(input, 'sweep');
-    const first = target.querySelector('[data-at="0"]')!;
+    const first = target.querySelector('[role="option"]')!;
     expect(first.textContent).toContain('WRK-41');
-    expect(first.querySelector('mark')?.textContent).toBe('sweep');
+    expect(first.querySelector('mark')?.textContent?.trim()).toBe('sweep');
     key(input, 'Enter');
+    await Promise.resolve();
     expect(ui.open).toBe('i1');
     expect(ui.space).toBe('w');
     expect(ui.palette).toBe(false);
@@ -132,19 +132,38 @@ describe('command palette', () => {
   });
 
   it('marks done with ⌘↵, runs commands, and hands text to quick-add with ⌥↵', async () => {
-    const { target, session, ui, comp } = await setup(CommandPalette);
-    const input = target.querySelector<HTMLInputElement>('input')!;
-    type(input, 'PER-3');
-    key(input, 'Enter', { metaKey: true });
+    const { target, session, ui, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
+    const input = () => target.querySelector<HTMLInputElement>('input')!;
+    type(input(), 'PER-3');
+    key(input(), 'Enter', { metaKey: true });
     expect(session.replica.issues.get('i2')!.status).toBe('done');
+    expect(ui.palette).toBe(false);
 
-    type(input, 'board');
-    key(input, 'Enter');
+    ui.palette = true;
+    flushSync();
+    type(input(), 'board');
+    key(input(), 'Enter');
+    await Promise.resolve();
     expect(ui.layout).toBe('board');
 
-    type(input, 'Buy stamps');
-    key(input, 'Enter', { altKey: true });
+    ui.palette = true;
+    flushSync();
+    type(input(), 'Buy stamps');
+    key(input(), 'Enter', { altKey: true });
     expect(ui.adding).toBe('Buy stamps');
+    unmount(comp);
+  });
+
+  it('creates a project or a habit with the New menu shortcuts', async () => {
+    const { target, ui, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
+    const input = target.querySelector<HTMLInputElement>('input')!;
+    type(input, 'create');
+    const rows = [...target.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
+    expect(rows).toEqual(['Create issue C', 'Create project NP', 'Create habit NH']);
+    type(input, 'create project');
+    key(input, 'Enter');
+    await Promise.resolve();
+    expect([ui.page, ui.creating]).toEqual(['projects', 'project']);
     unmount(comp);
   });
 });
