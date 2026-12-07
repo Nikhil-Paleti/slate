@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge, ListRow, PriorityIcon, ProgressCount, StatusIcon } from 'mica';
+  import { Badge, ListRow, ParentLine, PriorityIcon, ProgressCount, StatusIcon, TreeRow } from 'mica';
   import type { AgentEdit } from '../lib/persist';
   import type { IssueTime } from '../lib/time';
   import type { Issue, Label, Project } from '../lib/types';
@@ -22,6 +22,12 @@
     mark,
     showSpace,
     now,
+    tree = false,
+    expanded,
+    ontoggle,
+    onparent,
+    parent = null,
+    onopenparent,
     onselect,
     onopen,
   }: {
@@ -42,11 +48,26 @@
     /** Shown in All, where the key alone doesn't say which space. */
     showSpace: boolean;
     now: Date;
+    /** A row in a tree of parents and sub-issues; `child` rows sit one level in. */
+    tree?: boolean;
+    /** Whether a parent's sub-issues show. Leave out for a row without any. */
+    expanded?: boolean;
+    ontoggle?: (expanded: boolean) => void;
+    /** Left on a sub-issue's row: go to its parent. */
+    onparent?: () => void;
+    /** The parent of a sub-issue shown away from it. */
+    parent?: { key: string; title: string } | null;
+    onopenparent?: () => void;
     onselect: () => void;
     onopen: () => void;
   } = $props();
 
   const due = $derived(dueLabel(issue, now));
+
+  function open() {
+    onselect();
+    onopen();
+  }
 
   /** ListRow takes no data attributes, so the row is marked from inside: the app finds rows by data-issue. */
   function markRow(id: string) {
@@ -58,43 +79,67 @@
   }
 </script>
 
-<ListRow
-  class={child ? 'issue-child' : ''}
-  {selected}
-  muted={isClosed(issue)}
-  onclick={() => {
-    onselect();
-    onopen();
-  }}
->
-  {#snippet leading()}
-    <PriorityIcon priority={issue.priority} />
-    <span class="key" class:spaced={showSpace}>{key}</span>
-    <StatusIcon status={issue.status} />
-  {/snippet}
+{#snippet lead()}
+  <PriorityIcon priority={issue.priority} />
+  <span class="key" class:spaced={showSpace}>{key}</span>
+  <StatusIcon status={issue.status} />
+{/snippet}
+
+{#snippet text()}
   <span {@attach markRow(issue.id)}>{issue.title || 'Untitled'}</span>
-  {#snippet end()}
-    {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
-    {#if progress}<ProgressCount done={progress.done} total={progress.total} label="Sub-issues of {key}" />{/if}
-    {#if checklist}<ChecklistCount progress={checklist} />{/if}
-    <TimeBadge {time} {running} />
-    {#if !child}
-      {#if labels.length}
-        <span class="labels">
-          {#each labels as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
-        </span>
-      {/if}
-      {#if project}<span class="project">{project.name}</span>{/if}
-      <span class="due" class:urgent={due?.urgent}>{due?.text ?? ''}</span>
+{/snippet}
+
+{#snippet under()}
+  {#if parent}<ParentLine tag={parent.key} title={parent.title} onclick={onopenparent} />{/if}
+{/snippet}
+
+{#snippet tail()}
+  {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
+  {#if progress}<ProgressCount done={progress.done} total={progress.total} label="Sub-issues of {key}" />{/if}
+  {#if checklist}<ChecklistCount progress={checklist} />{/if}
+  <TimeBadge {time} {running} />
+  {#if !child}
+    {#if labels.length}
+      <span class="labels">
+        {#each labels as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
+      </span>
     {/if}
-  {/snippet}
-</ListRow>
+    {#if project}<span class="project">{project.name}</span>{/if}
+    <span class="due" class:urgent={due?.urgent}>{due?.text ?? ''}</span>
+  {/if}
+{/snippet}
+
+{#if tree}
+  <TreeRow
+    depth={child ? 1 : 0}
+    {expanded}
+    toggleLabel="Sub-issues of {key}"
+    {ontoggle}
+    {onparent}
+    size={child ? 'sm' : 'md'}
+    {selected}
+    muted={isClosed(issue)}
+    onclick={open}
+    leading={lead}
+    end={tail}
+    description={parent ? under : undefined}
+  >
+    {@render text()}
+  </TreeRow>
+{:else}
+  <ListRow
+    {selected}
+    muted={isClosed(issue)}
+    onclick={open}
+    leading={lead}
+    end={tail}
+    description={parent ? under : undefined}
+  >
+    {@render text()}
+  </ListRow>
+{/if}
 
 <style>
-  :global(li.list-row.issue-child) {
-    padding-left: 44px;
-  }
-
   .key {
     width: 58px;
     color: var(--mica-text-2);
