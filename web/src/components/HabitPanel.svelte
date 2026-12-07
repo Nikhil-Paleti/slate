@@ -18,10 +18,9 @@
     type YearDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
-  import { OFTEN_OPTIONS, checkIn, checkinId, habitStats, scheduleText, tap } from '../lib/habits';
+  import { OFTEN_OPTIONS, checkIn, checkinId, habitHue, habitStats, scheduleText, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit, Schedule } from '../lib/types';
-  import { projectColor } from '../lib/view';
 
   let { screen, habit }: { screen: Screen; habit: Habit } = $props();
   const replica = $derived(screen.session.replica);
@@ -123,7 +122,7 @@
   {#snippet header()}
     <Button variant="ghost" size="sm" label="Tick {habit.name} for today" onclick={() => tap(replica, habit, screen.day)}>
       {#snippet icon()}
-        <ProgressRing value={st.today.count} max={habit.target} color={projectColor(habit.id)} size={16} />
+        <ProgressRing value={st.today.count} max={habit.target} color={habitHue(habit)} size={16} />
       {/snippet}
     </Button>
     <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
@@ -160,7 +159,7 @@
           label="{habit.name}, the last year"
           day={dayState}
           today={screen.day}
-          color={projectColor(habit.id)}
+          color={habitHue(habit)}
           {describe}
           onselect={onday}
         />

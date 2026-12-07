@@ -14,10 +14,9 @@
     ToggleButton,
   } from 'mica';
   import { createHabit } from '../lib/actions';
-  import { OFTEN_OPTIONS, scheduleText, tap } from '../lib/habits';
+  import { OFTEN_OPTIONS, habitHue, scheduleText, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Schedule } from '../lib/types';
-  import { projectColor } from '../lib/view';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const replica = $derived(screen.session.replica);
@@ -139,7 +138,7 @@
               onclick={() => tap(replica, h, screen.day)}
             >
               {#snippet icon()}
-                <ProgressRing value={t?.count ?? 0} max={h.target} color={projectColor(h.id)} size={phone ? 20 : 16} />
+                <ProgressRing value={t?.count ?? 0} max={h.target} color={habitHue(h)} size={phone ? 20 : 16} />
               {/snippet}
             </Button>
           {/snippet}

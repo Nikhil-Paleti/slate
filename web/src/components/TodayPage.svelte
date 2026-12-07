@@ -2,10 +2,9 @@
   // The iPhone's first screen: the day's date, what's late or due, what's
   // under way, and what comes next, in the space showing.
   import { Button, EmptyState, Icon, ListGroup, PageHeader, ProgressRing, Subhead } from 'mica';
-  import { checkIn, tap } from '../lib/habits';
+  import { checkIn, habitHue, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit } from '../lib/types';
-  import { projectColor } from '../lib/view';
   import { longDate, todaySections } from '../lib/today';
   import IssueRow from './IssueRow.svelte';
   import '../lib/glyphs';
@@ -60,19 +59,19 @@
               class="ring"
               value={t.count}
               max={h.target}
-              color={projectColor(h.id)}
+              color={habitHue(h)}
               size={46}
               thickness={5}
+              doneStyle="tick"
+              toggle={h.target === 1}
               label="{h.name}: {t.done ? 'done' : t.skipped ? 'skipped' : 'tick'}"
               longPressLabel={t.skipped ? 'Take back the skip' : 'Skip today'}
               onpress={() => tap(screen.session.replica, h, screen.day)}
               onlongpress={() => skip(h)}
             >
-              {#if t.done}
-                <Icon name="check" size={18} />
-              {:else if t.skipped}
+              {#if t.skipped}
                 <Icon name="minus" size={18} />
-              {:else if h.target > 1 && t.count > 0}
+              {:else if !t.done && h.target > 1 && t.count > 0}
                 {t.count}
               {/if}
             </ProgressRing>
