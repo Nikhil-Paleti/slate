@@ -1,6 +1,7 @@
 <script lang="ts">
   // The app window: sidebar on the left, the issue list beside it, and the
   // issue panel over the list when one is open. Phones get Phone instead.
+  import { Toaster } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
@@ -21,6 +22,7 @@
   import { Session } from './lib/session.svelte';
   import { ISSUE_STATUSES, type IssueStatus, type Priority } from './lib/types';
   import { setUpOffline } from './lib/offline';
+  import { showProblems } from './lib/problems.svelte';
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
 
@@ -28,6 +30,7 @@
   const ui = new Ui();
   const screen = new Screen(session, ui);
   void session.open();
+  showProblems(session);
   // Only the built app gets the offline worker; dev serves files that change.
   if (import.meta.env.PROD) void setUpOffline(session.onlineOnly).catch(() => {});
 
@@ -194,32 +197,7 @@
   <Settings {screen} />
 {/if}
 
-{#if ui.toast || session.problems.length}
-  <div class="toasts">
-    {#each session.problems as problem, i (i)}
-      <div class="toast glass problem" role="alert">
-        {problem}
-        <button type="button" onclick={() => (session.problems = session.problems.filter((_, j) => j !== i))}>
-          Dismiss
-        </button>
-      </div>
-    {/each}
-    {#if ui.toast}
-      <div class="toast glass" role="status">
-        {ui.toast.text}
-        {#if ui.toast.undo}
-          <button
-            type="button"
-            onclick={() => {
-              ui.toast?.undo?.();
-              ui.toast = null;
-            }}>Undo</button
-          >
-        {/if}
-      </div>
-    {/if}
-  </div>
-{/if}
+<Toaster offset={phone.current ? 72 : 0} />
 
 <style>
   /* slate fills the whole window, like a native app: no frame around it. */
@@ -238,36 +216,5 @@
     background: var(--mica-raised);
     /* Keep clear of the notch, status bar and home bar on iPad and iPhone. */
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
-  }
-
-  .toasts {
-    position: fixed;
-    left: 50%;
-    bottom: calc(16px + env(safe-area-inset-bottom));
-    transform: translateX(-50%);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    z-index: 30;
-  }
-
-  .toast {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 10px 14px;
-    border-radius: var(--mica-radius-xl);
-    font-size: var(--mica-font-size-sm);
-    max-width: 420px;
-  }
-
-  .toast.problem {
-    color: var(--urgent);
-  }
-
-  .toast button {
-    color: var(--mica-accent);
-    font-weight: 500;
-    white-space: nowrap;
   }
 </style>

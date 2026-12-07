@@ -1,6 +1,7 @@
 // What the person is looking at: space, view, layout, grouping, and which
 // issue is selected. Kept in localStorage so the app reopens where it was.
 
+import { toast } from 'mica';
 import type { IssueStatus, Priority } from './types';
 import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 
@@ -55,9 +56,8 @@ export class Ui {
   addTo = $state<{ status?: IssueStatus; priority?: Priority } | null>(null);
   /** A project or habit to create next: its page opens its new-item dialog and clears this. */
   creating = $state<'project' | 'habit' | null>(null);
-  /** A short note at the bottom, like "Deleted WRK-41", with an Undo. */
+  /** The last note said, like "Deleted WRK-41", with its Undo. mica's Toaster shows it. */
   toast = $state<Toast | null>(null);
-  private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private storage: Pick<Storage, 'getItem' | 'setItem'> | null = globalThis.localStorage ?? null) {
     try {
@@ -111,10 +111,10 @@ export class Ui {
     this.save();
   }
 
+  /** A short note in a toast; with `undo`, an Undo button for eight seconds. */
   say(text: string, undo?: () => void): void {
     this.toast = undo ? { text, undo } : { text };
-    if (this.toastTimer) clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = null), 6000);
+    toast(text, undo ? { action: { label: 'Undo', run: undo }, duration: 8000 } : {});
   }
 
   showHabits(): void {
