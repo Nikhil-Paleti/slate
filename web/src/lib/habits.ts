@@ -14,9 +14,15 @@ import { isoDate } from './view';
 /** A tick at 1 AM still counts for the evening before. */
 export const DAY_ENDS_HOUR = 4;
 
-/** The habit day it is now on this device. */
+/**
+ * The habit day it is now on this device: before 4 AM on the clock, the
+ * day before. Read off the clock, not 4 hours back, so the day still turns
+ * at 4 AM on the nights the clocks change.
+ */
 export function habitDay(now = new Date()): string {
-  return isoDate(new Date(now.getTime() - DAY_ENDS_HOUR * 3_600_000));
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (now.getHours() < DAY_ENDS_HOUR) d.setDate(d.getDate() - 1);
+  return isoDate(d);
 }
 
 /** `date` moved by `n` days. Both YYYY-MM-DD. */

@@ -22,6 +22,27 @@ function setup() {
 }
 
 describe('Sync', () => {
+  it('splits a push that would be too big into smaller ones', async () => {
+    const { server, replica, sync } = setup();
+    const long = 'x'.repeat(300_000);
+    for (let i = 0; i < 5; i++) replica.edit('issue', `i${i}`, { description: long });
+    await sync.cycle();
+    expect(replica.outbox).toHaveLength(0);
+    expect(server.pushes).toEqual([3, 2]);
+  });
+
+  it('sends less at a time when something on the way says too big', async () => {
+    const { server, replica, sync, problems } = setup();
+    server.maxBody = 700_000;
+    const long = 'x'.repeat(200_000);
+    for (let i = 0; i < 4; i++) replica.edit('issue', `i${i}`, { description: long });
+    await sync.cycle();
+    expect(replica.outbox).toHaveLength(0);
+    expect(server.pushes).toEqual([2, 2]);
+    expect(problems).toEqual([]);
+    expect(sync.connection).toBe('online');
+  });
+
   it('pushes local edits, then pulls everything else', async () => {
     const { server, replica, sync } = setup();
     server.add({ entity: 'space', id: 'w', field: 'name', value: 'Work', hlc: hlc(1000) });
@@ -69,6 +90,22 @@ describe('Sync', () => {
     expect(replica.issues.get('i1')!.due).toBeNull();
     expect(replica.issues.get('i1')!.title).toBe('renamed');
     expect(problems).toEqual(["slate didn't save a change: due must be a YYYY-MM-DD date or null"]);
+  });
+
+  it('says so when a web page answers instead of slate', async () => {
+    const replica = new Replica(new MemoryStore(), 'web-test0001');
+    const problems: string[] = [];
+    const page = async () =>
+      new Response('<html>Sign in to the Wi-Fi</html>', { headers: { 'content-type': 'text/html' } });
+    const hooks = { signedOut: () => {}, problem: (m: string) => problems.push(m) };
+    const sync = new Sync(replica, new Api('', page as typeof fetch), hooks, null);
+    replica.onLocalEdit = null;
+    replica.edit('space', 'w', { name: 'Work' });
+    await sync.cycle();
+    sync.stop();
+    expect(sync.connection).toBe('offline');
+    expect(replica.outbox).toHaveLength(1);
+    expect(problems).toEqual(["slate refused to sync: the answer was a web page, not slate's data"]);
   });
 
   it('keeps edits made while offline and sends them later', async () => {

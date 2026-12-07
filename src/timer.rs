@@ -204,9 +204,11 @@ pub fn stop(w: &mut LocalWriter<'_>, now: i64) -> anyhow::Result<Vec<String>> {
     Ok(running.into_iter().map(|(id, _)| id).collect())
 }
 
+/// How far ahead of the server's clock a start or end may be.
+pub const SLACK_MS: i64 = 5 * 60 * 1000;
+
 /// Turns away a start after its end, or a time too far in the future.
 pub fn check_span(started: i64, ended: Option<i64>, now: i64) -> Result<(), Reject> {
-    const SLACK_MS: i64 = 5 * 60 * 1000;
     let bad = |m: &str| Err(Reject::new("invalid_time", m));
     if started > now + SLACK_MS {
         return bad("started_at is in the future");

@@ -61,6 +61,11 @@ export class Api {
       }
       throw new HttpError(res.status, message);
     }
+    // A Wi-Fi sign-in page or a misrouted proxy answers 200 with a web
+    // page. Say so, rather than passing for offline with no word.
+    if (!res.headers.get('content-type')?.includes('application/json')) {
+      throw new HttpError(res.status, "the answer was a web page, not slate's data");
+    }
     return (await res.json()) as T;
   }
 
