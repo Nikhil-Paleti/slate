@@ -1,15 +1,24 @@
 <script lang="ts">
-  // Habits in the space: a ring to tick today, the streak, and the last
-  // seven days to fill in a day that was missed. New habit adds one.
-  import { Button, Dialog, EmptyState, PageHeader, Select, TextField, ToggleButton } from 'mica';
+  // Habits in the space: a ring to tick today and the streak. A habit's
+  // panel has its year, to fill in a day that was missed. New habit adds one.
+  import {
+    Button,
+    Dialog,
+    EmptyState,
+    ListGroup,
+    ListRow,
+    PageHeader,
+    ProgressRing,
+    Select,
+    TextField,
+    ToggleButton,
+  } from 'mica';
   import { createHabit } from '../lib/actions';
-  import { OFTEN_OPTIONS, addDays, checkIn, checkinId, scheduleText, scheduledOn, tap, weekday } from '../lib/habits';
+  import { OFTEN_OPTIONS, scheduleText, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Habit, Schedule } from '../lib/types';
+  import type { Schedule } from '../lib/types';
   import { projectColor } from '../lib/view';
-  import HabitRing from './icons/HabitRing.svelte';
 
-  /** On a phone the last seven days are left off; a habit's panel has them all. */
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const replica = $derived(screen.session.replica);
   const spaceId = $derived(screen.space !== 'all' ? screen.space : null);
@@ -20,9 +29,6 @@
       .filter((h) => !h.deleted && h.archived && (spaceId === null || h.space_id === spaceId))
       .sort((a, b) => a.name.localeCompare(b.name)),
   );
-
-  /** The last seven days, oldest first. */
-  const week = $derived(Array.from({ length: 7 }, (_, i) => addDays(screen.day, i - 6)));
 
   let adding = $state(false);
   // New habit from anywhere (the sidebar's New menu, a shortcut) lands here.
@@ -63,28 +69,6 @@
 
   function toggleDay(d: number) {
     days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
-  }
-
-  function dayOf(h: Habit, date: string) {
-    const c = replica.checkins.get(checkinId(h.id, date));
-    return c && !c.deleted ? c : null;
-  }
-
-  /** A click ticks the day; with Alt or Shift it skips it (or clears the skip). */
-  function onday(e: MouseEvent, h: Habit, date: string) {
-    if (e.altKey || e.shiftKey) {
-      const c = dayOf(h, date);
-      checkIn(replica, h, date, c?.skipped ? { skipped: false } : { skipped: true });
-    } else tap(replica, h, date);
-  }
-
-  function dayTitle(h: Habit, date: string): string {
-    const c = dayOf(h, date);
-    const when = `${DAY_NAMES[weekday(date) - 1]} ${date.slice(5).replace('-', '/')}`;
-    if (c?.skipped) return `${when}: skipped`;
-    if (c && c.count >= h.target) return `${when}: done`;
-    if (c && c.count > 0) return `${when}: ${c.count} of ${h.target}`;
-    return `${when}: not done`;
   }
 
   const streak = (n: number, unit: string) => (n ? `${n} ${unit}${n === 1 ? '' : 's'}` : 'No streak');
@@ -134,53 +118,46 @@
     {/snippet}
   </Dialog>
 
-  {#if screen.habits.length && !phone}
-    <div class="head" aria-hidden="true">
-      <span></span>
-      {#each week as date (date)}<span class="dn" class:today={date === screen.day}>{DAY_NAMES[weekday(date) - 1]![0]}</span>{/each}
-    </div>
-  {/if}
-
-  <ul>
-    {#each screen.habits as h (h.id)}
-      {@const st = screen.habitStats.get(h.id)}
-      {@const t = st?.today}
-      <li style:--c={projectColor(h.id)} class:rest={t && !t.due && !t.done}>
-        <button
-          type="button"
-          class="ring"
-          aria-label="{h.name}: {t?.done ? 'done today' : 'tick for today'}"
-          aria-pressed={t?.done ?? false}
-          onclick={() => tap(replica, h, screen.day)}
+  {#if screen.habits.length}
+    <ul class="rows">
+      {#each screen.habits as h (h.id)}
+        {@const st = screen.habitStats.get(h.id)}
+        {@const t = st?.today}
+        <ListRow
+          class="habit"
+          size={phone ? 'md' : 'sm'}
+          selected={screen.ui.habit === h.id}
+          muted={!!t && !t.due && !t.done}
+          onclick={() => (screen.ui.habit = h.id)}
         >
-          <HabitRing count={t?.count ?? 0} target={h.target} skipped={t?.skipped} />
-        </button>
-        <button type="button" class="what" onclick={() => (screen.ui.habit = h.id)}>
-          <span class="name">{h.name}</span>
-          <span class="sub">
+          {#snippet leading()}
+            <Button
+              class="ring"
+              variant="ghost"
+              size={phone ? 'lg' : 'sm'}
+              label="{h.name}: {t?.done ? 'done today' : 'tick for today'}"
+              onclick={() => tap(replica, h, screen.day)}
+            >
+              {#snippet icon()}
+                <ProgressRing value={t?.count ?? 0} max={h.target} color={projectColor(h.id)} size={phone ? 20 : 16} />
+              {/snippet}
+            </Button>
+          {/snippet}
+          {h.name}
+          {#snippet description()}
             {scheduleText(h)}
+            {#if h.target > 1}· {t?.count ?? 0} of {h.target} today{/if}
+            {#if t?.skipped}· skipped today{/if}
             {#if 'per_week' in h.schedule}· {st?.weekDone ?? 0} of {h.schedule.per_week} this week{/if}
             {#if screen.space === 'all'}· {screen.spaces.find((s) => s.id === h.space_id)?.name ?? ''}{/if}
-          </span>
-        </button>
-        <span class="streak" class:on={(st?.current ?? 0) > 0}>{streak(st?.current ?? 0, st?.unit ?? 'day')}</span>
-        {#each phone ? [] : week as date (date)}
-          {@const c = dayOf(h, date)}
-          <button
-            type="button"
-            class="day"
-            class:done={c !== null && c.count >= h.target}
-            class:some={c !== null && c.count > 0 && c.count < h.target}
-            class:skipped={c?.skipped}
-            class:off={!scheduledOn(h.schedule, date)}
-            title={dayTitle(h, date)}
-            aria-label="{h.name}, {dayTitle(h, date)}"
-            onclick={(e) => onday(e, h, date)}
-          ></button>
-        {/each}
-      </li>
-    {/each}
-  </ul>
+          {/snippet}
+          {#snippet end()}
+            <span class="streak" class:on={(st?.current ?? 0) > 0}>{streak(st?.current ?? 0, st?.unit ?? 'day')}</span>
+          {/snippet}
+        </ListRow>
+      {/each}
+    </ul>
+  {/if}
   {#if !screen.habits.length}
     <EmptyState
       title="No habits yet"
@@ -189,16 +166,15 @@
     />
   {/if}
   {#if archived.length}
-    <details class="archived">
-      <summary>Archived ({archived.length})</summary>
+    <ListGroup title="Archived" count={archived.length} collapsed>
       {#each archived as h (h.id)}
-        <button type="button" onclick={() => (screen.ui.habit = h.id)}>{h.name}</button>
+        <ListRow size="sm" muted selected={screen.ui.habit === h.id} onclick={() => (screen.ui.habit = h.id)}>{h.name}</ListRow>
       {/each}
-    </details>
+    </ListGroup>
   {/if}
   {#if screen.habits.length}
     <p class="hint">
-      {phone ? 'Tap a ring to tick today. Open a habit for other days.' : 'Click a day to tick it, Alt-click to skip it.'}
+      {phone ? 'Tap a ring to tick today.' : 'Click a ring to tick today.'} Open a habit for other days.
       A day runs until 4 AM.
     </p>
   {/if}
@@ -236,148 +212,28 @@
     gap: var(--mica-space-1);
   }
 
-  ul {
+  .rows {
     list-style: none;
-    padding: 0 12px 8px;
+    padding: 0 var(--mica-space-3) var(--mica-space-2);
   }
 
-  .head,
-  li {
-    display: grid;
-    grid-template-columns: 36px minmax(0, 1fr) 84px repeat(7, 26px);
-    align-items: center;
-    column-gap: 6px;
-  }
-
-  .head {
-    padding: 0 20px 4px;
-    font-size: var(--mica-font-size-xs);
-    color: var(--mica-text-2);
-  }
-
-  .head span:first-child {
-    grid-column: 1 / 4;
-  }
-
-  .dn {
-    text-align: center;
-  }
-
-  .dn.today {
-    color: var(--mica-text);
-    font-weight: 600;
-  }
-
-  .phone li {
-    grid-template-columns: 36px minmax(0, 1fr) auto;
-  }
-
-  .phone ul {
+  .phone .rows {
     padding-bottom: 96px;
   }
 
-  li {
-    padding: 6px 8px;
-    border-radius: var(--mica-radius-md);
-  }
-
-  li:hover {
-    background: var(--mica-gray-3);
-  }
-
-  li.rest .name {
-    color: var(--mica-text-2);
-  }
-
-  .ring {
-    display: grid;
-    place-items: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-  }
-
-  .what {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    text-align: left;
-    color: var(--mica-text);
-  }
-
-  .archived {
-    padding: 4px 20px;
-    font-size: var(--mica-font-size-sm);
-    color: var(--mica-text-2);
-  }
-
-  .archived summary {
-    cursor: pointer;
-    padding: 4px 0;
-  }
-
-  .archived button {
-    display: block;
-    padding: 4px 0 4px 14px;
-    color: var(--mica-text-2);
-  }
-
-  .name {
-    font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .sub {
-    font-size: var(--mica-font-size-xs);
-    color: var(--mica-text-2);
-  }
-
   .streak {
-    font-size: var(--mica-font-size-sm);
+    font: var(--mica-type-small);
     color: var(--mica-text-2);
-    text-align: right;
+    font-variant-numeric: tabular-nums;
   }
 
   .streak.on {
     color: var(--mica-text);
-    font-weight: 500;
-  }
-
-  .day {
-    width: 18px;
-    height: 18px;
-    margin: auto;
-    border-radius: 6px;
-    background: var(--mica-gray-3);
-  }
-
-  .day.off {
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--mica-line);
-  }
-
-  .day.some {
-    background: color-mix(in srgb, var(--c) 40%, transparent);
-  }
-
-  .day.done {
-    background: var(--c);
-  }
-
-  .day.skipped {
-    background: repeating-linear-gradient(135deg, var(--mica-gray-5) 0 2px, transparent 2px 5px);
   }
 
   .hint {
-    padding: 12px 20px;
-    font-size: var(--mica-font-size-sm);
+    padding: var(--mica-space-1) var(--mica-space-5) var(--mica-space-3);
+    font: var(--mica-type-caption);
     color: var(--mica-text-2);
-  }
-
-  .hint {
-    padding-top: 4px;
-    font-size: var(--mica-font-size-xs);
   }
 </style>
