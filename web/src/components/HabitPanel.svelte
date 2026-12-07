@@ -4,6 +4,7 @@
   import {
     Button,
     DateField,
+    Field,
     Kbd,
     ProgressRing,
     Select,
@@ -168,10 +169,7 @@
     <section class="group">
       <Subhead title="Schedule" level={3} />
       <div class="row">
-        <div class="field">
-          <label class="label" for="h-often">How often</label>
-          <Select id="h-often" label="How often" options={OFTEN_OPTIONS} value={often} onchange={setOften} />
-        </div>
+        <Select id="h-often" label="How often" showLabel options={OFTEN_OPTIONS} value={often} onchange={setOften} />
         <TextField
           id="h-target"
           label="Times a day"
@@ -187,9 +185,8 @@
         />
       </div>
       {#if often === 'days'}
-        <div class="field">
-          <span class="label" id="h-days">Days</span>
-          <div class="days" role="group" aria-labelledby="h-days">
+        <Field label="Days" mode="group">
+          {#snippet children()}
             {#each DAY_NAMES as d, i (d)}
               <!-- The last day left can't be turned off. -->
               <ToggleButton
@@ -201,20 +198,18 @@
                 {d}
               </ToggleButton>
             {/each}
-          </div>
-        </div>
+          {/snippet}
+        </Field>
       {/if}
-      <div class="field">
-        <label class="label" for="h-starts">Counting from</label>
-        <DateField
-          id="h-starts"
-          label="Counting from"
-          value={habit.starts ?? undefined}
-          max={screen.day}
-          weekStart={1}
-          onchange={(v) => editHabit(replica, habit, { starts: v ?? null })}
-        />
-      </div>
+      <DateField
+        id="h-starts"
+        label="Counting from"
+        showLabel
+        value={habit.starts ?? undefined}
+        max={screen.day}
+        weekStart={1}
+        onchange={(v) => editHabit(replica, habit, { starts: v ?? null })}
+      />
       <p class="hint">{scheduleText(habit)}</p>
     </section>
 
@@ -251,8 +246,7 @@
     gap: var(--mica-space-4);
   }
 
-  .group,
-  .field {
+  .group {
     display: flex;
     flex-direction: column;
     gap: var(--mica-space-2);
@@ -263,12 +257,6 @@
     grid-template-columns: minmax(0, 1fr) 120px;
     gap: var(--mica-space-3);
     align-items: end;
-  }
-
-  .label {
-    font: var(--mica-type-label);
-    font-size: var(--mica-font-size-sm);
-    color: var(--mica-text-2);
   }
 
   .stats {
@@ -296,12 +284,6 @@
 
   .map {
     overflow-x: auto;
-  }
-
-  .days {
-    display: flex;
-    gap: var(--mica-space-1);
-    flex-wrap: wrap;
   }
 
   .foot {

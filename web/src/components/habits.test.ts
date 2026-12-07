@@ -175,10 +175,12 @@ describe('habit panel', () => {
     expect(session.replica.habits.get('read')!.target).toBe(2);
     pick(panelTarget.querySelector<HTMLElement>('#h-often')!, 'On set days');
     expect(session.replica.habits.get('read')!.schedule).toEqual({ days: [1, 2, 3, 4, 5] });
-    const day = (d: string) =>
-      [...panelTarget.querySelectorAll<HTMLButtonElement>('[aria-labelledby="h-days"] button')].find(
-        (b) => b.textContent?.trim() === d,
+    // The day toggles sit in a group named "Days".
+    const days = () =>
+      [...panelTarget.querySelectorAll('[role="group"][aria-labelledby]')].find(
+        (g) => document.getElementById(g.getAttribute('aria-labelledby')!)?.textContent?.trim() === 'Days',
       )!;
+    const day = (d: string) => [...days().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === d)!;
     day('Mon').click();
     flushSync();
     expect(session.replica.habits.get('read')!.schedule).toEqual({ days: [2, 3, 4, 5] });

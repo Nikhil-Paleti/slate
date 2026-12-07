@@ -80,6 +80,7 @@ describe('issue panel', () => {
 
   it('edits status and adds a sub-issue', async () => {
     const { target, session, comp } = await setup();
+    expect(target.querySelector('label[for="p-status"]')?.textContent?.trim()).toBe('Status');
     pick(target.querySelector<HTMLElement>('#p-status')!, 'In progress');
     expect(session.replica.issues.get('i1')!.status).toBe('in_progress');
 

@@ -8,6 +8,7 @@
     Checkbox,
     Combobox,
     DateField,
+    Field,
     Kbd,
     ListGroup,
     ListRow,
@@ -172,95 +173,101 @@
     />
 
     <div class="props">
-      <label for="p-status">Status</label>
-      <div class="field">
-        <Select
-          id="p-status"
-          size="sm"
-          label="Status"
-          options={statusOptions}
-          value={issue.status}
-          onchange={(v) => act.setStatus(replica, issue, v)}
-        >
-          {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
-        </Select>
-      </div>
-
-      <label for="p-priority">Priority</label>
-      <div class="field">
-        <Select
-          id="p-priority"
-          size="sm"
-          label="Priority"
-          options={priorityOptions}
-          value={issue.priority}
-          onchange={(v) => act.setPriority(replica, issue, v)}
-        >
-          {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
-        </Select>
-      </div>
-
-      <span class="label">Labels</span>
-      <div class="field wrap">
-        {#each screen.labelsOf(issue) as label (label.id)}
-          <Badge
+      <Field label="Status" inline id="p-status">
+        {#snippet children({ id })}
+          <Select
+            {id}
             size="sm"
-            color={label.color || 'gray'}
-            removeLabel="Remove {label.name}"
-            onremove={() => act.toggleLabel(replica, issue, label.id)}>{label.name}</Badge
+            label="Status"
+            options={statusOptions}
+            value={issue.status}
+            onchange={(v) => act.setStatus(replica, issue, v)}
           >
-        {/each}
-        {#if unusedLabels.length}
-          <Combobox
+            {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
+          </Select>
+        {/snippet}
+      </Field>
+
+      <Field label="Priority" inline id="p-priority">
+        {#snippet children({ id })}
+          <Select
+            {id}
             size="sm"
-            label="Add label"
-            placeholder="Add label"
-            class="add-label"
-            options={unusedLabels}
-            bind:value={labelPick}
-            onchange={addLabel}
+            label="Priority"
+            options={priorityOptions}
+            value={issue.priority}
+            onchange={(v) => act.setPriority(replica, issue, v)}
+          >
+            {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
+          </Select>
+        {/snippet}
+      </Field>
+
+      <Field label="Labels" inline mode="group">
+        {#snippet children()}
+          {#each screen.labelsOf(issue) as label (label.id)}
+            <Badge
+              size="sm"
+              color={label.color || 'gray'}
+              removeLabel="Remove {label.name}"
+              onremove={() => act.toggleLabel(replica, issue, label.id)}>{label.name}</Badge
+            >
+          {/each}
+          {#if unusedLabels.length}
+            <Combobox
+              size="sm"
+              label="Add label"
+              placeholder="Add label"
+              class="add-label"
+              options={unusedLabels}
+              bind:value={labelPick}
+              onchange={addLabel}
+            />
+          {:else if !labels.length}
+            <span class="none">No labels yet</span>
+          {/if}
+        {/snippet}
+      </Field>
+
+      <Field label="Due" inline id="p-due">
+        {#snippet children({ id })}
+          <DateField
+            {id}
+            size="sm"
+            label="Due"
+            value={issue.due ?? undefined}
+            warnPast={!isClosed(issue)}
+            onchange={(v) => act.setDue(replica, issue, v ?? null)}
           />
-        {:else if !labels.length}
-          <span class="none">No labels yet</span>
-        {/if}
-      </div>
+        {/snippet}
+      </Field>
 
-      <label for="p-due">Due</label>
-      <div class="field">
-        <DateField
-          id="p-due"
-          size="sm"
-          label="Due"
-          value={issue.due ?? undefined}
-          warnPast={!isClosed(issue)}
-          onchange={(v) => act.setDue(replica, issue, v ?? null)}
-        />
-      </div>
+      <Field label="Space" inline id="p-space">
+        {#snippet children({ id })}
+          <Select
+            {id}
+            size="sm"
+            label="Space"
+            options={spaceOptions}
+            value={issue.space_id ?? undefined}
+            onchange={(v) => act.moveToSpace(replica, issue, v)}
+          />
+        {/snippet}
+      </Field>
 
-      <label for="p-space">Space</label>
-      <div class="field">
-        <Select
-          id="p-space"
-          size="sm"
-          label="Space"
-          options={spaceOptions}
-          value={issue.space_id ?? undefined}
-          onchange={(v) => act.moveToSpace(replica, issue, v)}
-        />
-      </div>
-
-      <label for="p-project">Project</label>
-      <div class="field">
-        <Select
-          id="p-project"
-          size="sm"
-          label="Project"
-          searchable={projectOptions.length > 8}
-          options={projectOptions}
-          value={project?.id ?? null}
-          onchange={(v) => act.setProject(replica, issue, v)}
-        />
-      </div>
+      <Field label="Project" inline id="p-project">
+        {#snippet children({ id })}
+          <Select
+            {id}
+            size="sm"
+            label="Project"
+            searchable={projectOptions.length > 8}
+            options={projectOptions}
+            value={project?.id ?? null}
+            onchange={(v) => act.setProject(replica, issue, v)}
+          />
+        {/snippet}
+      </Field>
     </div>
 
     <div class="description">
@@ -377,44 +384,16 @@
   }
 
   .props {
-    display: grid;
-    grid-template-columns: 70px minmax(0, 1fr) 70px minmax(0, 1fr);
-    gap: var(--mica-space-2) var(--mica-space-3);
-    align-items: center;
-  }
-
-  .props > label,
-  .props > .label {
-    color: var(--mica-text-2);
-    font: var(--mica-type-small);
-  }
-
-  .field {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .field.wrap {
-    grid-column: 2 / -1;
-    flex-wrap: wrap;
-  }
-
-  .props > .label {
-    align-self: start;
-    padding-top: 4px;
-  }
-
-  .field > :global(.trigger) {
-    flex: 1;
+    flex-direction: column;
+    gap: var(--mica-space-2);
   }
 
   .none {
     color: var(--mica-text-2);
   }
 
-  .field > :global(.add-label) {
+  .props :global(.add-label) {
     width: 140px;
   }
 
@@ -438,11 +417,5 @@
 
   .delete {
     align-self: flex-start;
-  }
-
-  @media (max-width: 600px) {
-    .props {
-      grid-template-columns: 70px minmax(0, 1fr);
-    }
   }
 </style>
