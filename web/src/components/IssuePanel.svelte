@@ -1,7 +1,7 @@
 <script lang="ts">
   // The panel on the right that opens an issue, with the list still behind
-  // it. A solid mica Panel, so nothing behind it shows through. Every
-  // property edits in place and syncs as it changes.
+  // it: a mica Sheet (the whole screen on phones). Every property edits in
+  // place and syncs as it changes.
   import {
     Badge,
     Button,
@@ -11,11 +11,11 @@
     Kbd,
     ListGroup,
     ListRow,
-    Panel,
     ParentLine,
     PriorityIcon,
     ProgressCount,
     Select,
+    Sheet,
     StatusIcon,
     TextField,
   } from 'mica';
@@ -65,13 +65,18 @@
   let newChild = $state('');
   let copied = $state(false);
   let labelPick = $state<string | undefined>();
-  let panel: HTMLElement | undefined = $state();
+  let body: HTMLElement | undefined = $state();
+  /** The sheet closes itself (Escape, the scrim, its close button); the issue goes once it has slid out. */
+  let open = $state(true);
 
-  // Focus the panel when it opens so Escape and the screen reader land here.
+  // The sheet takes focus when it opens; moving to another issue (its
+  // parent, a sub-issue) puts focus back on it, so Escape and the screen
+  // reader land here.
   $effect(() => {
     void issue.id;
     editingDescription = false;
-    panel?.focus({ preventScroll: true });
+    open = true;
+    body?.closest<HTMLElement>('.mica-sheet')?.focus({ preventScroll: true });
   });
 
   function close() {
@@ -111,11 +116,12 @@
     ui.say(`Deleted ${key}`, () => act.restore(replica, it));
   }
 
+  // Escape in a field leaves the field; anywhere else the sheet closes on it.
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       const t = e.target as HTMLElement;
-      if (t.matches('input, textarea')) t.blur();
-      else close();
+      if (!t.matches('input, textarea')) return;
+      t.blur();
       e.stopPropagation();
       e.preventDefault();
     } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && editingDescription) {
@@ -125,265 +131,229 @@
   }
 </script>
 
-<div class="scrim" role="presentation" onclick={close}></div>
-
-<div
-  class="sheet"
-  role="dialog"
-  aria-label="{key} {issue.title}"
-  tabindex="-1"
-  bind:this={panel}
-  {onkeydown}
+<Sheet
+  bind:open
+  label="{key} {issue.title}"
+  width="var(--panel-width)"
+  padded={false}
+  class="issue-panel"
+  onclose={() => {
+    if (ui.open === issue.id) close();
+  }}
 >
-  <Panel element="div" padded={false} onclose={close} closeLabel="Close">
-    {#snippet header()}
-      <StatusIcon status={issue.status} />
-      <span class="id mono">{key}</span>
-      {#if project}<span class="where">· {project.name}</span>{/if}
-    {/snippet}
-    {#snippet actions()}
-      <Button variant="ghost" size="sm" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</Button>
-      <span aria-hidden="true"><Kbd keys="Esc" /></span>
-    {/snippet}
+  {#snippet header()}
+    <StatusIcon status={issue.status} />
+    <span class="id mono">{key}</span>
+    {#if project}<span class="where">· {project.name}</span>{/if}
+  {/snippet}
+  {#snippet actions()}
+    <Button variant="ghost" size="sm" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</Button>
+    <span aria-hidden="true"><Kbd keys="Esc" /></span>
+  {/snippet}
 
-    <div class="body">
-      {#if parent}
-        <ParentLine tag={screen.key(parent)} title={parent.title} onclick={() => (ui.open = parent.id)} />
-      {/if}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="body" bind:this={body} {onkeydown}>
+    {#if parent}
+      <ParentLine tag={screen.key(parent)} title={parent.title} onclick={() => (ui.open = parent.id)} />
+    {/if}
 
-      <TextField
-        size="lg"
-        label="Title"
-        hideLabel
-        value={issue.title}
-        onchange={(e: Event & { currentTarget: HTMLInputElement }) => act.rename(replica, issue, e.currentTarget.value)}
-        onkeydown={(e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            e.currentTarget.blur();
-          }
-        }}
-      />
+    <TextField
+      size="lg"
+      label="Title"
+      hideLabel
+      value={issue.title}
+      onchange={(e: Event & { currentTarget: HTMLInputElement }) => act.rename(replica, issue, e.currentTarget.value)}
+      onkeydown={(e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+    />
 
-      <div class="props">
-        <label for="p-status">Status</label>
-        <div class="field">
-          <Select
-            id="p-status"
-            size="sm"
-            label="Status"
-            options={statusOptions}
-            value={issue.status}
-            onchange={(v) => act.setStatus(replica, issue, v)}
-          >
-            {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
-          </Select>
-        </div>
-
-        <label for="p-priority">Priority</label>
-        <div class="field">
-          <Select
-            id="p-priority"
-            size="sm"
-            label="Priority"
-            options={priorityOptions}
-            value={issue.priority}
-            onchange={(v) => act.setPriority(replica, issue, v)}
-          >
-            {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
-          </Select>
-        </div>
-
-        <span class="label">Labels</span>
-        <div class="field wrap">
-          {#each screen.labelsOf(issue) as label (label.id)}
-            <Badge
-              size="sm"
-              color={label.color || 'gray'}
-              removeLabel="Remove {label.name}"
-              onremove={() => act.toggleLabel(replica, issue, label.id)}>{label.name}</Badge
-            >
-          {/each}
-          {#if unusedLabels.length}
-            <Combobox
-              size="sm"
-              label="Add label"
-              placeholder="Add label"
-              class="add-label"
-              options={unusedLabels}
-              bind:value={labelPick}
-              onchange={addLabel}
-            />
-          {:else if !labels.length}
-            <span class="none">No labels yet</span>
-          {/if}
-        </div>
-
-        <label for="p-due">Due</label>
-        <div class="field">
-          <DateField
-            id="p-due"
-            size="sm"
-            label="Due"
-            value={issue.due ?? undefined}
-            warnPast={!isClosed(issue)}
-            onchange={(v) => act.setDue(replica, issue, v ?? null)}
-          />
-        </div>
-
-        <label for="p-space">Space</label>
-        <div class="field">
-          <Select
-            id="p-space"
-            size="sm"
-            label="Space"
-            options={spaceOptions}
-            value={issue.space_id ?? undefined}
-            onchange={(v) => act.moveToSpace(replica, issue, v)}
-          />
-        </div>
-
-        <label for="p-project">Project</label>
-        <div class="field">
-          <Select
-            id="p-project"
-            size="sm"
-            label="Project"
-            searchable={projectOptions.length > 8}
-            options={projectOptions}
-            value={project?.id ?? null}
-            onchange={(v) => act.setProject(replica, issue, v)}
-          />
-        </div>
+    <div class="props">
+      <label for="p-status">Status</label>
+      <div class="field">
+        <Select
+          id="p-status"
+          size="sm"
+          label="Status"
+          options={statusOptions}
+          value={issue.status}
+          onchange={(v) => act.setStatus(replica, issue, v)}
+        >
+          {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
+        </Select>
       </div>
 
-      <div class="description">
-        {#if editingDescription}
-          <TextField
-            multiline
-            label="Description"
-            hideLabel
-            description="Markdown · ⌘↵ to save"
-            placeholder="Notes, in Markdown"
-            class="md-edit"
-            bind:value={draft}
-            onblur={saveDescription}
-            autofocus
-          />
-        {:else if issue.description.trim()}
-          <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
-          <div class="mica-prose md">{@html html}</div>
-          <Button variant="ghost" size="sm" onclick={editDescription}>Edit description</Button>
-        {:else}
-          <Button variant="ghost" size="sm" onclick={editDescription}>Add a description…</Button>
-        {/if}
+      <label for="p-priority">Priority</label>
+      <div class="field">
+        <Select
+          id="p-priority"
+          size="sm"
+          label="Priority"
+          options={priorityOptions}
+          value={issue.priority}
+          onchange={(v) => act.setPriority(replica, issue, v)}
+        >
+          {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
+        </Select>
       </div>
 
-      <Checklist {screen} {issue} />
-
-      <TimeTracker {screen} {issue} />
-
-      {#if !issue.parent_id}
-        <div class="subs">
-          <ListGroup title="Sub-issues" collapsible={false}>
-            {#snippet actions()}
-              {#if progress}
-                <ProgressCount format="long" done={progress.done} total={progress.total} label="Sub-issues of {key}" />
-              {/if}
-            {/snippet}
-            {#each children as kid (kid.id)}
-              <ListRow size="sm" muted={isClosed(kid)} onclick={() => (ui.open = kid.id)}>
-                {#snippet leading()}
-                  <Checkbox
-                    shape="round"
-                    aria-label={kid.title}
-                    checked={kid.status === 'done'}
-                    onchange={() => act.setStatus(replica, kid, kid.status === 'done' ? 'todo' : 'done')}
-                  />
-                {/snippet}
-                {kid.title}
-                {#snippet end()}
-                  {#if screen.markOf(kid)}
-                    <Badge size="sm" variant="soft" color="var(--agent)">
-                      {#snippet icon()}<Sparkle size={11} />{/snippet}
-                      {screen.markOf(kid)!.agent}
-                    </Badge>
-                  {/if}
-                  <span class="mono">{screen.key(kid)}</span>
-                {/snippet}
-              </ListRow>
-            {/each}
-          </ListGroup>
-          <form onsubmit={addChild}>
-            <TextField size="sm" label="New sub-issue" hideLabel placeholder="Add a sub-issue" bind:value={newChild} />
-          </form>
-        </div>
-      {/if}
-
-      <ListGroup title="History" collapsible={false}>
-        {#each marks as m (m.key)}
-          <ListRow size="sm">
-            {#snippet leading()}
-              <Badge size="sm" variant="soft" color="var(--agent)">
-                {#snippet icon()}<Sparkle size={11} />{/snippet}
-                {m.agent}
-              </Badge>
-            {/snippet}
-            {describeAgentEdit(m)}
-            {#snippet description()}agent · {ago(m.at, screen.now.getTime())} ago{/snippet}
-            {#snippet end()}
-              <Button variant="ghost" size="sm" onclick={() => replica.dismissAgentEdit(m.key)}>Keep</Button>
-              <Button variant="ghost" size="sm" onclick={() => replica.undoAgentEdit(m.key)}>Undo</Button>
-            {/snippet}
-          </ListRow>
+      <span class="label">Labels</span>
+      <div class="field wrap">
+        {#each screen.labelsOf(issue) as label (label.id)}
+          <Badge
+            size="sm"
+            color={label.color || 'gray'}
+            removeLabel="Remove {label.name}"
+            onremove={() => act.toggleLabel(replica, issue, label.id)}>{label.name}</Badge
+          >
         {/each}
-        {#if issue.updated > issue.created}
-          <ListRow size="sm">Last changed {ago(issue.updated, screen.now.getTime())} ago</ListRow>
+        {#if unusedLabels.length}
+          <Combobox
+            size="sm"
+            label="Add label"
+            placeholder="Add label"
+            class="add-label"
+            options={unusedLabels}
+            bind:value={labelPick}
+            onchange={addLabel}
+          />
+        {:else if !labels.length}
+          <span class="none">No labels yet</span>
         {/if}
-        <ListRow size="sm">Created {new Date(issue.created).toLocaleDateString()}</ListRow>
-      </ListGroup>
+      </div>
 
-      <div class="delete"><Button variant="ghost" size="sm" onclick={remove}>Delete issue</Button></div>
+      <label for="p-due">Due</label>
+      <div class="field">
+        <DateField
+          id="p-due"
+          size="sm"
+          label="Due"
+          value={issue.due ?? undefined}
+          warnPast={!isClosed(issue)}
+          onchange={(v) => act.setDue(replica, issue, v ?? null)}
+        />
+      </div>
+
+      <label for="p-space">Space</label>
+      <div class="field">
+        <Select
+          id="p-space"
+          size="sm"
+          label="Space"
+          options={spaceOptions}
+          value={issue.space_id ?? undefined}
+          onchange={(v) => act.moveToSpace(replica, issue, v)}
+        />
+      </div>
+
+      <label for="p-project">Project</label>
+      <div class="field">
+        <Select
+          id="p-project"
+          size="sm"
+          label="Project"
+          searchable={projectOptions.length > 8}
+          options={projectOptions}
+          value={project?.id ?? null}
+          onchange={(v) => act.setProject(replica, issue, v)}
+        />
+      </div>
     </div>
-  </Panel>
-</div>
+
+    <div class="description">
+      {#if editingDescription}
+        <TextField
+          multiline
+          label="Description"
+          hideLabel
+          description="Markdown · ⌘↵ to save"
+          placeholder="Notes, in Markdown"
+          class="md-edit"
+          bind:value={draft}
+          onblur={saveDescription}
+          autofocus
+        />
+      {:else if issue.description.trim()}
+        <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
+        <div class="mica-prose md">{@html html}</div>
+        <Button variant="ghost" size="sm" onclick={editDescription}>Edit description</Button>
+      {:else}
+        <Button variant="ghost" size="sm" onclick={editDescription}>Add a description…</Button>
+      {/if}
+    </div>
+
+    <Checklist {screen} {issue} />
+
+    <TimeTracker {screen} {issue} />
+
+    {#if !issue.parent_id}
+      <div class="subs">
+        <ListGroup title="Sub-issues" collapsible={false}>
+          {#snippet actions()}
+            {#if progress}
+              <ProgressCount format="long" done={progress.done} total={progress.total} label="Sub-issues of {key}" />
+            {/if}
+          {/snippet}
+          {#each children as kid (kid.id)}
+            <ListRow size="sm" muted={isClosed(kid)} onclick={() => (ui.open = kid.id)}>
+              {#snippet leading()}
+                <Checkbox
+                  shape="round"
+                  aria-label={kid.title}
+                  checked={kid.status === 'done'}
+                  onchange={() => act.setStatus(replica, kid, kid.status === 'done' ? 'todo' : 'done')}
+                />
+              {/snippet}
+              {kid.title}
+              {#snippet end()}
+                {#if screen.markOf(kid)}
+                  <Badge size="sm" variant="soft" color="var(--agent)">
+                    {#snippet icon()}<Sparkle size={11} />{/snippet}
+                    {screen.markOf(kid)!.agent}
+                  </Badge>
+                {/if}
+                <span class="mono">{screen.key(kid)}</span>
+              {/snippet}
+            </ListRow>
+          {/each}
+        </ListGroup>
+        <form onsubmit={addChild}>
+          <TextField size="sm" label="New sub-issue" hideLabel placeholder="Add a sub-issue" bind:value={newChild} />
+        </form>
+      </div>
+    {/if}
+
+    <ListGroup title="History" collapsible={false}>
+      {#each marks as m (m.key)}
+        <ListRow size="sm">
+          {#snippet leading()}
+            <Badge size="sm" variant="soft" color="var(--agent)">
+              {#snippet icon()}<Sparkle size={11} />{/snippet}
+              {m.agent}
+            </Badge>
+          {/snippet}
+          {describeAgentEdit(m)}
+          {#snippet description()}agent · {ago(m.at, screen.now.getTime())} ago{/snippet}
+          {#snippet end()}
+            <Button variant="ghost" size="sm" onclick={() => replica.dismissAgentEdit(m.key)}>Keep</Button>
+            <Button variant="ghost" size="sm" onclick={() => replica.undoAgentEdit(m.key)}>Undo</Button>
+          {/snippet}
+        </ListRow>
+      {/each}
+      {#if issue.updated > issue.created}
+        <ListRow size="sm">Last changed {ago(issue.updated, screen.now.getTime())} ago</ListRow>
+      {/if}
+      <ListRow size="sm">Created {new Date(issue.created).toLocaleDateString()}</ListRow>
+    </ListGroup>
+
+    <div class="delete"><Button variant="ghost" size="sm" onclick={remove}>Delete issue</Button></div>
+  </div>
+</Sheet>
 
 <style>
-  .scrim {
-    position: absolute;
-    inset: 0;
-    background: var(--mica-scrim);
-    z-index: var(--mica-z-panel);
-  }
-
-  /* Places the panel; mica's Panel draws the solid surface, the header and
-     the close button. */
-  .sheet {
-    position: absolute;
-    top: calc(var(--mica-space-3) + env(safe-area-inset-top));
-    right: calc(var(--mica-space-3) + env(safe-area-inset-right));
-    bottom: calc(var(--mica-space-3) + env(safe-area-inset-bottom));
-    width: min(var(--panel-width), calc(100% - 2 * var(--mica-space-3)));
-    display: flex;
-    flex-direction: column;
-    border-radius: var(--mica-radius-xl);
-    box-shadow: var(--mica-shadow-lg);
-    z-index: var(--mica-z-panel);
-    outline: none;
-    animation: slide var(--mica-duration-slow) var(--mica-ease-out);
-  }
-
-  .sheet > :global(.panel) {
-    flex: 1;
-  }
-
-  @keyframes slide {
-    from {
-      transform: translateX(24px);
-      opacity: 0;
-    }
-  }
-
   .id {
     font-size: 11.5px;
     font-weight: 500;
@@ -468,31 +438,6 @@
 
   .delete {
     align-self: flex-start;
-  }
-
-  @media (max-width: 760px) {
-    .sheet {
-      inset: 0;
-      width: auto;
-      border-radius: 0;
-      box-shadow: none;
-      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
-        env(safe-area-inset-left);
-      background: var(--mica-surface);
-      animation-name: rise;
-    }
-
-    .sheet > :global(.panel) {
-      border: 0;
-      border-radius: 0;
-    }
-  }
-
-  @keyframes rise {
-    from {
-      transform: translateY(24px);
-      opacity: 0;
-    }
   }
 
   @media (max-width: 600px) {

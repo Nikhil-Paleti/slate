@@ -41,7 +41,8 @@ async function setup() {
   const comp = mount(IssuePanel, { target, props: { screen, issue: session.replica.issues.get('i1')! } });
   flushSync();
   const entries = () => entriesOf(session.replica.timeentries.values(), 'i1');
-  return { session, screen, target, comp, entries };
+  // mica's Sheet draws itself at the end of the page, not in the target.
+  return { session, screen, target: document.querySelector<HTMLElement>('.issue-panel')!, comp, entries };
 }
 
 const button = (target: HTMLElement, text: string) =>

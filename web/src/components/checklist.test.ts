@@ -36,7 +36,8 @@ async function setup() {
   const comp = mount(IssuePanel, { target, props: { screen, issue: session.replica.issues.get('i1')! } });
   flushSync();
   const texts = () => itemsOf(session.replica.checkitems.values(), 'i1').map((k) => k.text);
-  return { session, screen, target, comp, texts };
+  // mica's Sheet draws itself at the end of the page, not in the target.
+  return { session, screen, target: document.querySelector<HTMLElement>('.issue-panel')!, comp, texts };
 }
 
 /** The text fields with this label. */

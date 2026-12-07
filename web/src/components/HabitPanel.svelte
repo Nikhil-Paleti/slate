@@ -5,9 +5,9 @@
     Button,
     DateField,
     Kbd,
-    Panel,
     ProgressRing,
     Select,
+    Sheet,
     Subhead,
     TextField,
     ToggleButton,
@@ -30,11 +30,15 @@
   const space = $derived(screen.spaces.find((s) => s.id === habit.space_id)?.name ?? '');
   const often = $derived('per_week' in habit.schedule ? String(habit.schedule.per_week) : 'days' in habit.schedule ? 'days' : 'day');
   const setDays = $derived('days' in habit.schedule ? habit.schedule.days : []);
-  let panel: HTMLElement | undefined = $state();
+  let body: HTMLElement | undefined = $state();
+  /** The sheet closes itself (Escape, the scrim, its close button); the habit goes once it has slid out. */
+  let open = $state(true);
 
+  // The sheet takes focus when it opens, and again on another habit.
   $effect(() => {
     void habit.id;
-    panel?.focus({ preventScroll: true });
+    open = true;
+    body?.closest<HTMLElement>('.mica-sheet')?.focus({ preventScroll: true });
   });
 
   function close() {
@@ -91,11 +95,11 @@
     ui.say(`Deleted ${name}`, () => replica.edit('habit', id, { deleted: false }));
   }
 
+  // Escape in a field leaves the field; anywhere else the sheet closes on it.
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape') return;
     const t = e.target as HTMLElement;
-    if (t.matches('input, textarea')) t.blur();
-    else close();
+    if (e.key !== 'Escape' || !t.matches('input, textarea')) return;
+    t.blur();
     e.stopPropagation();
     e.preventDefault();
   }
@@ -103,171 +107,135 @@
   const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 </script>
 
-<div class="scrim" role="presentation" onclick={close}></div>
-
-<div
-  class="sheet"
-  role="dialog"
-  aria-label={habit.name}
-  tabindex="-1"
-  bind:this={panel}
-  {onkeydown}
+<Sheet
+  bind:open
+  label={habit.name}
+  width="var(--panel-width)"
+  padded={false}
+  class="habit-panel"
+  onclose={() => {
+    if (ui.habit === habit.id) close();
+  }}
 >
-  <Panel element="div" padded={false} onclose={close} closeLabel="Close">
-    {#snippet header()}
-      <Button variant="ghost" size="sm" label="Tick {habit.name} for today" onclick={() => tap(replica, habit, screen.day)}>
-        {#snippet icon()}
-          <ProgressRing value={st.today.count} max={habit.target} color={projectColor(habit.id)} size={16} />
-        {/snippet}
-      </Button>
-      <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
-    {/snippet}
-    {#snippet actions()}
-      <span aria-hidden="true"><Kbd keys="esc" variant="outline" /></span>
-    {/snippet}
+  {#snippet header()}
+    <Button variant="ghost" size="sm" label="Tick {habit.name} for today" onclick={() => tap(replica, habit, screen.day)}>
+      {#snippet icon()}
+        <ProgressRing value={st.today.count} max={habit.target} color={projectColor(habit.id)} size={16} />
+      {/snippet}
+    </Button>
+    <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
+  {/snippet}
+  {#snippet actions()}
+    <span aria-hidden="true"><Kbd keys="esc" variant="outline" /></span>
+  {/snippet}
 
-    <div class="body">
-      <TextField
-        label="Name"
-        size="lg"
-        value={habit.name}
-        onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
-          const n = e.currentTarget.value.trim();
-          if (n) editHabit(replica, habit, { name: n });
-          else e.currentTarget.value = habit.name;
-        }}
-        onkeydown={(e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-        }}
-      />
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="body" bind:this={body} {onkeydown}>
+    <TextField
+      label="Name"
+      size="lg"
+      value={habit.name}
+      onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
+        const n = e.currentTarget.value.trim();
+        if (n) editHabit(replica, habit, { name: n });
+        else e.currentTarget.value = habit.name;
+      }}
+      onkeydown={(e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
+    />
 
-      <section class="group">
-        <Subhead title="History" level={3} />
-        <dl class="stats">
-          <div><dt>Streak</dt><dd>{count(st.current, st.unit)}</dd></div>
-          <div><dt>Best</dt><dd>{count(st.best, st.unit)}</dd></div>
-          <div><dt>Last 30 days</dt><dd>{st.rate === null ? '–' : `${Math.round(st.rate * 100)}%`}</dd></div>
-        </dl>
-        <div class="map">
-          <YearGrid
-            label="{habit.name}, the last year"
-            day={dayState}
-            today={screen.day}
-            color={projectColor(habit.id)}
-            {describe}
-            onselect={onday}
-          />
-        </div>
-        <p class="hint">Click a day to tick it, Alt-click to skip it.</p>
-      </section>
-
-      <section class="group">
-        <Subhead title="Schedule" level={3} />
-        <div class="row">
-          <div class="field">
-            <label class="label" for="h-often">How often</label>
-            <Select id="h-often" label="How often" options={OFTEN_OPTIONS} value={often} onchange={setOften} />
-          </div>
-          <TextField
-            id="h-target"
-            label="Times a day"
-            type="number"
-            min="1"
-            max="99"
-            value={String(habit.target)}
-            onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
-              const n = Math.round(Number(e.currentTarget.value));
-              if (n >= 1 && n <= 99) editHabit(replica, habit, { target: n });
-              else e.currentTarget.value = String(habit.target);
-            }}
-          />
-        </div>
-        {#if often === 'days'}
-          <div class="field">
-            <span class="label" id="h-days">Days</span>
-            <div class="days" role="group" aria-labelledby="h-days">
-              {#each DAY_NAMES as d, i (d)}
-                <!-- The last day left can't be turned off. -->
-                <ToggleButton
-                  size="sm"
-                  pressed={setDays.includes(i + 1)}
-                  disabled={setDays.length === 1 && setDays.includes(i + 1)}
-                  onclick={() => toggleDay(i + 1)}
-                >
-                  {d}
-                </ToggleButton>
-              {/each}
-            </div>
-          </div>
-        {/if}
-        <div class="field">
-          <label class="label" for="h-starts">Counting from</label>
-          <DateField
-            id="h-starts"
-            label="Counting from"
-            value={habit.starts ?? undefined}
-            max={screen.day}
-            weekStart={1}
-            onchange={(v) => editHabit(replica, habit, { starts: v ?? null })}
-          />
-        </div>
-        <p class="hint">{scheduleText(habit)}</p>
-      </section>
-
-      <TextField
-        label="Notes"
-        multiline
-        placeholder="Why this habit, what counts"
-        value={habit.notes}
-        onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => editHabit(replica, habit, { notes: e.currentTarget.value })}
-      />
-
-      <div class="foot">
-        <Button size="sm" onclick={() => editHabit(replica, habit, { archived: !habit.archived })}>
-          {habit.archived ? 'Bring back' : 'Archive'}
-        </Button>
-        <Button size="sm" variant="danger" onclick={remove}>Delete</Button>
+    <section class="group">
+      <Subhead title="History" level={3} />
+      <dl class="stats">
+        <div><dt>Streak</dt><dd>{count(st.current, st.unit)}</dd></div>
+        <div><dt>Best</dt><dd>{count(st.best, st.unit)}</dd></div>
+        <div><dt>Last 30 days</dt><dd>{st.rate === null ? '–' : `${Math.round(st.rate * 100)}%`}</dd></div>
+      </dl>
+      <div class="map">
+        <YearGrid
+          label="{habit.name}, the last year"
+          day={dayState}
+          today={screen.day}
+          color={projectColor(habit.id)}
+          {describe}
+          onselect={onday}
+        />
       </div>
+      <p class="hint">Click a day to tick it, Alt-click to skip it.</p>
+    </section>
+
+    <section class="group">
+      <Subhead title="Schedule" level={3} />
+      <div class="row">
+        <div class="field">
+          <label class="label" for="h-often">How often</label>
+          <Select id="h-often" label="How often" options={OFTEN_OPTIONS} value={often} onchange={setOften} />
+        </div>
+        <TextField
+          id="h-target"
+          label="Times a day"
+          type="number"
+          min="1"
+          max="99"
+          value={String(habit.target)}
+          onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
+            const n = Math.round(Number(e.currentTarget.value));
+            if (n >= 1 && n <= 99) editHabit(replica, habit, { target: n });
+            else e.currentTarget.value = String(habit.target);
+          }}
+        />
+      </div>
+      {#if often === 'days'}
+        <div class="field">
+          <span class="label" id="h-days">Days</span>
+          <div class="days" role="group" aria-labelledby="h-days">
+            {#each DAY_NAMES as d, i (d)}
+              <!-- The last day left can't be turned off. -->
+              <ToggleButton
+                size="sm"
+                pressed={setDays.includes(i + 1)}
+                disabled={setDays.length === 1 && setDays.includes(i + 1)}
+                onclick={() => toggleDay(i + 1)}
+              >
+                {d}
+              </ToggleButton>
+            {/each}
+          </div>
+        </div>
+      {/if}
+      <div class="field">
+        <label class="label" for="h-starts">Counting from</label>
+        <DateField
+          id="h-starts"
+          label="Counting from"
+          value={habit.starts ?? undefined}
+          max={screen.day}
+          weekStart={1}
+          onchange={(v) => editHabit(replica, habit, { starts: v ?? null })}
+        />
+      </div>
+      <p class="hint">{scheduleText(habit)}</p>
+    </section>
+
+    <TextField
+      label="Notes"
+      multiline
+      placeholder="Why this habit, what counts"
+      value={habit.notes}
+      onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => editHabit(replica, habit, { notes: e.currentTarget.value })}
+    />
+
+    <div class="foot">
+      <Button size="sm" onclick={() => editHabit(replica, habit, { archived: !habit.archived })}>
+        {habit.archived ? 'Bring back' : 'Archive'}
+      </Button>
+      <Button size="sm" variant="danger" onclick={remove}>Delete</Button>
     </div>
-  </Panel>
-</div>
+  </div>
+</Sheet>
 
 <style>
-  .scrim {
-    position: absolute;
-    inset: 0;
-    background: var(--mica-scrim);
-    z-index: var(--mica-z-panel);
-  }
-
-  /* Places the panel; mica's Panel draws the solid surface, the header and
-     the close button. */
-  .sheet {
-    position: absolute;
-    top: var(--mica-space-3);
-    right: var(--mica-space-3);
-    bottom: var(--mica-space-3);
-    width: min(var(--panel-width), calc(100% - 2 * var(--mica-space-3)));
-    display: flex;
-    flex-direction: column;
-    border-radius: var(--mica-radius-xl);
-    box-shadow: var(--mica-shadow-lg);
-    z-index: var(--mica-z-panel);
-    outline: none;
-    animation: slide var(--mica-duration-slow) var(--mica-ease-out);
-  }
-
-  .sheet > :global(.panel) {
-    flex: 1;
-  }
-
-  @keyframes slide {
-    from {
-      transform: translateX(24px);
-      opacity: 0;
-    }
-  }
-
   .where {
     font: var(--mica-type-small);
     color: var(--mica-text-2);
