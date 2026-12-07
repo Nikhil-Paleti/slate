@@ -181,7 +181,7 @@
     border-radius: 50%;
     background: var(--blue);
     color: var(--on-accent);
-    box-shadow: 0 10px 30px var(--shade);
+    box-shadow: var(--mica-shadow);
     z-index: 8;
   }
 

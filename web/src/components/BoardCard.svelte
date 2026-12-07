@@ -98,7 +98,7 @@
     position: relative;
     z-index: 10;
     cursor: grabbing;
-    box-shadow: 0 12px 30px var(--shade);
+    box-shadow: var(--mica-shadow);
     pointer-events: none;
   }
 

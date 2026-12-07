@@ -1,96 +1,62 @@
 /*
- * slate's look, in one place. Every colour, blur, radius, size and font the
- * app uses comes from these variables, so retheming means editing this file.
- * Light is the default; dark follows the system setting.
+ * slate's look comes from mica, the shared styles for all my apps
+ * (github:Nikhil-Paleti/mica): colours, type, radii, spacing, motion and
+ * light/dark all live there. This file only names what each thing in slate
+ * is coloured with, and the few sizes that belong to slate's own layout.
  */
 
+@import 'mica/tokens.css';
+
 :root {
-  color-scheme: light dark;
-
-  /* Type */
-  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif;
-  --font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
-  --text-xs: 11px;
-  --text-sm: 12.5px;
-  --text: 13.5px;
-  --text-lg: 15px;
-  --text-title: 21px;
-
-  /* Shape and spacing */
-  --radius-panel: 14px;
-  --radius-box: 12px;
-  --radius: 8px;
-  --radius-sm: 5px;
+  /* slate's own layout */
   --row-height: 38px;
-  --sidebar-width: 232px;
   --panel-width: 560px;
-  --gap: 10px;
-
-  /* Glass */
-  --blur: blur(40px) saturate(1.8);
-  --blur-soft: blur(20px) saturate(1.6);
-
-  /* Motion */
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --fast: 120ms;
-  --slow: 220ms;
-
-  /* Light colours */
-  --ink: #1d1d1f;
-  --sub: #5c5c63;
-  --line: rgba(0, 0, 0, 0.08);
-  --fill: rgba(120, 120, 128, 0.12);
-  --fill2: rgba(120, 120, 128, 0.28);
-  --glass: rgba(255, 255, 255, 0.62);
-  --solid: rgba(255, 255, 255, 0.88);
-  --edge: rgba(255, 255, 255, 0.75);
-  --shade: rgba(40, 50, 80, 0.22);
-  --scrim: rgba(0, 0, 0, 0.1);
-  --sel: rgba(0, 122, 255, 0.12);
-  --blue: #007aff;
-  --orange: #e07800;
-  --red: #d70015;
-  --green: #248a3d;
-  --purple: #8944ab;
-  --teal: #0b7f8f;
-  --pink: #c4165a;
-  --indigo: #4b4acf;
-  --on-accent: #fff;
-  /* What sits behind everything. slate fills the window, so this is the
-     plain base the sidebar's glass and the main pane sit on. */
-  --canvas: #e9eef8;
 
   /* What each thing is coloured with. */
-  --agent: var(--purple);
-  --work: var(--blue);
-  --personal: var(--green);
-  --status-progress: var(--orange);
-  --status-done: var(--blue);
-  --urgent: var(--red);
-  --overdue: var(--red);
+  --agent: var(--mica-label-purple);
+  --work: var(--mica-label-blue);
+  --personal: var(--mica-label-green);
+  --status-progress: var(--mica-warn);
+  --status-done: var(--mica-accent);
+  --urgent: var(--mica-danger-text);
+  --overdue: var(--mica-danger-text);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #f5f5f7;
-    --sub: #a1a1a8;
-    --line: rgba(255, 255, 255, 0.08);
-    --fill: rgba(120, 120, 128, 0.24);
-    --fill2: rgba(120, 120, 128, 0.42);
-    --glass: rgba(30, 32, 40, 0.58);
-    --solid: rgba(28, 29, 35, 0.88);
-    --edge: rgba(255, 255, 255, 0.1);
-    --shade: rgba(0, 0, 0, 0.6);
-    --scrim: rgba(0, 0, 0, 0.3);
-    --sel: rgba(10, 132, 255, 0.24);
-    --blue: #0a84ff;
-    --orange: #ff9f0a;
-    --red: #ff453a;
-    --green: #30d158;
-    --purple: #bf5af2;
-    --teal: #64d2ff;
-    --pink: #ff375f;
-    --indigo: #7d7aff;
-    --canvas: #0b0d14;
-  }
+/* Old names, kept until the components use mica's names directly. */
+:root {
+  --font: var(--mica-font-sans);
+  --font-mono: var(--mica-font-mono);
+  --text-xs: var(--mica-font-size-xs);
+  --text-sm: var(--mica-font-size-sm);
+  --text: var(--mica-font-size-md);
+  --text-lg: var(--mica-font-size-lg);
+  --text-title: var(--mica-font-size-2xl);
+  --radius-panel: var(--mica-radius-2xl);
+  --radius-box: var(--mica-radius-xl);
+  --radius: var(--mica-radius-md);
+  --radius-sm: var(--mica-radius-sm);
+  --sidebar-width: var(--mica-sidebar-width);
+  --gap: var(--mica-space-3);
+  --blur: var(--mica-glass-filter);
+  --ease: var(--mica-ease);
+  --fast: var(--mica-duration-fast);
+  --slow: var(--mica-duration-slow);
+  --ink: var(--mica-text);
+  --sub: var(--mica-text-2);
+  --line: var(--mica-line);
+  --fill: var(--mica-gray-3);
+  --fill2: var(--mica-gray-5);
+  --glass: var(--mica-glass);
+  --solid: var(--mica-raised);
+  --edge: var(--mica-glass-line);
+  --scrim: var(--mica-scrim);
+  --sel: var(--mica-accent-soft);
+  --blue: var(--mica-accent);
+  --orange: var(--mica-warn);
+  --red: var(--mica-danger-text);
+  --green: var(--mica-ok);
+  --purple: var(--mica-label-purple);
+  --pink: var(--mica-label-pink);
+  --on-accent: var(--mica-on-accent);
+  --canvas: var(--mica-bg-subtle);
 }
