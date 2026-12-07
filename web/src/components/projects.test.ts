@@ -6,6 +6,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
+import { field } from '../lib/test/field';
 import { pick } from '../lib/test/pick';
 import { Ui } from '../lib/ui.svelte';
 import ProjectsPage from './ProjectsPage.svelte';
@@ -58,9 +59,9 @@ describe('projects page', () => {
 
   it('adds a project and changes a status', async () => {
     const { target, session, comp } = await setup();
-    [...target.querySelectorAll('button')].find((b) => b.textContent === 'New project')!.click();
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New project')!.click();
     flushSync();
-    const input = target.querySelector<HTMLInputElement>('input[aria-label="Project name"]')!;
+    const input = field(target, 'Project name');
     input.value = 'Hiring';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     target.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
@@ -80,9 +81,9 @@ describe('projects page', () => {
     ui.showSpace('all');
     ui.showProjects();
     flushSync();
-    [...target.querySelectorAll('button')].find((b) => b.textContent === 'New project')!.click();
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New project')!.click();
     flushSync();
-    const input = target.querySelector<HTMLInputElement>('input[aria-label="Project name"]')!;
+    const input = field(target, 'Project name');
     input.value = 'Garden';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     target.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
