@@ -22,6 +22,6 @@
   },
   "dependencies": {
     "idb": "^8.0.4",
-    "mica": "github:Nikhil-Paleti/mica#c14f1619b4189e998ec2b6bcd76bd016e5dc8383"
+    "mica": "github:Nikhil-Paleti/mica#v0.2.0"
   }
 }
