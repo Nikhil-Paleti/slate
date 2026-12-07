@@ -386,6 +386,10 @@ mod tests {
                 json!({"habit": "piano", "action": "done", "date": "tmrw"}),
                 "YYYY",
             ),
+            (
+                json!({"habit": "piano", "action": "done", "date": "9999-12-31"}),
+                "YYYY",
+            ),
         ] {
             let msg = tool_error(&app, "check_in", args).await;
             assert!(msg.contains(want), "{msg}");

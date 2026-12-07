@@ -5,7 +5,7 @@
 
 use jiff::Timestamp;
 use jiff::civil::DateTime;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 use super::names::Names;
@@ -103,10 +103,20 @@ fn entry(e: &Value) -> Value {
     out
 }
 
-/// Whether the caller may see an entry's issue.
+/// Whether the caller may see an entry's issue: whether it's in a space the
+/// caller sees, even once deleted, as in `time_report`.
 fn visible(c: &Connection, names: &Names, e: &Value) -> rusqlite::Result<bool> {
     let id = e["issue_id"].as_str().unwrap_or_default();
-    Ok(id.is_empty() || names.find_issue(c, id)?.is_some())
+    if id.is_empty() {
+        return Ok(true);
+    }
+    let space: Option<String> = c
+        .query_row("SELECT space_id FROM issues WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .flatten();
+    Ok(space.is_some_and(|s| names.space_key(&s).is_some()))
 }
 
 /// The issue an agent named, if it may see it: its id.
@@ -161,7 +171,17 @@ pub async fn start_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 Ok(id) => id,
                 Err(e) => return Ok(Err(e)),
             };
-            Ok(Ok((id, running(c, &names)?)))
+            // Starting stops the running timer, so like stop_timer, leave
+            // one on an issue the caller can't see alone.
+            let before = running(c, &names)?;
+            if before.is_none() && timer::running(c)?.is_some() {
+                return Ok(Err(ToolError(
+                    "a timer is running on an issue you can't see, so it stays running \
+                     and this one doesn't start"
+                        .into(),
+                )));
+            }
+            Ok(Ok((id, before)))
         })
         .await??;
     let (started, _) = ctx
@@ -392,6 +412,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn deleting_the_issue_stops_its_timer() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(&app, "start_timer", json!({"id": "WRK-1"})).await;
+        let (status, _) = app
+            .request(axum::http::Method::DELETE, "/api/issues/a", None)
+            .await;
+        assert!(status.is_success(), "{status}");
+        let now = tool(&app, "get_timer", json!({})).await;
+        assert_eq!(now["running"], Value::Null);
+        let out = tool(&app, "start_timer", json!({"id": "PER-1"})).await;
+        assert!(out.get("stopped").is_none(), "{out}");
+
+        tool(&app, "stop_timer", json!({})).await;
+
+        // A timer left running on a deleted issue from before this rule
+        // still shows, and can be stopped.
+        app.engine
+            .db
+            .call(|c| {
+                c.execute(
+                    "UPDATE timeentries SET ended_at = NULL WHERE issue_id = 'a'",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let now = tool(&app, "get_timer", json!({})).await;
+        assert_eq!(now["running"]["issue"], "WRK-1", "{now}");
+        let out = tool(&app, "stop_timer", json!({})).await;
+        assert_eq!(out["stopped"]["issue"], "WRK-1", "{out}");
+    }
+
+    #[tokio::test]
     async fn log_time_and_report() {
         let app = TestApp::new().await;
         seed(&app).await;
@@ -485,6 +540,17 @@ mod tests {
         assert_eq!(text(&r)["running"], Value::Null, "a Work timer is hidden");
         let r = tool_as(&app, "n8n", "stop_timer", json!({})).await;
         assert_eq!(r["isError"], true);
+        let r = tool_as(&app, "n8n", "start_timer", json!({"id": "PER-1"})).await;
+        assert_eq!(
+            r["isError"], true,
+            "starting would stop the hidden timer: {r}"
+        );
+        let r = tool_as(&app, "Claude", "get_timer", json!({})).await;
+        assert_eq!(
+            text(&r)["running"]["issue"],
+            "WRK-1",
+            "the Work timer still runs"
+        );
         for (name, args) in [
             ("start_timer", json!({"id": "WRK-1"})),
             ("log_time", json!({"id": "WRK-1", "minutes": 5})),
@@ -513,5 +579,11 @@ mod tests {
         let args = json!({"from": today.yesterday().unwrap().to_string(), "to": today.to_string()});
         let r = tool_as(&app, "n8n", "time_report", args).await;
         assert_eq!(text(&r)["total_minutes"], 5, "{r}");
+
+        // Once nothing hidden runs, it can start one in its own space.
+        tool_as(&app, "Claude", "stop_timer", json!({})).await;
+        let r = tool_as(&app, "n8n", "start_timer", json!({"id": "PER-1"})).await;
+        assert_eq!(r["isError"], false, "{r}");
+        assert_eq!(text(&r)["started"]["issue"], "PER-1");
     }
 }
