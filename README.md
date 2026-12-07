@@ -74,7 +74,10 @@ The app keeps a copy of everything in IndexedDB and works from that copy
 new changes come in by pull, prompted by the change stream. If slate
 refuses a change, the app drops it and rebuilds its copy from the server.
 When tessera stops knowing the browser (a 401 or a redirect to sign-in),
-or on sign-out, the copy is wiped. Online-only mode keeps nothing on the
+or on sign-out, the copy is wiped. In the first case, changes that haven't
+synced stay and go up after signing in again. Each tab stamps its changes
+with its own name (the browser's `web-` id plus four letters), so two tabs
+sharing the copy never clash. Online-only mode keeps nothing on the
 device. A new account gets two spaces, Work (WRK) and Personal (PER), with
 fixed ids so two devices opening it at once don't make four.
 
