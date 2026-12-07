@@ -142,6 +142,8 @@ pub const MAX_LIST: i64 = 5000;
 
 pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
     let mut sql = SELECT.clone();
+    // A deleted space's issues stay out of every list, All included.
+    sql.push_str(" AND coalesce(s.deleted, 0) = 0");
     let mut args: Vec<Sql> = Vec::new();
     let mut arg = |sql: &mut String, clause: &str, v: Sql| {
         args.push(v);
@@ -566,5 +568,30 @@ mod tests {
             StatusCode::NOT_FOUND,
             "only the deleted space had a WRK-2"
         );
+    }
+
+    #[tokio::test]
+    async fn lists_leave_out_deleted_spaces() {
+        let app = setup().await;
+        let (_, before) = app.get("/api/issues").await;
+        let count = before["issues"].as_array().unwrap().len();
+        let in_w = |v: &serde_json::Value| {
+            v["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|i| i["space_id"] == "w")
+                .count()
+        };
+        let gone = in_w(&before);
+        assert!(gone > 0);
+        app.request(axum::http::Method::DELETE, "/api/spaces/w", None)
+            .await;
+
+        let (_, after) = app.get("/api/issues").await;
+        assert_eq!(in_w(&after), 0);
+        assert_eq!(after["issues"].as_array().unwrap().len(), count - gone);
+        let (_, only) = app.get("/api/issues?space=w").await;
+        assert_eq!(only["issues"], json!([]));
     }
 }
