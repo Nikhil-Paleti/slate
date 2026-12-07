@@ -43,8 +43,13 @@ async function setup() {
   document.body.append(target);
   const comp = mount(HabitsPage, { target, props: { screen } });
   flushSync();
+  /** A mica TextField's input, found by its visible label. */
+  const field = (label: string) => {
+    const l = [...target.querySelectorAll('label')].find((n) => n.textContent?.trim() === label);
+    return (l ? document.getElementById(l.htmlFor) : null) as HTMLInputElement | null;
+  };
   const row = (name: string) => [...target.querySelectorAll('li')].find((li) => li.textContent?.includes(name))!;
-  return { session, ui, target, comp, row, today };
+  return { session, ui, target, comp, row, field, today };
 }
 
 describe('habits page', () => {
@@ -69,7 +74,7 @@ describe('habits page', () => {
   });
 
   it('skips a day with Alt-click and adds a habit on set days', async () => {
-    const { target, session, comp, row, today } = await setup();
+    const { target, session, comp, row, field, today } = await setup();
     const days = row('Water').querySelectorAll<HTMLButtonElement>('.day');
     days[6]!.dispatchEvent(new MouseEvent('click', { altKey: true, bubbles: true }));
     flushSync();
@@ -77,7 +82,7 @@ describe('habits page', () => {
 
     [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New habit')!.click();
     flushSync();
-    const input = target.querySelector<HTMLInputElement>('input[aria-label="Habit name"]')!;
+    const input = field('Habit name')!;
     input.value = 'Run';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     pick(target.querySelector<HTMLElement>('button[aria-label^="How often"]')!, 'On set days');
@@ -97,12 +102,12 @@ describe('habits page', () => {
   });
 
   it('opens New habit when asked from elsewhere', async () => {
-    const { target, ui, comp } = await setup();
-    expect(target.querySelector('input[aria-label="Habit name"]')).toBeNull();
+    const { ui, comp, field } = await setup();
+    expect(field('Habit name')).toBeNull();
     ui.create('habit');
     flushSync();
     expect(ui.creating).toBeNull();
-    expect(target.querySelector('input[aria-label="Habit name"]')).not.toBeNull();
+    expect(field('Habit name')).not.toBeNull();
     unmount(comp);
   });
 
