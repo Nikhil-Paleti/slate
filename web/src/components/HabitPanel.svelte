@@ -9,6 +9,7 @@
     ProgressRing,
     Select,
     Sheet,
+    Stat,
     Subhead,
     TextField,
     ToggleButton,
@@ -105,7 +106,7 @@
     e.preventDefault();
   }
 
-  const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  const units = (n: number, unit: string) => `${unit}${n === 1 ? '' : 's'}`;
 </script>
 
 <Sheet
@@ -148,11 +149,11 @@
 
     <section class="group">
       <Subhead title="History" level={3} />
-      <dl class="stats">
-        <div><dt>Streak</dt><dd>{count(st.current, st.unit)}</dd></div>
-        <div><dt>Best</dt><dd>{count(st.best, st.unit)}</dd></div>
-        <div><dt>Last 30 days</dt><dd>{st.rate === null ? '–' : `${Math.round(st.rate * 100)}%`}</dd></div>
-      </dl>
+      <div class="stats">
+        <Stat size="sm" label="Streak" value={st.current} unit={units(st.current, st.unit)} />
+        <Stat size="sm" label="Best" value={st.best} unit={units(st.best, st.unit)} />
+        <Stat size="sm" label="Last 30 days" value={st.rate === null ? '–' : `${Math.round(st.rate * 100)}%`} />
+      </div>
       <div class="map">
         <YearGrid
           label="{habit.name}, the last year"
@@ -263,18 +264,6 @@
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: var(--mica-space-2);
-    margin: 0;
-  }
-
-  .stats dt {
-    font: var(--mica-type-small);
-    color: var(--mica-text-2);
-  }
-
-  .stats dd {
-    margin: 0;
-    font: var(--mica-type-h4);
-    font-variant-numeric: tabular-nums;
   }
 
   .hint {

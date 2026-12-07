@@ -148,8 +148,8 @@ describe('habit panel', () => {
   it('opens from the page with streaks and a year of days', async () => {
     const { ui, panelTarget, panel, comp } = await open();
     expect(ui.habit).toBe('read');
-    const stats = [...panelTarget.querySelectorAll('.stats dd')].map((n) => n.textContent);
-    expect(stats).toEqual(['3 days', '3 days', '100%']);
+    const stats = [...panelTarget.querySelectorAll('.stats [role="group"]')].map((n) => n.textContent?.replace(/\s+/g, ' ').trim());
+    expect(stats).toEqual(['Streak 3 days', 'Best 3 days', 'Last 30 days 100%']);
     expect(panelTarget.querySelectorAll('.cell.done')).toHaveLength(3);
     expect(panelTarget.querySelectorAll('.year .column')).toHaveLength(53);
 
