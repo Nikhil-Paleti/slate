@@ -147,11 +147,4 @@
     flex-direction: column;
     gap: var(--mica-space-2);
   }
-
-  /* 16px keeps iOS from zooming in when a field gets focus. */
-  @media (max-width: 760px) {
-    .checklist :global(input[type='text']) {
-      font-size: 16px;
-    }
-  }
 </style>
