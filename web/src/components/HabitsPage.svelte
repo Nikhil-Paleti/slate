@@ -5,6 +5,9 @@
     Button,
     Dialog,
     EmptyState,
+    Icon,
+    IconChip,
+    iconPath,
     ListGroup,
     ListRow,
     PageHeader,
@@ -14,9 +17,9 @@
     ToggleButton,
   } from 'mica';
   import { createHabit } from '../lib/actions';
-  import { OFTEN_OPTIONS, habitHue, scheduleText, tap } from '../lib/habits';
+  import { OFTEN_OPTIONS, checkIn, habitHue, scheduleText, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Schedule } from '../lib/types';
+  import type { Habit, Schedule } from '../lib/types';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const replica = $derived(screen.session.replica);
@@ -71,6 +74,14 @@
   }
 
   const streak = (n: number, unit: string) => (n ? `${n} ${unit}${n === 1 ? '' : 's'}` : 'No streak');
+  /** The habit's icon if mica has it; otherwise its chip shows the first letter. */
+  const iconOf = (h: Habit) => (h.icon && iconPath(h.icon) ? h.icon : undefined);
+
+  // A tap ticks; holding the ring (or Shift+Enter) skips the day, or takes the skip back.
+  function skip(h: Habit) {
+    const skipped = screen.habitStats.get(h.id)?.today.skipped;
+    checkIn(replica, h, screen.day, { skipped: !skipped });
+  }
 </script>
 
 {#snippet newHabit()}
@@ -124,34 +135,48 @@
         {@const t = st?.today}
         <ListRow
           class="habit"
-          size={phone ? 'md' : 'sm'}
-          selected={screen.ui.habit === h.id}
+          size="md"
+          current={screen.ui.habit === h.id}
           muted={!!t && !t.due && !t.done}
           onclick={() => (screen.ui.habit = h.id)}
         >
           {#snippet leading()}
-            <Button
-              class="ring"
-              variant="ghost"
-              size={phone ? 'lg' : 'sm'}
-              label="{h.name}: {t?.done ? 'done today' : 'tick for today'}"
-              onclick={() => tap(replica, h, screen.day)}
-            >
-              {#snippet icon()}
-                <ProgressRing value={t?.count ?? 0} max={h.target} color={habitHue(h)} size={phone ? 20 : 16} />
-              {/snippet}
-            </Button>
+            <IconChip icon={iconOf(h)} color={habitHue(h)} size={phone ? 'md' : 'sm'}>
+              {#if !iconOf(h)}{h.name.trim().slice(0, 1).toUpperCase()}{/if}
+            </IconChip>
           {/snippet}
           {h.name}
           {#snippet description()}
-            {scheduleText(h)}
+            {#if st?.current}
+              <span class="streak on"><Icon name="flame" size={12} />{streak(st.current, st.unit)}</span>
+            {:else}
+              <span class="streak">{scheduleText(h)}</span>
+            {/if}
             {#if h.target > 1}· {t?.count ?? 0} of {h.target} today{/if}
             {#if t?.skipped}· skipped today{/if}
             {#if 'per_week' in h.schedule}· {st?.weekDone ?? 0} of {h.schedule.per_week} this week{/if}
             {#if screen.space === 'all'}· {screen.spaces.find((s) => s.id === h.space_id)?.name ?? ''}{/if}
           {/snippet}
           {#snippet end()}
-            <span class="streak" class:on={(st?.current ?? 0) > 0}>{streak(st?.current ?? 0, st?.unit ?? 'day')}</span>
+            <ProgressRing
+              class="ring"
+              value={t?.count ?? 0}
+              max={h.target}
+              color={habitHue(h)}
+              size={phone ? 44 : 36}
+              doneStyle="tick"
+              toggle={h.target === 1}
+              label="{h.name}: {t?.done ? 'done today' : t?.skipped ? 'skipped today' : 'tick for today'}"
+              longPressLabel={t?.skipped ? 'Take back the skip' : 'Skip today'}
+              onpress={() => tap(replica, h, screen.day)}
+              onlongpress={() => skip(h)}
+            >
+              {#if t?.skipped}
+                <Icon name="minus" size={16} />
+              {:else if !t?.done && h.target > 1 && (t?.count ?? 0) > 0}
+                {t?.count}
+              {/if}
+            </ProgressRing>
           {/snippet}
         </ListRow>
       {/each}
@@ -173,7 +198,7 @@
   {/if}
   {#if screen.habits.length}
     <p class="hint">
-      {phone ? 'Tap a ring to tick today.' : 'Click a ring to tick today.'} Open a habit for other days.
+      {phone ? 'Tap a ring to tick today, hold it to skip.' : 'Click a ring to tick today, right-click to skip.'} Open a habit for other days.
       A day runs until 4 AM.
     </p>
   {/if}
@@ -221,13 +246,14 @@
   }
 
   .streak {
-    font: var(--mica-type-small);
-    color: var(--mica-text-2);
     font-variant-numeric: tabular-nums;
   }
 
   .streak.on {
-    color: var(--mica-text);
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--mica-label-orange-text);
   }
 
   .hint {
