@@ -125,6 +125,7 @@ mod tests {
             "index.html" => (b"<!doctype html>app", "text/html"),
             "assets/index-abc123.js" => (b"console.log(1)", "text/javascript"),
             "manifest.webmanifest" => (b"{}", "application/manifest+json"),
+            "apple-touch-icon.png" => (b"\x89PNG", "image/png"),
             _ => return None,
         };
         Some(Asset {
@@ -150,6 +151,12 @@ mod tests {
 
         let manifest = get("/manifest.webmanifest");
         assert_eq!(header(&manifest, "cache-control"), "no-cache");
+
+        // iOS asks for the touch icon itself; it must get the PNG, not the app.
+        let icon = get("/apple-touch-icon.png");
+        assert_eq!(icon.status(), StatusCode::OK);
+        assert_eq!(header(&icon, "content-type"), "image/png");
+        assert_eq!(header(&icon, "cache-control"), "no-cache");
     }
 
     #[test]

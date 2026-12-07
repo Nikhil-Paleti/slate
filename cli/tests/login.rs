@@ -69,3 +69,46 @@ fn env_token_works_without_a_file() {
     let out = s.slate(&["whoami"]).ok();
     assert!(out.starts_with("Nikhil, token \"test-cli\""), "{out}");
 }
+
+#[test]
+fn plain_http_is_refused_except_to_this_computer() {
+    let s = Server::start();
+    let url = "http://slate.example.com";
+    let run = s.slate_with(&["login", "--with-token", "--url", url], &[], Some(TOKEN));
+    assert_ne!(run.code(), 0, "{}", run.stdout());
+    assert!(
+        run.stderr().contains("sent in the clear"),
+        "{}",
+        run.stderr()
+    );
+    assert!(!common::exists(&s.config_file()));
+
+    let run = s.slate_with(
+        &["whoami"],
+        &[("SLATE_TOKEN", TOKEN), ("SLATE_URL", url)],
+        None,
+    );
+    assert_ne!(run.code(), 0, "{}", run.stdout());
+    assert!(
+        run.stderr().contains("must start with https://"),
+        "{}",
+        run.stderr()
+    );
+
+    // The test server itself is plain http on 127.0.0.1, which is fine.
+    s.slate(&["whoami"]).ok();
+}
+
+#[test]
+fn a_web_page_is_not_slate() {
+    let s = Server::web_page();
+    let run = s.slate_with(&["login", "--with-token"], &[], Some(TOKEN));
+    assert_ne!(run.code(), 0, "{}", run.stdout());
+    assert!(
+        run.stderr().contains("was a web page, not slate's data"),
+        "{}",
+        run.stderr()
+    );
+    assert!(!common::exists(&s.config_file()));
+    assert_ne!(s.slate(&["ls"]).code(), 0);
+}

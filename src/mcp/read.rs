@@ -205,10 +205,35 @@ pub async fn get_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.number",
                 *issues::SELECT
             ))?;
-            let children: Vec<Value> = stmt
+            let all: Vec<Value> = stmt
                 .query_map([issue["id"].as_str().unwrap_or_default()], issues::to_json)?
-                .map(|r| r.map(|ch| names.issue(&ch, None, false)))
                 .collect::<Result<_, _>>()?;
+            // A sub-issue can sit in another space: show only those the
+            // caller may see, and count only them.
+            let shown: Vec<&Value> = all
+                .iter()
+                .filter(|ch| {
+                    ch["space_id"]
+                        .as_str()
+                        .and_then(|s| names.space_key(s))
+                        .is_some()
+                })
+                .collect();
+            if shown.len() < all.len() {
+                let done = shown.iter().filter(|ch| ch["status"] == "done").count();
+                let o = out.as_object_mut().expect("object");
+                o.remove("sub_issues");
+                if !shown.is_empty() {
+                    o.insert(
+                        "sub_issues".into(),
+                        json!({ "total": shown.len(), "done": done }),
+                    );
+                }
+            }
+            let children: Vec<Value> = shown
+                .iter()
+                .map(|ch| names.issue(ch, None, false))
+                .collect();
             if !children.is_empty() {
                 out["children"] = Value::Array(children);
             }
@@ -223,9 +248,10 @@ pub async fn get_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{seed, tool, tool_error};
+    use crate::mcp::test::{ME, seed, tool, tool_as, tool_error};
     use crate::testutil::TestApp;
-    use serde_json::json;
+    use axum::http::Method;
+    use serde_json::{Value, json};
 
     #[tokio::test]
     async fn list_spaces_shows_projects_and_labels() {
@@ -322,5 +348,35 @@ mod tests {
         assert_eq!(ids(&app, json!({"parent": "WRK-1"})).await, ["WRK-3"]);
         let msg = tool_error(&app, "get_issue", json!({"id": "WRK-99"})).await;
         assert!(msg.contains("no issue"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn get_issue_hides_sub_issues_in_hidden_spaces() {
+        let mut app = TestApp::with_tessera().await;
+        app.router = app.router.layer(axum::Extension(
+            "n8n=PER".parse::<crate::mcp::AgentSpaces>().unwrap(),
+        ));
+        seed(&app).await;
+        // PER-1 has a sub-issue in Work and a done one in Personal.
+        for body in [
+            json!({"id": "c1", "space_id": "w", "title": "File the receipt", "parent_id": "c"}),
+            json!({"id": "c2", "space_id": "p", "title": "Buy milk", "parent_id": "c",
+                   "status": "done"}),
+        ] {
+            app.request_with(Method::POST, "/api/issues", Some(body), &ME)
+                .await;
+        }
+        let text = |r: &Value| -> Value {
+            assert_eq!(r["isError"], false, "{r}");
+            serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        let all = text(&tool_as(&app, "Claude", "get_issue", json!({"id": "PER-1"})).await);
+        assert_eq!(all["children"].as_array().unwrap().len(), 2);
+        assert_eq!(all["sub_issues"], json!({"total": 2, "done": 1}));
+
+        let some = text(&tool_as(&app, "n8n", "get_issue", json!({"id": "PER-1"})).await);
+        assert_eq!(some["children"].as_array().unwrap().len(), 1, "{some}");
+        assert_eq!(some["children"][0]["title"], "Buy milk");
+        assert_eq!(some["sub_issues"], json!({"total": 1, "done": 1}));
     }
 }
