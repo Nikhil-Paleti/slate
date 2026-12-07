@@ -43,6 +43,22 @@ describe('Sync', () => {
     expect(sync.connection).toBe('online');
   });
 
+  it('drops one change too big to ever save, and sends the rest', async () => {
+    const { server, replica, sync, problems } = setup();
+    server.add({ entity: 'issue', id: 'i1', field: 'description', value: 'kept', hlc: hlc(1000) });
+    await sync.cycle();
+    server.maxBody = 300_000;
+    replica.edit('issue', 'i1', { description: 'x'.repeat(400_000) });
+    replica.edit('issue', 'i1', { title: 'renamed' });
+    await sync.cycle();
+
+    expect(replica.outbox).toHaveLength(0);
+    expect(replica.issues.get('i1')!.description).toBe('kept');
+    expect(replica.issues.get('i1')!.title).toBe('renamed');
+    expect(problems).toEqual(["slate didn't save a change: it was too big to save"]);
+    expect(sync.connection).toBe('online');
+  });
+
   it('pushes local edits, then pulls everything else', async () => {
     const { server, replica, sync } = setup();
     server.add({ entity: 'space', id: 'w', field: 'name', value: 'Work', hlc: hlc(1000) });

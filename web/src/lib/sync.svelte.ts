@@ -142,9 +142,18 @@ export class Sync {
       try {
         ({ results } = await this.api.push(node, changes));
       } catch (e) {
-        // Too big for something on the way: send less at a time.
-        if (e instanceof HttpError && e.status === 413 && changes.length > 1) {
-          maxBytes = Math.floor(maxBytes / 2);
+        if (e instanceof HttpError && e.status === 413) {
+          // Too big for something on the way: send less at a time.
+          if (changes.length > 1) {
+            maxBytes = Math.floor(maxBytes / 2);
+            continue;
+          }
+          // One change alone is too big, and always will be: drop it, or it
+          // holds back everything after it. The rebuild puts back the
+          // server's value.
+          this.replica.settle(batch.map((i) => i.n));
+          this.hooks.problem("slate didn't save a change: it was too big to save");
+          refused = true;
           continue;
         }
         throw e;
