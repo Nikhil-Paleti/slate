@@ -48,8 +48,15 @@ describe('sidebar', () => {
 
     button(target, 'New').click();
     flushSync();
-    const items = [...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent?.replace(/\s+/g, ' ').trim());
-    expect(items).toEqual(['Issue C', 'Project N P', 'Habit N H']);
+    const items = [...document.querySelectorAll('[role="menuitem"]')].map((i) => [
+      i.querySelector('.label')?.textContent,
+      [...i.querySelectorAll('.cap')].map((c) => c.textContent),
+    ]);
+    expect(items).toEqual([
+      ['Issue', ['C']],
+      ['Project', ['N', 'P']],
+      ['Habit', ['N', 'H']],
+    ]);
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][1]!.click();
     flushSync();
     expect([ui.page, ui.creating]).toEqual(['projects', 'project']);
