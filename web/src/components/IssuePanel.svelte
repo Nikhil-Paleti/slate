@@ -419,17 +419,14 @@
   .props {
     display: grid;
     grid-template-columns: 70px minmax(0, 1fr) 70px minmax(0, 1fr);
-    gap: 8px 10px;
+    gap: var(--mica-space-2) var(--mica-space-3);
     align-items: center;
-    font-size: 13px;
-    padding: 10px 12px;
-    border-radius: var(--mica-radius-xl);
-    background: var(--mica-gray-3);
   }
 
   .props > label,
   .props > .label {
     color: var(--mica-text-2);
+    font: var(--mica-type-small);
   }
 
   .field {
