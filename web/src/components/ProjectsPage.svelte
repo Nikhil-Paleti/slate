@@ -90,10 +90,11 @@
         <span class="name"><ProgressRing done={p.done} total={p.total} size={16} />{project.name}</span>
         {#if screen.space === 'all'}<span class="space">{spaceOf(project.space_id)}</span>{/if}
         {#if project.description}<span class="desc">{firstLine(project.description)}</span>{/if}
-        <span class="bar" aria-hidden="true"><span></span></span>
+        {#if p.total}
+          <span class="bar" aria-hidden="true"><span></span></span>
+        {/if}
         <span class="nums">
-          <strong>{pct}%</strong>
-          {p.total ? `${p.done} of ${p.total} done` : 'No issues yet'}
+          {#if p.total}<strong>{pct}%</strong> {p.done} of {p.total} done{:else}No issues yet{/if}
           {#if screen.projectTimeOf(project) > 0}
             <span class="time">· {formatLength(screen.projectTimeOf(project))} tracked</span>
           {/if}
