@@ -250,7 +250,7 @@ pub fn stats(
 
 const SELECT: &str = "
     SELECT h.id, h.space_id, s.key, h.name, h.notes, h.schedule, h.target, h.starts,
-           h.archived, h.position, h.created_at, h.updated_at
+           h.archived, h.position, h.created_at, h.updated_at, h.color, h.icon
     FROM habits h
     LEFT JOIN spaces s ON s.id = h.space_id
     WHERE h.deleted = 0";
@@ -286,6 +286,8 @@ fn row_json(r: &Row<'_>) -> rusqlite::Result<(Value, Schedule, i64, Option<Date>
         "position": r.get::<_, String>(9)?,
         "created_at": r.get::<_, i64>(10)?,
         "updated_at": r.get::<_, i64>(11)?,
+        "color": r.get::<_, String>(12)?,
+        "icon": r.get::<_, String>(13)?,
     });
     Ok((v, schedule, target, starts.as_deref().and_then(parse_date)))
 }

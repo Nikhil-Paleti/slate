@@ -327,8 +327,11 @@ sudo systemctl enable --now slate slate-backup
 - **Labels**: per space or shared.
 - **Habits**: in a space, with a schedule (`{"every":"day"}`,
   `{"days":[1,3,5]}` with Monday = 1, or `{"per_week":3}`), a daily
-  `target` (1 for a plain tick), notes, an optional `starts` date and
-  `archived` to pause one.
+  `target` (1 for a plain tick), notes, an optional `starts` date,
+  `archived` to pause one, and how it looks: a `color` from mica's label
+  hues (`blue`, `orange`, `teal`, `amber`, `purple`, `pink`, `green`,
+  `red`, `gray`) and an `icon` name from mica's icons (`book`). Both
+  default to `""`, which lets the app choose.
 - **Check-ins**: one per habit per day, with id `<habit id>_<yyyymmdd>` so
   every device names the same day the same way. `count` (0 is not done)
   and `skipped` (a day off that doesn't break a streak). Never removed;
