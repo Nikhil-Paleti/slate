@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
 import { toISODate } from 'mica';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { addSubIssue } from '../lib/actions';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
@@ -52,7 +52,13 @@ async function setup() {
     },
   });
   flushSync();
-  return { session, screen, target, comp };
+  // mica's Sheet draws itself at the end of the page, not in the target.
+  return { session, screen, target: sheet(), comp };
+}
+
+/** The open issue panel: the newest one, when another is still on the page. */
+function sheet(): HTMLElement {
+  return [...document.querySelectorAll<HTMLElement>('.issue-panel')].at(-1)!;
 }
 
 /** The text field with this label. */
@@ -161,8 +167,8 @@ describe('issue panel', () => {
     document.body.append(child);
     const sub = mount(IssuePanel, { target: child, props: { screen, issue: session.replica.issues.get(kid)! } });
     flushSync();
-    expect(child.textContent).not.toContain('Sub-issues');
-    child.querySelector<HTMLButtonElement>('[aria-label="Sub-task of WRK-41, Profile the sweep"]')!.click();
+    expect(sheet().textContent).not.toContain('Sub-issues');
+    sheet().querySelector<HTMLButtonElement>('[aria-label="Sub-task of WRK-41, Profile the sweep"]')!.click();
     expect(screen.ui.open).toBe('i1');
     unmount(sub);
   });
@@ -174,6 +180,31 @@ describe('issue panel', () => {
     flushSync();
     expect(session.replica.issues.get('i1')!.priority).toBe(3);
     expect(target.textContent).not.toContain('Priority raised by claude');
+    unmount(comp);
+  });
+
+  it('closes on Escape, but Escape in a field only leaves the field', async () => {
+    const { target, screen, comp } = await setup();
+    screen.ui.open = 'i1';
+    const title = target.querySelector<HTMLInputElement>('input[type="text"]')!;
+    title.focus();
+    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    flushSync();
+    expect(document.activeElement).not.toBe(title);
+    expect(target.dataset.state).toBe('open');
+
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    flushSync();
+    await vi.waitFor(() => expect(screen.ui.open).toBeNull());
+    unmount(comp);
+  });
+
+  it('closes from its close button', async () => {
+    const { target, screen, comp } = await setup();
+    screen.ui.open = 'i1';
+    target.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
+    flushSync();
+    await vi.waitFor(() => expect(screen.ui.open).toBeNull());
     unmount(comp);
   });
 

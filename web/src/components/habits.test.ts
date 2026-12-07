@@ -141,7 +141,8 @@ describe('habit panel', () => {
       },
     });
     flushSync();
-    return { ...s, panelTarget, panel };
+    // mica's Sheet draws itself at the end of the page, not in the target.
+    return { ...s, panelTarget: document.querySelector<HTMLElement>('.habit-panel')!, panel };
   }
 
   it('opens from the page with streaks and a year of days', async () => {

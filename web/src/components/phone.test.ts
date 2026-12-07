@@ -107,12 +107,14 @@ describe('phone', () => {
     expect(today.target.querySelector('.today [aria-label="Checklist 0 of 1 done"]')).not.toBeNull();
     unmount(today.comp);
 
-    const { session, target, comp } = await setup('paint');
-    const tick = target.querySelector<HTMLElement>('[role="checkbox"][aria-label="Buy paint"]')!;
+    const { session, comp } = await setup('paint');
+    // The open issue is a mica Sheet, drawn at the end of the page.
+    const panel = document.querySelector<HTMLElement>('.issue-panel')!;
+    const tick = panel.querySelector<HTMLElement>('[role="checkbox"][aria-label="Buy paint"]')!;
     tick.click();
     flushSync();
     expect(session.replica.checkitems.get('k1')!.done).toBe(true);
-    expect(target.textContent).toContain('1 of 1');
+    expect(panel.textContent).toContain('1 of 1');
     unmount(comp);
   });
 
