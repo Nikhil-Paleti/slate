@@ -53,7 +53,7 @@ export class Session {
       this.replica,
       deps.api ?? new Api(),
       {
-        signedOut: () => void this.wipe(null),
+        signedOut: () => void this.signedOut(),
         problem: (m) => {
           this.problems = [...this.problems.slice(-4), m];
         },
@@ -130,6 +130,20 @@ export class Session {
       await this.sync.cycle();
       if (this.unsynced) await new Promise((r) => setTimeout(r, 100));
     }
+  }
+
+  /**
+   * tessera stopped knowing this browser (session ended or revoked). Wipes
+   * the copy, but keeps changes that haven't synced, and the device id
+   * they're stamped with, so they go up once tessera lets it in again.
+   */
+  private async signedOut(): Promise<void> {
+    if (!this.unsynced) return this.wipe(null);
+    this.sync.stop();
+    await this.replica.flush();
+    await this.replica.store.clearRows().catch(() => {});
+    await forgetOffline().catch(() => {});
+    this.navigate(null);
   }
 
   /**

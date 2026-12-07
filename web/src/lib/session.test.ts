@@ -73,6 +73,32 @@ describe('Session', () => {
     expect(went).toEqual([null]);
   });
 
+  it('keeps unsynced changes when tessera stops knowing the browser, and sends them after', async () => {
+    const { server, storage, store, session, went } = setup();
+    server.add({ entity: 'space', id: 'mine', field: 'key', value: 'HOME', hlc: hlc(1000) });
+    await session.open();
+    await settle();
+    server.status = 401;
+    session.replica.edit('issue', 'x', { space_id: 'mine', title: 'Written offline' });
+    await session.sync.cycle();
+    await settle();
+    expect(went).toEqual([null]);
+    expect(store.rows.size).toBe(0);
+    expect(store.outbox.size).toBe(2);
+    const id = storage.m.get('slate.client');
+    expect(id).toBe(session.replica.clientId);
+
+    // Signed in again: the same device picks up where it was.
+    server.status = null;
+    const again = new Session({ storage, store, api: new Api('', server.fetch), openStream: null, navigate: () => {} });
+    expect(again.replica.clientId).toBe(id);
+    await again.open();
+    await settle();
+    expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);
+    expect(again.unsynced).toBe(0);
+    again.sync.stop();
+  });
+
   it('wipes, then goes to tessera on sign-out', async () => {
     const { store, session, went } = setup();
     await session.open();
