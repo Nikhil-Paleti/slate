@@ -2,6 +2,7 @@
   // The board: a column per priority (or status), open issues as cards.
   // Drag a card with the mouse to change its priority or status and its
   // place; Shift with the arrow keys does the same from the keyboard.
+  import { Button } from 'mica';
   import { moveCard } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
   import type { Column } from '../lib/view';
@@ -92,6 +93,12 @@
     window.removeEventListener('keydown', cancelKey);
   }
 
+  /** Opens quick-add with this column's status or priority (and the project being looked at). */
+  function addIn(col: Column) {
+    ui.addTo = col.status ? { status: col.status } : col.priority !== undefined ? { priority: col.priority } : null;
+    ui.adding = '';
+  }
+
   /** Where the drop placeholder goes in a column's list, counting the dragged card if it's there. */
   function placeholderAt(col: Column): number {
     if (!drag?.active || drag.over !== col.key) return -1;
@@ -105,6 +112,12 @@
   }
 </script>
 
+{#snippet plus()}
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+{/snippet}
+
 <div class="board" class:dragging={drag?.active}>
   {#each screen.columns as col (col.key)}
     {@const hole = placeholderAt(col)}
@@ -113,7 +126,18 @@
         {#if col.status}<StatusIcon status={col.status} />{/if}
         {#if col.priority !== undefined}<PriorityIcon priority={col.priority} />{/if}
         {col.name}<span class="count">{col.issues.length}</span>
+        <Button class="plus" variant="ghost" size="sm" label="New issue in {col.name}" onclick={() => addIn(col)}>
+          {#snippet icon()}{@render plus()}{/snippet}
+        </Button>
       </h2>
+      {#if !col.issues.length && hole === -1}
+        <div class="none">
+          <Button variant="ghost" size="sm" onclick={() => addIn(col)}>
+            {#snippet icon()}{@render plus()}{/snippet}
+            New issue
+          </Button>
+        </div>
+      {/if}
       {#each col.issues as issue, k (issue.id)}
         {#if k === hole}<div class="hole">Drop to set {col.name}</div>{/if}
         <BoardCard
@@ -175,6 +199,16 @@
   .count {
     color: var(--mica-text-2);
     font-weight: 400;
+  }
+
+  h2 :global(.plus) {
+    margin-left: auto;
+  }
+
+  .none {
+    display: flex;
+    justify-content: center;
+    padding: 12px 0 8px;
   }
 
   .hole {

@@ -10,7 +10,7 @@ import { Ui } from '../lib/ui.svelte';
 import CommandPalette from './CommandPalette.svelte';
 import QuickAdd from './QuickAdd.svelte';
 
-async function setup(component: typeof QuickAdd | typeof CommandPalette) {
+async function setup(component: typeof QuickAdd | typeof CommandPalette, prep?: (ui: Ui) => void) {
   const server = fakeServer();
   let t = 1000;
   const put = (entity: 'space' | 'issue' | 'label' | 'project', id: string, fields: Record<string, unknown>) => {
@@ -33,6 +33,7 @@ async function setup(component: typeof QuickAdd | typeof CommandPalette) {
   await session.open();
   const ui = new Ui(localStorage);
   ui.space = 'p';
+  prep?.(ui);
   const screen = new Screen(session, ui);
   const target = document.createElement('div');
   document.body.append(target);
@@ -53,6 +54,25 @@ function key(el: Element, key: string, mods: KeyboardEventInit = {}) {
 }
 
 describe('quick-add', () => {
+  it("starts in the project being looked at, with a board column's status", async () => {
+    const { target, session, ui, comp } = await setup(QuickAdd, (ui) => {
+      ui.space = 'all';
+      ui.showProject('home');
+      ui.addTo = { status: 'in_progress' };
+      ui.adding = '';
+    });
+    expect(ui.addTo).toBeNull();
+    expect(target.querySelector('.crumb')?.textContent).toContain('Personal');
+    expect(target.querySelector('.chips')?.textContent).toContain('In progress');
+    expect(target.querySelector('.chips')?.textContent).toContain('Home');
+    const title = target.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
+    type(title, 'Fix the gate');
+    key(title, 'Enter');
+    const made = [...session.replica.issues.values()].find((i) => i.title === 'Fix the gate')!;
+    expect(made).toMatchObject({ space_id: 'p', project_id: 'home', status: 'in_progress' });
+    unmount(comp);
+  });
+
   it('colours what it read and creates the issue in the space showing', async () => {
     const { target, session, ui, comp } = await setup(QuickAdd);
     ui.adding = '';

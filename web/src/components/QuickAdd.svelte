@@ -17,11 +17,21 @@
 
   let text = $state(untrack(() => screen.ui.adding ?? ''));
   let notes = $state('');
-  let status = $state<IssueStatus>('todo');
-  let priority = $state<Priority | null>(null);
+  // A board column's + says which status or priority to start with; read it once.
+  const preset = untrack(() => screen.ui.addTo);
+  untrack(() => (screen.ui.addTo = null));
+  let status = $state<IssueStatus>(preset?.status ?? 'todo');
+  let priority = $state<Priority | null>(preset?.priority ?? null);
   let chosenSpace = $state<string | null>(null);
 
-  const spaceId = $derived(chosenSpace ?? (screen.space !== 'all' ? screen.space : null) ?? screen.spaces[0]?.id ?? null);
+  // Adding while looking at a project puts the issue in it, in its space.
+  const viewProject = $derived.by(() => {
+    const p = ui.project ? replica.projects.get(ui.project) : undefined;
+    return p && !p.deleted ? p : null;
+  });
+  const spaceId = $derived(
+    chosenSpace ?? viewProject?.space_id ?? (screen.space !== 'all' ? screen.space : null) ?? screen.spaces[0]?.id ?? null,
+  );
   const space = $derived(screen.spaces.find((s) => s.id === spaceId));
   const labels = $derived(
     [...replica.labels.values()].filter((l) => !l.deleted && (l.space_id === null || l.space_id === spaceId)),
@@ -29,6 +39,7 @@
   const projects = $derived(spaceId ? visible(replica.projects.values(), spaceId) : []);
   const parsed = $derived(parseQuickAdd(text, { labels, projects, today: screen.now }));
   const shownPriority = $derived<Priority>(priority ?? parsed.priority ?? 0);
+  const project = $derived(parsed.project ?? (viewProject?.space_id === spaceId ? viewProject : null));
   const nextNumber = $derived.by(() => {
     let n = 0;
     for (const i of replica.issues.values()) if (i.space_id === spaceId && i.number !== null) n = Math.max(n, i.number);
@@ -54,7 +65,7 @@
 
   function create() {
     if (!spaceId) return;
-    const id = createIssue(replica, parsed, { spaceId, status, priority, notes });
+    const id = createIssue(replica, parsed, { spaceId, status, priority, notes, projectId: project?.id ?? null });
     if (!id) {
       input?.focus();
       return;
@@ -124,8 +135,8 @@
         <span class="new" style:--c={labelColor(name)} title="New label">+ {name}</span>
       {/each}
       {#if parsed.due}<span class="chip due">{dayName(parsed.due)}</span>{/if}
-      {#if parsed.project}
-        <span class="chip project" style:--c={projectColor(parsed.project.id)}>{parsed.project.name}</span>
+      {#if project}
+        <span class="chip project" style:--c={projectColor(project.id)}>{project.name}</span>
       {/if}
     </div>
 

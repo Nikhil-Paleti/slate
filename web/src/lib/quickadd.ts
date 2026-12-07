@@ -199,6 +199,8 @@ export interface NewIssue {
   /** Set from the priority chip; wins over a !word. */
   priority?: Priority | null;
   notes: string;
+  /** The project being looked at; a @project in the text wins. */
+  projectId?: string | null;
 }
 
 /**
@@ -214,7 +216,7 @@ export function createIssue(r: Replica, parsed: Parsed, opts: NewIssue): string 
   }
   return r.create('issue', {
     space_id: opts.spaceId,
-    project_id: parsed.project?.id ?? null,
+    project_id: parsed.project?.id ?? opts.projectId ?? null,
     title,
     description: opts.notes.trim(),
     status: opts.status,

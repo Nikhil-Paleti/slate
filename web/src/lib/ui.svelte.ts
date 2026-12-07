@@ -1,6 +1,7 @@
 // What the person is looking at: space, view, layout, grouping, and which
 // issue is selected. Kept in localStorage so the app reopens where it was.
 
+import type { IssueStatus, Priority } from './types';
 import type { GroupBy, SpaceChoice, ViewName } from './view';
 
 const KEY = 'slate.ui';
@@ -47,6 +48,8 @@ export class Ui {
   palette = $state(false);
   /** The quick-add box is open, starting with this text. */
   adding = $state<string | null>(null);
+  /** The status or priority the next quick-add starts with, from a board column's +. */
+  addTo = $state<{ status?: IssueStatus; priority?: Priority } | null>(null);
   /** A short note at the bottom, like "Deleted WRK-41", with an Undo. */
   toast = $state<Toast | null>(null);
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
