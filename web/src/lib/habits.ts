@@ -263,3 +263,10 @@ export function monthLabels(weeks: (string | null)[][]): string[] {
     return label;
   });
 }
+
+/** The choices for how often a habit is due, as the habit screens offer them. */
+export const OFTEN_OPTIONS: { value: string; label: string }[] = [
+  { value: 'day', label: 'Every day' },
+  { value: 'days', label: 'On set days' },
+  ...[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: `${n}× a week` })),
+];

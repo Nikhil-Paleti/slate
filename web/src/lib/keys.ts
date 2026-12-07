@@ -8,11 +8,16 @@ export function moveSelection(order: readonly string[], selected: string | null,
   return order[Math.min(order.length - 1, Math.max(0, at + step))]!;
 }
 
-/** Whether a key press is someone typing, so single-key shortcuts stay out of the way. */
+/**
+ * Whether a key press is someone typing, so single-key shortcuts stay out of
+ * the way. An open list or menu counts too: its letters jump to an option.
+ */
 export function isTyping(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null;
   if (!t || typeof t.closest !== 'function') return false;
-  return Boolean(t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'));
+  return Boolean(
+    t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="listbox"], [role="menu"]'),
+  );
 }
 
 /** A plain key, no Cmd, Ctrl or Alt. Shift is allowed. */
