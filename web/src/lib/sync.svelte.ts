@@ -4,6 +4,7 @@
 // the foreground, and on a backoff timer while offline.
 
 import { Api, HttpError, SignedOut } from './api';
+import { parse } from './hlc';
 import type { Replica } from './replica.svelte';
 import type { Change, LoggedChange } from './types';
 
@@ -130,11 +131,16 @@ export class Sync {
     let refused = false;
     let maxBytes = PUSH_BYTES;
     while (this.replica.outbox.length) {
-      const changes = takeBatch(this.replica.outbox, maxBytes);
-      const batch = this.replica.outbox.slice(0, changes.length);
+      // Changes carry the clock of the tab that made them, and go up under
+      // that tab's name, one tab at a time: other tabs' leftovers included.
+      const nodeOf = (hlc: string) => parse(hlc)?.node ?? this.replica.clientId;
+      const node = nodeOf(this.replica.outbox[0]!.hlc);
+      const mine = this.replica.outbox.filter((i) => nodeOf(i.hlc) === node);
+      const changes = takeBatch(mine, maxBytes);
+      const batch = mine.slice(0, changes.length);
       let results;
       try {
-        ({ results } = await this.api.push(this.replica.clientId, changes));
+        ({ results } = await this.api.push(node, changes));
       } catch (e) {
         // Too big for something on the way: send less at a time.
         if (e instanceof HttpError && e.status === 413 && changes.length > 1) {

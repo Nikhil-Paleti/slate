@@ -107,8 +107,18 @@ describe('Replica', () => {
     // The loaded clocks still decide: an older change can't win.
     expect(again.applyRemote(remote('title', 'z', 1500), true)).toBe(false);
     // New edits keep counting after the loaded ones.
+    const last = again.outbox.at(-1)!.n;
     again.edit('issue', 'i1', { title: 'later' });
-    expect(again.outbox.at(-1)!.n).toBe(3);
+    expect(again.outbox.at(-1)!.n).toBeGreaterThan(last);
+  });
+
+  it('numbers two tabs\' outbox items apart', () => {
+    const store = new MemoryStore();
+    const a = new Replica(store, 'web-test0001-aaaa');
+    const b = new Replica(store, 'web-test0001-bbbb');
+    a.edit('issue', 'i1', { title: 'from a' });
+    b.edit('issue', 'i2', { title: 'from b' });
+    expect(a.outbox[0]!.n).not.toBe(b.outbox[0]!.n);
   });
 
   it('makes time-ordered v7 ids', () => {

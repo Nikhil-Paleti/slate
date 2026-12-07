@@ -52,7 +52,12 @@ export class Replica {
 
   clock: Clock;
   private hlc = new Map<string, Record<string, string>>();
-  private nextN = 1;
+  /**
+   * Outbox numbers start from when the tab opened, times 1000, plus a
+   * little randomness, so two tabs writing the shared outbox don't reuse
+   * each other's numbers.
+   */
+  private nextN = Date.now() * 1000 + Math.floor(Math.random() * 1000);
   private dirtyRows = new Set<string>();
   private dirtyEdits = new Set<string>();
   private droppedEdits = new Set<string>();
@@ -94,7 +99,7 @@ export class Replica {
     }
     for (const e of snap.agentEdits) this.agentEdits.set(e.key, e);
     this.outbox = [...snap.outbox].sort((a, b) => a.n - b.n);
-    this.nextN = (this.outbox.at(-1)?.n ?? 0) + 1;
+    this.nextN = Math.max(this.nextN, (this.outbox.at(-1)?.n ?? 0) + 1);
     for (const c of this.outbox) this.clock.observe(c.hlc, 0);
     this.cursor = Number(snap.meta.get('cursor') ?? 0);
     // Rows are written 50ms after an edit, the outbox at once: a tab closed

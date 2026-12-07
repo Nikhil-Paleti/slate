@@ -51,6 +51,10 @@ export function fakeServer(): FakeServer {
         const body = JSON.parse(String(init?.body)) as { client_id: string; changes: Change[] };
         server.pushes.push(body.changes.length);
         const results = body.changes.map((c) => {
+          // As the server does: a change's clock must be the pusher's.
+          if (!c.hlc.endsWith(`-${body.client_id}`)) {
+            return { result: 'rejected', code: 'bad_hlc', message: "hlc node must be the pushing client's id" };
+          }
           const why = server.reject?.(c);
           if (why) return { result: 'rejected', code: 'invalid_value', message: why };
           const key = `${c.entity}/${c.id}/${c.field}`;
