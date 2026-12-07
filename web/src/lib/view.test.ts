@@ -87,12 +87,48 @@ describe('view', () => {
       ['Todo', 3],
       ['Backlog', 1],
     ]);
-    expect(groups[0]!.rows.map((r) => [r.issue.id, r.child])).toEqual([
-      ['parent', false],
-      ['kid1', true],
-      ['kid2', true],
+    expect(groups[0]!.rows.map((r) => [r.issue.id, r.child, r.kids, r.away])).toEqual([
+      ['parent', false, 2, false],
+      ['kid1', true, 0, false],
+      ['kid2', true, 0, false],
     ]);
     expect(groups[1]!.rows.map((r) => r.issue.id)).toEqual(['urgent', 'low', 'none']);
+    // A sub-issue whose parent isn't listed stands alone and names its parent.
+    expect(groups[2]!.rows.map((r) => [r.issue.id, r.child, r.away])).toEqual([['orphan', false, true]]);
+  });
+
+  it('shows each sub-issue once, and folds them away under their parent', () => {
+    const issues = [
+      issue('parent', { status: 'in_progress' }),
+      issue('kid1', { parent_id: 'parent', status: 'done', created: 2 }),
+      issue('kid2', { parent_id: 'parent', status: 'in_progress', created: 3 }),
+      issue('other', { status: 'todo' }),
+    ];
+    const ids = (groups: ReturnType<typeof groupIssues>) => groups.flatMap((g) => g.rows.map((r) => r.issue.id));
+    const nested = groupIssues(issues, 'status');
+    expect(ids(nested)).toEqual(['parent', 'kid1', 'kid2', 'other']);
+    expect(nested.map((g) => [g.name, g.count])).toEqual([
+      ['In progress', 1],
+      ['Todo', 1],
+    ]);
+
+    const folded = groupIssues(issues, 'status', 'nested', new Set(['parent']));
+    expect(ids(folded)).toEqual(['parent', 'other']);
+    expect(folded[0]!.rows[0]!.kids).toBe(2);
+
+    const separate = groupIssues(issues, 'status', 'separate');
+    expect(separate.map((g) => [g.name, g.rows.map((r) => [r.issue.id, r.child, r.away])])).toEqual([
+      [
+        'In progress',
+        [
+          ['parent', false, false],
+          ['kid2', false, true],
+        ],
+      ],
+      ['Todo', [['other', false, false]]],
+      ['Done', [['kid1', false, true]]],
+    ]);
+    expect(separate[0]!.count).toBe(2);
   });
 
   it('groups by priority', () => {

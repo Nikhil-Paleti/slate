@@ -84,4 +84,30 @@ describe('Screen', () => {
     ui.showProject('perf');
     expect(screen.empty).toBe('none');
   });
+
+  it('folds sub-issues with Left and Right, and lists them separately', async () => {
+    const { screen, ui } = await setup();
+    ui.selected = 'i2';
+    expect(screen.foldSelected('ArrowRight')).toBe(false);
+    expect(screen.foldSelected('ArrowLeft')).toBe(true);
+    expect(ui.selected).toBe('i1');
+    expect(screen.foldSelected('ArrowRight')).toBe(false);
+    expect(screen.foldSelected('ArrowLeft')).toBe(true);
+    expect(screen.order).toEqual(['i1']);
+    expect(screen.foldSelected('ArrowRight')).toBe(true);
+    expect(screen.order).toEqual(['i1', 'i2']);
+
+    ui.subtasks = 'separate';
+    expect(screen.groups.map((g) => g.name)).toEqual(['In progress', 'Done']);
+    expect(screen.parentOf(screen.groups[1]!.rows[0]!.issue)?.id).toBe('i1');
+  });
+
+  it('saves the sub-issue choice', () => {
+    const storage = memoryStorage();
+    expect(new Ui(storage).subtasks).toBe('nested');
+    const ui = new Ui(storage);
+    ui.subtasks = 'separate';
+    ui.save();
+    expect(new Ui(storage).subtasks).toBe('separate');
+  });
 });

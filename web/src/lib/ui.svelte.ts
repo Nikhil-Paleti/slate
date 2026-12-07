@@ -2,7 +2,7 @@
 // issue is selected. Kept in localStorage so the app reopens where it was.
 
 import type { IssueStatus, Priority } from './types';
-import type { GroupBy, SpaceChoice, ViewName } from './view';
+import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 
 const KEY = 'slate.ui';
 
@@ -19,6 +19,7 @@ interface Saved {
   layout: Layout;
   groupBy: GroupBy;
   page: Page;
+  subtasks: SubtaskMode;
 }
 
 export interface Toast {
@@ -34,6 +35,8 @@ export class Ui {
   project = $state<string | null>(null);
   layout = $state<Layout>('list');
   groupBy = $state<GroupBy>('status');
+  /** Sub-issues under their parent, or each on its own. */
+  subtasks = $state<SubtaskMode>('nested');
   page = $state<Page>('issues');
   tab = $state<Tab>('today');
   /** The row the keyboard is on. */
@@ -66,6 +69,7 @@ export class Ui {
         this.layout = saved.layout ?? 'list';
         this.groupBy = saved.groupBy ?? 'status';
         this.page = saved.page ?? 'issues';
+        this.subtasks = saved.subtasks ?? 'nested';
       }
     } catch {
       // Start fresh.
@@ -80,6 +84,7 @@ export class Ui {
       layout: this.layout,
       groupBy: this.groupBy,
       page: this.page,
+      subtasks: this.subtasks,
     };
     this.storage?.setItem(KEY, JSON.stringify(saved));
   }
