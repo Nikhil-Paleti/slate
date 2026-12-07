@@ -99,7 +99,7 @@ export class Sync {
         this.again = false;
         const rebuild = await this.push();
         if (rebuild) await this.rebuild();
-        else await this.pull();
+        else await this.pullOrRestart();
       } while (this.again && !this.stopped);
       this.connection = 'online';
       this.syncedAt = Date.now();
@@ -164,6 +164,22 @@ export class Sync {
     return refused;
   }
 
+  /**
+   * Pulls; if the server no longer knows this device's cursor (its data
+   * was restored from a backup), starts over from its copy instead.
+   */
+  private async pullOrRestart(): Promise<void> {
+    try {
+      await this.pull();
+    } catch (e) {
+      if (!(e instanceof HttpError && e.status === 409)) throw e;
+      await this.rebuild();
+      this.hooks.problem(
+        "slate's server data was restored from a backup, so this device reloaded it. Edits that hadn't synced yet are kept.",
+      );
+    }
+  }
+
   private async pull(): Promise<void> {
     // The first pull is everything there is: nothing in it is news.
     const trackAgents = this.replica.cursor > 0;
@@ -183,7 +199,8 @@ export class Sync {
 
   /**
    * Starts over from the server's copy, keeping what's still in the outbox.
-   * Used after the server refuses a change, so the device drops it.
+   * Used after the server refuses a change, so the device drops it, and
+   * after the server's data was restored.
    */
   private async rebuild(): Promise<void> {
     await this.replica.clear();
@@ -204,7 +221,9 @@ export class Sync {
     if (!this.openStream || this.stopped) return;
     this.closeStream = this.openStream(
       (cursor) => {
-        if (cursor > this.replica.cursor) this.request();
+        // Behind means news; ahead of the server means its data was
+        // restored, and a cycle finds out.
+        if (cursor !== this.replica.cursor) this.request();
       },
       () => {
         // The server turned the stream away; a cycle finds out why (often
