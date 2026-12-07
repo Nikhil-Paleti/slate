@@ -1,7 +1,7 @@
 <script lang="ts">
   // The app window: sidebar on the left, the issue list beside it, and the
   // issue panel over the list when one is open. Phones get Phone instead.
-  import { Toaster } from 'mica';
+  import { PriorityIcon, StatusIcon, Toaster } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
@@ -14,8 +14,6 @@
   import QuickAdd from './components/QuickAdd.svelte';
   import Settings from './components/Settings.svelte';
   import Sidebar from './components/Sidebar.svelte';
-  import PriorityIcon from './components/icons/PriorityIcon.svelte';
-  import StatusIcon from './components/icons/StatusIcon.svelte';
   import { moveCard, setPriority, setStatus } from './lib/actions';
   import { Chord, isTyping, moveSelection, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
