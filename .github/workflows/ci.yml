@@ -51,20 +51,6 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      # mica, the shared styles, is a private repo. npm fetches it over SSH
-      # with a read-only deploy key kept in the MICA_DEPLOY_KEY secret.
-      - name: Read access to mica
-        env:
-          MICA_DEPLOY_KEY: ${{ secrets.MICA_DEPLOY_KEY }}
-        run: |
-          if [ -z "$MICA_DEPLOY_KEY" ]; then
-            echo "::error::Add the MICA_DEPLOY_KEY secret: a read-only deploy key for Nikhil-Paleti/mica"
-            exit 1
-          fi
-          mkdir -p ~/.ssh
-          printf '%s\n' "$MICA_DEPLOY_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan github.com >> ~/.ssh/known_hosts
       - run: npm ci
       - run: npm run check
       - run: npm test
@@ -86,20 +72,6 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      # mica, the shared styles, is a private repo. npm fetches it over SSH
-      # with a read-only deploy key kept in the MICA_DEPLOY_KEY secret.
-      - name: Read access to mica
-        env:
-          MICA_DEPLOY_KEY: ${{ secrets.MICA_DEPLOY_KEY }}
-        run: |
-          if [ -z "$MICA_DEPLOY_KEY" ]; then
-            echo "::error::Add the MICA_DEPLOY_KEY secret: a read-only deploy key for Nikhil-Paleti/mica"
-            exit 1
-          fi
-          mkdir -p ~/.ssh
-          printf '%s\n' "$MICA_DEPLOY_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan github.com >> ~/.ssh/known_hosts
       - run: npm ci && npm run build
         working-directory: web
       - uses: mlugg/setup-zig@v2
