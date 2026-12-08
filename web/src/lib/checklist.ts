@@ -13,18 +13,18 @@ function byPosition(a: CheckItem, b: CheckItem): number {
 
 /** An issue's live items, in order. */
 export function itemsOf(items: Iterable<CheckItem>, issueId: string): CheckItem[] {
-  return [...items].filter((k) => !k.deleted && k.issue_id === issueId).sort(byPosition);
+  return [...items].filter((k) => !k.deleted && k.task_id === issueId).sort(byPosition);
 }
 
 /** Done out of all, for every issue that has a checklist. */
 export function checklistCounts(items: Iterable<CheckItem>): Map<string, Progress> {
   const out = new Map<string, Progress>();
   for (const k of items) {
-    if (k.deleted || !k.issue_id) continue;
-    const p = out.get(k.issue_id) ?? { done: 0, total: 0 };
+    if (k.deleted || !k.task_id) continue;
+    const p = out.get(k.task_id) ?? { done: 0, total: 0 };
     p.total++;
     if (k.done) p.done++;
-    out.set(k.issue_id, p);
+    out.set(k.task_id, p);
   }
   return out;
 }
@@ -34,7 +34,7 @@ export function addItem(r: Replica, issueId: string, text: string, list: CheckIt
   const t = text.trim();
   if (!t) return null;
   const last = list.at(-1)?.position ?? '';
-  return r.create('checkitem', { issue_id: issueId, text: t, done: false, position: between(last, null) ?? '' });
+  return r.create('checkitem', { task_id: issueId, text: t, done: false, position: between(last, null) ?? '' });
 }
 
 export function toggleItem(r: Replica, k: CheckItem): void {

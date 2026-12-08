@@ -18,7 +18,7 @@ function replica() {
   r.edit('space', 'p', { key: 'PER' });
   r.edit('label', 'bug', { space_id: 'w', name: 'bug' });
   r.edit('label', 'any', { space_id: null, name: 'any' });
-  r.edit('issue', 'i', { space_id: 'w', title: 'Parent', project_id: 'proj', labels: ['bug', 'any'] });
+  r.edit('task', 'i', { space_id: 'w', title: 'Parent', project_id: 'proj', labels: ['bug', 'any'] });
   return r;
 }
 
@@ -60,8 +60,8 @@ describe('actions', () => {
 
   it('drops a card into another column and place', () => {
     const r = replica();
-    r.edit('issue', 'a', { space_id: 'w', title: 'a', priority: 2 });
-    r.edit('issue', 'b', { space_id: 'w', title: 'b', priority: 2 });
+    r.edit('task', 'a', { space_id: 'w', title: 'a', priority: 2 });
+    r.edit('task', 'b', { space_id: 'w', title: 'b', priority: 2 });
     const all = () => [...r.issues.values()];
     let high = boardColumns(all(), 'priority')[1]!;
     moveCard(r, high, r.issues.get('i')!, 1);

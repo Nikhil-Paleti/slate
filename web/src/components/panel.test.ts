@@ -15,14 +15,14 @@ import IssuePanel from './IssuePanel.svelte';
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'issue' | 'label', id: string, fields: Record<string, unknown>, agent?: string) => {
+  const put = (entity: 'space' | 'task' | 'label', id: string, fields: Record<string, unknown>, agent?: string) => {
     for (const [field, value] of Object.entries(fields)) {
       server.add({ entity, id, field, value, hlc: hlc(t++) }, 'Nikhil', agent);
     }
   };
   put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
   put('label', 'perf', { space_id: 'w', name: 'perf', color: '#4b4acf' });
-  put('issue', 'i1', {
+  put('task', 'i1', {
     space_id: 'w',
     title: 'Profile the sweep',
     description: '# Goal\nKeep it to **one page**. <script>x</script>',
@@ -37,7 +37,7 @@ async function setup() {
     navigate: () => {},
   });
   await session.open();
-  put('issue', 'i1', { priority: 1 }, 'claude');
+  put('task', 'i1', { priority: 1 }, 'claude');
   await session.sync.cycle();
   const screen = new Screen(session, new Ui(localStorage));
   const target = document.createElement('div');

@@ -30,7 +30,7 @@ describe('time tracking', () => {
     const r = fresh();
     const a = startTimer(r, 'i1', T, ' receipts ');
     expect(runningEntry(r.timeentries.values())?.id).toBe(a);
-    expect(r.timeentries.get(a)).toMatchObject({ issue_id: 'i1', note: 'receipts', ended_at: null });
+    expect(r.timeentries.get(a)).toMatchObject({ task_id: 'i1', note: 'receipts', ended_at: null });
     // The start is the last field sent, so the entry isn't running before it lands.
     expect(r.outbox.filter((c) => c.id === a).at(-1)?.field).toBe('started_at');
 
@@ -50,7 +50,7 @@ describe('time tracking', () => {
     const pulled = (id: string, field: string, value: unknown, ms: number) =>
       ({ entity: 'timeentry', id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as LoggedChange;
     const mine = startTimer(r, 'i1', T);
-    r.applyRemote(pulled('phone', 'issue_id', 'i2', 1), true);
+    r.applyRemote(pulled('phone', 'task_id', 'i2', 1), true);
     r.applyRemote(pulled('phone', 'started_at', T + 5 * MIN, 2), true);
     expect(r.timeentries.get(mine)?.ended_at).toBeNull();
     // Until the server settles it, the phone's later start is the one running.
@@ -82,7 +82,7 @@ describe('time tracking', () => {
   it('adds sub-issues into parents and issues into projects', () => {
     const r = fresh();
     const issue = (id: string, parent_id: string | null, project_id: string | null, deleted = false) =>
-      r.edit('issue', id, { parent_id, project_id, deleted });
+      r.edit('task', id, { parent_id, project_id, deleted });
     issue('parent', null, 'p1');
     issue('child', 'parent', 'p1');
     issue('gone', 'parent', 'p1', true);

@@ -56,7 +56,7 @@
 <span class="meta">
   {#each screen.labelsOf(issue) as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
-  <TimeBadge time={screen.timeOf(issue)} running={screen.running?.issue_id === issue.id} />
+  <TimeBadge time={screen.timeOf(issue)} running={screen.running?.task_id === issue.id} />
   {#if project}<span>{project.name}</span>{/if}
   {#if due}<span class:urgent={due.urgent}>{due.text}</span>{/if}
 </span>

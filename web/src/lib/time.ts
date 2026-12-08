@@ -17,7 +17,7 @@ const SLACK_MS = 5 * 60_000;
 
 /** Entries that count: not deleted and started. */
 export function isLive(e: TimeEntry): boolean {
-  return !e.deleted && e.started_at !== null && e.issue_id !== null;
+  return !e.deleted && e.started_at !== null && e.task_id !== null;
 }
 
 /** An entry's length in ms, counting a running one up to now. */
@@ -32,7 +32,7 @@ function newestFirst(a: TimeEntry, b: TimeEntry): number {
 
 /** An issue's live entries, newest first. */
 export function entriesOf(entries: Iterable<TimeEntry>, issueId: string): TimeEntry[] {
-  return [...entries].filter((e) => isLive(e) && e.issue_id === issueId).sort(newestFirst);
+  return [...entries].filter((e) => isLive(e) && e.task_id === issueId).sort(newestFirst);
 }
 
 /** Every entry still running, newest first. Usually none or one. */
@@ -54,7 +54,7 @@ export function issueTimes(
   const own = new Map<string, number>();
   for (const e of entries) {
     if (!isLive(e)) continue;
-    own.set(e.issue_id!, (own.get(e.issue_id!) ?? 0) + durationOf(e, now));
+    own.set(e.task_id!, (own.get(e.task_id!) ?? 0) + durationOf(e, now));
   }
   const out = new Map<string, IssueTime>();
   for (const [id, ms] of own) out.set(id, { own: ms, total: ms });
@@ -77,7 +77,7 @@ export function projectTimes(
   const out = new Map<string, number>();
   for (const e of entries) {
     if (!isLive(e)) continue;
-    const i = issues.get(e.issue_id!);
+    const i = issues.get(e.task_id!);
     if (!i || i.deleted || !i.project_id) continue;
     out.set(i.project_id, (out.get(i.project_id) ?? 0) + durationOf(e, now));
   }
@@ -97,10 +97,10 @@ export function stopTimer(r: Replica, now: number): TimeEntry[] {
  */
 export function startTimer(r: Replica, issueId: string, now: number, note = ''): string {
   const current = runningEntry(r.timeentries.values());
-  if (current?.issue_id === issueId) return current.id;
+  if (current?.task_id === issueId) return current.id;
   stopTimer(r, now);
   // The start goes last: until it lands the entry isn't running.
-  return r.create('timeentry', { issue_id: issueId, note: note.trim(), deleted: false, started_at: now });
+  return r.create('timeentry', { task_id: issueId, note: note.trim(), deleted: false, started_at: now });
 }
 
 /** Why a start and end can't be saved, or null when they can. */
@@ -125,7 +125,7 @@ export function addEntry(
   if (spanProblem(start, end, now)) return null;
   // The end goes before the start so it never runs, even for a moment.
   return r.create('timeentry', {
-    issue_id: issueId,
+    task_id: issueId,
     note: note.trim(),
     deleted: false,
     ended_at: end,

@@ -138,7 +138,7 @@ export class Screen {
 
   /** The issue the running timer is on. */
   readonly runningIssue = $derived.by<Issue | null>(() => {
-    const id = this.running?.issue_id;
+    const id = this.running?.task_id;
     const i = id ? this.session.replica.issues.get(id) : undefined;
     return i && !i.deleted ? i : null;
   });

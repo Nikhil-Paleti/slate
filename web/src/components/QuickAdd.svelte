@@ -86,7 +86,7 @@
     }
     const title = parsed.title;
     ui.selected = id;
-    ui.say(`Created “${title}”`, () => replica.edit('issue', id, { deleted: true }));
+    ui.say(`Created “${title}”`, () => replica.edit('task', id, { deleted: true }));
     if (!again) return close();
     text = '';
     notes = '';

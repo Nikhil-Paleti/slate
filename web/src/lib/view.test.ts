@@ -17,7 +17,7 @@ import {
 const NOW = new Date(2026, 11, 6, 12, 0); // Sun Dec 6, 2026, local time
 
 function issue(id: string, fields: Partial<Issue> = {}): Issue {
-  return { ...blank('issue', id), space_id: 'w', title: id, created: 1, ...fields };
+  return { ...blank('task', id), space_id: 'w', title: id, created: 1, ...fields };
 }
 
 describe('view', () => {

@@ -26,7 +26,7 @@ import {
 } from './types';
 
 /** Agent edits to these are marked and can be undone. */
-const TRACKED: ReadonlySet<Entity> = new Set(['issue', 'project']);
+const TRACKED: ReadonlySet<Entity> = new Set(['task', 'project']);
 
 /** Fields slate fills in, never shown as an agent's edit. */
 const SERVER_FIELDS = new Set(['number']);
@@ -82,7 +82,7 @@ export class Replica {
       space: this.spaces,
       label: this.labels,
       project: this.projects,
-      issue: this.issues,
+      task: this.issues,
       habit: this.habits,
       checkin: this.checkins,
       checkitem: this.checkitems,
@@ -199,7 +199,7 @@ export class Replica {
     row[c.field] = c.value;
     row.created = row.created ? Math.min(row.created, ms) : ms;
     row.updated = Math.max(row.updated, ms);
-    if (c.entity === 'issue') {
+    if (c.entity === 'task') {
       const issue = row as unknown as Issue;
       if (c.field === 'status') issue.completed = c.value === 'done' ? ms : null;
       // A move to another space gets a new number from the server.

@@ -12,13 +12,13 @@ import Sidebar from './Sidebar.svelte';
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'issue' | 'project', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'space' | 'task' | 'project', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
   put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
   put('project', 'home', { space_id: 'w', name: 'Home', position: 'a' });
-  put('issue', 'i1', { space_id: 'w', title: 'Profile the sweep', number: 1 });
+  put('task', 'i1', { space_id: 'w', title: 'Profile the sweep', number: 1 });
   localStorage.clear();
   const session = new Session({
     storage: localStorage,

@@ -7,33 +7,33 @@ import type { Habit, Issue, IssueStatus, Priority, Project, ProjectStatus, Sched
 import type { Column } from './view';
 
 export function setStatus(r: Replica, i: Issue, status: IssueStatus): void {
-  if (i.status !== status) r.edit('issue', i.id, { status });
+  if (i.status !== status) r.edit('task', i.id, { status });
 }
 
 export function setPriority(r: Replica, i: Issue, priority: Priority): void {
-  if (i.priority !== priority) r.edit('issue', i.id, { priority });
+  if (i.priority !== priority) r.edit('task', i.id, { priority });
 }
 
 export function setDue(r: Replica, i: Issue, due: string | null): void {
-  if (i.due !== due) r.edit('issue', i.id, { due });
+  if (i.due !== due) r.edit('task', i.id, { due });
 }
 
 export function toggleLabel(r: Replica, i: Issue, labelId: string): void {
   const labels = i.labels.includes(labelId) ? i.labels.filter((l) => l !== labelId) : [...i.labels, labelId];
-  r.edit('issue', i.id, { labels });
+  r.edit('task', i.id, { labels });
 }
 
 export function setProject(r: Replica, i: Issue, projectId: string | null): void {
-  if (i.project_id !== projectId) r.edit('issue', i.id, { project_id: projectId });
+  if (i.project_id !== projectId) r.edit('task', i.id, { project_id: projectId });
 }
 
 export function rename(r: Replica, i: Issue, title: string): void {
   const t = title.trim();
-  if (t && t !== i.title) r.edit('issue', i.id, { title: t });
+  if (t && t !== i.title) r.edit('task', i.id, { title: t });
 }
 
 export function describe(r: Replica, i: Issue, description: string): void {
-  if (description !== i.description) r.edit('issue', i.id, { description });
+  if (description !== i.description) r.edit('task', i.id, { description });
 }
 
 /**
@@ -45,7 +45,7 @@ export function moveToSpace(r: Replica, i: Issue, spaceId: string): void {
   if (i.space_id === spaceId) return;
   const keep = (labels: string[]) => labels.filter((l) => r.labels.get(l)?.space_id !== i.space_id);
   const move = (x: Issue) =>
-    r.edit('issue', x.id, {
+    r.edit('task', x.id, {
       space_id: spaceId,
       project_id: null,
       labels: keep(x.labels),
@@ -60,7 +60,7 @@ export function moveToSpace(r: Replica, i: Issue, spaceId: string): void {
 export function addSubIssue(r: Replica, parent: Issue, title: string): string | null {
   const t = title.trim();
   if (!t || parent.parent_id || !parent.space_id) return null;
-  return r.create('issue', {
+  return r.create('task', {
     space_id: parent.space_id,
     project_id: parent.project_id,
     parent_id: parent.id,
@@ -70,11 +70,11 @@ export function addSubIssue(r: Replica, parent: Issue, title: string): string | 
 }
 
 export function remove(r: Replica, i: Issue): void {
-  r.edit('issue', i.id, { deleted: true });
+  r.edit('task', i.id, { deleted: true });
 }
 
 export function restore(r: Replica, i: Issue): void {
-  r.edit('issue', i.id, { deleted: false });
+  r.edit('task', i.id, { deleted: false });
 }
 
 /**
@@ -87,9 +87,9 @@ export function moveCard(r: Replica, col: Column, i: Issue, index: number): void
   if (col.priority !== undefined && i.priority !== col.priority) fields.priority = col.priority;
   for (const [id, position] of placeAt(col.issues, i.id, index)) {
     if (id === i.id) fields.position = position;
-    else r.edit('issue', id, { position });
+    else r.edit('task', id, { position });
   }
-  if (Object.keys(fields).length) r.edit('issue', i.id, fields);
+  if (Object.keys(fields).length) r.edit('task', i.id, fields);
 }
 
 /** A new project at the end of its space's list. */

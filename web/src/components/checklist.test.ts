@@ -13,15 +13,15 @@ import IssuePanel from './IssuePanel.svelte';
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'issue' | 'checkitem', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'space' | 'task' | 'checkitem', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) {
       server.add({ entity, id, field, value, hlc: hlc(t++) }, 'Nikhil');
     }
   };
   put('space', 'p', { name: 'Personal', key: 'PER', position: 'a' });
-  put('issue', 'i1', { space_id: 'p', title: 'Groceries', priority: 0, number: 2 });
-  put('checkitem', 'k1', { issue_id: 'i1', text: 'Eggs', done: true, position: 'i' });
-  put('checkitem', 'k2', { issue_id: 'i1', text: 'Milk', done: false, position: 'r' });
+  put('task', 'i1', { space_id: 'p', title: 'Groceries', priority: 0, number: 2 });
+  put('checkitem', 'k1', { task_id: 'i1', text: 'Eggs', done: true, position: 'i' });
+  put('checkitem', 'k2', { task_id: 'i1', text: 'Milk', done: false, position: 'r' });
   const session = new Session({
     storage: localStorage,
     store: new MemoryStore(),

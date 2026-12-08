@@ -16,17 +16,17 @@ const at = (day: string, clock: string) => new Date(`${day}T${clock}:00`).getTim
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'issue' | 'timeentry', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'space' | 'task' | 'timeentry', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) {
       server.add({ entity, id, field, value, hlc: hlc(t++) }, 'Nikhil');
     }
   };
   put('space', 'p', { name: 'Personal', key: 'PER', position: 'a' });
-  put('issue', 'i1', { space_id: 'p', title: 'Taxes', priority: 0, number: 1 });
-  put('issue', 'i2', { space_id: 'p', title: 'Receipts', priority: 0, number: 2, parent_id: 'i1' });
+  put('task', 'i1', { space_id: 'p', title: 'Taxes', priority: 0, number: 1 });
+  put('task', 'i2', { space_id: 'p', title: 'Receipts', priority: 0, number: 2, parent_id: 'i1' });
   const end = Date.now() - 2 * HOUR;
-  put('timeentry', 'e1', { issue_id: 'i1', note: 'forms', ended_at: end, started_at: end - HOUR });
-  put('timeentry', 'e2', { issue_id: 'i2', ended_at: end, started_at: end - HOUR / 2 });
+  put('timeentry', 'e1', { task_id: 'i1', note: 'forms', ended_at: end, started_at: end - HOUR });
+  put('timeentry', 'e2', { task_id: 'i2', ended_at: end, started_at: end - HOUR / 2 });
   const session = new Session({
     storage: localStorage,
     store: new MemoryStore(),
@@ -108,7 +108,7 @@ describe('time in the issue panel', () => {
     button(target, 'Start timer').click();
     flushSync();
     const run = runningEntry(session.replica.timeentries.values());
-    expect(run?.issue_id).toBe('i1');
+    expect(run?.task_id).toBe('i1');
     expect(button(target, 'Stop').textContent).toMatch(/Stop\s+0:0\d/);
     button(target, 'Stop').click();
     flushSync();

@@ -48,7 +48,7 @@ describe('settings', () => {
   it('keeps the device copy on while changes have not synced', async () => {
     const { target, comp, went, session } = await setup();
     session.sync.stop();
-    session.replica.edit('issue', 'x', { space_id: 'space-work', title: 'Offline thing' });
+    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'Offline thing' });
     session.sync.connection = 'offline';
     const toggle = document.querySelector<HTMLButtonElement>('[role="switch"]')!;
     toggle.click();

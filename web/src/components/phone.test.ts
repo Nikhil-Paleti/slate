@@ -14,15 +14,15 @@ import Phone from './Phone.svelte';
 async function setup(open?: string) {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'issue' | 'project' | 'checkitem', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'space' | 'task' | 'project' | 'checkitem', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   put('space', 'p', { name: 'Personal', key: 'PER', position: 'a' });
   put('project', 'home', { space_id: 'p', name: 'Home', position: 'a' });
-  put('issue', 'rent', { space_id: 'p', title: 'Pay rent', due: isoDate(new Date()), number: 1 });
-  put('issue', 'paint', { space_id: 'p', title: 'Paint the fence', status: 'in_progress', number: 2 });
-  put('issue', 'idea', { space_id: 'p', title: 'Someday idea', priority: 4, number: 3 });
-  put('checkitem', 'k1', { issue_id: 'paint', text: 'Buy paint', done: false, position: 'i' });
+  put('task', 'rent', { space_id: 'p', title: 'Pay rent', due: isoDate(new Date()), number: 1 });
+  put('task', 'paint', { space_id: 'p', title: 'Paint the fence', status: 'in_progress', number: 2 });
+  put('task', 'idea', { space_id: 'p', title: 'Someday idea', priority: 4, number: 3 });
+  put('checkitem', 'k1', { task_id: 'paint', text: 'Buy paint', done: false, position: 'i' });
   localStorage.clear();
   const session = new Session({
     storage: localStorage,
@@ -57,7 +57,7 @@ describe('phone', () => {
 
   it('says so kindly when nothing is left for today', async () => {
     const { session, target, comp } = await setup();
-    for (const id of ['rent', 'paint']) session.replica.edit('issue', id, { status: 'done' });
+    for (const id of ['rent', 'paint']) session.replica.edit('task', id, { status: 'done' });
     flushSync();
     expect(target.querySelector('.today .empty')?.textContent).toContain('Nothing left for today');
     expect(target.querySelector('.today .empty button')).toBeNull();

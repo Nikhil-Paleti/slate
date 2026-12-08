@@ -5,13 +5,13 @@ import { hlc } from './test/fake-server';
 import type { LoggedChange } from './types';
 
 function remote(field: string, value: unknown, ms: number, agent?: string, id = 'i1'): LoggedChange {
-  return { entity: 'issue', id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil', ...(agent ? { agent } : {}) };
+  return { entity: 'task', id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil', ...(agent ? { agent } : {}) };
 }
 
 describe('Replica', () => {
   it('applies a local edit at once and queues it', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
-    const id = r.create('issue', { space_id: 's', title: 'Buy milk' });
+    const id = r.create('task', { space_id: 's', title: 'Buy milk' });
     expect(r.issues.get(id)?.title).toBe('Buy milk');
     expect(r.issues.get(id)?.status).toBe('todo');
     expect(r.outbox.map((c) => c.field)).toEqual(['space_id', 'title']);
@@ -54,7 +54,7 @@ describe('Replica', () => {
     r.applyRemote(remote('priority', 3, 1000), true);
     r.applyRemote(remote('priority', 1, 2000, 'claude'), true);
     r.applyRemote(remote('priority', 2, 3000, 'claude'), true);
-    const mark = r.agentEdits.get('issue/i1/priority')!;
+    const mark = r.agentEdits.get('task/i1/priority')!;
     expect(mark.agent).toBe('claude');
     expect(mark.prev).toBe(3);
 
@@ -68,7 +68,7 @@ describe('Replica', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     r.applyRemote(remote('title', 'From n8n', 1000, 'n8n', 'i2'), true);
     r.applyRemote(remote('status', 'todo', 1000, 'n8n', 'i2'), true);
-    r.undoAgentEdit('issue/i2/title');
+    r.undoAgentEdit('task/i2/title');
     expect(r.issues.get('i2')!.deleted).toBe(true);
     expect(r.agentEdits.size).toBe(0);
   });
@@ -85,7 +85,7 @@ describe('Replica', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     r.applyRemote(remote('title', 'a', 1000), true);
     r.applyRemote(remote('title', 'b', 2000, 'claude'), true);
-    r.edit('issue', 'i1', { title: 'c' });
+    r.edit('task', 'i1', { title: 'c' });
     expect(r.agentEdits.size).toBe(0);
   });
 
@@ -94,7 +94,7 @@ describe('Replica', () => {
     const r = new Replica(store, 'web-test0001');
     r.applyRemote(remote('title', 'a', 1000), true);
     r.applyRemote(remote('title', 'b', 2000, 'claude'), true);
-    r.create('issue', { space_id: 's', title: 'local' });
+    r.create('task', { space_id: 's', title: 'local' });
     r.setCursor(2000);
     await r.flush();
 
@@ -108,7 +108,7 @@ describe('Replica', () => {
     expect(again.applyRemote(remote('title', 'z', 1500), true)).toBe(false);
     // New edits keep counting after the loaded ones.
     const last = again.outbox.at(-1)!.n;
-    again.edit('issue', 'i1', { title: 'later' });
+    again.edit('task', 'i1', { title: 'later' });
     expect(again.outbox.at(-1)!.n).toBeGreaterThan(last);
   });
 
@@ -116,8 +116,8 @@ describe('Replica', () => {
     const store = new MemoryStore();
     const a = new Replica(store, 'web-test0001-aaaa');
     const b = new Replica(store, 'web-test0001-bbbb');
-    a.edit('issue', 'i1', { title: 'from a' });
-    b.edit('issue', 'i2', { title: 'from b' });
+    a.edit('task', 'i1', { title: 'from a' });
+    b.edit('task', 'i2', { title: 'from b' });
     expect(a.outbox[0]!.n).not.toBe(b.outbox[0]!.n);
   });
 
@@ -135,10 +135,10 @@ describe('Replica load', () => {
     const first = new Replica(store, 'web-test0001');
     first.applyRemote(remote('title', 'Buy milk', 1000), true);
     await first.flush();
-    first.edit('issue', 'i1', { title: 'Buy oat milk' });
+    first.edit('task', 'i1', { title: 'Buy oat milk' });
     // The outbox is saved; the row's 50ms write never happens.
     await Promise.resolve();
-    expect(store.rows.get('issue/i1')?.row).toMatchObject({ title: 'Buy milk' });
+    expect(store.rows.get('task/i1')?.row).toMatchObject({ title: 'Buy milk' });
 
     const next = new Replica(store, 'web-test0001');
     next.load(await store.load());

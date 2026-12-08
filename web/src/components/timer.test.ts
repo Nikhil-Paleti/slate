@@ -16,14 +16,14 @@ const HOUR = 3_600_000;
 async function screen() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'issue' | 'timeentry', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'space' | 'task' | 'timeentry', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  put('issue', 'i1', { space_id: 'w', title: 'Fix flaky test', number: 45, position: 'a' });
-  put('issue', 'i2', { space_id: 'w', title: 'Write docs', number: 46, position: 'b' });
+  put('task', 'i1', { space_id: 'w', title: 'Fix flaky test', number: 45, position: 'a' });
+  put('task', 'i2', { space_id: 'w', title: 'Write docs', number: 46, position: 'b' });
   const end = Date.now() - HOUR;
-  put('timeentry', 'e1', { issue_id: 'i1', ended_at: end, started_at: end - 90 * 60_000 });
+  put('timeentry', 'e1', { task_id: 'i1', ended_at: end, started_at: end - 90 * 60_000 });
   const session = new Session({
     storage: localStorage,
     store: new MemoryStore(),
