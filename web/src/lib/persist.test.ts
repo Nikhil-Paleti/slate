@@ -62,11 +62,11 @@ describe('IdbStore', () => {
         db.createObjectStore('meta');
       },
     });
-    await old.put('rows', { key: 'issue/i1', entity: 'issue', row: { id: 'i1' }, hlc: {} });
-    await old.put('outbox', { n: 1, entity: 'issue', id: 'i1', field: 'title', value: 'Milk', hlc: 'a' });
-    await old.put('outbox', { n: 2, entity: 'checkitem', id: 'k1', field: 'issue_id', value: 'i1', hlc: 'b' });
+    await old.put('rows', { key: 'task/i1', entity: 'task', row: { id: 'i1' }, hlc: {} });
+    await old.put('outbox', { n: 1, entity: 'task', id: 'i1', field: 'title', value: 'Milk', hlc: 'a' });
+    await old.put('outbox', { n: 2, entity: 'checkitem', id: 'k1', field: 'task_id', value: 'i1', hlc: 'b' });
     await old.put('outbox', { n: 3, entity: 'space', id: 's1', field: 'name', value: 'Home', hlc: 'c' });
-    await old.put('agentEdits', { key: 'issue/i1/title', entity: 'issue' });
+    await old.put('agentEdits', { key: 'task/i1/title', entity: 'task' });
     await old.put('meta', 12, 'cursor');
     await old.put('meta', 'mac', 'node');
     old.close();

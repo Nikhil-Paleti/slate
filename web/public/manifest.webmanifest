@@ -1,7 +1,7 @@
 {
   "name": "slate",
   "short_name": "slate",
-  "description": "Nikhil's issues, work and personal.",
+  "description": "Nikhil's tasks, work and personal.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

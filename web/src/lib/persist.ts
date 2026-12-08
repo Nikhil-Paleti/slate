@@ -56,17 +56,17 @@ export interface Store {
 }
 
 /**
- * Version 2: issues are called tasks. Changes still waiting to be pushed
+ * Version 2: tasks are called tasks. Changes still waiting to be pushed
  * get the new names, so none is lost. Rows, agent marks and the cursor are
  * dropped, and the next sync pulls everything again under the new names.
  */
-async function renameIssuesToTasks(
+async function renameTasksToTasks(
   tx: IDBPTransaction<unknown, ArrayLike<string>, 'versionchange'>,
 ): Promise<void> {
   const outbox = tx.objectStore('outbox');
   for (const item of (await outbox.getAll()) as OutboxItem[]) {
-    const entity = (item.entity as string) === 'issue' ? 'task' : item.entity;
-    const field = item.field === 'issue_id' ? 'task_id' : item.field;
+    const entity = (item.entity as string) === 'task' ? 'task' : item.entity;
+    const field = item.field === 'task_id' ? 'task_id' : item.field;
     if (entity !== item.entity || field !== item.field) await outbox.put({ ...item, entity, field });
   }
   await tx.objectStore('rows').clear();
@@ -89,7 +89,7 @@ export class IdbStore implements Store {
           db.createObjectStore('meta');
           return;
         }
-        if (oldVersion < 2) await renameIssuesToTasks(tx);
+        if (oldVersion < 2) await renameTasksToTasks(tx);
       },
     });
   }

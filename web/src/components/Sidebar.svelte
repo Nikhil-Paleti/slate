@@ -63,7 +63,7 @@
     {#each VIEWS as view (view)}
       <NavItem
         label={VIEW_NAMES[view]}
-        active={!screen.project && ui.page === 'issues' && ui.view === view}
+        active={!screen.project && ui.page === 'tasks' && ui.view === view}
         count={WAITING.includes(view) ? screen.counts[view] : undefined}
         onclick={() => ui.showView(view)}
       >

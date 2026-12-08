@@ -2,7 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { toISODate } from 'mica';
 import { describe, expect, it, vi } from 'vitest';
-import { addSubIssue } from '../lib/actions';
+import { addSubtask } from '../lib/actions';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
@@ -10,7 +10,7 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { choose, pick } from '../lib/test/pick';
 import { Ui } from '../lib/ui.svelte';
-import IssuePanel from './IssuePanel.svelte';
+import TaskPanel from './TaskPanel.svelte';
 
 async function setup() {
   const server = fakeServer();
@@ -42,12 +42,12 @@ async function setup() {
   const screen = new Screen(session, new Ui(localStorage));
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(IssuePanel, {
+  const comp = mount(TaskPanel, {
     target,
     props: {
       screen,
-      get issue() {
-        return session.replica.issues.get('i1')!;
+      get task() {
+        return session.replica.tasks.get('i1')!;
       },
     },
   });
@@ -56,9 +56,9 @@ async function setup() {
   return { session, screen, target: sheet(), comp };
 }
 
-/** The open issue panel: the newest one, when another is still on the page. */
+/** The open task panel: the newest one, when another is still on the page. */
 function sheet(): HTMLElement {
-  return [...document.querySelectorAll<HTMLElement>('.issue-panel')].at(-1)!;
+  return [...document.querySelectorAll<HTMLElement>('.task-panel')].at(-1)!;
 }
 
 /** The text field with this label. */
@@ -67,8 +67,8 @@ function field(target: HTMLElement, name: string): HTMLInputElement {
   return target.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`)!;
 }
 
-describe('issue panel', () => {
-  it('shows the issue with its description rendered safely', async () => {
+describe('task panel', () => {
+  it('shows the task with its description rendered safely', async () => {
     const { target, comp } = await setup();
     expect(target.querySelector('h3')?.textContent).toBe('Goal');
     expect(target.querySelector('.md strong')?.textContent).toBe('one page');
@@ -78,18 +78,18 @@ describe('issue panel', () => {
     unmount(comp);
   });
 
-  it('edits status and adds a sub-issue', async () => {
+  it('edits status and adds a subtask', async () => {
     const { target, session, comp } = await setup();
     expect(target.querySelector('label[for="p-status"]')?.textContent?.trim()).toBe('Status');
     pick(target.querySelector<HTMLElement>('#p-status')!, 'In progress');
-    expect(session.replica.issues.get('i1')!.status).toBe('in_progress');
+    expect(session.replica.tasks.get('i1')!.status).toBe('in_progress');
 
-    const input = field(target, 'New sub-issue');
+    const input = field(target, 'New subtask');
     input.value = 'Run the sweep';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
-    const kids = [...session.replica.issues.values()].filter((i) => i.parent_id === 'i1');
+    const kids = [...session.replica.tasks.values()].filter((i) => i.parent_id === 'i1');
     expect(kids.map((k) => k.title)).toEqual(['Run the sweep']);
     unmount(comp);
   });
@@ -103,14 +103,14 @@ describe('issue panel', () => {
     area.dispatchEvent(new Event('input', { bubbles: true }));
     area.dispatchEvent(new FocusEvent('blur'));
     flushSync();
-    expect(session.replica.issues.get('i1')!.description).toBe('Done by Friday');
+    expect(session.replica.tasks.get('i1')!.description).toBe('Done by Friday');
     expect(target.querySelector('.md')?.textContent).toBe('Done by Friday');
 
     const title = target.querySelector<HTMLInputElement>('input[type="text"]')!;
     expect(title.labels?.[0]?.textContent).toBe('Title');
     title.value = 'Profile the full sweep';
     title.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(session.replica.issues.get('i1')!.title).toBe('Profile the full sweep');
+    expect(session.replica.tasks.get('i1')!.title).toBe('Profile the full sweep');
     unmount(comp);
   });
 
@@ -120,12 +120,12 @@ describe('issue panel', () => {
     add.click();
     flushSync();
     choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'perf')!);
-    expect(session.replica.issues.get('i1')!.labels).toEqual(['perf']);
+    expect(session.replica.tasks.get('i1')!.labels).toEqual(['perf']);
     expect(target.querySelector('input[aria-label="Add label"]')).toBeNull();
 
     target.querySelector<HTMLButtonElement>('[aria-label="Remove perf"]')!.click();
     flushSync();
-    expect(session.replica.issues.get('i1')!.labels).toEqual([]);
+    expect(session.replica.tasks.get('i1')!.labels).toEqual([]);
     unmount(comp);
   });
 
@@ -137,27 +137,27 @@ describe('issue panel', () => {
     flushSync();
     shortcut('Today').click();
     flushSync();
-    expect(session.replica.issues.get('i1')!.due).toBe(toISODate(new Date()));
+    expect(session.replica.tasks.get('i1')!.due).toBe(toISODate(new Date()));
 
     target.querySelector<HTMLButtonElement>('#p-due')!.click();
     flushSync();
     shortcut('Clear').click();
     flushSync();
-    expect(session.replica.issues.get('i1')!.due).toBeNull();
+    expect(session.replica.tasks.get('i1')!.due).toBeNull();
     unmount(comp);
   });
 
-  it('shows sub-issue progress, ticks one done and links back to the parent', async () => {
+  it('shows subtask progress, ticks one done and links back to the parent', async () => {
     const { target, session, screen, comp } = await setup();
-    const kid = addSubIssue(session.replica, session.replica.issues.get('i1')!, 'Run the sweep')!;
-    const other = addSubIssue(session.replica, session.replica.issues.get('i1')!, 'Write it up')!;
+    const kid = addSubtask(session.replica, session.replica.tasks.get('i1')!, 'Run the sweep')!;
+    const other = addSubtask(session.replica, session.replica.tasks.get('i1')!, 'Write it up')!;
     flushSync();
-    expect(target.querySelector('[aria-label="Sub-issues of WRK-41"]')).not.toBeNull();
+    expect(target.querySelector('[aria-label="Subtasks of WRK-41"]')).not.toBeNull();
     expect(target.textContent).toContain('0 of 2 done');
 
     target.querySelector<HTMLElement>('[role="checkbox"][aria-label="Run the sweep"]')!.click();
     flushSync();
-    expect(session.replica.issues.get(kid)!.status).toBe('done');
+    expect(session.replica.tasks.get(kid)!.status).toBe('done');
     expect(target.textContent).toContain('1 of 2 done');
 
     [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Write it up')!.click();
@@ -166,9 +166,9 @@ describe('issue panel', () => {
 
     const child = document.createElement('div');
     document.body.append(child);
-    const sub = mount(IssuePanel, { target: child, props: { screen, issue: session.replica.issues.get(kid)! } });
+    const sub = mount(TaskPanel, { target: child, props: { screen, task: session.replica.tasks.get(kid)! } });
     flushSync();
-    expect(sheet().textContent).not.toContain('Sub-issues');
+    expect(sheet().textContent).not.toContain('Subtasks');
     sheet().querySelector<HTMLButtonElement>('[aria-label="Sub-task of WRK-41, Profile the sweep"]')!.click();
     expect(screen.ui.open).toBe('i1');
     unmount(sub);
@@ -179,7 +179,7 @@ describe('issue panel', () => {
     const undo = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Undo')!;
     undo.click();
     flushSync();
-    expect(session.replica.issues.get('i1')!.priority).toBe(3);
+    expect(session.replica.tasks.get('i1')!.priority).toBe(3);
     expect(target.textContent).not.toContain('Priority raised by claude');
     unmount(comp);
   });
@@ -211,11 +211,11 @@ describe('issue panel', () => {
 
   it('deletes with an undo note', async () => {
     const { target, session, screen, comp } = await setup();
-    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Delete issue')!.click();
-    expect(session.replica.issues.get('i1')!.deleted).toBe(true);
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Delete task')!.click();
+    expect(session.replica.tasks.get('i1')!.deleted).toBe(true);
     expect(screen.ui.toast?.text).toBe('Deleted WRK-41');
     screen.ui.toast!.undo!();
-    expect(session.replica.issues.get('i1')!.deleted).toBe(false);
+    expect(session.replica.tasks.get('i1')!.deleted).toBe(false);
     unmount(comp);
   });
 });

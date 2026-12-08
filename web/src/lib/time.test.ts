@@ -9,7 +9,7 @@ import {
   entriesOf,
   formatClock,
   formatLength,
-  issueTimes,
+  taskTimes,
   localParts,
   projectTimes,
   removeEntry,
@@ -79,25 +79,25 @@ describe('time tracking', () => {
     expect(entriesOf(r.timeentries.values(), 'i1').map((x) => x.id)).toEqual([id]);
   });
 
-  it('adds sub-issues into parents and issues into projects', () => {
+  it('adds subtasks into parents and tasks into projects', () => {
     const r = fresh();
-    const issue = (id: string, parent_id: string | null, project_id: string | null, deleted = false) =>
+    const task = (id: string, parent_id: string | null, project_id: string | null, deleted = false) =>
       r.edit('task', id, { parent_id, project_id, deleted });
-    issue('parent', null, 'p1');
-    issue('child', 'parent', 'p1');
-    issue('gone', 'parent', 'p1', true);
-    issue('other', null, null);
+    task('parent', null, 'p1');
+    task('child', 'parent', 'p1');
+    task('gone', 'parent', 'p1', true);
+    task('other', null, null);
     addEntry(r, 'parent', T, T + 10 * MIN, T + 99 * MIN);
     addEntry(r, 'child', T, T + 20 * MIN, T + 99 * MIN);
     addEntry(r, 'gone', T, T + 40 * MIN, T + 99 * MIN);
     startTimer(r, 'other', T + 90 * MIN);
 
     const now = T + 95 * MIN;
-    const times = issueTimes(r.timeentries.values(), r.issues.values(), now);
+    const times = taskTimes(r.timeentries.values(), r.tasks.values(), now);
     expect(times.get('parent')).toEqual({ own: 10 * MIN, total: 30 * MIN });
     expect(times.get('child')).toEqual({ own: 20 * MIN, total: 20 * MIN });
     expect(times.get('other')).toEqual({ own: 5 * MIN, total: 5 * MIN });
-    expect(projectTimes(r.timeentries.values(), r.issues, now).get('p1')).toBe(30 * MIN);
+    expect(projectTimes(r.timeentries.values(), r.tasks, now).get('p1')).toBe(30 * MIN);
   });
 
   it('writes lengths the way the CLI does', () => {

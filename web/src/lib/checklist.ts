@@ -1,4 +1,4 @@
-// Checklists on issues: each item is its own row (a checkitem), so ticking
+// Checklists on tasks: each item is its own row (a checkitem), so ticking
 // one here and adding another on the phone both survive sync. Items keep the
 // person's order in `position`, like cards on the board.
 
@@ -11,12 +11,12 @@ function byPosition(a: CheckItem, b: CheckItem): number {
   return a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created || (a.id < b.id ? -1 : 1);
 }
 
-/** An issue's live items, in order. */
-export function itemsOf(items: Iterable<CheckItem>, issueId: string): CheckItem[] {
-  return [...items].filter((k) => !k.deleted && k.task_id === issueId).sort(byPosition);
+/** A task's live items, in order. */
+export function itemsOf(items: Iterable<CheckItem>, taskId: string): CheckItem[] {
+  return [...items].filter((k) => !k.deleted && k.task_id === taskId).sort(byPosition);
 }
 
-/** Done out of all, for every issue that has a checklist. */
+/** Done out of all, for every task that has a checklist. */
 export function checklistCounts(items: Iterable<CheckItem>): Map<string, Progress> {
   const out = new Map<string, Progress>();
   for (const k of items) {
@@ -29,12 +29,12 @@ export function checklistCounts(items: Iterable<CheckItem>): Map<string, Progres
   return out;
 }
 
-/** Adds an item to the end of an issue's checklist (`list` is it, in order). */
-export function addItem(r: Replica, issueId: string, text: string, list: CheckItem[]): string | null {
+/** Adds an item to the end of a task's checklist (`list` is it, in order). */
+export function addItem(r: Replica, taskId: string, text: string, list: CheckItem[]): string | null {
   const t = text.trim();
   if (!t) return null;
   const last = list.at(-1)?.position ?? '';
-  return r.create('checkitem', { task_id: issueId, text: t, done: false, position: between(last, null) ?? '' });
+  return r.create('checkitem', { task_id: taskId, text: t, done: false, position: between(last, null) ?? '' });
 }
 
 export function toggleItem(r: Replica, k: CheckItem): void {

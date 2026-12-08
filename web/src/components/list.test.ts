@@ -7,7 +7,7 @@ import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
-import IssueList from './IssueList.svelte';
+import TaskList from './TaskList.svelte';
 import Sidebar from './Sidebar.svelte';
 
 async function screen() {
@@ -40,7 +40,7 @@ describe('list screen', () => {
     const target = document.createElement('div');
     document.body.append(target);
     const side = mount(Sidebar, { target, props: { screen: s } });
-    const list = mount(IssueList, { target, props: { screen: s } });
+    const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
 
     const text = target.textContent ?? '';
@@ -50,8 +50,8 @@ describe('list screen', () => {
     expect(text).toContain('Fix flaky test');
     // Done starts folded.
     expect(text).not.toContain('Old thing');
-    expect(target.querySelector('[data-issue="i1"] [aria-label="Checklist 1 of 2 done"]')?.parentElement?.textContent?.trim()).toBe('1/2');
-    const badge = target.querySelector<HTMLElement>('[data-issue="i1"] .badge')!;
+    expect(target.querySelector('[data-task="i1"] [aria-label="Checklist 1 of 2 done"]')?.parentElement?.textContent?.trim()).toBe('1/2');
+    const badge = target.querySelector<HTMLElement>('[data-task="i1"] .badge')!;
     expect(badge.textContent?.trim()).toBe('perf');
     expect(badge.style.getPropertyValue('--hue')).toBe('#4b4acf');
 
@@ -61,22 +61,22 @@ describe('list screen', () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(target.textContent).toContain('Old thing');
 
-    target.querySelector<HTMLButtonElement>('[data-issue="i1"] .open')!.click();
+    target.querySelector<HTMLButtonElement>('[data-task="i1"] .open')!.click();
     flushSync();
     expect(s.ui.open).toBe('i1');
-    expect(target.querySelector('[data-issue="i1"] .open')!.getAttribute('aria-current')).toBe('true');
+    expect(target.querySelector('[data-task="i1"] .open')!.getAttribute('aria-current')).toBe('true');
 
     unmount(side);
     unmount(list);
   });
 
-  it('has a page header with the layout, More and New issue', async () => {
+  it('has a page header with the layout, More and New task', async () => {
     const s = await screen();
     s.ui.showProject('dash');
     s.ui.addTo = { status: 'todo' };
     const target = document.createElement('div');
     document.body.append(target);
-    const list = mount(IssueList, { target, props: { screen: s } });
+    const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
 
     expect(target.querySelector('h1')?.textContent).toBe('Perf dashboard');
@@ -94,19 +94,19 @@ describe('list screen', () => {
       [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes(text))!;
     expect(choice('Group by status').getAttribute('aria-checked')).toBe('true');
     expect(choice('Group by priority').getAttribute('aria-checked')).toBe('false');
-    expect(choice('Nest sub-issues').getAttribute('aria-checked')).toBe('true');
+    expect(choice('Nest subtasks').getAttribute('aria-checked')).toBe('true');
     choice('Group by priority').click();
     flushSync();
     expect(s.ui.groupBy).toBe('priority');
 
-    const add = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New issue'))!;
+    const add = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New task'))!;
     add.click();
     expect(s.ui.adding).toBe('');
     expect(s.ui.addTo).toBeNull();
     unmount(list);
   });
 
-  it('shows an empty project as a place to add the first issue', async () => {
+  it('shows an empty project as a place to add the first task', async () => {
     const s = await screen();
     s.session.replica.create('project', { space_id: 'w', name: 'Empty one', status: 'active', position: 'z' });
     const empty = [...s.session.replica.projects.values()].find((p) => p.name === 'Empty one')!;
@@ -114,57 +114,57 @@ describe('list screen', () => {
     s.ui.layout = 'list';
     const target = document.createElement('div');
     document.body.append(target);
-    const list = mount(IssueList, { target, props: { screen: s } });
+    const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
 
-    expect(target.textContent).toContain('No issues yet');
+    expect(target.textContent).toContain('No tasks yet');
     expect(target.querySelector('[role="progressbar"]')).toBeNull();
     expect(target.textContent).not.toContain('0%');
     const add = target.querySelector<HTMLButtonElement>('.empty .primary')!;
-    expect(add.textContent).toContain('New issue');
+    expect(add.textContent).toContain('New task');
     add.click();
     expect(s.ui.adding).toBe('');
     unmount(list);
   });
 
-  it('offers to show all issues when a view is empty', async () => {
+  it('offers to show all tasks when a view is empty', async () => {
     const s = await screen();
     s.ui.showView('due_soon');
     s.ui.layout = 'list';
     const target = document.createElement('div');
     document.body.append(target);
-    const list = mount(IssueList, { target, props: { screen: s } });
+    const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
 
-    expect(target.textContent).toContain('No issues match');
-    const all = [...target.querySelectorAll<HTMLButtonElement>('.empty button')].find((b) => b.textContent?.includes('Show all issues'))!;
+    expect(target.textContent).toContain('No tasks match');
+    const all = [...target.querySelectorAll<HTMLButtonElement>('.empty button')].find((b) => b.textContent?.includes('Show all tasks'))!;
     all.click();
     expect(s.ui.view).toBe('all');
     unmount(list);
   });
 
-  it('nests sub-issues under their parent, folds them, and can list them separately', async () => {
+  it('nests subtasks under their parent, folds them, and can list them separately', async () => {
     const s = await screen();
     const kid = s.session.replica.create('task', { space_id: 'w', title: 'Write the repro', parent_id: 'i1', status: 'done' });
     s.ui.layout = 'list';
     const target = document.createElement('div');
     document.body.append(target);
-    const list = mount(IssueList, { target, props: { screen: s } });
+    const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
 
     // Under its parent, once, though it's done and the parent isn't.
-    expect(target.querySelectorAll(`[data-issue="${kid}"]`)).toHaveLength(1);
-    expect(target.querySelector(`[data-issue="${kid}"]`)!.classList.contains('mica-tree-child')).toBe(true);
-    expect(target.querySelector(`[data-issue="${kid}"] .parent-line`)).toBeNull();
-    expect(target.querySelector('[data-issue="i1"] .progress-count')?.textContent?.trim()).toBe('1/1');
+    expect(target.querySelectorAll(`[data-task="${kid}"]`)).toHaveLength(1);
+    expect(target.querySelector(`[data-task="${kid}"]`)!.classList.contains('mica-tree-child')).toBe(true);
+    expect(target.querySelector(`[data-task="${kid}"] .parent-line`)).toBeNull();
+    expect(target.querySelector('[data-task="i1"] .progress-count')?.textContent?.trim()).toBe('1/1');
 
-    target.querySelector<HTMLButtonElement>('[data-issue="i1"] button.mica-tree-fold')!.click();
+    target.querySelector<HTMLButtonElement>('[data-task="i1"] button.mica-tree-fold')!.click();
     flushSync();
-    expect(target.querySelector(`[data-issue="${kid}"]`)).toBeNull();
+    expect(target.querySelector(`[data-task="${kid}"]`)).toBeNull();
     s.ui.selected = 'i1';
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     flushSync();
-    expect(target.querySelector(`[data-issue="${kid}"]`)).not.toBeNull();
+    expect(target.querySelector(`[data-task="${kid}"]`)).not.toBeNull();
 
     const more = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'More')!;
     more.click();
@@ -172,7 +172,7 @@ describe('list screen', () => {
     [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes('separately'))!.click();
     flushSync();
     expect(s.ui.subtasks).toBe('separate');
-    const line = target.querySelector<HTMLButtonElement>(`[data-issue="${kid}"] .parent-line`)!;
+    const line = target.querySelector<HTMLButtonElement>(`[data-task="${kid}"] .parent-line`)!;
     expect(line.textContent).toContain('WRK-45');
     line.click();
     expect(s.ui.open).toBe('i1');

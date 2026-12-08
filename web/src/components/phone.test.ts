@@ -37,7 +37,7 @@ async function setup(open?: string) {
   const screen = new Screen(session, ui);
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(Phone, { target, props: { screen, open: open ? session.replica.issues.get(open) : undefined } });
+  const comp = mount(Phone, { target, props: { screen, open: open ? session.replica.tasks.get(open) : undefined } });
   flushSync();
   const tab = (name: string) => [...target.querySelectorAll('.tabs button')].find((b) => b.textContent?.trim() === name)! as HTMLButtonElement;
   return { ui, session, target, comp, tab };
@@ -66,7 +66,7 @@ describe('phone', () => {
 
   it('switches tabs, shows the list and never the board, and opens quick-add', async () => {
     const { ui, target, comp, tab } = await setup();
-    tab('Issues').click();
+    tab('Tasks').click();
     flushSync();
     expect(target.querySelector('.list')).not.toBeNull();
     expect(target.querySelector('.board')).toBeNull();
@@ -77,39 +77,39 @@ describe('phone', () => {
     expect(target.querySelector('.project')?.textContent).toContain('Home');
     target.querySelector<HTMLButtonElement>('.project .open')!.click();
     flushSync();
-    expect(ui.tab).toBe('issues');
+    expect(ui.tab).toBe('tasks');
     expect(ui.project).toBe('home');
 
     target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
     flushSync();
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((i) => i.querySelector('.label')?.textContent)).toEqual(['Issue', 'Project', 'Habit']);
+    expect(items.map((i) => i.querySelector('.label')?.textContent)).toEqual(['Task', 'Project', 'Habit']);
     items[0]!.click();
     expect(ui.adding).toBe('');
     unmount(comp);
   });
 
-  it('has a Habits tab without the seven-day columns, and back to Issues', async () => {
+  it('has a Habits tab without the seven-day columns, and back to Tasks', async () => {
     const { ui, target, comp, tab } = await setup();
     tab('Habits').click();
     flushSync();
     expect([ui.page, ui.tab]).toEqual(['habits', 'habits']);
     expect(target.querySelector('.habits h1')?.textContent).toContain('Habits');
     expect(target.querySelector('.habits .head')).toBeNull();
-    tab('Issues').click();
+    tab('Tasks').click();
     flushSync();
-    expect([ui.page, ui.tab]).toEqual(['issues', 'issues']);
+    expect([ui.page, ui.tab]).toEqual(['tasks', 'tasks']);
     unmount(comp);
   });
 
-  it("shows an issue's checklist count on Today and the checklist when it's open", async () => {
+  it("shows a task's checklist count on Today and the checklist when it's open", async () => {
     const today = await setup();
     expect(today.target.querySelector('.today [aria-label="Checklist 0 of 1 done"]')).not.toBeNull();
     unmount(today.comp);
 
     const { session, comp } = await setup('paint');
-    // The open issue is a mica Sheet, drawn at the end of the page.
-    const panel = document.querySelector<HTMLElement>('.issue-panel')!;
+    // The open task is a mica Sheet, drawn at the end of the page.
+    const panel = document.querySelector<HTMLElement>('.task-panel')!;
     const tick = panel.querySelector<HTMLElement>('[role="checkbox"][aria-label="Buy paint"]')!;
     tick.click();
     flushSync();

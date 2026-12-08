@@ -1,23 +1,23 @@
 <script lang="ts">
-  // The app on an iPhone: Today, Issues, Habits and Projects tabs at the
+  // The app on an iPhone: Today, Tasks, Habits and Projects tabs at the
   // bottom with the same New menu as the sidebar, and spaces and search at
   // the top. No board: dragging cards on a phone is fiddly, and the list
   // does the same work.
   import { Button, Icon, Menu, SegmentedControl, TabBar, type IconName, type Tab as BarTab } from 'mica';
   import { newMenu } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Issue } from '../lib/types';
+  import type { Task } from '../lib/types';
   import type { Tab } from '../lib/ui.svelte';
   import type { SpaceChoice } from '../lib/view';
   import HabitPanel from './HabitPanel.svelte';
   import HabitsPage from './HabitsPage.svelte';
-  import IssueList from './IssueList.svelte';
-  import IssuePanel from './IssuePanel.svelte';
+  import TaskList from './TaskList.svelte';
+  import TaskPanel from './TaskPanel.svelte';
   import ProjectsPage from './ProjectsPage.svelte';
   import RunningTimer from './RunningTimer.svelte';
   import TodayPage from './TodayPage.svelte';
 
-  let { screen, open }: { screen: Screen; open: Issue | undefined } = $props();
+  let { screen, open }: { screen: Screen; open: Task | undefined } = $props();
   const ui = $derived(screen.ui);
   const habit = $derived.by(() => {
     const h = ui.habit ? screen.session.replica.habits.get(ui.habit) : undefined;
@@ -26,11 +26,11 @@
 
   const TABS: BarTab<Tab>[] = [
     { value: 'today', label: 'Today' },
-    { value: 'issues', label: 'Issues' },
+    { value: 'tasks', label: 'Tasks' },
     { value: 'habits', label: 'Habits' },
     { value: 'projects', label: 'Projects' },
   ];
-  const TAB_ICONS: Record<Tab, IconName> = { today: 'today', issues: 'list', habits: 'repeat', projects: 'projects' };
+  const TAB_ICONS: Record<Tab, IconName> = { today: 'today', tasks: 'list', habits: 'repeat', projects: 'projects' };
   const spaces = $derived([
     ...screen.spaces.map((s) => ({ value: s.id as SpaceChoice, label: s.name })),
     { value: 'all' as SpaceChoice, label: 'All' },
@@ -39,7 +39,7 @@
   function show(tab: Tab) {
     if (tab === 'projects') ui.showProjects();
     else if (tab === 'habits') ui.showHabits();
-    else if (tab === 'issues' && ui.page !== 'issues') ui.showView(ui.view);
+    else if (tab === 'tasks' && ui.page !== 'tasks') ui.showView(ui.view);
     else ui.tab = tab;
   }
 </script>
@@ -59,7 +59,7 @@
     </Button>
   </div>
 
-  {#if screen.running && screen.runningIssue}
+  {#if screen.running && screen.runningTask}
     <div class="timing"><RunningTimer {screen} /></div>
   {/if}
 
@@ -71,10 +71,10 @@
     {:else if ui.tab === 'habits'}
       <HabitsPage {screen} phone />
     {:else}
-      <IssueList {screen} phone />
+      <TaskList {screen} phone />
     {/if}
     {#if open && !open.deleted}
-      <IssuePanel {screen} issue={open} />
+      <TaskPanel {screen} task={open} />
     {:else if habit}
       <HabitPanel {screen} {habit} />
     {/if}

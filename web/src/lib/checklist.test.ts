@@ -5,8 +5,8 @@ import { Replica } from './replica.svelte';
 import { hlc } from './test/fake-server';
 import type { LoggedChange } from './types';
 
-const list = (r: Replica, issue = 'i1') => itemsOf(r.checkitems.values(), issue);
-const texts = (r: Replica, issue = 'i1') => list(r, issue).map((k) => k.text);
+const list = (r: Replica, task = 'i1') => itemsOf(r.checkitems.values(), task);
+const texts = (r: Replica, task = 'i1') => list(r, task).map((k) => k.text);
 
 describe('checklists', () => {
   it('adds items at the end, in order', () => {

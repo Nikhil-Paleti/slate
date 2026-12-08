@@ -12,8 +12,8 @@ describe('Replica', () => {
   it('applies a local edit at once and queues it', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const id = r.create('task', { space_id: 's', title: 'Buy milk' });
-    expect(r.issues.get(id)?.title).toBe('Buy milk');
-    expect(r.issues.get(id)?.status).toBe('todo');
+    expect(r.tasks.get(id)?.title).toBe('Buy milk');
+    expect(r.tasks.get(id)?.status).toBe('todo');
     expect(r.outbox.map((c) => c.field)).toEqual(['space_id', 'title']);
     expect(r.outbox[0]!.hlc.endsWith('-web-test0001')).toBe(true);
   });
@@ -34,19 +34,19 @@ describe('Replica', () => {
     expect(r.applyRemote(remote('title', 'new', 2000), true)).toBe(true);
     expect(r.applyRemote(remote('title', 'old', 1000), true)).toBe(false);
     r.applyRemote(remote('status', 'done', 1500), true);
-    const issue = r.issues.get('i1')!;
-    expect(issue.title).toBe('new');
-    expect(issue.completed).toBe(1500);
-    expect(issue.created).toBe(1500);
-    expect(issue.updated).toBe(2000);
+    const task = r.tasks.get('i1')!;
+    expect(task.title).toBe('new');
+    expect(task.completed).toBe(1500);
+    expect(task.created).toBe(1500);
+    expect(task.updated).toBe(2000);
   });
 
-  it('clears the number when an issue moves space', () => {
+  it('clears the number when a task moves space', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     r.applyRemote(remote('space_id', 'w', 1000), false);
     r.applyRemote(remote('number', 4, 1001), false);
     r.applyRemote(remote('space_id', 'p', 1002), false);
-    expect(r.issues.get('i1')!.number).toBeNull();
+    expect(r.tasks.get('i1')!.number).toBeNull();
   });
 
   it('marks an agent change and undoes it back to the old value', () => {
@@ -59,17 +59,17 @@ describe('Replica', () => {
     expect(mark.prev).toBe(3);
 
     r.undoAgentEdit(mark.key);
-    expect(r.issues.get('i1')!.priority).toBe(3);
+    expect(r.tasks.get('i1')!.priority).toBe(3);
     expect(r.agentEdits.size).toBe(0);
     expect(r.outbox.at(-1)).toMatchObject({ field: 'priority', value: 3 });
   });
 
-  it('undoes an issue an agent made by deleting it', () => {
+  it('undoes a task an agent made by deleting it', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     r.applyRemote(remote('title', 'From n8n', 1000, 'n8n', 'i2'), true);
     r.applyRemote(remote('status', 'todo', 1000, 'n8n', 'i2'), true);
     r.undoAgentEdit('task/i2/title');
-    expect(r.issues.get('i2')!.deleted).toBe(true);
+    expect(r.tasks.get('i2')!.deleted).toBe(true);
     expect(r.agentEdits.size).toBe(0);
   });
 
@@ -100,7 +100,7 @@ describe('Replica', () => {
 
     const again = new Replica(store, 'web-test0001');
     again.load(await store.load());
-    expect(again.issues.get('i1')!.title).toBe('b');
+    expect(again.tasks.get('i1')!.title).toBe('b');
     expect(again.agentEdits.size).toBe(1);
     expect(again.outbox).toHaveLength(2);
     expect(again.cursor).toBe(2000);
@@ -142,7 +142,7 @@ describe('Replica load', () => {
 
     const next = new Replica(store, 'web-test0001');
     next.load(await store.load());
-    expect(next.issues.get('i1')?.title).toBe('Buy oat milk');
+    expect(next.tasks.get('i1')?.title).toBe('Buy oat milk');
     expect(next.outbox).toHaveLength(1);
   });
 });

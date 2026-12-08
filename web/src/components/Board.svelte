@@ -1,32 +1,32 @@
 <script lang="ts">
-  // The board: a column per priority (or status), open issues as cards.
+  // The board: a column per priority (or status), open tasks as cards.
   // mica's Board does the dragging and Shift with the arrow keys; this
-  // turns a move into the issue's new priority or status and place.
+  // turns a move into the task's new priority or status and place.
   import { Board, Button, EmptyState, Icon, PriorityIcon, StatusIcon, type BoardColumn } from 'mica';
   import { moveCard } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Issue } from '../lib/types';
+  import type { Task } from '../lib/types';
   import type { Column } from '../lib/view';
   import BoardCard from './BoardCard.svelte';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
 
-  const columns = $derived<BoardColumn<Issue>[]>(
-    screen.columns.map((col) => ({ key: col.key, title: col.name, items: col.issues })),
+  const columns = $derived<BoardColumn<Task>[]>(
+    screen.columns.map((col) => ({ key: col.key, title: col.name, items: col.tasks })),
   );
   const columnOf = (key: string): Column | undefined => screen.columns.find((c) => c.key === key);
 
-  function move(issue: Issue, to: string, index: number) {
+  function move(task: Task, to: string, index: number) {
     const col = columnOf(to);
     if (!col) return;
-    moveCard(screen.session.replica, col, issue, index);
-    ui.selected = issue.id;
+    moveCard(screen.session.replica, col, task, index);
+    ui.selected = task.id;
   }
 
-  function open(issue: Issue) {
-    ui.selected = issue.id;
-    ui.open = issue.id;
+  function open(task: Task) {
+    ui.selected = task.id;
+    ui.open = task.id;
   }
 
   /** Opens quick-add with this column's status or priority (and the project being looked at). */
@@ -41,12 +41,12 @@
 
 <Board
   {columns}
-  id={(issue) => issue.id}
+  id={(task) => task.id}
   onmove={move}
   onopen={open}
   selected={ui.selected ?? undefined}
   dropText={(column) => `Drop to set ${column.title}`}
-  label="Issues by {ui.groupBy}"
+  label="Tasks by {ui.groupBy}"
 >
   {#snippet columnIcon(column)}
     {@const col = columnOf(column.key)}
@@ -54,21 +54,21 @@
     {#if col?.priority !== undefined}<PriorityIcon priority={col.priority} label="" />{/if}
   {/snippet}
   {#snippet columnAction(column)}
-    <Button variant="ghost" size="sm" label="New issue in {column.title}" onclick={() => addIn(column.key)}>
+    <Button variant="ghost" size="sm" label="New task in {column.title}" onclick={() => addIn(column.key)}>
       {#snippet icon()}{@render plus()}{/snippet}
     </Button>
   {/snippet}
   {#snippet empty(column)}
-    <EmptyState variant="inline" title="No issues">
+    <EmptyState variant="inline" title="No tasks">
       {#snippet action()}
         <Button variant="ghost" size="sm" onclick={() => addIn(column.key)}>
           {#snippet icon()}{@render plus()}{/snippet}
-          New issue
+          New task
         </Button>
       {/snippet}
     </EmptyState>
   {/snippet}
-  {#snippet card(issue)}
-    <BoardCard {screen} {issue} onopenparent={open} />
+  {#snippet card(task)}
+    <BoardCard {screen} {task} onopenparent={open} />
   {/snippet}
 </Board>

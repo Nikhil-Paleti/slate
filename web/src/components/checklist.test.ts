@@ -8,7 +8,7 @@ import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
-import IssuePanel from './IssuePanel.svelte';
+import TaskPanel from './TaskPanel.svelte';
 
 async function setup() {
   const server = fakeServer();
@@ -33,11 +33,11 @@ async function setup() {
   const screen = new Screen(session, new Ui(localStorage));
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(IssuePanel, { target, props: { screen, issue: session.replica.issues.get('i1')! } });
+  const comp = mount(TaskPanel, { target, props: { screen, task: session.replica.tasks.get('i1')! } });
   flushSync();
   const texts = () => itemsOf(session.replica.checkitems.values(), 'i1').map((k) => k.text);
   // mica's Sheet draws itself at the end of the page, not in the target.
-  return { session, screen, target: document.querySelector<HTMLElement>('.issue-panel')!, comp, texts };
+  return { session, screen, target: document.querySelector<HTMLElement>('.task-panel')!, comp, texts };
 }
 
 /** The text fields with this label. */
@@ -49,7 +49,7 @@ function fields(target: HTMLElement, name: string): HTMLInputElement[] {
 
 const newItem = (target: HTMLElement) => fields(target, 'New checklist item')[0]!;
 
-describe('checklist in the issue panel', () => {
+describe('checklist in the task panel', () => {
   it('shows items and progress', async () => {
     const { target, comp } = await setup();
     const boxes = [...target.querySelectorAll<HTMLElement>('.checklist [role="checkbox"]')];

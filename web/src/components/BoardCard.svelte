@@ -3,7 +3,7 @@
   import { Badge, CardDisclosure, Checkbox, ListRow, ParentLine, StatusIcon } from 'mica';
   import { setStatus } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Issue } from '../lib/types';
+  import type { Task } from '../lib/types';
   import { dueLabel } from '../lib/view';
   import AgentMark from './AgentMark.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
@@ -11,58 +11,58 @@
 
   let {
     screen,
-    issue,
+    task,
     onopenparent,
   }: {
     screen: Screen;
-    issue: Issue;
-    /** Opens the parent of a sub-issue that has a card of its own. */
-    onopenparent: (parent: Issue) => void;
+    task: Task;
+    /** Opens the parent of a subtask that has a card of its own. */
+    onopenparent: (parent: Task) => void;
   } = $props();
 
-  const key = $derived(screen.key(issue));
-  const due = $derived(dueLabel(issue, screen.now));
-  const progress = $derived(screen.progressOf(issue));
-  const checklist = $derived(screen.checklistProgressOf(issue));
-  const mark = $derived(screen.markOf(issue));
-  const project = $derived(screen.project ? undefined : screen.projectOf(issue));
-  const parent = $derived(screen.parentOf(issue));
-  /** Sub-issues to tick in the card, canceled ones left out as in the count. */
-  const kids = $derived(progress ? screen.childrenOf(issue).filter((k) => k.status !== 'canceled') : []);
+  const key = $derived(screen.key(task));
+  const due = $derived(dueLabel(task, screen.now));
+  const progress = $derived(screen.progressOf(task));
+  const checklist = $derived(screen.checklistProgressOf(task));
+  const mark = $derived(screen.markOf(task));
+  const project = $derived(screen.project ? undefined : screen.projectOf(task));
+  const parent = $derived(screen.parentOf(task));
+  /** Subtasks to tick in the card, canceled ones left out as in the count. */
+  const kids = $derived(progress ? screen.childrenOf(task).filter((k) => k.status !== 'canceled') : []);
   let unfolded = $state(false);
 
-  /** Marks mica's card with data-issue, which the app scrolls into view. */
+  /** Marks mica's card with data-task, which the app scrolls into view. */
   function hook(node: HTMLElement) {
     const card = node.closest<HTMLElement>('[data-card]');
     if (!card) return;
-    card.dataset.issue = issue.id;
+    card.dataset.task = task.id;
     return () => {
-      delete card.dataset.issue;
+      delete card.dataset.task;
     };
   }
 </script>
 
 <span class="top" {@attach hook}>
-  <StatusIcon status={issue.status} />
+  <StatusIcon status={task.status} />
   <span class="key">{key}</span>
   {#if mark}<span class="agent"><AgentMark edit={mark} now={screen.now.getTime()} /></span>{/if}
 </span>
-<span class="title">{issue.title || 'Untitled'}</span>
+<span class="title">{task.title || 'Untitled'}</span>
 {#if parent}
   <span class="parent">
     <ParentLine tag={screen.key(parent)} title={parent.title || 'Untitled'} onclick={() => onopenparent(parent)} />
   </span>
 {/if}
 <span class="meta">
-  {#each screen.labelsOf(issue) as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
+  {#each screen.labelsOf(task) as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
-  <TimeBadge time={screen.timeOf(issue)} running={screen.running?.task_id === issue.id} />
+  <TimeBadge time={screen.timeOf(task)} running={screen.running?.task_id === task.id} />
   {#if project}<span>{project.name}</span>{/if}
   {#if due}<span class:urgent={due.urgent}>{due.text}</span>{/if}
 </span>
 {#if progress}
   <div class="kids">
-    <CardDisclosure done={progress.done} total={progress.total} label="Sub-issues of {key}" bind:open={unfolded}>
+    <CardDisclosure done={progress.done} total={progress.total} label="Subtasks of {key}" bind:open={unfolded}>
       {#each kids as kid (kid.id)}
         <ListRow size="sm" muted={kid.status === 'done'}>
           {#snippet leading()}

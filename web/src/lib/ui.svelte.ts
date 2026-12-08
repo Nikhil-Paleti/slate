@@ -1,17 +1,17 @@
 // What the person is looking at: space, view, layout, grouping, and which
-// issue is selected. Kept in localStorage so the app reopens where it was.
+// task is selected. Kept in localStorage so the app reopens where it was.
 
 import { toast } from 'mica';
-import type { IssueStatus, Priority } from './types';
+import type { TaskStatus, Priority } from './types';
 import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 
 const KEY = 'slate.ui';
 
 export type Layout = 'list' | 'board';
-/** Issues (a view or one project), the page of project cards, or habits. */
-export type Page = 'issues' | 'projects' | 'habits';
+/** Tasks (a view or one project), the page of project cards, or habits. */
+export type Page = 'tasks' | 'projects' | 'habits';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
-export type Tab = 'today' | 'issues' | 'habits' | 'projects';
+export type Tab = 'today' | 'tasks' | 'habits' | 'projects';
 
 interface Saved {
   space: SpaceChoice | null;
@@ -36,13 +36,13 @@ export class Ui {
   project = $state<string | null>(null);
   layout = $state<Layout>('list');
   groupBy = $state<GroupBy>('status');
-  /** Sub-issues under their parent, or each on its own. */
+  /** Subtasks under their parent, or each on its own. */
   subtasks = $state<SubtaskMode>('nested');
-  page = $state<Page>('issues');
+  page = $state<Page>('tasks');
   tab = $state<Tab>('today');
   /** The row the keyboard is on. */
   selected = $state<string | null>(null);
-  /** The issue open in the panel. */
+  /** The task open in the panel. */
   open = $state<string | null>(null);
   /** The habit open in its panel. */
   habit = $state<string | null>(null);
@@ -53,7 +53,7 @@ export class Ui {
   /** The quick-add box is open, starting with this text. */
   adding = $state<string | null>(null);
   /** The status or priority the next quick-add starts with, from a board column's +. */
-  addTo = $state<{ status?: IssueStatus; priority?: Priority } | null>(null);
+  addTo = $state<{ status?: TaskStatus; priority?: Priority } | null>(null);
   /** A project or habit to create next: its page opens its new-item dialog and clears this. */
   creating = $state<'project' | 'habit' | null>(null);
   /** The last note said, like "Deleted WRK-41", with its Undo. mica's Toaster shows it. */
@@ -68,7 +68,8 @@ export class Ui {
         this.project = saved.project ?? null;
         this.layout = saved.layout ?? 'list';
         this.groupBy = saved.groupBy ?? 'status';
-        this.page = saved.page ?? 'issues';
+        // Anything else, like a page saved under an older name, opens tasks.
+        this.page = saved.page === 'projects' || saved.page === 'habits' ? saved.page : 'tasks';
         this.subtasks = saved.subtasks ?? 'nested';
       }
     } catch {
@@ -92,15 +93,15 @@ export class Ui {
   showView(view: ViewName): void {
     this.view = view;
     this.project = null;
-    this.page = 'issues';
-    this.tab = 'issues';
+    this.page = 'tasks';
+    this.tab = 'tasks';
     this.save();
   }
 
   showProject(id: string): void {
     this.project = id;
-    this.page = 'issues';
-    this.tab = 'issues';
+    this.page = 'tasks';
+    this.tab = 'tasks';
     this.save();
   }
 

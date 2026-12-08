@@ -1,4 +1,4 @@
-// The person's own order of issues, kept in each issue's `position`: short
+// The person's own order of tasks, kept in each task's `position`: short
 // strings that sort in the order wanted, so moving one card changes only
 // that card. `between` makes a string that sorts between two others.
 

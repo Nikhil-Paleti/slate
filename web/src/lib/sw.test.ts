@@ -42,7 +42,7 @@ function worker() {
     const p = path(r);
     net.seen.push(p);
     if (!net.online) throw new TypeError('offline');
-    if (p === '/' || p.startsWith('/i/')) return net.page.clone();
+    if (p === '/' || p.startsWith('/t/')) return net.page.clone();
     return res(`file ${p}`, { mime: 'text/javascript' });
   };
   const cache = {
@@ -98,7 +98,7 @@ describe('service worker', () => {
     const w = worker();
     await w.install();
     w.net.online = false;
-    const { res: page } = await w.get('/i/WRK-4', 'navigate');
+    const { res: page } = await w.get('/t/WRK-4', 'navigate');
     expect((page as FakeRes).body).toBe(PAGE);
     const { res: js } = await w.get('/assets/index-new.js');
     expect((js as FakeRes).body).toBe('file /assets/index-new.js');

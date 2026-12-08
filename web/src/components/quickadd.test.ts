@@ -77,12 +77,12 @@ describe('quick-add', () => {
     const title = titleField();
     type(title, 'Fix the gate');
     key(title, 'Enter');
-    const made = [...session.replica.issues.values()].find((i) => i.title === 'Fix the gate')!;
+    const made = [...session.replica.tasks.values()].find((i) => i.title === 'Fix the gate')!;
     expect(made).toMatchObject({ space_id: 'p', project_id: 'home', status: 'in_progress' });
     unmount(comp);
   });
 
-  it('colours what it read and creates the issue in the space showing', async () => {
+  it('colours what it read and creates the task in the space showing', async () => {
     const { target, session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
     expect(document.querySelector('.crumb')?.textContent).toContain('Personal');
     expect(document.querySelector('.num')?.textContent).toBe('PER-4');
@@ -97,13 +97,13 @@ describe('quick-add', () => {
 
     type(document.querySelector('textarea')!, 'Bring the old card');
     key(title, 'Enter');
-    const made = [...session.replica.issues.values()].find((i) => i.title === 'Renew car registration')!;
+    const made = [...session.replica.tasks.values()].find((i) => i.title === 'Renew car registration')!;
     expect(made).toMatchObject({ space_id: 'p', priority: 2, project_id: 'home', description: 'Bring the old card' });
     expect(made.labels).toHaveLength(2);
     expect(ui.adding).toBeNull();
     expect(ui.toast?.text).toBe('Created “Renew car registration”');
     ui.toast!.undo!();
-    expect(session.replica.issues.get(made.id)!.deleted).toBe(true);
+    expect(session.replica.tasks.get(made.id)!.deleted).toBe(true);
     unmount(comp);
   });
 
@@ -117,7 +117,7 @@ describe('quick-add', () => {
     flushSync();
     type(titleField(), 'Write the plan');
     key(document.querySelector('textarea')!, 'Enter', { metaKey: true });
-    const made = [...session.replica.issues.values()].find((i) => i.title === 'Write the plan')!;
+    const made = [...session.replica.tasks.values()].find((i) => i.title === 'Write the plan')!;
     expect(made).toMatchObject({ space_id: 'w', status: 'in_progress' });
     // ⌘↵ keeps the box open, empty, for the next one.
     expect(ui.adding).not.toBeNull();
@@ -127,7 +127,7 @@ describe('quick-add', () => {
 });
 
 describe('command palette', () => {
-  it('finds issues in every space and opens one', async () => {
+  it('finds tasks in every space and opens one', async () => {
     const { target, ui, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
     const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'sweep');
@@ -148,7 +148,7 @@ describe('command palette', () => {
     type(input(), 'PER-3');
     key(input(), 'Enter', isApple() ? { metaKey: true } : { ctrlKey: true });
     await Promise.resolve();
-    expect(session.replica.issues.get('i2')!.status).toBe('done');
+    expect(session.replica.tasks.get('i2')!.status).toBe('done');
     expect(ui.palette).toBe(false);
 
     ui.palette = true;
@@ -171,7 +171,7 @@ describe('command palette', () => {
     const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'create');
     const rows = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
-    expect(rows).toEqual(['Create issue C', 'Create project NP', 'Create habit NH']);
+    expect(rows).toEqual(['Create task C', 'Create project NP', 'Create habit NH']);
     type(input, 'create project');
     key(input, 'Enter');
     await Promise.resolve();

@@ -1,63 +1,63 @@
-// Edits the screens make to issues, each a few fields at once. They go
+// Edits the screens make to tasks, each a few fields at once. They go
 // through the replica, so they show at once and sync in the background.
 
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
-import type { Habit, Issue, IssueStatus, Priority, Project, ProjectStatus, Schedule } from './types';
+import type { Habit, Task, TaskStatus, Priority, Project, ProjectStatus, Schedule } from './types';
 import type { Column } from './view';
 
-export function setStatus(r: Replica, i: Issue, status: IssueStatus): void {
+export function setStatus(r: Replica, i: Task, status: TaskStatus): void {
   if (i.status !== status) r.edit('task', i.id, { status });
 }
 
-export function setPriority(r: Replica, i: Issue, priority: Priority): void {
+export function setPriority(r: Replica, i: Task, priority: Priority): void {
   if (i.priority !== priority) r.edit('task', i.id, { priority });
 }
 
-export function setDue(r: Replica, i: Issue, due: string | null): void {
+export function setDue(r: Replica, i: Task, due: string | null): void {
   if (i.due !== due) r.edit('task', i.id, { due });
 }
 
-export function toggleLabel(r: Replica, i: Issue, labelId: string): void {
+export function toggleLabel(r: Replica, i: Task, labelId: string): void {
   const labels = i.labels.includes(labelId) ? i.labels.filter((l) => l !== labelId) : [...i.labels, labelId];
   r.edit('task', i.id, { labels });
 }
 
-export function setProject(r: Replica, i: Issue, projectId: string | null): void {
+export function setProject(r: Replica, i: Task, projectId: string | null): void {
   if (i.project_id !== projectId) r.edit('task', i.id, { project_id: projectId });
 }
 
-export function rename(r: Replica, i: Issue, title: string): void {
+export function rename(r: Replica, i: Task, title: string): void {
   const t = title.trim();
   if (t && t !== i.title) r.edit('task', i.id, { title: t });
 }
 
-export function describe(r: Replica, i: Issue, description: string): void {
+export function describe(r: Replica, i: Task, description: string): void {
   if (description !== i.description) r.edit('task', i.id, { description });
 }
 
 /**
- * Moves an issue, and its sub-issues, to another space. The project and
+ * Moves a task, and its subtasks, to another space. The project and
  * labels belong to the old space, so they come off; the server gives each
  * a new number there.
  */
-export function moveToSpace(r: Replica, i: Issue, spaceId: string): void {
+export function moveToSpace(r: Replica, i: Task, spaceId: string): void {
   if (i.space_id === spaceId) return;
   const keep = (labels: string[]) => labels.filter((l) => r.labels.get(l)?.space_id !== i.space_id);
-  const move = (x: Issue) =>
+  const move = (x: Task) =>
     r.edit('task', x.id, {
       space_id: spaceId,
       project_id: null,
       labels: keep(x.labels),
     });
   move(i);
-  for (const kid of r.issues.values()) {
+  for (const kid of r.tasks.values()) {
     if (kid.parent_id === i.id && !kid.deleted) move(kid);
   }
 }
 
-/** A new sub-issue under `parent`, in its space and project. Only one level deep. */
-export function addSubIssue(r: Replica, parent: Issue, title: string): string | null {
+/** A new subtask under `parent`, in its space and project. Only one level deep. */
+export function addSubtask(r: Replica, parent: Task, title: string): string | null {
   const t = title.trim();
   if (!t || parent.parent_id || !parent.space_id) return null;
   return r.create('task', {
@@ -69,11 +69,11 @@ export function addSubIssue(r: Replica, parent: Issue, title: string): string | 
   });
 }
 
-export function remove(r: Replica, i: Issue): void {
+export function remove(r: Replica, i: Task): void {
   r.edit('task', i.id, { deleted: true });
 }
 
-export function restore(r: Replica, i: Issue): void {
+export function restore(r: Replica, i: Task): void {
   r.edit('task', i.id, { deleted: false });
 }
 
@@ -81,11 +81,11 @@ export function restore(r: Replica, i: Issue): void {
  * Drops a card into a board column at `index` (counted among the column's
  * other cards): sets the column's status or priority, and the order.
  */
-export function moveCard(r: Replica, col: Column, i: Issue, index: number): void {
-  const fields: Partial<Issue> = {};
+export function moveCard(r: Replica, col: Column, i: Task, index: number): void {
+  const fields: Partial<Task> = {};
   if (col.status !== undefined && i.status !== col.status) fields.status = col.status;
   if (col.priority !== undefined && i.priority !== col.priority) fields.priority = col.priority;
-  for (const [id, position] of placeAt(col.issues, i.id, index)) {
+  for (const [id, position] of placeAt(col.tasks, i.id, index)) {
     if (id === i.id) fields.position = position;
     else r.edit('task', id, { position });
   }
@@ -113,7 +113,7 @@ export function editProject(r: Replica, p: Project, name: string, description: s
   if (Object.keys(fields).length) r.edit('project', p.id, fields);
 }
 
-/** Deletes a project. Its issues keep their link, so restoring brings it all back. */
+/** Deletes a project. Its tasks keep their link, so restoring brings it all back. */
 export function removeProject(r: Replica, p: Project): void {
   r.edit('project', p.id, { deleted: true });
 }

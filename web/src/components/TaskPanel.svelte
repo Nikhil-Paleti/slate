@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The panel on the right that opens an issue, with the list still behind
+  // The panel on the right that opens a task, with the list still behind
   // it: a mica Sheet (the whole screen on phones). Every property edits in
   // place and syncs as it changes.
   import { Badge, Button, Checkbox, Combobox, DateField, Field, Icon, Kbd, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, Select, Sheet, StatusIcon, TextField } from 'mica';
@@ -7,7 +7,7 @@
   import * as act from '../lib/actions';
   import { renderMarkdown } from '../lib/markdown';
   import type { Screen } from '../lib/screen.svelte';
-  import { ISSUE_STATUSES, type Issue } from '../lib/types';
+  import { TASK_STATUSES, type Task } from '../lib/types';
   import {
     PRIORITY_NAMES,
     PRIORITY_ORDER,
@@ -20,28 +20,28 @@
   import '../lib/glyphs';
   import TimeTracker from './TimeTracker.svelte';
 
-  let { screen, issue }: { screen: Screen; issue: Issue } = $props();
+  let { screen, task }: { screen: Screen; task: Task } = $props();
   const replica = $derived(screen.session.replica);
   const ui = $derived(screen.ui);
 
-  const key = $derived(screen.key(issue));
-  const project = $derived(screen.projectOf(issue));
-  const parent = $derived(issue.parent_id ? replica.issues.get(issue.parent_id) : undefined);
-  const children = $derived(screen.childrenOf(issue));
-  const progress = $derived(screen.progressOf(issue));
-  const marks = $derived(screen.marks.get(issue.id) ?? []);
-  const labels = $derived(screen.labelsFor(issue));
+  const key = $derived(screen.key(task));
+  const project = $derived(screen.projectOf(task));
+  const parent = $derived(task.parent_id ? replica.tasks.get(task.parent_id) : undefined);
+  const children = $derived(screen.childrenOf(task));
+  const progress = $derived(screen.progressOf(task));
+  const marks = $derived(screen.marks.get(task.id) ?? []);
+  const labels = $derived(screen.labelsFor(task));
   const unusedLabels = $derived(
-    labels.filter((l) => !issue.labels.includes(l.id)).map((l) => ({ value: l.id, label: l.name })),
+    labels.filter((l) => !task.labels.includes(l.id)).map((l) => ({ value: l.id, label: l.name })),
   );
-  const html = $derived(renderMarkdown(issue.description));
+  const html = $derived(renderMarkdown(task.description));
 
-  const statusOptions = ISSUE_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));
+  const statusOptions = TASK_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));
   const priorityOptions = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
   const spaceOptions = $derived(screen.spaces.map((s) => ({ value: s.id, label: s.name })));
   const projectOptions = $derived([
     { value: null as string | null, label: 'None' },
-    ...screen.projectsFor(issue).map((p) => ({ value: p.id as string | null, label: p.name })),
+    ...screen.projectsFor(task).map((p) => ({ value: p.id as string | null, label: p.name })),
   ]);
 
   let editingDescription = $state(false);
@@ -50,14 +50,14 @@
   let copied = $state(false);
   let labelPick = $state<string | undefined>();
   let body: HTMLElement | undefined = $state();
-  /** The sheet closes itself (Escape, the scrim, its close button); the issue goes once it has slid out. */
+  /** The sheet closes itself (Escape, the scrim, its close button); the task goes once it has slid out. */
   let open = $state(true);
 
-  // The sheet takes focus when it opens; moving to another issue (its
-  // parent, a sub-issue) puts focus back on it, so Escape and the screen
+  // The sheet takes focus when it opens; moving to another task (its
+  // parent, a subtask) puts focus back on it, so Escape and the screen
   // reader land here.
   $effect(() => {
-    void issue.id;
+    void task.id;
     editingDescription = false;
     open = true;
     body?.closest<HTMLElement>('.mica-sheet')?.focus({ preventScroll: true });
@@ -68,33 +68,33 @@
   }
 
   function editDescription() {
-    draft = issue.description;
+    draft = task.description;
     editingDescription = true;
   }
 
   function saveDescription() {
-    act.describe(replica, issue, draft);
+    act.describe(replica, task, draft);
     editingDescription = false;
   }
 
   async function copyLink() {
-    await navigator.clipboard?.writeText(`${location.origin}/i/${key}`);
+    await navigator.clipboard?.writeText(`${location.origin}/t/${key}`);
     copied = true;
     setTimeout(() => (copied = false), 1500);
   }
 
   function addChild(e: SubmitEvent) {
     e.preventDefault();
-    if (act.addSubIssue(replica, issue, newChild)) newChild = '';
+    if (act.addSubtask(replica, task, newChild)) newChild = '';
   }
 
   function addLabel(id: string) {
-    act.toggleLabel(replica, issue, id);
+    act.toggleLabel(replica, task, id);
     labelPick = undefined;
   }
 
   function remove() {
-    const it = issue;
+    const it = task;
     act.remove(replica, it);
     close();
     ui.say(`Deleted ${key}`, () => act.restore(replica, it));
@@ -117,17 +117,17 @@
 
 <Sheet
   bind:open
-  label="{key} {issue.title}"
+  label="{key} {task.title}"
   width="var(--panel-width)"
   fullscreenBelow={760}
   padded={false}
-  class="issue-panel"
+  class="task-panel"
   onclose={() => {
-    if (ui.open === issue.id) close();
+    if (ui.open === task.id) close();
   }}
 >
   {#snippet header()}
-    <StatusIcon status={issue.status} />
+    <StatusIcon status={task.status} />
     <span class="id mono">{key}</span>
     {#if project}<span class="where">· {project.name}</span>{/if}
   {/snippet}
@@ -146,8 +146,8 @@
       size="lg"
       label="Title"
       hideLabel
-      value={issue.title}
-      onchange={(e: Event & { currentTarget: HTMLInputElement }) => act.rename(replica, issue, e.currentTarget.value)}
+      value={task.title}
+      onchange={(e: Event & { currentTarget: HTMLInputElement }) => act.rename(replica, task, e.currentTarget.value)}
       onkeydown={(e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -164,8 +164,8 @@
             size="sm"
             label="Status"
             options={statusOptions}
-            value={issue.status}
-            onchange={(v) => act.setStatus(replica, issue, v)}
+            value={task.status}
+            onchange={(v) => act.setStatus(replica, task, v)}
           >
             {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
           </Select>
@@ -179,8 +179,8 @@
             size="sm"
             label="Priority"
             options={priorityOptions}
-            value={issue.priority}
-            onchange={(v) => act.setPriority(replica, issue, v)}
+            value={task.priority}
+            onchange={(v) => act.setPriority(replica, task, v)}
           >
             {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
           </Select>
@@ -189,12 +189,12 @@
 
       <Field label="Labels" inline mode="group">
         {#snippet children()}
-          {#each screen.labelsOf(issue) as label (label.id)}
+          {#each screen.labelsOf(task) as label (label.id)}
             <Badge
               size="sm"
               color={label.color || 'gray'}
               removeLabel="Remove {label.name}"
-              onremove={() => act.toggleLabel(replica, issue, label.id)}>{label.name}</Badge
+              onremove={() => act.toggleLabel(replica, task, label.id)}>{label.name}</Badge
             >
           {/each}
           {#if unusedLabels.length}
@@ -219,9 +219,9 @@
             {id}
             size="sm"
             label="Due"
-            value={issue.due ?? undefined}
-            warnPast={!isClosed(issue)}
-            onchange={(v) => act.setDue(replica, issue, v ?? null)}
+            value={task.due ?? undefined}
+            warnPast={!isClosed(task)}
+            onchange={(v) => act.setDue(replica, task, v ?? null)}
           />
         {/snippet}
       </Field>
@@ -233,8 +233,8 @@
             size="sm"
             label="Space"
             options={spaceOptions}
-            value={issue.space_id ?? undefined}
-            onchange={(v) => act.moveToSpace(replica, issue, v)}
+            value={task.space_id ?? undefined}
+            onchange={(v) => act.moveToSpace(replica, task, v)}
           />
         {/snippet}
       </Field>
@@ -248,7 +248,7 @@
             searchable={projectOptions.length > 8}
             options={projectOptions}
             value={project?.id ?? null}
-            onchange={(v) => act.setProject(replica, issue, v)}
+            onchange={(v) => act.setProject(replica, task, v)}
           />
         {/snippet}
       </Field>
@@ -267,7 +267,7 @@
           onblur={saveDescription}
           autofocus
         />
-      {:else if issue.description.trim()}
+      {:else if task.description.trim()}
         <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
         <div class="mica-prose md">{@html html}</div>
         <Button variant="ghost" size="sm" onclick={editDescription}>Edit description</Button>
@@ -276,16 +276,16 @@
       {/if}
     </div>
 
-    <Checklist {screen} {issue} />
+    <Checklist {screen} {task} />
 
-    <TimeTracker {screen} {issue} />
+    <TimeTracker {screen} {task} />
 
-    {#if !issue.parent_id}
+    {#if !task.parent_id}
       <div class="subs">
-        <ListGroup title="Sub-issues" collapsible={false}>
+        <ListGroup title="Subtasks" collapsible={false}>
           {#snippet actions()}
             {#if progress}
-              <ProgressCount format="long" done={progress.done} total={progress.total} label="Sub-issues of {key}" />
+              <ProgressCount format="long" done={progress.done} total={progress.total} label="Subtasks of {key}" />
             {/if}
           {/snippet}
           {#each children as kid (kid.id)}
@@ -312,7 +312,7 @@
           {/each}
         </ListGroup>
         <form onsubmit={addChild}>
-          <TextField size="sm" label="New sub-issue" hideLabel placeholder="Add a sub-issue" bind:value={newChild} />
+          <TextField size="sm" label="New subtask" hideLabel placeholder="Add a subtask" bind:value={newChild} />
         </form>
       </div>
     {/if}
@@ -334,13 +334,13 @@
           {/snippet}
         </ListRow>
       {/each}
-      {#if issue.updated > issue.created}
-        <ListRow size="sm">Last changed {ago(issue.updated, screen.now.getTime())} ago</ListRow>
+      {#if task.updated > task.created}
+        <ListRow size="sm">Last changed {ago(task.updated, screen.now.getTime())} ago</ListRow>
       {/if}
-      <ListRow size="sm">Created {new Date(issue.created).toLocaleDateString()}</ListRow>
+      <ListRow size="sm">Created {new Date(task.created).toLocaleDateString()}</ListRow>
     </ListGroup>
 
-    <div class="delete"><Button variant="ghost" size="sm" onclick={remove}>Delete issue</Button></div>
+    <div class="delete"><Button variant="ghost" size="sm" onclick={remove}>Delete task</Button></div>
   </div>
 </Sheet>
 

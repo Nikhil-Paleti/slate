@@ -1,15 +1,15 @@
 <script lang="ts">
   import { Badge, ListRow, ParentLine, PriorityIcon, ProgressCount, StatusIcon, TreeRow } from 'mica';
   import type { AgentEdit } from '../lib/persist';
-  import type { IssueTime } from '../lib/time';
-  import type { Issue, Label, Project } from '../lib/types';
+  import type { TaskTime } from '../lib/time';
+  import type { Task, Label, Project } from '../lib/types';
   import { dueLabel, isClosed, type Progress } from '../lib/view';
   import AgentMark from './AgentMark.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import TimeBadge from './TimeBadge.svelte';
 
   let {
-    issue,
+    task,
     key,
     child,
     selected,
@@ -31,38 +31,38 @@
     onselect,
     onopen,
   }: {
-    issue: Issue;
+    task: Task;
     key: string;
     child: boolean;
     selected: boolean;
     labels: Label[];
     project: Project | undefined;
     progress: Progress | null;
-    /** Ticked and total checklist items, if the issue has a checklist. */
+    /** Ticked and total checklist items, if the task has a checklist. */
     checklist: Progress | null;
-    /** Tracked time, with sub-issues added. */
-    time?: IssueTime | null;
+    /** Tracked time, with subtasks added. */
+    time?: TaskTime | null;
     /** Whether its timer runs. */
     running?: boolean;
     mark: AgentEdit | undefined;
     /** Shown in All, where the key alone doesn't say which space. */
     showSpace: boolean;
     now: Date;
-    /** A row in a tree of parents and sub-issues; `child` rows sit one level in. */
+    /** A row in a tree of parents and subtasks; `child` rows sit one level in. */
     tree?: boolean;
-    /** Whether a parent's sub-issues show. Leave out for a row without any. */
+    /** Whether a parent's subtasks show. Leave out for a row without any. */
     expanded?: boolean;
     ontoggle?: (expanded: boolean) => void;
-    /** Left on a sub-issue's row: go to its parent. */
+    /** Left on a subtask's row: go to its parent. */
     onparent?: () => void;
-    /** The parent of a sub-issue shown away from it. */
+    /** The parent of a subtask shown away from it. */
     parent?: { key: string; title: string } | null;
     onopenparent?: () => void;
     onselect: () => void;
     onopen: () => void;
   } = $props();
 
-  const due = $derived(dueLabel(issue, now));
+  const due = $derived(dueLabel(task, now));
 
   function open() {
     onselect();
@@ -71,9 +71,9 @@
 </script>
 
 {#snippet lead()}
-  <PriorityIcon priority={issue.priority} />
+  <PriorityIcon priority={task.priority} />
   <span class="key" class:spaced={showSpace}>{key}</span>
-  <StatusIcon status={issue.status} />
+  <StatusIcon status={task.status} />
 {/snippet}
 
 {#snippet under()}
@@ -82,7 +82,7 @@
 
 {#snippet tail()}
   {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
-  {#if progress}<ProgressCount done={progress.done} total={progress.total} label="Sub-issues of {key}" />{/if}
+  {#if progress}<ProgressCount done={progress.done} total={progress.total} label="Subtasks of {key}" />{/if}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
   <TimeBadge {time} {running} />
   {#if !child}
@@ -100,31 +100,31 @@
   <TreeRow
     depth={child ? 1 : 0}
     {expanded}
-    toggleLabel="Sub-issues of {key}"
+    toggleLabel="Subtasks of {key}"
     {ontoggle}
     {onparent}
     size={child ? 'sm' : 'md'}
-    data-issue={issue.id}
+    data-task={task.id}
     {selected}
-    muted={isClosed(issue)}
+    muted={isClosed(task)}
     onclick={open}
     leading={lead}
     end={tail}
     description={parent ? under : undefined}
   >
-    {issue.title || 'Untitled'}
+    {task.title || 'Untitled'}
   </TreeRow>
 {:else}
   <ListRow
-    data-issue={issue.id}
+    data-task={task.id}
     {selected}
-    muted={isClosed(issue)}
+    muted={isClosed(task)}
     onclick={open}
     leading={lead}
     end={tail}
     description={parent ? under : undefined}
   >
-    {issue.title || 'Untitled'}
+    {task.title || 'Untitled'}
   </ListRow>
 {/if}
 

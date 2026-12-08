@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addSubIssue,
+  addSubtask,
   createProject,
   moveCard,
   moveToSpace,
@@ -23,16 +23,16 @@ function replica() {
 }
 
 describe('actions', () => {
-  it('moves an issue and its sub-issues, dropping what belonged to the old space', () => {
+  it('moves a task and its subtasks, dropping what belonged to the old space', () => {
     const r = replica();
-    const kid = addSubIssue(r, r.issues.get('i')!, 'Kid')!;
-    moveToSpace(r, r.issues.get('i')!, 'p');
+    const kid = addSubtask(r, r.tasks.get('i')!, 'Kid')!;
+    moveToSpace(r, r.tasks.get('i')!, 'p');
     for (const id of ['i', kid]) {
-      const x = r.issues.get(id)!;
+      const x = r.tasks.get(id)!;
       expect(x.space_id).toBe('p');
       expect(x.project_id).toBeNull();
     }
-    expect(r.issues.get('i')!.labels).toEqual(['any']);
+    expect(r.tasks.get('i')!.labels).toEqual(['any']);
     // space_id goes first so the server sees the new space before the rest.
     expect(r.outbox.filter((c) => c.id === 'i').slice(-3).map((c) => c.field)).toEqual([
       'space_id',
@@ -41,33 +41,33 @@ describe('actions', () => {
     ]);
   });
 
-  it('makes sub-issues only one level deep', () => {
+  it('makes subtasks only one level deep', () => {
     const r = replica();
-    const kid = addSubIssue(r, r.issues.get('i')!, '  Kid  ')!;
-    expect(r.issues.get(kid)).toMatchObject({ title: 'Kid', parent_id: 'i', space_id: 'w', project_id: 'proj' });
-    expect(addSubIssue(r, r.issues.get(kid)!, 'Grandkid')).toBeNull();
-    expect(addSubIssue(r, r.issues.get('i')!, '   ')).toBeNull();
+    const kid = addSubtask(r, r.tasks.get('i')!, '  Kid  ')!;
+    expect(r.tasks.get(kid)).toMatchObject({ title: 'Kid', parent_id: 'i', space_id: 'w', project_id: 'proj' });
+    expect(addSubtask(r, r.tasks.get(kid)!, 'Grandkid')).toBeNull();
+    expect(addSubtask(r, r.tasks.get('i')!, '   ')).toBeNull();
   });
 
   it('skips edits that change nothing', () => {
     const r = replica();
     const before = r.outbox.length;
-    rename(r, r.issues.get('i')!, ' Parent ');
+    rename(r, r.tasks.get('i')!, ' Parent ');
     expect(r.outbox.length).toBe(before);
-    toggleLabel(r, r.issues.get('i')!, 'bug');
-    expect(r.issues.get('i')!.labels).toEqual(['any']);
+    toggleLabel(r, r.tasks.get('i')!, 'bug');
+    expect(r.tasks.get('i')!.labels).toEqual(['any']);
   });
 
   it('drops a card into another column and place', () => {
     const r = replica();
     r.edit('task', 'a', { space_id: 'w', title: 'a', priority: 2 });
     r.edit('task', 'b', { space_id: 'w', title: 'b', priority: 2 });
-    const all = () => [...r.issues.values()];
+    const all = () => [...r.tasks.values()];
     let high = boardColumns(all(), 'priority')[1]!;
-    moveCard(r, high, r.issues.get('i')!, 1);
+    moveCard(r, high, r.tasks.get('i')!, 1);
     high = boardColumns(all(), 'priority')[1]!;
-    expect(high.issues.map((i) => i.id)).toEqual(['a', 'i', 'b']);
-    expect(r.issues.get('i')!.priority).toBe(2);
+    expect(high.tasks.map((i) => i.id)).toEqual(['a', 'i', 'b']);
+    expect(r.tasks.get('i')!.priority).toBe(2);
   });
 });
 

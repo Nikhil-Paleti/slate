@@ -8,7 +8,7 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { startTimer } from '../lib/time';
 import { Ui } from '../lib/ui.svelte';
-import IssueList from './IssueList.svelte';
+import TaskList from './TaskList.svelte';
 import Sidebar from './Sidebar.svelte';
 
 const HOUR = 3_600_000;
@@ -41,11 +41,11 @@ describe('the running timer', () => {
     const target = document.createElement('div');
     document.body.append(target);
     const side = mount(Sidebar, { target, props: { screen: s } });
-    const list = mount(IssueList, { target, props: { screen: s } });
+    const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
 
-    expect(target.querySelector('[data-issue="i1"] [aria-label="1h 30m tracked"]')?.textContent?.trim()).toBe('1h 30m');
-    expect(target.querySelector('[data-issue="i2"] [aria-label$="tracked"]')).toBeNull();
+    expect(target.querySelector('[data-task="i1"] [aria-label="1h 30m tracked"]')?.textContent?.trim()).toBe('1h 30m');
+    expect(target.querySelector('[data-task="i2"] [aria-label$="tracked"]')).toBeNull();
     expect(target.querySelector('[aria-label^="Timer running"]')).toBeNull();
 
     startTimer(s.session.replica, 'i2', Date.now());
@@ -53,7 +53,7 @@ describe('the running timer', () => {
     const timer = target.querySelector('[aria-label="Timer running on WRK-46"]')!;
     expect(timer.textContent).toContain('Write docs');
     expect(timer.textContent).toMatch(/0:0\d/);
-    expect(target.querySelector('[data-issue="i2"] .running')?.getAttribute('aria-label')).toBe(
+    expect(target.querySelector('[data-task="i2"] .running')?.getAttribute('aria-label')).toBe(
       '0m tracked, timer running',
     );
 

@@ -56,7 +56,7 @@ describe('projects page', () => {
     expect(card.textContent).toContain('45m tracked');
     card.querySelector<HTMLButtonElement>('.open')!.click();
     expect(ui.project).toBe('q1');
-    expect(ui.page).toBe('issues');
+    expect(ui.page).toBe('tasks');
     unmount(comp);
   });
 
@@ -71,7 +71,7 @@ describe('projects page', () => {
     flushSync();
     expect([...target.querySelectorAll('.project .name')].map((n) => n.textContent)).toEqual(['Q1 planning', 'Hiring']);
     const empty = target.querySelectorAll('.project')[1]!;
-    expect(empty.querySelector('.nums')!.textContent!.trim()).toBe('No issues yet');
+    expect(empty.querySelector('.nums')!.textContent!.trim()).toBe('No tasks yet');
     expect(empty.querySelector('.bar')).toBeNull();
 
     pick(target.querySelector<HTMLElement>('button[aria-label^="Status of"]')!, 'Paused');

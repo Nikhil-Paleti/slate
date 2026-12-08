@@ -1,5 +1,5 @@
-// A small Markdown renderer for issue descriptions. It escapes everything
-// first and only ever adds its own tags, so whatever an issue says (or an
+// A small Markdown renderer for task descriptions. It escapes everything
+// first and only ever adds its own tags, so whatever a task says (or an
 // agent wrote into it) can't run script or load anything. Links must be
 // http, https or mailto, and open in a new tab without a referrer.
 //
