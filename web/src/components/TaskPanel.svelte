@@ -1,11 +1,13 @@
 <script lang="ts">
-  // The panel on the right that opens a task, with the list still behind
-  // it: a mica Sheet (the whole screen on phones). Every property edits in
+  // The panel on the right that opens a task: a mica SidePanel, beside the
+  // list on wide screens and over it on narrower ones (the whole screen on
+  // phones). Every property edits in
   // place and syncs as it changes.
-  import { Badge, Button, Checkbox, Combobox, DateField, Field, Icon, Kbd, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, Select, Sheet, StatusIcon, TextField } from 'mica';
+  import { Badge, Button, Checkbox, Combobox, DateField, Field, Icon, Kbd, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, Select, SidePanel, StatusIcon, TextField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { renderMarkdown } from '../lib/markdown';
+  import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
   import { TASK_STATUSES, type Task } from '../lib/types';
   import {
@@ -50,17 +52,17 @@
   let copied = $state(false);
   let labelPick = $state<string | undefined>();
   let body: HTMLElement | undefined = $state();
-  /** The sheet closes itself (Escape, the scrim, its close button); the task goes once it has slid out. */
+  /** The panel closes itself (Escape, the scrim, its close button); the task goes once it has gone. */
   let open = $state(true);
 
-  // The sheet takes focus when it opens; moving to another task (its
+  // The panel takes focus when it opens; moving to another task (its
   // parent, a subtask) puts focus back on it, so Escape and the screen
-  // reader land here.
+  // reader land here. Beside the list it leaves focus on the list.
   $effect(() => {
     void task.id;
     editingDescription = false;
     open = true;
-    body?.closest<HTMLElement>('.mica-sheet')?.focus({ preventScroll: true });
+    focusPanel(body);
   });
 
   function close() {
@@ -115,7 +117,7 @@
   }
 </script>
 
-<Sheet
+<SidePanel
   bind:open
   label="{key} {task.title}"
   width="var(--panel-width)"
@@ -342,7 +344,7 @@
 
     <div class="delete"><Button variant="ghost" size="sm" onclick={remove}>Delete task</Button></div>
   </div>
-</Sheet>
+</SidePanel>
 
 <style>
   .id {

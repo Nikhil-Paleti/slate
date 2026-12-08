@@ -1,7 +1,8 @@
 <script lang="ts">
   // The app window: sidebar on the left, the task list beside it, and the
-  // task panel over the list when one is open. Phones get Phone instead.
-  import { PriorityIcon, StatusIcon, Toaster } from 'mica';
+  // task or habit panel when one is open: beside the list on wide screens,
+  // over it on narrower ones. Phones get Phone instead.
+  import { PriorityIcon, SplitView, StatusIcon, Toaster, media } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
@@ -36,6 +37,8 @@
 
   /** Phone-sized screens get the Today tabs instead of the sidebar window. */
   const phone = new MediaQuery('(max-width: 760px)');
+  /** Wide enough for the panel to sit beside the list (mica's SplitView docks from xl). */
+  const wide = new MediaQuery(media('xl'));
 
   const openTask = $derived(ui.open ? session.replica.tasks.get(ui.open) : undefined);
   const openHabit = $derived.by(() => {
@@ -92,7 +95,17 @@
       return;
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking) return;
-    if (ui.palette || ui.adding !== null || ui.settings || openHabit) return;
+    if (ui.palette || ui.adding !== null || ui.settings) return;
+    // Beside the list (wide screens), the panel leaves keys pressed outside it
+    // to the list: J and K move through tasks and the panel follows.
+    const beside = wide.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
+    if (openHabit && !beside) return;
+    if (beside && e.key === 'Escape' && (ui.open || openHabit)) {
+      ui.open = null;
+      ui.habit = null;
+      e.preventDefault();
+      return;
+    }
     const key = e.key;
     const chord = e.shiftKey ? null : newChord.press(key, Date.now());
     if (chord === 'start') {
@@ -105,7 +118,7 @@
       if (!moveSelectedCard(key)) return;
     } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
-    else if (ui.open) return; // The panel handles its own keys.
+    else if (ui.open && !beside) return; // The panel handles its own keys.
     else if (/^[1-9]$/.test(key)) {
       const n = Number(key) - 1;
       const space = screen.spaces[n];
@@ -116,6 +129,7 @@
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
+      if (ui.open && ui.selected) ui.open = ui.selected;
     } else if (key === 'l' || key === 'b') {
       ui.layout = key === 'l' ? 'list' : 'board';
       ui.save();
@@ -158,18 +172,22 @@
   <div class="shell">
     <Sidebar {screen} />
     <div class="main">
-      {#if ui.page === 'projects' && !ui.project}
-        <ProjectsPage {screen} />
-      {:else if ui.page === 'habits'}
-        <HabitsPage {screen} />
-      {:else}
-        <TaskList {screen} />
-      {/if}
-      {#if openTask && !openTask.deleted}
-        <TaskPanel {screen} task={openTask} />
-      {:else if ui.page === 'habits' && openHabit}
-        <HabitPanel {screen} habit={openHabit} />
-      {/if}
+      <SplitView bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
+        {#if ui.page === 'projects' && !ui.project}
+          <ProjectsPage {screen} />
+        {:else if ui.page === 'habits'}
+          <HabitsPage {screen} />
+        {:else}
+          <TaskList {screen} />
+        {/if}
+        {#snippet panel()}
+          {#if openTask && !openTask.deleted}
+            <TaskPanel {screen} task={openTask} />
+          {:else if ui.page === 'habits' && openHabit}
+            <HabitPanel {screen} habit={openHabit} />
+          {/if}
+        {/snippet}
+      </SplitView>
     </div>
   </div>
 {/if}

@@ -21,6 +21,7 @@ interface Saved {
   groupBy: GroupBy;
   page: Page;
   subtasks: SubtaskMode;
+  panelWidth: number;
 }
 
 export interface Toast {
@@ -39,6 +40,8 @@ export class Ui {
   /** Subtasks under their parent, or each on its own. */
   subtasks = $state<SubtaskMode>('nested');
   page = $state<Page>('tasks');
+  /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
+  panelWidth = $state(560);
   tab = $state<Tab>('today');
   /** The row the keyboard is on. */
   selected = $state<string | null>(null);
@@ -71,6 +74,7 @@ export class Ui {
         // Anything else, like a page saved under an older name, opens tasks.
         this.page = saved.page === 'projects' || saved.page === 'habits' ? saved.page : 'tasks';
         this.subtasks = saved.subtasks ?? 'nested';
+        this.panelWidth = saved.panelWidth ?? 560;
       }
     } catch {
       // Start fresh.
@@ -86,6 +90,7 @@ export class Ui {
       groupBy: this.groupBy,
       page: this.page,
       subtasks: this.subtasks,
+      panelWidth: this.panelWidth,
     };
     this.storage?.setItem(KEY, JSON.stringify(saved));
   }
