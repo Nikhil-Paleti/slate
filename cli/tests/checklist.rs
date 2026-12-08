@@ -8,7 +8,7 @@ fn add_tick_move_and_remove_items() {
     let s = Server::with_spaces();
     s.api(
         "POST",
-        "/api/issues",
+        "/api/tasks",
         Some(json!({"id": "shop", "space_id": "p", "title": "Groceries"})),
     );
 
@@ -64,7 +64,7 @@ fn a_typo_changes_nothing() {
     let s = Server::with_spaces();
     s.api(
         "POST",
-        "/api/issues",
+        "/api/tasks",
         Some(json!({"id": "shop", "space_id": "p", "title": "Groceries"})),
     );
     s.slate(&["check", "add", "PER-1", "Eggs", "Egg cups"]).ok();

@@ -26,7 +26,7 @@ fn projects_with_progress() {
     for (n, status) in [("a", "done"), ("b", "todo"), ("c", "canceled")] {
         s.api(
             "POST",
-            "/api/issues",
+            "/api/tasks",
             Some(json!({"id": n, "space_id": "p", "title": n, "project_id": id, "status": status})),
         );
     }

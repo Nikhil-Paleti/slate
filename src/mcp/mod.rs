@@ -293,9 +293,9 @@ pub(crate) mod test {
             json!({"id": "launch", "space_id": "w", "name": "Launch", "status": "active"}),
         )
         .await;
-        post("/api/issues", json!({"id": "a", "space_id": "w", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "project_id": "launch"})).await;
-        post("/api/issues", json!({"id": "b", "space_id": "w", "title": "Write launch post", "status": "done", "project_id": "launch"})).await;
-        post("/api/issues", json!({"id": "c", "space_id": "p", "title": "Buy groceries", "due": "2026-12-07", "labels": ["errand"]})).await;
+        post("/api/tasks", json!({"id": "a", "space_id": "w", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "project_id": "launch"})).await;
+        post("/api/tasks", json!({"id": "b", "space_id": "w", "title": "Write launch post", "status": "done", "project_id": "launch"})).await;
+        post("/api/tasks", json!({"id": "c", "space_id": "p", "title": "Buy groceries", "due": "2026-12-07", "labels": ["errand"]})).await;
     }
 
     #[tokio::test]
@@ -437,7 +437,7 @@ pub(crate) mod test {
             ("x-tessera-scope", "read-write"),
         ];
         let (status, _) = app
-            .request_with(Method::GET, "/api/issues", None, &n8n)
+            .request_with(Method::GET, "/api/tasks", None, &n8n)
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
 

@@ -179,7 +179,7 @@ pub fn run(ctx: &Ctx, c: Command) -> Done {
     let issue = get(ctx, &key)?;
     let list = items(&issue);
     let path = format!(
-        "/api/issues/{}/checklist",
+        "/api/tasks/{}/checklist",
         enc(issue["id"].as_str().unwrap_or_default())
     );
     let done = matches!(c, Command::Done(_));

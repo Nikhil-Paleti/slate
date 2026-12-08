@@ -72,7 +72,7 @@ pub fn issue_id(ctx: &Ctx, key: &str) -> Result<String, Fail> {
 /// One issue, with its sub-issues under `children`.
 pub fn get(ctx: &Ctx, key: &str) -> Result<Value, Fail> {
     ctx.api
-        .get(&format!("/api/issues/{}", enc(key.trim())))
+        .get(&format!("/api/tasks/{}", enc(key.trim())))
         .map_err(|e| match e {
             crate::api::Error::Api { status: 404, .. } => Fail {
                 code: "not_found",
@@ -149,8 +149,8 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     };
 
     let query: Vec<String> = q.iter().map(|(k, v)| format!("{k}={}", enc(v))).collect();
-    let mut found = ctx.api.get(&format!("/api/issues?{}", query.join("&")))?;
-    let mut issues = found["issues"].as_array().cloned().unwrap_or_default();
+    let mut found = ctx.api.get(&format!("/api/tasks?{}", query.join("&")))?;
+    let mut issues = found["tasks"].as_array().cloned().unwrap_or_default();
     if let Some(ids) = label_ids {
         issues.retain(|i| {
             i["labels"]
@@ -160,7 +160,7 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
         if let Some(n) = a.limit {
             issues.truncate(n.max(1));
         }
-        found = json!({ "issues": issues });
+        found = json!({ "tasks": issues });
     }
 
     let names = Names::new(&labels, &projects);
@@ -330,7 +330,7 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     if let Some(d) = &a.description {
         body["description"] = json!(d);
     }
-    let issue = ctx.api.post("/api/issues", &body)?;
+    let issue = ctx.api.post("/api/tasks", &body)?;
 
     let all_labels = resolve::labels(ctx, Some(&space_id))?;
     let names = Names::new(&all_labels, &projects);

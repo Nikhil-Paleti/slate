@@ -8,7 +8,7 @@ use rusqlite::OptionalExtension;
 
 use super::names::{Names, priority_number};
 use super::tools::{Ctx, ToolError, ToolResult};
-use crate::rest::issues::{self, ListQuery};
+use crate::rest::tasks::{self, ListQuery};
 
 pub fn list_spaces_schema() -> Value {
     json!({ "type": "object", "properties": {}, "additionalProperties": false })
@@ -128,13 +128,13 @@ pub async fn list_issues(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             if let Err(e) = resolved {
                 return Ok(Err(e));
             }
-            let (sql, sql_args) = match issues::list_sql(&q) {
+            let (sql, sql_args) = match tasks::list_sql(&q) {
                 Ok(x) => x,
                 Err(e) => return Ok(Err(e.into())),
             };
             let mut stmt = c.prepare_cached(&sql)?;
             let rows = stmt
-                .query_map(rusqlite::params_from_iter(sql_args), issues::to_json)?
+                .query_map(rusqlite::params_from_iter(sql_args), tasks::to_json)?
                 .collect::<Result<Vec<_>, _>>()?;
             let more = rows.len() as i64 > limit;
             let mut parents = HashMap::new();
@@ -203,10 +203,10 @@ pub async fn get_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let mut out = names.issue(&issue, parent.as_deref(), true);
             let mut stmt = c.prepare_cached(&format!(
                 "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.number",
-                *issues::SELECT
+                *tasks::SELECT
             ))?;
             let all: Vec<Value> = stmt
-                .query_map([issue["id"].as_str().unwrap_or_default()], issues::to_json)?
+                .query_map([issue["id"].as_str().unwrap_or_default()], tasks::to_json)?
                 .collect::<Result<_, _>>()?;
             // A sub-issue can sit in another space: show only those the
             // caller may see, and count only them.
@@ -331,7 +331,7 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         app.post(
-            "/api/issues",
+            "/api/tasks",
             json!({"id": "a1", "space_id": "w", "title": "Reproduce it", "parent_id": "a",
                    "description": "Steps"}),
         )
@@ -363,7 +363,7 @@ mod tests {
             json!({"id": "c2", "space_id": "p", "title": "Buy milk", "parent_id": "c",
                    "status": "done"}),
         ] {
-            app.request_with(Method::POST, "/api/issues", Some(body), &ME)
+            app.request_with(Method::POST, "/api/tasks", Some(body), &ME)
                 .await;
         }
         let text = |r: &Value| -> Value {

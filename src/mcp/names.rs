@@ -112,7 +112,7 @@ impl Names {
 
     /// An issue by short id or id, if it is in a space the caller may see.
     pub fn find_issue(&self, c: &Connection, given: &str) -> rusqlite::Result<Option<Value>> {
-        Ok(crate::rest::issues::read(c, given.trim())?.filter(|i| {
+        Ok(crate::rest::tasks::read(c, given.trim())?.filter(|i| {
             i["space_id"]
                 .as_str()
                 .is_some_and(|s| self.space_key.contains_key(s))
@@ -312,8 +312,8 @@ impl Names {
         if let Some(parent) = parent {
             o.insert("parent".into(), json!(parent));
         }
-        if i["sub_issues"]["total"].as_i64().unwrap_or(0) > 0 {
-            o.insert("sub_issues".into(), i["sub_issues"].clone());
+        if i["subtasks"]["total"].as_i64().unwrap_or(0) > 0 {
+            o.insert("sub_issues".into(), i["subtasks"].clone());
         }
         if i["checklist"]["total"].as_i64().unwrap_or(0) > 0 {
             o.insert("checklist".into(), i["checklist"].clone());

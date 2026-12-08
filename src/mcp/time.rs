@@ -417,7 +417,7 @@ mod tests {
         seed(&app).await;
         tool(&app, "start_timer", json!({"id": "WRK-1"})).await;
         let (status, _) = app
-            .request(axum::http::Method::DELETE, "/api/issues/a", None)
+            .request(axum::http::Method::DELETE, "/api/tasks/a", None)
             .await;
         assert!(status.is_success(), "{status}");
         let now = tool(&app, "get_timer", json!({})).await;

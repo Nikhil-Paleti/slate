@@ -1,4 +1,4 @@
-//! `/api/issues`. An issue is shown with its short id (WRK-12) and can be
+//! `/api/tasks`. A task is shown with its short id (WRK-12) and can be
 //! fetched by it.
 
 use axum::extract::{Path, Query, State};
@@ -18,8 +18,8 @@ use crate::model::{self, Entity};
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/issues", get(list).post(post))
-        .route("/api/issues/{id}", get(one).patch(patch).delete(delete))
+        .route("/api/tasks", get(list).post(post))
+        .route("/api/tasks/{id}", get(one).patch(patch).delete(delete))
 }
 
 pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -70,7 +70,7 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "completed_at": r.get::<_, Option<i64>>(13)?,
         "created_at": r.get::<_, i64>(14)?,
         "updated_at": r.get::<_, i64>(15)?,
-        "sub_issues": { "total": r.get::<_, i64>(16)?, "done": r.get::<_, i64>(17)? },
+        "subtasks": { "total": r.get::<_, i64>(16)?, "done": r.get::<_, i64>(17)? },
         "checklist": { "total": r.get::<_, i64>(18)?, "done": r.get::<_, i64>(19)? },
         "time": {
             "own_ms": r.get::<_, i64>(20)?,
@@ -80,11 +80,11 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     }))
 }
 
-// Every sort ends on the issue number, so ties come back in a stable order.
+// Every sort ends on the task number, so ties come back in a stable order.
 
-/// Finds an issue by id or by its short id (WRK-12, case-insensitive). A
-/// short id only names an issue in a live space: a deleted space's key can
-/// be taken by a new one, whose WRK-1 is a different issue.
+/// Finds a task by id or by its short id (WRK-12, case-insensitive). A
+/// short id only names a task in a live space: a deleted space's key can
+/// be taken by a new one, whose WRK-1 is a different task.
 pub(crate) fn read(c: &Connection, id_or_key: &str) -> rusqlite::Result<Option<Value>> {
     if let Some((key, n)) = parse_identifier(id_or_key) {
         let found = c
@@ -125,7 +125,7 @@ pub struct ListQuery {
     pub project: Option<String>,
     pub label: Option<String>,
     pub priority: Option<i64>,
-    /// A parent id for its sub-issues, or `none` for top-level issues only.
+    /// A parent id for its subtasks, or `none` for top-level tasks only.
     pub parent: Option<String>,
     /// Due on or before this date (YYYY-MM-DD).
     pub due_before: Option<String>,
@@ -137,12 +137,12 @@ pub struct ListQuery {
     pub limit: Option<i64>,
 }
 
-/// Most issues one list returns.
+/// Most tasks one list returns.
 pub const MAX_LIST: i64 = 5000;
 
 pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
     let mut sql = SELECT.clone();
-    // A deleted space's issues stay out of every list, All included.
+    // A deleted space's tasks stay out of every list, All included.
     sql.push_str(" AND coalesce(s.deleted, 0) = 0");
     let mut args: Vec<Sql> = Vec::new();
     let mut arg = |sql: &mut String, clause: &str, v: Sql| {
@@ -244,10 +244,10 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
     Ok((sql, args))
 }
 
-/// `GET /api/issues` with optional filters; see [`ListQuery`].
+/// `GET /api/tasks` with optional filters; see [`ListQuery`].
 async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
     let (sql, args) = list_sql(&q)?;
-    let issues = engine
+    let tasks = engine
         .db
         .call(move |c| {
             let mut stmt = c.prepare_cached(&sql)?;
@@ -257,16 +257,16 @@ async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiRe
             Ok(rows)
         })
         .await?;
-    Ok(Json(json!({ "issues": issues })))
+    Ok(Json(json!({ "tasks": tasks })))
 }
 
-/// `GET /api/issues/{id or WRK-12}`, with its sub-issues, checklist and
+/// `GET /api/tasks/{id or WRK-12}`, with its subtasks, checklist and
 /// time entries.
 async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let issue = engine
+    let task = engine
         .db
         .call(move |c| {
-            let Some(mut issue) = read(c, &id)? else {
+            let Some(mut task) = read(c, &id)? else {
                 return Ok(None);
             };
             let mut stmt = c.prepare_cached(&format!(
@@ -274,17 +274,17 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
                 *SELECT
             ))?;
             let children = stmt
-                .query_map([issue["id"].as_str().unwrap_or_default()], to_json)?
+                .query_map([task["id"].as_str().unwrap_or_default()], to_json)?
                 .collect::<Result<Vec<_>, _>>()?;
-            issue["children"] = Value::Array(children);
-            let items = crate::checklist::items(c, issue["id"].as_str().unwrap_or_default())?;
-            issue["checklist_items"] = Value::Array(items);
-            let entries = crate::timer::entries(c, issue["id"].as_str().unwrap_or_default())?;
-            issue["time_entries"] = Value::Array(entries);
-            Ok(Some(issue))
+            task["children"] = Value::Array(children);
+            let items = crate::checklist::items(c, task["id"].as_str().unwrap_or_default())?;
+            task["checklist_items"] = Value::Array(items);
+            let entries = crate::timer::entries(c, task["id"].as_str().unwrap_or_default())?;
+            task["time_entries"] = Value::Array(entries);
+            Ok(Some(task))
         })
         .await?;
-    issue.map(Json).ok_or_else(|| not_found(Entity::Task))
+    task.map(Json).ok_or_else(|| not_found(Entity::Task))
 }
 
 async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
@@ -296,7 +296,7 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
         .ok_or_else(|| not_found(Entity::Task))
 }
 
-/// Turns a short id (WRK-12) into the issue's id.
+/// Turns a short id (WRK-12) into the task's id.
 pub(crate) async fn resolve(engine: &Engine, id_or_key: String) -> ApiResult<String> {
     let found = engine.db.call(move |c| Ok(read(c, &id_or_key)?)).await?;
     found
@@ -304,8 +304,8 @@ pub(crate) async fn resolve(engine: &Engine, id_or_key: String) -> ApiResult<Str
         .ok_or_else(|| not_found(Entity::Task))
 }
 
-/// `POST /api/issues` with `space_id` and `title`; everything else is
-/// optional. The new issue's short id comes back in `identifier`.
+/// `POST /api/tasks` with `space_id` and `title`; everything else is
+/// optional. The new task's short id comes back in `identifier`.
 async fn post(
     State(engine): State<Engine>,
     caller: Caller,
@@ -334,7 +334,7 @@ async fn post(
     Ok((StatusCode::CREATED, fetch(&engine, id).await?))
 }
 
-/// `PATCH /api/issues/{id or WRK-12}` with the fields to change.
+/// `PATCH /api/tasks/{id or WRK-12}` with the fields to change.
 async fn patch(
     State(engine): State<Engine>,
     caller: Caller,
@@ -346,7 +346,7 @@ async fn patch(
     fetch(&engine, id).await
 }
 
-/// `DELETE /api/issues/{id or WRK-12}`. Sub-issues stay; they just lose
+/// `DELETE /api/tasks/{id or WRK-12}`. Subtasks stay; they just lose
 /// their parent from view.
 async fn delete(
     State(engine): State<Engine>,
@@ -365,7 +365,7 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
 
-    /// Seeds data through sync; the issue write API lands in the next PR.
+    /// Seeds data through sync; the task write API lands in the next PR.
     async fn seed(app: &TestApp, rows: &[(&str, &str, Value)]) {
         let now = hlc::wall_ms();
         let changes: Vec<Value> = rows
@@ -391,9 +391,9 @@ mod tests {
     }
 
     async fn ids(app: &TestApp, query: &str) -> Vec<String> {
-        let (status, body) = app.get(&format!("/api/issues{query}")).await;
+        let (status, body) = app.get(&format!("/api/tasks{query}")).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        body["issues"]
+        body["tasks"]
             .as_array()
             .unwrap()
             .iter()
@@ -444,7 +444,7 @@ mod tests {
     async fn bad_filters() {
         let app = setup().await;
         for q in ["?status=doing", "?sort=random", "?due_before=soon"] {
-            let (status, _) = app.get(&format!("/api/issues{q}")).await;
+            let (status, _) = app.get(&format!("/api/tasks{q}")).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{q}");
         }
     }
@@ -454,7 +454,7 @@ mod tests {
         let app = setup().await;
         let (status, new) = app
             .post(
-                "/api/issues",
+                "/api/tasks",
                 json!({"space_id": "p", "title": "Book dentist", "due": "2026-12-20"}),
             )
             .await;
@@ -466,7 +466,7 @@ mod tests {
         let (status, edited) = app
             .request(
                 axum::http::Method::PATCH,
-                "/api/issues/per-3",
+                "/api/tasks/per-3",
                 Some(json!({"status": "done", "priority": 2})),
             )
             .await;
@@ -475,22 +475,22 @@ mod tests {
         assert!(edited["completed_at"].is_i64());
 
         let (status, _) = app
-            .request(axum::http::Method::DELETE, "/api/issues/PER-3", None)
+            .request(axum::http::Method::DELETE, "/api/tasks/PER-3", None)
             .await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        let (status, _) = app.get("/api/issues/PER-3").await;
+        let (status, _) = app.get("/api/tasks/PER-3").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
     async fn write_rules_apply() {
         let app = setup().await;
-        let (status, _) = app.post("/api/issues", json!({"title": "No space"})).await;
+        let (status, _) = app.post("/api/tasks", json!({"title": "No space"})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
 
         let (status, body) = app
             .post(
-                "/api/issues",
+                "/api/tasks",
                 json!({"space_id": "w", "title": "Too deep", "parent_id": "a1"}),
             )
             .await;
@@ -500,13 +500,13 @@ mod tests {
         let (status, body) = app
             .request(
                 axum::http::Method::PATCH,
-                "/api/issues/b",
+                "/api/tasks/b",
                 Some(json!({"title": "ok", "priority": 7})),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(body["error"]["code"], "invalid_value");
-        let (_, b) = app.get("/api/issues/b").await;
+        let (_, b) = app.get("/api/tasks/b").await;
         assert_eq!(
             b["title"], "Write launch post",
             "the whole patch rolled back"
@@ -515,7 +515,7 @@ mod tests {
         let (status, body) = app
             .request(
                 axum::http::Method::PATCH,
-                "/api/issues/b",
+                "/api/tasks/b",
                 Some(json!({"number": 99})),
             )
             .await;
@@ -526,20 +526,20 @@ mod tests {
     #[tokio::test]
     async fn get_by_id_or_short_id_with_children() {
         let app = setup().await;
-        let (_, a) = app.get("/api/issues/a").await;
+        let (_, a) = app.get("/api/tasks/a").await;
         assert_eq!(a["identifier"], "WRK-1");
         assert_eq!(a["labels"], json!(["bug"]));
-        assert_eq!(a["sub_issues"], json!({"total": 1, "done": 1}));
+        assert_eq!(a["subtasks"], json!({"total": 1, "done": 1}));
         assert_eq!(a["children"][0]["id"], "a1");
 
-        let (status, by_key) = app.get("/api/issues/wrk-1").await;
+        let (status, by_key) = app.get("/api/tasks/wrk-1").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(by_key["id"], "a");
-        let (_, per) = app.get("/api/issues/PER-1").await;
+        let (_, per) = app.get("/api/tasks/PER-1").await;
         assert_eq!(per["id"], "c", "each space counts from 1");
-        let (status, _) = app.get("/api/issues/PER-9").await;
+        let (status, _) = app.get("/api/tasks/PER-9").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
-        let (status, _) = app.get("/api/issues/gone").await;
+        let (status, _) = app.get("/api/tasks/gone").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
@@ -559,10 +559,10 @@ mod tests {
         )
         .await;
 
-        let (status, one) = app.get("/api/issues/WRK-1").await;
+        let (status, one) = app.get("/api/tasks/WRK-1").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(one["id"], "n", "the live space's WRK-1");
-        let (status, _) = app.get("/api/issues/WRK-2").await;
+        let (status, _) = app.get("/api/tasks/WRK-2").await;
         assert_eq!(
             status,
             StatusCode::NOT_FOUND,
@@ -573,10 +573,10 @@ mod tests {
     #[tokio::test]
     async fn lists_leave_out_deleted_spaces() {
         let app = setup().await;
-        let (_, before) = app.get("/api/issues").await;
-        let count = before["issues"].as_array().unwrap().len();
+        let (_, before) = app.get("/api/tasks").await;
+        let count = before["tasks"].as_array().unwrap().len();
         let in_w = |v: &serde_json::Value| {
-            v["issues"]
+            v["tasks"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -588,10 +588,10 @@ mod tests {
         app.request(axum::http::Method::DELETE, "/api/spaces/w", None)
             .await;
 
-        let (_, after) = app.get("/api/issues").await;
+        let (_, after) = app.get("/api/tasks").await;
         assert_eq!(in_w(&after), 0);
-        assert_eq!(after["issues"].as_array().unwrap().len(), count - gone);
-        let (_, only) = app.get("/api/issues?space=w").await;
-        assert_eq!(only["issues"], json!([]));
+        assert_eq!(after["tasks"].as_array().unwrap().len(), count - gone);
+        let (_, only) = app.get("/api/tasks?space=w").await;
+        assert_eq!(only["tasks"], json!([]));
     }
 }
