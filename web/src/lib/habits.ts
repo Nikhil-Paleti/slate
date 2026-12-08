@@ -192,6 +192,20 @@ export function habitStats(r: Replica, h: Habit, today: string): Stats {
   return stats(h.schedule, h.target, h.starts, daysOf(r.checkins.values(), h.id, today), today);
 }
 
+/** How a habit stood on one day: its count, skip, and whether it was due and done. */
+export function habitOn(r: Replica, h: Habit, date: string): Stats['today'] {
+  return habitStats(r, h, date).today;
+}
+
+/** The day strip's ring for a day: one segment per habit due or done that day, in its hue. */
+export function stripMarks(r: Replica, habits: Habit[], date: string): { color: string; done: boolean }[] {
+  return habits
+    .filter((h) => !h.starts || date >= h.starts)
+    .map((h) => ({ h, t: habitOn(r, h, date) }))
+    .filter(({ t }) => t.due || t.done)
+    .map(({ h, t }) => ({ color: habitHue(h), done: t.done }));
+}
+
 /**
  * Sets a day's check-in, as the server's PUT does: a skip clears the
  * count, a count clears the skip.

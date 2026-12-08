@@ -3,6 +3,7 @@
   // panel has its year, to fill in a day that was missed. New habit adds one.
   import {
     Button,
+    DayStrip,
     Dialog,
     EmptyState,
     Icon,
@@ -17,7 +18,7 @@
     ToggleButton,
   } from 'mica';
   import { createHabit } from '../lib/actions';
-  import { OFTEN_OPTIONS, checkIn, habitHue, scheduleText, tap } from '../lib/habits';
+  import { OFTEN_OPTIONS, checkIn, habitHue, habitOn, scheduleText, stripMarks, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit, Schedule } from '../lib/types';
 
@@ -77,10 +78,18 @@
   /** The habit's icon if mica has it; otherwise its chip shows the first letter. */
   const iconOf = (h: Habit) => (h.icon && iconPath(h.icon) ? h.icon : undefined);
 
+  /** The day the rings tick: today, or a day picked on the strip. */
+  let picked = $state<string | undefined>();
+  const day = $derived(picked && picked <= screen.day ? picked : screen.day);
+  const isToday = $derived(day === screen.day);
+  const dayWord = $derived(
+    isToday ? 'today' : new Date(`${day}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
+  );
+  const on = (h: Habit) => (isToday ? screen.habitStats.get(h.id)?.today : habitOn(replica, h, day));
+
   // A tap ticks; holding the ring (or Shift+Enter) skips the day, or takes the skip back.
   function skip(h: Habit) {
-    const skipped = screen.habitStats.get(h.id)?.today.skipped;
-    checkIn(replica, h, screen.day, { skipped: !skipped });
+    checkIn(replica, h, day, { skipped: !on(h)?.skipped });
   }
 </script>
 
@@ -129,10 +138,17 @@
   </Dialog>
 
   {#if screen.habits.length}
+    <DayStrip
+      class="strip"
+      label="Day"
+      bind:value={picked}
+      today={screen.day}
+      marks={(d) => stripMarks(replica, screen.habits, d)}
+    />
     <ul class="rows">
       {#each screen.habits as h (h.id)}
         {@const st = screen.habitStats.get(h.id)}
-        {@const t = st?.today}
+        {@const t = on(h)}
         <ListRow
           class="habit"
           size="md"
@@ -152,8 +168,8 @@
             {:else}
               <span class="streak">{scheduleText(h)}</span>
             {/if}
-            {#if h.target > 1}· {t?.count ?? 0} of {h.target} today{/if}
-            {#if t?.skipped}· skipped today{/if}
+            {#if h.target > 1}· {t?.count ?? 0} of {h.target} {dayWord}{/if}
+            {#if t?.skipped}· skipped {dayWord}{/if}
             {#if 'per_week' in h.schedule}· {st?.weekDone ?? 0} of {h.schedule.per_week} this week{/if}
             {#if screen.space === 'all'}· {screen.spaces.find((s) => s.id === h.space_id)?.name ?? ''}{/if}
           {/snippet}
@@ -166,9 +182,9 @@
               size={phone ? 44 : 36}
               doneStyle="tick"
               toggle={h.target === 1}
-              label="{h.name}: {t?.done ? 'done today' : t?.skipped ? 'skipped today' : 'tick for today'}"
-              longPressLabel={t?.skipped ? 'Take back the skip' : 'Skip today'}
-              onpress={() => tap(replica, h, screen.day)}
+              label="{h.name}: {t?.done ? `done ${dayWord}` : t?.skipped ? `skipped ${dayWord}` : `tick for ${dayWord}`}"
+              longPressLabel={t?.skipped ? 'Take back the skip' : `Skip ${dayWord}`}
+              onpress={() => tap(replica, h, day)}
               onlongpress={() => skip(h)}
             >
               {#if t?.skipped}
@@ -198,7 +214,7 @@
   {/if}
   {#if screen.habits.length}
     <p class="hint">
-      {phone ? 'Tap a ring to tick today, hold it to skip.' : 'Click a ring to tick today, right-click to skip.'} Open a habit for other days.
+      {phone ? 'Tap a ring to tick the day, hold it to skip.' : 'Click a ring to tick the day, right-click to skip.'} Pick a day above to fill one in.
       A day runs until 4 AM.
     </p>
   {/if}
@@ -234,6 +250,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--mica-space-1);
+  }
+
+  .habits :global(.strip) {
+    padding: 0 var(--mica-space-3) var(--mica-space-2);
   }
 
   .rows {

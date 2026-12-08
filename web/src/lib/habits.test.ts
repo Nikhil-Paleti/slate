@@ -10,6 +10,7 @@ import {
   nextHue,
   habitStats,
   scheduleText,
+  stripMarks,
   stats,
   tap,
   weekStart,
@@ -137,6 +138,24 @@ describe('check-ins', () => {
     expect(r.checkins.get('water_20261207')!.count).toBe(0);
     // habit_id and date are only sent for a new row.
     expect(r.outbox.filter((o) => o.field === 'habit_id')).toHaveLength(1);
+  });
+
+  it("marks each day's ring with the habits due or done that day", () => {
+    const { r, h } = setup();
+    const gym: Habit = { ...blank('habit', 'gym'), name: 'Gym', color: 'orange', schedule: { days: [1] } };
+    const later: Habit = { ...blank('habit', 'new'), name: 'New', color: 'pink', starts: d(9) };
+    r.habits.set(gym.id, gym);
+    r.edit('habit', 'water', { color: 'teal' });
+    const water = r.habits.get('water')!;
+    checkIn(r, water, d(7), { count: 3 });
+    // Dec 7 is a Monday: water done, gym due; the new habit hasn't started.
+    expect(stripMarks(r, [water, gym, later], d(7))).toEqual([
+      { color: 'teal', done: true },
+      { color: 'orange', done: false },
+    ]);
+    // Tuesday: gym isn't due.
+    expect(stripMarks(r, [water, gym, later], d(8))).toEqual([{ color: 'teal', done: false }]);
+    expect(h.id).toBe('water');
   });
 
   it('a skip clears the count and a count clears the skip', () => {
