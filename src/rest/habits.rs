@@ -93,7 +93,7 @@ async fn one(
 }
 
 /// `POST /api/habits` with `space_id` and `name`; schedule defaults to
-/// every day, target to 1.
+/// every day, target to 1, color and icon to "" (the app chooses).
 async fn post(
     State(engine): State<Engine>,
     caller: Caller,
@@ -107,6 +107,8 @@ async fn post(
         ("target", json!(1)),
         ("archived", json!(false)),
         ("position", json!("")),
+        ("color", json!("")),
+        ("icon", json!("")),
         ("deleted", json!(false)),
     ];
     let id = create(
@@ -289,6 +291,45 @@ mod tests {
         assert_eq!(list["habits"], json!([]));
         let (status, _) = tick(&app, "2026-12-07", json!({"count": 1})).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn color_and_icon() {
+        let app = setup().await;
+        let (_, h) = app.get("/api/habits/piano?today=2026-12-07").await;
+        assert_eq!(
+            (h["color"].as_str(), h["icon"].as_str()),
+            (Some(""), Some(""))
+        );
+
+        let (status, h) = app
+            .request(
+                Method::PATCH,
+                "/api/habits/piano?today=2026-12-07",
+                Some(json!({"color": "pink", "icon": "music"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{h}");
+        assert_eq!(
+            (h["color"].as_str(), h["icon"].as_str()),
+            (Some("pink"), Some("music"))
+        );
+
+        let (status, h) = app
+            .post(
+                "/api/habits?today=2026-12-07",
+                json!({"space_id": "p", "name": "Read", "color": "blue", "icon": "book"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{h}");
+        assert_eq!(h["color"], "blue");
+
+        for bad in [json!({"color": "#0090ff"}), json!({"icon": "Book"})] {
+            let (status, _) = app
+                .request(Method::PATCH, "/api/habits/piano", Some(bad))
+                .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        }
     }
 
     #[tokio::test]

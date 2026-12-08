@@ -87,6 +87,10 @@ impl std::fmt::Display for Reject {
 
 pub const PROJECT_STATUSES: &[&str] = &["planned", "active", "paused", "done", "canceled"];
 pub const ISSUE_STATUSES: &[&str] = &["backlog", "todo", "in_progress", "done", "canceled"];
+/// A habit's color: one of mica's label hues, or "" to let the app choose.
+pub const HABIT_COLORS: &[&str] = &[
+    "", "gray", "red", "orange", "amber", "green", "teal", "blue", "purple", "pink",
+];
 
 /// Who may write a field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +115,7 @@ enum Kind {
     Date,
     Int(i64, i64),
     Schedule,
+    Icon,
     ServerInt,
     Time,
     OptTime,
@@ -153,6 +158,8 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Habit, "starts") => OptDate,
         (Entity::Habit, "archived") => Bool,
         (Entity::Habit, "position") => Text(POSITION),
+        (Entity::Habit, "color") => Enum(HABIT_COLORS),
+        (Entity::Habit, "icon") => Icon,
         (Entity::Checkin, "habit_id") => Id,
         (Entity::Checkin, "date") => Date,
         (Entity::Checkin, "count") => Int(0, 999),
@@ -255,6 +262,12 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
                 _ => Err(bad("a time in Unix milliseconds, or null while running")),
             },
         },
+        Kind::Icon => match value.as_str() {
+            Some(s) if valid_icon(s) => Ok(Sql::Text(s.to_owned())),
+            _ => Err(bad(
+                "an icon name (lowercase letters, digits and -, at most 32), or \"\"",
+            )),
+        },
         Kind::Schedule => match valid_schedule(value) {
             Some(canonical) => Ok(Sql::Text(canonical.to_string())),
             None => Err(bad(
@@ -312,6 +325,16 @@ fn valid_key(s: &str) -> bool {
         && b[0].is_ascii_uppercase()
         && b.iter()
             .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+}
+
+/// An icon name like `book` or `arrow-up`, or "" for none. The app draws
+/// a plain dot for a name its icon set doesn't have.
+fn valid_icon(s: &str) -> bool {
+    s.is_empty()
+        || (s.len() <= 32
+            && s.as_bytes()[0].is_ascii_lowercase()
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
 }
 
 fn valid_color(s: &str) -> bool {
@@ -420,6 +443,30 @@ mod tests {
     fn habit_fields() {
         assert_eq!(ok(Entity::Habit, "target", json!(3)), Sql::Integer(3));
         assert_eq!(code(Entity::Habit, "target", json!(0)), "invalid_value");
+        assert_eq!(
+            ok(Entity::Habit, "color", json!("teal")),
+            Sql::Text("teal".into())
+        );
+        assert_eq!(ok(Entity::Habit, "color", json!("")), Sql::Text("".into()));
+        assert_eq!(
+            code(Entity::Habit, "color", json!("#12a594")),
+            "invalid_value"
+        );
+        assert_eq!(code(Entity::Habit, "color", json!(null)), "invalid_value");
+        assert_eq!(
+            ok(Entity::Habit, "icon", json!("arrow-up")),
+            Sql::Text("arrow-up".into())
+        );
+        assert_eq!(ok(Entity::Habit, "icon", json!("")), Sql::Text("".into()));
+        for bad in [
+            json!("Book"),
+            json!("-x"),
+            json!("a b"),
+            json!("x".repeat(33)),
+            json!(1),
+        ] {
+            assert_eq!(code(Entity::Habit, "icon", bad), "invalid_value");
+        }
         assert_eq!(ok(Entity::Checkin, "count", json!(0)), Sql::Integer(0));
         assert_eq!(code(Entity::Checkin, "count", json!(-1)), "invalid_value");
         assert_eq!(code(Entity::Checkin, "date", json!(null)), "invalid_value");

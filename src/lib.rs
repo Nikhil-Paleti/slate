@@ -56,6 +56,6 @@ mod tests {
         let (status, body) = TestApp::new().await.get("/healthz").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["ok"], true);
-        assert_eq!(body["schema"], 10);
+        assert_eq!(body["schema"], 11);
     }
 }
