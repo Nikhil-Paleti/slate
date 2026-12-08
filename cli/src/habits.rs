@@ -3,7 +3,7 @@
 //! The server works out streaks; the CLI only says which day it is here
 //! (`?today=`), with the day running until 4 AM like everywhere else.
 
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueEnum};
 use jiff::civil::Date;
 use serde_json::{Value, json};
 
@@ -46,28 +46,52 @@ pub struct Day {
     date: Option<String>,
 }
 
+/// A habit's color in the app: one of mica's label hues.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+#[value(rename_all = "lower")]
+pub enum Hue {
+    Blue,
+    Orange,
+    Teal,
+    Amber,
+    Purple,
+    Pink,
+    Green,
+    Red,
+    Gray,
+}
+
+#[derive(Debug, Args)]
+pub struct AddArgs {
+    /// Its name.
+    name: String,
+    /// Space key or name. Default: the one from `slate use`.
+    #[arg(short, long)]
+    space: Option<String>,
+    /// Only on these weekdays: mon,wed,fri. Default: every day.
+    #[arg(long, value_delimiter = ',', conflicts_with = "per_week")]
+    days: Vec<String>,
+    /// Any N days a week instead of set days.
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=7))]
+    per_week: Option<u8>,
+    /// Times a day that count as done, like 8 for glasses of water.
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=99))]
+    target: Option<u8>,
+    /// Notes, in markdown.
+    #[arg(short, long)]
+    notes: Option<String>,
+    /// Its color in the app. Default: the app picks one.
+    #[arg(long, value_enum)]
+    color: Option<Hue>,
+    /// Its icon in the app, like book, dumbbell, drop, pen or music.
+    #[arg(long)]
+    icon: Option<String>,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Make a habit: slate habit add Run --days mon,wed,fri
-    Add {
-        /// Its name.
-        name: String,
-        /// Space key or name. Default: the one from `slate use`.
-        #[arg(short, long)]
-        space: Option<String>,
-        /// Only on these weekdays: mon,wed,fri. Default: every day.
-        #[arg(long, value_delimiter = ',', conflicts_with = "per_week")]
-        days: Vec<String>,
-        /// Any N days a week instead of set days.
-        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=7))]
-        per_week: Option<u8>,
-        /// Times a day that count as done, like 8 for glasses of water.
-        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=99))]
-        target: Option<u8>,
-        /// Notes, in markdown.
-        #[arg(short, long)]
-        notes: Option<String>,
-    },
+    /// Make a habit: slate habit add Run --days mon,wed,fri --color orange
+    Add(AddArgs),
     /// Tick a habit for today (or --date). Counted habits go up by one.
     Done {
         #[command(flatten)]
@@ -261,14 +285,7 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
 
 pub fn run(ctx: &Ctx, cmd: Command) -> Done {
     match cmd {
-        Command::Add {
-            name,
-            space,
-            days,
-            per_week,
-            target,
-            notes,
-        } => add(ctx, &name, space.as_deref(), &days, per_week, target, notes),
+        Command::Add(a) => add(ctx, a),
         Command::Done { day, count } => tick(ctx, &day, Tick::Done(count)),
         Command::Skip(day) => tick(ctx, &day, Tick::Skip),
         Command::Undo(day) => tick(ctx, &day, Tick::Undo),
@@ -286,15 +303,17 @@ fn weekday_number(word: &str) -> Result<u8, Fail> {
         .ok_or_else(|| Fail::new(format!("{word:?} isn't a weekday; use mon, tue, … sun")))
 }
 
-fn add(
-    ctx: &Ctx,
-    name: &str,
-    space: Option<&str>,
-    days: &[String],
-    per_week: Option<u8>,
-    target: Option<u8>,
-    notes: Option<String>,
-) -> Done {
+fn add(ctx: &Ctx, a: AddArgs) -> Done {
+    let AddArgs {
+        name,
+        space,
+        days,
+        per_week,
+        target,
+        notes,
+        color,
+        icon,
+    } = a;
     let name = name.trim();
     if name.is_empty() {
         return Err("the habit needs a name".into());
@@ -312,7 +331,13 @@ fn add(
             json!({ "days": nums })
         }
     };
-    let space = resolve::need_space(ctx, space)?;
+    let icon = icon.map(|i| i.trim().to_ascii_lowercase());
+    if let Some(i) = icon.as_deref().filter(|i| !valid_icon(i)) {
+        return Err(Fail::new(format!(
+            "{i:?} isn't an icon name; use lowercase letters, digits and -, like book"
+        )));
+    }
+    let space = resolve::need_space(ctx, space.as_deref())?;
     let space_id = space["id"].as_str().unwrap_or_default();
     let today = dates::habit_today();
     let existing = habits(ctx, Some(space_id), true, today)?;
@@ -339,6 +364,12 @@ fn add(
     if let Some(n) = notes {
         body["notes"] = json!(n);
     }
+    if let Some(c) = color {
+        body["color"] = json!(c.to_possible_value().map(|v| v.get_name().to_owned()));
+    }
+    if let Some(i) = icon {
+        body["icon"] = json!(i);
+    }
     let made = ctx.api.post(&format!("/api/habits?today={today}"), &body)?;
     let st = ctx.style;
     let key = space["key"].as_str().unwrap_or_default();
@@ -350,6 +381,14 @@ fn add(
         )
     });
     Ok(())
+}
+
+/// The server's rule for an icon name, checked here for a plainer error.
+fn valid_icon(s: &str) -> bool {
+    s.len() <= 32
+        && s.starts_with(|c: char| c.is_ascii_lowercase())
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 enum Tick {
@@ -509,6 +548,15 @@ fn log(ctx: &Ctx, w: &Which, weeks: u16) -> Done {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icon_names() {
+        assert!(valid_icon("book"));
+        assert!(valid_icon("arrow-up"));
+        assert!(!valid_icon(""));
+        assert!(!valid_icon("-x"));
+        assert!(!valid_icon("a b"));
+    }
 
     #[test]
     fn weekdays() {
