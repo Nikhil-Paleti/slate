@@ -18,6 +18,7 @@
     TextField,
     ToggleButton,
     ToggleGroup,
+    WeekdayBars,
     type MonthDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
@@ -33,6 +34,7 @@
     habitStats,
     scheduleText,
     tap,
+    weekdayRates,
   } from '../lib/habits';
   import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
@@ -44,6 +46,7 @@
   const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   const st = $derived(habitStats(replica, habit, screen.day));
+  const weekdays = $derived(weekdayRates(replica, habit, screen.day));
   const space = $derived(screen.spaces.find((s) => s.id === habit.space_id)?.name ?? '');
   const often = $derived('per_week' in habit.schedule ? String(habit.schedule.per_week) : 'days' in habit.schedule ? 'days' : 'day');
   const setDays = $derived('days' in habit.schedule ? habit.schedule.days : []);
@@ -185,6 +188,14 @@
       </div>
       <p class="hint">Click a day to tick it, Alt-click to skip it.</p>
     </section>
+
+    {#if weekdays.some((v) => v !== null)}
+      <section class="group">
+        <Subhead title="By weekday" level={3} />
+        <WeekdayBars label="{habit.name}, done by weekday" values={weekdays} color={habitHue(habit)} />
+        <p class="hint">Share of each weekday done over the last 12 weeks.</p>
+      </section>
+    {/if}
 
     <section class="group">
       <Subhead title="Schedule" level={3} />

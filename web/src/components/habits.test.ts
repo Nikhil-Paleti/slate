@@ -189,6 +189,10 @@ describe('habit panel', () => {
     expect(stats).toEqual(['Streak 3 days', 'Best 3 days']);
     const thisMonth = [1, 2, 3].map((n) => addDays(today, -n)).filter((d) => d.slice(0, 7) === today.slice(0, 7));
     expect(panelTarget.querySelectorAll('.mica-month-grid .cell.done')).toHaveLength(thisMonth.length);
+    // Done the last three days: those weekdays are full, the rest not counted yet.
+    const bars = [...panelTarget.querySelectorAll('.mica-weekday-bars [role="img"]')].map((b) => b.getAttribute('aria-label'));
+    expect(bars.filter((b) => b?.endsWith(': 100%'))).toHaveLength(3);
+    expect(bars.filter((b) => b?.endsWith(': nothing due'))).toHaveLength(4);
 
     // A click on a day ticks it; Alt-click skips it.
     const day = panelTarget.querySelector<HTMLButtonElement>(`.mica-month-grid [data-date="${today}"]`)!;
