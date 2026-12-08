@@ -127,7 +127,7 @@ any command for output scripts and agents can read. Exit codes: 0 worked,
 
 ```sh
 slate use PER                          # default space; --space overrides it
-slate ls                               # open issues, by priority
+slate ls                               # open tasks, by priority
 slate ls -a -p high -l errand --due fri
 slate add 'Renew registration !high #errand fri @home'
 slate add                              # asks for the line: no quoting needed
@@ -153,7 +153,7 @@ slate time add PER-12 1h30m            # after the fact, ending now
 slate time add PER-12 --start 9 --end 10:30 --on yesterday
 slate time ls PER-12                   # its entries, numbered (1 is newest)
 slate time edit PER-12 1 --start 9:15; slate time rm PER-12 2
-slate time ls --week                   # where the week went, by issue
+slate time ls --week                   # where the week went, by task
 ```
 
 A habit's day runs until 4 AM, so a tick after midnight counts for the
@@ -161,7 +161,7 @@ evening before. `slate habit undo` clears a day; `archive` puts a habit
 away with its history.
 
 One timer runs at a time, on any device: starting one stops the last.
-`slate show` gives an issue's time, with its sub-issues' time added in.
+`slate show` gives a task's time, with its subtasks' time added in.
 Days in `slate time ls` end at 4 AM too.
 
 The quick-add line is the web app's: `!high` (or `!1`..`!4`) sets the
@@ -175,20 +175,20 @@ Tab completion: `slate completions zsh > ~/.zfunc/_slate` (or `bash`,
 ## Agents (MCP)
 
 slate is an MCP server at `https://slate.nikhilpaleti.com/mcp`, so Claude
-and other agents can read and change issues. Tools:
+and other agents can read and change tasks. Tools:
 
 | Tool | |
 | --- | --- |
 | `list_spaces` | spaces with their projects and labels; agents call it first |
-| `list_issues` | open issues by default; filter by space, status, title words, project, label, priority, due, parent |
-| `get_issue` | one issue by short id, with description, sub-issues, checklist and time |
-| `create_issue`, `update_issue` | by names and short ids (`WRK`, `bug`, `Launch`, `WRK-12`) |
+| `list_tasks` | open tasks by default; filter by space, status, title words, project, label, priority, due, parent |
+| `get_task` | one task by short id, with description, subtasks, checklist and time |
+| `create_task`, `update_task` | by names and short ids (`WRK`, `bug`, `Launch`, `WRK-12`) |
 | `create_project`, `update_project`, `create_label` | |
-| `add_checklist_items` | add items to the end of an issue's checklist |
+| `add_checklist_items` | add items to the end of a task's checklist |
 | `update_checklist_item` | tick, untick, rename or remove one, by number or text |
 | `get_timer`, `start_timer`, `stop_timer` | the one running timer; starting one stops the last |
 | `log_time` | time after the fact: minutes, ending now or at a given time |
-| `time_report` | time over some days (today by default): total, by issue, each entry |
+| `time_report` | time over some days (today by default): total, by task, each entry |
 | `list_habits` | habits with streaks and where each stands today |
 | `check_in` | tick, skip or undo a habit's day (by name) |
 | `create_habit` | every day, set weekdays or N a week, with a daily target |
@@ -318,12 +318,12 @@ sudo systemctl enable --now slate slate-backup
 ## Data
 
 - **Spaces**: Work, Personal. Leave the space out of a query for the All view.
-- **Projects**: in a space, with status and progress (done over live issues).
-- **Issues**: title, markdown description, status (`backlog`, `todo`,
+- **Projects**: in a space, with status and progress (done over live tasks).
+- **Tasks**: title, markdown description, status (`backlog`, `todo`,
   `in_progress`, `done`, `canceled`), priority (0 none, 1 urgent, 2 high,
-  3 medium, 4 low), labels, due date, project, and one level of sub-issues.
+  3 medium, 4 low), labels, due date, project, and one level of subtasks.
   Each gets a short id counted per space, like `WRK-12` or `PER-3`. Moving
-  an issue to another space gives it the next number there.
+  a task to another space gives it the next number there.
 - **Labels**: per space or shared.
 - **Habits**: in a space, with a schedule (`{"every":"day"}`,
   `{"days":[1,3,5]}` with Monday = 1, or `{"per_week":3}`), a daily
@@ -336,10 +336,10 @@ sudo systemctl enable --now slate slate-backup
   every device names the same day the same way. `count` (0 is not done)
   and `skipped` (a day off that doesn't break a streak). Never removed;
   undo sets `count` back to 0.
-- **Checklist items**: on an issue (`issue_id`), with `text`, `done` and a
-  `position` for their order. Any issue can hold a checklist, like a
+- **Checklist items**: on a task (`task_id`), with `text`, `done` and a
+  `position` for their order. Any task can hold a checklist, like a
   shopping list.
-- **Time entries**: time spent on an issue (`issue_id`), from `started_at`
+- **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. One timer runs at a time: if two devices
   start one while apart, the one started last keeps running and the server
@@ -359,17 +359,17 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET/POST /api/spaces`, `GET/PATCH/DELETE /api/spaces/{id}` | |
 | `GET/POST /api/labels`, `GET/PATCH/DELETE /api/labels/{id}` | `?space=` |
 | `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=` |
-| `GET/POST /api/issues`, `GET/PATCH/DELETE /api/issues/{id or WRK-12}` | see below |
+| `GET/POST /api/tasks`, `GET/PATCH/DELETE /api/tasks/{id or WRK-12}` | see below |
 | `GET/POST /api/habits`, `GET/PATCH/DELETE /api/habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
 | `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
-| `POST /api/issues/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
+| `POST /api/tasks/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
 | `PATCH/DELETE /api/checklist/{id}` | `text`, `done`, `position` |
 | `GET /api/timer` | the running timer, or `null` |
-| `POST /api/issues/{id or WRK-12}/timer` | starts a timer (optional `note`) and stops the one that ran |
+| `POST /api/tasks/{id or WRK-12}/timer` | starts a timer (optional `note`) and stops the one that ran |
 | `POST /api/timer/stop` | stops the running timer |
-| `POST /api/issues/{id or WRK-12}/time` | time added by hand: `started_at`, `ended_at` (Unix ms), `note` |
-| `PATCH/DELETE /api/time/{id}` | `started_at`, `ended_at`, `note`, `issue_id` |
-| `GET /api/time` | entries on some days: `?from=`, `?to=` (YYYY-MM-DD, default today), `?issue=` |
+| `POST /api/tasks/{id or WRK-12}/time` | time added by hand: `started_at`, `ended_at` (Unix ms), `note` |
+| `PATCH/DELETE /api/time/{id}` | `started_at`, `ended_at`, `note`, `task_id` |
+| `GET /api/time` | entries on some days: `?from=`, `?to=` (YYYY-MM-DD, default today), `?task=` |
 | `POST /api/sync/push`, `GET /api/sync/pull?since=` | sync |
 | `GET /api/sync/stream` | server-sent events: when to pull |
 | `POST /mcp` | MCP (Streamable HTTP); see Agents |
@@ -380,16 +380,16 @@ for per-week habits), `rate` over the last 30 days, `week_done` and
 day, so pass `?today=YYYY-MM-DD`; a day ends at 4 AM. `GET` one habit adds
 a year of `checkins` (`?history=` days).
 
-Issues come with `checklist` (`total`, `done`) and `sub_issues` counts,
-and `time`: `own_ms` on the issue itself, `total_ms` with its sub-issues,
-and whether a timer `running` on it. `GET` one issue adds its `children`,
+Tasks come with `checklist` (`total`, `done`) and `subtasks` counts,
+and `time`: `own_ms` on the task itself, `total_ms` with its subtasks,
+and whether a timer `running` on it. `GET` one task adds its `children`,
 its `checklist_items` in order and its `time_entries`, newest first.
-Projects come with `time_ms`, all the time on their issues. A running
+Projects come with `time_ms`, all the time on their tasks. A running
 timer counts up to now. In `GET /api/time`, each entry's `in_range_ms` is
 the part inside those days and `total_ms` adds them up; a day runs 4 AM to
 4 AM in `SLATE_TIMEZONE`, like habits.
 
-Issue list filters: `space`, `status` (comma separated), `project`, `label`,
+Task list filters: `space`, `status` (comma separated), `project`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`, `q`
 (title words), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
 `limit`.
@@ -405,7 +405,7 @@ A device keeps an outbox. It pushes it:
 ```json
 POST /api/sync/push
 {"client_id": "mac", "changes": [
-  {"entity": "issue", "id": "...", "field": "title", "value": "Ship it",
+  {"entity": "task", "id": "...", "field": "title", "value": "Ship it",
    "hlc": "0001796500000000-00000-mac"}
 ]}
 ```
