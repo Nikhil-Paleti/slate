@@ -13,13 +13,13 @@ describe('board', () => {
   it('draws a column per priority and opens a card on click', async () => {
     const server = fakeServer();
     let t = 1000;
-    const put = (entity: 'space' | 'issue' | 'checkitem', id: string, fields: Record<string, unknown>) => {
+    const put = (entity: 'space' | 'task' | 'checkitem', id: string, fields: Record<string, unknown>) => {
       for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
     };
     put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-    put('issue', 'i1', { space_id: 'w', title: 'Fix flaky test', priority: 1, number: 45 });
-    put('issue', 'i2', { space_id: 'w', title: 'Done thing', priority: 2, status: 'done', number: 46 });
-    put('checkitem', 'k1', { issue_id: 'i1', text: 'Repro', done: true, position: 'i' });
+    put('task', 'i1', { space_id: 'w', title: 'Fix flaky test', priority: 1, number: 45 });
+    put('task', 'i2', { space_id: 'w', title: 'Done thing', priority: 2, status: 'done', number: 46 });
+    put('checkitem', 'k1', { task_id: 'i1', text: 'Repro', done: true, position: 'i' });
     const session = new Session({
       storage: localStorage,
       store: new MemoryStore(),
@@ -103,13 +103,13 @@ describe('board', () => {
   it('carries sub-issues inside the parent card, to tick there', async () => {
     const server = fakeServer();
     let t = 1000;
-    const put = (entity: 'space' | 'issue', id: string, fields: Record<string, unknown>) => {
+    const put = (entity: 'space' | 'task', id: string, fields: Record<string, unknown>) => {
       for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
     };
     put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-    put('issue', 'p', { space_id: 'w', title: 'Profile the decoder', status: 'todo', number: 4 });
-    put('issue', 'k1', { space_id: 'w', title: 'Capture a trace', status: 'in_progress', parent_id: 'p', number: 5 });
-    put('issue', 'k2', { space_id: 'w', title: 'Write it up', status: 'done', parent_id: 'p', number: 6 });
+    put('task', 'p', { space_id: 'w', title: 'Profile the decoder', status: 'todo', number: 4 });
+    put('task', 'k1', { space_id: 'w', title: 'Capture a trace', status: 'in_progress', parent_id: 'p', number: 5 });
+    put('task', 'k2', { space_id: 'w', title: 'Write it up', status: 'done', parent_id: 'p', number: 6 });
     const session = new Session({
       storage: localStorage,
       store: new MemoryStore(),
@@ -140,7 +140,7 @@ describe('board', () => {
     expect(ui.open).toBeNull();
 
     ui.subtasks = 'separate';
-    session.replica.edit('issue', 'k1', { status: 'todo' });
+    session.replica.edit('task', 'k1', { status: 'todo' });
     flushSync();
     const line = target.querySelector<HTMLButtonElement>('[data-card="k1"] .parent-line')!;
     expect(line.textContent).toContain('WRK-4');

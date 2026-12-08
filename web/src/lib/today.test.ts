@@ -3,7 +3,7 @@ import { longDate, todaySections } from './today';
 import { blank, type Issue } from './types';
 
 const NOW = new Date(2026, 11, 6, 9);
-const issue = (id: string, f: Partial<Issue>): Issue => ({ ...blank('issue', id), space_id: 'p', ...f });
+const issue = (id: string, f: Partial<Issue>): Issue => ({ ...blank('task', id), space_id: 'p', ...f });
 
 describe('today', () => {
   it('puts each open issue in its first section', () => {

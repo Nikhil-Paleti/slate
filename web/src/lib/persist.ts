@@ -2,7 +2,7 @@
 // and works offline. `MemoryStore` keeps nothing on the device, for the
 // online-only mode and for tests.
 
-import { openDB, deleteDB, type IDBPDatabase } from 'idb';
+import { openDB, deleteDB, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type { Change, Entity, Row } from './types';
 
 /** A row plus the clock that set each of its fields. */
@@ -55,18 +55,41 @@ export interface Store {
   wipe(): Promise<void>;
 }
 
+/**
+ * Version 2: issues are called tasks. Changes still waiting to be pushed
+ * get the new names, so none is lost. Rows, agent marks and the cursor are
+ * dropped, and the next sync pulls everything again under the new names.
+ */
+async function renameIssuesToTasks(
+  tx: IDBPTransaction<unknown, ArrayLike<string>, 'versionchange'>,
+): Promise<void> {
+  const outbox = tx.objectStore('outbox');
+  for (const item of (await outbox.getAll()) as OutboxItem[]) {
+    const entity = (item.entity as string) === 'issue' ? 'task' : item.entity;
+    const field = item.field === 'issue_id' ? 'task_id' : item.field;
+    if (entity !== item.entity || field !== item.field) await outbox.put({ ...item, entity, field });
+  }
+  await tx.objectStore('rows').clear();
+  await tx.objectStore('agentEdits').clear();
+  await tx.objectStore('meta').delete('cursor');
+}
+
 export const DB_NAME = 'slate';
 
 export class IdbStore implements Store {
   private db: Promise<IDBPDatabase>;
 
   constructor(private name = DB_NAME) {
-    this.db = openDB(name, 1, {
-      upgrade(db) {
-        db.createObjectStore('rows', { keyPath: 'key' });
-        db.createObjectStore('outbox', { keyPath: 'n' });
-        db.createObjectStore('agentEdits', { keyPath: 'key' });
-        db.createObjectStore('meta');
+    this.db = openDB(name, 2, {
+      async upgrade(db, oldVersion, _newVersion, tx) {
+        if (oldVersion < 1) {
+          db.createObjectStore('rows', { keyPath: 'key' });
+          db.createObjectStore('outbox', { keyPath: 'n' });
+          db.createObjectStore('agentEdits', { keyPath: 'key' });
+          db.createObjectStore('meta');
+          return;
+        }
+        if (oldVersion < 2) await renameIssuesToTasks(tx);
       },
     });
   }

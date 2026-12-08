@@ -18,15 +18,15 @@ function memoryStorage() {
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'issue' | 'project', id: string, fields: Record<string, unknown>, agent?: string) => {
+  const put = (entity: 'space' | 'task' | 'project', id: string, fields: Record<string, unknown>, agent?: string) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) }, 'Nikhil', agent);
   };
   put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
   put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
   put('project', 'perf', { space_id: 'w', name: 'Perf dashboard' });
-  put('issue', 'i1', { space_id: 'w', title: 'Profile the sweep', status: 'in_progress', project_id: 'perf', number: 41 });
-  put('issue', 'i2', { space_id: 'w', title: 'Run sweep', status: 'done', parent_id: 'i1', project_id: 'perf', number: 42 });
-  put('issue', 'i3', { space_id: 'p', title: 'Buy milk', number: 1 });
+  put('task', 'i1', { space_id: 'w', title: 'Profile the sweep', status: 'in_progress', project_id: 'perf', number: 41 });
+  put('task', 'i2', { space_id: 'w', title: 'Run sweep', status: 'done', parent_id: 'i1', project_id: 'perf', number: 42 });
+  put('task', 'i3', { space_id: 'p', title: 'Buy milk', number: 1 });
   const storage = memoryStorage();
   const session = new Session({ storage, store: new MemoryStore(), api: new Api('', server.fetch), openStream: null, navigate: () => {} });
   await session.open();
@@ -61,7 +61,7 @@ describe('Screen', () => {
 
   it('lists issues an agent changed', async () => {
     const { screen, ui, session, put } = await setup();
-    put('issue', 'i1', { priority: 1 }, 'claude');
+    put('task', 'i1', { priority: 1 }, 'claude');
     await session.sync.cycle();
     ui.showView('agents');
     expect(screen.order).toEqual(['i1']);
@@ -77,7 +77,7 @@ describe('Screen', () => {
     ui.showView('agents');
     expect(screen.empty).toBe('filtered');
     ui.showSpace('p');
-    session.replica.edit('issue', 'i3', { status: 'done' });
+    session.replica.edit('task', 'i3', { status: 'done' });
     ui.showView('in_progress');
     expect(screen.empty).toBe('done');
     session.replica.edit('project', 'perf', { space_id: 'p' });

@@ -14,15 +14,15 @@ import QuickAdd from './QuickAdd.svelte';
 async function setup(component: typeof QuickAdd | typeof CommandPalette, prep?: (ui: Ui) => void) {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'issue' | 'label' | 'project', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'space' | 'task' | 'label' | 'project', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
   put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
   put('label', 'errand', { space_id: 'p', name: 'errand', color: '#0b7f8f' });
   put('project', 'home', { space_id: 'p', name: 'Home', position: 'a' });
-  put('issue', 'i1', { space_id: 'w', title: 'Profile the sweep', number: 41 });
-  put('issue', 'i2', { space_id: 'p', title: 'Renew passport', number: 3 });
+  put('task', 'i1', { space_id: 'w', title: 'Profile the sweep', number: 41 });
+  put('task', 'i2', { space_id: 'p', title: 'Renew passport', number: 3 });
   localStorage.clear();
   const session = new Session({
     storage: localStorage,

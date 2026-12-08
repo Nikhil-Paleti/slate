@@ -26,7 +26,7 @@ describe('Sync', () => {
   it('splits a push that would be too big into smaller ones', async () => {
     const { server, replica, sync } = setup();
     const long = 'x'.repeat(300_000);
-    for (let i = 0; i < 5; i++) replica.edit('issue', `i${i}`, { description: long });
+    for (let i = 0; i < 5; i++) replica.edit('task', `i${i}`, { description: long });
     await sync.cycle();
     expect(replica.outbox).toHaveLength(0);
     expect(server.pushes).toEqual([3, 2]);
@@ -36,7 +36,7 @@ describe('Sync', () => {
     const { server, replica, sync, problems } = setup();
     server.maxBody = 700_000;
     const long = 'x'.repeat(200_000);
-    for (let i = 0; i < 4; i++) replica.edit('issue', `i${i}`, { description: long });
+    for (let i = 0; i < 4; i++) replica.edit('task', `i${i}`, { description: long });
     await sync.cycle();
     expect(replica.outbox).toHaveLength(0);
     expect(server.pushes).toEqual([2, 2]);
@@ -46,11 +46,11 @@ describe('Sync', () => {
 
   it('drops one change too big to ever save, and sends the rest', async () => {
     const { server, replica, sync, problems } = setup();
-    server.add({ entity: 'issue', id: 'i1', field: 'description', value: 'kept', hlc: hlc(1000) });
+    server.add({ entity: 'task', id: 'i1', field: 'description', value: 'kept', hlc: hlc(1000) });
     await sync.cycle();
     server.maxBody = 300_000;
-    replica.edit('issue', 'i1', { description: 'x'.repeat(400_000) });
-    replica.edit('issue', 'i1', { title: 'renamed' });
+    replica.edit('task', 'i1', { description: 'x'.repeat(400_000) });
+    replica.edit('task', 'i1', { title: 'renamed' });
     await sync.cycle();
 
     expect(replica.outbox).toHaveLength(0);
@@ -77,7 +77,7 @@ describe('Sync', () => {
     const { server, replica, sync } = setup();
     server.pageSize = 2;
     for (let i = 0; i < 5; i++) {
-      server.add({ entity: 'issue', id: `i${i}`, field: 'title', value: `t${i}`, hlc: hlc(1000 + i) });
+      server.add({ entity: 'task', id: `i${i}`, field: 'title', value: `t${i}`, hlc: hlc(1000 + i) });
     }
     await sync.cycle();
     expect(replica.issues.size).toBe(5);
@@ -86,21 +86,21 @@ describe('Sync', () => {
 
   it('marks agent changes after the first pull only', async () => {
     const { server, replica, sync } = setup();
-    server.add({ entity: 'issue', id: 'i1', field: 'title', value: 'a', hlc: hlc(1000) }, 'Nikhil', 'claude');
+    server.add({ entity: 'task', id: 'i1', field: 'title', value: 'a', hlc: hlc(1000) }, 'Nikhil', 'claude');
     await sync.cycle();
     expect(replica.agentEdits.size).toBe(0);
-    server.add({ entity: 'issue', id: 'i1', field: 'title', value: 'b', hlc: hlc(2000) }, 'Nikhil', 'claude');
+    server.add({ entity: 'task', id: 'i1', field: 'title', value: 'b', hlc: hlc(2000) }, 'Nikhil', 'claude');
     await sync.cycle();
-    expect(replica.agentEdits.get('issue/i1/title')).toMatchObject({ agent: 'claude', prev: 'a' });
+    expect(replica.agentEdits.get('task/i1/title')).toMatchObject({ agent: 'claude', prev: 'a' });
   });
 
   it("puts the server's value back when it refuses a change", async () => {
     const { server, replica, sync, problems } = setup();
-    server.add({ entity: 'issue', id: 'i1', field: 'title', value: 'kept', hlc: hlc(1000) });
+    server.add({ entity: 'task', id: 'i1', field: 'title', value: 'kept', hlc: hlc(1000) });
     await sync.cycle();
     server.reject = (c) => (c.field === 'due' ? 'due must be a YYYY-MM-DD date or null' : null);
-    replica.edit('issue', 'i1', { due: 'friday' });
-    replica.edit('issue', 'i1', { title: 'renamed' });
+    replica.edit('task', 'i1', { due: 'friday' });
+    replica.edit('task', 'i1', { title: 'renamed' });
     await sync.cycle();
 
     expect(replica.outbox).toHaveLength(0);
@@ -111,16 +111,16 @@ describe('Sync', () => {
 
   it("starts over from the server's copy after its data was restored", async () => {
     const { server, replica, sync, problems } = setup();
-    server.add({ entity: 'issue', id: 'i1', field: 'title', value: 'backed up', hlc: hlc(1000) });
+    server.add({ entity: 'task', id: 'i1', field: 'title', value: 'backed up', hlc: hlc(1000) });
     await sync.cycle();
-    server.add({ entity: 'issue', id: 'i1', field: 'title', value: 'lost', hlc: hlc(2000) });
-    server.add({ entity: 'issue', id: 'i2', field: 'title', value: 'also lost', hlc: hlc(2001) });
+    server.add({ entity: 'task', id: 'i1', field: 'title', value: 'lost', hlc: hlc(2000) });
+    server.add({ entity: 'task', id: 'i2', field: 'title', value: 'also lost', hlc: hlc(2001) });
     await sync.cycle();
     expect(replica.issues.get('i1')!.title).toBe('lost');
 
     server.restoreTo(1);
     server.status = 503;
-    replica.edit('issue', 'i3', { title: 'made offline' });
+    replica.edit('task', 'i3', { title: 'made offline' });
     await sync.cycle();
     server.status = null;
     await sync.cycle();
@@ -151,7 +151,7 @@ describe('Sync', () => {
     const { server, replica, sync, problems } = setup();
     const day = 24 * 60 * 60 * 1000;
     server.now = Date.now() - 2 * day;
-    replica.edit('issue', 'i1', { title: 'made with a wrong clock' });
+    replica.edit('task', 'i1', { title: 'made with a wrong clock' });
     await sync.cycle();
 
     expect(replica.outbox).toHaveLength(0);
@@ -163,7 +163,7 @@ describe('Sync', () => {
     expect(problems[0]).toMatch(/clock is more than a day ahead/);
 
     // Later edits go by the server's time from the start, with no word.
-    replica.edit('issue', 'i1', { title: 'renamed' });
+    replica.edit('task', 'i1', { title: 'renamed' });
     await sync.cycle();
     expect(server.log.at(-1)!.value).toBe('renamed');
     expect(problems).toHaveLength(1);

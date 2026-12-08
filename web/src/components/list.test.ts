@@ -13,16 +13,16 @@ import Sidebar from './Sidebar.svelte';
 async function screen() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'issue' | 'project' | 'label' | 'checkitem', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'space' | 'task' | 'project' | 'label' | 'checkitem', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
   put('label', 'perf', { space_id: 'w', name: 'perf', color: '#4b4acf' });
   put('project', 'dash', { space_id: 'w', name: 'Perf dashboard' });
-  put('issue', 'i1', { space_id: 'w', title: 'Fix flaky test', priority: 1, labels: ['perf'], project_id: 'dash', number: 45 });
-  put('issue', 'i2', { space_id: 'w', title: 'Old thing', status: 'done', number: 40 });
-  put('checkitem', 'k1', { issue_id: 'i1', text: 'Repro', done: true, position: 'i' });
-  put('checkitem', 'k2', { issue_id: 'i1', text: 'Fix', done: false, position: 'r' });
+  put('task', 'i1', { space_id: 'w', title: 'Fix flaky test', priority: 1, labels: ['perf'], project_id: 'dash', number: 45 });
+  put('task', 'i2', { space_id: 'w', title: 'Old thing', status: 'done', number: 40 });
+  put('checkitem', 'k1', { task_id: 'i1', text: 'Repro', done: true, position: 'i' });
+  put('checkitem', 'k2', { task_id: 'i1', text: 'Fix', done: false, position: 'r' });
   const session = new Session({
     storage: localStorage,
     store: new MemoryStore(),
@@ -145,7 +145,7 @@ describe('list screen', () => {
 
   it('nests sub-issues under their parent, folds them, and can list them separately', async () => {
     const s = await screen();
-    const kid = s.session.replica.create('issue', { space_id: 'w', title: 'Write the repro', parent_id: 'i1', status: 'done' });
+    const kid = s.session.replica.create('task', { space_id: 'w', title: 'Write the repro', parent_id: 'i1', status: 'done' });
     s.ui.layout = 'list';
     const target = document.createElement('div');
     document.body.append(target);

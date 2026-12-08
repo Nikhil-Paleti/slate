@@ -1,19 +1,20 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import { openDB } from 'idb';
 import { IdbStore } from './persist';
 import { blank } from './types';
 
 describe('IdbStore', () => {
   it('keeps rows, outbox, agent marks and the cursor', async () => {
     const store = new IdbStore('slate-test-1');
-    const row = { ...blank('issue', 'i1'), title: 'Buy milk', labels: ['l1'] };
-    await store.putRows([{ key: 'issue/i1', entity: 'issue', row, hlc: { title: 'x' } }], []);
-    await store.putOutbox([{ n: 1, entity: 'issue', id: 'i1', field: 'title', value: 'Buy milk', hlc: 'x' }]);
+    const row = { ...blank('task', 'i1'), title: 'Buy milk', labels: ['l1'] };
+    await store.putRows([{ key: 'task/i1', entity: 'task', row, hlc: { title: 'x' } }], []);
+    await store.putOutbox([{ n: 1, entity: 'task', id: 'i1', field: 'title', value: 'Buy milk', hlc: 'x' }]);
     await store.putAgentEdits(
       [
         {
-          key: 'issue/i1/title',
-          entity: 'issue',
+          key: 'task/i1/title',
+          entity: 'task',
           id: 'i1',
           field: 'title',
           agent: 'claude',
@@ -49,5 +50,36 @@ describe('IdbStore', () => {
     await store.wipe();
     snap = await new IdbStore('slate-test-2').load();
     expect(snap.outbox).toHaveLength(0);
+  });
+
+  it('moves a version 1 copy to tasks, keeping unsent changes', async () => {
+    const name = 'slate-test-v1';
+    const old = await openDB(name, 1, {
+      upgrade(db) {
+        db.createObjectStore('rows', { keyPath: 'key' });
+        db.createObjectStore('outbox', { keyPath: 'n' });
+        db.createObjectStore('agentEdits', { keyPath: 'key' });
+        db.createObjectStore('meta');
+      },
+    });
+    await old.put('rows', { key: 'issue/i1', entity: 'issue', row: { id: 'i1' }, hlc: {} });
+    await old.put('outbox', { n: 1, entity: 'issue', id: 'i1', field: 'title', value: 'Milk', hlc: 'a' });
+    await old.put('outbox', { n: 2, entity: 'checkitem', id: 'k1', field: 'issue_id', value: 'i1', hlc: 'b' });
+    await old.put('outbox', { n: 3, entity: 'space', id: 's1', field: 'name', value: 'Home', hlc: 'c' });
+    await old.put('agentEdits', { key: 'issue/i1/title', entity: 'issue' });
+    await old.put('meta', 12, 'cursor');
+    await old.put('meta', 'mac', 'node');
+    old.close();
+
+    const snap = await new IdbStore(name).load();
+    expect(snap.rows).toEqual([]);
+    expect(snap.agentEdits).toEqual([]);
+    expect(snap.meta.has('cursor')).toBe(false);
+    expect(snap.meta.get('node')).toBe('mac');
+    expect(snap.outbox.map((o) => [o.n, o.entity, o.field])).toEqual([
+      [1, 'task', 'title'],
+      [2, 'checkitem', 'task_id'],
+      [3, 'space', 'name'],
+    ]);
   });
 });

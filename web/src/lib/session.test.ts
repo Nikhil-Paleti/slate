@@ -48,7 +48,7 @@ describe('Session', () => {
     await settle();
     session.sync.stop();
     server.status = 503;
-    session.replica.edit('issue', 'x', { space_id: 'space-work', title: 'From the old tab' });
+    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'From the old tab' });
     await session.sync.cycle();
     expect(store.outbox.size).toBe(2);
 
@@ -56,7 +56,7 @@ describe('Session', () => {
     const next = new Session({ storage, store, api: new Api('', server.fetch), openStream: null, navigate: () => {} });
     next.replica.onLocalEdit = null;
     await next.open();
-    next.replica.edit('issue', 'y', { space_id: 'space-work', title: 'From the new tab' });
+    next.replica.edit('task', 'y', { space_id: 'space-work', title: 'From the new tab' });
     await next.sync.cycle();
     next.sync.stop();
     expect(next.unsynced).toBe(0);
@@ -107,7 +107,7 @@ describe('Session', () => {
     await session.open();
     await settle();
     server.status = 401;
-    session.replica.edit('issue', 'x', { space_id: 'mine', title: 'Written offline' });
+    session.replica.edit('task', 'x', { space_id: 'mine', title: 'Written offline' });
     await session.sync.cycle();
     await settle();
     expect(went).toEqual([null]);
@@ -142,7 +142,7 @@ describe('Session', () => {
     await session.open();
     await settle();
     session.sync.stop();
-    session.replica.edit('issue', 'x', { space_id: 'space-work', title: 'Last thing' });
+    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'Last thing' });
     expect(session.unsynced).toBe(2);
     await session.signOut();
     expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);
@@ -154,7 +154,7 @@ describe('Session', () => {
     await session.open();
     await settle();
     server.status = 503;
-    session.replica.edit('issue', 'x', { space_id: 'space-work', title: 'Offline thing' });
+    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'Offline thing' });
     await session.sync.cycle();
     expect(await session.setOnlineOnly(true)).toBe(false);
     expect(storage.m.has('slate.onlineOnly')).toBe(false);
@@ -168,7 +168,7 @@ describe('Session', () => {
     await session.open();
     await settle();
     session.sync.stop();
-    session.replica.edit('issue', 'x', { space_id: 'space-work', title: 'Last thing' });
+    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'Last thing' });
     session.sync.connection = 'online';
     expect(await session.setOnlineOnly(true)).toBe(true);
     expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);

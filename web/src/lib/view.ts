@@ -129,7 +129,7 @@ export function sortedSpaces(spaces: Iterable<Space>): Space[] {
 export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]> {
   const out = new Map<string, AgentEdit[]>();
   for (const e of edits) {
-    if (e.entity !== 'issue') continue;
+    if (e.entity !== 'task') continue;
     const list = out.get(e.id) ?? [];
     list.push(e);
     out.set(e.id, list);

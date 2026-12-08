@@ -215,7 +215,7 @@ export function createIssue(r: Replica, parsed: Parsed, opts: NewIssue): string 
   for (const name of parsed.newLabels) {
     labels.push(r.create('label', { space_id: opts.spaceId, name, color: labelColor(name) }));
   }
-  return r.create('issue', {
+  return r.create('task', {
     space_id: opts.spaceId,
     project_id: parsed.project?.id ?? opts.projectId ?? null,
     title,

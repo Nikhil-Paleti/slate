@@ -23,7 +23,7 @@
   let { screen, issue }: { screen: Screen; issue: Issue } = $props();
   const replica = $derived(screen.session.replica);
   const entries = $derived(screen.timeEntriesOf(issue));
-  const running = $derived(screen.running?.issue_id === issue.id ? screen.running : null);
+  const running = $derived(screen.running?.task_id === issue.id ? screen.running : null);
   /** Sub-issues' time, as of the last minute tick. */
   const fromKids = $derived.by(() => {
     const t = screen.timeOf(issue);

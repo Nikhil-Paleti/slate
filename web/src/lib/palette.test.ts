@@ -3,7 +3,7 @@ import { matches, searchIssues } from './palette';
 import { blank, type Issue } from './types';
 
 const issue = (id: string, title: string, number: number, updated = 0): Issue => ({
-  ...blank('issue', id),
+  ...blank('task', id),
   space_id: 'w',
   title,
   number,

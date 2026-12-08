@@ -16,7 +16,7 @@ describe('checklists', () => {
     addItem(r, 'i2', 'Passport', list(r, 'i2'));
     expect(addItem(r, 'i1', '   ', list(r))).toBeNull();
     expect(texts(r)).toEqual(['Eggs', 'Milk']);
-    expect(list(r)[0]).toMatchObject({ issue_id: 'i1', done: false });
+    expect(list(r)[0]).toMatchObject({ task_id: 'i1', done: false });
     expect(r.outbox.filter((c) => c.entity === 'checkitem').length).toBe(12);
   });
 
@@ -39,7 +39,7 @@ describe('checklists', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const pulled = (id: string, field: string, value: unknown, ms: number) =>
       ({ entity: 'checkitem', id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as LoggedChange;
-    r.applyRemote(pulled('k1', 'issue_id', 'i1', 1000), true);
+    r.applyRemote(pulled('k1', 'task_id', 'i1', 1000), true);
     r.applyRemote(pulled('k1', 'text', 'Eggs', 1001), true);
     r.applyRemote(pulled('k1', 'done', true, 1002), true);
     expect(list(r)).toMatchObject([{ id: 'k1', text: 'Eggs', done: true }]);
