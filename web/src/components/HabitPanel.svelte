@@ -17,11 +17,23 @@
     Subhead,
     TextField,
     ToggleButton,
+    ToggleGroup,
     fromISODate,
     type MonthDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
-  import { OFTEN_OPTIONS, checkIn, checkinId, habitHue, habitStats, scheduleText, scheduledOn, tap } from '../lib/habits';
+  import {
+    COLOR_OPTIONS,
+    HABIT_ICONS,
+    OFTEN_OPTIONS,
+    checkIn,
+    checkinId,
+    habitHue,
+    habitStats,
+    scheduleText,
+    scheduledOn,
+    tap,
+  } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit, Schedule } from '../lib/types';
 
@@ -123,6 +135,7 @@
 
   const units = (n: number, unit: string) => `${unit}${n === 1 ? '' : 's'}`;
   const icon = $derived(habit.icon && iconPath(habit.icon) ? habit.icon : undefined);
+  const ICON_ITEMS = HABIT_ICONS.map((i) => ({ value: i, label: i[0]!.toUpperCase() + i.slice(1), icon: i }));
 </script>
 
 <Sheet
@@ -243,6 +256,29 @@
       <p class="hint">{scheduleText(habit)}</p>
     </section>
 
+    <section class="group">
+      <Subhead title="Look" level={3} />
+      <Select
+        id="h-color"
+        label="Color"
+        showLabel
+        options={COLOR_OPTIONS}
+        value={habitHue(habit)}
+        onchange={(v) => editHabit(replica, habit, { color: v })}
+      />
+      <Field label="Icon" mode="group">
+        {#snippet children()}
+          <ToggleGroup
+            label="Icon"
+            items={ICON_ITEMS}
+            iconOnly
+            size="sm"
+            value={habit.icon}
+            onchange={(v) => editHabit(replica, habit, { icon: typeof v === 'string' ? v : '' })}
+          />
+        {/snippet}
+      </Field>
+    </section>
     <TextField
       label="Notes"
       multiline
