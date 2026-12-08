@@ -1,19 +1,19 @@
-//! Changing issues: `slate edit`, the status shortcuts and `slate rm`.
+//! Changing tasks: `slate edit`, the status shortcuts and `slate rm`.
 
 use clap::Args;
 use serde_json::{Map, Value, json};
 
-use crate::issues::get;
 use crate::out::{Done, EXIT_FAILED, Fail, table};
 use crate::quickadd;
 use crate::resolve;
+use crate::tasks::get;
 use crate::view::{self, Names};
 use crate::{Ctx, dates};
 
 #[derive(Debug, Args)]
 pub struct EditArgs {
     /// Its short id, like WRK-12.
-    issue: String,
+    task: String,
 
     /// New title.
     #[arg(short, long)]
@@ -31,7 +31,7 @@ pub struct EditArgs {
     #[arg(long, value_name = "DAY")]
     due: Option<String>,
 
-    /// A project in the issue's space, or none.
+    /// A project in the task's space, or none.
     #[arg(long)]
     project: Option<String>,
 
@@ -43,8 +43,8 @@ pub struct EditArgs {
     #[arg(long, value_name = "LABEL")]
     unlabel: Vec<String>,
 
-    /// Make it a sub-issue of this issue (WRK-12), or none.
-    #[arg(long, value_name = "ISSUE")]
+    /// Make it a subtask of this task (WRK-12), or none.
+    #[arg(long, value_name = "TASK")]
     parent: Option<String>,
 
     /// New description, in markdown.
@@ -69,9 +69,9 @@ fn id(v: &Value) -> String {
 }
 
 pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
-    let issue = get(ctx, &a.issue)?;
-    let issue_id = id(&issue);
-    let space_id = issue["space_id"].as_str().unwrap_or_default().to_owned();
+    let task = get(ctx, &a.task)?;
+    let task_id = id(&task);
+    let space_id = task["space_id"].as_str().unwrap_or_default().to_owned();
     let today = dates::today();
     let mut body = Map::new();
 
@@ -106,7 +106,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
 
     let mut labels = resolve::labels(ctx, Some(&space_id))?;
     if !a.label.is_empty() || !a.unlabel.is_empty() {
-        let mut ids: Vec<String> = issue["labels"]
+        let mut ids: Vec<String> = task["labels"]
             .as_array()
             .into_iter()
             .flatten()
@@ -155,7 +155,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     if let Some(d) = &a.description {
         body.insert("description".into(), json!(d));
     } else if a.editor {
-        let old = issue["description"].as_str().unwrap_or_default();
+        let old = task["description"].as_str().unwrap_or_default();
         let new = in_editor(old)?;
         if new != old {
             body.insert("description".into(), json!(new));
@@ -165,7 +165,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     if body.is_empty() {
         if a.editor {
             // They opened the editor and changed nothing.
-            return show_row(ctx, "Unchanged", &issue, &labels, &projects);
+            return show_row(ctx, "Unchanged", &task, &labels, &projects);
         }
         return Err(Fail::new(
             "nothing to change; pass a flag like --status done or -p high (see slate edit --help)",
@@ -173,16 +173,16 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     }
     let updated = ctx
         .api
-        .patch(&format!("/api/tasks/{issue_id}"), &Value::Object(body))?;
+        .patch(&format!("/api/tasks/{task_id}"), &Value::Object(body))?;
     show_row(ctx, "Updated", &updated, &labels, &projects)
 }
 
-fn show_row(ctx: &Ctx, verb: &str, issue: &Value, labels: &[Value], projects: &[Value]) -> Done {
+fn show_row(ctx: &Ctx, verb: &str, task: &Value, labels: &[Value], projects: &[Value]) -> Done {
     let names = Names::new(labels, projects);
     let st = ctx.style;
     let today = dates::today();
-    ctx.out.show(issue, || {
-        format!("{verb} {}", table(&[view::row(st, issue, &names, today)]))
+    ctx.out.show(task, || {
+        format!("{verb} {}", table(&[view::row(st, task, &names, today)]))
     });
     Ok(())
 }
@@ -242,22 +242,22 @@ fn editor_command(editor: &str, path: &std::path::Path) -> std::process::Command
 }
 
 /// `slate done`, `start`, `cancel` and `reopen`: set the status of one or
-/// more issues.
+/// more tasks.
 pub fn set_status(ctx: &Ctx, keys: &[String], status: &str) -> Done {
     let mut changed = Vec::new();
     for key in keys {
-        let issue = get(ctx, key)?;
+        let task = get(ctx, key)?;
         let updated = ctx.api.patch(
-            &format!("/api/tasks/{}", id(&issue)),
+            &format!("/api/tasks/{}", id(&task)),
             &json!({ "status": status }),
         )?;
         changed.push(updated);
     }
-    let found = json!({ "issues": changed });
+    let found = json!({ "tasks": changed });
     let st = ctx.style;
     let today = dates::today();
     // Names only matter for labels and projects, which the row shows; one
-    // lookup across spaces covers every issue.
+    // lookup across spaces covers every task.
     let names = Names::new(&resolve::labels(ctx, None)?, &resolve::projects(ctx, None)?);
     ctx.out.show(&found, || {
         let rows: Vec<Vec<String>> = changed
@@ -273,17 +273,17 @@ pub fn set_status(ctx: &Ctx, keys: &[String], status: &str) -> Done {
 pub struct RmArgs {
     /// Short ids, like WRK-12 PER-3.
     #[arg(required = true)]
-    issues: Vec<String>,
+    tasks: Vec<String>,
 
     /// Don't ask first.
     #[arg(short, long)]
     yes: bool,
 }
 
-/// `slate rm`: deletes issues, asking first on a terminal.
+/// `slate rm`: deletes tasks, asking first on a terminal.
 pub fn rm(ctx: &Ctx, a: RmArgs) -> Done {
-    let issues = a
-        .issues
+    let tasks = a
+        .tasks
         .iter()
         .map(|k| get(ctx, k))
         .collect::<Result<Vec<_>, _>>()?;
@@ -294,14 +294,14 @@ pub fn rm(ctx: &Ctx, a: RmArgs) -> Done {
                 "slate rm asks first; pass --yes to delete without asking",
             ));
         }
-        for i in &issues {
+        for i in &tasks {
             eprintln!(
                 "  {}  {}",
                 i["identifier"].as_str().unwrap_or_default(),
                 i["title"].as_str().unwrap_or_default()
             );
         }
-        let n = issues.len();
+        let n = tasks.len();
         eprint!(
             "Delete {}? This can't be undone from slate. [y/N] ",
             if n == 1 {
@@ -322,7 +322,7 @@ pub fn rm(ctx: &Ctx, a: RmArgs) -> Done {
         }
     }
     let mut gone = Vec::new();
-    for i in &issues {
+    for i in &tasks {
         ctx.api.delete(&format!("/api/tasks/{}", id(i)))?;
         gone.push(i["identifier"].clone());
     }

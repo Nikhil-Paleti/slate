@@ -21,7 +21,7 @@ fn seed() -> Server {
 #[test]
 fn adds_from_a_quick_add_line() {
     let s = seed();
-    let issue = s
+    let task = s
         .slate(&[
             "add",
             "-s",
@@ -30,13 +30,13 @@ fn adds_from_a_quick_add_line() {
             "--json",
         ])
         .json();
-    assert_eq!(issue["identifier"], "PER-1");
-    assert_eq!(issue["title"], "Renew car registration");
-    assert_eq!(issue["priority"], 2);
-    assert_eq!(issue["project_id"], "home");
-    assert_eq!(issue["due"], "2030-01-04");
-    assert_eq!(issue["status"], "todo");
-    let labels = issue["labels"].as_array().unwrap();
+    assert_eq!(task["identifier"], "PER-1");
+    assert_eq!(task["title"], "Renew car registration");
+    assert_eq!(task["priority"], 2);
+    assert_eq!(task["project_id"], "home");
+    assert_eq!(task["due"], "2030-01-04");
+    assert_eq!(task["status"], "todo");
+    let labels = task["labels"].as_array().unwrap();
     assert_eq!(labels[0], "errand");
     let made = s.api(
         "GET",
@@ -71,15 +71,15 @@ fn text_output_and_flags() {
         out,
         "Added PER-1  ◐ In progress  Urgent  Call the bank  #errand @Home\n"
     );
-    let issue = s.api("GET", "/api/tasks/PER-1", None);
-    assert_eq!(issue["description"], "");
+    let task = s.api("GET", "/api/tasks/PER-1", None);
+    assert_eq!(task["description"], "");
 }
 
 #[test]
-fn sub_issues_take_the_parents_space() {
+fn subtasks_take_the_parents_space() {
     let s = seed();
     s.slate(&["add", "-s", "work", "Ship v1"]).ok();
-    let issue = s
+    let task = s
         .slate(&[
             "add",
             "--parent",
@@ -90,8 +90,8 @@ fn sub_issues_take_the_parents_space() {
             "--json",
         ])
         .json();
-    assert_eq!(issue["identifier"], "WRK-2");
-    assert_eq!(issue["description"], "All of them");
+    assert_eq!(task["identifier"], "WRK-2");
+    assert_eq!(task["description"], "All of them");
     let parent = s.api("GET", "/api/tasks/WRK-1", None);
     assert_eq!(parent["children"][0]["identifier"], "WRK-2");
 }
@@ -104,10 +104,10 @@ fn reads_the_line_from_stdin() {
         &[("SLATE_TOKEN", common::TOKEN)],
         Some("Water plants !low tomorrow\n"),
     );
-    let issue = run.json();
-    assert_eq!(issue["title"], "Water plants");
-    assert_eq!(issue["priority"], 4);
-    assert!(issue["due"].is_string());
+    let task = run.json();
+    assert_eq!(task["title"], "Water plants");
+    assert_eq!(task["priority"], 4);
+    assert!(task["due"].is_string());
 }
 
 #[test]

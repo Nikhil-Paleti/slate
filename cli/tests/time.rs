@@ -3,7 +3,7 @@ mod common;
 use common::Server;
 use serde_json::json;
 
-fn issues(s: &Server) {
+fn tasks(s: &Server) {
     s.api(
         "POST",
         "/api/tasks",
@@ -19,12 +19,12 @@ fn issues(s: &Server) {
 #[test]
 fn one_timer_runs_at_a_time() {
     let s = Server::with_spaces();
-    issues(&s);
+    tasks(&s);
 
     let out = s.slate(&["timer"]).ok();
     assert_eq!(
         out,
-        "No timer running. Start one: slate timer start <issue>\n"
+        "No timer running. Start one: slate timer start <task>\n"
     );
 
     let out = s.slate(&["timer", "start", "per-1", "-m", "receipts"]).ok();
@@ -50,13 +50,13 @@ fn one_timer_runs_at_a_time() {
 
     let run = s.slate(&["timer", "start", "PER-9"]);
     assert_eq!(run.code(), 1);
-    assert_eq!(run.stderr(), "slate: no issue PER-9\n");
+    assert_eq!(run.stderr(), "slate: no task PER-9\n");
 }
 
 #[test]
 fn add_list_fix_and_remove_entries() {
     let s = Server::with_spaces();
-    issues(&s);
+    tasks(&s);
 
     let out = s.slate(&["time", "ls", "PER-1"]).ok();
     assert_eq!(
@@ -139,15 +139,15 @@ fn add_list_fix_and_remove_entries() {
 }
 
 #[test]
-fn reports_add_up_by_issue() {
+fn reports_add_up_by_task() {
     let s = Server::with_spaces();
-    issues(&s);
+    tasks(&s);
     // A fixed past day, so the test never straddles a day's end.
-    let day = |issue: &str, start: &str, end: &str| {
+    let day = |task: &str, start: &str, end: &str| {
         s.slate(&[
             "time",
             "add",
-            issue,
+            task,
             "--on",
             "2026-12-01",
             "--start",

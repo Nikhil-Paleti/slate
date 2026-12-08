@@ -57,7 +57,7 @@ fn filters() {
     assert_eq!(
         ids(&s, &[]),
         ["WRK-1", "WRK-2", "PER-1"],
-        "open issues, all spaces"
+        "open tasks, all spaces"
     );
     assert_eq!(ids(&s, &["--all"]), ["WRK-1", "WRK-2", "PER-1", "WRK-3"]);
     assert_eq!(ids(&s, &["-s", "per"]), ["PER-1"]);
@@ -89,7 +89,7 @@ fn text_rows() {
         "WRK-1  ○ Todo         Urgent  Fix login bug  #bug @Launch 1/1\n\
          WRK-2  ◐ In progress  Medium  Write launch post\n"
     );
-    assert_eq!(s.slate(&["ls", "-q", "nothing"]).ok(), "No issues.\n");
+    assert_eq!(s.slate(&["ls", "-q", "nothing"]).ok(), "No tasks.\n");
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn bad_filters_say_why() {
         (&["ls", "-l", "nope"][..], "no label \"nope\""),
         (&["ls", "--project", "nope"][..], "no project \"nope\""),
         (&["ls", "--due", "someday"][..], "can't read the date"),
-        (&["ls", "--parent", "WRK-99"][..], "no issue WRK-99"),
+        (&["ls", "--parent", "WRK-99"][..], "no task WRK-99"),
     ] {
         let run = s.slate(args);
         assert_eq!(run.code(), 1, "{args:?}");

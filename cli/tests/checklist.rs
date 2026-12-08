@@ -53,7 +53,7 @@ fn add_tick_move_and_remove_items() {
     assert!(show.contains("Checklist 1/2"), "{show}");
 
     let json = s.slate(&["checklist", "PER-1", "--json"]).json();
-    assert_eq!(json["issue"], "PER-1");
+    assert_eq!(json["task"], "PER-1");
     assert_eq!(json["items"][1]["n"], 2);
     assert_eq!(json["items"][1]["text"], "Whole milk");
     assert_eq!(json["items"][1]["done"], true);
@@ -76,5 +76,5 @@ fn a_typo_changes_nothing() {
     let json = s.slate(&["checklist", "PER-1", "--json"]).json();
     assert_eq!(json["items"][0]["done"], false, "item 1 wasn't ticked");
     let run = s.slate(&["check", "add", "PER-9", "x"]);
-    assert_eq!(run.stderr(), "slate: no issue PER-9\n");
+    assert_eq!(run.stderr(), "slate: no task PER-9\n");
 }

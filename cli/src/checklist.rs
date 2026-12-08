@@ -1,13 +1,13 @@
 //! `slate checklist PER-12` and `slate check add|done|undo|edit|mv|rm`: the
-//! checklist on an issue. Items are named by their number in the list (1 is
+//! checklist on a task. Items are named by their number in the list (1 is
 //! the first) or by their text.
 
 use clap::Subcommand;
 use serde_json::{Value, json};
 
-use crate::issues::get;
 use crate::out::{Done, Fail, Style};
 use crate::resolve::enc;
+use crate::tasks::get;
 use crate::{Ctx, order};
 
 #[derive(Debug, Subcommand)]
@@ -15,7 +15,7 @@ pub enum Command {
     /// Add items to the end: slate check add PER-12 eggs 'oat milk' bread
     Add {
         /// Its short id, like PER-12.
-        issue: String,
+        task: String,
         /// One item per argument.
         #[arg(required = true)]
         items: Vec<String>,
@@ -27,7 +27,7 @@ pub enum Command {
     /// Change an item's text: slate check edit PER-12 2 'whole milk'
     Edit {
         /// Its short id, like PER-12.
-        issue: String,
+        task: String,
         /// The item's number or text.
         item: String,
         /// The new text.
@@ -36,7 +36,7 @@ pub enum Command {
     /// Move an item: slate check mv PER-12 4 1 puts item 4 first.
     Mv {
         /// Its short id, like PER-12.
-        issue: String,
+        task: String,
         /// The item's number or text.
         item: String,
         /// Where it goes: 1 is the top.
@@ -50,15 +50,15 @@ pub enum Command {
 #[derive(Debug, clap::Args)]
 pub struct Items {
     /// Its short id, like PER-12.
-    issue: String,
+    task: String,
     /// Item numbers (1 is the first) or texts.
     #[arg(required = true)]
     items: Vec<String>,
 }
 
-/// The checklist in `--json`: the issue and its items, numbered from 1.
-fn as_json(issue: &Value) -> Value {
-    let items: Vec<Value> = items(issue)
+/// The checklist in `--json`: the task and its items, numbered from 1.
+fn as_json(task: &Value) -> Value {
+    let items: Vec<Value> = items(task)
         .iter()
         .enumerate()
         .map(|(n, i)| {
@@ -67,11 +67,11 @@ fn as_json(issue: &Value) -> Value {
             i
         })
         .collect();
-    json!({ "issue": issue["identifier"], "items": items })
+    json!({ "task": task["identifier"], "items": items })
 }
 
-fn items(issue: &Value) -> Vec<Value> {
-    issue["checklist_items"]
+fn items(task: &Value) -> Vec<Value> {
+    task["checklist_items"]
         .as_array()
         .cloned()
         .unwrap_or_default()
@@ -94,16 +94,16 @@ pub fn text(st: Style, items: &[Value]) -> String {
     out
 }
 
-fn print(ctx: &Ctx, issue: &Value) {
+fn print(ctx: &Ctx, task: &Value) {
     let st = ctx.style;
-    ctx.out.show(&as_json(issue), || {
-        let list = items(issue);
-        let head = st.bold(issue["identifier"].as_str().unwrap_or("?"));
-        let title = issue["title"].as_str().unwrap_or("");
+    ctx.out.show(&as_json(task), || {
+        let list = items(task);
+        let head = st.bold(task["identifier"].as_str().unwrap_or("?"));
+        let title = task["title"].as_str().unwrap_or("");
         if list.is_empty() {
             format!(
                 "{head}  {title}\nNo checklist yet: slate check add {} <items>",
-                issue["identifier"].as_str().unwrap_or("?")
+                task["identifier"].as_str().unwrap_or("?")
             )
         } else {
             format!("{head}  {title}\n{}", text(st, &list))
@@ -129,7 +129,7 @@ fn pick<'a>(items: &'a [Value], given: &str) -> Result<&'a Value, Fail> {
             .join(", ")
     };
     if items.is_empty() {
-        return Err(Fail::new("this issue has no checklist yet"));
+        return Err(Fail::new("this task has no checklist yet"));
     }
     let given = given.trim();
     if let Ok(n) = given.parse::<usize>() {
@@ -169,18 +169,18 @@ fn patch(ctx: &Ctx, id: &str, body: Value) -> Done {
 
 pub fn run(ctx: &Ctx, c: Command) -> Done {
     let key = match &c {
-        Command::Add { issue, .. }
-        | Command::Edit { issue, .. }
-        | Command::Mv { issue, .. }
-        | Command::Done(Items { issue, .. })
-        | Command::Undo(Items { issue, .. })
-        | Command::Rm(Items { issue, .. }) => issue.clone(),
+        Command::Add { task, .. }
+        | Command::Edit { task, .. }
+        | Command::Mv { task, .. }
+        | Command::Done(Items { task, .. })
+        | Command::Undo(Items { task, .. })
+        | Command::Rm(Items { task, .. }) => task.clone(),
     };
-    let issue = get(ctx, &key)?;
-    let list = items(&issue);
+    let task = get(ctx, &key)?;
+    let list = items(&task);
     let path = format!(
         "/api/tasks/{}/checklist",
-        enc(issue["id"].as_str().unwrap_or_default())
+        enc(task["id"].as_str().unwrap_or_default())
     );
     let done = matches!(c, Command::Done(_));
     match c {

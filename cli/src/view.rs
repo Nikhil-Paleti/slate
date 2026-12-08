@@ -1,4 +1,4 @@
-//! How issues look in the terminal.
+//! How tasks look in the terminal.
 
 use std::collections::HashMap;
 
@@ -120,8 +120,8 @@ impl Names {
     }
 }
 
-/// One issue as table cells: id, status, priority, then the title with its
-/// labels, project, sub-issue and checklist counts and due date.
+/// One task as table cells: id, status, priority, then the title with its
+/// labels, project, subtask and checklist counts and due date.
 pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     let closed = matches!(i["status"].as_str(), Some("done" | "canceled"));
     let mut title = i["title"].as_str().unwrap_or("").to_owned();
@@ -164,7 +164,7 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     ]
 }
 
-/// The full view of one issue for `slate show`.
+/// The full view of one task for `slate show`.
 pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today: Date) -> String {
     let mut out = format!(
         "{}  {}\n",
@@ -204,7 +204,7 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
     out.push('\n');
     if let Some(p) = parent {
         out.push_str(&st.dim(&format!(
-            "Sub-issue of {} {}\n",
+            "Subtask of {} {}\n",
             p["identifier"].as_str().unwrap_or("?"),
             p["title"].as_str().unwrap_or("")
         )));
@@ -230,7 +230,7 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
         let done = children.iter().filter(|c| c["status"] == "done").count();
         out.push_str(&format!(
             "\n{}\n",
-            st.bold(&format!("Sub-issues {done}/{}", children.len()))
+            st.bold(&format!("Subtasks {done}/{}", children.len()))
         ));
         let rows: Vec<Vec<String>> = children
             .iter()
@@ -280,7 +280,7 @@ mod tests {
             detail(st, &i, Some(&parent), &names, today),
             "PER-3  Renew car registration\n\
              ◐ In progress · High · due Fri · #errand\n\
-             Sub-issue of PER-1 Car\n\
+             Subtask of PER-1 Car\n\
              \n\
              Bring the **form**.\n\
              \n\
@@ -288,7 +288,7 @@ mod tests {
              1 ✓ Insurance card\n  \
              2 ○ Smog check\n\
              \n\
-             Sub-issues 1/1\n  \
+             Subtasks 1/1\n  \
              PER-4  ● Done  ·  Find form"
         );
     }
