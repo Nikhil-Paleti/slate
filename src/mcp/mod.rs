@@ -1,5 +1,5 @@
 //! `/mcp`: slate as an MCP server, so Claude and other agents can read and
-//! change issues.
+//! change tasks.
 //!
 //! Streamable HTTP, stateless: every request is one JSON-RPC message POSTed to
 //! `/mcp`, answered with one JSON body. No sessions and no server-sent events,
@@ -93,12 +93,12 @@ const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 
 /// What the server tells a model when it connects.
-const INSTRUCTIONS: &str = "slate is Nikhil's task tracker. Issues live in spaces \
+const INSTRUCTIONS: &str = "slate is Nikhil's task tracker. Tasks live in spaces \
 (usually Work, key WRK, and Personal, key PER) and have short ids like WRK-12; use \
-those ids when you talk about an issue. Start with list_spaces to learn the spaces, \
-projects and labels, then search with list_issues before creating, so you don't add \
-duplicates. Any issue can hold a checklist (like a shopping list): add to it with \
-add_checklist_items and tick items with update_checklist_item. He tracks time on issues: \
+those ids when you talk about a task. Start with list_spaces to learn the spaces, \
+projects and labels, then search with list_tasks before creating, so you don't add \
+duplicates. Any task can hold a checklist (like a shopping list): add to it with \
+add_checklist_items and tick items with update_checklist_item. He tracks time on tasks: \
 start_timer and stop_timer (one runs at a time), log_time for time after the fact, \
 time_report for where it went; start or log time only when he asks. Everything you change is marked as yours in Nikhil's app, and he can undo \
 it. Don't delete or cancel work unless he asked you to. He also keeps habits (list_habits, \
@@ -260,7 +260,7 @@ pub(crate) mod test {
     }
 
     /// Work (WRK) with a Launch project and a bug label, Personal (PER), a
-    /// shared errand label, and a few issues.
+    /// shared errand label, and a few tasks.
     pub async fn seed(app: &TestApp) {
         let post = |uri: &'static str, body: Value| async move {
             let (status, out) = app
@@ -397,18 +397,18 @@ pub(crate) mod test {
         let spaces = text(&r)["spaces"].clone();
         assert_eq!(spaces.as_array().unwrap().len(), 1);
         assert_eq!(spaces[0]["key"], "PER");
-        let r = tool_as(&app, "n8n", "list_issues", json!({"status": "all"})).await;
-        assert_eq!(text(&r)["issues"].as_array().unwrap().len(), 1);
-        assert_eq!(text(&r)["issues"][0]["id"], "PER-1");
+        let r = tool_as(&app, "n8n", "list_tasks", json!({"status": "all"})).await;
+        assert_eq!(text(&r)["tasks"].as_array().unwrap().len(), 1);
+        assert_eq!(text(&r)["tasks"][0]["id"], "PER-1");
 
         for (name, args) in [
-            ("list_issues", json!({"space": "WRK"})),
-            ("get_issue", json!({"id": "WRK-1"})),
-            ("update_issue", json!({"id": "WRK-1", "title": "x"})),
-            ("update_issue", json!({"id": "PER-1", "space": "WRK"})),
-            ("create_issue", json!({"space": "WRK", "title": "x"})),
+            ("list_tasks", json!({"space": "WRK"})),
+            ("get_task", json!({"id": "WRK-1"})),
+            ("update_task", json!({"id": "WRK-1", "title": "x"})),
+            ("update_task", json!({"id": "PER-1", "space": "WRK"})),
+            ("create_task", json!({"space": "WRK", "title": "x"})),
             (
-                "create_issue",
+                "create_task",
                 json!({"space": "PER", "title": "x", "parent": "WRK-1"}),
             ),
             (
@@ -423,7 +423,7 @@ pub(crate) mod test {
         let r = tool_as(
             &app,
             "n8n",
-            "update_issue",
+            "update_task",
             json!({"id": "PER-1", "status": "done"}),
         )
         .await;

@@ -1,4 +1,4 @@
-//! Tools for an issue's checklist: add items, and tick, rename or remove one.
+//! Tools for a task's checklist: add items, and tick, rename or remove one.
 //! Items are named by their number in the list (1 is the first) or by their
 //! text, so agents never need their ids.
 
@@ -17,7 +17,7 @@ pub fn add_checklist_items_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "id": { "type": "string", "description": "The issue's short id, e.g. PER-12." },
+            "id": { "type": "string", "description": "The task's short id, e.g. PER-12." },
             "items": {
                 "type": "array",
                 "items": { "type": "string" },
@@ -34,7 +34,7 @@ pub fn update_checklist_item_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "id": { "type": "string", "description": "The issue's short id, e.g. PER-12." },
+            "id": { "type": "string", "description": "The task's short id, e.g. PER-12." },
             "item": {
                 "type": ["integer", "string"],
                 "description": "The item's number in the checklist (1 is the first) or its text."
@@ -48,7 +48,7 @@ pub fn update_checklist_item_schema() -> Value {
     })
 }
 
-/// An issue's checklist in the agent's shape: numbered from 1.
+/// A task's checklist in the agent's shape: numbered from 1.
 pub fn shape(items: &[Value]) -> Value {
     items
         .iter()
@@ -57,14 +57,14 @@ pub fn shape(items: &[Value]) -> Value {
         .collect()
 }
 
-/// The issue an agent named, if it may see it: (id, short id).
-fn issue(
+/// The task an agent named, if it may see it: (id, short id).
+fn task(
     c: &Connection,
     names: &Names,
     given: &str,
 ) -> rusqlite::Result<Result<(String, String), ToolError>> {
-    Ok(match names.find_issue(c, given)? {
-        None => Err(ToolError(format!("no issue {given:?}"))),
+    Ok(match names.find_task(c, given)? {
+        None => Err(ToolError(format!("no task {given:?}"))),
         Some(i) => {
             let id = i["id"].as_str().unwrap_or_default().to_owned();
             let key = i["identifier"].as_str().unwrap_or(&id).to_owned();
@@ -85,7 +85,7 @@ fn pick<'a>(items: &'a [Value], given: &Value) -> Result<&'a Value, ToolError> {
             .join("; ")
     };
     if items.is_empty() {
-        return Err(ToolError("this issue has no checklist yet".into()));
+        return Err(ToolError("this task has no checklist yet".into()));
     }
     if let Some(n) = given.as_u64() {
         return usize::try_from(n)
@@ -118,11 +118,11 @@ fn pick<'a>(items: &'a [Value], given: &Value) -> Result<&'a Value, ToolError> {
 }
 
 /// The checklist after a change, as tools answer.
-async fn answer(ctx: &Ctx<'_>, issue: String, key: String) -> ToolResult {
+async fn answer(ctx: &Ctx<'_>, task: String, key: String) -> ToolResult {
     let items = ctx
         .engine
         .db
-        .call(move |c| Ok(checklist::items(c, &issue)?))
+        .call(move |c| Ok(checklist::items(c, &task)?))
         .await?;
     Ok(json!({ "id": key, "checklist": shape(&items) }))
 }
@@ -153,7 +153,7 @@ pub async fn add_checklist_items(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            Ok(issue(c, &names, &given)?)
+            Ok(task(c, &names, &given)?)
         })
         .await??;
     let task_id = id.clone();
@@ -203,7 +203,7 @@ pub async fn update_checklist_item(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let (id, key) = match issue(c, &names, &given)? {
+            let (id, key) = match task(c, &names, &given)? {
                 Ok(found) => found,
                 Err(e) => return Ok(Err(e)),
             };
@@ -270,14 +270,14 @@ mod tests {
         assert_eq!(out["checklist"].as_array().unwrap().len(), 2);
         assert_eq!(out["checklist"][0]["n"], 1);
 
-        let issue = tool(&app, "get_issue", json!({"id": "PER-1"})).await;
-        assert_eq!(issue["checklist"][0]["text"], "Oat milk");
-        let list = tool(&app, "list_issues", json!({"space": "PER"})).await;
+        let task = tool(&app, "get_task", json!({"id": "PER-1"})).await;
+        assert_eq!(task["checklist"][0]["text"], "Oat milk");
+        let list = tool(&app, "list_tasks", json!({"space": "PER"})).await;
         assert_eq!(
-            list["issues"][0]["checklist"],
+            list["tasks"][0]["checklist"],
             json!({"total": 2, "done": 1})
         );
-        let plain = tool(&app, "get_issue", json!({"id": "WRK-1"})).await;
+        let plain = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
         assert!(plain.get("checklist").is_none());
     }
 
@@ -325,7 +325,7 @@ mod tests {
             json!({"id": "PER-9", "items": ["x"]}),
         )
         .await;
-        assert!(msg.contains("no issue"), "{msg}");
+        assert!(msg.contains("no task"), "{msg}");
         let msg = tool_error(
             &app,
             "add_checklist_items",

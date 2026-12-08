@@ -24,7 +24,7 @@ pub fn start_timer_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "id": { "type": "string", "description": "The issue's short id, e.g. PER-12." },
+            "id": { "type": "string", "description": "The task's short id, e.g. PER-12." },
             "note": { "type": "string", "description": "What the time is for, if worth saying." }
         },
         "required": ["id"],
@@ -40,7 +40,7 @@ pub fn log_time_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "id": { "type": "string", "description": "The issue's short id, e.g. PER-12." },
+            "id": { "type": "string", "description": "The task's short id, e.g. PER-12." },
             "minutes": { "type": "integer", "minimum": 1, "maximum": MAX_MINUTES,
                          "description": "How long the work took." },
             "ended": { "type": "string",
@@ -58,7 +58,7 @@ pub fn time_report_schema() -> Value {
         "properties": {
             "from": { "type": "string", "description": "First day, YYYY-MM-DD. Today if left out." },
             "to": { "type": "string", "description": "Last day, included. Same as from if left out." },
-            "id": { "type": "string", "description": "Only this issue (short id)." }
+            "id": { "type": "string", "description": "Only this task (short id)." }
         },
         "additionalProperties": false
     })
@@ -83,7 +83,7 @@ fn local(ms: i64) -> Value {
 /// A time entry in the agent's shape.
 fn entry(e: &Value) -> Value {
     let mut out = json!({
-        "issue": e["task"].as_str().or(e["task_id"].as_str()),
+        "task": e["task"].as_str().or(e["task_id"].as_str()),
         "title": e["task_title"],
         "started": local(e["started_at"].as_i64().unwrap_or_default()),
         "minutes": minutes(e["duration_ms"].as_i64().unwrap_or_default()),
@@ -103,7 +103,7 @@ fn entry(e: &Value) -> Value {
     out
 }
 
-/// Whether the caller may see an entry's issue: whether it's in a space the
+/// Whether the caller may see an entry's task: whether it's in a space the
 /// caller sees, even once deleted, as in `time_report`.
 fn visible(c: &Connection, names: &Names, e: &Value) -> rusqlite::Result<bool> {
     let id = e["task_id"].as_str().unwrap_or_default();
@@ -119,14 +119,10 @@ fn visible(c: &Connection, names: &Names, e: &Value) -> rusqlite::Result<bool> {
     Ok(space.is_some_and(|s| names.space_key(&s).is_some()))
 }
 
-/// The issue an agent named, if it may see it: its id.
-fn issue(
-    c: &Connection,
-    names: &Names,
-    given: &str,
-) -> rusqlite::Result<Result<String, ToolError>> {
-    Ok(match names.find_issue(c, given)? {
-        None => Err(ToolError(format!("no issue {given:?}"))),
+/// The task an agent named, if it may see it: its id.
+fn task(c: &Connection, names: &Names, given: &str) -> rusqlite::Result<Result<String, ToolError>> {
+    Ok(match names.find_task(c, given)? {
+        None => Err(ToolError(format!("no task {given:?}"))),
         Some(i) => Ok(i["id"].as_str().unwrap_or_default().to_owned()),
     })
 }
@@ -167,16 +163,16 @@ pub async fn start_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let id = match issue(c, &names, &given)? {
+            let id = match task(c, &names, &given)? {
                 Ok(id) => id,
                 Err(e) => return Ok(Err(e)),
             };
             // Starting stops the running timer, so like stop_timer, leave
-            // one on an issue the caller can't see alone.
+            // one on a task the caller can't see alone.
             let before = running(c, &names)?;
             if before.is_none() && timer::running(c)?.is_some() {
                 return Ok(Err(ToolError(
-                    "a timer is running on an issue you can't see, so it stays running \
+                    "a timer is running on a task you can't see, so it stays running \
                      and this one doesn't start"
                         .into(),
                 )));
@@ -222,7 +218,7 @@ pub async fn stop_timer(ctx: &Ctx<'_>) -> ToolResult {
         .await?;
     if !visible {
         return Err(ToolError(
-            "the running timer is on an issue you can't see, so it stays running".into(),
+            "the running timer is on a task you can't see, so it stays running".into(),
         ));
     }
     let stopped = ctx
@@ -282,7 +278,7 @@ pub async fn log_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            Ok(issue(c, &names, &given)?)
+            Ok(task(c, &names, &given)?)
         })
         .await??;
     let entry_id = uuid::Uuid::now_v7().to_string();
@@ -332,7 +328,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let names = Names::load(c, only.as_deref())?;
             let task_id = match given {
                 None => None,
-                Some(g) => match issue(c, &names, &g)? {
+                Some(g) => match task(c, &names, &g)? {
                     Ok(id) => Some(id),
                     Err(e) => return Ok(Err(e)),
                 },
@@ -348,7 +344,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         })
         .await??;
 
-    // Time by issue, most first.
+    // Time by task, most first.
     let mut by: Vec<(Value, Value, i64)> = Vec::new();
     for e in &entries {
         let key = e["task"].clone();
@@ -364,7 +360,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         "from": from.to_string(),
         "to": to.to_string(),
         "total_minutes": minutes(total),
-        "by_issue": by.into_iter().map(|(id, title, ms)| json!({
+        "by_task": by.into_iter().map(|(id, title, ms)| json!({
             "id": id, "title": title, "minutes": minutes(ms)
         })).collect::<Vec<_>>(),
         "entries": listed,
@@ -390,29 +386,29 @@ mod tests {
         assert_eq!(none["running"], Value::Null);
 
         let out = tool(&app, "start_timer", json!({"id": "wrk-1", "note": "repro"})).await;
-        assert_eq!(out["started"]["issue"], "WRK-1");
+        assert_eq!(out["started"]["task"], "WRK-1");
         assert_eq!(out["started"]["running"], true);
         assert_eq!(out["started"]["note"], "repro");
         assert!(out.get("stopped").is_none());
 
         let out = tool(&app, "start_timer", json!({"id": "PER-1"})).await;
-        assert_eq!(out["stopped"]["issue"], "WRK-1");
+        assert_eq!(out["stopped"]["task"], "WRK-1");
         assert!(out["stopped"]["ended"].is_string());
         let now = tool(&app, "get_timer", json!({})).await;
-        assert_eq!(now["running"]["issue"], "PER-1");
+        assert_eq!(now["running"]["task"], "PER-1");
         assert_eq!(now["running"]["title"], "Buy groceries");
 
         let out = tool(&app, "stop_timer", json!({})).await;
-        assert_eq!(out["stopped"]["issue"], "PER-1");
+        assert_eq!(out["stopped"]["task"], "PER-1");
         let out = tool(&app, "stop_timer", json!({})).await;
         assert_eq!(out["stopped"], Value::Null);
 
-        let issue = tool(&app, "get_issue", json!({"id": "WRK-1"})).await;
-        assert_eq!(issue["time"]["running"], false);
+        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        assert_eq!(task["time"]["running"], false);
     }
 
     #[tokio::test]
-    async fn deleting_the_issue_stops_its_timer() {
+    async fn deleting_the_task_stops_its_timer() {
         let app = TestApp::new().await;
         seed(&app).await;
         tool(&app, "start_timer", json!({"id": "WRK-1"})).await;
@@ -427,7 +423,7 @@ mod tests {
 
         tool(&app, "stop_timer", json!({})).await;
 
-        // A timer left running on a deleted issue from before this rule
+        // A timer left running on a deleted task from before this rule
         // still shows, and can be stopped.
         app.engine
             .db
@@ -441,9 +437,9 @@ mod tests {
             .await
             .unwrap();
         let now = tool(&app, "get_timer", json!({})).await;
-        assert_eq!(now["running"]["issue"], "WRK-1", "{now}");
+        assert_eq!(now["running"]["task"], "WRK-1", "{now}");
         let out = tool(&app, "stop_timer", json!({})).await;
-        assert_eq!(out["stopped"]["issue"], "WRK-1", "{out}");
+        assert_eq!(out["stopped"]["task"], "WRK-1", "{out}");
     }
 
     #[tokio::test]
@@ -462,8 +458,8 @@ mod tests {
         tool(&app, "log_time", json!({"id": "PER-1", "minutes": 20})).await;
         tool(&app, "log_time", json!({"id": "WRK-1", "minutes": 10})).await;
 
-        let issue = tool(&app, "get_issue", json!({"id": "WRK-1"})).await;
-        assert_eq!(issue["time"]["minutes"], 100);
+        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        assert_eq!(task["time"]["minutes"], 100);
         // Logged "now" may fall before today's 4 AM, so report on both days.
         let today = crate::habits::server_today();
         let yesterday = today.yesterday().unwrap();
@@ -475,7 +471,7 @@ mod tests {
         .await;
         assert_eq!(r["total_minutes"], 120);
         assert_eq!(
-            r["by_issue"][0],
+            r["by_task"][0],
             json!({"id": "WRK-1", "title": "Fix login bug", "minutes": 100})
         );
         assert_eq!(r["entries"].as_array().unwrap().len(), 3);
@@ -504,7 +500,7 @@ mod tests {
         .await;
         assert!(msg.contains("YYYY-MM-DDTHH:MM"), "{msg}");
         let msg = tool_error(&app, "start_timer", json!({"id": "WRK-9"})).await;
-        assert!(msg.contains("no issue"), "{msg}");
+        assert!(msg.contains("no task"), "{msg}");
     }
 
     #[tokio::test]
@@ -547,7 +543,7 @@ mod tests {
         );
         let r = tool_as(&app, "Claude", "get_timer", json!({})).await;
         assert_eq!(
-            text(&r)["running"]["issue"],
+            text(&r)["running"]["task"],
             "WRK-1",
             "the Work timer still runs"
         );
@@ -584,6 +580,6 @@ mod tests {
         tool_as(&app, "Claude", "stop_timer", json!({})).await;
         let r = tool_as(&app, "n8n", "start_timer", json!({"id": "PER-1"})).await;
         assert_eq!(r["isError"], false, "{r}");
-        assert_eq!(text(&r)["started"]["issue"], "PER-1");
+        assert_eq!(text(&r)["started"]["task"], "PER-1");
     }
 }
