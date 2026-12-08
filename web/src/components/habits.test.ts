@@ -179,22 +179,25 @@ describe('habit panel', () => {
     return { ...s, panelTarget: document.querySelector<HTMLElement>('.habit-panel')!, panel };
   }
 
-  it('opens from the page with streaks and a year of days', async () => {
-    const { ui, panelTarget, panel, comp } = await open();
+  it('opens from the page with the streak and a month of days', async () => {
+    const { ui, panelTarget, panel, comp, today } = await open();
     expect(ui.habit).toBe('read');
     const stats = [...panelTarget.querySelectorAll('.stats [role="group"]')].map((n) => n.textContent?.replace(/\s+/g, ' ').trim());
-    expect(stats).toEqual(['Streak 3 days', 'Best 3 days', 'Last 30 days 100%']);
-    expect(panelTarget.querySelectorAll('.cell.done')).toHaveLength(3);
-    expect(panelTarget.querySelectorAll('.year .column')).toHaveLength(53);
+    expect(stats).toEqual(['Streak 3 days', 'Best 3 days']);
+    const thisMonth = [1, 2, 3].map((n) => addDays(today, -n)).filter((d) => d.slice(0, 7) === today.slice(0, 7));
+    expect(panelTarget.querySelectorAll('.mica-month-grid .cell.done')).toHaveLength(thisMonth.length);
 
     // A click on a day ticks it; Alt-click skips it.
-    const days = panelTarget.querySelectorAll<HTMLButtonElement>('.year .cell.empty');
-    const day = days[days.length - 1]!;
-    const date = day.dataset.date!;
+    const day = panelTarget.querySelector<HTMLButtonElement>(`.mica-month-grid [data-date="${today}"]`)!;
+    day.click();
+    flushSync();
+    expect(panelTarget.querySelector(`.mica-month-grid [data-date="${today}"]`)!.classList.contains('done')).toBe(true);
+    day.dispatchEvent(new PointerEvent('pointerdown', { altKey: true, bubbles: true }));
     day.dispatchEvent(new MouseEvent('click', { altKey: true, bubbles: true }));
     flushSync();
-    expect(panelTarget.querySelector(`[data-date="${date}"]`)!.classList.contains('skipped')).toBe(true);
-    expect(panelTarget.querySelector(`[data-date="${date}"]`)!.getAttribute('aria-label')).toMatch(/: skipped$/);
+    const after = panelTarget.querySelector(`.mica-month-grid [data-date="${today}"]`)!;
+    expect(after.classList.contains('skipped')).toBe(true);
+    expect(after.getAttribute('aria-label')).toMatch(/: skipped$/);
     unmount(panel);
     unmount(comp);
   });

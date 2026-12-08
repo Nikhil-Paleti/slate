@@ -1,11 +1,15 @@
 <script lang="ts">
-  // A habit's panel: its name, schedule and notes, the streaks, and a year
-  // of days as a heat-map to fill in or skip any day that has passed.
+  // A habit's panel: its name, schedule and notes, the streak, and a month
+  // calendar to fill in or skip any day that has passed.
   import {
     Button,
     DateField,
     Field,
+    Icon,
+    IconChip,
+    iconPath,
     Kbd,
+    MonthGrid,
     ProgressRing,
     Select,
     Sheet,
@@ -13,12 +17,11 @@
     Subhead,
     TextField,
     ToggleButton,
-    YearGrid,
     fromISODate,
-    type YearDay,
+    type MonthDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
-  import { OFTEN_OPTIONS, checkIn, checkinId, habitHue, habitStats, scheduleText, tap } from '../lib/habits';
+  import { OFTEN_OPTIONS, checkIn, checkinId, habitHue, habitStats, scheduleText, scheduledOn, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit, Schedule } from '../lib/types';
 
@@ -62,22 +65,29 @@
     return c && !c.deleted ? c : null;
   }
 
+  /** Alt or Shift held as a day is pressed: the press skips instead of ticking. */
+  let second = false;
+  const note = (e: PointerEvent | KeyboardEvent) => (second = e.altKey || e.shiftKey);
+
   /** A click (or Enter) ticks the day; with Alt or Shift it skips it (or clears the skip). */
-  function onday(date: string, e: MouseEvent | KeyboardEvent) {
-    if (e.altKey || e.shiftKey) {
+  function onday(date: string) {
+    const skip = second;
+    second = false;
+    if (skip) {
       checkIn(replica, habit, date, dayOf(date)?.skipped ? { skipped: false } : { skipped: true });
     } else tap(replica, habit, date);
   }
 
-  function dayState(date: string): YearDay {
+  function dayState(date: string): MonthDay {
     const c = dayOf(date);
     if (c?.skipped) return 'skipped';
     if (c && c.count >= habit.target) return 'done';
     if (c && c.count > 0) return 'some';
+    if (!scheduledOn(habit.schedule, date)) return 'off';
     return 'empty';
   }
 
-  function describe(date: string, state: YearDay): string {
+  function describe(date: string, state: MonthDay): string {
     const when = fromISODate(date)!.toLocaleDateString(undefined, {
       weekday: 'short',
       month: 'short',
@@ -85,7 +95,13 @@
       year: 'numeric',
     });
     const c = dayOf(date);
-    const how = { empty: 'not done', some: `${c?.count ?? 0} of ${habit.target}`, done: 'done', skipped: 'skipped' }[state];
+    const how = {
+      empty: 'not done',
+      some: `${c?.count ?? 0} of ${habit.target}`,
+      done: 'done',
+      skipped: 'skipped',
+      off: 'not due',
+    }[state];
     return `${when}: ${how}`;
   }
 
@@ -106,6 +122,7 @@
   }
 
   const units = (n: number, unit: string) => `${unit}${n === 1 ? '' : 's'}`;
+  const icon = $derived(habit.icon && iconPath(habit.icon) ? habit.icon : undefined);
 </script>
 
 <Sheet
@@ -120,11 +137,9 @@
   }}
 >
   {#snippet header()}
-    <Button variant="ghost" size="sm" label="Tick {habit.name} for today" onclick={() => tap(replica, habit, screen.day)}>
-      {#snippet icon()}
-        <ProgressRing value={st.today.count} max={habit.target} color={habitHue(habit)} size={16} />
-      {/snippet}
-    </Button>
+    <IconChip {icon} color={habitHue(habit)} size="sm">
+      {#if !icon}{habit.name.trim().slice(0, 1).toUpperCase()}{/if}
+    </IconChip>
     <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
   {/snippet}
   {#snippet actions()}
@@ -148,15 +163,29 @@
     />
 
     <section class="group">
-      <Subhead title="History" level={3} />
       <div class="stats">
-        <Stat size="sm" label="Streak" value={st.current} unit={units(st.current, st.unit)} />
-        <Stat size="sm" label="Best" value={st.best} unit={units(st.best, st.unit)} />
-        <Stat size="sm" label="Last 30 days" value={st.rate === null ? '–' : `${Math.round(st.rate * 100)}%`} />
+        <Stat label="Streak" value={st.current} unit={units(st.current, st.unit)}>
+          {#snippet aside()}<span class="flame" class:on={st.current > 0}><Icon name="flame" size={20} /></span>{/snippet}
+        </Stat>
+        <Stat label="Best" value={st.best} unit={units(st.best, st.unit)} />
+        <ProgressRing
+          class="ring"
+          value={st.today.count}
+          max={habit.target}
+          color={habitHue(habit)}
+          size={44}
+          doneStyle="tick"
+          toggle={habit.target === 1}
+          label="{habit.name}: {st.today.done ? 'done today' : 'tick for today'}"
+          onpress={() => tap(replica, habit, screen.day)}
+        >
+          {#if !st.today.done && habit.target > 1 && st.today.count > 0}{st.today.count}{/if}
+        </ProgressRing>
       </div>
-      <div class="map">
-        <YearGrid
-          label="{habit.name}, the last year"
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="map" onpointerdowncapture={note} onkeydowncapture={note}>
+        <MonthGrid
+          label="{habit.name} by day"
           day={dayState}
           today={screen.day}
           color={habitHue(habit)}
@@ -262,8 +291,17 @@
 
   .stats {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: 1fr 1fr auto;
     gap: var(--mica-space-2);
+    align-items: center;
+  }
+
+  .flame {
+    color: var(--mica-text-3);
+  }
+
+  .flame.on {
+    color: var(--mica-label-orange-text);
   }
 
   .hint {
