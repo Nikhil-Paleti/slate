@@ -83,8 +83,8 @@ fn local(ms: i64) -> Value {
 /// A time entry in the agent's shape.
 fn entry(e: &Value) -> Value {
     let mut out = json!({
-        "issue": e["issue"].as_str().or(e["issue_id"].as_str()),
-        "title": e["issue_title"],
+        "issue": e["task"].as_str().or(e["task_id"].as_str()),
+        "title": e["task_title"],
         "started": local(e["started_at"].as_i64().unwrap_or_default()),
         "minutes": minutes(e["duration_ms"].as_i64().unwrap_or_default()),
     });
@@ -106,12 +106,12 @@ fn entry(e: &Value) -> Value {
 /// Whether the caller may see an entry's issue: whether it's in a space the
 /// caller sees, even once deleted, as in `time_report`.
 fn visible(c: &Connection, names: &Names, e: &Value) -> rusqlite::Result<bool> {
-    let id = e["issue_id"].as_str().unwrap_or_default();
+    let id = e["task_id"].as_str().unwrap_or_default();
     if id.is_empty() {
         return Ok(true);
     }
     let space: Option<String> = c
-        .query_row("SELECT space_id FROM issues WHERE id = ?1", [id], |r| {
+        .query_row("SELECT space_id FROM tasks WHERE id = ?1", [id], |r| {
             r.get(0)
         })
         .optional()?
@@ -290,7 +290,7 @@ pub async fn log_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     ctx.engine
         .write(ctx.caller.author(), move |w| {
             // The end before the start, so it never looks like a running timer.
-            w.set(Entity::TimeEntry, &key, "issue_id", json!(id))?;
+            w.set(Entity::TimeEntry, &key, "task_id", json!(id))?;
             w.set(Entity::TimeEntry, &key, "ended_at", json!(ended))?;
             w.set(Entity::TimeEntry, &key, "note", json!(note))?;
             w.set(Entity::TimeEntry, &key, "deleted", json!(false))?;
@@ -330,7 +330,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let issue_id = match given {
+            let task_id = match given {
                 None => None,
                 Some(g) => match issue(c, &names, &g)? {
                     Ok(id) => Some(id),
@@ -342,7 +342,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 c,
                 start,
                 end,
-                issue_id.as_deref(),
+                task_id.as_deref(),
                 spaces.as_deref(),
             )?))
         })
@@ -351,11 +351,11 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     // Time by issue, most first.
     let mut by: Vec<(Value, Value, i64)> = Vec::new();
     for e in &entries {
-        let key = e["issue"].clone();
+        let key = e["task"].clone();
         let ms = e["in_range_ms"].as_i64().unwrap_or_default();
         match by.iter_mut().find(|(k, _, _)| *k == key) {
             Some(row) => row.2 += ms,
-            None => by.push((key, e["issue_title"].clone(), ms)),
+            None => by.push((key, e["task_title"].clone(), ms)),
         }
     }
     by.sort_by_key(|b| std::cmp::Reverse(b.2));
@@ -433,7 +433,7 @@ mod tests {
             .db
             .call(|c| {
                 c.execute(
-                    "UPDATE timeentries SET ended_at = NULL WHERE issue_id = 'a'",
+                    "UPDATE timeentries SET ended_at = NULL WHERE task_id = 'a'",
                     [],
                 )?;
                 Ok(())

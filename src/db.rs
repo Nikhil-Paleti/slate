@@ -25,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/009_time_entries.sql"),
     include_str!("../migrations/010_log_gaps.sql"),
     include_str!("../migrations/011_habit_look.sql"),
+    include_str!("../migrations/012_tasks.sql"),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -177,13 +178,13 @@ mod tests {
         .unwrap();
         migrate(&mut conn).unwrap();
         let titles: i64 = conn
-            .query_row("SELECT count(*) FROM issues WHERE title != ''", [], |r| {
+            .query_row("SELECT count(*) FROM tasks WHERE title != ''", [], |r| {
                 r.get(0)
             })
             .unwrap();
         assert_eq!(titles, 3);
         let counters: Vec<(String, i64)> = conn
-            .prepare("SELECT space_id, last FROM issue_counters ORDER BY space_id")
+            .prepare("SELECT space_id, last FROM task_counters ORDER BY space_id")
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap()
@@ -192,18 +193,86 @@ mod tests {
         assert_eq!(counters, [("p".to_string(), 2), ("w".to_string(), 3)]);
         // The same number in two spaces is fine now; twice in one is not.
         conn.execute(
-            "INSERT INTO issues (id, number, space_id, created_at, updated_at)
+            "INSERT INTO tasks (id, number, space_id, created_at, updated_at)
              VALUES ('d', 1, 'p', 0, 0)",
             [],
         )
         .unwrap();
         assert!(
             conn.execute(
-                "INSERT INTO issues (id, number, space_id, created_at, updated_at)
+                "INSERT INTO tasks (id, number, space_id, created_at, updated_at)
                  VALUES ('e', 1, 'p', 0, 0)",
                 [],
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn tasks_migration_keeps_every_row_and_change() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..11]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO issues (id, number, space_id, parent_id, title, created_at, updated_at)
+             VALUES ('a', 1, 'w', NULL, 'Parent', 0, 0), ('b', 2, 'w', 'a', 'Child', 0, 0);
+             INSERT INTO issue_counters (space_id, last) VALUES ('w', 2);
+             INSERT INTO checkitems (id, issue_id, text, created_at, updated_at)
+             VALUES ('k', 'a', 'milk', 0, 0);
+             INSERT INTO timeentries (id, issue_id, started_at, ended_at, created_at, updated_at)
+             VALUES ('t', 'b', 1, 2, 0, 0);
+             INSERT INTO changes (entity, entity_id, field, value, hlc, client_id) VALUES
+                ('issue', 'a', 'title', '\"Parent\"', 'h1', 'mac'),
+                ('issue', 'b', 'parent_id', '\"a\"', 'h2', 'mac'),
+                ('checkitem', 'k', 'issue_id', '\"a\"', 'h3', 'mac'),
+                ('timeentry', 't', 'issue_id', '\"b\"', 'h4', 'mac'),
+                ('space', 'w', 'name', '\"Work\"', 'h5', 'mac');",
+        )
+        .unwrap();
+        let seqs = |conn: &Connection| -> Vec<i64> {
+            conn.prepare("SELECT seq FROM changes ORDER BY seq")
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        let before = seqs(&conn);
+        migrate(&mut conn).unwrap();
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(count("SELECT count(*) FROM tasks"), 2);
+        assert_eq!(
+            count("SELECT count(*) FROM tasks WHERE id = 'b' AND parent_id = 'a'"),
+            1
+        );
+        assert_eq!(
+            count("SELECT last FROM task_counters WHERE space_id = 'w'"),
+            2
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM checkitems WHERE task_id = 'a'"),
+            1
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM timeentries WHERE task_id = 'b'"),
+            1
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM changes WHERE entity = 'task'"),
+            2
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM changes WHERE field = 'task_id'"),
+            2
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM changes WHERE entity = 'issue' OR field = 'issue_id'"),
+            0
+        );
+        assert_eq!(seqs(&conn), before, "seqs stay as they were");
+        // No table or index is still named after issues.
+        assert_eq!(
+            count("SELECT count(*) FROM sqlite_schema WHERE name LIKE '%issue%'"),
+            0
         );
     }
 

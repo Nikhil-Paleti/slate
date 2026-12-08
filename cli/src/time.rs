@@ -161,8 +161,8 @@ fn clock(ms: i64, today: Date) -> String {
 fn whose(st: Style, e: &Value) -> String {
     format!(
         "{}  {}",
-        st.bold(e["issue"].as_str().unwrap_or("?")),
-        e["issue_title"].as_str().unwrap_or("")
+        st.bold(e["task"].as_str().unwrap_or("?")),
+        e["task_title"].as_str().unwrap_or("")
     )
 }
 
@@ -267,7 +267,7 @@ fn entry_rows(st: Style, entries: &[Value], today: Date, with_issue: bool) -> Ve
             row.push(format!("{}–{end}", clock(started, today)));
             row.push(length(e["duration_ms"].as_i64().unwrap_or(0)));
             if with_issue {
-                row.push(st.bold(e["issue"].as_str().unwrap_or("?")));
+                row.push(st.bold(e["task"].as_str().unwrap_or("?")));
             }
             row.push(st.dim(e["note"].as_str().unwrap_or("")));
             row
@@ -378,10 +378,7 @@ fn report_text(st: Style, r: &Value, from: Date, to: Date, today: Date) -> Strin
     for e in &entries {
         let ms = e["in_range_ms"].as_i64().unwrap_or(0);
         let running = e["running"] == true;
-        match by
-            .iter_mut()
-            .find(|(k, _, _)| k["issue_id"] == e["issue_id"])
-        {
+        match by.iter_mut().find(|(k, _, _)| k["task_id"] == e["task_id"]) {
             Some(row) => {
                 row.1 += ms;
                 row.2 |= running;
@@ -394,8 +391,8 @@ fn report_text(st: Style, r: &Value, from: Date, to: Date, today: Date) -> Strin
         .iter()
         .map(|(e, ms, running)| {
             vec![
-                format!("  {}", st.bold(e["issue"].as_str().unwrap_or("?"))),
-                e["issue_title"].as_str().unwrap_or("").to_owned(),
+                format!("  {}", st.bold(e["task"].as_str().unwrap_or("?"))),
+                e["task_title"].as_str().unwrap_or("").to_owned(),
                 format!(
                     "{}{}",
                     length(*ms),

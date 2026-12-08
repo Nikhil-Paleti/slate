@@ -156,13 +156,13 @@ pub async fn add_checklist_items(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             Ok(issue(c, &names, &given)?)
         })
         .await??;
-    let issue_id = id.clone();
+    let task_id = id.clone();
     ctx.engine
         .write(ctx.caller.author(), move |w| {
             for text in texts {
                 let item = uuid::Uuid::now_v7().to_string();
-                let position = checklist::next_position(w.tx(), &issue_id)?;
-                w.set(Entity::CheckItem, &item, "issue_id", json!(issue_id))?;
+                let position = checklist::next_position(w.tx(), &task_id)?;
+                w.set(Entity::CheckItem, &item, "task_id", json!(task_id))?;
                 w.set(Entity::CheckItem, &item, "text", json!(text))?;
                 w.set(Entity::CheckItem, &item, "done", json!(false))?;
                 w.set(Entity::CheckItem, &item, "position", json!(position))?;

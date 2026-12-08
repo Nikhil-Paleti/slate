@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn app_routes_get_the_app() {
-        for path in ["/", "/issues/WRK-12", "/today", "/index.html"] {
+        for path in ["/", "/tasks/WRK-12", "/today", "/index.html"] {
             let res = get(path);
             assert_eq!(res.status(), StatusCode::OK, "{path}");
             assert_eq!(header(&res, "content-type"), "text/html", "{path}");

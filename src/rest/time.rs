@@ -126,9 +126,9 @@ async fn add(
     // The end goes in before the start, so the entry never looks like a
     // running timer.
     let mut fields = Fields::new();
-    fields.insert("issue_id".into(), json!(issue));
+    fields.insert("task_id".into(), json!(issue));
     fields.insert("ended_at".into(), json!(ended));
-    body.remove("issue_id");
+    body.remove("task_id");
     body.remove("ended_at");
     fields.extend(body);
     let defaults = [("note", json!("")), ("deleted", json!(false))];
@@ -145,7 +145,7 @@ async fn add(
 }
 
 /// `PATCH /api/time/{id}` with `started_at`, `ended_at`, `note` or
-/// `issue_id`. A stopped entry can't be set running again; start a timer.
+/// `task_id`. A stopped entry can't be set running again; start a timer.
 async fn edit(
     State(engine): State<Engine>,
     caller: Caller,
@@ -157,9 +157,9 @@ async fn edit(
             "ended_at can't be cleared; start a timer instead".into(),
         ));
     }
-    if let Some(issue) = body.get("issue_id").and_then(Value::as_str) {
+    if let Some(issue) = body.get("task_id").and_then(Value::as_str) {
         let issue = issues::resolve(&engine, issue.to_owned()).await?;
-        body.insert("issue_id".into(), json!(issue));
+        body.insert("task_id".into(), json!(issue));
     }
     let started = time_field(&body, "started_at")?;
     let ended = time_field(&body, "ended_at")?;
@@ -288,7 +288,7 @@ mod tests {
             .post("/api/issues/PER-1/timer", json!({"note": "first coat"}))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{first}");
-        assert_eq!(first["started"]["issue"], "PER-1");
+        assert_eq!(first["started"]["task"], "PER-1");
         assert_eq!(first["started"]["running"], true);
         assert_eq!(first["started"]["note"], "first coat");
         assert_eq!(first["stopped"], json!([]));
@@ -303,10 +303,10 @@ mod tests {
         assert_eq!(second["stopped"][0]["id"], first["started"]["id"]);
         assert_eq!(second["stopped"][0]["running"], false);
         let (_, now) = app.get("/api/timer").await;
-        assert_eq!(now["running"]["issue"], "PER-3");
+        assert_eq!(now["running"]["task"], "PER-3");
 
         let (_, stopped) = app.post("/api/timer/stop", json!({})).await;
-        assert_eq!(stopped["stopped"]["issue"], "PER-3");
+        assert_eq!(stopped["stopped"]["task"], "PER-3");
         let (_, after) = app.post("/api/timer/stop", json!({})).await;
         assert_eq!(after["stopped"], Value::Null, "nothing left to stop");
         let (_, none) = app.get("/api/timer").await;
@@ -378,12 +378,12 @@ mod tests {
             .request(
                 Method::PATCH,
                 &url,
-                Some(json!({"started_at": now - 3 * HOUR, "note": "longer", "issue_id": "PER-3"})),
+                Some(json!({"started_at": now - 3 * HOUR, "note": "longer", "task_id": "PER-3"})),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{fixed}");
         assert_eq!(fixed["duration_ms"], 2 * HOUR);
-        assert_eq!(fixed["issue"], "PER-3");
+        assert_eq!(fixed["task"], "PER-3");
 
         for (body, code) in [
             (json!({"started_at": now}), StatusCode::UNPROCESSABLE_ENTITY),

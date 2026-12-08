@@ -193,7 +193,7 @@ pub async fn create_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let id = rest::create(
         ctx.engine,
         ctx.caller.author(),
-        Entity::Issue,
+        Entity::Task,
         prepared,
         &defaults,
         &["space_id", "title"],
@@ -241,14 +241,7 @@ pub async fn update_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             })())
         })
         .await??;
-    rest::update(
-        ctx.engine,
-        ctx.caller.author(),
-        Entity::Issue,
-        id.clone(),
-        f,
-    )
-    .await?;
+    rest::update(ctx.engine, ctx.caller.author(), Entity::Task, id.clone(), f).await?;
     show(ctx, id).await
 }
 

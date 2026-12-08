@@ -27,7 +27,7 @@ pub async fn list_spaces(ctx: &Ctx<'_>) -> ToolResult {
                         count(i.id) FILTER (WHERE i.status = 'done'),
                         count(i.id) FILTER (WHERE i.status != 'canceled')
                  FROM projects p
-                 LEFT JOIN issues i ON i.project_id = p.id AND i.deleted = 0
+                 LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0
                  WHERE p.deleted = 0 GROUP BY p.id",
             )?;
             let progress: HashMap<String, (i64, i64, String)> = stmt
@@ -162,7 +162,7 @@ fn parent_key(
     }
     let key = c
         .query_row(
-            "SELECT s.key || '-' || i.number FROM issues i JOIN spaces s ON s.id = i.space_id
+            "SELECT s.key || '-' || i.number FROM tasks i JOIN spaces s ON s.id = i.space_id
              WHERE i.id = ?1",
             [id],
             |r| r.get::<_, Option<String>>(0),

@@ -1,11 +1,11 @@
-//! Checklists on issues: reading an issue's items in order, and where a new
+//! Checklists on tasks: reading a task's items in order, and where a new
 //! item goes. Shared by the REST API and the MCP tools.
 
 use rusqlite::{Connection, Row};
 use serde_json::{Value, json};
 
 pub const SELECT: &str = "
-    SELECT id, issue_id, text, done, position, created_at, updated_at
+    SELECT id, task_id, text, done, position, created_at, updated_at
     FROM checkitems
     WHERE deleted = 0";
 
@@ -15,7 +15,7 @@ pub const ORDER: &str = " ORDER BY position, created_at, id";
 pub fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     Ok(json!({
         "id": r.get::<_, String>(0)?,
-        "issue_id": r.get::<_, Option<String>>(1)?,
+        "task_id": r.get::<_, Option<String>>(1)?,
         "text": r.get::<_, String>(2)?,
         "done": r.get::<_, bool>(3)?,
         "position": r.get::<_, String>(4)?,
@@ -24,10 +24,10 @@ pub fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     }))
 }
 
-/// An issue's items, in order.
-pub fn items(c: &Connection, issue_id: &str) -> rusqlite::Result<Vec<Value>> {
-    let mut stmt = c.prepare_cached(&format!("{SELECT} AND issue_id = ?1{ORDER}"))?;
-    stmt.query_map([issue_id], to_json)?.collect()
+/// A task's items, in order.
+pub fn items(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
+    let mut stmt = c.prepare_cached(&format!("{SELECT} AND task_id = ?1{ORDER}"))?;
+    stmt.query_map([task_id], to_json)?.collect()
 }
 
 /// One item by id, unless it's deleted.
@@ -37,11 +37,11 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
         .optional()
 }
 
-/// A position after the issue's last item, for adding one at the end.
-pub fn next_position(c: &Connection, issue_id: &str) -> rusqlite::Result<String> {
+/// A position after the task's last item, for adding one at the end.
+pub fn next_position(c: &Connection, task_id: &str) -> rusqlite::Result<String> {
     let last: Option<String> = c.query_row(
-        "SELECT max(position) FROM checkitems WHERE issue_id = ?1 AND deleted = 0",
-        [issue_id],
+        "SELECT max(position) FROM checkitems WHERE task_id = ?1 AND deleted = 0",
+        [task_id],
         |r| r.get(0),
     )?;
     let last = last.unwrap_or_default();
