@@ -300,3 +300,38 @@ describe('palette', () => {
     expect(ui.page).toBe('habits');
   });
 });
+
+describe('habits page on a wide screen', () => {
+  it('lines habits up in columns with their last weeks drawn out', async () => {
+    const view = window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } };
+    view.happyDOM.setViewport({ width: 1600, height: 900 });
+    try {
+      const { target, session, ui, comp, today } = await setup();
+      const head = target.querySelector<HTMLElement>('.mica-list-columns .head')!;
+      const labels = [...head.children].map((c) => c.textContent?.trim());
+      expect([...labels.slice(0, 2), ...labels.slice(3)]).toEqual(['', 'Habit', 'Streak', '30 days', 'Today']);
+      // Month names sit over the history column.
+      expect(head.children[2]!.querySelector('.mica-history')?.textContent).toMatch(/\p{L}{3}/u);
+
+      const read = [...target.querySelectorAll<HTMLElement>('.column-row')].find((r) => r.textContent?.includes('Read'))!;
+      expect(read.querySelector('.cell.main .text')?.textContent?.trim()).toBe('Read');
+      expect(read.querySelector('[data-column="streak"]')?.textContent?.trim()).toBe('3 days');
+      expect(read.querySelector('[data-column="rate"]')?.textContent?.trim()).toBe('100%');
+      const strip = read.querySelector('[role="group"][aria-label="Read, the last weeks"]')!;
+      expect(strip.querySelector('.cell.today')?.classList).toContain('empty');
+
+      read.querySelector<HTMLButtonElement>('.ring')!.click();
+      flushSync();
+      expect(session.replica.checkins.get(`read_${today.replaceAll('-', '')}`)!.count).toBe(1);
+      expect(strip.querySelector('.cell.today')?.classList).toContain('done');
+      expect(read.querySelector('[data-column="streak"]')?.textContent?.trim()).toBe('4 days');
+
+      read.querySelector<HTMLButtonElement>('.open')!.click();
+      flushSync();
+      expect(ui.habit).toBe('read');
+      unmount(comp);
+    } finally {
+      view.happyDOM.setViewport({ width: 1024, height: 768 });
+    }
+  });
+});
