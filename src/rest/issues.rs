@@ -33,14 +33,14 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
     SELECT i.id, i.number, s.key, i.space_id, i.project_id, i.parent_id, i.title,
            i.description, i.status, i.priority, i.labels, i.due, i.position,
            i.completed_at, i.created_at, i.updated_at,
-           (SELECT count(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted = 0),
-           (SELECT count(*) FROM issues c
+           (SELECT count(*) FROM tasks c WHERE c.parent_id = i.id AND c.deleted = 0),
+           (SELECT count(*) FROM tasks c
              WHERE c.parent_id = i.id AND c.deleted = 0 AND c.status = 'done'),
-           (SELECT count(*) FROM checkitems k WHERE k.issue_id = i.id AND k.deleted = 0),
+           (SELECT count(*) FROM checkitems k WHERE k.task_id = i.id AND k.deleted = 0),
            (SELECT count(*) FROM checkitems k
-             WHERE k.issue_id = i.id AND k.deleted = 0 AND k.done = 1),
+             WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1),
            {own}, {children}, {running}
-    FROM issues i
+    FROM tasks i
     LEFT JOIN spaces s ON s.id = i.space_id
     WHERE i.deleted = 0"
     )
@@ -165,10 +165,10 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .collect();
-        if let Some(bad) = list.iter().find(|s| !model::ISSUE_STATUSES.contains(s)) {
+        if let Some(bad) = list.iter().find(|s| !model::TASK_STATUSES.contains(s)) {
             return Err(ApiError::BadRequest(format!(
                 "unknown status {bad:?}; use {}",
-                model::ISSUE_STATUSES.join(", ")
+                model::TASK_STATUSES.join(", ")
             )));
         }
         sql.push_str(" AND i.status IN (");
@@ -284,7 +284,7 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
             Ok(Some(issue))
         })
         .await?;
-    issue.map(Json).ok_or_else(|| not_found(Entity::Issue))
+    issue.map(Json).ok_or_else(|| not_found(Entity::Task))
 }
 
 async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
@@ -293,7 +293,7 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
         .call(move |c| Ok(read(c, &id)?))
         .await?
         .map(Json)
-        .ok_or_else(|| not_found(Entity::Issue))
+        .ok_or_else(|| not_found(Entity::Task))
 }
 
 /// Turns a short id (WRK-12) into the issue's id.
@@ -301,7 +301,7 @@ pub(crate) async fn resolve(engine: &Engine, id_or_key: String) -> ApiResult<Str
     let found = engine.db.call(move |c| Ok(read(c, &id_or_key)?)).await?;
     found
         .and_then(|i| i["id"].as_str().map(str::to_owned))
-        .ok_or_else(|| not_found(Entity::Issue))
+        .ok_or_else(|| not_found(Entity::Task))
 }
 
 /// `POST /api/issues` with `space_id` and `title`; everything else is
@@ -325,7 +325,7 @@ async fn post(
     let id = create(
         &engine,
         caller.author(),
-        Entity::Issue,
+        Entity::Task,
         body,
         &defaults,
         &["space_id", "title"],
@@ -342,7 +342,7 @@ async fn patch(
     Json(body): Json<Fields>,
 ) -> ApiResult<Json<Value>> {
     let id = resolve(&engine, id).await?;
-    update(&engine, caller.author(), Entity::Issue, id.clone(), body).await?;
+    update(&engine, caller.author(), Entity::Task, id.clone(), body).await?;
     fetch(&engine, id).await
 }
 
@@ -354,7 +354,7 @@ async fn delete(
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
     let id = resolve(&engine, id).await?;
-    remove(&engine, caller.author(), Entity::Issue, id).await?;
+    remove(&engine, caller.author(), Entity::Task, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -408,11 +408,11 @@ mod tests {
             ("space", "p", json!({"name": "Personal", "key": "PER"})),
             ("label", "bug", json!({"name": "bug"})),
             ("project", "launch", json!({"space_id": "w", "name": "Launch"})),
-            ("issue", "a", json!({"space_id": "w", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "project_id": "launch", "position": "b"})),
-            ("issue", "b", json!({"space_id": "w", "title": "Write launch post", "status": "in_progress", "priority": 3, "due": "2026-12-10", "project_id": "launch", "position": "a"})),
-            ("issue", "c", json!({"space_id": "p", "title": "Buy groceries", "due": "2026-12-07"})),
-            ("issue", "a1", json!({"space_id": "w", "title": "Reproduce login bug", "parent_id": "a", "status": "done"})),
-            ("issue", "gone", json!({"space_id": "p", "title": "Old", "deleted": true})),
+            ("task", "a", json!({"space_id": "w", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "project_id": "launch", "position": "b"})),
+            ("task", "b", json!({"space_id": "w", "title": "Write launch post", "status": "in_progress", "priority": 3, "due": "2026-12-10", "project_id": "launch", "position": "a"})),
+            ("task", "c", json!({"space_id": "p", "title": "Buy groceries", "due": "2026-12-07"})),
+            ("task", "a1", json!({"space_id": "w", "title": "Reproduce login bug", "parent_id": "a", "status": "done"})),
+            ("task", "gone", json!({"space_id": "p", "title": "Old", "deleted": true})),
         ])
         .await;
         app
@@ -495,7 +495,7 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(body["error"]["code"], "sub_issue_depth");
+        assert_eq!(body["error"]["code"], "subtask_depth");
 
         let (status, body) = app
             .request(
@@ -554,7 +554,7 @@ mod tests {
             &app,
             &[
                 ("space", "w2", json!({"name": "Work", "key": "WRK"})),
-                ("issue", "n", json!({"space_id": "w2", "title": "New work"})),
+                ("task", "n", json!({"space_id": "w2", "title": "New work"})),
             ],
         )
         .await;

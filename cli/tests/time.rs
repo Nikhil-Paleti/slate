@@ -38,7 +38,7 @@ fn one_timer_runs_at_a_time() {
         "Stopped PER-1  Taxes after 0m\n● Timing PER-2  Car service\n"
     );
     let json = s.slate(&["timer", "--json"]).json();
-    assert_eq!(json["running"]["issue"], "PER-2");
+    assert_eq!(json["running"]["task"], "PER-2");
 
     let show = s.slate(&["show", "PER-2"]).ok();
     assert!(show.contains("Time 0m · ● timing"), "{show}");

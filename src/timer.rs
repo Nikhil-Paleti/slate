@@ -1,4 +1,4 @@
-//! Time tracking: time entries on issues, totals, and the one timer that
+//! Time tracking: time entries on tasks, totals, and the one timer that
 //! runs at a time. Shared by the REST API and the MCP tools.
 //!
 //! An entry runs while it has a start and no end. Durations of running
@@ -22,34 +22,34 @@ pub fn duration_sql() -> String {
     format!("max(0, coalesce(e.ended_at, {NOW_MS}) - e.started_at)")
 }
 
-/// Time on one issue's own entries, given the issue's id column.
-pub fn own_sql(issue_col: &str) -> String {
+/// Time on one task's own entries, given the task's id column.
+pub fn own_sql(task_col: &str) -> String {
     format!(
-        "(SELECT coalesce(sum({}), 0) FROM timeentries e WHERE e.issue_id = {issue_col} AND {LIVE})",
+        "(SELECT coalesce(sum({}), 0) FROM timeentries e WHERE e.task_id = {task_col} AND {LIVE})",
         duration_sql()
     )
 }
 
-/// Time on an issue's live sub-issues, given the issue's id column.
-pub fn children_sql(issue_col: &str) -> String {
+/// Time on a task's live subtasks, given the task's id column.
+pub fn children_sql(task_col: &str) -> String {
     format!(
-        "(SELECT coalesce(sum({}), 0) FROM timeentries e JOIN issues c ON c.id = e.issue_id
-          WHERE c.parent_id = {issue_col} AND c.deleted = 0 AND {LIVE})",
+        "(SELECT coalesce(sum({}), 0) FROM timeentries e JOIN tasks c ON c.id = e.task_id
+          WHERE c.parent_id = {task_col} AND c.deleted = 0 AND {LIVE})",
         duration_sql()
     )
 }
 
-/// Whether an issue has a running timer, given the issue's id column.
-pub fn running_sql(issue_col: &str) -> String {
+/// Whether a task has a running timer, given the task's id column.
+pub fn running_sql(task_col: &str) -> String {
     format!(
-        "EXISTS (SELECT 1 FROM timeentries e WHERE e.issue_id = {issue_col} AND {LIVE} AND e.ended_at IS NULL)"
+        "EXISTS (SELECT 1 FROM timeentries e WHERE e.task_id = {task_col} AND {LIVE} AND e.ended_at IS NULL)"
     )
 }
 
-/// Time on a project's live issues (sub-issues carry the project too).
+/// Time on a project's live tasks (subtasks carry the project too).
 pub fn project_sql(project_col: &str) -> String {
     format!(
-        "(SELECT coalesce(sum({}), 0) FROM timeentries e JOIN issues pi ON pi.id = e.issue_id
+        "(SELECT coalesce(sum({}), 0) FROM timeentries e JOIN tasks pi ON pi.id = e.task_id
           WHERE pi.project_id = {project_col} AND pi.deleted = 0 AND {LIVE})",
         duration_sql()
     )
@@ -57,10 +57,10 @@ pub fn project_sql(project_col: &str) -> String {
 
 fn select() -> String {
     format!(
-        "SELECT e.id, e.issue_id, s.key, i.number, i.title, e.started_at, e.ended_at,
+        "SELECT e.id, e.task_id, s.key, i.number, i.title, e.started_at, e.ended_at,
                 e.note, e.created_at, e.updated_at, {}
          FROM timeentries e
-         LEFT JOIN issues i ON i.id = e.issue_id
+         LEFT JOIN tasks i ON i.id = e.task_id
          LEFT JOIN spaces s ON s.id = i.space_id
          WHERE {LIVE}",
         duration_sql()
@@ -73,12 +73,12 @@ pub fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     let ended: Option<i64> = r.get(6)?;
     Ok(json!({
         "id": r.get::<_, String>(0)?,
-        "issue_id": r.get::<_, Option<String>>(1)?,
-        "issue": match (key, number) {
+        "task_id": r.get::<_, Option<String>>(1)?,
+        "task": match (key, number) {
             (Some(k), Some(n)) if !k.is_empty() => Some(format!("{k}-{n}")),
             _ => None,
         },
-        "issue_title": r.get::<_, Option<String>>(4)?,
+        "task_title": r.get::<_, Option<String>>(4)?,
         "started_at": r.get::<_, i64>(5)?,
         "ended_at": ended,
         "running": ended.is_none(),
@@ -95,13 +95,13 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
         .optional()
 }
 
-/// An issue's own entries, newest first.
-pub fn entries(c: &Connection, issue_id: &str) -> rusqlite::Result<Vec<Value>> {
+/// A task's own entries, newest first.
+pub fn entries(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
     let mut stmt = c.prepare_cached(&format!(
-        "{} AND e.issue_id = ?1 ORDER BY e.started_at DESC, e.id DESC",
+        "{} AND e.task_id = ?1 ORDER BY e.started_at DESC, e.id DESC",
         select()
     ))?;
-    stmt.query_map([issue_id], to_json)?.collect()
+    stmt.query_map([task_id], to_json)?.collect()
 }
 
 /// The running timer, if one runs. If two do for a moment (before the
@@ -119,19 +119,19 @@ pub fn running(c: &Connection) -> rusqlite::Result<Option<Value>> {
 }
 
 /// Entries that overlap `[from, to)` (Unix ms), oldest first, and the time
-/// inside that window. `spaces` limits them to issues in those spaces.
+/// inside that window. `spaces` limits them to tasks in those spaces.
 pub fn report(
     c: &Connection,
     from: i64,
     to: i64,
-    issue: Option<&str>,
+    task: Option<&str>,
     spaces: Option<&[String]>,
 ) -> rusqlite::Result<(Vec<Value>, i64)> {
     let mut args: Vec<rusqlite::types::Value> = vec![from.into(), to.into()];
     let mut where_ = format!(" AND e.started_at < ?2 AND coalesce(e.ended_at, {NOW_MS}) > ?1");
-    if let Some(issue) = issue {
-        args.push(issue.to_owned().into());
-        where_.push_str(&format!(" AND e.issue_id = ?{}", args.len()));
+    if let Some(task) = task {
+        args.push(task.to_owned().into());
+        where_.push_str(&format!(" AND e.task_id = ?{}", args.len()));
     }
     if let Some(spaces) = spaces {
         where_.push_str(" AND i.space_id IN (''");
@@ -142,11 +142,11 @@ pub fn report(
         where_.push(')');
     }
     let sql = format!(
-        "SELECT e.id, e.issue_id, s.key, i.number, i.title, e.started_at, e.ended_at,
+        "SELECT e.id, e.task_id, s.key, i.number, i.title, e.started_at, e.ended_at,
                 e.note, e.created_at, e.updated_at, {dur},
                 max(0, min(coalesce(e.ended_at, {NOW_MS}), ?2) - max(e.started_at, ?1))
          FROM timeentries e
-         LEFT JOIN issues i ON i.id = e.issue_id
+         LEFT JOIN tasks i ON i.id = e.task_id
          LEFT JOIN spaces s ON s.id = i.space_id
          WHERE {LIVE}{where_}
          ORDER BY e.started_at, e.id",
@@ -171,17 +171,17 @@ pub fn report(
     Ok((rows, total))
 }
 
-/// Starts a timer on an issue at `now`, stopping the one that runs. Returns
+/// Starts a timer on a task at `now`, stopping the one that runs. Returns
 /// the new entry's id and the ids it stopped.
 pub fn start(
     w: &mut LocalWriter<'_>,
-    issue_id: &str,
+    task_id: &str,
     now: i64,
     note: &str,
 ) -> anyhow::Result<(String, Vec<String>)> {
     let stopped = stop(w, now)?;
     let id = uuid::Uuid::now_v7().to_string();
-    w.set(Entity::TimeEntry, &id, "issue_id", json!(issue_id))?;
+    w.set(Entity::TimeEntry, &id, "task_id", json!(task_id))?;
     w.set(Entity::TimeEntry, &id, "note", json!(note))?;
     w.set(Entity::TimeEntry, &id, "deleted", json!(false))?;
     w.set(Entity::TimeEntry, &id, "started_at", json!(now))?;

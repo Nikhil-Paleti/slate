@@ -12,7 +12,7 @@ pub enum Entity {
     Space,
     Label,
     Project,
-    Issue,
+    Task,
     Habit,
     Checkin,
     CheckItem,
@@ -25,7 +25,7 @@ impl Entity {
             Entity::Space => "spaces",
             Entity::Label => "labels",
             Entity::Project => "projects",
-            Entity::Issue => "issues",
+            Entity::Task => "tasks",
             Entity::Habit => "habits",
             Entity::Checkin => "checkins",
             Entity::CheckItem => "checkitems",
@@ -38,7 +38,7 @@ impl Entity {
             Entity::Space => "space",
             Entity::Label => "label",
             Entity::Project => "project",
-            Entity::Issue => "issue",
+            Entity::Task => "task",
             Entity::Habit => "habit",
             Entity::Checkin => "checkin",
             Entity::CheckItem => "checkitem",
@@ -51,7 +51,7 @@ impl Entity {
             "space" => Entity::Space,
             "label" => Entity::Label,
             "project" => Entity::Project,
-            "issue" => Entity::Issue,
+            "task" => Entity::Task,
             "habit" => Entity::Habit,
             "checkin" => Entity::Checkin,
             "checkitem" => Entity::CheckItem,
@@ -86,7 +86,7 @@ impl std::fmt::Display for Reject {
 }
 
 pub const PROJECT_STATUSES: &[&str] = &["planned", "active", "paused", "done", "canceled"];
-pub const ISSUE_STATUSES: &[&str] = &["backlog", "todo", "in_progress", "done", "canceled"];
+pub const TASK_STATUSES: &[&str] = &["backlog", "todo", "in_progress", "done", "canceled"];
 /// A habit's color: one of mica's label hues, or "" to let the app choose.
 pub const HABIT_COLORS: &[&str] = &[
     "", "gray", "red", "orange", "amber", "green", "teal", "blue", "purple", "pink",
@@ -139,17 +139,17 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Project, "description") => Text(MARKDOWN),
         (Entity::Project, "status") => Enum(PROJECT_STATUSES),
         (Entity::Project, "position") => Text(POSITION),
-        (Entity::Issue, "space_id") => Id,
-        (Entity::Issue, "project_id") => OptId,
-        (Entity::Issue, "parent_id") => OptId,
-        (Entity::Issue, "title") => Text(500),
-        (Entity::Issue, "description") => Text(MARKDOWN),
-        (Entity::Issue, "status") => Enum(ISSUE_STATUSES),
-        (Entity::Issue, "priority") => Priority,
-        (Entity::Issue, "labels") => Labels,
-        (Entity::Issue, "due") => OptDate,
-        (Entity::Issue, "position") => Text(POSITION),
-        (Entity::Issue, "number") => ServerInt,
+        (Entity::Task, "space_id") => Id,
+        (Entity::Task, "project_id") => OptId,
+        (Entity::Task, "parent_id") => OptId,
+        (Entity::Task, "title") => Text(500),
+        (Entity::Task, "description") => Text(MARKDOWN),
+        (Entity::Task, "status") => Enum(TASK_STATUSES),
+        (Entity::Task, "priority") => Priority,
+        (Entity::Task, "labels") => Labels,
+        (Entity::Task, "due") => OptDate,
+        (Entity::Task, "position") => Text(POSITION),
+        (Entity::Task, "number") => ServerInt,
         (Entity::Habit, "space_id") => Id,
         (Entity::Habit, "name") => Text(NAME),
         (Entity::Habit, "notes") => Text(MARKDOWN),
@@ -164,11 +164,11 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Checkin, "date") => Date,
         (Entity::Checkin, "count") => Int(0, 999),
         (Entity::Checkin, "skipped") => Bool,
-        (Entity::CheckItem, "issue_id") => Id,
+        (Entity::CheckItem, "task_id") => Id,
         (Entity::CheckItem, "text") => Text(500),
         (Entity::CheckItem, "done") => Bool,
         (Entity::CheckItem, "position") => Text(POSITION),
-        (Entity::TimeEntry, "issue_id") => Id,
+        (Entity::TimeEntry, "task_id") => Id,
         (Entity::TimeEntry, "started_at") => Time,
         (Entity::TimeEntry, "ended_at") => OptTime,
         (Entity::TimeEntry, "note") => Text(500),
@@ -383,18 +383,18 @@ mod tests {
     #[test]
     fn accepts_good_values() {
         assert_eq!(
-            ok(Entity::Issue, "title", json!("Ship it")),
+            ok(Entity::Task, "title", json!("Ship it")),
             Sql::Text("Ship it".into())
         );
-        assert_eq!(ok(Entity::Issue, "priority", json!(2)), Sql::Integer(2));
-        assert_eq!(ok(Entity::Issue, "deleted", json!(true)), Sql::Integer(1));
-        assert_eq!(ok(Entity::Issue, "parent_id", json!(null)), Sql::Null);
+        assert_eq!(ok(Entity::Task, "priority", json!(2)), Sql::Integer(2));
+        assert_eq!(ok(Entity::Task, "deleted", json!(true)), Sql::Integer(1));
+        assert_eq!(ok(Entity::Task, "parent_id", json!(null)), Sql::Null);
         assert_eq!(
-            ok(Entity::Issue, "due", json!("2028-02-29")),
+            ok(Entity::Task, "due", json!("2028-02-29")),
             Sql::Text("2028-02-29".into())
         );
         assert_eq!(
-            ok(Entity::Issue, "labels", json!(["a", "b"])),
+            ok(Entity::Task, "labels", json!(["a", "b"])),
             Sql::Text(r#"["a","b"]"#.into())
         );
         assert_eq!(
@@ -409,30 +409,27 @@ mod tests {
 
     #[test]
     fn rejects_bad_values() {
-        assert_eq!(code(Entity::Issue, "nope", json!(1)), "unknown_field");
+        assert_eq!(code(Entity::Task, "nope", json!(1)), "unknown_field");
         assert_eq!(
             code(Entity::Space, "status", json!("todo")),
             "unknown_field"
         );
         assert_eq!(
-            code(Entity::Issue, "status", json!("doing")),
+            code(Entity::Task, "status", json!("doing")),
             "invalid_value"
         );
-        assert_eq!(code(Entity::Issue, "priority", json!(5)), "invalid_value");
+        assert_eq!(code(Entity::Task, "priority", json!(5)), "invalid_value");
         assert_eq!(
-            code(Entity::Issue, "due", json!("2027-02-29")),
-            "invalid_value"
-        );
-        assert_eq!(
-            code(Entity::Issue, "labels", json!(["a", "a"])),
+            code(Entity::Task, "due", json!("2027-02-29")),
             "invalid_value"
         );
         assert_eq!(
-            code(Entity::Issue, "space_id", json!(null)),
+            code(Entity::Task, "labels", json!(["a", "a"])),
             "invalid_value"
         );
+        assert_eq!(code(Entity::Task, "space_id", json!(null)), "invalid_value");
         assert_eq!(
-            code(Entity::Issue, "title", json!("x".repeat(501))),
+            code(Entity::Task, "title", json!("x".repeat(501))),
             "invalid_value"
         );
         assert_eq!(code(Entity::Space, "key", json!("wrk")), "invalid_value");
@@ -489,7 +486,7 @@ mod tests {
             "invalid_value"
         );
         assert_eq!(
-            code(Entity::CheckItem, "issue_id", json!(null)),
+            code(Entity::CheckItem, "task_id", json!(null)),
             "invalid_value"
         );
         assert_eq!(
@@ -564,9 +561,9 @@ mod tests {
 
     #[test]
     fn number_is_server_only() {
-        assert_eq!(code(Entity::Issue, "number", json!(1)), "read_only");
+        assert_eq!(code(Entity::Task, "number", json!(1)), "read_only");
         assert_eq!(
-            check(Entity::Issue, "number", &json!(7), Writer::Server).unwrap(),
+            check(Entity::Task, "number", &json!(7), Writer::Server).unwrap(),
             Sql::Integer(7)
         );
     }

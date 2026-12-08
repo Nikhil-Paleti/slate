@@ -31,7 +31,7 @@ static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
                 count(i.id) FILTER (WHERE i.status = 'done'),
                 {}
          FROM projects p
-         LEFT JOIN issues i ON i.project_id = p.id AND i.deleted = 0
+         LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0
          WHERE p.deleted = 0",
         crate::timer::project_sql("p.id")
     )
@@ -165,7 +165,7 @@ mod tests {
             }
             .to_string()
         };
-        let set = |field: &str, value: Value, n| json!({"entity": "issue", "id": id, "field": field, "value": value, "hlc": at(n)});
+        let set = |field: &str, value: Value, n| json!({"entity": "task", "id": id, "field": field, "value": value, "hlc": at(n)});
         app.post(
             "/api/sync/push",
             json!({"client_id": "mac", "changes": [

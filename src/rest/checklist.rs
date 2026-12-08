@@ -46,7 +46,7 @@ async fn add(
             .call(move |c| Ok(checklist::next_position(c, &issue)?))
             .await?
     };
-    body.insert("issue_id".into(), json!(issue));
+    body.insert("task_id".into(), json!(issue));
     let defaults = [
         ("done", json!(false)),
         ("position", json!(at_end)),
@@ -122,7 +122,7 @@ mod tests {
             .post("/api/issues/PER-1/checklist", json!({"text": "Eggs"}))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{eggs}");
-        assert_eq!(eggs["issue_id"], "shop");
+        assert_eq!(eggs["task_id"], "shop");
         assert_eq!(eggs["done"], false);
         let (_, milk) = app
             .post("/api/issues/shop/checklist", json!({"text": "Milk"}))

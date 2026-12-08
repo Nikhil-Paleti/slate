@@ -234,8 +234,8 @@ mod tests {
                     "client_id": "mac",
                     "changes": [
                         {"entity": "space", "id": "s1", "field": "name", "value": "Work", "hlc": hlc_at(1, "mac")},
-                        {"entity": "issue", "id": "i1", "field": "space_id", "value": "s1", "hlc": hlc_at(2, "mac")},
-                        {"entity": "issue", "id": "i1", "field": "priority", "value": 9, "hlc": hlc_at(3, "mac")},
+                        {"entity": "task", "id": "i1", "field": "space_id", "value": "s1", "hlc": hlc_at(2, "mac")},
+                        {"entity": "task", "id": "i1", "field": "priority", "value": 9, "hlc": hlc_at(3, "mac")},
                         {"entity": "space", "id": "s1", "field": "name", "value": "Old", "hlc": hlc_at(0, "mac")},
                     ]
                 }),

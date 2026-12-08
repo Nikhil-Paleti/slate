@@ -238,7 +238,7 @@ mod tests {
             ("/api/projects/pr", "projects", "pr", "name", true),
             ("/api/habits/h", "habits", "h", "name", true),
             ("/api/checklist/k", "checkitems", "k", "text", true),
-            ("/api/issues/i", "issues", "i", "title", false),
+            ("/api/issues/i", "tasks", "i", "title", false),
         ];
         for (row, table, id, field, undelete) in rows {
             let before = column(&app, table, field, id).await;

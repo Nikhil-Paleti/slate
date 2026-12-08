@@ -88,7 +88,7 @@ async fn show_project(ctx: &Ctx<'_>, id: String) -> ToolResult {
                 "SELECT p.name, p.status, p.space_id, p.description,
                         count(i.id) FILTER (WHERE i.status = 'done'),
                         count(i.id) FILTER (WHERE i.status != 'canceled')
-                 FROM projects p LEFT JOIN issues i ON i.project_id = p.id AND i.deleted = 0
+                 FROM projects p LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0
                  WHERE p.id = ?1 GROUP BY p.id",
                 [&id],
                 |r| {
