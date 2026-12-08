@@ -1,13 +1,13 @@
-// Time spent on issues. Each stretch of time is its own row (a timeentry):
+// Time spent on tasks. Each stretch of time is its own row (a timeentry):
 // it runs while it has a start and no end. One timer runs at a time; the
 // server stops older ones when two devices start one, and this file stops
 // the running one before starting another so the screen agrees at once.
 
 import type { Replica } from './replica.svelte';
-import type { Issue, TimeEntry } from './types';
+import type { Task, TimeEntry } from './types';
 
-/** An issue's time: its own entries, and with its sub-issues' added. */
-export interface IssueTime {
+/** A task's time: its own entries, and with its subtasks' added. */
+export interface TaskTime {
   own: number;
   total: number;
 }
@@ -30,9 +30,9 @@ function newestFirst(a: TimeEntry, b: TimeEntry): number {
   return (b.started_at ?? 0) - (a.started_at ?? 0) || (a.id < b.id ? 1 : -1);
 }
 
-/** An issue's live entries, newest first. */
-export function entriesOf(entries: Iterable<TimeEntry>, issueId: string): TimeEntry[] {
-  return [...entries].filter((e) => isLive(e) && e.task_id === issueId).sort(newestFirst);
+/** A task's live entries, newest first. */
+export function entriesOf(entries: Iterable<TimeEntry>, taskId: string): TimeEntry[] {
+  return [...entries].filter((e) => isLive(e) && e.task_id === taskId).sort(newestFirst);
 }
 
 /** Every entry still running, newest first. Usually none or one. */
@@ -45,20 +45,20 @@ export function runningEntry(entries: Iterable<TimeEntry>): TimeEntry | null {
   return runningEntries(entries)[0] ?? null;
 }
 
-/** Own and with-sub-issue time, for every issue that has any. */
-export function issueTimes(
+/** Own and with-subtask time, for every task that has any. */
+export function taskTimes(
   entries: Iterable<TimeEntry>,
-  issues: Iterable<Issue>,
+  tasks: Iterable<Task>,
   now: number,
-): Map<string, IssueTime> {
+): Map<string, TaskTime> {
   const own = new Map<string, number>();
   for (const e of entries) {
     if (!isLive(e)) continue;
     own.set(e.task_id!, (own.get(e.task_id!) ?? 0) + durationOf(e, now));
   }
-  const out = new Map<string, IssueTime>();
+  const out = new Map<string, TaskTime>();
   for (const [id, ms] of own) out.set(id, { own: ms, total: ms });
-  for (const i of issues) {
+  for (const i of tasks) {
     const ms = own.get(i.id);
     if (i.deleted || !i.parent_id || !ms) continue;
     const parent = out.get(i.parent_id) ?? { own: 0, total: 0 };
@@ -68,16 +68,16 @@ export function issueTimes(
   return out;
 }
 
-/** Time on each project's live issues (sub-issues carry the project too). */
+/** Time on each project's live tasks (subtasks carry the project too). */
 export function projectTimes(
   entries: Iterable<TimeEntry>,
-  issues: ReadonlyMap<string, Issue>,
+  tasks: ReadonlyMap<string, Task>,
   now: number,
 ): Map<string, number> {
   const out = new Map<string, number>();
   for (const e of entries) {
     if (!isLive(e)) continue;
-    const i = issues.get(e.task_id!);
+    const i = tasks.get(e.task_id!);
     if (!i || i.deleted || !i.project_id) continue;
     out.set(i.project_id, (out.get(i.project_id) ?? 0) + durationOf(e, now));
   }
@@ -92,15 +92,15 @@ export function stopTimer(r: Replica, now: number): TimeEntry[] {
 }
 
 /**
- * Starts timing an issue, stopping the timer that ran. Starting the issue
+ * Starts timing a task, stopping the timer that ran. Starting the task
  * that already runs changes nothing. Returns the running entry's id.
  */
-export function startTimer(r: Replica, issueId: string, now: number, note = ''): string {
+export function startTimer(r: Replica, taskId: string, now: number, note = ''): string {
   const current = runningEntry(r.timeentries.values());
-  if (current?.task_id === issueId) return current.id;
+  if (current?.task_id === taskId) return current.id;
   stopTimer(r, now);
   // The start goes last: until it lands the entry isn't running.
-  return r.create('timeentry', { task_id: issueId, note: note.trim(), deleted: false, started_at: now });
+  return r.create('timeentry', { task_id: taskId, note: note.trim(), deleted: false, started_at: now });
 }
 
 /** Why a start and end can't be saved, or null when they can. */
@@ -116,7 +116,7 @@ export function spanProblem(start: number, end: number | null, now: number): str
 /** Adds time after the fact. Returns its id, or null when the span is wrong. */
 export function addEntry(
   r: Replica,
-  issueId: string,
+  taskId: string,
   start: number,
   end: number,
   now: number,
@@ -125,7 +125,7 @@ export function addEntry(
   if (spanProblem(start, end, now)) return null;
   // The end goes before the start so it never runs, even for a moment.
   return r.create('timeentry', {
-    task_id: issueId,
+    task_id: taskId,
     note: note.trim(),
     deleted: false,
     ended_at: end,

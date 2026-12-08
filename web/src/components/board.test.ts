@@ -52,17 +52,17 @@ describe('board', () => {
     expect(card.querySelector('[aria-label="Checklist 1 of 1 done"]')?.parentElement?.textContent?.trim()).toBe('1/1');
     card.click();
     expect(ui.open).toBe('i1');
-    expect(card.dataset.issue).toBe('i1');
+    expect(card.dataset.task).toBe('i1');
 
     // Shift and an arrow on the focused card moves it, and keeps it selected.
     ui.selected = null;
     card.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
-    expect(session.replica.issues.get('i1')!.priority).toBe(2);
+    expect(session.replica.tasks.get('i1')!.priority).toBe(2);
     expect(ui.selected).toBe('i1');
     unmount(comp);
   });
 
-  it("adds an issue from a column's + or an empty column", async () => {
+  it("adds a task from a column's + or an empty column", async () => {
     const server = fakeServer();
     let t = 1000;
     const put = (entity: 'space' | 'project', id: string, fields: Record<string, unknown>) => {
@@ -88,19 +88,19 @@ describe('board', () => {
     const comp = mount(Board, { target, props: { screen } });
     flushSync();
 
-    target.querySelector<HTMLButtonElement>('button[aria-label="New issue in Todo"]')!.click();
+    target.querySelector<HTMLButtonElement>('button[aria-label="New task in Todo"]')!.click();
     expect(ui.addTo).toEqual({ status: 'todo' });
     expect(ui.adding).toBe('');
 
     ui.adding = null;
     const backlog = target.querySelectorAll('section')[0]!;
-    const add = [...backlog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New issue')!;
+    const add = [...backlog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New task')!;
     add.click();
     expect(ui.addTo).toEqual({ status: 'backlog' });
     unmount(comp);
   });
 
-  it('carries sub-issues inside the parent card, to tick there', async () => {
+  it('carries subtasks inside the parent card, to tick there', async () => {
     const server = fakeServer();
     let t = 1000;
     const put = (entity: 'space' | 'task', id: string, fields: Record<string, unknown>) => {
@@ -130,13 +130,13 @@ describe('board', () => {
     expect(target.querySelector('[data-card="k1"]')).toBeNull();
     const card = target.querySelector<HTMLElement>('[data-card="p"]')!;
     const bar = card.querySelector<HTMLButtonElement>('[aria-expanded]')!;
-    expect(bar.getAttribute('aria-label')).toBe('Sub-issues of WRK-4: 1 of 2 done');
+    expect(bar.getAttribute('aria-label')).toBe('Subtasks of WRK-4: 1 of 2 done');
     bar.click();
     flushSync();
     const tick = card.querySelector<HTMLButtonElement>('[role="checkbox"][aria-label="Done: Capture a trace"]')!;
     tick.click();
     flushSync();
-    expect(session.replica.issues.get('k1')!.status).toBe('done');
+    expect(session.replica.tasks.get('k1')!.status).toBe('done');
     expect(ui.open).toBeNull();
 
     ui.subtasks = 'separate';

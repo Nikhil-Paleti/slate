@@ -15,7 +15,7 @@ import {
   type Checkin,
   type Entity,
   type Habit,
-  type Issue,
+  type Task,
   type Label,
   type LoggedChange,
   type Project,
@@ -41,7 +41,7 @@ export class Replica {
   readonly spaces = new SvelteMap<string, Space>();
   readonly labels = new SvelteMap<string, Label>();
   readonly projects = new SvelteMap<string, Project>();
-  readonly issues = new SvelteMap<string, Issue>();
+  readonly tasks = new SvelteMap<string, Task>();
   readonly habits = new SvelteMap<string, Habit>();
   readonly checkins = new SvelteMap<string, Checkin>();
   readonly checkitems = new SvelteMap<string, CheckItem>();
@@ -82,7 +82,7 @@ export class Replica {
       space: this.spaces,
       label: this.labels,
       project: this.projects,
-      task: this.issues,
+      task: this.tasks,
       habit: this.habits,
       checkin: this.checkins,
       checkitem: this.checkitems,
@@ -200,11 +200,11 @@ export class Replica {
     row.created = row.created ? Math.min(row.created, ms) : ms;
     row.updated = Math.max(row.updated, ms);
     if (c.entity === 'task') {
-      const issue = row as unknown as Issue;
-      if (c.field === 'status') issue.completed = c.value === 'done' ? ms : null;
+      const task = row as unknown as Task;
+      if (c.field === 'status') task.completed = c.value === 'done' ? ms : null;
       // A move to another space gets a new number from the server.
-      if (c.field === 'space_id' && (table.get(c.id) as Issue | undefined)?.space_id !== c.value) {
-        issue.number = null;
+      if (c.field === 'space_id' && (table.get(c.id) as Task | undefined)?.space_id !== c.value) {
+        task.number = null;
       }
     }
     table.set(c.id, row as never);

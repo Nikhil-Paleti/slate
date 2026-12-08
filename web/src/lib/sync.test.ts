@@ -54,8 +54,8 @@ describe('Sync', () => {
     await sync.cycle();
 
     expect(replica.outbox).toHaveLength(0);
-    expect(replica.issues.get('i1')!.description).toBe('kept');
-    expect(replica.issues.get('i1')!.title).toBe('renamed');
+    expect(replica.tasks.get('i1')!.description).toBe('kept');
+    expect(replica.tasks.get('i1')!.title).toBe('renamed');
     expect(problems).toEqual(["slate didn't save a change: it was too big to save"]);
     expect(sync.connection).toBe('online');
   });
@@ -80,7 +80,7 @@ describe('Sync', () => {
       server.add({ entity: 'task', id: `i${i}`, field: 'title', value: `t${i}`, hlc: hlc(1000 + i) });
     }
     await sync.cycle();
-    expect(replica.issues.size).toBe(5);
+    expect(replica.tasks.size).toBe(5);
     expect(replica.cursor).toBe(5);
   });
 
@@ -104,8 +104,8 @@ describe('Sync', () => {
     await sync.cycle();
 
     expect(replica.outbox).toHaveLength(0);
-    expect(replica.issues.get('i1')!.due).toBeNull();
-    expect(replica.issues.get('i1')!.title).toBe('renamed');
+    expect(replica.tasks.get('i1')!.due).toBeNull();
+    expect(replica.tasks.get('i1')!.title).toBe('renamed');
     expect(problems).toEqual(["slate didn't save a change: due must be a YYYY-MM-DD date or null"]);
   });
 
@@ -116,7 +116,7 @@ describe('Sync', () => {
     server.add({ entity: 'task', id: 'i1', field: 'title', value: 'lost', hlc: hlc(2000) });
     server.add({ entity: 'task', id: 'i2', field: 'title', value: 'also lost', hlc: hlc(2001) });
     await sync.cycle();
-    expect(replica.issues.get('i1')!.title).toBe('lost');
+    expect(replica.tasks.get('i1')!.title).toBe('lost');
 
     server.restoreTo(1);
     server.status = 503;
@@ -126,10 +126,10 @@ describe('Sync', () => {
     await sync.cycle();
 
     expect(sync.connection).toBe('online');
-    expect(replica.issues.get('i1')!.title).toBe('backed up');
-    expect(replica.issues.has('i2')).toBe(false);
+    expect(replica.tasks.get('i1')!.title).toBe('backed up');
+    expect(replica.tasks.has('i2')).toBe(false);
     // An edit that hadn't synced yet goes up after the restore.
-    expect(replica.issues.get('i3')!.title).toBe('made offline');
+    expect(replica.tasks.get('i3')!.title).toBe('made offline');
     expect(server.log.map((c) => c.id)).toEqual(['i1', 'i3']);
     expect(replica.cursor).toBe(1002);
     expect(problems).toHaveLength(1);
@@ -158,7 +158,7 @@ describe('Sync', () => {
     expect(server.log).toHaveLength(1);
     expect(server.log[0]!.value).toBe('made with a wrong clock');
     expect(Math.abs(msOf(server.log[0]!.hlc) - server.now)).toBeLessThan(1000);
-    expect(replica.issues.get('i1')!.title).toBe('made with a wrong clock');
+    expect(replica.tasks.get('i1')!.title).toBe('made with a wrong clock');
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/clock is more than a day ahead/);
 

@@ -35,14 +35,14 @@ async function setup() {
 }
 
 describe('Screen', () => {
-  it('shows the first space, grouped, with sub-issues under their parent', async () => {
+  it('shows the first space, grouped, with subtasks under their parent', async () => {
     const { screen } = await setup();
     expect(screen.space).toBe('w');
     expect(screen.spaceName).toBe('Work');
     expect(screen.groups.map((g) => g.name)).toEqual(['In progress']);
     expect(screen.order).toEqual(['i1', 'i2']);
-    expect(screen.key(screen.issues[0]!)).toBe('WRK-41');
-    expect(screen.progressOf(screen.issues[0]!)).toEqual({ done: 1, total: 1 });
+    expect(screen.key(screen.tasks[0]!)).toBe('WRK-41');
+    expect(screen.progressOf(screen.tasks[0]!)).toEqual({ done: 1, total: 1 });
     expect(screen.projectProgress.get('perf')).toEqual({ done: 1, total: 2 });
     expect(screen.counts.all).toBe(1);
   });
@@ -59,13 +59,13 @@ describe('Screen', () => {
     expect(screen.order).toEqual(['i1', 'i2']);
   });
 
-  it('lists issues an agent changed', async () => {
+  it('lists tasks an agent changed', async () => {
     const { screen, ui, session, put } = await setup();
     put('task', 'i1', { priority: 1 }, 'claude');
     await session.sync.cycle();
     ui.showView('agents');
     expect(screen.order).toEqual(['i1']);
-    expect(screen.markOf(screen.issues[0]!)?.agent).toBe('claude');
+    expect(screen.markOf(screen.tasks[0]!)?.agent).toBe('claude');
     expect(screen.counts.agents).toBe(1);
   });
 
@@ -85,7 +85,7 @@ describe('Screen', () => {
     expect(screen.empty).toBe('none');
   });
 
-  it('folds sub-issues with Left and Right, and lists them separately', async () => {
+  it('folds subtasks with Left and Right, and lists them separately', async () => {
     const { screen, ui } = await setup();
     ui.selected = 'i2';
     expect(screen.foldSelected('ArrowRight')).toBe(false);
@@ -99,10 +99,10 @@ describe('Screen', () => {
 
     ui.subtasks = 'separate';
     expect(screen.groups.map((g) => g.name)).toEqual(['In progress', 'Done']);
-    expect(screen.parentOf(screen.groups[1]!.rows[0]!.issue)?.id).toBe('i1');
+    expect(screen.parentOf(screen.groups[1]!.rows[0]!.task)?.id).toBe('i1');
   });
 
-  it('saves the sub-issue choice', () => {
+  it('saves the subtask choice', () => {
     const storage = memoryStorage();
     expect(new Ui(storage).subtasks).toBe('nested');
     const ui = new Ui(storage);

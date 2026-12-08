@@ -1,12 +1,12 @@
 <script lang="ts">
-  // ⌘K: type to find any issue in any space by key or title, or to run a
-  // command. ↵ opens or runs, ⌘↵ (Ctrl+↵ off Apple) marks the issue done,
-  // ⌥↵ makes a new issue from what's typed.
+  // ⌘K: type to find any task in any space by key or title, or to run a
+  // command. ↵ opens or runs, ⌘↵ (Ctrl+↵ off Apple) marks the task done,
+  // ⌥↵ makes a new task from what's typed.
   import { CommandPalette, StatusIcon, type Command } from 'mica';
   import { setStatus } from '../lib/actions';
-  import { commands, searchIssues } from '../lib/palette';
+  import { commands, searchTasks } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Issue } from '../lib/types';
+  import type { Task } from '../lib/types';
   import { isClosed } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -15,39 +15,39 @@
 
   let query = $state('');
 
-  const found = $derived(searchIssues(replica.issues.values(), (i) => screen.key(i), query));
-  /** The issue behind each issue row, for its status icon. */
-  const byId = $derived(new Map(found.map((f) => [`issue-${f.issue.id}`, f.issue])));
+  const found = $derived(searchTasks(replica.tasks.values(), (i) => screen.key(i), query));
+  /** The task behind each task row, for its status icon. */
+  const byId = $derived(new Map(found.map((f) => [`task-${f.task.id}`, f.task])));
   const all = $derived<Command[]>([
-    // slate's own search decides which issues match; the query in their
+    // slate's own search decides which tasks match; the query in their
     // keywords keeps the palette's letter-by-letter filter from dropping them.
-    ...found.map(({ issue, key }) => ({
-      id: `issue-${issue.id}`,
-      label: issue.title || 'Untitled',
+    ...found.map(({ task, key }) => ({
+      id: `task-${task.id}`,
+      label: task.title || 'Untitled',
       detail: key,
       keywords: `${key} ${query}`,
-      group: 'Issues',
+      group: 'Tasks',
       enterLabel: 'Open',
-      run: () => open(issue),
-      actions: isClosed(issue) ? [] : [{ modifier: 'mod' as const, label: 'Mark done', run: () => markDone(issue) }],
+      run: () => open(task),
+      actions: isClosed(task) ? [] : [{ modifier: 'mod' as const, label: 'Mark done', run: () => markDone(task) }],
     })),
     ...commands(screen, (text) => (ui.adding = text)),
   ]);
 
-  function open(issue: Issue) {
-    if (screen.space !== 'all' && issue.space_id && issue.space_id !== screen.space) ui.showSpace(issue.space_id);
-    ui.selected = issue.id;
-    ui.open = issue.id;
+  function open(task: Task) {
+    if (screen.space !== 'all' && task.space_id && task.space_id !== screen.space) ui.showSpace(task.space_id);
+    ui.selected = task.id;
+    ui.open = task.id;
   }
 
-  function markDone(issue: Issue) {
-    const was = issue.status;
-    setStatus(replica, issue, 'done');
-    ui.say(`${screen.key(issue)} marked done`, () => setStatus(replica, issue, was));
+  function markDone(task: Task) {
+    const was = task.status;
+    setStatus(replica, task, 'done');
+    ui.say(`${screen.key(task)} marked done`, () => setStatus(replica, task, was));
   }
 
   /**
-   * ⌥↵ makes a new issue from what's typed, also when nothing matches and
+   * ⌥↵ makes a new task from what's typed, also when nothing matches and
    * the palette has no row to run, so it's caught before the palette sees it.
    */
   function onkeydown(e: KeyboardEvent) {
@@ -66,14 +66,14 @@
   bind:open={() => ui.palette, (v) => (ui.palette = v)}
   bind:query
   commands={all}
-  groups={['Issues', 'Create', 'Go to', 'Habits', 'View', 'Settings']}
+  groups={['Tasks', 'Create', 'Go to', 'Habits', 'View', 'Settings']}
   label="Search or jump"
-  placeholder="Search issues or type a command"
-  emptyText="Nothing matches. ⌥↵ makes it a new issue."
+  placeholder="Search tasks or type a command"
+  emptyText="Nothing matches. ⌥↵ makes it a new task."
   hints
 >
   {#snippet icon(command)}
-    {@const issue = byId.get(command.id)}
-    {#if issue}<StatusIcon status={issue.status} />{/if}
+    {@const task = byId.get(command.id)}
+    {#if task}<StatusIcon status={task.status} />{/if}
   {/snippet}
 </CommandPalette>

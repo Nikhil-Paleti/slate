@@ -1,13 +1,13 @@
 <script lang="ts">
-  // The app window: sidebar on the left, the issue list beside it, and the
-  // issue panel over the list when one is open. Phones get Phone instead.
+  // The app window: sidebar on the left, the task list beside it, and the
+  // task panel over the list when one is open. Phones get Phone instead.
   import { PriorityIcon, StatusIcon, Toaster } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
-  import IssueList from './components/IssueList.svelte';
-  import IssuePanel from './components/IssuePanel.svelte';
+  import TaskList from './components/TaskList.svelte';
+  import TaskPanel from './components/TaskPanel.svelte';
   import Phone from './components/Phone.svelte';
   import Picker from './components/Picker.svelte';
   import ProjectsPage from './components/ProjectsPage.svelte';
@@ -18,7 +18,7 @@
   import { Chord, isTyping, moveSelection, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
-  import { ISSUE_STATUSES, type IssueStatus, type Priority } from './lib/types';
+  import { TASK_STATUSES, type TaskStatus, type Priority } from './lib/types';
   import { setUpOffline } from './lib/offline';
   import { showProblems } from './lib/problems.svelte';
   import { Ui } from './lib/ui.svelte';
@@ -37,18 +37,18 @@
   /** Phone-sized screens get the Today tabs instead of the sidebar window. */
   const phone = new MediaQuery('(max-width: 760px)');
 
-  const openIssue = $derived(ui.open ? session.replica.issues.get(ui.open) : undefined);
+  const openTask = $derived(ui.open ? session.replica.tasks.get(ui.open) : undefined);
   const openHabit = $derived.by(() => {
     const h = ui.habit ? session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
   });
-  const selectedIssue = $derived(ui.selected ? session.replica.issues.get(ui.selected) : undefined);
-  /** The issue S and P act on: the open one, else the selected row. */
-  const target = $derived(openIssue ?? selectedIssue);
+  const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
+  /** The task S and P act on: the open one, else the selected row. */
+  const target = $derived(openTask ?? selectedTask);
   let picking = $state<'status' | 'priority' | null>(null);
 
-  // A link like /i/WRK-41 opens that issue once it has synced.
-  let linked = $state(typeof location === 'undefined' ? null : (/^\/i\/([A-Z0-9-]+)$/.exec(location.pathname)?.[1] ?? null));
+  // A link like /t/WRK-41 opens that task once it has synced.
+  let linked = $state(typeof location === 'undefined' ? null : (/^\/t\/([A-Z0-9-]+)$/.exec(location.pathname)?.[1] ?? null));
   $effect(() => {
     if (!linked) return;
     const found = screen.findByKey(linked);
@@ -61,23 +61,23 @@
     }
   });
 
-  // Keep the address bar on the open issue, so a reload or a copied URL comes back to it.
+  // Keep the address bar on the open task, so a reload or a copied URL comes back to it.
   $effect(() => {
     if (linked) return;
-    const path = openIssue && openIssue.number !== null ? `/i/${screen.key(openIssue)}` : '/';
+    const path = openTask && openTask.number !== null ? `/t/${screen.key(openTask)}` : '/';
     if (location.pathname !== path) history.replaceState(null, '', path);
   });
 
-  // A deleted issue closes its panel.
+  // A deleted task closes its panel.
   $effect(() => {
-    if (ui.open && (!openIssue || openIssue.deleted)) ui.open = null;
+    if (ui.open && (!openTask || openTask.deleted)) ui.open = null;
   });
 
   // Keep the selected row in view as J and K move it.
   $effect(() => {
     const id = ui.selected;
     if (!id) return;
-    document.querySelector(`[data-issue="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+    document.querySelector(`[data-task="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
 
   /** N then P makes a project, N then H a habit. */
@@ -112,7 +112,7 @@
       if (space) ui.showSpace(space.id);
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
-    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'habits') return; // The rest act on the issue list.
+    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'habits') return; // The rest act on the task list.
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
@@ -127,33 +127,33 @@
 
   /** Shift with an arrow moves the selected card: across columns or up and down its own. */
   function moveSelectedCard(key: string): boolean {
-    const issue = selectedIssue;
-    if (!issue) return false;
+    const task = selectedTask;
+    if (!task) return false;
     const cols = screen.columns;
-    const c = cols.findIndex((col) => col.issues.some((i) => i.id === issue.id));
+    const c = cols.findIndex((col) => col.tasks.some((i) => i.id === task.id));
     if (c === -1) return false;
     const col = cols[c]!;
-    const at = col.issues.findIndex((i) => i.id === issue.id);
+    const at = col.tasks.findIndex((i) => i.id === task.id);
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       const next = cols[c + (key === 'ArrowLeft' ? -1 : 1)];
       if (!next) return true;
-      moveCard(session.replica, next, issue, Math.min(at, next.issues.length));
+      moveCard(session.replica, next, task, Math.min(at, next.tasks.length));
     } else if (key === 'ArrowUp' || key === 'ArrowDown') {
       const to = at + (key === 'ArrowUp' ? -1 : 1);
-      if (to < 0 || to >= col.issues.length) return true;
-      moveCard(session.replica, col, issue, to);
+      if (to < 0 || to >= col.tasks.length) return true;
+      moveCard(session.replica, col, task, to);
     } else return false;
     return true;
   }
 
-  const STATUS_OPTIONS = ISSUE_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));
+  const STATUS_OPTIONS = TASK_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));
   const PRIORITY_OPTIONS = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
 </script>
 
 <svelte:window {onkeydown} />
 
 {#if phone.current}
-  <Phone {screen} open={openIssue} />
+  <Phone {screen} open={openTask} />
 {:else}
   <div class="shell">
     <Sidebar {screen} />
@@ -163,10 +163,10 @@
       {:else if ui.page === 'habits'}
         <HabitsPage {screen} />
       {:else}
-        <IssueList {screen} />
+        <TaskList {screen} />
       {/if}
-      {#if openIssue && !openIssue.deleted}
-        <IssuePanel {screen} issue={openIssue} />
+      {#if openTask && !openTask.deleted}
+        <TaskPanel {screen} task={openTask} />
       {:else if ui.page === 'habits' && openHabit}
         <HabitPanel {screen} habit={openHabit} />
       {/if}
@@ -179,10 +179,10 @@
     title="Status"
     options={STATUS_OPTIONS}
     current={target.status}
-    onpick={(s: IssueStatus) => setStatus(session.replica, target, s)}
+    onpick={(s: TaskStatus) => setStatus(session.replica, target, s)}
     onclose={() => (picking = null)}
   >
-    {#snippet icon(s: IssueStatus)}<StatusIcon status={s} />{/snippet}
+    {#snippet icon(s: TaskStatus)}<StatusIcon status={s} />{/snippet}
   </Picker>
 {:else if picking === 'priority' && target}
   <Picker

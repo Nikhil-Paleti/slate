@@ -1,5 +1,5 @@
 <script lang="ts">
-  // An issue's time, in its panel: start or stop the timer (starting it
+  // A task's time, in its panel: start or stop the timer (starting it
   // stops whatever ran), the entries newest first, time added after the
   // fact, and an entry fixed or removed in place.
   import { Button, DateField, ListRow, Subhead, TextField, TimeField } from 'mica';
@@ -18,19 +18,19 @@
     startTimer,
     stopTimer,
   } from '../lib/time';
-  import type { Issue, TimeEntry } from '../lib/types';
+  import type { Task, TimeEntry } from '../lib/types';
 
-  let { screen, issue }: { screen: Screen; issue: Issue } = $props();
+  let { screen, task }: { screen: Screen; task: Task } = $props();
   const replica = $derived(screen.session.replica);
-  const entries = $derived(screen.timeEntriesOf(issue));
-  const running = $derived(screen.running?.task_id === issue.id ? screen.running : null);
-  /** Sub-issues' time, as of the last minute tick. */
+  const entries = $derived(screen.timeEntriesOf(task));
+  const running = $derived(screen.running?.task_id === task.id ? screen.running : null);
+  /** Subtasks' time, as of the last minute tick. */
   const fromKids = $derived.by(() => {
-    const t = screen.timeOf(issue);
+    const t = screen.timeOf(task);
     return t ? t.total - t.own : 0;
   });
 
-  /** Ticks every second while this issue's timer runs. */
+  /** Ticks every second while this task's timer runs. */
   let now = $state(Date.now());
   $effect(() => {
     if (!running) return;
@@ -50,7 +50,7 @@
   let problem = $state('');
 
   $effect(() => {
-    void issue.id;
+    void task.id;
     form = null;
     all = false;
   });
@@ -59,7 +59,7 @@
     const t = Date.now();
     now = t;
     if (running) stopTimer(replica, t);
-    else startTimer(replica, issue.id, t);
+    else startTimer(replica, task.id, t);
   }
 
   function openAdd() {
@@ -92,7 +92,7 @@
     if (editing) {
       editEntry(replica, editing, { started_at: start, ended_at: end ?? undefined, note: f.note }, t);
     } else {
-      addEntry(replica, issue.id, start, end!, t, f.note);
+      addEntry(replica, task.id, start, end!, t, f.note);
     }
     form = null;
   }
@@ -122,7 +122,7 @@
     {#snippet actions()}
       {#if own || fromKids}
         <span class="sum">
-          {formatLength(own)}{#if fromKids}<span class="of"> · {formatLength(own + fromKids)} with sub-issues</span>{/if}
+          {formatLength(own)}{#if fromKids}<span class="of"> · {formatLength(own + fromKids)} with subtasks</span>{/if}
         </span>
       {/if}
     {/snippet}

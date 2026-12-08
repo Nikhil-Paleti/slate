@@ -11,7 +11,7 @@
 
 import { tidyMarks, type TextMark } from 'mica';
 import type { Replica } from './replica.svelte';
-import type { IssueStatus, Label, Priority, Project } from './types';
+import type { TaskStatus, Label, Priority, Project } from './types';
 import { isoDate } from './view';
 
 export type TokenKind = 'priority' | 'label' | 'project' | 'due';
@@ -28,7 +28,7 @@ export interface Parsed {
   priority: Priority | null;
   /** Existing labels named with #. */
   labels: Label[];
-  /** # names with no label yet; made when the issue is created. */
+  /** # names with no label yet; made when the task is created. */
   newLabels: string[];
   project: Project | null;
   due: string | null;
@@ -194,9 +194,9 @@ export function labelColor(name: string): string {
   return LABEL_COLORS[h % LABEL_COLORS.length]!;
 }
 
-export interface NewIssue {
+export interface NewTask {
   spaceId: string;
-  status: IssueStatus;
+  status: TaskStatus;
   /** Set from the priority chip; wins over a !word. */
   priority?: Priority | null;
   notes: string;
@@ -205,10 +205,10 @@ export interface NewIssue {
 }
 
 /**
- * Makes the issue the quick-add box describes, and any #labels it names
- * that don't exist yet. Returns the new issue's id, or null with no title.
+ * Makes the task the quick-add box describes, and any #labels it names
+ * that don't exist yet. Returns the new task's id, or null with no title.
  */
-export function createIssue(r: Replica, parsed: Parsed, opts: NewIssue): string | null {
+export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | null {
   const title = parsed.title.trim();
   if (!title) return null;
   const labels = parsed.labels.map((l) => l.id);

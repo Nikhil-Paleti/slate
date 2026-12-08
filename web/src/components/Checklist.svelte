@@ -1,16 +1,16 @@
 <script lang="ts">
-  // An issue's checklist, in its panel: tick, edit in place, add at the end,
+  // A task's checklist, in its panel: tick, edit in place, add at the end,
   // drag the handle (or press ↑/↓ on it) to reorder. Pasting several lines
   // into the new-item box adds one item per line, for shopping lists.
   import { Button, Checkbox, DragHandle, Icon, ListGroup, ListRow, ProgressCount, TextField } from 'mica';
   import { addItem, moveItem, removeItem, renameItem, restoreItem, toggleItem } from '../lib/checklist';
   import type { Screen } from '../lib/screen.svelte';
-  import type { CheckItem, Issue } from '../lib/types';
+  import type { CheckItem, Task } from '../lib/types';
 
-  let { screen, issue }: { screen: Screen; issue: Issue } = $props();
+  let { screen, task }: { screen: Screen; task: Task } = $props();
   const replica = $derived(screen.session.replica);
-  const items = $derived(screen.checklistOf(issue));
-  const progress = $derived(screen.checklistProgressOf(issue));
+  const items = $derived(screen.checklistOf(task));
+  const progress = $derived(screen.checklistProgressOf(task));
 
   let draft = $state('');
   let box: HTMLElement | undefined = $state();
@@ -19,7 +19,7 @@
 
   function add(e: SubmitEvent) {
     e.preventDefault();
-    if (addItem(replica, issue.id, draft, items)) draft = '';
+    if (addItem(replica, task.id, draft, items)) draft = '';
   }
 
   /** "- [ ] eggs", "* milk", "• bread", "1. jam": just the words. */
@@ -33,7 +33,7 @@
     e.preventDefault();
     let list = items;
     for (const line of text.split(/\r?\n/)) {
-      if (addItem(replica, issue.id, bare(line), list)) list = screen.checklistOf(issue);
+      if (addItem(replica, task.id, bare(line), list)) list = screen.checklistOf(task);
     }
     draft = '';
   }
@@ -89,7 +89,7 @@
   <ListGroup title="Checklist" collapsible={false}>
     {#snippet actions()}
       {#if progress}
-        <ProgressCount format="long" done={progress.done} total={progress.total} label="Checklist of {screen.key(issue)}" />
+        <ProgressCount format="long" done={progress.done} total={progress.total} label="Checklist of {screen.key(task)}" />
       {/if}
     {/snippet}
     {#each items as k (k.id)}

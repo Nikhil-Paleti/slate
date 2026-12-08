@@ -13,8 +13,8 @@ export const ENTITIES: readonly Entity[] = [
   'timeentry',
 ];
 
-export const ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'done', 'canceled'] as const;
-export type IssueStatus = (typeof ISSUE_STATUSES)[number];
+export const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'done', 'canceled'] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export const PROJECT_STATUSES = ['planned', 'active', 'paused', 'done', 'canceled'] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
@@ -50,13 +50,13 @@ export interface Project extends Base {
   position: string;
 }
 
-export interface Issue extends Base {
+export interface Task extends Base {
   space_id: string | null;
   project_id: string | null;
   parent_id: string | null;
   title: string;
   description: string;
-  status: IssueStatus;
+  status: TaskStatus;
   priority: Priority;
   labels: string[];
   due: string | null;
@@ -96,7 +96,7 @@ export interface Checkin extends Base {
   skipped: boolean;
 }
 
-/** One line of an issue's checklist. */
+/** One line of a task's checklist. */
 export interface CheckItem extends Base {
   task_id: string | null;
   text: string;
@@ -104,7 +104,7 @@ export interface CheckItem extends Base {
   position: string;
 }
 
-/** Time spent on an issue. Runs while it has a start and no end. */
+/** Time spent on a task. Runs while it has a start and no end. */
 export interface TimeEntry extends Base {
   task_id: string | null;
   /** Unix ms. */
@@ -118,7 +118,7 @@ export interface Rows {
   space: Space;
   label: Label;
   project: Project;
-  task: Issue;
+  task: Task;
   habit: Habit;
   checkin: Checkin;
   checkitem: CheckItem;

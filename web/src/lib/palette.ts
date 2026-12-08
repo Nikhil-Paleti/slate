@@ -1,11 +1,11 @@
-// What the ⌘K palette finds: issues across every space by key or title,
+// What the ⌘K palette finds: tasks across every space by key or title,
 // and the commands that move around the app. Plain functions so the
 // matching is easy to test.
 
 import type { Command, MenuItem } from 'mica';
 import { tap } from './habits';
 import type { Screen } from './screen.svelte';
-import type { Issue } from './types';
+import type { Task } from './types';
 import { VIEW_NAMES, type ViewName } from './view';
 
 const fold = (s: string) => s.toLowerCase();
@@ -20,42 +20,42 @@ export function matches(text: string, query: string): boolean {
 }
 
 export interface Found {
-  issue: Issue;
+  task: Task;
   key: string;
 }
 
 /**
- * Issues whose key or title holds every word of the query: an exact key
+ * Tasks whose key or title holds every word of the query: an exact key
  * first, then titles that start with it, then the rest, newest first.
  */
-export function searchIssues(issues: Iterable<Issue>, keyOf: (i: Issue) => string, query: string, limit = 20): Found[] {
+export function searchTasks(tasks: Iterable<Task>, keyOf: (i: Task) => string, query: string, limit = 20): Found[] {
   const q = query.trim();
   if (!q) return [];
   const exact = fold(q);
   const scored: { f: Found; score: number }[] = [];
-  for (const issue of issues) {
-    if (issue.deleted) continue;
-    const key = keyOf(issue);
+  for (const task of tasks) {
+    if (task.deleted) continue;
+    const key = keyOf(task);
     let score: number;
     if (fold(key) === exact) score = 0;
-    else if (fold(issue.title).startsWith(exact)) score = 1;
-    else if (matches(`${key} ${issue.title}`, q)) score = 2;
+    else if (fold(task.title).startsWith(exact)) score = 1;
+    else if (matches(`${key} ${task.title}`, q)) score = 2;
     else continue;
-    scored.push({ f: { issue, key }, score });
+    scored.push({ f: { task, key }, score });
   }
-  scored.sort((a, b) => a.score - b.score || b.f.issue.updated - a.f.issue.updated);
+  scored.sort((a, b) => a.score - b.score || b.f.task.updated - a.f.task.updated);
   return scored.slice(0, limit).map((s) => s.f);
 }
 
 export type { Command };
 
 /** The shortcut for each thing slate creates, as shown in the New menu and the palette. */
-export const CREATE_KEYS = { issue: ['C'], project: ['N', 'P'], habit: ['N', 'H'] } as const;
+export const CREATE_KEYS = { task: ['C'], project: ['N', 'P'], habit: ['N', 'H'] } as const;
 
 /** The global New menu: what slate creates, most common first, with its shortcut. */
 export function newMenu(ui: Screen['ui']): MenuItem[] {
   return [
-    { label: 'Issue', keys: [...CREATE_KEYS.issue], onselect: () => (ui.adding = '') },
+    { label: 'Task', keys: [...CREATE_KEYS.task], onselect: () => (ui.adding = '') },
     { label: 'Project', keys: [...CREATE_KEYS.project], onselect: () => ui.create('project') },
     { label: 'Habit', keys: [...CREATE_KEYS.habit], onselect: () => ui.create('habit') },
   ];
@@ -63,11 +63,11 @@ export function newMenu(ui: Screen['ui']): MenuItem[] {
 
 const VIEWS: ViewName[] = ['all', 'in_progress', 'due_soon', 'agents'];
 
-/** Everything the palette can do besides opening an issue, grouped as the palette lists them. */
-export function commands(screen: Screen, newIssue: (text: string) => void): Command[] {
+/** Everything the palette can do besides opening a task, grouped as the palette lists them. */
+export function commands(screen: Screen, newTask: (text: string) => void): Command[] {
   const ui = screen.ui;
   const out: Command[] = [
-    { id: 'new', label: 'Create issue', group: 'Create', keys: [...CREATE_KEYS.issue], run: () => newIssue('') },
+    { id: 'new', label: 'Create task', group: 'Create', keys: [...CREATE_KEYS.task], run: () => newTask('') },
     { id: 'new-project', label: 'Create project', group: 'Create', keys: [...CREATE_KEYS.project], run: () => ui.create('project') },
     { id: 'new-habit', label: 'Create habit', group: 'Create', keys: [...CREATE_KEYS.habit], run: () => ui.create('habit') },
   ];

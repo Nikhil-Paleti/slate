@@ -1,22 +1,22 @@
-// What the screens show, worked out from the replica: which issues a view
+// What the screens show, worked out from the replica: which tasks a view
 // holds, how they group and sort, and the small labels on each row. Plain
 // functions, so they're easy to test and cheap to rerun.
 
 import type { AgentEdit } from './persist';
-import type { Issue, IssueStatus, Priority, Project, ProjectStatus, Space } from './types';
+import type { Task, TaskStatus, Priority, Project, ProjectStatus, Space } from './types';
 
 /** A space id, or every space at once. */
 export type SpaceChoice = string | 'all';
 export type ViewName = 'all' | 'in_progress' | 'due_soon' | 'agents';
 export type GroupBy = 'status' | 'priority';
-/** Sub-issues under their parent (the default), or each on its own like any issue. */
+/** Subtasks under their parent (the default), or each on its own like any task. */
 export type SubtaskMode = 'nested' | 'separate';
 
 /** Days ahead that count as due soon. */
 export const DUE_SOON_DAYS = 7;
 
-export const STATUS_ORDER: readonly IssueStatus[] = ['in_progress', 'todo', 'backlog', 'done', 'canceled'];
-export const STATUS_NAMES: Record<IssueStatus, string> = {
+export const STATUS_ORDER: readonly TaskStatus[] = ['in_progress', 'todo', 'backlog', 'done', 'canceled'];
+export const STATUS_NAMES: Record<TaskStatus, string> = {
   backlog: 'Backlog',
   todo: 'Todo',
   in_progress: 'In progress',
@@ -43,13 +43,13 @@ export const PROJECT_STATUS_NAMES: Record<ProjectStatus, string> = {
 };
 
 export const VIEW_NAMES: Record<ViewName, string> = {
-  all: 'All issues',
+  all: 'All tasks',
   in_progress: 'In progress',
   due_soon: 'Due soon',
   agents: 'Changed by agents',
 };
 
-export function isClosed(i: Issue): boolean {
+export function isClosed(i: Task): boolean {
   return i.status === 'done' || i.status === 'canceled';
 }
 
@@ -78,7 +78,7 @@ export interface Due {
 }
 
 /** "Today", "Tomorrow", "Yesterday", or "Dec 10" ("Dec 10, 2027" in another year). */
-export function dueLabel(i: Issue, now = new Date()): Due | null {
+export function dueLabel(i: Task, now = new Date()): Due | null {
   if (!i.due) return null;
   const t = today(now);
   const days = daysBetween(t, i.due);
@@ -97,7 +97,7 @@ export function dueLabel(i: Issue, now = new Date()): Due | null {
 }
 
 /** "WRK-41", or "WRK-…" until the server numbers it. */
-export function issueKey(i: Issue, spaces: ReadonlyMap<string, Space>): string {
+export function taskKey(i: Task, spaces: ReadonlyMap<string, Space>): string {
   const key = (i.space_id && spaces.get(i.space_id)?.key) || '?';
   return `${key}-${i.number ?? '…'}`;
 }
@@ -125,7 +125,7 @@ export function sortedSpaces(spaces: Iterable<Space>): Space[] {
   return [...spaces].filter((s) => !s.deleted).sort((a, b) => cmp(a.position, b.position) || cmp(a.name, b.name));
 }
 
-/** Issue ids with an agent mark, newest mark first. */
+/** Task ids with an agent mark, newest mark first. */
 export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]> {
   const out = new Map<string, AgentEdit[]>();
   for (const e of edits) {
@@ -139,7 +139,7 @@ export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]>
 }
 
 export function inView(
-  i: Issue,
+  i: Task,
   view: ViewName,
   marks: ReadonlyMap<string, unknown>,
   now = new Date(),
@@ -156,22 +156,22 @@ export function inView(
   }
 }
 
-/** Ids of deleted spaces, whose issues stay out of the All view. */
+/** Ids of deleted spaces, whose tasks stay out of the All view. */
 export function deletedSpaces(spaces: Iterable<Space>): Set<string> {
   return new Set([...spaces].filter((s) => s.deleted).map((s) => s.id));
 }
 
-/** Issues in a space and view, live only, and none from a deleted space. */
-export function issuesIn(
-  issues: Iterable<Issue>,
+/** Tasks in a space and view, live only, and none from a deleted space. */
+export function tasksIn(
+  tasks: Iterable<Task>,
   space: SpaceChoice,
   view: ViewName,
   marks: ReadonlyMap<string, unknown>,
   now = new Date(),
   gone: ReadonlySet<string> = new Set(),
-): Issue[] {
-  const out: Issue[] = [];
-  for (const i of issues) {
+): Task[] {
+  const out: Task[] = [];
+  for (const i of tasks) {
     if (i.deleted || (space !== 'all' && i.space_id !== space)) continue;
     if (i.space_id && gone.has(i.space_id)) continue;
     if (inView(i, view, marks, now)) out.push(i);
@@ -180,7 +180,7 @@ export function issuesIn(
 }
 
 /** Most urgent first, then soonest due, then the person's own order, then oldest. */
-export function compareIssues(a: Issue, b: Issue): number {
+export function compareTasks(a: Task, b: Task): number {
   return (
     rank(a.priority) - rank(b.priority) ||
     cmp(a.due ?? '9999', b.due ?? '9999') ||
@@ -195,42 +195,42 @@ function rank(p: Priority): number {
 }
 
 export interface ListRow {
-  issue: Issue;
-  /** A sub-issue shown under its parent. */
+  task: Task;
+  /** A subtask shown under its parent. */
   child: boolean;
-  /** How many sub-issues sit under it, folded or not; 0 when none do. */
+  /** How many subtasks sit under it, folded or not; 0 when none do. */
   kids: number;
-  /** A sub-issue shown away from its parent, so its row names the parent. */
+  /** A subtask shown away from its parent, so its row names the parent. */
   away: boolean;
 }
 
 export interface Group {
   key: string;
   name: string;
-  status?: IssueStatus;
+  status?: TaskStatus;
   priority?: Priority;
   rows: ListRow[];
-  /** Issues in the group, not counting sub-issues under a parent. */
+  /** Tasks in the group, not counting subtasks under a parent. */
   count: number;
 }
 
 /**
- * Groups issues for the list. Nested: a sub-issue sits under its parent
+ * Groups tasks for the list. Nested: a subtask sits under its parent
  * when the parent is in the list too, whatever its own status, and never
  * also on its own; otherwise it stands alone, away from its parent.
- * Separate: every issue is its own row. Sub-issues of a folded parent are
+ * Separate: every task is its own row. Subtasks of a folded parent are
  * left out. Empty groups are left out.
  */
-export function groupIssues(
-  issues: Issue[],
+export function groupTasks(
+  tasks: Task[],
   by: GroupBy,
   mode: SubtaskMode = 'nested',
   folded: ReadonlySet<string> = new Set(),
 ): Group[] {
-  const ids = new Set(issues.map((i) => i.id));
-  const children = new Map<string, Issue[]>();
-  const top: Issue[] = [];
-  for (const i of issues) {
+  const ids = new Set(tasks.map((i) => i.id));
+  const children = new Map<string, Task[]>();
+  const top: Task[] = [];
+  for (const i of tasks) {
     if (mode === 'nested' && i.parent_id && ids.has(i.parent_id)) {
       const list = children.get(i.parent_id) ?? [];
       list.push(i);
@@ -239,27 +239,27 @@ export function groupIssues(
       top.push(i);
     }
   }
-  const keys: readonly (IssueStatus | Priority)[] = by === 'status' ? STATUS_ORDER : PRIORITY_ORDER;
+  const keys: readonly (TaskStatus | Priority)[] = by === 'status' ? STATUS_ORDER : PRIORITY_ORDER;
   return keys.flatMap((k) => {
-    const inGroup = top.filter((i) => (by === 'status' ? i.status : i.priority) === k).sort(compareIssues);
+    const inGroup = top.filter((i) => (by === 'status' ? i.status : i.priority) === k).sort(compareTasks);
     if (!inGroup.length) return [];
     const rows: ListRow[] = [];
-    for (const issue of inGroup) {
-      const kids = (children.get(issue.id) ?? []).sort(compareChildren);
-      rows.push({ issue, child: false, kids: kids.length, away: issue.parent_id !== null });
-      if (folded.has(issue.id)) continue;
-      for (const c of kids) rows.push({ issue: c, child: true, kids: 0, away: false });
+    for (const task of inGroup) {
+      const kids = (children.get(task.id) ?? []).sort(compareChildren);
+      rows.push({ task, child: false, kids: kids.length, away: task.parent_id !== null });
+      if (folded.has(task.id)) continue;
+      for (const c of kids) rows.push({ task: c, child: true, kids: 0, away: false });
     }
     return [
       by === 'status'
-        ? { key: String(k), name: STATUS_NAMES[k as IssueStatus], status: k as IssueStatus, rows, count: inGroup.length }
+        ? { key: String(k), name: STATUS_NAMES[k as TaskStatus], status: k as TaskStatus, rows, count: inGroup.length }
         : { key: String(k), name: PRIORITY_NAMES[k as Priority], priority: k as Priority, rows, count: inGroup.length },
     ];
   });
 }
 
-/** Sub-issues read as a checklist: in the person's order, then oldest first. */
-function compareChildren(a: Issue, b: Issue): number {
+/** Subtasks read as a checklist: in the person's order, then oldest first. */
+function compareChildren(a: Task, b: Task): number {
   return cmp(a.position, b.position) || a.created - b.created || cmp(a.id, b.id);
 }
 
@@ -268,11 +268,11 @@ export interface Progress {
   total: number;
 }
 
-/** Sub-issues done out of all, canceled ones left out. */
-export function subProgress(parent: Issue, issues: Iterable<Issue>): Progress | null {
+/** Subtasks done out of all, canceled ones left out. */
+export function subProgress(parent: Task, tasks: Iterable<Task>): Progress | null {
   let done = 0;
   let total = 0;
-  for (const i of issues) {
+  for (const i of tasks) {
     if (i.deleted || i.parent_id !== parent.id || i.status === 'canceled') continue;
     total++;
     if (i.status === 'done') done++;
@@ -280,11 +280,11 @@ export function subProgress(parent: Issue, issues: Iterable<Issue>): Progress | 
   return total ? { done, total } : null;
 }
 
-/** A project's issues done out of all, canceled left out. */
-export function projectProgress(p: Project, issues: Iterable<Issue>): Progress {
+/** A project's tasks done out of all, canceled left out. */
+export function projectProgress(p: Project, tasks: Iterable<Task>): Progress {
   let done = 0;
   let total = 0;
-  for (const i of issues) {
+  for (const i of tasks) {
     if (i.deleted || i.project_id !== p.id || i.status === 'canceled') continue;
     total++;
     if (i.status === 'done') done++;
@@ -350,39 +350,39 @@ export function describeAgentEdit(e: AgentEdit): string {
 export interface Column {
   key: string;
   name: string;
-  status?: IssueStatus;
+  status?: TaskStatus;
   priority?: Priority;
-  issues: Issue[];
+  tasks: Task[];
 }
 
 /** The board's columns, left to right. */
-export const BOARD_STATUSES: readonly IssueStatus[] = ['backlog', 'todo', 'in_progress'];
+export const BOARD_STATUSES: readonly TaskStatus[] = ['backlog', 'todo', 'in_progress'];
 
 /**
- * Columns for the board: open issues only (done and canceled stay on the
+ * Columns for the board: open tasks only (done and canceled stay on the
  * list), every column shown even when empty so it can take a drop. Cards
- * follow the person's own order, then the list's. Nested: a sub-issue
+ * follow the person's own order, then the list's. Nested: a subtask
  * whose parent has a card rides inside that card, not in a column too.
  */
-export function boardColumns(issues: Issue[], by: GroupBy, mode: SubtaskMode = 'nested'): Column[] {
-  let open = issues.filter((i) => !isClosed(i));
+export function boardColumns(tasks: Task[], by: GroupBy, mode: SubtaskMode = 'nested'): Column[] {
+  let open = tasks.filter((i) => !isClosed(i));
   if (mode === 'nested') {
     const carded = new Set(open.map((i) => i.id));
     open = open.filter((i) => !i.parent_id || !carded.has(i.parent_id));
   }
-  const sort = (xs: Issue[]) => xs.sort((a, b) => cmp(a.position, b.position) || compareIssues(a, b));
+  const sort = (xs: Task[]) => xs.sort((a, b) => cmp(a.position, b.position) || compareTasks(a, b));
   if (by === 'status') {
     return BOARD_STATUSES.map((s) => ({
       key: s,
       name: STATUS_NAMES[s],
       status: s,
-      issues: sort(open.filter((i) => i.status === s)),
+      tasks: sort(open.filter((i) => i.status === s)),
     }));
   }
   return PRIORITY_ORDER.map((p) => ({
     key: String(p),
     name: PRIORITY_NAMES[p],
     priority: p,
-    issues: sort(open.filter((i) => i.priority === p)),
+    tasks: sort(open.filter((i) => i.priority === p)),
   }));
 }

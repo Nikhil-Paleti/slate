@@ -8,7 +8,7 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { entriesOf, localParts, runningEntry } from '../lib/time';
 import { Ui } from '../lib/ui.svelte';
-import IssuePanel from './IssuePanel.svelte';
+import TaskPanel from './TaskPanel.svelte';
 
 const HOUR = 3_600_000;
 const at = (day: string, clock: string) => new Date(`${day}T${clock}:00`).getTime();
@@ -38,11 +38,11 @@ async function setup() {
   const screen = new Screen(session, new Ui(localStorage));
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(IssuePanel, { target, props: { screen, issue: session.replica.issues.get('i1')! } });
+  const comp = mount(TaskPanel, { target, props: { screen, task: session.replica.tasks.get('i1')! } });
   flushSync();
   const entries = () => entriesOf(session.replica.timeentries.values(), 'i1');
   // mica's Sheet draws itself at the end of the page, not in the target.
-  return { session, screen, target: document.querySelector<HTMLElement>('.issue-panel')!, comp, entries };
+  return { session, screen, target: document.querySelector<HTMLElement>('.task-panel')!, comp, entries };
 }
 
 const button = (target: HTMLElement, text: string) =>
@@ -93,12 +93,12 @@ function submit(target: HTMLElement) {
   flushSync();
 }
 
-describe('time in the issue panel', () => {
-  it('shows its time, with sub-issues added', async () => {
+describe('time in the task panel', () => {
+  it('shows its time, with subtasks added', async () => {
     const { target, comp } = await setup();
     const head = target.querySelector('.time .subhead')!.textContent!;
     expect(head).toContain('1h 00m');
-    expect(head).toContain('1h 30m with sub-issues');
+    expect(head).toContain('1h 30m with subtasks');
     expect(target.querySelector('.time .entry')!.textContent).toContain('forms');
     unmount(comp);
   });

@@ -6,12 +6,12 @@
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit } from '../lib/types';
   import { longDate, todaySections } from '../lib/today';
-  import IssueRow from './IssueRow.svelte';
+  import TaskRow from './TaskRow.svelte';
   import '../lib/glyphs';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
-  const sections = $derived(todaySections(screen.spaceIssues, screen.now));
+  const sections = $derived(todaySections(screen.spaceTasks, screen.now));
   /** Today's habits: the ones it asks for, and any already ticked. */
   const habits = $derived(
     screen.habits.filter((h) => {
@@ -27,7 +27,7 @@
     checkIn(screen.session.replica, h, screen.day, { skipped: !skipped });
   }
 
-  const count = (key: string) => sections.find((s) => s.key === key)?.issues.length ?? 0;
+  const count = (key: string) => sections.find((s) => s.key === key)?.tasks.length ?? 0;
   const summary = $derived.by(() => {
     const parts: string[] = [];
     if (count('overdue')) parts.push(`${count('overdue')} overdue`);
@@ -40,7 +40,7 @@
 <main class="today">
   <PageHeader
     title="Today"
-    description="{longDate(screen.now)} · {screen.session.loaded ? summary : 'Loading your issues…'}"
+    description="{longDate(screen.now)} · {screen.session.loaded ? summary : 'Loading your tasks…'}"
   />
 
   {#if habits.length}
@@ -85,29 +85,29 @@
   {#if screen.counts.agents}
     <Button onclick={() => ui.showView('agents')}>
       {#snippet icon()}<Icon name="sparkle" />{/snippet}
-      {screen.counts.agents === 1 ? '1 issue' : `${screen.counts.agents} issues`} changed by agents
+      {screen.counts.agents === 1 ? '1 task' : `${screen.counts.agents} tasks`} changed by agents
     </Button>
   {/if}
 
   {#each sections as section (section.key)}
-    <ListGroup title={section.name} count={section.issues.length} collapsible={false}>
-      {#each section.issues as issue (issue.id)}
-        <IssueRow
-          {issue}
-          key={screen.key(issue)}
+    <ListGroup title={section.name} count={section.tasks.length} collapsible={false}>
+      {#each section.tasks as task (task.id)}
+        <TaskRow
+          {task}
+          key={screen.key(task)}
           child={false}
-          selected={ui.selected === issue.id}
-          labels={screen.labelsOf(issue)}
-          project={screen.projectOf(issue)}
-          progress={screen.progressOf(issue)}
-          checklist={screen.checklistProgressOf(issue)}
-          time={screen.timeOf(issue)}
-          running={screen.running?.task_id === issue.id}
-          mark={screen.markOf(issue)}
+          selected={ui.selected === task.id}
+          labels={screen.labelsOf(task)}
+          project={screen.projectOf(task)}
+          progress={screen.progressOf(task)}
+          checklist={screen.checklistProgressOf(task)}
+          time={screen.timeOf(task)}
+          running={screen.running?.task_id === task.id}
+          mark={screen.markOf(task)}
           showSpace={screen.space === 'all'}
           now={screen.now}
-          onselect={() => (ui.selected = issue.id)}
-          onopen={() => (ui.open = issue.id)}
+          onselect={() => (ui.selected = task.id)}
+          onopen={() => (ui.open = task.id)}
         />
       {/each}
     </ListGroup>

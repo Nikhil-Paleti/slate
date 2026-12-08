@@ -1,7 +1,7 @@
 import { splitMarks } from 'mica';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from './persist';
-import { createIssue, parseQuickAdd, tokenMarks } from './quickadd';
+import { createTask, parseQuickAdd, tokenMarks } from './quickadd';
 import { Replica } from './replica.svelte';
 import { blank, type Label, type Project } from './types';
 
@@ -57,18 +57,18 @@ describe('parseQuickAdd', () => {
   });
 });
 
-describe('createIssue', () => {
-  it('makes new labels in the space, then the issue', () => {
+describe('createTask', () => {
+  it('makes new labels in the space, then the task', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const p = parse('Book dentist !h #errand #health tomorrow @home');
-    const id = createIssue(r, p, { spaceId: 'p', status: 'todo', notes: ' Call first ', priority: null })!;
-    const issue = r.issues.get(id)!;
-    expect(issue).toMatchObject({ title: 'Book dentist', priority: 2, due: '2026-12-07', project_id: 'h', description: 'Call first' });
-    const made = r.labels.get(issue.labels[1]!)!;
-    expect(issue.labels[0]).toBe('e');
+    const id = createTask(r, p, { spaceId: 'p', status: 'todo', notes: ' Call first ', priority: null })!;
+    const task = r.tasks.get(id)!;
+    expect(task).toMatchObject({ title: 'Book dentist', priority: 2, due: '2026-12-07', project_id: 'h', description: 'Call first' });
+    const made = r.labels.get(task.labels[1]!)!;
+    expect(task.labels[0]).toBe('e');
     expect(made).toMatchObject({ name: 'health', space_id: 'p' });
     expect(made.color).toMatch(/^#[0-9a-f]{6}$/);
-    expect(createIssue(r, parse('!high #errand'), { spaceId: 'p', status: 'todo', notes: '' })).toBeNull();
+    expect(createTask(r, parse('!high #errand'), { spaceId: 'p', status: 'todo', notes: '' })).toBeNull();
 
     const text = 'Pay rent !h fri';
     const runs = splitMarks(text, tokenMarks(text, parse(text).tokens)).map((r) => ({ text: r.text, kind: r.mark?.kind ?? null }));

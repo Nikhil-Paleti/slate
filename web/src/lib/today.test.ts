@@ -1,23 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { longDate, todaySections } from './today';
-import { blank, type Issue } from './types';
+import { blank, type Task } from './types';
 
 const NOW = new Date(2026, 11, 6, 9);
-const issue = (id: string, f: Partial<Issue>): Issue => ({ ...blank('task', id), space_id: 'p', ...f });
+const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), space_id: 'p', ...f });
 
 describe('today', () => {
-  it('puts each open issue in its first section', () => {
-    const issues = [
-      issue('late', { due: '2026-12-04', status: 'in_progress' }),
-      issue('due', { due: '2026-12-06', priority: 1 }),
-      issue('doing', { status: 'in_progress' }),
-      issue('hi', { priority: 2 }),
-      issue('low', { priority: 4 }),
-      issue('later', { due: '2026-12-09', priority: 1 }),
-      issue('shipped', { due: '2026-12-06', status: 'done' }),
-      issue('gone', { due: '2026-12-06', deleted: true }),
+  it('puts each open task in its first section', () => {
+    const tasks = [
+      task('late', { due: '2026-12-04', status: 'in_progress' }),
+      task('due', { due: '2026-12-06', priority: 1 }),
+      task('doing', { status: 'in_progress' }),
+      task('hi', { priority: 2 }),
+      task('low', { priority: 4 }),
+      task('later', { due: '2026-12-09', priority: 1 }),
+      task('shipped', { due: '2026-12-06', status: 'done' }),
+      task('gone', { due: '2026-12-06', deleted: true }),
     ];
-    expect(todaySections(issues, NOW).map((s) => [s.key, s.issues.map((i) => i.id)])).toEqual([
+    expect(todaySections(tasks, NOW).map((s) => [s.key, s.tasks.map((i) => i.id)])).toEqual([
       ['overdue', ['late']],
       ['today', ['due']],
       ['progress', ['doing']],

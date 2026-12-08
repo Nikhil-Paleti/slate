@@ -1,13 +1,13 @@
 <script lang="ts">
   // The quick-add box (C): one line that reads "!high #errand fri @home" as
-  // it's typed, colouring each word it understood, with the issue's status,
+  // it's typed, colouring each word it understood, with the task's status,
   // priority, labels, due date and project under it. Enter creates it;
   // ⌘↵ creates it and keeps the box open for the next one.
   import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, StatusIcon, TextField } from 'mica';
   import { untrack } from 'svelte';
-  import { createIssue, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
+  import { createTask, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
   import type { Screen } from '../lib/screen.svelte';
-  import type { IssueStatus, Priority } from '../lib/types';
+  import type { TaskStatus, Priority } from '../lib/types';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, visible } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -19,14 +19,14 @@
   // A board column's + says which status or priority to start with; read it once.
   const preset = untrack(() => screen.ui.addTo);
   untrack(() => (screen.ui.addTo = null));
-  let status = $state<IssueStatus>(preset?.status ?? 'todo');
+  let status = $state<TaskStatus>(preset?.status ?? 'todo');
   let priority = $state<Priority | null>(preset?.priority ?? null);
   let chosenSpace = $state<string | null>(null);
   /** A due date or project picked below the title; '' picks none. Each wins over the text. */
   let chosenDue = $state<string | null>(null);
   let chosenProject = $state<string | null>(null);
 
-  // Adding while looking at a project puts the issue in it, in its space.
+  // Adding while looking at a project puts the task in it, in its space.
   const viewProject = $derived.by(() => {
     const p = ui.project ? replica.projects.get(ui.project) : undefined;
     return p && !p.deleted ? p : null;
@@ -50,7 +50,7 @@
   const projectOptions = $derived([{ value: '', label: 'No project' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]);
   const nextNumber = $derived.by(() => {
     let n = 0;
-    for (const i of replica.issues.values()) if (i.space_id === spaceId && i.number !== null) n = Math.max(n, i.number);
+    for (const i of replica.tasks.values()) if (i.space_id === spaceId && i.number !== null) n = Math.max(n, i.number);
     return n + 1;
   });
 
@@ -58,7 +58,7 @@
   const titleId = `${uid}-title`;
   const focusTitle = () => document.getElementById(titleId)?.focus();
 
-  const STATUSES: IssueStatus[] = ['todo', 'in_progress', 'backlog'];
+  const STATUSES: TaskStatus[] = ['todo', 'in_progress', 'backlog'];
   const nextOf = <T,>(list: readonly T[], v: T) => list[(list.indexOf(v) + 1) % list.length]!;
 
   function nextSpace() {
@@ -72,10 +72,10 @@
     ui.adding = null;
   }
 
-  /** Creates the issue; `again` keeps the box open, empty, for the next one. */
+  /** Creates the task; `again` keeps the box open, empty, for the next one. */
   function create(again = false) {
     if (!spaceId) return;
-    const id = createIssue(
+    const id = createTask(
       replica,
       { ...parsed, project, due },
       { spaceId, status, priority, notes, projectId: project?.id ?? null },
@@ -106,7 +106,7 @@
 
 <Dialog
   bind:open={() => ui.adding !== null, (v) => !v && close()}
-  title="New issue"
+  title="New task"
   headerless
   placement="top"
 >
@@ -118,7 +118,7 @@
   >
     <div class="crumb">
       <Button variant="ghost" size="sm" class="space" title="Change space" onclick={nextSpace}>{space?.name ?? 'No space yet'}</Button>
-      <span aria-hidden="true">›</span> New issue
+      <span aria-hidden="true">›</span> New task
       {#if space}<span class="num">{space.key}-{nextNumber}</span>{/if}
     </div>
 
@@ -127,7 +127,7 @@
       label="Title"
       hideLabel
       size="lg"
-      placeholder="Issue title"
+      placeholder="Task title"
       autocomplete="off"
       spellcheck="false"
       autofocus

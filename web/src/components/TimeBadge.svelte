@@ -1,10 +1,10 @@
 <script lang="ts">
-  // "◷ 1h 30m" on list rows and board cards for an issue with tracked time,
+  // "◷ 1h 30m" on list rows and board cards for a task with tracked time,
   // green while its timer runs.
   import { Badge, Icon } from 'mica';
-  import { formatLength, type IssueTime } from '../lib/time';
+  import { formatLength, type TaskTime } from '../lib/time';
 
-  let { time, running }: { time: IssueTime | null; running: boolean } = $props();
+  let { time, running }: { time: TaskTime | null; running: boolean } = $props();
   const ms = $derived(time?.total ?? 0);
 </script>
 

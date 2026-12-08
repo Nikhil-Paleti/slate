@@ -41,7 +41,7 @@ const button = (root: ParentNode, name: string) =>
   [...root.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === name)!;
 
 describe('sidebar', () => {
-  it('has one New menu that creates an issue, a project or a habit', async () => {
+  it('has one New menu that creates a task, a project or a habit', async () => {
     const { ui, target, comp } = await setup();
     const buttons = [...target.querySelectorAll('button')].map((b) => b.textContent?.trim());
     expect(buttons.filter((b) => b?.startsWith('New'))).toEqual(['New']);
@@ -53,7 +53,7 @@ describe('sidebar', () => {
       [...i.querySelectorAll('.cap')].map((c) => c.textContent),
     ]);
     expect(items).toEqual([
-      ['Issue', ['C']],
+      ['Task', ['C']],
       ['Project', ['N', 'P']],
       ['Habit', ['N', 'H']],
     ]);
@@ -70,7 +70,7 @@ describe('sidebar', () => {
     expect(ui.space).toBe('p');
     button(target, 'Work').click();
     flushSync();
-    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('All issues');
+    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('All tasks');
     expect(target.querySelector('[aria-current="page"] .count')).toBeNull();
     unmount(comp);
   });

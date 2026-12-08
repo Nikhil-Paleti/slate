@@ -7,7 +7,7 @@
 
   let { screen }: { screen: Screen } = $props();
   const running = $derived(screen.running);
-  const issue = $derived(screen.runningIssue);
+  const task = $derived(screen.runningTask);
 
   /** Phones get the bigger, touch-sized bar. */
   let wide = $state(true);
@@ -21,13 +21,13 @@
   });
 </script>
 
-{#if running?.started_at && issue}
+{#if running?.started_at && task}
   <TimerBar
     since={running.started_at}
-    title={issue.title || 'Untitled'}
-    tag={screen.key(issue)}
+    title={task.title || 'Untitled'}
+    tag={screen.key(task)}
     size={wide ? 'sm' : 'md'}
-    onopen={() => (screen.ui.open = issue.id)}
+    onopen={() => (screen.ui.open = task.id)}
     onstop={() => stopTimer(screen.session.replica, Date.now())}
   />
 {/if}

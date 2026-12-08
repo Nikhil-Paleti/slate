@@ -1,5 +1,5 @@
 // The service worker that lets slate open with no connection. It keeps
-// only the app's own files; issues stay in IndexedDB. Online-only mode,
+// only the app's own files; tasks stay in IndexedDB. Online-only mode,
 // sign-out and a revoked session remove it along with everything else.
 
 const SW = '/sw.js';

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Every project in the space as a row with how far along it is. A row
-  // opens the project's issues; New project adds one at the end, and each
+  // opens the project's tasks; New project adds one at the end, and each
   // row's menu edits or deletes it. Done and canceled projects fold away
   // under Closed.
   import {
@@ -114,7 +114,7 @@
       {#if screen.space === 'all'}{spaceOf(project.space_id)} ·{/if}
       {#if project.description}<span class="desc">{firstLine(project.description)}</span> ·{/if}
       <span class="nums">
-        {#if p.total}{percent(p)}% · {p.done} of {p.total} done{:else}No issues yet{/if}{#if tracked > 0}
+        {#if p.total}{percent(p)}% · {p.done} of {p.total} done{:else}No tasks yet{/if}{#if tracked > 0}
           · {formatLength(tracked)} tracked{/if}
       </span>
     {/snippet}
@@ -146,7 +146,7 @@
   </PageHeader>
 
   {#if !screen.projects.length}
-    <EmptyState title="No projects yet" description="A project gathers the issues for one goal and shows how far along it is.">
+    <EmptyState title="No projects yet" description="A project gathers the tasks for one goal and shows how far along it is.">
       {#snippet action()}
         {#if screen.spaces.length}{@render newButton('primary')}{/if}
       {/snippet}
