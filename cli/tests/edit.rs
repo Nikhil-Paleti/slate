@@ -31,7 +31,7 @@ fn seed() -> Server {
 #[test]
 fn edits_fields() {
     let s = seed();
-    let issue = s
+    let task = s
         .slate(&[
             "edit",
             "PER-1",
@@ -50,12 +50,12 @@ fn edits_fields() {
             "--json",
         ])
         .json();
-    assert_eq!(issue["title"], "Pay March rent");
-    assert_eq!(issue["status"], "in_progress");
-    assert_eq!(issue["priority"], 1);
-    assert_eq!(issue["project_id"], "home");
-    assert_eq!(issue["due"], "2030-01-04", "untouched");
-    let labels = issue["labels"].as_array().unwrap();
+    assert_eq!(task["title"], "Pay March rent");
+    assert_eq!(task["status"], "in_progress");
+    assert_eq!(task["priority"], 1);
+    assert_eq!(task["project_id"], "home");
+    assert_eq!(task["due"], "2030-01-04", "untouched");
+    let labels = task["labels"].as_array().unwrap();
     assert_eq!(labels.len(), 1);
     let made = s.api(
         "GET",
@@ -64,7 +64,7 @@ fn edits_fields() {
     );
     assert_eq!(made["name"], "bills");
 
-    let issue = s
+    let task = s
         .slate(&[
             "edit",
             "per-1",
@@ -75,8 +75,8 @@ fn edits_fields() {
             "--json",
         ])
         .json();
-    assert_eq!(issue["due"], serde_json::Value::Null);
-    assert_eq!(issue["project_id"], serde_json::Value::Null);
+    assert_eq!(task["due"], serde_json::Value::Null);
+    assert_eq!(task["project_id"], serde_json::Value::Null);
 
     let out = s.slate(&["edit", "PER-2", "--parent", "PER-1"]).ok();
     assert!(out.starts_with("Updated PER-2"), "{out}");
@@ -103,7 +103,7 @@ fn edit_needs_a_change_and_good_values() {
     assert_eq!(run.stderr(), "slate: unknown priority \"huge\"\n");
 
     let run = s.slate(&["edit", "PER-9", "-p", "high"]);
-    assert_eq!(run.stderr(), "slate: no issue PER-9\n");
+    assert_eq!(run.stderr(), "slate: no task PER-9\n");
 
     let run = s.slate(&["edit", "PER-1", "--unlabel", "nope"]);
     assert_eq!(run.stderr(), "slate: no label \"nope\"\n");
@@ -143,9 +143,9 @@ fn edits_the_description_in_the_editor() {
 fn status_shortcuts() {
     let s = seed();
     let found = s.slate(&["done", "PER-1", "PER-2", "--json"]).json();
-    let issues = found["issues"].as_array().unwrap();
-    assert_eq!(issues.len(), 2);
-    assert!(issues.iter().all(|i| i["status"] == "done"));
+    let tasks = found["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 2);
+    assert!(tasks.iter().all(|i| i["status"] == "done"));
 
     let out = s.slate(&["start", "PER-2"]).ok();
     assert!(out.starts_with("PER-2  ◐"), "{out}");
@@ -155,7 +155,7 @@ fn status_shortcuts() {
     assert_eq!(s.api("GET", "/api/tasks/PER-1", None)["status"], "todo");
 
     let run = s.slate(&["done", "PER-1", "PER-9"]);
-    assert_eq!(run.stderr(), "slate: no issue PER-9\n");
+    assert_eq!(run.stderr(), "slate: no task PER-9\n");
 }
 
 #[test]

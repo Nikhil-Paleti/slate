@@ -76,7 +76,7 @@ fn progress(st: Style, p: &Value) -> String {
     let done = p["done"].as_u64().unwrap_or(0);
     let total = p["total"].as_u64().unwrap_or(0);
     if total == 0 {
-        return st.dim("no issues");
+        return st.dim("no tasks");
     }
     let width = 10;
     let full = (done * width).div_ceil(total).min(width) as usize;

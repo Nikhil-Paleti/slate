@@ -1,5 +1,5 @@
 //! `slate timer start|stop` and `slate time ls|add|edit|rm`: time spent on
-//! issues. One timer runs at a time. An issue's entries are numbered newest
+//! tasks. One timer runs at a time. A task's entries are numbered newest
 //! first, as `slate time ls PER-12` shows them, and edit and rm take those
 //! numbers.
 
@@ -9,17 +9,17 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use serde_json::{Value, json};
 
-use crate::issues::get;
 use crate::out::{Done, Fail, Style, table};
 use crate::resolve::enc;
+use crate::tasks::get;
 use crate::{Ctx, dates};
 
 #[derive(Debug, Subcommand)]
 pub enum TimerCommand {
-    /// Start timing an issue; stops the timer that was running.
+    /// Start timing a task; stops the timer that was running.
     Start {
         /// Its short id, like PER-12.
-        issue: String,
+        task: String,
         /// What the time is for.
         #[arg(short, long)]
         message: Option<String>,
@@ -30,7 +30,7 @@ pub enum TimerCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Where time went: today, or --on, --from/--to, --week. With an issue
+    /// Where time went: today, or --on, --from/--to, --week. With a task
     /// and no days, all its entries, numbered for edit and rm.
     #[command(visible_alias = "list")]
     Ls(LsArgs),
@@ -43,7 +43,7 @@ pub enum Command {
     #[command(visible_alias = "delete")]
     Rm {
         /// Its short id, like PER-12.
-        issue: String,
+        task: String,
         /// Entry numbers, as slate time ls PER-12 shows them (1 is the newest).
         #[arg(required = true)]
         entries: Vec<usize>,
@@ -52,8 +52,8 @@ pub enum Command {
 
 #[derive(Debug, Args)]
 pub struct LsArgs {
-    /// Only this issue (PER-12).
-    issue: Option<String>,
+    /// Only this task (PER-12).
+    task: Option<String>,
     /// One day: today, yesterday, mon, dec 3, 2026-12-03.
     #[arg(long, value_name = "DAY", conflicts_with_all = ["from", "week"])]
     on: Option<String>,
@@ -71,7 +71,7 @@ pub struct LsArgs {
 #[derive(Debug, Args)]
 pub struct AddArgs {
     /// Its short id, like PER-12.
-    issue: String,
+    task: String,
     /// How long: 90m, 1h, 1h30m, 1.5h, 1:30 or 45 (minutes).
     duration: Option<String>,
     /// When it started: 9:00, 2:30pm.
@@ -91,7 +91,7 @@ pub struct AddArgs {
 #[derive(Debug, Args)]
 pub struct EditArgs {
     /// Its short id, like PER-12.
-    issue: String,
+    task: String,
     /// The entry's number, as slate time ls PER-12 shows it (1 is the newest).
     entry: usize,
     /// New start: 9:15, 2:30pm (on the entry's day, or --on).
@@ -114,7 +114,7 @@ pub struct EditArgs {
 pub fn run_timer(ctx: &Ctx, c: Option<TimerCommand>) -> Done {
     match c {
         None => status(ctx),
-        Some(TimerCommand::Start { issue, message }) => start(ctx, &issue, message),
+        Some(TimerCommand::Start { task, message }) => start(ctx, &task, message),
         Some(TimerCommand::Stop) => stop(ctx),
     }
 }
@@ -124,7 +124,7 @@ pub fn run(ctx: &Ctx, c: Command) -> Done {
         Command::Ls(a) => ls(ctx, a),
         Command::Add(a) => add(ctx, a),
         Command::Edit(a) => edit(ctx, a),
-        Command::Rm { issue, entries } => rm(ctx, &issue, &entries),
+        Command::Rm { task, entries } => rm(ctx, &task, &entries),
     }
 }
 
@@ -157,7 +157,7 @@ fn clock(ms: i64, today: Date) -> String {
     }
 }
 
-/// The issue's short id and title, for a line about an entry.
+/// The task's short id and title, for a line about an entry.
 fn whose(st: Style, e: &Value) -> String {
     format!(
         "{}  {}",
@@ -171,7 +171,7 @@ fn status(ctx: &Ctx) -> Done {
     let r = ctx.api.get("/api/timer")?;
     let st = ctx.style;
     ctx.out.show(&r, || match r["running"].as_object() {
-        None => "No timer running. Start one: slate timer start <issue>".into(),
+        None => "No timer running. Start one: slate timer start <task>".into(),
         Some(_) => {
             let e = &r["running"];
             format!(
@@ -195,9 +195,9 @@ fn stopped_line(st: Style, e: &Value) -> String {
 }
 
 /// `slate timer start PER-12`.
-fn start(ctx: &Ctx, issue: &str, note: Option<String>) -> Done {
-    let issue = get(ctx, issue)?;
-    let id = issue["id"].as_str().unwrap_or_default();
+fn start(ctx: &Ctx, task: &str, note: Option<String>) -> Done {
+    let task = get(ctx, task)?;
+    let id = task["id"].as_str().unwrap_or_default();
     let r = ctx.api.post(
         &format!("/api/tasks/{}/timer", enc(id)),
         &json!({ "note": note.unwrap_or_default() }),
@@ -231,9 +231,9 @@ fn stop(ctx: &Ctx) -> Done {
     Ok(())
 }
 
-/// An issue's entries, numbered from 1 (the newest).
-fn numbered(issue: &Value) -> Vec<Value> {
-    issue["time_entries"]
+/// A task's entries, numbered from 1 (the newest).
+fn numbered(task: &Value) -> Vec<Value> {
+    task["time_entries"]
         .as_array()
         .into_iter()
         .flatten()
@@ -247,7 +247,7 @@ fn numbered(issue: &Value) -> Vec<Value> {
 }
 
 /// "9:00–10:30  1h 30m  note" rows for some entries.
-fn entry_rows(st: Style, entries: &[Value], today: Date, with_issue: bool) -> Vec<Vec<String>> {
+fn entry_rows(st: Style, entries: &[Value], today: Date, with_task: bool) -> Vec<Vec<String>> {
     entries
         .iter()
         .map(|e| {
@@ -266,7 +266,7 @@ fn entry_rows(st: Style, entries: &[Value], today: Date, with_issue: bool) -> Ve
             }
             row.push(format!("{}–{end}", clock(started, today)));
             row.push(length(e["duration_ms"].as_i64().unwrap_or(0)));
-            if with_issue {
+            if with_task {
                 row.push(st.bold(e["task"].as_str().unwrap_or("?")));
             }
             row.push(st.dim(e["note"].as_str().unwrap_or("")));
@@ -276,8 +276,8 @@ fn entry_rows(st: Style, entries: &[Value], today: Date, with_issue: bool) -> Ve
 }
 
 /// The time line for `slate show`, or nothing when there's no time.
-pub fn summary(st: Style, issue: &Value) -> Option<String> {
-    let t = &issue["time"];
+pub fn summary(st: Style, task: &Value) -> Option<String> {
+    let t = &task["time"];
     let own = t["own_ms"].as_i64().unwrap_or(0);
     let total = t["total_ms"].as_i64().unwrap_or(0);
     let running = t["running"] == true;
@@ -286,7 +286,7 @@ pub fn summary(st: Style, issue: &Value) -> Option<String> {
     }
     let mut line = format!("{} {}", st.bold("Time"), length(own));
     if total != own {
-        line.push_str(&st.dim(&format!(" · {} with sub-issues", length(total))));
+        line.push_str(&st.dim(&format!(" · {} with subtasks", length(total))));
     }
     if running {
         line.push_str(&format!(" · {}", st.green("● timing")));
@@ -294,29 +294,29 @@ pub fn summary(st: Style, issue: &Value) -> Option<String> {
     Some(line)
 }
 
-fn issue_entries(ctx: &Ctx, key: &str) -> Done {
-    let issue = get(ctx, key)?;
-    let entries = numbered(&issue);
+fn task_entries(ctx: &Ctx, key: &str) -> Done {
+    let task = get(ctx, key)?;
+    let entries = numbered(&task);
     let value = json!({
-        "issue": issue["identifier"],
-        "own_ms": issue["time"]["own_ms"],
-        "total_ms": issue["time"]["total_ms"],
+        "task": task["identifier"],
+        "own_ms": task["time"]["own_ms"],
+        "total_ms": task["time"]["total_ms"],
         "entries": entries,
     });
     let st = ctx.style;
     ctx.out.show(&value, || {
         let head = format!(
             "{}  {}",
-            st.bold(issue["identifier"].as_str().unwrap_or("?")),
-            issue["title"].as_str().unwrap_or("")
+            st.bold(task["identifier"].as_str().unwrap_or("?")),
+            task["title"].as_str().unwrap_or("")
         );
         if entries.is_empty() {
-            let id = issue["identifier"].as_str().unwrap_or("?");
+            let id = task["identifier"].as_str().unwrap_or("?");
             return format!(
                 "{head}\nNo time yet: slate timer start {id}, or slate time add {id} 30m"
             );
         }
-        let summary = summary(st, &issue).unwrap_or_default();
+        let summary = summary(st, &task).unwrap_or_default();
         let rows = entry_rows(st, &entries, dates::today(), false);
         format!("{head}\n{summary}\n{}", table(&rows))
     });
@@ -329,8 +329,8 @@ fn day(text: &str) -> Result<Date, Fail> {
 
 /// `slate time ls`.
 fn ls(ctx: &Ctx, a: LsArgs) -> Done {
-    if let (Some(issue), None, None, None, false) = (&a.issue, &a.on, &a.from, &a.to, a.week) {
-        return issue_entries(ctx, issue);
+    if let (Some(task), None, None, None, false) = (&a.task, &a.on, &a.from, &a.to, a.week) {
+        return task_entries(ctx, task);
     }
     let today = dates::habit_today();
     let (from, to) = if let Some(on) = &a.on {
@@ -345,8 +345,8 @@ fn ls(ctx: &Ctx, a: LsArgs) -> Done {
         (from, to)
     };
     let mut path = format!("/api/time?from={from}&to={to}");
-    if let Some(issue) = &a.issue {
-        path.push_str(&format!("&task={}", enc(issue.trim())));
+    if let Some(task) = &a.task {
+        path.push_str(&format!("&task={}", enc(task.trim())));
     }
     let r = ctx.api.get(&path)?;
     let st = ctx.style;
@@ -373,7 +373,7 @@ fn report_text(st: Style, r: &Value, from: Date, to: Date, today: Date) -> Strin
     if entries.is_empty() {
         return format!("{span}: no time tracked");
     }
-    // By issue, most time first.
+    // By task, most time first.
     let mut by: Vec<(Value, i64, bool)> = Vec::new();
     for e in &entries {
         let ms = e["in_range_ms"].as_i64().unwrap_or(0);
@@ -583,7 +583,7 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
     }
     let (s, e) = span(on, start, end, len, now)?;
     let r = ctx.api.post(
-        &format!("/api/tasks/{}/time", enc(a.issue.trim())),
+        &format!("/api/tasks/{}/time", enc(a.task.trim())),
         &json!({ "started_at": s, "ended_at": e, "note": a.message.unwrap_or_default() }),
     )?;
     let st = ctx.style;
@@ -591,14 +591,14 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
     Ok(())
 }
 
-/// The entry numbered `n` on an issue.
-fn nth(issue: &Value, n: usize) -> Result<Value, Fail> {
-    let entries = numbered(issue);
+/// The entry numbered `n` on a task.
+fn nth(task: &Value, n: usize) -> Result<Value, Fail> {
+    let entries = numbered(task);
     n.checked_sub(1)
         .and_then(|i| entries.get(i))
         .cloned()
         .ok_or_else(|| {
-            let id = issue["identifier"].as_str().unwrap_or("?");
+            let id = task["identifier"].as_str().unwrap_or("?");
             Fail::new(if entries.is_empty() {
                 format!("{id} has no time entries")
             } else {
@@ -612,8 +612,8 @@ fn nth(issue: &Value, n: usize) -> Result<Value, Fail> {
 
 /// `slate time edit`.
 fn edit(ctx: &Ctx, a: EditArgs) -> Done {
-    let issue = get(ctx, &a.issue)?;
-    let e = nth(&issue, a.entry)?;
+    let task = get(ctx, &a.task)?;
+    let e = nth(&task, a.entry)?;
     let started = e["started_at"].as_i64().unwrap_or(0);
     let day = match &a.on {
         Some(d) => dates::past(d, dates::today()).map_err(Fail::new)?,
@@ -655,10 +655,10 @@ fn edit(ctx: &Ctx, a: EditArgs) -> Done {
 
 /// `slate time rm`.
 fn rm(ctx: &Ctx, key: &str, ns: &[usize]) -> Done {
-    let issue = get(ctx, key)?;
+    let task = get(ctx, key)?;
     let picked: Vec<Value> = ns
         .iter()
-        .map(|n| nth(&issue, *n))
+        .map(|n| nth(&task, *n))
         .collect::<Result<_, _>>()?;
     let mut removed = Vec::new();
     for e in &picked {

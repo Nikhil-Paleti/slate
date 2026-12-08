@@ -3,7 +3,7 @@
 //! registration", high priority, label errand, due Friday, project Home.
 //!
 //!   !urgent !high !medium !low !none (or !u !h !m !l, !1 to !4)
-//!   #label     an existing label, or a new one made with the issue
+//!   #label     an existing label, or a new one made with the task
 //!   @project   a project in the space; its name without spaces works
 //!   due        today, tomorrow, fri, next fri, dec 11, 12/11, 2026-12-11
 //!

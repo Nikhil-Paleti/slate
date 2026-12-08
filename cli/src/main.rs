@@ -7,7 +7,6 @@ mod config;
 mod dates;
 mod edit;
 mod habits;
-mod issues;
 mod labels;
 mod order;
 mod out;
@@ -15,6 +14,7 @@ mod projects;
 mod quickadd;
 mod resolve;
 mod spaces;
+mod tasks;
 mod time;
 mod view;
 
@@ -47,56 +47,56 @@ enum Command {
     Logout,
     /// Show who the saved token signs you in as.
     Whoami,
-    /// Add an issue. Quote the line: slate add 'Pay rent !high #home fri'
+    /// Add a task. Quote the line: slate add 'Pay rent !high #home fri'
     ///
     /// The line reads like the web app's quick-add: !high sets the
     /// priority, #label adds a label (made if new), @project sets the
     /// project, and today, fri, next mon, dec 24 set the due date. With no
     /// line, slate asks for one, so no quoting is needed.
-    Add(issues::AddArgs),
-    /// List issues: open ones in the default space, by priority.
+    Add(tasks::AddArgs),
+    /// List tasks: open ones in the default space, by priority.
     #[command(visible_alias = "list")]
-    Ls(issues::LsArgs),
-    /// Show one issue: details, description, checklist and sub-issues.
+    Ls(tasks::LsArgs),
+    /// Show one task: details, description, checklist and subtasks.
     Show {
         /// Its short id, like WRK-12.
-        issue: String,
+        task: String,
     },
-    /// Change an issue: slate edit WRK-12 --status done -p high --due fri
+    /// Change a task: slate edit WRK-12 --status done -p high --due fri
     Edit(edit::EditArgs),
-    /// Mark issues done.
+    /// Mark tasks done.
     Done {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
-        issues: Vec<String>,
+        tasks: Vec<String>,
     },
-    /// Mark issues in progress.
+    /// Mark tasks in progress.
     Start {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
-        issues: Vec<String>,
+        tasks: Vec<String>,
     },
-    /// Mark issues canceled.
+    /// Mark tasks canceled.
     Cancel {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
-        issues: Vec<String>,
+        tasks: Vec<String>,
     },
-    /// Put issues back to todo.
+    /// Put tasks back to todo.
     Reopen {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
-        issues: Vec<String>,
+        tasks: Vec<String>,
     },
-    /// Delete issues (asks first unless --yes).
+    /// Delete tasks (asks first unless --yes).
     #[command(visible_alias = "delete")]
     Rm(edit::RmArgs),
-    /// Show an issue's checklist, numbered: slate checklist PER-12
+    /// Show a task's checklist, numbered: slate checklist PER-12
     Checklist {
         /// Its short id, like PER-12.
-        issue: String,
+        task: String,
     },
-    /// Add, tick, change, move or remove checklist items on an issue.
+    /// Add, tick, change, move or remove checklist items on a task.
     #[command(subcommand)]
     Check(checklist::Command),
     /// List projects with their progress.
@@ -119,7 +119,7 @@ enum Command {
         #[command(subcommand)]
         command: Option<time::TimerCommand>,
     },
-    /// List, add, fix or remove time spent on issues.
+    /// List, add, fix or remove time spent on tasks.
     #[command(subcommand)]
     Time(time::Command),
     /// Print a shell completion script: slate completions zsh > _slate
@@ -174,16 +174,16 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Login(args) => auth::login(&mut ctx, args),
         Command::Logout => auth::logout(&ctx),
         Command::Whoami => auth::whoami(&ctx),
-        Command::Add(a) => issues::add(&ctx, a),
-        Command::Ls(a) => issues::ls(&ctx, a),
-        Command::Show { issue } => issues::show(&ctx, &issue),
+        Command::Add(a) => tasks::add(&ctx, a),
+        Command::Ls(a) => tasks::ls(&ctx, a),
+        Command::Show { task } => tasks::show(&ctx, &task),
         Command::Edit(a) => edit::edit(&ctx, a),
-        Command::Done { issues } => edit::set_status(&ctx, &issues, "done"),
-        Command::Start { issues } => edit::set_status(&ctx, &issues, "in_progress"),
-        Command::Cancel { issues } => edit::set_status(&ctx, &issues, "canceled"),
-        Command::Reopen { issues } => edit::set_status(&ctx, &issues, "todo"),
+        Command::Done { tasks } => edit::set_status(&ctx, &tasks, "done"),
+        Command::Start { tasks } => edit::set_status(&ctx, &tasks, "in_progress"),
+        Command::Cancel { tasks } => edit::set_status(&ctx, &tasks, "canceled"),
+        Command::Reopen { tasks } => edit::set_status(&ctx, &tasks, "todo"),
         Command::Rm(a) => edit::rm(&ctx, a),
-        Command::Checklist { issue } => checklist::show(&ctx, &issue),
+        Command::Checklist { task } => checklist::show(&ctx, &task),
         Command::Check(c) => checklist::run(&ctx, c),
         Command::Projects(a) => projects::list(&ctx, a),
         Command::Project(c) => projects::run(&ctx, c),

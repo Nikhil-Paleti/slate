@@ -1,4 +1,4 @@
-//! Issue commands: `slate ls` and friends.
+//! Task commands: `slate ls` and friends.
 
 use clap::Args;
 use serde_json::{Value, json};
@@ -22,7 +22,7 @@ pub struct LsArgs {
     #[arg(long, value_delimiter = ',', conflicts_with = "all")]
     status: Vec<String>,
 
-    /// Include done and canceled issues.
+    /// Include done and canceled tasks.
     #[arg(short, long)]
     all: bool,
 
@@ -30,11 +30,11 @@ pub struct LsArgs {
     #[arg(short, long)]
     priority: Option<String>,
 
-    /// Only issues with this label.
+    /// Only tasks with this label.
     #[arg(short, long)]
     label: Option<String>,
 
-    /// Only issues in this project.
+    /// Only tasks in this project.
     #[arg(long)]
     project: Option<String>,
 
@@ -42,11 +42,11 @@ pub struct LsArgs {
     #[arg(long, value_name = "DAY")]
     due: Option<String>,
 
-    /// Sub-issues of this issue (WRK-12).
-    #[arg(long, value_name = "ISSUE", conflicts_with = "top")]
+    /// Subtasks of this task (WRK-12).
+    #[arg(long, value_name = "TASK", conflicts_with = "top")]
     parent: Option<String>,
 
-    /// Leave sub-issues out.
+    /// Leave subtasks out.
     #[arg(long)]
     top: bool,
 
@@ -63,20 +63,20 @@ pub struct LsArgs {
     limit: Option<usize>,
 }
 
-/// The issue's id from its short id (WRK-12) or id.
-pub fn issue_id(ctx: &Ctx, key: &str) -> Result<String, Fail> {
-    let issue = get(ctx, key)?;
-    Ok(issue["id"].as_str().unwrap_or_default().to_owned())
+/// The task's id from its short id (WRK-12) or id.
+pub fn task_id(ctx: &Ctx, key: &str) -> Result<String, Fail> {
+    let task = get(ctx, key)?;
+    Ok(task["id"].as_str().unwrap_or_default().to_owned())
 }
 
-/// One issue, with its sub-issues under `children`.
+/// One task, with its subtasks under `children`.
 pub fn get(ctx: &Ctx, key: &str) -> Result<Value, Fail> {
     ctx.api
         .get(&format!("/api/tasks/{}", enc(key.trim())))
         .map_err(|e| match e {
             crate::api::Error::Api { status: 404, .. } => Fail {
                 code: "not_found",
-                message: format!("no issue {key}"),
+                message: format!("no task {key}"),
                 exit: crate::out::EXIT_FAILED,
             },
             e => e.into(),
@@ -114,7 +114,7 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
         q.push(("due_before", day.to_string()));
     }
     if let Some(p) = &a.parent {
-        q.push(("parent", issue_id(ctx, p)?));
+        q.push(("parent", task_id(ctx, p)?));
     } else if a.top {
         q.push(("parent", "none".into()));
     }
@@ -150,27 +150,27 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
 
     let query: Vec<String> = q.iter().map(|(k, v)| format!("{k}={}", enc(v))).collect();
     let mut found = ctx.api.get(&format!("/api/tasks?{}", query.join("&")))?;
-    let mut issues = found["tasks"].as_array().cloned().unwrap_or_default();
+    let mut tasks = found["tasks"].as_array().cloned().unwrap_or_default();
     if let Some(ids) = label_ids {
-        issues.retain(|i| {
+        tasks.retain(|i| {
             i["labels"]
                 .as_array()
                 .is_some_and(|ls| ls.iter().any(|l| ids.iter().any(|id| l == id.as_str())))
         });
         if let Some(n) = a.limit {
-            issues.truncate(n.max(1));
+            tasks.truncate(n.max(1));
         }
-        found = json!({ "tasks": issues });
+        found = json!({ "tasks": tasks });
     }
 
     let names = Names::new(&labels, &projects);
     let today = dates::today();
     let st = ctx.style;
     ctx.out.show(&found, || {
-        if issues.is_empty() {
-            return "No issues.".into();
+        if tasks.is_empty() {
+            return "No tasks.".into();
         }
-        let rows: Vec<Vec<String>> = issues
+        let rows: Vec<Vec<String>> = tasks
             .iter()
             .map(|i| view::row(st, i, &names, today))
             .collect();
@@ -179,21 +179,21 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     Ok(())
 }
 
-/// `slate show WRK-12`: everything about one issue.
+/// `slate show WRK-12`: everything about one task.
 pub fn show(ctx: &Ctx, key: &str) -> Done {
-    let issue = get(ctx, key)?;
-    let space = issue["space_id"].as_str();
+    let task = get(ctx, key)?;
+    let space = task["space_id"].as_str();
     let labels = resolve::labels(ctx, space)?;
     let projects = resolve::projects(ctx, space)?;
-    let parent = match issue["parent_id"].as_str() {
+    let parent = match task["parent_id"].as_str() {
         Some(p) => get(ctx, p).ok(),
         None => None,
     };
     let names = Names::new(&labels, &projects);
     let st = ctx.style;
     let today = dates::today();
-    ctx.out.show(&issue, || {
-        view::detail(st, &issue, parent.as_ref(), &names, today)
+    ctx.out.show(&task, || {
+        view::detail(st, &task, parent.as_ref(), &names, today)
     });
     Ok(())
 }
@@ -227,8 +227,8 @@ pub struct AddArgs {
     #[arg(long, value_name = "DAY")]
     due: Option<String>,
 
-    /// Make it a sub-issue of this issue (WRK-12).
-    #[arg(long, value_name = "ISSUE")]
+    /// Make it a subtask of this task (WRK-12).
+    #[arg(long, value_name = "TASK")]
     parent: Option<String>,
 
     /// Description, in markdown.
@@ -245,14 +245,14 @@ fn line(text: &[String]) -> Result<String, Fail> {
     use std::io::{BufRead, IsTerminal, Write};
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
-        eprint!("New issue: ");
+        eprint!("New task: ");
         let _ = std::io::stderr().flush();
     }
     let mut s = String::new();
     stdin
         .lock()
         .read_line(&mut s)
-        .map_err(|e| format!("reading the issue: {e}"))?;
+        .map_err(|e| format!("reading the task: {e}"))?;
     Ok(s.trim().to_owned())
 }
 
@@ -270,7 +270,7 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
 
     let mut parsed = quickadd::parse(&text, &labels, &projects, today);
     if parsed.title.trim().is_empty() {
-        return Err("the issue needs a title".into());
+        return Err("the task needs a title".into());
     }
     if let Some(p) = &a.priority {
         parsed.priority =
@@ -330,13 +330,13 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     if let Some(d) = &a.description {
         body["description"] = json!(d);
     }
-    let issue = ctx.api.post("/api/tasks", &body)?;
+    let task = ctx.api.post("/api/tasks", &body)?;
 
     let all_labels = resolve::labels(ctx, Some(&space_id))?;
     let names = Names::new(&all_labels, &projects);
     let st = ctx.style;
-    ctx.out.show(&issue, || {
-        let row = view::row(st, &issue, &names, today);
+    ctx.out.show(&task, || {
+        let row = view::row(st, &task, &names, today);
         format!("Added {}", table(&[row]))
     });
     Ok(())

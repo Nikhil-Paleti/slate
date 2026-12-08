@@ -33,7 +33,7 @@ fn projects_with_progress() {
     let out = s.slate(&["projects", "-s", "per"]).ok();
     assert_eq!(
         out,
-        "Kitchen redo  active   1/2 █████░░░░░ 50%\nTaxes         planned  no issues\n"
+        "Kitchen redo  active   1/2 █████░░░░░ 50%\nTaxes         planned  no tasks\n"
     );
     let out = s.slate(&["projects"]).ok();
     assert!(out.starts_with("PER  Kitchen redo"), "{out}");
