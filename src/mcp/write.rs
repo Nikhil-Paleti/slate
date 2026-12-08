@@ -11,22 +11,22 @@ use crate::rest::{self, Fields, tasks};
 
 const STATUS: &str = "backlog, todo, in_progress, done or canceled";
 
-fn issue_fields() -> Map<String, Value> {
+fn task_fields() -> Map<String, Value> {
     let props = json!({
         "title": { "type": "string", "description": "Short and specific, like a commit subject." },
         "description": { "type": "string", "description": "Markdown." },
         "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "done", "canceled"] },
         "priority": { "type": "string", "enum": ["none", "urgent", "high", "medium", "low"] },
-        "labels": { "type": "array", "items": { "type": "string" }, "description": "Label names. Each must exist in the issue's space or be shared." },
+        "labels": { "type": "array", "items": { "type": "string" }, "description": "Label names. Each must exist in the task's space or be shared." },
         "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null for no due date." },
-        "project": { "type": ["string", "null"], "description": "Project name or id in the issue's space, or null for none." },
-        "parent": { "type": ["string", "null"], "description": "Short id of the parent issue (one level deep), or null." }
+        "project": { "type": ["string", "null"], "description": "Project name or id in the task's space, or null for none." },
+        "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." }
     });
     props.as_object().cloned().unwrap_or_default()
 }
 
-pub fn create_issue_schema() -> Value {
-    let mut props = issue_fields();
+pub fn create_task_schema() -> Value {
+    let mut props = task_fields();
     props.insert(
         "space".into(),
         json!({ "type": "string", "description": "Space key or name, e.g. WRK or Personal." }),
@@ -35,13 +35,13 @@ pub fn create_issue_schema() -> Value {
             "additionalProperties": false })
 }
 
-pub fn update_issue_schema() -> Value {
-    let mut props = issue_fields();
+pub fn update_task_schema() -> Value {
+    let mut props = task_fields();
     props.insert(
         "id".into(),
         json!({ "type": "string", "description": "Short id, e.g. WRK-12." }),
     );
-    props.insert("space".into(), json!({ "type": "string", "description": "Move to this space (the issue gets a new short id there)." }));
+    props.insert("space".into(), json!({ "type": "string", "description": "Move to this space (the task gets a new short id there)." }));
     props.insert("add_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to add, keeping the others." }));
     props.insert("remove_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to take off." }));
     json!({ "type": "object", "properties": props, "required": ["id"],
@@ -60,7 +60,7 @@ fn names_list(v: &Value, what: &str) -> Result<Vec<String>, ToolError> {
     }
 }
 
-/// Turns an agent's arguments into issue fields. `space` is the issue's space
+/// Turns an agent's arguments into task fields. `space` is the task's space
 /// id after the change; `labels` the current label ids, for add/remove.
 fn fields(
     c: &rusqlite::Connection,
@@ -105,10 +105,10 @@ fn fields(
         let id = match parent.as_str() {
             None => Value::Null,
             Some(p) => names
-                .find_issue(c, p)
+                .find_task(c, p)
                 .map_err(|e| ToolError(e.to_string()))?
                 .map(|i| i["id"].clone())
-                .ok_or_else(|| ToolError(format!("no parent issue {p:?}")))?,
+                .ok_or_else(|| ToolError(format!("no parent task {p:?}")))?,
         };
         f.insert("parent_id".into(), id);
     }
@@ -137,28 +137,28 @@ fn fields(
     Ok(f)
 }
 
-/// Reads an issue back in the agent's shape.
+/// Reads a task back in the agent's shape.
 async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
     ctx.engine
         .db
         .call(move |c| {
             let names = Names::load(c, None)?;
-            let Some(issue) = tasks::read(c, &id)? else {
-                return Ok(Err(ToolError("the issue is gone".into())));
+            let Some(task) = tasks::read(c, &id)? else {
+                return Ok(Err(ToolError("the task is gone".into())));
             };
-            let parent = match issue["parent_id"].as_str() {
+            let parent = match task["parent_id"].as_str() {
                 Some(p) => {
                     tasks::read(c, p)?.and_then(|p| p["identifier"].as_str().map(str::to_owned))
                 }
                 None => None,
             };
-            Ok(Ok(names.issue(&issue, parent.as_deref(), false)))
+            Ok(Ok(names.task(&task, parent.as_deref(), false)))
         })
         .await?
 }
 
-/// `create_issue`.
-pub async fn create_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+/// `create_task`.
+pub async fn create_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let only = ctx.spaces.clone();
     let prepared = ctx
         .engine
@@ -202,8 +202,8 @@ pub async fn create_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     show(ctx, id).await
 }
 
-/// `update_issue`.
-pub async fn update_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+/// `update_task`.
+pub async fn update_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let Some(given) = args["id"].as_str().map(str::to_owned) else {
         return Err(ToolError("id is required, e.g. WRK-12".into()));
     };
@@ -213,17 +213,17 @@ pub async fn update_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let Some(issue) = names.find_issue(c, &given)? else {
-                return Ok(Err(ToolError(format!("no issue {given:?}"))));
+            let Some(task) = names.find_task(c, &given)? else {
+                return Ok(Err(ToolError(format!("no task {given:?}"))));
             };
             Ok((|| {
-                let mut space = issue["space_id"].as_str().unwrap_or_default().to_owned();
+                let mut space = task["space_id"].as_str().unwrap_or_default().to_owned();
                 let mut moved = None;
                 if let Some(s) = args["space"].as_str() {
                     space = names.space(s)?.id.clone();
                     moved = Some(space.clone());
                 }
-                let labels = issue["labels"]
+                let labels = task["labels"]
                     .as_array()
                     .into_iter()
                     .flatten()
@@ -236,7 +236,7 @@ pub async fn update_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 if f.is_empty() {
                     return Err(ToolError("nothing to change".into()));
                 }
-                let id = issue["id"].as_str().unwrap_or_default().to_owned();
+                let id = task["id"].as_str().unwrap_or_default().to_owned();
                 Ok((id, f))
             })())
         })
@@ -258,7 +258,7 @@ mod tests {
         seed(&app).await;
         let new = tool(
             &app,
-            "create_issue",
+            "create_task",
             json!({"space": "Work", "title": "  Ship the beta ", "priority": "high",
                    "labels": ["bug"], "project": "launch", "due": "2026-12-24",
                    "parent": "WRK-1"}),
@@ -275,7 +275,7 @@ mod tests {
 
         let plain = tool(
             &app,
-            "create_issue",
+            "create_task",
             json!({"space": "PER", "title": "Call mom"}),
         )
         .await;
@@ -312,7 +312,7 @@ mod tests {
             ),
         ];
         for (args, want) in bad {
-            let msg = tool_error(&app, "create_issue", args.clone()).await;
+            let msg = tool_error(&app, "create_task", args.clone()).await;
             assert!(msg.contains(want), "{args}: {msg}");
         }
         let (_, list) = app.get("/api/tasks").await;
@@ -329,7 +329,7 @@ mod tests {
         seed(&app).await;
         let out = tool(
             &app,
-            "update_issue",
+            "update_task",
             json!({"id": "wrk-1", "status": "in_progress", "add_labels": ["errand"]}),
         )
         .await;
@@ -339,7 +339,7 @@ mod tests {
 
         let out = tool(
             &app,
-            "update_issue",
+            "update_task",
             json!({"id": "WRK-1", "remove_labels": ["bug"], "project": null, "due": "2027-01-02"}),
         )
         .await;
@@ -347,21 +347,21 @@ mod tests {
         assert!(out.get("project").is_none());
         assert_eq!(out["due"], "2027-01-02");
 
-        let moved = tool(&app, "update_issue", json!({"id": "PER-1", "space": "WRK"})).await;
+        let moved = tool(&app, "update_task", json!({"id": "PER-1", "space": "WRK"})).await;
         assert_eq!(moved["id"], "WRK-3");
         assert_eq!(moved["space"], "WRK");
 
-        let msg = tool_error(&app, "update_issue", json!({"id": "WRK-1"})).await;
+        let msg = tool_error(&app, "update_task", json!({"id": "WRK-1"})).await;
         assert!(msg.contains("nothing to change"), "{msg}");
         let msg = tool_error(
             &app,
-            "update_issue",
+            "update_task",
             json!({"id": "WRK-1", "priority": "asap"}),
         )
         .await;
         assert!(msg.contains("priority"), "{msg}");
-        let msg = tool_error(&app, "update_issue", json!({"id": "WRK-77", "title": "x"})).await;
-        assert!(msg.contains("no issue"), "{msg}");
+        let msg = tool_error(&app, "update_task", json!({"id": "WRK-77", "title": "x"})).await;
+        assert!(msg.contains("no task"), "{msg}");
     }
 
     /// Calls a tool as a tessera caller and returns the JSON-RPC result.
@@ -405,7 +405,7 @@ mod tests {
             &app,
             "oauth",
             "read-write",
-            "create_issue",
+            "create_task",
             json!({"space": "WRK", "title": "From Claude"}),
         )
         .await;
@@ -425,13 +425,13 @@ mod tests {
     #[tokio::test]
     async fn read_tokens_can_read_but_not_write() {
         let app = TestApp::with_tessera().await;
-        let r = call_as(&app, "token", "read", "list_issues", json!({})).await;
+        let r = call_as(&app, "token", "read", "list_tasks", json!({})).await;
         assert_eq!(r["isError"], false, "{r}");
         let r = call_as(
             &app,
             "token",
             "read",
-            "create_issue",
+            "create_task",
             json!({"space": "WRK", "title": "x"}),
         )
         .await;

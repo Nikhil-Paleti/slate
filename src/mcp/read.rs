@@ -39,10 +39,10 @@ pub async fn list_spaces(ctx: &Ctx<'_>) -> ToolResult {
     Ok(overview)
 }
 
-/// Issue statuses an agent can filter on, plus `open` and `all`.
+/// Task statuses an agent can filter on, plus `open` and `all`.
 const OPEN: &str = "backlog,todo,in_progress";
 
-pub fn list_issues_schema() -> Value {
+pub fn list_tasks_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
@@ -55,8 +55,8 @@ pub fn list_issues_schema() -> Value {
             "project": { "type": "string", "description": "Project name or id." },
             "label": { "type": "string", "description": "Label name." },
             "priority": { "type": "string", "enum": ["none", "urgent", "high", "medium", "low"] },
-            "due_before": { "type": "string", "description": "Only issues due on or before this date, YYYY-MM-DD." },
-            "parent": { "type": "string", "description": "An issue's short id, for its sub-issues; or none for top-level issues only." },
+            "due_before": { "type": "string", "description": "Only tasks due on or before this date, YYYY-MM-DD." },
+            "parent": { "type": "string", "description": "A task's short id, for its subtasks; or none for top-level tasks only." },
             "sort": { "type": "string", "enum": ["priority", "due", "updated", "created", "manual"], "description": "Default priority (urgent first)." },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50." }
         },
@@ -64,8 +64,8 @@ pub fn list_issues_schema() -> Value {
     })
 }
 
-/// `list_issues`: search and filter.
-pub async fn list_issues(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+/// `list_tasks`: search and filter.
+pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let arg = |k: &str| args[k].as_str().map(str::trim).filter(|s| !s.is_empty());
     let status = match &args["status"] {
         Value::Null => Some(OPEN.to_owned()),
@@ -117,10 +117,10 @@ pub async fn list_issues(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                     None | Some("none") => parent.clone(),
                     Some(p) => Some(
                         names
-                            .find_issue(c, p)
+                            .find_task(c, p)
                             .map_err(|e| ToolError(e.to_string()))?
                             .and_then(|i| i["id"].as_str().map(str::to_owned))
-                            .ok_or_else(|| ToolError(format!("no issue {p:?}")))?,
+                            .ok_or_else(|| ToolError(format!("no task {p:?}")))?,
                     ),
                 };
                 Ok(())
@@ -141,9 +141,9 @@ pub async fn list_issues(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let mut out = Vec::new();
             for i in rows.iter().take(limit as usize) {
                 let parent = parent_key(c, &mut parents, &i["parent_id"])?;
-                out.push(names.issue(i, parent.as_deref(), false));
+                out.push(names.task(i, parent.as_deref(), false));
             }
-            Ok(Ok(json!({ "issues": out, "more": more })))
+            Ok(Ok(json!({ "tasks": out, "more": more })))
         })
         .await?
 }
@@ -174,19 +174,19 @@ fn parent_key(
     Ok(key)
 }
 
-pub fn get_issue_schema() -> Value {
+pub fn get_task_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "id": { "type": "string", "description": "The issue's short id, e.g. WRK-12." }
+            "id": { "type": "string", "description": "The task's short id, e.g. WRK-12." }
         },
         "required": ["id"],
         "additionalProperties": false
     })
 }
 
-/// `get_issue`: one issue in full, with its sub-issues and checklist.
-pub async fn get_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+/// `get_task`: one task in full, with its subtasks and checklist.
+pub async fn get_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let Some(id) = args["id"].as_str().map(str::to_owned) else {
         return Err(ToolError("id is required, e.g. WRK-12".into()));
     };
@@ -195,20 +195,20 @@ pub async fn get_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let Some(issue) = names.find_issue(c, &id)? else {
-                return Ok(Err(ToolError(format!("no issue {id:?}"))));
+            let Some(task) = names.find_task(c, &id)? else {
+                return Ok(Err(ToolError(format!("no task {id:?}"))));
             };
             let mut seen = HashMap::new();
-            let parent = parent_key(c, &mut seen, &issue["parent_id"])?;
-            let mut out = names.issue(&issue, parent.as_deref(), true);
+            let parent = parent_key(c, &mut seen, &task["parent_id"])?;
+            let mut out = names.task(&task, parent.as_deref(), true);
             let mut stmt = c.prepare_cached(&format!(
                 "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.number",
                 *tasks::SELECT
             ))?;
             let all: Vec<Value> = stmt
-                .query_map([issue["id"].as_str().unwrap_or_default()], tasks::to_json)?
+                .query_map([task["id"].as_str().unwrap_or_default()], tasks::to_json)?
                 .collect::<Result<_, _>>()?;
-            // A sub-issue can sit in another space: show only those the
+            // A subtask can sit in another space: show only those the
             // caller may see, and count only them.
             let shown: Vec<&Value> = all
                 .iter()
@@ -222,22 +222,19 @@ pub async fn get_issue(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             if shown.len() < all.len() {
                 let done = shown.iter().filter(|ch| ch["status"] == "done").count();
                 let o = out.as_object_mut().expect("object");
-                o.remove("sub_issues");
+                o.remove("subtasks");
                 if !shown.is_empty() {
                     o.insert(
-                        "sub_issues".into(),
+                        "subtasks".into(),
                         json!({ "total": shown.len(), "done": done }),
                     );
                 }
             }
-            let children: Vec<Value> = shown
-                .iter()
-                .map(|ch| names.issue(ch, None, false))
-                .collect();
+            let children: Vec<Value> = shown.iter().map(|ch| names.task(ch, None, false)).collect();
             if !children.is_empty() {
                 out["children"] = Value::Array(children);
             }
-            let items = crate::checklist::items(c, issue["id"].as_str().unwrap_or_default())?;
+            let items = crate::checklist::items(c, task["id"].as_str().unwrap_or_default())?;
             if !items.is_empty() {
                 out["checklist"] = super::checklist::shape(&items);
             }
@@ -267,8 +264,8 @@ mod tests {
     }
 
     async fn ids(app: &TestApp, args: serde_json::Value) -> Vec<String> {
-        let out = tool(app, "list_issues", args).await;
-        out["issues"]
+        let out = tool(app, "list_tasks", args).await;
+        out["tasks"]
             .as_array()
             .unwrap()
             .iter()
@@ -277,7 +274,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_issues_filters_by_name() {
+    async fn list_tasks_filters_by_name() {
         let app = TestApp::new().await;
         seed(&app).await;
         assert_eq!(ids(&app, json!({})).await, ["WRK-1", "PER-1"], "open only");
@@ -302,9 +299,9 @@ mod tests {
             ["PER-1"]
         );
 
-        let out = tool(&app, "list_issues", json!({"limit": 1})).await;
+        let out = tool(&app, "list_tasks", json!({"limit": 1})).await;
         assert_eq!(out["more"], true);
-        let first = &out["issues"][0];
+        let first = &out["tasks"][0];
         assert_eq!(first["priority"], "urgent");
         assert_eq!(first["labels"], json!(["bug"]));
         assert_eq!(first["project"], "Launch");
@@ -313,21 +310,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_issues_explains_bad_names() {
+    async fn list_tasks_explains_bad_names() {
         let app = TestApp::new().await;
         seed(&app).await;
-        let msg = tool_error(&app, "list_issues", json!({"space": "Home"})).await;
+        let msg = tool_error(&app, "list_tasks", json!({"space": "Home"})).await;
         assert!(msg.contains("WRK (Work)"), "{msg}");
-        let msg = tool_error(&app, "list_issues", json!({"space": "PER", "label": "bug"})).await;
+        let msg = tool_error(&app, "list_tasks", json!({"space": "PER", "label": "bug"})).await;
         assert!(msg.contains("no label"), "{msg}");
-        let msg = tool_error(&app, "list_issues", json!({"status": "doing"})).await;
+        let msg = tool_error(&app, "list_tasks", json!({"status": "doing"})).await;
         assert!(msg.contains("unknown status"), "{msg}");
-        let msg = tool_error(&app, "list_issues", json!({"priority": "p1"})).await;
+        let msg = tool_error(&app, "list_tasks", json!({"priority": "p1"})).await;
         assert!(msg.contains("priority"), "{msg}");
     }
 
     #[tokio::test]
-    async fn get_issue_shows_description_parent_and_children() {
+    async fn get_task_shows_description_parent_and_children() {
         let app = TestApp::new().await;
         seed(&app).await;
         app.post(
@@ -336,28 +333,28 @@ mod tests {
                    "description": "Steps"}),
         )
         .await;
-        let a = tool(&app, "get_issue", json!({"id": "wrk-1"})).await;
+        let a = tool(&app, "get_task", json!({"id": "wrk-1"})).await;
         assert_eq!(a["id"], "WRK-1");
         assert_eq!(a["uid"], "a");
         assert_eq!(a["description"], "");
         assert_eq!(a["children"][0]["id"], "WRK-3");
-        assert_eq!(a["sub_issues"]["total"], 1);
-        let child = tool(&app, "get_issue", json!({"id": "WRK-3"})).await;
+        assert_eq!(a["subtasks"]["total"], 1);
+        let child = tool(&app, "get_task", json!({"id": "WRK-3"})).await;
         assert_eq!(child["parent"], "WRK-1");
         assert_eq!(child["description"], "Steps");
         assert_eq!(ids(&app, json!({"parent": "WRK-1"})).await, ["WRK-3"]);
-        let msg = tool_error(&app, "get_issue", json!({"id": "WRK-99"})).await;
-        assert!(msg.contains("no issue"), "{msg}");
+        let msg = tool_error(&app, "get_task", json!({"id": "WRK-99"})).await;
+        assert!(msg.contains("no task"), "{msg}");
     }
 
     #[tokio::test]
-    async fn get_issue_hides_sub_issues_in_hidden_spaces() {
+    async fn get_task_hides_subtasks_in_hidden_spaces() {
         let mut app = TestApp::with_tessera().await;
         app.router = app.router.layer(axum::Extension(
             "n8n=PER".parse::<crate::mcp::AgentSpaces>().unwrap(),
         ));
         seed(&app).await;
-        // PER-1 has a sub-issue in Work and a done one in Personal.
+        // PER-1 has a subtask in Work and a done one in Personal.
         for body in [
             json!({"id": "c1", "space_id": "w", "title": "File the receipt", "parent_id": "c"}),
             json!({"id": "c2", "space_id": "p", "title": "Buy milk", "parent_id": "c",
@@ -370,13 +367,13 @@ mod tests {
             assert_eq!(r["isError"], false, "{r}");
             serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap()
         };
-        let all = text(&tool_as(&app, "Claude", "get_issue", json!({"id": "PER-1"})).await);
+        let all = text(&tool_as(&app, "Claude", "get_task", json!({"id": "PER-1"})).await);
         assert_eq!(all["children"].as_array().unwrap().len(), 2);
-        assert_eq!(all["sub_issues"], json!({"total": 2, "done": 1}));
+        assert_eq!(all["subtasks"], json!({"total": 2, "done": 1}));
 
-        let some = text(&tool_as(&app, "n8n", "get_issue", json!({"id": "PER-1"})).await);
+        let some = text(&tool_as(&app, "n8n", "get_task", json!({"id": "PER-1"})).await);
         assert_eq!(some["children"].as_array().unwrap().len(), 1, "{some}");
         assert_eq!(some["children"][0]["title"], "Buy milk");
-        assert_eq!(some["sub_issues"], json!({"total": 1, "done": 1}));
+        assert_eq!(some["subtasks"], json!({"total": 1, "done": 1}));
     }
 }

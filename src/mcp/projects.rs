@@ -287,12 +287,12 @@ mod tests {
         assert!(msg.contains("already exists"), "{msg}");
         let msg = tool_error(&app, "create_label", json!({"name": "x", "color": "red"})).await;
         assert!(msg.contains("color"), "{msg}");
-        let issue = tool(
+        let task = tool(
             &app,
-            "create_issue",
+            "create_task",
             json!({"space": "PER", "title": "Fix tap", "labels": ["home", "waiting"]}),
         )
         .await;
-        assert_eq!(issue["labels"], json!(["home", "waiting"]));
+        assert_eq!(task["labels"], json!(["home", "waiting"]));
     }
 }

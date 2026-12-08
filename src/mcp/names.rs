@@ -110,8 +110,8 @@ impl Names {
         })
     }
 
-    /// An issue by short id or id, if it is in a space the caller may see.
-    pub fn find_issue(&self, c: &Connection, given: &str) -> rusqlite::Result<Option<Value>> {
+    /// A task by short id or id, if it is in a space the caller may see.
+    pub fn find_task(&self, c: &Connection, given: &str) -> rusqlite::Result<Option<Value>> {
         Ok(crate::rest::tasks::read(c, given.trim())?.filter(|i| {
             i["space_id"]
                 .as_str()
@@ -280,9 +280,9 @@ pub fn priority_number(given: &str) -> Result<i64, ToolError> {
 }
 
 impl Names {
-    /// An issue as agents see it: names instead of ids, its short id as `id`.
+    /// A task as agents see it: names instead of ids, its short id as `id`.
     /// `parent` is the parent's short id, looked up by the caller.
-    pub fn issue(&self, i: &Value, parent: Option<&str>, full: bool) -> Value {
+    pub fn task(&self, i: &Value, parent: Option<&str>, full: bool) -> Value {
         let ids = |v: &Value| -> Vec<String> {
             v.as_array()
                 .into_iter()
@@ -313,7 +313,7 @@ impl Names {
             o.insert("parent".into(), json!(parent));
         }
         if i["subtasks"]["total"].as_i64().unwrap_or(0) > 0 {
-            o.insert("sub_issues".into(), i["subtasks"].clone());
+            o.insert("subtasks".into(), i["subtasks"].clone());
         }
         if i["checklist"]["total"].as_i64().unwrap_or(0) > 0 {
             o.insert("checklist".into(), i["checklist"].clone());
@@ -325,7 +325,7 @@ impl Names {
             let own = i["time"]["own_ms"].as_i64().unwrap_or(0);
             let mut time = json!({ "minutes": min(own), "running": running });
             if total != own {
-                time["with_sub_issues"] = json!(min(total));
+                time["with_subtasks"] = json!(min(total));
             }
             o.insert("time".into(), time);
         }

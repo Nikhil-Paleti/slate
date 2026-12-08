@@ -1,6 +1,6 @@
 //! The tools slate offers agents, and how a call reaches them.
 //!
-//! A tool that fails (a bad value, an issue that isn't there) answers with
+//! A tool that fails (a bad value, a task that isn't there) answers with
 //! `isError` and a message the model can act on; only a call to a tool that
 //! doesn't exist, or with arguments that aren't an object, is a JSON-RPC error.
 
@@ -30,59 +30,59 @@ pub const TOOLS: &[Tool] = &[
         name: "list_spaces",
         title: "List spaces",
         description: "Lists slate's spaces (like Work, key WRK, and Personal, key PER), each with \
-        its projects (status and done/total issues) and its labels, plus labels shared by \
+        its projects (status and done/total tasks) and its labels, plus labels shared by \
         every space. Call this first: other tools take these keys and names.",
         schema: read::list_spaces_schema,
         writes: false,
         destructive: false,
     },
     Tool {
-        name: "list_issues",
-        title: "Find issues",
-        description: "Searches issues. By default returns open issues (backlog, todo, in progress) \
+        name: "list_tasks",
+        title: "Find tasks",
+        description: "Searches tasks. By default returns open tasks (backlog, todo, in progress) \
         across every space, most urgent first, 50 at most; `more` says if there were more. \
         Filter by space, status, title words, project, label, priority, due date or parent. \
-        Use it to answer \"what's on my plate\" and to check an issue doesn't already exist \
-        before creating one. Results are short; call get_issue for the description.",
-        schema: read::list_issues_schema,
+        Use it to answer \"what's on my plate\" and to check a task doesn't already exist \
+        before creating one. Results are short; call get_task for the description.",
+        schema: read::list_tasks_schema,
         writes: false,
         destructive: false,
     },
     Tool {
-        name: "get_issue",
-        title: "Show an issue",
-        description: "Shows one issue in full by its short id (e.g. WRK-12): description (markdown), \
-        labels, project, due date, parent, sub-issues and checklist (numbered from 1).",
-        schema: read::get_issue_schema,
+        name: "get_task",
+        title: "Show a task",
+        description: "Shows one task in full by its short id (e.g. WRK-12): description (markdown), \
+        labels, project, due date, parent, subtasks and checklist (numbered from 1).",
+        schema: read::get_task_schema,
         writes: false,
         destructive: false,
     },
     Tool {
-        name: "create_issue",
-        title: "Create an issue",
-        description: "Creates an issue in a space and returns it with its new short id. Only \
+        name: "create_task",
+        title: "Create a task",
+        description: "Creates a task in a space and returns it with its new short id. Only \
         space and title are needed; status defaults to todo and priority to none. Check with \
-        list_issues first that it isn't already there. Labels and the project must already \
-        exist (see list_spaces). For a sub-issue, give the parent's short id.",
-        schema: write::create_issue_schema,
+        list_tasks first that it isn't already there. Labels and the project must already \
+        exist (see list_spaces). For a subtask, give the parent's short id.",
+        schema: write::create_task_schema,
         writes: true,
         destructive: false,
     },
     Tool {
-        name: "update_issue",
-        title: "Update an issue",
-        description: "Changes an issue by its short id: title, description, status, priority, \
+        name: "update_task",
+        title: "Update a task",
+        description: "Changes a task by its short id: title, description, status, priority, \
         due date, project, parent, labels (replace with labels, or add_labels / remove_labels) \
         or space. Send only what changes; null clears due, project or parent. Mark work \
-        finished with status done, dropped with canceled. Returns the issue as it now is.",
-        schema: write::update_issue_schema,
+        finished with status done, dropped with canceled. Returns the task as it now is.",
+        schema: write::update_task_schema,
         writes: true,
         destructive: false,
     },
     Tool {
         name: "add_checklist_items",
         title: "Add to a checklist",
-        description: "Adds items to the end of an issue's checklist (any issue can hold one, \
+        description: "Adds items to the end of a task's checklist (any task can hold one, \
         like a shopping list or packing list). Returns the checklist, numbered from 1.",
         schema: checklist::add_checklist_items_schema,
         writes: true,
@@ -91,7 +91,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "update_checklist_item",
         title: "Tick a checklist item",
-        description: "Ticks or unticks, renames or removes one item on an issue's checklist, \
+        description: "Ticks or unticks, renames or removes one item on a task's checklist, \
         named by its number (1 is the first) or its text. Returns the checklist.",
         schema: checklist::update_checklist_item_schema,
         writes: true,
@@ -100,7 +100,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "get_timer",
         title: "See the running timer",
-        description: "Shows the timer that's running, if any: which issue, when it started \
+        description: "Shows the timer that's running, if any: which task, when it started \
         and minutes so far.",
         schema: time::no_args_schema,
         writes: false,
@@ -109,7 +109,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "start_timer",
         title: "Start a timer",
-        description: "Starts timing work on an issue (short id, e.g. PER-12). One timer runs at a \
+        description: "Starts timing work on a task (short id, e.g. PER-12). One timer runs at a \
         time, so this stops the one that was running and says which.",
         schema: time::start_timer_schema,
         writes: true,
@@ -126,7 +126,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "log_time",
         title: "Log time",
-        description: "Adds time spent on an issue after the fact: minutes, ending now or at a \
+        description: "Adds time spent on a task after the fact: minutes, ending now or at a \
         given time (YYYY-MM-DDTHH:MM in Nikhil's time zone).",
         schema: time::log_time_schema,
         writes: true,
@@ -136,7 +136,7 @@ pub const TOOLS: &[Tool] = &[
         name: "time_report",
         title: "Where time went",
         description: "Time spent over some days (today by default), in minutes: the total, by \
-        issue, and each entry. Days end at 4 AM. Can be limited to one issue.",
+        task, and each entry. Days end at 4 AM. Can be limited to one task.",
         schema: time::time_report_schema,
         writes: false,
         destructive: false,
@@ -144,7 +144,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "create_project",
         title: "Create a project",
-        description: "Creates a project (a group of issues with progress) in a space. Status \
+        description: "Creates a project (a group of tasks with progress) in a space. Status \
         is planned, active, paused, done or canceled; default planned.",
         schema: projects::create_project_schema,
         writes: true,
@@ -324,10 +324,10 @@ fn unknown_argument(tool: &Tool, args: &Value) -> Option<ToolError> {
 async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
     match name {
         "list_spaces" => read::list_spaces(ctx).await,
-        "list_issues" => read::list_issues(ctx, args).await,
-        "get_issue" => read::get_issue(ctx, args).await,
-        "create_issue" => write::create_issue(ctx, args).await,
-        "update_issue" => write::update_issue(ctx, args).await,
+        "list_tasks" => read::list_tasks(ctx, args).await,
+        "get_task" => read::get_task(ctx, args).await,
+        "create_task" => write::create_task(ctx, args).await,
+        "update_task" => write::update_task(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
         "get_timer" => time::get_timer(ctx).await,
@@ -370,15 +370,15 @@ mod tests {
         seed(&app).await;
         let msg = tool_error(
             &app,
-            "update_issue",
+            "update_task",
             json!({"id": "WRK-1", "priority": "low", "titel": "Fix the login bug"}),
         )
         .await;
         assert!(msg.contains("\"titel\""), "{msg}");
         assert!(msg.contains("title") && msg.contains("add_labels"), "{msg}");
-        let issue = tool(&app, "get_issue", json!({"id": "WRK-1"})).await;
-        assert_eq!(issue["title"], "Fix login bug", "nothing changed");
-        assert_eq!(issue["priority"], "urgent", "nothing changed");
+        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        assert_eq!(task["title"], "Fix login bug", "nothing changed");
+        assert_eq!(task["priority"], "urgent", "nothing changed");
         let msg = tool_error(&app, "get_timer", json!({"id": "WRK-1"})).await;
         assert!(msg.ends_with("it takes none"), "{msg}");
     }
