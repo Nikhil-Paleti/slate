@@ -199,7 +199,7 @@ fn start(ctx: &Ctx, issue: &str, note: Option<String>) -> Done {
     let issue = get(ctx, issue)?;
     let id = issue["id"].as_str().unwrap_or_default();
     let r = ctx.api.post(
-        &format!("/api/issues/{}/timer", enc(id)),
+        &format!("/api/tasks/{}/timer", enc(id)),
         &json!({ "note": note.unwrap_or_default() }),
     )?;
     let st = ctx.style;
@@ -346,7 +346,7 @@ fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     };
     let mut path = format!("/api/time?from={from}&to={to}");
     if let Some(issue) = &a.issue {
-        path.push_str(&format!("&issue={}", enc(issue.trim())));
+        path.push_str(&format!("&task={}", enc(issue.trim())));
     }
     let r = ctx.api.get(&path)?;
     let st = ctx.style;
@@ -583,7 +583,7 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
     }
     let (s, e) = span(on, start, end, len, now)?;
     let r = ctx.api.post(
-        &format!("/api/issues/{}/time", enc(a.issue.trim())),
+        &format!("/api/tasks/{}/time", enc(a.issue.trim())),
         &json!({ "started_at": s, "ended_at": e, "note": a.message.unwrap_or_default() }),
     )?;
     let st = ctx.style;

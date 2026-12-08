@@ -1,6 +1,6 @@
-//! Checklist items on issues. They're added through their issue
-//! (`POST /api/issues/{id or WRK-12}/checklist`) and changed by their own id;
-//! `GET /api/issues/{id}` lists them as `checklist_items`.
+//! Checklist items on tasks. They're added through their task
+//! (`POST /api/tasks/{id or WRK-12}/checklist`) and changed by their own id;
+//! `GET /api/tasks/{id}` lists them as `checklist_items`.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -8,7 +8,7 @@ use axum::routing::{patch, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
-use super::{Fields, create, issues, not_found, remove, update};
+use super::{Fields, create, not_found, remove, tasks, update};
 use crate::auth::Caller;
 use crate::checklist;
 use crate::engine::Engine;
@@ -17,7 +17,7 @@ use crate::model::Entity;
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/issues/{id}/checklist", post(add))
+        .route("/api/tasks/{id}/checklist", post(add))
         .route("/api/checklist/{id}", patch(edit).delete(delete))
 }
 
@@ -30,23 +30,23 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
         .ok_or_else(|| not_found(Entity::CheckItem))
 }
 
-/// `POST /api/issues/{id or WRK-12}/checklist` with `text`, and optionally
+/// `POST /api/tasks/{id or WRK-12}/checklist` with `text`, and optionally
 /// `done` and `position`. Goes at the end unless a position is given.
 async fn add(
     State(engine): State<Engine>,
     caller: Caller,
-    Path(issue): Path<String>,
+    Path(task): Path<String>,
     Json(mut body): Json<Fields>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let issue = issues::resolve(&engine, issue).await?;
+    let task = tasks::resolve(&engine, task).await?;
     let at_end = {
-        let issue = issue.clone();
+        let task = task.clone();
         engine
             .db
-            .call(move |c| Ok(checklist::next_position(c, &issue)?))
+            .call(move |c| Ok(checklist::next_position(c, &task)?))
             .await?
     };
-    body.insert("task_id".into(), json!(issue));
+    body.insert("task_id".into(), json!(task));
     let defaults = [
         ("done", json!(false)),
         ("position", json!(at_end)),
@@ -107,7 +107,7 @@ mod tests {
         .await;
         let (status, _) = app
             .post(
-                "/api/issues",
+                "/api/tasks",
                 json!({"id": "shop", "space_id": "p", "title": "Groceries"}),
             )
             .await;
@@ -119,17 +119,17 @@ mod tests {
     async fn add_tick_reorder_delete() {
         let app = setup().await;
         let (status, eggs) = app
-            .post("/api/issues/PER-1/checklist", json!({"text": "Eggs"}))
+            .post("/api/tasks/PER-1/checklist", json!({"text": "Eggs"}))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{eggs}");
         assert_eq!(eggs["task_id"], "shop");
         assert_eq!(eggs["done"], false);
         let (_, milk) = app
-            .post("/api/issues/shop/checklist", json!({"text": "Milk"}))
+            .post("/api/tasks/shop/checklist", json!({"text": "Milk"}))
             .await;
         let (_, bread) = app
             .post(
-                "/api/issues/shop/checklist",
+                "/api/tasks/shop/checklist",
                 json!({"id": "bread", "text": "Bread", "done": true}),
             )
             .await;
@@ -137,9 +137,9 @@ mod tests {
         assert!(eggs["position"].as_str() < milk["position"].as_str());
         assert!(milk["position"].as_str() < bread["position"].as_str());
 
-        let (_, issue) = app.get("/api/issues/PER-1").await;
-        assert_eq!(issue["checklist"], json!({"total": 3, "done": 1}));
-        let texts: Vec<_> = issue["checklist_items"]
+        let (_, task) = app.get("/api/tasks/PER-1").await;
+        assert_eq!(task["checklist"], json!({"total": 3, "done": 1}));
+        let texts: Vec<_> = task["checklist_items"]
             .as_array()
             .unwrap()
             .iter()
@@ -171,31 +171,31 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
-        let (_, issue) = app.get("/api/issues/shop").await;
-        assert_eq!(issue["checklist"], json!({"total": 2, "done": 1}));
-        assert_eq!(issue["checklist_items"][0]["text"], "Milk");
-        let (_, list) = app.get("/api/issues").await;
+        let (_, task) = app.get("/api/tasks/shop").await;
+        assert_eq!(task["checklist"], json!({"total": 2, "done": 1}));
+        assert_eq!(task["checklist_items"][0]["text"], "Milk");
+        let (_, list) = app.get("/api/tasks").await;
         assert_eq!(
-            list["issues"][0]["checklist"],
+            list["tasks"][0]["checklist"],
             json!({"total": 2, "done": 1})
         );
         assert!(
-            list["issues"][0].get("checklist_items").is_none(),
+            list["tasks"][0].get("checklist_items").is_none(),
             "lists stay short"
         );
     }
 
     #[tokio::test]
-    async fn needs_text_and_an_issue() {
+    async fn needs_text_and_an_task() {
         let app = setup().await;
-        let (status, _) = app.post("/api/issues/shop/checklist", json!({})).await;
+        let (status, _) = app.post("/api/tasks/shop/checklist", json!({})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         let (status, _) = app
-            .post("/api/issues/PER-9/checklist", json!({"text": "x"}))
+            .post("/api/tasks/PER-9/checklist", json!({"text": "x"}))
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, body) = app
-            .post("/api/issues/shop/checklist", json!({"text": 5}))
+            .post("/api/tasks/shop/checklist", json!({"text": 5}))
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(body["error"]["code"], "invalid_value");

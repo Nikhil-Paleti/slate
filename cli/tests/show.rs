@@ -6,10 +6,10 @@ use serde_json::json;
 #[test]
 fn shows_an_issue_with_its_sub_issues() {
     let s = Server::with_spaces();
-    s.api("POST", "/api/issues", Some(json!({"id": "a", "space_id": "w", "title": "Ship v1", "description": "Notes here", "priority": 2})));
+    s.api("POST", "/api/tasks", Some(json!({"id": "a", "space_id": "w", "title": "Ship v1", "description": "Notes here", "priority": 2})));
     s.api(
         "POST",
-        "/api/issues",
+        "/api/tasks",
         Some(json!({"id": "a1", "space_id": "w", "title": "Write tests", "parent_id": "a"})),
     );
 

@@ -71,7 +71,7 @@ fn text_output_and_flags() {
         out,
         "Added PER-1  ◐ In progress  Urgent  Call the bank  #errand @Home\n"
     );
-    let issue = s.api("GET", "/api/issues/PER-1", None);
+    let issue = s.api("GET", "/api/tasks/PER-1", None);
     assert_eq!(issue["description"], "");
 }
 
@@ -92,7 +92,7 @@ fn sub_issues_take_the_parents_space() {
         .json();
     assert_eq!(issue["identifier"], "WRK-2");
     assert_eq!(issue["description"], "All of them");
-    let parent = s.api("GET", "/api/issues/WRK-1", None);
+    let parent = s.api("GET", "/api/tasks/WRK-1", None);
     assert_eq!(parent["children"][0]["identifier"], "WRK-2");
 }
 

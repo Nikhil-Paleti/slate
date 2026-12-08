@@ -142,7 +142,7 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
         let name = names.projects.get(p).map(String::as_str).unwrap_or(p);
         extra.push(st.cyan(&format!("@{}", name.replace(' ', ""))));
     }
-    let subs = &i["sub_issues"];
+    let subs = &i["subtasks"];
     if subs["total"].as_i64().unwrap_or(0) > 0 {
         extra.push(st.dim(&format!("{}/{}", subs["done"], subs["total"])));
     }
@@ -303,7 +303,7 @@ mod tests {
         let i = json!({
             "identifier": "PER-3", "title": "Renew car registration", "status": "todo",
             "priority": 2, "labels": ["e"], "project_id": "h", "due": "2026-12-11",
-            "sub_issues": {"total": 2, "done": 1}, "checklist": {"total": 3, "done": 0},
+            "subtasks": {"total": 2, "done": 1}, "checklist": {"total": 3, "done": 0},
         });
         let today = jiff::civil::date(2026, 12, 6);
         assert_eq!(

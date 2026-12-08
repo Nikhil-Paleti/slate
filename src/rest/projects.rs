@@ -1,4 +1,4 @@
-//! `/api/projects`, with progress computed from their issues.
+//! `/api/projects`, with progress computed from their tasks.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -20,9 +20,9 @@ pub fn routes() -> Router<Engine> {
         .route("/api/projects/{id}", get(one).patch(patch).delete(delete))
 }
 
-/// Progress counts every live issue in the project, sub-issues included.
-/// Canceled issues don't count toward the total. Time adds up every
-/// entry on the project's issues.
+/// Progress counts every live task in the project, subtasks included.
+/// Canceled tasks don't count toward the total. Time adds up every
+/// entry on the project's tasks.
 static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "SELECT p.id, p.space_id, p.name, p.description, p.status, p.position,
@@ -155,8 +155,8 @@ mod tests {
     use axum::http::{Method, StatusCode};
     use serde_json::{Value, json};
 
-    /// Issues come through sync here; the issues API lands in a later PR.
-    async fn issue(app: &TestApp, id: &str, status: &str) {
+    /// Tasks come through sync here; the tasks API lands in a later PR.
+    async fn task(app: &TestApp, id: &str, status: &str) {
         let at = |n: u32| {
             Hlc {
                 ms: hlc::wall_ms(),
@@ -178,7 +178,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn progress_counts_done_over_live_issues() {
+    async fn progress_counts_done_over_live_tasks() {
         let app = TestApp::new().await;
         app.post(
             "/api/spaces",
@@ -197,10 +197,10 @@ mod tests {
             json!({"done": 0, "total": 0, "fraction": 0.0})
         );
 
-        issue(&app, "a", "done").await;
-        issue(&app, "b", "todo").await;
-        issue(&app, "c", "canceled").await;
-        issue(&app, "d", "in_progress").await;
+        task(&app, "a", "done").await;
+        task(&app, "b", "todo").await;
+        task(&app, "c", "canceled").await;
+        task(&app, "d", "in_progress").await;
         let (_, p) = app.get("/api/projects/launch").await;
         assert_eq!(p["progress"]["done"], 1);
         assert_eq!(p["progress"]["total"], 3);

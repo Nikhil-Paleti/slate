@@ -6,10 +6,10 @@
 
 pub mod checklist;
 pub mod habits;
-pub mod issues;
 pub mod labels;
 pub mod projects;
 pub mod spaces;
+pub mod tasks;
 pub mod time;
 
 use axum::Router;
@@ -27,7 +27,7 @@ pub fn routes() -> Router<Engine> {
         .merge(spaces::routes())
         .merge(labels::routes())
         .merge(projects::routes())
-        .merge(issues::routes())
+        .merge(tasks::routes())
         .merge(habits::routes())
         .merge(checklist::routes())
         .merge(time::routes())
@@ -214,23 +214,20 @@ mod tests {
                 json!({"id": "pr", "space_id": "p", "name": "Car"}),
             ),
             (
-                "/api/issues",
+                "/api/tasks",
                 json!({"id": "i", "space_id": "p", "title": "Renew"}),
             ),
             (
                 "/api/habits",
                 json!({"id": "h", "space_id": "p", "name": "Piano"}),
             ),
-            (
-                "/api/issues/i/checklist",
-                json!({"id": "k", "text": "Form"}),
-            ),
+            ("/api/tasks/i/checklist", json!({"id": "k", "text": "Form"})),
         ];
         for (at, body) in made {
             let (status, body) = app.post(at, body).await;
             assert_eq!(status, StatusCode::CREATED, "{at}: {body}");
         }
-        // (row, table, id, field, can be brought back by PATCH). Issues are
+        // (row, table, id, field, can be brought back by PATCH). Tasks are
         // looked up among live ones first, so a deleted one stays gone.
         let rows = [
             ("/api/spaces/s", "spaces", "s", "name", true),
@@ -238,7 +235,7 @@ mod tests {
             ("/api/projects/pr", "projects", "pr", "name", true),
             ("/api/habits/h", "habits", "h", "name", true),
             ("/api/checklist/k", "checkitems", "k", "text", true),
-            ("/api/issues/i", "tasks", "i", "title", false),
+            ("/api/tasks/i", "tasks", "i", "title", false),
         ];
         for (row, table, id, field, undelete) in rows {
             let before = column(&app, table, field, id).await;

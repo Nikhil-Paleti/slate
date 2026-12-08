@@ -17,12 +17,12 @@ fn seed() -> Server {
     );
     s.api(
         "POST",
-        "/api/issues",
+        "/api/tasks",
         Some(json!({"id": "a", "space_id": "p", "title": "Pay rent", "labels": ["errand"], "due": "2030-01-04", "description": "old notes"})),
     );
     s.api(
         "POST",
-        "/api/issues",
+        "/api/tasks",
         Some(json!({"id": "b", "space_id": "p", "title": "Fix the sink"})),
     );
     s
@@ -80,10 +80,10 @@ fn edits_fields() {
 
     let out = s.slate(&["edit", "PER-2", "--parent", "PER-1"]).ok();
     assert!(out.starts_with("Updated PER-2"), "{out}");
-    assert_eq!(s.api("GET", "/api/issues/PER-2", None)["parent_id"], "a");
+    assert_eq!(s.api("GET", "/api/tasks/PER-2", None)["parent_id"], "a");
     s.slate(&["edit", "PER-2", "--parent", "none"]).ok();
     assert_eq!(
-        s.api("GET", "/api/issues/PER-2", None)["parent_id"],
+        s.api("GET", "/api/tasks/PER-2", None)["parent_id"],
         serde_json::Value::Null
     );
 }
@@ -150,12 +150,9 @@ fn status_shortcuts() {
     let out = s.slate(&["start", "PER-2"]).ok();
     assert!(out.starts_with("PER-2  ◐"), "{out}");
     s.slate(&["cancel", "PER-1"]).ok();
-    assert_eq!(
-        s.api("GET", "/api/issues/PER-1", None)["status"],
-        "canceled"
-    );
+    assert_eq!(s.api("GET", "/api/tasks/PER-1", None)["status"], "canceled");
     s.slate(&["reopen", "PER-1"]).ok();
-    assert_eq!(s.api("GET", "/api/issues/PER-1", None)["status"], "todo");
+    assert_eq!(s.api("GET", "/api/tasks/PER-1", None)["status"], "todo");
 
     let run = s.slate(&["done", "PER-1", "PER-9"]);
     assert_eq!(run.stderr(), "slate: no issue PER-9\n");
@@ -167,7 +164,7 @@ fn rm_asks_first() {
     let run = s.slate(&["rm", "PER-1"]);
     assert_eq!(run.code(), 1);
     assert!(run.stderr().contains("--yes"), "{}", run.stderr());
-    s.api("GET", "/api/issues/PER-1", None);
+    s.api("GET", "/api/tasks/PER-1", None);
 
     let out = s.slate(&["rm", "PER-1", "PER-2", "-y"]).ok();
     assert_eq!(out, "Deleted PER-1, PER-2\n");

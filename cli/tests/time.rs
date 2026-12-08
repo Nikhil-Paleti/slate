@@ -6,12 +6,12 @@ use serde_json::json;
 fn issues(s: &Server) {
     s.api(
         "POST",
-        "/api/issues",
+        "/api/tasks",
         Some(json!({"id": "tax", "space_id": "p", "title": "Taxes"})),
     );
     s.api(
         "POST",
-        "/api/issues",
+        "/api/tasks",
         Some(json!({"id": "car", "space_id": "p", "title": "Car service"})),
     );
 }

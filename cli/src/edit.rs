@@ -173,7 +173,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     }
     let updated = ctx
         .api
-        .patch(&format!("/api/issues/{issue_id}"), &Value::Object(body))?;
+        .patch(&format!("/api/tasks/{issue_id}"), &Value::Object(body))?;
     show_row(ctx, "Updated", &updated, &labels, &projects)
 }
 
@@ -248,7 +248,7 @@ pub fn set_status(ctx: &Ctx, keys: &[String], status: &str) -> Done {
     for key in keys {
         let issue = get(ctx, key)?;
         let updated = ctx.api.patch(
-            &format!("/api/issues/{}", id(&issue)),
+            &format!("/api/tasks/{}", id(&issue)),
             &json!({ "status": status }),
         )?;
         changed.push(updated);
@@ -323,7 +323,7 @@ pub fn rm(ctx: &Ctx, a: RmArgs) -> Done {
     }
     let mut gone = Vec::new();
     for i in &issues {
-        ctx.api.delete(&format!("/api/issues/{}", id(i)))?;
+        ctx.api.delete(&format!("/api/tasks/{}", id(i)))?;
         gone.push(i["identifier"].clone());
     }
     let found = json!({ "deleted": gone });

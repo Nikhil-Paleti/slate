@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use super::names::{Names, priority_number};
 use super::tools::{Ctx, ToolError, ToolResult};
 use crate::model::Entity;
-use crate::rest::{self, Fields, issues};
+use crate::rest::{self, Fields, tasks};
 
 const STATUS: &str = "backlog, todo, in_progress, done or canceled";
 
@@ -143,12 +143,12 @@ async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, None)?;
-            let Some(issue) = issues::read(c, &id)? else {
+            let Some(issue) = tasks::read(c, &id)? else {
                 return Ok(Err(ToolError("the issue is gone".into())));
             };
             let parent = match issue["parent_id"].as_str() {
                 Some(p) => {
-                    issues::read(c, p)?.and_then(|p| p["identifier"].as_str().map(str::to_owned))
+                    tasks::read(c, p)?.and_then(|p| p["identifier"].as_str().map(str::to_owned))
                 }
                 None => None,
             };
@@ -315,9 +315,9 @@ mod tests {
             let msg = tool_error(&app, "create_issue", args.clone()).await;
             assert!(msg.contains(want), "{args}: {msg}");
         }
-        let (_, list) = app.get("/api/issues").await;
+        let (_, list) = app.get("/api/tasks").await;
         assert_eq!(
-            list["issues"].as_array().unwrap().len(),
+            list["tasks"].as_array().unwrap().len(),
             3,
             "nothing was made"
         );

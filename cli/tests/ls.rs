@@ -35,7 +35,7 @@ fn seed() -> Server {
     ] {
         let mut body = fields;
         body["id"] = json!(id);
-        s.api("POST", "/api/issues", Some(body));
+        s.api("POST", "/api/tasks", Some(body));
     }
     s
 }
@@ -43,7 +43,7 @@ fn seed() -> Server {
 fn ids(s: &Server, args: &[&str]) -> Vec<String> {
     let mut all = vec!["ls", "--json"];
     all.extend_from_slice(args);
-    s.slate(&all).json()["issues"]
+    s.slate(&all).json()["tasks"]
         .as_array()
         .unwrap()
         .iter()
