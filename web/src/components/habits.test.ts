@@ -76,6 +76,20 @@ describe('habits page', () => {
     unmount(comp);
   });
 
+  it("shows each habit's chip and skips on a right-click", async () => {
+    const { target, session, comp, row, today } = await setup();
+    session.replica.edit('habit', 'read', { icon: 'book', color: 'blue' });
+    flushSync();
+    expect(row('Read').querySelector('.mica-icon-chip svg')).not.toBeNull();
+    expect(row('Water').querySelector('.mica-icon-chip')!.textContent!.trim()).toBe('W');
+
+    row('Water').querySelector<HTMLElement>('.ring')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    expect(session.replica.checkins.get(`water_${today.replaceAll('-', '')}`)!.skipped).toBe(true);
+    expect(row('Water').textContent).toContain('skipped today');
+    unmount(comp);
+  });
+
   it('adds a habit on set days', async () => {
     const { target, session, comp, field, today } = await setup();
     [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New habit')!.click();
