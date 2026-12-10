@@ -3,6 +3,7 @@
   // task or habit panel when one is open: beside the list on wide screens,
   // over it on narrower ones. Phones get Phone instead.
   import { PriorityIcon, SplitView, StatusIcon, Toaster, media } from 'mica';
+  import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
@@ -20,6 +21,7 @@
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
   import { TASK_STATUSES, type TaskStatus, type Priority } from './lib/types';
+  import { Activity, IdleNudge } from './lib/idle';
   import { setUpOffline } from './lib/offline';
   import { toggleTimer } from './lib/time';
   import { showProblems } from './lib/problems.svelte';
@@ -35,6 +37,22 @@
   if (import.meta.env.PROD) void setUpOffline(session.onlineOnly).catch(() => {});
 
   $effect(() => screen.tick());
+
+  // A timer left running for an hour with nothing happening gets a nudge:
+  // checked each minute, and on coming back to the app.
+  const activity = new Activity(localStorage);
+  const idle = new IdleNudge(session.replica, activity, (id) => {
+    const task = session.replica.tasks.get(id);
+    return task ? screen.key(task) : 'that task';
+  });
+  $effect(() => {
+    void screen.now;
+    void screen.running;
+    untrack(() => idle.check(Date.now()));
+  });
+  function onvisibilitychange() {
+    if (document.visibilityState === 'visible') idle.check(Date.now());
+  }
 
   /** Phone-sized screens get the Today tabs instead of the sidebar window. */
   const phone = new MediaQuery('(max-width: 760px)');
@@ -88,6 +106,7 @@
   const newChord = new Chord('n', ['p', 'h']);
 
   function onkeydown(e: KeyboardEvent) {
+    activity.touch(Date.now());
     // ⌘K (Ctrl+K off the Mac) works from anywhere, even while typing.
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
@@ -166,7 +185,8 @@
   const PRIORITY_OPTIONS = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onpointerdowncapture={() => activity.touch(Date.now())} />
+<svelte:document {onvisibilitychange} />
 
 {#if phone.current}
   <Phone {screen} open={openTask} />
@@ -224,7 +244,8 @@
   <Settings {screen} />
 {/if}
 
-<Toaster offset={phone.current ? 72 : 0} />
+<!-- On a phone, clear of the tab bar and the running timer above it. -->
+<Toaster offset={phone.current ? (screen.running ? 128 : 72) : 0} />
 
 <style>
   /* slate fills the whole window, like a native app: no frame around it. */
