@@ -4,6 +4,7 @@
 
 import type { Command, MenuItem } from 'mica';
 import { tap } from './habits';
+import { stopTimer, toggleTimer } from './time';
 import type { Screen } from './screen.svelte';
 import type { Task } from './types';
 import { VIEW_NAMES, type ViewName } from './view';
@@ -92,6 +93,30 @@ export function commands(screen: Screen, newTask: (text: string) => void): Comma
       label: `Tick ${h.name} for today`,
       group: 'Habits',
       run: () => tap(screen.session.replica, h, screen.day),
+    });
+  }
+  // The timer: stop the one that runs, or start one on the open or selected task.
+  const replica = screen.session.replica;
+  const running = screen.runningTask;
+  const picked = ui.open ?? ui.selected;
+  const target = picked ? replica.tasks.get(picked) : undefined;
+  if (running) {
+    const onTarget = target?.id === running.id;
+    out.push({
+      id: 'timer-stop',
+      label: `Stop timer on ${screen.key(running)}`,
+      group: 'Timer',
+      keys: onTarget ? ['T'] : undefined,
+      run: () => stopTimer(replica, Date.now()),
+    });
+  }
+  if (target && !target.deleted && target.id !== running?.id) {
+    out.push({
+      id: 'timer-start',
+      label: `Start timer on ${screen.key(target)}`,
+      group: 'Timer',
+      keys: ['T'],
+      run: () => toggleTimer(replica, target.id, Date.now()),
     });
   }
   const set = (f: () => void) => () => {

@@ -21,6 +21,7 @@
   import { Session } from './lib/session.svelte';
   import { TASK_STATUSES, type TaskStatus, type Priority } from './lib/types';
   import { setUpOffline } from './lib/offline';
+  import { toggleTimer } from './lib/time';
   import { showProblems } from './lib/problems.svelte';
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
@@ -46,7 +47,7 @@
     return h && !h.deleted ? h : undefined;
   });
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
-  /** The task S and P act on: the open one, else the selected row. */
+  /** The task S, P and T act on: the open one, else the selected row. */
   const target = $derived(openTask ?? selectedTask);
   let picking = $state<'status' | 'priority' | null>(null);
 
@@ -118,6 +119,7 @@
       if (!moveSelectedCard(key)) return;
     } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
+    else if (key === 't' && target) toggleTimer(session.replica, target.id, Date.now());
     else if (ui.open && !beside) return; // The panel handles its own keys.
     else if (/^[1-9]$/.test(key)) {
       const n = Number(key) - 1;
