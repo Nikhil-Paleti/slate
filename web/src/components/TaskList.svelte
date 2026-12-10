@@ -16,6 +16,7 @@
   } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
   import { isTyping, plain } from '../lib/keys';
+  import { toggleTimer } from '../lib/time';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
   import type { Layout } from '../lib/ui.svelte';
@@ -173,6 +174,7 @@
               checklist={screen.checklistProgressOf(row.task)}
               time={screen.timeOf(row.task)}
               running={screen.running?.task_id === row.task.id}
+              ontimer={() => toggleTimer(screen.session.replica, row.task.id, Date.now())}
               mark={screen.markOf(row.task)}
               showSpace={screen.space === 'all'}
               now={screen.now}
