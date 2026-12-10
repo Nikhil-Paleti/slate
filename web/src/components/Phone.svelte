@@ -59,10 +59,6 @@
     </Button>
   </div>
 
-  {#if screen.running && screen.runningTask}
-    <div class="timing"><RunningTimer {screen} /></div>
-  {/if}
-
   <div class="body">
     {#if ui.tab === 'today'}
       <TodayPage {screen} />
@@ -79,6 +75,10 @@
       <HabitPanel {screen} {habit} />
     {/if}
   </div>
+
+  {#if screen.running && screen.runningTask}
+    <div class="timing"><RunningTimer {screen} /></div>
+  {/if}
 
   <TabBar tabs={TABS} value={ui.tab} onchange={show} label="Tabs">
     {#snippet icon(tab)}
@@ -108,6 +108,8 @@
     flex-direction: column;
     background: var(--mica-bg-subtle);
     padding-top: env(safe-area-inset-top);
+    /* Room for the floating tab bar, with the running timer just above it. */
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
   }
 
   .top {
@@ -122,15 +124,13 @@
   }
 
   .timing {
-    padding: 0 var(--mica-space-3) var(--mica-space-2);
+    padding: var(--mica-space-2) var(--mica-space-3) 0;
   }
 
-  /* Room for the floating tab bar. */
   .body {
     flex: 1;
     min-height: 0;
     display: flex;
     position: relative;
-    padding-bottom: calc(76px + env(safe-area-inset-bottom));
   }
 </style>

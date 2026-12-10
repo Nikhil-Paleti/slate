@@ -40,6 +40,7 @@
 
 <Sidebar label="Sidebar">
   {#snippet header()}
+    <RunningTimer {screen} />
     <SegmentedControl label="Space" size="sm" fill options={spaces} value={screen.space ?? undefined} onchange={(s) => ui.showSpace(s)} />
     <div class="new">
       <Menu label="New" items={newMenu(ui)}>
@@ -96,7 +97,6 @@
   </NavSection>
 
   {#snippet footer()}
-    <RunningTimer {screen} />
     <div class="foot">
       <StatusDot class="sync" size="sm" live state={syncState.state} label={syncState.text} />
       <Button variant="ghost" size="sm" label="Settings" onclick={() => (ui.settings = true)}>
