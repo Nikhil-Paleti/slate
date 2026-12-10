@@ -147,6 +147,8 @@ slate habit add Run --days mon,wed,fri # or --per-week 3, --target 8
 slate habit done run; slate habit done water --count 8
 slate habit done read --date yesterday; slate habit skip gym
 slate habit log read                   # the last 12 weeks, with streaks
+slate t PER-12                         # start its timer; again to stop it
+slate t                                # stop whatever is running
 slate timer start PER-12 -m receipts   # stops whatever was running
 slate timer; slate timer stop          # what's running, or stop it
 slate time add PER-12 1h30m            # after the fact, ending now
@@ -161,6 +163,10 @@ evening before. `slate habit undo` clears a day; `archive` puts a habit
 away with its history.
 
 One timer runs at a time, on any device: starting one stops the last.
+Moving a task to in progress (`slate start`, the web app or an agent)
+starts its timer, and done or canceled stops it. In the web app, T starts
+or stops the timer on the selected task, and rows and cards have a play
+button.
 `slate show` gives a task's time, with its subtasks' time added in.
 Days in `slate time ls` end at 4 AM too.
 
