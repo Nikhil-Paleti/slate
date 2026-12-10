@@ -6,11 +6,13 @@ import {
   moveToSpace,
   rename,
   setProjectStatus,
+  setStatus,
   toggleLabel,
 } from './actions';
 import { boardColumns, visible } from './view';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
+import { runningEntry } from './time';
 
 function replica() {
   const r = new Replica(new MemoryStore(), 'web-test0001');
@@ -68,6 +70,51 @@ describe('actions', () => {
     high = boardColumns(all(), 'priority')[1]!;
     expect(high.tasks.map((i) => i.id)).toEqual(['a', 'i', 'b']);
     expect(r.tasks.get('i')!.priority).toBe(2);
+  });
+});
+
+describe('the timer follows status', () => {
+  const T = Date.UTC(2026, 11, 10, 17, 0);
+  const running = (r: Replica) => runningEntry(r.timeentries.values());
+
+  it('starts on In progress and stops on Done or Canceled', () => {
+    const r = replica();
+    setStatus(r, r.tasks.get('i')!, 'in_progress', T);
+    expect(running(r)).toMatchObject({ task_id: 'i', started_at: T });
+    setStatus(r, r.tasks.get('i')!, 'done', T + 60_000);
+    expect(running(r)).toBeNull();
+    expect([...r.timeentries.values()][0]!.ended_at).toBe(T + 60_000);
+
+    setStatus(r, r.tasks.get('i')!, 'in_progress', T + 120_000);
+    setStatus(r, r.tasks.get('i')!, 'canceled', T + 180_000);
+    expect(running(r)).toBeNull();
+  });
+
+  it("starting another task stops the one that ran, and Done on a task that isn't timed leaves it", () => {
+    const r = replica();
+    r.edit('task', 'b', { space_id: 'w', title: 'b' });
+    setStatus(r, r.tasks.get('i')!, 'in_progress', T);
+    setStatus(r, r.tasks.get('b')!, 'in_progress', T + 60_000);
+    expect(running(r)?.task_id).toBe('b');
+    setStatus(r, r.tasks.get('i')!, 'done', T + 120_000);
+    expect(running(r)?.task_id).toBe('b');
+  });
+
+  it('leaves the timer alone for other moves', () => {
+    const r = replica();
+    setStatus(r, r.tasks.get('i')!, 'in_progress', T);
+    setStatus(r, r.tasks.get('i')!, 'todo', T + 60_000);
+    expect(running(r)?.task_id).toBe('i');
+  });
+
+  it('follows a card dropped into a status column', () => {
+    const r = replica();
+    const doing = boardColumns([...r.tasks.values()], 'status').find((c) => c.status === 'in_progress')!;
+    moveCard(r, doing, r.tasks.get('i')!, 0, T);
+    expect(running(r)?.task_id).toBe('i');
+    const todo = boardColumns([...r.tasks.values()], 'status').find((c) => c.status === 'todo')!;
+    moveCard(r, todo, r.tasks.get('i')!, 0, T + 60_000);
+    expect(running(r)?.task_id).toBe('i');
   });
 });
 
