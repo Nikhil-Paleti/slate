@@ -469,8 +469,15 @@ fn report_text(st: Style, r: &Value, from: Date, to: Date, today: Date) -> Strin
             ]
         })
         .collect();
+    // Timers that overlapped each count in full; say the clock time too.
+    let clock = r["clock_ms"].as_i64().unwrap_or(total);
+    let overlap = if clock < total {
+        st.dim(&format!(" · {} on the clock", length(clock)))
+    } else {
+        String::new()
+    };
     let mut out = format!(
-        "{} {}\n{}",
+        "{} {}{overlap}\n{}",
         st.bold(&format!("{span}:")),
         st.bold(&length(total)),
         table(&rows)

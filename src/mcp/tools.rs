@@ -175,7 +175,8 @@ pub const TOOLS: &[Tool] = &[
         title: "Where time went",
         description: "Time spent over some days (today by default), in minutes: the total, by \
         space (Work and Personal apart) with each space's tasks, and each entry. Days end \
-        at 4 AM. Can be limited to one task.",
+        at 4 AM. Can be limited to one task. When timers ran at the same time, each task \
+        counts in full and clock_minutes gives the hours that passed.",
         schema: time::time_report_schema,
         writes: false,
         destructive: false,

@@ -411,6 +411,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         }
         s["minutes"] = json!(minutes(ms));
     }
+    let clock = timer::clock_ms(&entries, start, end.min(timer::now_ms()));
     let mut out = json!({
         "from": from.to_string(),
         "to": to.to_string(),
@@ -419,6 +420,10 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         "entries": listed,
         "days_end": format!("{}:00", crate::habits::DAY_ENDS_HOUR),
     });
+    if clock < total {
+        // Timers overlapped: each task got its full time.
+        out["clock_minutes"] = json!(minutes(clock));
+    }
     if entries.len() > MAX_REPORT_ENTRIES {
         out["more_entries"] = json!(entries.len() - MAX_REPORT_ENTRIES);
     }
