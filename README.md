@@ -370,10 +370,10 @@ sudo systemctl enable --now slate slate-backup
   shopping list.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
-  entry with no `ended_at` yet. One timer runs at a time: if two devices
-  start one while apart, the one started last keeps running and the server
-  stops the other when it started. Entries added by hand send `ended_at`
-  before `started_at`.
+  entry with no `ended_at` yet. Several tasks can each have a running
+  timer, one per task: if two devices start one on the same task while
+  apart, the one started first keeps running and the server deletes the
+  other. Entries added by hand send `ended_at` before `started_at`.
 
 Ids are made by clients (UUIDv7) so they can create things offline. Deletes
 are soft so they sync.

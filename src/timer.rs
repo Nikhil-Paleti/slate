@@ -1,5 +1,7 @@
-//! Time tracking: time entries on tasks, totals, and the one timer that
-//! runs at a time. Shared by the REST API and the MCP tools.
+//! Time tracking: time entries on tasks, totals, and the timers that run.
+//! Shared by the REST API and the MCP tools. Several tasks can be timed at
+//! once, one timer each; each gets its full time, so their sum can be more
+//! than the hours that passed.
 //!
 //! An entry runs while it has a start and no end. Durations of running
 //! entries count up to now, so totals move while a timer runs.
@@ -104,18 +106,18 @@ pub fn entries(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
     stmt.query_map([task_id], to_json)?.collect()
 }
 
-/// The running timer, if one runs. If two do for a moment (before the
-/// engine settles them), the one started last.
+/// The timer started last, if one runs.
 pub fn running(c: &Connection) -> rusqlite::Result<Option<Value>> {
-    c.query_row(
-        &format!(
-            "{} AND e.ended_at IS NULL ORDER BY e.started_at DESC, e.id DESC LIMIT 1",
-            select()
-        ),
-        [],
-        to_json,
-    )
-    .optional()
+    Ok(running_all(c)?.into_iter().next())
+}
+
+/// Every running timer, the one started last first.
+pub fn running_all(c: &Connection) -> rusqlite::Result<Vec<Value>> {
+    let mut stmt = c.prepare_cached(&format!(
+        "{} AND e.ended_at IS NULL ORDER BY e.started_at DESC, e.id DESC",
+        select()
+    ))?;
+    stmt.query_map([], to_json)?.collect()
 }
 
 /// Entries that overlap `[from, to)` (Unix ms), oldest first, and the time
@@ -171,32 +173,70 @@ pub fn report(
     Ok((rows, total))
 }
 
-/// Starts a timer on a task at `now`, stopping the one that runs. Returns
-/// the new entry's id and the ids it stopped.
+/// Starts a timer on a task at `now`, beside any that run. With `switch`,
+/// stops the others first. A task already timed keeps its running entry
+/// rather than starting a second. Returns the running entry's id and the
+/// ids it stopped.
 pub fn start(
     w: &mut LocalWriter<'_>,
     task_id: &str,
     now: i64,
     note: &str,
+    switch: bool,
 ) -> anyhow::Result<(String, Vec<String>)> {
-    let stopped = stop(w, now)?;
+    let others = if switch {
+        stop_where(w, now, "e.task_id IS NOT ?1", Some(task_id))?
+    } else {
+        Vec::new()
+    };
+    let current: Option<String> = w
+        .tx()
+        .prepare_cached(&format!(
+            "SELECT e.id FROM timeentries e
+             WHERE {LIVE} AND e.ended_at IS NULL AND e.task_id = ?1
+             ORDER BY e.started_at, e.id LIMIT 1"
+        ))?
+        .query_row([task_id], |r| r.get(0))
+        .optional()?;
+    if let Some(id) = current {
+        return Ok((id, others));
+    }
     let id = uuid::Uuid::now_v7().to_string();
     w.set(Entity::TimeEntry, &id, "task_id", json!(task_id))?;
     w.set(Entity::TimeEntry, &id, "note", json!(note))?;
     w.set(Entity::TimeEntry, &id, "deleted", json!(false))?;
     w.set(Entity::TimeEntry, &id, "started_at", json!(now))?;
-    Ok((id, stopped))
+    Ok((id, others))
 }
 
 /// Stops every running timer at `now` (or at its start, if that's later).
 /// Returns the ids it stopped.
 pub fn stop(w: &mut LocalWriter<'_>, now: i64) -> anyhow::Result<Vec<String>> {
+    stop_where(w, now, "1", None)
+}
+
+/// Stops one task's timer at `now`, leaving the others running. Returns
+/// the ids it stopped: none when the task wasn't timed.
+pub fn stop_task(w: &mut LocalWriter<'_>, task_id: &str, now: i64) -> anyhow::Result<Vec<String>> {
+    stop_where(w, now, "e.task_id = ?1", Some(task_id))
+}
+
+fn stop_where(
+    w: &mut LocalWriter<'_>,
+    now: i64,
+    cond: &str,
+    task_id: Option<&str>,
+) -> anyhow::Result<Vec<String>> {
+    let args: Vec<&str> = task_id.into_iter().collect();
     let running: Vec<(String, i64)> = w
         .tx()
         .prepare_cached(&format!(
-            "SELECT e.id, e.started_at FROM timeentries e WHERE {LIVE} AND e.ended_at IS NULL"
+            "SELECT e.id, e.started_at FROM timeentries e
+             WHERE {LIVE} AND e.ended_at IS NULL AND {cond}"
         ))?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map(rusqlite::params_from_iter(args), |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?
         .collect::<Result<_, _>>()?;
     for (id, started) in &running {
         w.set(Entity::TimeEntry, id, "ended_at", json!(now.max(*started)))?;
@@ -205,8 +245,8 @@ pub fn stop(w: &mut LocalWriter<'_>, now: i64) -> anyhow::Result<Vec<String>> {
 }
 
 /// The timer follows a task's status change from `was` to `status`:
-/// moving to In progress starts its timer (stopping the one that ran), and
-/// Done or Canceled stops it if it runs. Other moves leave the timer alone.
+/// moving to In progress starts its timer beside any others, and Done or
+/// Canceled stops its timer if it runs. Other moves leave timers alone.
 /// Returns whether it started or stopped one.
 pub fn follow_status(
     w: &mut LocalWriter<'_>,
@@ -229,8 +269,8 @@ pub fn follow_status(
         .unwrap_or(false);
     match status {
         // Already timed: keep the entry that runs rather than split it.
-        "in_progress" if !timed => start(w, task_id, now, "").map(|_| true),
-        "done" | "canceled" if timed => stop(w, now).map(|_| true),
+        "in_progress" if !timed => start(w, task_id, now, "", false).map(|_| true),
+        "done" | "canceled" if timed => stop_task(w, task_id, now).map(|_| true),
         _ => Ok(false),
     }
 }

@@ -183,7 +183,7 @@ pub async fn start_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let (started, _) = ctx
         .engine
         .write(ctx.caller.author(), move |w| {
-            timer::start(w, &id, timer::now_ms(), &note)
+            timer::start(w, &id, timer::now_ms(), &note, true)
         })
         .await?;
     let started = ctx

@@ -432,13 +432,15 @@ fn assign_number(
     Ok(())
 }
 
-/// Keeps one timer running. A timer on a deleted task stops when the task
-/// was deleted, so it can't run on where no one sees it. Two devices apart
-/// can each start one; once both have pushed, the timer that started last
-/// keeps running and the others stop when it started. These are server
-/// changes, so every device learns them. Runs at the end of every write,
-/// after all of a push's changes, so an entry added by hand isn't mistaken
-/// for a running timer halfway.
+/// Keeps one timer running per task. A timer on a deleted task stops when
+/// the task was deleted, so it can't run on where no one sees it. Two
+/// devices apart can each start one on the same task; once both have
+/// pushed, the one that started first keeps running and the later one is
+/// deleted, so the same stretch isn't counted twice. Timers on different
+/// tasks all keep running. These are server changes, so every device
+/// learns them. Runs at the end of every write, after all of a push's
+/// changes, so an entry added by hand isn't mistaken for a running timer
+/// halfway.
 pub fn settle_timers(tx: &Transaction<'_>, clock: &mut Clock, wall: u64) -> anyhow::Result<()> {
     let orphans: Vec<(String, i64, Option<String>)> = tx
         .prepare_cached(
@@ -468,26 +470,29 @@ pub fn settle_timers(tx: &Transaction<'_>, clock: &mut Clock, wall: u64) -> anyh
         )?;
     }
 
-    let running: Vec<(String, i64)> = tx
+    let running: Vec<(String, String)> = tx
         .prepare_cached(
-            "SELECT id, started_at FROM timeentries
+            "SELECT id, task_id FROM timeentries
              WHERE ended_at IS NULL AND started_at IS NOT NULL AND deleted = 0
-             ORDER BY started_at DESC, id DESC",
+               AND task_id IS NOT NULL
+             ORDER BY task_id, started_at, id",
         )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    let Some((_, latest)) = running.first() else {
-        return Ok(());
-    };
-    let stop_at = Value::from(*latest);
-    for (id, _) in &running[1..] {
+    for pair in running.windows(2) {
+        let [(_, first), (id, task)] = pair else {
+            continue;
+        };
+        if first != task {
+            continue;
+        }
         let stamp = clock.tick(wall);
         apply(
             tx,
             Entity::TimeEntry,
             id,
-            "ended_at",
-            &stop_at,
+            "deleted",
+            &Value::from(true),
             &stamp,
             (Writer::Server, &Author::server()),
         )?;
@@ -1333,8 +1338,37 @@ mod tests {
         );
     }
 
+    fn live(c: &Connection) -> Vec<(String, Option<i64>)> {
+        c.prepare("SELECT id, ended_at FROM timeentries WHERE deleted = 0 ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
     #[test]
-    fn the_timer_started_last_keeps_running() {
+    fn timers_on_different_tasks_all_keep_running() {
+        let mut c = conn();
+        let start = |id: &str, task: &str, at: u64, node: &str| {
+            vec![
+                change("task", task, "title", json!("x"), WALL, node),
+                change("timeentry", id, "task_id", json!(task), at, node),
+                change("timeentry", id, "started_at", json!(at), at, node),
+            ]
+        };
+        push(&mut c, "mac", &start("on_i", "i", WALL, "mac"));
+        push(
+            &mut c,
+            "phone",
+            &start("on_j", "j", WALL - 3_600_000, "phone"),
+        );
+        settle(&mut c);
+        assert_eq!(timers(&c), [("on_i".into(), None), ("on_j".into(), None)]);
+    }
+
+    #[test]
+    fn the_first_timer_on_a_task_keeps_running() {
         let mut c = conn();
         let start = |id: &str, at: u64, node: &str| {
             vec![
@@ -1343,40 +1377,44 @@ mod tests {
                 change("timeentry", id, "started_at", json!(at), at, node),
             ]
         };
-        // The phone started one an hour ago while offline, the Mac one now.
+        // The phone started one an hour ago while offline, the Mac one now,
+        // on the same task.
         push(&mut c, "mac", &start("mac1", WALL, "mac"));
         push(&mut c, "phone", &start("phone1", WALL - 3_600_000, "phone"));
         settle(&mut c);
         assert_eq!(
-            timers(&c),
-            [("mac1".into(), None), ("phone1".into(), Some(WALL as i64))],
-            "the older one stops when the newer one started"
+            live(&c),
+            [("phone1".into(), None)],
+            "the later one goes, so the hour isn't counted twice"
         );
         let by: String = c
             .query_row(
-                "SELECT client_id FROM changes WHERE entity_id = 'phone1' AND field = 'ended_at'",
+                "SELECT client_id FROM changes WHERE entity_id = 'mac1' AND field = 'deleted'",
                 [],
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(by, SERVER_NODE, "devices learn the stop through sync");
+        assert_eq!(by, SERVER_NODE, "devices learn it through sync");
 
         // A deleted or stopped entry doesn't count as running.
-        push(&mut c, "mac", &start("mac2", WALL + 10, "mac"));
         push(
             &mut c,
-            "mac",
+            "phone",
             &[change(
                 "timeentry",
-                "mac2",
-                "deleted",
-                json!(true),
-                WALL + 11,
-                "mac",
+                "phone1",
+                "ended_at",
+                json!(WALL),
+                WALL + 1,
+                "phone",
             )],
         );
+        push(&mut c, "mac", &start("mac2", WALL + 10, "mac"));
         settle(&mut c);
-        assert_eq!(timers(&c)[0], ("mac1".into(), None));
+        assert_eq!(
+            live(&c),
+            [("mac2".into(), None), ("phone1".into(), Some(WALL as i64))]
+        );
     }
 
     #[test]
@@ -1481,11 +1519,8 @@ mod tests {
             })
             .await
             .unwrap();
-        let rows = engine.db.call(|c| Ok(timers(c))).await.unwrap();
-        assert_eq!(
-            rows,
-            [("a".into(), Some(now as i64 + 5)), ("b".into(), None)]
-        );
+        let rows = engine.db.call(|c| Ok(live(c))).await.unwrap();
+        assert_eq!(rows, [("a".into(), None)], "a second timer on i goes");
     }
 
     #[test]
