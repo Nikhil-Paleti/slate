@@ -1,10 +1,11 @@
-// The nudge for a timer left running: after an hour with no presses or keys
+// The nudge for timers left running: after an hour with no presses or keys
 // in the app here and no changes to slate from any device, the app asks
-// whether the timer should end where the work did.
+// whether the timers should end where the work did. One nudge covers every
+// running timer.
 
 import { dismiss, toast } from 'mica';
 import type { Replica } from './replica.svelte';
-import { runningEntry, stopTimer } from './time';
+import { runningEntries, stopTimer } from './time';
 import type { TimeEntry } from './types';
 
 /** How long nothing happens before the nudge. */
@@ -57,9 +58,14 @@ export function idleSince(entry: TimeEntry | null, lastActive: number, now: numb
 
 const TOAST = 'idle';
 
-/** Shows the nudge, once for each quiet stretch, and takes it away when the timer stops. */
+/** WRK-1, WRK-1 and WRK-2, WRK-1, WRK-2 and WRK-3. */
+function names(list: string[]): string {
+  return list.length < 2 ? (list[0] ?? '') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
+}
+
+/** Shows the nudge, once for each quiet stretch, and takes it away when the timers change. */
 export class IdleNudge {
-  #shown: { entry: string; since: number } | null = null;
+  #shown: { entries: string; since: number } | null = null;
 
   constructor(
     private r: Replica,
@@ -69,20 +75,30 @@ export class IdleNudge {
   ) {}
 
   check(now: number): void {
-    const running = runningEntry(this.r.timeentries.values());
-    if (this.#shown && this.#shown.entry !== running?.id) {
+    const running = runningEntries(this.r.timeentries.values()).filter((e) => e.task_id);
+    const entries = running
+      .map((e) => e.id)
+      .sort()
+      .join(' ');
+    if (this.#shown && this.#shown.entries !== entries) {
       dismiss(TOAST);
       this.#shown = null;
     }
-    if (!running?.task_id) return;
-    const since = idleSince(running, Math.max(this.activity.last, newestChange(this.r)), now);
+    // The newest start is the latest thing a timer did.
+    const newest = running[0];
+    if (!newest) return;
+    const since = idleSince(newest, Math.max(this.activity.last, newestChange(this.r)), now);
     if (since === null || this.#shown?.since === since) return;
-    this.#shown = { entry: running.id, since };
+    this.#shown = { entries, since };
     const at = new Date(since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    toast(`Still on ${this.name(running.task_id)}? Nothing has happened in slate since ${at}.`, {
+    const tasks = names([...new Set(running.map((e) => this.name(e.task_id!)))].reverse());
+    toast(`Still on ${tasks}? Nothing has happened in slate since ${at}.`, {
       id: TOAST,
       duration: 0,
-      action: { label: `Stop at ${at}`, run: () => void stopTimer(this.r, since) },
+      action: {
+        label: running.length > 1 ? `Stop all at ${at}` : `Stop at ${at}`,
+        run: () => void stopTimer(this.r, since),
+      },
     });
   }
 }
