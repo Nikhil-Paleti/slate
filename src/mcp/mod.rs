@@ -9,6 +9,7 @@
 //! who changed what.
 
 mod checklist;
+mod context;
 mod habits;
 pub(crate) mod interests;
 mod names;
@@ -96,8 +97,8 @@ pub const INVALID_PARAMS: i64 = -32602;
 /// What the server tells a model when it connects.
 const INSTRUCTIONS: &str = "slate is Nikhil's task tracker. Tasks live in spaces \
 (usually Work, key WRK, and Personal, key PER) and have short ids like WRK-12; use \
-those ids when you talk about a task. Start with list_spaces to learn the spaces, \
-projects and labels, then search with list_tasks before creating, so you don't add \
+those ids when you talk about a task. Start with get_context: each space (Work, Personal) \
+with its projects, labels, habits, interests and work in progress. Then search with list_tasks before creating, so you don't add \
 duplicates. Any task can hold a checklist (like a shopping list): add to it with \
 add_checklist_items and tick items with update_checklist_item. He tracks time on tasks: \
 start_timer and stop_timer (one runs at a time), log_time for time after the fact, \
@@ -399,6 +400,11 @@ pub(crate) mod test {
         let spaces = text(&r)["spaces"].clone();
         assert_eq!(spaces.as_array().unwrap().len(), 1);
         assert_eq!(spaces[0]["key"], "PER");
+        let r = tool_as(&app, "n8n", "get_context", json!({})).await;
+        let spaces = text(&r)["spaces"].clone();
+        assert_eq!(spaces.as_array().unwrap().len(), 1);
+        assert_eq!(spaces[0]["key"], "PER");
+        assert_eq!(text(&r)["shared"]["labels"], json!(["errand"]));
         let r = tool_as(&app, "n8n", "list_tasks", json!({"status": "all"})).await;
         assert_eq!(text(&r)["tasks"].as_array().unwrap().len(), 1);
         assert_eq!(text(&r)["tasks"][0]["id"], "PER-1");

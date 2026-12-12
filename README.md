@@ -190,7 +190,7 @@ and other agents can read and change tasks. Tools:
 
 | Tool | |
 | --- | --- |
-| `list_spaces` | spaces with their projects and labels; agents call it first |
+| `get_context` | each space on its own: projects, labels, habits, interests, work in progress, running timer; agents call it first |
 | `list_tasks` | open tasks by default; filter by space, status, title words, project, label, priority, due, parent |
 | `get_task` | one task by short id, with description, subtasks, checklist and time |
 | `create_task`, `update_task` | by names and short ids (`WRK`, `bug`, `Launch`, `WRK-12`) |

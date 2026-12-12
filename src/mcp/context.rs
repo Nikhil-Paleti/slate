@@ -1,0 +1,294 @@
+//! `get_context`: everything an agent needs to start, in one call, with Work
+//! and Personal (each space) kept apart.
+
+use std::collections::HashMap;
+
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::{Value, json};
+
+use super::names::{Names, priority_name};
+use super::tools::{Ctx, ToolResult};
+use crate::habits::{self, Filter};
+use crate::{interests, timer};
+
+/// Most in-progress tasks shown per space; `in_progress_more` says if there
+/// were more.
+const IN_PROGRESS_SHOWN: usize = 20;
+
+pub fn get_context_schema() -> Value {
+    json!({ "type": "object", "properties": {}, "additionalProperties": false })
+}
+
+/// `get_context`.
+pub async fn get_context(ctx: &Ctx<'_>) -> ToolResult {
+    let only = ctx.spaces.clone();
+    let out = ctx
+        .engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c, only.as_deref())?;
+            Ok(context(c, &names)?)
+        })
+        .await?;
+    Ok(out)
+}
+
+/// The context for what `names` lets the caller see. Each space carries its
+/// own projects, labels, habits, interests, work in progress and running
+/// timer; `shared` holds what belongs to no one space.
+pub fn context(c: &Connection, names: &Names) -> rusqlite::Result<Value> {
+    let today = habits::server_today();
+    let progress = project_progress(c)?;
+    let overview = names.overview(&progress);
+    let habit_list = habits::list(
+        c,
+        &Filter {
+            spaces: names.space_ids(),
+            ..Filter::default()
+        },
+        today,
+    )?;
+    let active = interests::list(c, Some("active"))?;
+    let timer = running(c)?;
+
+    let mut spaces = Vec::new();
+    for (s, mut out) in names
+        .spaces
+        .iter()
+        .zip(overview["spaces"].as_array().cloned().unwrap_or_default())
+    {
+        let habits: Vec<Value> = habit_list
+            .iter()
+            .filter(|h| h["space_id"] == s.id.as_str())
+            .map(habit)
+            .collect();
+        let interests: Vec<Value> = active
+            .iter()
+            .filter(|i| reaches(i, &s.key))
+            .map(interest)
+            .collect();
+        let (in_progress, more) = in_progress(c, &s.id)?;
+        let open: i64 = c.query_row(
+            "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0
+               AND status IN ('backlog', 'todo', 'in_progress')",
+            [&s.id],
+            |r| r.get(0),
+        )?;
+        let o = out.as_object_mut().expect("a space is an object");
+        o.insert("open_tasks".into(), json!(open));
+        o.insert("in_progress".into(), json!(in_progress));
+        if more {
+            o.insert("in_progress_more".into(), json!(true));
+        }
+        o.insert("habits".into(), json!(habits));
+        o.insert("interests".into(), json!(interests));
+        if let Some((space_id, entry)) = &timer
+            && space_id == &s.id
+        {
+            o.insert("timer".into(), entry.clone());
+        }
+        spaces.push(out);
+    }
+
+    // Interests that reach no space yet; a limited agent sees none of them.
+    let loose: Vec<Value> = if names.limited {
+        Vec::new()
+    } else {
+        active
+            .iter()
+            .filter(|i| i["spaces"].as_array().is_none_or(Vec::is_empty))
+            .map(interest)
+            .collect()
+    };
+    Ok(json!({
+        "today": today.to_string(),
+        "spaces": spaces,
+        "shared": { "labels": overview["shared_labels"], "interests": loose },
+    }))
+}
+
+/// Each project's done and live task counts, and its status.
+pub fn project_progress(c: &Connection) -> rusqlite::Result<HashMap<String, (i64, i64, String)>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT p.id, p.status,
+                count(i.id) FILTER (WHERE i.status = 'done'),
+                count(i.id) FILTER (WHERE i.status != 'canceled')
+         FROM projects p
+         LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0
+         WHERE p.deleted = 0 GROUP BY p.id",
+    )?;
+    stmt.query_map([], |r| Ok((r.get(0)?, (r.get(2)?, r.get(3)?, r.get(1)?))))?
+        .collect()
+}
+
+fn reaches(i: &Value, key: &str) -> bool {
+    i["spaces"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|k| k.as_str() == Some(key))
+}
+
+/// A habit, short: what today wants.
+fn habit(h: &Value) -> Value {
+    let s = &h["stats"];
+    json!({
+        "id": h["id"],
+        "name": h["name"],
+        "schedule": h["schedule"],
+        "target": h["target"],
+        "week_done": s["week_done"],
+        "today": { "due": s["today"]["due"], "done": s["today"]["done"], "count": s["today"]["count"] },
+    })
+}
+
+/// An active interest, short.
+fn interest(i: &Value) -> Value {
+    let next = &i["next_task"];
+    json!({
+        "id": i["id"],
+        "name": i["name"],
+        "next_step": match (next["identifier"].as_str(), next["title"].as_str()) {
+            (Some(id), Some(t)) => json!(format!("{id} {t}")),
+            (None, Some(t)) => json!(t),
+            _ => Value::Null,
+        },
+        "open_tasks": i["counts"]["open_tasks"],
+        "minutes_this_week": i["time"]["week_ms"].as_i64().unwrap_or(0) / 60_000,
+    })
+}
+
+/// A space's tasks in progress, most urgent first.
+fn in_progress(c: &Connection, space_id: &str) -> rusqlite::Result<(Vec<Value>, bool)> {
+    let mut stmt = c.prepare_cached(
+        "SELECT s.key, t.number, t.title, t.priority, t.due FROM tasks t
+         JOIN spaces s ON s.id = t.space_id
+         WHERE t.space_id = ?1 AND t.deleted = 0 AND t.status = 'in_progress'
+         ORDER BY CASE t.priority WHEN 0 THEN 5 ELSE t.priority END, t.position, t.created_at
+         LIMIT ?2",
+    )?;
+    let mut rows: Vec<Value> = stmt
+        .query_map(rusqlite::params![space_id, IN_PROGRESS_SHOWN + 1], |r| {
+            let key: String = r.get(0)?;
+            let number: i64 = r.get(1)?;
+            Ok(json!({
+                "id": format!("{key}-{number}"),
+                "title": r.get::<_, String>(2)?,
+                "priority": priority_name(r.get(3)?),
+                "due": r.get::<_, Option<String>>(4)?,
+            }))
+        })?
+        .collect::<Result<_, _>>()?;
+    let more = rows.len() > IN_PROGRESS_SHOWN;
+    rows.truncate(IN_PROGRESS_SHOWN);
+    Ok((rows, more))
+}
+
+/// The running timer and its task's space.
+fn running(c: &Connection) -> rusqlite::Result<Option<(String, Value)>> {
+    let Some(e) = timer::running(c)? else {
+        return Ok(None);
+    };
+    let Some(task_id) = e["task_id"].as_str() else {
+        return Ok(None);
+    };
+    let space: Option<String> = c
+        .query_row("SELECT space_id FROM tasks WHERE id = ?1", [task_id], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .flatten();
+    let minutes = e["duration_ms"].as_i64().unwrap_or_default() / 60_000;
+    Ok(space.map(|s| {
+        (
+            s,
+            json!({ "task": e["task"], "title": e["task_title"], "minutes": minutes }),
+        )
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::mcp::test::{seed, tool};
+    use crate::testutil::TestApp;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn keeps_each_space_apart() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(
+            &app,
+            "update_task",
+            json!({"id": "WRK-1", "status": "in_progress"}),
+        )
+        .await;
+        tool(
+            &app,
+            "create_habit",
+            json!({"space": "PER", "name": "Walk"}),
+        )
+        .await;
+        tool(
+            &app,
+            "create_interest",
+            json!({"name": "Kernels", "state": "active"}),
+        )
+        .await;
+        tool(
+            &app,
+            "create_interest",
+            json!({"name": "Pickleball", "state": "active"}),
+        )
+        .await;
+        tool(
+            &app,
+            "update_project",
+            json!({"project": "Launch", "interest": "Kernels"}),
+        )
+        .await;
+        tool(&app, "start_timer", json!({"id": "WRK-1"})).await;
+
+        let out = tool(&app, "get_context", json!({})).await;
+        let (work, personal) = (&out["spaces"][0], &out["spaces"][1]);
+        assert_eq!(work["key"], "WRK");
+        assert_eq!(work["projects"][0]["name"], "Launch");
+        assert_eq!(work["labels"], json!(["bug"]));
+        assert_eq!(work["open_tasks"], 1);
+        assert_eq!(work["in_progress"][0]["id"], "WRK-1");
+        assert_eq!(work["in_progress"][0]["priority"], "urgent");
+        assert_eq!(work["interests"][0]["name"], "Kernels");
+        assert_eq!(work["timer"]["task"], "WRK-1");
+        assert_eq!(work["habits"], json!([]));
+
+        assert_eq!(personal["key"], "PER");
+        assert_eq!(personal["open_tasks"], 1);
+        assert_eq!(personal["habits"][0]["name"], "Walk");
+        assert_eq!(personal["habits"][0]["today"]["done"], false);
+        assert_eq!(personal["interests"], json!([]));
+        assert!(personal.get("timer").is_none());
+
+        assert_eq!(out["shared"]["labels"], json!(["errand"]));
+        assert_eq!(out["shared"]["interests"][0]["name"], "Pickleball");
+        assert!(out["today"].as_str().is_some());
+    }
+
+    #[tokio::test]
+    async fn list_spaces_still_answers_but_is_not_offered() {
+        let app = TestApp::new().await;
+        let r = crate::mcp::test::call(&app, "tools/list", json!({})).await;
+        let names: Vec<&str> = r["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names[0], "get_context");
+        assert!(!names.contains(&"list_spaces"));
+        seed(&app).await;
+        assert_eq!(
+            tool(&app, "list_spaces", json!({})).await["spaces"][0]["key"],
+            "WRK"
+        );
+    }
+}
