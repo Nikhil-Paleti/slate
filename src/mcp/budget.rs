@@ -189,6 +189,10 @@ mod tests {
         assert_eq!(out["space"]["week_minutes"], 2400, "untouched");
         let ctx = tool(&app, "get_context", json!({})).await;
         assert_eq!(ctx["spaces"][0]["week_minutes"], 2400);
+        let week = &ctx["spaces"][0]["this_week"];
+        assert_eq!(week["week_minutes"], 2400);
+        assert_eq!(week["left_minutes"], 2400, "{week}");
+        assert_eq!(week["over_minutes"], 0);
 
         app.request_with(
             Method::POST,

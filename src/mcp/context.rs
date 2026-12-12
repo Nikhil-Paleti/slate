@@ -27,7 +27,7 @@ pub async fn get_context(ctx: &Ctx<'_>) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            Ok(context(c, &names)?)
+            context(c, &names)
         })
         .await?;
     Ok(out)
@@ -36,7 +36,7 @@ pub async fn get_context(ctx: &Ctx<'_>) -> ToolResult {
 /// The context for what `names` lets the caller see. Each space carries its
 /// own projects, labels, habits, interests, work in progress and running
 /// timers; `shared` holds what belongs to no one space.
-pub fn context(c: &Connection, names: &Names) -> rusqlite::Result<Value> {
+pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     let today = habits::server_today();
     let progress = project_progress(c)?;
     let overview = names.overview(&progress);
@@ -82,6 +82,10 @@ pub fn context(c: &Connection, names: &Names) -> rusqlite::Result<Value> {
         }
         o.insert("habits".into(), json!(habits));
         o.insert("interests".into(), json!(interests));
+        o.insert(
+            "this_week".into(),
+            week(&crate::capacity::week(c, &s.id, today)?),
+        );
         let here: Vec<&Value> = timers
             .iter()
             .filter(|(space_id, _)| space_id == &s.id)
@@ -143,6 +147,19 @@ fn habit(h: &Value) -> Value {
         "minutes": h["minutes"],
         "week_done": s["week_done"],
         "today": { "due": s["today"]["due"], "done": s["today"]["done"], "count": s["today"]["count"] },
+    })
+}
+
+/// A space's week, short: what an agent needs before adding work.
+fn week(w: &Value) -> Value {
+    json!({
+        "week_minutes": w["week_minutes"],
+        "planned_minutes": w["planned_minutes"],
+        "tracked_minutes": w["tracked_minutes"],
+        "left_minutes": w["left_minutes"],
+        "over_minutes": w["over_minutes"],
+        "factor": w["factor"],
+        "unestimated_tasks": w["unestimated_tasks"],
     })
 }
 
