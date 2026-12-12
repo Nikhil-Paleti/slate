@@ -53,7 +53,8 @@ pub const TOOLS: &[Tool] = &[
         name: "list_tasks",
         title: "Find tasks",
         description: "Searches tasks. By default returns open tasks (backlog, todo, in progress) \
-        across every space, most urgent first, 50 at most; `more` says if there were more. \
+        across every space, most urgent first, 50 at most, grouped by space (Work and \
+        Personal apart); `more` says if there were more. \
         Filter by space, status, title words, project, label, priority, due date or parent. \
         Use it to answer \"what's on my plate\" and to check a task doesn't already exist \
         before creating one. Results are short; call get_task for the description.",
@@ -149,7 +150,8 @@ pub const TOOLS: &[Tool] = &[
         name: "time_report",
         title: "Where time went",
         description: "Time spent over some days (today by default), in minutes: the total, by \
-        task, and each entry. Days end at 4 AM. Can be limited to one task.",
+        space (Work and Personal apart) with each space's tasks, and each entry. Days end \
+        at 4 AM. Can be limited to one task.",
         schema: time::time_report_schema,
         writes: false,
         destructive: false,
@@ -186,7 +188,8 @@ pub const TOOLS: &[Tool] = &[
         title: "List habits",
         description: "Lists Nikhil's habits with their streaks and where each stands for a day \
         (default today): whether it's due, done, skipped, and how many times so far for \
-        habits with a daily target. Use it for \"how are my habits going\" and to learn the \
+        habits with a daily target, grouped by space. Use it for \"how are my habits \
+        going\" and to learn the \
         names check_in takes.",
         schema: habits::list_habits_schema,
         writes: false,

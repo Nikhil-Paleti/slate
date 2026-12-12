@@ -133,7 +133,8 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 let parent = parent_key(c, &mut parents, &i["parent_id"])?;
                 out.push(names.task(i, parent.as_deref(), false));
             }
-            Ok(Ok(json!({ "tasks": out, "more": more })))
+            let spaces = names.by_space(out, "tasks", q.space.as_deref());
+            Ok(Ok(json!({ "spaces": spaces, "more": more })))
         })
         .await?
 }
@@ -240,7 +241,7 @@ pub async fn get_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{ME, seed, tool, tool_as, tool_error};
+    use crate::mcp::test::{ME, flat, seed, tool, tool_as, tool_error};
     use crate::testutil::TestApp;
     use axum::http::Method;
     use serde_json::{Value, json};
@@ -260,9 +261,7 @@ mod tests {
 
     async fn ids(app: &TestApp, args: serde_json::Value) -> Vec<String> {
         let out = tool(app, "list_tasks", args).await;
-        out["tasks"]
-            .as_array()
-            .unwrap()
+        flat(&out, "tasks")
             .iter()
             .map(|i| i["id"].as_str().unwrap().to_owned())
             .collect()
@@ -296,7 +295,7 @@ mod tests {
 
         let out = tool(&app, "list_tasks", json!({"limit": 1})).await;
         assert_eq!(out["more"], true);
-        let first = &out["tasks"][0];
+        let first = &flat(&out, "tasks")[0];
         assert_eq!(first["priority"], "urgent");
         assert_eq!(first["labels"], json!(["bug"]));
         assert_eq!(first["project"], "Launch");

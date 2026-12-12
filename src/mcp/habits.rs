@@ -170,7 +170,7 @@ pub async fn list_habits(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         None => None,
     };
     let filter = Filter {
-        space,
+        space: space.clone(),
         spaces: names.space_ids(),
         archived: Some(args["archived"].as_bool() == Some(true)),
         all: false,
@@ -180,9 +180,10 @@ pub async fn list_habits(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| Ok(habits::list(c, &filter, today)?))
         .await?;
+    let habits = list.iter().map(short).collect();
     Ok(json!({
         "date": today.to_string(),
-        "habits": list.iter().map(short).collect::<Vec<_>>(),
+        "spaces": names.by_space(habits, "habits", space.as_deref()),
     }))
 }
 
@@ -328,7 +329,7 @@ pub async fn create_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{seed, tool, tool_as, tool_error};
+    use crate::mcp::test::{flat, seed, tool, tool_as, tool_error};
     use crate::testutil::TestApp;
     use serde_json::{Value, json};
 
@@ -383,9 +384,7 @@ mod tests {
             .await;
         }
         let r = tool(&app, "list_habits", json!({"date": "2026-12-07"})).await;
-        let water = r["habits"]
-            .as_array()
-            .unwrap()
+        let water = flat(&r, "habits")
             .iter()
             .find(|h| h["name"] == "Water")
             .unwrap()
@@ -438,7 +437,7 @@ mod tests {
         .await;
         assert_eq!(r["isError"], false, "{r}");
         let r = tool_as(&app, "n8n", "list_habits", json!({})).await;
-        assert_eq!(text(&r)["habits"], json!([]));
+        assert!(flat(&text(&r), "habits").is_empty());
         let r = tool_as(
             &app,
             "n8n",
