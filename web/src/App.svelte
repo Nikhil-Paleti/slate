@@ -49,7 +49,7 @@
   });
   $effect(() => {
     void screen.now;
-    void screen.running;
+    void screen.timers;
     untrack(() => idle.check(Date.now()));
   });
   function onvisibilitychange() {

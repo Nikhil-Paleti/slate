@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Activity, IDLE_MS, IdleNudge, idleSince, newestChange } from './idle';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
-import { runningEntry, startTimer } from './time';
+import { runningEntries, runningEntry, startTimer, stopTask } from './time';
 import type { TimeEntry } from './types';
 
 const MIN = 60_000;
@@ -70,6 +70,33 @@ describe('the idle nudge', () => {
     // A new timer drops the old nudge.
     startTimer(r, 't2', start + 63 * MIN);
     idle.check(start + 63 * MIN);
+    expect(shown()).toEqual([]);
+  });
+
+  it('covers every running timer in one nudge', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    const activity = new Activity({ getItem: () => null, setItem: () => {} });
+    const idle = new IdleNudge(r, activity, (id) => ({ t1: 'WRK-1', t2: 'PER-2', t3: 'WRK-3' })[id]!);
+    const start = Date.now();
+    startTimer(r, 't1', start - MIN);
+    startTimer(r, 't2', start);
+    const shown = () => toasts.filter((t) => t.id === 'idle');
+
+    idle.check(start + 61 * MIN);
+    expect(shown()).toHaveLength(1);
+    expect(shown()[0]!.text).toMatch(/^Still on WRK-1 and PER-2\? /);
+    expect(shown()[0]!.action!.label).toMatch(/^Stop all at /);
+    shown()[0]!.action!.run();
+    expect(runningEntries(r.timeentries.values())).toEqual([]);
+
+    // Stopping one changes the set, so the nudge goes.
+    startTimer(r, 't1', start + 62 * MIN);
+    startTimer(r, 't3', start + 63 * MIN);
+    idle.check(start + 124 * MIN);
+    expect(shown()[0]!.text).toMatch(/^Still on WRK-1 and WRK-3\? /);
+    stopTask(r, 't3', start + 125 * MIN);
+    activity.touch(start + 125 * MIN);
+    idle.check(start + 125 * MIN);
     expect(shown()).toEqual([]);
   });
 });
