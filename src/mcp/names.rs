@@ -179,7 +179,7 @@ impl Names {
             })
             .ok_or_else(|| {
                 ToolError(format!(
-                    "no label {given:?}{}; call list_spaces for the labels, or create_label",
+                    "no label {given:?}{}; call get_context for the labels, or create_label",
                     if space.is_some() {
                         " in that space"
                     } else {
@@ -210,7 +210,7 @@ impl Names {
         match matches.as_slice() {
             [one] => Ok(one),
             [] => Err(ToolError(format!(
-                "no project {given:?}{}; call list_spaces for the projects",
+                "no project {given:?}{}; call get_context for the projects",
                 if space.is_some() {
                     " in that space"
                 } else {

@@ -22,17 +22,7 @@ pub async fn list_spaces(ctx: &Ctx<'_>) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let mut stmt = c.prepare_cached(
-                "SELECT p.id, p.status,
-                        count(i.id) FILTER (WHERE i.status = 'done'),
-                        count(i.id) FILTER (WHERE i.status != 'canceled')
-                 FROM projects p
-                 LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0
-                 WHERE p.deleted = 0 GROUP BY p.id",
-            )?;
-            let progress: HashMap<String, (i64, i64, String)> = stmt
-                .query_map([], |r| Ok((r.get(0)?, (r.get(2)?, r.get(3)?, r.get(1)?))))?
-                .collect::<Result<_, _>>()?;
+            let progress = super::context::project_progress(c)?;
             Ok(names.overview(&progress))
         })
         .await?;

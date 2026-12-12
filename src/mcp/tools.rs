@@ -6,7 +6,7 @@
 
 use serde_json::{Value, json};
 
-use super::{INVALID_PARAMS, checklist, habits, interests, projects, read, time, write};
+use super::{INVALID_PARAMS, checklist, context, habits, interests, projects, read, time, write};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiError;
@@ -26,6 +26,19 @@ pub struct Tool {
 
 /// Every tool, in the order models see them.
 pub const TOOLS: &[Tool] = &[
+    Tool {
+        name: "get_context",
+        title: "Get context",
+        description: "Call this first. Returns each space on its own (like Work, key WRK, and \
+        Personal, key PER), so work and personal never mix: its projects (status, done/total \
+        tasks), labels, habits with today's state, active interests, tasks in progress, open \
+        task count and the running timer if its task is there. `shared` holds labels every \
+        space can use and active interests not yet tied to a space. Other tools take these \
+        keys and names.",
+        schema: context::get_context_schema,
+        writes: false,
+        destructive: false,
+    },
     Tool {
         name: "list_spaces",
         title: "List spaces",
@@ -63,7 +76,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Creates a task in a space and returns it with its new short id. Only \
         space and title are needed; status defaults to todo and priority to none. Check with \
         list_tasks first that it isn't already there. Labels and the project must already \
-        exist (see list_spaces). For a subtask, give the parent's short id.",
+        exist (see get_context). For a subtask, give the parent's short id.",
         schema: write::create_task_schema,
         writes: true,
         destructive: false,
@@ -287,9 +300,14 @@ impl From<rusqlite::Error> for ToolError {
 
 pub type ToolResult = Result<Value, ToolError>;
 
+/// Tools that still answer but aren't offered any more: `get_context`
+/// replaced `list_spaces`.
+const HIDDEN: &[&str] = &["list_spaces"];
+
 pub fn list() -> Vec<Value> {
     TOOLS
         .iter()
+        .filter(|t| !HIDDEN.contains(&t.name))
         .map(|t| {
             json!({
                 "name": t.name,
@@ -372,6 +390,7 @@ fn unknown_argument(tool: &Tool, args: &Value) -> Option<ToolError> {
 
 async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
     match name {
+        "get_context" => context::get_context(ctx).await,
         "list_spaces" => read::list_spaces(ctx).await,
         "list_tasks" => read::list_tasks(ctx, args).await,
         "get_task" => read::get_task(ctx, args).await,
