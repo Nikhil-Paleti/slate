@@ -6,6 +6,7 @@
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
+  import InterestsPage from './components/InterestsPage.svelte';
   import TaskList from './components/TaskList.svelte';
   import TaskPanel from './components/TaskPanel.svelte';
   import Phone from './components/Phone.svelte';
@@ -112,7 +113,7 @@
       if (space) ui.showSpace(space.id);
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
-    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'habits') return; // The rest act on the task list.
+    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'habits' || ui.page === 'interests') return; // The rest act on the task list.
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
@@ -162,6 +163,8 @@
         <ProjectsPage {screen} />
       {:else if ui.page === 'habits'}
         <HabitsPage {screen} />
+      {:else if ui.page === 'interests'}
+        <InterestsPage {screen} />
       {:else}
         <TaskList {screen} />
       {/if}
