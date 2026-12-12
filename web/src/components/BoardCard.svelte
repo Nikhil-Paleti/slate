@@ -1,8 +1,9 @@
 <script lang="ts">
   // What goes on a board card; mica's Board draws the card around it.
-  import { Badge, CardDisclosure, Checkbox, ListRow, ParentLine, StatusIcon } from 'mica';
+  import { Badge, CardDisclosure, Checkbox, ListRow, ParentLine, StatusIcon, TimerToggle } from 'mica';
   import { setStatus } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
+  import { toggleTimer } from '../lib/time';
   import type { Task } from '../lib/types';
   import { dueLabel } from '../lib/view';
   import AgentMark from './AgentMark.svelte';
@@ -31,13 +32,16 @@
   const kids = $derived(progress ? screen.childrenOf(task).filter((k) => k.status !== 'canceled') : []);
   let unfolded = $state(false);
 
-  /** Marks mica's card with data-task, which the app scrolls into view. */
+  /** Marks mica's card with data-task, which the app scrolls into view, and lets
+   * hovering it show the timer button. */
   function hook(node: HTMLElement) {
     const card = node.closest<HTMLElement>('[data-card]');
     if (!card) return;
     card.dataset.task = task.id;
+    card.classList.add('mica-reveal-scope');
     return () => {
       delete card.dataset.task;
+      card.classList.remove('mica-reveal-scope');
     };
   }
 </script>
@@ -45,7 +49,16 @@
 <span class="top" {@attach hook}>
   <StatusIcon status={task.status} />
   <span class="key">{key}</span>
-  {#if mark}<span class="agent"><AgentMark edit={mark} now={screen.now.getTime()} /></span>{/if}
+  <span class="end">
+    {#if mark}<AgentMark edit={mark} now={screen.now.getTime()} />{/if}
+    <TimerToggle
+      reveal
+      size="sm"
+      running={screen.running?.task_id === task.id}
+      label="Timer for {key}"
+      onchange={() => toggleTimer(screen.session.replica, task.id, Date.now())}
+    />
+  </span>
 </span>
 <span class="title">{task.title || 'Untitled'}</span>
 {#if parent}
@@ -93,7 +106,10 @@
     font: var(--mica-weight-medium) var(--mica-font-size-xs) / 1 var(--mica-font-mono);
   }
 
-  .agent {
+  .end {
+    display: flex;
+    align-items: center;
+    gap: var(--mica-space-2);
     margin-left: auto;
   }
 

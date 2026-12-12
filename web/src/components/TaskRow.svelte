@@ -12,6 +12,7 @@
     { id: 'status', width: '16px' },
     { id: 'title', label: 'Title' },
     { id: 'mark', width: '16px', hideBelow: 640 },
+    { id: 'timer', width: '22px' },
     { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1100 },
     { id: 'project', label: 'Project', width: '120px', hideBelow: 760 },
     { id: 'subtasks', label: 'Subtasks', width: '64px', hideBelow: 860 },
@@ -22,7 +23,17 @@
 </script>
 
 <script lang="ts">
-  import { Badge, ColumnRow, ListRow, ParentLine, PriorityIcon, ProgressCount, StatusIcon, TreeRow } from 'mica';
+  import {
+    Badge,
+    ColumnRow,
+    ListRow,
+    ParentLine,
+    PriorityIcon,
+    ProgressCount,
+    StatusIcon,
+    TimerToggle,
+    TreeRow,
+  } from 'mica';
   import type { AgentEdit } from '../lib/persist';
   import type { TaskTime } from '../lib/time';
   import type { Task, Label, Project } from '../lib/types';
@@ -42,6 +53,7 @@
     checklist,
     time = null,
     running = false,
+    ontimer,
     mark,
     showSpace,
     now,
@@ -68,6 +80,8 @@
     time?: TaskTime | null;
     /** Whether its timer runs. */
     running?: boolean;
+    /** Starts (true) or stops (false) its timer; draws a play button when given. */
+    ontimer?: (start: boolean) => void;
     mark: AgentEdit | undefined;
     /** Shown in All, where the key alone doesn't say which space. */
     showSpace: boolean;
@@ -106,8 +120,13 @@
   {#if parent}<ParentLine tag={parent.key} title={parent.title} onclick={onopenparent} />{/if}
 {/snippet}
 
+{#snippet timer()}
+  {#if ontimer}<TimerToggle reveal {running} label="Timer for {key}" onchange={ontimer} />{/if}
+{/snippet}
+
 {#snippet tail()}
   {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
+  {@render timer()}
   {#if progress}<ProgressCount done={progress.done} total={progress.total} label="Subtasks of {key}" />{/if}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
   <TimeBadge {time} {running} />
@@ -128,6 +147,7 @@
   {:else if column.id === 'status'}<StatusIcon status={task.status} />
   {:else if column.id === 'title'}{task.title || 'Untitled'}
   {:else if column.id === 'mark'}{#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
+  {:else if column.id === 'timer'}{@render timer()}
   {:else if column.id === 'subtasks'}{#if progress}<ProgressCount
         done={progress.done}
         total={progress.total}
@@ -146,6 +166,7 @@
 
 {#if columns}
   <ColumnRow
+    class="mica-reveal-scope"
     {cell}
     depth={tree && child ? 1 : 0}
     expanded={tree ? expanded : undefined}
@@ -162,6 +183,7 @@
   />
 {:else if tree}
   <TreeRow
+    class="mica-reveal-scope"
     depth={child ? 1 : 0}
     {expanded}
     toggleLabel="Subtasks of {key}"
@@ -180,6 +202,7 @@
   </TreeRow>
 {:else}
   <ListRow
+    class="mica-reveal-scope"
     data-task={task.id}
     {selected}
     muted={isClosed(task)}
