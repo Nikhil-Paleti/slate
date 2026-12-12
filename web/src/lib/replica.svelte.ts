@@ -15,6 +15,7 @@ import {
   type Checkin,
   type Entity,
   type Habit,
+  type Interest,
   type Task,
   type Label,
   type LoggedChange,
@@ -40,6 +41,7 @@ export function rowKey(entity: Entity, id: string): string {
 export class Replica {
   readonly spaces = new SvelteMap<string, Space>();
   readonly labels = new SvelteMap<string, Label>();
+  readonly interests = new SvelteMap<string, Interest>();
   readonly projects = new SvelteMap<string, Project>();
   readonly tasks = new SvelteMap<string, Task>();
   readonly habits = new SvelteMap<string, Habit>();
@@ -81,6 +83,7 @@ export class Replica {
     const tables = {
       space: this.spaces,
       label: this.labels,
+      interest: this.interests,
       project: this.projects,
       task: this.tasks,
       habit: this.habits,
