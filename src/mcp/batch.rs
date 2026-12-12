@@ -1,0 +1,385 @@
+//! `batch`: many changes in one call and one write. Steps run in order and
+//! can name what they made (`as`) for later steps to use (`@name`). If any
+//! step fails nothing is saved, and the error says which step and why. A
+//! dry run does it all and then throws it away, to show what would happen.
+
+use std::collections::HashMap;
+
+use jiff::civil::Date;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+use super::names::Names;
+use super::tools::{Ctx, TOOLS, ToolError, ToolResult, unknown_argument};
+use super::{checklist, habits, interests, projects, read, write};
+use crate::engine::LocalWriter;
+
+/// Most steps in one batch.
+pub const MAX_STEPS: usize = 50;
+
+/// The tools a step can run: every one that changes something.
+const STEP_TOOLS: &[&str] = &[
+    "create_task",
+    "update_task",
+    "add_checklist_items",
+    "update_checklist_item",
+    "create_project",
+    "update_project",
+    "create_label",
+    "create_habit",
+    "check_in",
+    "create_interest",
+    "update_interest",
+];
+
+pub fn batch_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "steps": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_STEPS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "tool": { "type": "string", "enum": STEP_TOOLS },
+                        "args": { "type": "object", "description": "The tool's own arguments. Any text that is exactly @name stands for what an earlier step named name made: a task's short id, or a project's, habit's, interest's or label's id." },
+                        "as": { "type": "string", "description": "A name for what this step makes or changes, for later steps to use as @name. Letters, digits, - and _." }
+                    },
+                    "required": ["tool", "args"],
+                    "additionalProperties": false
+                }
+            },
+            "dry_run": { "type": "boolean", "description": "Check every step and show the result, but save nothing. Default false." }
+        },
+        "required": ["steps"],
+        "additionalProperties": false
+    })
+}
+
+/// A step checked before anything runs.
+struct Step {
+    tool: &'static str,
+    args: Value,
+    name: Option<String>,
+}
+
+/// What a step made or changed.
+enum Made {
+    Task(String),
+    Project(String),
+    Label(Value),
+    Habit(String),
+    CheckIn(String, Date),
+    Interest(String),
+}
+
+fn parse(args: &Value) -> Result<Vec<Step>, ToolError> {
+    let Some(list) = args["steps"].as_array().filter(|l| !l.is_empty()) else {
+        return Err(ToolError("steps is a list of {tool, args, as}".into()));
+    };
+    if list.len() > MAX_STEPS {
+        return Err(ToolError(format!(
+            "at most {MAX_STEPS} steps at a time; split it into more batches"
+        )));
+    }
+    let mut seen: Vec<String> = Vec::new();
+    let mut steps = Vec::with_capacity(list.len());
+    for (i, s) in list.iter().enumerate() {
+        let at = |m: String| ToolError(format!("step {}: {m}", i + 1));
+        let given = s["tool"].as_str().unwrap_or_default();
+        let Some(tool) = STEP_TOOLS.iter().find(|t| **t == given) else {
+            return Err(at(format!(
+                "{given:?} can't run in a batch; steps run {}",
+                STEP_TOOLS.join(", ")
+            )));
+        };
+        let step_args = match &s["args"] {
+            Value::Object(_) => s["args"].clone(),
+            Value::Null => json!({}),
+            _ => return Err(at("args must be an object".into())),
+        };
+        let spec = TOOLS
+            .iter()
+            .find(|t| t.name == *tool)
+            .expect("every step tool is a tool");
+        if let Some(e) = unknown_argument(spec, &step_args) {
+            return Err(at(e.0));
+        }
+        let name = match &s["as"] {
+            Value::Null => None,
+            Value::String(n)
+                if !n.is_empty()
+                    && n.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') =>
+            {
+                if seen.contains(n) {
+                    return Err(at(format!("{n:?} names an earlier step already")));
+                }
+                seen.push(n.clone());
+                Some(n.clone())
+            }
+            _ => return Err(at("as is a name of letters, digits, - and _".into())),
+        };
+        steps.push(Step {
+            tool,
+            args: step_args,
+            name,
+        });
+    }
+    Ok(steps)
+}
+
+/// Puts what earlier steps made in place of `@name` text.
+fn substitute(v: &Value, refs: &HashMap<String, String>) -> Value {
+    match v {
+        Value::String(s) => match s.strip_prefix('@').and_then(|n| refs.get(n)) {
+            Some(r) => json!(r),
+            None => v.clone(),
+        },
+        Value::Array(a) => Value::Array(a.iter().map(|x| substitute(x, refs)).collect()),
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .map(|(k, x)| (k.clone(), substitute(x, refs)))
+                .collect(),
+        ),
+        _ => v.clone(),
+    }
+}
+
+fn run_step(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    tool: &str,
+    args: &Value,
+) -> Result<Made, ToolError> {
+    Ok(match tool {
+        "create_task" => Made::Task(write::create_task_in(w, names, args)?),
+        "update_task" => Made::Task(write::update_task_in(w, names, args)?),
+        "add_checklist_items" => Made::Task(checklist::add_checklist_items_in(w, names, args)?.0),
+        "update_checklist_item" => {
+            Made::Task(checklist::update_checklist_item_in(w, names, args)?.0)
+        }
+        "create_project" => Made::Project(projects::create_project_in(w, names, args)?),
+        "update_project" => Made::Project(projects::update_project_in(w, names, args)?),
+        "create_label" => Made::Label(projects::create_label_in(w, names, args)?),
+        "create_habit" => Made::Habit(habits::create_habit_in(w, names, args)?),
+        "check_in" => {
+            let (id, date) = habits::check_in_in(w, names, args)?;
+            Made::CheckIn(id, date)
+        }
+        "create_interest" => Made::Interest(interests::create_interest_in(w, names, args)?),
+        "update_interest" => Made::Interest(interests::update_interest_in(w, names, args)?),
+        other => return Err(ToolError(format!("{other} can't run in a batch"))),
+    })
+}
+
+/// What `@name` becomes for what a step made.
+fn reference(c: &Connection, made: &Made) -> rusqlite::Result<String> {
+    Ok(match made {
+        Made::Task(id) => crate::rest::tasks::read(c, id)?
+            .and_then(|t| t["identifier"].as_str().map(str::to_owned))
+            .unwrap_or_else(|| id.clone()),
+        Made::Project(id) | Made::Habit(id) | Made::CheckIn(id, _) | Made::Interest(id) => {
+            id.clone()
+        }
+        Made::Label(l) => l["name"].as_str().unwrap_or_default().to_owned(),
+    })
+}
+
+/// What a step shows in the answer: the item as its own tool answers.
+fn view(c: &Connection, names: &Names, made: &Made) -> Result<Value, ToolError> {
+    match made {
+        Made::Task(id) => {
+            read::task_view(c, names, id)?.ok_or_else(|| ToolError("the task is gone".into()))
+        }
+        Made::Project(id) => Ok(projects::project_view(c, id)?),
+        Made::Label(l) => Ok(l.clone()),
+        Made::Habit(id) => habits::new_habit_view(c, id),
+        Made::CheckIn(id, date) => habits::habit_view(c, id, *date),
+        Made::Interest(id) => interests::interest_view(c, id),
+    }
+}
+
+/// `batch`.
+pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let steps = parse(&args)?;
+    let dry_run = args["dry_run"] == true;
+    let only = ctx.spaces.clone();
+    let run = move |w: &mut LocalWriter<'_>| -> anyhow::Result<Value> {
+        let mut refs: HashMap<String, String> = HashMap::new();
+        let mut made = Vec::with_capacity(steps.len());
+        for (i, step) in steps.iter().enumerate() {
+            // Names again each step, so a project or label made earlier in
+            // the batch can be used by name.
+            let names = Names::load(w.tx(), only.as_deref())?;
+            let step_args = substitute(&step.args, &refs);
+            let m = run_step(w, &names, step.tool, &step_args).map_err(|e| {
+                anyhow::Error::new(ToolError(format!(
+                    "step {} ({}): {}; nothing was saved",
+                    i + 1,
+                    step.tool,
+                    e.0
+                )))
+            })?;
+            if let Some(n) = &step.name {
+                refs.insert(n.clone(), reference(w.tx(), &m)?);
+            }
+            made.push(m);
+        }
+        let names = Names::load(w.tx(), only.as_deref())?;
+        let mut results = Vec::with_capacity(made.len());
+        let mut tasks: Vec<Value> = Vec::new();
+        for (i, (m, step)) in made.iter().zip(&steps).enumerate() {
+            let item = view(w.tx(), &names, m).map_err(anyhow::Error::new)?;
+            if matches!(m, Made::Task(_)) && !tasks.iter().any(|t| t["id"] == item["id"]) {
+                tasks.push(
+                    json!({ "id": item["id"], "title": item["title"], "space": item["space"] }),
+                );
+            }
+            let mut r = json!({ "step": i + 1, "tool": step.tool, "item": item });
+            if let Some(n) = &step.name {
+                r["as"] = json!(n);
+            }
+            results.push(r);
+        }
+        let mut out = json!({
+            "steps": results,
+            "tasks_by_space": names.by_space(tasks, "tasks", None),
+        });
+        if dry_run {
+            out["dry_run"] = json!(true);
+            out["note"] = json!("nothing was saved; run it again without dry_run to make it so");
+        }
+        Ok(out)
+    };
+    let author = ctx.caller.author();
+    let out = if dry_run {
+        ctx.engine.preview(author, run).await?
+    } else {
+        ctx.engine.write(author, run).await?
+    };
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::mcp::test::{flat, seed, tool, tool_error};
+    use crate::testutil::TestApp;
+    use serde_json::json;
+
+    fn plan() -> serde_json::Value {
+        json!({"steps": [
+            {"tool": "create_project", "args": {"space": "WRK", "name": "Kernels"}, "as": "k"},
+            {"tool": "create_task", "as": "matmul",
+             "args": {"space": "WRK", "title": "Write a matmul kernel", "project": "@k",
+                      "new_labels": ["cuda"], "checklist": ["Naive", "Tiled"]}},
+            {"tool": "create_task",
+             "args": {"space": "WRK", "title": "Benchmark it", "parent": "@matmul", "project": "Kernels"}},
+            {"tool": "update_checklist_item", "args": {"id": "@matmul", "item": 1, "done": true}},
+            {"tool": "create_task", "args": {"space": "PER", "title": "Book a court"}}
+        ]})
+    }
+
+    #[tokio::test]
+    async fn runs_steps_with_names_in_one_call() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let out = tool(&app, "batch", plan()).await;
+        let steps = out["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 5);
+        assert_eq!(steps[0]["item"]["name"], "Kernels");
+        assert_eq!(steps[1]["as"], "matmul");
+        assert_eq!(steps[1]["item"]["id"], "WRK-3");
+        assert_eq!(steps[1]["item"]["project"], "Kernels");
+        assert_eq!(steps[1]["item"]["labels"], json!(["cuda"]));
+        // Every item shows as it ended up, after later steps.
+        assert_eq!(steps[1]["item"]["checklist"][0]["done"], true);
+        assert_eq!(steps[1]["item"]["children"][0]["id"], "WRK-4");
+        assert_eq!(steps[2]["item"]["parent"], "WRK-3");
+        assert_eq!(out["tasks_by_space"][0]["key"], "WRK");
+        assert_eq!(
+            flat(&json!({"spaces": out["tasks_by_space"]}), "tasks").len(),
+            3,
+            "WRK-3 counted once"
+        );
+        assert_eq!(out["tasks_by_space"][1]["tasks"][0]["id"], "PER-2");
+        assert!(out.get("dry_run").is_none());
+    }
+
+    #[tokio::test]
+    async fn dry_run_saves_nothing() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let mut args = plan();
+        args["dry_run"] = json!(true);
+        let out = tool(&app, "batch", args).await;
+        assert_eq!(out["dry_run"], true);
+        assert_eq!(out["steps"][1]["item"]["id"], "WRK-3");
+        let ctx = tool(&app, "get_context", json!({})).await;
+        assert_eq!(ctx["spaces"][0]["projects"].as_array().unwrap().len(), 1);
+        assert_eq!(ctx["spaces"][0]["open_tasks"], 1);
+        // The real run gets the same short ids.
+        let out = tool(&app, "batch", plan()).await;
+        assert_eq!(out["steps"][1]["item"]["id"], "WRK-3");
+    }
+
+    #[tokio::test]
+    async fn a_failed_step_saves_nothing() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let msg = tool_error(
+            &app,
+            "batch",
+            json!({"steps": [
+                {"tool": "create_task", "args": {"space": "WRK", "title": "One"}, "as": "one"},
+                {"tool": "update_task", "args": {"id": "@one", "status": "in_progress"}},
+                {"tool": "update_task", "args": {"id": "@one", "labels": ["bugz"]}}
+            ]}),
+        )
+        .await;
+        assert!(
+            msg.starts_with("step 3 (update_task): no label \"bugz\""),
+            "{msg}"
+        );
+        assert!(msg.contains("did you mean \"bug\""), "{msg}");
+        assert!(msg.ends_with("nothing was saved"), "{msg}");
+        let ctx = tool(&app, "get_context", json!({})).await;
+        assert_eq!(ctx["spaces"][0]["open_tasks"], 1);
+    }
+
+    #[tokio::test]
+    async fn checks_the_steps_before_running() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let step = json!({"tool": "create_task", "args": {"space": "WRK", "title": "x"}});
+        let cases = [
+            (json!({"steps": []}), "steps is a list"),
+            (json!({"steps": vec![step.clone(); 51]}), "at most 50 steps"),
+            (
+                json!({"steps": [{"tool": "list_tasks", "args": {}}]}),
+                "step 1: \"list_tasks\" can't run in a batch",
+            ),
+            (
+                json!({"steps": [{"tool": "create_task", "args": {"space": "WRK", "titel": "x"}}]}),
+                "step 1: create_task has no argument \"titel\"",
+            ),
+            (
+                json!({"steps": [
+                    {"tool": "create_label", "args": {"name": "a"}, "as": "x"},
+                    {"tool": "create_label", "args": {"name": "b"}, "as": "x"}
+                ]}),
+                "step 2: \"x\" names an earlier step",
+            ),
+            (
+                json!({"steps": [{"tool": "create_label", "args": {"name": "a"}, "as": "a b"}]}),
+                "step 1: as is a name",
+            ),
+        ];
+        for (args, want) in cases {
+            let msg = tool_error(&app, "batch", args).await;
+            assert!(msg.starts_with(want), "{want}: {msg}");
+        }
+    }
+}

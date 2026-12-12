@@ -6,7 +6,9 @@
 
 use serde_json::{Value, json};
 
-use super::{INVALID_PARAMS, checklist, context, habits, interests, projects, read, time, write};
+use super::{
+    INVALID_PARAMS, batch, checklist, context, habits, interests, projects, read, time, write,
+};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiError;
@@ -97,6 +99,21 @@ pub const TOOLS: &[Tool] = &[
         schema: write::update_task_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "batch",
+        title: "Make many changes at once",
+        description: "Runs up to 50 changes in one call, in order, all or nothing: create_task, \
+        update_task, add_checklist_items, update_checklist_item, create_project, \
+        update_project, create_label, create_habit, check_in, create_interest, \
+        update_interest, each with its own arguments. Name a step with `as` and use @name in \
+        a later step's arguments for what it made, e.g. a project then tasks in it, or a task \
+        then its subtasks. If a step fails nothing is saved and the error names the step. \
+        dry_run checks it all and shows the result without saving. Answers with every item \
+        in full and the tasks touched, by space.",
+        schema: batch::batch_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "add_checklist_items",
@@ -378,7 +395,7 @@ pub async fn call(
 
 /// An argument the tool's schema doesn't name, so a misspelled one isn't
 /// quietly ignored.
-fn unknown_argument(tool: &Tool, args: &Value) -> Option<ToolError> {
+pub fn unknown_argument(tool: &Tool, args: &Value) -> Option<ToolError> {
     let schema = (tool.schema)();
     if schema["additionalProperties"] != false {
         return None;
@@ -399,6 +416,7 @@ fn unknown_argument(tool: &Tool, args: &Value) -> Option<ToolError> {
 async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
     match name {
         "get_context" => context::get_context(ctx).await,
+        "batch" => batch::batch(ctx, args).await,
         "list_spaces" => read::list_spaces(ctx).await,
         "list_tasks" => read::list_tasks(ctx, args).await,
         "get_task" => read::get_task(ctx, args).await,
@@ -473,7 +491,7 @@ mod tests {
             .filter(|t| t["annotations"]["destructiveHint"] == true)
             .map(|t| t["name"].as_str().unwrap())
             .collect();
-        assert_eq!(destructive, ["update_checklist_item"]);
+        assert_eq!(destructive, ["batch", "update_checklist_item"]);
     }
 
     #[test]
