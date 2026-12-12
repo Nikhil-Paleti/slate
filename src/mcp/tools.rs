@@ -76,8 +76,10 @@ pub const TOOLS: &[Tool] = &[
         title: "Create a task",
         description: "Creates a task in a space and returns it with its new short id. Only \
         space and title are needed; status defaults to todo and priority to none. Check with \
-        list_tasks first that it isn't already there. Labels and the project must already \
-        exist (see get_context). For a subtask, give the parent's short id.",
+        list_tasks first that it isn't already there. labels and the project must already \
+        exist (see get_context); new_labels are made in the task's space if missing. A \
+        checklist can come with it in the same call. For a subtask, give the parent's short \
+        id. If any part is wrong nothing is made, and the error says what to fix.",
         schema: write::create_task_schema,
         writes: true,
         destructive: false,
@@ -86,8 +88,8 @@ pub const TOOLS: &[Tool] = &[
         name: "update_task",
         title: "Update a task",
         description: "Changes a task by its short id: title, description, status, priority, \
-        due date, project, parent, labels (replace with labels, or add_labels / remove_labels) \
-        or space. Send only what changes; null clears due, project or parent. Mark work \
+        due date, project, parent, labels (replace with labels, or add_labels / remove_labels; \
+        new_labels makes missing ones) or space. Send only what changes; null clears due, project or parent. Mark work \
         finished with status done, dropped with canceled. Moving a task to in_progress starts its \
         timer, and done or canceled stops it. Returns the task as it now is.",
         schema: write::update_task_schema,

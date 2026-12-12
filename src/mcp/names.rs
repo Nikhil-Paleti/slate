@@ -215,8 +215,13 @@ impl Names {
                     .find(|l| l.name.eq_ignore_ascii_case(given))
             })
             .ok_or_else(|| {
+                let near = did_you_mean(
+                    given,
+                    self.labels.iter().filter(usable).map(|l| l.name.as_str()),
+                );
                 ToolError(format!(
-                    "no label {given:?}{}; call get_context for the labels, or create_label",
+                    "no label {given:?}{}{near}; call get_context for the labels, or pass it \
+                     in new_labels to make it",
                     if space.is_some() {
                         " in that space"
                     } else {
@@ -247,12 +252,19 @@ impl Names {
         match matches.as_slice() {
             [one] => Ok(one),
             [] => Err(ToolError(format!(
-                "no project {given:?}{}; call get_context for the projects",
+                "no project {given:?}{}{}; call get_context for the projects",
                 if space.is_some() {
                     " in that space"
                 } else {
                     ""
-                }
+                },
+                did_you_mean(
+                    given,
+                    self.projects
+                        .iter()
+                        .filter(in_space)
+                        .map(|p| p.name.as_str())
+                )
             ))),
             _ => Err(ToolError(format!(
                 "more than one project is called {given:?}; give its id or a space"
@@ -294,6 +306,42 @@ impl Names {
             .collect();
         json!({ "spaces": spaces, "shared_labels": shared })
     }
+}
+
+/// `; did you mean "x"?` for the known name closest to a mistyped one, or
+/// nothing when none is close: a few letters off, or one holding the other.
+pub fn did_you_mean<'a>(given: &str, known: impl Iterator<Item = &'a str>) -> String {
+    let given = given.to_lowercase();
+    let close = known
+        .map(|k| (distance(&given, &k.to_lowercase()), k))
+        .filter(|(d, k)| {
+            let k = k.to_lowercase();
+            *d <= (given.chars().count() / 3).max(1)
+                || (given.len() >= 3 && (k.contains(&given) || given.contains(&k)))
+        })
+        .min_by_key(|(d, _)| *d);
+    match close {
+        Some((_, k)) => format!("; did you mean {k:?}?"),
+        None => String::new(),
+    }
+}
+
+/// Edit distance: letters to add, drop or change to get from one to the other.
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let next = (row[j + 1] + 1)
+                .min(row[j] + 1)
+                .min(prev + usize::from(ca != *cb));
+            prev = row[j + 1];
+            row[j + 1] = next;
+        }
+    }
+    row[b.len()]
 }
 
 /// Priority as people say it. 0 means none.
@@ -371,5 +419,22 @@ impl Names {
             o.insert("uid".into(), i["id"].clone());
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::did_you_mean;
+
+    #[test]
+    fn suggests_close_names_only() {
+        let known = || ["bug", "errand", "Launch", "Kernels"].into_iter();
+        assert_eq!(did_you_mean("bugz", known()), "; did you mean \"bug\"?");
+        assert_eq!(did_you_mean("lanch", known()), "; did you mean \"Launch\"?");
+        assert_eq!(
+            did_you_mean("kernel", known()),
+            "; did you mean \"Kernels\"?"
+        );
+        assert_eq!(did_you_mean("groceries", known()), "");
     }
 }
