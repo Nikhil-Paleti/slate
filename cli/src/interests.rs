@@ -98,6 +98,19 @@ pub fn pick<'a>(interests: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
     }
 }
 
+/// The `interest_id` for an `--interest` flag: an interest's id, or null
+/// for none, clear, no or -.
+pub fn flag(ctx: &Ctx, name: &str) -> Result<Value, Fail> {
+    if matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "none" | "clear" | "no" | "-"
+    ) {
+        return Ok(Value::Null);
+    }
+    let interests = all(ctx)?;
+    Ok(pick(&interests, name)?["id"].clone())
+}
+
 fn state_cell(st: Style, s: &str) -> String {
     match s {
         "active" => st.blue(s),
