@@ -11,7 +11,8 @@ export type Layout = 'list' | 'board';
 /** Tasks (a view or one project), the page of project cards, habits, or interests. */
 export type Page = 'tasks' | 'projects' | 'habits' | 'interests';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
-export type Tab = 'today' | 'tasks' | 'habits' | 'projects';
+/** The phone's tabs. Projects sit under Interests there. */
+export type Tab = 'today' | 'tasks' | 'habits' | 'interests';
 
 interface Saved {
   space: SpaceChoice | null;
@@ -109,7 +110,7 @@ export class Ui {
 
   showProjects(): void {
     this.page = 'projects';
-    this.tab = 'projects';
+    this.tab = 'interests';
     this.project = null;
     this.save();
   }
@@ -130,6 +131,7 @@ export class Ui {
   /** The interests page, with one interest open beside it when given. */
   showInterests(open: string | null = null): void {
     this.page = 'interests';
+    this.tab = 'interests';
     this.project = null;
     this.interest = open;
     this.save();
