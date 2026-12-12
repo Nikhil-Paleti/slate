@@ -135,9 +135,9 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_timer",
-        title: "See the running timer",
-        description: "Shows the timer that's running, if any: which task, when it started \
-        and minutes so far.",
+        title: "See the running timers",
+        description: "Shows every running timer: which task, when it started and minutes so far. \
+        Several tasks can be timed at once.",
         schema: time::no_args_schema,
         writes: false,
         destructive: false,
@@ -145,17 +145,19 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "start_timer",
         title: "Start a timer",
-        description: "Starts timing work on a task (short id, e.g. PER-12). One timer runs at a \
-        time, so this stops the one that was running and says which.",
+        description: "Starts timing work on a task (short id, e.g. PER-12), beside any timers \
+        already running; each task gets its full time. A task already timed keeps its timer. \
+        With switch, stops the others first and says which.",
         schema: time::start_timer_schema,
         writes: true,
         destructive: false,
     },
     Tool {
         name: "stop_timer",
-        title: "Stop the timer",
-        description: "Stops the running timer and says how long it ran.",
-        schema: time::no_args_schema,
+        title: "Stop timers",
+        description: "Stops one task's timer (id), or every running timer, and says how long \
+        each ran.",
+        schema: time::stop_timer_schema,
         writes: true,
         destructive: false,
     },
@@ -426,7 +428,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
         "get_timer" => time::get_timer(ctx).await,
         "start_timer" => time::start_timer(ctx, args).await,
-        "stop_timer" => time::stop_timer(ctx).await,
+        "stop_timer" => time::stop_timer(ctx, args).await,
         "log_time" => time::log_time(ctx, args).await,
         "time_report" => time::time_report(ctx, args).await,
         "create_project" => projects::create_project(ctx, args).await,

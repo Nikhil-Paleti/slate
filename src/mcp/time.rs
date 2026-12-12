@@ -1,4 +1,4 @@
-//! Time tracking tools: start and stop the timer, see what runs, log time
+//! Time tracking tools: start and stop timers, see what runs, log time
 //! after the fact and see where time went. Times are shown in the server's
 //! time zone (`SLATE_TIMEZONE`) as `YYYY-MM-DDTHH:MM`, and lengths in
 //! minutes, so agents never handle Unix milliseconds.
@@ -25,9 +25,22 @@ pub fn start_timer_schema() -> Value {
         "type": "object",
         "properties": {
             "id": { "type": "string", "description": "The task's short id, e.g. PER-12." },
-            "note": { "type": "string", "description": "What the time is for, if worth saying." }
+            "note": { "type": "string", "description": "What the time is for, if worth saying." },
+            "switch": { "type": "boolean",
+                        "description": "Stop the other running timers first. Only when Nikhil says he's switching." }
         },
         "required": ["id"],
+        "additionalProperties": false
+    })
+}
+
+pub fn stop_timer_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "id": { "type": "string",
+                    "description": "Stop only this task's timer (short id). Every timer if left out." }
+        },
         "additionalProperties": false
     })
 }
@@ -127,12 +140,33 @@ fn task(c: &Connection, names: &Names, given: &str) -> rusqlite::Result<Result<S
     })
 }
 
-/// The running timer, if the caller may see it.
-fn running(c: &Connection, names: &Names) -> rusqlite::Result<Option<Value>> {
-    Ok(match timer::running(c)? {
-        Some(e) if visible(c, names, &e)? => Some(e),
-        _ => None,
-    })
+/// The running timers the caller may see, the one started last first.
+fn running(c: &Connection, names: &Names) -> rusqlite::Result<Vec<Value>> {
+    let mut out = Vec::new();
+    for e in timer::running_all(c)? {
+        if visible(c, names, &e)? {
+            out.push(e);
+        }
+    }
+    Ok(out)
+}
+
+/// Reads entries by id, in the agent's shape.
+async fn read_all(ctx: &Ctx<'_>, ids: Vec<String>) -> Result<Vec<Value>, ToolError> {
+    let found = ctx
+        .engine
+        .db
+        .call(move |c| {
+            let mut out = Vec::new();
+            for id in ids {
+                if let Some(e) = timer::read(c, &id)? {
+                    out.push(entry(&e));
+                }
+            }
+            Ok(out)
+        })
+        .await?;
+    Ok(found)
 }
 
 /// `get_timer`.
@@ -146,7 +180,8 @@ pub async fn get_timer(ctx: &Ctx<'_>) -> ToolResult {
             Ok(running(c, &names)?)
         })
         .await?;
-    Ok(json!({ "running": found.as_ref().map(entry) }))
+    let timers: Vec<Value> = found.iter().map(entry).collect();
+    Ok(json!({ "running": timers.first(), "timers": timers }))
 }
 
 /// `start_timer`.
@@ -157,8 +192,13 @@ pub async fn start_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         Value::String(n) => n.trim().to_owned(),
         _ => return Err(ToolError("note must be text".into())),
     };
+    let switch = match &args["switch"] {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        _ => return Err(ToolError("switch must be true or false".into())),
+    };
     let only = ctx.spaces.clone();
-    let (id, before) = ctx
+    let (id, others) = ctx
         .engine
         .db
         .call(move |c| {
@@ -167,73 +207,73 @@ pub async fn start_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 Ok(id) => id,
                 Err(e) => return Ok(Err(e)),
             };
-            // Starting stops the running timer, so like stop_timer, leave
-            // one on a task the caller can't see alone.
-            let before = running(c, &names)?;
-            if before.is_none() && timer::running(c)?.is_some() {
-                return Ok(Err(ToolError(
-                    "a timer is running on a task you can't see, so it stays running \
-                     and this one doesn't start"
-                        .into(),
-                )));
-            }
-            Ok(Ok((id, before)))
+            // Switching stops only the timers the caller can see.
+            let others: Vec<String> = if switch {
+                running(c, &names)?
+                    .iter()
+                    .filter_map(|e| e["task_id"].as_str())
+                    .filter(|t| *t != id)
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Ok(Ok((id, others)))
         })
         .await??;
-    let (started, _) = ctx
+    let (started, stopped) = ctx
         .engine
         .write(ctx.caller.author(), move |w| {
-            timer::start(w, &id, timer::now_ms(), &note, true)
+            let now = timer::now_ms();
+            let mut stopped = Vec::new();
+            for t in &others {
+                stopped.extend(timer::stop_task(w, t, now)?);
+            }
+            let (started, _) = timer::start(w, &id, now, &note, false)?;
+            Ok((started, stopped))
         })
         .await?;
-    let started = ctx
-        .engine
-        .db
-        .call(move |c| Ok(timer::read(c, &started)?))
-        .await?;
-    let mut out = json!({ "started": started.as_ref().map(entry) });
-    if let Some(stopped) = before {
-        let id = stopped["id"].as_str().unwrap_or_default().to_owned();
-        let stopped = ctx
-            .engine
-            .db
-            .call(move |c| Ok(timer::read(c, &id)?))
-            .await?;
-        out["stopped"] = json!(stopped.as_ref().map(entry));
+    let started = read_all(ctx, vec![started]).await?;
+    let mut out = json!({ "started": started.first() });
+    if !stopped.is_empty() {
+        out["stopped"] = json!(read_all(ctx, stopped).await?);
     }
     Ok(out)
 }
 
-/// `stop_timer`.
-pub async fn stop_timer(ctx: &Ctx<'_>) -> ToolResult {
+/// `stop_timer`: one task's timer, or every one the caller can see.
+pub async fn stop_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let given = args["id"].as_str().map(str::to_owned);
     let only = ctx.spaces.clone();
-    let visible = ctx
+    let tasks = ctx
         .engine
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let hidden = timer::running(c)?.is_some() && running(c, &names)?.is_none();
-            Ok(!hidden)
+            Ok(match given {
+                Some(given) => task(c, &names, &given)?.map(|id| vec![id]),
+                None => Ok(running(c, &names)?
+                    .iter()
+                    .filter_map(|e| e["task_id"].as_str().map(str::to_owned))
+                    .collect()),
+            })
+        })
+        .await??;
+    let stopped = ctx
+        .engine
+        .write(ctx.caller.author(), move |w| {
+            let now = timer::now_ms();
+            let mut stopped = Vec::new();
+            for t in &tasks {
+                stopped.extend(timer::stop_task(w, t, now)?);
+            }
+            Ok(stopped)
         })
         .await?;
-    if !visible {
-        return Err(ToolError(
-            "the running timer is on a task you can't see, so it stays running".into(),
-        ));
+    if stopped.is_empty() {
+        return Ok(json!({ "stopped": [], "message": "no timer was running" }));
     }
-    let stopped = ctx
-        .engine
-        .write(ctx.caller.author(), |w| timer::stop(w, timer::now_ms()))
-        .await?;
-    let Some(id) = stopped.into_iter().next() else {
-        return Ok(json!({ "stopped": null, "message": "no timer was running" }));
-    };
-    let stopped = ctx
-        .engine
-        .db
-        .call(move |c| Ok(timer::read(c, &id)?))
-        .await?;
-    Ok(json!({ "stopped": stopped.as_ref().map(entry) }))
+    Ok(json!({ "stopped": read_all(ctx, stopped).await? }))
 }
 
 /// Reads `YYYY-MM-DDTHH:MM` in the server's zone, or an RFC 3339 time.
@@ -397,6 +437,7 @@ mod tests {
         seed(&app).await;
         let none = tool(&app, "get_timer", json!({})).await;
         assert_eq!(none["running"], Value::Null);
+        assert_eq!(none["timers"], json!([]));
 
         let out = tool(&app, "start_timer", json!({"id": "wrk-1", "note": "repro"})).await;
         assert_eq!(out["started"]["task"], "WRK-1");
@@ -404,17 +445,34 @@ mod tests {
         assert_eq!(out["started"]["note"], "repro");
         assert!(out.get("stopped").is_none());
 
+        // A second runs beside the first.
         let out = tool(&app, "start_timer", json!({"id": "PER-1"})).await;
-        assert_eq!(out["stopped"]["task"], "WRK-1");
-        assert!(out["stopped"]["ended"].is_string());
+        assert!(out.get("stopped").is_none(), "{out}");
         let now = tool(&app, "get_timer", json!({})).await;
         assert_eq!(now["running"]["task"], "PER-1");
         assert_eq!(now["running"]["title"], "Buy groceries");
+        assert_eq!(now["timers"].as_array().unwrap().len(), 2);
 
+        // Stopping one task leaves the other.
+        let out = tool(&app, "stop_timer", json!({"id": "WRK-1"})).await;
+        assert_eq!(out["stopped"][0]["task"], "WRK-1");
+        assert!(out["stopped"][0]["ended"].is_string());
+        let now = tool(&app, "get_timer", json!({})).await;
+        assert_eq!(now["timers"].as_array().unwrap().len(), 1);
+
+        // Switching stops the others.
+        let out = tool(&app, "start_timer", json!({"id": "WRK-1", "switch": true})).await;
+        assert_eq!(out["stopped"][0]["task"], "PER-1", "{out}");
+
+        tool(&app, "start_timer", json!({"id": "PER-1"})).await;
         let out = tool(&app, "stop_timer", json!({})).await;
-        assert_eq!(out["stopped"]["task"], "PER-1");
+        assert_eq!(
+            out["stopped"].as_array().unwrap().len(),
+            2,
+            "stops them all"
+        );
         let out = tool(&app, "stop_timer", json!({})).await;
-        assert_eq!(out["stopped"], Value::Null);
+        assert_eq!(out["stopped"], json!([]));
 
         let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
         assert_eq!(task["time"]["running"], false);
@@ -452,7 +510,7 @@ mod tests {
         let now = tool(&app, "get_timer", json!({})).await;
         assert_eq!(now["running"]["task"], "WRK-1", "{now}");
         let out = tool(&app, "stop_timer", json!({})).await;
-        assert_eq!(out["stopped"]["task"], "WRK-1", "{out}");
+        assert_eq!(out["stopped"][0]["task"], "WRK-1", "{out}");
     }
 
     #[tokio::test]
@@ -552,18 +610,31 @@ mod tests {
         let r = tool_as(&app, "n8n", "get_timer", json!({})).await;
         assert_eq!(text(&r)["running"], Value::Null, "a Work timer is hidden");
         let r = tool_as(&app, "n8n", "stop_timer", json!({})).await;
-        assert_eq!(r["isError"], true);
-        let r = tool_as(&app, "n8n", "start_timer", json!({"id": "PER-1"})).await;
         assert_eq!(
-            r["isError"], true,
-            "starting would stop the hidden timer: {r}"
+            text(&r)["stopped"],
+            json!([]),
+            "it leaves the hidden timer: {r}"
+        );
+        let r = tool_as(
+            &app,
+            "n8n",
+            "start_timer",
+            json!({"id": "PER-1", "switch": true}),
+        )
+        .await;
+        assert_eq!(r["isError"], false, "{r}");
+        assert!(
+            text(&r).get("stopped").is_none(),
+            "switching skips the hidden timer: {r}"
         );
         let r = tool_as(&app, "Claude", "get_timer", json!({})).await;
         assert_eq!(
-            text(&r)["running"]["task"],
-            "WRK-1",
-            "the Work timer still runs"
+            text(&r)["timers"].as_array().unwrap().len(),
+            2,
+            "the Work timer still runs: {r}"
         );
+        let r = tool_as(&app, "n8n", "stop_timer", json!({"id": "WRK-1"})).await;
+        assert_eq!(r["isError"], true, "{r}");
         for (name, args) in [
             ("start_timer", json!({"id": "WRK-1"})),
             ("log_time", json!({"id": "WRK-1", "minutes": 5})),
@@ -593,10 +664,7 @@ mod tests {
         let r = tool_as(&app, "n8n", "time_report", args).await;
         assert_eq!(text(&r)["total_minutes"], 5, "{r}");
 
-        // Once nothing hidden runs, it can start one in its own space.
-        tool_as(&app, "Claude", "stop_timer", json!({})).await;
-        let r = tool_as(&app, "n8n", "start_timer", json!({"id": "PER-1"})).await;
-        assert_eq!(r["isError"], false, "{r}");
-        assert_eq!(text(&r)["started"]["task"], "PER-1");
+        let r = tool_as(&app, "n8n", "get_timer", json!({})).await;
+        assert_eq!(text(&r)["running"]["task"], "PER-1");
     }
 }
