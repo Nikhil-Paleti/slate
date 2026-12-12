@@ -12,13 +12,13 @@
     MonthGrid,
     ProgressRing,
     Select,
-    Sheet,
+    SidePanel,
     Stat,
     Subhead,
     TextField,
     ToggleButton,
     ToggleGroup,
-    fromISODate,
+    WeekdayBars,
     type MonthDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
@@ -28,12 +28,16 @@
     OFTEN_OPTIONS,
     checkIn,
     checkinId,
+    dayMark,
+    dayName,
     habitHue,
     habitStats,
     scheduleText,
-    scheduledOn,
     tap,
+    weekdayRates,
   } from '../lib/habits';
+  import { interestOptions, setInterest } from '../lib/interests';
+  import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit, Schedule } from '../lib/types';
 
@@ -43,18 +47,19 @@
   const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   const st = $derived(habitStats(replica, habit, screen.day));
+  const weekdays = $derived(weekdayRates(replica, habit, screen.day));
   const space = $derived(screen.spaces.find((s) => s.id === habit.space_id)?.name ?? '');
   const often = $derived('per_week' in habit.schedule ? String(habit.schedule.per_week) : 'days' in habit.schedule ? 'days' : 'day');
   const setDays = $derived('days' in habit.schedule ? habit.schedule.days : []);
   let body: HTMLElement | undefined = $state();
-  /** The sheet closes itself (Escape, the scrim, its close button); the habit goes once it has slid out. */
+  /** The panel closes itself (Escape, the scrim, its close button); the habit goes once it has gone. */
   let open = $state(true);
 
-  // The sheet takes focus when it opens, and again on another habit.
+  // The panel takes focus when it opens, and again on another habit (beside the list, only if it had it).
   $effect(() => {
     void habit.id;
     open = true;
-    body?.closest<HTMLElement>('.mica-sheet')?.focus({ preventScroll: true });
+    focusPanel(body);
   });
 
   function close() {
@@ -90,32 +95,8 @@
     } else tap(replica, habit, date);
   }
 
-  function dayState(date: string): MonthDay {
-    const c = dayOf(date);
-    if (c?.skipped) return 'skipped';
-    if (c && c.count >= habit.target) return 'done';
-    if (c && c.count > 0) return 'some';
-    if (!scheduledOn(habit.schedule, date)) return 'off';
-    return 'empty';
-  }
-
-  function describe(date: string, state: MonthDay): string {
-    const when = fromISODate(date)!.toLocaleDateString(undefined, {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-    const c = dayOf(date);
-    const how = {
-      empty: 'not done',
-      some: `${c?.count ?? 0} of ${habit.target}`,
-      done: 'done',
-      skipped: 'skipped',
-      off: 'not due',
-    }[state];
-    return `${when}: ${how}`;
-  }
+  const dayState = (date: string) => dayMark(replica, habit, date);
+  const describe = (date: string, mark: MonthDay) => dayName(replica, habit, date, mark);
 
   function remove() {
     const { id, name } = habit;
@@ -138,7 +119,7 @@
   const ICON_ITEMS = HABIT_ICONS.map((i) => ({ value: i, label: i[0]!.toUpperCase() + i.slice(1), icon: i }));
 </script>
 
-<Sheet
+<SidePanel
   bind:open
   label={habit.name}
   width="var(--panel-width)"
@@ -208,6 +189,14 @@
       </div>
       <p class="hint">Click a day to tick it, Alt-click to skip it.</p>
     </section>
+
+    {#if weekdays.some((v) => v !== null)}
+      <section class="group">
+        <Subhead title="By weekday" level={3} />
+        <WeekdayBars label="{habit.name}, done by weekday" values={weekdays} color={habitHue(habit)} />
+        <p class="hint">Share of each weekday done over the last 12 weeks.</p>
+      </section>
+    {/if}
 
     <section class="group">
       <Subhead title="Schedule" level={3} />
@@ -279,6 +268,14 @@
         {/snippet}
       </Field>
     </section>
+    <Select
+      id="h-interest"
+      label="Interest"
+      showLabel
+      options={interestOptions(replica.interests.values(), habit.interest_id)}
+      value={habit.interest_id}
+      onchange={(v) => setInterest(replica, 'habit', habit, v)}
+    />
     <TextField
       label="Notes"
       multiline
@@ -294,7 +291,7 @@
       <Button size="sm" variant="danger" onclick={remove}>Delete</Button>
     </div>
   </div>
-</Sheet>
+</SidePanel>
 
 <style>
   .where {
