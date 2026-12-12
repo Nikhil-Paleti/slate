@@ -8,7 +8,9 @@
 //!
 //! Entries can also be added by hand and fixed after the fact:
 //! `POST /api/tasks/{id}/time`, `PATCH`/`DELETE /api/time/{id}`, and
-//! `GET /api/time?from=DATE&to=DATE` lists the time spent on those days.
+//! `GET /api/time?from=DATE&to=DATE` lists the time spent on those days:
+//! `total_ms` counts each entry in full, and `clock_ms` counts overlapping
+//! timers once.
 //! `GET /api/tasks/{id}` lists a task's entries as `time_entries`.
 
 use axum::extract::{Path, Query, State};
@@ -257,10 +259,12 @@ async fn report(
         .db
         .call(move |c| Ok(timer::report(c, start, end, task.as_deref(), None)?))
         .await?;
+    let clock = timer::clock_ms(&entries, start, end.min(timer::now_ms()));
     Ok(Json(json!({
         "from": from.to_string(),
         "to": to.to_string(),
         "total_ms": total,
+        "clock_ms": clock,
         "entries": entries,
     })))
 }
@@ -528,6 +532,32 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn report_gives_clock_time_when_timers_overlap() {
+        let app = setup().await;
+        let now = now_ms();
+        // Two hours on PER-1 and one on PER-2 inside them, both ended an
+        // hour ago, so they fall in today or yesterday.
+        for (task, from, to) in [("PER-1", 3 * HOUR, HOUR), ("PER-2", 2 * HOUR, HOUR)] {
+            let (status, body) = app
+                .post(
+                    &format!("/api/tasks/{task}/time"),
+                    json!({"started_at": now - from, "ended_at": now - to}),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+        }
+        let today = crate::habits::server_today();
+        let (_, r) = app
+            .get(&format!(
+                "/api/time?from={}&to={today}",
+                today.yesterday().unwrap()
+            ))
+            .await;
+        assert_eq!(r["total_ms"], 3 * HOUR, "each task in full");
+        assert_eq!(r["clock_ms"], 2 * HOUR, "the overlap once");
     }
 
     #[tokio::test]

@@ -178,7 +178,8 @@ away with its history.
 
 Several tasks can be timed at once, one timer each, on any device. Each
 task gets its full time, so on a day with overlapping timers the total
-can be more than the hours that passed. Moving a task to in progress
+can be more than the hours that passed; `slate time ls` then gives the
+clock time too. Moving a task to in progress
 (`slate start`, the web app or an agent) starts its timer beside the
 others, and done or canceled stops just that task's. In the web app, T starts
 or stops the timer on the selected task, and rows and cards have a play

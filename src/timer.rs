@@ -173,6 +173,32 @@ pub fn report(
     Ok((rows, total))
 }
 
+/// The clock time inside `[from, to)` that report entries cover: where
+/// timers overlap, the stretch counts once. Each entry's total counts it
+/// in full, so this is at most their sum.
+pub fn clock_ms(entries: &[Value], from: i64, to: i64) -> i64 {
+    let mut spans: Vec<(i64, i64)> = entries
+        .iter()
+        .filter_map(|e| {
+            let start = e["started_at"].as_i64()?;
+            let end = start + e["duration_ms"].as_i64()?;
+            Some((start.max(from), end.min(to)))
+        })
+        .filter(|(a, b)| a < b)
+        .collect();
+    spans.sort_unstable();
+    let mut total = 0;
+    let mut reach = i64::MIN;
+    for (a, b) in spans {
+        let a = a.max(reach);
+        if b > a {
+            total += b - a;
+            reach = b;
+        }
+    }
+    total
+}
+
 /// Starts a timer on a task at `now`, beside any that run. With `switch`,
 /// stops the others first. A task already timed keeps its running entry
 /// rather than starting a second. Returns the running entry's id and the
@@ -317,4 +343,20 @@ pub fn days_ms(from: Date, to: Date) -> anyhow::Result<(i64, i64)> {
 /// Now in Unix ms.
 pub fn now_ms() -> i64 {
     jiff::Timestamp::now().as_millisecond()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clock_ms;
+    use serde_json::json;
+
+    #[test]
+    fn overlapping_timers_count_once_on_the_clock() {
+        let e = |start: i64, ms: i64| json!({"started_at": start, "duration_ms": ms});
+        // 0-60 and 30-90 overlap; 100-110 apart; 200-260 is cut at 240.
+        let entries = [e(0, 60), e(30, 60), e(100, 10), e(200, 60), e(40, 10)];
+        assert_eq!(clock_ms(&entries, 0, 240), 90 + 10 + 40);
+        assert_eq!(clock_ms(&entries, 50, 105), 40 + 5);
+        assert_eq!(clock_ms(&[], 0, 10), 0);
+    }
 }

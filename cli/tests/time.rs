@@ -235,4 +235,12 @@ fn reports_add_up_by_task() {
 
     let out = s.slate(&["time", "ls", "--on", "2026-01-02"]).ok();
     assert_eq!(out, "Fri Jan 2: no time tracked\n");
+
+    // Two timers over the same half hour: each counts, the clock once.
+    day("PER-2", "10:30", "11:30");
+    let out = s.slate(&["time", "ls", "--on", "2026-12-01"]).ok();
+    assert!(
+        out.starts_with("Tue Dec 1: 2h 45m · 2h 15m on the clock\n"),
+        "{out}"
+    );
 }
