@@ -5,10 +5,11 @@
 import { SvelteSet } from 'svelte/reactivity';
 import { checklistCounts, itemsOf } from './checklist';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
+import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
 import { entriesOf, taskTimes, projectTimes, runningEntry, type TaskTime } from './time';
-import type { CheckItem, Habit, Task, Label, Project, Space, TimeEntry } from './types';
+import type { CheckItem, Habit, Interest, Task, Label, Project, Space, TimeEntry } from './types';
 import type { Ui } from './ui.svelte';
 import {
   VIEW_NAMES,
@@ -167,6 +168,36 @@ export class Screen {
   readonly habitStats = $derived.by<Map<string, Stats>>(
     () => new Map(this.habits.map((h) => [h.id, habitStats(this.session.replica, h, this.day)])),
   );
+
+  /** Live interests: active, then someday, then archived. */
+  readonly interests = $derived.by<Interest[]>(() => sortedInterests(this.session.replica.interests.values()));
+
+  /** What each interest holds in the space showing, as of the last minute tick. */
+  readonly interestFacts = $derived.by<Map<string, Facts>>(() => {
+    const r = this.session.replica;
+    return interestFacts(
+      {
+        projects: r.projects,
+        tasks: r.tasks.values(),
+        habits: r.habits.values(),
+        checkins: r.checkins.values(),
+        timeentries: r.timeentries.values(),
+      },
+      this.interests,
+      this.space ?? 'all',
+      this.now.getTime(),
+      goneSpaces(r),
+    );
+  });
+
+  /** Interests with something in the space showing, or with nothing in any space yet. */
+  readonly spaceInterests = $derived.by<Interest[]>(() => {
+    const space = this.space;
+    return this.interests.filter((i) => {
+      const f = this.interestFacts.get(i.id);
+      return space === 'all' || !f || !f.spaces.length || (space !== null && f.spaces.includes(space));
+    });
+  });
 
   constructor(session: Session, ui: Ui) {
     this.session = session;

@@ -47,10 +47,12 @@ fn apply_runs_steps_and_context_shows_each_space() {
         "Already ran with this key, so nothing was done again.\n"
     );
 
+    // Moving WRK-1 to in_progress started its timer.
     let out = s.slate(&["context"]).ok();
     assert_eq!(
         out,
-        "Work (WRK)  1 open\n  doing  WRK-1 Write a matmul kernel\n  projects Kernels 0/1\n\n\
+        "Work (WRK)  1 open\n  timer  WRK-1 Write a matmul kernel (0 min)\n  \
+         doing  WRK-1 Write a matmul kernel\n  projects Kernels 0/1\n\n\
          Personal (PER)  1 open\n"
     );
     let json = s.slate(&["context", "--json"]).json();

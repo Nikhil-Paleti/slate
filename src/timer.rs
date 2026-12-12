@@ -204,6 +204,37 @@ pub fn stop(w: &mut LocalWriter<'_>, now: i64) -> anyhow::Result<Vec<String>> {
     Ok(running.into_iter().map(|(id, _)| id).collect())
 }
 
+/// The timer follows a task's status change from `was` to `status`:
+/// moving to In progress starts its timer (stopping the one that ran), and
+/// Done or Canceled stops it if it runs. Other moves leave the timer alone.
+/// Returns whether it started or stopped one.
+pub fn follow_status(
+    w: &mut LocalWriter<'_>,
+    task_id: &str,
+    was: &str,
+    status: &str,
+    now: i64,
+) -> anyhow::Result<bool> {
+    if was == status {
+        return Ok(false);
+    }
+    let timed: bool = w
+        .tx()
+        .prepare_cached(&format!(
+            "SELECT {} FROM tasks WHERE id = ?1",
+            running_sql("tasks.id")
+        ))?
+        .query_row([task_id], |r| r.get(0))
+        .optional()?
+        .unwrap_or(false);
+    match status {
+        // Already timed: keep the entry that runs rather than split it.
+        "in_progress" if !timed => start(w, task_id, now, "").map(|_| true),
+        "done" | "canceled" if timed => stop(w, now).map(|_| true),
+        _ => Ok(false),
+    }
+}
+
 /// How far ahead of the server's clock a start or end may be.
 pub const SLACK_MS: i64 = 5 * 60 * 1000;
 

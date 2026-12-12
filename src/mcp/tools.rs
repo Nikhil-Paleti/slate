@@ -94,7 +94,8 @@ pub const TOOLS: &[Tool] = &[
         due date, project, parent, labels (replace with labels, or add_labels / remove_labels; \
         new_labels makes missing ones), space, and its checklist (checklist_edits, \
         add_checklist), all in one call. Send only what changes; null clears due, project or parent. Mark work \
-        finished with status done, dropped with canceled. Returns the task in full as it now is, so no get_task is needed.",
+        finished with status done, dropped with canceled. Moving a task to in_progress starts its \
+        timer, and done or canceled stops it. Returns the task in full as it now is, so no get_task is needed.",
         schema: write::update_task_schema,
         writes: true,
         destructive: false,

@@ -103,6 +103,19 @@ export function startTimer(r: Replica, taskId: string, now: number, note = ''): 
   return r.create('timeentry', { task_id: taskId, note: note.trim(), deleted: false, started_at: now });
 }
 
+/**
+ * The T key and the play button on a row: stops the task's timer if it
+ * runs, else starts it (stopping any other). Returns whether it now runs.
+ */
+export function toggleTimer(r: Replica, taskId: string, now: number): boolean {
+  if (runningEntry(r.timeentries.values())?.task_id === taskId) {
+    stopTimer(r, now);
+    return false;
+  }
+  startTimer(r, taskId, now);
+  return true;
+}
+
 /** Why a start and end can't be saved, or null when they can. */
 export function spanProblem(start: number, end: number | null, now: number): string | null {
   if (!Number.isFinite(start)) return 'Pick a start time.';
