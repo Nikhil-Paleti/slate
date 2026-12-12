@@ -9,6 +9,7 @@ import { fakeServer, hlc } from '../lib/test/fake-server';
 import { field } from '../lib/test/field';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
+import { commands } from '../lib/palette';
 import { choose, pick } from '../lib/test/pick';
 import HabitPanel from './HabitPanel.svelte';
 import InterestPanel from './InterestPanel.svelte';
@@ -58,7 +59,9 @@ async function setup(extraActive = 0) {
 }
 
 const button = (root: ParentNode, name: string) =>
-  [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === name);
+  [...root.querySelectorAll<HTMLButtonElement>('button')].find(
+    (b) => (b.querySelector('.text')?.textContent ?? b.textContent)?.trim() === name,
+  );
 
 describe('interests page', () => {
   it('shows active interests as cards with their week and next step', async () => {
@@ -254,5 +257,24 @@ describe('interest pickers', () => {
     choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'None')!);
     expect(session.replica.habits.get('h1')!.interest_id).toBeNull();
     unmount(h);
+  });
+});
+
+describe('interests in the palette', () => {
+  it('jumps to an interest and makes a new one from the query', async () => {
+    const { screen, session, ui, comp } = await setup(3);
+    unmount(comp);
+    const open = commands(screen, () => {}).find((c) => c.id === 'interest-pb')!;
+    expect([open.label, open.hint]).toEqual(['Open interest Pickleball', 'Someday']);
+    open.run();
+    expect([ui.page, ui.interest]).toEqual(['interests', 'pb']);
+
+    expect(commands(screen, () => {}, 'kernels').some((c) => c.id === 'new-interest-named')).toBe(false);
+    const make = commands(screen, () => {}, ' Bazel ').find((c) => c.id === 'new-interest-named')!;
+    expect([make.label, make.hint]).toEqual(['New interest “Bazel”', 'Goes to Someday, 4 of 4 active']);
+    make.run();
+    const bazel = [...session.replica.interests.values()].find((i) => i.name === 'Bazel')!;
+    expect(bazel.state).toBe('someday');
+    expect(ui.interest).toBe(bazel.id);
   });
 });

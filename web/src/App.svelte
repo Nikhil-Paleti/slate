@@ -86,8 +86,8 @@
     document.querySelector(`[data-task="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
 
-  /** N then P makes a project, N then H a habit. */
-  const newChord = new Chord('n', ['p', 'h']);
+  /** N then P makes a project, N then H a habit, N then I an interest. */
+  const newChord = new Chord('n', ['p', 'h', 'i']);
 
   function onkeydown(e: KeyboardEvent) {
     // ⌘K (Ctrl+K off the Mac) works from anywhere, even while typing.
@@ -105,7 +105,7 @@
       e.preventDefault();
       return;
     }
-    if (chord) ui.create(chord === 'p' ? 'project' : 'habit');
+    if (chord) ui.create(chord === 'p' ? 'project' : chord === 'h' ? 'habit' : 'interest');
     else if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
       if (!moveSelectedCard(key)) return;

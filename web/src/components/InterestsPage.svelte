@@ -22,6 +22,7 @@
     type BarItem,
   } from 'mica';
   import { createInterest, hoursText, interestHue, type Facts } from '../lib/interests';
+  import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import { ACTIVE_INTEREST_CAP, type Interest } from '../lib/types';
 
@@ -184,7 +185,7 @@
 <main class="interests">
   <PageHeader title="Interests" breadcrumb={[{ label: screen.spaceName }]}>
     {#snippet actions()}
-      <Button onclick={startAdding}>New interest</Button>
+      <Button shortcut={CREATE_KEYS.interest.join(' ')} onclick={startAdding}>New interest</Button>
     {/snippet}
   </PageHeader>
 
