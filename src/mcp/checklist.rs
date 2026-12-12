@@ -119,14 +119,9 @@ fn pick<'a>(items: &'a [Value], given: &Value) -> Result<&'a Value, ToolError> {
     }
 }
 
-/// The checklist after a change, as tools answer.
-async fn answer(ctx: &Ctx<'_>, task: String, key: String) -> ToolResult {
-    let items = ctx
-        .engine
-        .db
-        .call(move |c| Ok(checklist::items(c, &task)?))
-        .await?;
-    Ok(json!({ "id": key, "checklist": shape(&items) }))
+/// The task in full after a checklist change, as tools answer.
+async fn answer(ctx: &Ctx<'_>, task: String) -> ToolResult {
+    super::write::show(ctx, task).await
 }
 
 /// Item texts from a list, trimmed: none empty, at most [`MAX_ADD`].
@@ -294,17 +289,17 @@ pub fn update_checklist_item_in(
 
 /// `add_checklist_items`.
 pub async fn add_checklist_items(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let (id, key) = in_write(ctx, move |w, names| add_checklist_items_in(w, names, &args)).await?;
-    answer(ctx, id, key).await
+    let (id, _) = in_write(ctx, move |w, names| add_checklist_items_in(w, names, &args)).await?;
+    answer(ctx, id).await
 }
 
 /// `update_checklist_item`.
 pub async fn update_checklist_item(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let (id, key) = in_write(ctx, move |w, names| {
+    let (id, _) = in_write(ctx, move |w, names| {
         update_checklist_item_in(w, names, &args)
     })
     .await?;
-    answer(ctx, id, key).await
+    answer(ctx, id).await
 }
 
 #[cfg(test)]

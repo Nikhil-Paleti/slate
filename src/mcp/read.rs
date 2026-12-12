@@ -186,57 +186,65 @@ pub async fn get_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let Some(task) = names.find_task(c, &id)? else {
-                return Ok(Err(ToolError(format!("no task {id:?}"))));
-            };
-            let mut seen = HashMap::new();
-            let parent = parent_key(c, &mut seen, &task["parent_id"])?;
-            let mut out = names.task(&task, parent.as_deref(), true);
-            if let Some(name) =
-                crate::interests::of_task(c, task["id"].as_str().unwrap_or_default())?
-            {
-                out["interest"] = json!(name);
-            }
-            let mut stmt = c.prepare_cached(&format!(
-                "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.number",
-                *tasks::SELECT
-            ))?;
-            let all: Vec<Value> = stmt
-                .query_map([task["id"].as_str().unwrap_or_default()], tasks::to_json)?
-                .collect::<Result<_, _>>()?;
-            // A subtask can sit in another space: show only those the
-            // caller may see, and count only them.
-            let shown: Vec<&Value> = all
-                .iter()
-                .filter(|ch| {
-                    ch["space_id"]
-                        .as_str()
-                        .and_then(|s| names.space_key(s))
-                        .is_some()
-                })
-                .collect();
-            if shown.len() < all.len() {
-                let done = shown.iter().filter(|ch| ch["status"] == "done").count();
-                let o = out.as_object_mut().expect("object");
-                o.remove("subtasks");
-                if !shown.is_empty() {
-                    o.insert(
-                        "subtasks".into(),
-                        json!({ "total": shown.len(), "done": done }),
-                    );
-                }
-            }
-            let children: Vec<Value> = shown.iter().map(|ch| names.task(ch, None, false)).collect();
-            if !children.is_empty() {
-                out["children"] = Value::Array(children);
-            }
-            let items = crate::checklist::items(c, task["id"].as_str().unwrap_or_default())?;
-            if !items.is_empty() {
-                out["checklist"] = super::checklist::shape(&items);
-            }
-            Ok(Ok(out))
+            Ok(task_view(c, &names, &id)?.ok_or_else(|| ToolError(format!("no task {id:?}"))))
         })
         .await?
+}
+
+/// One task in full, as `get_task` and every task write answer: its
+/// description, interest, the subtasks the caller may see and its checklist.
+pub fn task_view(
+    c: &rusqlite::Connection,
+    names: &Names,
+    given: &str,
+) -> rusqlite::Result<Option<Value>> {
+    let Some(task) = names.find_task(c, given)? else {
+        return Ok(None);
+    };
+    let mut seen = HashMap::new();
+    let parent = parent_key(c, &mut seen, &task["parent_id"])?;
+    let mut out = names.task(&task, parent.as_deref(), true);
+    if let Some(name) = crate::interests::of_task(c, task["id"].as_str().unwrap_or_default())? {
+        out["interest"] = json!(name);
+    }
+    let mut stmt = c.prepare_cached(&format!(
+        "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.number",
+        *tasks::SELECT
+    ))?;
+    let all: Vec<Value> = stmt
+        .query_map([task["id"].as_str().unwrap_or_default()], tasks::to_json)?
+        .collect::<Result<_, _>>()?;
+    // A subtask can sit in another space: show only those the caller may
+    // see, and count only them.
+    let shown: Vec<&Value> = all
+        .iter()
+        .filter(|ch| {
+            ch["space_id"]
+                .as_str()
+                .and_then(|s| names.space_key(s))
+                .is_some()
+        })
+        .collect();
+    if shown.len() < all.len() {
+        let done = shown.iter().filter(|ch| ch["status"] == "done").count();
+        let o = out.as_object_mut().expect("object");
+        o.remove("subtasks");
+        if !shown.is_empty() {
+            o.insert(
+                "subtasks".into(),
+                json!({ "total": shown.len(), "done": done }),
+            );
+        }
+    }
+    let children: Vec<Value> = shown.iter().map(|ch| names.task(ch, None, false)).collect();
+    if !children.is_empty() {
+        out["children"] = Value::Array(children);
+    }
+    let items = crate::checklist::items(c, task["id"].as_str().unwrap_or_default())?;
+    if !items.is_empty() {
+        out["checklist"] = super::checklist::shape(&items);
+    }
+    Ok(Some(out))
 }
 
 #[cfg(test)]

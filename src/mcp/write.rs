@@ -8,7 +8,7 @@ use super::names::{Names, priority_number};
 use super::tools::{Ctx, ToolError, ToolResult};
 use crate::engine::LocalWriter;
 use crate::model::Entity;
-use crate::rest::{self, Fields, tasks};
+use crate::rest::{self, Fields};
 
 const STATUS: &str = "backlog, todo, in_progress, done or canceled";
 
@@ -256,26 +256,15 @@ pub fn near_duplicate(
     Ok(None)
 }
 
-/// Reads a task back in the agent's shape.
-async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
+/// Reads a task back in full, as `get_task` shows it.
+pub async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
+    let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
-            let names = Names::load(c, None)?;
-            let Some(task) = tasks::read(c, &id)? else {
-                return Ok(Err(ToolError("the task is gone".into())));
-            };
-            let parent = match task["parent_id"].as_str() {
-                Some(p) => {
-                    tasks::read(c, p)?.and_then(|p| p["identifier"].as_str().map(str::to_owned))
-                }
-                None => None,
-            };
-            let mut out = names.task(&task, parent.as_deref(), false);
-            if let Some(name) = crate::interests::of_task(c, &id)? {
-                out["interest"] = json!(name);
-            }
-            Ok(Ok(out))
+            let names = Names::load(c, only.as_deref())?;
+            Ok(super::read::task_view(c, &names, &id)?
+                .ok_or_else(|| ToolError("the task is gone".into())))
         })
         .await?
 }
@@ -459,9 +448,12 @@ mod tests {
             json!(["bug", "infra"]),
             "bug reused, infra made once"
         );
-        assert_eq!(new["checklist"], json!({"total": 2, "done": 0}));
+        assert_eq!(
+            new["checklist"][1],
+            json!({"n": 2, "text": "Cache deps", "done": false})
+        );
         let task = tool(&app, "get_task", json!({"id": new["id"]})).await;
-        assert_eq!(task["checklist"][1]["text"], "Cache deps");
+        assert_eq!(task, new, "a write answers with the task in full");
         let ctx = tool(&app, "get_context", json!({})).await;
         assert_eq!(ctx["spaces"][0]["labels"], json!(["bug", "infra"]));
 
@@ -546,9 +538,9 @@ mod tests {
         )
         .await;
         assert_eq!(out["priority"], "high");
-        let task = tool(&app, "get_task", json!({"id": "PER-1"})).await;
+        assert_eq!(out["description"], "", "the full task comes back");
         assert_eq!(
-            task["checklist"],
+            out["checklist"],
             json!([{"n": 1, "text": "Eggs", "done": true},
                    {"n": 2, "text": "Rye bread", "done": false},
                    {"n": 3, "text": "Coffee", "done": false}])
