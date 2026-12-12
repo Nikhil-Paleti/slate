@@ -53,9 +53,7 @@ describe('the running timer', () => {
     const timer = target.querySelector('[aria-label="Timer running on WRK-46"]')!;
     expect(timer.textContent).toContain('Write docs');
     expect(timer.textContent).toMatch(/0:0\d/);
-    expect(target.querySelector('[data-task="i2"] .running')?.getAttribute('aria-label')).toBe(
-      '0m tracked, timer running',
-    );
+    expect(target.querySelector('[data-task="i2"] [aria-label="0m tracked, timer running"]')).not.toBeNull();
 
     timer.querySelector<HTMLButtonElement>('.what')!.click();
     expect(s.ui.open).toBe('i2');
@@ -66,5 +64,30 @@ describe('the running timer', () => {
     expect(target.querySelector('[aria-label^="Timer running"]')).toBeNull();
     unmount(list);
     unmount(side);
+  });
+
+  it('starts and stops a timer from the play button on a row', async () => {
+    const s = await screen();
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(TaskList, { target, props: { screen: s } });
+    flushSync();
+
+    const play = (key: string) => target.querySelector<HTMLButtonElement>(`[aria-label="Timer for ${key}"]`)!;
+    play('WRK-46').click();
+    flushSync();
+    expect(s.running?.task_id).toBe('i2');
+    expect(play('WRK-46').getAttribute('aria-pressed')).toBe('true');
+    expect(s.ui.open).toBeNull();
+
+    play('WRK-45').click();
+    flushSync();
+    expect(s.running?.task_id).toBe('i1');
+    expect(play('WRK-46').getAttribute('aria-pressed')).toBe('false');
+
+    play('WRK-45').click();
+    flushSync();
+    expect(s.running).toBeNull();
+    unmount(list);
   });
 });
