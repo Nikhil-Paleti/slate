@@ -1,5 +1,6 @@
 //! `slate`: your slate tasks from any terminal. See `slate --help`.
 
+mod agent;
 mod api;
 mod auth;
 mod checklist;
@@ -147,6 +148,15 @@ enum Command {
         /// bash, zsh, fish, powershell or elvish.
         shell: clap_complete::Shell,
     },
+    /// Each space at a glance: open count, work in progress, today's habits,
+    /// interests, projects and the running timer. With --json, all of it.
+    Context,
+    /// Run many changes at once, all or nothing, from a JSON file or stdin.
+    ///
+    /// Steps are the agent tools (create_task, update_task, create_project,
+    /// ...) with their arguments; "as" names a step for later ones to use as
+    /// "@name". Example: slate apply plan.json --dry-run
+    Apply(agent::ApplyArgs),
     /// List spaces (* marks the default).
     Spaces,
     /// Set the space commands use when --space is left off.
@@ -212,6 +222,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::T { task, message } => time::toggle(&ctx, task, message),
         Command::Time(c) => time::run(&ctx, c),
         Command::Completions { .. } => unreachable!("handled above"),
+        Command::Context => agent::context(&ctx),
+        Command::Apply(a) => agent::apply(&ctx, a),
         Command::Spaces => spaces::list(&ctx),
         Command::Use { space } => spaces::use_space(&ctx, &space),
     }

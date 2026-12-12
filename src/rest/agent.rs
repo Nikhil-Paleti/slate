@@ -1,0 +1,86 @@
+//! `/api/context` and `/api/batch`: the agent tools `get_context` and
+//! `batch`, for the CLI and scripts. They answer just as the MCP tools do.
+//! Agents limited to some spaces never get here (see [`crate::auth`]).
+
+use axum::extract::State;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde_json::Value;
+
+use crate::auth::Caller;
+use crate::engine::Engine;
+use crate::error::{ApiError, ApiResult};
+use crate::mcp::tools::{Ctx, ToolResult};
+use crate::mcp::{batch, context};
+
+pub fn routes() -> Router<Engine> {
+    Router::new()
+        .route("/api/context", get(get_context))
+        .route("/api/batch", post(run_batch))
+}
+
+fn answer(r: ToolResult) -> ApiResult<Json<Value>> {
+    r.map(Json).map_err(|e| ApiError::BadRequest(e.0))
+}
+
+/// `GET /api/context`.
+async fn get_context(State(engine): State<Engine>, caller: Caller) -> ApiResult<Json<Value>> {
+    let ctx = Ctx {
+        engine: &engine,
+        caller: &caller,
+        spaces: None,
+    };
+    answer(context::get_context(&ctx).await)
+}
+
+/// `POST /api/batch`: the body is batch's arguments.
+async fn run_batch(
+    State(engine): State<Engine>,
+    caller: Caller,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let ctx = Ctx {
+        engine: &engine,
+        caller: &caller,
+        spaces: None,
+    };
+    answer(batch::batch(&ctx, body).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::mcp::test::seed;
+    use crate::testutil::TestApp;
+    use axum::http::StatusCode;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn context_and_batch_over_rest() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let (status, ctx) = app.get("/api/context").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(ctx["spaces"][1]["key"], "PER");
+
+        let (status, out) = app
+            .post(
+                "/api/batch",
+                json!({"steps": [{"tool": "create_task", "args": {"space": "PER", "title": "Renew passport"}}]}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{out}");
+        assert_eq!(out["steps"][0]["item"]["id"], "PER-2");
+
+        let (status, out) = app
+            .post(
+                "/api/batch",
+                json!({"steps": [{"tool": "update_task", "args": {"id": "PER-9", "title": "x"}}]}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(
+            out.to_string().contains("step 1 (update_task): no task"),
+            "{out}"
+        );
+    }
+}

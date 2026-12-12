@@ -8,9 +8,9 @@
 //! go through the change engine with the agent as author, so the web app shows
 //! who changed what.
 
-mod batch;
+pub(crate) mod batch;
 mod checklist;
-mod context;
+pub(crate) mod context;
 mod habits;
 pub(crate) mod interests;
 mod names;
