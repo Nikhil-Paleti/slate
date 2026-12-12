@@ -9,6 +9,8 @@ import { fakeServer, hlc } from '../lib/test/fake-server';
 import { field } from '../lib/test/field';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
+import { pick } from '../lib/test/pick';
+import InterestPanel from './InterestPanel.svelte';
 import InterestsPage from './InterestsPage.svelte';
 import Sidebar from './Sidebar.svelte';
 
@@ -30,6 +32,7 @@ async function setup(extraActive = 0) {
   put('project', 'flash', { space_id: 'w', name: 'Flash attention', interest_id: 'k', status: 'active', position: 'a' });
   put('task', 't1', { space_id: 'w', project_id: 'flash', title: 'Tile the softmax', status: 'in_progress', number: 7 });
   put('task', 't2', { space_id: 'p', interest_id: 'k', title: 'Read the CUDA book', status: 'todo', number: 3 });
+  put('habit', 'h1', { space_id: 'p', name: 'Read a paper', interest_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
   put('timeentry', 'e1', { task_id: 't1', started_at: now - 3 * HOUR, ended_at: now - HOUR });
   put('timeentry', 'e2', { task_id: 't2', started_at: now - 2 * HOUR, ended_at: now - HOUR });
   localStorage.clear();
@@ -138,5 +141,71 @@ describe('interests page', () => {
     expect(ui.interest).toBe('k');
     expect(button(target, 'Pickleball')).toBeUndefined();
     unmount(side);
+  });
+});
+
+async function panel(extraActive = 0, id = 'k') {
+  const all = await setup(extraActive);
+  unmount(all.comp);
+  all.ui.showInterests(id);
+  const target = document.createElement('div');
+  document.body.append(target);
+  const comp = mount(InterestPanel, { target, props: { screen: all.screen, interest: all.session.replica.interests.get(id)! } });
+  flushSync();
+  return { ...all, comp };
+}
+
+const sheet = () => document.querySelector<HTMLElement>('.interest-panel')!;
+
+describe('interest panel', () => {
+  it('shows the next task and what sits under the interest', async () => {
+    const { ui, comp } = await panel();
+    const s = sheet();
+    expect(s.textContent).toContain('Interest · WRK, PER');
+    expect([...s.querySelectorAll('.project .title')].map((n) => n.textContent)).toEqual(['Flash attention']);
+    expect([...s.querySelectorAll('.task .title')].map((n) => n.textContent)).toEqual(['Tile the softmax', 'Read the CUDA book']);
+    expect([...s.querySelectorAll('.habit .title')].map((n) => n.textContent)).toEqual(['Read a paper']);
+    expect(s.textContent).toContain('3× a week');
+
+    s.querySelector<HTMLElement>('.task button, .task [role="button"]')?.click();
+    flushSync();
+    expect(ui.open).toBe('t1');
+    unmount(comp);
+  });
+
+  it('edits why it matters and archives it', async () => {
+    const { session, comp } = await panel();
+    const why = field(document, 'Why it matters');
+    why.value = '  Write the attention kernel myself ';
+    why.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    const k = () => session.replica.interests.get('k')!;
+    expect(k().why).toBe('Write the attention kernel myself');
+    button(sheet(), 'Archive')!.click();
+    flushSync();
+    expect(k().state).toBe('archived');
+    unmount(comp);
+  });
+
+  it('asks which active interest to send to Someday when four are active', async () => {
+    const { session, comp } = await panel(3, 'pb');
+    pick(sheet().querySelector<HTMLElement>('#i-state')!, 'Active');
+    flushSync();
+    const pb = () => session.replica.interests.get('pb')!;
+    expect(pb().state).toBe('someday');
+    const swap = sheet().querySelector('[aria-label="Interest to send to Someday"]')!;
+    expect([...swap.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
+      'Kernels',
+      'Extra 0',
+      'Extra 1',
+      'Extra 2',
+      'Keep it in Someday',
+    ]);
+    button(swap, 'Kernels')!.click();
+    flushSync();
+    expect(pb().state).toBe('active');
+    expect(session.replica.interests.get('k')!.state).toBe('someday');
+    expect(sheet().querySelector('[aria-label="Interest to send to Someday"]')).toBeNull();
+    unmount(comp);
   });
 });
