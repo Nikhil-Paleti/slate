@@ -26,7 +26,7 @@ pub fn routes() -> Router<Engine> {
 static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "SELECT p.id, p.space_id, p.name, p.description, p.status, p.position,
-                p.created_at, p.updated_at,
+                p.created_at, p.updated_at, p.interest_id,
                 count(i.id) FILTER (WHERE i.status != 'canceled'),
                 count(i.id) FILTER (WHERE i.status = 'done'),
                 {}
@@ -38,8 +38,8 @@ static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
 });
 
 fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
-    let total: i64 = r.get(8)?;
-    let done: i64 = r.get(9)?;
+    let total: i64 = r.get(9)?;
+    let done: i64 = r.get(10)?;
     Ok(json!({
         "id": r.get::<_, String>(0)?,
         "space_id": r.get::<_, Option<String>>(1)?,
@@ -49,12 +49,13 @@ fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "position": r.get::<_, String>(5)?,
         "created_at": r.get::<_, i64>(6)?,
         "updated_at": r.get::<_, i64>(7)?,
+        "interest_id": r.get::<_, Option<String>>(8)?,
         "progress": {
             "done": done,
             "total": total,
             "fraction": if total == 0 { 0.0 } else { done as f64 / total as f64 },
         },
-        "time_ms": r.get::<_, i64>(10)?,
+        "time_ms": r.get::<_, i64>(11)?,
     }))
 }
 

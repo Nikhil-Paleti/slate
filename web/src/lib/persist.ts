@@ -60,9 +60,7 @@ export interface Store {
  * get the new names, so none is lost. Rows, agent marks and the cursor are
  * dropped, and the next sync pulls everything again under the new names.
  */
-async function renameTasksToTasks(
-  tx: IDBPTransaction<unknown, ArrayLike<string>, 'versionchange'>,
-): Promise<void> {
+async function renameTasksToTasks(tx: IDBPTransaction<unknown, ArrayLike<string>, 'versionchange'>): Promise<void> {
   const outbox = tx.objectStore('outbox');
   for (const item of (await outbox.getAll()) as OutboxItem[]) {
     const entity = (item.entity as string) === 'task' ? 'task' : item.entity;
@@ -74,13 +72,23 @@ async function renameTasksToTasks(
   await tx.objectStore('meta').delete('cursor');
 }
 
+/**
+ * Version 3: the app knows interests. Older copies skipped interest rows
+ * while moving the cursor past them, so the cursor goes and the next sync
+ * pulls everything again; rows already here are kept and the per-field
+ * clocks skip what they hold.
+ */
+async function learnInterests(tx: IDBPTransaction<unknown, ArrayLike<string>, 'versionchange'>): Promise<void> {
+  await tx.objectStore('meta').delete('cursor');
+}
+
 export const DB_NAME = 'slate';
 
 export class IdbStore implements Store {
   private db: Promise<IDBPDatabase>;
 
   constructor(private name = DB_NAME) {
-    this.db = openDB(name, 2, {
+    this.db = openDB(name, 3, {
       async upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion < 1) {
           db.createObjectStore('rows', { keyPath: 'key' });
@@ -90,6 +98,7 @@ export class IdbStore implements Store {
           return;
         }
         if (oldVersion < 2) await renameTasksToTasks(tx);
+        if (oldVersion < 3) await learnInterests(tx);
       },
     });
   }

@@ -35,6 +35,11 @@ pub struct EditArgs {
     #[arg(long)]
     project: Option<String>,
 
+    /// An interest it's for, or none. A task in a project follows the
+    /// project's interest.
+    #[arg(short, long)]
+    interest: Option<String>,
+
     /// Add a label; repeat for more. Made if it doesn't exist.
     #[arg(short, long)]
     label: Vec<String>,
@@ -102,6 +107,9 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
             json!(id(resolve::pick_project(&projects, p)?))
         };
         body.insert("project_id".into(), project);
+    }
+    if let Some(i) = &a.interest {
+        body.insert("interest_id".into(), crate::interests::flag(ctx, i)?);
     }
 
     let mut labels = resolve::labels(ctx, Some(&space_id))?;

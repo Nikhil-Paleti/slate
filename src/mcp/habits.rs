@@ -67,7 +67,8 @@ pub fn create_habit_schema() -> Value {
                 "type": "string",
                 "description": "An icon name from the app's set, like book, dumbbell, drop, pen, music or moon. \
                 Leave out for a plain dot."
-            }
+            },
+            "interest": super::interests::link_schema("habit")
         },
         "required": ["space", "name"],
         "additionalProperties": false
@@ -300,6 +301,10 @@ pub async fn create_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         if let Some(v) = args[field].as_str() {
             body.insert(field.into(), json!(v.trim().to_lowercase()));
         }
+    }
+    if let Some(interest) = args.get("interest") {
+        let id = super::interests::link_async(ctx, interest).await?;
+        body.insert("interest_id".into(), id);
     }
     let defaults = [
         ("notes", json!("")),

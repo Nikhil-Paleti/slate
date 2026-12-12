@@ -1,10 +1,20 @@
 // What slate stores, as the server's sync log describes it. Field names
 // match the server's columns so a pulled change maps straight onto a row.
 
-export type Entity = 'space' | 'label' | 'project' | 'task' | 'habit' | 'checkin' | 'checkitem' | 'timeentry';
+export type Entity =
+  | 'space'
+  | 'label'
+  | 'interest'
+  | 'project'
+  | 'task'
+  | 'habit'
+  | 'checkin'
+  | 'checkitem'
+  | 'timeentry';
 export const ENTITIES: readonly Entity[] = [
   'space',
   'label',
+  'interest',
   'project',
   'task',
   'habit',
@@ -12,6 +22,11 @@ export const ENTITIES: readonly Entity[] = [
   'checkitem',
   'timeentry',
 ];
+
+export const INTEREST_STATES = ['active', 'someday', 'archived'] as const;
+export type InterestState = (typeof INTEREST_STATES)[number];
+/** How many interests can be active at once, as the server enforces. */
+export const ACTIVE_INTEREST_CAP = 4;
 
 export const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'done', 'canceled'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -42,8 +57,26 @@ export interface Label extends Base {
   color: string;
 }
 
+/**
+ * Something he keeps getting better at, like Rust or pickleball. It has no
+ * space: its projects, tasks and habits carry interest_id and their own space.
+ */
+export interface Interest extends Base {
+  name: string;
+  /** One line on why it matters. */
+  why: string;
+  notes: string;
+  state: InterestState;
+  /** One of mica's label hues, or '' to let the app pick. */
+  color: string;
+  /** A mica icon name, or '' for a plain dot. */
+  icon: string;
+  position: string;
+}
+
 export interface Project extends Base {
   space_id: string | null;
+  interest_id: string | null;
   name: string;
   description: string;
   status: ProjectStatus;
@@ -54,6 +87,8 @@ export interface Task extends Base {
   space_id: string | null;
   project_id: string | null;
   parent_id: string | null;
+  /** Its own interest; a task in a project takes the project's instead. */
+  interest_id: string | null;
   title: string;
   description: string;
   status: TaskStatus;
@@ -72,6 +107,7 @@ export type Schedule = { every: 'day' } | { days: number[] } | { per_week: numbe
 
 export interface Habit extends Base {
   space_id: string | null;
+  interest_id: string | null;
   name: string;
   notes: string;
   schedule: Schedule;
@@ -117,6 +153,7 @@ export interface TimeEntry extends Base {
 export interface Rows {
   space: Space;
   label: Label;
+  interest: Interest;
   project: Project;
   task: Task;
   habit: Habit;
@@ -150,12 +187,22 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
   const rows: Rows = {
     space: { ...base, name: '', key: '', position: '' },
     label: { ...base, space_id: null, name: '', color: '' },
-    project: { ...base, space_id: null, name: '', description: '', status: 'planned', position: '' },
+    interest: { ...base, name: '', why: '', notes: '', state: 'someday', color: '', icon: '', position: '' },
+    project: {
+      ...base,
+      space_id: null,
+      interest_id: null,
+      name: '',
+      description: '',
+      status: 'planned',
+      position: '',
+    },
     task: {
       ...base,
       space_id: null,
       project_id: null,
       parent_id: null,
+      interest_id: null,
       title: '',
       description: '',
       status: 'todo',
@@ -169,6 +216,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     habit: {
       ...base,
       space_id: null,
+      interest_id: null,
       name: '',
       notes: '',
       schedule: { every: 'day' },

@@ -31,7 +31,7 @@
       run: () => open(task),
       actions: isClosed(task) ? [] : [{ modifier: 'mod' as const, label: 'Mark done', run: () => markDone(task) }],
     })),
-    ...commands(screen, (text) => (ui.adding = text)),
+    ...commands(screen, (text) => (ui.adding = text), query),
   ]);
 
   function open(task: Task) {
