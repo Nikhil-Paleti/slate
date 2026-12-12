@@ -36,12 +36,24 @@ fn refuses_days_until_the_space_knows_its_day() {
     let run = s.slate(&["add", "-s", "per", "Move house", "-e", "2d"]);
     assert_eq!(run.code(), 1);
     assert!(
-        run.stderr().contains("how long your day is"),
+        run.stderr().contains("no day length yet"),
         "{}",
         run.stderr()
     );
     let run = s.slate(&["add", "-s", "per", "Move house", "-e", "soon"]);
     assert_eq!(run.code(), 1);
+
+    s.api(
+        "PATCH",
+        "/api/spaces/p",
+        Some(serde_json::json!({"day_min": 360})),
+    );
+    let task = s
+        .slate(&["add", "-s", "per", "Move house", "-e", "2d", "--json"])
+        .json();
+    assert_eq!(task["estimate"], 720, "two of his 6h days");
+    let task = s.slate(&["est", "PER-1", "1d", "--json"]).json();
+    assert_eq!(task["tasks"][0]["estimate"], 360);
 }
 
 #[test]

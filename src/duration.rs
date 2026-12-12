@@ -39,8 +39,8 @@ pub fn minutes(text: &str, day: Option<i64>) -> Result<i64, String> {
                 "d" | "day" | "days" => match day {
                     Some(d) => n * d as f64,
                     None => {
-                        return Err("set how long a day is in this space before using d; \
-                             or give hours, like 8h"
+                        return Err("this space has no day length yet, so give hours, like 8h \
+                             (or set it with set_budget's day)"
                             .into());
                     }
                 },
@@ -119,7 +119,7 @@ mod tests {
         assert!(
             minutes("1d", None)
                 .unwrap_err()
-                .contains("how long a day is")
+                .contains("no day length yet")
         );
         assert_eq!(minutes("1d", Some(480)), Ok(480));
         assert_eq!(minutes("1d2h", Some(360)), Ok(480));
