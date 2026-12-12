@@ -239,8 +239,18 @@ pub struct Ctx<'a> {
     pub spaces: Option<Vec<String>>,
 }
 
-/// Why a tool call failed, in words for the model.
+/// Why a tool call failed, in words for the model. It can travel through
+/// an `anyhow` error out of a write, which then rolls back.
+#[derive(Debug)]
 pub struct ToolError(pub String);
+
+impl std::fmt::Display for ToolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ToolError {}
 
 impl From<ApiError> for ToolError {
     fn from(e: ApiError) -> Self {
@@ -262,7 +272,10 @@ impl From<ApiError> for ToolError {
 
 impl From<anyhow::Error> for ToolError {
     fn from(e: anyhow::Error) -> Self {
-        ApiError::from(e).into()
+        match e.downcast::<ToolError>() {
+            Ok(t) => t,
+            Err(e) => ApiError::from(e).into(),
+        }
     }
 }
 
@@ -428,5 +441,16 @@ mod tests {
             .map(|t| t["name"].as_str().unwrap())
             .collect();
         assert_eq!(destructive, ["update_checklist_item"]);
+    }
+
+    #[test]
+    fn tool_errors_survive_a_trip_through_anyhow() {
+        let e = anyhow::Error::new(super::ToolError("no label \"bugz\"".into()));
+        assert_eq!(super::ToolError::from(e).0, "no label \"bugz\"");
+        let other = anyhow::anyhow!("disk on fire");
+        assert_eq!(
+            super::ToolError::from(other).0,
+            "slate hit an internal error; try again"
+        );
     }
 }

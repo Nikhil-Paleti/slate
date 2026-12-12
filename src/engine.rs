@@ -136,14 +136,33 @@ impl Engine {
     }
 
     /// Runs `f` in a transaction with a [`Writer`] that stamps server-side
-    /// edits, for the REST API.
+    /// edits, for the REST API. An error from `f` rolls everything back.
     pub async fn write<T, F>(&self, author: Author, f: F) -> anyhow::Result<T>
     where
         F: FnOnce(&mut LocalWriter<'_>) -> anyhow::Result<T> + Send + 'static,
         T: Send + 'static,
     {
+        self.run(author, true, f).await
+    }
+
+    /// Runs `f` like [`Engine::write`] but always rolls back, so a caller
+    /// can see what a write would do (a dry run). Devices never hear of it.
+    pub async fn preview<T, F>(&self, author: Author, f: F) -> anyhow::Result<T>
+    where
+        F: FnOnce(&mut LocalWriter<'_>) -> anyhow::Result<T> + Send + 'static,
+        T: Send + 'static,
+    {
+        self.run(author, false, f).await
+    }
+
+    async fn run<T, F>(&self, author: Author, commit: bool, f: F) -> anyhow::Result<T>
+    where
+        F: FnOnce(&mut LocalWriter<'_>) -> anyhow::Result<T> + Send + 'static,
+        T: Send + 'static,
+    {
         let clock = self.clock.clone();
-        self.db
+        let (out, seq) = self
+            .db
             .call(move |conn| {
                 let tx = conn.transaction()?;
                 let mut clock = clock.lock().unwrap_or_else(|e| e.into_inner());
@@ -154,14 +173,18 @@ impl Engine {
                 };
                 let out = f(&mut w)?;
                 settle_timers(&tx, &mut clock, hlc::wall_ms())?;
+                if !commit {
+                    // Dropping the transaction rolls it back.
+                    return Ok((out, None));
+                }
                 tx.commit()?;
-                Ok((out, last_seq(conn)?))
+                Ok((out, Some(last_seq(conn)?)))
             })
-            .await
-            .map(|(out, seq)| {
-                self.announce(seq);
-                out
-            })
+            .await?;
+        if let Some(seq) = seq {
+            self.announce(seq);
+        }
+        Ok(out)
     }
 }
 
@@ -1427,5 +1450,48 @@ mod tests {
             rows,
             [("a".into(), Some(now as i64 + 5)), ("b".into(), None)]
         );
+    }
+
+    #[tokio::test]
+    async fn previews_and_failed_writes_leave_nothing() {
+        let engine = Engine::open(Db::open_in_memory().unwrap()).await.unwrap();
+        let count =
+            |engine: &Engine| {
+                let engine = engine.clone();
+                async move {
+                    engine
+                        .db
+                        .call(|c| {
+                            Ok(c.query_row("SELECT count(*) FROM changes", [], |r| {
+                                r.get::<_, i64>(0)
+                            })?)
+                        })
+                        .await
+                        .unwrap()
+                }
+            };
+        let seen = engine.subscribe();
+        let title = engine
+            .preview(Author::user("me"), |w| {
+                w.set(Entity::Task, "i", "title", json!("Draft"))?;
+                let t: String =
+                    w.tx()
+                        .query_row("SELECT title FROM tasks WHERE id = 'i'", [], |r| r.get(0))?;
+                Ok(t)
+            })
+            .await
+            .unwrap();
+        assert_eq!(title, "Draft", "the preview sees its own write");
+        assert_eq!(count(&engine).await, 0, "and then it is gone");
+        assert!(!seen.has_changed().unwrap(), "devices aren't told");
+
+        let failed: anyhow::Result<()> = engine
+            .write(Author::user("me"), |w| {
+                w.set(Entity::Task, "i", "title", json!("First"))?;
+                anyhow::bail!("the second step failed")
+            })
+            .await;
+        assert!(failed.is_err());
+        assert_eq!(count(&engine).await, 0, "the first step rolled back too");
     }
 }
