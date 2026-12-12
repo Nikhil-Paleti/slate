@@ -4,6 +4,8 @@ import {
   addDays,
   checkIn,
   checkinId,
+  dayMark,
+  dayName,
   habitDay,
   habitHue,
   HABIT_HUES,
@@ -15,6 +17,7 @@ import {
   tap,
   weekStart,
   weekday,
+  weekdayRates,
   type Day,
 } from './habits';
 import { Replica } from './replica.svelte';
@@ -165,6 +168,22 @@ describe('check-ins', () => {
     expect(r.checkins.get('water_20261208')).toMatchObject({ count: 0, skipped: true });
     checkIn(r, h, d(8), { count: 1 });
     expect(r.checkins.get('water_20261208')).toMatchObject({ count: 1, skipped: false });
+  });
+
+  it('marks each day for the day grids and the weekday bars', () => {
+    const { r, h } = setup();
+    const gym: Habit = { ...blank('habit', 'gym'), name: 'Gym', schedule: { days: [1] } };
+    checkIn(r, h, d(7), { count: 3 });
+    checkIn(r, h, d(8), { count: 1 });
+    checkIn(r, h, d(9), { skipped: true });
+    expect([d(7), d(8), d(9), d(10)].map((x) => dayMark(r, h, x))).toEqual(['done', 'some', 'skipped', 'empty']);
+    // Gym is only due on Mondays.
+    expect(dayMark(r, gym, d(8))).toBe('off');
+    expect(dayName(r, h, d(8), 'some')).toMatch(/Dec 8, 2026: 1 of 3$/);
+    // Up to Monday the 14th: Monday done, Tuesday not, Wednesday skipped and
+    // left out, Thursday to Sunday missed, and today not counted yet.
+    expect(weekdayRates(r, h, d(14))).toEqual([0, 1, 0, null, 0, 0, 0]);
+    expect(weekdayRates(r, gym, d(14))).toEqual([null, null, null, null, null, null, null]);
   });
 
   it('names schedules and lists live habits in order', () => {

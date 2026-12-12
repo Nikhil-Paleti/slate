@@ -65,19 +65,19 @@ enum Command {
     },
     /// Change a task: slate edit WRK-12 --status done -p high --due fri
     Edit(edit::EditArgs),
-    /// Mark tasks done.
+    /// Mark tasks done; stops a timer running on one.
     Done {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
-    /// Mark tasks in progress.
+    /// Mark tasks in progress, which starts the timer (on the last one).
     Start {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
-    /// Mark tasks canceled.
+    /// Mark tasks canceled; stops a timer running on one.
     Cancel {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
@@ -124,6 +124,15 @@ enum Command {
     Timer {
         #[command(subcommand)]
         command: Option<time::TimerCommand>,
+    },
+    /// Start or stop a timer in one go: slate t PER-2 starts it (or stops it
+    /// when PER-2 is the one running), and a bare slate t stops it.
+    T {
+        /// Its short id, like PER-12.
+        task: Option<String>,
+        /// What the time is for.
+        #[arg(short, long, requires = "task")]
+        message: Option<String>,
     },
     /// List, add, fix or remove time spent on tasks.
     #[command(subcommand)]
@@ -200,6 +209,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Interests(a) => interests::list(&ctx, a),
         Command::Interest(c) => interests::run(&ctx, c),
         Command::Timer { command } => time::run_timer(&ctx, command),
+        Command::T { task, message } => time::toggle(&ctx, task, message),
         Command::Time(c) => time::run(&ctx, c),
         Command::Completions { .. } => unreachable!("handled above"),
         Command::Spaces => spaces::list(&ctx),
