@@ -6,7 +6,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
-import { startTimer } from '../lib/time';
+import { startTimer, stopTask } from '../lib/time';
 import { isoDate } from '../lib/view';
 import { Ui } from '../lib/ui.svelte';
 import Phone from './Phone.svelte';
@@ -134,6 +134,12 @@ describe('phone', () => {
     tab('Interests').click();
     flushSync();
     expect(target.querySelector('.timing')!.textContent).toContain('PER-2');
+    // A second timer gets its own bar with its own stop.
+    startTimer(session.replica, 'rent', Date.now());
+    flushSync();
+    expect(target.querySelectorAll('.timing [aria-label="Stop timer"]')).toHaveLength(2);
+    stopTask(session.replica, 'rent', Date.now());
+    flushSync();
     target.querySelector<HTMLButtonElement>('[aria-label="Stop timer"]')!.click();
     flushSync();
     expect(target.querySelector('.timing')).toBeNull();
