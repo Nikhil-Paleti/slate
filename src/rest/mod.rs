@@ -133,8 +133,23 @@ async fn write(
             if !found {
                 return Ok(false);
             }
+            // A task's timer follows its status (see timer::follow_status).
+            let status_change = match (entity, body.get("status")) {
+                (Entity::Task, Some(Value::String(to))) => {
+                    let was: String =
+                        w.tx()
+                            .query_row("SELECT status FROM tasks WHERE id = ?1", [&id], |r| {
+                                r.get(0)
+                            })?;
+                    Some((was, to.clone()))
+                }
+                _ => None,
+            };
             for (field, value) in body {
                 w.set(entity, &id, &field, value)?;
+            }
+            if let Some((was, to)) = status_change {
+                crate::timer::follow_status(w, &id, &was, &to, crate::timer::now_ms())?;
             }
             Ok(true)
         })
