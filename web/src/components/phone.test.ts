@@ -72,8 +72,13 @@ describe('phone', () => {
     expect(target.querySelector('.board')).toBeNull();
     expect(target.textContent).toContain('Someday idea');
 
-    tab('Projects').click();
+    tab('Interests').click();
     flushSync();
+    expect([ui.page, ui.tab]).toEqual(['interests', 'interests']);
+    expect(target.querySelector('.other-project')?.textContent).toContain('Home');
+    target.querySelector<HTMLButtonElement>('.all-projects .open')!.click();
+    flushSync();
+    expect([ui.page, ui.tab]).toEqual(['projects', 'interests']);
     expect(target.querySelector('.project')?.textContent).toContain('Home');
     target.querySelector<HTMLButtonElement>('.project .open')!.click();
     flushSync();
@@ -83,7 +88,7 @@ describe('phone', () => {
     target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
     flushSync();
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((i) => i.querySelector('.label')?.textContent)).toEqual(['Task', 'Project', 'Habit']);
+    expect(items.map((i) => i.querySelector('.label')?.textContent)).toEqual(['Task', 'Project', 'Habit', 'Interest']);
     items[0]!.click();
     expect(ui.adding).toBe('');
     unmount(comp);
@@ -124,12 +129,25 @@ describe('phone', () => {
     startTimer(session.replica, 'paint', Date.now());
     flushSync();
     expect(target.querySelector('.timing')!.textContent).toContain('Paint the fence');
-    tab('Projects').click();
+    tab('Interests').click();
     flushSync();
     expect(target.querySelector('.timing')!.textContent).toContain('PER-2');
     target.querySelector<HTMLButtonElement>('[aria-label="Stop timer"]')!.click();
     flushSync();
     expect(target.querySelector('.timing')).toBeNull();
+    unmount(comp);
+  });
+
+  it('opens an interest from the Interests tab', async () => {
+    const { session, ui, target, comp, tab } = await setup();
+    const id = session.replica.create('interest', { name: 'Kernels', state: 'active', deleted: false, position: 'a' });
+    tab('Interests').click();
+    flushSync();
+    target.querySelector<HTMLElement>('.interest button, .interest a')!.click();
+    flushSync();
+    expect(ui.interest).toBe(id);
+    expect(document.querySelector('.interest-panel')?.textContent).toContain('Interest');
+    expect(target.querySelector('button[aria-label="New"]')).toBeNull();
     unmount(comp);
   });
 });

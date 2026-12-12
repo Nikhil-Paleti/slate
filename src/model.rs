@@ -17,6 +17,7 @@ pub enum Entity {
     Checkin,
     CheckItem,
     TimeEntry,
+    Interest,
 }
 
 impl Entity {
@@ -30,6 +31,7 @@ impl Entity {
             Entity::Checkin => "checkins",
             Entity::CheckItem => "checkitems",
             Entity::TimeEntry => "timeentries",
+            Entity::Interest => "interests",
         }
     }
 
@@ -43,6 +45,7 @@ impl Entity {
             Entity::Checkin => "checkin",
             Entity::CheckItem => "checkitem",
             Entity::TimeEntry => "timeentry",
+            Entity::Interest => "interest",
         }
     }
 
@@ -56,6 +59,7 @@ impl Entity {
             "checkin" => Entity::Checkin,
             "checkitem" => Entity::CheckItem,
             "timeentry" => Entity::TimeEntry,
+            "interest" => Entity::Interest,
             _ => return None,
         })
     }
@@ -86,6 +90,10 @@ impl std::fmt::Display for Reject {
 }
 
 pub const PROJECT_STATUSES: &[&str] = &["planned", "active", "paused", "done", "canceled"];
+/// Active interests are being worked on now; someday ones are parked.
+pub const INTEREST_STATES: &[&str] = &["active", "someday", "archived"];
+/// How many interests can be active at once, across both spaces.
+pub const ACTIVE_INTEREST_CAP: i64 = 4;
 pub const TASK_STATUSES: &[&str] = &["backlog", "todo", "in_progress", "done", "canceled"];
 /// A habit's color: one of mica's label hues, or "" to let the app choose.
 pub const HABIT_COLORS: &[&str] = &[
@@ -139,6 +147,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Project, "description") => Text(MARKDOWN),
         (Entity::Project, "status") => Enum(PROJECT_STATUSES),
         (Entity::Project, "position") => Text(POSITION),
+        (Entity::Project, "interest_id") => OptId,
         (Entity::Task, "space_id") => Id,
         (Entity::Task, "project_id") => OptId,
         (Entity::Task, "parent_id") => OptId,
@@ -150,6 +159,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "due") => OptDate,
         (Entity::Task, "position") => Text(POSITION),
         (Entity::Task, "number") => ServerInt,
+        (Entity::Task, "interest_id") => OptId,
         (Entity::Habit, "space_id") => Id,
         (Entity::Habit, "name") => Text(NAME),
         (Entity::Habit, "notes") => Text(MARKDOWN),
@@ -160,6 +170,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Habit, "position") => Text(POSITION),
         (Entity::Habit, "color") => Enum(HABIT_COLORS),
         (Entity::Habit, "icon") => Icon,
+        (Entity::Habit, "interest_id") => OptId,
         (Entity::Checkin, "habit_id") => Id,
         (Entity::Checkin, "date") => Date,
         (Entity::Checkin, "count") => Int(0, 999),
@@ -172,6 +183,13 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::TimeEntry, "started_at") => Time,
         (Entity::TimeEntry, "ended_at") => OptTime,
         (Entity::TimeEntry, "note") => Text(500),
+        (Entity::Interest, "name") => Text(NAME),
+        (Entity::Interest, "why") => Text(500),
+        (Entity::Interest, "notes") => Text(MARKDOWN),
+        (Entity::Interest, "state") => Enum(INTEREST_STATES),
+        (Entity::Interest, "color") => Enum(HABIT_COLORS),
+        (Entity::Interest, "icon") => Icon,
+        (Entity::Interest, "position") => Text(POSITION),
         _ => return None,
     })
 }
@@ -470,6 +488,53 @@ mod tests {
         assert_eq!(code(Entity::Checkin, "title", json!("x")), "unknown_field");
         assert_eq!(
             code(Entity::Habit, "status", json!("todo")),
+            "unknown_field"
+        );
+    }
+
+    #[test]
+    fn interest_fields() {
+        assert_eq!(
+            ok(Entity::Interest, "state", json!("someday")),
+            Sql::Text("someday".into())
+        );
+        assert_eq!(
+            code(Entity::Interest, "state", json!("paused")),
+            "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::Interest, "state", json!(null)),
+            "invalid_value"
+        );
+        assert_eq!(
+            ok(Entity::Interest, "why", json!("Faster training at work")),
+            Sql::Text("Faster training at work".into())
+        );
+        assert_eq!(
+            code(Entity::Interest, "why", json!("x".repeat(501))),
+            "invalid_value"
+        );
+        assert_eq!(
+            ok(Entity::Interest, "color", json!("teal")),
+            Sql::Text("teal".into())
+        );
+        assert_eq!(
+            ok(Entity::Interest, "icon", json!("cpu")),
+            Sql::Text("cpu".into())
+        );
+        assert_eq!(
+            code(Entity::Interest, "space_id", json!("w")),
+            "unknown_field"
+        );
+        for entity in [Entity::Project, Entity::Task, Entity::Habit] {
+            assert_eq!(ok(entity, "interest_id", json!(null)), Sql::Null);
+            assert_eq!(
+                ok(entity, "interest_id", json!("rl")),
+                Sql::Text("rl".into())
+            );
+        }
+        assert_eq!(
+            code(Entity::Checkin, "interest_id", json!("rl")),
             "unknown_field"
         );
     }

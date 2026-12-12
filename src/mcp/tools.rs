@@ -6,7 +6,7 @@
 
 use serde_json::{Value, json};
 
-use super::{INVALID_PARAMS, checklist, habits, projects, read, time, write};
+use super::{INVALID_PARAMS, checklist, habits, interests, projects, read, time, write};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiError;
@@ -199,6 +199,36 @@ pub const TOOLS: &[Tool] = &[
         writes: true,
         destructive: false,
     },
+    Tool {
+        name: "list_interests",
+        title: "List interests",
+        description: "Lists Nikhil's interests: the things he keeps coming back to (like RL, \
+        Rust or pickleball), each with why it matters, its state (active, someday or \
+        archived), the spaces it reaches, its next step (the first open task), open tasks, \
+        and minutes this week and in all. Archived ones only when asked for.",
+        schema: interests::list_interests_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "create_interest",
+        title: "Create an interest",
+        description: "Adds an interest. It starts as someday unless state says active; at \
+        most 4 can be active, so ask Nikhil which to park when full. Check list_interests \
+        first that it isn't already there.",
+        schema: interests::create_interest_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "update_interest",
+        title: "Update an interest",
+        description: "Changes an interest found by name or id: name, why, notes, color, \
+        icon, or state (active, someday to park it, archived). Send only what changes.",
+        schema: interests::update_interest_schema,
+        writes: true,
+        destructive: false,
+    },
 ];
 
 /// What a tool gets to work with.
@@ -341,6 +371,9 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "list_habits" => habits::list_habits(ctx, args).await,
         "check_in" => habits::check_in(ctx, args).await,
         "create_habit" => habits::create_habit(ctx, args).await,
+        "list_interests" => interests::list_interests(ctx, args).await,
+        "create_interest" => interests::create_interest(ctx, args).await,
+        "update_interest" => interests::update_interest(ctx, args).await,
         _ => Err(ToolError(format!("{name} isn't built yet"))),
     }
 }
