@@ -1,9 +1,10 @@
-//! Time tracking. One timer runs at a time:
+//! Time tracking. Several tasks can be timed at once, one timer each:
 //!
-//! - `GET /api/timer`: the running timer, or null.
-//! - `POST /api/tasks/{id or WRK-12}/timer`: starts one on a task and
-//!   stops the one that ran.
-//! - `POST /api/timer/stop`: stops it.
+//! - `GET /api/timer`: every running timer, and the one started last.
+//! - `POST /api/tasks/{id or WRK-12}/timer`: starts one on a task beside
+//!   the others, or with `"switch": true` stops them first.
+//! - `POST /api/tasks/{id}/timer/stop`: stops that task's timer.
+//! - `POST /api/timer/stop`: stops them all.
 //!
 //! Entries can also be added by hand and fixed after the fact:
 //! `POST /api/tasks/{id}/time`, `PATCH`/`DELETE /api/time/{id}`, and
@@ -30,6 +31,7 @@ pub fn routes() -> Router<Engine> {
         .route("/api/timer", get(running))
         .route("/api/timer/stop", post(stop))
         .route("/api/tasks/{id}/timer", post(start))
+        .route("/api/tasks/{id}/timer/stop", post(stop_one))
         .route("/api/tasks/{id}/time", post(add))
         .route("/api/time", get(report))
         .route("/api/time/{id}", patch(edit).delete(delete))
@@ -51,20 +53,25 @@ async fn fetch_all(engine: &Engine, ids: Vec<String>) -> ApiResult<Vec<Value>> {
     Ok(out)
 }
 
-/// `GET /api/timer`: `{"running": entry or null}`.
+/// `GET /api/timer`: `{"timers": [running entries, newest first],
+/// "running": the newest or null}`.
 async fn running(State(engine): State<Engine>) -> ApiResult<Json<Value>> {
-    let entry = engine.db.call(|c| Ok(timer::running(c)?)).await?;
-    Ok(Json(json!({ "running": entry })))
+    let timers = engine.db.call(|c| Ok(timer::running_all(c)?)).await?;
+    let newest = timers.first().cloned();
+    Ok(Json(json!({ "timers": timers, "running": newest })))
 }
 
 #[derive(Debug, Default, Deserialize)]
 struct StartBody {
     #[serde(default)]
     note: String,
+    #[serde(default)]
+    switch: bool,
 }
 
-/// `POST /api/tasks/{id or WRK-12}/timer`, optionally with a `note`.
-/// Returns `{"started": entry, "stopped": [entries it stopped]}`.
+/// `POST /api/tasks/{id or WRK-12}/timer`, optionally with a `note`, and
+/// `switch` to stop the other timers. A task already timed keeps its
+/// entry. Returns `{"started": entry, "stopped": [entries it stopped]}`.
 async fn start(
     State(engine): State<Engine>,
     caller: Caller,
@@ -72,10 +79,10 @@ async fn start(
     body: Option<Json<StartBody>>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let task = tasks::resolve(&engine, task).await?;
-    let note = body.map(|b| b.0.note).unwrap_or_default();
+    let StartBody { note, switch } = body.map(|b| b.0).unwrap_or_default();
     let (id, stopped) = engine
         .write(caller.author(), move |w| {
-            timer::start(w, &task, timer::now_ms(), &note, true)
+            timer::start(w, &task, timer::now_ms(), &note, switch)
         })
         .await?;
     let started = fetch(&engine, id).await?;
@@ -86,10 +93,28 @@ async fn start(
     ))
 }
 
-/// `POST /api/timer/stop`: `{"stopped": entry or null}`.
+/// `POST /api/timer/stop`: stops every timer. `{"stopped": the first entry
+/// or null, "all": [every entry it stopped]}`.
 async fn stop(State(engine): State<Engine>, caller: Caller) -> ApiResult<Json<Value>> {
     let stopped = engine
         .write(caller.author(), |w| timer::stop(w, timer::now_ms()))
+        .await?;
+    let all = fetch_all(&engine, stopped).await?;
+    Ok(Json(json!({ "stopped": all.first(), "all": all })))
+}
+
+/// `POST /api/tasks/{id or WRK-12}/timer/stop`: stops that task's timer
+/// and leaves the others. `{"stopped": entry or null}`.
+async fn stop_one(
+    State(engine): State<Engine>,
+    caller: Caller,
+    Path(task): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let task = tasks::resolve(&engine, task).await?;
+    let stopped = engine
+        .write(caller.author(), move |w| {
+            timer::stop_task(w, &task, timer::now_ms())
+        })
         .await?;
     let stopped = fetch_all(&engine, stopped).await?;
     Ok(Json(json!({ "stopped": stopped.into_iter().next() })))
@@ -279,10 +304,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn one_timer_runs_at_a_time() {
+    async fn timers_run_side_by_side() {
         let app = setup().await;
         let (_, none) = app.get("/api/timer").await;
         assert_eq!(none["running"], Value::Null);
+        assert_eq!(none["timers"], json!([]));
 
         let (status, first) = app
             .post("/api/tasks/PER-1/timer", json!({"note": "first coat"}))
@@ -297,16 +323,46 @@ mod tests {
         assert_eq!(task["time"]["running"], true);
         assert_eq!(task["time_entries"].as_array().unwrap().len(), 1);
 
-        // Starting another stops the first; no body is fine.
+        // Starting another runs beside the first; no body is fine.
         let (status, second) = app.request(Method::POST, "/api/tasks/c/timer", None).await;
         assert_eq!(status, StatusCode::CREATED, "{second}");
-        assert_eq!(second["stopped"][0]["id"], first["started"]["id"]);
-        assert_eq!(second["stopped"][0]["running"], false);
+        assert_eq!(second["stopped"], json!([]));
         let (_, now) = app.get("/api/timer").await;
-        assert_eq!(now["running"]["task"], "PER-3");
+        assert_eq!(now["running"]["task"], "PER-3", "the newest");
+        let tasks: Vec<_> = now["timers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["task"].clone())
+            .collect();
+        assert_eq!(tasks, [json!("PER-3"), json!("PER-1")]);
 
+        // Starting a timed task again keeps its entry.
+        let (_, again) = app.post("/api/tasks/PER-1/timer", json!({})).await;
+        assert_eq!(again["started"]["id"], first["started"]["id"]);
+
+        // Stopping one task leaves the other.
+        let (_, one) = app.post("/api/tasks/PER-1/timer/stop", json!({})).await;
+        assert_eq!(one["stopped"]["task"], "PER-1");
+        let (_, none) = app.post("/api/tasks/PER-1/timer/stop", json!({})).await;
+        assert_eq!(none["stopped"], Value::Null, "PER-1 isn't timed now");
+        let (_, now) = app.get("/api/timer").await;
+        assert_eq!(now["timers"].as_array().unwrap().len(), 1);
+
+        // Switching stops the others.
+        let (_, switched) = app
+            .post("/api/tasks/PER-2/timer", json!({"switch": true}))
+            .await;
+        assert_eq!(switched["stopped"][0]["task"], "PER-3");
+        assert_eq!(switched["stopped"][0]["running"], false);
+
+        app.post("/api/tasks/PER-1/timer", json!({})).await;
         let (_, stopped) = app.post("/api/timer/stop", json!({})).await;
-        assert_eq!(stopped["stopped"]["task"], "PER-3");
+        assert_eq!(
+            stopped["all"].as_array().unwrap().len(),
+            2,
+            "stops them all"
+        );
         let (_, after) = app.post("/api/timer/stop", json!({})).await;
         assert_eq!(after["stopped"], Value::Null, "nothing left to stop");
         let (_, none) = app.get("/api/timer").await;

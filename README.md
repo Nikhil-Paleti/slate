@@ -394,9 +394,10 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
 | `POST /api/tasks/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
 | `PATCH/DELETE /api/checklist/{id}` | `text`, `done`, `position` |
-| `GET /api/timer` | the running timer, or `null` |
-| `POST /api/tasks/{id or WRK-12}/timer` | starts a timer (optional `note`) and stops the one that ran |
-| `POST /api/timer/stop` | stops the running timer |
+| `GET /api/timer` | every running timer as `timers`, and the newest as `running` |
+| `POST /api/tasks/{id or WRK-12}/timer` | starts a timer beside the others (optional `note`; `"switch": true` stops the others) |
+| `POST /api/tasks/{id or WRK-12}/timer/stop` | stops that task's timer |
+| `POST /api/timer/stop` | stops every timer |
 | `POST /api/tasks/{id or WRK-12}/time` | time added by hand: `started_at`, `ended_at` (Unix ms), `note` |
 | `PATCH/DELETE /api/time/{id}` | `started_at`, `ended_at`, `note`, `task_id` |
 | `GET /api/time` | entries on some days: `?from=`, `?to=` (YYYY-MM-DD, default today), `?task=` |
