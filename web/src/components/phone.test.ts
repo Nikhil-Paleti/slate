@@ -88,7 +88,7 @@ describe('phone', () => {
     target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
     flushSync();
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((i) => i.querySelector('.label')?.textContent)).toEqual(['Task', 'Project', 'Habit']);
+    expect(items.map((i) => i.querySelector('.label')?.textContent)).toEqual(['Task', 'Project', 'Habit', 'Interest']);
     items[0]!.click();
     expect(ui.adding).toBe('');
     unmount(comp);

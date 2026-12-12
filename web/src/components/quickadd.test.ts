@@ -166,12 +166,18 @@ describe('command palette', () => {
     unmount(comp);
   });
 
-  it('creates a project or a habit with the New menu shortcuts', async () => {
+  it('creates a project, habit or interest with the New menu shortcuts', async () => {
     const { target, ui, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
     const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'create');
     const rows = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
-    expect(rows).toEqual(['Create task C', 'Create project NP', 'Create habit NH']);
+    expect(rows).toEqual([
+      'Create task C',
+      'Create project NP',
+      'Create habit NH',
+      'Create interest NI',
+      'New interest “create” Starts active',
+    ]);
     type(input, 'create project');
     key(input, 'Enter');
     await Promise.resolve();
