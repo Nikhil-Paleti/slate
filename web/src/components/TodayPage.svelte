@@ -5,6 +5,7 @@
   import { checkIn, habitHue, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit } from '../lib/types';
+  import { toggleTimer } from '../lib/time';
   import { longDate, todaySections } from '../lib/today';
   import TaskRow from './TaskRow.svelte';
   import '../lib/glyphs';
@@ -103,6 +104,7 @@
           checklist={screen.checklistProgressOf(task)}
           time={screen.timeOf(task)}
           running={screen.running?.task_id === task.id}
+          ontimer={() => toggleTimer(screen.session.replica, task.id, Date.now())}
           mark={screen.markOf(task)}
           showSpace={screen.space === 'all'}
           now={screen.now}

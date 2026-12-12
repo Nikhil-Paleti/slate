@@ -317,6 +317,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_timer_follows_status() {
+        let app = setup().await;
+        let set = |task: &'static str, status: &'static str| {
+            let app = &app;
+            async move {
+                let (code, body) = app
+                    .request(
+                        Method::PATCH,
+                        &format!("/api/tasks/{task}"),
+                        Some(json!({ "status": status })),
+                    )
+                    .await;
+                assert_eq!(code, StatusCode::OK, "{body}");
+                let (_, now) = app.get("/api/timer").await;
+                now["running"]["task"].clone()
+            }
+        };
+        // In progress starts it; moving another task there moves the timer.
+        assert_eq!(set("PER-1", "in_progress").await, "PER-1");
+        assert_eq!(set("PER-3", "in_progress").await, "PER-3");
+        // Done on a task that isn't timed leaves the running one.
+        assert_eq!(set("PER-1", "done").await, "PER-3");
+        // Back to todo leaves it running, so In progress again keeps that entry.
+        assert_eq!(set("PER-3", "todo").await, "PER-3");
+        assert_eq!(set("PER-3", "in_progress").await, "PER-3");
+        assert_eq!(set("PER-3", "in_progress").await, "PER-3");
+        let (_, task) = app.get("/api/tasks/PER-3").await;
+        assert_eq!(task["time_entries"].as_array().unwrap().len(), 1);
+        // Canceled stops it.
+        assert_eq!(set("PER-3", "canceled").await, Value::Null);
+        // Other edits leave the timer alone.
+        let (code, _) = app
+            .request(
+                Method::PATCH,
+                "/api/tasks/PER-2",
+                Some(json!({ "title": "Renamed" })),
+            )
+            .await;
+        assert_eq!(code, StatusCode::OK);
+        let (_, now) = app.get("/api/timer").await;
+        assert_eq!(now["running"], Value::Null);
+    }
+
+    #[tokio::test]
     async fn totals_add_up_to_parents_and_projects() {
         let app = setup().await;
         let now = now_ms();
