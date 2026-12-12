@@ -3,6 +3,7 @@
     Button,
     EmptyState,
     Kbd,
+    ListColumns,
     ListGroup,
     Menu,
     PageHeader,
@@ -11,14 +12,16 @@
     StatusIcon,
     type MenuItem,
     type Segment,
+    media,
   } from 'mica';
+  import { MediaQuery } from 'svelte/reactivity';
   import { isTyping, plain } from '../lib/keys';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
   import type { Layout } from '../lib/ui.svelte';
   import { VIEW_NAMES, type ViewName } from '../lib/view';
   import Board from './Board.svelte';
-  import TaskRow from './TaskRow.svelte';
+  import TaskRow, { TASK_COLUMNS } from './TaskRow.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const VIEWS: Segment<ViewName>[] = (['all', 'in_progress', 'due_soon', 'agents'] as const).map((v) => ({
@@ -30,6 +33,9 @@
     { value: 'board', label: 'Board', hint: 'B' },
   ];
   const ui = $derived(screen.ui);
+  /** Wide screens line the list up in columns; narrower ones keep compact rows. */
+  const wide = new MediaQuery(media('xl'));
+  const columns = $derived(wide.current && !phone);
 
   /** What an empty view was looking for. */
   const MISSING: Record<ViewName, string> = {
@@ -142,7 +148,7 @@
   {#if ui.layout === 'board' && !phone}
     <Board {screen} />
   {:else}
-    <div class="rows">
+    {#snippet groups()}
       {#each screen.groups as group (group.key)}
         <ListGroup
           title={group.name}
@@ -178,10 +184,19 @@
               onopenparent={() => parent && openTask(parent.id)}
               onselect={() => (ui.selected = row.task.id)}
               onopen={() => (ui.open = row.task.id)}
+              {columns}
             />
           {/each}
         </ListGroup>
+      {/each}
+    {/snippet}
+    <div class="rows">
+      {#if columns && screen.groups.length}
+        <ListColumns columns={TASK_COLUMNS}>{@render groups()}</ListColumns>
       {:else}
+        {@render groups()}
+      {/if}
+      {#if !screen.groups.length}
         {#if screen.empty === 'loading'}
           <EmptyState title="Loading your tasks…" />
         {:else if screen.empty === 'filtered'}
@@ -200,7 +215,7 @@
             {#snippet action()}<Button variant="primary" shortcut="C" onclick={newTask}>New task</Button>{/snippet}
           </EmptyState>
         {/if}
-      {/each}
+      {/if}
     </div>
   {/if}
 
