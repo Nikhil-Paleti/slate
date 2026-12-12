@@ -123,12 +123,14 @@ describe('phone', () => {
     unmount(comp);
   });
 
-  it('shows the running timer above every tab', async () => {
+  it('shows the running timer above the tab bar on every tab', async () => {
     const { session, target, comp, tab } = await setup();
     expect(target.querySelector('.timing')).toBeNull();
     startTimer(session.replica, 'paint', Date.now());
     flushSync();
     expect(target.querySelector('.timing')!.textContent).toContain('Paint the fence');
+    // Just above the tab bar, where a thumb reaches it.
+    expect(target.querySelector('.timing')!.previousElementSibling?.classList.contains('body')).toBe(true);
     tab('Interests').click();
     flushSync();
     expect(target.querySelector('.timing')!.textContent).toContain('PER-2');
