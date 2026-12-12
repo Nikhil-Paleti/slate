@@ -19,6 +19,7 @@ fn task_fields() -> Map<String, Value> {
         "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "done", "canceled"] },
         "priority": { "type": "string", "enum": ["none", "urgent", "high", "medium", "low"] },
         "labels": { "type": "array", "items": { "type": "string" }, "description": "Label names. Each must exist in the task's space or be shared." },
+        "new_labels": { "type": "array", "items": { "type": "string" }, "description": "Label names to put on the task, made in its space if they don't exist yet. Use only for labels you mean to add; a typo makes a new label." },
         "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null for no due date." },
         "project": { "type": ["string", "null"], "description": "Project name or id in the task's space, or null for none." },
         "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
@@ -32,6 +33,10 @@ pub fn create_task_schema() -> Value {
     props.insert(
         "space".into(),
         json!({ "type": "string", "description": "Space key or name, e.g. WRK or Personal." }),
+    );
+    props.insert(
+        "checklist".into(),
+        json!({ "type": "array", "items": { "type": "string" }, "description": "Checklist items to start with, in order." }),
     );
     json!({ "type": "object", "properties": props, "required": ["space", "title"],
             "additionalProperties": false })
@@ -143,6 +148,63 @@ fn fields(
     Ok(f)
 }
 
+/// Ids of the `new_labels` for a task in `space`: the label of that name
+/// usable there, or a new one made in the space.
+fn new_labels(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+    space: &str,
+) -> Result<Vec<String>, ToolError> {
+    let mut ids = Vec::new();
+    for name in names_list(&args["new_labels"], "new_labels")? {
+        let name = name.trim().trim_start_matches('#').trim();
+        if name.is_empty() {
+            return Err(ToolError("new_labels can't hold an empty name".into()));
+        }
+        let id = match names.label(name, Some(space)) {
+            Ok(l) => l.id.clone(),
+            Err(_) => match ids
+                .iter()
+                .position(|(n, _): &(String, String)| n.eq_ignore_ascii_case(name))
+            {
+                Some(i) => ids[i].1.clone(),
+                None => {
+                    let mut f = Fields::new();
+                    f.insert("name".into(), json!(name));
+                    f.insert("space_id".into(), json!(space));
+                    f.insert("color".into(), json!("#8e8e93"));
+                    let (id, fields) = rest::prepare(f, &[("deleted", json!(false))], &["name"])?;
+                    rest::insert_in(w, Entity::Label, &id, fields)?;
+                    id
+                }
+            },
+        };
+        ids.push((name.to_owned(), id));
+    }
+    Ok(ids.into_iter().map(|(_, id)| id).collect())
+}
+
+/// Puts label ids on fields that may already set labels, else on `current`.
+fn add_label_ids(f: &mut Fields, current: Vec<String>, add: Vec<String>) {
+    if add.is_empty() {
+        return;
+    }
+    let mut labels: Vec<String> = match f.get("labels").and_then(Value::as_array) {
+        Some(set) => set
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect(),
+        None => current,
+    };
+    for id in add {
+        if !labels.contains(&id) {
+            labels.push(id);
+        }
+    }
+    f.insert("labels".into(), json!(labels));
+}
+
 /// Reads a task back in the agent's shape.
 async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
     ctx.engine
@@ -196,10 +258,18 @@ pub fn create_task_in(
     if args["title"].as_str().is_none_or(|t| t.trim().is_empty()) {
         return Err(ToolError("title is required".into()));
     }
+    let checklist = match &args["checklist"] {
+        Value::Null => vec![],
+        Value::Array(a) if a.is_empty() => vec![],
+        v => super::checklist::texts(v, "checklist")?,
+    };
     let mut f = fields(w.tx(), names, args, &space, vec![])?;
+    let made = new_labels(w, names, args, &space)?;
+    add_label_ids(&mut f, vec![], made);
     f.insert("space_id".into(), json!(space));
     let (id, fields) = rest::prepare(f, &task_defaults(), &["space_id", "title"])?;
     rest::insert_in(w, Entity::Task, &id, fields)?;
+    super::checklist::add_in(w, &id, checklist)?;
     Ok(id)
 }
 
@@ -221,13 +291,15 @@ pub fn update_task_in(
         space = names.space(s)?.id.clone();
         moved = Some(space.clone());
     }
-    let labels = task["labels"]
+    let labels: Vec<String> = task["labels"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|l| l.as_str().map(str::to_owned))
         .collect();
-    let mut f = fields(w.tx(), names, args, &space, labels)?;
+    let mut f = fields(w.tx(), names, args, &space, labels.clone())?;
+    let made = new_labels(w, names, args, &space)?;
+    add_label_ids(&mut f, labels, made);
     if let Some(s) = moved {
         f.insert("space_id".into(), json!(s));
     }
@@ -304,6 +376,70 @@ mod tests {
         .await;
         assert_eq!(plain["id"], "PER-2");
         assert!(plain.get("labels").is_none());
+    }
+
+    #[tokio::test]
+    async fn create_with_checklist_and_new_labels() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let new = tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Set up CI", "labels": ["bug"],
+                   "new_labels": ["infra", "Bug", "#infra"],
+                   "checklist": ["Pick a runner", "Cache deps"]}),
+        )
+        .await;
+        assert_eq!(
+            new["labels"],
+            json!(["bug", "infra"]),
+            "bug reused, infra made once"
+        );
+        assert_eq!(new["checklist"], json!({"total": 2, "done": 0}));
+        let task = tool(&app, "get_task", json!({"id": new["id"]})).await;
+        assert_eq!(task["checklist"][1]["text"], "Cache deps");
+        let ctx = tool(&app, "get_context", json!({})).await;
+        assert_eq!(ctx["spaces"][0]["labels"], json!(["bug", "infra"]));
+
+        // A new label on an update, in the task's space.
+        let moved = tool(
+            &app,
+            "update_task",
+            json!({"id": "PER-1", "new_labels": ["home"]}),
+        )
+        .await;
+        assert_eq!(moved["labels"], json!(["errand", "home"]));
+
+        // One bad part and nothing is made, not even the label.
+        let msg = tool_error(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "x", "new_labels": ["later"], "checklist": [" "]}),
+        )
+        .await;
+        assert!(msg.contains("checklist"), "{msg}");
+        let ctx = tool(&app, "get_context", json!({})).await;
+        assert_eq!(ctx["spaces"][0]["labels"], json!(["bug", "infra"]));
+    }
+
+    #[tokio::test]
+    async fn create_suggests_close_names() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let msg = tool_error(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "x", "labels": ["bugs"]}),
+        )
+        .await;
+        assert!(msg.contains("did you mean \"bug\""), "{msg}");
+        let msg = tool_error(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "x", "project": "Lanch"}),
+        )
+        .await;
+        assert!(msg.contains("did you mean \"Launch\""), "{msg}");
     }
 
     #[tokio::test]
