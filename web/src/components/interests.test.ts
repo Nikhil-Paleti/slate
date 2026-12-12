@@ -1,0 +1,142 @@
+// @vitest-environment happy-dom
+import { flushSync, mount, unmount } from 'svelte';
+import { describe, expect, it } from 'vitest';
+import { Api } from '../lib/api';
+import { MemoryStore } from '../lib/persist';
+import { Screen } from '../lib/screen.svelte';
+import { Session } from '../lib/session.svelte';
+import { fakeServer, hlc } from '../lib/test/fake-server';
+import { field } from '../lib/test/field';
+import type { Entity } from '../lib/types';
+import { Ui } from '../lib/ui.svelte';
+import InterestsPage from './InterestsPage.svelte';
+import Sidebar from './Sidebar.svelte';
+
+const HOUR = 60 * 60 * 1000;
+
+async function setup(extraActive = 0) {
+  const server = fakeServer();
+  let t = 1000;
+  const put = (entity: Entity, id: string, fields: Record<string, unknown>) => {
+    for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
+  };
+  const now = Date.now();
+  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
+  put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
+  put('interest', 'k', { name: 'Kernels', why: 'Write fast GPU code', state: 'active', position: 'a' });
+  put('interest', 'pb', { name: 'Pickleball', why: 'Play twice a week', state: 'someday', position: 'b' });
+  put('interest', 'old', { name: 'Chess', state: 'archived', position: 'c' });
+  for (let n = 0; n < extraActive; n++) put('interest', `x${n}`, { name: `Extra ${n}`, state: 'active', position: `d${n}` });
+  put('project', 'flash', { space_id: 'w', name: 'Flash attention', interest_id: 'k', status: 'active', position: 'a' });
+  put('task', 't1', { space_id: 'w', project_id: 'flash', title: 'Tile the softmax', status: 'in_progress', number: 7 });
+  put('task', 't2', { space_id: 'p', interest_id: 'k', title: 'Read the CUDA book', status: 'todo', number: 3 });
+  put('timeentry', 'e1', { task_id: 't1', started_at: now - 3 * HOUR, ended_at: now - HOUR });
+  put('timeentry', 'e2', { task_id: 't2', started_at: now - 2 * HOUR, ended_at: now - HOUR });
+  localStorage.clear();
+  const session = new Session({
+    storage: localStorage,
+    store: new MemoryStore(),
+    api: new Api('', server.fetch),
+    openStream: null,
+    navigate: () => {},
+  });
+  await session.open();
+  const ui = new Ui(localStorage);
+  ui.showInterests();
+  ui.showSpace('all');
+  const screen = new Screen(session, ui);
+  const target = document.createElement('div');
+  document.body.append(target);
+  const comp = mount(InterestsPage, { target, props: { screen } });
+  flushSync();
+  return { session, ui, screen, target, comp };
+}
+
+const button = (root: ParentNode, name: string) =>
+  [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === name);
+
+describe('interests page', () => {
+  it('shows active interests as cards with their week and next step', async () => {
+    const { target, ui, comp } = await setup();
+    const cards = [...target.querySelectorAll('.interest')];
+    expect(cards.map((c) => c.querySelector('.name')!.textContent)).toEqual(['Kernels']);
+    const card = cards[0]!;
+    expect(card.textContent).toContain('Write fast GPU code');
+    expect(card.querySelector('.hours')!.textContent).toContain('3h');
+    expect(card.querySelector('.next')!.textContent).toContain('WRK-7');
+    expect(card.querySelector('.next')!.textContent).toContain('Tile the softmax');
+    expect(card.querySelector('.foot')!.textContent).toContain('1 project');
+    expect([...card.querySelectorAll('.foot .badge')].map((b) => b.textContent?.trim())).toEqual(['WRK', 'PER']);
+    expect(target.textContent).toContain('1 of 4');
+
+    expect([...target.querySelectorAll('.interest-row .name')].map((n) => n.textContent)).toEqual(['Pickleball']);
+    expect(target.querySelector('.this-week')!.textContent).toContain('2h work, 1h personal');
+
+    card.querySelector<HTMLElement>('button, a')!.click();
+    flushSync();
+    expect(ui.interest).toBe('k');
+    expect(ui.page).toBe('interests');
+    unmount(comp);
+  });
+
+  it('shows one space side of an interest', async () => {
+    const { target, ui, comp } = await setup();
+    ui.showSpace('p');
+    flushSync();
+    const card = target.querySelector('.interest')!;
+    expect(card.querySelector('.hours')!.textContent).toContain('1h');
+    expect(card.querySelector('.next')!.textContent).toContain('PER-3');
+    expect(card.querySelectorAll('.foot .badge')).toHaveLength(0);
+    unmount(comp);
+  });
+
+  it('starts a new interest now while there is room', async () => {
+    const { target, session, ui, comp } = await setup();
+    button(target, 'New interest')!.click();
+    flushSync();
+    const input = field(document, 'Interest');
+    input.value = 'Rust';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    flushSync();
+    const made = [...session.replica.interests.values()].find((i) => i.name === 'Rust')!;
+    expect(made.state).toBe('active');
+    expect(ui.interest).toBe(made.id);
+    expect([...target.querySelectorAll('.interest .name')].map((n) => n.textContent)).toEqual(['Kernels', 'Rust']);
+    unmount(comp);
+  });
+
+  it('sends a new interest to Someday when four are active', async () => {
+    const { target, session, comp } = await setup(3);
+    button(target, 'New interest')!.click();
+    flushSync();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('4 of 4 are active, so it goes to Someday.');
+    expect(button(dialog, 'Start it now')).toBeUndefined();
+    const input = field(document, 'Interest');
+    input.value = 'Bazel';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    button(dialog, 'Add to Someday')!.click();
+    flushSync();
+    expect([...session.replica.interests.values()].find((i) => i.name === 'Bazel')!.state).toBe('someday');
+    unmount(comp);
+  });
+
+  it('lists active interests in the sidebar', async () => {
+    const { screen, ui, comp } = await setup();
+    unmount(comp);
+    const target = document.createElement('div');
+    document.body.append(target);
+    const side = mount(Sidebar, { target, props: { screen } });
+    flushSync();
+    const all = button(target, 'All interests')!;
+    expect(all).toBeDefined();
+    button(target, 'Kernels')!.click();
+    flushSync();
+    expect(ui.interest).toBe('k');
+    expect(button(target, 'Pickleball')).toBeUndefined();
+    unmount(side);
+  });
+});
