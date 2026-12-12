@@ -62,6 +62,15 @@ pub enum Command {
         #[arg(short, long)]
         why: Option<String>,
     },
+    /// Time a week for an interest in a space: slate interest budget rl WRK 4h
+    Budget {
+        /// Its name, or the start of it.
+        interest: String,
+        /// The space, like WRK or Personal.
+        space: String,
+        /// 4h, 90m, or none to take the space off.
+        length: String,
+    },
     /// Time on each interest over the last seven days.
     Week,
 }
@@ -183,8 +192,47 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
             name,
             why,
         } => edit(ctx, &interest, name, why),
+        Command::Budget {
+            interest,
+            space,
+            length,
+        } => budget(ctx, &interest, &space, &length),
         Command::Week => week(ctx),
     }
+}
+
+fn budget(ctx: &Ctx, interest: &str, space: &str, length: &str) -> Done {
+    let minutes = crate::estimate::length(length)?;
+    let spaces = crate::resolve::spaces(ctx)?;
+    let space = crate::resolve::pick_space(&spaces, space)?;
+    let space_id = space["id"].as_str().unwrap_or_default().to_owned();
+    let interests = all(ctx)?;
+    let found = pick(&interests, interest)?;
+    let mut by_space = found["budget"].as_object().cloned().unwrap_or_default();
+    match minutes {
+        Value::Null => by_space.remove(&space_id),
+        m => by_space.insert(space_id, m),
+    };
+    let mut body = Map::new();
+    body.insert("budget".into(), Value::Object(by_space));
+    let name = found["name"].as_str().unwrap_or_default().to_owned();
+    let updated = patch(ctx, &name, body)?;
+    let st = ctx.style;
+    ctx.out.show(&updated, || {
+        let parts: Vec<String> = updated["budget_by_key"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, m)| Some(format!("{} {k}", crate::estimate::show(m.as_i64()?))))
+            .collect();
+        let name = st.bold(updated["name"].as_str().unwrap_or_default());
+        if parts.is_empty() {
+            format!("{name} has no time budget now")
+        } else {
+            format!("{name}: {} a week", parts.join(", "))
+        }
+    });
+    Ok(())
 }
 
 fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
