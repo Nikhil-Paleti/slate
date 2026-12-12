@@ -98,6 +98,20 @@ pub fn flag(text: &str, day: Option<i64>) -> Result<Value, Fail> {
     Ok(json!(minutes(text, day)?))
 }
 
+/// A budget length: hours a week, a day's length or a habit's minutes.
+/// none clears it, and 0 is allowed (a week with no hours for a space).
+pub fn length(text: &str) -> Result<Value, Fail> {
+    let t = text.trim().to_ascii_lowercase();
+    if matches!(t.as_str(), "none" | "clear" | "no" | "-") {
+        return Ok(Value::Null);
+    }
+    let digits = t.trim_end_matches(['h', 'm']);
+    if !digits.is_empty() && digits.chars().all(|c| c == '0') {
+        return Ok(json!(0));
+    }
+    Ok(json!(minutes(text, None)?))
+}
+
 /// An estimate as people say it: 45m, 2h, 1h30.
 pub fn show(minutes: i64) -> String {
     match (minutes / 60, minutes % 60) {

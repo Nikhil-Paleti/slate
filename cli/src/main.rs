@@ -9,6 +9,7 @@ mod dates;
 mod edit;
 mod estimate;
 mod habits;
+mod hours;
 mod interests;
 mod labels;
 mod order;
@@ -92,6 +93,10 @@ enum Command {
     },
     /// What's on for today: open tasks set for today or earlier, or due.
     Today(tasks::TodayArgs),
+    /// Your hours for each space: slate hours WRK --week 40h --day 8h
+    Hours(hours::HoursArgs),
+    /// This week against your hours: planned, tracked, left or over.
+    Week(hours::WeekArgs),
     /// Mark tasks canceled; stops a timer running on one.
     Cancel {
         /// Short ids, like WRK-12 PER-3.
@@ -224,6 +229,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Start { tasks, estimate } => edit::start(&ctx, &tasks, estimate.as_deref()),
         Command::Est { task, length } => edit::estimate(&ctx, &task, &length),
         Command::Today(a) => tasks::today(&ctx, a),
+        Command::Hours(a) => hours::hours(&ctx, a),
+        Command::Week(a) => hours::week(&ctx, a),
         Command::Cancel { tasks } => edit::set_status(&ctx, &tasks, "canceled"),
         Command::Reopen { tasks } => edit::reopen(&ctx, &tasks),
         Command::Rm(a) => edit::rm(&ctx, a),

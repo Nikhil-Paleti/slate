@@ -116,6 +116,13 @@ pub enum Command {
         #[arg(short, long, default_value_t = 12, value_parser = clap::value_parser!(u16).range(1..=53))]
         weeks: u16,
     },
+    /// How long one session takes: slate habit minutes kernel 1h30
+    Minutes {
+        #[command(flatten)]
+        which: Which,
+        /// 30m, 1h, 1h30, or none to clear it.
+        length: String,
+    },
     /// Put a habit away; its history stays.
     Archive(Which),
     /// Bring an archived habit back.
@@ -294,6 +301,7 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
         Command::Skip(day) => tick(ctx, &day, Tick::Skip),
         Command::Undo(day) => tick(ctx, &day, Tick::Undo),
         Command::Log { which, weeks } => log(ctx, &which, weeks),
+        Command::Minutes { which, length } => minutes(ctx, &which, &length),
         Command::Archive(w) => archive(ctx, &w, true),
         Command::Unarchive(w) => archive(ctx, &w, false),
     }
@@ -448,6 +456,29 @@ fn tick(ctx: &Ctx, d: &Day, how: Tick) -> Done {
             Tick::Done(_) => format!("Done {name}{when}"),
         };
         format!("{what}  {}", streak_text(st, &after["stats"]))
+    });
+    Ok(())
+}
+
+fn minutes(ctx: &Ctx, w: &Which, length: &str) -> Done {
+    let minutes = crate::estimate::length(length)?;
+    if minutes == 0 {
+        return Err("a session takes at least a minute; use none to clear it".into());
+    }
+    let today = dates::habit_today();
+    let habit = find(ctx, w, today)?;
+    let id = habit["id"].as_str().unwrap_or_default();
+    let updated = ctx.api.patch(
+        &format!("/api/habits/{}?today={today}", enc(id)),
+        &json!({ "minutes": minutes }),
+    )?;
+    let st = ctx.style;
+    ctx.out.show(&updated, || {
+        let name = st.bold(updated["name"].as_str().unwrap_or_default());
+        match updated["minutes"].as_i64() {
+            Some(m) => format!("{name} takes {} a session", crate::estimate::show(m)),
+            None => format!("{name} has no length now"),
+        }
     });
     Ok(())
 }

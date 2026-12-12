@@ -139,6 +139,9 @@ slate add "Call the bank" -e 15m --on fri  # estimate and the day to do it
 slate est PER-12 1h30                  # or edit --est none to clear it
 slate today                            # set for today or earlier, or due
 slate ls --unestimated
+slate hours WRK --week 40h --day 8h    # your hours; none until you set them
+slate week                             # planned and tracked against them
+slate habit minutes kernel 1h30; slate interest budget rl WRK 4h
 slate rm PER-12                        # asks first; --yes to skip
 slate projects; slate project add 'Kitchen redo'
 slate labels; slate label add bills --shared
