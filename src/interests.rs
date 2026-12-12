@@ -19,10 +19,17 @@ const TASKS: &str = "SELECT t.id, t.space_id, t.status, t.number, t.title, t.pos
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 /// One live interest, or None.
+/// An interest's budget as stored: null, or space id to minutes a week.
+fn budget(text: Option<String>) -> Value {
+    text.and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null)
+}
+
 pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     let Some(mut out) = c
         .query_row(
-            "SELECT id, name, why, notes, state, color, icon, position, created_at, updated_at
+            "SELECT id, name, why, notes, state, color, icon, position, created_at, updated_at,
+                    budget
              FROM interests WHERE id = ?1 AND deleted = 0",
             [id],
             |r| {
@@ -37,6 +44,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
                     "position": r.get::<_, String>(7)?,
                     "created_at": r.get::<_, i64>(8)?,
                     "updated_at": r.get::<_, i64>(9)?,
+                    "budget": budget(r.get::<_, Option<String>>(10)?),
                 }))
             },
         )

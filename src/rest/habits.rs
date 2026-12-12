@@ -109,6 +109,7 @@ async fn post(
         ("position", json!("")),
         ("color", json!("")),
         ("icon", json!("")),
+        ("minutes", Value::Null),
         ("deleted", json!(false)),
     ];
     let id = create(
