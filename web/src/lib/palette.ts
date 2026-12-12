@@ -5,7 +5,7 @@
 import type { Command, MenuItem } from 'mica';
 import { tap } from './habits';
 import { STATE_NAMES, activeCount, createInterest } from './interests';
-import { stopTimer, toggleTimer } from './time';
+import { stopTask, stopTimer, toggleTimer } from './time';
 import type { Screen } from './screen.svelte';
 import { ACTIVE_INTEREST_CAP, type Task } from './types';
 import { VIEW_NAMES, type ViewName } from './view';
@@ -134,27 +134,47 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       run: () => tap(screen.session.replica, h, screen.day),
     });
   }
-  // The timer: stop the one that runs, or start one on the open or selected task.
-  const running = screen.runningTask;
+  // Timers: stop each one that runs, or all; start one on the open or
+  // selected task beside the others, or switch to it.
   const picked = ui.open ?? ui.selected;
   const target = picked ? replica.tasks.get(picked) : undefined;
-  if (running) {
-    const onTarget = target?.id === running.id;
+  const timed = screen.timers
+    .map((e) => (e.task_id ? replica.tasks.get(e.task_id) : undefined))
+    .filter((t): t is Task => !!t && !t.deleted);
+  for (const t of timed) {
     out.push({
-      id: 'timer-stop',
-      label: `Stop timer on ${screen.key(running)}`,
+      id: `timer-stop-${t.id}`,
+      label: `Stop timer on ${screen.key(t)}`,
       group: 'Timer',
-      keys: onTarget ? ['T'] : undefined,
+      keys: t.id === target?.id ? ['T'] : undefined,
+      run: () => stopTask(replica, t.id, Date.now()),
+    });
+  }
+  if (timed.length > 1) {
+    out.push({
+      id: 'timer-stop-all',
+      label: `Stop all ${timed.length} timers`,
+      group: 'Timer',
       run: () => stopTimer(replica, Date.now()),
     });
   }
-  if (target && !target.deleted && target.id !== running?.id) {
+  const targetTimed = !!target && timed.some((t) => t.id === target.id);
+  if (target && !target.deleted && !targetTimed) {
     out.push({
       id: 'timer-start',
       label: `Start timer on ${screen.key(target)}`,
       group: 'Timer',
       keys: ['T'],
       run: () => toggleTimer(replica, target.id, Date.now()),
+    });
+  }
+  if (target && !target.deleted && timed.some((t) => t.id !== target.id)) {
+    out.push({
+      id: 'timer-switch',
+      label: `Time only ${screen.key(target)}`,
+      group: 'Timer',
+      keys: ['⇧T'],
+      run: () => toggleTimer(replica, target.id, Date.now(), true),
     });
   }
   const set = (f: () => void) => () => {

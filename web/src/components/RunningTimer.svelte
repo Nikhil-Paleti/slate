@@ -3,7 +3,7 @@
   // ticks every second, and a stop button. Nothing shows when no timer runs.
   import { TimerBar, media } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
-  import { stopTimer } from '../lib/time';
+  import { stopTask } from '../lib/time';
 
   let { screen }: { screen: Screen } = $props();
   const running = $derived(screen.running);
@@ -28,6 +28,6 @@
     tag={screen.key(task)}
     size={wide ? 'sm' : 'md'}
     onopen={() => (screen.ui.open = task.id)}
-    onstop={() => stopTimer(screen.session.replica, Date.now())}
+    onstop={() => stopTask(screen.session.replica, task.id, Date.now())}
   />
 {/if}

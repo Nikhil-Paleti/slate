@@ -13,10 +13,12 @@ import {
   localParts,
   projectTimes,
   removeEntry,
+  runningEntries,
   runningEntry,
   spanFromForm,
   spanProblem,
   startTimer,
+  stopTask,
   stopTimer,
   toggleTimer,
 } from './time';
@@ -27,19 +29,25 @@ const T = Date.UTC(2026, 11, 6, 17, 0);
 const fresh = () => new Replica(new MemoryStore(), 'web-test0001');
 
 describe('time tracking', () => {
-  it('toggles a task timer: start, stop, and start on another moves it', () => {
+  const timed = (r: Replica) => runningEntries(r.timeentries.values()).map((e) => e.task_id);
+
+  it('toggles a task timer beside the others, and Shift switches to it', () => {
     const r = fresh();
     expect(toggleTimer(r, 'i1', T)).toBe(true);
-    expect(runningEntry(r.timeentries.values())?.task_id).toBe('i1');
     expect(toggleTimer(r, 'i2', T + MIN)).toBe(true);
-    expect(runningEntry(r.timeentries.values())?.task_id).toBe('i2');
+    expect(timed(r)).toEqual(['i2', 'i1']);
     expect(toggleTimer(r, 'i2', T + 2 * MIN)).toBe(false);
-    expect(runningEntry(r.timeentries.values())).toBeNull();
-    expect(entriesOf(r.timeentries.values(), 'i1')[0]!.ended_at).toBe(T + MIN);
+    expect(timed(r)).toEqual(['i1']);
+    // Shift+T: only this one runs.
+    expect(toggleTimer(r, 'i2', T + 3 * MIN, true)).toBe(true);
+    expect(timed(r)).toEqual(['i2']);
+    expect(entriesOf(r.timeentries.values(), 'i1')[0]!.ended_at).toBe(T + 3 * MIN);
+    // Shift+T on the only one running keeps it.
+    expect(toggleTimer(r, 'i2', T + 4 * MIN, true)).toBe(true);
+    expect(timed(r)).toEqual(['i2']);
   });
 
-
-  it('runs one timer at a time', () => {
+  it('runs a timer per task', () => {
     const r = fresh();
     const a = startTimer(r, 'i1', T, ' receipts ');
     expect(runningEntry(r.timeentries.values())?.id).toBe(a);
@@ -49,25 +57,29 @@ describe('time tracking', () => {
 
     expect(startTimer(r, 'i1', T + MIN)).toBe(a);
     const b = startTimer(r, 'i2', T + 30 * MIN);
-    expect(r.timeentries.get(a)?.ended_at).toBe(T + 30 * MIN);
+    expect(r.timeentries.get(a)?.ended_at).toBeNull();
     expect(runningEntry(r.timeentries.values())?.id).toBe(b);
 
-    expect(stopTimer(r, T + 45 * MIN).map((e) => e.id)).toEqual([b]);
+    expect(stopTask(r, 'i1', T + 40 * MIN).map((e) => e.id)).toEqual([a]);
+    expect(stopTask(r, 'i1', T + 41 * MIN)).toEqual([]);
+    startTimer(r, 'i1', T + 42 * MIN);
+    expect(stopTimer(r, T + 45 * MIN).map((e) => e.task_id).sort()).toEqual(['i1', 'i2']);
     expect(runningEntry(r.timeentries.values())).toBeNull();
     expect(stopTimer(r, T + 50 * MIN)).toEqual([]);
     expect(durationOf(r.timeentries.get(b)!, T + 99 * MIN)).toBe(15 * MIN);
   });
 
-  it('picks the timer started last when two devices race', () => {
+  it('shows both until the server settles two starts on one task', () => {
     const r = fresh();
     const pulled = (id: string, field: string, value: unknown, ms: number) =>
       ({ entity: 'timeentry', id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as LoggedChange;
     const mine = startTimer(r, 'i1', T);
-    r.applyRemote(pulled('phone', 'task_id', 'i2', 1), true);
+    r.applyRemote(pulled('phone', 'task_id', 'i1', 1), true);
     r.applyRemote(pulled('phone', 'started_at', T + 5 * MIN, 2), true);
     expect(r.timeentries.get(mine)?.ended_at).toBeNull();
-    // Until the server settles it, the phone's later start is the one running.
+    // Until the server deletes the later one, both show.
     expect(runningEntry(r.timeentries.values())?.id).toBe('phone');
+    expect(timed(r)).toEqual(['i1', 'i1']);
     expect(r.agentEdits.size).toBe(0);
   });
 

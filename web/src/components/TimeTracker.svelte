@@ -16,14 +16,14 @@
     spanFromForm,
     spanProblem,
     startTimer,
-    stopTimer,
+    stopTask,
   } from '../lib/time';
   import type { Task, TimeEntry } from '../lib/types';
 
   let { screen, task }: { screen: Screen; task: Task } = $props();
   const replica = $derived(screen.session.replica);
   const entries = $derived(screen.timeEntriesOf(task));
-  const running = $derived(screen.running?.task_id === task.id ? screen.running : null);
+  const running = $derived(screen.timerOn(task.id));
   /** Subtasks' time, as of the last minute tick. */
   const fromKids = $derived.by(() => {
     const t = screen.timeOf(task);
@@ -58,7 +58,7 @@
   function toggle() {
     const t = Date.now();
     now = t;
-    if (running) stopTimer(replica, t);
+    if (running) stopTask(replica, task.id, t);
     else startTimer(replica, task.id, t);
   }
 

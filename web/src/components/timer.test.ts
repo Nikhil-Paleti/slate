@@ -83,9 +83,13 @@ describe('the running timer', () => {
     play('WRK-45').click();
     flushSync();
     expect(s.running?.task_id).toBe('i1');
-    expect(play('WRK-46').getAttribute('aria-pressed')).toBe('false');
+    expect(play('WRK-46').getAttribute('aria-pressed')).toBe('true');
+    expect(s.timers.length).toBe(2);
 
     play('WRK-45').click();
+    flushSync();
+    expect(s.running?.task_id).toBe('i2');
+    play('WRK-46').click();
     flushSync();
     expect(s.running).toBeNull();
     unmount(list);

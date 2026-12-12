@@ -54,7 +54,7 @@
     <TimerToggle
       reveal
       size="sm"
-      running={screen.running?.task_id === task.id}
+      running={screen.timerOn(task.id) !== null}
       label="Timer for {key}"
       onchange={() => toggleTimer(screen.session.replica, task.id, Date.now())}
     />
@@ -69,7 +69,7 @@
 <span class="meta">
   {#each screen.labelsOf(task) as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
-  <TimeBadge time={screen.timeOf(task)} running={screen.running?.task_id === task.id} />
+  <TimeBadge time={screen.timeOf(task)} running={screen.timerOn(task.id) !== null} />
   {#if project}<span>{project.name}</span>{/if}
   {#if due}<span class:urgent={due.urgent}>{due.text}</span>{/if}
 </span>

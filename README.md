@@ -182,8 +182,8 @@ can be more than the hours that passed; `slate time ls` then gives the
 clock time too. Moving a task to in progress
 (`slate start`, the web app or an agent) starts its timer beside the
 others, and done or canceled stops just that task's. In the web app, T starts
-or stops the timer on the selected task, and rows and cards have a play
-button.
+or stops the selected task's timer beside the others, Shift+T times only
+that task, and rows and cards have a play button.
 `slate show` gives a task's time, with its subtasks' time added in.
 Days in `slate time ls` end at 4 AM too.
 

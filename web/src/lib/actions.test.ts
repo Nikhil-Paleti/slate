@@ -12,7 +12,7 @@ import {
 import { boardColumns, visible } from './view';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
-import { runningEntry } from './time';
+import { runningEntries, runningEntry } from './time';
 
 function replica() {
   const r = new Replica(new MemoryStore(), 'web-test0001');
@@ -90,13 +90,16 @@ describe('the timer follows status', () => {
     expect(running(r)).toBeNull();
   });
 
-  it("starting another task stops the one that ran, and Done on a task that isn't timed leaves it", () => {
+  it('starting another task runs beside the first, and Done stops only its own', () => {
     const r = replica();
     r.edit('task', 'b', { space_id: 'w', title: 'b' });
+    r.edit('task', 'c', { space_id: 'w', title: 'c' });
     setStatus(r, r.tasks.get('i')!, 'in_progress', T);
     setStatus(r, r.tasks.get('b')!, 'in_progress', T + 60_000);
-    expect(running(r)?.task_id).toBe('b');
+    expect(runningEntries(r.timeentries.values()).map((e) => e.task_id)).toEqual(['b', 'i']);
     setStatus(r, r.tasks.get('i')!, 'done', T + 120_000);
+    expect(runningEntries(r.timeentries.values()).map((e) => e.task_id)).toEqual(['b']);
+    setStatus(r, r.tasks.get('c')!, 'done', T + 180_000);
     expect(running(r)?.task_id).toBe('b');
   });
 
