@@ -10,7 +10,7 @@
 
 mod checklist;
 mod habits;
-mod interests;
+pub(crate) mod interests;
 mod names;
 mod projects;
 mod read;
