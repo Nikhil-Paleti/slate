@@ -55,6 +55,9 @@ pub fn update_task_schema() -> Value {
     props.insert("space".into(), json!({ "type": "string", "description": "Move to this space (the task gets a new short id there)." }));
     props.insert("add_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to add, keeping the others." }));
     props.insert("remove_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to take off." }));
+    if let Value::Object(more) = super::checklist::task_edit_props() {
+        props.extend(more);
+    }
     json!({ "type": "object", "properties": props, "required": ["id"],
             "additionalProperties": false })
 }
@@ -360,10 +363,14 @@ pub fn update_task_in(
     if let Some(s) = moved {
         f.insert("space_id".into(), json!(s));
     }
+    let id = task["id"].as_str().unwrap_or_default().to_owned();
+    let checklist = super::checklist::task_edits_in(w, &id, args)?;
     if f.is_empty() {
+        if checklist {
+            return Ok(id);
+        }
         return Err(ToolError("nothing to change".into()));
     }
-    let id = task["id"].as_str().unwrap_or_default().to_owned();
     rest::update_in(w, Entity::Task, &id, f)?;
     Ok(id)
 }
@@ -517,6 +524,54 @@ mod tests {
         )
         .await;
         assert_eq!(again["title"], "Fix login bug");
+    }
+
+    #[tokio::test]
+    async fn update_edits_the_checklist_in_the_same_call() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(
+            &app,
+            "add_checklist_items",
+            json!({"id": "PER-1", "items": ["Milk", "Eggs", "Bread"]}),
+        )
+        .await;
+        let out = tool(
+            &app,
+            "update_task",
+            json!({"id": "PER-1", "priority": "high",
+                   "checklist_edits": [{"item": 1, "remove": true}, {"item": 2, "done": true},
+                                       {"item": "bread", "text": "Rye bread"}],
+                   "add_checklist": ["Coffee"]}),
+        )
+        .await;
+        assert_eq!(out["priority"], "high");
+        let task = tool(&app, "get_task", json!({"id": "PER-1"})).await;
+        assert_eq!(
+            task["checklist"],
+            json!([{"n": 1, "text": "Eggs", "done": true},
+                   {"n": 2, "text": "Rye bread", "done": false},
+                   {"n": 3, "text": "Coffee", "done": false}])
+        );
+
+        // Checklist alone is a change; a bad edit leaves everything as it was.
+        tool(
+            &app,
+            "update_task",
+            json!({"id": "PER-1", "add_checklist": ["Tea"]}),
+        )
+        .await;
+        let msg = tool_error(
+            &app,
+            "update_task",
+            json!({"id": "PER-1", "title": "Shop", "checklist_edits": [{"item": 1, "done": false}, {"item": 9, "done": true}]}),
+        )
+        .await;
+        assert!(msg.contains("9"), "{msg}");
+        let task = tool(&app, "get_task", json!({"id": "PER-1"})).await;
+        assert_eq!(task["title"], "Buy groceries");
+        assert_eq!(task["checklist"][0]["done"], true);
+        assert_eq!(task["checklist"].as_array().unwrap().len(), 4);
     }
 
     #[tokio::test]
