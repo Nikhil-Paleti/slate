@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 
 use super::names::{Names, priority_number};
 use super::tools::{Ctx, ToolError, ToolResult};
+use crate::engine::LocalWriter;
 use crate::model::Entity;
 use crate::rest::{self, Fields, tasks};
 
@@ -166,29 +167,9 @@ async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
         .await?
 }
 
-/// `create_task`.
-pub async fn create_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let only = ctx.spaces.clone();
-    let prepared = ctx
-        .engine
-        .db
-        .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
-            Ok((|| {
-                let space = names
-                    .space(args["space"].as_str().unwrap_or_default())?
-                    .id
-                    .clone();
-                if args["title"].as_str().is_none_or(|t| t.trim().is_empty()) {
-                    return Err(ToolError("title is required".into()));
-                }
-                let mut f = fields(c, &names, &args, &space, vec![])?;
-                f.insert("space_id".into(), json!(space));
-                Ok(f)
-            })())
-        })
-        .await??;
-    let defaults = [
+/// Fields a new task starts with when the agent leaves them out.
+fn task_defaults() -> [(&'static str, Value); 9] {
+    [
         ("description", json!("")),
         ("status", json!("todo")),
         ("priority", json!(0)),
@@ -198,59 +179,92 @@ pub async fn create_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         ("parent_id", Value::Null),
         ("position", json!("")),
         ("deleted", json!(false)),
-    ];
-    let id = rest::create(
-        ctx.engine,
-        ctx.caller.author(),
-        Entity::Task,
-        prepared,
-        &defaults,
-        &["space_id", "title"],
-    )
-    .await?;
+    ]
+}
+
+/// Creates a task inside an open write and returns its id. Names resolve
+/// against `names`, which also holds the caller's space limit.
+pub fn create_task_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<String, ToolError> {
+    let space = names
+        .space(args["space"].as_str().unwrap_or_default())?
+        .id
+        .clone();
+    if args["title"].as_str().is_none_or(|t| t.trim().is_empty()) {
+        return Err(ToolError("title is required".into()));
+    }
+    let mut f = fields(w.tx(), names, args, &space, vec![])?;
+    f.insert("space_id".into(), json!(space));
+    let (id, fields) = rest::prepare(f, &task_defaults(), &["space_id", "title"])?;
+    rest::insert_in(w, Entity::Task, &id, fields)?;
+    Ok(id)
+}
+
+/// Changes a task inside an open write and returns its id.
+pub fn update_task_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<String, ToolError> {
+    let Some(given) = args["id"].as_str() else {
+        return Err(ToolError("id is required, e.g. WRK-12".into()));
+    };
+    let Some(task) = names.find_task(w.tx(), given)? else {
+        return Err(ToolError(format!("no task {given:?}")));
+    };
+    let mut space = task["space_id"].as_str().unwrap_or_default().to_owned();
+    let mut moved = None;
+    if let Some(s) = args["space"].as_str() {
+        space = names.space(s)?.id.clone();
+        moved = Some(space.clone());
+    }
+    let labels = task["labels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l.as_str().map(str::to_owned))
+        .collect();
+    let mut f = fields(w.tx(), names, args, &space, labels)?;
+    if let Some(s) = moved {
+        f.insert("space_id".into(), json!(s));
+    }
+    if f.is_empty() {
+        return Err(ToolError("nothing to change".into()));
+    }
+    let id = task["id"].as_str().unwrap_or_default().to_owned();
+    rest::update_in(w, Entity::Task, &id, f)?;
+    Ok(id)
+}
+
+/// Runs `step` in one write with the names the caller may use, so a step
+/// that fails leaves nothing behind.
+pub async fn in_write<T, F>(ctx: &Ctx<'_>, step: F) -> Result<T, ToolError>
+where
+    F: FnOnce(&mut LocalWriter<'_>, &Names) -> Result<T, ToolError> + Send + 'static,
+    T: Send + 'static,
+{
+    let only = ctx.spaces.clone();
+    Ok(ctx
+        .engine
+        .write(ctx.caller.author(), move |w| {
+            let names = Names::load(w.tx(), only.as_deref())?;
+            step(w, &names).map_err(anyhow::Error::new)
+        })
+        .await?)
+}
+
+/// `create_task`.
+pub async fn create_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let id = in_write(ctx, move |w, names| create_task_in(w, names, &args)).await?;
     show(ctx, id).await
 }
 
 /// `update_task`.
 pub async fn update_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let Some(given) = args["id"].as_str().map(str::to_owned) else {
-        return Err(ToolError("id is required, e.g. WRK-12".into()));
-    };
-    let only = ctx.spaces.clone();
-    let (id, f) = ctx
-        .engine
-        .db
-        .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
-            let Some(task) = names.find_task(c, &given)? else {
-                return Ok(Err(ToolError(format!("no task {given:?}"))));
-            };
-            Ok((|| {
-                let mut space = task["space_id"].as_str().unwrap_or_default().to_owned();
-                let mut moved = None;
-                if let Some(s) = args["space"].as_str() {
-                    space = names.space(s)?.id.clone();
-                    moved = Some(space.clone());
-                }
-                let labels = task["labels"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|l| l.as_str().map(str::to_owned))
-                    .collect();
-                let mut f = fields(c, &names, &args, &space, labels)?;
-                if let Some(s) = moved {
-                    f.insert("space_id".into(), json!(s));
-                }
-                if f.is_empty() {
-                    return Err(ToolError("nothing to change".into()));
-                }
-                let id = task["id"].as_str().unwrap_or_default().to_owned();
-                Ok((id, f))
-            })())
-        })
-        .await??;
-    rest::update(ctx.engine, ctx.caller.author(), Entity::Task, id.clone(), f).await?;
+    let id = in_write(ctx, move |w, names| update_task_in(w, names, &args)).await?;
     show(ctx, id).await
 }
 

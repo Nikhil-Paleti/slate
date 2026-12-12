@@ -280,6 +280,12 @@ impl From<anyhow::Error> for ToolError {
     }
 }
 
+impl From<rusqlite::Error> for ToolError {
+    fn from(e: rusqlite::Error) -> Self {
+        anyhow::Error::from(e).into()
+    }
+}
+
 pub type ToolResult = Result<Value, ToolError>;
 
 pub fn list() -> Vec<Value> {
