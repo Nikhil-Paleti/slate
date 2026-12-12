@@ -187,7 +187,8 @@ and other agents can read and change tasks. Tools:
 | `get_context` | each space on its own: projects, labels, habits, interests, work in progress, running timer; agents call it first |
 | `list_tasks` | open tasks by default; filter by space, status, title words, project, label, priority, due, parent |
 | `get_task` | one task by short id, with description, subtasks, checklist and time |
-| `create_task`, `update_task` | by names and short ids (`WRK`, `bug`, `Launch`, `WRK-12`) |
+| `create_task`, `update_task` | by names and short ids (`WRK`, `bug`, `Launch`, `WRK-12`); a checklist and new labels in the same call |
+| `batch` | up to 50 changes in one call, all or nothing; steps name what they make (`as`) for later ones (`@name`); `dry_run` saves nothing |
 | `create_project`, `update_project`, `create_label` | |
 | `add_checklist_items` | add items to the end of a task's checklist |
 | `update_checklist_item` | tick, untick, rename or remove one, by number or text |

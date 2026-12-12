@@ -317,12 +317,15 @@ pub fn create_habit_in(
 
 pub async fn create_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let id = in_write(ctx, move |w, names| create_habit_in(w, names, &args)).await?;
-    let today = habits::server_today();
-    let h = ctx
-        .engine
+    ctx.engine
         .db
-        .call(move |c| Ok(habits::read(c, &id, today, None)?))
+        .call(move |c| Ok(new_habit_view(c, &id)))
         .await?
+}
+
+/// A habit as `create_habit` answers: its streak as of today.
+pub fn new_habit_view(c: &Connection, id: &str) -> Result<Value, ToolError> {
+    let h = habits::read(c, id, habits::server_today(), None)?
         .ok_or_else(|| ToolError("the habit vanished".into()))?;
     Ok(short(&h))
 }

@@ -8,6 +8,7 @@
 //! go through the change engine with the agent as author, so the web app shows
 //! who changed what.
 
+mod batch;
 mod checklist;
 mod context;
 mod habits;
@@ -99,7 +100,8 @@ const INSTRUCTIONS: &str = "slate is Nikhil's task tracker. Tasks live in spaces
 (usually Work, key WRK, and Personal, key PER) and have short ids like WRK-12; use \
 those ids when you talk about a task. Start with get_context: each space (Work, Personal) \
 with its projects, labels, habits, interests and work in progress. create_task refuses a near duplicate of an open task and \
-names it, so you rarely need to search first. Any task can hold a checklist (like a shopping list): add to it with \
+names it, so you rarely need to search first. For more than one change, use batch: \
+up to 50 steps in one call, all or nothing. Any task can hold a checklist (like a shopping list): add to it with \
 add_checklist_items and tick items with update_checklist_item. He tracks time on tasks: \
 start_timer and stop_timer (one runs at a time), log_time for time after the fact, \
 time_report for where it went; start or log time only when he asks. Everything you change is marked as yours in Nikhil's app, and he can undo \
@@ -437,10 +439,26 @@ pub(crate) mod test {
                 json!({"project": "Launch", "status": "done"}),
             ),
             ("create_label", json!({"name": "shared"})),
+            (
+                "batch",
+                json!({"steps": [
+                    {"tool": "create_task", "args": {"space": "PER", "title": "fine"}},
+                    {"tool": "create_task", "args": {"space": "WRK", "title": "x"}}
+                ]}),
+            ),
+            (
+                "batch",
+                json!({"steps": [{"tool": "create_interest", "args": {"name": "x"}}]}),
+            ),
         ] {
             let r = tool_as(&app, "n8n", name, args.clone()).await;
             assert_eq!(r["isError"], true, "{name} {args}: {r}");
         }
+        let r = tool_as(&app, "n8n", "list_tasks", json!({"query": "fine"})).await;
+        assert!(
+            flat(&text(&r), "tasks").is_empty(),
+            "the batch saved nothing"
+        );
         let r = tool_as(
             &app,
             "n8n",

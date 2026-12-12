@@ -171,12 +171,15 @@ fn fields(args: &Value) -> Result<Fields, ToolError> {
 }
 
 async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
-    let i = ctx
-        .engine
+    ctx.engine
         .db
-        .call(move |c| Ok(interests::read(c, &id)?))
+        .call(move |c| Ok(interest_view(c, &id)))
         .await?
-        .ok_or_else(|| ToolError("no such interest".into()))?;
+}
+
+/// One interest as the interest tools answer.
+pub fn interest_view(c: &rusqlite::Connection, id: &str) -> ToolResult {
+    let i = interests::read(c, id)?.ok_or_else(|| ToolError("no such interest".into()))?;
     Ok(short(&i, now_ms()))
 }
 
