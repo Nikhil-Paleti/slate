@@ -1,6 +1,7 @@
 //! slate server library: the HTTP app and everything behind it.
 
 pub mod auth;
+pub mod capacity;
 pub mod checklist;
 pub mod db;
 pub mod duration;
