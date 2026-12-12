@@ -25,7 +25,7 @@
   import type { Screen } from '../lib/screen.svelte';
   import { ACTIVE_INTEREST_CAP, type Interest } from '../lib/types';
 
-  let { screen }: { screen: Screen } = $props();
+  let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
   const replica = $derived(screen.session.replica);
   const uid = $props.id();
@@ -97,6 +97,13 @@
   });
   const weekTotal = $derived(weekItems.reduce((n, item) => n + item.value, 0));
   const byId = $derived(new Map(active.map((i) => [i.id, i])));
+  /** On the phone projects live under Interests: the ones under no interest are listed at the end. */
+  const otherProjects = $derived.by(() => {
+    const live = new Set(screen.interests.map((i) => i.id));
+    return screen.projects.filter(
+      (p) => !(p.interest_id && live.has(p.interest_id)) && p.status !== 'done' && p.status !== 'canceled',
+    );
+  });
 </script>
 
 {#snippet chip(i: Interest, size: 'sm' | 'md')}
@@ -109,6 +116,19 @@
   {#if screen.space === 'all'}
     {#each spaceKeys(f) as key (key)}<Badge mono variant="outline" size="sm">{key}</Badge>{/each}
   {/if}
+{/snippet}
+
+{#snippet projects()}
+  <ListGroup title="Other projects" count={otherProjects.length} collapsible={false}>
+    {#each otherProjects as p (p.id)}
+      <ListRow class="other-project" onclick={() => ui.showProject(p.id)}>
+        <span class="name">{p.name}</span>
+      </ListRow>
+    {/each}
+    <ListRow class="all-projects" onclick={() => ui.showProjects()}>
+      <span class="name">All projects</span>
+    </ListRow>
+  </ListGroup>
 {/snippet}
 
 {#snippet card(i: Interest)}
@@ -175,6 +195,7 @@
     >
       {#snippet action()}<Button variant="primary" onclick={startAdding}>New interest</Button>{/snippet}
     </EmptyState>
+    {#if phone}<div class="body">{@render projects()}</div>{/if}
   {:else}
     <div class="body">
       <div class="lists">
@@ -201,9 +222,10 @@
             {#each archived as i (i.id)}{@render row(i)}{/each}
           </ListGroup>
         {/if}
+        {#if phone}{@render projects()}{/if}
       </div>
 
-      {#if active.length}
+      {#if active.length && !phone}
         <aside class="this-week" aria-labelledby="{uid}-week">
           <h2 id="{uid}-week">This week</h2>
           <p class="sub">Last 7 days</p>
