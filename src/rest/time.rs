@@ -75,7 +75,7 @@ async fn start(
     let note = body.map(|b| b.0.note).unwrap_or_default();
     let (id, stopped) = engine
         .write(caller.author(), move |w| {
-            timer::start(w, &task, timer::now_ms(), &note)
+            timer::start(w, &task, timer::now_ms(), &note, true)
         })
         .await?;
     let started = fetch(&engine, id).await?;
@@ -334,11 +334,25 @@ mod tests {
                 now["running"]["task"].clone()
             }
         };
-        // In progress starts it; moving another task there moves the timer.
+        let timed = |task: &'static str| {
+            let app = &app;
+            async move {
+                let (_, t) = app.get(&format!("/api/tasks/{task}")).await;
+                t["time"]["running"] == true
+            }
+        };
+        // In progress starts it; another task there starts its own too.
         assert_eq!(set("PER-1", "in_progress").await, "PER-1");
         assert_eq!(set("PER-3", "in_progress").await, "PER-3");
-        // Done on a task that isn't timed leaves the running one.
+        assert!(timed("PER-1").await, "PER-1 keeps running beside PER-3");
+        // Done stops that task's timer and leaves the other.
         assert_eq!(set("PER-1", "done").await, "PER-3");
+        assert!(!timed("PER-1").await);
+        assert_eq!(
+            set("PER-2", "done").await,
+            "PER-3",
+            "untimed: nothing stops"
+        );
         // Back to todo leaves it running, so In progress again keeps that entry.
         assert_eq!(set("PER-3", "todo").await, "PER-3");
         assert_eq!(set("PER-3", "in_progress").await, "PER-3");
