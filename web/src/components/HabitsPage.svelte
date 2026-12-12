@@ -3,12 +3,15 @@
   // panel has its year, to fill in a day that was missed. New habit adds one.
   import {
     Button,
+    ColumnRow,
     DayStrip,
     Dialog,
     EmptyState,
+    HistoryStrip,
     Icon,
     IconChip,
     iconPath,
+    ListColumns,
     ListGroup,
     ListRow,
     PageHeader,
@@ -17,13 +20,18 @@
     TextField,
     ToggleButton,
     ToggleGroup,
+    media,
+    type ListColumn,
   } from 'mica';
+  import { MediaQuery } from 'svelte/reactivity';
   import { createHabit } from '../lib/actions';
   import {
     COLOR_OPTIONS,
     HABIT_ICONS,
     OFTEN_OPTIONS,
     checkIn,
+    dayMark,
+    dayName,
     habitHue,
     habitOn,
     nextHue,
@@ -32,6 +40,7 @@
     tap,
   } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
+  import type { Stats } from '../lib/habits';
   import type { Habit, Schedule } from '../lib/types';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
@@ -107,6 +116,18 @@
   );
   const on = (h: Habit) => (isToday ? screen.habitStats.get(h.id)?.today : habitOn(replica, h, day));
 
+  /** Wide screens line the habits up in columns, with each one's last weeks drawn out. */
+  const wide = new MediaQuery(media('xl'));
+  const columns = $derived(wide.current && !phone);
+  const habitColumns: ListColumn[] = $derived([
+    { id: 'icon', width: '28px' },
+    { id: 'name', label: 'Habit', width: 'minmax(160px, 1fr)', main: true },
+    { id: 'history', head: months, width: 'minmax(0, 2fr)' },
+    { id: 'streak', label: 'Streak', width: '104px' },
+    { id: 'rate', label: '30 days', width: '56px', align: 'end' },
+    { id: 'today', label: isToday ? 'Today' : dayWord, width: '72px', align: 'center' },
+  ]);
+
   // A tap ticks; holding the ring (or Shift+Enter) skips the day, or takes the skip back.
   function skip(h: Habit) {
     checkIn(replica, h, day, { skipped: !on(h)?.skipped });
@@ -115,6 +136,60 @@
 
 {#snippet newHabit()}
   <Button variant="primary" onclick={() => (adding = true)}>New habit</Button>
+{/snippet}
+
+{#snippet chip(h: Habit)}
+  <IconChip icon={iconOf(h)} color={habitHue(h)} size={phone ? 'md' : 'sm'}>
+    {#if !iconOf(h)}{h.name.trim().slice(0, 1).toUpperCase()}{/if}
+  </IconChip>
+{/snippet}
+
+{#snippet streakOf(st: Stats | undefined)}
+  {#if st?.current}
+    <span class="streak on"><Icon name="flame" size={12} />{streak(st.current, st.unit)}</span>
+  {:else}
+    <span class="streak">No streak</span>
+  {/if}
+{/snippet}
+
+<!-- What the row's second line says: the streak (when it has no column of its own), the count, the skip, the week. -->
+{#snippet about(h: Habit, st: Stats | undefined, t: Stats['today'] | undefined, withStreak: boolean)}
+  {#if withStreak && st?.current}
+    {@render streakOf(st)}
+  {:else}
+    <span class="streak">{scheduleText(h)}</span>
+  {/if}
+  {#if h.target > 1}· {t?.count ?? 0} of {h.target} {dayWord}{/if}
+  {#if t?.skipped}· skipped {dayWord}{/if}
+  {#if 'per_week' in h.schedule}· {st?.weekDone ?? 0} of {h.schedule.per_week} this week{/if}
+  {#if screen.space === 'all'}· {screen.spaces.find((s) => s.id === h.space_id)?.name ?? ''}{/if}
+{/snippet}
+
+{#snippet ring(h: Habit, t: Stats['today'] | undefined, size: number)}
+  <ProgressRing
+    class="ring"
+    value={t?.count ?? 0}
+    max={h.target}
+    color={habitHue(h)}
+    {size}
+    doneStyle="tick"
+    toggle={h.target === 1}
+    label="{h.name}: {t?.done ? `done ${dayWord}` : t?.skipped ? `skipped ${dayWord}` : `tick for ${dayWord}`}"
+    longPressLabel={t?.skipped ? 'Take back the skip' : `Skip ${dayWord}`}
+    onpress={() => tap(replica, h, day)}
+    onlongpress={() => skip(h)}
+  >
+    {#if t?.skipped}
+      <Icon name="minus" size={16} />
+    {:else if !t?.done && h.target > 1 && (t?.count ?? 0) > 0}
+      {t?.count}
+    {/if}
+  </ProgressRing>
+{/snippet}
+
+<!-- Month names over the history column, as wide as the strips under them. -->
+{#snippet months()}
+  <HistoryStrip label="Months" day={() => 'off'} today={screen.day} show="months" />
 {/snippet}
 
 <main class="habits" class:phone>
@@ -178,58 +253,63 @@
       today={screen.day}
       marks={(d) => stripMarks(replica, screen.habits, d)}
     />
-    <ul class="rows">
-      {#each screen.habits as h (h.id)}
-        {@const st = screen.habitStats.get(h.id)}
-        {@const t = on(h)}
-        <ListRow
-          class="habit"
-          size="md"
-          current={screen.ui.habit === h.id}
-          muted={!!t && !t.due && !t.done}
-          onclick={() => (screen.ui.habit = h.id)}
-        >
-          {#snippet leading()}
-            <IconChip icon={iconOf(h)} color={habitHue(h)} size={phone ? 'md' : 'sm'}>
-              {#if !iconOf(h)}{h.name.trim().slice(0, 1).toUpperCase()}{/if}
-            </IconChip>
-          {/snippet}
-          {h.name}
-          {#snippet description()}
-            {#if st?.current}
-              <span class="streak on"><Icon name="flame" size={12} />{streak(st.current, st.unit)}</span>
-            {:else}
-              <span class="streak">{scheduleText(h)}</span>
-            {/if}
-            {#if h.target > 1}· {t?.count ?? 0} of {h.target} {dayWord}{/if}
-            {#if t?.skipped}· skipped {dayWord}{/if}
-            {#if 'per_week' in h.schedule}· {st?.weekDone ?? 0} of {h.schedule.per_week} this week{/if}
-            {#if screen.space === 'all'}· {screen.spaces.find((s) => s.id === h.space_id)?.name ?? ''}{/if}
-          {/snippet}
-          {#snippet end()}
-            <ProgressRing
-              class="ring"
-              value={t?.count ?? 0}
-              max={h.target}
-              color={habitHue(h)}
-              size={phone ? 44 : 36}
-              doneStyle="tick"
-              toggle={h.target === 1}
-              label="{h.name}: {t?.done ? `done ${dayWord}` : t?.skipped ? `skipped ${dayWord}` : `tick for ${dayWord}`}"
-              longPressLabel={t?.skipped ? 'Take back the skip' : `Skip ${dayWord}`}
-              onpress={() => tap(replica, h, day)}
-              onlongpress={() => skip(h)}
+    {#if columns}
+      <ListColumns columns={habitColumns} class="columns">
+        <ul class="rows wide">
+          {#each screen.habits as h (h.id)}
+            {@const st = screen.habitStats.get(h.id)}
+            {@const t = on(h)}
+            <ColumnRow
+              current={screen.ui.habit === h.id}
+              muted={!!t && !t.due && !t.done}
+              onclick={() => (screen.ui.habit = h.id)}
             >
-              {#if t?.skipped}
-                <Icon name="minus" size={16} />
-              {:else if !t?.done && h.target > 1 && (t?.count ?? 0) > 0}
-                {t?.count}
-              {/if}
-            </ProgressRing>
-          {/snippet}
-        </ListRow>
-      {/each}
-    </ul>
+              {#snippet cell(column)}
+                {#if column.id === 'icon'}
+                  {@render chip(h)}
+                {:else if column.id === 'name'}
+                  {h.name}
+                {:else if column.id === 'history'}
+                  <HistoryStrip
+                    label="{h.name}, the last weeks"
+                    day={(d) => dayMark(replica, h, d)}
+                    describe={(d, mark) => dayName(replica, h, d, mark)}
+                    today={screen.day}
+                    color={habitHue(h)}
+                  />
+                {:else if column.id === 'streak'}
+                  {@render streakOf(st)}
+                {:else if column.id === 'rate'}
+                  <span class="rate">{st?.rate == null ? '–' : `${Math.round(st.rate * 100)}%`}</span>
+                {:else}
+                  {@render ring(h, t, 32)}
+                {/if}
+              {/snippet}
+              {#snippet description()}{@render about(h, st, t, false)}{/snippet}
+            </ColumnRow>
+          {/each}
+        </ul>
+      </ListColumns>
+    {:else}
+      <ul class="rows">
+        {#each screen.habits as h (h.id)}
+          {@const st = screen.habitStats.get(h.id)}
+          {@const t = on(h)}
+          <ListRow
+            class="habit"
+            size="md"
+            current={screen.ui.habit === h.id}
+            muted={!!t && !t.due && !t.done}
+            onclick={() => (screen.ui.habit = h.id)}
+          >
+            {#snippet leading()}{@render chip(h)}{/snippet}
+            {h.name}
+            {#snippet description()}{@render about(h, st, t, true)}{/snippet}
+            {#snippet end()}{@render ring(h, t, phone ? 44 : 36)}{/snippet}
+          </ListRow>
+        {/each}
+      </ul>
+    {/if}
   {/if}
   {#if !screen.habits.length}
     <EmptyState
@@ -298,6 +378,15 @@
   .rows {
     list-style: none;
     padding: 0 var(--mica-space-3) var(--mica-space-2);
+  }
+
+  .rows.wide {
+    padding: 0;
+  }
+
+  .rate {
+    font-variant-numeric: tabular-nums;
+    color: var(--mica-text-2);
   }
 
   .phone .rows {

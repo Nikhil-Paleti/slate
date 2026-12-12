@@ -3,11 +3,28 @@
 
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
+import { runningEntry, startTimer, stopTimer } from './time';
 import type { Habit, Task, TaskStatus, Priority, Project, ProjectStatus, Schedule } from './types';
 import type { Column } from './view';
 
-export function setStatus(r: Replica, i: Task, status: TaskStatus): void {
-  if (i.status !== status) r.edit('task', i.id, { status });
+export function setStatus(r: Replica, i: Task, status: TaskStatus, now = Date.now()): void {
+  if (i.status === status) return;
+  const was = i.status;
+  r.edit('task', i.id, { status });
+  timeWithStatus(r, i.id, was, status, now);
+}
+
+/**
+ * The timer follows a status change: moving a task to In progress starts
+ * its timer (stopping the one that ran), and Done or Canceled stops it if
+ * it runs. Other moves leave the timer alone.
+ */
+export function timeWithStatus(r: Replica, taskId: string, was: TaskStatus, status: TaskStatus, now: number): void {
+  if (was === status) return;
+  if (status === 'in_progress') startTimer(r, taskId, now);
+  else if ((status === 'done' || status === 'canceled') && runningEntry(r.timeentries.values())?.task_id === taskId) {
+    stopTimer(r, now);
+  }
 }
 
 export function setPriority(r: Replica, i: Task, priority: Priority): void {
@@ -81,7 +98,8 @@ export function restore(r: Replica, i: Task): void {
  * Drops a card into a board column at `index` (counted among the column's
  * other cards): sets the column's status or priority, and the order.
  */
-export function moveCard(r: Replica, col: Column, i: Task, index: number): void {
+export function moveCard(r: Replica, col: Column, i: Task, index: number, now = Date.now()): void {
+  const was = i.status;
   const fields: Partial<Task> = {};
   if (col.status !== undefined && i.status !== col.status) fields.status = col.status;
   if (col.priority !== undefined && i.priority !== col.priority) fields.priority = col.priority;
@@ -90,6 +108,7 @@ export function moveCard(r: Replica, col: Column, i: Task, index: number): void 
     else r.edit('task', id, { position });
   }
   if (Object.keys(fields).length) r.edit('task', i.id, fields);
+  if (fields.status) timeWithStatus(r, i.id, was, fields.status, now);
 }
 
 /** A new project at the end of its space's list. */
