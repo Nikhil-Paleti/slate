@@ -255,6 +255,17 @@ pub(crate) mod test {
         serde_json::from_str(text).unwrap()
     }
 
+    /// The items of a by-space result (`{spaces: [{field: [...]}]}`), in
+    /// space order, as one list.
+    pub fn flat(out: &Value, field: &str) -> Vec<Value> {
+        out["spaces"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|s| s[field].as_array().cloned().unwrap_or_default())
+            .collect()
+    }
+
     /// Calls a tool that should fail and returns its message.
     pub async fn tool_error(app: &TestApp, name: &str, args: Value) -> String {
         let r = call(app, "tools/call", json!({"name": name, "arguments": args})).await;
@@ -406,8 +417,10 @@ pub(crate) mod test {
         assert_eq!(spaces[0]["key"], "PER");
         assert_eq!(text(&r)["shared"]["labels"], json!(["errand"]));
         let r = tool_as(&app, "n8n", "list_tasks", json!({"status": "all"})).await;
-        assert_eq!(text(&r)["tasks"].as_array().unwrap().len(), 1);
-        assert_eq!(text(&r)["tasks"][0]["id"], "PER-1");
+        let tasks = flat(&text(&r), "tasks");
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0]["id"], "PER-1");
+        assert_eq!(text(&r)["spaces"].as_array().unwrap().len(), 1, "only PER");
 
         for (name, args) in [
             ("list_tasks", json!({"space": "WRK"})),

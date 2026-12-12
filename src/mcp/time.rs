@@ -321,7 +321,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let (start, end) = timer::days_ms(from, to).map_err(|e| ToolError(e.to_string()))?;
     let given = args["id"].as_str().map(str::to_owned);
     let only = ctx.spaces.clone();
-    let (entries, total) = ctx
+    let (entries, total, names) = ctx
         .engine
         .db
         .call(move |c| {
@@ -334,13 +334,9 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 },
             };
             let spaces = names.space_ids();
-            Ok(Ok(timer::report(
-                c,
-                start,
-                end,
-                task_id.as_deref(),
-                spaces.as_deref(),
-            )?))
+            let (entries, total) =
+                timer::report(c, start, end, task_id.as_deref(), spaces.as_deref())?;
+            Ok(Ok((entries, total, names)))
         })
         .await??;
 
@@ -356,13 +352,30 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }
     by.sort_by_key(|b| std::cmp::Reverse(b.2));
     let listed: Vec<Value> = entries.iter().take(MAX_REPORT_ENTRIES).map(entry).collect();
+    // Time by space (Work, Personal), each with its tasks.
+    let tasks: Vec<Value> = by
+        .iter()
+        .map(|(id, title, ms)| {
+            let space = id.as_str().and_then(|i| i.rsplit_once('-')).map(|(k, _)| k);
+            json!({ "id": id, "title": title, "minutes": minutes(*ms), "space": space, "ms": ms })
+        })
+        .collect();
+    let mut spaces = names.by_space(tasks, "tasks", None);
+    for s in &mut spaces {
+        let list = s["tasks"].as_array_mut().expect("a list");
+        let ms: i64 = list.iter().filter_map(|t| t["ms"].as_i64()).sum();
+        for t in list.iter_mut() {
+            let t = t.as_object_mut().expect("an object");
+            t.remove("ms");
+            t.remove("space");
+        }
+        s["minutes"] = json!(minutes(ms));
+    }
     let mut out = json!({
         "from": from.to_string(),
         "to": to.to_string(),
         "total_minutes": minutes(total),
-        "by_task": by.into_iter().map(|(id, title, ms)| json!({
-            "id": id, "title": title, "minutes": minutes(ms)
-        })).collect::<Vec<_>>(),
+        "spaces": spaces,
         "entries": listed,
         "days_end": format!("{}:00", crate::habits::DAY_ENDS_HOUR),
     });
@@ -470,10 +483,14 @@ mod tests {
         )
         .await;
         assert_eq!(r["total_minutes"], 120);
+        assert_eq!(r["spaces"][0]["key"], "WRK");
+        assert_eq!(r["spaces"][0]["minutes"], 100);
         assert_eq!(
-            r["by_task"][0],
+            r["spaces"][0]["tasks"][0],
             json!({"id": "WRK-1", "title": "Fix login bug", "minutes": 100})
         );
+        assert_eq!(r["spaces"][1]["key"], "PER");
+        assert_eq!(r["spaces"][1]["minutes"], 20);
         assert_eq!(r["entries"].as_array().unwrap().len(), 3);
         let r = tool(
             &app,

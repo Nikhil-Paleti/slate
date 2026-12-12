@@ -295,7 +295,7 @@ mod tests {
         assert_eq!(task["checklist"][0]["text"], "Oat milk");
         let list = tool(&app, "list_tasks", json!({"space": "PER"})).await;
         assert_eq!(
-            list["tasks"][0]["checklist"],
+            list["spaces"][0]["tasks"][0]["checklist"],
             json!({"total": 2, "done": 1})
         );
         let plain = tool(&app, "get_task", json!({"id": "WRK-1"})).await;

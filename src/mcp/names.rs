@@ -137,6 +137,43 @@ impl Names {
         self.project_name.get(id).map(String::as_str)
     }
 
+    /// Splits items by their `space` key into one group per space, in space
+    /// order, so Work and Personal never mix: `[{key, name, <field>: [...]}]`.
+    /// Every space the caller sees gets a group, empty or not, or only
+    /// `only` (a space id) when given. Items in no known space come last,
+    /// under a null key.
+    pub fn by_space(&self, items: Vec<Value>, field: &str, only: Option<&str>) -> Vec<Value> {
+        let mut groups: Vec<(Option<&Space>, Vec<Value>)> = self
+            .spaces
+            .iter()
+            .filter(|s| only.is_none_or(|id| s.id == id))
+            .map(|s| (Some(s), Vec::new()))
+            .collect();
+        for item in items {
+            let key = item["space"].as_str();
+            match groups
+                .iter_mut()
+                .find(|(s, _)| s.is_some_and(|s| Some(s.key.as_str()) == key))
+            {
+                Some((_, list)) => list.push(item),
+                None => match groups.iter_mut().find(|(s, _)| s.is_none()) {
+                    Some((_, list)) => list.push(item),
+                    None => groups.push((None, vec![item])),
+                },
+            }
+        }
+        groups
+            .into_iter()
+            .map(|(s, list)| {
+                json!({
+                    "key": s.map(|s| s.key.as_str()),
+                    "name": s.map_or("No space", |s| s.name.as_str()),
+                    field: list,
+                })
+            })
+            .collect()
+    }
+
     /// A space by key ("WRK"), name ("Work") or id, ignoring case.
     pub fn space(&self, given: &str) -> Result<&Space, ToolError> {
         let given = given.trim();
