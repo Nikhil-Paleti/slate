@@ -338,7 +338,7 @@ async fn post(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let defaults = [
         ("description", json!("")),
-        ("status", json!("todo")),
+        ("status", super::default_task_status(&body)),
         ("priority", json!(0)),
         ("labels", json!([])),
         ("due", Value::Null),
@@ -496,6 +496,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn todo_and_in_progress_need_an_estimate() {
+        let app = setup().await;
+        let (status, body) = app
+            .post(
+                "/api/tasks",
+                json!({"space_id": "w", "title": "Profile", "status": "todo"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("needs an estimate"),
+            "{body}"
+        );
+        let (status, new) = app
+            .post(
+                "/api/tasks",
+                json!({"space_id": "w", "title": "Profile", "estimate": 60}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(new["status"], "todo", "an estimate starts it in Todo");
+
+        let patch = |id: &'static str, body: Value| {
+            let app = &app;
+            async move {
+                app.request(
+                    axum::http::Method::PATCH,
+                    &format!("/api/tasks/{id}"),
+                    Some(body),
+                )
+                .await
+            }
+        };
+        let (status, _) = patch("a", json!({"status": "in_progress"})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "a has no estimate");
+        let (_, a) = app.get("/api/tasks/a").await;
+        assert_eq!(a["status"], "todo", "nothing was saved");
+        let (status, a) = patch("a", json!({"status": "in_progress", "estimate": 30})).await;
+        assert_eq!(
+            (status, a["status"].clone()),
+            (StatusCode::OK, json!("in_progress"))
+        );
+        let (status, _) = patch("a", json!({"estimate": null})).await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "can't clear it while in progress"
+        );
+        let (status, _) = patch("a", json!({"status": "done", "estimate": null})).await;
+        assert_eq!(status, StatusCode::OK, "done needs none");
+        let (status, _) = patch("c", json!({"title": "Buy food"})).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "other edits to an unestimated Todo task go through"
+        );
+    }
+
+    #[tokio::test]
     async fn create_edit_delete() {
         let app = setup().await;
         let (status, new) = app
@@ -506,7 +568,7 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::CREATED, "{new}");
         assert_eq!(new["identifier"], "PER-3");
-        assert_eq!(new["status"], "todo");
+        assert_eq!(new["status"], "backlog", "no estimate, so Backlog");
         assert_eq!(new["labels"], json!([]));
 
         let (status, edited) = app

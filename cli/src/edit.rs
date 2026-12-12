@@ -279,6 +279,23 @@ pub fn start(ctx: &Ctx, keys: &[String], estimate: Option<&str>) -> Done {
     change_each(ctx, keys, &body)
 }
 
+/// `slate reopen`: back to Todo, or to Backlog when it has no estimate,
+/// since Todo needs one.
+pub fn reopen(ctx: &Ctx, keys: &[String]) -> Done {
+    let mut changed = Vec::new();
+    for key in keys {
+        let task = get(ctx, key)?;
+        let status = if task["estimate"].is_null() {
+            "backlog"
+        } else {
+            "todo"
+        };
+        let body = json!({ "status": status });
+        changed.push(ctx.api.patch(&format!("/api/tasks/{}", id(&task)), &body)?);
+    }
+    show_changed(ctx, changed)
+}
+
 /// `slate est WRK-12 1h30`.
 pub fn estimate(ctx: &Ctx, key: &str, length: &str) -> Done {
     let body = json!({ "estimate": crate::estimate::flag(length)? });
@@ -293,6 +310,10 @@ fn change_each(ctx: &Ctx, keys: &[String], body: &Value) -> Done {
         let updated = ctx.api.patch(&format!("/api/tasks/{}", id(&task)), body)?;
         changed.push(updated);
     }
+    show_changed(ctx, changed)
+}
+
+fn show_changed(ctx: &Ctx, changed: Vec<Value>) -> Done {
     let found = json!({ "tasks": changed });
     let st = ctx.style;
     let today = dates::today();

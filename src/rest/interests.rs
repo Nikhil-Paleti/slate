@@ -162,7 +162,7 @@ mod tests {
         made(
             &app,
             "/api/tasks",
-            json!({"id": "a", "space_id": "w", "project_id": "pr", "title": "Read the paper", "status": "todo"}),
+            json!({"id": "a", "space_id": "w", "project_id": "pr", "title": "Read the paper", "status": "todo", "estimate": 60}),
         )
         .await;
         made(
@@ -180,7 +180,7 @@ mod tests {
         made(
             &app,
             "/api/tasks",
-            json!({"id": "c", "space_id": "w", "title": "Unrelated", "status": "todo"}),
+            json!({"id": "c", "space_id": "w", "title": "Unrelated", "status": "todo", "estimate": 15}),
         )
         .await;
 

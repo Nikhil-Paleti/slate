@@ -18,11 +18,11 @@ fn seed() -> Server {
     for (id, fields) in [
         (
             "a",
-            json!({"space_id": "w", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "project_id": "launch"}),
+            json!({"space_id": "w", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "project_id": "launch", "estimate": 45}),
         ),
         (
             "b",
-            json!({"space_id": "w", "title": "Write launch post", "status": "in_progress", "priority": 3}),
+            json!({"space_id": "w", "title": "Write launch post", "status": "in_progress", "priority": 3, "estimate": 90}),
         ),
         (
             "c",
@@ -74,6 +74,7 @@ fn filters() {
     assert_eq!(ids(&s, &["--top", "-a"]), ["WRK-1", "WRK-2", "PER-1"]);
     assert_eq!(ids(&s, &["-q", "launch"]), ["WRK-2"]);
     assert_eq!(ids(&s, &["-n", "1"]), ["WRK-1"]);
+    assert_eq!(ids(&s, &["--unestimated"]), ["PER-1"]);
 
     s.slate(&["use", "PER"]).ok();
     assert_eq!(ids(&s, &[]), ["PER-1"], "the default space");
@@ -86,8 +87,8 @@ fn text_rows() {
     let out = s.slate(&["ls", "-s", "WRK"]).ok();
     assert_eq!(
         out,
-        "WRK-1  ○ Todo         Urgent  Fix login bug  #bug @Launch 1/1\n\
-         WRK-2  ◐ In progress  Medium  Write launch post\n"
+        "WRK-1  ○ Todo         Urgent  Fix login bug  #bug @Launch 1/1 ~45m\n\
+         WRK-2  ◐ In progress  Medium  Write launch post  ~1h30\n"
     );
     assert_eq!(s.slate(&["ls", "-q", "nothing"]).ok(), "No tasks.\n");
 }

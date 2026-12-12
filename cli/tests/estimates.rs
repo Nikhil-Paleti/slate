@@ -15,8 +15,12 @@ fn adds_and_edits_estimates_and_do_on() {
 
     let task = s.slate(&["est", "PER-1", "45m", "--json"]).json();
     assert_eq!(task["tasks"][0]["estimate"], 45);
+    let run = s.slate(&["edit", "PER-1", "--est", "none"]);
+    assert_eq!(run.code(), 1, "Todo needs an estimate");
     let task = s
-        .slate(&["edit", "PER-1", "--est", "none", "--on", "none", "--json"])
+        .slate(&[
+            "edit", "PER-1", "--status", "backlog", "--est", "none", "--on", "none", "--json",
+        ])
         .json();
     assert!(task["estimate"].is_null());
     assert!(task["do_on"].is_null());

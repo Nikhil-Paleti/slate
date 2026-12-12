@@ -77,7 +77,9 @@ pub const TOOLS: &[Tool] = &[
         name: "create_task",
         title: "Create a task",
         description: "Creates a task in a space and returns it in full with its new short id. Only \
-        space and title are needed; status defaults to todo and priority to none. If an open \
+        space and title are needed. Give an estimate (like 45m or 1h30): with one the status \
+        defaults to todo, without one to backlog, and todo or in_progress are refused without \
+        an estimate. Priority defaults to none. Set do_on for the day to work on it. If an open \
         task in the space has nearly the same title it refuses and names that task (pass \
         allow_duplicate to make another anyway). labels and the project must already \
         exist (see get_context); new_labels are made in the task's space if missing. A \
@@ -95,7 +97,8 @@ pub const TOOLS: &[Tool] = &[
         new_labels makes missing ones), space, and its checklist (checklist_edits, \
         add_checklist), all in one call. Send only what changes; null clears due, project or parent. Mark work \
         finished with status done, dropped with canceled. Moving a task to in_progress starts its \
-        timer, and done or canceled stops it. Returns the task in full as it now is, so no get_task is needed.",
+        timer, and done or canceled stops it. Moving to todo or in_progress needs an estimate, \
+        already on the task or sent in the same call. Returns the task in full as it now is, so no get_task is needed.",
         schema: write::update_task_schema,
         writes: true,
         destructive: false,

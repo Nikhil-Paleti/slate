@@ -29,7 +29,7 @@ fn interests_from_the_terminal() {
     s.api(
         "POST",
         "/api/tasks",
-        Some(json!({"id": "t", "space_id": "p", "title": "Train cartpole", "interest_id": id, "status": "todo"})),
+        Some(json!({"id": "t", "space_id": "p", "title": "Train cartpole", "interest_id": id, "status": "todo", "estimate": 60})),
     );
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

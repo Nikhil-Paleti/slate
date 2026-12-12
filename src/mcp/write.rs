@@ -286,10 +286,9 @@ pub async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
 }
 
 /// Fields a new task starts with when the agent leaves them out.
-fn task_defaults() -> [(&'static str, Value); 11] {
+fn task_defaults() -> [(&'static str, Value); 10] {
     [
         ("description", json!("")),
-        ("status", json!("todo")),
         ("priority", json!(0)),
         ("labels", json!([])),
         ("due", Value::Null),
@@ -335,6 +334,10 @@ pub fn create_task_in(
     add_label_ids(&mut f, vec![], made);
     f.insert("space_id".into(), json!(space));
     f.insert("id".into(), json!(w.new_id()));
+    if !f.contains_key("status") {
+        let status = rest::default_task_status(&f);
+        f.insert("status".into(), status);
+    }
     let (id, fields) = rest::prepare(f, &task_defaults(), &["space_id", "title"])?;
     rest::insert_in(w, Entity::Task, &id, fields)?;
     super::checklist::add_in(w, &id, checklist)?;
@@ -433,7 +436,7 @@ mod tests {
         .await;
         assert_eq!(new["id"], "WRK-3");
         assert_eq!(new["title"], "Ship the beta");
-        assert_eq!(new["status"], "todo");
+        assert_eq!(new["status"], "backlog", "no estimate, so Backlog");
         assert_eq!(new["priority"], "high");
         assert_eq!(new["labels"], json!(["bug"]));
         assert_eq!(new["project"], "Launch");
@@ -687,7 +690,7 @@ mod tests {
         let out = tool(
             &app,
             "update_task",
-            json!({"id": "wrk-1", "status": "in_progress", "add_labels": ["errand"]}),
+            json!({"id": "wrk-1", "status": "in_progress", "estimate": "1h", "add_labels": ["errand"]}),
         )
         .await;
         assert_eq!(out["status"], "in_progress");

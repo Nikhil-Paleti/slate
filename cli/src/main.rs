@@ -225,7 +225,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Est { task, length } => edit::estimate(&ctx, &task, &length),
         Command::Today(a) => tasks::today(&ctx, a),
         Command::Cancel { tasks } => edit::set_status(&ctx, &tasks, "canceled"),
-        Command::Reopen { tasks } => edit::set_status(&ctx, &tasks, "todo"),
+        Command::Reopen { tasks } => edit::reopen(&ctx, &tasks),
         Command::Rm(a) => edit::rm(&ctx, a),
         Command::Checklist { task } => checklist::show(&ctx, &task),
         Command::Check(c) => checklist::run(&ctx, c),
