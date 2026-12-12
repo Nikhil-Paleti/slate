@@ -7,6 +7,7 @@
 // over, so they neither add to a streak nor break it. Per-week habits are
 // marked a Monday-to-Sunday week at a time. A day runs until 4 AM.
 
+import type { MonthDay } from 'mica';
 import type { Replica } from './replica.svelte';
 import type { Checkin, Habit, Schedule } from './types';
 import { isoDate } from './view';
@@ -228,6 +229,66 @@ export function tap(r: Replica, h: Habit, date: string): void {
   const now = r.checkins.get(checkinId(h.id, date));
   const count = now && !now.deleted ? now.count : 0;
   checkIn(r, h, date, { count: count >= h.target ? 0 : count + 1 });
+}
+
+/** A day's live check-in, if it has one. */
+function checkinOn(r: Replica, h: Habit, date: string): Checkin | null {
+  const c = r.checkins.get(checkinId(h.id, date));
+  return c && !c.deleted ? c : null;
+}
+
+/** How a day went, as mica's day grids draw it: off for a day the schedule doesn't ask for. */
+export function dayMark(r: Replica, h: Habit, date: string): MonthDay {
+  const c = checkinOn(r, h, date);
+  if (c?.skipped) return 'skipped';
+  if (c && c.count >= h.target) return 'done';
+  if (c && c.count > 0) return 'some';
+  if (!scheduledOn(h.schedule, date)) return 'off';
+  return 'empty';
+}
+
+/** A day's name for screen readers and tooltips: "Mon, Dec 7, 2026: 2 of 3". */
+export function dayName(r: Replica, h: Habit, date: string, mark: MonthDay): string {
+  const when = new Date(`${date}T12:00`).toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const how = {
+    empty: 'not done',
+    some: `${checkinOn(r, h, date)?.count ?? 0} of ${h.target}`,
+    done: 'done',
+    skipped: 'skipped',
+    off: 'not due',
+  }[mark];
+  return `${when}: ${how}`;
+}
+
+/**
+ * The share of each weekday done over the last `weeks` weeks, Sunday
+ * first: of the Mondays the schedule asked for, how many were done.
+ * Skipped days, days before the habit began and today until it's done are
+ * left out; a weekday with none left is null.
+ */
+export function weekdayRates(r: Replica, h: Habit, today: string, weeks = 12): (number | null)[] {
+  let first = h.starts;
+  if (first === null)
+    for (const c of r.checkins.values())
+      if (!c.deleted && c.habit_id === h.id && c.date && (first === null || c.date < first)) first = c.date;
+  const done = [0, 0, 0, 0, 0, 0, 0];
+  const counted = [0, 0, 0, 0, 0, 0, 0];
+  if (first !== null)
+    for (let d = addDays(today, 1 - 7 * weeks); d <= today; d = addDays(d, 1)) {
+      if (d < first || !scheduledOn(h.schedule, d)) continue;
+      const c = checkinOn(r, h, d);
+      const hit = !!c && c.count >= h.target;
+      if (c?.skipped || (d === today && !hit)) continue;
+      const i = weekday(d) % 7;
+      counted[i]!++;
+      if (hit) done[i]!++;
+    }
+  return counted.map((n, i) => (n ? done[i]! / n : null));
 }
 
 /** "Every day", "Mon Wed Fri", "3× a week", with ", 8× a day" for targets. */

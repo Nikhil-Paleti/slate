@@ -18,7 +18,6 @@
     TextField,
     ToggleButton,
     ToggleGroup,
-    fromISODate,
     type MonthDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
@@ -28,10 +27,11 @@
     OFTEN_OPTIONS,
     checkIn,
     checkinId,
+    dayMark,
+    dayName,
     habitHue,
     habitStats,
     scheduleText,
-    scheduledOn,
     tap,
   } from '../lib/habits';
   import { interestOptions, setInterest } from '../lib/interests';
@@ -92,32 +92,8 @@
     } else tap(replica, habit, date);
   }
 
-  function dayState(date: string): MonthDay {
-    const c = dayOf(date);
-    if (c?.skipped) return 'skipped';
-    if (c && c.count >= habit.target) return 'done';
-    if (c && c.count > 0) return 'some';
-    if (!scheduledOn(habit.schedule, date)) return 'off';
-    return 'empty';
-  }
-
-  function describe(date: string, state: MonthDay): string {
-    const when = fromISODate(date)!.toLocaleDateString(undefined, {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-    const c = dayOf(date);
-    const how = {
-      empty: 'not done',
-      some: `${c?.count ?? 0} of ${habit.target}`,
-      done: 'done',
-      skipped: 'skipped',
-      off: 'not due',
-    }[state];
-    return `${when}: ${how}`;
-  }
+  const dayState = (date: string) => dayMark(replica, habit, date);
+  const describe = (date: string, mark: MonthDay) => dayName(replica, habit, date, mark);
 
   function remove() {
     const { id, name } = habit;
