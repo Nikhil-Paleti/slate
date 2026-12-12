@@ -336,11 +336,13 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         Some(s) => Some(view::status(s).ok_or_else(|| Fail::new(format!("unknown status {s:?}")))?),
         None => None,
     };
-    let estimate = a
-        .estimate
-        .as_deref()
-        .map(crate::estimate::minutes)
-        .transpose()?;
+    let estimate = match &a.estimate {
+        Some(e) => Some(crate::estimate::minutes(
+            e,
+            crate::estimate::day_of(ctx, &space_id, e)?,
+        )?),
+        None => None,
+    };
     let do_on = match &a.on {
         Some(d) => dates::flag(d, today)?,
         None => None,

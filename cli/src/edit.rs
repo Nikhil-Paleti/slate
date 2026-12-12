@@ -107,7 +107,8 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         body.insert("due".into(), json!(due.map(|d| d.to_string())));
     }
     if let Some(e) = &a.estimate {
-        body.insert("estimate".into(), crate::estimate::flag(e)?);
+        let day = crate::estimate::day_of(ctx, &space_id, e)?;
+        body.insert("estimate".into(), crate::estimate::flag(e, day)?);
     }
     if let Some(d) = &a.on {
         let day = dates::flag(d, today)?;
@@ -272,11 +273,17 @@ pub fn set_status(ctx: &Ctx, keys: &[String], status: &str) -> Done {
 
 /// `slate start`: in progress, with an estimate if given.
 pub fn start(ctx: &Ctx, keys: &[String], estimate: Option<&str>) -> Done {
-    let mut body = json!({ "status": "in_progress" });
-    if let Some(e) = estimate {
-        body["estimate"] = json!(crate::estimate::minutes(e)?);
+    let mut changed = Vec::new();
+    for key in keys {
+        let task = get(ctx, key)?;
+        let mut body = json!({ "status": "in_progress" });
+        if let Some(e) = estimate {
+            let day = crate::estimate::day_of(ctx, task["space_id"].as_str().unwrap_or(""), e)?;
+            body["estimate"] = json!(crate::estimate::minutes(e, day)?);
+        }
+        changed.push(ctx.api.patch(&format!("/api/tasks/{}", id(&task)), &body)?);
     }
-    change_each(ctx, keys, &body)
+    show_changed(ctx, changed)
 }
 
 /// `slate reopen`: back to Todo, or to Backlog when it has no estimate,
@@ -298,8 +305,11 @@ pub fn reopen(ctx: &Ctx, keys: &[String]) -> Done {
 
 /// `slate est WRK-12 1h30`.
 pub fn estimate(ctx: &Ctx, key: &str, length: &str) -> Done {
-    let body = json!({ "estimate": crate::estimate::flag(length)? });
-    change_each(ctx, &[key.to_owned()], &body)
+    let task = get(ctx, key)?;
+    let day = crate::estimate::day_of(ctx, task["space_id"].as_str().unwrap_or(""), length)?;
+    let body = json!({ "estimate": crate::estimate::flag(length, day)? });
+    let changed = ctx.api.patch(&format!("/api/tasks/{}", id(&task)), &body)?;
+    show_changed(ctx, vec![changed])
 }
 
 /// Applies the same change to each task and shows them.

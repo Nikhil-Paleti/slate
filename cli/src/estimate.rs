@@ -1,27 +1,53 @@
 //! Estimates: how long a task should take, typed like 45m, 2h, 1h30 or
-//! 1.5h. slate keeps them in whole minutes.
+//! 1.5h, or 2d once the space's day length is set. slate keeps them in
+//! whole minutes.
 
 use serde_json::{Value, json};
 
+use crate::Ctx;
 use crate::out::Fail;
 
 /// The longest estimate the server takes, in minutes: a month of days.
 const MAX: i64 = 60 * 24 * 31;
 
-/// Minutes in an estimate: 45m, 2h, 1h30, 1h30m, 1.5h, 1:30 or 90.
-pub fn minutes(text: &str) -> Result<i64, Fail> {
+/// Whether an estimate is given in days, which needs the space's day.
+pub fn uses_days(text: &str) -> bool {
+    let t = text.trim().to_ascii_lowercase();
+    t.ends_with('d') || t.contains("day")
+}
+
+/// A space's day length in minutes, if he set it; only looked up when an
+/// estimate is in days.
+pub fn day_of(ctx: &Ctx, space_id: &str, text: &str) -> Result<Option<i64>, Fail> {
+    if !uses_days(text) || space_id.is_empty() {
+        return Ok(None);
+    }
+    Ok(ctx.api.get(&format!("/api/spaces/{space_id}"))?["day_min"].as_i64())
+}
+
+/// Minutes in an estimate: 45m, 2h, 1h30, 1h30m, 1.5h, 1:30 or 90, or a
+/// number of days when `day` (the space's day, in minutes) is known.
+pub fn minutes(text: &str, day: Option<i64>) -> Result<i64, Fail> {
     let t = text.trim().to_ascii_lowercase().replace(' ', "");
     let bad = || {
         Fail::new(format!(
             "can't read the estimate {text:?}; try 45m, 2h, 1h30 or 1.5h"
         ))
     };
-    if t.ends_with('d') || t.contains("day") {
-        return Err(Fail::new(
-            "slate doesn't know how long your day is yet; give hours, like 8h",
-        ));
-    }
-    let total: f64 = if let Some((h, m)) = t.split_once(':') {
+    let total: f64 = if uses_days(&t) {
+        let Some(day) = day else {
+            return Err(Fail::new(
+                "this space has no day length yet, so give hours, like 8h \
+                 (or set it: slate hours SPACE --day 8h)",
+            ));
+        };
+        let n = t
+            .trim_end_matches("days")
+            .trim_end_matches("day")
+            .trim_end_matches('d');
+        let n: f64 = n.parse().map_err(|_| bad())?;
+        n * day as f64
+    } else if let Some((h, m)) = t.split_once(':') {
         let h: u32 = h.parse().map_err(|_| bad())?;
         let m: u32 = m.parse().ok().filter(|m| *m < 60).ok_or_else(bad)?;
         f64::from(h * 60 + m)
@@ -62,14 +88,14 @@ pub fn minutes(text: &str) -> Result<i64, Fail> {
 }
 
 /// An estimate flag: minutes, or null for none / clear.
-pub fn flag(text: &str) -> Result<Value, Fail> {
+pub fn flag(text: &str, day: Option<i64>) -> Result<Value, Fail> {
     if matches!(
         text.trim().to_ascii_lowercase().as_str(),
         "none" | "clear" | "no" | "-"
     ) {
         return Ok(Value::Null);
     }
-    Ok(json!(minutes(text)?))
+    Ok(json!(minutes(text, day)?))
 }
 
 /// An estimate as people say it: 45m, 2h, 1h30.
@@ -99,23 +125,26 @@ mod tests {
             ("3 hours", 180),
             ("20 min", 20),
         ] {
-            assert_eq!(minutes(text).ok(), Some(want), "{text}");
+            assert_eq!(minutes(text, None).ok(), Some(want), "{text}");
         }
         for text in ["", "soon", "0", "1x", "1:75", "2000h"] {
-            assert!(minutes(text).is_err(), "{text}");
+            assert!(minutes(text, None).is_err(), "{text}");
         }
         assert!(
-            minutes("1d")
+            minutes("1d", None)
                 .unwrap_err()
                 .message
-                .contains("how long your day")
+                .contains("no day length yet")
         );
+        assert_eq!(minutes("2d", Some(480)).ok(), Some(960));
+        assert_eq!(minutes("1.5 days", Some(480)).ok(), Some(720));
+        assert!(minutes("xd", Some(480)).is_err());
     }
 
     #[test]
     fn flags_and_shows() {
-        assert_eq!(flag("none").ok(), Some(Value::Null));
-        assert_eq!(flag("1h").ok(), Some(json!(60)));
+        assert_eq!(flag("none", None).ok(), Some(Value::Null));
+        assert_eq!(flag("1h", None).ok(), Some(json!(60)));
         assert_eq!(show(45), "45m");
         assert_eq!(show(120), "2h");
         assert_eq!(show(65), "1h05");
