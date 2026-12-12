@@ -35,6 +35,10 @@ pub fn create_task_schema() -> Value {
         json!({ "type": "string", "description": "Space key or name, e.g. WRK or Personal." }),
     );
     props.insert(
+        "allow_duplicate".into(),
+        json!({ "type": "boolean", "description": "Make it even if an open task in the space has nearly the same title. Default false." }),
+    );
+    props.insert(
         "checklist".into(),
         json!({ "type": "array", "items": { "type": "string" }, "description": "Checklist items to start with, in order." }),
     );
@@ -205,6 +209,50 @@ fn add_label_ids(f: &mut Fields, current: Vec<String>, add: Vec<String>) {
     f.insert("labels".into(), json!(labels));
 }
 
+/// Little words a title can gain or lose and still mean the same.
+const FILLER: &[&str] = &["a", "an", "the", "to", "for", "of", "my", "on", "in"];
+
+/// A title made plain for comparing: lower case, words only, no filler.
+fn plain(title: &str) -> String {
+    title
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && !FILLER.contains(w))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// An open task in `space` whose title is nearly `title`: the same words
+/// give or take filler, or a letter or two off in a longer title. Its short
+/// id and title.
+pub fn near_duplicate(
+    c: &rusqlite::Connection,
+    space: &str,
+    title: &str,
+) -> rusqlite::Result<Option<(String, String)>> {
+    let want = plain(title);
+    if want.is_empty() {
+        return Ok(None);
+    }
+    // A letter off per 12, so short titles must match exactly.
+    let allowed = want.chars().count() / 12;
+    let mut stmt = c.prepare_cached(
+        "SELECT s.key || '-' || t.number, t.title FROM tasks t JOIN spaces s ON s.id = t.space_id
+         WHERE t.space_id = ?1 AND t.deleted = 0 AND t.status IN ('backlog', 'todo', 'in_progress')",
+    )?;
+    let rows = stmt.query_map([space], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    for row in rows {
+        let (id, other) = row?;
+        let have = plain(&other);
+        if have == want || super::names::distance(&have, &want) <= allowed {
+            return Ok(Some((id, other)));
+        }
+    }
+    Ok(None)
+}
+
 /// Reads a task back in the agent's shape.
 async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
     ctx.engine
@@ -257,6 +305,15 @@ pub fn create_task_in(
         .clone();
     if args["title"].as_str().is_none_or(|t| t.trim().is_empty()) {
         return Err(ToolError("title is required".into()));
+    }
+    if args["allow_duplicate"] != true
+        && let Some((id, title)) =
+            near_duplicate(w.tx(), &space, args["title"].as_str().unwrap_or_default())?
+    {
+        return Err(ToolError(format!(
+            "{id} {title:?} is already open in that space; change it with update_task, or \
+             pass allow_duplicate: true to make another"
+        )));
     }
     let checklist = match &args["checklist"] {
         Value::Null => vec![],
@@ -420,6 +477,46 @@ mod tests {
         assert!(msg.contains("checklist"), "{msg}");
         let ctx = tool(&app, "get_context", json!({})).await;
         assert_eq!(ctx["spaces"][0]["labels"], json!(["bug", "infra"]));
+    }
+
+    #[tokio::test]
+    async fn create_refuses_a_near_duplicate() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        for title in ["Fix login bug", "fix the login bug?", "Fix  login bugs"] {
+            let msg =
+                tool_error(&app, "create_task", json!({"space": "WRK", "title": title})).await;
+            assert!(
+                msg.starts_with("WRK-1 \"Fix login bug\" is already open"),
+                "{title}: {msg}"
+            );
+        }
+        // Another space, a done task or a different title is fine.
+        tool(
+            &app,
+            "create_task",
+            json!({"space": "PER", "title": "Fix login bug"}),
+        )
+        .await;
+        tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Write launch post"}),
+        )
+        .await;
+        tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Fix signup bug"}),
+        )
+        .await;
+        let again = tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Fix login bug", "allow_duplicate": true}),
+        )
+        .await;
+        assert_eq!(again["title"], "Fix login bug");
     }
 
     #[tokio::test]

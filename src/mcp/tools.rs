@@ -75,8 +75,9 @@ pub const TOOLS: &[Tool] = &[
         name: "create_task",
         title: "Create a task",
         description: "Creates a task in a space and returns it with its new short id. Only \
-        space and title are needed; status defaults to todo and priority to none. Check with \
-        list_tasks first that it isn't already there. labels and the project must already \
+        space and title are needed; status defaults to todo and priority to none. If an open \
+        task in the space has nearly the same title it refuses and names that task (pass \
+        allow_duplicate to make another anyway). labels and the project must already \
         exist (see get_context); new_labels are made in the task's space if missing. A \
         checklist can come with it in the same call. For a subtask, give the parent's short \
         id. If any part is wrong nothing is made, and the error says what to fix.",

@@ -98,8 +98,8 @@ pub const INVALID_PARAMS: i64 = -32602;
 const INSTRUCTIONS: &str = "slate is Nikhil's task tracker. Tasks live in spaces \
 (usually Work, key WRK, and Personal, key PER) and have short ids like WRK-12; use \
 those ids when you talk about a task. Start with get_context: each space (Work, Personal) \
-with its projects, labels, habits, interests and work in progress. Then search with list_tasks before creating, so you don't add \
-duplicates. Any task can hold a checklist (like a shopping list): add to it with \
+with its projects, labels, habits, interests and work in progress. create_task refuses a near duplicate of an open task and \
+names it, so you rarely need to search first. Any task can hold a checklist (like a shopping list): add to it with \
 add_checklist_items and tick items with update_checklist_item. He tracks time on tasks: \
 start_timer and stop_timer (one runs at a time), log_time for time after the fact, \
 time_report for where it went; start or log time only when he asks. Everything you change is marked as yours in Nikhil's app, and he can undo \
