@@ -6,6 +6,7 @@
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
+  import InterestPanel from './components/InterestPanel.svelte';
   import InterestsPage from './components/InterestsPage.svelte';
   import TaskList from './components/TaskList.svelte';
   import TaskPanel from './components/TaskPanel.svelte';
@@ -42,6 +43,10 @@
   const openHabit = $derived.by(() => {
     const h = ui.habit ? session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
+  });
+  const openInterest = $derived.by(() => {
+    const i = ui.interest ? session.replica.interests.get(ui.interest) : undefined;
+    return i && !i.deleted ? i : undefined;
   });
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
   /** The task S and P act on: the open one, else the selected row. */
@@ -93,7 +98,7 @@
       return;
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking) return;
-    if (ui.palette || ui.adding !== null || ui.settings || openHabit) return;
+    if (ui.palette || ui.adding !== null || ui.settings || openHabit || (ui.page === 'interests' && openInterest)) return;
     const key = e.key;
     const chord = e.shiftKey ? null : newChord.press(key, Date.now());
     if (chord === 'start') {
@@ -172,6 +177,8 @@
         <TaskPanel {screen} task={openTask} />
       {:else if ui.page === 'habits' && openHabit}
         <HabitPanel {screen} habit={openHabit} />
+      {:else if ui.page === 'interests' && openInterest}
+        <InterestPanel {screen} interest={openInterest} />
       {/if}
     </div>
   </div>
