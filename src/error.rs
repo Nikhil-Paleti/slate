@@ -24,12 +24,35 @@ pub enum ApiError {
 
 impl From<anyhow::Error> for ApiError {
     fn from(e: anyhow::Error) -> Self {
+        let e = match e.downcast::<ApiError>() {
+            Ok(a) => return a,
+            Err(e) => e,
+        };
         match e.downcast::<Reject>() {
             Ok(r) => ApiError::Rejected(r),
             Err(e) => ApiError::Internal(e),
         }
     }
 }
+
+/// So an `ApiError` can leave a write closure as an `anyhow` error (which
+/// rolls the write back) and come out the other side unchanged.
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ApiError::BadRequest(m)
+            | ApiError::Forbidden(m)
+            | ApiError::NotFound(m)
+            | ApiError::Conflict(m) => f.write_str(m),
+            ApiError::Unauthorized => f.write_str("not signed in"),
+            ApiError::CursorUnknown => f.write_str("cursor unknown"),
+            ApiError::Rejected(r) => f.write_str(&r.message),
+            ApiError::Internal(e) => write!(f, "{e:#}"),
+        }
+    }
+}
+
+impl std::error::Error for ApiError {}
 
 impl From<Reject> for ApiError {
     fn from(r: Reject) -> Self {

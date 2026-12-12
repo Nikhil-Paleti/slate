@@ -17,7 +17,7 @@ use axum::Router;
 use rusqlite::Connection;
 use serde_json::{Map, Value};
 
-use crate::engine::{Author, Engine};
+use crate::engine::{Author, Engine, LocalWriter};
 use crate::error::{ApiError, ApiResult};
 use crate::model::{self, Entity};
 
@@ -42,10 +42,26 @@ pub async fn create(
     engine: &Engine,
     author: Author,
     entity: Entity,
-    mut body: Fields,
+    body: Fields,
     defaults: &[(&str, Value)],
     required: &[&str],
 ) -> ApiResult<String> {
+    let (id, fields) = prepare(body, defaults, required)?;
+    let new_id = id.clone();
+    engine
+        .write(author, move |w| insert_in(w, entity, &new_id, fields))
+        .await?;
+    Ok(id)
+}
+
+/// Checks a new row's body and fills in its id and defaults, without
+/// touching the database: the id (the caller's or a new UUIDv7) and every
+/// field to set.
+pub fn prepare(
+    mut body: Fields,
+    defaults: &[(&str, Value)],
+    required: &[&str],
+) -> ApiResult<(String, Vec<(String, Value)>)> {
     let id = match body.remove("id") {
         None => uuid::Uuid::now_v7().to_string(),
         Some(Value::String(id)) if model::valid_id(&id) => id,
@@ -64,26 +80,28 @@ pub async fn create(
         .map(|(f, v)| (f.to_string(), v.clone()))
         .collect();
     fields.extend(body);
+    Ok((id, fields))
+}
 
-    let new_id = id.clone();
-    let created = engine
-        .write(author, move |w| {
-            if exists(w.tx(), entity, &new_id)? {
-                return Ok(false);
-            }
-            for (field, value) in fields {
-                w.set(entity, &new_id, &field, value)?;
-            }
-            Ok(true)
-        })
-        .await?;
-    if !created {
+/// Inserts a row made by [`prepare`] inside an open write. A row with that
+/// id already there is a conflict.
+pub fn insert_in(
+    w: &mut LocalWriter<'_>,
+    entity: Entity,
+    id: &str,
+    fields: Vec<(String, Value)>,
+) -> anyhow::Result<()> {
+    if exists(w.tx(), entity, id)? {
         return Err(ApiError::Conflict(format!(
             "a {} with id {id:?} already exists",
             entity.as_str()
-        )));
+        ))
+        .into());
     }
-    Ok(id)
+    for (field, value) in fields {
+        w.set(entity, id, &field, value)?;
+    }
+    Ok(())
 }
 
 /// Sets the fields in `body` on a live row, all or nothing. A deleted row
@@ -96,9 +114,22 @@ pub async fn update(
     id: String,
     body: Fields,
 ) -> ApiResult<()> {
+    engine
+        .write(author, move |w| update_in(w, entity, &id, body))
+        .await?;
+    Ok(())
+}
+
+/// [`update`] inside an open write.
+pub fn update_in(
+    w: &mut LocalWriter<'_>,
+    entity: Entity,
+    id: &str,
+    body: Fields,
+) -> anyhow::Result<()> {
     let undelete = body.get("deleted") == Some(&Value::Bool(false));
     let state = if undelete { Row::Any } else { Row::Live };
-    write(engine, author, entity, id, body, state).await
+    set_in(w, entity, id, body, state)
 }
 
 /// Soft-deletes a row, so the delete syncs. Deleting a deleted row is
@@ -106,7 +137,10 @@ pub async fn update(
 pub async fn remove(engine: &Engine, author: Author, entity: Entity, id: String) -> ApiResult<()> {
     let mut body = Fields::new();
     body.insert("deleted".into(), Value::Bool(true));
-    write(engine, author, entity, id, body, Row::Any).await
+    engine
+        .write(author, move |w| set_in(w, entity, &id, body, Row::Any))
+        .await?;
+    Ok(())
 }
 
 /// Which rows a write may land on.
@@ -116,34 +150,24 @@ enum Row {
     Any,
 }
 
-async fn write(
-    engine: &Engine,
-    author: Author,
+fn set_in(
+    w: &mut LocalWriter<'_>,
     entity: Entity,
-    id: String,
+    id: &str,
     body: Fields,
     state: Row,
-) -> ApiResult<()> {
-    let found = engine
-        .write(author, move |w| {
-            let found = match state {
-                Row::Live => live(w.tx(), entity, &id)?,
-                Row::Any => exists(w.tx(), entity, &id)?,
-            };
-            if !found {
-                return Ok(false);
-            }
-            for (field, value) in body {
-                w.set(entity, &id, &field, value)?;
-            }
-            Ok(true)
-        })
-        .await?;
-    if found {
-        Ok(())
-    } else {
-        Err(not_found(entity))
+) -> anyhow::Result<()> {
+    let found = match state {
+        Row::Live => live(w.tx(), entity, id)?,
+        Row::Any => exists(w.tx(), entity, id)?,
+    };
+    if !found {
+        return Err(not_found(entity).into());
     }
+    for (field, value) in body {
+        w.set(entity, id, &field, value)?;
+    }
+    Ok(())
 }
 
 pub fn not_found(entity: Entity) -> ApiError {
