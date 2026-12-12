@@ -74,7 +74,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "create_task",
         title: "Create a task",
-        description: "Creates a task in a space and returns it with its new short id. Only \
+        description: "Creates a task in a space and returns it in full with its new short id. Only \
         space and title are needed; status defaults to todo and priority to none. If an open \
         task in the space has nearly the same title it refuses and names that task (pass \
         allow_duplicate to make another anyway). labels and the project must already \
@@ -93,7 +93,7 @@ pub const TOOLS: &[Tool] = &[
         new_labels makes missing ones), space, and its checklist (checklist_edits, \
         add_checklist), all in one call. Send only what changes; null clears due, project or parent. Mark work \
         finished with status done, dropped with canceled. Moving a task to in_progress starts its \
-        timer, and done or canceled stops it. Returns the task as it now is.",
+        timer, and done or canceled stops it. Returns the task in full as it now is, so no get_task is needed.",
         schema: write::update_task_schema,
         writes: true,
         destructive: false,
@@ -102,7 +102,7 @@ pub const TOOLS: &[Tool] = &[
         name: "add_checklist_items",
         title: "Add to a checklist",
         description: "Adds items to the end of a task's checklist (any task can hold one, \
-        like a shopping list or packing list). Returns the checklist, numbered from 1.",
+        like a shopping list or packing list). Returns the task in full, checklist numbered from 1.",
         schema: checklist::add_checklist_items_schema,
         writes: true,
         destructive: false,
@@ -111,7 +111,7 @@ pub const TOOLS: &[Tool] = &[
         name: "update_checklist_item",
         title: "Tick a checklist item",
         description: "Ticks or unticks, renames or removes one item on a task's checklist, \
-        named by its number (1 is the first) or its text. Returns the checklist.",
+        named by its number (1 is the first) or its text. Returns the task in full.",
         schema: checklist::update_checklist_item_schema,
         writes: true,
         destructive: true,
