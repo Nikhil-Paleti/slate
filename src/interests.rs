@@ -181,6 +181,19 @@ pub fn resolve(c: &Connection, name_or_id: &str) -> rusqlite::Result<Option<Stri
     .optional()
 }
 
+/// The name of the interest a task belongs to, by the rule at the top.
+pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Option<String>> {
+    c.query_row(
+        "SELECT n.name FROM tasks t
+         LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
+         JOIN interests n ON n.id = coalesce(p.interest_id, t.interest_id) AND n.deleted = 0
+         WHERE t.id = ?1",
+        [task_id],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
 /// When making `id` active would go past the cap, the names of the
 /// interests already active, for the message that says which to park.
 pub fn over_cap(c: &Connection, id: &str) -> rusqlite::Result<Option<Vec<String>>> {

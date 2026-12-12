@@ -102,6 +102,40 @@ fn refuse_limited(ctx: &Ctx<'_>) -> Result<(), ToolError> {
     }
 }
 
+/// The schema of the `interest` argument other tools take.
+pub fn link_schema(what: &str) -> Value {
+    json!({ "type": ["string", "null"], "description": format!(
+        "Interest name or id (see list_interests) this {what} belongs to, or null for none."
+    ) })
+}
+
+/// Turns an `interest` argument into an `interest_id` value: an id, or null.
+/// An agent limited to some spaces can't link to interests it can't see.
+pub fn link(c: &rusqlite::Connection, limited: bool, arg: &Value) -> Result<Value, ToolError> {
+    if limited {
+        return Err(ToolError(
+            "interests span spaces, so only an agent with every space can link them".into(),
+        ));
+    }
+    match arg {
+        Value::Null => Ok(Value::Null),
+        Value::String(name) => interests::resolve(c, name.trim())
+            .map_err(|e| ToolError(e.to_string()))?
+            .map(Value::from)
+            .ok_or_else(|| ToolError(format!("no interest {name:?}; see list_interests"))),
+        _ => Err(ToolError("interest must be a name or null".into())),
+    }
+}
+
+/// `link` for tools that don't hold a connection.
+pub async fn link_async(ctx: &Ctx<'_>, arg: &Value) -> Result<Value, ToolError> {
+    let (limited, arg) = (ctx.spaces.is_some(), arg.clone());
+    ctx.engine
+        .db
+        .call(move |c| Ok(link(c, limited, &arg)))
+        .await?
+}
+
 /// `list_interests`.
 pub async fn list_interests(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let state = args["state"].as_str().map(str::to_owned);
@@ -314,6 +348,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn tasks_projects_and_habits_link_to_interests() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(&app, "create_interest", json!({"name": "Rust"})).await;
+        tool(&app, "create_interest", json!({"name": "Cooking"})).await;
+
+        let t = tool(
+            &app,
+            "create_task",
+            json!({"space": "PER", "title": "Read the book", "interest": "rust"}),
+        )
+        .await;
+        assert_eq!(t["interest"], "Rust");
+        let t = tool(
+            &app,
+            "update_task",
+            json!({"id": t["id"], "interest": null}),
+        )
+        .await;
+        assert!(t.get("interest").is_none(), "{t}");
+
+        let p = tool(
+            &app,
+            "update_project",
+            json!({"project": "Launch", "interest": "Rust"}),
+        )
+        .await;
+        assert_eq!(p["interest"], "Rust");
+        // A task in the project follows the project, whatever its own says.
+        let t = tool(
+            &app,
+            "update_task",
+            json!({"id": "WRK-1", "interest": "Cooking"}),
+        )
+        .await;
+        assert_eq!(t["interest"], "Rust");
+        let t = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        assert_eq!(t["interest"], "Rust");
+
+        tool(
+            &app,
+            "create_habit",
+            json!({"space": "PER", "name": "Cook dinner", "interest": "Cooking"}),
+        )
+        .await;
+        let all = tool(&app, "list_interests", json!({})).await;
+        let cooking = all["interests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["name"] == "Cooking")
+            .unwrap()
+            .clone();
+        assert_eq!(cooking["habits"], 1);
+        assert_eq!(cooking["spaces"], json!(["PER"]));
+
+        let msg = tool_error(
+            &app,
+            "create_task",
+            json!({"space": "PER", "title": "x", "interest": "Chess"}),
+        )
+        .await;
+        assert!(msg.contains("no interest"), "{msg}");
+    }
+
+    #[tokio::test]
     async fn limited_agents_see_interests_in_their_spaces() {
         let mut app = TestApp::with_tessera().await;
         app.router = app.router.layer(axum::Extension(
@@ -347,6 +447,14 @@ mod tests {
         assert_eq!(text(&r)["interests"], json!([]), "Rust is only at work");
         let r = tool_as(&app, "n8n", "create_interest", json!({"name": "Chess"})).await;
         assert_eq!(r["isError"], true);
+        let r = tool_as(
+            &app,
+            "n8n",
+            "create_task",
+            json!({"space": "PER", "title": "x", "interest": "Cooking"}),
+        )
+        .await;
+        assert_eq!(r["isError"], true, "can't link what it can't see");
         let r = tool_as(&app, "Claude", "list_interests", json!({})).await;
         assert_eq!(text(&r)["interests"].as_array().unwrap().len(), 2);
     }
