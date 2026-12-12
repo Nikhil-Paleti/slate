@@ -21,6 +21,8 @@ fn task_fields() -> Map<String, Value> {
         "labels": { "type": "array", "items": { "type": "string" }, "description": "Label names. Each must exist in the task's space or be shared." },
         "new_labels": { "type": "array", "items": { "type": "string" }, "description": "Label names to put on the task, made in its space if they don't exist yet. Use only for labels you mean to add; a typo makes a new label." },
         "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null for no due date." },
+        "estimate": { "type": ["string", "integer", "null"], "description": "How long it should take: minutes (90) or text like 45m, 2h, 1h30. 1d works once the space's day length is set. null clears it." },
+        "do_on": { "type": ["string", "null"], "description": "YYYY-MM-DD: the day to work on it, apart from when it's due. null clears it." },
         "project": { "type": ["string", "null"], "description": "Project name or id in the task's space, or null for none." },
         "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
         "interest": super::interests::link_schema("task (a task in a project follows the project's)")
@@ -107,6 +109,19 @@ fn fields(
     }
     if let Some(due) = args.get("due") {
         f.insert("due".into(), due.clone());
+    }
+    if let Some(day) = args.get("do_on") {
+        f.insert("do_on".into(), day.clone());
+    }
+    if let Some(est) = args.get("estimate") {
+        let minutes = match est {
+            Value::Null => Value::Null,
+            v => json!(
+                crate::duration::from_json(v, None)
+                    .map_err(|e| ToolError(format!("estimate: {e}")))?
+            ),
+        };
+        f.insert("estimate".into(), minutes);
     }
     if let Some(project) = args.get("project") {
         let id = match project.as_str() {
@@ -271,13 +286,15 @@ pub async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
 }
 
 /// Fields a new task starts with when the agent leaves them out.
-fn task_defaults() -> [(&'static str, Value); 9] {
+fn task_defaults() -> [(&'static str, Value); 11] {
     [
         ("description", json!("")),
         ("status", json!("todo")),
         ("priority", json!(0)),
         ("labels", json!([])),
         ("due", Value::Null),
+        ("estimate", Value::Null),
+        ("do_on", Value::Null),
         ("project_id", Value::Null),
         ("parent_id", Value::Null),
         ("position", json!("")),
@@ -626,6 +643,41 @@ mod tests {
             3,
             "nothing was made"
         );
+    }
+
+    #[tokio::test]
+    async fn estimates_and_do_on() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let out = tool(
+            &app,
+            "update_task",
+            json!({"id": "WRK-1", "estimate": "1h30", "do_on": "2026-12-18"}),
+        )
+        .await;
+        assert_eq!(out["estimate_minutes"], 90);
+        assert_eq!(out["do_on"], "2026-12-18");
+        let out = tool(&app, "update_task", json!({"id": "WRK-1", "estimate": 45})).await;
+        assert_eq!(out["estimate_minutes"], 45);
+        let out = tool(
+            &app,
+            "update_task",
+            json!({"id": "WRK-1", "estimate": null, "do_on": null}),
+        )
+        .await;
+        assert!(
+            out.get("estimate_minutes").is_none() && out.get("do_on").is_none(),
+            "{out}"
+        );
+        for (est, want) in [
+            (json!("soon"), "can't read"),
+            (json!("1d"), "how long a day is"),
+            (json!(0), "at least 1"),
+        ] {
+            let msg =
+                tool_error(&app, "update_task", json!({"id": "WRK-1", "estimate": est})).await;
+            assert!(msg.contains(want), "{est}: {msg}");
+        }
     }
 
     #[tokio::test]

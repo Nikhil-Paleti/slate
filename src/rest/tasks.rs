@@ -39,7 +39,7 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
            (SELECT count(*) FROM checkitems k WHERE k.task_id = i.id AND k.deleted = 0),
            (SELECT count(*) FROM checkitems k
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1),
-           {own}, {children}, {running}, i.interest_id
+           {own}, {children}, {running}, i.interest_id, i.estimate, i.do_on
     FROM tasks i
     LEFT JOIN spaces s ON s.id = i.space_id
     WHERE i.deleted = 0"
@@ -78,6 +78,8 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
             "running": r.get::<_, bool>(22)?,
         },
         "interest_id": r.get::<_, Option<String>>(23)?,
+        "estimate": r.get::<_, Option<i64>>(24)?,
+        "do_on": r.get::<_, Option<String>>(25)?,
     }))
 }
 
@@ -130,6 +132,10 @@ pub struct ListQuery {
     pub parent: Option<String>,
     /// Due on or before this date (YYYY-MM-DD).
     pub due_before: Option<String>,
+    /// Set to work on on or before this date (YYYY-MM-DD).
+    pub do_on_before: Option<String>,
+    /// Only tasks with no estimate (`true`) or only with one (`false`).
+    pub unestimated: Option<bool>,
     /// Words that must all appear in the title, case-insensitive.
     pub q: Option<String>,
     /// `priority` (default: urgent first, no priority last), `manual`
@@ -217,6 +223,23 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
             Sql::Text(due.clone()),
         );
     }
+    if let Some(day) = &q.do_on_before {
+        if !model::valid_date(day) {
+            return Err(ApiError::BadRequest(
+                "do_on_before must be YYYY-MM-DD".into(),
+            ));
+        }
+        arg(
+            &mut sql,
+            " AND i.do_on IS NOT NULL AND i.do_on <= ?",
+            Sql::Text(day.clone()),
+        );
+    }
+    match q.unestimated {
+        Some(true) => sql.push_str(" AND i.estimate IS NULL"),
+        Some(false) => sql.push_str(" AND i.estimate IS NOT NULL"),
+        None => {}
+    }
     for word in q.q.as_deref().unwrap_or("").split_whitespace() {
         let escaped = word
             .replace('\\', "\\\\")
@@ -234,9 +257,10 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
         "updated" => " ORDER BY i.updated_at DESC, i.number",
         "created" => " ORDER BY i.created_at DESC, i.number DESC",
         "due" => " ORDER BY (i.due IS NULL), i.due, i.priority = 0, i.priority, i.number",
+        "do_on" => " ORDER BY (i.do_on IS NULL), i.do_on, i.priority = 0, i.priority, i.number",
         other => {
             return Err(ApiError::BadRequest(format!(
-                "unknown sort {other:?}; use priority, manual, updated, created or due"
+                "unknown sort {other:?}; use priority, manual, updated, created, due or do_on"
             )));
         }
     });
@@ -318,6 +342,8 @@ async fn post(
         ("priority", json!(0)),
         ("labels", json!([])),
         ("due", Value::Null),
+        ("estimate", Value::Null),
+        ("do_on", Value::Null),
         ("project_id", Value::Null),
         ("parent_id", Value::Null),
         ("position", json!("")),
@@ -410,8 +436,8 @@ mod tests {
             ("label", "bug", json!({"name": "bug"})),
             ("project", "launch", json!({"space_id": "w", "name": "Launch"})),
             ("task", "a", json!({"space_id": "w", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "project_id": "launch", "position": "b"})),
-            ("task", "b", json!({"space_id": "w", "title": "Write launch post", "status": "in_progress", "priority": 3, "due": "2026-12-10", "project_id": "launch", "position": "a"})),
-            ("task", "c", json!({"space_id": "p", "title": "Buy groceries", "due": "2026-12-07"})),
+            ("task", "b", json!({"space_id": "w", "title": "Write launch post", "status": "in_progress", "priority": 3, "due": "2026-12-10", "project_id": "launch", "position": "a", "estimate": 90, "do_on": "2026-12-09"})),
+            ("task", "c", json!({"space_id": "p", "title": "Buy groceries", "due": "2026-12-07", "do_on": "2026-12-12"})),
             ("task", "a1", json!({"space_id": "w", "title": "Reproduce login bug", "parent_id": "a", "status": "done"})),
             ("task", "gone", json!({"space_id": "p", "title": "Old", "deleted": true})),
         ])
@@ -439,12 +465,31 @@ mod tests {
         assert_eq!(ids(&app, "?q=LOGIN%20bug").await, ["a", "a1"]);
         assert_eq!(ids(&app, "?q=100%25").await, Vec::<String>::new());
         assert_eq!(ids(&app, "?limit=1").await, ["a"]);
+        assert_eq!(ids(&app, "?do_on_before=2026-12-10").await, ["b"]);
+        assert_eq!(ids(&app, "?sort=do_on").await, ["b", "c", "a", "a1"]);
+        assert_eq!(ids(&app, "?unestimated=false").await, ["b"]);
+        assert_eq!(ids(&app, "?unestimated=true&space=w").await, ["a", "a1"]);
+        let (_, b) = app.get("/api/tasks/b").await;
+        assert_eq!(
+            (b["estimate"].clone(), b["do_on"].clone()),
+            (json!(90), json!("2026-12-09"))
+        );
+        let (_, a) = app.get("/api/tasks/a").await;
+        assert_eq!(
+            (a["estimate"].clone(), a["do_on"].clone()),
+            (json!(null), json!(null))
+        );
     }
 
     #[tokio::test]
     async fn bad_filters() {
         let app = setup().await;
-        for q in ["?status=doing", "?sort=random", "?due_before=soon"] {
+        for q in [
+            "?status=doing",
+            "?sort=random",
+            "?due_before=soon",
+            "?do_on_before=fri",
+        ] {
             let (status, _) = app.get(&format!("/api/tasks{q}")).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{q}");
         }

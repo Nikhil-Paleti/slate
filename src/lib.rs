@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod checklist;
 pub mod db;
+pub mod duration;
 pub mod engine;
 pub mod error;
 pub mod habits;
