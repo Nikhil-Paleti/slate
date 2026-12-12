@@ -29,6 +29,16 @@ describe('Replica', () => {
     expect(r.applyRemote(pulled('reminder', 'x', 'name', 'later', 1002), true)).toBe(false);
   });
 
+  it('takes interests and the interest a task sits under', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
+      ({ entity, id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as unknown as LoggedChange;
+    expect(r.applyRemote(pulled('interest', 'n1', 'name', 'Rust', 1000), true)).toBe(true);
+    r.applyRemote(pulled('task', 'i1', 'interest_id', 'n1', 1001), true);
+    expect(r.interests.get('n1')).toMatchObject({ name: 'Rust', state: 'someday', why: '' });
+    expect(r.tasks.get('i1')?.interest_id).toBe('n1');
+  });
+
   it('keeps the newest change per field, whichever arrives first', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     expect(r.applyRemote(remote('title', 'new', 2000), true)).toBe(true);

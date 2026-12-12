@@ -88,7 +88,8 @@ pub const TOOLS: &[Tool] = &[
         description: "Changes a task by its short id: title, description, status, priority, \
         due date, project, parent, labels (replace with labels, or add_labels / remove_labels) \
         or space. Send only what changes; null clears due, project or parent. Mark work \
-        finished with status done, dropped with canceled. Returns the task as it now is.",
+        finished with status done, dropped with canceled. Moving a task to in_progress starts its \
+        timer, and done or canceled stops it. Returns the task as it now is.",
         schema: write::update_task_schema,
         writes: true,
         destructive: false,
