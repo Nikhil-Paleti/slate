@@ -141,6 +141,7 @@ pub fn create_project_in(
         ("position", json!("")),
         ("deleted", json!(false)),
     ];
+    f.insert("id".into(), json!(w.new_id()));
     let (id, fields) = rest::prepare(f, &defaults, &["space_id", "name"])?;
     rest::insert_in(w, Entity::Project, &id, fields)?;
     Ok(id)
@@ -204,6 +205,7 @@ pub fn create_label_in(
         "color".into(),
         args.get("color").cloned().unwrap_or(json!("#8e8e93")),
     );
+    f.insert("id".into(), json!(w.new_id()));
     let (id, fields) = rest::prepare(f, &[("deleted", json!(false))], &["name"])?;
     rest::insert_in(w, Entity::Label, &id, fields)?;
     Ok(json!({ "name": name, "space": space.map(|s| &s.key) }))

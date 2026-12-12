@@ -310,6 +310,7 @@ pub fn create_habit_in(
         ("icon", json!("")),
         ("deleted", json!(false)),
     ];
+    body.insert("id".into(), json!(w.new_id()));
     let (id, fields) = rest::prepare(body, &defaults, &["space_id", "name"])?;
     rest::insert_in(w, Entity::Habit, &id, fields)?;
     Ok(id)

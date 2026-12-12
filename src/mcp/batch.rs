@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::names::Names;
 use super::tools::{Ctx, TOOLS, ToolError, ToolResult, unknown_argument};
 use super::{checklist, habits, interests, projects, read, write};
-use crate::engine::LocalWriter;
+use crate::engine::{LocalWriter, derived_id, id_prefix};
 
 /// Most steps in one batch.
 pub const MAX_STEPS: usize = 50;
@@ -51,7 +51,8 @@ pub fn batch_schema() -> Value {
                     "additionalProperties": false
                 }
             },
-            "dry_run": { "type": "boolean", "description": "Check every step and show the result, but save nothing. Default false." }
+            "dry_run": { "type": "boolean", "description": "Check every step and show the result, but save nothing. Default false." },
+            "key": { "type": "string", "description": "A retry key, any text unique to this batch. If the call fails on the way back and you send the same batch with the same key, it isn't done twice: the answer is what the first run made. Only batches that make something (a task, project, label, habit, interest or checklist item) can tell they ran." }
         },
         "required": ["steps"],
         "additionalProperties": false
@@ -202,12 +203,102 @@ fn view(c: &Connection, names: &Names, made: &Made) -> Result<Value, ToolError> 
     }
 }
 
+/// Tables a batch can add rows to, and the kind of item each holds.
+const MADE_IN: &[(&str, &str)] = &[
+    ("tasks", "task"),
+    ("checkitems", "checkitem"),
+    ("projects", "project"),
+    ("labels", "label"),
+    ("habits", "habit"),
+    ("interests", "interest"),
+];
+
+/// What a row with this id is, if a batch made one.
+fn made_kind(c: &Connection, id: &str) -> rusqlite::Result<Option<&'static str>> {
+    for (table, kind) in MADE_IN {
+        let found: bool = c.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?1)"),
+            [id],
+            |r| r.get(0),
+        )?;
+        if found {
+            return Ok(Some(kind));
+        }
+    }
+    Ok(None)
+}
+
+/// When a batch with this key already ran: what it made, as it is now.
+fn already_ran(c: &Connection, names: &Names, prefix: &str) -> Result<Option<Value>, ToolError> {
+    let mut items: Vec<Value> = Vec::new();
+    let mut n = 1;
+    while let Some(kind) = made_kind(c, &derived_id(prefix, n))? {
+        let id = derived_id(prefix, n);
+        let item = match kind {
+            "task" => read::task_view(c, names, &id)?,
+            "checkitem" => {
+                let task: String =
+                    c.query_row("SELECT task_id FROM checkitems WHERE id = ?1", [&id], |r| {
+                        r.get(0)
+                    })?;
+                read::task_view(c, names, &task)?
+            }
+            "project" => Some(projects::project_view(c, &id)?),
+            "label" => c
+                .query_row(
+                    "SELECT l.name, s.key FROM labels l LEFT JOIN spaces s ON s.id = l.space_id
+                     WHERE l.id = ?1",
+                    [&id],
+                    |r| Ok(json!({ "name": r.get::<_, String>(0)?, "space": r.get::<_, Option<String>>(1)? })),
+                )
+                .ok(),
+            "habit" => habits::new_habit_view(c, &id).ok(),
+            _ => interests::interest_view(c, &id).ok(),
+        };
+        if let Some(item) = item
+            && !items
+                .iter()
+                .any(|i| i["id"].is_string() && i["id"] == item["id"])
+        {
+            items.push(item);
+        }
+        n += 1;
+    }
+    Ok((n > 1).then(|| {
+        json!({
+            "already_done": true,
+            "note": "a batch with this key already ran, so nothing was done again; these are the items it made, as they are now",
+            "items": items,
+        })
+    }))
+}
+
 /// `batch`.
 pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let steps = parse(&args)?;
     let dry_run = args["dry_run"] == true;
     let only = ctx.spaces.clone();
+    let author = ctx.caller.author();
+    let key = match &args["key"] {
+        Value::Null => None,
+        Value::String(k) if !k.trim().is_empty() => Some(format!(
+            "batch\n{}\n{}\n{}",
+            author.user,
+            author.agent.as_deref().unwrap_or_default(),
+            k.trim()
+        )),
+        _ => return Err(ToolError("key must be text".into())),
+    };
     let run = move |w: &mut LocalWriter<'_>| -> anyhow::Result<Value> {
+        if let Some(seed) = &key {
+            let names = Names::load(w.tx(), only.as_deref())?;
+            if let Some(done) =
+                already_ran(w.tx(), &names, &id_prefix(seed)).map_err(anyhow::Error::new)?
+            {
+                return Ok(done);
+            }
+            w.derive_ids(seed);
+        }
         let mut refs: HashMap<String, String> = HashMap::new();
         let mut made = Vec::with_capacity(steps.len());
         for (i, step) in steps.iter().enumerate() {
@@ -254,7 +345,6 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         }
         Ok(out)
     };
-    let author = ctx.caller.author();
     let out = if dry_run {
         ctx.engine.preview(author, run).await?
     } else {
@@ -347,6 +437,44 @@ mod tests {
         assert!(msg.ends_with("nothing was saved"), "{msg}");
         let ctx = tool(&app, "get_context", json!({})).await;
         assert_eq!(ctx["spaces"][0]["open_tasks"], 1);
+    }
+
+    #[tokio::test]
+    async fn a_retry_key_keeps_a_batch_from_running_twice() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let args = json!({"key": "plan-42", "steps": [
+            {"tool": "create_task", "as": "t", "args": {"space": "WRK", "title": "Profile the kernel"}},
+            {"tool": "add_checklist_items", "args": {"id": "@t", "items": ["nsight"]}},
+            {"tool": "update_task", "args": {"id": "WRK-1", "status": "in_progress"}}
+        ]});
+        let mut dry = args.clone();
+        dry["dry_run"] = json!(true);
+        tool(&app, "batch", dry).await;
+        let first = tool(&app, "batch", args.clone()).await;
+        assert_eq!(
+            first["steps"][0]["item"]["id"], "WRK-3",
+            "the dry run didn't use the key up"
+        );
+
+        let again = tool(&app, "batch", args.clone()).await;
+        assert_eq!(again["already_done"], true);
+        assert_eq!(
+            again["items"].as_array().unwrap().len(),
+            1,
+            "the task, once"
+        );
+        assert_eq!(again["items"][0]["id"], "WRK-3");
+        assert_eq!(again["items"][0]["checklist"][0]["text"], "nsight");
+        let ctx = tool(&app, "get_context", json!({})).await;
+        assert_eq!(ctx["spaces"][0]["open_tasks"], 2);
+
+        // Another key is another batch.
+        let mut other = args.clone();
+        other["key"] = json!("plan-43");
+        other["steps"][0]["args"]["title"] = json!("Profile the other kernel");
+        let out = tool(&app, "batch", other).await;
+        assert_eq!(out["steps"][0]["item"]["id"], "WRK-4");
     }
 
     #[tokio::test]

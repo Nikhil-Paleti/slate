@@ -170,6 +170,7 @@ impl Engine {
                     tx: &tx,
                     clock: &mut clock,
                     author: &author,
+                    ids: None,
                 };
                 let out = f(&mut w)?;
                 settle_timers(&tx, &mut clock, hlc::wall_ms())?;
@@ -186,6 +187,22 @@ impl Engine {
         }
         Ok(out)
     }
+}
+
+/// The start of every id derived from `seed`: a stable 64-bit hash
+/// (FNV-1a) of it, so it is the same on every run and every build.
+pub fn id_prefix(seed: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in seed.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("k{h:016x}")
+}
+
+/// The `n`th id (from 1) derived from a prefix.
+pub fn derived_id(prefix: &str, n: u32) -> String {
+    format!("{prefix}-{n}")
 }
 
 /// Moves the change log's next seq past `floor` (the clock at start, in
@@ -269,9 +286,28 @@ pub struct LocalWriter<'a> {
     tx: &'a Transaction<'a>,
     clock: &'a mut Clock,
     author: &'a Author,
+    /// Set by [`LocalWriter::derive_ids`]: new ids come from this prefix and
+    /// a count instead of at random.
+    ids: Option<(String, u32)>,
 }
 
 impl LocalWriter<'_> {
+    /// An id for a new row: random, or the next derived one.
+    pub fn new_id(&mut self) -> String {
+        match &mut self.ids {
+            None => uuid::Uuid::now_v7().to_string(),
+            Some((prefix, n)) => {
+                *n += 1;
+                derived_id(prefix, *n)
+            }
+        }
+    }
+
+    /// Makes every later [`LocalWriter::new_id`] in this write follow from
+    /// `seed`, so running the same write again makes the same ids.
+    pub fn derive_ids(&mut self, seed: &str) {
+        self.ids = Some((id_prefix(seed), 0));
+    }
     pub fn tx(&self) -> &Transaction<'_> {
         self.tx
     }
@@ -1450,6 +1486,22 @@ mod tests {
             rows,
             [("a".into(), Some(now as i64 + 5)), ("b".into(), None)]
         );
+    }
+
+    #[test]
+    fn derived_ids_are_stable() {
+        // FNV-1a's published values: these must never change, or a retried
+        // batch would run twice after an upgrade.
+        assert_eq!(super::id_prefix(""), "kcbf29ce484222325");
+        assert_eq!(super::id_prefix("a"), "kaf63dc4c8601ec8c");
+        assert_eq!(
+            super::derived_id("kaf63dc4c8601ec8c", 2),
+            "kaf63dc4c8601ec8c-2"
+        );
+        assert!(crate::model::valid_id(&super::derived_id(
+            &super::id_prefix("x"),
+            999
+        )));
     }
 
     #[tokio::test]
