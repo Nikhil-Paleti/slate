@@ -561,6 +561,7 @@ fn check_references(
         "task_id" => Some(("tasks", "task")),
         "project_id" => Some(("projects", "project")),
         "parent_id" => Some(("tasks", "task")),
+        "interest_id" => Some(("interests", "interest")),
         _ => None,
     };
     if let (Some((table, what)), Some(ref_id)) = (target, value.as_str()) {
@@ -867,6 +868,60 @@ mod tests {
                 "ok"
             ]
         );
+    }
+
+    #[test]
+    fn interests_hold_projects_tasks_and_habits() {
+        let mut c = conn();
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "w", "key", json!("WRK"), WALL, "mac"),
+                change("task", "t", "interest_id", json!("rl"), WALL, "mac"),
+                change("interest", "rl", "name", json!("RL"), WALL, "mac"),
+                change("interest", "rl", "state", json!("active"), WALL, "mac"),
+                change("project", "p", "space_id", json!("w"), WALL, "mac"),
+                change("project", "p", "interest_id", json!("rl"), WALL, "mac"),
+                change("habit", "h", "space_id", json!("w"), WALL, "mac"),
+                change("habit", "h", "interest_id", json!("rl"), WALL, "mac"),
+                change("task", "t", "space_id", json!("w"), WALL, "mac"),
+                change("task", "t", "interest_id", json!("rl"), WALL + 1, "mac"),
+                change("task", "t", "interest_id", json!(null), WALL + 2, "mac"),
+            ],
+        );
+        assert_eq!(
+            codes(out),
+            [
+                "ok",
+                "missing_reference",
+                "ok",
+                "ok",
+                "ok",
+                "ok",
+                "ok",
+                "ok",
+                "ok",
+                "ok",
+                "ok"
+            ]
+        );
+        let state: String = c
+            .query_row("SELECT state FROM interests WHERE id = 'rl'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(state, "active");
+        let linked: i64 = c
+            .query_row(
+                "SELECT (SELECT count(*) FROM projects WHERE interest_id = 'rl')
+                      + (SELECT count(*) FROM habits WHERE interest_id = 'rl')
+                      + (SELECT count(*) FROM tasks WHERE interest_id = 'rl')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(linked, 2, "the task was unlinked again");
     }
 
     #[test]
