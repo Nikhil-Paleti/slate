@@ -214,7 +214,7 @@ pub fn create_interest_in(
     args: &Value,
 ) -> Result<String, ToolError> {
     refuse_limited_names(names)?;
-    let f = fields(args)?;
+    let mut f = fields(args)?;
     let Some(name) = f.get("name").and_then(Value::as_str) else {
         return Err(ToolError("name is required".into()));
     };
@@ -231,6 +231,7 @@ pub fn create_interest_in(
         ("position", json!("")),
         ("deleted", json!(false)),
     ];
+    f.insert("id".into(), json!(w.new_id()));
     let (id, fields) = rest::prepare(f, &defaults, &["name"])?;
     rest::insert_in(w, Entity::Interest, &id, fields)?;
     Ok(id)

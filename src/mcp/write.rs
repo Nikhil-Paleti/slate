@@ -181,6 +181,7 @@ fn new_labels(
                     f.insert("name".into(), json!(name));
                     f.insert("space_id".into(), json!(space));
                     f.insert("color".into(), json!("#8e8e93"));
+                    f.insert("id".into(), json!(w.new_id()));
                     let (id, fields) = rest::prepare(f, &[("deleted", json!(false))], &["name"])?;
                     rest::insert_in(w, Entity::Label, &id, fields)?;
                     id
@@ -316,6 +317,7 @@ pub fn create_task_in(
     let made = new_labels(w, names, args, &space)?;
     add_label_ids(&mut f, vec![], made);
     f.insert("space_id".into(), json!(space));
+    f.insert("id".into(), json!(w.new_id()));
     let (id, fields) = rest::prepare(f, &task_defaults(), &["space_id", "title"])?;
     rest::insert_in(w, Entity::Task, &id, fields)?;
     super::checklist::add_in(w, &id, checklist)?;

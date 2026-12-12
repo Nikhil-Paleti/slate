@@ -148,7 +148,7 @@ pub fn texts(v: &Value, what: &str) -> Result<Vec<String>, ToolError> {
 /// Adds items to the end of a task's checklist inside an open write.
 pub fn add_in(w: &mut LocalWriter<'_>, task_id: &str, texts: Vec<String>) -> anyhow::Result<()> {
     for text in texts {
-        let item = uuid::Uuid::now_v7().to_string();
+        let item = w.new_id();
         let position = checklist::next_position(w.tx(), task_id)?;
         w.set(Entity::CheckItem, &item, "task_id", json!(task_id))?;
         w.set(Entity::CheckItem, &item, "text", json!(text))?;
