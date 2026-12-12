@@ -1494,8 +1494,14 @@ mod tests {
         // batch would run twice after an upgrade.
         assert_eq!(super::id_prefix(""), "kcbf29ce484222325");
         assert_eq!(super::id_prefix("a"), "kaf63dc4c8601ec8c");
-        assert_eq!(super::derived_id("kaf63dc4c8601ec8c", 2), "kaf63dc4c8601ec8c-2");
-        assert!(crate::model::valid_id(&super::derived_id(&super::id_prefix("x"), 999)));
+        assert_eq!(
+            super::derived_id("kaf63dc4c8601ec8c", 2),
+            "kaf63dc4c8601ec8c-2"
+        );
+        assert!(crate::model::valid_id(&super::derived_id(
+            &super::id_prefix("x"),
+            999
+        )));
     }
 
     #[tokio::test]

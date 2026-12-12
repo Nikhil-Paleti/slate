@@ -159,7 +159,15 @@ slate time add PER-12 --start 9 --end 10:30 --on yesterday
 slate time ls PER-12                   # its entries, numbered (1 is newest)
 slate time edit PER-12 1 --start 9:15; slate time rm PER-12 2
 slate time ls --week                   # where the week went, by task
+slate context                          # each space at a glance; --json for all
+slate apply plan.json --dry-run        # many changes, all or nothing
 ```
+
+`slate apply` takes the same steps as the MCP `batch` tool, from a file or
+stdin: a list of `{"tool": "create_task", "args": {...}, "as": "t"}`, where
+a later step's `"@t"` means what step `t` made. `--key` makes a retry safe:
+the same steps with the same key don't run twice. `GET /api/context` and
+`POST /api/batch` do the same over HTTP.
 
 A habit's day runs until 4 AM, so a tick after midnight counts for the
 evening before. `slate habit undo` clears a day; `archive` puts a habit

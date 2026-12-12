@@ -4,6 +4,7 @@
 //! clients see them. Ids may be given by the caller (so a local-first CLI
 //! can make one offline); otherwise the server makes a UUIDv7.
 
+pub mod agent;
 pub mod checklist;
 pub mod habits;
 pub mod interests;
@@ -33,6 +34,7 @@ pub fn routes() -> Router<Engine> {
         .merge(interests::routes())
         .merge(checklist::routes())
         .merge(time::routes())
+        .merge(agent::routes())
         .route("/api/me", axum::routing::get(crate::auth::me))
 }
 
