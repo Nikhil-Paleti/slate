@@ -227,6 +227,11 @@ pub struct AddArgs {
     #[arg(long, value_name = "DAY")]
     due: Option<String>,
 
+    /// An interest it's for (see slate interests). A task in a project
+    /// follows the project's interest.
+    #[arg(short, long)]
+    interest: Option<String>,
+
     /// Make it a subtask of this task (WRK-12).
     #[arg(long, value_name = "TASK")]
     parent: Option<String>,
@@ -329,6 +334,9 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     });
     if let Some(d) = &a.description {
         body["description"] = json!(d);
+    }
+    if let Some(i) = &a.interest {
+        body["interest_id"] = crate::interests::flag(ctx, i)?;
     }
     let task = ctx.api.post("/api/tasks", &body)?;
 
