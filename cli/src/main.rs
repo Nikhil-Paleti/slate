@@ -7,6 +7,7 @@ mod checklist;
 mod config;
 mod dates;
 mod edit;
+mod estimate;
 mod habits;
 mod interests;
 mod labels;
@@ -73,11 +74,24 @@ enum Command {
         tasks: Vec<String>,
     },
     /// Mark tasks in progress, which starts a timer on each.
+    /// In progress needs an estimate: slate start WRK-12 -e 2h
     Start {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
         tasks: Vec<String>,
+        /// Estimate for each of them: 45m, 2h, 1h30.
+        #[arg(short, long, value_name = "LENGTH")]
+        estimate: Option<String>,
     },
+    /// Set how long tasks should take: slate est WRK-12 1h30
+    Est {
+        /// Its short id, like WRK-12.
+        task: String,
+        /// 45m, 2h, 1h30, 1.5h, or none to clear it.
+        length: String,
+    },
+    /// What's on for today: open tasks set for today or earlier, or due.
+    Today(tasks::TodayArgs),
     /// Mark tasks canceled; stops a timer running on one.
     Cancel {
         /// Short ids, like WRK-12 PER-3.
@@ -207,7 +221,9 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Show { task } => tasks::show(&ctx, &task),
         Command::Edit(a) => edit::edit(&ctx, a),
         Command::Done { tasks } => edit::set_status(&ctx, &tasks, "done"),
-        Command::Start { tasks } => edit::set_status(&ctx, &tasks, "in_progress"),
+        Command::Start { tasks, estimate } => edit::start(&ctx, &tasks, estimate.as_deref()),
+        Command::Est { task, length } => edit::estimate(&ctx, &task, &length),
+        Command::Today(a) => tasks::today(&ctx, a),
         Command::Cancel { tasks } => edit::set_status(&ctx, &tasks, "canceled"),
         Command::Reopen { tasks } => edit::set_status(&ctx, &tasks, "todo"),
         Command::Rm(a) => edit::rm(&ctx, a),

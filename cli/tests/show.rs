@@ -16,7 +16,7 @@ fn shows_an_task_with_its_subtasks() {
     let out = s.slate(&["show", "wrk-1"]).ok();
     assert_eq!(
         out,
-        "WRK-1  Ship v1\n○ Todo · High\n\nNotes here\n\nSubtasks 0/1\n  WRK-2  ○ Todo  ·  Write tests\n"
+        "WRK-1  Ship v1\n○ Todo · High · no estimate\n\nNotes here\n\nSubtasks 0/1\n  WRK-2  ○ Todo  ·  Write tests\n"
     );
     let out = s.slate(&["show", "WRK-2"]).ok();
     assert!(out.contains("Subtask of WRK-1 Ship v1"), "{out}");
