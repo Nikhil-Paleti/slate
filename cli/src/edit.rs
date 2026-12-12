@@ -31,6 +31,14 @@ pub struct EditArgs {
     #[arg(long, value_name = "DAY")]
     due: Option<String>,
 
+    /// How long it should take: 45m, 2h, 1h30, or none to clear it.
+    #[arg(long, visible_alias = "est", value_name = "LENGTH")]
+    estimate: Option<String>,
+
+    /// The day to work on it: today, fri, dec 24, or none to clear it.
+    #[arg(long, value_name = "DAY")]
+    on: Option<String>,
+
     /// A project in the task's space, or none.
     #[arg(long)]
     project: Option<String>,
@@ -97,6 +105,13 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     if let Some(d) = &a.due {
         let due = dates::flag(d, today)?;
         body.insert("due".into(), json!(due.map(|d| d.to_string())));
+    }
+    if let Some(e) = &a.estimate {
+        body.insert("estimate".into(), crate::estimate::flag(e)?);
+    }
+    if let Some(d) = &a.on {
+        let day = dates::flag(d, today)?;
+        body.insert("do_on".into(), json!(day.map(|d| d.to_string())));
     }
 
     let projects = resolve::projects(ctx, Some(&space_id))?;
@@ -252,13 +267,30 @@ fn editor_command(editor: &str, path: &std::path::Path) -> std::process::Command
 /// `slate done`, `start`, `cancel` and `reopen`: set the status of one or
 /// more tasks.
 pub fn set_status(ctx: &Ctx, keys: &[String], status: &str) -> Done {
+    change_each(ctx, keys, &json!({ "status": status }))
+}
+
+/// `slate start`: in progress, with an estimate if given.
+pub fn start(ctx: &Ctx, keys: &[String], estimate: Option<&str>) -> Done {
+    let mut body = json!({ "status": "in_progress" });
+    if let Some(e) = estimate {
+        body["estimate"] = json!(crate::estimate::minutes(e)?);
+    }
+    change_each(ctx, keys, &body)
+}
+
+/// `slate est WRK-12 1h30`.
+pub fn estimate(ctx: &Ctx, key: &str, length: &str) -> Done {
+    let body = json!({ "estimate": crate::estimate::flag(length)? });
+    change_each(ctx, &[key.to_owned()], &body)
+}
+
+/// Applies the same change to each task and shows them.
+fn change_each(ctx: &Ctx, keys: &[String], body: &Value) -> Done {
     let mut changed = Vec::new();
     for key in keys {
         let task = get(ctx, key)?;
-        let updated = ctx.api.patch(
-            &format!("/api/tasks/{}", id(&task)),
-            &json!({ "status": status }),
-        )?;
+        let updated = ctx.api.patch(&format!("/api/tasks/{}", id(&task)), body)?;
         changed.push(updated);
     }
     let found = json!({ "tasks": changed });

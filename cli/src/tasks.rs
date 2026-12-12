@@ -42,6 +42,14 @@ pub struct LsArgs {
     #[arg(long, value_name = "DAY")]
     due: Option<String>,
 
+    /// Set to work on on or before this day: today, fri, dec 24.
+    #[arg(long, value_name = "DAY")]
+    on: Option<String>,
+
+    /// Only tasks with no estimate.
+    #[arg(long)]
+    unestimated: bool,
+
     /// Subtasks of this task (WRK-12).
     #[arg(long, value_name = "TASK", conflicts_with = "top")]
     parent: Option<String>,
@@ -54,7 +62,7 @@ pub struct LsArgs {
     #[arg(short, long)]
     query: Option<String>,
 
-    /// priority (default), due, updated, created or manual (board order).
+    /// priority (default), due, do_on, updated, created or manual (board order).
     #[arg(long)]
     sort: Option<String>,
 
@@ -112,6 +120,13 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     if let Some(d) = &a.due {
         let day = dates::flag(d, dates::today())?.ok_or("--due needs a day")?;
         q.push(("due_before", day.to_string()));
+    }
+    if let Some(d) = &a.on {
+        let day = dates::flag(d, dates::today())?.ok_or("--on needs a day")?;
+        q.push(("do_on_before", day.to_string()));
+    }
+    if a.unestimated {
+        q.push(("unestimated", "true".into()));
     }
     if let Some(p) = &a.parent {
         q.push(("parent", task_id(ctx, p)?));
@@ -207,9 +222,18 @@ pub struct AddArgs {
     #[arg(short, long)]
     space: Option<String>,
 
-    /// backlog, todo (default), in_progress, done or canceled.
+    /// backlog, todo, in_progress, done or canceled. Default: todo with an
+    /// estimate, backlog without one.
     #[arg(long)]
     status: Option<String>,
+
+    /// How long it should take: 45m, 2h, 1h30, 1.5h.
+    #[arg(short, long, value_name = "LENGTH")]
+    estimate: Option<String>,
+
+    /// The day to work on it: today, fri, next mon, dec 24.
+    #[arg(long, value_name = "DAY")]
+    on: Option<String>,
 
     /// urgent, high, medium, low or none.
     #[arg(short, long)]
@@ -309,8 +333,17 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         }
     }
     let status = match &a.status {
-        Some(s) => view::status(s).ok_or_else(|| Fail::new(format!("unknown status {s:?}")))?,
-        None => "todo",
+        Some(s) => Some(view::status(s).ok_or_else(|| Fail::new(format!("unknown status {s:?}")))?),
+        None => None,
+    };
+    let estimate = a
+        .estimate
+        .as_deref()
+        .map(crate::estimate::minutes)
+        .transpose()?;
+    let do_on = match &a.on {
+        Some(d) => dates::flag(d, today)?,
+        None => None,
     };
 
     for name in &parsed.new_labels {
@@ -325,13 +358,21 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     let mut body = json!({
         "space_id": space_id,
         "title": parsed.title,
-        "status": status,
         "priority": parsed.priority.unwrap_or(0),
         "labels": parsed.labels,
         "project_id": parsed.project,
         "due": parsed.due.map(|d| d.to_string()),
         "parent_id": parent.as_ref().map(|p| p["id"].clone()),
     });
+    if let Some(s) = status {
+        body["status"] = json!(s);
+    }
+    if let Some(m) = estimate {
+        body["estimate"] = json!(m);
+    }
+    if let Some(d) = do_on {
+        body["do_on"] = json!(d.to_string());
+    }
     if let Some(d) = &a.description {
         body["description"] = json!(d);
     }
@@ -346,6 +387,64 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     ctx.out.show(&task, || {
         let row = view::row(st, &task, &names, today);
         format!("Added {}", table(&[row]))
+    });
+    Ok(())
+}
+
+#[derive(Debug, Args)]
+pub struct TodayArgs {
+    /// Space key or name, or `all`. Default: the one from `slate use`, else all.
+    #[arg(short, long)]
+    space: Option<String>,
+}
+
+/// `slate today`: open tasks set for today or earlier, or due by today.
+pub fn today(ctx: &Ctx, a: TodayArgs) -> Done {
+    let space = resolve::space(ctx, a.space.as_deref())?;
+    let space_id = space
+        .as_ref()
+        .and_then(|s| s["id"].as_str())
+        .map(str::to_owned);
+    let today = dates::today();
+    let mut tasks: Vec<Value> = Vec::new();
+    for filter in ["do_on_before", "due_before"] {
+        let mut q = vec![
+            format!("status={}", enc(OPEN)),
+            format!("{filter}={today}"),
+            "sort=do_on".to_owned(),
+        ];
+        if let Some(id) = &space_id {
+            q.push(format!("space={}", enc(id)));
+        }
+        let found = ctx.api.get(&format!("/api/tasks?{}", q.join("&")))?;
+        for t in found["tasks"].as_array().into_iter().flatten() {
+            if !tasks.iter().any(|x| x["id"] == t["id"]) {
+                tasks.push(t.clone());
+            }
+        }
+    }
+    let planned: i64 = tasks.iter().filter_map(|t| t["estimate"].as_i64()).sum();
+    let unestimated = tasks.iter().filter(|t| t["estimate"].is_null()).count();
+    let labels = resolve::labels(ctx, space_id.as_deref())?;
+    let projects = resolve::projects(ctx, space_id.as_deref())?;
+    let names = Names::new(&labels, &projects);
+    let st = ctx.style;
+    let found = json!({ "tasks": tasks, "estimated_minutes": planned, "unestimated": unestimated });
+    ctx.out.show(&found, || {
+        if tasks.is_empty() {
+            return "Nothing set for today.".into();
+        }
+        let rows: Vec<Vec<String>> = tasks
+            .iter()
+            .map(|i| view::row(st, i, &names, today))
+            .collect();
+        let mut out = table(&rows);
+        let mut sum = format!("{} planned", crate::estimate::show(planned));
+        if unestimated > 0 {
+            sum.push_str(&format!(", {unestimated} without an estimate"));
+        }
+        out.push_str(&format!("\n{}", st.dim(&sum)));
+        out
     });
     Ok(())
 }

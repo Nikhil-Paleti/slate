@@ -135,6 +135,10 @@ slate show PER-12
 slate edit PER-12 --due none -l car --unlabel errand
 slate edit PER-12 -e                   # description in $EDITOR
 slate start PER-12; slate done PER-12 PER-13
+slate add "Call the bank" -e 15m --on fri  # estimate and the day to do it
+slate est PER-12 1h30                  # or edit --est none to clear it
+slate today                            # set for today or earlier, or due
+slate ls --unestimated
 slate rm PER-12                        # asks first; --yes to skip
 slate projects; slate project add 'Kitchen redo'
 slate labels; slate label add bills --shared

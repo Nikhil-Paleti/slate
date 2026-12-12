@@ -153,6 +153,9 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     if let Some(due) = i["due"].as_str() {
         extra.push(due_cell(st, due, today, closed));
     }
+    if let Some(m) = i["estimate"].as_i64() {
+        extra.push(st.dim(&format!("~{}", crate::estimate::show(m))));
+    }
     if !extra.is_empty() {
         title = format!("{title}  {}", extra.join(" "));
     }
@@ -178,6 +181,16 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
     ];
     if let Some(due) = i["due"].as_str() {
         facts.push(format!("due {}", due_cell(st, due, today, closed)));
+    }
+    if let Some(day) = i["do_on"].as_str() {
+        facts.push(format!("do on {}", due_cell(st, day, today, closed)));
+    }
+    match i["estimate"].as_i64() {
+        Some(m) => facts.push(format!("est {}", crate::estimate::show(m))),
+        None if matches!(i["status"].as_str(), Some("todo" | "in_progress")) => {
+            facts.push(st.dim("no estimate"));
+        }
+        None => {}
     }
     if let Some(p) = i["project_id"].as_str() {
         facts.push(st.cyan(&format!(
@@ -270,7 +283,7 @@ mod tests {
         let names = Names::new(&[json!({"id": "e", "name": "errand"})], &[]);
         let i = json!({
             "identifier": "PER-3", "title": "Renew car registration", "status": "in_progress",
-            "priority": 2, "labels": ["e"], "due": "2026-12-11", "description": "Bring the **form**.\n",
+            "priority": 2, "labels": ["e"], "due": "2026-12-11", "do_on": "2026-12-09", "estimate": 90, "description": "Bring the **form**.\n",
             "children": [{"identifier": "PER-4", "title": "Find form", "status": "done", "priority": 0, "labels": []}],
             "checklist_items": [{"text": "Insurance card", "done": true}, {"text": "Smog check", "done": false}],
         });
@@ -279,7 +292,7 @@ mod tests {
         assert_eq!(
             detail(st, &i, Some(&parent), &names, today),
             "PER-3  Renew car registration\n\
-             ◐ In progress · High · due Fri · #errand\n\
+             ◐ In progress · High · due Fri · do on Wed · est 1h30 · #errand\n\
              Subtask of PER-1 Car\n\
              \n\
              Bring the **form**.\n\
