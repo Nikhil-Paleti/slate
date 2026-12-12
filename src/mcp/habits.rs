@@ -103,6 +103,7 @@ fn short(h: &Value) -> Value {
         "space": h["space_key"],
         "schedule": h["schedule"],
         "target": h["target"],
+        "minutes": h["minutes"],
         "color": h["color"],
         "icon": h["icon"],
         "archived": h["archived"],
@@ -124,7 +125,12 @@ async fn names(ctx: &Ctx<'_>) -> Result<Names, ToolError> {
 
 /// Finds one habit the caller may see: by id, exact name, then start of
 /// the name, ignoring case.
-fn find(c: &Connection, names: &Names, given: &str, today: Date) -> Result<Value, ToolError> {
+pub(super) fn find(
+    c: &Connection,
+    names: &Names,
+    given: &str,
+    today: Date,
+) -> Result<Value, ToolError> {
     let all = habits::list(
         c,
         &Filter {

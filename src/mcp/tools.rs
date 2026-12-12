@@ -7,7 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, checklist, context, habits, interests, projects, read, time, write,
+    INVALID_PARAMS, batch, budget, checklist, context, habits, interests, projects, read, time,
+    write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -273,6 +274,18 @@ pub const TOOLS: &[Tool] = &[
         writes: true,
         destructive: false,
     },
+    Tool {
+        name: "set_budget",
+        title: "Set a time budget",
+        description: "Sets Nikhil's time budgets, which are his to choose: never set one he \
+        didn't give. One target per call: a space's hours a week (week) and day length (day, \
+        which lets estimates use days), a habit's minutes a session, or an interest's time a \
+        week per space (per_week, by space key). Lengths are like 40h, 1h30 or 45m; null \
+        clears one. get_context shows what is set.",
+        schema: budget::set_budget_schema,
+        writes: true,
+        destructive: false,
+    },
 ];
 
 /// What a tool gets to work with.
@@ -444,6 +457,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "list_interests" => interests::list_interests(ctx, args).await,
         "create_interest" => interests::create_interest(ctx, args).await,
         "update_interest" => interests::update_interest(ctx, args).await,
+        "set_budget" => budget::set_budget(ctx, args).await,
         _ => Err(ToolError(format!("{name} isn't built yet"))),
     }
 }

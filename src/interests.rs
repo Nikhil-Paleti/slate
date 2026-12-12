@@ -65,6 +65,24 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
         .query_map([id], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
 
+    // The budget by space key, for agents and the CLI: {"WRK": 240}.
+    let mut by_key = serde_json::Map::new();
+    if let Some(budget) = out["budget"].as_object() {
+        for (space, minutes) in budget {
+            let key: Option<String> = c
+                .query_row(
+                    "SELECT key FROM spaces WHERE id = ?1 AND deleted = 0",
+                    [space],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(key) = key {
+                by_key.insert(key, minutes.clone());
+            }
+        }
+    }
+    out["budget_by_key"] = Value::Object(by_key);
+
     let (open, done): (i64, i64) = c.query_row(
         &format!(
             "SELECT count(*) FILTER (WHERE status NOT IN ('done', 'canceled')),

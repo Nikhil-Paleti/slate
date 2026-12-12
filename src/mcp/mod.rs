@@ -9,6 +9,7 @@
 //! who changed what.
 
 pub(crate) mod batch;
+mod budget;
 mod checklist;
 pub(crate) mod context;
 mod habits;
