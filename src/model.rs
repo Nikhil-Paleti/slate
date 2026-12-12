@@ -96,6 +96,10 @@ pub const INTEREST_STATES: &[&str] = &["active", "someday", "archived"];
 pub const ACTIVE_INTEREST_CAP: i64 = 4;
 /// The longest estimate slate takes, in minutes: a month of days.
 pub const MAX_ESTIMATE: i64 = 60 * 24 * 31;
+/// Minutes in a week: the most any weekly budget can be.
+pub const WEEK_MIN: i64 = 60 * 24 * 7;
+/// Minutes in a day.
+pub const DAY_MIN: i64 = 60 * 24;
 
 pub const TASK_STATUSES: &[&str] = &["backlog", "todo", "in_progress", "done", "canceled"];
 /// A habit's color: one of mica's label hues, or "" to let the app choose.
@@ -126,6 +130,7 @@ enum Kind {
     Date,
     Int(i64, i64),
     OptInt(i64, i64),
+    Budget,
     Schedule,
     Icon,
     ServerInt,
@@ -143,6 +148,8 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Space, "name") => Text(NAME),
         (Entity::Space, "key") => Key,
         (Entity::Space, "position") => Text(POSITION),
+        (Entity::Space, "weekly_min") => OptInt(0, WEEK_MIN),
+        (Entity::Space, "day_min") => OptInt(1, DAY_MIN),
         (Entity::Label, "space_id") => OptId,
         (Entity::Label, "name") => Text(NAME),
         (Entity::Label, "color") => Color,
@@ -177,6 +184,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Habit, "color") => Enum(HABIT_COLORS),
         (Entity::Habit, "icon") => Icon,
         (Entity::Habit, "interest_id") => OptId,
+        (Entity::Habit, "minutes") => OptInt(1, DAY_MIN),
         (Entity::Checkin, "habit_id") => Id,
         (Entity::Checkin, "date") => Date,
         (Entity::Checkin, "count") => Int(0, 999),
@@ -196,6 +204,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Interest, "color") => Enum(HABIT_COLORS),
         (Entity::Interest, "icon") => Icon,
         (Entity::Interest, "position") => Text(POSITION),
+        (Entity::Interest, "budget") => Budget,
         _ => return None,
     })
 }
@@ -281,6 +290,13 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
                 Some(n) if (lo..=hi).contains(&n) => Ok(Sql::Integer(n)),
                 _ => Err(bad(&format!("a whole number from {lo} to {hi}, or null"))),
             },
+        },
+        Kind::Budget => match valid_budget(value) {
+            Some(Value::Null) => Ok(Sql::Null),
+            Some(canonical) => Ok(Sql::Text(canonical.to_string())),
+            None => Err(bad(
+                r#"minutes a week per space, like {"<space id>": 240}, or null"#,
+            )),
         },
         Kind::Time => match value.as_i64() {
             Some(ms) if valid_time(ms) => Ok(Sql::Integer(ms)),
@@ -398,6 +414,31 @@ pub fn valid_date(s: &str) -> bool {
     (1..=days).contains(&d)
 }
 
+/// An interest's budget: space id to minutes a week. Spaces with 0 are
+/// dropped, and an empty budget is stored as null.
+fn valid_budget(value: &Value) -> Option<Value> {
+    let map = match value {
+        Value::Null => return Some(Value::Null),
+        Value::Object(m) => m,
+        _ => return None,
+    };
+    let mut out = serde_json::Map::new();
+    for (space, minutes) in map {
+        let m = minutes.as_i64().filter(|m| (0..=WEEK_MIN).contains(m))?;
+        if space.is_empty() || space.len() > 64 {
+            return None;
+        }
+        if m > 0 {
+            out.insert(space.clone(), Value::from(m));
+        }
+    }
+    Some(if out.is_empty() {
+        Value::Null
+    } else {
+        Value::Object(out)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -484,6 +525,48 @@ mod tests {
         );
         assert_eq!(ok(Entity::Task, "do_on", json!(null)), Sql::Null);
         assert_eq!(code(Entity::Task, "do_on", json!("fri")), "invalid_value");
+    }
+
+    #[test]
+    fn budget_fields() {
+        assert_eq!(
+            ok(Entity::Space, "weekly_min", json!(2400)),
+            Sql::Integer(2400)
+        );
+        assert_eq!(ok(Entity::Space, "weekly_min", json!(0)), Sql::Integer(0));
+        assert_eq!(ok(Entity::Space, "weekly_min", json!(null)), Sql::Null);
+        assert_eq!(
+            code(Entity::Space, "weekly_min", json!(WEEK_MIN + 1)),
+            "invalid_value"
+        );
+        assert_eq!(code(Entity::Space, "day_min", json!(0)), "invalid_value");
+        assert_eq!(ok(Entity::Habit, "minutes", json!(30)), Sql::Integer(30));
+        assert_eq!(
+            code(Entity::Habit, "minutes", json!(DAY_MIN + 1)),
+            "invalid_value"
+        );
+        assert_eq!(
+            ok(
+                Entity::Interest,
+                "budget",
+                json!({"w": 240, "p": 0, "a": 60})
+            ),
+            Sql::Text(r#"{"a":60,"w":240}"#.into())
+        );
+        assert_eq!(ok(Entity::Interest, "budget", json!({"p": 0})), Sql::Null);
+        assert_eq!(ok(Entity::Interest, "budget", json!(null)), Sql::Null);
+        assert_eq!(
+            code(Entity::Interest, "budget", json!(240)),
+            "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::Interest, "budget", json!({"w": "4h"})),
+            "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::Interest, "budget", json!({"w": -1})),
+            "invalid_value"
+        );
         assert_eq!(code(Entity::Habit, "estimate", json!(30)), "unknown_field");
     }
 
