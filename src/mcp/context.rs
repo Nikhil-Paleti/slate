@@ -140,6 +140,7 @@ fn habit(h: &Value) -> Value {
         "name": h["name"],
         "schedule": h["schedule"],
         "target": h["target"],
+        "minutes": h["minutes"],
         "week_done": s["week_done"],
         "today": { "due": s["today"]["due"], "done": s["today"]["done"], "count": s["today"]["count"] },
     })
@@ -157,6 +158,7 @@ fn interest(i: &Value) -> Value {
             _ => Value::Null,
         },
         "open_tasks": i["counts"]["open_tasks"],
+        "budget": i["budget_by_key"],
         "minutes_this_week": i["time"]["week_ms"].as_i64().unwrap_or(0) / 60_000,
     })
 }

@@ -73,6 +73,7 @@ fn short(i: &Value, now: i64) -> Value {
         "open_tasks": i["counts"]["open_tasks"],
         "projects": i["counts"]["projects"],
         "habits": i["counts"]["habits"],
+        "budget": i["budget_by_key"],
         "minutes_this_week": i["time"]["week_ms"].as_i64().unwrap_or(0) / 60_000,
         "minutes_total": i["time"]["total_ms"].as_i64().unwrap_or(0) / 60_000,
         "days_since_active": i["last_active_at"].as_i64().map(|t| (now - t).max(0) / DAY_MS),
@@ -183,7 +184,7 @@ pub fn interest_view(c: &rusqlite::Connection, id: &str) -> ToolResult {
     Ok(short(&i, now_ms()))
 }
 
-fn refuse_limited_names(names: &Names) -> Result<(), ToolError> {
+pub(super) fn refuse_limited_names(names: &Names) -> Result<(), ToolError> {
     match names.limited {
         true => Err(ToolError(
             "interests span spaces, so only an agent with every space can change them".into(),
