@@ -26,7 +26,7 @@ pub fn context(ctx: &Ctx) -> Done {
                 s["key"].as_str().unwrap_or_default(),
                 s["open_tasks"].as_i64().unwrap_or_default()
             ));
-            if let Some(t) = s.get("timer") {
+            for t in s["timers"].as_array().into_iter().flatten() {
                 lines.push(format!(
                     "  timer  {} {} ({} min)",
                     t["task"].as_str().unwrap_or_default(),
