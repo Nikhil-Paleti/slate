@@ -3,7 +3,7 @@
 
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
-import { runningEntry, startTimer, stopTimer } from './time';
+import { startTimer, stopTask } from './time';
 import type { Habit, Task, TaskStatus, Priority, Project, ProjectStatus, Schedule } from './types';
 import type { Column } from './view';
 
@@ -16,15 +16,13 @@ export function setStatus(r: Replica, i: Task, status: TaskStatus, now = Date.no
 
 /**
  * The timer follows a status change: moving a task to In progress starts
- * its timer (stopping the one that ran), and Done or Canceled stops it if
- * it runs. Other moves leave the timer alone.
+ * its timer beside any others, and Done or Canceled stops its timer if it
+ * runs. Other moves leave timers alone.
  */
 export function timeWithStatus(r: Replica, taskId: string, was: TaskStatus, status: TaskStatus, now: number): void {
   if (was === status) return;
   if (status === 'in_progress') startTimer(r, taskId, now);
-  else if ((status === 'done' || status === 'canceled') && runningEntry(r.timeentries.values())?.task_id === taskId) {
-    stopTimer(r, now);
-  }
+  else if (status === 'done' || status === 'canceled') stopTask(r, taskId, now);
 }
 
 export function setPriority(r: Replica, i: Task, priority: Priority): void {

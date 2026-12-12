@@ -1,7 +1,7 @@
 // Time spent on tasks. Each stretch of time is its own row (a timeentry):
-// it runs while it has a start and no end. One timer runs at a time; the
-// server stops older ones when two devices start one, and this file stops
-// the running one before starting another so the screen agrees at once.
+// it runs while it has a start and no end. Several tasks can be timed at
+// once, one timer each; when two devices start one on the same task, the
+// server keeps the first.
 
 import type { Replica } from './replica.svelte';
 import type { Task, TimeEntry } from './types';
@@ -35,12 +35,12 @@ export function entriesOf(entries: Iterable<TimeEntry>, taskId: string): TimeEnt
   return [...entries].filter((e) => isLive(e) && e.task_id === taskId).sort(newestFirst);
 }
 
-/** Every entry still running, newest first. Usually none or one. */
-function runningEntries(entries: Iterable<TimeEntry>): TimeEntry[] {
+/** Every entry still running, newest first. */
+export function runningEntries(entries: Iterable<TimeEntry>): TimeEntry[] {
   return [...entries].filter((e) => isLive(e) && e.ended_at === null).sort(newestFirst);
 }
 
-/** The running timer: the one started last, as the server picks it. */
+/** The timer started last, if any runs. */
 export function runningEntry(entries: Iterable<TimeEntry>): TimeEntry | null {
   return runningEntries(entries)[0] ?? null;
 }
@@ -84,35 +84,50 @@ export function projectTimes(
   return out;
 }
 
-/** Stops whatever runs, at `now`. Returns the entries it stopped. */
+/** The task's running entry, if it's timed. */
+export function runningOn(entries: Iterable<TimeEntry>, taskId: string): TimeEntry | null {
+  return runningEntries(entries).find((e) => e.task_id === taskId) ?? null;
+}
+
+function stopAll(r: Replica, entries: TimeEntry[], now: number): TimeEntry[] {
+  for (const e of entries) r.edit('timeentry', e.id, { ended_at: Math.max(now, e.started_at!) });
+  return entries;
+}
+
+/** Stops every timer, at `now`. Returns the entries it stopped. */
 export function stopTimer(r: Replica, now: number): TimeEntry[] {
-  const running = runningEntries(r.timeentries.values());
-  for (const e of running) r.edit('timeentry', e.id, { ended_at: Math.max(now, e.started_at!) });
-  return running;
+  return stopAll(r, runningEntries(r.timeentries.values()), now);
+}
+
+/** Stops one task's timer and leaves the others. Returns what it stopped. */
+export function stopTask(r: Replica, taskId: string, now: number): TimeEntry[] {
+  return stopAll(r, runningEntries(r.timeentries.values()).filter((e) => e.task_id === taskId), now);
 }
 
 /**
- * Starts timing a task, stopping the timer that ran. Starting the task
- * that already runs changes nothing. Returns the running entry's id.
+ * Starts timing a task beside the timers that run, or with `only` stops
+ * them first. A task already timed keeps its entry. Returns the task's
+ * running entry's id.
  */
-export function startTimer(r: Replica, taskId: string, now: number, note = ''): string {
-  const current = runningEntry(r.timeentries.values());
-  if (current?.task_id === taskId) return current.id;
-  stopTimer(r, now);
+export function startTimer(r: Replica, taskId: string, now: number, note = '', only = false): string {
+  if (only) stopAll(r, runningEntries(r.timeentries.values()).filter((e) => e.task_id !== taskId), now);
+  const current = runningOn(r.timeentries.values(), taskId);
+  if (current) return current.id;
   // The start goes last: until it lands the entry isn't running.
   return r.create('timeentry', { task_id: taskId, note: note.trim(), deleted: false, started_at: now });
 }
 
 /**
  * The T key and the play button on a row: stops the task's timer if it
- * runs, else starts it (stopping any other). Returns whether it now runs.
+ * runs, else starts it beside the others. With `only` (Shift+T), times just
+ * this task, stopping the others. Returns whether it now runs.
  */
-export function toggleTimer(r: Replica, taskId: string, now: number): boolean {
-  if (runningEntry(r.timeentries.values())?.task_id === taskId) {
-    stopTimer(r, now);
+export function toggleTimer(r: Replica, taskId: string, now: number, only = false): boolean {
+  if (!only && runningOn(r.timeentries.values(), taskId)) {
+    stopTask(r, taskId, now);
     return false;
   }
-  startTimer(r, taskId, now);
+  startTimer(r, taskId, now, '', only);
   return true;
 }
 

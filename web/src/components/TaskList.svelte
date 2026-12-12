@@ -173,7 +173,7 @@
               progress={screen.progressOf(row.task)}
               checklist={screen.checklistProgressOf(row.task)}
               time={screen.timeOf(row.task)}
-              running={screen.running?.task_id === row.task.id}
+              running={screen.timerOn(row.task.id) !== null}
               ontimer={() => toggleTimer(screen.session.replica, row.task.id, Date.now())}
               mark={screen.markOf(row.task)}
               showSpace={screen.space === 'all'}

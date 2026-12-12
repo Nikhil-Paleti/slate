@@ -8,7 +8,7 @@ import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
-import { entriesOf, taskTimes, projectTimes, runningEntry, type TaskTime } from './time';
+import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } from './time';
 import type { CheckItem, Habit, Interest, Task, Label, Project, Space, TimeEntry } from './types';
 import type { Ui } from './ui.svelte';
 import {
@@ -134,8 +134,16 @@ export class Screen {
     checklistCounts(this.session.replica.checkitems.values()),
   );
 
-  /** The one running timer, if any. */
-  readonly running = $derived.by<TimeEntry | null>(() => runningEntry(this.session.replica.timeentries.values()));
+  /** Every running timer, the one started last first. */
+  readonly timers = $derived.by<TimeEntry[]>(() => runningEntries(this.session.replica.timeentries.values()));
+
+  /** The timer started last, if any runs. */
+  readonly running = $derived<TimeEntry | null>(this.timers[0] ?? null);
+
+  /** A task's running timer, if it's timed. */
+  timerOn(taskId: string): TimeEntry | null {
+    return this.timers.find((e) => e.task_id === taskId) ?? null;
+  }
 
   /** The task the running timer is on. */
   readonly runningTask = $derived.by<Task | null>(() => {
