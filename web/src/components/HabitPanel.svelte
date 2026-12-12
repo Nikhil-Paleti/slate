@@ -34,6 +34,7 @@
     scheduledOn,
     tap,
   } from '../lib/habits';
+  import { interestOptions, setInterest } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit, Schedule } from '../lib/types';
 
@@ -279,6 +280,14 @@
         {/snippet}
       </Field>
     </section>
+    <Select
+      id="h-interest"
+      label="Interest"
+      showLabel
+      options={interestOptions(replica.interests.values(), habit.interest_id)}
+      value={habit.interest_id}
+      onchange={(v) => setInterest(replica, 'habit', habit, v)}
+    />
     <TextField
       label="Notes"
       multiline
