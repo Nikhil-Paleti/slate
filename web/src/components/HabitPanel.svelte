@@ -12,7 +12,7 @@
     MonthGrid,
     ProgressRing,
     Select,
-    Sheet,
+    SidePanel,
     Stat,
     Subhead,
     TextField,
@@ -35,6 +35,7 @@
     tap,
   } from '../lib/habits';
   import { interestOptions, setInterest } from '../lib/interests';
+  import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit, Schedule } from '../lib/types';
 
@@ -48,14 +49,14 @@
   const often = $derived('per_week' in habit.schedule ? String(habit.schedule.per_week) : 'days' in habit.schedule ? 'days' : 'day');
   const setDays = $derived('days' in habit.schedule ? habit.schedule.days : []);
   let body: HTMLElement | undefined = $state();
-  /** The sheet closes itself (Escape, the scrim, its close button); the habit goes once it has slid out. */
+  /** The panel closes itself (Escape, the scrim, its close button); the habit goes once it has gone. */
   let open = $state(true);
 
-  // The sheet takes focus when it opens, and again on another habit.
+  // The panel takes focus when it opens, and again on another habit (beside the list, only if it had it).
   $effect(() => {
     void habit.id;
     open = true;
-    body?.closest<HTMLElement>('.mica-sheet')?.focus({ preventScroll: true });
+    focusPanel(body);
   });
 
   function close() {
@@ -139,7 +140,7 @@
   const ICON_ITEMS = HABIT_ICONS.map((i) => ({ value: i, label: i[0]!.toUpperCase() + i.slice(1), icon: i }));
 </script>
 
-<Sheet
+<SidePanel
   bind:open
   label={habit.name}
   width="var(--panel-width)"
@@ -303,7 +304,7 @@
       <Button size="sm" variant="danger" onclick={remove}>Delete</Button>
     </div>
   </div>
-</Sheet>
+</SidePanel>
 
 <style>
   .where {

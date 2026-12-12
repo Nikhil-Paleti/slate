@@ -12,7 +12,7 @@
     ListRow,
     ProgressRing,
     Select,
-    Sheet,
+    SidePanel,
     Sparkbars,
     Stat,
     StatusIcon,
@@ -29,6 +29,7 @@
     setInterestState,
     swapActive,
   } from '../lib/interests';
+  import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
   import { ACTIVE_INTEREST_CAP, INTEREST_STATES, type Interest, type InterestState, type Task } from '../lib/types';
   import { projectColor } from '../lib/view';
@@ -46,17 +47,17 @@
   );
   const activeOthers = $derived(screen.interests.filter((i) => i.state === 'active' && i.id !== interest.id));
   let body: HTMLElement | undefined = $state();
-  /** The sheet closes itself (Escape, the scrim, its close button); the interest goes once it has slid out. */
+  /** The panel closes itself (Escape, the scrim, its close button); the interest goes once it has slid out. */
   let open = $state(true);
   /** Asked to make it active with four already active: pick one to send to Someday. */
   let swapping = $state(false);
 
-  // The sheet takes focus when it opens, and again on another interest.
+  // The panel takes focus when it opens, and again on another interest (beside the list, only if it had it).
   $effect(() => {
     void interest.id;
     open = true;
     swapping = false;
-    body?.closest<HTMLElement>('.mica-sheet')?.focus({ preventScroll: true });
+    focusPanel(body);
   });
 
   function close() {
@@ -110,7 +111,7 @@
   </ListRow>
 {/snippet}
 
-<Sheet
+<SidePanel
   bind:open
   label={interest.name}
   width="var(--panel-width)"
@@ -276,7 +277,7 @@
       <Button size="sm" variant="danger" onclick={remove}>Delete</Button>
     </div>
   </div>
-</Sheet>
+</SidePanel>
 
 <style>
   .where {
