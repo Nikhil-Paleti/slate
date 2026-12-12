@@ -94,6 +94,9 @@ pub const PROJECT_STATUSES: &[&str] = &["planned", "active", "paused", "done", "
 pub const INTEREST_STATES: &[&str] = &["active", "someday", "archived"];
 /// How many interests can be active at once, across both spaces.
 pub const ACTIVE_INTEREST_CAP: i64 = 4;
+/// The longest estimate slate takes, in minutes: a month of days.
+pub const MAX_ESTIMATE: i64 = 60 * 24 * 31;
+
 pub const TASK_STATUSES: &[&str] = &["backlog", "todo", "in_progress", "done", "canceled"];
 /// A habit's color: one of mica's label hues, or "" to let the app choose.
 pub const HABIT_COLORS: &[&str] = &[
@@ -122,6 +125,7 @@ enum Kind {
     OptDate,
     Date,
     Int(i64, i64),
+    OptInt(i64, i64),
     Schedule,
     Icon,
     ServerInt,
@@ -160,6 +164,8 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "position") => Text(POSITION),
         (Entity::Task, "number") => ServerInt,
         (Entity::Task, "interest_id") => OptId,
+        (Entity::Task, "estimate") => OptInt(1, MAX_ESTIMATE),
+        (Entity::Task, "do_on") => OptDate,
         (Entity::Habit, "space_id") => Id,
         (Entity::Habit, "name") => Text(NAME),
         (Entity::Habit, "notes") => Text(MARKDOWN),
@@ -268,6 +274,13 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
         Kind::Int(lo, hi) => match value.as_i64() {
             Some(n) if (lo..=hi).contains(&n) => Ok(Sql::Integer(n)),
             _ => Err(bad(&format!("a whole number from {lo} to {hi}"))),
+        },
+        Kind::OptInt(lo, hi) => match value {
+            Value::Null => Ok(Sql::Null),
+            v => match v.as_i64() {
+                Some(n) if (lo..=hi).contains(&n) => Ok(Sql::Integer(n)),
+                _ => Err(bad(&format!("a whole number from {lo} to {hi}, or null"))),
+            },
         },
         Kind::Time => match value.as_i64() {
             Some(ms) if valid_time(ms) => Ok(Sql::Integer(ms)),
@@ -452,6 +465,26 @@ mod tests {
         );
         assert_eq!(code(Entity::Space, "key", json!("wrk")), "invalid_value");
         assert_eq!(code(Entity::Label, "color", json!("red")), "invalid_value");
+    }
+
+    #[test]
+    fn estimate_fields() {
+        assert_eq!(ok(Entity::Task, "estimate", json!(90)), Sql::Integer(90));
+        assert_eq!(ok(Entity::Task, "estimate", json!(null)), Sql::Null);
+        assert_eq!(code(Entity::Task, "estimate", json!(0)), "invalid_value");
+        assert_eq!(code(Entity::Task, "estimate", json!(1.5)), "invalid_value");
+        assert_eq!(
+            code(Entity::Task, "estimate", json!(MAX_ESTIMATE + 1)),
+            "invalid_value"
+        );
+        assert_eq!(code(Entity::Task, "estimate", json!("1h")), "invalid_value");
+        assert_eq!(
+            ok(Entity::Task, "do_on", json!("2026-12-18")),
+            Sql::Text("2026-12-18".into())
+        );
+        assert_eq!(ok(Entity::Task, "do_on", json!(null)), Sql::Null);
+        assert_eq!(code(Entity::Task, "do_on", json!("fri")), "invalid_value");
+        assert_eq!(code(Entity::Habit, "estimate", json!(30)), "unknown_field");
     }
 
     #[test]
