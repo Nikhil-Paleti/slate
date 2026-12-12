@@ -18,6 +18,7 @@ import {
   spanProblem,
   startTimer,
   stopTimer,
+  toggleTimer,
 } from './time';
 import type { LoggedChange } from './types';
 
@@ -26,6 +27,18 @@ const T = Date.UTC(2026, 11, 6, 17, 0);
 const fresh = () => new Replica(new MemoryStore(), 'web-test0001');
 
 describe('time tracking', () => {
+  it('toggles a task timer: start, stop, and start on another moves it', () => {
+    const r = fresh();
+    expect(toggleTimer(r, 'i1', T)).toBe(true);
+    expect(runningEntry(r.timeentries.values())?.task_id).toBe('i1');
+    expect(toggleTimer(r, 'i2', T + MIN)).toBe(true);
+    expect(runningEntry(r.timeentries.values())?.task_id).toBe('i2');
+    expect(toggleTimer(r, 'i2', T + 2 * MIN)).toBe(false);
+    expect(runningEntry(r.timeentries.values())).toBeNull();
+    expect(entriesOf(r.timeentries.values(), 'i1')[0]!.ended_at).toBe(T + MIN);
+  });
+
+
   it('runs one timer at a time', () => {
     const r = fresh();
     const a = startTimer(r, 'i1', T, ' receipts ');
