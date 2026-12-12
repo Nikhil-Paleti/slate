@@ -27,7 +27,7 @@ fn projects_with_progress() {
         s.api(
             "POST",
             "/api/tasks",
-            Some(json!({"id": n, "space_id": "p", "title": n, "project_id": id, "status": status})),
+            Some(json!({"id": n, "space_id": "p", "title": n, "project_id": id, "status": status, "estimate": 30})),
         );
     }
     let out = s.slate(&["projects", "-s", "per"]).ok();

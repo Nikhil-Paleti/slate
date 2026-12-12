@@ -35,7 +35,7 @@ fn adds_from_a_quick_add_line() {
     assert_eq!(task["priority"], 2);
     assert_eq!(task["project_id"], "home");
     assert_eq!(task["due"], "2030-01-04");
-    assert_eq!(task["status"], "todo");
+    assert_eq!(task["status"], "backlog", "no estimate, so not Todo");
     let labels = task["labels"].as_array().unwrap();
     assert_eq!(labels[0], "errand");
     let made = s.api(
@@ -65,11 +65,13 @@ fn text_output_and_flags() {
             "home",
             "--status",
             "started",
+            "-e",
+            "20m",
         ])
         .ok();
     assert_eq!(
         out,
-        "Added PER-1  ◐ In progress  Urgent  Call the bank  #errand @Home\n"
+        "Added PER-1  ◐ In progress  Urgent  Call the bank  #errand @Home ~20m\n"
     );
     let task = s.api("GET", "/api/tasks/PER-1", None);
     assert_eq!(task["description"], "");

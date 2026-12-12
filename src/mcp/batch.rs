@@ -424,7 +424,7 @@ mod tests {
             "batch",
             json!({"steps": [
                 {"tool": "create_task", "args": {"space": "WRK", "title": "One"}, "as": "one"},
-                {"tool": "update_task", "args": {"id": "@one", "status": "in_progress"}},
+                {"tool": "update_task", "args": {"id": "@one", "status": "in_progress", "estimate": "1h"}},
                 {"tool": "update_task", "args": {"id": "@one", "labels": ["bugz"]}}
             ]}),
         )
@@ -446,7 +446,7 @@ mod tests {
         let args = json!({"key": "plan-42", "steps": [
             {"tool": "create_task", "as": "t", "args": {"space": "WRK", "title": "Profile the kernel"}},
             {"tool": "add_checklist_items", "args": {"id": "@t", "items": ["nsight"]}},
-            {"tool": "update_task", "args": {"id": "WRK-1", "status": "in_progress"}}
+            {"tool": "update_task", "args": {"id": "WRK-1", "status": "in_progress", "estimate": 30}}
         ]});
         let mut dry = args.clone();
         dry["dry_run"] = json!(true);

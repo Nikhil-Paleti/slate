@@ -103,6 +103,9 @@ pub fn insert_in(
     for (field, value) in fields {
         w.set(entity, id, &field, value)?;
     }
+    if entity == Entity::Task {
+        needs_estimate(w.tx(), id)?;
+    }
     Ok(())
 }
 
@@ -176,11 +179,51 @@ fn set_in(
         }
         _ => None,
     };
+    let gate =
+        entity == Entity::Task && (body.contains_key("status") || body.contains_key("estimate"));
     for (field, value) in body {
         w.set(entity, id, &field, value)?;
     }
+    if gate {
+        needs_estimate(w.tx(), id)?;
+    }
     if let Some((was, to)) = status_change {
         crate::timer::follow_status(w, id, &was, &to, crate::timer::now_ms())?;
+    }
+    Ok(())
+}
+
+/// The status a new task starts in when the caller doesn't say: Todo with
+/// an estimate, Backlog without one, so a quick add is never turned away.
+pub fn default_task_status(body: &Fields) -> Value {
+    match body.get("estimate") {
+        Some(v) if !v.is_null() => Value::from("todo"),
+        _ => Value::from("backlog"),
+    }
+}
+
+/// Todo and In progress need an estimate. Only the API checks this, not
+/// sync, so a device that was offline is never turned away; such a task
+/// shows as unestimated instead.
+fn needs_estimate(c: &Connection, id: &str) -> anyhow::Result<()> {
+    let (status, estimate, key): (String, Option<i64>, Option<String>) = c.query_row(
+        "SELECT t.status, t.estimate, s.key || '-' || t.number
+         FROM tasks t LEFT JOIN spaces s ON s.id = t.space_id WHERE t.id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    if estimate.is_none() && matches!(status.as_str(), "todo" | "in_progress") {
+        let what = if status == "todo" {
+            "Todo"
+        } else {
+            "In progress"
+        };
+        return Err(ApiError::BadRequest(format!(
+            "{} needs an estimate to be in {what}: send estimate (like 45m or 1h30), \
+             or keep it in backlog",
+            key.unwrap_or_else(|| "the task".into())
+        ))
+        .into());
     }
     Ok(())
 }

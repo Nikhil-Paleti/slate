@@ -39,6 +39,8 @@ fn edits_fields() {
             "Pay March rent",
             "--status",
             "started",
+            "--est",
+            "1h",
             "-p",
             "urgent",
             "--project",
@@ -147,12 +149,18 @@ fn status_shortcuts() {
     assert_eq!(tasks.len(), 2);
     assert!(tasks.iter().all(|i| i["status"] == "done"));
 
-    let out = s.slate(&["start", "PER-2"]).ok();
+    let run = s.slate(&["start", "PER-2"]);
+    assert_eq!(run.code(), 1, "In progress needs an estimate");
+    let out = s.slate(&["start", "PER-2", "-e", "1h"]).ok();
     assert!(out.starts_with("PER-2  ◐"), "{out}");
     s.slate(&["cancel", "PER-1"]).ok();
     assert_eq!(s.api("GET", "/api/tasks/PER-1", None)["status"], "canceled");
     s.slate(&["reopen", "PER-1"]).ok();
-    assert_eq!(s.api("GET", "/api/tasks/PER-1", None)["status"], "todo");
+    assert_eq!(
+        s.api("GET", "/api/tasks/PER-1", None)["status"],
+        "backlog",
+        "no estimate"
+    );
 
     let run = s.slate(&["done", "PER-1", "PER-9"]);
     assert_eq!(run.stderr(), "slate: no task PER-9\n");

@@ -6,7 +6,7 @@ const PLAN: &str = r#"[
   {"tool": "create_project", "args": {"space": "WRK", "name": "Kernels"}, "as": "k"},
   {"tool": "create_task", "as": "t",
    "args": {"space": "WRK", "title": "Write a matmul kernel", "project": "@k", "checklist": ["Naive"]}},
-  {"tool": "update_task", "args": {"id": "@t", "status": "in_progress"}},
+  {"tool": "update_task", "args": {"id": "@t", "status": "in_progress", "estimate": "2h"}},
   {"tool": "create_task", "args": {"space": "PER", "title": "Book a court"}}
 ]"#;
 
