@@ -35,7 +35,9 @@ pub const TOOLS: &[Tool] = &[
         description: "Call this first. Returns each space on its own (like Work, key WRK, and \
         Personal, key PER), so work and personal never mix: its projects (status, done/total \
         tasks), labels, habits with today's state, active interests, tasks in progress, open \
-        task count and the timers running on its tasks. `shared` holds labels every \
+        task count, the timers running on its tasks, and this_week: his hours for the \
+        space (if he set them), minutes planned and tracked, what's left or over, and his \
+        estimate accuracy factor. Check left_minutes before adding work to a week. `shared` holds labels every \
         space can use and active interests not yet tied to a space. Other tools take these \
         keys and names.",
         schema: context::get_context_schema,
