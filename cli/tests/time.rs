@@ -17,7 +17,7 @@ fn tasks(s: &Server) {
 }
 
 #[test]
-fn one_timer_runs_at_a_time() {
+fn timers_run_side_by_side() {
     let s = Server::with_spaces();
     tasks(&s);
 
@@ -32,19 +32,33 @@ fn one_timer_runs_at_a_time() {
     let out = s.slate(&["timer"]).ok();
     assert!(out.starts_with("● PER-1  Taxes  0m since "), "{out}");
 
+    // A second runs beside the first.
     let out = s.slate(&["timer", "start", "PER-2"]).ok();
-    assert_eq!(
-        out,
-        "Stopped PER-1  Taxes after 0m\n● Timing PER-2  Car service\n"
-    );
+    assert_eq!(out, "● Timing PER-2  Car service\n");
+    let out = s.slate(&["timer"]).ok();
+    assert_eq!(out.lines().count(), 2, "{out}");
     let json = s.slate(&["timer", "--json"]).json();
     assert_eq!(json["running"]["task"], "PER-2");
+    assert_eq!(json["timers"].as_array().unwrap().len(), 2);
 
     let show = s.slate(&["show", "PER-2"]).ok();
     assert!(show.contains("Time 0m · ● timing"), "{show}");
 
+    let out = s.slate(&["timer", "stop", "PER-1"]).ok();
+    assert_eq!(out, "Stopped PER-1  Taxes after 0m\n");
+    let out = s.slate(&["timer", "stop", "PER-1"]).ok();
+    assert_eq!(out, "No timer was running on PER-1.\n");
+
+    // Switching stops the others.
+    let out = s.slate(&["timer", "start", "PER-1", "--switch"]).ok();
+    assert_eq!(
+        out,
+        "Stopped PER-2  Car service after 0m\n● Timing PER-1  Taxes\n"
+    );
+
+    s.slate(&["timer", "start", "PER-2"]).ok();
     let out = s.slate(&["timer", "stop"]).ok();
-    assert_eq!(out, "Stopped PER-2  Car service after 0m\n");
+    assert_eq!(out.lines().count(), 2, "stops them all: {out}");
     let out = s.slate(&["timer", "stop"]).ok();
     assert_eq!(out, "No timer was running.\n");
 
@@ -59,22 +73,25 @@ fn t_starts_and_stops_in_one_go() {
     tasks(&s);
 
     let out = s.slate(&["t"]).ok();
-    assert_eq!(out, "No timer running. Start one: slate t <task>\n");
+    assert_eq!(out, "No timer was running.\n");
 
     let out = s.slate(&["t", "per-1"]).ok();
     assert_eq!(out, "● Timing PER-1  Taxes\n");
     let out = s.slate(&["t", "PER-2", "-m", "oil"]).ok();
+    assert_eq!(out, "● Timing PER-2  Car service\n", "beside PER-1");
+    // A timed task: stops just its timer.
+    let out = s.slate(&["t", "PER-2"]).ok();
+    assert_eq!(out, "Stopped PER-2  Car service after 0m\n");
+    // --switch times only this one.
+    let out = s.slate(&["t", "PER-2", "-s"]).ok();
     assert_eq!(
         out,
         "Stopped PER-1  Taxes after 0m\n● Timing PER-2  Car service\n"
     );
-    // The one running: stops it.
-    let out = s.slate(&["t", "PER-2"]).ok();
-    assert_eq!(out, "Stopped PER-2  Car service after 0m\n");
 
     s.slate(&["t", "PER-1"]).ok();
     let out = s.slate(&["t"]).ok();
-    assert_eq!(out, "Stopped PER-1  Taxes after 0m\n");
+    assert_eq!(out.lines().count(), 2, "a bare t stops them all: {out}");
     let json = s.slate(&["timer", "--json"]).json();
     assert!(json["running"].is_null());
 

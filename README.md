@@ -153,9 +153,10 @@ slate interest start rl; slate interest park bazel  # at most 4 active
 slate add 'Read the PPO paper' -i rl   # -i on add, edit, project, habit add
 slate interest show rl; slate interest week  # time on each, last 7 days
 slate t PER-12                         # start its timer; again to stop it
-slate t                                # stop whatever is running
-slate timer start PER-12 -m receipts   # stops whatever was running
-slate timer; slate timer stop          # what's running, or stop it
+slate t PER-12 -s                      # time only PER-12, stopping the others
+slate t                                # stop every timer
+slate timer start PER-12 -m receipts   # runs beside the others
+slate timer; slate timer stop [PER-12] # what's running, or stop one or all
 slate time add PER-12 1h30m            # after the fact, ending now
 slate time add PER-12 --start 9 --end 10:30 --on yesterday
 slate time ls PER-12                   # its entries, numbered (1 is newest)
@@ -175,9 +176,11 @@ A habit's day runs until 4 AM, so a tick after midnight counts for the
 evening before. `slate habit undo` clears a day; `archive` puts a habit
 away with its history.
 
-One timer runs at a time, on any device: starting one stops the last.
-Moving a task to in progress (`slate start`, the web app or an agent)
-starts its timer, and done or canceled stops it. In the web app, T starts
+Several tasks can be timed at once, one timer each, on any device. Each
+task gets its full time, so on a day with overlapping timers the total
+can be more than the hours that passed. Moving a task to in progress
+(`slate start`, the web app or an agent) starts its timer beside the
+others, and done or canceled stops just that task's. In the web app, T starts
 or stops the timer on the selected task, and rows and cards have a play
 button.
 `slate show` gives a task's time, with its subtasks' time added in.
