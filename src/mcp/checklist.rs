@@ -207,6 +207,67 @@ pub fn edit_in(
     Ok(())
 }
 
+/// The `checklist_edits` and `add_checklist` that `update_task` takes, as
+/// a schema's properties.
+pub fn task_edit_props() -> Value {
+    json!({
+        "checklist_edits": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "item": { "type": ["integer", "string"], "description": "Number (1 is the first, as the checklist stood before this call) or text." },
+                    "done": { "type": "boolean" },
+                    "text": { "type": "string", "description": "New text." },
+                    "remove": { "type": "boolean" }
+                },
+                "required": ["item"],
+                "additionalProperties": false
+            },
+            "description": "Tick, untick, rename or remove checklist items. Numbers are as the checklist stood before this call, so removing one doesn't shift the rest."
+        },
+        "add_checklist": { "type": "array", "items": { "type": "string" }, "description": "Items to add to the end of the checklist, after the edits." }
+    })
+}
+
+/// Applies `checklist_edits`, then `add_checklist`, to a task inside an open
+/// write. Every edit finds its item in the checklist as it was before any of
+/// them. Whether anything was asked for.
+pub fn task_edits_in(
+    w: &mut LocalWriter<'_>,
+    task_id: &str,
+    args: &Value,
+) -> Result<bool, ToolError> {
+    let edits = match &args["checklist_edits"] {
+        Value::Null => vec![],
+        Value::Array(a) => a.clone(),
+        _ => return Err(ToolError("checklist_edits must be a list".into())),
+    };
+    let adds = match &args["add_checklist"] {
+        Value::Null => vec![],
+        Value::Array(a) if a.is_empty() => vec![],
+        v => texts(v, "add_checklist")?,
+    };
+    let items = checklist::items(w.tx(), task_id)?;
+    let mut planned = Vec::with_capacity(edits.len());
+    for edit in &edits {
+        let fields = item_changes(edit)?;
+        let id = pick(&items, &edit["item"])?["id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        planned.push((id, fields));
+    }
+    for (id, fields) in planned {
+        for (field, value) in fields {
+            w.set(Entity::CheckItem, &id, field, value)?;
+        }
+    }
+    let any = !edits.is_empty() || !adds.is_empty();
+    add_in(w, task_id, adds)?;
+    Ok(any)
+}
+
 /// `add_checklist_items` inside an open write: the task's (id, short id).
 pub fn add_checklist_items_in(
     w: &mut LocalWriter<'_>,

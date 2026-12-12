@@ -90,7 +90,8 @@ pub const TOOLS: &[Tool] = &[
         title: "Update a task",
         description: "Changes a task by its short id: title, description, status, priority, \
         due date, project, parent, labels (replace with labels, or add_labels / remove_labels; \
-        new_labels makes missing ones) or space. Send only what changes; null clears due, project or parent. Mark work \
+        new_labels makes missing ones), space, and its checklist (checklist_edits, \
+        add_checklist), all in one call. Send only what changes; null clears due, project or parent. Mark work \
         finished with status done, dropped with canceled. Returns the task as it now is.",
         schema: write::update_task_schema,
         writes: true,
