@@ -51,6 +51,9 @@ pub enum Command {
         /// Description, in markdown.
         #[arg(short, long)]
         description: Option<String>,
+        /// An interest it's for (see slate interests).
+        #[arg(short, long)]
+        interest: Option<String>,
     },
     /// Change a project.
     Edit {
@@ -68,6 +71,9 @@ pub enum Command {
         /// New description, in markdown.
         #[arg(short, long)]
         description: Option<String>,
+        /// An interest it's for, or none.
+        #[arg(short, long)]
+        interest: Option<String>,
     },
 }
 
@@ -150,13 +156,22 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
             space,
             status,
             description,
-        } => add(ctx, &name, space.as_deref(), status.as_deref(), description),
+            interest,
+        } => add(
+            ctx,
+            &name,
+            space.as_deref(),
+            status.as_deref(),
+            description,
+            interest,
+        ),
         Command::Edit {
             project,
             space,
             name,
             status,
             description,
+            interest,
         } => edit(
             ctx,
             &project,
@@ -164,6 +179,7 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
             name,
             status.as_deref(),
             description,
+            interest,
         ),
     }
 }
@@ -174,6 +190,7 @@ fn add(
     space: Option<&str>,
     status: Option<&str>,
     description: Option<String>,
+    interest: Option<String>,
 ) -> Done {
     let name = name.trim();
     if name.is_empty() {
@@ -203,6 +220,9 @@ fn add(
     if let Some(d) = description {
         body["description"] = json!(d);
     }
+    if let Some(i) = interest {
+        body["interest_id"] = crate::interests::flag(ctx, &i)?;
+    }
     let made = ctx.api.post("/api/projects", &body)?;
     let st = ctx.style;
     let key = space["key"].as_str().unwrap_or_default();
@@ -219,6 +239,7 @@ fn edit(
     name: Option<String>,
     status: Option<&str>,
     description: Option<String>,
+    interest: Option<String>,
 ) -> Done {
     let space = resolve::space(ctx, space)?;
     let projects = resolve::projects(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
@@ -236,8 +257,11 @@ fn edit(
     if let Some(d) = description {
         body.insert("description".into(), json!(d));
     }
+    if let Some(i) = interest {
+        body.insert("interest_id".into(), crate::interests::flag(ctx, &i)?);
+    }
     if body.is_empty() {
-        return Err("nothing to change; pass --name, --status or -d".into());
+        return Err("nothing to change; pass --name, --status, -d or -i".into());
     }
     let id = found["id"].as_str().unwrap_or_default();
     let updated = ctx

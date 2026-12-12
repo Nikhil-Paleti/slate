@@ -104,3 +104,68 @@ fn interests_from_the_terminal() {
     );
     assert!(out.ends_with("Total  1h 00m\n"), "{out}");
 }
+
+#[test]
+fn tasks_projects_and_habits_go_under_an_interest() {
+    let s = Server::with_spaces();
+    s.slate(&["interest", "add", "Photography", "--active"])
+        .ok();
+
+    let task = s
+        .slate(&[
+            "add",
+            "Learn manual focus",
+            "-s",
+            "per",
+            "-i",
+            "photo",
+            "--json",
+        ])
+        .json();
+    let photo = s
+        .slate(&["interest", "show", "photography", "--json"])
+        .json();
+    assert_eq!(task["interest_id"], photo["id"]);
+    assert_eq!(photo["next_task"]["identifier"], "PER-1");
+
+    let edited = s.slate(&["edit", "PER-1", "-i", "none", "--json"]).json();
+    assert_eq!(edited["interest_id"], serde_json::Value::Null);
+
+    let project = s
+        .slate(&[
+            "project",
+            "add",
+            "Video",
+            "-s",
+            "per",
+            "-i",
+            "photography",
+            "--json",
+        ])
+        .json();
+    assert_eq!(project["interest_id"], photo["id"]);
+    s.slate(&["add", "Shoot b-roll", "-s", "per", "--project", "video"])
+        .ok();
+    let habit = s
+        .slate(&[
+            "habit",
+            "add",
+            "Photo walk",
+            "-s",
+            "per",
+            "-i",
+            "photo",
+            "--json",
+        ])
+        .json();
+    assert_eq!(habit["interest_id"], photo["id"]);
+
+    let photo = s
+        .slate(&["interest", "show", "photography", "--json"])
+        .json();
+    assert_eq!(photo["counts"]["open_tasks"], 1, "the project's task");
+    assert_eq!(photo["counts"]["habits"], 1);
+
+    let run = s.slate(&["add", "x", "-s", "per", "-i", "chess"]);
+    assert_eq!(run.stderr(), "slate: no interest \"chess\"\n");
+}
