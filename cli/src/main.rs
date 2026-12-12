@@ -7,6 +7,7 @@ mod config;
 mod dates;
 mod edit;
 mod habits;
+mod interests;
 mod labels;
 mod order;
 mod out;
@@ -114,6 +115,11 @@ enum Command {
     /// Tick, skip, make or look back at a habit.
     #[command(subcommand)]
     Habit(habits::Command),
+    /// Interests: what you keep coming back to, with next steps and time.
+    Interests(interests::ListArgs),
+    /// Add, show, start, park, archive or edit an interest.
+    #[command(subcommand)]
+    Interest(interests::Command),
     /// Show the running timer, or start or stop it: slate timer start PER-2
     Timer {
         #[command(subcommand)]
@@ -200,6 +206,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Label(c) => labels::run(&ctx, c),
         Command::Habits(a) => habits::list(&ctx, a),
         Command::Habit(c) => habits::run(&ctx, c),
+        Command::Interests(a) => interests::list(&ctx, a),
+        Command::Interest(c) => interests::run(&ctx, c),
         Command::Timer { command } => time::run_timer(&ctx, command),
         Command::T { task, message } => time::toggle(&ctx, task, message),
         Command::Time(c) => time::run(&ctx, c),
