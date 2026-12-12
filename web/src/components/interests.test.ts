@@ -9,8 +9,10 @@ import { fakeServer, hlc } from '../lib/test/fake-server';
 import { field } from '../lib/test/field';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
-import { pick } from '../lib/test/pick';
+import { choose, pick } from '../lib/test/pick';
+import HabitPanel from './HabitPanel.svelte';
 import InterestPanel from './InterestPanel.svelte';
+import TaskPanel from './TaskPanel.svelte';
 import InterestsPage from './InterestsPage.svelte';
 import Sidebar from './Sidebar.svelte';
 
@@ -207,5 +209,50 @@ describe('interest panel', () => {
     expect(session.replica.interests.get('k')!.state).toBe('someday');
     expect(sheet().querySelector('[aria-label="Interest to send to Someday"]')).toBeNull();
     unmount(comp);
+  });
+});
+
+describe('interest pickers', () => {
+  it('puts a loose task under an interest, and shows a project task following its project', async () => {
+    const { screen, session, comp } = await setup();
+    unmount(comp);
+    const target = document.createElement('div');
+    document.body.append(target);
+    const loose = mount(TaskPanel, { target, props: { screen, task: session.replica.tasks.get('t2')! } });
+    flushSync();
+    const own = document.querySelector<HTMLElement>('#p-interest')!;
+    expect(own.textContent).toContain('Kernels');
+    own.click();
+    flushSync();
+    choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim().startsWith('Pickleball'))!);
+    expect(session.replica.tasks.get('t2')!.interest_id).toBe('pb');
+    pick(document.querySelector<HTMLElement>('#p-interest')!, 'None');
+    expect(session.replica.tasks.get('t2')!.interest_id).toBeNull();
+    unmount(loose);
+
+    const inProject = mount(TaskPanel, { target, props: { screen, task: session.replica.tasks.get('t1')! } });
+    flushSync();
+    const follows = document.querySelector<HTMLButtonElement>('#p-interest')!;
+    expect(follows.textContent).toContain('Kernels');
+    expect(follows.disabled).toBe(true);
+    expect(follows.getAttribute('aria-label')).toContain('from Flash attention');
+    unmount(inProject);
+  });
+
+  it('puts a habit under an interest, leaving archived ones out', async () => {
+    const { screen, session, comp } = await setup();
+    unmount(comp);
+    const target = document.createElement('div');
+    document.body.append(target);
+    const h = mount(HabitPanel, { target, props: { screen, habit: session.replica.habits.get('h1')! } });
+    flushSync();
+    const trigger = document.querySelector<HTMLElement>('#h-interest')!;
+    trigger.click();
+    flushSync();
+    const options = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.trim());
+    expect(options.some((o) => o?.startsWith('Chess'))).toBe(false);
+    choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'None')!);
+    expect(session.replica.habits.get('h1')!.interest_id).toBeNull();
+    unmount(h);
   });
 });

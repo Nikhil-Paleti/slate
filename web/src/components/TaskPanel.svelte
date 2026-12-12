@@ -6,6 +6,7 @@
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { renderMarkdown } from '../lib/markdown';
+  import { interestOptions, setInterest } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
   import { TASK_STATUSES, type Task } from '../lib/types';
   import {
@@ -39,6 +40,10 @@
   const statusOptions = TASK_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));
   const priorityOptions = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
   const spaceOptions = $derived(screen.spaces.map((s) => ({ value: s.id, label: s.name })));
+  /** A task in a project with an interest follows the project's; otherwise it has its own. */
+  const fromProject = $derived(project && !project.deleted && project.interest_id ? project : null);
+  const interestId = $derived(fromProject ? fromProject.interest_id : task.interest_id);
+  const interestChoices = $derived(interestOptions(replica.interests.values(), interestId));
   const projectOptions = $derived([
     { value: null as string | null, label: 'None' },
     ...screen.projectsFor(task).map((p) => ({ value: p.id as string | null, label: p.name })),
@@ -249,6 +254,21 @@
             options={projectOptions}
             value={project?.id ?? null}
             onchange={(v) => act.setProject(replica, task, v)}
+          />
+        {/snippet}
+      </Field>
+
+      <Field label="Interest" inline id="p-interest">
+        {#snippet children({ id })}
+          <Select
+            {id}
+            size="sm"
+            label={fromProject ? `Interest, from ${fromProject.name}` : 'Interest'}
+            searchable={interestChoices.length > 8}
+            options={interestChoices}
+            value={interestId}
+            disabled={!!fromProject}
+            onchange={(v) => setInterest(replica, 'task', task, v)}
           />
         {/snippet}
       </Field>

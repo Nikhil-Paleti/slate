@@ -304,3 +304,29 @@ export function hoursText(ms: number): string {
   const h = Math.floor(m / 60);
   return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
 }
+
+/** Choices for an interest picker: None, then live interests not archived, keeping the current one. */
+export function interestOptions(
+  interests: Iterable<Interest>,
+  current: string | null = null,
+): { value: string | null; label: string; hint?: string }[] {
+  const shown = sortedInterests(interests).filter((i) => i.state !== 'archived' || i.id === current);
+  return [
+    { value: null, label: 'None' },
+    ...shown.map((i) => ({
+      value: i.id as string | null,
+      label: i.name,
+      hint: i.state === 'active' ? undefined : STATE_NAMES[i.state],
+    })),
+  ];
+}
+
+/** Puts a task, project or habit under an interest, or under none. */
+export function setInterest(
+  r: Replica,
+  entity: 'task' | 'project' | 'habit',
+  row: { id: string; interest_id: string | null },
+  interestId: string | null,
+): void {
+  if (row.interest_id !== interestId) r.edit(entity, row.id, { interest_id: interestId });
+}
