@@ -7,6 +7,7 @@ pub mod engine;
 pub mod error;
 pub mod habits;
 pub mod hlc;
+pub mod interests;
 pub mod mcp;
 pub mod model;
 pub mod rest;
