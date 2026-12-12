@@ -92,7 +92,7 @@
     {/if}
   </div>
 
-  {#if screen.running && screen.runningTask}
+  {#if screen.timers.length}
     <div class="timing"><RunningTimer {screen} /></div>
   {/if}
 

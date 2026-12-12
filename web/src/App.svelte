@@ -258,7 +258,7 @@
 {/if}
 
 <!-- On a phone, clear of the tab bar and the running timer above it. -->
-<Toaster offset={phone.current ? (screen.running ? 128 : 72) : 0} />
+<Toaster offset={phone.current ? 72 + 56 * screen.timers.length : 0} />
 
 <style>
   /* slate fills the whole window, like a native app: no frame around it. */
