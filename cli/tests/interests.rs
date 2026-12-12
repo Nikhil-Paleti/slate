@@ -1,0 +1,106 @@
+mod common;
+
+use common::Server;
+use serde_json::json;
+
+#[test]
+fn interests_from_the_terminal() {
+    let s = Server::with_spaces();
+    let out = s.slate(&["interests"]).ok();
+    assert_eq!(out, "No interests. Add one: slate interest add 'Rust'\n");
+
+    let rl = s
+        .slate(&[
+            "interest",
+            "add",
+            "RL",
+            "--why",
+            "Better policies at work",
+            "--json",
+        ])
+        .json();
+    assert_eq!(rl["state"], "someday");
+    assert_eq!(rl["why"], "Better policies at work");
+    let run = s.slate(&["interest", "add", "rl"]);
+    assert_eq!(run.stderr(), "slate: there's already an interest \"rl\"\n");
+
+    // A task under RL, with time on it.
+    let id = rl["id"].as_str().unwrap();
+    s.api(
+        "POST",
+        "/api/tasks",
+        Some(json!({"id": "t", "space_id": "p", "title": "Train cartpole", "interest_id": id, "status": "todo"})),
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    s.api(
+        "POST",
+        "/api/tasks/t/time",
+        Some(json!({"started_at": now - 90 * 60_000, "ended_at": now - 30 * 60_000})),
+    );
+
+    let out = s.slate(&["interest", "start", "rl"]).ok();
+    assert_eq!(out, "RL  active\n");
+    let out = s.slate(&["interests"]).ok();
+    assert_eq!(out, "RL  active  PER  1h 00m  PER-1 Train cartpole\n");
+
+    let out = s.slate(&["interest", "show", "rl"]).ok();
+    assert!(
+        out.starts_with("RL  active  PER\nBetter policies at work\n"),
+        "{out}"
+    );
+    assert!(out.contains("Next   PER-1 Train cartpole"), "{out}");
+    assert!(out.contains("1h 00m this week, 1h 00m in all"), "{out}");
+
+    for name in ["Rust", "Kernels", "Bazel"] {
+        s.slate(&["interest", "add", name, "--active"]).ok();
+    }
+    let run = s.slate(&["interest", "add", "Pickleball", "--active"]);
+    assert!(
+        run.stderr()
+            .contains("4 interests are already active (RL, Rust, Kernels, Bazel)"),
+        "{}",
+        run.stderr()
+    );
+    s.slate(&["interest", "add", "Pickleball"]).ok();
+    s.slate(&["interest", "park", "bazel"]).ok();
+    s.slate(&["interest", "archive", "kern"]).ok();
+    let run = s.slate(&["interest", "start", "pickle"]);
+    assert_eq!(run.stdout(), "Pickleball  active\n", "{}", run.stderr());
+
+    let list = s.slate(&["interests", "--json"]).json();
+    let names: Vec<&str> = list["interests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["RL", "Rust", "Pickleball", "Bazel"],
+        "archived hidden"
+    );
+    let all = s.slate(&["interests", "--all", "--json"]).json();
+    assert_eq!(all["interests"].as_array().unwrap().len(), 5);
+
+    let out = s
+        .slate(&["interest", "edit", "rust", "--why", "Safer systems code"])
+        .ok();
+    assert_eq!(out, "Updated Rust\n");
+    let run = s.slate(&["interest", "edit", "rust"]);
+    assert_eq!(
+        run.stderr(),
+        "slate: nothing to change; pass --name or --why\n"
+    );
+    let run = s.slate(&["interest", "show", "chess"]);
+    assert_eq!(run.stderr(), "slate: no interest \"chess\"\n");
+
+    let out = s.slate(&["interest", "week"]).ok();
+    assert!(
+        out.starts_with("RL     1h 00m  ████████████████████\n"),
+        "{out}"
+    );
+    assert!(out.ends_with("Total  1h 00m\n"), "{out}");
+}
