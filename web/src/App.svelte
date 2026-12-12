@@ -7,6 +7,8 @@
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
+  import InterestPanel from './components/InterestPanel.svelte';
+  import InterestsPage from './components/InterestsPage.svelte';
   import TaskList from './components/TaskList.svelte';
   import TaskPanel from './components/TaskPanel.svelte';
   import Phone from './components/Phone.svelte';
@@ -44,6 +46,10 @@
   const openHabit = $derived.by(() => {
     const h = ui.habit ? session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
+  });
+  const openInterest = $derived.by(() => {
+    const i = ui.interest ? session.replica.interests.get(ui.interest) : undefined;
+    return i && !i.deleted ? i : undefined;
   });
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
   /** The task S and P act on: the open one, else the selected row. */
@@ -83,8 +89,8 @@
     document.querySelector(`[data-task="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
 
-  /** N then P makes a project, N then H a habit. */
-  const newChord = new Chord('n', ['p', 'h']);
+  /** N then P makes a project, N then H a habit, N then I an interest. */
+  const newChord = new Chord('n', ['p', 'h', 'i']);
 
   function onkeydown(e: KeyboardEvent) {
     // ⌘K (Ctrl+K off the Mac) works from anywhere, even while typing.
@@ -99,20 +105,23 @@
     // Beside the list (wide screens), the panel leaves keys pressed outside it
     // to the list: J and K move through tasks and the panel follows.
     const beside = wide.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
-    if (openHabit && !beside) return;
-    if (beside && e.key === 'Escape' && (ui.open || openHabit)) {
+    const sidePanel = openHabit || (ui.page === 'interests' && openInterest);
+    if (sidePanel && !beside) return;
+    if (beside && e.key === 'Escape' && (ui.open || sidePanel)) {
       ui.open = null;
       ui.habit = null;
+      ui.interest = null;
       e.preventDefault();
       return;
     }
+    if (ui.page === 'interests' && openInterest) return;
     const key = e.key;
     const chord = e.shiftKey ? null : newChord.press(key, Date.now());
     if (chord === 'start') {
       e.preventDefault();
       return;
     }
-    if (chord) ui.create(chord === 'p' ? 'project' : 'habit');
+    if (chord) ui.create(chord === 'p' ? 'project' : chord === 'h' ? 'habit' : 'interest');
     else if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
       if (!moveSelectedCard(key)) return;
@@ -125,7 +134,7 @@
       if (space) ui.showSpace(space.id);
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
-    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'habits') return; // The rest act on the task list.
+    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'habits' || ui.page === 'interests') return; // The rest act on the task list.
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
@@ -177,6 +186,8 @@
           <ProjectsPage {screen} />
         {:else if ui.page === 'habits'}
           <HabitsPage {screen} />
+        {:else if ui.page === 'interests'}
+          <InterestsPage {screen} />
         {:else}
           <TaskList {screen} />
         {/if}
@@ -185,6 +196,8 @@
             <TaskPanel {screen} task={openTask} />
           {:else if ui.page === 'habits' && openHabit}
             <HabitPanel {screen} habit={openHabit} />
+          {:else if ui.page === 'interests' && openInterest}
+            <InterestPanel {screen} interest={openInterest} />
           {/if}
         {/snippet}
       </SplitView>

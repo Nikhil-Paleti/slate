@@ -19,6 +19,7 @@
     type MenuItem,
   } from 'mica';
   import { createProject, editProject, removeProject, restoreProject, setProjectStatus } from '../lib/actions';
+  import { interestOptions, setInterest } from '../lib/interests';
   import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import { formatLength } from '../lib/time';
@@ -53,6 +54,7 @@
   let editing = $state<Project | null>(null);
   let editName = $state('');
   let editDescription = $state('');
+  let editInterest = $state<string | null>(null);
 
   function startAdding() {
     name = '';
@@ -73,11 +75,15 @@
     editing = p;
     editName = p.name;
     editDescription = p.description;
+    editInterest = p.interest_id;
   }
 
   function saveEdit(e: SubmitEvent) {
     e.preventDefault();
-    if (editing) editProject(replica, editing, editName, editDescription);
+    if (editing) {
+      editProject(replica, editing, editName, editDescription);
+      setInterest(replica, 'project', editing, editInterest);
+    }
     editing = null;
   }
 
@@ -184,6 +190,13 @@
   <form id="{uid}-edit" class="fields edit" onsubmit={saveEdit}>
     <TextField label="Project name" bind:value={editName} autofocus />
     <TextField label="Description" multiline rows={3} bind:value={editDescription} placeholder="What it's for, in Markdown" />
+    <Select
+      label="Interest"
+      showLabel
+      options={interestOptions(replica.interests.values(), editInterest)}
+      value={editInterest}
+      onchange={(v) => (editInterest = v)}
+    />
   </form>
   {#snippet footer()}
     <Button onclick={() => (editing = null)}>Cancel</Button>
