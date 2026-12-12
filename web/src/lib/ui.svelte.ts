@@ -8,10 +8,11 @@ import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 const KEY = 'slate.ui';
 
 export type Layout = 'list' | 'board';
-/** Tasks (a view or one project), the page of project cards, or habits. */
-export type Page = 'tasks' | 'projects' | 'habits';
+/** Tasks (a view or one project), the page of project cards, habits, or interests. */
+export type Page = 'tasks' | 'projects' | 'habits' | 'interests';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
-export type Tab = 'today' | 'tasks' | 'habits' | 'projects';
+/** The phone's tabs. Projects sit under Interests there. */
+export type Tab = 'today' | 'tasks' | 'habits' | 'interests';
 
 interface Saved {
   space: SpaceChoice | null;
@@ -49,6 +50,8 @@ export class Ui {
   open = $state<string | null>(null);
   /** The habit open in its panel. */
   habit = $state<string | null>(null);
+  /** The interest open beside the interests page. */
+  interest = $state<string | null>(null);
   /** The settings sheet is open. */
   settings = $state(false);
   /** The ⌘K palette is open. */
@@ -58,7 +61,7 @@ export class Ui {
   /** The status or priority the next quick-add starts with, from a board column's +. */
   addTo = $state<{ status?: TaskStatus; priority?: Priority } | null>(null);
   /** A project or habit to create next: its page opens its new-item dialog and clears this. */
-  creating = $state<'project' | 'habit' | null>(null);
+  creating = $state<'project' | 'habit' | 'interest' | null>(null);
   /** The last note said, like "Deleted WRK-41", with its Undo. mica's Toaster shows it. */
   toast = $state<Toast | null>(null);
 
@@ -72,7 +75,7 @@ export class Ui {
         this.layout = saved.layout ?? 'list';
         this.groupBy = saved.groupBy ?? 'status';
         // Anything else, like a page saved under an older name, opens tasks.
-        this.page = saved.page === 'projects' || saved.page === 'habits' ? saved.page : 'tasks';
+        this.page = saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' ? saved.page : 'tasks';
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
       }
@@ -112,7 +115,7 @@ export class Ui {
 
   showProjects(): void {
     this.page = 'projects';
-    this.tab = 'projects';
+    this.tab = 'interests';
     this.project = null;
     this.save();
   }
@@ -130,10 +133,20 @@ export class Ui {
     this.save();
   }
 
-  /** New project or New habit from anywhere: go to its page and open its new-item dialog. */
-  create(kind: 'project' | 'habit'): void {
+  /** The interests page, with one interest open beside it when given. */
+  showInterests(open: string | null = null): void {
+    this.page = 'interests';
+    this.tab = 'interests';
+    this.project = null;
+    this.interest = open;
+    this.save();
+  }
+
+  /** New project, habit or interest from anywhere: go to its page and open its new-item dialog. */
+  create(kind: 'project' | 'habit' | 'interest'): void {
     if (kind === 'project') this.showProjects();
-    else this.showHabits();
+    else if (kind === 'habit') this.showHabits();
+    else this.showInterests();
     this.creating = kind;
   }
 

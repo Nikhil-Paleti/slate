@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The app on an iPhone: Today, Tasks, Habits and Projects tabs at the
-  // bottom with the same New menu as the sidebar, and spaces and search at
+  // The app on an iPhone: Today, Tasks, Habits and Interests tabs at the
+  // bottom (projects open from Interests) with the same New menu as the sidebar, and spaces and search at
   // the top. No board: dragging cards on a phone is fiddly, and the list
   // does the same work.
   import { Button, Icon, Menu, SegmentedControl, TabBar, type IconName, type Tab as BarTab } from 'mica';
@@ -11,6 +11,8 @@
   import type { SpaceChoice } from '../lib/view';
   import HabitPanel from './HabitPanel.svelte';
   import HabitsPage from './HabitsPage.svelte';
+  import InterestPanel from './InterestPanel.svelte';
+  import InterestsPage from './InterestsPage.svelte';
   import TaskList from './TaskList.svelte';
   import TaskPanel from './TaskPanel.svelte';
   import ProjectsPage from './ProjectsPage.svelte';
@@ -23,21 +25,25 @@
     const h = ui.habit ? screen.session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
   });
+  const interest = $derived.by(() => {
+    const i = ui.interest ? screen.session.replica.interests.get(ui.interest) : undefined;
+    return i && !i.deleted ? i : undefined;
+  });
 
   const TABS: BarTab<Tab>[] = [
     { value: 'today', label: 'Today' },
     { value: 'tasks', label: 'Tasks' },
     { value: 'habits', label: 'Habits' },
-    { value: 'projects', label: 'Projects' },
+    { value: 'interests', label: 'Interests' },
   ];
-  const TAB_ICONS: Record<Tab, IconName> = { today: 'today', tasks: 'list', habits: 'repeat', projects: 'projects' };
+  const TAB_ICONS: Record<Tab, IconName> = { today: 'today', tasks: 'list', habits: 'repeat', interests: 'compass' };
   const spaces = $derived([
     ...screen.spaces.map((s) => ({ value: s.id as SpaceChoice, label: s.name })),
     { value: 'all' as SpaceChoice, label: 'All' },
   ]);
 
   function show(tab: Tab) {
-    if (tab === 'projects') ui.showProjects();
+    if (tab === 'interests') ui.showInterests();
     else if (tab === 'habits') ui.showHabits();
     else if (tab === 'tasks' && ui.page !== 'tasks') ui.showView(ui.view);
     else ui.tab = tab;
@@ -62,8 +68,16 @@
   <div class="body">
     {#if ui.tab === 'today'}
       <TodayPage {screen} />
-    {:else if ui.tab === 'projects'}
+    {:else if ui.tab === 'interests' && ui.page === 'projects'}
+      <div class="back">
+        <Button variant="ghost" size="sm" onclick={() => ui.showInterests()}>
+          {#snippet icon()}<Icon name="compass" size="sm" />{/snippet}
+          Interests
+        </Button>
+      </div>
       <ProjectsPage {screen} />
+    {:else if ui.tab === 'interests'}
+      <InterestsPage {screen} phone />
     {:else if ui.tab === 'habits'}
       <HabitsPage {screen} phone />
     {:else}
@@ -73,6 +87,8 @@
       <TaskPanel {screen} task={open} />
     {:else if habit}
       <HabitPanel {screen} {habit} />
+    {:else if interest && ui.tab === 'interests'}
+      <InterestPanel {screen} {interest} />
     {/if}
   </div>
 
@@ -85,7 +101,7 @@
       <Icon name={TAB_ICONS[tab.value]} size="lg" />
     {/snippet}
     {#snippet action()}
-      {#if !open && !habit}
+      {#if !open && !habit && !(interest && ui.tab === 'interests')}
         <Menu label="New" align="end" items={newMenu(ui)}>
           {#snippet trigger(props)}
             <Button {...props as object} variant="primary" size="lg" label="New">
@@ -124,6 +140,10 @@
   }
 
   .timing {
+    padding: var(--mica-space-2) var(--mica-space-3) 0;
+  }
+
+  .back {
     padding: var(--mica-space-2) var(--mica-space-3) 0;
   }
 

@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Button, Icon, Menu, NavItem, NavSection, ProgressRing, SegmentedControl, Sidebar, StatusDot, StatusIcon, type DotState, type IconName } from 'mica';
+  import { Button, Icon, Menu, NavItem, NavSection, ProgressRing, SegmentedControl, Sidebar, StatusDot, StatusIcon, colorShades, iconPath, type DotState, type IconName } from 'mica';
   import '../lib/glyphs';
   import { MOD } from '../lib/keys';
+  import { interestHue } from '../lib/interests';
   import { newMenu } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import type { SpaceChoice } from '../lib/view';
@@ -24,6 +25,8 @@
     ...screen.spaces.map((s) => ({ value: s.id as SpaceChoice, label: s.name })),
     { value: 'all' as SpaceChoice, label: 'All' },
   ]);
+  /** Active interests in the space showing, each a jump to it. */
+  const activeInterests = $derived(screen.spaceInterests.filter((i) => i.state === 'active'));
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
   const syncState = $derived(
@@ -82,6 +85,21 @@
     </NavItem>
   </NavSection>
 
+  <NavSection title="Interests">
+    <NavItem label="All interests" active={ui.page === 'interests' && !ui.interest} onclick={() => ui.showInterests()}>
+      {#snippet icon()}<Icon name="compass" />{/snippet}
+    </NavItem>
+    {#each activeInterests as interest (interest.id)}
+      <NavItem label={interest.name} active={ui.page === 'interests' && ui.interest === interest.id} onclick={() => ui.showInterests(interest.id)}>
+        {#snippet icon()}
+          <span class="hue" style:color={colorShades(interestHue(interest)).text}>
+            <Icon name={interest.icon && iconPath(interest.icon) ? interest.icon : 'target'} />
+          </span>
+        {/snippet}
+      </NavItem>
+    {/each}
+  </NavSection>
+
   <NavSection title="Projects">
     <NavItem label="All projects" active={ui.page === 'projects' && !ui.project} onclick={() => ui.showProjects()}>
       {#snippet icon()}<Icon name="projects" />{/snippet}
@@ -121,6 +139,10 @@
   .foot :global(.sync) {
     flex: 1;
     padding-left: 10px;
+  }
+
+  .hue {
+    display: inline-flex;
   }
 
   .new {

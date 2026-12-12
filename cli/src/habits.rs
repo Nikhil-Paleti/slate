@@ -86,6 +86,10 @@ pub struct AddArgs {
     /// Its icon in the app, like book, dumbbell, drop, pen or music.
     #[arg(long)]
     icon: Option<String>,
+
+    /// An interest it's for (see slate interests).
+    #[arg(short, long)]
+    interest: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -313,6 +317,7 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
         notes,
         color,
         icon,
+        interest,
     } = a;
     let name = name.trim();
     if name.is_empty() {
@@ -369,6 +374,9 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
     }
     if let Some(i) = icon {
         body["icon"] = json!(i);
+    }
+    if let Some(i) = interest {
+        body["interest_id"] = crate::interests::flag(ctx, &i)?;
     }
     let made = ctx.api.post(&format!("/api/habits?today={today}"), &body)?;
     let st = ctx.style;

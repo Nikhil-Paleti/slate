@@ -16,7 +16,8 @@ pub fn create_project_schema() -> Value {
             "space": { "type": "string", "description": "Space key or name." },
             "name": { "type": "string" },
             "description": { "type": "string", "description": "Markdown." },
-            "status": { "type": "string", "enum": PROJECT_STATUS, "description": "Default planned." }
+            "status": { "type": "string", "enum": PROJECT_STATUS, "description": "Default planned." },
+            "interest": super::interests::link_schema("project")
         },
         "required": ["space", "name"],
         "additionalProperties": false
@@ -31,7 +32,8 @@ pub fn update_project_schema() -> Value {
             "space": { "type": "string", "description": "Space key, only needed if two projects share the name." },
             "name": { "type": "string", "description": "A new name." },
             "description": { "type": "string", "description": "Markdown." },
-            "status": { "type": "string", "enum": PROJECT_STATUS }
+            "status": { "type": "string", "enum": PROJECT_STATUS },
+            "interest": super::interests::link_schema("project")
         },
         "required": ["project"],
         "additionalProperties": false
@@ -85,10 +87,11 @@ async fn show_project(ctx: &Ctx<'_>, id: String) -> ToolResult {
         .call(move |c| {
             let names = Names::load(c, None)?;
             let out = c.query_row(
-                "SELECT p.name, p.status, p.space_id, p.description,
+                "SELECT p.name, p.status, p.space_id, p.description, n.name,
                         count(i.id) FILTER (WHERE i.status = 'done'),
                         count(i.id) FILTER (WHERE i.status != 'canceled')
                  FROM projects p LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0
+                 LEFT JOIN interests n ON n.id = p.interest_id AND n.deleted = 0
                  WHERE p.id = ?1 GROUP BY p.id",
                 [&id],
                 |r| {
@@ -99,8 +102,9 @@ async fn show_project(ctx: &Ctx<'_>, id: String) -> ToolResult {
                         "space": space.as_deref().and_then(|s| names.space_key(s)),
                         "status": r.get::<_, String>(1)?,
                         "description": r.get::<_, String>(3)?,
-                        "done": r.get::<_, i64>(4)?,
-                        "total": r.get::<_, i64>(5)?,
+                        "interest": r.get::<_, Option<String>>(4)?,
+                        "done": r.get::<_, i64>(5)?,
+                        "total": r.get::<_, i64>(6)?,
                     }))
                 },
             )?;
@@ -129,6 +133,10 @@ pub async fn create_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         ));
     }
     f.insert("space_id".into(), json!(space));
+    if let Some(interest) = args.get("interest") {
+        let id = super::interests::link_async(ctx, interest).await?;
+        f.insert("interest_id".into(), id);
+    }
     let defaults = [
         ("description", json!("")),
         ("status", json!("planned")),
@@ -161,7 +169,11 @@ pub async fn update_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         )?
         .id
         .clone();
-    let f = text_fields(&args)?;
+    let mut f = text_fields(&args)?;
+    if let Some(interest) = args.get("interest") {
+        let id = super::interests::link_async(ctx, interest).await?;
+        f.insert("interest_id".into(), id);
+    }
     if f.is_empty() {
         return Err(ToolError("nothing to change".into()));
     }
