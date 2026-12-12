@@ -54,6 +54,35 @@ fn one_timer_runs_at_a_time() {
 }
 
 #[test]
+fn t_starts_and_stops_in_one_go() {
+    let s = Server::with_spaces();
+    tasks(&s);
+
+    let out = s.slate(&["t"]).ok();
+    assert_eq!(out, "No timer running. Start one: slate t <task>\n");
+
+    let out = s.slate(&["t", "per-1"]).ok();
+    assert_eq!(out, "● Timing PER-1  Taxes\n");
+    let out = s.slate(&["t", "PER-2", "-m", "oil"]).ok();
+    assert_eq!(
+        out,
+        "Stopped PER-1  Taxes after 0m\n● Timing PER-2  Car service\n"
+    );
+    // The one running: stops it.
+    let out = s.slate(&["t", "PER-2"]).ok();
+    assert_eq!(out, "Stopped PER-2  Car service after 0m\n");
+
+    s.slate(&["t", "PER-1"]).ok();
+    let out = s.slate(&["t"]).ok();
+    assert_eq!(out, "Stopped PER-1  Taxes after 0m\n");
+    let json = s.slate(&["timer", "--json"]).json();
+    assert!(json["running"].is_null());
+
+    let run = s.slate(&["t", "-m", "x"]);
+    assert_eq!(run.code(), 2);
+}
+
+#[test]
 fn add_list_fix_and_remove_entries() {
     let s = Server::with_spaces();
     tasks(&s);

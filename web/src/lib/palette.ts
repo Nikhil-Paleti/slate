@@ -4,8 +4,10 @@
 
 import type { Command, MenuItem } from 'mica';
 import { tap } from './habits';
+import { STATE_NAMES, activeCount, createInterest } from './interests';
+import { stopTimer, toggleTimer } from './time';
 import type { Screen } from './screen.svelte';
-import type { Task } from './types';
+import { ACTIVE_INTEREST_CAP, type Task } from './types';
 import { VIEW_NAMES, type ViewName } from './view';
 
 const fold = (s: string) => s.toLowerCase();
@@ -50,7 +52,7 @@ export function searchTasks(tasks: Iterable<Task>, keyOf: (i: Task) => string, q
 export type { Command };
 
 /** The shortcut for each thing slate creates, as shown in the New menu and the palette. */
-export const CREATE_KEYS = { task: ['C'], project: ['N', 'P'], habit: ['N', 'H'] } as const;
+export const CREATE_KEYS = { task: ['C'], project: ['N', 'P'], habit: ['N', 'H'], interest: ['N', 'I'] } as const;
 
 /** The global New menu: what slate creates, most common first, with its shortcut. */
 export function newMenu(ui: Screen['ui']): MenuItem[] {
@@ -58,19 +60,49 @@ export function newMenu(ui: Screen['ui']): MenuItem[] {
     { label: 'Task', keys: [...CREATE_KEYS.task], onselect: () => (ui.adding = '') },
     { label: 'Project', keys: [...CREATE_KEYS.project], onselect: () => ui.create('project') },
     { label: 'Habit', keys: [...CREATE_KEYS.habit], onselect: () => ui.create('habit') },
+    { label: 'Interest', keys: [...CREATE_KEYS.interest], onselect: () => ui.create('interest') },
   ];
 }
 
 const VIEWS: ViewName[] = ['all', 'in_progress', 'due_soon', 'agents'];
 
-/** Everything the palette can do besides opening a task, grouped as the palette lists them. */
-export function commands(screen: Screen, newTask: (text: string) => void): Command[] {
+/**
+ * Everything the palette can do besides opening a task, grouped as the
+ * palette lists them. With a query that names no interest, one more row
+ * makes it an interest.
+ */
+export function commands(screen: Screen, newTask: (text: string) => void, query = ''): Command[] {
   const ui = screen.ui;
   const out: Command[] = [
     { id: 'new', label: 'Create task', group: 'Create', keys: [...CREATE_KEYS.task], run: () => newTask('') },
     { id: 'new-project', label: 'Create project', group: 'Create', keys: [...CREATE_KEYS.project], run: () => ui.create('project') },
     { id: 'new-habit', label: 'Create habit', group: 'Create', keys: [...CREATE_KEYS.habit], run: () => ui.create('habit') },
+    {
+      id: 'new-interest',
+      label: 'Create interest',
+      group: 'Create',
+      keys: [...CREATE_KEYS.interest],
+      run: () => ui.create('interest'),
+    },
   ];
+  const replica = screen.session.replica;
+  const name = query.trim();
+  if (name && !screen.interests.some((i) => i.name.toLowerCase() === name.toLowerCase())) {
+    const full = activeCount(screen.interests) >= ACTIVE_INTEREST_CAP;
+    const make = (active: boolean) => () => {
+      const made = createInterest(replica, replica.interests.values(), name, '', active);
+      if (made) ui.showInterests(made.id);
+    };
+    out.push({
+      id: 'new-interest-named',
+      label: `New interest “${name}”`,
+      group: 'Create',
+      keywords: query,
+      hint: full ? `Goes to Someday, ${ACTIVE_INTEREST_CAP} of ${ACTIVE_INTEREST_CAP} active` : 'Starts active',
+      run: make(!full),
+      actions: full ? [] : [{ modifier: 'shift', label: 'Add to Someday', run: make(false) }],
+    });
+  }
   const go = (c: Omit<Command, 'group'>) => out.push({ ...c, group: 'Go to' });
   for (const v of VIEWS) go({ id: `view-${v}`, label: `Go to ${VIEW_NAMES[v]}`, run: () => ui.showView(v) });
   screen.spaces.forEach((s, n) =>
@@ -84,6 +116,14 @@ export function commands(screen: Screen, newTask: (text: string) => void): Comma
   });
   go({ id: 'projects', label: 'Go to Projects', run: () => ui.showProjects() });
   go({ id: 'habits', label: 'Go to Habits', run: () => ui.showHabits() });
+  go({ id: 'interests', label: 'Go to Interests', run: () => ui.showInterests() });
+  for (const i of screen.interests)
+    go({
+      id: `interest-${i.id}`,
+      label: `Open interest ${i.name}`,
+      hint: STATE_NAMES[i.state],
+      run: () => ui.showInterests(i.id),
+    });
   for (const p of screen.projects) go({ id: `project-${p.id}`, label: `Open project ${p.name}`, run: () => ui.showProject(p.id) });
   for (const h of screen.habits) {
     if (screen.habitStats.get(h.id)?.today.done) continue;
@@ -92,6 +132,29 @@ export function commands(screen: Screen, newTask: (text: string) => void): Comma
       label: `Tick ${h.name} for today`,
       group: 'Habits',
       run: () => tap(screen.session.replica, h, screen.day),
+    });
+  }
+  // The timer: stop the one that runs, or start one on the open or selected task.
+  const running = screen.runningTask;
+  const picked = ui.open ?? ui.selected;
+  const target = picked ? replica.tasks.get(picked) : undefined;
+  if (running) {
+    const onTarget = target?.id === running.id;
+    out.push({
+      id: 'timer-stop',
+      label: `Stop timer on ${screen.key(running)}`,
+      group: 'Timer',
+      keys: onTarget ? ['T'] : undefined,
+      run: () => stopTimer(replica, Date.now()),
+    });
+  }
+  if (target && !target.deleted && target.id !== running?.id) {
+    out.push({
+      id: 'timer-start',
+      label: `Start timer on ${screen.key(target)}`,
+      group: 'Timer',
+      keys: ['T'],
+      run: () => toggleTimer(replica, target.id, Date.now()),
     });
   }
   const set = (f: () => void) => () => {
