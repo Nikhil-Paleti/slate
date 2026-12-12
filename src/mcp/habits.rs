@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 
 use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
+use super::write::in_write;
+use crate::engine::LocalWriter;
 use crate::habits::{self, Filter, Tick};
 use crate::model::Entity;
 use crate::rest::{self, Fields};
@@ -184,27 +186,19 @@ pub async fn list_habits(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }))
 }
 
-pub async fn check_in(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let date = date_arg(&args)?;
+/// `check_in` inside an open write: the habit's id and the day ticked.
+pub fn check_in_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<(String, Date), ToolError> {
+    let date = date_arg(args)?;
     let given = args["habit"]
         .as_str()
-        .ok_or_else(|| ToolError("habit is required".into()))?
-        .to_owned();
-    let names = names(ctx).await?;
-    let habit = ctx
-        .engine
-        .db
-        .call(move |c| Ok(find(c, &names, &given, date)))
-        .await??;
+        .ok_or_else(|| ToolError("habit is required".into()))?;
+    let habit = find(w.tx(), names, given, date)?;
     let id = habit["id"].as_str().unwrap_or_default().to_owned();
-    let count_now = ctx
-        .engine
-        .db
-        .call({
-            let id = id.clone();
-            move |c| Ok(habits::read(c, &id, date, Some(1))?)
-        })
-        .await?
+    let count_now = habits::read(w.tx(), &id, date, Some(1))?
         .and_then(|h| h["checkins"].get(0).and_then(|d| d["count"].as_i64()))
         .unwrap_or(0);
     let tick = match (args["action"].as_str(), args["count"].as_i64()) {
@@ -226,24 +220,32 @@ pub async fn check_in(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         },
         _ => return Err(ToolError("action must be done, skip or undo".into())),
     };
-    let target = id.clone();
-    ctx.engine
-        .write(ctx.caller.author(), move |w| {
-            habits::check_in(w, &target, date, tick)
-        })
-        .await?;
+    habits::check_in(w, &id, date, tick)?;
+    Ok((id, date))
+}
+
+/// A habit after a change, as tools answer.
+pub fn habit_view(c: &Connection, id: &str, date: Date) -> Result<Value, ToolError> {
     let today = habits::server_today().max(date);
-    let h = ctx
-        .engine
-        .db
-        .call(move |c| Ok(habits::read(c, &id, today, None)?))
-        .await?
+    let h = habits::read(c, id, today, None)?
         .ok_or_else(|| ToolError("that habit was just deleted".into()))?;
     Ok(json!({ "date": date.to_string(), "habit": short(&h) }))
 }
 
-pub async fn create_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let names = names(ctx).await?;
+pub async fn check_in(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let (id, date) = in_write(ctx, move |w, names| check_in_in(w, names, &args)).await?;
+    ctx.engine
+        .db
+        .call(move |c| Ok(habit_view(c, &id, date)))
+        .await?
+}
+
+/// `create_habit` inside an open write: the new habit's id.
+pub fn create_habit_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<String, ToolError> {
     let space = names.space(args["space"].as_str().unwrap_or_default())?;
     let name = args["name"].as_str().map(str::trim).unwrap_or_default();
     if name.is_empty() {
@@ -270,20 +272,12 @@ pub async fn create_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         (None, Some(n)) => json!({ "per_week": n }),
         (None, None) => json!({ "every": "day" }),
     };
-    let space_id = space.id.clone();
-    let lower = name.to_lowercase();
-    let taken = ctx
-        .engine
-        .db
-        .call(move |c| {
-            Ok(c.query_row(
-                "SELECT EXISTS (SELECT 1 FROM habits
-                 WHERE deleted = 0 AND space_id = ?1 AND lower(name) = ?2)",
-                rusqlite::params![space_id, lower],
-                |r| r.get::<_, bool>(0),
-            )?)
-        })
-        .await?;
+    let taken = w.tx().query_row(
+        "SELECT EXISTS (SELECT 1 FROM habits
+         WHERE deleted = 0 AND space_id = ?1 AND lower(name) = ?2)",
+        rusqlite::params![space.id, name.to_lowercase()],
+        |r| r.get::<_, bool>(0),
+    )?;
     if taken {
         return Err(ToolError(format!("{name:?} already exists in that space")));
     }
@@ -303,7 +297,7 @@ pub async fn create_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         }
     }
     if let Some(interest) = args.get("interest") {
-        let id = super::interests::link_async(ctx, interest).await?;
+        let id = super::interests::link(w.tx(), names.limited, interest)?;
         body.insert("interest_id".into(), id);
     }
     let defaults = [
@@ -315,15 +309,13 @@ pub async fn create_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         ("icon", json!("")),
         ("deleted", json!(false)),
     ];
-    let id = rest::create(
-        ctx.engine,
-        ctx.caller.author(),
-        Entity::Habit,
-        body,
-        &defaults,
-        &["space_id", "name"],
-    )
-    .await?;
+    let (id, fields) = rest::prepare(body, &defaults, &["space_id", "name"])?;
+    rest::insert_in(w, Entity::Habit, &id, fields)?;
+    Ok(id)
+}
+
+pub async fn create_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let id = in_write(ctx, move |w, names| create_habit_in(w, names, &args)).await?;
     let today = habits::server_today();
     let h = ctx
         .engine

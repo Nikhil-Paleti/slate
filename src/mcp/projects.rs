@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 
 use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
+use super::write::in_write;
+use crate::engine::LocalWriter;
 use crate::model::Entity;
 use crate::rest::{self, Fields};
 
@@ -71,56 +73,52 @@ fn text_fields(args: &Value) -> Result<Fields, ToolError> {
     Ok(f)
 }
 
-async fn names(ctx: &Ctx<'_>) -> Result<Names, ToolError> {
-    let only = ctx.spaces.clone();
-    Ok(ctx
-        .engine
-        .db
-        .call(move |c| Ok(Names::load(c, only.as_deref())?))
-        .await?)
+/// A project as agents see it, with its progress.
+pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Value> {
+    let names = Names::load(c, None)?;
+    c.query_row(
+        "SELECT p.name, p.status, p.space_id, p.description, n.name,
+                count(i.id) FILTER (WHERE i.status = 'done'),
+                count(i.id) FILTER (WHERE i.status != 'canceled')
+         FROM projects p LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0
+         LEFT JOIN interests n ON n.id = p.interest_id AND n.deleted = 0
+         WHERE p.id = ?1 GROUP BY p.id",
+        [id],
+        |r| {
+            let space: Option<String> = r.get(2)?;
+            Ok(json!({
+                "id": id,
+                "name": r.get::<_, String>(0)?,
+                "space": space.as_deref().and_then(|s| names.space_key(s)),
+                "status": r.get::<_, String>(1)?,
+                "description": r.get::<_, String>(3)?,
+                "interest": r.get::<_, Option<String>>(4)?,
+                "done": r.get::<_, i64>(5)?,
+                "total": r.get::<_, i64>(6)?,
+            }))
+        },
+    )
 }
 
 async fn show_project(ctx: &Ctx<'_>, id: String) -> ToolResult {
     Ok(ctx
         .engine
         .db
-        .call(move |c| {
-            let names = Names::load(c, None)?;
-            let out = c.query_row(
-                "SELECT p.name, p.status, p.space_id, p.description, n.name,
-                        count(i.id) FILTER (WHERE i.status = 'done'),
-                        count(i.id) FILTER (WHERE i.status != 'canceled')
-                 FROM projects p LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0
-                 LEFT JOIN interests n ON n.id = p.interest_id AND n.deleted = 0
-                 WHERE p.id = ?1 GROUP BY p.id",
-                [&id],
-                |r| {
-                    let space: Option<String> = r.get(2)?;
-                    Ok(json!({
-                        "id": id,
-                        "name": r.get::<_, String>(0)?,
-                        "space": space.as_deref().and_then(|s| names.space_key(s)),
-                        "status": r.get::<_, String>(1)?,
-                        "description": r.get::<_, String>(3)?,
-                        "interest": r.get::<_, Option<String>>(4)?,
-                        "done": r.get::<_, i64>(5)?,
-                        "total": r.get::<_, i64>(6)?,
-                    }))
-                },
-            )?;
-            Ok(out)
-        })
+        .call(move |c| Ok(project_view(c, &id)?))
         .await?)
 }
 
-/// `create_project`.
-pub async fn create_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let names = names(ctx).await?;
+/// `create_project` inside an open write: the new project's id.
+pub fn create_project_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<String, ToolError> {
     let space = names
         .space(args["space"].as_str().unwrap_or_default())?
         .id
         .clone();
-    let mut f = text_fields(&args)?;
+    let mut f = text_fields(args)?;
     if !f.contains_key("name") {
         return Err(ToolError("name is required".into()));
     }
@@ -134,7 +132,7 @@ pub async fn create_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }
     f.insert("space_id".into(), json!(space));
     if let Some(interest) = args.get("interest") {
-        let id = super::interests::link_async(ctx, interest).await?;
+        let id = super::interests::link(w.tx(), names.limited, interest)?;
         f.insert("interest_id".into(), id);
     }
     let defaults = [
@@ -143,21 +141,17 @@ pub async fn create_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         ("position", json!("")),
         ("deleted", json!(false)),
     ];
-    let id = rest::create(
-        ctx.engine,
-        ctx.caller.author(),
-        Entity::Project,
-        f,
-        &defaults,
-        &["space_id", "name"],
-    )
-    .await?;
-    show_project(ctx, id).await
+    let (id, fields) = rest::prepare(f, &defaults, &["space_id", "name"])?;
+    rest::insert_in(w, Entity::Project, &id, fields)?;
+    Ok(id)
 }
 
-/// `update_project`.
-pub async fn update_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let names = names(ctx).await?;
+/// `update_project` inside an open write: the project's id.
+pub fn update_project_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<String, ToolError> {
     let space = match args["space"].as_str() {
         Some(s) => Some(names.space(s)?.id.clone()),
         None => None,
@@ -169,28 +163,24 @@ pub async fn update_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         )?
         .id
         .clone();
-    let mut f = text_fields(&args)?;
+    let mut f = text_fields(args)?;
     if let Some(interest) = args.get("interest") {
-        let id = super::interests::link_async(ctx, interest).await?;
+        let id = super::interests::link(w.tx(), names.limited, interest)?;
         f.insert("interest_id".into(), id);
     }
     if f.is_empty() {
         return Err(ToolError("nothing to change".into()));
     }
-    rest::update(
-        ctx.engine,
-        ctx.caller.author(),
-        Entity::Project,
-        id.clone(),
-        f,
-    )
-    .await?;
-    show_project(ctx, id).await
+    rest::update_in(w, Entity::Project, &id, f)?;
+    Ok(id)
 }
 
-/// `create_label`.
-pub async fn create_label(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let names = names(ctx).await?;
+/// `create_label` inside an open write: the label as agents see it.
+pub fn create_label_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<Value, ToolError> {
     let name = args["name"].as_str().map(str::trim).unwrap_or_default();
     if name.is_empty() {
         return Err(ToolError("name is required".into()));
@@ -214,16 +204,26 @@ pub async fn create_label(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         "color".into(),
         args.get("color").cloned().unwrap_or(json!("#8e8e93")),
     );
-    rest::create(
-        ctx.engine,
-        ctx.caller.author(),
-        Entity::Label,
-        f,
-        &[("deleted", json!(false))],
-        &["name"],
-    )
-    .await?;
+    let (id, fields) = rest::prepare(f, &[("deleted", json!(false))], &["name"])?;
+    rest::insert_in(w, Entity::Label, &id, fields)?;
     Ok(json!({ "name": name, "space": space.map(|s| &s.key) }))
+}
+
+/// `create_project`.
+pub async fn create_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let id = in_write(ctx, move |w, names| create_project_in(w, names, &args)).await?;
+    show_project(ctx, id).await
+}
+
+/// `update_project`.
+pub async fn update_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let id = in_write(ctx, move |w, names| update_project_in(w, names, &args)).await?;
+    show_project(ctx, id).await
+}
+
+/// `create_label`.
+pub async fn create_label(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    in_write(ctx, move |w, names| create_label_in(w, names, &args)).await
 }
 
 #[cfg(test)]

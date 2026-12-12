@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 
 use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
+use super::write::in_write;
 use crate::checklist;
+use crate::engine::LocalWriter;
 use crate::model::Entity;
 
 /// Most items one call adds.
@@ -127,56 +129,43 @@ async fn answer(ctx: &Ctx<'_>, task: String, key: String) -> ToolResult {
     Ok(json!({ "id": key, "checklist": shape(&items) }))
 }
 
-/// `add_checklist_items`.
-pub async fn add_checklist_items(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let given = args["id"].as_str().unwrap_or_default().to_owned();
-    let texts: Vec<String> = args["items"]
+/// Item texts from a list, trimmed: none empty, at most [`MAX_ADD`].
+pub fn texts(v: &Value, what: &str) -> Result<Vec<String>, ToolError> {
+    let texts: Vec<String> = v
         .as_array()
         .map(|a| {
             a.iter()
-                .filter_map(Value::as_str)
-                .map(|t| t.trim().to_owned())
+                .map(|t| t.as_str().map(|t| t.trim().to_owned()).unwrap_or_default())
                 .collect()
         })
         .unwrap_or_default();
     if texts.is_empty() || texts.iter().any(String::is_empty) {
-        return Err(ToolError(
-            "items is a list of item texts, none empty".into(),
-        ));
+        return Err(ToolError(format!(
+            "{what} is a list of item texts, none empty"
+        )));
     }
     if texts.len() > MAX_ADD {
         return Err(ToolError(format!("at most {MAX_ADD} items at a time")));
     }
-    let only = ctx.spaces.clone();
-    let (id, key) = ctx
-        .engine
-        .db
-        .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
-            Ok(task(c, &names, &given)?)
-        })
-        .await??;
-    let task_id = id.clone();
-    ctx.engine
-        .write(ctx.caller.author(), move |w| {
-            for text in texts {
-                let item = uuid::Uuid::now_v7().to_string();
-                let position = checklist::next_position(w.tx(), &task_id)?;
-                w.set(Entity::CheckItem, &item, "task_id", json!(task_id))?;
-                w.set(Entity::CheckItem, &item, "text", json!(text))?;
-                w.set(Entity::CheckItem, &item, "done", json!(false))?;
-                w.set(Entity::CheckItem, &item, "position", json!(position))?;
-                w.set(Entity::CheckItem, &item, "deleted", json!(false))?;
-            }
-            Ok(())
-        })
-        .await?;
-    answer(ctx, id, key).await
+    Ok(texts)
 }
 
-/// `update_checklist_item`.
-pub async fn update_checklist_item(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let given = args["id"].as_str().unwrap_or_default().to_owned();
+/// Adds items to the end of a task's checklist inside an open write.
+pub fn add_in(w: &mut LocalWriter<'_>, task_id: &str, texts: Vec<String>) -> anyhow::Result<()> {
+    for text in texts {
+        let item = uuid::Uuid::now_v7().to_string();
+        let position = checklist::next_position(w.tx(), task_id)?;
+        w.set(Entity::CheckItem, &item, "task_id", json!(task_id))?;
+        w.set(Entity::CheckItem, &item, "text", json!(text))?;
+        w.set(Entity::CheckItem, &item, "done", json!(false))?;
+        w.set(Entity::CheckItem, &item, "position", json!(position))?;
+        w.set(Entity::CheckItem, &item, "deleted", json!(false))?;
+    }
+    Ok(())
+}
+
+/// The changes `done`, `text` and `remove` ask for on one item.
+pub fn item_changes(args: &Value) -> Result<Vec<(&'static str, Value)>, ToolError> {
     let mut fields: Vec<(&str, Value)> = Vec::new();
     match &args["done"] {
         Value::Null => {}
@@ -196,32 +185,64 @@ pub async fn update_checklist_item(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             "nothing to change: give done, text or remove".into(),
         ));
     }
-    let only = ctx.spaces.clone();
-    let wanted = args["item"].clone();
-    let (id, key, item) = ctx
-        .engine
-        .db
-        .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
-            let (id, key) = match task(c, &names, &given)? {
-                Ok(found) => found,
-                Err(e) => return Ok(Err(e)),
-            };
-            let items = checklist::items(c, &id)?;
-            Ok(pick(&items, &wanted).map(|i| {
-                let item = i["id"].as_str().unwrap_or_default().to_owned();
-                (id, key, item)
-            }))
-        })
-        .await??;
-    ctx.engine
-        .write(ctx.caller.author(), move |w| {
-            for (field, value) in fields {
-                w.set(Entity::CheckItem, &item, field, value)?;
-            }
-            Ok(())
-        })
-        .await?;
+    Ok(fields)
+}
+
+/// Changes one item, found by number or text as the checklist stands now,
+/// inside an open write.
+pub fn edit_in(
+    w: &mut LocalWriter<'_>,
+    task_id: &str,
+    wanted: &Value,
+    fields: Vec<(&'static str, Value)>,
+) -> Result<(), ToolError> {
+    let items = checklist::items(w.tx(), task_id)?;
+    let item = pick(&items, wanted)?["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    for (field, value) in fields {
+        w.set(Entity::CheckItem, &item, field, value)?;
+    }
+    Ok(())
+}
+
+/// `add_checklist_items` inside an open write: the task's (id, short id).
+pub fn add_checklist_items_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<(String, String), ToolError> {
+    let texts = texts(&args["items"], "items")?;
+    let (id, key) = task(w.tx(), names, args["id"].as_str().unwrap_or_default())??;
+    add_in(w, &id, texts)?;
+    Ok((id, key))
+}
+
+/// `update_checklist_item` inside an open write: the task's (id, short id).
+pub fn update_checklist_item_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<(String, String), ToolError> {
+    let fields = item_changes(args)?;
+    let (id, key) = task(w.tx(), names, args["id"].as_str().unwrap_or_default())??;
+    edit_in(w, &id, &args["item"], fields)?;
+    Ok((id, key))
+}
+
+/// `add_checklist_items`.
+pub async fn add_checklist_items(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let (id, key) = in_write(ctx, move |w, names| add_checklist_items_in(w, names, &args)).await?;
+    answer(ctx, id, key).await
+}
+
+/// `update_checklist_item`.
+pub async fn update_checklist_item(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let (id, key) = in_write(ctx, move |w, names| {
+        update_checklist_item_in(w, names, &args)
+    })
+    .await?;
     answer(ctx, id, key).await
 }
 
