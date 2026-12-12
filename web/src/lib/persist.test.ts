@@ -82,4 +82,25 @@ describe('IdbStore', () => {
       [3, 'space', 'name'],
     ]);
   });
+
+  it('pulls everything again once it knows interests, keeping rows and unsent changes', async () => {
+    const name = 'slate-test-v2';
+    const old = await openDB(name, 2, {
+      upgrade(db) {
+        db.createObjectStore('rows', { keyPath: 'key' });
+        db.createObjectStore('outbox', { keyPath: 'n' });
+        db.createObjectStore('agentEdits', { keyPath: 'key' });
+        db.createObjectStore('meta');
+      },
+    });
+    await old.put('rows', { key: 'task/i1', entity: 'task', row: { id: 'i1' }, hlc: {} });
+    await old.put('outbox', { n: 1, entity: 'task', id: 'i1', field: 'title', value: 'Milk', hlc: 'a' });
+    await old.put('meta', 40, 'cursor');
+    old.close();
+
+    const snap = await new IdbStore(name).load();
+    expect(snap.rows).toHaveLength(1);
+    expect(snap.outbox).toHaveLength(1);
+    expect(snap.meta.has('cursor')).toBe(false);
+  });
 });

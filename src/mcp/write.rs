@@ -20,7 +20,8 @@ fn task_fields() -> Map<String, Value> {
         "labels": { "type": "array", "items": { "type": "string" }, "description": "Label names. Each must exist in the task's space or be shared." },
         "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null for no due date." },
         "project": { "type": ["string", "null"], "description": "Project name or id in the task's space, or null for none." },
-        "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." }
+        "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
+        "interest": super::interests::link_schema("task (a task in a project follows the project's)")
     });
     props.as_object().cloned().unwrap_or_default()
 }
@@ -112,6 +113,10 @@ fn fields(
         };
         f.insert("parent_id".into(), id);
     }
+    if let Some(interest) = args.get("interest") {
+        let id = super::interests::link(c, names.limited, interest)?;
+        f.insert("interest_id".into(), id);
+    }
     let label_id = |n: &String| names.label(n, Some(space)).map(|l| l.id.clone());
     let set = names_list(&args["labels"], "labels")?;
     let add = names_list(&args["add_labels"], "add_labels")?;
@@ -152,7 +157,11 @@ async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
                 }
                 None => None,
             };
-            Ok(Ok(names.task(&task, parent.as_deref(), false)))
+            let mut out = names.task(&task, parent.as_deref(), false);
+            if let Some(name) = crate::interests::of_task(c, &id)? {
+                out["interest"] = json!(name);
+            }
+            Ok(Ok(out))
         })
         .await?
 }

@@ -147,6 +147,11 @@ slate habit add Run --days mon,wed,fri # or --per-week 3, --target 8
 slate habit done run; slate habit done water --count 8
 slate habit done read --date yesterday; slate habit skip gym
 slate habit log read                   # the last 12 weeks, with streaks
+slate interests                        # active and someday, with next steps
+slate interest add RL -w 'Better policies at work'  # starts as someday
+slate interest start rl; slate interest park bazel  # at most 4 active
+slate add 'Read the PPO paper' -i rl   # -i on add, edit, project, habit add
+slate interest show rl; slate interest week  # time on each, last 7 days
 slate timer start PER-12 -m receipts   # stops whatever was running
 slate timer; slate timer stop          # what's running, or stop it
 slate time add PER-12 1h30m            # after the fact, ending now
@@ -192,6 +197,8 @@ and other agents can read and change tasks. Tools:
 | `list_habits` | habits with streaks and where each stands today |
 | `check_in` | tick, skip or undo a habit's day (by name) |
 | `create_habit` | every day, set weekdays or N a week, with a daily target |
+| `list_interests` | interests with why, state, spaces, next step and minutes this week |
+| `create_interest`, `update_interest` | at most 4 active; `interest` also on task, project and habit tools |
 
 Everything an agent changes is recorded with its name, so the web app marks
 it and you can undo it. `read` tokens can use the read tools only.
@@ -332,6 +339,13 @@ sudo systemctl enable --now slate slate-backup
   hues (`blue`, `orange`, `teal`, `amber`, `purple`, `pink`, `green`,
   `red`, `gray`) and an `icon` name from mica's icons (`book`). Both
   default to `""`, which lets the app choose.
+- **Interests**: things you keep coming back to (RL, pickleball), with a
+  `name`, a one-line `why`, `notes`, a `state` (`active`, `someday`,
+  `archived`), `color` and `icon`. An interest has no space: projects,
+  tasks and habits carry an `interest_id`, so one interest can have work
+  and personal sides. A task in a project follows its project's interest.
+  At most 4 are active at once; the API and agent tools check that, sync
+  doesn't, so an offline device is never turned away.
 - **Check-ins**: one per habit per day, with id `<habit id>_<yyyymmdd>` so
   every device names the same day the same way. `count` (0 is not done)
   and `skipped` (a day off that doesn't break a streak). Never removed;
@@ -361,6 +375,7 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=` |
 | `GET/POST /api/tasks`, `GET/PATCH/DELETE /api/tasks/{id or WRK-12}` | see below |
 | `GET/POST /api/habits`, `GET/PATCH/DELETE /api/habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
+| `GET/POST /api/interests`, `GET/PATCH/DELETE /api/interests/{id}` | `?state=`; a fifth active one answers 409 |
 | `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
 | `POST /api/tasks/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
 | `PATCH/DELETE /api/checklist/{id}` | `text`, `done`, `position` |
@@ -388,6 +403,11 @@ Projects come with `time_ms`, all the time on their tasks. A running
 timer counts up to now. In `GET /api/time`, each entry's `in_range_ms` is
 the part inside those days and `total_ms` adds them up; a day runs 4 AM to
 4 AM in `SLATE_TIMEZONE`, like habits.
+
+Interests come with the `spaces` they reach (keys), `counts` (`open_tasks`,
+`done_tasks`, `projects`, `habits`), `next_task` (the first open one, work
+in progress first), `time` (`week_ms` over the last 7 days, `total_ms`)
+and `last_active_at`. Tasks, projects and habits show their `interest_id`.
 
 Task list filters: `space`, `status` (comma separated), `project`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`, `q`
