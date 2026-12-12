@@ -39,7 +39,7 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
            (SELECT count(*) FROM checkitems k WHERE k.task_id = i.id AND k.deleted = 0),
            (SELECT count(*) FROM checkitems k
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1),
-           {own}, {children}, {running}
+           {own}, {children}, {running}, i.interest_id
     FROM tasks i
     LEFT JOIN spaces s ON s.id = i.space_id
     WHERE i.deleted = 0"
@@ -77,6 +77,7 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
             "total_ms": r.get::<_, i64>(20)? + r.get::<_, i64>(21)?,
             "running": r.get::<_, bool>(22)?,
         },
+        "interest_id": r.get::<_, Option<String>>(23)?,
     }))
 }
 

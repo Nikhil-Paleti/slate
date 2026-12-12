@@ -201,6 +201,11 @@ pub async fn get_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let mut seen = HashMap::new();
             let parent = parent_key(c, &mut seen, &task["parent_id"])?;
             let mut out = names.task(&task, parent.as_deref(), true);
+            if let Some(name) =
+                crate::interests::of_task(c, task["id"].as_str().unwrap_or_default())?
+            {
+                out["interest"] = json!(name);
+            }
             let mut stmt = c.prepare_cached(&format!(
                 "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.number",
                 *tasks::SELECT
