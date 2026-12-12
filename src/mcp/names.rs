@@ -394,6 +394,12 @@ impl Names {
         if !i["due"].is_null() {
             o.insert("due".into(), i["due"].clone());
         }
+        if let Some(m) = i["estimate"].as_i64() {
+            o.insert("estimate_minutes".into(), json!(m));
+        }
+        if !i["do_on"].is_null() {
+            o.insert("do_on".into(), i["do_on"].clone());
+        }
         if let Some(parent) = parent {
             o.insert("parent".into(), json!(parent));
         }
