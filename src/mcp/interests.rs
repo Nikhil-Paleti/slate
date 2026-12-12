@@ -6,7 +6,10 @@
 
 use serde_json::{Value, json};
 
+use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
+use super::write::in_write;
+use crate::engine::LocalWriter;
 use crate::interests;
 use crate::model::{Entity, HABIT_COLORS, INTEREST_STATES};
 use crate::rest::{self, Fields};
@@ -127,15 +130,6 @@ pub fn link(c: &rusqlite::Connection, limited: bool, arg: &Value) -> Result<Valu
     }
 }
 
-/// `link` for tools that don't hold a connection.
-pub async fn link_async(ctx: &Ctx<'_>, arg: &Value) -> Result<Value, ToolError> {
-    let (limited, arg) = (ctx.spaces.is_some(), arg.clone());
-    ctx.engine
-        .db
-        .call(move |c| Ok(link(c, limited, &arg)))
-        .await?
-}
-
 /// `list_interests`.
 pub async fn list_interests(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let state = args["state"].as_str().map(str::to_owned);
@@ -186,26 +180,21 @@ async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
     Ok(short(&i, now_ms()))
 }
 
-async fn find(ctx: &Ctx<'_>, name: &str) -> Result<Option<String>, ToolError> {
-    let name = name.trim().to_owned();
-    Ok(ctx
-        .engine
-        .db
-        .call(move |c| Ok(interests::resolve(c, &name)?))
-        .await?)
+fn refuse_limited_names(names: &Names) -> Result<(), ToolError> {
+    match names.limited {
+        true => Err(ToolError(
+            "interests span spaces, so only an agent with every space can change them".into(),
+        )),
+        false => Ok(()),
+    }
 }
 
-async fn cap(ctx: &Ctx<'_>, id: &str, f: &Fields) -> Result<(), ToolError> {
+/// Refuses making one more interest active when 4 already are.
+fn cap(c: &rusqlite::Connection, id: &str, f: &Fields) -> Result<(), ToolError> {
     if f.get("state").and_then(Value::as_str) != Some("active") {
         return Ok(());
     }
-    let id = id.to_owned();
-    match ctx
-        .engine
-        .db
-        .call(move |c| Ok(interests::over_cap(c, &id)?))
-        .await?
-    {
+    match interests::over_cap(c, id)? {
         Some(names) => Err(ToolError(format!(
             "{}; ask Nikhil which",
             interests::cap_message(&names)
@@ -214,17 +203,22 @@ async fn cap(ctx: &Ctx<'_>, id: &str, f: &Fields) -> Result<(), ToolError> {
     }
 }
 
-/// `create_interest`. New ones start as someday.
-pub async fn create_interest(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    refuse_limited(ctx)?;
-    let f = fields(&args)?;
+/// `create_interest` inside an open write: the new interest's id. New ones
+/// start as someday.
+pub fn create_interest_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<String, ToolError> {
+    refuse_limited_names(names)?;
+    let f = fields(args)?;
     let Some(name) = f.get("name").and_then(Value::as_str) else {
         return Err(ToolError("name is required".into()));
     };
-    if find(ctx, name).await?.is_some() {
+    if interests::resolve(w.tx(), name.trim())?.is_some() {
         return Err(ToolError(format!("an interest {name:?} already exists")));
     }
-    cap(ctx, "", &f).await?;
+    cap(w.tx(), "", &f)?;
     let defaults = [
         ("why", json!("")),
         ("notes", json!("")),
@@ -234,38 +228,41 @@ pub async fn create_interest(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         ("position", json!("")),
         ("deleted", json!(false)),
     ];
-    let id = rest::create(
-        ctx.engine,
-        ctx.caller.author(),
-        Entity::Interest,
-        f,
-        &defaults,
-        &["name"],
-    )
-    .await?;
+    let (id, fields) = rest::prepare(f, &defaults, &["name"])?;
+    rest::insert_in(w, Entity::Interest, &id, fields)?;
+    Ok(id)
+}
+
+/// `update_interest` inside an open write: the interest's id.
+pub fn update_interest_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<String, ToolError> {
+    refuse_limited_names(names)?;
+    let which = args["interest"].as_str().unwrap_or_default();
+    let id = interests::resolve(w.tx(), which.trim())?
+        .ok_or_else(|| ToolError(format!("no interest {which:?}; see list_interests")))?;
+    let f = fields(args)?;
+    if f.is_empty() {
+        return Err(ToolError("nothing to change".into()));
+    }
+    cap(w.tx(), &id, &f)?;
+    rest::update_in(w, Entity::Interest, &id, f)?;
+    Ok(id)
+}
+
+/// `create_interest`.
+pub async fn create_interest(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    refuse_limited(ctx)?;
+    let id = in_write(ctx, move |w, names| create_interest_in(w, names, &args)).await?;
     show(ctx, id).await
 }
 
 /// `update_interest`.
 pub async fn update_interest(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     refuse_limited(ctx)?;
-    let which = args["interest"].as_str().unwrap_or_default();
-    let id = find(ctx, which)
-        .await?
-        .ok_or_else(|| ToolError(format!("no interest {which:?}; see list_interests")))?;
-    let f = fields(&args)?;
-    if f.is_empty() {
-        return Err(ToolError("nothing to change".into()));
-    }
-    cap(ctx, &id, &f).await?;
-    rest::update(
-        ctx.engine,
-        ctx.caller.author(),
-        Entity::Interest,
-        id.clone(),
-        f,
-    )
-    .await?;
+    let id = in_write(ctx, move |w, names| update_interest_in(w, names, &args)).await?;
     show(ctx, id).await
 }
 
