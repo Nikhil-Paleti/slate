@@ -1,11 +1,15 @@
 <script lang="ts">
   // The app window: sidebar on the left, the task list beside it, and the
-  // task panel over the list when one is open. Phones get Phone instead.
-  import { PriorityIcon, StatusIcon, Toaster } from 'mica';
+  // task or habit panel when one is open: beside the list on wide screens,
+  // over it on narrower ones. Phones get Phone instead.
+  import { PriorityIcon, SplitView, StatusIcon, Toaster, media } from 'mica';
+  import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
+  import InterestPanel from './components/InterestPanel.svelte';
+  import InterestsPage from './components/InterestsPage.svelte';
   import TaskList from './components/TaskList.svelte';
   import TaskPanel from './components/TaskPanel.svelte';
   import Phone from './components/Phone.svelte';
@@ -19,7 +23,9 @@
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
   import { TASK_STATUSES, type TaskStatus, type Priority } from './lib/types';
+  import { Activity, IdleNudge } from './lib/idle';
   import { setUpOffline } from './lib/offline';
+  import { toggleTimer } from './lib/time';
   import { showProblems } from './lib/problems.svelte';
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
@@ -34,16 +40,38 @@
 
   $effect(() => screen.tick());
 
+  // A timer left running for an hour with nothing happening gets a nudge:
+  // checked each minute, and on coming back to the app.
+  const activity = new Activity(localStorage);
+  const idle = new IdleNudge(session.replica, activity, (id) => {
+    const task = session.replica.tasks.get(id);
+    return task ? screen.key(task) : 'that task';
+  });
+  $effect(() => {
+    void screen.now;
+    void screen.running;
+    untrack(() => idle.check(Date.now()));
+  });
+  function onvisibilitychange() {
+    if (document.visibilityState === 'visible') idle.check(Date.now());
+  }
+
   /** Phone-sized screens get the Today tabs instead of the sidebar window. */
   const phone = new MediaQuery('(max-width: 760px)');
+  /** Wide enough for the panel to sit beside the list (mica's SplitView docks from xl). */
+  const wide = new MediaQuery(media('xl'));
 
   const openTask = $derived(ui.open ? session.replica.tasks.get(ui.open) : undefined);
   const openHabit = $derived.by(() => {
     const h = ui.habit ? session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
   });
+  const openInterest = $derived.by(() => {
+    const i = ui.interest ? session.replica.interests.get(ui.interest) : undefined;
+    return i && !i.deleted ? i : undefined;
+  });
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
-  /** The task S and P act on: the open one, else the selected row. */
+  /** The task S, P and T act on: the open one, else the selected row. */
   const target = $derived(openTask ?? selectedTask);
   let picking = $state<'status' | 'priority' | null>(null);
 
@@ -80,10 +108,11 @@
     document.querySelector(`[data-task="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
 
-  /** N then P makes a project, N then H a habit. */
-  const newChord = new Chord('n', ['p', 'h']);
+  /** N then P makes a project, N then H a habit, N then I an interest. */
+  const newChord = new Chord('n', ['p', 'h', 'i']);
 
   function onkeydown(e: KeyboardEvent) {
+    activity.touch(Date.now());
     // ⌘K (Ctrl+K off the Mac) works from anywhere, even while typing.
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
@@ -92,30 +121,45 @@
       return;
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking) return;
-    if (ui.palette || ui.adding !== null || ui.settings || openHabit) return;
+    if (ui.palette || ui.adding !== null || ui.settings) return;
+    // Beside the list (wide screens), the panel leaves keys pressed outside it
+    // to the list: J and K move through tasks and the panel follows.
+    const beside = wide.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
+    const sidePanel = openHabit || (ui.page === 'interests' && openInterest);
+    if (sidePanel && !beside) return;
+    if (beside && e.key === 'Escape' && (ui.open || sidePanel)) {
+      ui.open = null;
+      ui.habit = null;
+      ui.interest = null;
+      e.preventDefault();
+      return;
+    }
+    if (ui.page === 'interests' && openInterest) return;
     const key = e.key;
     const chord = e.shiftKey ? null : newChord.press(key, Date.now());
     if (chord === 'start') {
       e.preventDefault();
       return;
     }
-    if (chord) ui.create(chord === 'p' ? 'project' : 'habit');
+    if (chord) ui.create(chord === 'p' ? 'project' : chord === 'h' ? 'habit' : 'interest');
     else if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
       if (!moveSelectedCard(key)) return;
     } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
-    else if (ui.open) return; // The panel handles its own keys.
+    else if (key === 't' && target) toggleTimer(session.replica, target.id, Date.now());
+    else if (ui.open && !beside) return; // The panel handles its own keys.
     else if (/^[1-9]$/.test(key)) {
       const n = Number(key) - 1;
       const space = screen.spaces[n];
       if (space) ui.showSpace(space.id);
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
-    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'habits') return; // The rest act on the task list.
+    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'habits' || ui.page === 'interests') return; // The rest act on the task list.
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
+      if (ui.open && ui.selected) ui.open = ui.selected;
     } else if (key === 'l' || key === 'b') {
       ui.layout = key === 'l' ? 'list' : 'board';
       ui.save();
@@ -150,7 +194,8 @@
   const PRIORITY_OPTIONS = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onpointerdowncapture={() => activity.touch(Date.now())} />
+<svelte:document {onvisibilitychange} />
 
 {#if phone.current}
   <Phone {screen} open={openTask} />
@@ -158,18 +203,26 @@
   <div class="shell">
     <Sidebar {screen} />
     <div class="main">
-      {#if ui.page === 'projects' && !ui.project}
-        <ProjectsPage {screen} />
-      {:else if ui.page === 'habits'}
-        <HabitsPage {screen} />
-      {:else}
-        <TaskList {screen} />
-      {/if}
-      {#if openTask && !openTask.deleted}
-        <TaskPanel {screen} task={openTask} />
-      {:else if ui.page === 'habits' && openHabit}
-        <HabitPanel {screen} habit={openHabit} />
-      {/if}
+      <SplitView bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
+        {#if ui.page === 'projects' && !ui.project}
+          <ProjectsPage {screen} />
+        {:else if ui.page === 'habits'}
+          <HabitsPage {screen} />
+        {:else if ui.page === 'interests'}
+          <InterestsPage {screen} />
+        {:else}
+          <TaskList {screen} />
+        {/if}
+        {#snippet panel()}
+          {#if openTask && !openTask.deleted}
+            <TaskPanel {screen} task={openTask} />
+          {:else if ui.page === 'habits' && openHabit}
+            <HabitPanel {screen} habit={openHabit} />
+          {:else if ui.page === 'interests' && openInterest}
+            <InterestPanel {screen} interest={openInterest} />
+          {/if}
+        {/snippet}
+      </SplitView>
     </div>
   </div>
 {/if}
@@ -204,7 +257,8 @@
   <Settings {screen} />
 {/if}
 
-<Toaster offset={phone.current ? 72 : 0} />
+<!-- On a phone, clear of the tab bar and the running timer above it. -->
+<Toaster offset={phone.current ? (screen.running ? 128 : 72) : 0} />
 
 <style>
   /* slate fills the whole window, like a native app: no frame around it. */

@@ -220,6 +220,27 @@ fn start(ctx: &Ctx, task: &str, note: Option<String>) -> Done {
     Ok(())
 }
 
+/// `slate t PER-12`: starts timing PER-12, or stops its timer when it's the
+/// one running. A bare `slate t` stops whatever runs.
+pub fn toggle(ctx: &Ctx, task: Option<String>, note: Option<String>) -> Done {
+    let running = ctx.api.get("/api/timer")?;
+    let on = running["running"]["task_id"].as_str();
+    let Some(task) = task else {
+        if on.is_none() {
+            let r = json!({ "stopped": null });
+            ctx.out
+                .show(&r, || "No timer running. Start one: slate t <task>".into());
+            return Ok(());
+        }
+        return stop(ctx);
+    };
+    let found = get(ctx, &task)?;
+    if on.is_some() && on == found["id"].as_str() {
+        return stop(ctx);
+    }
+    start(ctx, &task, note)
+}
+
 /// `slate timer stop`.
 fn stop(ctx: &Ctx) -> Done {
     let r = ctx.api.post("/api/timer/stop", &json!({}))?;
