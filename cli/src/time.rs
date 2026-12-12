@@ -1,7 +1,8 @@
 //! `slate timer start|stop` and `slate time ls|add|edit|rm`: time spent on
-//! tasks. One timer runs at a time. A task's entries are numbered newest
-//! first, as `slate time ls PER-12` shows them, and edit and rm take those
-//! numbers.
+//! tasks. Several tasks can be timed at once, one timer each. A task's
+//! entries are numbered newest
+//! first, as `slate time ls PER-12` shows them, and edit and rm take
+//! those numbers.
 
 use clap::{Args, Subcommand};
 use jiff::civil::{Date, DateTime, Time};
@@ -16,16 +17,22 @@ use crate::{Ctx, dates};
 
 #[derive(Debug, Subcommand)]
 pub enum TimerCommand {
-    /// Start timing a task; stops the timer that was running.
+    /// Start timing a task, beside any timers already running.
     Start {
         /// Its short id, like PER-12.
         task: String,
         /// What the time is for.
         #[arg(short, long)]
         message: Option<String>,
+        /// Stop the other timers first.
+        #[arg(short, long)]
+        switch: bool,
     },
-    /// Stop the running timer.
-    Stop,
+    /// Stop one task's timer, or every timer when no task is given.
+    Stop {
+        /// Its short id, like PER-12.
+        task: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -114,8 +121,13 @@ pub struct EditArgs {
 pub fn run_timer(ctx: &Ctx, c: Option<TimerCommand>) -> Done {
     match c {
         None => status(ctx),
-        Some(TimerCommand::Start { task, message }) => start(ctx, &task, message),
-        Some(TimerCommand::Stop) => stop(ctx),
+        Some(TimerCommand::Start {
+            task,
+            message,
+            switch,
+        }) => start(ctx, &task, message, switch),
+        Some(TimerCommand::Stop { task: None }) => stop(ctx),
+        Some(TimerCommand::Stop { task: Some(task) }) => stop_one(ctx, &task),
     }
 }
 
@@ -166,22 +178,29 @@ fn whose(st: Style, e: &Value) -> String {
     )
 }
 
-/// `slate timer`.
+/// `slate timer`: every running timer, the one started last first.
 fn status(ctx: &Ctx) -> Done {
     let r = ctx.api.get("/api/timer")?;
     let st = ctx.style;
-    ctx.out.show(&r, || match r["running"].as_object() {
-        None => "No timer running. Start one: slate timer start <task>".into(),
-        Some(_) => {
-            let e = &r["running"];
-            format!(
-                "{} {}  {} since {}",
-                st.green("●"),
-                whose(st, e),
-                st.bold(&length(e["duration_ms"].as_i64().unwrap_or(0))),
-                clock(e["started_at"].as_i64().unwrap_or(0), dates::today())
-            )
+    let timers = r["timers"].as_array().cloned().unwrap_or_default();
+    ctx.out.show(&r, || {
+        if timers.is_empty() {
+            return "No timer running. Start one: slate timer start <task>".into();
         }
+        let today = dates::today();
+        timers
+            .iter()
+            .map(|e| {
+                format!(
+                    "{} {}  {} since {}",
+                    st.green("●"),
+                    whose(st, e),
+                    st.bold(&length(e["duration_ms"].as_i64().unwrap_or(0))),
+                    clock(e["started_at"].as_i64().unwrap_or(0), today)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     });
     Ok(())
 }
@@ -194,13 +213,13 @@ fn stopped_line(st: Style, e: &Value) -> String {
     )
 }
 
-/// `slate timer start PER-12`.
-fn start(ctx: &Ctx, task: &str, note: Option<String>) -> Done {
+/// `slate timer start PER-12`, with `--switch` to stop the others.
+fn start(ctx: &Ctx, task: &str, note: Option<String>, switch: bool) -> Done {
     let task = get(ctx, task)?;
     let id = task["id"].as_str().unwrap_or_default();
     let r = ctx.api.post(
         &format!("/api/tasks/{}/timer", enc(id)),
-        &json!({ "note": note.unwrap_or_default() }),
+        &json!({ "note": note.unwrap_or_default(), "switch": switch }),
     )?;
     let st = ctx.style;
     ctx.out.show(&r, || {
@@ -220,33 +239,57 @@ fn start(ctx: &Ctx, task: &str, note: Option<String>) -> Done {
     Ok(())
 }
 
-/// `slate t PER-12`: starts timing PER-12, or stops its timer when it's the
-/// one running. A bare `slate t` stops whatever runs.
-pub fn toggle(ctx: &Ctx, task: Option<String>, note: Option<String>) -> Done {
-    let running = ctx.api.get("/api/timer")?;
-    let on = running["running"]["task_id"].as_str();
+/// `slate t PER-12`: starts timing PER-12 beside the others, or stops its
+/// timer when it runs. `--switch` stops the others first. A bare `slate t`
+/// stops every timer.
+pub fn toggle(ctx: &Ctx, task: Option<String>, note: Option<String>, switch: bool) -> Done {
     let Some(task) = task else {
-        if on.is_none() {
-            let r = json!({ "stopped": null });
-            ctx.out
-                .show(&r, || "No timer running. Start one: slate t <task>".into());
-            return Ok(());
-        }
         return stop(ctx);
     };
     let found = get(ctx, &task)?;
-    if on.is_some() && on == found["id"].as_str() {
-        return stop(ctx);
+    let timed = found["time"]["running"] == true;
+    if timed && !switch {
+        return stop_one(ctx, &task);
     }
-    start(ctx, &task, note)
+    start(ctx, &task, note, switch)
 }
 
-/// `slate timer stop`.
+/// `slate timer stop`: every timer.
 fn stop(ctx: &Ctx) -> Done {
     let r = ctx.api.post("/api/timer/stop", &json!({}))?;
     let st = ctx.style;
+    ctx.out.show(&r, || {
+        // Servers before several timers send only `stopped`.
+        let all: Vec<Value> = match r["all"].as_array() {
+            Some(all) => all.clone(),
+            None => r["stopped"]
+                .as_object()
+                .map(|_| r["stopped"].clone())
+                .into_iter()
+                .collect(),
+        };
+        if all.is_empty() {
+            return "No timer was running.".into();
+        }
+        all.iter()
+            .map(|e| stopped_line(st, e))
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    Ok(())
+}
+
+/// `slate timer stop PER-12`: that task's timer only.
+fn stop_one(ctx: &Ctx, task: &str) -> Done {
+    let found = get(ctx, task)?;
+    let id = found["id"].as_str().unwrap_or_default();
+    let r = ctx
+        .api
+        .post(&format!("/api/tasks/{}/timer/stop", enc(id)), &json!({}))?;
+    let st = ctx.style;
+    let key = found["identifier"].as_str().unwrap_or(task).to_owned();
     ctx.out.show(&r, || match r["stopped"].as_object() {
-        None => "No timer was running.".into(),
+        None => format!("No timer was running on {key}."),
         Some(_) => stopped_line(st, &r["stopped"]),
     });
     Ok(())
