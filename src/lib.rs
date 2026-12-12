@@ -7,6 +7,7 @@ pub mod engine;
 pub mod error;
 pub mod habits;
 pub mod hlc;
+pub mod interests;
 pub mod mcp;
 pub mod model;
 pub mod rest;
@@ -56,6 +57,6 @@ mod tests {
         let (status, body) = TestApp::new().await.get("/healthz").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["ok"], true);
-        assert_eq!(body["schema"], 12);
+        assert_eq!(body["schema"], 13);
     }
 }
