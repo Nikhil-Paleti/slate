@@ -63,7 +63,7 @@ export function dayStartMs(date: string): number {
 }
 
 /** Sessions a schedule asks for in a whole week. */
-function sessions(s: Schedule): number {
+export function sessions(s: Schedule): number {
   if ('days' in s) return s.days.length;
   if ('per_week' in s) return s.per_week;
   return 7;
