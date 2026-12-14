@@ -2,7 +2,7 @@
   // A task's time, in its panel: start or stop the timer (starting it
   // stops whatever ran), the entries newest first, time added after the
   // fact, and an entry fixed or removed in place.
-  import { Button, DateField, ListRow, Subhead, TextField, TimeField } from 'mica';
+  import { Button, DateField, EstimateBar, ListRow, Subhead, TextField, TimeField, formatDuration } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
   import {
     addEntry,
@@ -127,6 +127,16 @@
       {/if}
     {/snippet}
   </Subhead>
+
+  {#if task.estimate !== null}
+    <EstimateBar
+      value={Math.floor((own + fromKids) / 60_000)}
+      limit={task.estimate}
+      label="Time on {screen.key(task)} against its estimate"
+      color="green"
+      format={(m) => formatDuration(m)}
+    />
+  {/if}
 
   <div class="bar">
     <Button size="sm" variant={running ? 'secondary' : 'primary'} onclick={toggle}>
