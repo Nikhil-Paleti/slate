@@ -26,6 +26,7 @@
     STATE_NAMES,
     editInterest,
     hoursText,
+    budgetIn,
     interestHue,
     setBudget,
     setInterestState,
@@ -207,6 +208,7 @@
         <Stat label="Last 8 weeks" value={hoursText(eightWeeks)} />
         <Sparkbars
           values={f?.weeks ?? []}
+          limit={budgetIn(interest, screen.space ?? 'all')}
           label="Hours on {interest.name}, last 8 weeks"
           color={interestHue(interest)}
           format={hoursText}

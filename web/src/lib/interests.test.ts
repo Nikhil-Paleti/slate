@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   activeCount,
   createInterest,
+  budgetIn,
   budgetTotal,
   editInterest,
   hoursText,
@@ -149,6 +150,7 @@ describe('interests', () => {
     expect(setBudget(r, k(), 'p', 60)).toBe(true);
     expect(k().budget).toEqual({ w: 240, p: 60 });
     expect(budgetTotal(k())).toBe(300);
+    expect([budgetIn(k(), 'w'), budgetIn(k(), 'all'), budgetIn(k(), 'x')]).toEqual([240 * 60_000, 300 * 60_000, undefined]);
     expect(setBudget(r, k(), 'w', 7 * 24 * 60 + 1)).toBe(false);
     setBudget(r, k(), 'w', 0);
     expect(k().budget).toEqual({ p: 60 });
