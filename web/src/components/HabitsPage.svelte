@@ -321,7 +321,7 @@
   {#if archived.length}
     <ListGroup title="Archived" count={archived.length} collapsed>
       {#each archived as h (h.id)}
-        <ListRow size="sm" muted selected={screen.ui.habit === h.id} onclick={() => (screen.ui.habit = h.id)}>{h.name}</ListRow>
+        <ListRow muted selected={screen.ui.habit === h.id} onclick={() => (screen.ui.habit = h.id)}>{h.name}</ListRow>
       {/each}
     </ListGroup>
   {/if}
