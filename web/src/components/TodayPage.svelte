@@ -1,6 +1,7 @@
 <script lang="ts">
-  // The iPhone's first screen: the day's date, what's late or due, what's
-  // under way, and what comes next, in the space showing.
+  // The iPhone's first screen: the day's date, the week against his hours,
+  // what's late or due, what's under way, and what comes next, in the space
+  // showing.
   import { Button, EmptyState, Icon, ListGroup, PageHeader, ProgressRing, Subhead } from 'mica';
   import { checkIn, habitHue, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
@@ -8,6 +9,7 @@
   import { toggleTimer } from '../lib/time';
   import { longDate, todaySections } from '../lib/today';
   import TaskRow from './TaskRow.svelte';
+  import WeekMeter from './WeekMeter.svelte';
   import '../lib/glyphs';
 
   let { screen }: { screen: Screen } = $props();
@@ -19,6 +21,10 @@
       const t = screen.habitStats.get(h.id)?.today;
       return t && (t.due || t.count > 0 || t.skipped);
     }),
+  );
+  /** The spaces whose week shows: the one showing, or each under All. */
+  const weekSpaces = $derived(
+    screen.space === 'all' ? screen.spaces.map((s) => s.id) : screen.space ? [screen.space] : [],
   );
   const habitsDone = $derived(habits.filter((h) => screen.habitStats.get(h.id)?.today.done).length);
 
@@ -43,6 +49,13 @@
     title="Today"
     description="{longDate(screen.now)} · {screen.session.loaded ? summary : 'Loading your tasks…'}"
   />
+
+  {#if weekSpaces.length}
+    <section class="weeks">
+      <Subhead title="This week" />
+      {#each weekSpaces as id (id)}<WeekMeter {screen} spaceId={id} />{/each}
+    </section>
+  {/if}
 
   {#if habits.length}
     <section class="habits">
@@ -131,9 +144,16 @@
     padding-bottom: var(--mica-space-6);
   }
 
+  .weeks,
   .habits,
   .today > :global(.mica-button) {
     margin: 0 var(--mica-space-4);
+  }
+
+  .weeks {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mica-space-3);
   }
 
   .n {
