@@ -57,14 +57,17 @@ fn interests_from_the_terminal() {
     for name in ["Rust", "Kernels", "Bazel"] {
         s.slate(&["interest", "add", name, "--active"]).ok();
     }
-    let run = s.slate(&["interest", "add", "Pickleball", "--active"]);
-    assert!(
-        run.stderr()
-            .contains("4 interests are already active (RL, Rust, Kernels, Bazel)"),
-        "{}",
-        run.stderr()
-    );
-    s.slate(&["interest", "add", "Pickleball"]).ok();
+    // A fifth active one is fine: his hours, not a count, are the limit.
+    s.slate(&["interest", "add", "Pickleball", "--active"]).ok();
+    let active = s.slate(&["interests", "--json"]).json();
+    let active = active["interests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["state"] == "active")
+        .count();
+    assert_eq!(active, 5);
+    s.slate(&["interest", "park", "pickle"]).ok();
     s.slate(&["interest", "park", "bazel"]).ok();
     s.slate(&["interest", "archive", "kern"]).ok();
     let run = s.slate(&["interest", "start", "pickle"]);

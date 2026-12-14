@@ -92,8 +92,6 @@ impl std::fmt::Display for Reject {
 pub const PROJECT_STATUSES: &[&str] = &["planned", "active", "paused", "done", "canceled"];
 /// Active interests are being worked on now; someday ones are parked.
 pub const INTEREST_STATES: &[&str] = &["active", "someday", "archived"];
-/// How many interests can be active at once, across both spaces.
-pub const ACTIVE_INTEREST_CAP: i64 = 4;
 /// The longest estimate slate takes, in minutes: a month of days.
 pub const MAX_ESTIMATE: i64 = 60 * 24 * 31;
 /// Minutes in a week: the most any weekly budget can be.

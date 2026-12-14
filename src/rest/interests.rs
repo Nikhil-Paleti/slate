@@ -1,6 +1,6 @@
 //! `/api/interests`: things he keeps coming back to, with their spaces,
-//! next step and time. At most four are active at once; making a fifth
-//! active answers 409 and names the ones to park.
+//! next step and time. Any number can be active; each one's budget counts
+//! in its spaces' weeks (`/api/spaces/{id}/week`), which say when he's over.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::{Fields, create, not_found, remove, update};
 use crate::auth::Caller;
 use crate::engine::Engine;
-use crate::error::{ApiError, ApiResult};
+use crate::error::ApiResult;
 use crate::interests;
 use crate::model::Entity;
 
@@ -29,22 +29,6 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
         .await?
         .map(Json)
         .ok_or_else(|| not_found(Entity::Interest))
-}
-
-/// Turns down a write that would make a fifth interest active.
-async fn check_cap(engine: &Engine, id: &str, body: &Fields) -> ApiResult<()> {
-    if body.get("state").and_then(Value::as_str) != Some("active") {
-        return Ok(());
-    }
-    let id = id.to_owned();
-    let full = engine
-        .db
-        .call(move |c| Ok(interests::over_cap(c, &id)?))
-        .await?;
-    match full {
-        Some(names) => Err(ApiError::Conflict(interests::cap_message(&names))),
-        None => Ok(()),
-    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -72,8 +56,6 @@ async fn post(
     caller: Caller,
     Json(body): Json<Fields>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let given = body.get("id").and_then(Value::as_str).unwrap_or("");
-    check_cap(&engine, given, &body).await?;
     let defaults = [
         ("why", json!("")),
         ("notes", json!("")),
@@ -102,7 +84,6 @@ async fn patch(
     Path(id): Path<String>,
     Json(body): Json<Fields>,
 ) -> ApiResult<Json<Value>> {
-    check_cap(&engine, &id, &body).await?;
     update(&engine, caller.author(), Entity::Interest, id.clone(), body).await?;
     fetch(&engine, id).await
 }
@@ -223,9 +204,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn four_can_be_active_at_once() {
+    async fn any_number_can_be_active() {
         let app = TestApp::new().await;
-        for id in ["a", "b", "c", "d"] {
+        for id in ["a", "b", "c", "d", "e"] {
             made(
                 &app,
                 "/api/interests",
@@ -233,36 +214,16 @@ mod tests {
             )
             .await;
         }
-        let (status, body) = app
-            .post(
-                "/api/interests",
-                json!({"id": "e", "name": "E", "state": "active"}),
-            )
-            .await;
-        assert_eq!(status, StatusCode::CONFLICT);
-        let msg = body["error"]["message"].as_str().unwrap();
-        assert!(msg.contains("A, B, C, D"), "{msg}");
-
-        made(&app, "/api/interests", json!({"id": "e", "name": "E"})).await;
-        let (status, _) = app
+        made(&app, "/api/interests", json!({"id": "f", "name": "F"})).await;
+        let (status, e) = app
             .request(
                 Method::PATCH,
-                "/api/interests/e",
+                "/api/interests/f",
                 Some(json!({"state": "active"})),
             )
             .await;
-        assert_eq!(status, StatusCode::CONFLICT);
-        // An active one saving itself as active again is fine.
-        let (status, _) = app
-            .request(
-                Method::PATCH,
-                "/api/interests/a",
-                Some(json!({"state": "active", "why": "fun"})),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::OK, "{e}");
 
-        // Parking one makes room; archived and deleted ones don't count.
         let (status, _) = app
             .request(
                 Method::PATCH,
@@ -271,17 +232,6 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::OK);
-        let (status, _) = app.request(Method::DELETE, "/api/interests/b", None).await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        let (status, e) = app
-            .request(
-                Method::PATCH,
-                "/api/interests/e",
-                Some(json!({"state": "active"})),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{e}");
-
         let (_, list) = app.get("/api/interests").await;
         let names: Vec<&str> = list["interests"]
             .as_array()
@@ -289,8 +239,12 @@ mod tests {
             .iter()
             .map(|i| i["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["C", "D", "E", "A"], "active first, then archived");
+        assert_eq!(
+            names,
+            ["B", "C", "D", "E", "F", "A"],
+            "active first, then archived"
+        );
         let (_, active) = app.get("/api/interests?state=active").await;
-        assert_eq!(active["interests"].as_array().unwrap().len(), 3);
+        assert_eq!(active["interests"].as_array().unwrap().len(), 5);
     }
 }
