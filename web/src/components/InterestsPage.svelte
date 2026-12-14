@@ -10,20 +10,25 @@
     Card,
     Dialog,
     EmptyState,
+    Icon,
     IconChip,
     ListGroup,
     ListRow,
+    Menu,
     PageHeader,
     Sparkbars,
     StatusIcon,
     TextField,
+    formatDuration,
     iconPath,
     type BarItem,
+    type MenuItem,
   } from 'mica';
-  import { budgetIn, createInterest, hoursText, interestHue, type Facts } from '../lib/interests';
+  import { budgetIn, budgetTotal, createInterest, hoursText, interestHue, setInterestState, type Facts } from '../lib/interests';
   import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import type { Interest } from '../lib/types';
+  import { overIfActive } from '../lib/week';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
@@ -36,6 +41,27 @@
   let hideArchive = $state(true);
 
   const factsOf = (i: Interest): Facts | undefined => screen.interestFacts.get(i.id);
+
+  /**
+   * What starting it does to the weeks, muted at the end of Start now: how
+   * far past his hours it puts them, else the hours it adds. Only a hint;
+   * Start now always works.
+   */
+  function startHint(i: Interest): string | undefined {
+    const over = overIfActive(replica, i, screen.day, screen.now.getTime()).reduce((n, o) => n + o.over, 0);
+    if (over) return `${formatDuration(over)} over`;
+    const adds = budgetTotal(i);
+    return adds ? `+${formatDuration(adds)} a week` : undefined;
+  }
+
+  const menuFor = (i: Interest): MenuItem[] =>
+    i.state === 'archived'
+      ? [{ label: 'Bring back to Someday', onselect: () => setInterestState(replica, i, 'someday') }]
+      : [
+          { label: 'Start now', hint: startHint(i), onselect: () => setInterestState(replica, i, 'active') },
+          { separator: true },
+          { label: 'Archive', onselect: () => setInterestState(replica, i, 'archived') },
+        ];
   const iconOf = (i: Interest) => (i.icon && iconPath(i.icon) ? i.icon : undefined);
   const initial = (i: Interest) => i.name.trim().slice(0, 1).toUpperCase();
   const spaceKeys = (f: Facts | undefined) =>
@@ -181,7 +207,16 @@
     {#snippet description()}
       {#if i.why}{i.why}{:else}{f?.openTasks ?? 0} open tasks{/if}
     {/snippet}
-    {#snippet end()}{@render keys(f)}{/snippet}
+    {#snippet end()}
+      {@render keys(f)}
+      <Menu label="Actions for {i.name}" items={menuFor(i)} align="end">
+        {#snippet trigger(props)}
+          <Button {...props as object} variant="ghost" size="sm" label="More for {i.name}">
+            {#snippet icon()}<Icon name="more" size="sm" />{/snippet}
+          </Button>
+        {/snippet}
+      </Menu>
+    {/snippet}
   </ListRow>
 {/snippet}
 

@@ -97,6 +97,32 @@ describe('interests page', () => {
     unmount(comp);
   });
 
+  it('starts a Someday interest from its row, the menu saying what that does to the week', async () => {
+    const { session, target, comp } = await setup();
+    session.replica.edit('interest', 'pb', { budget: { w: 120 } });
+    flushSync();
+    const row = target.querySelector<HTMLElement>('.interest-row')!;
+    const items = () => {
+      row.querySelector<HTMLButtonElement>('[aria-label="More for Pickleball"]')!.click();
+      flushSync();
+      return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    };
+    const start = () => items().find((i) => i.textContent?.includes('Start now'))!;
+    expect(start().querySelector('.hint')?.textContent).toBe('+2h a week');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    flushSync();
+
+    // An hour a week in Work: starting it would put Work an hour over.
+    session.replica.edit('space', 'w', { weekly_min: 60 });
+    flushSync();
+    const item = start();
+    expect(item.querySelector('.hint')?.textContent).toBe('1h over');
+    item.click();
+    flushSync();
+    expect(session.replica.interests.get('pb')!.state).toBe('active');
+    unmount(comp);
+  });
+
   it('shows one space side of an interest', async () => {
     const { target, ui, comp } = await setup();
     ui.showSpace('p');
