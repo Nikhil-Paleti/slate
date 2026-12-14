@@ -49,6 +49,10 @@ export interface Space extends Base {
   name: string;
   key: string;
   position: string;
+  /** Minutes he has for the space in a week; null until he sets them. */
+  weekly_min: number | null;
+  /** Minutes in his working day here, so an estimate can be in days; null until set. */
+  day_min: number | null;
 }
 
 export interface Label extends Base {
@@ -72,6 +76,8 @@ export interface Interest extends Base {
   /** A mica icon name, or '' for a plain dot. */
   icon: string;
   position: string;
+  /** Minutes a week for it, per space id, like { "<space id>": 240 }; null for none. */
+  budget: Record<string, number> | null;
 }
 
 export interface Project extends Base {
@@ -100,6 +106,10 @@ export interface Task extends Base {
   number: number | null;
   /** When status last became done, from that change's clock. */
   completed: number | null;
+  /** How long it should take, in whole minutes; null until it has one. */
+  estimate: number | null;
+  /** YYYY-MM-DD he means to work on it, apart from its due date. */
+  do_on: string | null;
 }
 
 /** Every day, set weekdays (Monday = 1 ... Sunday = 7), or any N days a week. */
@@ -121,6 +131,8 @@ export interface Habit extends Base {
   color: string;
   /** A mica icon name like 'book', or '' for a plain dot. */
   icon: string;
+  /** How long one session takes, in minutes; null until he sets it. */
+  minutes: number | null;
 }
 
 /** One habit on one day. Its id is `<habit id>_<yyyymmdd>`. */
@@ -185,9 +197,19 @@ export interface LoggedChange extends Change {
 export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
   const base = { id, deleted: false, created: 0, updated: 0 };
   const rows: Rows = {
-    space: { ...base, name: '', key: '', position: '' },
+    space: { ...base, name: '', key: '', position: '', weekly_min: null, day_min: null },
     label: { ...base, space_id: null, name: '', color: '' },
-    interest: { ...base, name: '', why: '', notes: '', state: 'someday', color: '', icon: '', position: '' },
+    interest: {
+      ...base,
+      name: '',
+      why: '',
+      notes: '',
+      state: 'someday',
+      color: '',
+      icon: '',
+      position: '',
+      budget: null,
+    },
     project: {
       ...base,
       space_id: null,
@@ -212,6 +234,8 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       position: '',
       number: null,
       completed: null,
+      estimate: null,
+      do_on: null,
     },
     habit: {
       ...base,
@@ -226,6 +250,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       position: '',
       color: '',
       icon: '',
+      minutes: null,
     },
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
