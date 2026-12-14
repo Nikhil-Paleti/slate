@@ -17,7 +17,7 @@
   /** Views whose count is work waiting on the person; the rest show none. */
   const WAITING: ViewName[] = ['due_soon', 'agents'];
   /** In progress uses the status's own icon; the rest draw from the icon set. */
-  const VIEW_ICONS: Record<Exclude<ViewName, 'in_progress'>, IconName> = { all: 'list', due_soon: 'clock', agents: 'sparkle' };
+  const VIEW_ICONS: Record<Exclude<ViewName, 'in_progress'>, IconName> = { all: 'list', due_soon: 'clock', agents: 'bot' };
   /** Habits still to do today. */
   const habitsLeft = $derived(
     [...screen.habitStats.values()].filter((s) => s.today.due && !s.today.done && !s.today.skipped).length,
@@ -138,7 +138,7 @@
 </Sidebar>
 
 <style>
-  /* The agents view's spark takes the agent colour while it has changes to look at. */
+  /* The agents view's bot takes the agent colour while it has changes to look at. */
   :global(.mica-icon.agents) {
     color: var(--agent);
   }
