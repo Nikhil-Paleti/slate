@@ -10,7 +10,6 @@
   import { longDate, todaySections } from '../lib/today';
   import TaskRow from './TaskRow.svelte';
   import WeekMeter from './WeekMeter.svelte';
-  import '../lib/glyphs';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -98,7 +97,7 @@
 
   {#if screen.counts.agents}
     <Button onclick={() => ui.showView('agents')}>
-      {#snippet icon()}<Icon name="sparkle" />{/snippet}
+      {#snippet icon()}<Icon name="bot" />{/snippet}
       {screen.counts.agents === 1 ? '1 task' : `${screen.counts.agents} tasks`} changed by agents
     </Button>
   {/if}

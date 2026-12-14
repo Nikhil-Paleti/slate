@@ -20,7 +20,6 @@
     isClosed,
   } from '../lib/view';
   import Checklist from './Checklist.svelte';
-  import '../lib/glyphs';
   import TimeTracker from './TimeTracker.svelte';
 
   let { screen, task }: { screen: Screen; task: Task } = $props();
@@ -355,7 +354,7 @@
               {#snippet end()}
                 {#if screen.markOf(kid)}
                   <Badge size="sm" variant="soft" color="var(--agent)">
-                    {#snippet icon()}<Icon name="sparkle" size="sm" />{/snippet}
+                    {#snippet icon()}<Icon name="bot" size="sm" />{/snippet}
                     {screen.markOf(kid)!.agent}
                   </Badge>
                 {/if}
@@ -375,7 +374,7 @@
         <ListRow size="sm">
           {#snippet leading()}
             <Badge size="sm" variant="soft" color="var(--agent)">
-              {#snippet icon()}<Icon name="sparkle" size="sm" />{/snippet}
+              {#snippet icon()}<Icon name="bot" size="sm" />{/snippet}
               {m.agent}
             </Badge>
           {/snippet}
