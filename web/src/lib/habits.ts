@@ -8,6 +8,7 @@
 // marked a Monday-to-Sunday week at a time. A day runs until 4 AM.
 
 import type { DayLevel } from 'mica';
+import './glyphs';
 import type { Replica } from './replica.svelte';
 import type { Checkin, Habit, Schedule } from './types';
 import { isoDate } from './view';

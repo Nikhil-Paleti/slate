@@ -315,9 +315,9 @@ describe('habits page on a wide screen', () => {
       const labels = [...head.children].map((c) => c.textContent?.trim());
       expect([...labels.slice(0, 2), ...labels.slice(3)]).toEqual(['', 'Habit', 'Streak', '30 days', 'Today']);
       // Month names sit over the history column.
-      expect(head.children[2]!.querySelector('.mica-history')?.textContent).toMatch(/\p{L}{3}/u);
+      expect(head.children[2]!.querySelector('.mica-history-strip')?.textContent).toMatch(/\p{L}{3}/u);
 
-      const read = [...target.querySelectorAll<HTMLElement>('.column-row')].find((r) => r.textContent?.includes('Read'))!;
+      const read = [...target.querySelectorAll<HTMLElement>('.mica-column-row')].find((r) => r.textContent?.includes('Read'))!;
       expect(read.querySelector('.cell.main .text')?.textContent?.trim()).toBe('Read');
       expect(read.querySelector('[data-column="streak"]')?.textContent?.trim()).toBe('3 days');
       expect(read.querySelector('[data-column="rate"]')?.textContent?.trim()).toBe('100%');

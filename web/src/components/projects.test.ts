@@ -137,7 +137,7 @@ describe('projects page', () => {
     session.replica.edit('project', 'q1', { deleted: true });
     flushSync();
     expect(target.textContent).toContain('No projects yet');
-    expect(target.querySelector('.empty')!.textContent).toContain('New project');
+    expect(target.querySelector('.mica-empty-state')!.textContent).toContain('New project');
     unmount(comp);
   });
 

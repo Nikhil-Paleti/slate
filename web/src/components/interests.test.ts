@@ -74,7 +74,7 @@ describe('interests page', () => {
     expect(card.querySelector('.next')!.textContent).toContain('WRK-7');
     expect(card.querySelector('.next')!.textContent).toContain('Tile the softmax');
     expect(card.querySelector('.foot')!.textContent).toContain('1 project');
-    expect([...card.querySelectorAll('.foot .badge')].map((b) => b.textContent?.trim())).toEqual(['WRK', 'PER']);
+    expect([...card.querySelectorAll('.foot .mica-badge')].map((b) => b.textContent?.trim())).toEqual(['WRK', 'PER']);
     expect(target.textContent).toContain('1 of 4');
 
     expect([...target.querySelectorAll('.interest-row .name')].map((n) => n.textContent)).toEqual(['Pickleball']);
@@ -94,7 +94,7 @@ describe('interests page', () => {
     const card = target.querySelector('.interest')!;
     expect(card.querySelector('.hours')!.textContent).toContain('1h');
     expect(card.querySelector('.next')!.textContent).toContain('PER-3');
-    expect(card.querySelectorAll('.foot .badge')).toHaveLength(0);
+    expect(card.querySelectorAll('.foot .mica-badge')).toHaveLength(0);
     unmount(comp);
   });
 
