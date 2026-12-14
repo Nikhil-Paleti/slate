@@ -22,7 +22,7 @@ async function setup() {
     }
   };
   put('space', 'p', { name: 'Personal', key: 'PER', position: 'a' });
-  put('task', 'i1', { space_id: 'p', title: 'Taxes', priority: 0, number: 1 });
+  put('task', 'i1', { space_id: 'p', title: 'Taxes', priority: 0, number: 1, estimate: 60 });
   put('task', 'i2', { space_id: 'p', title: 'Receipts', priority: 0, number: 2, parent_id: 'i1' });
   const end = Date.now() - 2 * HOUR;
   put('timeentry', 'e1', { task_id: 'i1', note: 'forms', ended_at: end, started_at: end - HOUR });
@@ -99,6 +99,10 @@ describe('time in the task panel', () => {
     const head = target.querySelector('.time .mica-subhead')!.textContent!;
     expect(head).toContain('1h 00m');
     expect(head).toContain('1h 30m with subtasks');
+    // An hour's estimate, an hour and a half with subtasks: half an hour over.
+    const bar = target.querySelector<HTMLElement>('.time .mica-estimate-bar')!;
+    expect(bar.textContent).toContain('1h 30m / 1h');
+    expect(bar.getAttribute('aria-valuetext')).toMatch(/30m over/);
     expect(target.querySelector('.time .entry')!.textContent).toContain('forms');
     unmount(comp);
   });

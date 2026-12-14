@@ -129,7 +129,7 @@
   {@render timer()}
   {#if progress}<ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" />{/if}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
-  <TimeBadge {time} {running} />
+  <TimeBadge {time} {running} estimate={task.estimate} label="Time on {key}" />
   {#if !child}
     {#if labels.length}
       <span class="labels">
@@ -154,7 +154,7 @@
         label="Subtasks of {key}"
       />{/if}
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}
-  {:else if column.id === 'time'}<TimeBadge {time} {running} />
+  {:else if column.id === 'time'}<TimeBadge {time} {running} estimate={task.estimate} label="Time on {key}" />
   {:else if child}
     <!-- Subtasks share their parent's labels, project and due line. -->
   {:else if column.id === 'labels'}
