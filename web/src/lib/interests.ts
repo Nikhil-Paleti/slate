@@ -321,6 +321,16 @@ export function budgetTotal(i: Interest): number {
   return Object.values(i.budget ?? {}).reduce((a, b) => a + b, 0);
 }
 
+/**
+ * An interest's budget in ms a week where it's shown: one space's, or every
+ * space's added up under All. Undefined when it has none there, so charts
+ * draw no limit rather than a made-up one.
+ */
+export function budgetIn(i: Interest, space: string): number | undefined {
+  const minutes = space === 'all' ? budgetTotal(i) : (i.budget?.[space] ?? 0);
+  return minutes ? minutes * 60_000 : undefined;
+}
+
 /** Hours and minutes the way the cards say them: 0h, 45m, 3h, 3h 20m. */
 export function hoursText(ms: number): string {
   const m = Math.round(ms / 60_000);

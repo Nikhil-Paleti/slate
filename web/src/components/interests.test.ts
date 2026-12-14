@@ -87,6 +87,17 @@ describe('interests page', () => {
     unmount(comp);
   });
 
+  it('marks each interest’s budget on its bars, over it in red', async () => {
+    const { session, target, comp } = await setup();
+    // 3h on Kernels in the last 7 days, against an hour a week in each space.
+    session.replica.edit('interest', 'k', { budget: { w: 60, p: 60 } });
+    flushSync();
+    expect(target.querySelector('.this-week')!.textContent).toContain('budget 2h, 1h over');
+    const spark = target.querySelector('.interest .mica-sparkbars')!;
+    expect(spark.querySelector('[role="table"]')!.getAttribute('aria-label')).toContain('limit 2h');
+    unmount(comp);
+  });
+
   it('shows one space side of an interest', async () => {
     const { target, ui, comp } = await setup();
     ui.showSpace('p');

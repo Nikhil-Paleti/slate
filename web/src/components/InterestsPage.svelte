@@ -21,7 +21,7 @@
     iconPath,
     type BarItem,
   } from 'mica';
-  import { createInterest, hoursText, interestHue, type Facts } from '../lib/interests';
+  import { budgetIn, createInterest, hoursText, interestHue, type Facts } from '../lib/interests';
   import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import { ACTIVE_INTEREST_CAP, type Interest } from '../lib/types';
@@ -91,6 +91,7 @@
         split,
         detail: split !== undefined ? parts.map((p) => `${hoursText(p.ms)} ${p.name}`).join(', ') : undefined,
         color: interestHue(i),
+        limit: budgetIn(i, screen.space ?? 'all'),
         note: f?.quietDays ? `Nothing in ${f.quietDays} days` : undefined,
         noteColor: f?.quietDays ? 'warn' : undefined,
       };
@@ -152,7 +153,13 @@
     </div>
     <div class="week">
       <div class="hours"><b>{hoursText(f?.weekMs ?? 0)}</b> this week</div>
-      <Sparkbars values={f?.weeks ?? []} label="Hours on {i.name}, last 8 weeks" color={interestHue(i)} format={hoursText} />
+      <Sparkbars
+        values={f?.weeks ?? []}
+        limit={budgetIn(i, screen.space ?? 'all')}
+        label="Hours on {i.name}, last 8 weeks"
+        color={interestHue(i)}
+        format={hoursText}
+      />
     </div>
     {#if f?.next}
       <div class="next">
