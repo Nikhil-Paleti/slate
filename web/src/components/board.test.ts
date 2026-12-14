@@ -147,7 +147,7 @@ describe('board', () => {
     ui.subtasks = 'separate';
     session.replica.edit('task', 'k1', { status: 'todo' });
     flushSync();
-    const line = target.querySelector<HTMLButtonElement>('[data-card="k1"] .parent-line')!;
+    const line = target.querySelector<HTMLButtonElement>('[data-card="k1"] .mica-parent-line')!;
     expect(line.textContent).toContain('WRK-4');
     line.click();
     expect(ui.open).toBe('p');

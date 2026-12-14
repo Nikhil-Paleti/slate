@@ -4,6 +4,7 @@
   // the top. No board: dragging cards on a phone is fiddly, and the list
   // does the same work.
   import { Button, Icon, Menu, SegmentedControl, TabBar, type IconName, type Tab as BarTab } from 'mica';
+  import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';

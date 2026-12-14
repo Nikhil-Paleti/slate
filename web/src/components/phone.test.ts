@@ -39,7 +39,7 @@ async function setup(open?: string) {
   document.body.append(target);
   const comp = mount(Phone, { target, props: { screen, open: open ? session.replica.tasks.get(open) : undefined } });
   flushSync();
-  const tab = (name: string) => [...target.querySelectorAll('.tabs button')].find((b) => b.textContent?.trim() === name)! as HTMLButtonElement;
+  const tab = (name: string) => [...target.querySelectorAll('.mica-tab-bar button')].find((b) => b.textContent?.trim() === name)! as HTMLButtonElement;
   return { ui, session, target, comp, tab };
 }
 
@@ -47,7 +47,7 @@ describe('phone', () => {
   it('opens on Today with what is due and under way', async () => {
     const { target, comp } = await setup();
     expect(target.querySelector('h1')?.textContent).toBe('Today');
-    expect(target.querySelector('.page-header')?.textContent).toContain('1 due today, 1 in progress');
+    expect(target.querySelector('.mica-page-header')?.textContent).toContain('1 due today, 1 in progress');
     const text = target.querySelector('.today')!.textContent!;
     expect(text).toContain('Pay rent');
     expect(text).toContain('Paint the fence');
@@ -59,8 +59,8 @@ describe('phone', () => {
     const { session, target, comp } = await setup();
     for (const id of ['rent', 'paint']) session.replica.edit('task', id, { status: 'done' });
     flushSync();
-    expect(target.querySelector('.today .empty')?.textContent).toContain('Nothing left for today');
-    expect(target.querySelector('.today .empty button')).toBeNull();
+    expect(target.querySelector('.today .mica-empty-state')?.textContent).toContain('Nothing left for today');
+    expect(target.querySelector('.today .mica-empty-state button')).toBeNull();
     unmount(comp);
   });
 
@@ -69,7 +69,7 @@ describe('phone', () => {
     tab('Tasks').click();
     flushSync();
     expect(target.querySelector('.list')).not.toBeNull();
-    expect(target.querySelector('.board')).toBeNull();
+    expect(target.querySelector('.mica-board')).toBeNull();
     expect(target.textContent).toContain('Someday idea');
 
     tab('Interests').click();

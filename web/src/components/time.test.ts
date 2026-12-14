@@ -96,7 +96,7 @@ function submit(target: HTMLElement) {
 describe('time in the task panel', () => {
   it('shows its time, with subtasks added', async () => {
     const { target, comp } = await setup();
-    const head = target.querySelector('.time .subhead')!.textContent!;
+    const head = target.querySelector('.time .mica-subhead')!.textContent!;
     expect(head).toContain('1h 00m');
     expect(head).toContain('1h 30m with subtasks');
     expect(target.querySelector('.time .entry')!.textContent).toContain('forms');

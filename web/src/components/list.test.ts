@@ -51,7 +51,7 @@ describe('list screen', () => {
     // Done starts folded.
     expect(text).not.toContain('Old thing');
     expect(target.querySelector('[data-task="i1"] [aria-label="Checklist 1 of 2 done"]')?.parentElement?.textContent?.trim()).toBe('1/2');
-    const badge = target.querySelector<HTMLElement>('[data-task="i1"] .badge')!;
+    const badge = target.querySelector<HTMLElement>('[data-task="i1"] .mica-badge')!;
     expect(badge.textContent?.trim()).toBe('perf');
     expect(badge.style.getPropertyValue('--hue')).toBe('#4b4acf');
 
@@ -120,7 +120,7 @@ describe('list screen', () => {
     expect(target.textContent).toContain('No tasks yet');
     expect(target.querySelector('[role="progressbar"]')).toBeNull();
     expect(target.textContent).not.toContain('0%');
-    const add = target.querySelector<HTMLButtonElement>('.empty .primary')!;
+    const add = target.querySelector<HTMLButtonElement>('.mica-empty-state .primary')!;
     expect(add.textContent).toContain('New task');
     add.click();
     expect(s.ui.adding).toBe('');
@@ -137,7 +137,7 @@ describe('list screen', () => {
     flushSync();
 
     expect(target.textContent).toContain('No tasks match');
-    const all = [...target.querySelectorAll<HTMLButtonElement>('.empty button')].find((b) => b.textContent?.includes('Show all tasks'))!;
+    const all = [...target.querySelectorAll<HTMLButtonElement>('.mica-empty-state button')].find((b) => b.textContent?.includes('Show all tasks'))!;
     all.click();
     expect(s.ui.view).toBe('all');
     unmount(list);
@@ -155,8 +155,8 @@ describe('list screen', () => {
     // Under its parent, once, though it's done and the parent isn't.
     expect(target.querySelectorAll(`[data-task="${kid}"]`)).toHaveLength(1);
     expect(target.querySelector(`[data-task="${kid}"]`)!.classList.contains('mica-tree-child')).toBe(true);
-    expect(target.querySelector(`[data-task="${kid}"] .parent-line`)).toBeNull();
-    expect(target.querySelector('[data-task="i1"] .progress-count')?.textContent?.trim()).toBe('1/1');
+    expect(target.querySelector(`[data-task="${kid}"] .mica-parent-line`)).toBeNull();
+    expect(target.querySelector('[data-task="i1"] .mica-progress-count')?.textContent?.trim()).toBe('1/1');
 
     target.querySelector<HTMLButtonElement>('[data-task="i1"] button.mica-tree-fold')!.click();
     flushSync();
@@ -172,7 +172,7 @@ describe('list screen', () => {
     [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes('separately'))!.click();
     flushSync();
     expect(s.ui.subtasks).toBe('separate');
-    const line = target.querySelector<HTMLButtonElement>(`[data-task="${kid}"] .parent-line`)!;
+    const line = target.querySelector<HTMLButtonElement>(`[data-task="${kid}"] .mica-parent-line`)!;
     expect(line.textContent).toContain('WRK-45');
     line.click();
     expect(s.ui.open).toBe('i1');
@@ -194,7 +194,7 @@ describe('list screen', () => {
       const head = target.querySelector<HTMLElement>('.mica-list-columns .head')!;
       expect([...head.children].map((c) => c.textContent)).toContain('Title');
       const row = target.querySelector<HTMLElement>('[data-task="i1"]')!;
-      expect(row.classList).toContain('column-row');
+      expect(row.classList).toContain('mica-column-row');
       expect(row.querySelector('.cell.main')?.textContent?.trim()).toBe('Fix flaky test');
       expect(row.textContent).toContain('WRK-45');
       expect(row.querySelector('[aria-label="Checklist 1 of 2 done"]')).not.toBeNull();
