@@ -186,6 +186,8 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   view({ id: 'board', label: 'Show as board', keys: ['B'], run: set(() => (ui.layout = 'board')) });
   view({ id: 'group-status', label: 'Group by status', run: set(() => (ui.groupBy = 'status')) });
   view({ id: 'group-priority', label: 'Group by priority', run: set(() => (ui.groupBy = 'priority')) });
+  for (const s of screen.spaces)
+    out.push({ id: `hours-${s.id}`, label: `Set hours for ${s.name}`, group: 'Settings', run: () => (ui.hours = s.id) });
   out.push({ id: 'settings', label: 'Open settings', group: 'Settings', run: () => (ui.settings = true) });
   return out;
 }
