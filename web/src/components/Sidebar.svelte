@@ -8,6 +8,7 @@
   import type { SpaceChoice } from '../lib/view';
   import { VIEW_NAMES, projectColor, type ViewName } from '../lib/view';
   import RunningTimer from './RunningTimer.svelte';
+  import WeekMeter from './WeekMeter.svelte';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -25,6 +26,10 @@
     ...screen.spaces.map((s) => ({ value: s.id as SpaceChoice, label: s.name })),
     { value: 'all' as SpaceChoice, label: 'All' },
   ]);
+  /** The spaces whose week shows: the one showing, or each under All. */
+  const weekSpaces = $derived(
+    screen.space === 'all' ? screen.spaces.map((s) => s.id) : screen.space ? [screen.space] : [],
+  );
   /** Active interests in the space showing, each a jump to it. */
   const activeInterests = $derived(screen.spaceInterests.filter((i) => i.state === 'active'));
   const host = typeof location === 'undefined' ? 'slate' : location.host;
@@ -62,6 +67,14 @@
       {#snippet icon()}<Icon name="search" />{/snippet}
     </NavItem>
   </NavSection>
+
+  {#if weekSpaces.length}
+    <NavSection title="This week">
+      <div class="weeks">
+        {#each weekSpaces as id (id)}<WeekMeter {screen} spaceId={id} />{/each}
+      </div>
+    </NavSection>
+  {/if}
 
   <NavSection title="Views">
     {#each VIEWS as view (view)}
@@ -143,6 +156,13 @@
 
   .hue {
     display: inline-flex;
+  }
+
+  .weeks {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mica-space-3);
+    padding: 0 10px;
   }
 
   .new {

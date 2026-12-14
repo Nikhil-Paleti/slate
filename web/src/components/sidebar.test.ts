@@ -34,7 +34,7 @@ async function setup() {
   document.body.append(target);
   const comp = mount(Sidebar, { target, props: { screen } });
   flushSync();
-  return { ui, target, comp };
+  return { ui, target, comp, screen };
 }
 
 const button = (root: ParentNode, name: string) =>
@@ -73,6 +73,36 @@ describe('sidebar', () => {
     flushSync();
     expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('All tasks');
     expect(target.querySelector('[aria-current="page"] .count')).toBeNull();
+    unmount(comp);
+  });
+
+  it('shows each space’s week, warns past his hours, and asks for hours where none are set', async () => {
+    const { ui, target, comp, screen } = await setup();
+    const r = screen.session.replica;
+    const week = (id: string) => target.querySelector<HTMLElement>(`.week[data-space="${id}"]`);
+    expect(week('w')?.textContent).toContain('No hours set');
+    expect(week('p')).toBeNull();
+    button(week('w')!, 'Set your hours').click();
+    expect(ui.hours).toBe('w');
+
+    // 10h in progress and 2h done of it, against 8h: 2h over, never blocked.
+    screen.now = new Date(2026, 11, 9, 12);
+    const now = screen.now.getTime();
+    r.edit('space', 'w', { weekly_min: 480 });
+    r.edit('task', 'i1', { status: 'in_progress', estimate: 600 });
+    r.edit('timeentry', 'e1', { task_id: 'i1', started_at: now - 120 * 60_000, ended_at: now });
+    r.edit('task', 'i2', { space_id: 'w', status: 'in_progress' });
+    flushSync();
+    const meter = week('w')!.querySelector<HTMLElement>('.mica-capacity-meter')!;
+    expect(meter.classList).toContain('over');
+    expect(meter.textContent).toContain('2h of 8h');
+    expect(meter.textContent).toContain('2h over');
+    expect(week('w')!.textContent).toContain('1 planned task without an estimate');
+    expect(button(week('w')!, 'Change hours')).toBeTruthy();
+
+    ui.showSpace('all');
+    flushSync();
+    expect([week('w'), week('p')].every(Boolean)).toBe(true);
     unmount(comp);
   });
 
