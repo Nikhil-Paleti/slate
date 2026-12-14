@@ -98,7 +98,8 @@ export class Replica {
   load(snap: Snapshot): void {
     for (const rec of snap.rows) {
       if (!known(rec.entity)) continue;
-      this.table(rec.entity).set(rec.row.id, rec.row as never);
+      // A row saved before the app knew a field lacks it: it starts as a blank row's.
+      this.table(rec.entity).set(rec.row.id, { ...blank(rec.entity, rec.row.id), ...rec.row } as never);
       this.hlc.set(rec.key, rec.hlc);
       for (const h of Object.values(rec.hlc)) this.clock.observe(h, 0);
     }

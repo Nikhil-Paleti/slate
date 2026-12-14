@@ -29,6 +29,25 @@ describe('Replica', () => {
     expect(r.applyRemote(pulled('reminder', 'x', 'name', 'later', 1002), true)).toBe(false);
   });
 
+  it('takes estimates and time budgets, and fills them in on rows saved before it knew them', async () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
+      ({ entity, id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as unknown as LoggedChange;
+    r.applyRemote(pulled('task', 'i1', 'estimate', 90, 1000), true);
+    r.applyRemote(pulled('space', 's1', 'weekly_min', 2400, 1001), true);
+    r.applyRemote(pulled('interest', 'n1', 'budget', { s1: 240 }, 1002), true);
+    expect(r.tasks.get('i1')).toMatchObject({ estimate: 90, do_on: null });
+    expect(r.spaces.get('s1')).toMatchObject({ weekly_min: 2400, day_min: null });
+    expect(r.interests.get('n1')?.budget).toEqual({ s1: 240 });
+
+    const store = new MemoryStore();
+    const row = { id: 'h1', deleted: false, created: 1, updated: 1, name: 'Read' };
+    await store.putRows([{ key: 'habit:h1', entity: 'habit', row, hlc: { name: hlc(1) } } as never], []);
+    const saved = new Replica(store, 'web-test0001');
+    saved.load(await store.load());
+    expect(saved.habits.get('h1')).toMatchObject({ name: 'Read', minutes: null, target: 1 });
+  });
+
   it('takes interests and the interest a task sits under', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
