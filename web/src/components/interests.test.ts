@@ -192,6 +192,29 @@ describe('interest panel', () => {
     unmount(comp);
   });
 
+  it('gives it hours a week in each space, and clears them', async () => {
+    const { session, comp } = await panel();
+    const budget = document.querySelector<HTMLElement>('.interest-panel .budget')!;
+    const pickers = [...budget.querySelectorAll<HTMLElement>('[role="group"]')].filter((g) => g.querySelector('input'));
+    expect(budget.textContent).toContain('In Work');
+    expect(budget.textContent).toContain('In Personal');
+    const preset = (group: HTMLElement, text: string) =>
+      [...group.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text)!;
+    preset(pickers[0]!, '4h').click();
+    preset(pickers[1]!, '1h').click();
+    flushSync();
+    expect(session.replica.interests.get('k')!.budget).toEqual({ w: 240, p: 60 });
+
+    for (const field of budget.querySelectorAll<HTMLInputElement>('input')) {
+      field.value = '';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    }
+    flushSync();
+    expect(session.replica.interests.get('k')!.budget).toBeNull();
+    unmount(comp);
+  });
+
   it('asks which active interest to send to Someday when four are active', async () => {
     const { session, comp } = await panel(3, 'pb');
     pick(sheet().querySelector<HTMLElement>('#i-state')!, 'Active');
