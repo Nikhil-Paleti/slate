@@ -296,6 +296,31 @@ export function editInterest(
   r.edit('interest', i.id, changed);
 }
 
+/** Minutes in a week: the most a budget can be. */
+export const WEEK_MINUTES = 7 * 24 * 60;
+
+/**
+ * Sets an interest's minutes a week in one space, or clears them (null or
+ * 0). Written the way the server keeps it: no empty spaces, and null once
+ * none are left. False when it's more than a week holds.
+ */
+export function setBudget(r: Replica, i: Interest, spaceId: string, minutes: number | null): boolean {
+  if (minutes !== null && (minutes < 0 || minutes > WEEK_MINUTES)) return false;
+  // From the replica, not `i`: two spaces set in a row must both land.
+  const now = r.interests.get(i.id)?.budget ?? null;
+  const next = { ...(now ?? {}) };
+  if (minutes) next[spaceId] = minutes;
+  else delete next[spaceId];
+  const budget = Object.keys(next).length ? next : null;
+  if (JSON.stringify(budget) !== JSON.stringify(now)) r.edit('interest', i.id, { budget });
+  return true;
+}
+
+/** An interest's minutes a week across every space it has a budget in. */
+export function budgetTotal(i: Interest): number {
+  return Object.values(i.budget ?? {}).reduce((a, b) => a + b, 0);
+}
+
 /** Hours and minutes the way the cards say them: 0h, 45m, 3h, 3h 20m. */
 export function hoursText(ms: number): string {
   const m = Math.round(ms / 60_000);

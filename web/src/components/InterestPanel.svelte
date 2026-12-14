@@ -5,6 +5,7 @@
   // where it lives.
   import {
     Button,
+    DurationPicker,
     Field,
     IconChip,
     iconPath,
@@ -26,6 +27,7 @@
     editInterest,
     hoursText,
     interestHue,
+    setBudget,
     setInterestState,
     swapActive,
   } from '../lib/interests';
@@ -47,6 +49,8 @@
   );
   const activeOthers = $derived(screen.interests.filter((i) => i.state === 'active' && i.id !== interest.id));
   let body: HTMLElement | undefined = $state();
+  /** A budget past what a week holds, by space id, until it's fixed. */
+  let budgetErrors = $state<Record<string, string>>({});
   /** The panel closes itself (Escape, the scrim, its close button); the interest goes once it has slid out. */
   let open = $state(true);
   /** Asked to make it active with four already active: pick one to send to Someday. */
@@ -169,6 +173,25 @@
           </div>
         </div>
       {/if}
+    </section>
+
+    <section class="group budget">
+      <Subhead title="Hours a week" level={3} />
+      {#each screen.spaces as s (s.id)}
+        <DurationPicker
+          label="In {s.name}"
+          size="sm"
+          presets={[60, 120, 240, 480]}
+          value={interest.budget?.[s.id]}
+          dayMinutes={0}
+          error={budgetErrors[s.id] || undefined}
+          onchange={(v) => {
+            const ok = setBudget(replica, interest, s.id, v ?? null);
+            budgetErrors = { ...budgetErrors, [s.id]: ok ? '' : 'A week has 168 hours.' };
+          }}
+        />
+      {/each}
+      <p class="hint">While it's active, each space's week sets this much aside, less what its own tasks and habits already plan.</p>
     </section>
 
     {#if f?.next}

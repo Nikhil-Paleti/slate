@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   activeCount,
   createInterest,
+  budgetTotal,
   editInterest,
   hoursText,
   interestFacts,
   interestIdOf,
+  setBudget,
   setInterestState,
   sortedInterests,
   swapActive,
@@ -137,6 +139,22 @@ describe('interests', () => {
     editInterest(r, r.interests.get('k')!, { name: ' ', why: 'Faster inference ' });
     expect(r.interests.get('k')).toMatchObject({ name: 'Kernels', why: 'Faster inference' });
     expect(r.outbox.length - before).toBe(1);
+  });
+
+  it('keeps a budget per space the way the server does, and clears it to null', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    r.edit('interest', 'k', { name: 'Kernels' });
+    const k = () => r.interests.get('k')!;
+    expect(setBudget(r, k(), 'w', 240)).toBe(true);
+    expect(setBudget(r, k(), 'p', 60)).toBe(true);
+    expect(k().budget).toEqual({ w: 240, p: 60 });
+    expect(budgetTotal(k())).toBe(300);
+    expect(setBudget(r, k(), 'w', 7 * 24 * 60 + 1)).toBe(false);
+    setBudget(r, k(), 'w', 0);
+    expect(k().budget).toEqual({ p: 60 });
+    setBudget(r, k(), 'p', null);
+    expect(k().budget).toBeNull();
+    expect(budgetTotal(k())).toBe(0);
   });
 
   it('writes hours the way the cards do', () => {
