@@ -75,7 +75,6 @@ describe('interests page', () => {
     expect(card.querySelector('.next')!.textContent).toContain('Tile the softmax');
     expect(card.querySelector('.foot')!.textContent).toContain('1 project');
     expect([...card.querySelectorAll('.foot .mica-badge')].map((b) => b.textContent?.trim())).toEqual(['WRK', 'PER']);
-    expect(target.textContent).toContain('1 of 4');
 
     expect([...target.querySelectorAll('.interest-row .name')].map((n) => n.textContent)).toEqual(['Pickleball']);
     expect(target.querySelector('.this-week')!.textContent).toContain('2h work, 1h personal');
@@ -126,20 +125,19 @@ describe('interests page', () => {
     unmount(comp);
   });
 
-  it('sends a new interest to Someday when four are active', async () => {
+  it('starts a new interest now however many are active', async () => {
     const { target, session, comp } = await setup(3);
     button(target, 'New interest')!.click();
     flushSync();
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain('4 of 4 are active, so it goes to Someday.');
-    expect(button(dialog, 'Start it now')).toBeUndefined();
+    expect(dialog.textContent).not.toContain('of 4');
     const input = field(document, 'Interest');
     input.value = 'Bazel';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
-    button(dialog, 'Add to Someday')!.click();
+    button(dialog, 'Start it now')!.click();
     flushSync();
-    expect([...session.replica.interests.values()].find((i) => i.name === 'Bazel')!.state).toBe('someday');
+    expect([...session.replica.interests.values()].find((i) => i.name === 'Bazel')!.state).toBe('active');
     unmount(comp);
   });
 
@@ -166,7 +164,15 @@ async function panel(extraActive = 0, id = 'k') {
   all.ui.showInterests(id);
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(InterestPanel, { target, props: { screen: all.screen, interest: all.session.replica.interests.get(id)! } });
+  const comp = mount(InterestPanel, {
+    target,
+    props: {
+      screen: all.screen,
+      get interest() {
+        return all.session.replica.interests.get(id)!;
+      },
+    },
+  });
   flushSync();
   return { ...all, comp };
 }
@@ -226,25 +232,23 @@ describe('interest panel', () => {
     unmount(comp);
   });
 
-  it('asks which active interest to send to Someday when four are active', async () => {
+  it('makes it active with four already active, warning when its hours go past the week', async () => {
     const { session, comp } = await panel(3, 'pb');
-    pick(sheet().querySelector<HTMLElement>('#i-state')!, 'Active');
-    flushSync();
     const pb = () => session.replica.interests.get('pb')!;
-    expect(pb().state).toBe('someday');
-    const swap = sheet().querySelector('[aria-label="Interest to send to Someday"]')!;
-    expect([...swap.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
-      'Kernels',
-      'Extra 0',
-      'Extra 1',
-      'Extra 2',
-      'Keep it in Someday',
-    ]);
-    button(swap, 'Kernels')!.click();
+    // An hour a week in Work, and two of them for Pickleball: an hour over once it starts.
+    session.replica.edit('space', 'w', { weekly_min: 60 });
+    session.replica.edit('interest', 'pb', { budget: { w: 120 } });
     flushSync();
+    const note = () => sheet().querySelector('.over')?.textContent?.trim();
+    expect(note()).toBe('Starting it puts Work 1h over your 1h this week.');
+    sheet().querySelector<HTMLElement>('#i-state')!.click();
+    flushSync();
+    const active = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.includes('Active'))!;
+    expect(active.textContent).toContain('+2h a week');
+    choose(active);
     expect(pb().state).toBe('active');
-    expect(session.replica.interests.get('k')!.state).toBe('someday');
-    expect(sheet().querySelector('[aria-label="Interest to send to Someday"]')).toBeNull();
+    expect(session.replica.interests.get('k')!.state).toBe('active');
+    expect(note()).toBe('This week: Work 1h over your 1h.');
     unmount(comp);
   });
 });
@@ -305,10 +309,12 @@ describe('interests in the palette', () => {
 
     expect(commands(screen, () => {}, 'kernels').some((c) => c.id === 'new-interest-named')).toBe(false);
     const make = commands(screen, () => {}, ' Bazel ').find((c) => c.id === 'new-interest-named')!;
-    expect([make.label, make.hint]).toEqual(['New interest “Bazel”', 'Goes to Someday, 4 of 4 active']);
+    expect([make.label, make.hint]).toEqual(['New interest “Bazel”', 'Starts active']);
+    // Four already active: it starts active anyway, and Shift sends it to Someday.
+    expect(make.actions?.map((a) => a.label)).toEqual(['Add to Someday']);
     make.run();
     const bazel = [...session.replica.interests.values()].find((i) => i.name === 'Bazel')!;
-    expect(bazel.state).toBe('someday');
+    expect(bazel.state).toBe('active');
     expect(ui.interest).toBe(bazel.id);
   });
 });

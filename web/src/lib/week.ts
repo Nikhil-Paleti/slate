@@ -22,7 +22,7 @@
 import { addDays, DAY_ENDS_HOUR, weekStart } from './habits';
 import type { Replica } from './replica.svelte';
 import { durationOf, isLive } from './time';
-import type { Schedule, Task, TimeEntry } from './types';
+import type { Interest, Schedule, Task, TimeEntry } from './types';
 
 /** Done tasks the factor looks back over. */
 const FACTOR_TASKS = 20;
@@ -175,4 +175,26 @@ export function weekOf(r: Tables, spaceId: string, today: string, now: number): 
     unestimated,
     habitsWithoutMinutes,
   };
+}
+
+/** A space his hours would be past, and by how much, in minutes. */
+export interface Overrun {
+  spaceId: string;
+  over: number;
+  hours: number;
+}
+
+/**
+ * The spaces whose week would be past his hours with `i` active, for each
+ * space it has a budget in. Only a warning: nothing stops him.
+ */
+export function overIfActive(r: Tables, i: Interest, today: string, now: number): Overrun[] {
+  const interests = new Map(r.interests);
+  interests.set(i.id, { ...i, state: 'active' });
+  const { spaces, projects, tasks, habits, timeentries } = r;
+  const tables = { spaces, projects, tasks, habits, timeentries, interests } as unknown as Tables;
+  return Object.keys(i.budget ?? {}).flatMap((spaceId) => {
+    const w = weekOf(tables, spaceId, today, now);
+    return w.hours !== null && w.over ? [{ spaceId, over: w.over, hours: w.hours }] : [];
+  });
 }

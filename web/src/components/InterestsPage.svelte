@@ -2,7 +2,7 @@
   // His interests: the active ones as cards with their week, the Someday
   // ones as rows, and Archive folded away. Beside them, how the last seven
   // days went across the active ones. A card or row opens the interest;
-  // New interest adds one, to Someday when four are already active.
+  // New interest adds one, active or to Someday as he picks.
   import {
     Badge,
     BarList,
@@ -14,7 +14,6 @@
     ListGroup,
     ListRow,
     PageHeader,
-    SlotMeter,
     Sparkbars,
     StatusIcon,
     TextField,
@@ -24,7 +23,7 @@
   import { budgetIn, createInterest, hoursText, interestHue, type Facts } from '../lib/interests';
   import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
-  import { ACTIVE_INTEREST_CAP, type Interest } from '../lib/types';
+  import type { Interest } from '../lib/types';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
@@ -34,9 +33,6 @@
   const active = $derived(screen.spaceInterests.filter((i) => i.state === 'active'));
   const someday = $derived(screen.spaceInterests.filter((i) => i.state === 'someday'));
   const archived = $derived(screen.spaceInterests.filter((i) => i.state === 'archived'));
-  /** Active across every space: the cap counts them all. */
-  const activeAll = $derived(screen.interests.filter((i) => i.state === 'active').length);
-  const full = $derived(activeAll >= ACTIVE_INTEREST_CAP);
   let hideArchive = $state(true);
 
   const factsOf = (i: Interest): Facts | undefined => screen.interestFacts.get(i.id);
@@ -71,7 +67,7 @@
 
   function onsubmit(e: SubmitEvent) {
     e.preventDefault();
-    add(!full);
+    add(true);
   }
 
   /** The last seven days on each active interest, split by space when showing all. */
@@ -210,7 +206,6 @@
         <section aria-labelledby="{uid}-active">
           <div class="head">
             <h2 id="{uid}-active">Active</h2>
-            <SlotMeter value={activeAll} max={ACTIVE_INTEREST_CAP} label="Active interests" />
           </div>
           {#if active.length}
             <ul class="cards">
@@ -254,18 +249,11 @@
   <form id="{uid}-new" class="fields" {onsubmit}>
     <TextField label="Interest" bind:value={name} placeholder="Rust" autofocus />
     <TextField label="Why it matters" bind:value={why} placeholder="Write the server's hot paths myself" />
-    {#if full}
-      <p class="lands">{activeAll} of {ACTIVE_INTEREST_CAP} are active, so it goes to Someday.</p>
-    {/if}
   </form>
   {#snippet footer()}
     <Button onclick={() => (adding = false)}>Cancel</Button>
-    {#if full}
-      <Button variant="primary" type="submit" form="{uid}-new" disabled={!name.trim()}>Add to Someday</Button>
-    {:else}
-      <Button disabled={!name.trim()} onclick={() => add(false)}>Add to Someday</Button>
-      <Button variant="primary" type="submit" form="{uid}-new" disabled={!name.trim()}>Start it now</Button>
-    {/if}
+    <Button disabled={!name.trim()} onclick={() => add(false)}>Add to Someday</Button>
+    <Button variant="primary" type="submit" form="{uid}-new" disabled={!name.trim()}>Start it now</Button>
   {/snippet}
 </Dialog>
 
@@ -385,10 +373,6 @@
   }
 
   .quiet,
-  .lands {
-    color: var(--mica-warn-text);
-  }
-
   .this-week {
     width: 300px;
     flex: none;
@@ -418,11 +402,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--mica-space-3);
-  }
-
-  .lands {
-    margin: 0;
-    font-size: var(--mica-font-size-sm);
   }
 
   @media (max-width: 1100px) {

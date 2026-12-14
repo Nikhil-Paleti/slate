@@ -25,8 +25,6 @@ export const ENTITIES: readonly Entity[] = [
 
 export const INTEREST_STATES = ['active', 'someday', 'archived'] as const;
 export type InterestState = (typeof INTEREST_STATES)[number];
-/** How many interests can be active at once, as the server enforces. */
-export const ACTIVE_INTEREST_CAP = 4;
 
 export const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'done', 'canceled'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
