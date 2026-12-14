@@ -8,7 +8,7 @@
 </script>
 
 <ProgressCount
-  done={progress.done}
-  total={progress.total}
+  value={progress.done}
+  max={progress.total}
   label="Checklist {progress.done} of {progress.total} done"
 />

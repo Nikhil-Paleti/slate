@@ -127,7 +127,7 @@
 {#snippet tail()}
   {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
   {@render timer()}
-  {#if progress}<ProgressCount done={progress.done} total={progress.total} label="Subtasks of {key}" />{/if}
+  {#if progress}<ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" />{/if}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
   <TimeBadge {time} {running} />
   {#if !child}
@@ -149,8 +149,8 @@
   {:else if column.id === 'mark'}{#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
   {:else if column.id === 'timer'}{@render timer()}
   {:else if column.id === 'subtasks'}{#if progress}<ProgressCount
-        done={progress.done}
-        total={progress.total}
+        value={progress.done}
+        max={progress.total}
         label="Subtasks of {key}"
       />{/if}
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}

@@ -307,7 +307,7 @@
         <ListGroup title="Subtasks" collapsible={false}>
           {#snippet actions()}
             {#if progress}
-              <ProgressCount format="long" done={progress.done} total={progress.total} label="Subtasks of {key}" />
+              <ProgressCount format="long" value={progress.done} max={progress.total} label="Subtasks of {key}" />
             {/if}
           {/snippet}
           {#each children as kid (kid.id)}

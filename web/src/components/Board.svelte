@@ -45,7 +45,7 @@
   onmove={move}
   onopen={open}
   selected={ui.selected ?? undefined}
-  dropText={(column) => `Drop to set ${column.title}`}
+  labels={{ drop: (title) => `Drop to set ${title}` }}
   label="Tasks by {ui.groupBy}"
 >
   {#snippet columnIcon(column)}

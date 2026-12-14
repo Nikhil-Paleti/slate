@@ -7,7 +7,7 @@
 // over, so they neither add to a streak nor break it. Per-week habits are
 // marked a Monday-to-Sunday week at a time. A day runs until 4 AM.
 
-import type { MonthDay } from 'mica';
+import type { DayLevel } from 'mica';
 import type { Replica } from './replica.svelte';
 import type { Checkin, Habit, Schedule } from './types';
 import { isoDate } from './view';
@@ -237,31 +237,36 @@ function checkinOn(r: Replica, h: Habit, date: string): Checkin | null {
   return c && !c.deleted ? c : null;
 }
 
-/** How a day went, as mica's day grids draw it: off for a day the schedule doesn't ask for. */
-export function dayMark(r: Replica, h: Habit, date: string): MonthDay {
+/**
+ * How a day went, as mica's day grids draw it: the share of the target
+ * done, "rest" for a day off, null for a day the schedule doesn't ask for.
+ */
+export function dayMark(r: Replica, h: Habit, date: string): DayLevel {
   const c = checkinOn(r, h, date);
-  if (c?.skipped) return 'skipped';
-  if (c && c.count >= h.target) return 'done';
-  if (c && c.count > 0) return 'some';
-  if (!scheduledOn(h.schedule, date)) return 'off';
-  return 'empty';
+  if (c?.skipped) return 'rest';
+  if (c && c.count > 0) return Math.min(1, c.count / h.target);
+  if (!scheduledOn(h.schedule, date)) return null;
+  return 0;
 }
 
 /** A day's name for screen readers and tooltips: "Mon, Dec 7, 2026: 2 of 3". */
-export function dayName(r: Replica, h: Habit, date: string, mark: MonthDay): string {
+export function dayName(r: Replica, h: Habit, date: string, level: DayLevel): string {
   const when = new Date(`${date}T12:00`).toLocaleDateString(undefined, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
     year: 'numeric',
   });
-  const how = {
-    empty: 'not done',
-    some: `${checkinOn(r, h, date)?.count ?? 0} of ${h.target}`,
-    done: 'done',
-    skipped: 'skipped',
-    off: 'not due',
-  }[mark];
+  const how =
+    level === null
+      ? 'not due'
+      : level === 'rest'
+        ? 'skipped'
+        : level >= 1
+          ? 'done'
+          : level > 0
+            ? `${checkinOn(r, h, date)?.count ?? 0} of ${h.target}`
+            : 'not done';
   return `${when}: ${how}`;
 }
 

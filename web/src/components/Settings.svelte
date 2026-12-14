@@ -102,7 +102,7 @@
     gap: var(--mica-space-4);
   }
 
-  .rows :global(.switch) {
+  .rows :global(.mica-switch) {
     width: 100%;
   }
 
