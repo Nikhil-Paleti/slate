@@ -250,16 +250,23 @@ tessera's OAuth metadata path to tessera.
 
 ## Build for the server
 
-CI builds a static `x86_64-unknown-linux-musl` binary (artifact
-`slate-x86_64-linux`), with the web app in it, that runs on the VPS with no
-dependencies. To build it yourself:
+A static `x86_64-unknown-linux-musl` binary, with the web app in it, runs on
+the VPS with no dependencies. Build it on your Mac (or any Linux box):
 
 ```sh
-(cd web && npm ci && npm run build)
+# once
 rustup target add x86_64-unknown-linux-musl
-pip install ziglang cargo-zigbuild
-cargo zigbuild --release --target x86_64-unknown-linux-musl
+cargo install cargo-zigbuild --locked
+brew install zig            # on Linux: pip install ziglang
+
+scripts/build-linux.sh      # -> target/x86_64-unknown-linux-musl/release/slate
 ```
+
+Copy it up with `scp target/x86_64-unknown-linux-musl/release/slate vps:/tmp/slate`
+and swap it in as in [Deploy on the VPS](#deploy-on-the-vps).
+
+`scripts/check.sh` runs everything CI ran (web check, tests and build;
+server and CLI fmt, clippy and tests). Run it before opening or merging a PR.
 
 ## Login
 
@@ -297,7 +304,7 @@ slate runs as its own systemd service, like tessera, listening on
 `127.0.0.1:8001` with its data in `/var/lib/slate` (owned by `slate`,
 mode 700).
 
-1. Copy the `slate-x86_64-linux` binary and the unit over, then:
+1. Copy the binary from `scripts/build-linux.sh` and the unit over, then:
 
    ```sh
    sudo install -m 755 slate /usr/local/bin/slate
