@@ -55,6 +55,21 @@ describe('phone', () => {
     unmount(comp);
   });
 
+  it('shows the week on Today, and its hours open from there', async () => {
+    const { ui, session, target, comp } = await setup();
+    const week = target.querySelector<HTMLElement>('.today .weeks')!;
+    expect(week.textContent).toContain('This week');
+    expect(week.textContent).toContain('No hours set');
+    [...week.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Set your hours')!.click();
+    flushSync();
+    const space = [...session.replica.spaces.values()][0]!;
+    expect(ui.hours).toBe(space.id);
+    session.replica.edit('space', space.id, { weekly_min: 2400 });
+    flushSync();
+    expect(week.textContent).toContain('of 40h');
+    unmount(comp);
+  });
+
   it('says so kindly when nothing is left for today', async () => {
     const { session, target, comp } = await setup();
     for (const id of ['rent', 'paint']) session.replica.edit('task', id, { status: 'done' });
