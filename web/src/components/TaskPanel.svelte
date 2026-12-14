@@ -311,7 +311,7 @@
             {/if}
           {/snippet}
           {#each children as kid (kid.id)}
-            <ListRow size="sm" muted={isClosed(kid)} onclick={() => (ui.open = kid.id)}>
+            <ListRow muted={isClosed(kid)} onclick={() => (ui.open = kid.id)}>
               {#snippet leading()}
                 <Checkbox
                   shape="round"

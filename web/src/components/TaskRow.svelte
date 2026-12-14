@@ -173,7 +173,6 @@
     toggleLabel="Subtasks of {key}"
     {ontoggle}
     {onparent}
-    size={tree && child ? 'sm' : 'md'}
     data-task={task.id}
     {selected}
     current={selected}
@@ -189,9 +188,9 @@
     toggleLabel="Subtasks of {key}"
     {ontoggle}
     {onparent}
-    size={child ? 'sm' : 'md'}
     data-task={task.id}
     {selected}
+    current={selected}
     muted={isClosed(task)}
     onclick={open}
     leading={lead}
@@ -205,6 +204,7 @@
     class="mica-reveal-scope"
     data-task={task.id}
     {selected}
+    current={selected}
     muted={isClosed(task)}
     onclick={open}
     leading={lead}

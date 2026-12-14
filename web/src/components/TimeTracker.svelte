@@ -166,7 +166,7 @@
   {#if entries.length}
     <ul class="entries">
       {#each shown as e (e.id)}
-        <ListRow size="sm" class="entry" onclick={() => openEdit(e)}>
+        <ListRow class="entry" onclick={() => openEdit(e)}>
           {dayName(e.started_at!)}
           <span class="span">{clock(e.started_at!)}–{e.ended_at === null ? 'now' : clock(e.ended_at)}</span>
           {#snippet description()}{e.note}{/snippet}
