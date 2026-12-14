@@ -1,6 +1,7 @@
 <script lang="ts">
   // An interest's panel: why it matters, Active, Someday or Archive (with a
-  // swap when four are already active), the next task, how the weeks went,
+  // warning when its hours would go past a space's week), its hours a week
+  // in each space, the next task, how the weeks went,
   // and the projects, loose tasks and habits under it. Each of those opens
   // where it lives.
   import {
@@ -18,6 +19,7 @@
     Stat,
     StatusIcon,
     Subhead,
+    formatDuration,
     TextField,
     ToggleGroup,
   } from 'mica';
@@ -27,15 +29,16 @@
     editInterest,
     hoursText,
     budgetIn,
+    budgetTotal,
     interestHue,
     setBudget,
     setInterestState,
-    swapActive,
   } from '../lib/interests';
   import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
-  import { ACTIVE_INTEREST_CAP, INTEREST_STATES, type Interest, type InterestState, type Task } from '../lib/types';
+  import { INTEREST_STATES, type Interest, type InterestState, type Task } from '../lib/types';
   import { projectColor } from '../lib/view';
+  import { overIfActive } from '../lib/week';
 
   let { screen, interest }: { screen: Screen; interest: Interest } = $props();
   const replica = $derived(screen.session.replica);
@@ -48,20 +51,16 @@
       .map((s) => s.key)
       .join(', '),
   );
-  const activeOthers = $derived(screen.interests.filter((i) => i.state === 'active' && i.id !== interest.id));
   let body: HTMLElement | undefined = $state();
   /** A budget past what a week holds, by space id, until it's fixed. */
   let budgetErrors = $state<Record<string, string>>({});
   /** The panel closes itself (Escape, the scrim, its close button); the interest goes once it has slid out. */
   let open = $state(true);
-  /** Asked to make it active with four already active: pick one to send to Someday. */
-  let swapping = $state(false);
 
   // The panel takes focus when it opens, and again on another interest (beside the list, only if it had it).
   $effect(() => {
     void interest.id;
     open = true;
-    swapping = false;
     focusPanel(body);
   });
 
@@ -71,13 +70,16 @@
   }
 
   function setState(state: InterestState) {
-    swapping = !setInterestState(replica, replica.interests.values(), interest, state);
+    setInterestState(replica, interest, state);
   }
 
-  function swap(out: Interest) {
-    swapActive(replica, out, interest);
-    swapping = false;
-  }
+  /** The spaces it puts past his hours, active or if made active: a warning, never a stop. */
+  const overruns = $derived(overIfActive(replica, interest, screen.day, screen.now.getTime()));
+  const overText = $derived(
+    overruns
+      .map((o) => `${screen.spaces.find((s) => s.id === o.spaceId)?.name ?? 'A space'} ${formatDuration(o.over)} over your ${formatDuration(o.hours)}`)
+      .join(' and '),
+  );
 
   function openTask(t: Task) {
     ui.open = t.id;
@@ -101,7 +103,14 @@
   }
 
   const icon = $derived(interest.icon && iconPath(interest.icon) ? interest.icon : undefined);
-  const STATE_OPTIONS = INTEREST_STATES.map((s) => ({ value: s, label: STATE_NAMES[s] }));
+  /** Active says what it adds to the weeks while it isn't. */
+  const STATE_OPTIONS = $derived(
+    INTEREST_STATES.map((s) => ({
+      value: s,
+      label: STATE_NAMES[s],
+      hint: s === 'active' && interest.state !== 'active' && budgetTotal(interest) ? `+${formatDuration(budgetTotal(interest))} a week` : undefined,
+    })),
+  );
   /** The habit icons, then mica's ones for things he builds and plays. */
   const ICONS = [...HABIT_ICONS, 'cpu', 'server', 'cog', 'package', 'printer', 'camera', 'compass', 'paddle'];
   const ICON_ITEMS = ICONS.map((i) => ({ value: i, label: i[0]!.toUpperCase() + i.slice(1), icon: i }));
@@ -161,18 +170,10 @@
 
     <section class="group">
       <Select id="i-state" label="State" showLabel options={STATE_OPTIONS} value={interest.state} onchange={setState} />
-      {#if swapping}
-        <div class="swap" role="group" aria-label="Interest to send to Someday">
-          <p>
-            {ACTIVE_INTEREST_CAP} of {ACTIVE_INTEREST_CAP} are active. Send one to Someday to start {interest.name}:
-          </p>
-          <div class="choices">
-            {#each activeOthers as other (other.id)}
-              <Button size="sm" onclick={() => swap(other)}>{other.name}</Button>
-            {/each}
-            <Button size="sm" variant="ghost" onclick={() => (swapping = false)}>Keep it in {STATE_NAMES[interest.state]}</Button>
-          </div>
-        </div>
+      {#if overText}
+        <p class="over" role="note">
+          {interest.state === 'active' ? `This week: ${overText}.` : `Starting it puts ${overText} this week.`}
+        </p>
       {/if}
     </section>
 
@@ -326,24 +327,10 @@
     gap: var(--mica-space-2);
   }
 
-  .swap {
-    display: flex;
-    flex-direction: column;
-    gap: var(--mica-space-2);
-    padding: var(--mica-space-3);
-    border-radius: var(--mica-radius-md);
-    background: var(--mica-bg-subtle);
-  }
-
-  .swap p {
+  .over {
     margin: 0;
-    font-size: var(--mica-font-size-sm);
-  }
-
-  .choices {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--mica-space-2);
+    font: var(--mica-type-small);
+    color: var(--mica-warn-text);
   }
 
   .stats {

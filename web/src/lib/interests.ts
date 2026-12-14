@@ -8,16 +8,7 @@ import { habitHue } from './habits';
 import { between } from './order';
 import type { Replica } from './replica.svelte';
 import { durationOf, isLive } from './time';
-import {
-  ACTIVE_INTEREST_CAP,
-  type Checkin,
-  type Habit,
-  type Interest,
-  type InterestState,
-  type Project,
-  type Task,
-  type TimeEntry,
-} from './types';
+import type { Checkin, Habit, Interest, InterestState, Project, Task, TimeEntry } from './types';
 import type { SpaceChoice } from './view';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -236,7 +227,7 @@ function openProject(p: Project): boolean {
   return p.status !== 'done' && p.status !== 'canceled';
 }
 
-/** A new interest goes to Someday unless he asks for active and there's room. */
+/** A new interest goes to Someday unless he asks for active. */
 export function createInterest(
   r: Replica,
   interests: Iterable<Interest>,
@@ -247,7 +238,7 @@ export function createInterest(
   const n = name.trim();
   if (!n) return null;
   const all = [...interests].filter((i) => !i.deleted);
-  const state: InterestState = active && activeCount(all) < ACTIVE_INTEREST_CAP ? 'active' : 'someday';
+  const state: InterestState = active ? 'active' : 'someday';
   const last =
     all
       .map((i) => i.position)
@@ -263,23 +254,12 @@ export function createInterest(
   return { id, state };
 }
 
-/** Moves an interest to a state; false when making it active would pass the cap. */
-export function setInterestState(
-  r: Replica,
-  interests: Iterable<Interest>,
-  i: Interest,
-  state: InterestState,
-): boolean {
-  if (i.state === state) return true;
-  if (state === 'active' && activeCount(interests) >= ACTIVE_INTEREST_CAP) return false;
-  r.edit('interest', i.id, { state });
-  return true;
-}
-
-/** Sends `out` to Someday and makes `inn` active, in one go. */
-export function swapActive(r: Replica, out: Interest, inn: Interest): void {
-  r.edit('interest', out.id, { state: 'someday' });
-  r.edit('interest', inn.id, { state: 'active' });
+/**
+ * Moves an interest to a state. Nothing caps how many are active: his
+ * hours do, and the week meters warn when a budget goes past them.
+ */
+export function setInterestState(r: Replica, i: Interest, state: InterestState): void {
+  if (i.state !== state) r.edit('interest', i.id, { state });
 }
 
 export function editInterest(

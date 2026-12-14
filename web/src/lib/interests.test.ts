@@ -11,7 +11,6 @@ import {
   setBudget,
   setInterestState,
   sortedInterests,
-  swapActive,
   WEEK_MS,
 } from './interests';
 import { MemoryStore } from './persist';
@@ -116,20 +115,18 @@ describe('interests', () => {
     expect(rl.quietDays).toBe(30);
   });
 
-  it('keeps four active at most', () => {
+  it('makes as many active as he asks for: no cap', () => {
     const r = setup();
     const all = () => r.interests.values();
     expect(createInterest(r, all(), 'Self-hosting', '', true)?.state).toBe('active');
     expect(createInterest(r, all(), 'Pickleball', '', true)?.state).toBe('active');
     const bazel = createInterest(r, all(), '  Bazel ', ' Our build ', true)!;
-    expect(bazel.state).toBe('someday');
+    expect(bazel.state).toBe('active');
     expect(r.interests.get(bazel.id)).toMatchObject({ name: 'Bazel', why: 'Our build' });
-    expect(activeCount(all())).toBe(4);
-    const rust = r.interests.get('rust')!;
-    expect(setInterestState(r, all(), rust, 'active')).toBe(false);
-    swapActive(r, r.interests.get('rl')!, rust);
+    expect(createInterest(r, all(), 'Piano')?.state).toBe('someday');
+    setInterestState(r, r.interests.get('rust')!, 'active');
     expect(r.interests.get('rust')!.state).toBe('active');
-    expect(r.interests.get('rl')!.state).toBe('someday');
+    expect(activeCount(all())).toBe(6);
     expect(sortedInterests(all()).at(-1)?.state).toBe('someday');
     expect(createInterest(r, all(), '   ')).toBeNull();
   });

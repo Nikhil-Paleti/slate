@@ -4,10 +4,10 @@
 
 import type { Command, MenuItem } from 'mica';
 import { tap } from './habits';
-import { STATE_NAMES, activeCount, createInterest } from './interests';
+import { STATE_NAMES, createInterest } from './interests';
 import { stopTask, stopTimer, toggleTimer } from './time';
 import type { Screen } from './screen.svelte';
-import { ACTIVE_INTEREST_CAP, type Task } from './types';
+import type { Task } from './types';
 import { VIEW_NAMES, type ViewName } from './view';
 
 const fold = (s: string) => s.toLowerCase();
@@ -88,7 +88,6 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   const replica = screen.session.replica;
   const name = query.trim();
   if (name && !screen.interests.some((i) => i.name.toLowerCase() === name.toLowerCase())) {
-    const full = activeCount(screen.interests) >= ACTIVE_INTEREST_CAP;
     const make = (active: boolean) => () => {
       const made = createInterest(replica, replica.interests.values(), name, '', active);
       if (made) ui.showInterests(made.id);
@@ -98,9 +97,9 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       label: `New interest “${name}”`,
       group: 'Create',
       keywords: query,
-      hint: full ? `Goes to Someday, ${ACTIVE_INTEREST_CAP} of ${ACTIVE_INTEREST_CAP} active` : 'Starts active',
-      run: make(!full),
-      actions: full ? [] : [{ modifier: 'shift', label: 'Add to Someday', run: make(false) }],
+      hint: 'Starts active',
+      run: make(true),
+      actions: [{ modifier: 'shift', label: 'Add to Someday', run: make(false) }],
     });
   }
   const go = (c: Omit<Command, 'group'>) => out.push({ ...c, group: 'Go to' });
