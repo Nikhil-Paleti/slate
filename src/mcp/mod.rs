@@ -108,7 +108,8 @@ start_timer and stop_timer (several can run, one per task), log_time for time af
 time_report for where it went; start or log time only when he asks. Everything you change is marked as yours in Nikhil's app, and he can undo \
 it. Don't delete or cancel work unless he asked you to. He also keeps habits (list_habits, \
 check_in): tick one only when he says he did it. His interests (list_interests) are \
-the things he keeps coming back to, like RL or pickleball; at most 4 are active at once.";
+the things he keeps coming back to, like RL or pickleball; any number can be active, and each one's \
+budget counts in its spaces' weeks, which get_context shows against his hours.";
 
 async fn handle(
     State(engine): State<Engine>,

@@ -1,5 +1,6 @@
-//! Interests: reading one with what hangs off it, and the cap on how many
-//! can be active. Shared by the REST API and the MCP tools.
+//! Interests: reading one with what hangs off it. Shared by the REST API
+//! and the MCP tools. Nothing caps how many are active: his hours do, and
+//! each space's week (src/capacity.rs) shows when a budget goes past them.
 //!
 //! A task belongs to its project's interest when its project has one, and
 //! to its own `interest_id` otherwise. Habits and projects carry their own.
@@ -7,7 +8,6 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::model::ACTIVE_INTEREST_CAP;
 use crate::timer::{LIVE, NOW_MS, duration_sql};
 
 /// The live tasks of the interest whose id is `?1`, by the rule above.
@@ -218,25 +218,4 @@ pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Option<String>
         |r| r.get(0),
     )
     .optional()
-}
-
-/// When making `id` active would go past the cap, the names of the
-/// interests already active, for the message that says which to park.
-pub fn over_cap(c: &Connection, id: &str) -> rusqlite::Result<Option<Vec<String>>> {
-    let names: Vec<String> = c
-        .prepare_cached(
-            "SELECT name FROM interests WHERE deleted = 0 AND state = 'active' AND id <> ?1
-             ORDER BY position, created_at",
-        )?
-        .query_map([id], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    Ok((names.len() as i64 >= ACTIVE_INTEREST_CAP).then_some(names))
-}
-
-/// The message for a full cap.
-pub fn cap_message(active: &[String]) -> String {
-    format!(
-        "{ACTIVE_INTEREST_CAP} interests are already active ({}); park one first",
-        active.join(", ")
-    )
 }

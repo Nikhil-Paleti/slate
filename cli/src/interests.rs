@@ -1,7 +1,7 @@
 //! `slate interests` and `slate interest add|show|start|park|archive|edit|week`.
 //!
-//! An interest is something he keeps coming back to (RL, pickleball). At
-//! most four are active at once; new ones start as someday.
+//! An interest is something he keeps coming back to (RL, pickleball). Any
+//! number can be active; new ones start as someday.
 
 use clap::{Args, Subcommand};
 use serde_json::{Map, Value, json};
@@ -27,7 +27,7 @@ pub enum Command {
         /// One line on why it matters to you.
         #[arg(short, long)]
         why: Option<String>,
-        /// Make it active now (at most four are).
+        /// Make it active now.
         #[arg(long)]
         active: bool,
     },
@@ -36,7 +36,7 @@ pub enum Command {
         /// Its name, or the start of it.
         interest: String,
     },
-    /// Make an interest active (at most four are).
+    /// Make an interest active.
     Start {
         /// Its name, or the start of it.
         interest: String,

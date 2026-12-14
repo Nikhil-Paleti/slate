@@ -31,7 +31,7 @@ fn fields_schema(required: &[&str], with_interest: bool) -> Value {
         "name": { "type": "string" },
         "why": { "type": "string", "description": "One line on why it matters to him." },
         "notes": { "type": "string", "description": "Markdown." },
-        "state": { "type": "string", "enum": INTEREST_STATES, "description": "active (at most 4 at once), someday (parked) or archived." },
+        "state": { "type": "string", "enum": INTEREST_STATES, "description": "active (any number; its budget counts in each space's week, which get_context shows), someday (parked) or archived." },
         "color": { "type": "string", "enum": HABIT_COLORS },
         "icon": { "type": "string", "description": "A mica icon name, like cpu or camera." }
     });
@@ -148,9 +148,7 @@ pub async fn list_interests(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .map(|i| short(i, now))
         .collect();
     let active = rows.iter().filter(|i| i["state"] == "active").count();
-    Ok(
-        json!({ "interests": out, "active": active, "active_cap": crate::model::ACTIVE_INTEREST_CAP }),
-    )
+    Ok(json!({ "interests": out, "active": active }))
 }
 
 /// The fields an agent may set, trimmed.
@@ -193,20 +191,6 @@ pub(super) fn refuse_limited_names(names: &Names) -> Result<(), ToolError> {
     }
 }
 
-/// Refuses making one more interest active when 4 already are.
-fn cap(c: &rusqlite::Connection, id: &str, f: &Fields) -> Result<(), ToolError> {
-    if f.get("state").and_then(Value::as_str) != Some("active") {
-        return Ok(());
-    }
-    match interests::over_cap(c, id)? {
-        Some(names) => Err(ToolError(format!(
-            "{}; ask Nikhil which",
-            interests::cap_message(&names)
-        ))),
-        None => Ok(()),
-    }
-}
-
 /// `create_interest` inside an open write: the new interest's id. New ones
 /// start as someday.
 pub fn create_interest_in(
@@ -222,7 +206,6 @@ pub fn create_interest_in(
     if interests::resolve(w.tx(), name.trim())?.is_some() {
         return Err(ToolError(format!("an interest {name:?} already exists")));
     }
-    cap(w.tx(), "", &f)?;
     let defaults = [
         ("why", json!("")),
         ("notes", json!("")),
@@ -252,7 +235,6 @@ pub fn update_interest_in(
     if f.is_empty() {
         return Err(ToolError("nothing to change".into()));
     }
-    cap(w.tx(), &id, &f)?;
     rest::update_in(w, Entity::Interest, &id, f)?;
     Ok(id)
 }
@@ -322,13 +304,14 @@ mod tests {
             )
             .await;
         }
-        let msg = tool_error(
+        // A fifth active one is fine: his hours, not a count, are the limit.
+        let pb = tool(
             &app,
             "create_interest",
             json!({"name": "Pickleball", "state": "active"}),
         )
         .await;
-        assert!(msg.contains("RL, Rust, Kernels, Bazel"), "{msg}");
+        assert_eq!(pb["state"], "active");
         tool(
             &app,
             "update_interest",
@@ -337,14 +320,18 @@ mod tests {
         .await;
 
         let all = tool(&app, "list_interests", json!({})).await;
-        assert_eq!(all["active"], 3);
+        assert_eq!(all["active"], 4);
         let names: Vec<&str> = all["interests"]
             .as_array()
             .unwrap()
             .iter()
             .map(|i| i["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["RL", "Rust", "Kernels"], "archived left out");
+        assert_eq!(
+            names,
+            ["RL", "Rust", "Kernels", "Pickleball"],
+            "archived left out"
+        );
         let archived = tool(&app, "list_interests", json!({"state": "archived"})).await;
         assert_eq!(archived["interests"][0]["name"], "Bazel");
     }

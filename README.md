@@ -156,7 +156,7 @@ slate habit done read --date yesterday; slate habit skip gym
 slate habit log read                   # the last 12 weeks, with streaks
 slate interests                        # active and someday, with next steps
 slate interest add RL -w 'Better policies at work'  # starts as someday
-slate interest start rl; slate interest park bazel  # at most 4 active
+slate interest start rl; slate interest park bazel
 slate add 'Read the PPO paper' -i rl   # -i on add, edit, project, habit add
 slate interest show rl; slate interest week  # time on each, last 7 days
 slate t PER-12                         # start its timer; again to stop it
@@ -224,7 +224,7 @@ and other agents can read and change tasks. Tools:
 | `check_in` | tick, skip or undo a habit's day (by name) |
 | `create_habit` | every day, set weekdays or N a week, with a daily target |
 | `list_interests` | interests with why, state, spaces, next step and minutes this week |
-| `create_interest`, `update_interest` | at most 4 active; `interest` also on task, project and habit tools |
+| `create_interest`, `update_interest` | any number active, each budget counted in its spaces' weeks; `interest` also on task, project and habit tools |
 
 Everything an agent changes is recorded with its name, so the web app marks
 it and you can undo it. `read` tokens can use the read tools only.
