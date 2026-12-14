@@ -54,6 +54,8 @@ export class Ui {
   interest = $state<string | null>(null);
   /** The settings sheet is open. */
   settings = $state(false);
+  /** The space whose hours are being set, in their dialog. */
+  hours = $state<string | null>(null);
   /** The ⌘K palette is open. */
   palette = $state(false);
   /** The quick-add box is open, starting with this text. */

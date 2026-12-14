@@ -8,6 +8,7 @@
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
+  import HoursDialog from './components/HoursDialog.svelte';
   import InterestPanel from './components/InterestPanel.svelte';
   import InterestsPage from './components/InterestsPage.svelte';
   import TaskList from './components/TaskList.svelte';
@@ -121,7 +122,7 @@
       return;
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking) return;
-    if (ui.palette || ui.adding !== null || ui.settings) return;
+    if (ui.palette || ui.adding !== null || ui.settings || ui.hours) return;
     // Beside the list (wide screens), the panel leaves keys pressed outside it
     // to the list: J and K move through tasks and the panel follows.
     const beside = wide.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
@@ -255,6 +256,8 @@
   <QuickAdd {screen} />
 {:else if ui.settings}
   <Settings {screen} />
+{:else if ui.hours}
+  <HoursDialog {screen} spaceId={ui.hours} />
 {/if}
 
 <!-- On a phone, clear of the tab bar and the running timer above it. -->
