@@ -3,7 +3,7 @@
   // list on wide screens and over it on narrower ones (the whole screen on
   // phones). Every property edits in
   // place and syncs as it changes.
-  import { Badge, Button, Checkbox, Combobox, DateField, Field, Icon, Kbd, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, Select, SidePanel, StatusIcon, TextField } from 'mica';
+  import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, Kbd, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, Select, SidePanel, StatusIcon, TextField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { renderMarkdown } from '../lib/markdown';
@@ -42,6 +42,11 @@
   const statusOptions = TASK_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));
   const priorityOptions = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
   const spaceOptions = $derived(screen.spaces.map((s) => ({ value: s.id, label: s.name })));
+  /** His day in the task's space, so "2d" means two of them; days are off until he sets it. */
+  const dayMinutes = $derived((task.space_id ? replica.spaces.get(task.space_id)?.day_min : null) ?? 0);
+  let estimateError = $state('');
+  /** Todo and In progress count toward the week only with an estimate: say so, never stop it. */
+  const wantsEstimate = $derived(task.estimate === null && (task.status === 'todo' || task.status === 'in_progress'));
   /** A task in a project with an interest follows the project's; otherwise it has its own. */
   const fromProject = $derived(project && !project.deleted && project.interest_id ? project : null);
   const interestId = $derived(fromProject ? fromProject.interest_id : task.interest_id);
@@ -233,6 +238,18 @@
         {/snippet}
       </Field>
 
+      <Field label="Do on" inline id="p-do-on">
+        {#snippet children({ id })}
+          <DateField
+            {id}
+            size="sm"
+            label="Do on"
+            value={task.do_on ?? undefined}
+            onchange={(v) => act.setDoOn(replica, task, v ?? null)}
+          />
+        {/snippet}
+      </Field>
+
       <Field label="Space" inline id="p-space">
         {#snippet children({ id })}
           <Select
@@ -274,6 +291,20 @@
           />
         {/snippet}
       </Field>
+    </div>
+
+    <div class="estimate">
+      <DurationPicker
+        label="Estimate"
+        size="sm"
+        value={task.estimate ?? undefined}
+        {dayMinutes}
+        description={wantsEstimate ? `${STATUS_NAMES[task.status]} without an estimate isn't counted in the week.` : undefined}
+        error={estimateError || undefined}
+        onchange={(v) => {
+          estimateError = act.setEstimate(replica, task, v ?? null) ? '' : 'An estimate can be up to 31 days.';
+        }}
+      />
     </div>
 
     <div class="description">

@@ -147,6 +147,51 @@ describe('task panel', () => {
     unmount(comp);
   });
 
+  it('sets a Do on day apart from the due date', async () => {
+    const { target, session, comp } = await setup();
+    target.querySelector<HTMLButtonElement>('#p-do-on')!.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === 'Tomorrow')!.click();
+    flushSync();
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    expect(session.replica.tasks.get('i1')).toMatchObject({ do_on: toISODate(tomorrow), due: null });
+    unmount(comp);
+  });
+
+  it('takes an estimate, in days once the space has a day length, and warns without one', async () => {
+    const { target, session, comp } = await setup();
+    const task = () => session.replica.tasks.get('i1')!;
+    const estimate = () => target.querySelector<HTMLElement>('.estimate')!;
+    const field = () => estimate().querySelector<HTMLInputElement>('input')!;
+    const type = (text: string) => {
+      field().value = text;
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+      field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      flushSync();
+    };
+    // A new task is Todo: counted in the week only with an estimate, so it says so.
+    expect(task().status).toBe('todo');
+    expect(estimate().textContent).toContain("Todo without an estimate isn't counted in the week.");
+
+    [...estimate().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '1h')!.click();
+    flushSync();
+    expect(task().estimate).toBe(60);
+    expect(estimate().textContent).not.toContain('without an estimate');
+
+    // No day length yet: days aren't read, and the estimate stays.
+    type('2d');
+    expect(task().estimate).toBe(60);
+    session.replica.edit('space', 'w', { day_min: 450 });
+    flushSync();
+    type('2d');
+    expect(task().estimate).toBe(900);
+
+    type('');
+    expect(task().estimate).toBeNull();
+    unmount(comp);
+  });
+
   it('shows subtask progress, ticks one done and links back to the parent', async () => {
     const { target, session, screen, comp } = await setup();
     const kid = addSubtask(session.replica, session.replica.tasks.get('i1')!, 'Run the sweep')!;

@@ -33,6 +33,20 @@ export function setDue(r: Replica, i: Task, due: string | null): void {
   if (i.due !== due) r.edit('task', i.id, { due });
 }
 
+export function setDoOn(r: Replica, i: Task, doOn: string | null): void {
+  if (i.do_on !== doOn) r.edit('task', i.id, { do_on: doOn });
+}
+
+/** The longest estimate the server takes, in minutes: a month of days. */
+export const MAX_ESTIMATE = 60 * 24 * 31;
+
+/** Sets or clears an estimate; false when it's longer than the server takes. */
+export function setEstimate(r: Replica, i: Task, minutes: number | null): boolean {
+  if (minutes !== null && (minutes < 1 || minutes > MAX_ESTIMATE)) return false;
+  if (i.estimate !== minutes) r.edit('task', i.id, { estimate: minutes });
+  return true;
+}
+
 export function toggleLabel(r: Replica, i: Task, labelId: string): void {
   const labels = i.labels.includes(labelId) ? i.labels.filter((l) => l !== labelId) : [...i.labels, labelId];
   r.edit('task', i.id, { labels });
