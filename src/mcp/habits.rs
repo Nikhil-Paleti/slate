@@ -375,14 +375,26 @@ mod tests {
         .await;
         assert!(msg.contains("already"), "{msg}");
 
+        // The answer shows the habit as of today, so tick today: a fixed
+        // date passed only on the day the test was written.
+        let today = crate::habits::server_today().to_string();
+        let r = tool(
+            &app,
+            "check_in",
+            json!({"habit": "piano", "action": "done", "date": today}),
+        )
+        .await;
+        assert_eq!(r["habit"]["today"]["done"], true, "{r}");
+        assert_eq!(r["date"], today.as_str());
+        // A past day is ticked too, and the answer still shows today.
         let r = tool(
             &app,
             "check_in",
             json!({"habit": "piano", "action": "done", "date": "2026-12-07"}),
         )
         .await;
-        assert_eq!(r["habit"]["today"]["done"], true, "{r}");
         assert_eq!(r["date"], "2026-12-07");
+        assert_eq!(r["habit"]["today"]["date"], today.as_str(), "{r}");
 
         // done adds one at a time toward the target.
         for _ in 0..3 {
