@@ -132,7 +132,7 @@
   }
 
   .habits,
-  .today > :global(.button) {
+  .today > :global(.mica-button) {
     margin: 0 var(--mica-space-4);
   }
 

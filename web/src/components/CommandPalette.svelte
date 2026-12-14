@@ -69,7 +69,7 @@
   groups={['Tasks', 'Create', 'Go to', 'Habits', 'View', 'Settings']}
   label="Search or jump"
   placeholder="Search tasks or type a command"
-  emptyText="Nothing matches. ⌥↵ makes it a new task."
+  labels={{ empty: 'Nothing matches. ⌥↵ makes it a new task.' }}
   hints
 >
   {#snippet icon(command)}

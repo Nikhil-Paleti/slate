@@ -19,7 +19,7 @@
     ToggleButton,
     ToggleGroup,
     WeekdayBars,
-    type MonthDay,
+    type GridDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
   import {
@@ -96,7 +96,7 @@
   }
 
   const dayState = (date: string) => dayMark(replica, habit, date);
-  const describe = (date: string, mark: MonthDay) => dayName(replica, habit, date, mark);
+  const describeDay = (d: GridDay) => dayName(replica, habit, d.date, d.level);
 
   function remove() {
     const { id, name } = habit;
@@ -183,7 +183,7 @@
           day={dayState}
           today={screen.day}
           color={habitHue(habit)}
-          {describe}
+          {describeDay}
           onselect={onday}
         />
       </div>

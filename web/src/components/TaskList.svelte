@@ -11,7 +11,7 @@
     SegmentedControl,
     StatusIcon,
     type MenuItem,
-    type Segment,
+    type Option,
     media,
   } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
@@ -25,11 +25,11 @@
   import TaskRow, { TASK_COLUMNS } from './TaskRow.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
-  const VIEWS: Segment<ViewName>[] = (['all', 'in_progress', 'due_soon', 'agents'] as const).map((v) => ({
+  const VIEWS: Option<ViewName>[] = (['all', 'in_progress', 'due_soon', 'agents'] as const).map((v) => ({
     value: v,
     label: VIEW_NAMES[v],
   }));
-  const LAYOUTS: Segment<Layout>[] = [
+  const LAYOUTS: Option<Layout>[] = [
     { value: 'list', label: 'List', hint: 'L' },
     { value: 'board', label: 'Board', hint: 'B' },
   ];

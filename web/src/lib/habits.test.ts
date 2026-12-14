@@ -176,10 +176,10 @@ describe('check-ins', () => {
     checkIn(r, h, d(7), { count: 3 });
     checkIn(r, h, d(8), { count: 1 });
     checkIn(r, h, d(9), { skipped: true });
-    expect([d(7), d(8), d(9), d(10)].map((x) => dayMark(r, h, x))).toEqual(['done', 'some', 'skipped', 'empty']);
+    expect([d(7), d(8), d(9), d(10)].map((x) => dayMark(r, h, x))).toEqual([1, 1 / 3, 'rest', 0]);
     // Gym is only due on Mondays.
-    expect(dayMark(r, gym, d(8))).toBe('off');
-    expect(dayName(r, h, d(8), 'some')).toMatch(/Dec 8, 2026: 1 of 3$/);
+    expect(dayMark(r, gym, d(8))).toBeNull();
+    expect(dayName(r, h, d(8), 1 / 3)).toMatch(/Dec 8, 2026: 1 of 3$/);
     // Up to Monday the 14th: Monday done, Tuesday not, Wednesday skipped and
     // left out, Thursday to Sunday missed, and today not counted yet.
     expect(weekdayRates(r, h, d(14))).toEqual([0, 1, 0, null, 0, 0, 0]);

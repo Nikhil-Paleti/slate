@@ -89,7 +89,7 @@
   <ListGroup title="Checklist" collapsible={false}>
     {#snippet actions()}
       {#if progress}
-        <ProgressCount format="long" done={progress.done} total={progress.total} label="Checklist of {screen.key(task)}" />
+        <ProgressCount format="long" value={progress.done} max={progress.total} label="Checklist of {screen.key(task)}" />
       {/if}
     {/snippet}
     {#each items as k (k.id)}

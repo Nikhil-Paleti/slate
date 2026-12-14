@@ -189,7 +189,7 @@
 
 <!-- Month names over the history column, as wide as the strips under them. -->
 {#snippet months()}
-  <HistoryStrip label="Months" day={() => 'off'} today={screen.day} show="months" />
+  <HistoryStrip label="Months" day={() => null} today={screen.day} show="months" />
 {/snippet}
 
 <main class="habits" class:phone>
@@ -273,7 +273,7 @@
                   <HistoryStrip
                     label="{h.name}, the last weeks"
                     day={(d) => dayMark(replica, h, d)}
-                    describe={(d, mark) => dayName(replica, h, d, mark)}
+                    describeDay={(d) => dayName(replica, h, d.date, d.level)}
                     today={screen.day}
                     color={habitHue(h)}
                   />
