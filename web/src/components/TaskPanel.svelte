@@ -6,6 +6,7 @@
   import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, Kbd, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, Select, SidePanel, StatusIcon, TextField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
+  import { moveTask } from '../lib/move';
   import { renderMarkdown } from '../lib/markdown';
   import { interestOptions, setInterest } from '../lib/interests';
   import { focusPanel } from '../lib/panel';
@@ -257,7 +258,10 @@
             label="Space"
             options={spaceOptions}
             value={task.space_id ?? undefined}
-            onchange={(v) => act.moveToSpace(replica, task, v)}
+            onchange={(v) => {
+              const note = moveTask(replica, task, { space: v, project: null });
+              if (note) ui.say(note);
+            }}
           />
         {/snippet}
       </Field>

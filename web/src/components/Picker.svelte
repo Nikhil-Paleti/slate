@@ -16,7 +16,8 @@
   }: {
     title: string;
     options: { value: T; label: string }[];
-    current: T;
+    /** The value it has now, marked and highlighted first; none for a list of other places. */
+    current?: T;
     onpick: (value: T) => void;
     onclose: () => void;
     icon: Snippet<[T]>;

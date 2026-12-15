@@ -2,7 +2,7 @@
   // The app window: sidebar on the left, the task list beside it, and the
   // task or habit panel when one is open: beside the list on wide screens,
   // over it on narrower ones. Phones get Phone instead.
-  import { PriorityIcon, SplitView, StatusIcon, Toaster, media } from 'mica';
+  import { Icon, PriorityIcon, SplitView, StatusIcon, Toaster, media } from 'mica';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import CommandPalette from './components/CommandPalette.svelte';
@@ -27,6 +27,7 @@
   import { Session } from './lib/session.svelte';
   import { TASK_STATUSES, type TaskStatus, type Priority } from './lib/types';
   import { Activity, IdleNudge } from './lib/idle';
+  import { currentChoice, moveTask, projectChoices, spaceChoices, type Place } from './lib/move';
   import { setUpOffline } from './lib/offline';
   import { toggleTimer } from './lib/time';
   import { showProblems } from './lib/problems.svelte';
@@ -131,7 +132,7 @@
       ui.palette = !ui.palette;
       return;
     }
-    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking) return;
+    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving) return;
     if (ui.palette || ui.adding !== null || ui.settings || ui.hours || ui.newSpace || ui.renameSpace) return;
     // Beside the list (wide screens), the panel leaves keys pressed outside it
     // to the list: J and K move through tasks and the panel follows.
@@ -158,6 +159,7 @@
       if (!moveSelectedCard(key)) return;
     } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
+    else if (key === 'm' && target) ui.moving = 'project';
     else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, Date.now(), e.shiftKey);
     else if (ui.open && !beside) return; // The panel handles its own keys.
     else if (/^[1-9]$/.test(key)) {
@@ -259,6 +261,20 @@
     onclose={() => (picking = null)}
   >
     {#snippet icon(p: Priority)}<PriorityIcon priority={p} />{/snippet}
+  </Picker>
+{:else if ui.moving && target}
+  {@const choices = ui.moving === 'space' ? spaceChoices(session.replica, target) : projectChoices(session.replica, target)}
+  <Picker
+    title={ui.moving === 'space' ? `Move ${screen.key(target)} to space` : `Move ${screen.key(target)} to project`}
+    options={choices}
+    current={currentChoice(choices, target)}
+    onpick={(to: Place) => {
+      const note = moveTask(session.replica, target, to);
+      if (note) ui.say(note);
+    }}
+    onclose={() => (ui.moving = null)}
+  >
+    {#snippet icon(to: Place)}<Icon name={ui.moving === 'space' ? 'layers' : to.project ? 'projects' : 'minus'} size="sm" />{/snippet}
   </Picker>
 {/if}
 
