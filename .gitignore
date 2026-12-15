@@ -4,3 +4,6 @@
 *.db-shm
 /cli/target
 /slate
+.env
+.env.*
+!*.env.example
