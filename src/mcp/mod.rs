@@ -54,11 +54,13 @@ async fn no_stream() -> Response {
 }
 
 /// Which spaces each agent may use: `SLATE_AGENT_SPACES`, like
-/// `Claude=WRK,PER;n8n=PER`. Names are the agent names the proxy sends.
-/// An agent not listed may use every space; people signed in themselves
-/// always may.
+/// `Claude=WRK,PER;n8n=PER;mac-cli=*`. Names are the agent names the proxy
+/// sends, matched without regard to case; `*` as the keys means every space,
+/// and `*` as the name covers agents not listed. Once any limit is set, an
+/// agent that no entry covers sees no spaces at all, so a renamed token
+/// can't slip past it. People signed in themselves always see every space.
 #[derive(Clone, Debug, Default)]
-pub struct AgentSpaces(HashMap<String, Vec<String>>);
+pub struct AgentSpaces(HashMap<String, Option<Vec<String>>>);
 
 impl std::str::FromStr for AgentSpaces {
     type Err = String;
@@ -77,18 +79,41 @@ impl std::str::FromStr for AgentSpaces {
             if agent.trim().is_empty() || keys.is_empty() {
                 return Err(format!("{entry:?} should be agent=KEY,KEY"));
             }
-            map.insert(agent.trim().to_owned(), keys);
+            let keys = if keys.iter().any(|k| k == "*") {
+                if keys.len() > 1 {
+                    return Err(format!(
+                        "{entry:?}: * means every space, so list nothing with it"
+                    ));
+                }
+                None
+            } else {
+                Some(keys)
+            };
+            map.insert(agent.trim().to_lowercase(), keys);
         }
         Ok(AgentSpaces(map))
     }
 }
 
 impl AgentSpaces {
-    /// The space keys this caller is limited to, if any.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The space keys this caller is limited to, if any. An agent no entry
+    /// covers gets an empty list: limited to nothing.
     pub fn for_caller(&self, caller: &Caller) -> Option<Vec<String>> {
-        (caller.via == "token")
-            .then(|| self.0.get(&caller.token).cloned())
-            .flatten()
+        if caller.via != "token" || self.0.is_empty() {
+            return None;
+        }
+        match self
+            .0
+            .get(&caller.token.to_lowercase())
+            .or_else(|| self.0.get("*"))
+        {
+            Some(keys) => keys.clone(),
+            None => Some(Vec::new()),
+        }
     }
 }
 
@@ -371,8 +396,12 @@ pub(crate) mod test {
     #[tokio::test]
     async fn agent_spaces_parse() {
         let s: super::AgentSpaces = "Claude = wrk, PER ; n8n=PER;".parse().unwrap();
-        assert_eq!(s.0["Claude"], ["WRK", "PER"]);
-        assert_eq!(s.0["n8n"], ["PER"]);
+        assert_eq!(s.0["claude"], Some(vec!["WRK".into(), "PER".into()]));
+        assert_eq!(s.0["n8n"], Some(vec!["PER".into()]));
+        let s: super::AgentSpaces = "mac-cli=*;*=PER".parse().unwrap();
+        assert_eq!(s.0["mac-cli"], None);
+        assert_eq!(s.0["*"], Some(vec!["PER".into()]));
+        assert!("a=*,PER".parse::<super::AgentSpaces>().is_err());
         assert!("".parse::<super::AgentSpaces>().unwrap().0.is_empty());
         assert!("Claude".parse::<super::AgentSpaces>().is_err());
         assert!("Claude=".parse::<super::AgentSpaces>().is_err());
@@ -382,7 +411,7 @@ pub(crate) mod test {
     async fn limited_agents_see_and_change_only_their_spaces() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
-            "n8n=PER".parse::<super::AgentSpaces>().unwrap(),
+            "n8n=PER;Claude=*".parse::<super::AgentSpaces>().unwrap(),
         ));
         seed(&app).await;
         let text = |r: &Value| -> Value {
@@ -461,9 +490,31 @@ pub(crate) mod test {
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
 
-        // An agent that isn't listed sees everything.
-        let r = tool_as(&app, "Claude", "list_spaces", json!({})).await;
+        // An agent listed with * sees everything, whatever case its name is in.
+        let r = tool_as(&app, "claude", "list_spaces", json!({})).await;
         assert_eq!(text(&r)["spaces"].as_array().unwrap().len(), 2);
+
+        // An agent no entry covers sees nothing, and is kept off the REST API.
+        let r = tool_as(&app, "renamed-token", "list_spaces", json!({})).await;
+        assert_eq!(text(&r)["spaces"], json!([]));
+        let r = tool_as(
+            &app,
+            "renamed-token",
+            "list_tasks",
+            json!({"status": "all"}),
+        )
+        .await;
+        assert!(flat(&text(&r), "tasks").is_empty());
+        let other = [
+            ("x-auth-user", "Nikhil"),
+            ("x-auth-via", "token"),
+            ("x-auth-agent", "renamed-token"),
+            ("x-auth-scope", "read-write"),
+        ];
+        let (status, _) = app
+            .request_with(Method::GET, "/api/tasks", None, &other)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]

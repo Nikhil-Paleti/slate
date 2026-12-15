@@ -603,7 +603,9 @@ mod tests {
     async fn limited_agents_only_touch_their_spaces() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
-            "n8n=PER".parse::<crate::mcp::AgentSpaces>().unwrap(),
+            "n8n=PER;Claude=*"
+                .parse::<crate::mcp::AgentSpaces>()
+                .unwrap(),
         ));
         seed(&app).await;
         let text = |r: &Value| -> Value {
