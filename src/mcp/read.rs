@@ -357,7 +357,9 @@ mod tests {
     async fn get_task_hides_subtasks_in_hidden_spaces() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
-            "n8n=PER".parse::<crate::mcp::AgentSpaces>().unwrap(),
+            "n8n=PER;Claude=*"
+                .parse::<crate::mcp::AgentSpaces>()
+                .unwrap(),
         ));
         seed(&app).await;
         // PER-1 has a subtask in Work and a done one in Personal.

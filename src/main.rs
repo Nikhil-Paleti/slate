@@ -60,7 +60,8 @@ struct Args {
     scope_header: Option<String>,
 
     /// Limit agents to some spaces over MCP, by the agent name the proxy sends:
-    /// `Claude=WRK,PER;n8n=PER`. Agents not listed may use every space.
+    /// `Claude=WRK,PER;n8n=PER;mac-cli=*`. Once set, an agent no entry covers
+    /// sees no spaces; `*=KEY` covers agents not listed. Needs SLATE_AGENT_HEADER.
     #[arg(long, env = "SLATE_AGENT_SPACES", default_value = "")]
     agent_spaces: slate::mcp::AgentSpaces,
 
@@ -92,6 +93,11 @@ async fn main() -> anyhow::Result<()> {
                 .owner
                 .as_deref()
                 .context("set SLATE_OWNER to the user the proxy names you as")?;
+            if !args.agent_spaces.is_empty() && args.agent_header.is_none() {
+                anyhow::bail!(
+                    "SLATE_AGENT_SPACES needs SLATE_AGENT_HEADER: without it slate can't tell agents apart, so the limits would never apply"
+                );
+            }
             slate::auth::Auth::Proxy {
                 secrets: slate::auth::ProxySecrets::from_file(path)?,
                 owner: slate::auth::Owner::new(owner)?,
