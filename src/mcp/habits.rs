@@ -12,7 +12,7 @@ use crate::habits::{self, Filter, Tick};
 use crate::model::Entity;
 use crate::rest::{self, Fields};
 
-const DATE: &str = "YYYY-MM-DD, today or yesterday. Default today (Nikhil's day, which \
+const DATE: &str = "YYYY-MM-DD, today or yesterday. Default today (the owner's day, which \
 ends at 4 AM).";
 
 pub fn list_habits_schema() -> Value {

@@ -124,19 +124,19 @@ const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 
 /// What the server tells a model when it connects.
-const INSTRUCTIONS: &str = "slate is Nikhil's task tracker. Tasks live in spaces \
-(usually Work, key WRK, and Personal, key PER) and have short ids like WRK-12; use \
-those ids when you talk about a task. Start with get_context: each space (Work, Personal) \
-with its projects, labels, habits, interests and work in progress. create_task refuses a near duplicate of an open task and \
+const INSTRUCTIONS: &str = "slate is the owner's task tracker. Tasks live in spaces \
+(like Personal, key PER) and have short ids like PER-12; use those ids when you talk \
+about a task. Start with get_context: each space with its projects, labels, habits, \
+interests and work in progress. create_task refuses a near duplicate of an open task and \
 names it, so you rarely need to search first. For more than one change, use batch: \
 up to 50 steps in one call, all or nothing. Any task can hold a checklist (like a shopping list): add to it with \
-add_checklist_items and tick items with update_checklist_item. He tracks time on tasks: \
+add_checklist_items and tick items with update_checklist_item. The owner tracks time on tasks: \
 start_timer and stop_timer (several can run, one per task), log_time for time after the fact, \
-time_report for where it went; start or log time only when he asks. Everything you change is marked as yours in Nikhil's app, and he can undo \
-it. Don't delete or cancel work unless he asked you to. He also keeps habits (list_habits, \
-check_in): tick one only when he says he did it. His interests (list_interests) are \
-the things he keeps coming back to, like RL or pickleball; any number can be active, and each one's \
-budget counts in its spaces' weeks, which get_context shows against his hours.";
+time_report for where it went; start or log time only when asked. Everything you change is marked as yours in the app, and the owner can undo \
+it. Don't delete or cancel work unless asked to. The owner also keeps habits (list_habits, \
+check_in): tick one only when told it was done. Interests (list_interests) are \
+the things the owner keeps coming back to, like cooking or a language; any number can be active, and each one's \
+budget counts in its spaces' weeks, which get_context shows against the owner's hours.";
 
 async fn handle(
     State(engine): State<Engine>,

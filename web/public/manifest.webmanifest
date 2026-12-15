@@ -1,7 +1,7 @@
 {
   "name": "slate",
   "short_name": "slate",
-  "description": "Nikhil's tasks, work and personal.",
+  "description": "Tasks, habits and time, in spaces you make.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
