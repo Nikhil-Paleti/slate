@@ -21,8 +21,9 @@
 # app has no Sign out.
 #
 # slate listens on loopback only; Caddy (deploy/Caddyfile) is the way in,
-# and tessera decides who gets through. Any proxy that can set a header
-# works the same way.
+# and a login service decides who gets through. This file and the Caddyfile
+# use tessera as the example; any proxy that can set a header works the
+# same way.
 
 [Unit]
 Description=slate task tracker
@@ -33,7 +34,7 @@ Wants=network-online.target
 User=slate
 Group=slate
 ExecStart=/usr/local/bin/slate
-# The port tessera's Caddy example uses for slate.
+# The port deploy/Caddyfile sends slate's traffic to.
 Environment=SLATE_ADDR=127.0.0.1:8001
 Environment=SLATE_DB=/var/lib/slate/slate.db
 LoadCredential=proxy-secret:/etc/slate/proxy-secret

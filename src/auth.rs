@@ -2,7 +2,7 @@
 //! (Caddy with `forward_auth`, or anything like it) signs people in and
 //! passes on who is calling in headers, after dropping any the client sent.
 //! Which headers is a setting ([`IdentityHeaders`]), so any login system
-//! that can set a header works; deploy/ shows tessera.
+//! that can set a header works. deploy/ has one example setup.
 //!
 //! Those headers only mean something if they came from the proxy, so the
 //! proxy also sends a shared secret in `X-Slate-Proxy-Secret`. Every request
@@ -253,7 +253,6 @@ pub struct Caller {
     /// The person.
     pub user: String,
     /// `session` for a person, `token` for an agent, `dev` in dev mode.
-    /// (Older tessera headers also said `oauth`.)
     pub via: String,
     /// The agent's token or app name, `-` for a person.
     pub token: String,
@@ -266,7 +265,7 @@ impl Caller {
     pub fn author(&self) -> crate::engine::Author {
         crate::engine::Author {
             user: self.user.clone(),
-            agent: matches!(self.via.as_str(), "token" | "oauth").then(|| self.token.clone()),
+            agent: (self.via == "token").then(|| self.token.clone()),
         }
     }
 
@@ -276,7 +275,7 @@ impl Caller {
 }
 
 /// Finds the caller, refuses requests without one, and refuses writes from
-/// read-only tokens (tessera checks that too; this is the second lock).
+/// read-only tokens (a proxy may check that too; this is the second lock).
 pub async fn identify(State(auth): State<Auth>, mut req: Request, next: Next) -> Response {
     let caller = match &auth {
         #[cfg(any(debug_assertions, test))]

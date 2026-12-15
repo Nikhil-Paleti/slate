@@ -210,7 +210,7 @@ describe('Sync', () => {
     sync.stop();
   });
 
-  it.each([401, 302])('treats a %i from tessera as signed out', async (status) => {
+  it.each([401, 302])('treats a %i from the login proxy as signed out', async (status) => {
     const { server, sync, signedOut } = setup();
     server.status = status;
     await sync.cycle();

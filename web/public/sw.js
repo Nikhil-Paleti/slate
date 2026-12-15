@@ -1,8 +1,8 @@
 // slate's service worker: keeps the app's own files so it opens with no
 // connection. It never touches /api; tasks live in IndexedDB and sync
 // handles them. Pages come from the network first, so a signed-out
-// browser is still sent to tessera, and the kept copy is only used when
-// the server can't be reached.
+// browser is still sent to the login service, and the kept copy is only
+// used when the server can't be reached.
 
 const CACHE = 'slate-app';
 const SHELL = '/';

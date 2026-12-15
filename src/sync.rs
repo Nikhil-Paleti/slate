@@ -136,7 +136,7 @@ pub struct LoggedChange {
     pub field: String,
     pub value: Value,
     pub hlc: String,
-    /// Who made it, as tessera named them; empty for changes from before
+    /// Who made it, as the login proxy named them; empty for changes from before
     /// slate recorded it.
     pub author: String,
     /// The token or app they used; absent when they signed in themselves.

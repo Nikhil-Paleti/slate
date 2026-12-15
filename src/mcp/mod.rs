@@ -3,9 +3,10 @@
 //!
 //! Streamable HTTP, stateless: every request is one JSON-RPC message POSTed to
 //! `/mcp`, answered with one JSON body. No sessions and no server-sent events,
-//! because nothing here runs long or pushes on its own. Callers sign in through
-//! tessera like any other (Caddy asks tessera's `/verify/mcp`), and their writes
-//! go through the change engine with the agent as author, so the web app shows
+//! because nothing here runs long or pushes on its own. Callers come through
+//! the login proxy like any other request; MCP clients that sign in with OAuth
+//! need a proxy that serves OAuth for `/mcp` (the README has one setup). Their
+//! writes go through the change engine with the agent as author, so the web app shows
 //! who changed what.
 
 pub(crate) mod batch;
@@ -53,7 +54,7 @@ async fn no_stream() -> Response {
 }
 
 /// Which spaces each agent may use: `SLATE_AGENT_SPACES`, like
-/// `Claude=WRK,PER;n8n=PER`. Names are tessera's token or OAuth app names.
+/// `Claude=WRK,PER;n8n=PER`. Names are the agent names the proxy sends.
 /// An agent not listed may use every space; people signed in themselves
 /// always may.
 #[derive(Clone, Debug, Default)]
@@ -85,7 +86,7 @@ impl std::str::FromStr for AgentSpaces {
 impl AgentSpaces {
     /// The space keys this caller is limited to, if any.
     pub fn for_caller(&self, caller: &Caller) -> Option<Vec<String>> {
-        matches!(caller.via.as_str(), "token" | "oauth")
+        (caller.via == "token")
             .then(|| self.0.get(&caller.token).cloned())
             .flatten()
     }

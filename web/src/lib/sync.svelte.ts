@@ -22,7 +22,7 @@ const CLOCK_SLACK_MS = 30_000;
 export type Connection = 'connecting' | 'online' | 'offline' | 'signed-out';
 
 export interface SyncHooks {
-  /** tessera no longer knows this browser. */
+  /** The login service no longer knows this browser. */
   signedOut(): void;
   /** Something the person should know, like a change the server refused. */
   problem(message: string): void;
