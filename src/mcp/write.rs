@@ -54,7 +54,7 @@ pub fn update_task_schema() -> Value {
         "id".into(),
         json!({ "type": "string", "description": "Short id, e.g. WRK-12." }),
     );
-    props.insert("space".into(), json!({ "type": "string", "description": "Move to this space (the task gets a new short id there)." }));
+    props.insert("space".into(), json!({ "type": "string", "description": "Move to this space, with its subtasks. It gets a new short id there (the old one still finds it); its project and the old space's labels come off unless given." }));
     props.insert("add_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to add, keeping the others." }));
     props.insert("remove_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to take off." }));
     if let Value::Object(more) = super::checklist::task_edit_props() {

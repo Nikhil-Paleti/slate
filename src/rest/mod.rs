@@ -15,7 +15,7 @@ pub mod tasks;
 pub mod time;
 
 use axum::Router;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
 use crate::engine::{Author, Engine, LocalWriter};
@@ -134,7 +134,88 @@ pub fn update_in(
 ) -> anyhow::Result<()> {
     let undelete = body.get("deleted") == Some(&Value::Bool(false));
     let state = if undelete { Row::Any } else { Row::Live };
-    set_in(w, entity, id, body, state)
+    let mut body = body;
+    let kids = if entity == Entity::Task {
+        moving_space(w.tx(), id, &mut body)?
+    } else {
+        Vec::new()
+    };
+    set_in(w, entity, id, body.clone(), state)?;
+    // Subtasks go along, with the same rules.
+    if let Some(space) = body.get("space_id") {
+        for kid in kids {
+            let mut f = Fields::new();
+            f.insert("space_id".into(), space.clone());
+            update_in(w, Entity::Task, &kid, f)?;
+        }
+    }
+    Ok(())
+}
+
+/// When a change moves a task to another space, its project and labels
+/// from the old space come off, as the web app does: they don't belong in
+/// the new one. Returns the subtasks to move with it.
+fn moving_space(c: &Connection, id: &str, body: &mut Fields) -> anyhow::Result<Vec<String>> {
+    let Some(Value::String(to)) = body.get("space_id").cloned() else {
+        return Ok(Vec::new());
+    };
+    let Some((from, project, labels)) = c
+        .query_row(
+            "SELECT space_id, project_id, labels FROM tasks WHERE id = ?1",
+            [id],
+            |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()?
+    else {
+        return Ok(Vec::new());
+    };
+    if from.as_deref() == Some(to.as_str()) {
+        return Ok(Vec::new());
+    }
+    let in_space = |table: &str, row: &str| -> rusqlite::Result<bool> {
+        c.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?1 AND (space_id IS NULL OR space_id = ?2))"),
+            [row, to.as_str()],
+            |r| r.get(0),
+        )
+    };
+    if !body.contains_key("project_id") {
+        if let Some(p) = project {
+            if !in_space("projects", &p)? {
+                body.insert("project_id".into(), Value::Null);
+            }
+        }
+    }
+    let given = body.get("labels").cloned();
+    let list = match given {
+        Some(Value::Array(l)) => l,
+        Some(_) => return Ok(kids(c, id)?),
+        None => serde_json::from_str::<Vec<Value>>(&labels).unwrap_or_default(),
+    };
+    let mut keep = Vec::new();
+    for l in &list {
+        if let Some(l) = l.as_str() {
+            if in_space("labels", l)? {
+                keep.push(Value::String(l.to_owned()));
+            }
+        }
+    }
+    if keep.len() != list.len() || body.contains_key("labels") {
+        body.insert("labels".into(), Value::Array(keep));
+    }
+    Ok(kids(c, id)?)
+}
+
+fn kids(c: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
+    c.prepare("SELECT id FROM tasks WHERE parent_id = ?1 AND deleted = 0")?
+        .query_map([id], |r| r.get(0))?
+        .collect()
 }
 
 /// Soft-deletes a row, so the delete syncs. Deleting a deleted row is
