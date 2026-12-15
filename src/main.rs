@@ -25,8 +25,11 @@ struct Args {
     allow_non_loopback: bool,
 
     /// Path to the SQLite database file. Created if missing.
-    #[arg(long, env = "SLATE_DB", default_value = "slate.db")]
+    #[arg(long, env = "SLATE_DB", default_value = "slate.db", global = true)]
     db: PathBuf,
+
+    #[command(subcommand)]
+    command: Option<Command>,
 
     /// Local development: skip login and treat every request as this user.
     /// Debug builds only; a release build has no such mode.
@@ -71,6 +74,44 @@ struct Args {
     sign_out_url: Option<slate::web::SignOutUrl>,
 }
 
+#[derive(Debug, clap::Subcommand)]
+enum Command {
+    /// Remove a deleted space and everything in it for good: its tasks,
+    /// projects, labels, habits, time and their change history. Delete the
+    /// space in the app first, stop slate, and back up the database. Without
+    /// --yes it only says what would go.
+    PurgeSpace {
+        /// The deleted space's key, like WRK, or its id.
+        space: String,
+        /// Really remove it.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+async fn purge(db: &std::path::Path, space: &str, yes: bool) -> anyhow::Result<()> {
+    if !db.exists() {
+        anyhow::bail!("no database at {}", db.display());
+    }
+    let db = slate::db::Db::open(db)?;
+    let space = space.to_owned();
+    let (key, purged) = db
+        .call(move |c| {
+            let (id, key) = slate::purge::find_deleted(c, &space)?;
+            Ok((key, slate::purge::purge_space(c, &id, !yes)?))
+        })
+        .await?;
+    if yes {
+        println!("Purged {key}: {purged}.");
+    } else {
+        println!("Purging {key} would remove {purged}.");
+        println!(
+            "Nothing changed. Stop slate, back up the database, then run this again with --yes."
+        );
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -80,6 +121,9 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let args = Args::parse();
+    if let Some(Command::PurgeSpace { space, yes }) = &args.command {
+        return purge(&args.db, space, *yes).await;
+    }
     if args.socket.is_none() {
         check_addr(args.addr, args.allow_non_loopback)?;
     }
