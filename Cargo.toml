@@ -3,7 +3,8 @@ name = "slate"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
-description = "Personal Linear-style task tracker server"
+description = "A personal task tracker server"
+license = "AGPL-3.0-only"
 publish = false
 
 [dependencies]

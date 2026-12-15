@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "The slate command: your slate tasks from any terminal"
+license = "AGPL-3.0-only"
 publish = false
 
 # Its own workspace: the server's binary is also called `slate`, so the two
