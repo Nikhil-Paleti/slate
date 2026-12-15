@@ -17,7 +17,7 @@ pub fn list(ctx: &Ctx) -> Done {
     let st = ctx.style;
     ctx.out.show(&json!({ "spaces": spaces }), || {
         if spaces.is_empty() {
-            return "No spaces yet. Open the web app once to make Work and Personal.".into();
+            return "No spaces yet. Make one in the web app.".into();
         }
         let rows: Vec<Vec<String>> = spaces
             .iter()
