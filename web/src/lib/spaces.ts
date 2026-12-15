@@ -20,7 +20,10 @@ export function spaceItems(spaces: readonly Space[]): (SwitcherItem<SpaceChoice>
 
 /** The commands under the spaces in the switcher. */
 export function spaceMenuActions(ui: Ui): SwitcherAction[] {
-  return [{ label: 'New space', icon: 'plus', onselect: () => (ui.newSpace = true) }];
+  return [
+    { label: 'New space', icon: 'plus', onselect: () => (ui.newSpace = true) },
+    { label: 'Manage spaces', icon: 'settings', onselect: () => ui.showSpaces() },
+  ];
 }
 
 /** The server's rule for a key: 1 to 5 capital letters or digits, starting with a letter. */
@@ -71,3 +74,44 @@ export function createSpace(r: Replica, name: string, key: string, spaces: reado
   const last = spaces.filter((s) => !s.deleted).at(-1)?.position ?? '';
   return r.create('space', { name: n, key, position: between(last, null) ?? '' });
 }
+
+/** Renames a space, and changes its key when one is given. False if the name or key won't do. */
+export function renameSpace(r: Replica, space: Space, name: string, key: string, spaces: readonly Space[]): boolean {
+  const n = name.trim();
+  if (!n || keyProblem(key, spaces, space.id)) return false;
+  const fields: Partial<Space> = {};
+  if (n !== space.name) fields.name = n;
+  if (key !== space.key) fields.key = key;
+  if (Object.keys(fields).length) r.edit('space', space.id, fields);
+  return true;
+}
+
+/** How many tasks the space holds, done ones included. */
+export function taskCount(r: Replica, spaceId: string): number {
+  let n = 0;
+  for (const t of r.tasks.values()) if (t.space_id === spaceId && !t.deleted) n++;
+  return n;
+}
+
+/**
+ * Deletes a space with its tasks, projects, habits and labels. Returns an
+ * undo that brings back just those, not things deleted before.
+ */
+export function deleteSpace(r: Replica, space: Space): () => void {
+  const gone: [Kind, string][] = [];
+  const sweep = (kind: Kind, items: Iterable<{ id: string; space_id: string | null; deleted: boolean }>) => {
+    for (const x of items) if (x.space_id === space.id && !x.deleted) gone.push([kind, x.id]);
+  };
+  sweep('task', r.tasks.values());
+  sweep('project', r.projects.values());
+  sweep('habit', r.habits.values());
+  sweep('label', r.labels.values());
+  for (const [kind, id] of gone) r.edit(kind, id, { deleted: true });
+  r.edit('space', space.id, { deleted: true });
+  return () => {
+    r.edit('space', space.id, { deleted: false });
+    for (const [kind, id] of gone) r.edit(kind, id, { deleted: false });
+  };
+}
+
+type Kind = 'task' | 'project' | 'habit' | 'label';

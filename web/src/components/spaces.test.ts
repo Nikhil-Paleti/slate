@@ -8,6 +8,7 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import SpaceDialog from './SpaceDialog.svelte';
+import SpacesPage from './SpacesPage.svelte';
 import TaskList from './TaskList.svelte';
 
 async function setup(spaces: [string, string, string][] = []) {
@@ -86,6 +87,119 @@ describe('new space', () => {
     expect(document.body.textContent).toContain('Give the space a name.');
     expect(document.body.textContent).toContain('Garden uses GAR already.');
     expect(session.replica.spaces.size).toBe(1);
+    unmount(comp);
+  });
+});
+
+const submit = () => {
+  document.querySelector<HTMLFormElement>('.mica-dialog form')!.requestSubmit();
+  flushSync();
+};
+
+const pick = (target: HTMLElement, space: string, item: string) => {
+  target.querySelector<HTMLButtonElement>(`button[aria-label="More for ${space}"]`)!.click();
+  flushSync();
+  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes(item))!.click();
+  flushSync();
+};
+
+describe('renaming a space', () => {
+  it('fills in the name and key and saves both while it has no tasks', async () => {
+    const { screen, session, target } = await setup([['g', 'Garden', 'GAR']]);
+    const comp = mount(SpaceDialog, { target, props: { screen, spaceId: 'g' } });
+    flushSync();
+    expect(document.querySelector('.mica-dialog')!.textContent).toContain('Rename Garden');
+    const [name, key] = fields();
+    expect(name!.value).toBe('Garden');
+    expect(key!.value).toBe('GAR');
+    type(name!, 'Yard');
+    // A rename keeps the key unless he changes it.
+    expect(key!.value).toBe('GAR');
+    type(key!, 'yrd');
+    submit();
+    const g = session.replica.spaces.get('g')!;
+    expect([g.name, g.key]).toEqual(['Yard', 'YRD']);
+    unmount(comp);
+  });
+
+  it('keeps the key once the space has tasks, since their ids use it', async () => {
+    const { screen, session, target } = await setup([['g', 'Garden', 'GAR']]);
+    session.replica.create('task', { space_id: 'g', title: 'Plant beans', status: 'todo' });
+    const comp = mount(SpaceDialog, { target, props: { screen, spaceId: 'g' } });
+    flushSync();
+    const [name, key] = fields();
+    expect(key!.disabled).toBe(true);
+    expect(document.body.textContent).toContain('Its tasks use GAR in their ids');
+    type(name!, 'Yard');
+    submit();
+    const g = session.replica.spaces.get('g')!;
+    expect([g.name, g.key]).toEqual(['Yard', 'GAR']);
+    unmount(comp);
+  });
+});
+
+describe('manage spaces', () => {
+  it('lists each space with its key and opens New space and Rename', async () => {
+    const { ui, screen, target } = await setup([
+      ['g', 'Garden', 'GAR'],
+      ['s', 'Side projects', 'SP'],
+    ]);
+    const comp = mount(SpacesPage, { target, props: { screen } });
+    flushSync();
+    expect([...target.querySelectorAll('.space .name')].map((n) => n.textContent)).toEqual(['Garden', 'Side projects']);
+    expect(target.textContent).toContain('SP');
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New space')!.click();
+    expect(ui.newSpace).toBe(true);
+    pick(target, 'Side projects', 'Rename');
+    expect(ui.renameSpace).toBe('s');
+    unmount(comp);
+  });
+
+  it('deletes an empty space at once, with an Undo', async () => {
+    const { ui, screen, session, target } = await setup([['g', 'Garden', 'GAR']]);
+    const comp = mount(SpacesPage, { target, props: { screen } });
+    flushSync();
+    pick(target, 'Garden', 'Delete');
+    expect(session.replica.spaces.get('g')!.deleted).toBe(true);
+    expect(document.querySelector('.mica-dialog')).toBeNull();
+    ui.toast!.undo!();
+    expect(session.replica.spaces.get('g')!.deleted).toBe(false);
+    unmount(comp);
+  });
+
+  it('asks before deleting a space with tasks, and takes them with it', async () => {
+    const { ui, screen, session, target } = await setup([
+      ['g', 'Garden', 'GAR'],
+      ['s', 'Side projects', 'SP'],
+    ]);
+    const r = session.replica;
+    const a = r.create('task', { space_id: 'g', title: 'Plant beans', status: 'todo' });
+    const b = r.create('task', { space_id: 'g', title: 'Water', status: 'done' });
+    const gone = r.create('task', { space_id: 'g', title: 'Old', status: 'todo' });
+    r.edit('task', gone, { deleted: true });
+    const other = r.create('task', { space_id: 's', title: 'Blog', status: 'todo' });
+    const project = r.create('project', { space_id: 'g', name: 'Beds', status: 'active', position: 'a' });
+    const comp = mount(SpacesPage, { target, props: { screen } });
+    flushSync();
+    pick(target, 'Garden', 'Delete');
+    const dialog = document.querySelector('.mica-dialog')!;
+    expect(dialog.textContent).toContain('Delete Garden?');
+    expect(dialog.textContent).toContain('Its 2 tasks are deleted too.');
+    expect(r.spaces.get('g')!.deleted).toBe(false);
+    [...dialog.querySelectorAll('button')].find((x) => x.textContent?.trim() === 'Delete space')!.click();
+    flushSync();
+    expect(r.spaces.get('g')!.deleted).toBe(true);
+    expect([a, b].map((id) => r.tasks.get(id)!.deleted)).toEqual([true, true]);
+    expect(r.projects.get(project)!.deleted).toBe(true);
+    expect(r.tasks.get(other)!.deleted).toBe(false);
+    // The app moves on to the space that's left.
+    expect(screen.space).toBe('s');
+    ui.toast!.undo!();
+    expect(r.spaces.get('g')!.deleted).toBe(false);
+    expect([a, b].map((id) => r.tasks.get(id)!.deleted)).toEqual([false, false]);
+    expect(r.projects.get(project)!.deleted).toBe(false);
+    // A task deleted before stays deleted.
+    expect(r.tasks.get(gone)!.deleted).toBe(true);
     unmount(comp);
   });
 });

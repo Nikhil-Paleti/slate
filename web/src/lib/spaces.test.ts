@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { keyProblem, spaceItems, suggestKey } from './spaces';
+import { keyProblem, spaceItems, spaceMenuActions, suggestKey } from './spaces';
 import type { Space } from './types';
+import { Ui } from './ui.svelte';
 
 const space = (id: string, name: string, key: string): Space =>
   ({ id, name, key, position: '', weekly_min: null, day_min: null, deleted: false }) as Space;
@@ -44,5 +45,16 @@ describe('keys', () => {
     expect(keyProblem('GAR', spaces)).toBe('Garden uses GAR already.');
     expect(keyProblem('GAR', spaces, 'g')).toBe('');
     expect(keyProblem('CAR', spaces)).toBe('');
+  });
+});
+
+describe('spaceMenuActions', () => {
+  it('offers New space and Manage spaces', () => {
+    const ui = new Ui(null);
+    const [make, manage] = spaceMenuActions(ui);
+    make!.onselect();
+    expect(ui.newSpace).toBe(true);
+    manage!.onselect();
+    expect(ui.page).toBe('spaces');
   });
 });
