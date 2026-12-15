@@ -64,13 +64,24 @@ describe('sidebar', () => {
     unmount(comp);
   });
 
-  it('switches space and shows no totals, only what waits', async () => {
+  it('switches space from the switcher at the top and shows no totals, only what waits', async () => {
     const { ui, target, comp } = await setup();
-    button(target, 'Personal').click();
-    flushSync();
+    const switcher = target.querySelector<HTMLElement>('.mica-switcher')!;
+    expect(switcher.getAttribute('aria-label')).toBe('Switch space: Work');
+    const pick = (name: string) => {
+      switcher.click();
+      flushSync();
+      const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+      expect(rows.map((r) => r.querySelector('.label')?.textContent)).toEqual(['Work', 'Personal', 'All spaces']);
+      rows.find((r) => r.querySelector('.label')?.textContent === name)!.click();
+      flushSync();
+    };
+    pick('Personal');
     expect(ui.space).toBe('p');
-    button(target, 'Work').click();
-    flushSync();
+    pick('All spaces');
+    expect(ui.space).toBe('all');
+    pick('Work');
+    expect(ui.space).toBe('w');
     expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('All tasks');
     expect(target.querySelector('[aria-current="page"] .count')).toBeNull();
     unmount(comp);
