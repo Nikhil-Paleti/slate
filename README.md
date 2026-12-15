@@ -2,9 +2,9 @@
 
 A personal, Linear-style task tracker for work and personal tasks.
 
-slate is one small Rust binary backed by SQLite. It runs on a VPS behind
-Caddy, with [tessera](https://github.com/Nikhil-Paleti/tessera) doing the
-login, and is used from the `slate` CLI, a web app and agents.
+slate is one small Rust binary backed by SQLite. It has no login of its
+own: it runs behind a login proxy you choose (see [Login](#login)), and is
+used from the `slate` CLI, a web app and agents.
 Clients are local-first: they keep their own copy of the data and sync
 changes with the server.
 
@@ -56,9 +56,14 @@ refuses a request that has one twice.
   a request without `read-write` may only read. When it isn't, everyone the
   proxy lets in may write.
 
-[`deploy/`](deploy) shows Caddy with
+[`deploy/`](deploy) has one example setup: Caddy with
 [tessera](https://github.com/Nikhil-Paleti/tessera), which sends
-`X-Tessera-User`, `X-Tessera-Token` and `X-Tessera-Scope`.
+`X-Tessera-User`, `X-Tessera-Token` and `X-Tessera-Scope`. Nothing in slate
+depends on tessera; use whichever login service you like.
+
+Signing out belongs to the login service too. Set `SLATE_SIGN_OUT_URL` to
+its sign-out page and the web app's Sign out goes there after wiping the
+device; without it, the web app has no Sign out.
 
 Those headers only mean something if they came from the proxy, so it also
 sends a shared secret in `X-Slate-Proxy-Secret`, read from
@@ -116,7 +121,7 @@ The app keeps a copy of everything in IndexedDB and works from that copy
 (`web/src/lib`): edits apply at once, queue in an outbox and are pushed;
 new changes come in by pull, prompted by the change stream. If slate
 refuses a change, the app drops it and rebuilds its copy from the server.
-When tessera stops knowing the browser (a 401 or a redirect to sign-in),
+When the login proxy stops knowing the browser (a 401 or a redirect to sign-in),
 or on sign-out, the copy is wiped. In the first case, changes that haven't
 synced stay and go up after signing in again. Each tab stamps its changes
 with its own name (the browser's `web-` id plus four letters), so two tabs
@@ -127,10 +132,10 @@ fixed ids so two devices opening it at once don't make four.
 It installs as an app (Add to Home Screen on the iPhone, Add to Dock on the
 Mac). A service worker, [`web/public/sw.js`](web/public/sw.js), keeps only
 the app's own files so it opens offline; it never touches `/api`, and pages
-come from the network first, so a signed-out browser still goes to tessera.
+come from the network first, so a signed-out browser still goes to the login service.
 Online-only mode and sign-out remove it along with the copy. Settings (the
-gear in the sidebar, or ⋮ on the phone) has the online-only switch and
-Sign out.
+gear in the sidebar, or ⋮ on the phone) has the online-only switch and,
+when `SLATE_SIGN_OUT_URL` is set, Sign out.
 
 ## The slate command
 
@@ -161,8 +166,8 @@ Nikhil-Paleti/slate -n slate-mac-arm64`. Files fetched with `gh` or `curl`
 aren't quarantined on macOS; one saved from a browser needs
 `xattr -d com.apple.quarantine slate` first.
 
-Make the token in your login system; with tessera, that's its admin site,
-as a read-write token for slate's address. A read-only token
+Make the token in your login system, as a read-write token for slate's
+address (with tessera, on its admin site). A read-only token
 works for `ls` and `show`; slate says so when you log in with one.
 `slate login --with-token < file` reads the token from stdin instead.
 
@@ -250,8 +255,9 @@ Tab completion: `slate completions zsh > ~/.zfunc/_slate` (or `bash`,
 
 ## Agents (MCP)
 
-slate is an MCP server at `https://slate.nikhilpaleti.com/mcp`, so Claude
-and other agents can read and change tasks. Tools:
+slate is an MCP server at `/mcp` on its own address (like
+`https://slate.example.com/mcp`), so Claude and other agents can read and
+change tasks. Tools:
 
 | Tool | |
 | --- | --- |
@@ -275,24 +281,38 @@ and other agents can read and change tasks. Tools:
 Everything an agent changes is recorded with its name, so the web app marks
 it and you can undo it. `read` tokens can use the read tools only.
 
-**Connect Claude:** in Claude, Settings > Connectors > Add custom connector,
-URL `https://slate.nikhilpaleti.com/mcp`. Claude sends you to tessera: sign
-in with your passkey and click Allow (only right after you clicked Connect
-yourself). Remove it from tessera's admin site to cut it off.
+**Signing in.** slate does no OAuth, and doesn't need to: `/mcp` sits
+behind the login proxy like everything else, and the proxy passes on who is
+calling in the same headers. What's needed is a proxy that can sign MCP
+clients in:
 
-**Other agents** (n8n, scripts) send a tessera token for
-slate.nikhilpaleti.com as `Authorization: Bearer tsr_…` to the same URL.
+- Clients that sign in with OAuth, like Claude's custom connectors, need the
+  proxy to answer for `/mcp` as an OAuth server: it sends the client to sign
+  in, gives it a bearer token for slate's address, and checks that token on
+  each call. Plain cookie-based `forward_auth` isn't enough.
+- Scripts and other agents (n8n and the like) can send any token the proxy
+  accepts, usually `Authorization: Bearer …`.
+
+Either way, the proxy names the agent in `SLATE_AGENT_HEADER`, and slate
+records it on every change.
+
+**With tessera** (as in [`deploy/Caddyfile`](deploy/Caddyfile)):
+
+- Server setup, once: add slate's address to tessera's
+  `TESSERA_MCP_RESOURCES` and restart tessera. The Caddyfile sends `/mcp`
+  to tessera's `/verify/mcp` (bearer tokens only, with the OAuth discovery
+  answer) and tessera's OAuth metadata path to tessera.
+- Connect Claude: in Claude, Settings > Connectors > Add custom connector,
+  with slate's `/mcp` URL. Claude sends you to tessera: sign in with your
+  passkey and click Allow (only right after you clicked Connect yourself).
+  Remove it from tessera's admin site to cut it off.
+- Other agents send a tessera token for slate's address as
+  `Authorization: Bearer tsr_…` to the same URL.
 
 **Limit an agent to some spaces** with `SLATE_AGENT_SPACES` in slate's
 environment, by token or app name: `n8n=PER;Claude=WRK,PER`. A listed agent
 sees only those spaces over MCP and is refused on `/api`. Agents not listed
 keep every space.
-
-**Server setup**, once: add `https://slate.nikhilpaleti.com` to tessera's
-`TESSERA_MCP_RESOURCES` and restart tessera, and use the slate site in
-[`deploy/Caddyfile`](deploy/Caddyfile), which sends `/mcp` to tessera's
-`/verify/mcp` (bearer tokens only, with the OAuth discovery answer) and
-tessera's OAuth metadata path to tessera.
 
 ## Build for the server
 
@@ -307,47 +327,6 @@ pip install ziglang cargo-zigbuild
 cargo zigbuild --release --target x86_64-unknown-linux-musl
 ```
 
-## Login
-
-slate has no login of its own. Put any login proxy in front of it that can
-pass on who is calling in a header: Caddy or nginx with `forward_auth`
-(tessera, Authelia, Authentik, oauth2-proxy and the like). The proxy must
-drop those headers from the client's request before it sets its own; slate
-refuses a request that has one twice.
-
-- `SLATE_USER_HEADER` (default `Remote-User`): the signed-in person.
-- `SLATE_AGENT_HEADER` (optional): an agent's token or app name. Absent,
-  empty or `-` means a person. slate marks agents' changes with this name.
-- `SLATE_SCOPE_HEADER` (optional): `read` or `read-write`. When it's set,
-  a request without `read-write` may only read. When it isn't, everyone the
-  proxy lets in may write.
-
-[`deploy/`](deploy) shows Caddy with
-[tessera](https://github.com/Nikhil-Paleti/tessera), which sends
-`X-Tessera-User`, `X-Tessera-Token` and `X-Tessera-Scope`.
-
-Those headers only mean something if they came from the proxy, so it also
-sends a shared secret in `X-Slate-Proxy-Secret`, read from
-`SLATE_PROXY_SECRET_FILE` (one line, or two while you rotate; at least 32
-bytes; `chmod 600`). slate won't start without it, and refuses every request
-that lacks it, the web app's files included, so no other program on the
-machine and no web page can pose as you. slate also listens only where
-programs on its own machine can reach it: a loopback address, or a Unix
-socket (`SLATE_SOCKET`, mode 660, so put the proxy's user in slate's group).
-If the proxy runs on another machine, `SLATE_ALLOW_NON_LOOPBACK=true` lets
-slate listen wider, with a warning; then send the secret only over TLS or a
-private network.
-
-A browser sends the login cookie along with a form or script on any site,
-so slate refuses a write (anything but GET, and all of `/mcp`) when the
-browser says it came from another site: `Sec-Fetch-Site` other than
-`same-origin` or `none`, or an `Origin` that isn't the `Host` it was sent
-to. The CLI and agents send neither and aren't affected. The proxy must
-pass `Host` on as the browser sent it: Caddy does, nginx needs
-`proxy_set_header Host $host`. slate is for one person: `SLATE_OWNER`
-names them as the proxy does, and anyone else the proxy lets through gets
-403. `GET /healthz` needs none of this.
-
 ## The Jetson
 
 CI builds a static `aarch64-unknown-linux-musl` binary (artifact
@@ -360,20 +339,23 @@ pip install ziglang cargo-zigbuild
 cargo zigbuild --release --target aarch64-unknown-linux-musl
 ```
 
-Run it with systemd using [`deploy/slate.service`](deploy/slate.service).
-Bind `SLATE_ADDR` to the Jetson's Tailscale IP so it's reachable only on
-your tailnet, and set `SLATE_TOKEN`. Keep the database on an SSD rather
-than the SD card if you can, and back it up off the box.
+Run it with systemd using [`deploy/slate.service`](deploy/slate.service),
+behind a login proxy as on the VPS (see [Login](#login)). If the proxy runs
+on another machine, bind `SLATE_ADDR` to the Jetson's Tailscale IP and set
+`SLATE_ALLOW_NON_LOOPBACK=true`, so only your tailnet can reach it. Keep the
+database on an SSD rather than the SD card if you can, and back it up off
+the box.
 
 ## Deploy on the VPS
 
-slate runs as its own systemd service, like tessera, listening on
+This is one setup: Caddy and tessera on the same VPS. slate runs as its own
+systemd service, listening on
 `127.0.0.1:8001` with its data in `/var/lib/slate` (owned by `slate`,
 mode 700).
 
 1. Copy the `slate-x86_64-linux` binary and the unit over, make the proxy
-   secret (the comments in [`deploy/slate.service`](deploy/slate.service)
-   say how), then:
+   secret, and set `SLATE_OWNER` and `SLATE_SIGN_OUT_URL` in a drop-in (the
+   comments in [`deploy/slate.service`](deploy/slate.service) say how), then:
 
    ```sh
    sudo install -m 755 slate /usr/local/bin/slate
@@ -554,6 +536,6 @@ after every write, where `N` is the newest seq. When `N` differs from the
 device's cursor, it pulls. The stream ends every 10 minutes and the browser
 opens a new one, which checks the login again.
 
-Each pulled change also says who made it: `author` is the person tessera
+Each pulled change also says who made it: `author` is the person the login proxy
 named, and `agent` the token or app they used (left out when they signed in
 themselves), so a client can mark changes made by agents.
