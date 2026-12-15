@@ -29,7 +29,7 @@ pub fn list_interests_schema() -> Value {
 fn fields_schema(required: &[&str], with_interest: bool) -> Value {
     let mut props = json!({
         "name": { "type": "string" },
-        "why": { "type": "string", "description": "One line on why it matters to him." },
+        "why": { "type": "string", "description": "One line on why it matters to the owner." },
         "notes": { "type": "string", "description": "Markdown." },
         "state": { "type": "string", "enum": INTEREST_STATES, "description": "active (any number; its budget counts in each space's week, which get_context shows), someday (parked) or archived." },
         "color": { "type": "string", "enum": HABIT_COLORS },

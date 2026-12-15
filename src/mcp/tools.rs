@@ -32,11 +32,11 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "get_context",
         title: "Get context",
-        description: "Call this first. Returns each space on its own (like Work, key WRK, and \
-        Personal, key PER), so work and personal never mix: its projects (status, done/total \
+        description: "Call this first. Returns each space on its own (like Personal, key PER), \
+        so spaces never mix: its projects (status, done/total \
         tasks), labels, habits with today's state, active interests, tasks in progress, open \
-        task count, the timers running on its tasks, and this_week: his hours for the \
-        space (if he set them), minutes planned and tracked, what's left or over, and his \
+        task count, the timers running on its tasks, and this_week: the owner's hours for the \
+        space (if set), minutes planned and tracked, what's left or over, and the owner's \
         estimate accuracy factor. Check left_minutes before adding work to a week. `shared` holds labels every \
         space can use and active interests not yet tied to a space. Other tools take these \
         keys and names.",
@@ -47,7 +47,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "list_spaces",
         title: "List spaces",
-        description: "Lists slate's spaces (like Work, key WRK, and Personal, key PER), each with \
+        description: "Lists slate's spaces (like Personal, key PER), each with \
         its projects (status and done/total tasks) and its labels, plus labels shared by \
         every space. Call this first: other tools take these keys and names.",
         schema: read::list_spaces_schema,
@@ -58,8 +58,7 @@ pub const TOOLS: &[Tool] = &[
         name: "list_tasks",
         title: "Find tasks",
         description: "Searches tasks. By default returns open tasks (backlog, todo, in progress) \
-        across every space, most urgent first, 50 at most, grouped by space (Work and \
-        Personal apart); `more` says if there were more. \
+        across every space, most urgent first, 50 at most, grouped by space; `more` says if there were more. \
         Filter by space, status, title words, project, label, priority, due date or parent. \
         Use it to answer \"what's on my plate\" and to check a task doesn't already exist \
         before creating one. Results are short; call get_task for the description.",
@@ -70,7 +69,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "get_task",
         title: "Show a task",
-        description: "Shows one task in full by its short id (e.g. WRK-12): description (markdown), \
+        description: "Shows one task in full by its short id (e.g. PER-12): description (markdown), \
         labels, project, due date, parent, subtasks and checklist (numbered from 1).",
         schema: read::get_task_schema,
         writes: false,
@@ -171,7 +170,7 @@ pub const TOOLS: &[Tool] = &[
         name: "log_time",
         title: "Log time",
         description: "Adds time spent on a task after the fact: minutes, ending now or at a \
-        given time (YYYY-MM-DDTHH:MM in Nikhil's time zone).",
+        given time (YYYY-MM-DDTHH:MM in the owner's time zone).",
         schema: time::log_time_schema,
         writes: true,
         destructive: false,
@@ -180,7 +179,7 @@ pub const TOOLS: &[Tool] = &[
         name: "time_report",
         title: "Where time went",
         description: "Time spent over some days (today by default), in minutes: the total, by \
-        space (Work and Personal apart) with each space's tasks, and each entry. Days end \
+        space with each space's tasks, and each entry. Days end \
         at 4 AM. Can be limited to one task. When timers ran at the same time, each task \
         counts in full and clock_minutes gives the hours that passed.",
         schema: time::time_report_schema,
@@ -209,7 +208,7 @@ pub const TOOLS: &[Tool] = &[
         name: "create_label",
         title: "Create a label",
         description: "Creates a label in one space, or shared by every space when no space is \
-        given. Only make one when Nikhil asks or no existing label fits.",
+        given. Only make one when the owner asks or no existing label fits.",
         schema: projects::create_label_schema,
         writes: true,
         destructive: false,
@@ -244,7 +243,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "list_habits",
         title: "List habits",
-        description: "Lists Nikhil's habits with their streaks and where each stands for a day \
+        description: "Lists the owner's habits with their streaks and where each stands for a day \
         (default today): whether it's due, done, skipped, and how many times so far for \
         habits with a daily target, grouped by space. Use it for \"how are my habits \
         going\" and to learn the \
@@ -257,7 +256,7 @@ pub const TOOLS: &[Tool] = &[
         name: "check_in",
         title: "Tick a habit",
         description: "Marks a habit done for a day (default today), skips the day (a planned day \
-        off that keeps the streak) or undoes it. Only tick a habit when Nikhil says he did it. \
+        off that keeps the streak) or undoes it. Only tick a habit when the owner says it's done. \
         Returns the habit's streak after the change.",
         schema: habits::check_in_schema,
         writes: true,
@@ -276,8 +275,8 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "list_interests",
         title: "List interests",
-        description: "Lists Nikhil's interests: the things he keeps coming back to (like RL, \
-        Rust or pickleball), each with why it matters, its state (active, someday or \
+        description: "Lists the owner's interests: the things they keep coming back to (like \
+        cooking or a language), each with why it matters, its state (active, someday or \
         archived), the spaces it reaches, its next step (the first open task), open tasks, \
         and minutes this week and in all. Archived ones only when asked for.",
         schema: interests::list_interests_schema,
@@ -287,8 +286,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "create_interest",
         title: "Create an interest",
-        description: "Adds an interest. It starts as someday unless state says active; at \
-        most 4 can be active, so ask Nikhil which to park when full. Check list_interests \
+        description: "Adds an interest. It starts as someday unless state says active. Check list_interests \
         first that it isn't already there.",
         schema: interests::create_interest_schema,
         writes: true,
@@ -306,8 +304,8 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "set_budget",
         title: "Set a time budget",
-        description: "Sets Nikhil's time budgets, which are his to choose: never set one he \
-        didn't give. One target per call: a space's hours a week (week) and day length (day, \
+        description: "Sets the owner's time budgets, which are theirs to choose: never set \
+        one they didn't give. One target per call: a space's hours a week (week) and day length (day, \
         which lets estimates use days), a habit's minutes a session, or an interest's time a \
         week per space (per_week, by space key). Lengths are like 40h, 1h30 or 45m; null \
         clears one. get_context shows what is set.",
@@ -424,7 +422,7 @@ pub async fn call(
         Err(e)
     } else if tool.writes && !caller.can_write() {
         Err(ToolError(
-            "this token is read-only; ask Nikhil for a read-write one".into(),
+            "this token is read-only; ask the owner for a read-write one".into(),
         ))
     } else {
         run(&ctx, tool.name, args).await

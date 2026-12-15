@@ -22,7 +22,7 @@ pub fn set_budget_schema() -> Value {
         "properties": {
             "space": { "type": "string", "description": "Space key or name, to set its week and day." },
             "week": length,
-            "day": { "type": ["string", "integer", "null"], "description": "How long his working day is in the space, so an estimate of 2d means something. A length like 8h; null clears it." },
+            "day": { "type": ["string", "integer", "null"], "description": "How long the working day is in the space, so an estimate of 2d means something. A length like 8h; null clears it." },
             "habit": { "type": "string", "description": "A habit's name or id, to set minutes." },
             "minutes": { "type": ["string", "integer", "null"], "description": "How long one session of the habit takes, like 30m or 1h; null clears it." },
             "interest": { "type": "string", "description": "An interest's name or id, to set per_week." },

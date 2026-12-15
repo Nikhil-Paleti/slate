@@ -27,7 +27,7 @@ pub fn start_timer_schema() -> Value {
             "id": { "type": "string", "description": "The task's short id, e.g. PER-12." },
             "note": { "type": "string", "description": "What the time is for, if worth saying." },
             "switch": { "type": "boolean",
-                        "description": "Stop the other running timers first. Only when Nikhil says he's switching." }
+                        "description": "Stop the other running timers first. Only when the owner says they're switching." }
         },
         "required": ["id"],
         "additionalProperties": false
@@ -57,7 +57,7 @@ pub fn log_time_schema() -> Value {
             "minutes": { "type": "integer", "minimum": 1, "maximum": MAX_MINUTES,
                          "description": "How long the work took." },
             "ended": { "type": "string",
-                       "description": "When it ended, YYYY-MM-DDTHH:MM in Nikhil's time zone. Now if left out." },
+                       "description": "When it ended, YYYY-MM-DDTHH:MM in the owner's time zone. Now if left out." },
             "note": { "type": "string" }
         },
         "required": ["id", "minutes"],
@@ -305,7 +305,7 @@ pub async fn log_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let ended = match &args["ended"] {
         Value::Null => now,
         Value::String(s) => parse_time(s).ok_or_else(|| {
-            ToolError("ended must be YYYY-MM-DDTHH:MM in Nikhil's time zone".into())
+            ToolError("ended must be YYYY-MM-DDTHH:MM in the owner's time zone".into())
         })?,
         _ => return Err(ToolError("ended must be text".into())),
     };
