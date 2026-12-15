@@ -7,6 +7,9 @@
 //! but `/healthz` needs it, the web app's files included; anything else that
 //! can reach slate's port (another program on the machine, a web page using
 //! DNS rebinding) is refused before slate looks at who it says it is.
+//!
+//! slate is for one person. `SLATE_OWNER` names them, as the proxy names
+//! users; anyone else the proxy lets in is refused.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -27,10 +30,26 @@ pub const PROXY_SECRET_HEADER: &str = "x-slate-proxy-secret";
 #[derive(Clone, Debug)]
 pub enum Auth {
     /// Trust tessera's headers, set by the proxy, on requests that carry the
-    /// proxy's secret. Requests without either are refused.
-    Tessera(ProxySecrets),
+    /// proxy's secret, and let in only the owner. Anything else is refused.
+    Tessera { secrets: ProxySecrets, owner: Owner },
     /// Local development: every request is this user, no headers needed.
     Dev(String),
+}
+
+/// The one user slate serves, exactly as the proxy names them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Owner(Arc<str>);
+
+impl Owner {
+    pub fn new(name: &str) -> anyhow::Result<Self> {
+        let name = name.trim();
+        ensure!(!name.is_empty(), "SLATE_OWNER is empty");
+        Ok(Owner(name.into()))
+    }
+
+    fn is(&self, user: &str) -> bool {
+        *self.0 == *user
+    }
 }
 
 /// The secrets the proxy may send: the current one and, while you rotate it,
@@ -124,7 +143,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 /// and drops the secret so nothing after this sees it. `/healthz` stays open
 /// so a deploy can check slate is up; it says nothing about the data.
 pub async fn proxy_gate(State(auth): State<Auth>, mut req: Request, next: Next) -> Response {
-    let Auth::Tessera(secrets) = &auth else {
+    let Auth::Tessera { secrets, .. } = &auth else {
         return next.run(req).await;
     };
     let mut sent = req.headers().get_all(PROXY_SECRET_HEADER).iter();
@@ -193,8 +212,12 @@ pub async fn identify(State(auth): State<Auth>, mut req: Request, next: Next) ->
             token: "-".into(),
             scope: "read-write".into(),
         },
-        Auth::Tessera(_) => match Caller::from_headers(req.headers()) {
-            Some(c) => c,
+        Auth::Tessera { owner, .. } => match Caller::from_headers(req.headers()) {
+            Some(c) if owner.is(&c.user) => c,
+            Some(_) => {
+                return ApiError::Forbidden("this slate belongs to someone else".into())
+                    .into_response();
+            }
             None => return ApiError::Unauthorized.into_response(),
         },
     };
@@ -408,13 +431,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_the_owner_gets_in() {
+        let app = TestApp::with_tessera().await;
+        for user in ["Someone", "nikhil", "Nikhil2"] {
+            let h = [
+                ("x-tessera-user", user),
+                ("x-tessera-via", "session"),
+                ("x-tessera-scope", "read-write"),
+            ];
+            for (method, uri) in [
+                (Method::GET, "/api/spaces"),
+                (Method::GET, "/api/me"),
+                (Method::POST, "/api/spaces"),
+                (Method::POST, "/mcp"),
+            ] {
+                assert_eq!(
+                    status(&app, method.clone(), uri, &h).await,
+                    StatusCode::FORBIDDEN,
+                    "{user} {method} {uri}"
+                );
+            }
+        }
+        assert_eq!(
+            status(&app, Method::GET, "/api/me", &ME).await,
+            StatusCode::OK
+        );
+    }
+
+    #[test]
+    fn the_owner_must_be_named() {
+        assert!(super::Owner::new("").is_err());
+        assert!(super::Owner::new("  ").is_err());
+        assert!(super::Owner::new(" Nikhil ").unwrap().is("Nikhil"));
+    }
+
+    #[tokio::test]
     async fn a_second_secret_works_while_rotating() {
         let old = "old-secret-0123456789abcdef0123456789abcdef";
         let new = "new-secret-0123456789abcdef0123456789abcdef";
         let secrets = super::ProxySecrets::new(vec![old.into(), new.into()]).unwrap();
         let app = TestApp::on(
             crate::db::Db::open_in_memory().unwrap(),
-            super::Auth::Tessera(secrets),
+            super::Auth::Tessera {
+                secrets,
+                owner: super::Owner::new(crate::testutil::OWNER).unwrap(),
+            },
         )
         .await;
         for secret in [old, new] {

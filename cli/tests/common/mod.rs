@@ -12,7 +12,7 @@ use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
-use slate_server::auth::{Auth, PROXY_SECRET_HEADER, ProxySecrets};
+use slate_server::auth::{Auth, Owner, PROXY_SECRET_HEADER, ProxySecrets};
 use slate_server::{db::Db, engine::Engine};
 
 pub const TOKEN: &str = "tsr_good";
@@ -64,7 +64,10 @@ impl Server {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let (listener, app) = rt.block_on(async {
             let engine = Engine::open(Db::open_in_memory().unwrap()).await.unwrap();
-            let auth = Auth::Tessera(ProxySecrets::new(vec![PROXY_SECRET.into()]).unwrap());
+            let auth = Auth::Tessera {
+                secrets: ProxySecrets::new(vec![PROXY_SECRET.into()]).unwrap(),
+                owner: Owner::new("Nikhil").unwrap(),
+            };
             let app = slate_server::app(engine, auth).layer(middleware::from_fn(fake_tessera));
             (
                 tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(),

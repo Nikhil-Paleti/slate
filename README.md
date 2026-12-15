@@ -20,6 +20,7 @@ cargo run
 | `SLATE_DB` | `--db` | `slate.db` |
 | `SLATE_DEV` | `--dev <user>` | unset |
 | `SLATE_PROXY_SECRET_FILE` | `--proxy-secret-file` | unset; required outside `--dev` |
+| `SLATE_OWNER` | `--owner` | unset; required outside `--dev` |
 | `SLATE_TIMEZONE` | | the system's |
 
 `SLATE_TIMEZONE` (like `America/Los_Angeles`) is the day habits use when a
@@ -43,7 +44,9 @@ sends a shared secret in `X-Slate-Proxy-Secret`, read from
 bytes; `chmod 600`). slate won't start without it, and refuses every request
 that lacks it, the web app's files included, so no other program on the
 machine and no web page can pose as you. Outside `--dev` slate also refuses
-to listen on anything but loopback. `GET /healthz` needs neither.
+to listen on anything but loopback. slate is for one person: `SLATE_OWNER`
+names them as the proxy does, and anyone else the proxy lets through gets
+403. `GET /healthz` needs none of this.
 
 ## Web app
 
@@ -281,7 +284,9 @@ sends a shared secret in `X-Slate-Proxy-Secret`, read from
 bytes; `chmod 600`). slate won't start without it, and refuses every request
 that lacks it, the web app's files included, so no other program on the
 machine and no web page can pose as you. Outside `--dev` slate also refuses
-to listen on anything but loopback. `GET /healthz` needs neither.
+to listen on anything but loopback. slate is for one person: `SLATE_OWNER`
+names them as the proxy does, and anyone else the proxy lets through gets
+403. `GET /healthz` needs none of this.
 
 ## The Jetson
 
