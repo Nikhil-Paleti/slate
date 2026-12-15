@@ -1,7 +1,7 @@
-// Talking to the slate server. Every request goes through Caddy and tessera;
-// when tessera no longer knows this browser (signed out, session ended or
-// revoked) the answer is a 401 or a redirect to its sign-in page, and the
-// app treats both as signed out.
+// Talking to the slate server. Every request goes through the login proxy in
+// front of slate; when it no longer knows this browser (signed out, session
+// ended or revoked) the answer is a 401 or a redirect to its sign-in page,
+// and the app treats both as signed out.
 
 import type { Change, LoggedChange } from './types';
 
@@ -46,7 +46,7 @@ export class Api {
       ...init,
       headers,
       credentials: 'same-origin',
-      // A redirect means tessera wants a sign-in; don't follow it here.
+      // A redirect means the login service wants a sign-in; don't follow it here.
       redirect: 'manual',
       cache: 'no-store',
     });

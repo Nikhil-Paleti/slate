@@ -86,7 +86,7 @@ describe('Session', () => {
     session.sync.stop();
   });
 
-  it('wipes the device copy when tessera stops knowing the browser', async () => {
+  it('wipes the device copy when the login service stops knowing the browser', async () => {
     const { server, storage, store, session, went } = setup();
     server.add({ entity: 'space', id: 'mine', field: 'key', value: 'HOME', hlc: hlc(1000) });
     await session.open();
@@ -101,7 +101,7 @@ describe('Session', () => {
     expect(went).toEqual([null]);
   });
 
-  it('keeps unsynced changes when tessera stops knowing the browser, and sends them after', async () => {
+  it('keeps unsynced changes when the login service stops knowing the browser, and sends them after', async () => {
     const { server, storage, store, session, went } = setup();
     server.add({ entity: 'space', id: 'mine', field: 'key', value: 'HOME', hlc: hlc(1000) });
     await session.open();

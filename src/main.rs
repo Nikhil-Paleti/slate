@@ -59,7 +59,7 @@ struct Args {
     #[arg(long, env = "SLATE_SCOPE_HEADER", value_name = "HEADER")]
     scope_header: Option<String>,
 
-    /// Limit agents to some spaces over MCP, by tessera token or app name:
+    /// Limit agents to some spaces over MCP, by the agent name the proxy sends:
     /// `Claude=WRK,PER;n8n=PER`. Agents not listed may use every space.
     #[arg(long, env = "SLATE_AGENT_SPACES", default_value = "")]
     agent_spaces: slate::mcp::AgentSpaces,

@@ -157,9 +157,9 @@ export class Session {
   }
 
   /**
-   * tessera stopped knowing this browser (session ended or revoked). Wipes
+   * The login service stopped knowing this browser (session ended or revoked). Wipes
    * the copy, but keeps changes that haven't synced, and the device id
-   * they're stamped with, so they go up once tessera lets it in again.
+   * they're stamped with, so they go up once it lets the browser in again.
    */
   private async signedOut(): Promise<void> {
     if (!this.unsynced) return this.wipe(null);
@@ -172,8 +172,8 @@ export class Session {
 
   /**
    * Removes everything slate keeps on this device. Used on sign-out and
-   * when tessera stops knowing the browser (session ended or revoked);
-   * reloading then lands on tessera's sign-in.
+   * when the login service stops knowing the browser (session ended or
+   * revoked); reloading then lands on its sign-in.
    */
   private async wipe(url: string | null): Promise<void> {
     this.sync.stop();
