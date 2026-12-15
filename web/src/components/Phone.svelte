@@ -18,6 +18,7 @@
   import TaskList from './TaskList.svelte';
   import TaskPanel from './TaskPanel.svelte';
   import ProjectsPage from './ProjectsPage.svelte';
+  import SpacesPage from './SpacesPage.svelte';
   import RunningTimer from './RunningTimer.svelte';
   import TodayPage from './TodayPage.svelte';
 
@@ -66,7 +67,15 @@
   </div>
 
   <div class="body">
-    {#if ui.tab === 'today'}
+    {#if ui.page === 'spaces'}
+      <div class="back">
+        <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
+          {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
+          Tasks
+        </Button>
+      </div>
+      <SpacesPage {screen} />
+    {:else if ui.tab === 'today'}
       <TodayPage {screen} />
     {:else if ui.tab === 'interests' && ui.page === 'projects'}
       <div class="back">

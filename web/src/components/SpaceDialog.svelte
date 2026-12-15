@@ -1,25 +1,35 @@
 <script lang="ts">
-  // Making a space: a name, and a short key that starts every task id in it
-  // (GDN-12). The key follows the name as it's typed until he edits it.
-  // Enter saves; the new space opens once it's made.
+  // Making or renaming a space: a name, and a short key that starts every
+  // task id in it (GDN-12). A new space's key follows the name as it's typed
+  // until he edits it, and the space opens once it's made. Renaming fills in
+  // what's there; the key stays put once the space has tasks, since their
+  // ids use it. Enter saves.
   import { Button, Dialog, TextField } from 'mica';
+  import { untrack } from 'svelte';
   import type { Screen } from '../lib/screen.svelte';
-  import { KEY_HELP, createSpace, keyProblem, suggestKey } from '../lib/spaces';
+  import { KEY_HELP, createSpace, keyProblem, renameSpace, suggestKey, taskCount } from '../lib/spaces';
 
-  let { screen }: { screen: Screen } = $props();
+  let { screen, spaceId = null }: { screen: Screen; spaceId?: string | null } = $props();
   const replica = $derived(screen.session.replica);
   const spaces = $derived([...replica.spaces.values()]);
+  const editing = $derived(spaceId ? replica.spaces.get(spaceId) : undefined);
+  const keyLocked = $derived(!!editing && taskCount(replica, editing.id) > 0);
 
   let open = $state(true);
-  let name = $state('');
-  let key = $state('');
-  /** He typed the key himself, so the name stops changing it. */
-  let ownKey = $state(false);
+  // A rename starts from what's there.
+  const start = untrack(() => (spaceId ? screen.session.replica.spaces.get(spaceId) : undefined));
+  let name = $state(start?.name ?? '');
+  let key = $state(start?.key ?? '');
+  /** He typed the key himself (or it's a rename), so the name stops changing it. */
+  let ownKey = $state(!!start);
   /** Errors show once he tries to save, not while he's still typing. */
   let tried = $state(false);
 
   const nameError = $derived(tried && !name.trim() ? 'Give the space a name.' : '');
-  const keyError = $derived(tried ? keyProblem(key, spaces) : '');
+  const keyError = $derived(tried ? keyProblem(key, spaces, editing?.id ?? null) : '');
+  const keyHelp = $derived(
+    keyLocked ? `Its tasks use ${editing?.key} in their ids, so the key stays as it is.` : KEY_HELP,
+  );
 
   function typedName(v: string) {
     name = v;
@@ -34,14 +44,23 @@
 
   function save() {
     tried = true;
-    const id = createSpace(replica, name, key, spaces);
-    if (!id) return;
-    screen.ui.showSpace(id);
+    if (editing) {
+      if (!renameSpace(replica, editing, name, keyLocked ? editing.key : key, spaces)) return;
+    } else {
+      const id = createSpace(replica, name, key, spaces);
+      if (!id) return;
+      screen.ui.showSpace(id);
+    }
     open = false;
+  }
+
+  function close() {
+    screen.ui.newSpace = false;
+    screen.ui.renameSpace = null;
   }
 </script>
 
-<Dialog bind:open title="New space" size="sm" onclose={() => (screen.ui.newSpace = false)} onsubmit={save}>
+<Dialog bind:open title={editing ? `Rename ${editing.name}` : 'New space'} size="sm" onclose={close} onsubmit={save}>
   <div class="fields">
     <TextField
       label="Name"
@@ -57,14 +76,15 @@
       value={key}
       maxlength={5}
       placeholder="GDN"
-      description={KEY_HELP}
+      disabled={keyLocked}
+      description={keyHelp}
       error={keyError || undefined}
       oninput={(e: Event & { currentTarget: HTMLInputElement }) => typedKey(e.currentTarget)}
     />
   </div>
   {#snippet footer()}
     <Button onclick={() => (open = false)}>Cancel</Button>
-    <Button variant="primary" type="submit">Create space</Button>
+    <Button variant="primary" type="submit">{editing ? 'Save' : 'Create space'}</Button>
   {/snippet}
 </Dialog>
 

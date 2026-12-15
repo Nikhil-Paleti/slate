@@ -16,6 +16,7 @@
   import Phone from './components/Phone.svelte';
   import Picker from './components/Picker.svelte';
   import ProjectsPage from './components/ProjectsPage.svelte';
+  import SpacesPage from './components/SpacesPage.svelte';
   import QuickAdd from './components/QuickAdd.svelte';
   import Settings from './components/Settings.svelte';
   import SpaceDialog from './components/SpaceDialog.svelte';
@@ -131,7 +132,7 @@
       return;
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking) return;
-    if (ui.palette || ui.adding !== null || ui.settings || ui.hours) return;
+    if (ui.palette || ui.adding !== null || ui.settings || ui.hours || ui.newSpace || ui.renameSpace) return;
     // Beside the list (wide screens), the panel leaves keys pressed outside it
     // to the list: J and K move through tasks and the panel follows.
     const beside = wide.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
@@ -165,7 +166,7 @@
       if (space) ui.showSpace(space.id);
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
-    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'habits' || ui.page === 'interests') return; // The rest act on the task list.
+    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'habits' || ui.page === 'interests' || ui.page === 'spaces') return; // The rest act on the task list.
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
@@ -220,6 +221,8 @@
           <HabitsPage {screen} />
         {:else if ui.page === 'interests'}
           <InterestsPage {screen} />
+        {:else if ui.page === 'spaces'}
+          <SpacesPage {screen} />
         {:else}
           <TaskList {screen} />
         {/if}
@@ -267,8 +270,8 @@
   <Settings {screen} />
 {:else if ui.hours}
   <HoursDialog {screen} spaceId={ui.hours} />
-{:else if ui.newSpace}
-  <SpaceDialog {screen} />
+{:else if ui.newSpace || ui.renameSpace}
+  <SpaceDialog {screen} spaceId={ui.renameSpace} />
 {/if}
 
 <!-- On a phone, clear of the tab bar and the running timer above it. -->

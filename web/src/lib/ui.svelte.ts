@@ -8,8 +8,8 @@ import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 const KEY = 'slate.ui';
 
 export type Layout = 'list' | 'board';
-/** Tasks (a view or one project), the page of project cards, habits, or interests. */
-export type Page = 'tasks' | 'projects' | 'habits' | 'interests';
+/** Tasks (a view or one project), the page of project cards, habits, interests, or the list of spaces. */
+export type Page = 'tasks' | 'projects' | 'habits' | 'interests' | 'spaces';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
 /** The phone's tabs. Projects sit under Interests there. */
 export type Tab = 'today' | 'tasks' | 'habits' | 'interests';
@@ -58,6 +58,8 @@ export class Ui {
   hours = $state<string | null>(null);
   /** The new-space dialog is open. */
   newSpace = $state(false);
+  /** The space being renamed, in the same dialog. */
+  renameSpace = $state<string | null>(null);
   /** The ⌘K palette is open. */
   palette = $state(false);
   /** The quick-add box is open, starting with this text. */
@@ -79,7 +81,9 @@ export class Ui {
         this.layout = saved.layout ?? 'list';
         this.groupBy = saved.groupBy ?? 'status';
         // Anything else, like a page saved under an older name, opens tasks.
-        this.page = saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' ? saved.page : 'tasks';
+        this.page = saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces'
+            ? saved.page
+             : 'tasks';
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
       }
@@ -128,6 +132,13 @@ export class Ui {
   say(text: string, undo?: () => void): void {
     this.toast = undo ? { text, undo } : { text };
     toast(text, undo ? { action: { label: 'Undo', run: undo }, duration: 8000 } : {});
+  }
+
+  /** The page that lists the spaces, to rename and delete them. */
+  showSpaces(): void {
+    this.page = 'spaces';
+    this.project = null;
+    this.save();
   }
 
   showHabits(): void {
