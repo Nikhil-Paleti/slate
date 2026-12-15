@@ -124,6 +124,9 @@ mod tests {
         ] {
             let req = Request::get(path).body(Body::empty()).unwrap();
             let res = app.router.clone().oneshot(req).await.unwrap();
+            // Without a built web app, `/` is a "not built" page, which is
+            // never cached either.
+            let no_store = no_store || res.status() != axum::http::StatusCode::OK;
             let h = res.headers();
             let cache = h.get("cache-control").map(|v| v.to_str().unwrap());
             assert_eq!(cache == Some("no-store"), no_store, "{path}: {cache:?}");
