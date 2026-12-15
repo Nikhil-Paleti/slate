@@ -9,10 +9,9 @@ import { Replica } from './replica.svelte';
 import { Sync, type StreamOpener } from './sync.svelte';
 import { deleteDB } from 'idb';
 
-/** Where "Sign out" goes once the device copy is gone. tessera owns sign-in. */
-export const SIGN_OUT_URL = 'https://tessera.nikhilpaleti.com/';
-
 const CLIENT_KEY = 'slate.client';
+/** The last sign-out page the server named, so Sign out works offline too. */
+const SIGN_OUT_KEY = 'slate.signOutUrl';
 const ONLINE_ONLY_KEY = 'slate.onlineOnly';
 
 /**
@@ -29,7 +28,7 @@ export interface SessionDeps {
   api?: Api;
   store?: Store;
   openStream?: StreamOpener | null;
-  /** What happens after the copy is wiped: reload, or go to tessera. */
+  /** What happens after the copy is wiped: reload, or go to the sign-out page. */
   navigate?: (url: string | null) => void;
 }
 
@@ -40,18 +39,27 @@ export class Session {
   problems = $state<string[]>([]);
   /** True once the device copy is loaded; screens can render. */
   loaded = $state(false);
+  /**
+   * The login service's sign-out page, as the server names it
+   * (`SLATE_SIGN_OUT_URL`). Null when it names none: slate can't sign
+   * anyone out itself, so the app then shows no Sign out.
+   */
+  signOutUrl = $state<string | null>(null);
 
   private storage: NonNullable<SessionDeps['storage']>;
   private navigate: NonNullable<SessionDeps['navigate']>;
+  private api: Api;
 
   constructor(deps: SessionDeps = {}) {
     this.storage = deps.storage ?? localStorage;
     this.navigate = deps.navigate ?? browserNavigate;
+    this.api = deps.api ?? new Api();
+    this.signOutUrl = this.storage.getItem(SIGN_OUT_KEY);
     const store = deps.store ?? (onlineOnly(this.storage) ? new MemoryStore(false) : new IdbStore());
     this.replica = new Replica(store, clientId(this.storage));
     this.sync = new Sync(
       this.replica,
-      deps.api ?? new Api(),
+      this.api,
       {
         signedOut: () => void this.signedOut(),
         problem: (m) => {
@@ -73,7 +81,20 @@ export class Session {
   async open(): Promise<void> {
     this.replica.load(await this.replica.store.load());
     this.loaded = true;
-    await this.sync.start();
+    await Promise.all([this.sync.start(), this.loadConfig()]);
+  }
+
+  /** Asks the server where Sign out goes. Offline, it keeps what it last heard. */
+  private async loadConfig(): Promise<void> {
+    let url: unknown;
+    try {
+      url = (await this.api.config()).sign_out_url;
+    } catch {
+      return;
+    }
+    this.signOutUrl = typeof url === 'string' && url ? url : null;
+    if (this.signOutUrl) this.storage.setItem(SIGN_OUT_KEY, this.signOutUrl);
+    else this.storage.removeItem(SIGN_OUT_KEY);
   }
 
   /** A new account has no spaces; make Work and Personal once it's synced. */
@@ -117,10 +138,13 @@ export class Session {
     return this.replica.outbox.length;
   }
 
-  /** Sends what's waiting if it can, wipes this device's copy, then goes to tessera. */
+  /**
+   * Sends what's waiting if it can, wipes this device's copy, then goes to
+   * the login service's sign-out page (or reloads, if the server named none).
+   */
   async signOut(): Promise<void> {
     await this.sendWaiting();
-    return this.wipe(SIGN_OUT_URL);
+    return this.wipe(this.signOutUrl);
   }
 
   /** Pushes what's waiting while online. */

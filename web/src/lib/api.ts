@@ -71,6 +71,11 @@ export class Api {
     return (await res.json()) as T;
   }
 
+  /** What the server says about itself: for now, where Sign out goes. */
+  config(): Promise<{ sign_out_url: string | null }> {
+    return this.json('/api/config');
+  }
+
   push(clientId: string, changes: Change[]): Promise<{ results: PushResult[]; now?: number }> {
     return this.json('/api/sync/push', {
       method: 'POST',

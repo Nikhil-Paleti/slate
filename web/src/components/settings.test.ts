@@ -9,8 +9,9 @@ import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import Settings from './Settings.svelte';
 
-async function setup() {
+async function setup({ signOutUrl = 'https://login.example.test/logout' as string | null } = {}) {
   const server = fakeServer();
+  server.signOutUrl = signOutUrl;
   localStorage.clear();
   const went: (string | null)[] = [];
   const session = new Session({
@@ -62,7 +63,7 @@ describe('settings', () => {
     unmount(comp);
   });
 
-  it('asks before signing out, then wipes and goes to tessera', async () => {
+  it("asks before signing out, then wipes and goes to the server's sign-out page", async () => {
     const { target, comp, went, button, session } = await setup();
     session.sync.stop();
     button('Sign out').click();
@@ -70,7 +71,13 @@ describe('settings', () => {
     expect(document.querySelector('.warn')?.textContent).toContain('wipes slate');
     button('Sign out and wipe').click();
     await new Promise((r) => setTimeout(r, 20));
-    expect(went).toEqual(['https://tessera.nikhilpaleti.com/']);
+    expect(went).toEqual(['https://login.example.test/logout']);
+    unmount(comp);
+  });
+
+  it('shows no Sign out when the server names no sign-out page', async () => {
+    const { comp, button } = await setup({ signOutUrl: null });
+    expect(button('Sign out')).toBeUndefined();
     unmount(comp);
   });
 

@@ -127,14 +127,14 @@ describe('Session', () => {
     again.sync.stop();
   });
 
-  it('wipes, then goes to tessera on sign-out', async () => {
+  it("wipes, then goes to the server's sign-out page on sign-out", async () => {
     const { store, session, went } = setup();
     await session.open();
     await session.replica.flush();
     await session.signOut();
     expect(store.rows.size).toBe(0);
     expect(store.outbox.size).toBe(0);
-    expect(went).toEqual(['https://tessera.nikhilpaleti.com/']);
+    expect(went).toEqual(['https://login.example.test/logout']);
   });
 
   it('sends waiting changes before it signs out', async () => {
@@ -146,7 +146,38 @@ describe('Session', () => {
     expect(session.unsynced).toBe(2);
     await session.signOut();
     expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);
-    expect(went).toEqual(['https://tessera.nikhilpaleti.com/']);
+    expect(went).toEqual(['https://login.example.test/logout']);
+  });
+
+  it('has no sign-out page when the server names none, and reloads after the wipe', async () => {
+    const { server, storage, store, session, went } = setup();
+    server.signOutUrl = null;
+    await session.open();
+    expect(session.signOutUrl).toBeNull();
+    expect(storage.m.has('slate.signOutUrl')).toBe(false);
+    await session.signOut();
+    expect(store.rows.size).toBe(0);
+    expect(went).toEqual([null]);
+  });
+
+  it('remembers the sign-out page for when the server is out of reach', async () => {
+    const { server, storage, store } = setup();
+    const open = async () => {
+      const s = new Session({ storage, store, api: new Api('', server.fetch), openStream: null, navigate: () => {} });
+      await s.open();
+      s.sync.stop();
+      return s;
+    };
+    await open();
+    expect(storage.m.get('slate.signOutUrl')).toBe('https://login.example.test/logout');
+
+    server.status = 503;
+    expect((await open()).signOutUrl).toBe('https://login.example.test/logout');
+
+    server.status = null;
+    server.signOutUrl = null;
+    expect((await open()).signOutUrl).toBeNull();
+    expect(storage.m.has('slate.signOutUrl')).toBe(false);
   });
 
   it('keeps the device copy while changes are still waiting', async () => {

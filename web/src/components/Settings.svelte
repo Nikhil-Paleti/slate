@@ -1,6 +1,7 @@
 <script lang="ts">
   // Settings: whether this device keeps a copy, the sync state, and sign
-  // out. Signing out wipes the device's copy before going to tessera.
+  // out. Signing out wipes the device's copy, then goes to the login
+  // service's sign-out page; with none set on the server, there's no Sign out.
   import { Button, Dialog, Switch } from 'mica';
   import { untrack } from 'svelte';
   import type { Screen } from '../lib/screen.svelte';
@@ -69,9 +70,11 @@
       <strong>Sync</strong>
       <small class="note" role="status">{status}</small>
     </div>
-    <div>
-      <Button variant="danger" onclick={() => (confirming = true)}>Sign out</Button>
-    </div>
+    {#if session.signOutUrl}
+      <div>
+        <Button variant="danger" onclick={() => (confirming = true)}>Sign out</Button>
+      </div>
+    {/if}
   </div>
 
   {#snippet footer()}
@@ -81,7 +84,7 @@
 
 <Dialog bind:open={confirming} alert size="sm" title="Sign out and wipe this device?">
   <p class="warn">
-    This wipes slate's copy on this device, then signs you out with tessera.
+    This wipes slate's copy on this device, then signs you out with your login service.
     {#if session.unsynced}
       {session.unsynced === 1 ? '1 change hasn’t' : `${session.unsynced} changes haven’t`} synced yet{sync.connection ===
       'online'
