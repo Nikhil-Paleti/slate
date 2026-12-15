@@ -685,6 +685,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_move_to_another_space_drops_what_belongs_to_the_old_one() {
+        let app = setup().await;
+        seed(
+            &app,
+            &[
+                ("label", "ops", json!({"space_id": "w", "name": "ops"})),
+                ("project", "home", json!({"space_id": "p", "name": "Home"})),
+            ],
+        )
+        .await;
+        app.request(
+            axum::http::Method::PATCH,
+            "/api/tasks/a",
+            Some(json!({"labels": ["bug", "ops"]})),
+        )
+        .await;
+        let (status, moved) = app
+            .request(
+                axum::http::Method::PATCH,
+                "/api/tasks/a",
+                Some(json!({"space_id": "p"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(moved["project_id"].is_null(), "Launch is a Work project");
+        assert_eq!(
+            moved["labels"],
+            json!(["bug"]),
+            "ops is Work's; bug is everywhere"
+        );
+        let (_, kid) = app.get("/api/tasks/a1").await;
+        assert_eq!(kid["space_id"], "p", "the subtask goes too");
+        assert!(kid["identifier"].as_str().unwrap().starts_with("PER-"));
+
+        // A project in the new space, given with the move, stays.
+        let (_, b) = app
+            .request(
+                axum::http::Method::PATCH,
+                "/api/tasks/b",
+                Some(json!({"space_id": "p", "project_id": "home"})),
+            )
+            .await;
+        assert_eq!(b["project_id"], "home");
+    }
+
+    #[tokio::test]
     async fn get_by_id_or_short_id_with_children() {
         let app = setup().await;
         let (_, a) = app.get("/api/tasks/a").await;
