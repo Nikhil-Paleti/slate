@@ -5,7 +5,7 @@
 //! `/mcp`, answered with one JSON body. No sessions and no server-sent events,
 //! because nothing here runs long or pushes on its own. Callers come through
 //! the login proxy like any other request; MCP clients that sign in with OAuth
-//! need a proxy that serves OAuth for `/mcp` (the README has one setup). Their
+//! need a proxy that serves OAuth for `/mcp` (deploy/Caddyfile has one setup). Their
 //! writes go through the change engine with the agent as author, so the web app shows
 //! who changed what.
 
