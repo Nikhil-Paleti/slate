@@ -1,0 +1,140 @@
+# How slate works
+
+The data model, the HTTP API and sync, for anyone building a client or
+changing the server.
+
+## Data
+
+- **Spaces**: the ones you make, each with a name and a key (`GDN`). The
+  key stays put once the space has tasks, since their ids use it. Deleting
+  a space deletes its tasks, projects, habits and labels. Leave the space
+  out of a query for the All view.
+- **Projects**: in a space, with status and progress (done over live tasks).
+- **Tasks**: title, markdown description, status (`backlog`, `todo`,
+  `in_progress`, `done`, `canceled`), priority (0 none, 1 urgent, 2 high,
+  3 medium, 4 low), labels, due date, project, and one level of subtasks.
+  Each gets a short id counted per space, like `WRK-12` or `PER-3`. Moving
+  a task to another space gives it the next number there, and its old id
+  still finds it; its project and the old space's labels come off, and its
+  subtasks go along.
+- **Labels**: per space or shared.
+- **Habits**: in a space, with a schedule (`{"every":"day"}`,
+  `{"days":[1,3,5]}` with Monday = 1, or `{"per_week":3}`), a daily
+  `target` (1 for a plain tick), notes, an optional `starts` date,
+  `archived` to pause one, and how it looks: a `color` from mica's label
+  hues (`blue`, `orange`, `teal`, `amber`, `purple`, `pink`, `green`,
+  `red`, `gray`) and an `icon` name from mica's icons (`book`). Both
+  default to `""`, which lets the app choose.
+- **Interests**: things you keep coming back to (RL, pickleball), with a
+  `name`, a one-line `why`, `notes`, a `state` (`active`, `someday`,
+  `archived`), `color` and `icon`. An interest has no space: projects,
+  tasks and habits carry an `interest_id`, so one interest can have work
+  and personal sides. A task in a project follows its project's interest.
+- **Check-ins**: one per habit per day, with id `<habit id>_<yyyymmdd>` so
+  every device names the same day the same way. `count` (0 is not done)
+  and `skipped` (a day off that doesn't break a streak). Never removed;
+  undo sets `count` back to 0.
+- **Checklist items**: on a task (`task_id`), with `text`, `done` and a
+  `position` for their order. Any task can hold a checklist, like a
+  shopping list.
+- **Time entries**: time spent on a task (`task_id`), from `started_at`
+  to `ended_at` (Unix ms), with an optional `note`. A running timer is an
+  entry with no `ended_at` yet. Several tasks can each have a running
+  timer, one per task: if two devices start one on the same task while
+  apart, the one started first keeps running and the server deletes the
+  other. Entries added by hand send `ended_at` before `started_at`.
+
+Ids are made by clients (UUIDv7) so they can create things offline. Deletes
+are soft so they sync.
+
+## API
+
+All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
+
+| Endpoint | |
+| --- | --- |
+| `GET /api/me` | who is calling: `user`, `via`, `token`, `scope` |
+| `GET/POST /api/spaces`, `GET/PATCH/DELETE /api/spaces/{id}` | |
+| `GET/POST /api/labels`, `GET/PATCH/DELETE /api/labels/{id}` | `?space=` |
+| `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=` |
+| `GET/POST /api/tasks`, `GET/PATCH/DELETE /api/tasks/{id or WRK-12}` | see below |
+| `GET/POST /api/habits`, `GET/PATCH/DELETE /api/habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
+| `GET/POST /api/interests`, `GET/PATCH/DELETE /api/interests/{id}` | `?state=` |
+| `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
+| `POST /api/tasks/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
+| `PATCH/DELETE /api/checklist/{id}` | `text`, `done`, `position` |
+| `GET /api/timer` | every running timer as `timers`, and the newest as `running` |
+| `POST /api/tasks/{id or WRK-12}/timer` | starts a timer beside the others (optional `note`; `"switch": true` stops the others) |
+| `POST /api/tasks/{id or WRK-12}/timer/stop` | stops that task's timer |
+| `POST /api/timer/stop` | stops every timer |
+| `POST /api/tasks/{id or WRK-12}/time` | time added by hand: `started_at`, `ended_at` (Unix ms), `note` |
+| `PATCH/DELETE /api/time/{id}` | `started_at`, `ended_at`, `note`, `task_id` |
+| `GET /api/time` | entries on some days: `?from=`, `?to=` (YYYY-MM-DD, default today), `?task=` |
+| `POST /api/sync/push`, `GET /api/sync/pull?since=` | sync |
+| `GET /api/sync/stream` | server-sent events: when to pull |
+| `POST /mcp` | MCP (Streamable HTTP); see Agents |
+
+Habits come with `stats`: `current` and `best` streak (in days, or weeks
+for per-week habits), `rate` over the last 30 days, `week_done` and
+`today` (`count`, `done`, `skipped`, `due`). Streaks depend on the caller's
+day, so pass `?today=YYYY-MM-DD`; a day ends at 4 AM. `GET` one habit adds
+a year of `checkins` (`?history=` days).
+
+Tasks come with `checklist` (`total`, `done`) and `subtasks` counts,
+and `time`: `own_ms` on the task itself, `total_ms` with its subtasks,
+and whether a timer `running` on it. `GET` one task adds its `children`,
+its `checklist_items` in order and its `time_entries`, newest first.
+Projects come with `time_ms`, all the time on their tasks. A running
+timer counts up to now. In `GET /api/time`, each entry's `in_range_ms` is
+the part inside those days and `total_ms` adds them up; a day runs 4 AM to
+4 AM in `SLATE_TIMEZONE`, like habits.
+
+Interests come with the `spaces` they reach (keys), `counts` (`open_tasks`,
+`done_tasks`, `projects`, `habits`), `next_task` (the first open one, work
+in progress first), `time` (`week_ms` over the last 7 days, `total_ms`)
+and `last_active_at`. Tasks, projects and habits show their `interest_id`.
+
+Task list filters: `space`, `status` (comma separated), `project`, `label`,
+`priority`, `parent` (an id, or `none` for top level), `due_before`, `q`
+(title words), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
+`limit`.
+
+## Sync
+
+Every write, from a device or the API, is a change to one field of one row,
+stamped with a hybrid logical clock. The newest clock wins per field, so
+offline edits to different fields on different devices both survive.
+
+A device keeps an outbox. It pushes it:
+
+```json
+POST /api/sync/push
+{"client_id": "mac", "changes": [
+  {"entity": "task", "id": "...", "field": "title", "value": "Ship it",
+   "hlc": "0001796500000000-00000-mac"}
+]}
+```
+
+and gets `accepted`, `stale` or `rejected` (with a code) for each. Push
+and pull answers carry the server's clock as `now`; a device whose clock is
+more than 30 seconds off stamps its changes by the server's time, and
+stamps again any change refused as `clock_skew` (more than 5 minutes ahead). Then it
+pulls `GET /api/sync/pull?since=<cursor>` until `more` is false, applying
+the same rule. `since=0` is a full snapshot.
+
+Each time slate starts, the change log's seq jumps ahead to the clock, and
+the jump is noted. A copy restored from a backup hands out its old seqs
+again, so a device whose cursor is past the copy's end, or inside a jump,
+gets `409 cursor_unknown`: it clears its copy, pulls from 0 and lays its
+unsynced edits back on top. Edits that had synced after the backup are
+gone everywhere, as they are on the server.
+
+While it's open, a device listens on `GET /api/sync/stream`. It's
+server-sent events: a `changes` event with `{"cursor": N}` right away and
+after every write, where `N` is the newest seq. When `N` differs from the
+device's cursor, it pulls. The stream ends every 10 minutes and the browser
+opens a new one, which checks the login again.
+
+Each pulled change also says who made it: `author` is the person the login proxy
+named, and `agent` the token or app they used (left out when they signed in
+themselves), so a client can mark changes made by agents.
