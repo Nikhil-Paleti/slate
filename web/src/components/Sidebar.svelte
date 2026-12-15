@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Icon, Menu, NavItem, NavSection, ProgressRing, Sidebar, StatusDot, StatusIcon, Switcher, colorShades, iconPath, type DotState, type IconName } from 'mica';
+  import { Button, Icon, Menu, NavItem, NavSection, Sidebar, StatusDot, StatusIcon, Switcher, colorShades, iconPath, type DotState, type IconName } from 'mica';
   import '../lib/glyphs';
   import { MOD } from '../lib/keys';
   import { interestHue } from '../lib/interests';
@@ -117,10 +117,9 @@
       {#snippet icon()}<Icon name="projects" />{/snippet}
     </NavItem>
     {#each screen.projects as project (project.id)}
-      {@const p = screen.projectProgress.get(project.id)}
       <NavItem label={project.name} active={ui.project === project.id} onclick={() => ui.showProject(project.id)}>
         {#snippet icon()}
-          <ProgressRing value={p?.done ?? 0} max={p?.total ?? 0} size={16} color={projectColor(project.id)} />
+          <span class="hue" style:color={projectColor(project.id)}><Icon name="projects" /></span>
         {/snippet}
       </NavItem>
     {/each}
