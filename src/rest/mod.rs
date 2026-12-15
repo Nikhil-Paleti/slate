@@ -154,7 +154,9 @@ pub fn update_in(
 
 /// When a change moves a task to another space, its project and labels
 /// from the old space come off, as the web app does: they don't belong in
-/// the new one. Returns the subtasks to move with it.
+/// the new one. Returns the subtasks to move with it: those in the old
+/// space. A subtask already in some other space stays where it is, so a
+/// move never reaches into a space the caller may not see.
 fn moving_space(c: &Connection, id: &str, body: &mut Fields) -> anyhow::Result<Vec<String>> {
     let Some(Value::String(to)) = body.get("space_id").cloned() else {
         return Ok(Vec::new());
@@ -195,7 +197,7 @@ fn moving_space(c: &Connection, id: &str, body: &mut Fields) -> anyhow::Result<V
     let given = body.get("labels").cloned();
     let list = match given {
         Some(Value::Array(l)) => l,
-        Some(_) => return Ok(kids(c, id)?),
+        Some(_) => return Ok(kids(c, id, from.as_deref())?),
         None => serde_json::from_str::<Vec<Value>>(&labels).unwrap_or_default(),
     };
     let mut keep = Vec::new();
@@ -209,12 +211,12 @@ fn moving_space(c: &Connection, id: &str, body: &mut Fields) -> anyhow::Result<V
     if keep.len() != list.len() || body.contains_key("labels") {
         body.insert("labels".into(), Value::Array(keep));
     }
-    Ok(kids(c, id)?)
+    Ok(kids(c, id, from.as_deref())?)
 }
 
-fn kids(c: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
-    c.prepare("SELECT id FROM tasks WHERE parent_id = ?1 AND deleted = 0")?
-        .query_map([id], |r| r.get(0))?
+fn kids(c: &Connection, id: &str, space: Option<&str>) -> rusqlite::Result<Vec<String>> {
+    c.prepare("SELECT id FROM tasks WHERE parent_id = ?1 AND deleted = 0 AND space_id IS ?2")?
+        .query_map(rusqlite::params![id, space], |r| r.get(0))?
         .collect()
 }
 
