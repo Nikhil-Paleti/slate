@@ -81,7 +81,7 @@ export function moveToSpace(r: Replica, i: Task, spaceId: string): void {
     });
   move(i);
   for (const kid of r.tasks.values()) {
-    if (kid.parent_id === i.id && !kid.deleted) move(kid);
+    if (kid.parent_id === i.id && kid.space_id === i.space_id && !kid.deleted) move(kid);
   }
 }
 

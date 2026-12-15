@@ -685,6 +685,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_move_leaves_subtasks_that_live_in_another_space() {
+        let app = setup().await;
+        seed(
+            &app,
+            &[
+                ("space", "g", json!({"name": "Garden", "key": "GAR"})),
+                (
+                    "task",
+                    "a2",
+                    json!({"space_id": "p", "title": "Elsewhere", "parent_id": "a"}),
+                ),
+            ],
+        )
+        .await;
+        let (status, _) = app
+            .request(
+                axum::http::Method::PATCH,
+                "/api/tasks/a",
+                Some(json!({"space_id": "g"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, a1) = app.get("/api/tasks/a1").await;
+        assert_eq!(a1["space_id"], "g", "the subtask in Work goes along");
+        let (_, a2) = app.get("/api/tasks/a2").await;
+        assert_eq!(a2["space_id"], "p", "the one in Personal stays put");
+    }
+
+    #[tokio::test]
     async fn a_move_to_another_space_drops_what_belongs_to_the_old_one() {
         let app = setup().await;
         seed(
