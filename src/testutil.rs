@@ -7,12 +7,22 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
 
-use crate::auth::{Auth, Owner, PROXY_SECRET_HEADER, ProxySecrets};
+use crate::auth::{Auth, IdentityHeaders, Owner, PROXY_SECRET_HEADER, ProxySecrets};
 use crate::db::Db;
 use crate::engine::Engine;
 use crate::hlc::{self, Hlc};
 
 /// The proxy secret test servers expect.
+/// The identity headers tests send: tessera's, as on the VPS.
+pub fn headers() -> IdentityHeaders {
+    IdentityHeaders::new(
+        "X-Tessera-User",
+        Some("X-Tessera-Token"),
+        Some("X-Tessera-Scope"),
+    )
+    .unwrap()
+}
+
 /// The owner every test speaks as.
 pub const OWNER: &str = "Nikhil";
 
@@ -49,7 +59,12 @@ impl TestApp {
     pub async fn with_tessera_raw() -> Self {
         let secrets = ProxySecrets::new(vec![PROXY_SECRET.into()]).unwrap();
         let owner = Owner::new(OWNER).unwrap();
-        Self::build(Auth::Tessera { secrets, owner }).await
+        Self::build(Auth::Proxy {
+            secrets,
+            owner,
+            headers: headers(),
+        })
+        .await
     }
 
     async fn build(auth: Auth) -> Self {

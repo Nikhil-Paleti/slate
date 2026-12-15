@@ -1,6 +1,8 @@
-//! Who is calling. slate has no login of its own: Caddy asks tessera about
-//! every request (`forward_auth`) and passes on who it is in `X-Tessera-*`
-//! headers, after dropping any the client sent.
+//! Who is calling. slate has no login of its own: a proxy in front of it
+//! (Caddy with `forward_auth`, or anything like it) signs people in and
+//! passes on who is calling in headers, after dropping any the client sent.
+//! Which headers is a setting ([`IdentityHeaders`]), so any login system
+//! that can set a header works; deploy/ shows tessera.
 //!
 //! Those headers only mean something if they came from the proxy, so the
 //! proxy also sends a shared secret in `X-Slate-Proxy-Secret`. Every request
@@ -17,7 +19,7 @@ use std::sync::Arc;
 use anyhow::{Context, ensure};
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, Method};
+use axum::http::{HeaderMap, HeaderName, Method};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
@@ -29,11 +31,93 @@ pub const PROXY_SECRET_HEADER: &str = "x-slate-proxy-secret";
 /// How the API learns who is calling.
 #[derive(Clone, Debug)]
 pub enum Auth {
-    /// Trust tessera's headers, set by the proxy, on requests that carry the
-    /// proxy's secret, and let in only the owner. Anything else is refused.
-    Tessera { secrets: ProxySecrets, owner: Owner },
+    /// Trust the identity headers on requests that carry the proxy's
+    /// secret, and let in only the owner. Anything else is refused.
+    Proxy {
+        secrets: ProxySecrets,
+        owner: Owner,
+        headers: IdentityHeaders,
+    },
     /// Local development: every request is this user, no headers needed.
     Dev(String),
+}
+
+/// Which request headers carry who is calling. The proxy must set them and
+/// drop any the client sent; slate refuses a request that has one twice.
+#[derive(Clone, Debug)]
+pub struct IdentityHeaders {
+    /// The signed-in person, matched against the owner.
+    pub user: HeaderName,
+    /// The token's or app's name when an agent is calling. Absent, empty or
+    /// `-` means a person in the browser. Unset: every caller is a person.
+    pub agent: Option<HeaderName>,
+    /// `read` or `read-write`. Unset: every caller may write. Set but
+    /// missing (or anything else) on a request: read only.
+    pub scope: Option<HeaderName>,
+}
+
+impl IdentityHeaders {
+    /// The usual header for the signed-in user (Authelia, Authentik,
+    /// oauth2-proxy and others can send it).
+    pub const DEFAULT_USER: &str = "Remote-User";
+
+    pub fn new(user: &str, agent: Option<&str>, scope: Option<&str>) -> anyhow::Result<Self> {
+        let name = |n: &str| {
+            HeaderName::from_bytes(n.trim().as_bytes())
+                .with_context(|| format!("{n:?} is not a header name"))
+        };
+        let opt = |n: Option<&str>| n.filter(|n| !n.trim().is_empty()).map(name).transpose();
+        let h = IdentityHeaders {
+            user: name(user)?,
+            agent: opt(agent)?,
+            scope: opt(scope)?,
+        };
+        let mut all = h.names().map(HeaderName::as_str).collect::<Vec<_>>();
+        ensure!(
+            !all.contains(&PROXY_SECRET_HEADER),
+            "{PROXY_SECRET_HEADER} carries the proxy's secret, not who is calling"
+        );
+        all.sort_unstable();
+        let n = all.len();
+        all.dedup();
+        ensure!(all.len() == n, "the identity headers must all differ");
+        Ok(h)
+    }
+
+    fn names(&self) -> impl Iterator<Item = &HeaderName> {
+        std::iter::once(&self.user)
+            .chain(&self.agent)
+            .chain(&self.scope)
+    }
+
+    /// The caller these headers describe, or `None` when there's no user or
+    /// any of them was sent twice.
+    fn caller(&self, h: &HeaderMap) -> Option<Caller> {
+        if self.names().any(|n| h.get_all(n).iter().count() > 1) {
+            return None;
+        }
+        let get = |name: &HeaderName| {
+            h.get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
+        let agent = self.agent.as_ref().and_then(get).filter(|a| a != "-");
+        let scope = match &self.scope {
+            None => "read-write".to_owned(),
+            Some(n) => match get(n).as_deref() {
+                Some("read-write") => "read-write".to_owned(),
+                _ => "read".to_owned(),
+            },
+        };
+        Some(Caller {
+            user: get(&self.user)?,
+            via: if agent.is_some() { "token" } else { "session" }.into(),
+            token: agent.unwrap_or_else(|| "-".into()),
+            scope,
+        })
+    }
 }
 
 /// The one user slate serves, exactly as the proxy names them.
@@ -143,7 +227,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 /// and drops the secret so nothing after this sees it. `/healthz` stays open
 /// so a deploy can check slate is up; it says nothing about the data.
 pub async fn proxy_gate(State(auth): State<Auth>, mut req: Request, next: Next) -> Response {
-    let Auth::Tessera { secrets, .. } = &auth else {
+    let Auth::Proxy { secrets, .. } = &auth else {
         return next.run(req).await;
     };
     let mut sent = req.headers().get_all(PROXY_SECRET_HEADER).iter();
@@ -159,36 +243,21 @@ pub async fn proxy_gate(State(auth): State<Auth>, mut req: Request, next: Next) 
     }
 }
 
-/// The caller, as tessera described them.
+/// The caller, as the proxy described them. `GET /api/me` sends this back.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Caller {
-    /// `X-Tessera-User`: the person.
+    /// The person.
     pub user: String,
-    /// `X-Tessera-Via`: `session`, `token` or `oauth`.
+    /// `session` for a person, `token` for an agent, `dev` in dev mode.
+    /// (Older tessera headers also said `oauth`.)
     pub via: String,
-    /// `X-Tessera-Token`: the token's or OAuth app's name, `-` for a session.
+    /// The agent's token or app name, `-` for a person.
     pub token: String,
-    /// `X-Tessera-Scope`: `read` or `read-write`.
+    /// `read` or `read-write`.
     pub scope: String,
 }
 
 impl Caller {
-    fn from_headers(h: &HeaderMap) -> Option<Self> {
-        let get = |name: &str| {
-            h.get(name)
-                .and_then(|v| v.to_str().ok())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(str::to_owned)
-        };
-        Some(Caller {
-            user: get("x-tessera-user")?,
-            via: get("x-tessera-via")?,
-            token: get("x-tessera-token").unwrap_or_else(|| "-".into()),
-            scope: get("x-tessera-scope").unwrap_or_else(|| "read".into()),
-        })
-    }
-
     /// The change author slate records for this caller.
     pub fn author(&self) -> crate::engine::Author {
         crate::engine::Author {
@@ -212,7 +281,7 @@ pub async fn identify(State(auth): State<Auth>, mut req: Request, next: Next) ->
             token: "-".into(),
             scope: "read-write".into(),
         },
-        Auth::Tessera { owner, .. } => match Caller::from_headers(req.headers()) {
+        Auth::Proxy { owner, headers, .. } => match headers.caller(req.headers()) {
             Some(c) if owner.is(&c.user) => c,
             Some(_) => {
                 return ApiError::Forbidden("this slate belongs to someone else".into())
@@ -263,7 +332,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Caller {
 
 #[cfg(test)]
 mod tests {
-    use crate::testutil::TestApp;
+    use crate::testutil::{PROXY_SECRET, TestApp};
     use axum::body::Body;
     use axum::http::{Method, Request, StatusCode};
     use tower::ServiceExt;
@@ -307,8 +376,8 @@ mod tests {
                 &[("x-tessera-user", "Nikhil")]
             )
             .await,
-            StatusCode::UNAUTHORIZED,
-            "user without via"
+            StatusCode::OK,
+            "a person, no agent, read only"
         );
         assert_eq!(
             status(
@@ -384,7 +453,6 @@ mod tests {
 
     #[tokio::test]
     async fn every_request_but_healthz_needs_the_proxy_secret() {
-        use crate::testutil::PROXY_SECRET;
         let app = TestApp::with_tessera_raw().await;
         let me = |secret: &'static str| {
             let mut h = ME.to_vec();
@@ -465,6 +533,125 @@ mod tests {
         assert!(super::Owner::new(" Nikhil ").unwrap().is("Nikhil"));
     }
 
+    /// A server with the default headers: `Remote-User` only.
+    async fn plain_proxy() -> TestApp {
+        let headers = super::IdentityHeaders::new(super::IdentityHeaders::DEFAULT_USER, None, None);
+        TestApp::on(
+            crate::db::Db::open_in_memory().unwrap(),
+            super::Auth::Proxy {
+                secrets: super::ProxySecrets::new(vec![PROXY_SECRET.into()]).unwrap(),
+                owner: super::Owner::new("Nikhil").unwrap(),
+                headers: headers.unwrap(),
+            },
+        )
+        .await
+    }
+
+    async fn me_as(app: &TestApp, headers: &[(&str, &str)]) -> (StatusCode, serde_json::Value) {
+        let mut h = headers.to_vec();
+        h.push((super::PROXY_SECRET_HEADER, PROXY_SECRET));
+        app.request_with(Method::GET, "/api/me", None, &h).await
+    }
+
+    #[tokio::test]
+    async fn any_proxy_that_sets_remote_user_works() {
+        let app = plain_proxy().await;
+        let (code, me) = me_as(&app, &[("remote-user", "Nikhil")]).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(me["via"], "session");
+        assert_eq!(me["scope"], "read-write", "no scope header set: may write");
+        // tessera's names mean nothing here.
+        let (code, _) = me_as(&app, &[("x-tessera-user", "Nikhil")]).await;
+        assert_eq!(code, StatusCode::UNAUTHORIZED);
+        let mut h = vec![("remote-user", "Nikhil")];
+        h.push((super::PROXY_SECRET_HEADER, PROXY_SECRET));
+        let (code, _) = app
+            .request_with(
+                Method::POST,
+                "/api/spaces",
+                Some(serde_json::json!({"name": "Home", "key": "HOM"})),
+                &h,
+            )
+            .await;
+        assert_eq!(code, StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn agents_and_scopes_come_from_their_headers() {
+        let app = TestApp::with_tessera().await;
+        let (_, me) = me_as(
+            &app,
+            &[("x-tessera-user", "Nikhil"), ("x-tessera-token", "n8n")],
+        )
+        .await;
+        assert_eq!(me["via"], "token");
+        assert_eq!(me["token"], "n8n");
+        assert_eq!(me["scope"], "read", "scope header set but missing");
+        for person in ["-", "", " "] {
+            let (_, me) = me_as(
+                &app,
+                &[
+                    ("x-tessera-user", "Nikhil"),
+                    ("x-tessera-token", person),
+                    ("x-tessera-scope", "read-write"),
+                ],
+            )
+            .await;
+            assert_eq!(me["via"], "session", "{person:?}");
+            assert_eq!(me["token"], "-");
+            assert_eq!(me["scope"], "read-write");
+        }
+        let (_, me) = me_as(
+            &app,
+            &[("x-tessera-user", "Nikhil"), ("x-tessera-scope", "admin")],
+        )
+        .await;
+        assert_eq!(me["scope"], "read", "unknown scopes read only");
+    }
+
+    #[tokio::test]
+    async fn an_identity_header_sent_twice_is_refused() {
+        let app = TestApp::with_tessera().await;
+        for twice in ["x-tessera-user", "x-tessera-token", "x-tessera-scope"] {
+            let mut h = vec![
+                ("x-tessera-user", "Nikhil"),
+                ("x-tessera-token", "n8n"),
+                ("x-tessera-scope", "read"),
+            ];
+            h.push((
+                twice,
+                if twice == "x-tessera-user" {
+                    "Nikhil"
+                } else {
+                    "-"
+                },
+            ));
+            let (code, _) = me_as(&app, &h).await;
+            assert_eq!(code, StatusCode::UNAUTHORIZED, "{twice}");
+        }
+    }
+
+    #[test]
+    fn header_settings_are_checked() {
+        use super::IdentityHeaders as H;
+        assert!(H::new("Remote-User", None, None).is_ok());
+        assert!(
+            H::new("Remote-User", Some(""), Some(" "))
+                .unwrap()
+                .agent
+                .is_none()
+        );
+        assert!(H::new("bad header", None, None).is_err());
+        assert!(H::new("", None, None).is_err());
+        assert!(
+            H::new("A", Some("a"), None).is_err(),
+            "names differ by case only"
+        );
+        assert!(H::new("A", None, Some("A")).is_err());
+        assert!(H::new("X-Slate-Proxy-Secret", None, None).is_err());
+        assert!(H::new("A", Some("X-Slate-Proxy-Secret"), None).is_err());
+    }
+
     #[tokio::test]
     async fn a_second_secret_works_while_rotating() {
         let old = "old-secret-0123456789abcdef0123456789abcdef";
@@ -472,9 +659,10 @@ mod tests {
         let secrets = super::ProxySecrets::new(vec![old.into(), new.into()]).unwrap();
         let app = TestApp::on(
             crate::db::Db::open_in_memory().unwrap(),
-            super::Auth::Tessera {
+            super::Auth::Proxy {
                 secrets,
                 owner: super::Owner::new(crate::testutil::OWNER).unwrap(),
+                headers: crate::testutil::headers(),
             },
         )
         .await;

@@ -19,7 +19,8 @@
 # slate won't start without it.
 #
 # slate listens on loopback only; Caddy (deploy/Caddyfile) is the way in,
-# and tessera decides who gets through.
+# and tessera decides who gets through. Any proxy that can set a header
+# works the same way.
 
 [Unit]
 Description=slate task tracker
@@ -35,6 +36,11 @@ Environment=SLATE_ADDR=127.0.0.1:8001
 Environment=SLATE_DB=/var/lib/slate/slate.db
 LoadCredential=proxy-secret:/etc/slate/proxy-secret
 Environment=SLATE_PROXY_SECRET_FILE=%d/proxy-secret
+# The headers tessera's forward_auth sets (deploy/Caddyfile). Another login
+# proxy names them differently; see the README's Login section.
+Environment=SLATE_USER_HEADER=X-Tessera-User
+Environment=SLATE_AGENT_HEADER=X-Tessera-Token
+Environment=SLATE_SCOPE_HEADER=X-Tessera-Scope
 # The day habits use when a caller doesn't say (agents over MCP).
 Environment=SLATE_TIMEZONE=America/Los_Angeles
 Restart=on-failure

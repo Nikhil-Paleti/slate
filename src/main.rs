@@ -34,6 +34,20 @@ struct Args {
     #[arg(long, env = "SLATE_OWNER", value_name = "USER")]
     owner: Option<String>,
 
+    /// The header the proxy names the signed-in user in.
+    #[arg(long, env = "SLATE_USER_HEADER", default_value = slate::auth::IdentityHeaders::DEFAULT_USER)]
+    user_header: String,
+
+    /// The header the proxy names an agent's token or app in; absent, empty
+    /// or `-` means a person. Unset: slate can't tell agents apart.
+    #[arg(long, env = "SLATE_AGENT_HEADER", value_name = "HEADER")]
+    agent_header: Option<String>,
+
+    /// The header the proxy sends `read` or `read-write` in; anything else,
+    /// or nothing, is read only. Unset: every caller may write.
+    #[arg(long, env = "SLATE_SCOPE_HEADER", value_name = "HEADER")]
+    scope_header: Option<String>,
+
     /// Limit agents to some spaces over MCP, by tessera token or app name:
     /// `Claude=WRK,PER;n8n=PER`. Agents not listed may use every space.
     #[arg(long, env = "SLATE_AGENT_SPACES", default_value = "")]
@@ -55,7 +69,7 @@ async fn main() -> anyhow::Result<()> {
             slate::auth::Auth::Dev(user)
         }
         None => {
-            // tessera's headers prove nothing to a request that skips Caddy.
+            // The identity headers prove nothing to a request that skips the proxy.
             anyhow::ensure!(
                 args.addr.ip().is_loopback(),
                 "SLATE_ADDR must be a loopback address behind Caddy (got {}); use --dev to test",
@@ -68,9 +82,14 @@ async fn main() -> anyhow::Result<()> {
                 .owner
                 .as_deref()
                 .context("set SLATE_OWNER to the user the proxy names you as")?;
-            slate::auth::Auth::Tessera {
+            slate::auth::Auth::Proxy {
                 secrets: slate::auth::ProxySecrets::from_file(path)?,
                 owner: slate::auth::Owner::new(owner)?,
+                headers: slate::auth::IdentityHeaders::new(
+                    &args.user_header,
+                    args.agent_header.as_deref(),
+                    args.scope_header.as_deref(),
+                )?,
             }
         }
     };
