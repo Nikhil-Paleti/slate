@@ -6,7 +6,7 @@
   import { Button, Icon, Menu, Switcher, TabBar, type IconName, type Tab as BarTab } from 'mica';
   import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
-  import { spaceItems } from '../lib/spaces';
+  import { spaceItems, spaceMenuActions } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
   import type { Tab } from '../lib/ui.svelte';
@@ -40,6 +40,7 @@
   ];
   const TAB_ICONS: Record<Tab, IconName> = { today: 'today', tasks: 'list', habits: 'repeat', interests: 'compass' };
   const spaces = $derived(spaceItems(screen.spaces));
+  const spaceActions = $derived(spaceMenuActions(ui));
 
   function show(tab: Tab) {
     if (tab === 'interests') ui.showInterests();
@@ -51,7 +52,7 @@
 
 <div class="phone">
   <div class="top">
-    <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} labels={{ empty: 'No spaces yet' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
+    <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: 'No spaces yet' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
     <Button variant="ghost" size="lg" label="Search" onclick={() => (ui.palette = true)}>
       {#snippet icon()}
         <Icon name="search" size="lg" />

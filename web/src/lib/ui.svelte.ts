@@ -56,6 +56,8 @@ export class Ui {
   settings = $state(false);
   /** The space whose hours are being set, in their dialog. */
   hours = $state<string | null>(null);
+  /** The new-space dialog is open. */
+  newSpace = $state(false);
   /** The ⌘K palette is open. */
   palette = $state(false);
   /** The quick-add box is open, starting with this text. */
