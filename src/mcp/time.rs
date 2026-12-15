@@ -358,6 +358,12 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     if to < from {
         return Err(ToolError("to is before from".into()));
     }
+    if timer::too_long(from, to) {
+        return Err(ToolError(format!(
+            "a report covers at most {} days",
+            timer::MAX_REPORT_DAYS
+        )));
+    }
     let (start, end) = timer::days_ms(from, to).map_err(|e| ToolError(e.to_string()))?;
     let given = args["id"].as_str().map(str::to_owned);
     let only = ctx.spaces.clone();

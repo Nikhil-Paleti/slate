@@ -329,6 +329,14 @@ pub fn span(c: &Connection, id: &str) -> rusqlite::Result<Option<(Option<i64>, O
 
 /// The Unix ms span of slate days `from` to `to`, both included. A day runs
 /// from 4 AM to 4 AM in the server's time zone, like habits.
+/// Most days one time report covers.
+pub const MAX_REPORT_DAYS: i64 = 400;
+
+/// Whether `from..=to` is longer than one report may cover.
+pub fn too_long(from: Date, to: Date) -> bool {
+    i64::from((to - from).get_days()) >= MAX_REPORT_DAYS
+}
+
 pub fn days_ms(from: Date, to: Date) -> anyhow::Result<(i64, i64)> {
     let zone = crate::habits::server_zone();
     let at = |d: Date| -> anyhow::Result<i64> {

@@ -40,37 +40,88 @@ pub const STREAM_LIFETIME: Duration = Duration::from_secs(10 * 60);
 /// How often an idle stream sends a comment, so proxies keep it open.
 pub const STREAM_KEEP_ALIVE: Duration = Duration::from_secs(20);
 
+/// Most change streams open at once. One user rarely has more than a few
+/// devices and tabs open; past this, a new stream is refused and the
+/// browser tries again later, so a runaway client can't hold every task.
+pub const MAX_STREAMS: usize = 64;
+
+static OPEN_STREAMS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Counts one open stream until it's dropped.
+struct StreamSlot;
+
+impl StreamSlot {
+    fn take() -> Option<Self> {
+        use std::sync::atomic::Ordering;
+        let mut now = OPEN_STREAMS.load(Ordering::Relaxed);
+        loop {
+            if now >= MAX_STREAMS {
+                return None;
+            }
+            match OPEN_STREAMS.compare_exchange_weak(
+                now,
+                now + 1,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return Some(StreamSlot),
+                Err(seen) => now = seen,
+            }
+        }
+    }
+}
+
+impl Drop for StreamSlot {
+    fn drop(&mut self) {
+        OPEN_STREAMS.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
 /// `GET /api/sync/stream`: server-sent events. Each `changes` event carries
 /// the change log's newest seq as `{"cursor": N}`; a device whose own cursor
 /// is behind pulls. The first event comes right away, then one after every
 /// write. Events can be merged, so only the newest cursor matters. The
 /// stream ends on shutdown or after [`STREAM_LIFETIME`].
-async fn stream(
-    State(engine): State<Engine>,
-) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+async fn stream(State(engine): State<Engine>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let Some(slot) = StreamSlot::take() else {
+        return (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            [(axum::http::header::RETRY_AFTER, "30")],
+            "too many change streams are open",
+        )
+            .into_response();
+    };
+    events(engine, slot).into_response()
+}
+
+fn events(engine: Engine, slot: StreamSlot) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let deadline = tokio::time::Instant::now() + STREAM_LIFETIME;
-    let start = (engine.subscribe(), engine.closing(), true);
-    let events = stream::unfold(start, move |(mut cursor, mut closing, first)| async move {
-        if *closing.borrow() {
-            return None;
-        }
-        if !first {
-            tokio::select! {
-                changed = cursor.changed() => changed.ok()?,
-                _ = closing.wait_for(|c| *c) => return None,
-                _ = tokio::time::sleep_until(deadline) => return None,
+    let start = (engine.subscribe(), engine.closing(), true, slot);
+    let events = stream::unfold(
+        start,
+        move |(mut cursor, mut closing, first, slot)| async move {
+            if *closing.borrow() {
+                return None;
             }
-        }
-        let seq = *cursor.borrow_and_update();
-        let mut event = Event::default()
-            .event("changes")
-            .data(format!("{{\"cursor\":{seq}}}"));
-        if first {
-            // How long the browser waits before opening a new stream.
-            event = event.retry(Duration::from_secs(2));
-        }
-        Some((Ok(event), (cursor, closing, false)))
-    });
+            if !first {
+                tokio::select! {
+                    changed = cursor.changed() => changed.ok()?,
+                    _ = closing.wait_for(|c| *c) => return None,
+                    _ = tokio::time::sleep_until(deadline) => return None,
+                }
+            }
+            let seq = *cursor.borrow_and_update();
+            let mut event = Event::default()
+                .event("changes")
+                .data(format!("{{\"cursor\":{seq}}}"));
+            if first {
+                // How long the browser waits before opening a new stream.
+                event = event.retry(Duration::from_secs(2));
+            }
+            Some((Ok(event), (cursor, closing, false, slot)))
+        },
+    );
     Sse::new(events).keep_alive(KeepAlive::new().interval(STREAM_KEEP_ALIVE))
 }
 

@@ -250,6 +250,12 @@ async fn report(
     if to < from {
         return Err(ApiError::BadRequest("to is before from".into()));
     }
+    if timer::too_long(from, to) {
+        return Err(ApiError::BadRequest(format!(
+            "a report covers at most {} days",
+            timer::MAX_REPORT_DAYS
+        )));
+    }
     let task = match q.task {
         Some(i) => Some(tasks::resolve(&engine, i).await?),
         None => None,
@@ -573,6 +579,8 @@ mod tests {
             json!({"started_at": start - HOUR, "ended_at": start + HOUR}),
         )
         .await;
+        let (status, _) = app.get("/api/time?from=2020-01-01&to=2026-01-01").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "years at once are refused");
         let (status, r) = app.get(&format!("/api/time?from={yesterday}")).await;
         assert_eq!(status, StatusCode::OK, "{r}");
         assert_eq!(r["from"], yesterday.to_string());
