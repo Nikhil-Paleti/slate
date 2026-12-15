@@ -39,7 +39,13 @@ pub struct EditArgs {
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
 
-    /// A project in the task's space, or none.
+    /// Move it to another space, with its subtasks. It gets the next id
+    /// there and the old one still finds it; its project and the old
+    /// space's labels come off.
+    #[arg(short = 's', long)]
+    space: Option<String>,
+
+    /// A project in the task's space (the new one with --space), or none.
     #[arg(long)]
     project: Option<String>,
 
@@ -84,9 +90,18 @@ fn id(v: &Value) -> String {
 pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     let task = get(ctx, &a.task)?;
     let task_id = id(&task);
-    let space_id = task["space_id"].as_str().unwrap_or_default().to_owned();
+    let mut space_id = task["space_id"].as_str().unwrap_or_default().to_owned();
     let today = dates::today();
     let mut body = Map::new();
+
+    if let Some(s) = &a.space {
+        let spaces = resolve::spaces(ctx)?;
+        let to = id(resolve::pick_space(&spaces, s)?);
+        if to != space_id {
+            body.insert("space_id".into(), json!(to));
+            space_id = to;
+        }
+    }
 
     if let Some(t) = &a.title {
         if t.trim().is_empty() {

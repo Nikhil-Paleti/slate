@@ -23,7 +23,7 @@ pub fn pick_space<'a>(spaces: &'a [Value], name: &str) -> Result<&'a Value, Fail
         .ok_or_else(|| {
             let keys: Vec<&str> = spaces.iter().filter_map(|s| s["key"].as_str()).collect();
             Fail::new(if keys.is_empty() {
-                "there are no spaces yet; make one in the web app".into()
+                "there are no spaces yet; make one with `slate space add`".into()
             } else {
                 format!("no space {name:?}; use {}", keys.join(", "))
             })

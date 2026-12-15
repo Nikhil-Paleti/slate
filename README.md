@@ -126,8 +126,8 @@ or on sign-out, the copy is wiped. In the first case, changes that haven't
 synced stay and go up after signing in again. Each tab stamps its changes
 with its own name (the browser's `web-` id plus four letters), so two tabs
 sharing the copy never clash. Online-only mode keeps nothing on the
-device. A new account gets two spaces, Work (WRK) and Personal (PER), with
-fixed ids so two devices opening it at once don't make four.
+device. A new account starts with no spaces: you make your own, each with
+a name and a short key that starts its task ids (Garden, GDN-12).
 
 It installs as an app (Add to Home Screen on the iPhone, Add to Dock on the
 Mac). A service worker, [`web/public/sw.js`](web/public/sw.js), keeps only
@@ -177,6 +177,8 @@ any command for output scripts and agents can read. Exit codes: 0 worked,
 1 failed, 2 bad arguments, 3 sign in again.
 
 ```sh
+slate space add Garden                 # key GAR, from the name; --key to pick
+slate space rename GAR Yard; slate space rm GAR --yes
 slate use PER                          # default space; --space overrides it
 slate ls                               # open tasks, by priority
 slate ls -a -p high -l errand --due fri
@@ -185,6 +187,7 @@ slate add                              # asks for the line: no quoting needed
 slate show PER-12
 slate edit PER-12 --due none -l car --unlabel errand
 slate edit PER-12 -e                   # description in $EDITOR
+slate edit PER-12 --space WRK          # move it; PER-12 still finds it
 slate start PER-12; slate done PER-12 PER-13
 slate add "Call the bank" -e 15m --on fri  # estimate and the day to do it
 slate est PER-12 1h30                  # or edit --est none to clear it
@@ -409,13 +412,18 @@ sudo systemctl enable --now slate slate-backup
 
 ## Data
 
-- **Spaces**: Work, Personal. Leave the space out of a query for the All view.
+- **Spaces**: the ones you make, each with a name and a key (`GDN`). The
+  key stays put once the space has tasks, since their ids use it. Deleting
+  a space deletes its tasks, projects, habits and labels. Leave the space
+  out of a query for the All view.
 - **Projects**: in a space, with status and progress (done over live tasks).
 - **Tasks**: title, markdown description, status (`backlog`, `todo`,
   `in_progress`, `done`, `canceled`), priority (0 none, 1 urgent, 2 high,
   3 medium, 4 low), labels, due date, project, and one level of subtasks.
   Each gets a short id counted per space, like `WRK-12` or `PER-3`. Moving
-  a task to another space gives it the next number there.
+  a task to another space gives it the next number there, and its old id
+  still finds it; its project and the old space's labels come off, and its
+  subtasks go along.
 - **Labels**: per space or shared.
 - **Habits**: in a space, with a schedule (`{"every":"day"}`,
   `{"days":[1,3,5]}` with Monday = 1, or `{"per_week":3}`), a daily
