@@ -13,6 +13,7 @@ pub mod interests;
 pub mod mcp;
 pub mod model;
 pub mod rest;
+pub mod same_site;
 pub mod sync;
 #[cfg(test)]
 pub(crate) mod testutil;
@@ -26,7 +27,8 @@ use crate::engine::Engine;
 
 /// Builds the HTTP router. Every request but `/healthz` needs the proxy's
 /// secret, and everything under `/api`, and `/mcp`, also needs a caller (see
-/// [`auth`]).
+/// [`auth`]). Writes must come from slate's own pages or from programs that
+/// aren't browsers (see [`same_site`]).
 pub fn app(engine: Engine, auth: auth::Auth) -> Router {
     let api = Router::new()
         .merge(sync::routes())
@@ -41,6 +43,7 @@ pub fn app(engine: Engine, auth: auth::Auth) -> Router {
         .merge(api)
         .fallback(web::serve)
         .with_state(engine)
+        .layer(axum::middleware::from_fn(same_site::guard))
         .layer(axum::middleware::from_fn_with_state(auth, auth::proxy_gate))
 }
 

@@ -64,7 +64,15 @@ programs on its own machine can reach it: a loopback address, or a Unix
 socket (`SLATE_SOCKET`, mode 660, so put the proxy's user in slate's group).
 If the proxy runs on another machine, `SLATE_ALLOW_NON_LOOPBACK=true` lets
 slate listen wider, with a warning; then send the secret only over TLS or a
-private network. slate is for one person: `SLATE_OWNER`
+private network.
+
+A browser sends the login cookie along with a form or script on any site,
+so slate refuses a write (anything but GET, and all of `/mcp`) when the
+browser says it came from another site: `Sec-Fetch-Site` other than
+`same-origin` or `none`, or an `Origin` that isn't the `Host` it was sent
+to. The CLI and agents send neither and aren't affected. The proxy must
+pass `Host` on as the browser sent it: Caddy does, nginx needs
+`proxy_set_header Host $host`. slate is for one person: `SLATE_OWNER`
 names them as the proxy does, and anyone else the proxy lets through gets
 403. `GET /healthz` needs none of this.
 
@@ -318,7 +326,15 @@ programs on its own machine can reach it: a loopback address, or a Unix
 socket (`SLATE_SOCKET`, mode 660, so put the proxy's user in slate's group).
 If the proxy runs on another machine, `SLATE_ALLOW_NON_LOOPBACK=true` lets
 slate listen wider, with a warning; then send the secret only over TLS or a
-private network. slate is for one person: `SLATE_OWNER`
+private network.
+
+A browser sends the login cookie along with a form or script on any site,
+so slate refuses a write (anything but GET, and all of `/mcp`) when the
+browser says it came from another site: `Sec-Fetch-Site` other than
+`same-origin` or `none`, or an `Origin` that isn't the `Host` it was sent
+to. The CLI and agents send neither and aren't affected. The proxy must
+pass `Host` on as the browser sent it: Caddy does, nginx needs
+`proxy_set_header Host $host`. slate is for one person: `SLATE_OWNER`
 names them as the proxy does, and anyone else the proxy lets through gets
 403. `GET /healthz` needs none of this.
 
