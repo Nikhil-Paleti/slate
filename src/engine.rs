@@ -564,8 +564,16 @@ pub fn apply(
     )?;
     // Moving a task to another space drops its old number first, so it
     // can't clash with UNIQUE (space_id, number), and assign_number then gives
-    // it the next number in the new space.
+    // it the next number in the new space. The old number is kept as a
+    // former id, so WRK-3 still finds the task after it becomes PER-20.
     if entity == Entity::Task && field == "space_id" {
+        tx.execute(
+            "INSERT OR IGNORE INTO task_former_ids (space_id, number, task_id)
+             SELECT space_id, number, id FROM tasks
+             WHERE id = ?1 AND space_id IS NOT ?2
+               AND space_id IS NOT NULL AND number IS NOT NULL",
+            params![id, sql_value],
+        )?;
         tx.execute(
             "UPDATE tasks SET number = NULL WHERE id = ?1 AND space_id IS NOT ?2",
             params![id, sql_value],
@@ -1100,6 +1108,14 @@ mod tests {
             ],
             "deleted tasks keep their numbers"
         );
+        let former: Vec<(String, i64, String)> = c
+            .prepare("SELECT space_id, number, task_id FROM task_former_ids")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(former, [("w".into(), 2, "b".into())], "WRK-2 is kept");
         // Setting the same space again keeps the number.
         push(
             &mut c,

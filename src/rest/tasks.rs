@@ -87,7 +87,8 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
 
 /// Finds a task by id or by its short id (WRK-12, case-insensitive). A
 /// short id only names a task in a live space: a deleted space's key can
-/// be taken by a new one, whose WRK-1 is a different task.
+/// be taken by a new one, whose WRK-1 is a different task. A task that
+/// moved to another space is still found by the id it had before.
 pub(crate) fn read(c: &Connection, id_or_key: &str) -> rusqlite::Result<Option<Value>> {
     if let Some((key, n)) = parse_identifier(id_or_key) {
         let found = c
@@ -102,6 +103,21 @@ pub(crate) fn read(c: &Connection, id_or_key: &str) -> rusqlite::Result<Option<V
             .optional()?;
         if found.is_some() {
             return Ok(found);
+        }
+        let moved = c
+            .query_row(
+                &format!(
+                    "{} AND i.id = (SELECT f.task_id FROM task_former_ids f
+                       JOIN spaces fs ON fs.id = f.space_id
+                       WHERE f.number = ?1 AND upper(fs.key) = ?2 AND fs.deleted = 0)",
+                    *SELECT
+                ),
+                rusqlite::params![n, key],
+                to_json,
+            )
+            .optional()?;
+        if moved.is_some() {
+            return Ok(moved);
         }
     }
     c.query_row(&format!("{} AND i.id = ?1", *SELECT), [id_or_key], to_json)
@@ -629,6 +645,43 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(body["error"]["code"], "read_only");
+    }
+
+    #[tokio::test]
+    async fn a_moved_task_keeps_its_old_short_id() {
+        let app = setup().await;
+        let (status, moved) = app
+            .request(
+                axum::http::Method::PATCH,
+                "/api/tasks/WRK-1",
+                Some(json!({"space_id": "p"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let now = moved["identifier"].as_str().unwrap().to_owned();
+        assert!(now.starts_with("PER-"), "{now}");
+
+        let (status, old) = app.get("/api/tasks/wrk-1").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(old["id"], "a");
+        assert_eq!(old["identifier"], now.as_str());
+        let (_, new) = app.get(&format!("/api/tasks/{now}")).await;
+        assert_eq!(new["id"], "a");
+
+        // Moving it back gives it a new Work number; both old ids still work.
+        app.request(
+            axum::http::Method::PATCH,
+            "/api/tasks/a",
+            Some(json!({"space_id": "w"})),
+        )
+        .await;
+        let (_, back) = app.get("/api/tasks/a").await;
+        assert_ne!(back["identifier"], "WRK-1");
+        for old in ["WRK-1", now.as_str()] {
+            let (status, t) = app.get(&format!("/api/tasks/{old}")).await;
+            assert_eq!(status, StatusCode::OK, "{old}");
+            assert_eq!(t["id"], "a", "{old}");
+        }
     }
 
     #[tokio::test]
