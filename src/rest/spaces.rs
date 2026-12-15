@@ -1,4 +1,4 @@
-//! `/api/spaces`: Work, Personal and any others.
+//! `/api/spaces`: the spaces he makes, like Work or Garden.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -7,7 +7,7 @@ use axum::{Json, Router};
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Value, json};
 
-use super::{Fields, create, not_found, remove, update};
+use super::{Fields, create, not_found, update, update_in};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiResult;
@@ -134,12 +134,56 @@ async fn patch(
     fetch(&engine, id).await
 }
 
+/// Deletes a space with its tasks, projects, habits and labels, as the
+/// web app does, so nothing is left behind in a space no one can see.
 async fn delete(
     State(engine): State<Engine>,
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    remove(&engine, caller.author(), Entity::Space, id).await?;
+    engine
+        .write(caller.author(), move |w| {
+            let deleted: Option<bool> = w
+                .tx()
+                .query_row("SELECT deleted FROM spaces WHERE id = ?1", [&id], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            match deleted {
+                None => return Err(not_found(Entity::Space).into()),
+                // Deleting it again is fine.
+                Some(true) => return Ok(()),
+                Some(false) => {}
+            }
+            let gone = |table: &str| -> rusqlite::Result<Vec<String>> {
+                w.tx()
+                    .prepare(&format!(
+                        "SELECT id FROM {table} WHERE space_id = ?1 AND deleted = 0"
+                    ))?
+                    .query_map([&id], |r| r.get(0))?
+                    .collect()
+            };
+            let mut rows = Vec::new();
+            for (table, entity) in [
+                ("tasks", Entity::Task),
+                ("projects", Entity::Project),
+                ("habits", Entity::Habit),
+                ("labels", Entity::Label),
+            ] {
+                rows.extend(gone(table)?.into_iter().map(|r| (entity, r)));
+            }
+            let deleted = || {
+                let mut f = Fields::new();
+                f.insert("deleted".into(), Value::Bool(true));
+                f
+            };
+            update_in(w, Entity::Space, &id, deleted())?;
+            for (entity, row) in rows {
+                update_in(w, entity, &row, deleted())?;
+            }
+            Ok(())
+        })
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -148,6 +192,61 @@ mod tests {
     use crate::testutil::TestApp;
     use axum::http::{Method, StatusCode};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn deleting_a_space_takes_its_tasks_projects_and_labels() {
+        let app = TestApp::new().await;
+        for (path, body) in [
+            (
+                "/api/spaces",
+                json!({"id": "g", "name": "Garden", "key": "GAR"}),
+            ),
+            (
+                "/api/spaces",
+                json!({"id": "p", "name": "Personal", "key": "PER"}),
+            ),
+            (
+                "/api/projects",
+                json!({"id": "beds", "space_id": "g", "name": "Beds"}),
+            ),
+            (
+                "/api/labels",
+                json!({"id": "soil", "space_id": "g", "name": "soil"}),
+            ),
+            (
+                "/api/tasks",
+                json!({"id": "t", "space_id": "g", "title": "Dig", "project_id": "beds"}),
+            ),
+            (
+                "/api/tasks",
+                json!({"id": "k", "space_id": "g", "title": "Edge", "parent_id": "t"}),
+            ),
+            (
+                "/api/tasks",
+                json!({"id": "o", "space_id": "p", "title": "Call mom"}),
+            ),
+        ] {
+            let (status, _) = app.post(path, body).await;
+            assert_eq!(status, StatusCode::CREATED, "{path}");
+        }
+        let (status, _) = app.request(Method::DELETE, "/api/spaces/g", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        for path in [
+            "/api/spaces/g",
+            "/api/tasks/t",
+            "/api/tasks/k",
+            "/api/projects/beds",
+        ] {
+            let (status, _) = app.get(path).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        }
+        let (status, _) = app.get("/api/tasks/o").await;
+        assert_eq!(status, StatusCode::OK, "other spaces keep theirs");
+        let (status, _) = app.request(Method::DELETE, "/api/spaces/g", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "deleting it again is fine");
+        let (status, _) = app.request(Method::DELETE, "/api/spaces/nope", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
 
     #[tokio::test]
     async fn time_budgets_start_empty_and_can_be_set() {
