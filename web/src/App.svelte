@@ -18,6 +18,7 @@
   import ProjectsPage from './components/ProjectsPage.svelte';
   import QuickAdd from './components/QuickAdd.svelte';
   import Settings from './components/Settings.svelte';
+  import SpaceDialog from './components/SpaceDialog.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import { moveCard, setPriority, setStatus } from './lib/actions';
   import { Chord, isTyping, moveSelection, plain } from './lib/keys';
@@ -266,6 +267,8 @@
   <Settings {screen} />
 {:else if ui.hours}
   <HoursDialog {screen} spaceId={ui.hours} />
+{:else if ui.newSpace}
+  <SpaceDialog {screen} />
 {/if}
 
 <!-- On a phone, clear of the tab bar and the running timer above it. -->

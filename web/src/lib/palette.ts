@@ -85,6 +85,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       run: () => ui.create('interest'),
     },
   ];
+  out.push({ id: 'new-space', label: 'Create space', group: 'Create', run: () => (ui.newSpace = true) });
   const replica = screen.session.replica;
   const name = query.trim();
   if (name && !screen.interests.some((i) => i.name.toLowerCase() === name.toLowerCase())) {

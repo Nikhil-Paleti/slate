@@ -176,6 +176,7 @@ describe('command palette', () => {
       'Create project NP',
       'Create habit NH',
       'Create interest NI',
+      'Create space',
       'New interest “create” Starts active',
     ]);
     type(input, 'create project');

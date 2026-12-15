@@ -4,7 +4,7 @@
   import { MOD } from '../lib/keys';
   import { interestHue } from '../lib/interests';
   import { newMenu } from '../lib/palette';
-  import { spaceItems } from '../lib/spaces';
+  import { spaceItems, spaceMenuActions } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
   import type { SpaceChoice } from '../lib/view';
   import { VIEW_NAMES, projectColor, type ViewName } from '../lib/view';
@@ -24,6 +24,7 @@
     [...screen.habitStats.values()].filter((s) => s.today.due && !s.today.done && !s.today.skipped).length,
   );
   const spaces = $derived(spaceItems(screen.spaces));
+  const spaceActions = $derived(spaceMenuActions(ui));
   /** The spaces whose week shows: the one showing, or each under All. */
   const weekSpaces = $derived(
     screen.space === 'all' ? screen.spaces.map((s) => s.id) : screen.space ? [screen.space] : [],
@@ -47,7 +48,7 @@
 <Sidebar label="Sidebar">
   {#snippet header()}
     <RunningTimer {screen} />
-    <Switcher label="Switch space" heading="Spaces" items={spaces} value={screen.space ?? undefined} labels={{ empty: 'No spaces yet' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
+    <Switcher label="Switch space" heading="Spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: 'No spaces yet' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
     <div class="new">
       <Menu label="New" items={newMenu(ui)}>
         {#snippet trigger(props)}
