@@ -129,13 +129,17 @@ Sign out.
 ## The slate command
 
 `slate` is the command-line client, in [`cli/`](cli). It talks to the
-server's API with a tessera token, so it needs no login code of its own.
+server's API with a token from the login system in front of slate, so it
+needs no login code of its own.
 
 ```sh
-cargo install --path cli       # puts `slate` in ~/.cargo/bin
-slate login                    # paste a token (see below)
+cargo install --path cli                        # puts `slate` in ~/.cargo/bin
+slate login --url https://slate.example.com     # paste a token (see below)
 slate whoami
 ```
+
+It has no built-in server: give `--url` the first time and it's saved. To
+point a saved token at a new address, `slate login --keep-token --url …`.
 
 Or download a binary: the **slate command** workflow builds `slate` for
 Mac (arm64, x86_64), Linux (x86_64, arm64; static, so WSL too) and Windows.
@@ -151,8 +155,8 @@ Nikhil-Paleti/slate -n slate-mac-arm64`. Files fetched with `gh` or `curl`
 aren't quarantined on macOS; one saved from a browser needs
 `xattr -d com.apple.quarantine slate` first.
 
-To get a token, sign in to tessera's admin site (admin.nikhilpaleti.com)
-and make a read-write token for slate.nikhilpaleti.com. A read-only token
+Make the token in your login system; with tessera, that's its admin site,
+as a read-write token for slate's address. A read-only token
 works for `ls` and `show`; slate says so when you log in with one.
 `slate login --with-token < file` reads the token from stdin instead.
 

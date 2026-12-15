@@ -1,7 +1,8 @@
-//! Talking to the slate server. Every request carries the tessera token as
-//! `Authorization: Bearer …`; Caddy hands it to tessera, which tells slate
-//! who is calling. Redirects are never followed: a redirect means tessera
-//! wants a browser sign-in, which for the CLI means a missing or bad token.
+//! Talking to the slate server. Every request carries the token as
+//! `Authorization: Bearer …`; the login proxy in front of slate checks it
+//! and tells slate who is calling. Redirects are never followed: a redirect
+//! means the proxy wants a browser sign-in, which for the CLI means a
+//! missing or bad token.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -124,6 +125,11 @@ impl Client {
 /// The token goes in every request, so the server must be https. Plain
 /// http is fine only to this computer, as when running slate locally.
 fn check_url(url: &str) -> std::result::Result<(), String> {
+    if url.is_empty() {
+        return Err(
+            "no slate server set: run `slate login --url https://…`, or set SLATE_URL".into(),
+        );
+    }
     let uri: ureq::http::Uri = url
         .parse()
         .map_err(|_| format!("{url} isn't a valid server address"))?;
@@ -213,7 +219,7 @@ mod tests {
     #[test]
     fn only_https_or_loopback_servers() {
         for ok in [
-            "https://slate.nikhilpaleti.com",
+            "https://slate.example.com",
             "HTTPS://slate.example.com:8443",
             "http://localhost:3000",
             "http://127.0.0.1:41234",
@@ -222,7 +228,7 @@ mod tests {
             assert!(check_url(ok).is_ok(), "{ok}");
         }
         for bad in [
-            "http://slate.nikhilpaleti.com",
+            "http://slate.example.com",
             "http://192.168.1.5:3000",
             "http://localhost.example.com",
             "ftp://slate.example.com",

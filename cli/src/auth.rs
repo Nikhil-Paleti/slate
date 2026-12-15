@@ -1,6 +1,6 @@
 //! `slate login`, `logout` and `whoami`. slate has no login of its own:
-//! the CLI uses a tessera token, made on tessera's admin site, which Caddy
-//! checks with tessera on every request. No passwords anywhere.
+//! the CLI sends a token made in the login system in front of slate, which
+//! checks it on every request. No passwords anywhere.
 
 use std::io::{IsTerminal, Read};
 
@@ -13,13 +13,18 @@ use crate::out::{Done, Fail};
 
 #[derive(Debug, Args)]
 pub struct LoginArgs {
-    /// The slate server, if not the usual one.
+    /// The slate server, like https://slate.example.com. Needed the first
+    /// time; after that slate remembers it.
     #[arg(long)]
     url: Option<String>,
 
     /// Read the token from stdin instead of asking for it.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "keep_token")]
     with_token: bool,
+
+    /// Keep the saved token and only change the server's address.
+    #[arg(long, requires = "url")]
+    keep_token: bool,
 }
 
 fn describe(me: &Value) -> String {
@@ -39,15 +44,25 @@ pub fn login(ctx: &mut Ctx, args: LoginArgs) -> Done {
     let url = args
         .url
         .map(|u| u.trim().trim_end_matches('/').to_owned())
-        .unwrap_or_else(|| ctx.config.url.clone());
-    let token = if args.with_token {
+        .filter(|u| !u.is_empty())
+        .or_else(|| ctx.config.url.clone())
+        .ok_or("which slate server? run `slate login --url https://…`")?;
+    let token = if args.keep_token {
+        ctx.config
+            .saved
+            .token
+            .clone()
+            .ok_or("no saved token to keep; run `slate login --url …` without --keep-token")?
+    } else if args.with_token {
         let mut s = String::new();
         std::io::stdin()
             .read_to_string(&mut s)
             .map_err(|e| format!("reading the token from stdin: {e}"))?;
         s
     } else if std::io::stdin().is_terminal() {
-        eprintln!("Make a read-write token for slate on tessera's admin site, then paste it here.");
+        eprintln!(
+            "Make a read-write token for slate in the login system in front of it, then paste it here."
+        );
         rpassword::prompt_password("Token: ").map_err(|e| format!("reading the token: {e}"))?
     } else {
         return Err("no terminal to ask for the token on; pipe it in with --with-token".into());
@@ -60,9 +75,7 @@ pub fn login(ctx: &mut Ctx, args: LoginArgs) -> Done {
     let me = Client::new(&url, Some(token.clone())).get("/api/me")?;
     let mut saved = ctx.config.saved.clone();
     saved.token = Some(token);
-    if url != crate::config::DEFAULT_URL || saved.url.is_some() {
-        saved.url = Some(url.clone());
-    }
+    saved.url = Some(url.clone());
     ctx.config.save(&saved)?;
 
     if me["scope"] == "read" {
@@ -86,7 +99,7 @@ pub fn logout(ctx: &Ctx) -> Done {
     }
     ctx.config.save(&saved).map_err(Fail::from)?;
     ctx.out.show(&serde_json::json!({"signed_out": true}), || {
-        "Forgot the saved token. It still works until you revoke it on tessera's admin site.".into()
+        "Forgot the saved token. It still works until you revoke it where you made it.".into()
     });
     Ok(())
 }

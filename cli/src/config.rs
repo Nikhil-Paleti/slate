@@ -1,12 +1,12 @@
-//! Where the CLI keeps its settings: the server's address and the tessera
-//! token, in `config.json` in the config folder. Environment variables win
-//! over the file, so scripts and agents need no file at all.
+//! Where the CLI keeps its settings: the server's address and the token,
+//! in `config.json` in the config folder. Environment variables win over
+//! the file, so scripts and agents need no file at all.
 //!
-//! | Setting | Environment     | Default                           |
-//! | ------- | --------------- | --------------------------------- |
-//! | url     | `SLATE_URL`     | `https://slate.nikhilpaleti.com`  |
-//! | token   | `SLATE_TOKEN`   | none: run `slate login`           |
-//! | space   | `SLATE_SPACE`   | none: pass `--space`              |
+//! | Setting | Environment     | Default                            |
+//! | ------- | --------------- | ---------------------------------- |
+//! | url     | `SLATE_URL`     | none: run `slate login --url …`    |
+//! | token   | `SLATE_TOKEN`   | none: run `slate login`            |
+//! | space   | `SLATE_SPACE`   | none: pass `--space`               |
 //!
 //! The folder is `$SLATE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/slate`, else
 //! `~/.config/slate` (`%APPDATA%\slate` on Windows). The file holds a secret,
@@ -17,8 +17,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
-
-pub const DEFAULT_URL: &str = "https://slate.nikhilpaleti.com";
 
 /// The settings saved in `config.json`.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -58,7 +56,8 @@ impl Saved {
 pub struct Config {
     pub dir: PathBuf,
     pub saved: Saved,
-    pub url: String,
+    /// The server, if one is set. There's no built-in one.
+    pub url: Option<String>,
     pub token: Option<String>,
     pub space: Option<String>,
 }
@@ -96,13 +95,11 @@ impl Config {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Saved::default(),
             Err(e) => return Err(format!("can't read {}: {e}", path.display())),
         };
-        let url = env("SLATE_URL")
-            .or_else(|| saved.url.clone())
-            .unwrap_or_else(|| DEFAULT_URL.into());
+        let url = env("SLATE_URL").or_else(|| saved.url.clone());
         Ok(Config {
             token: env("SLATE_TOKEN").or_else(|| saved.token.clone()),
             space: env("SLATE_SPACE").or_else(|| saved.space.clone()),
-            url: url.trim_end_matches('/').to_owned(),
+            url: url.map(|u| u.trim_end_matches('/').to_owned()),
             dir,
             saved,
         })
