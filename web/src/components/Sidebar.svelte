@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Button, Icon, Menu, NavItem, NavSection, ProgressRing, SegmentedControl, Sidebar, StatusDot, StatusIcon, colorShades, iconPath, type DotState, type IconName } from 'mica';
+  import { Button, Icon, Menu, NavItem, NavSection, ProgressRing, Sidebar, StatusDot, StatusIcon, Switcher, colorShades, iconPath, type DotState, type IconName } from 'mica';
   import '../lib/glyphs';
   import { MOD } from '../lib/keys';
   import { interestHue } from '../lib/interests';
   import { newMenu } from '../lib/palette';
+  import { spaceItems } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
   import type { SpaceChoice } from '../lib/view';
   import { VIEW_NAMES, projectColor, type ViewName } from '../lib/view';
@@ -22,10 +23,7 @@
   const habitsLeft = $derived(
     [...screen.habitStats.values()].filter((s) => s.today.due && !s.today.done && !s.today.skipped).length,
   );
-  const spaces = $derived([
-    ...screen.spaces.map((s) => ({ value: s.id as SpaceChoice, label: s.name })),
-    { value: 'all' as SpaceChoice, label: 'All' },
-  ]);
+  const spaces = $derived(spaceItems(screen.spaces));
   /** The spaces whose week shows: the one showing, or each under All. */
   const weekSpaces = $derived(
     screen.space === 'all' ? screen.spaces.map((s) => s.id) : screen.space ? [screen.space] : [],
@@ -49,7 +47,7 @@
 <Sidebar label="Sidebar">
   {#snippet header()}
     <RunningTimer {screen} />
-    <SegmentedControl label="Space" size="sm" fill options={spaces} value={screen.space ?? undefined} onchange={(s) => ui.showSpace(s)} />
+    <Switcher label="Switch space" heading="Spaces" items={spaces} value={screen.space ?? undefined} labels={{ empty: 'No spaces yet' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
     <div class="new">
       <Menu label="New" items={newMenu(ui)}>
         {#snippet trigger(props)}

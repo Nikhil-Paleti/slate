@@ -3,9 +3,10 @@
   // bottom (projects open from Interests) with the same New menu as the sidebar, and spaces and search at
   // the top. No board: dragging cards on a phone is fiddly, and the list
   // does the same work.
-  import { Button, Icon, Menu, SegmentedControl, TabBar, type IconName, type Tab as BarTab } from 'mica';
+  import { Button, Icon, Menu, Switcher, TabBar, type IconName, type Tab as BarTab } from 'mica';
   import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
+  import { spaceItems } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
   import type { Tab } from '../lib/ui.svelte';
@@ -38,10 +39,7 @@
     { value: 'interests', label: 'Interests' },
   ];
   const TAB_ICONS: Record<Tab, IconName> = { today: 'today', tasks: 'list', habits: 'repeat', interests: 'compass' };
-  const spaces = $derived([
-    ...screen.spaces.map((s) => ({ value: s.id as SpaceChoice, label: s.name })),
-    { value: 'all' as SpaceChoice, label: 'All' },
-  ]);
+  const spaces = $derived(spaceItems(screen.spaces));
 
   function show(tab: Tab) {
     if (tab === 'interests') ui.showInterests();
@@ -53,7 +51,7 @@
 
 <div class="phone">
   <div class="top">
-    <SegmentedControl label="Space" fill class="spaces" options={spaces} value={screen.space ?? undefined} onchange={(s) => ui.showSpace(s)} />
+    <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} labels={{ empty: 'No spaces yet' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
     <Button variant="ghost" size="lg" label="Search" onclick={() => (ui.palette = true)}>
       {#snippet icon()}
         <Icon name="search" size="lg" />
@@ -136,8 +134,10 @@
     padding: var(--mica-space-2) var(--mica-space-3);
   }
 
+  /* The space's name as the page title; the buttons sit at the far end. */
   .top :global(.spaces) {
-    flex: 1;
+    margin-right: auto;
+    min-width: 0;
   }
 
   .timing {
