@@ -12,6 +12,10 @@ on:
     paths: ["cli/**", ".github/workflows/cli-release.yml"]
   workflow_dispatch:
 
+# Jobs read the code and nothing more, unless one asks for more below.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
