@@ -19,6 +19,7 @@ cargo run
 | `SLATE_ADDR` | `--addr` | `127.0.0.1:7878` |
 | `SLATE_DB` | `--db` | `slate.db` |
 | `SLATE_DEV` | `--dev <user>` | unset |
+| `SLATE_PROXY_SECRET_FILE` | `--proxy-secret-file` | unset; required outside `--dev` |
 | `SLATE_TIMEZONE` | | the system's |
 
 `SLATE_TIMEZONE` (like `America/Los_Angeles`) is the day habits use when a
@@ -36,9 +37,13 @@ on tessera's: `X-Tessera-User`, `X-Tessera-Via` (`session`, `token` or
 `oauth`), `X-Tessera-Token` and `X-Tessera-Scope` (`read` or `read-write`).
 slate refuses API requests without a user, and writes from `read` tokens.
 
-Those headers only mean something if nothing can reach slate except Caddy,
-so outside `--dev` slate refuses to listen on anything but loopback.
-`GET /healthz` needs no login.
+Those headers only mean something if they came from Caddy, so Caddy also
+sends a shared secret in `X-Slate-Proxy-Secret`, read from
+`SLATE_PROXY_SECRET_FILE` (one line, or two while you rotate; at least 32
+bytes; `chmod 600`). slate won't start without it, and refuses every request
+that lacks it, the web app's files included, so no other program on the
+machine and no web page can pose as you. Outside `--dev` slate also refuses
+to listen on anything but loopback. `GET /healthz` needs neither.
 
 ## Web app
 
@@ -270,9 +275,13 @@ on tessera's: `X-Tessera-User`, `X-Tessera-Via` (`session`, `token` or
 `oauth`), `X-Tessera-Token` and `X-Tessera-Scope` (`read` or `read-write`).
 slate refuses API requests without a user, and writes from `read` tokens.
 
-Those headers only mean something if nothing can reach slate except Caddy,
-so outside `--dev` slate refuses to listen on anything but loopback.
-`GET /healthz` needs no login.
+Those headers only mean something if they came from Caddy, so Caddy also
+sends a shared secret in `X-Slate-Proxy-Secret`, read from
+`SLATE_PROXY_SECRET_FILE` (one line, or two while you rotate; at least 32
+bytes; `chmod 600`). slate won't start without it, and refuses every request
+that lacks it, the web app's files included, so no other program on the
+machine and no web page can pose as you. Outside `--dev` slate also refuses
+to listen on anything but loopback. `GET /healthz` needs neither.
 
 ## The Jetson
 
@@ -297,7 +306,9 @@ slate runs as its own systemd service, like tessera, listening on
 `127.0.0.1:8001` with its data in `/var/lib/slate` (owned by `slate`,
 mode 700).
 
-1. Copy the `slate-x86_64-linux` binary and the unit over, then:
+1. Copy the `slate-x86_64-linux` binary and the unit over, make the proxy
+   secret (the comments in [`deploy/slate.service`](deploy/slate.service)
+   say how), then:
 
    ```sh
    sudo install -m 755 slate /usr/local/bin/slate
@@ -308,7 +319,8 @@ mode 700).
    ```
 
 2. Add [`deploy/Caddyfile`](deploy/Caddyfile) to Caddy's config (skip the
-   `(tessera)` snippet if it's already there), point
+   `(tessera)` snippet if it's already there), give Caddy the same secret as
+   `SLATE_PROXY_SECRET` (the Caddyfile's comments say how), point
    `slate.nikhilpaleti.com` at the VPS, and restart Caddy.
 3. Check: `https://slate.nikhilpaleti.com/api/spaces` sends a browser to
    tessera's login and answers `401` to `curl`. After you sign in it answers

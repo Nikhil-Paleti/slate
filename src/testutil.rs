@@ -7,10 +7,13 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
 
-use crate::auth::Auth;
+use crate::auth::{Auth, PROXY_SECRET_HEADER, ProxySecrets};
 use crate::db::Db;
 use crate::engine::Engine;
 use crate::hlc::{self, Hlc};
+
+/// The proxy secret test servers expect.
+pub const PROXY_SECRET: &str = "test-secret-0123456789abcdef0123456789abcdef";
 
 pub struct TestApp {
     pub router: Router,
@@ -23,9 +26,26 @@ impl TestApp {
         Self::build(Auth::Dev("dev".into())).await
     }
 
-    /// Requests need tessera's headers.
+    /// Requests need tessera's headers. Every request gets the proxy's
+    /// secret, as Caddy adds it, unless the test sends its own.
     pub async fn with_tessera() -> Self {
-        Self::build(Auth::Tessera).await
+        let mut app = Self::with_tessera_raw().await;
+        app.router = app.router.layer(axum::middleware::map_request(
+            |mut req: Request<Body>| async move {
+                if !req.headers().contains_key(PROXY_SECRET_HEADER) {
+                    req.headers_mut()
+                        .insert(PROXY_SECRET_HEADER, PROXY_SECRET.parse().unwrap());
+                }
+                req
+            },
+        ));
+        app
+    }
+
+    /// Like [`Self::with_tessera`], but nothing adds the proxy's secret.
+    pub async fn with_tessera_raw() -> Self {
+        let secrets = ProxySecrets::new(vec![PROXY_SECRET.into()]).unwrap();
+        Self::build(Auth::Tessera(secrets)).await
     }
 
     async fn build(auth: Auth) -> Self {
