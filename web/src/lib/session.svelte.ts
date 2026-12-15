@@ -14,15 +14,6 @@ const CLIENT_KEY = 'slate.client';
 const SIGN_OUT_KEY = 'slate.signOutUrl';
 const ONLINE_ONLY_KEY = 'slate.onlineOnly';
 
-/**
- * The spaces every account starts with. Fixed ids, so two devices opening a
- * new account at once make the same two rows instead of four.
- */
-export const DEFAULT_SPACES = [
-  { id: 'space-work', name: 'Work', key: 'WRK', position: 'a' },
-  { id: 'space-personal', name: 'Personal', key: 'PER', position: 'b' },
-] as const;
-
 export interface SessionDeps {
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
   api?: Api;
@@ -65,7 +56,6 @@ export class Session {
         problem: (m) => {
           this.problems = [...this.problems.slice(-4), m];
         },
-        synced: () => this.ensureSpaces(),
       },
       deps.openStream,
     );
@@ -106,14 +96,6 @@ export class Session {
     const id = await this.api.taskId(key).catch(() => null);
     const t = id ? this.replica.tasks.get(id) : undefined;
     return t && !t.deleted ? t.id : null;
-  }
-
-  /** A new account has no spaces; make Work and Personal once it's synced. */
-  private ensureSpaces(): void {
-    if (this.replica.spaces.size) return;
-    for (const s of DEFAULT_SPACES) {
-      this.replica.edit('space', s.id, { name: s.name, key: s.key, position: s.position });
-    }
   }
 
   get onlineOnly(): boolean {

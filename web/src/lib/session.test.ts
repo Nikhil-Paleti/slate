@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Api } from './api';
 import { MemoryStore } from './persist';
-import { DEFAULT_SPACES, Session } from './session.svelte';
+import { Session } from './session.svelte';
 import { fakeServer, hlc } from './test/fake-server';
 
 function memoryStorage() {
@@ -66,14 +66,12 @@ describe('Session', () => {
     expect(titles.find((c) => c.id === 'y')!.hlc.endsWith(next.replica.clientId)).toBe(true);
   });
 
-  it('makes Work and Personal on a new account', async () => {
+  it('starts a new account with no spaces; he makes his own', async () => {
     const { server, session } = setup();
     await session.open();
     await settle();
-    expect([...session.replica.spaces.values()].map((s) => s.key)).toEqual(['WRK', 'PER']);
-    expect(server.log.filter((c) => c.field === 'key').map((c) => c.id)).toEqual(
-      DEFAULT_SPACES.map((s) => s.id),
-    );
+    expect(session.replica.spaces.size).toBe(0);
+    expect(server.log.filter((c) => c.entity === 'space')).toEqual([]);
     session.sync.stop();
   });
 
