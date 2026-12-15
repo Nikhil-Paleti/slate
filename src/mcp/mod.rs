@@ -203,19 +203,19 @@ pub(crate) mod test {
 
     /// Nikhil, signed in himself (ignored in dev mode).
     pub const ME: [(&str, &str); 4] = [
-        ("x-tessera-user", "Nikhil"),
-        ("x-tessera-via", "session"),
-        ("x-tessera-token", "-"),
-        ("x-tessera-scope", "read-write"),
+        ("x-auth-user", "Nikhil"),
+        ("x-auth-via", "session"),
+        ("x-auth-agent", "-"),
+        ("x-auth-scope", "read-write"),
     ];
 
     /// Calls a tool as an agent token and returns the tool's result.
     pub async fn tool_as(app: &TestApp, agent: &str, name: &str, args: Value) -> Value {
         let headers = [
-            ("x-tessera-user", "Nikhil"),
-            ("x-tessera-via", "token"),
-            ("x-tessera-token", agent),
-            ("x-tessera-scope", "read-write"),
+            ("x-auth-user", "Nikhil"),
+            ("x-auth-via", "token"),
+            ("x-auth-agent", agent),
+            ("x-auth-scope", "read-write"),
         ];
         let (status, body) = app
             .request_with(
@@ -380,7 +380,7 @@ pub(crate) mod test {
 
     #[tokio::test]
     async fn limited_agents_see_and_change_only_their_spaces() {
-        let mut app = TestApp::with_tessera().await;
+        let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
             "n8n=PER".parse::<super::AgentSpaces>().unwrap(),
         ));
@@ -451,10 +451,10 @@ pub(crate) mod test {
 
         // Nor can it go round the limit through the REST API.
         let n8n = [
-            ("x-tessera-user", "Nikhil"),
-            ("x-tessera-via", "token"),
-            ("x-tessera-token", "n8n"),
-            ("x-tessera-scope", "read-write"),
+            ("x-auth-user", "Nikhil"),
+            ("x-auth-via", "token"),
+            ("x-auth-agent", "n8n"),
+            ("x-auth-scope", "read-write"),
         ];
         let (status, _) = app
             .request_with(Method::GET, "/api/tasks", None, &n8n)
@@ -468,17 +468,17 @@ pub(crate) mod test {
 
     #[tokio::test]
     async fn needs_a_caller() {
-        let app = TestApp::with_tessera().await;
+        let app = TestApp::with_proxy().await;
         let (status, _) = app
             .post("/mcp", json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
             .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         // A read-only token may still POST here; the tools that write refuse it.
         let read = [
-            ("x-tessera-user", "Nikhil"),
-            ("x-tessera-via", "token"),
-            ("x-tessera-token", "n8n"),
-            ("x-tessera-scope", "read"),
+            ("x-auth-user", "Nikhil"),
+            ("x-auth-via", "token"),
+            ("x-auth-agent", "n8n"),
+            ("x-auth-scope", "read"),
         ];
         let (status, body) = app
             .request_with(

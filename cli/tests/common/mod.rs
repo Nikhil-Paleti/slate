@@ -1,6 +1,6 @@
-//! Runs the real slate server on a local port, behind a stand-in for Caddy
-//! and tessera that turns `Authorization: Bearer <token>` into tessera's
-//! headers, then runs the built `slate` binary against it.
+//! Runs the real slate server on a local port, behind a stand-in for a login
+//! proxy that turns `Authorization: Bearer <token>` into identity headers,
+//! then runs the built `slate` binary against it.
 
 #![allow(dead_code)]
 
@@ -19,16 +19,11 @@ pub const TOKEN: &str = "tsr_good";
 pub const READ_TOKEN: &str = "tsr_read";
 const PROXY_SECRET: &str = "cli-test-secret-0123456789abcdef0123456789";
 
-/// What Caddy + tessera do: drop the client's own identity headers, then
-/// let a known token through with tessera's and the proxy secret.
-async fn fake_tessera(mut req: Request, next: Next) -> Response {
+/// What a login proxy does: drop the client's own identity headers, then
+/// let a known token through with its own and the proxy secret.
+async fn fake_proxy(mut req: Request, next: Next) -> Response {
     let headers = req.headers_mut();
-    for name in [
-        "x-tessera-user",
-        "x-tessera-via",
-        "x-tessera-token",
-        "x-tessera-scope",
-    ] {
+    for name in ["x-auth-user", "x-auth-via", "x-auth-agent", "x-auth-scope"] {
         headers.remove(name);
     }
     let token = headers
@@ -42,10 +37,10 @@ async fn fake_tessera(mut req: Request, next: Next) -> Response {
         _ => return StatusCode::UNAUTHORIZED.into_response(),
     };
     for (k, v) in [
-        ("x-tessera-user", "Nikhil"),
-        ("x-tessera-via", "token"),
-        ("x-tessera-token", name),
-        ("x-tessera-scope", scope),
+        ("x-auth-user", "Nikhil"),
+        ("x-auth-via", "token"),
+        ("x-auth-agent", name),
+        ("x-auth-scope", scope),
         (PROXY_SECRET_HEADER, PROXY_SECRET),
     ] {
         headers.insert(k, v.parse().unwrap());
@@ -68,13 +63,13 @@ impl Server {
                 secrets: ProxySecrets::new(vec![PROXY_SECRET.into()]).unwrap(),
                 owner: Owner::new("Nikhil").unwrap(),
                 headers: IdentityHeaders::new(
-                    "X-Tessera-User",
-                    Some("X-Tessera-Token"),
-                    Some("X-Tessera-Scope"),
+                    "X-Auth-User",
+                    Some("X-Auth-Agent"),
+                    Some("X-Auth-Scope"),
                 )
                 .unwrap(),
             };
-            let app = slate_server::app(engine, auth).layer(middleware::from_fn(fake_tessera));
+            let app = slate_server::app(engine, auth).layer(middleware::from_fn(fake_proxy));
             (
                 tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(),
                 app,

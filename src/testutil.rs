@@ -12,20 +12,15 @@ use crate::db::Db;
 use crate::engine::Engine;
 use crate::hlc::{self, Hlc};
 
-/// The proxy secret test servers expect.
-/// The identity headers tests send: tessera's, as on the VPS.
+/// The identity headers tests send, as a login proxy would set them.
 pub fn headers() -> IdentityHeaders {
-    IdentityHeaders::new(
-        "X-Tessera-User",
-        Some("X-Tessera-Token"),
-        Some("X-Tessera-Scope"),
-    )
-    .unwrap()
+    IdentityHeaders::new("X-Auth-User", Some("X-Auth-Agent"), Some("X-Auth-Scope")).unwrap()
 }
 
 /// The owner every test speaks as.
 pub const OWNER: &str = "Nikhil";
 
+/// The proxy secret test servers expect.
 pub const PROXY_SECRET: &str = "test-secret-0123456789abcdef0123456789abcdef";
 
 pub struct TestApp {
@@ -39,10 +34,10 @@ impl TestApp {
         Self::build(Auth::Dev("dev".into())).await
     }
 
-    /// Requests need tessera's headers. Every request gets the proxy's
-    /// secret, as Caddy adds it, unless the test sends its own.
-    pub async fn with_tessera() -> Self {
-        let mut app = Self::with_tessera_raw().await;
+    /// Requests need the proxy's identity headers. Every request gets the
+    /// proxy's secret, as Caddy adds it, unless the test sends its own.
+    pub async fn with_proxy() -> Self {
+        let mut app = Self::with_proxy_raw().await;
         app.router = app.router.layer(axum::middleware::map_request(
             |mut req: Request<Body>| async move {
                 if !req.headers().contains_key(PROXY_SECRET_HEADER) {
@@ -55,8 +50,8 @@ impl TestApp {
         app
     }
 
-    /// Like [`Self::with_tessera`], but nothing adds the proxy's secret.
-    pub async fn with_tessera_raw() -> Self {
+    /// Like [`Self::with_proxy`], but nothing adds the proxy's secret.
+    pub async fn with_proxy_raw() -> Self {
         let secrets = ProxySecrets::new(vec![PROXY_SECRET.into()]).unwrap();
         let owner = Owner::new(OWNER).unwrap();
         Self::build(Auth::Proxy {

@@ -441,7 +441,7 @@ mod tests {
 
     #[tokio::test]
     async fn limited_agents_only_see_their_habits() {
-        let mut app = TestApp::with_tessera().await;
+        let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
             "n8n=WRK".parse::<crate::mcp::AgentSpaces>().unwrap(),
         ));

@@ -355,7 +355,7 @@ mod tests {
 
     #[tokio::test]
     async fn get_task_hides_subtasks_in_hidden_spaces() {
-        let mut app = TestApp::with_tessera().await;
+        let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
             "n8n=PER".parse::<crate::mcp::AgentSpaces>().unwrap(),
         ));

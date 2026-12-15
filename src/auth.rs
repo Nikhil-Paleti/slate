@@ -359,15 +359,15 @@ mod tests {
     }
 
     const ME: [(&str, &str); 4] = [
-        ("x-tessera-user", "Nikhil"),
-        ("x-tessera-via", "session"),
-        ("x-tessera-token", "-"),
-        ("x-tessera-scope", "read-write"),
+        ("x-auth-user", "Nikhil"),
+        ("x-auth-via", "session"),
+        ("x-auth-agent", "-"),
+        ("x-auth-scope", "read-write"),
     ];
 
     #[tokio::test]
-    async fn tessera_headers_guard_the_api_but_not_healthz() {
-        let app = TestApp::with_tessera().await;
+    async fn proxy_headers_guard_the_api_but_not_healthz() {
+        let app = TestApp::with_proxy().await;
         assert_eq!(
             status(&app, Method::GET, "/api/spaces", &[]).await,
             StatusCode::UNAUTHORIZED
@@ -377,7 +377,7 @@ mod tests {
                 &app,
                 Method::GET,
                 "/api/spaces",
-                &[("x-tessera-user", "Nikhil")]
+                &[("x-auth-user", "Nikhil")]
             )
             .await,
             StatusCode::OK,
@@ -388,7 +388,7 @@ mod tests {
                 &app,
                 Method::GET,
                 "/api/spaces",
-                &[("x-tessera-user", ""), ("x-tessera-via", "session")]
+                &[("x-auth-user", ""), ("x-auth-via", "session")]
             )
             .await,
             StatusCode::UNAUTHORIZED,
@@ -410,12 +410,12 @@ mod tests {
 
     #[tokio::test]
     async fn read_tokens_cannot_write() {
-        let app = TestApp::with_tessera().await;
+        let app = TestApp::with_proxy().await;
         let read = [
-            ("x-tessera-user", "Nikhil"),
-            ("x-tessera-via", "token"),
-            ("x-tessera-token", "n8n"),
-            ("x-tessera-scope", "read"),
+            ("x-auth-user", "Nikhil"),
+            ("x-auth-via", "token"),
+            ("x-auth-agent", "n8n"),
+            ("x-auth-scope", "read"),
         ];
         assert_eq!(
             status(&app, Method::GET, "/api/spaces", &read).await,
@@ -429,12 +429,12 @@ mod tests {
 
     #[tokio::test]
     async fn me_says_who_is_calling() {
-        let app = TestApp::with_tessera().await;
+        let app = TestApp::with_proxy().await;
         let token = [
-            ("x-tessera-user", "Nikhil"),
-            ("x-tessera-via", "token"),
-            ("x-tessera-token", "mac-cli"),
-            ("x-tessera-scope", "read-write"),
+            ("x-auth-user", "Nikhil"),
+            ("x-auth-via", "token"),
+            ("x-auth-agent", "mac-cli"),
+            ("x-auth-scope", "read-write"),
         ];
         let (status, body) = app.request_with(Method::GET, "/api/me", None, &token).await;
         assert_eq!(status, StatusCode::OK);
@@ -457,7 +457,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_request_but_healthz_needs_the_proxy_secret() {
-        let app = TestApp::with_tessera_raw().await;
+        let app = TestApp::with_proxy_raw().await;
         let me = |secret: &'static str| {
             let mut h = ME.to_vec();
             h.push((super::PROXY_SECRET_HEADER, secret));
@@ -504,12 +504,12 @@ mod tests {
 
     #[tokio::test]
     async fn only_the_owner_gets_in() {
-        let app = TestApp::with_tessera().await;
+        let app = TestApp::with_proxy().await;
         for user in ["Someone", "nikhil", "Nikhil2"] {
             let h = [
-                ("x-tessera-user", user),
-                ("x-tessera-via", "session"),
-                ("x-tessera-scope", "read-write"),
+                ("x-auth-user", user),
+                ("x-auth-via", "session"),
+                ("x-auth-scope", "read-write"),
             ];
             for (method, uri) in [
                 (Method::GET, "/api/spaces"),
@@ -564,8 +564,8 @@ mod tests {
         assert_eq!(code, StatusCode::OK);
         assert_eq!(me["via"], "session");
         assert_eq!(me["scope"], "read-write", "no scope header set: may write");
-        // tessera's names mean nothing here.
-        let (code, _) = me_as(&app, &[("x-tessera-user", "Nikhil")]).await;
+        // Another proxy's header names mean nothing here.
+        let (code, _) = me_as(&app, &[("x-auth-user", "Nikhil")]).await;
         assert_eq!(code, StatusCode::UNAUTHORIZED);
         let mut h = vec![("remote-user", "Nikhil")];
         h.push((super::PROXY_SECRET_HEADER, PROXY_SECRET));
@@ -582,12 +582,8 @@ mod tests {
 
     #[tokio::test]
     async fn agents_and_scopes_come_from_their_headers() {
-        let app = TestApp::with_tessera().await;
-        let (_, me) = me_as(
-            &app,
-            &[("x-tessera-user", "Nikhil"), ("x-tessera-token", "n8n")],
-        )
-        .await;
+        let app = TestApp::with_proxy().await;
+        let (_, me) = me_as(&app, &[("x-auth-user", "Nikhil"), ("x-auth-agent", "n8n")]).await;
         assert_eq!(me["via"], "token");
         assert_eq!(me["token"], "n8n");
         assert_eq!(me["scope"], "read", "scope header set but missing");
@@ -595,9 +591,9 @@ mod tests {
             let (_, me) = me_as(
                 &app,
                 &[
-                    ("x-tessera-user", "Nikhil"),
-                    ("x-tessera-token", person),
-                    ("x-tessera-scope", "read-write"),
+                    ("x-auth-user", "Nikhil"),
+                    ("x-auth-agent", person),
+                    ("x-auth-scope", "read-write"),
                 ],
             )
             .await;
@@ -607,7 +603,7 @@ mod tests {
         }
         let (_, me) = me_as(
             &app,
-            &[("x-tessera-user", "Nikhil"), ("x-tessera-scope", "admin")],
+            &[("x-auth-user", "Nikhil"), ("x-auth-scope", "admin")],
         )
         .await;
         assert_eq!(me["scope"], "read", "unknown scopes read only");
@@ -615,16 +611,16 @@ mod tests {
 
     #[tokio::test]
     async fn an_identity_header_sent_twice_is_refused() {
-        let app = TestApp::with_tessera().await;
-        for twice in ["x-tessera-user", "x-tessera-token", "x-tessera-scope"] {
+        let app = TestApp::with_proxy().await;
+        for twice in ["x-auth-user", "x-auth-agent", "x-auth-scope"] {
             let mut h = vec![
-                ("x-tessera-user", "Nikhil"),
-                ("x-tessera-token", "n8n"),
-                ("x-tessera-scope", "read"),
+                ("x-auth-user", "Nikhil"),
+                ("x-auth-agent", "n8n"),
+                ("x-auth-scope", "read"),
             ];
             h.push((
                 twice,
-                if twice == "x-tessera-user" {
+                if twice == "x-auth-user" {
                     "Nikhil"
                 } else {
                     "-"
