@@ -8,10 +8,13 @@
 
 use std::borrow::Cow;
 
+use axum::Extension;
+use axum::Json;
 use axum::http::header::{self, HeaderName};
 use axum::http::{HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
+use serde_json::{Value, json};
 
 use crate::error::ApiError;
 
@@ -26,6 +29,62 @@ pub const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; 
      img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; \
      worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; \
      frame-ancestors 'none'";
+
+/// Where the web app's "Sign out" goes once it has wiped the device's copy:
+/// the login service's sign-out page. slate has no login of its own, so it
+/// only knows this if it's told (`SLATE_SIGN_OUT_URL`); without it the app
+/// shows no Sign out.
+///
+/// An `http://` or `https://` address, or a path on this site (`/logout`).
+/// Anything else, like `javascript:`, is refused at startup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignOutUrl(String);
+
+impl SignOutUrl {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::str::FromStr for SignOutUrl {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        let s = s.trim();
+        let bad = || {
+            format!(
+                "{s:?} isn't a sign-out address: use https://… (or http://…), or a path on \
+                 this site starting with /"
+            )
+        };
+        if s.is_empty() || s.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return Err(bad());
+        }
+        let ok = if let Some(rest) = s
+            .strip_prefix("https://")
+            .or_else(|| s.strip_prefix("http://"))
+        {
+            // A host must follow, before any path, query or fragment.
+            let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+            !host.is_empty() && !host.contains('\\')
+        } else {
+            // A path here; `//host` and `/\host` would leave the site.
+            s.starts_with('/') && !s.starts_with("//") && !s.starts_with("/\\")
+        };
+        if ok {
+            Ok(Self(s.to_owned()))
+        } else {
+            Err(bad())
+        }
+    }
+}
+
+/// What the web app needs to know about this server: for now, only where
+/// Sign out goes (`null` when it isn't set).
+pub async fn config(sign_out: Option<Extension<SignOutUrl>>) -> Json<Value> {
+    let url = sign_out.map(|Extension(u)| u.0);
+    Json(json!({ "sign_out_url": url }))
+}
 
 /// A file to serve.
 pub struct Asset {
@@ -206,5 +265,56 @@ mod tests {
         let (status, body) = app.get("/healthz").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["ok"], true);
+    }
+
+    #[test]
+    fn sign_out_urls_must_be_web_addresses_or_paths_here() {
+        for ok in [
+            "https://login.example.com/",
+            "https://login.example.com/logout?next=/",
+            "http://127.0.0.1:9000/logout",
+            "/logout",
+            " https://login.example.com ",
+        ] {
+            assert!(ok.parse::<SignOutUrl>().is_ok(), "{ok}");
+        }
+        for bad in [
+            "",
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "login.example.com",
+            "https://",
+            "https:///path",
+            "//evil.example",
+            "/\\evil.example",
+            "https://a b",
+            "ftp://login.example.com",
+        ] {
+            assert!(bad.parse::<SignOutUrl>().is_err(), "{bad:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn config_says_where_sign_out_goes_or_null() {
+        let app = TestApp::new().await;
+        let (status, body) = app.get("/api/config").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, json!({ "sign_out_url": null }));
+
+        let mut app = TestApp::new().await;
+        let url: SignOutUrl = "https://login.example.com/logout".parse().unwrap();
+        app.router = app.router.layer(Extension(url));
+        let (_, body) = app.get("/api/config").await;
+        assert_eq!(
+            body,
+            json!({ "sign_out_url": "https://login.example.com/logout" })
+        );
+    }
+
+    #[tokio::test]
+    async fn config_needs_a_caller() {
+        let app = TestApp::with_tessera().await;
+        let (status, _) = app.get("/api/config").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 }

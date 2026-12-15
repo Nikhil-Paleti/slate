@@ -38,6 +38,7 @@ pub fn app(engine: Engine, auth: auth::Auth) -> Router {
         .merge(sync::routes())
         .merge(rest::routes())
         .merge(mcp::routes())
+        .route("/api/config", get(web::config))
         .route_layer(axum::middleware::from_fn_with_state(
             auth.clone(),
             auth::identify,

@@ -16,7 +16,9 @@
 #   sudo systemctl edit slate
 #   [Service]
 #   Environment=SLATE_OWNER=<your user name in the proxy>
-# slate won't start without it.
+#   Environment=SLATE_SIGN_OUT_URL=<your login service's sign-out page>
+# slate won't start without SLATE_OWNER. Without SLATE_SIGN_OUT_URL the web
+# app has no Sign out.
 #
 # slate listens on loopback only; Caddy (deploy/Caddyfile) is the way in,
 # and tessera decides who gets through. Any proxy that can set a header

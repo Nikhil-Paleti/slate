@@ -26,10 +26,16 @@ cargo run
 | `SLATE_USER_HEADER` | `--user-header` | `Remote-User` |
 | `SLATE_AGENT_HEADER` | `--agent-header` | unset |
 | `SLATE_SCOPE_HEADER` | `--scope-header` | unset |
+| `SLATE_SIGN_OUT_URL` | `--sign-out-url` | unset |
 | `SLATE_TIMEZONE` | | the system's |
 
 `SLATE_TIMEZONE` (like `America/Los_Angeles`) is the day habits use when a
 caller doesn't say what day it is, such as an agent over MCP.
+
+`SLATE_SIGN_OUT_URL` is your login service's sign-out page, like
+`https://login.example.com/logout`. The web app's Sign out wipes the
+device's copy and then goes there. Unset, the app shows no Sign out, since
+slate itself can't sign anyone out.
 
 For local work, `cargo run -- --dev me` skips login and treats every request
 as `me`. Only debug builds have `--dev`: a release build refuses to start
