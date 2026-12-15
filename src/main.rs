@@ -28,8 +28,9 @@ struct Args {
     #[arg(long, env = "SLATE_DB", default_value = "slate.db")]
     db: PathBuf,
 
-    /// Local development: skip tessera and treat every request as this user.
-    /// Never set this on the server.
+    /// Local development: skip login and treat every request as this user.
+    /// Debug builds only; a release build has no such mode.
+    #[cfg(debug_assertions)]
     #[arg(long, env = "SLATE_DEV", value_name = "USER")]
     dev: Option<String>,
 
@@ -76,11 +77,8 @@ async fn main() -> anyhow::Result<()> {
     if args.socket.is_none() {
         check_addr(args.addr, args.allow_non_loopback)?;
     }
-    let auth = match args.dev.filter(|u| !u.trim().is_empty()) {
-        Some(user) => {
-            tracing::warn!(%user, "dev mode: no login, every request is this user");
-            slate::auth::Auth::Dev(user)
-        }
+    let auth = match dev_mode(&args)? {
+        Some(auth) => auth,
         None => {
             let path = args.proxy_secret_file.as_deref().context(
                 "set SLATE_PROXY_SECRET_FILE: slate refuses to start without the proxy's secret",
@@ -127,6 +125,30 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(shutdown)
         .await?;
     Ok(())
+}
+
+#[cfg(debug_assertions)]
+fn dev_mode(args: &Args) -> anyhow::Result<Option<slate::auth::Auth>> {
+    Ok(args
+        .dev
+        .clone()
+        .filter(|u| !u.trim().is_empty())
+        .map(|user| {
+            tracing::warn!(%user, "dev mode: no login, every request is this user");
+            slate::auth::Auth::Dev(user)
+        }))
+}
+
+/// Release builds have no dev mode. Say so rather than quietly ignore
+/// SLATE_DEV, so nobody thinks a server is open when it isn't, or the
+/// other way round.
+#[cfg(not(debug_assertions))]
+fn dev_mode(_: &Args) -> anyhow::Result<Option<slate::auth::Auth>> {
+    anyhow::ensure!(
+        std::env::var_os("SLATE_DEV").is_none(),
+        "SLATE_DEV is set, but this is a release build, which always needs login; unset it"
+    );
+    Ok(None)
 }
 
 /// slate trusts its login proxy, so by default only programs on this

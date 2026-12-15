@@ -39,6 +39,8 @@ pub enum Auth {
         headers: IdentityHeaders,
     },
     /// Local development: every request is this user, no headers needed.
+    /// Debug builds only, so a release binary can't run without login.
+    #[cfg(any(debug_assertions, test))]
     Dev(String),
 }
 
@@ -227,8 +229,10 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 /// and drops the secret so nothing after this sees it. `/healthz` stays open
 /// so a deploy can check slate is up; it says nothing about the data.
 pub async fn proxy_gate(State(auth): State<Auth>, mut req: Request, next: Next) -> Response {
-    let Auth::Proxy { secrets, .. } = &auth else {
-        return next.run(req).await;
+    let secrets = match &auth {
+        Auth::Proxy { secrets, .. } => secrets,
+        #[cfg(any(debug_assertions, test))]
+        Auth::Dev(_) => return next.run(req).await,
     };
     let mut sent = req.headers().get_all(PROXY_SECRET_HEADER).iter();
     let ok = match (sent.next(), sent.next()) {
@@ -275,6 +279,7 @@ impl Caller {
 /// read-only tokens (tessera checks that too; this is the second lock).
 pub async fn identify(State(auth): State<Auth>, mut req: Request, next: Next) -> Response {
     let caller = match &auth {
+        #[cfg(any(debug_assertions, test))]
         Auth::Dev(user) => Caller {
             user: user.clone(),
             via: "dev".into(),

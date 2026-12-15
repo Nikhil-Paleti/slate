@@ -20,7 +20,7 @@ cargo run
 | `SLATE_SOCKET` | `--socket` | unset |
 | `SLATE_ALLOW_NON_LOOPBACK` | `--allow-non-loopback` | `false` |
 | `SLATE_DB` | `--db` | `slate.db` |
-| `SLATE_DEV` | `--dev <user>` | unset |
+| `SLATE_DEV` | `--dev <user>` | unset; debug builds only |
 | `SLATE_PROXY_SECRET_FILE` | `--proxy-secret-file` | unset; required outside `--dev` |
 | `SLATE_OWNER` | `--owner` | unset; required outside `--dev` |
 | `SLATE_USER_HEADER` | `--user-header` | `Remote-User` |
@@ -32,7 +32,8 @@ cargo run
 caller doesn't say what day it is, such as an agent over MCP.
 
 For local work, `cargo run -- --dev me` skips login and treats every request
-as `me`.
+as `me`. Only debug builds have `--dev`: a release build refuses to start
+with `SLATE_DEV` set, so the server can't be left open by mistake.
 
 ## Login
 
