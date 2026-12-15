@@ -9,10 +9,20 @@ use tracing_subscriber::EnvFilter;
 #[derive(Debug, Parser)]
 #[command(version, about)]
 struct Args {
-    /// Address to listen on. Must be loopback (Caddy sits in front) unless
-    /// `--dev` is set.
+    /// Address to listen on. Must be loopback, with the login proxy on the
+    /// same machine, unless `--allow-non-loopback` is set.
     #[arg(long, env = "SLATE_ADDR", default_value = "127.0.0.1:7878")]
     addr: SocketAddr,
+
+    /// Listen on this Unix socket instead of `SLATE_ADDR`. slate makes it
+    /// read-write for its own user and group only.
+    #[arg(long, env = "SLATE_SOCKET", value_name = "PATH")]
+    socket: Option<PathBuf>,
+
+    /// Let `SLATE_ADDR` be an address other machines can reach, as when the
+    /// proxy runs elsewhere. Every request still needs the proxy's secret.
+    #[arg(long, env = "SLATE_ALLOW_NON_LOOPBACK")]
+    allow_non_loopback: bool,
 
     /// Path to the SQLite database file. Created if missing.
     #[arg(long, env = "SLATE_DB", default_value = "slate.db")]
@@ -63,18 +73,15 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let args = Args::parse();
+    if args.socket.is_none() {
+        check_addr(args.addr, args.allow_non_loopback)?;
+    }
     let auth = match args.dev.filter(|u| !u.trim().is_empty()) {
         Some(user) => {
             tracing::warn!(%user, "dev mode: no login, every request is this user");
             slate::auth::Auth::Dev(user)
         }
         None => {
-            // The identity headers prove nothing to a request that skips the proxy.
-            anyhow::ensure!(
-                args.addr.ip().is_loopback(),
-                "SLATE_ADDR must be a loopback address behind Caddy (got {}); use --dev to test",
-                args.addr
-            );
             let path = args.proxy_secret_file.as_deref().context(
                 "set SLATE_PROXY_SECRET_FILE: slate refuses to start without the proxy's secret",
             )?;
@@ -98,18 +105,72 @@ async fn main() -> anyhow::Result<()> {
     let engine = slate::engine::Engine::open(db).await?;
     let app = slate::app(engine.clone(), auth).layer(axum::Extension(args.agent_spaces));
 
+    let shutdown = async move {
+        shutdown_signal().await;
+        // Open change streams never end on their own.
+        engine.close();
+    };
+    if let Some(path) = &args.socket {
+        let listener = bind_socket(path)?;
+        tracing::info!(socket = %path.display(), "slate listening");
+        axum::serve(listener, app)
+            .with_graceful_shutdown(shutdown)
+            .await?;
+        let _ = std::fs::remove_file(path);
+        return Ok(());
+    }
     let listener = tokio::net::TcpListener::bind(args.addr)
         .await
         .with_context(|| format!("binding {}", args.addr))?;
     tracing::info!(addr = %args.addr, "slate listening");
     axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            shutdown_signal().await;
-            // Open change streams never end on their own.
-            engine.close();
-        })
+        .with_graceful_shutdown(shutdown)
         .await?;
     Ok(())
+}
+
+/// slate trusts its login proxy, so by default only programs on this
+/// machine may reach it. Anything wider has to be asked for by name.
+fn check_addr(addr: SocketAddr, allow_non_loopback: bool) -> anyhow::Result<()> {
+    if addr.ip().is_loopback() {
+        return Ok(());
+    }
+    anyhow::ensure!(
+        allow_non_loopback,
+        "SLATE_ADDR {addr} can be reached from other machines; use a loopback \
+         address (127.0.0.1) or SLATE_SOCKET with the proxy on this machine, or set \
+         SLATE_ALLOW_NON_LOOPBACK=true if the proxy runs elsewhere"
+    );
+    tracing::warn!(
+        %addr,
+        "SLATE_ALLOW_NON_LOOPBACK: listening where other machines can reach slate; \
+         only the proxy's secret keeps them out, so send it over TLS or a private network"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+fn bind_socket(path: &std::path::Path) -> anyhow::Result<tokio::net::UnixListener> {
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    // A socket left by an earlier run is safe to replace; anything else isn't.
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        anyhow::ensure!(
+            meta.file_type().is_socket(),
+            "{} exists and isn't a socket",
+            path.display()
+        );
+        std::fs::remove_file(path).with_context(|| format!("removing {}", path.display()))?;
+    }
+    let listener = tokio::net::UnixListener::bind(path)
+        .with_context(|| format!("binding {}", path.display()))?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))
+        .with_context(|| format!("setting {}'s mode", path.display()))?;
+    Ok(listener)
+}
+
+#[cfg(not(unix))]
+fn bind_socket(_: &std::path::Path) -> anyhow::Result<tokio::net::TcpListener> {
+    anyhow::bail!("SLATE_SOCKET needs a Unix system; use SLATE_ADDR")
 }
 
 async fn shutdown_signal() {
@@ -130,4 +191,38 @@ async fn shutdown_signal() {
         _ = term => {},
     }
     tracing::info!("shutting down");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_loopback_unless_asked() {
+        for ok in ["127.0.0.1:8001", "[::1]:8001", "127.0.0.2:1"] {
+            assert!(check_addr(ok.parse().unwrap(), false).is_ok(), "{ok}");
+        }
+        for wide in ["0.0.0.0:8001", "[::]:8001", "192.168.1.5:8001"] {
+            assert!(check_addr(wide.parse().unwrap(), false).is_err(), "{wide}");
+            assert!(check_addr(wide.parse().unwrap(), true).is_ok(), "{wide}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_socket_is_private_and_replaces_only_a_socket() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("slate.sock");
+        drop(bind_socket(&path).unwrap());
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o660);
+        // An earlier run's socket is replaced.
+        drop(bind_socket(&path).unwrap());
+        // A file is not.
+        let file = dir.path().join("notes.txt");
+        std::fs::write(&file, "keep me").unwrap();
+        assert!(bind_socket(&file).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "keep me");
+    }
 }

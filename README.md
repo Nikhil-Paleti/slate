@@ -17,6 +17,8 @@ cargo run
 | Setting | Flag | Default |
 | --- | --- | --- |
 | `SLATE_ADDR` | `--addr` | `127.0.0.1:7878` |
+| `SLATE_SOCKET` | `--socket` | unset |
+| `SLATE_ALLOW_NON_LOOPBACK` | `--allow-non-loopback` | `false` |
 | `SLATE_DB` | `--db` | `slate.db` |
 | `SLATE_DEV` | `--dev <user>` | unset |
 | `SLATE_PROXY_SECRET_FILE` | `--proxy-secret-file` | unset; required outside `--dev` |
@@ -56,8 +58,12 @@ sends a shared secret in `X-Slate-Proxy-Secret`, read from
 `SLATE_PROXY_SECRET_FILE` (one line, or two while you rotate; at least 32
 bytes; `chmod 600`). slate won't start without it, and refuses every request
 that lacks it, the web app's files included, so no other program on the
-machine and no web page can pose as you. Outside `--dev` slate also refuses
-to listen on anything but loopback. slate is for one person: `SLATE_OWNER`
+machine and no web page can pose as you. slate also listens only where
+programs on its own machine can reach it: a loopback address, or a Unix
+socket (`SLATE_SOCKET`, mode 660, so put the proxy's user in slate's group).
+If the proxy runs on another machine, `SLATE_ALLOW_NON_LOOPBACK=true` lets
+slate listen wider, with a warning; then send the secret only over TLS or a
+private network. slate is for one person: `SLATE_OWNER`
 names them as the proxy does, and anyone else the proxy lets through gets
 403. `GET /healthz` needs none of this.
 
@@ -306,8 +312,12 @@ sends a shared secret in `X-Slate-Proxy-Secret`, read from
 `SLATE_PROXY_SECRET_FILE` (one line, or two while you rotate; at least 32
 bytes; `chmod 600`). slate won't start without it, and refuses every request
 that lacks it, the web app's files included, so no other program on the
-machine and no web page can pose as you. Outside `--dev` slate also refuses
-to listen on anything but loopback. slate is for one person: `SLATE_OWNER`
+machine and no web page can pose as you. slate also listens only where
+programs on its own machine can reach it: a loopback address, or a Unix
+socket (`SLATE_SOCKET`, mode 660, so put the proxy's user in slate's group).
+If the proxy runs on another machine, `SLATE_ALLOW_NON_LOOPBACK=true` lets
+slate listen wider, with a warning; then send the secret only over TLS or a
+private network. slate is for one person: `SLATE_OWNER`
 names them as the proxy does, and anyone else the proxy lets through gets
 403. `GET /healthz` needs none of this.
 
