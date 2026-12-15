@@ -411,7 +411,7 @@ mod tests {
 
     #[tokio::test]
     async fn stream_needs_a_login() {
-        let app = TestApp::with_tessera().await;
+        let app = TestApp::with_proxy().await;
         assert_eq!(open_stream(&app).await.status(), StatusCode::UNAUTHORIZED);
     }
 
@@ -438,18 +438,18 @@ mod tests {
     #[tokio::test]
     async fn changes_record_who_made_them() {
         use axum::http::Method;
-        let app = TestApp::with_tessera().await;
+        let app = TestApp::with_proxy().await;
         let me = [
-            ("x-tessera-user", "Nikhil"),
-            ("x-tessera-via", "session"),
-            ("x-tessera-token", "-"),
-            ("x-tessera-scope", "read-write"),
+            ("x-auth-user", "Nikhil"),
+            ("x-auth-via", "session"),
+            ("x-auth-agent", "-"),
+            ("x-auth-scope", "read-write"),
         ];
         let n8n = [
-            ("x-tessera-user", "Nikhil"),
-            ("x-tessera-via", "token"),
-            ("x-tessera-token", "n8n"),
-            ("x-tessera-scope", "read-write"),
+            ("x-auth-user", "Nikhil"),
+            ("x-auth-via", "token"),
+            ("x-auth-agent", "n8n"),
+            ("x-auth-scope", "read-write"),
         ];
         let (status, _) = app
             .request_with(

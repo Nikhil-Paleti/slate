@@ -313,7 +313,7 @@ mod tests {
 
     #[tokio::test]
     async fn config_needs_a_caller() {
-        let app = TestApp::with_tessera().await;
+        let app = TestApp::with_proxy().await;
         let (status, _) = app.get("/api/config").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }

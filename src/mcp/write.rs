@@ -739,13 +739,13 @@ mod tests {
         assert!(msg.contains("no task"), "{msg}");
     }
 
-    /// Calls a tool as a tessera caller and returns the JSON-RPC result.
+    /// Calls a tool through the test proxy and returns the JSON-RPC result.
     async fn call_as(app: &TestApp, via: &str, scope: &str, name: &str, args: Value) -> Value {
         let headers = [
-            ("x-tessera-user", "Nikhil"),
-            ("x-tessera-via", via),
-            ("x-tessera-token", "Claude"),
-            ("x-tessera-scope", scope),
+            ("x-auth-user", "Nikhil"),
+            ("x-auth-via", via),
+            ("x-auth-agent", "Claude"),
+            ("x-auth-scope", scope),
         ];
         let (status, body) = app
             .request_with(
@@ -762,12 +762,12 @@ mod tests {
 
     #[tokio::test]
     async fn writes_are_marked_as_the_agents() {
-        let app = TestApp::with_tessera().await;
+        let app = TestApp::with_proxy().await;
         let me = [
-            ("x-tessera-user", "Nikhil"),
-            ("x-tessera-via", "session"),
-            ("x-tessera-token", "-"),
-            ("x-tessera-scope", "read-write"),
+            ("x-auth-user", "Nikhil"),
+            ("x-auth-via", "session"),
+            ("x-auth-agent", "-"),
+            ("x-auth-scope", "read-write"),
         ];
         app.request_with(
             Method::POST,
@@ -799,7 +799,7 @@ mod tests {
 
     #[tokio::test]
     async fn read_tokens_can_read_but_not_write() {
-        let app = TestApp::with_tessera().await;
+        let app = TestApp::with_proxy().await;
         let r = call_as(&app, "token", "read", "list_tasks", json!({})).await;
         assert_eq!(r["isError"], false, "{r}");
         let r = call_as(

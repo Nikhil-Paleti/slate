@@ -404,7 +404,7 @@ mod tests {
 
     #[tokio::test]
     async fn limited_agents_see_interests_in_their_spaces() {
-        let mut app = TestApp::with_tessera().await;
+        let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
             "n8n=PER".parse::<crate::mcp::AgentSpaces>().unwrap(),
         ));
