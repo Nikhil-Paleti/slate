@@ -20,8 +20,12 @@ pub(crate) mod testutil;
 pub mod timer;
 pub mod web;
 
-use axum::{Json, Router, extract::State, routing::get};
-use serde_json::{Value, json};
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use axum::{Json, Router, routing::get};
+use serde_json::json;
 
 use crate::engine::Engine;
 
@@ -44,16 +48,42 @@ pub fn app(engine: Engine, auth: auth::Auth) -> Router {
         .fallback(web::serve)
         .with_state(engine)
         .layer(axum::middleware::from_fn(same_site::guard))
+        .layer(axum::middleware::from_fn(locked_down))
         .layer(axum::middleware::from_fn_with_state(auth, auth::proxy_gate))
 }
 
-async fn healthz(State(engine): State<Engine>) -> Json<Value> {
-    let schema = engine
-        .db
-        .call(|c| Ok(db::schema_version(c)?))
-        .await
-        .unwrap_or_default();
-    Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "schema": schema }))
+/// Whether slate is up and its database answers. It needs no login, so it
+/// says nothing else: not the version, not the schema (both are in the
+/// startup log).
+async fn healthz(State(engine): State<Engine>) -> Response {
+    match engine.db.call(|c| Ok(db::schema_version(c)?)).await {
+        Ok(_) => Json(json!({ "ok": true })).into_response(),
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "ok": false })),
+        )
+            .into_response(),
+    }
+}
+
+/// Headers every answer gets. Data (`/api`, `/mcp`, `/healthz`) is never
+/// kept by a browser or a cache in between, so signing out leaves none of it
+/// behind; the web app's files keep their own cache rules (see [`web`]).
+async fn locked_down(req: Request, next: Next) -> Response {
+    let path = req.uri().path();
+    let data = path == "/api" || path.starts_with("/api/") || path == "/mcp" || path == "/healthz";
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    if data {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    h.entry(header::X_CONTENT_TYPE_OPTIONS)
+        .or_insert(HeaderValue::from_static("nosniff"));
+    h.entry(header::REFERRER_POLICY)
+        .or_insert(HeaderValue::from_static("no-referrer"));
+    h.entry(header::X_FRAME_OPTIONS)
+        .or_insert(HeaderValue::from_static("DENY"));
+    res
 }
 
 #[cfg(test)]
@@ -62,10 +92,33 @@ mod tests {
     use axum::http::StatusCode;
 
     #[tokio::test]
-    async fn healthz_reports_ok() {
+    async fn healthz_says_only_ok() {
         let (status, body) = TestApp::new().await.get("/healthz").await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body["ok"], true);
-        assert_eq!(body["schema"], 15);
+        assert_eq!(body, serde_json::json!({"ok": true}));
+    }
+
+    #[tokio::test]
+    async fn data_is_never_cached_and_every_answer_is_locked_down() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+        let app = TestApp::new().await;
+        for (path, no_store) in [
+            ("/api/spaces", true),
+            ("/api/nope", true),
+            ("/healthz", true),
+            ("/mcp", true),
+            ("/", false),
+        ] {
+            let req = Request::get(path).body(Body::empty()).unwrap();
+            let res = app.router.clone().oneshot(req).await.unwrap();
+            let h = res.headers();
+            let cache = h.get("cache-control").map(|v| v.to_str().unwrap());
+            assert_eq!(cache == Some("no-store"), no_store, "{path}: {cache:?}");
+            assert_eq!(h["x-content-type-options"], "nosniff", "{path}");
+            assert_eq!(h["referrer-policy"], "no-referrer", "{path}");
+            assert_eq!(h["x-frame-options"], "DENY", "{path}");
+        }
     }
 }

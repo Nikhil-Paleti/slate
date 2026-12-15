@@ -160,7 +160,7 @@ describe('Sync', () => {
     expect(Math.abs(msOf(server.log[0]!.hlc) - server.now)).toBeLessThan(1000);
     expect(replica.tasks.get('i1')!.title).toBe('made with a wrong clock');
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/clock is more than a day ahead/);
+    expect(problems[0]).toMatch(/clock is more than 5 minutes ahead/);
 
     // Later edits go by the server's time from the start, with no word.
     replica.edit('task', 'i1', { title: 'renamed' });

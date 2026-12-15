@@ -22,8 +22,9 @@ use crate::model::{self, Entity, Reject, Writer};
 pub const SERVER_NODE: &str = "server";
 
 /// Clocks further ahead of the server than this are refused, so a device
-/// with a wrong clock can't win every future edit.
-pub const MAX_CLOCK_LEAD_MS: u64 = 24 * 60 * 60 * 1000;
+/// with a wrong clock can't win every edit made after it for long. Devices
+/// already stamp by the server's time once they're 30 seconds off.
+pub const MAX_CLOCK_LEAD_MS: u64 = 5 * 60 * 1000;
 
 /// One field of one row, as a device sends it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -360,7 +361,7 @@ pub fn apply_remote(
     if stamp.ms > wall + MAX_CLOCK_LEAD_MS {
         return reject(
             "clock_skew",
-            "this device's clock is more than a day ahead".into(),
+            "this device's clock is more than 5 minutes ahead".into(),
         );
     }
     // A start or end in the future would win the one-running-timer rule

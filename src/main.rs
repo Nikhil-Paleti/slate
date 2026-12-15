@@ -101,6 +101,11 @@ async fn main() -> anyhow::Result<()> {
     let db = slate::db::Db::open(&args.db)?;
     tracing::info!(path = %args.db.display(), "database ready");
     let engine = slate::engine::Engine::open(db).await?;
+    let schema = engine
+        .db
+        .call(|c| Ok(slate::db::schema_version(c)?))
+        .await?;
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), schema, "slate ready");
     let app = slate::app(engine.clone(), auth).layer(axum::Extension(args.agent_spaces));
 
     let shutdown = async move {
