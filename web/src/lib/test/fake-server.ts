@@ -71,8 +71,8 @@ export function fakeServer(): FakeServer {
           if (!c.hlc.endsWith(`-${body.client_id}`)) {
             return { result: 'rejected', code: 'bad_hlc', message: "hlc node must be the pushing client's id" };
           }
-          if (server.now !== null && Number(c.hlc.slice(0, 16)) > server.now + 24 * 60 * 60 * 1000) {
-            return { result: 'rejected', code: 'clock_skew', message: "this device's clock is more than a day ahead" };
+          if (server.now !== null && Number(c.hlc.slice(0, 16)) > server.now + 5 * 60 * 1000) {
+            return { result: 'rejected', code: 'clock_skew', message: "this device's clock is more than 5 minutes ahead" };
           }
           const why = server.reject?.(c);
           if (why) return { result: 'rejected', code: 'invalid_value', message: why };

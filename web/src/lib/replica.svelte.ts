@@ -32,7 +32,7 @@ const TRACKED: ReadonlySet<Entity> = new Set(['task', 'project']);
 /** Fields slate fills in, never shown as an agent's edit. */
 const SERVER_FIELDS = new Set(['number']);
 /** The server refuses stamps further ahead of its clock than this. */
-const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_LEAD_MS = 5 * 60 * 1000;
 
 export function rowKey(entity: Entity, id: string): string {
   return `${entity}/${id}`;
@@ -269,7 +269,7 @@ export class Replica {
   requeue(items: OutboxItem[]): OutboxItem[] {
     if (!items.length) return [];
     const old = new Set(items.map((i) => i.n));
-    const limit = this.clock.now() + DAY_MS;
+    const limit = this.clock.now() + MAX_LEAD_MS;
     const clock = new Clock(this.clientId);
     clock.offset = this.clock.offset;
     const trust = (h: string) => {

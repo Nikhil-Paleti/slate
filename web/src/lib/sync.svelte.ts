@@ -184,7 +184,7 @@ export class Sync {
       if (skewed.length && !this.toldClock) {
         this.toldClock = true;
         this.hooks.problem(
-          "This device's clock is more than a day ahead, so slate stamped your edits by the server's time. Setting the clock right fixes it.",
+          "This device's clock is more than 5 minutes ahead, so slate stamped your edits by the server's time. Setting the clock right fixes it.",
         );
       }
     }

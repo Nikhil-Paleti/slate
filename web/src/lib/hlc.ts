@@ -31,7 +31,7 @@ export class Clock {
   /**
    * Added to this device's clock: the server's time minus ours, once a
    * sync has heard it and it's far off. The server refuses changes stamped
-   * more than a day ahead, so a device with a wrong clock stamps by the
+   * more than 5 minutes ahead, so a device with a wrong clock stamps by the
    * server's time instead.
    */
   offset = 0;
