@@ -1,8 +1,17 @@
 //! Who is calling. slate has no login of its own: Caddy asks tessera about
 //! every request (`forward_auth`) and passes on who it is in `X-Tessera-*`
-//! headers, after dropping any the client sent. Those headers only mean
-//! something because slate listens on loopback, behind Caddy.
+//! headers, after dropping any the client sent.
+//!
+//! Those headers only mean something if they came from the proxy, so the
+//! proxy also sends a shared secret in `X-Slate-Proxy-Secret`. Every request
+//! but `/healthz` needs it, the web app's files included; anything else that
+//! can reach slate's port (another program on the machine, a web page using
+//! DNS rebinding) is refused before slate looks at who it says it is.
 
+use std::path::Path;
+use std::sync::Arc;
+
+use anyhow::{Context, ensure};
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method};
@@ -11,13 +20,124 @@ use axum::response::{IntoResponse, Response};
 
 use crate::error::ApiError;
 
+/// The header the proxy proves itself with.
+pub const PROXY_SECRET_HEADER: &str = "x-slate-proxy-secret";
+
 /// How the API learns who is calling.
 #[derive(Clone, Debug)]
 pub enum Auth {
-    /// Trust tessera's headers, set by Caddy. Requests without them are refused.
-    Tessera,
+    /// Trust tessera's headers, set by the proxy, on requests that carry the
+    /// proxy's secret. Requests without either are refused.
+    Tessera(ProxySecrets),
     /// Local development: every request is this user, no headers needed.
     Dev(String),
+}
+
+/// The secrets the proxy may send: the current one and, while you rotate it,
+/// the next. Never printed, logged or sent back.
+#[derive(Clone)]
+pub struct ProxySecrets(Arc<Vec<Vec<u8>>>);
+
+impl std::fmt::Debug for ProxySecrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ProxySecrets({} hidden)", self.0.len())
+    }
+}
+
+impl ProxySecrets {
+    /// Shortest secret slate takes: 32 bytes, like `openssl rand -hex 32`
+    /// (which gives 64 characters).
+    pub const MIN_LEN: usize = 32;
+
+    /// One or two secrets, each at least [`Self::MIN_LEN`] bytes of
+    /// printable ASCII (they travel in a header).
+    pub fn new(secrets: Vec<String>) -> anyhow::Result<Self> {
+        ensure!(
+            matches!(secrets.len(), 1 | 2),
+            "give one proxy secret, or two while you rotate (got {})",
+            secrets.len()
+        );
+        for s in &secrets {
+            ensure!(
+                s.len() >= Self::MIN_LEN,
+                "a proxy secret must be at least {} bytes; make one with `openssl rand -hex 32`",
+                Self::MIN_LEN
+            );
+            ensure!(
+                s.bytes().all(|b| b.is_ascii_graphic()),
+                "a proxy secret may only hold printable ASCII with no spaces"
+            );
+        }
+        Ok(Self(Arc::new(
+            secrets.into_iter().map(String::into_bytes).collect(),
+        )))
+    }
+
+    /// Reads the secret file: one secret per line (two while you rotate),
+    /// blank lines ignored. On Unix the file must not be readable by group
+    /// or others.
+    pub fn from_file(path: &Path) -> anyhow::Result<Self> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(path)
+                .with_context(|| format!("reading {}", path.display()))?
+                .permissions()
+                .mode();
+            if mode & 0o077 != 0 {
+                anyhow::bail!(
+                    "{} is readable by others (mode {:o}); run `chmod 600` on it",
+                    path.display(),
+                    mode & 0o777
+                );
+            }
+        }
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let secrets = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect();
+        Self::new(secrets).with_context(|| format!("in {}", path.display()))
+    }
+
+    /// Whether `given` is one of the secrets. Every secret is compared, in
+    /// time that doesn't depend on where the bytes differ.
+    fn matches(&self, given: &[u8]) -> bool {
+        self.0
+            .iter()
+            .fold(false, |found, s| found | constant_time_eq(s, given))
+    }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let diff = a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y));
+    std::hint::black_box(diff) == 0
+}
+
+/// Refuses every request that didn't come through the proxy, before routing,
+/// and drops the secret so nothing after this sees it. `/healthz` stays open
+/// so a deploy can check slate is up; it says nothing about the data.
+pub async fn proxy_gate(State(auth): State<Auth>, mut req: Request, next: Next) -> Response {
+    let Auth::Tessera(secrets) = &auth else {
+        return next.run(req).await;
+    };
+    let mut sent = req.headers().get_all(PROXY_SECRET_HEADER).iter();
+    let ok = match (sent.next(), sent.next()) {
+        (Some(secret), None) => secrets.matches(secret.as_bytes()),
+        _ => false,
+    };
+    req.headers_mut().remove(PROXY_SECRET_HEADER);
+    if ok || req.uri().path() == "/healthz" {
+        next.run(req).await
+    } else {
+        ApiError::Unauthorized.into_response()
+    }
 }
 
 /// The caller, as tessera described them.
@@ -73,7 +193,7 @@ pub async fn identify(State(auth): State<Auth>, mut req: Request, next: Next) ->
             token: "-".into(),
             scope: "read-write".into(),
         },
-        Auth::Tessera => match Caller::from_headers(req.headers()) {
+        Auth::Tessera(_) => match Caller::from_headers(req.headers()) {
             Some(c) => c,
             None => return ApiError::Unauthorized.into_response(),
         },
@@ -237,5 +357,112 @@ mod tests {
             status(&app, Method::GET, "/api/spaces", &[]).await,
             StatusCode::OK
         );
+    }
+
+    #[tokio::test]
+    async fn every_request_but_healthz_needs_the_proxy_secret() {
+        use crate::testutil::PROXY_SECRET;
+        let app = TestApp::with_tessera_raw().await;
+        let me = |secret: &'static str| {
+            let mut h = ME.to_vec();
+            h.push((super::PROXY_SECRET_HEADER, secret));
+            h
+        };
+        // Right headers, no secret: as if another program reached the port.
+        for path in ["/api/spaces", "/", "/index.html", "/manifest.webmanifest"] {
+            assert_eq!(
+                status(&app, Method::GET, path, &ME).await,
+                StatusCode::UNAUTHORIZED,
+                "{path} without the secret"
+            );
+        }
+        assert_eq!(
+            status(&app, Method::POST, "/mcp", &ME).await,
+            StatusCode::UNAUTHORIZED
+        );
+        let wrong = "wrong-secret-0123456789abcdef0123456789abcdef";
+        assert_eq!(
+            status(&app, Method::GET, "/api/spaces", &me(wrong)).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            status(&app, Method::GET, "/api/spaces", &me(&PROXY_SECRET[1..])).await,
+            StatusCode::UNAUTHORIZED,
+            "a prefix of the secret"
+        );
+        let mut twice = me(PROXY_SECRET);
+        twice.push((super::PROXY_SECRET_HEADER, wrong));
+        assert_eq!(
+            status(&app, Method::GET, "/api/spaces", &twice).await,
+            StatusCode::UNAUTHORIZED,
+            "the secret sent twice"
+        );
+        assert_eq!(
+            status(&app, Method::GET, "/api/spaces", &me(PROXY_SECRET)).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            status(&app, Method::GET, "/healthz", &[]).await,
+            StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn a_second_secret_works_while_rotating() {
+        let old = "old-secret-0123456789abcdef0123456789abcdef";
+        let new = "new-secret-0123456789abcdef0123456789abcdef";
+        let secrets = super::ProxySecrets::new(vec![old.into(), new.into()]).unwrap();
+        let app = TestApp::on(
+            crate::db::Db::open_in_memory().unwrap(),
+            super::Auth::Tessera(secrets),
+        )
+        .await;
+        for secret in [old, new] {
+            let mut h = ME.to_vec();
+            h.push((super::PROXY_SECRET_HEADER, secret));
+            assert_eq!(
+                status(&app, Method::GET, "/api/spaces", &h).await,
+                StatusCode::OK
+            );
+        }
+    }
+
+    #[test]
+    fn weak_or_odd_secrets_are_refused() {
+        use super::ProxySecrets;
+        let good = "a".repeat(ProxySecrets::MIN_LEN);
+        assert!(ProxySecrets::new(vec![good.clone()]).is_ok());
+        assert!(ProxySecrets::new(vec![]).is_err(), "none");
+        assert!(
+            ProxySecrets::new(vec![good.clone(), good.clone(), good.clone()]).is_err(),
+            "three"
+        );
+        assert!(
+            ProxySecrets::new(vec!["a".repeat(ProxySecrets::MIN_LEN - 1)]).is_err(),
+            "too short"
+        );
+        assert!(
+            ProxySecrets::new(vec![format!("{good} x")]).is_err(),
+            "a space"
+        );
+        let shown = format!("{:?}", ProxySecrets::new(vec![good.clone()]).unwrap());
+        assert!(!shown.contains(&good), "Debug must not print the secret");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_secret_file_must_be_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secret");
+        let secret = "s".repeat(64);
+        std::fs::write(&path, format!("{secret}\n\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let err = super::ProxySecrets::from_file(&path).unwrap_err();
+        assert!(err.to_string().contains("chmod 600"), "{err:#}");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let secrets = super::ProxySecrets::from_file(&path).unwrap();
+        assert!(secrets.matches(secret.as_bytes()));
+        assert!(!format!("{err:#}").contains(&secret));
     }
 }

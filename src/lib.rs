@@ -24,20 +24,24 @@ use serde_json::{Value, json};
 
 use crate::engine::Engine;
 
-/// Builds the HTTP router. Everything under `/api`, and `/mcp`, needs a caller (see
-/// [`auth`]); `/healthz` and the web app's files stay open (Caddy still asks
-/// tessera before any of it reaches slate).
+/// Builds the HTTP router. Every request but `/healthz` needs the proxy's
+/// secret, and everything under `/api`, and `/mcp`, also needs a caller (see
+/// [`auth`]).
 pub fn app(engine: Engine, auth: auth::Auth) -> Router {
     let api = Router::new()
         .merge(sync::routes())
         .merge(rest::routes())
         .merge(mcp::routes())
-        .route_layer(axum::middleware::from_fn_with_state(auth, auth::identify));
+        .route_layer(axum::middleware::from_fn_with_state(
+            auth.clone(),
+            auth::identify,
+        ));
     Router::new()
         .route("/healthz", get(healthz))
         .merge(api)
         .fallback(web::serve)
         .with_state(engine)
+        .layer(axum::middleware::from_fn_with_state(auth, auth::proxy_gate))
 }
 
 async fn healthz(State(engine): State<Engine>) -> Json<Value> {

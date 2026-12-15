@@ -12,13 +12,15 @@ use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
-use slate_server::{auth::Auth, db::Db, engine::Engine};
+use slate_server::auth::{Auth, PROXY_SECRET_HEADER, ProxySecrets};
+use slate_server::{db::Db, engine::Engine};
 
 pub const TOKEN: &str = "tsr_good";
 pub const READ_TOKEN: &str = "tsr_read";
+const PROXY_SECRET: &str = "cli-test-secret-0123456789abcdef0123456789";
 
 /// What Caddy + tessera do: drop the client's own identity headers, then
-/// let a known token through with tessera's.
+/// let a known token through with tessera's and the proxy secret.
 async fn fake_tessera(mut req: Request, next: Next) -> Response {
     let headers = req.headers_mut();
     for name in [
@@ -44,6 +46,7 @@ async fn fake_tessera(mut req: Request, next: Next) -> Response {
         ("x-tessera-via", "token"),
         ("x-tessera-token", name),
         ("x-tessera-scope", scope),
+        (PROXY_SECRET_HEADER, PROXY_SECRET),
     ] {
         headers.insert(k, v.parse().unwrap());
     }
@@ -61,8 +64,8 @@ impl Server {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let (listener, app) = rt.block_on(async {
             let engine = Engine::open(Db::open_in_memory().unwrap()).await.unwrap();
-            let app =
-                slate_server::app(engine, Auth::Tessera).layer(middleware::from_fn(fake_tessera));
+            let auth = Auth::Tessera(ProxySecrets::new(vec![PROXY_SECRET.into()]).unwrap());
+            let app = slate_server::app(engine, auth).layer(middleware::from_fn(fake_tessera));
             (
                 tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(),
                 app,

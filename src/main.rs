@@ -23,6 +23,12 @@ struct Args {
     #[arg(long, env = "SLATE_DEV", value_name = "USER")]
     dev: Option<String>,
 
+    /// File holding the secret the proxy sends in `X-Slate-Proxy-Secret`:
+    /// one line, or two while you rotate it. Must be `chmod 600`. Make one
+    /// with `openssl rand -hex 32`.
+    #[arg(long, env = "SLATE_PROXY_SECRET_FILE", value_name = "PATH")]
+    proxy_secret_file: Option<PathBuf>,
+
     /// Limit agents to some spaces over MCP, by tessera token or app name:
     /// `Claude=WRK,PER;n8n=PER`. Agents not listed may use every space.
     #[arg(long, env = "SLATE_AGENT_SPACES", default_value = "")]
@@ -50,7 +56,10 @@ async fn main() -> anyhow::Result<()> {
                 "SLATE_ADDR must be a loopback address behind Caddy (got {}); use --dev to test",
                 args.addr
             );
-            slate::auth::Auth::Tessera
+            let path = args.proxy_secret_file.as_deref().context(
+                "set SLATE_PROXY_SECRET_FILE: slate refuses to start without the proxy's secret",
+            )?;
+            slate::auth::Auth::Tessera(slate::auth::ProxySecrets::from_file(path)?)
         }
     };
     let db = slate::db::Db::open(&args.db)?;

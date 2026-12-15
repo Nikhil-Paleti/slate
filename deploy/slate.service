@@ -4,6 +4,13 @@
 #   sudo install -m 644 slate.service /etc/systemd/system/slate.service
 #   sudo systemctl daemon-reload && sudo systemctl enable --now slate
 #
+# The proxy secret (the same one Caddy sends), made once:
+#   sudo install -d -m 700 /etc/slate
+#   openssl rand -hex 32 | sudo tee /etc/slate/proxy-secret >/dev/null
+#   sudo chmod 600 /etc/slate/proxy-secret
+# systemd hands slate a private copy (LoadCredential), so the slate user
+# never needs to read /etc/slate.
+#
 # slate listens on loopback only; Caddy (deploy/Caddyfile) is the way in,
 # and tessera decides who gets through.
 
@@ -19,6 +26,8 @@ ExecStart=/usr/local/bin/slate
 # The port tessera's Caddy example uses for slate.
 Environment=SLATE_ADDR=127.0.0.1:8001
 Environment=SLATE_DB=/var/lib/slate/slate.db
+LoadCredential=proxy-secret:/etc/slate/proxy-secret
+Environment=SLATE_PROXY_SECRET_FILE=%d/proxy-secret
 # The day habits use when a caller doesn't say (agents over MCP).
 Environment=SLATE_TIMEZONE=America/Los_Angeles
 Restart=on-failure
