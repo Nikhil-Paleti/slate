@@ -1,115 +1,76 @@
 # slate
 
-slate is a personal task tracker: tasks in spaces you make, with projects,
-labels, one level of subtasks, checklists, habits, interests and time
-tracking. One small Rust binary on SQLite serves a web app, a command-line
-client and an MCP server for agents.
+**A task tracker for one person, on your own server.**<br />
+One Rust binary and a SQLite file serve a web app, a command line and an
+MCP server for agents.
 
-Clients are local-first. Each keeps its own copy of the data, works
-offline and syncs field by field with the server, so edits on two devices
-both survive.
+## Why slate
 
-## Try it
+- **Spaces you make.** Keep home, side projects and anything else apart,
+  each with its own projects, labels and keys like `PER-12`.
+- **More than tasks.** Subtasks, checklists, habits, interests and timers.
+- **Works offline.** Every device keeps its own copy and syncs field by
+  field, so edits on two devices both survive.
+- **Fast.** List and board views, Cmd-K, and quick-add like
+  `Renew registration !high #errand fri`.
+- **A command line.** `slate add`, `slate ls`, `slate t PER-12`, and
+  `--json` for scripts.
+- **Agents on your terms.** Claude and other MCP clients can read and
+  change tasks in the spaces you allow, and you can undo anything they do.
+- **Bring your own login.** slate sits behind any forward-auth proxy and
+  won't start without one.
+
+## Try it locally
+
+You need Rust 1.85 or newer and Node.
 
 ```sh
+git clone https://github.com/Nikhil-Paleti/slate.git && cd slate
 (cd web && npm ci && npm run build)
-cargo run -- --dev me        # http://127.0.0.1:7878
+cargo run -- --dev me
 ```
 
-`--dev` skips login and treats every request as `me`. Only debug builds
-have it; a release build refuses to start with `SLATE_DEV` set. To work on
-the web app, also run `(cd web && npm run dev)` and open
-http://127.0.0.1:5173.
+Open http://127.0.0.1:7878. `--dev` skips login, and only debug builds
+have it.
 
-## Login
-
-slate has no login of its own, and won't start without one in front of it.
-Use any proxy that can pass on who is calling in a header, such as Caddy or
-nginx with forward auth (Authelia, Authentik, oauth2-proxy and the like).
-
-- The proxy drops the client's own identity headers, signs the user in and
-  sets `SLATE_USER_HEADER` (default `Remote-User`).
-- Every request also carries a shared secret in `X-Slate-Proxy-Secret`,
-  read from `SLATE_PROXY_SECRET_FILE` (`openssl rand -hex 32`, `chmod 600`).
-  Without it slate refuses the request.
-- `SLATE_OWNER` names the one person slate serves; anyone else gets 403.
-
-[`deploy/`](deploy) has a full example: a systemd unit, a Caddyfile and
-Litestream backups.
-
-## Settings
-
-| Setting | Default |
-| --- | --- |
-| `SLATE_ADDR` | `127.0.0.1:7878` (loopback only) |
-| `SLATE_DB` | `slate.db` |
-| `SLATE_PROXY_SECRET_FILE` | required |
-| `SLATE_OWNER` | required |
-| `SLATE_USER_HEADER` | `Remote-User` |
-| `SLATE_AGENT_HEADER` | unset: the header naming an agent's token or app |
-| `SLATE_SCOPE_HEADER` | unset: `read` or `read-write`; unset lets everyone write |
-| `SLATE_AGENT_SPACES` | unset: limits agents to some spaces |
-| `SLATE_SIGN_OUT_URL` | unset: the login service's sign-out page |
-| `SLATE_TIMEZONE` | the system's: the day habits use for agents |
-
-`slate --help` lists every flag, including a Unix socket and listening
-beyond loopback.
-
-## Build for a server
+## Put it on a server
 
 ```sh
-deploy/build.sh       # a static x86_64 Linux binary, in Docker
+deploy/build.sh   # a static Linux binary with the web app inside, built in Docker
 ```
 
-It builds the web app into the binary, so the server needs nothing else.
-Migrations run on start.
+Run it behind a proxy that signs you in, such as Caddy with forward auth
+(Authelia, Authentik, oauth2-proxy and the like). The minimum settings:
 
-## The slate command
+```sh
+SLATE_DB=/var/lib/slate/slate.db
+SLATE_OWNER=you
+SLATE_PROXY_SECRET_FILE=/etc/slate/proxy-secret
+```
+
+The proxy passes who you are in `Remote-User` and the secret in
+`X-Slate-Proxy-Secret`. [`deploy/`](deploy) has a systemd unit, a
+Caddyfile and Litestream backups. Then, on each computer:
 
 ```sh
 cargo install --path cli
-slate login --url https://slate.example.com   # paste a token from your proxy
-slate add 'Renew registration !high #errand fri'
-slate ls
-slate t PER-12                                # start or stop its timer
+slate login --url https://slate.example.com
 ```
 
-Add `--json` to any command for output scripts can read. `slate --help`
-shows the rest: spaces, projects, labels, checklists, habits, interests,
-time and `slate apply` for many changes at once.
+## Docs
 
-## Agents (MCP)
+- [Setup](docs/setup.md): every setting, login, the command line, agents
+  and removing a space for good.
+- [Internals](docs/internals.md): the data model, the HTTP API and sync.
 
-slate is an MCP server at `/mcp`, so Claude and other agents can read and
-change tasks. `/mcp` sits behind the same proxy, which signs the agent in
-(OAuth for Claude's custom connectors, a bearer token for scripts) and
-names it in `SLATE_AGENT_HEADER`. Every change an agent makes is marked
-with its name, and you can undo it in the web app.
+## Contributing
 
-To keep an agent to some spaces, set `SLATE_AGENT_SPACES`, like
-`Claude=PER,HOME;n8n=PER;mac-cli=*`. Once it's set, an agent no entry
-covers sees no spaces, and `*=PER` gives unlisted agents a default.
+Run `cargo test` and `(cd web && npm run check && npm test)` before a pull
+request. Report security problems through [SECURITY.md](SECURITY.md),
+never in a public issue.
 
-## Removing a space for good
+## Licence
 
-Deleting a space in the app hides it and everything in it, and keeps them
-in the database so devices can sync the delete. To remove it for good, stop
-slate, back up the database and run:
-
-```sh
-sudo -u slate slate --db /var/lib/slate/slate.db purge-space KEY         # says what would go
-sudo -u slate slate --db /var/lib/slate/slate.db purge-space KEY --yes
-```
-
-Devices that synced before keep their copy until you sign out on them.
-
-## More
-
-[docs/internals.md](docs/internals.md) has the data model, the HTTP API and
-how sync works.
-
-## License
-
-[AGPL-3.0](LICENSE). If you run a changed slate for others, you must offer
-them its source. To report a security problem, see
-[SECURITY.md](SECURITY.md).
+[AGPL-3.0](LICENSE). Run, change and share slate freely. If you run a
+changed version that other people use over a network, share your changes
+with them.
