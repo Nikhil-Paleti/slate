@@ -49,8 +49,8 @@ pub fn app(engine: Engine, auth: auth::Auth) -> Router {
         .fallback(web::serve)
         .with_state(engine)
         .layer(axum::middleware::from_fn(same_site::guard))
-        .layer(axum::middleware::from_fn(locked_down))
         .layer(axum::middleware::from_fn_with_state(auth, auth::proxy_gate))
+        .layer(axum::middleware::from_fn(locked_down))
 }
 
 /// Whether slate is up and its database answers. It needs no login, so it
@@ -67,9 +67,11 @@ async fn healthz(State(engine): State<Engine>) -> Response {
     }
 }
 
-/// Headers every answer gets. Data (`/api`, `/mcp`, `/healthz`) is never
-/// kept by a browser or a cache in between, so signing out leaves none of it
-/// behind; the web app's files keep their own cache rules (see [`web`]).
+/// Headers every answer gets, refusals from the proxy gate included. Data
+/// (`/api`, `/mcp`, `/healthz`) and any answer without cache rules of its own
+/// is never kept by a browser or a cache in between, so signing out leaves
+/// none of it behind; the web app's files keep their own cache rules and
+/// content policy (see [`web`]). Everything else may load and run nothing.
 async fn locked_down(req: Request, next: Next) -> Response {
     let path = req.uri().path();
     let data = path == "/api" || path.starts_with("/api/") || path == "/mcp" || path == "/healthz";
@@ -77,7 +79,14 @@ async fn locked_down(req: Request, next: Next) -> Response {
     let h = res.headers_mut();
     if data {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    } else {
+        h.entry(header::CACHE_CONTROL)
+            .or_insert(HeaderValue::from_static("no-store"));
     }
+    h.entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(HeaderValue::from_static(
+            "default-src 'none'; frame-ancestors 'none'",
+        ));
     h.entry(header::X_CONTENT_TYPE_OPTIONS)
         .or_insert(HeaderValue::from_static("nosniff"));
     h.entry(header::REFERRER_POLICY)
@@ -120,6 +129,33 @@ mod tests {
             assert_eq!(h["x-content-type-options"], "nosniff", "{path}");
             assert_eq!(h["referrer-policy"], "no-referrer", "{path}");
             assert_eq!(h["x-frame-options"], "DENY", "{path}");
+            if path != "/" {
+                assert_eq!(
+                    h["content-security-policy"], "default-src 'none'; frame-ancestors 'none'",
+                    "{path}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn refusals_without_the_proxy_secret_are_locked_down_too() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+        let app = TestApp::with_proxy_raw().await;
+        for path in ["/", "/api/spaces"] {
+            let req = Request::get(path).body(Body::empty()).unwrap();
+            let res = app.router.clone().oneshot(req).await.unwrap();
+            assert!(res.status().is_client_error(), "{path}");
+            let h = res.headers();
+            assert_eq!(h["cache-control"], "no-store", "{path}");
+            assert_eq!(h["x-content-type-options"], "nosniff", "{path}");
+            assert_eq!(h["x-frame-options"], "DENY", "{path}");
+            assert_eq!(
+                h["content-security-policy"], "default-src 'none'; frame-ancestors 'none'",
+                "{path}"
+            );
         }
     }
 }
