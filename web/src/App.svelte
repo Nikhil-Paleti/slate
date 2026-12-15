@@ -86,7 +86,15 @@
       ui.selected = found.id;
       linked = null;
     } else if (session.sync.syncedAt) {
+      // Not a task here: maybe the old id of one that moved to another space.
+      const key = linked;
       linked = null;
+      void session.findTask(key).then((id) => {
+        if (id && !ui.open) {
+          ui.open = id;
+          ui.selected = id;
+        }
+      });
     }
   });
 

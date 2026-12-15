@@ -160,6 +160,20 @@ describe('Session', () => {
     expect(went).toEqual([null]);
   });
 
+  it('asks the server for an old short id of a task that moved', async () => {
+    const { server, session } = setup();
+    await session.open();
+    await settle();
+    session.replica.edit('task', 'moved', { space_id: 'space-work', title: 'Moved' });
+    server.formerIds.set('PER-3', 'moved');
+    expect(await session.findTask('per-3')).toBe('moved');
+    expect(await session.findTask('PER-9')).toBeNull();
+    session.replica.edit('task', 'moved', { deleted: true });
+    expect(await session.findTask('PER-3')).toBeNull();
+    server.status = 503;
+    expect(await session.findTask('PER-3')).toBeNull();
+  });
+
   it('remembers the sign-out page for when the server is out of reach', async () => {
     const { server, storage, store } = setup();
     const open = async () => {

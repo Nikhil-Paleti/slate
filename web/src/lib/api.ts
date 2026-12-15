@@ -76,6 +76,21 @@ export class Api {
     return this.json('/api/config');
   }
 
+  /**
+   * The id of the task a short id names, as the server knows it, or null.
+   * The server also finds a task by the id it had before it moved to
+   * another space, which this device doesn't keep.
+   */
+  async taskId(key: string): Promise<string | null> {
+    try {
+      const t = await this.json<{ id?: unknown }>(`/api/tasks/${encodeURIComponent(key)}`);
+      return typeof t.id === 'string' ? t.id : null;
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 404) return null;
+      throw e;
+    }
+  }
+
   push(clientId: string, changes: Change[]): Promise<{ results: PushResult[]; now?: number }> {
     return this.json('/api/sync/push', {
       method: 'POST',

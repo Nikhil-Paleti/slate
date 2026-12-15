@@ -21,6 +21,8 @@ export interface FakeServer {
   requests: string[];
   /** What `/api/config` gives as the sign-out page. */
   signOutUrl: string | null;
+  /** Old short ids of tasks that moved to another space, to their ids. */
+  formerIds: Map<string, string>;
   /** How many changes each accepted push carried. */
   pushes: number[];
   /**
@@ -43,6 +45,7 @@ export function fakeServer(): FakeServer {
     now: null,
     requests: [],
     signOutUrl: 'https://login.example.test/logout',
+    formerIds: new Map(),
     pushes: [],
     add(c, author = 'Nikhil', agent) {
       const key = `${c.entity}/${c.id}/${c.field}`;
@@ -65,6 +68,11 @@ export function fakeServer(): FakeServer {
       if (server.status !== null) return new Response('{}', { status: server.status });
       if (url.pathname === '/api/config') {
         return Response.json({ sign_out_url: server.signOutUrl });
+      }
+      const task = /^\/api\/tasks\/([^/]+)$/.exec(url.pathname);
+      if (task) {
+        const id = server.formerIds.get(decodeURIComponent(task[1] ?? '').toUpperCase());
+        if (id) return Response.json({ id });
       }
       if (url.pathname === '/api/sync/push') {
         if (server.maxBody !== null && String(init?.body).length > server.maxBody) {
