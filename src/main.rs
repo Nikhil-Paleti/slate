@@ -63,6 +63,11 @@ struct Args {
     /// `Claude=WRK,PER;n8n=PER`. Agents not listed may use every space.
     #[arg(long, env = "SLATE_AGENT_SPACES", default_value = "")]
     agent_spaces: slate::mcp::AgentSpaces,
+
+    /// Where the web app's Sign out goes: the login service's sign-out page.
+    /// Unset, the web app shows no Sign out.
+    #[arg(long, env = "SLATE_SIGN_OUT_URL", value_name = "URL")]
+    sign_out_url: Option<slate::web::SignOutUrl>,
 }
 
 #[tokio::main]
@@ -106,7 +111,11 @@ async fn main() -> anyhow::Result<()> {
         .call(|c| Ok(slate::db::schema_version(c)?))
         .await?;
     tracing::info!(version = env!("CARGO_PKG_VERSION"), schema, "slate ready");
-    let app = slate::app(engine.clone(), auth).layer(axum::Extension(args.agent_spaces));
+    let mut app = slate::app(engine.clone(), auth).layer(axum::Extension(args.agent_spaces));
+    if let Some(url) = args.sign_out_url {
+        tracing::info!(url = url.as_str(), "sign out goes to the login service");
+        app = app.layer(axum::Extension(url));
+    }
 
     let shutdown = async move {
         shutdown_signal().await;
