@@ -97,6 +97,17 @@ export class Session {
     else this.storage.removeItem(SIGN_OUT_KEY);
   }
 
+  /**
+   * The task a short id names, asking the server when no task here has it,
+   * as for the old id of a task that moved to another space. Null when
+   * neither knows it, or the server can't be reached.
+   */
+  async findTask(key: string): Promise<string | null> {
+    const id = await this.api.taskId(key).catch(() => null);
+    const t = id ? this.replica.tasks.get(id) : undefined;
+    return t && !t.deleted ? t.id : null;
+  }
+
   /** A new account has no spaces; make Work and Personal once it's synced. */
   private ensureSpaces(): void {
     if (this.replica.spaces.size) return;
