@@ -7,12 +7,15 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
 
-use crate::auth::{Auth, PROXY_SECRET_HEADER, ProxySecrets};
+use crate::auth::{Auth, Owner, PROXY_SECRET_HEADER, ProxySecrets};
 use crate::db::Db;
 use crate::engine::Engine;
 use crate::hlc::{self, Hlc};
 
 /// The proxy secret test servers expect.
+/// The owner every test speaks as.
+pub const OWNER: &str = "Nikhil";
+
 pub const PROXY_SECRET: &str = "test-secret-0123456789abcdef0123456789abcdef";
 
 pub struct TestApp {
@@ -45,7 +48,8 @@ impl TestApp {
     /// Like [`Self::with_tessera`], but nothing adds the proxy's secret.
     pub async fn with_tessera_raw() -> Self {
         let secrets = ProxySecrets::new(vec![PROXY_SECRET.into()]).unwrap();
-        Self::build(Auth::Tessera(secrets)).await
+        let owner = Owner::new(OWNER).unwrap();
+        Self::build(Auth::Tessera { secrets, owner }).await
     }
 
     async fn build(auth: Auth) -> Self {

@@ -29,6 +29,11 @@ struct Args {
     #[arg(long, env = "SLATE_PROXY_SECRET_FILE", value_name = "PATH")]
     proxy_secret_file: Option<PathBuf>,
 
+    /// The one user slate serves, exactly as the proxy names them. Anyone
+    /// else the proxy lets through is refused.
+    #[arg(long, env = "SLATE_OWNER", value_name = "USER")]
+    owner: Option<String>,
+
     /// Limit agents to some spaces over MCP, by tessera token or app name:
     /// `Claude=WRK,PER;n8n=PER`. Agents not listed may use every space.
     #[arg(long, env = "SLATE_AGENT_SPACES", default_value = "")]
@@ -59,7 +64,14 @@ async fn main() -> anyhow::Result<()> {
             let path = args.proxy_secret_file.as_deref().context(
                 "set SLATE_PROXY_SECRET_FILE: slate refuses to start without the proxy's secret",
             )?;
-            slate::auth::Auth::Tessera(slate::auth::ProxySecrets::from_file(path)?)
+            let owner = args
+                .owner
+                .as_deref()
+                .context("set SLATE_OWNER to the user the proxy names you as")?;
+            slate::auth::Auth::Tessera {
+                secrets: slate::auth::ProxySecrets::from_file(path)?,
+                owner: slate::auth::Owner::new(owner)?,
+            }
         }
     };
     let db = slate::db::Db::open(&args.db)?;

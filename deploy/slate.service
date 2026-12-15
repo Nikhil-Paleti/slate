@@ -11,6 +11,13 @@
 # systemd hands slate a private copy (LoadCredential), so the slate user
 # never needs to read /etc/slate.
 #
+# slate serves one person. Name them, exactly as the proxy does, in a
+# drop-in so this file stays generic:
+#   sudo systemctl edit slate
+#   [Service]
+#   Environment=SLATE_OWNER=<your user name in the proxy>
+# slate won't start without it.
+#
 # slate listens on loopback only; Caddy (deploy/Caddyfile) is the way in,
 # and tessera decides who gets through.
 
