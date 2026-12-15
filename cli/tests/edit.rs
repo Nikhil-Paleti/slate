@@ -183,3 +183,31 @@ fn rm_asks_first() {
     let found = s.slate(&["delete", "-y", "PER-2", "--json"]).json();
     assert_eq!(found, json!({"deleted": ["PER-2"]}));
 }
+
+#[test]
+fn moves_a_task_to_another_space() {
+    let s = seed();
+    s.api(
+        "POST",
+        "/api/projects",
+        Some(json!({"id": "launch", "space_id": "w", "name": "Launch"})),
+    );
+    let task = s
+        .slate(&[
+            "edit",
+            "PER-1",
+            "--space",
+            "work",
+            "--project",
+            "launch",
+            "--json",
+        ])
+        .json();
+    assert_eq!(task["space_id"], "w");
+    assert_eq!(task["project_id"], "launch", "looked up in the new space");
+    assert_eq!(task["labels"], json!([]), "errand is Personal's");
+    assert_eq!(task["identifier"], "WRK-1");
+    // The old id still finds it.
+    let old = s.slate(&["show", "PER-1", "--json"]).json();
+    assert_eq!(old["id"], "a");
+}

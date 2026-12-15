@@ -181,6 +181,9 @@ enum Command {
     Apply(agent::ApplyArgs),
     /// List spaces (* marks the default).
     Spaces,
+    /// Make, rename or delete a space.
+    #[command(subcommand)]
+    Space(spaces::Command),
     /// Set the space commands use when --space is left off.
     Use {
         /// A space's key or name: WRK, personal.
@@ -258,6 +261,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Context => agent::context(&ctx),
         Command::Apply(a) => agent::apply(&ctx, a),
         Command::Spaces => spaces::list(&ctx),
+        Command::Space(c) => spaces::run(&ctx, c),
         Command::Use { space } => spaces::use_space(&ctx, &space),
     }
 }
