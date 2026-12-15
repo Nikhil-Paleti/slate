@@ -19,6 +19,8 @@ export interface FakeServer {
   /** The server's clock; answers carry it, and pushes more than a day past it are refused. */
   now: number | null;
   requests: string[];
+  /** What `/api/config` gives as the sign-out page. */
+  signOutUrl: string | null;
   /** How many changes each accepted push carried. */
   pushes: number[];
   /**
@@ -40,6 +42,7 @@ export function fakeServer(): FakeServer {
     maxBody: null,
     now: null,
     requests: [],
+    signOutUrl: 'https://login.example.test/logout',
     pushes: [],
     add(c, author = 'Nikhil', agent) {
       const key = `${c.entity}/${c.id}/${c.field}`;
@@ -60,6 +63,9 @@ export function fakeServer(): FakeServer {
       const url = new URL(String(input), 'http://slate.test');
       server.requests.push(`${init?.method ?? 'GET'} ${url.pathname}`);
       if (server.status !== null) return new Response('{}', { status: server.status });
+      if (url.pathname === '/api/config') {
+        return Response.json({ sign_out_url: server.signOutUrl });
+      }
       if (url.pathname === '/api/sync/push') {
         if (server.maxBody !== null && String(init?.body).length > server.maxBody) {
           return Response.json({ error: { message: 'too big' } }, { status: 413 });
