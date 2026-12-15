@@ -45,7 +45,7 @@ struct Cli {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Save a tessera token for slate.
+    /// Save the server's address and a token for it.
     Login(auth::LoginArgs),
     /// Forget the saved token.
     Logout,
@@ -199,7 +199,10 @@ pub struct Ctx {
 impl Ctx {
     fn new(out: Out) -> Result<Self, Fail> {
         let config = Config::load()?;
-        let api = api::Client::new(&config.url, config.token.clone());
+        let api = api::Client::new(
+            config.url.as_deref().unwrap_or_default(),
+            config.token.clone(),
+        );
         Ok(Ctx {
             config,
             api,

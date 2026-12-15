@@ -112,3 +112,76 @@ fn a_web_page_is_not_slate() {
     assert!(!common::exists(&s.config_file()));
     assert_ne!(s.slate(&["ls"]).code(), 0);
 }
+
+#[test]
+fn there_is_no_built_in_server() {
+    let s = Server::start();
+    let run = s.slate_with(
+        &["whoami"],
+        &[("SLATE_TOKEN", TOKEN), ("SLATE_URL", "")],
+        None,
+    );
+    assert_ne!(run.code(), 0, "{}", run.stdout());
+    assert!(
+        run.stderr().contains("no slate server set"),
+        "{}",
+        run.stderr()
+    );
+
+    let run = s.slate_with(
+        &["login", "--with-token"],
+        &[("SLATE_URL", "")],
+        Some(TOKEN),
+    );
+    assert_ne!(run.code(), 0, "{}", run.stdout());
+    assert!(
+        run.stderr().contains("which slate server"),
+        "{}",
+        run.stderr()
+    );
+    assert!(!common::exists(&s.config_file()));
+}
+
+#[test]
+fn login_remembers_the_server() {
+    let s = Server::start();
+    s.slate_with(
+        &["login", "--with-token", "--url", &s.url],
+        &[("SLATE_URL", "")],
+        Some(TOKEN),
+    )
+    .ok();
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(s.config_file()).unwrap()).unwrap();
+    assert_eq!(saved["url"], s.url.as_str());
+    let me = s
+        .slate_with(&["whoami", "--json"], &[("SLATE_URL", "")], None)
+        .json();
+    assert_eq!(me["user"], "Nikhil");
+}
+
+#[test]
+fn keep_token_only_changes_the_server() {
+    let s = Server::start();
+    let run = s.slate_with(
+        &["login", "--keep-token", "--url", &s.url],
+        &[("SLATE_URL", "")],
+        None,
+    );
+    assert_ne!(run.code(), 0);
+    assert!(run.stderr().contains("no saved token"), "{}", run.stderr());
+
+    // A token saved before there was a server to save with it.
+    std::fs::create_dir_all(s.config.path()).unwrap();
+    std::fs::write(s.config_file(), format!("{{\"token\": \"{TOKEN}\"}}")).unwrap();
+    s.slate_with(
+        &["login", "--keep-token", "--url", &s.url],
+        &[("SLATE_URL", "")],
+        None,
+    )
+    .ok();
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(s.config_file()).unwrap()).unwrap();
+    assert_eq!(saved["url"], s.url.as_str());
+    assert_eq!(saved["token"], TOKEN);
+}
