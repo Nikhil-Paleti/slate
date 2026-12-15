@@ -23,7 +23,7 @@
 	}
 }
 
-slate.nikhilpaleti.com {
+slate.example.com {
 	# Compress the web app and API answers.
 	encode zstd gzip
 
@@ -33,7 +33,7 @@ slate.nikhilpaleti.com {
 	}
 
 	# The MCP server: bearer tokens only (tessera OAuth or agent tokens), no
-	# cookies. Needs https://slate.nikhilpaleti.com in TESSERA_MCP_RESOURCES.
+	# cookies. Needs https://slate.example.com in TESSERA_MCP_RESOURCES.
 	handle /mcp {
 		route {
 			request_header -X-Tessera-*
