@@ -58,6 +58,8 @@ export class Ui {
   hours = $state<string | null>(null);
   /** The new-space dialog is open. */
   newSpace = $state(false);
+  /** Picking where the open or selected task goes: another space, or a project in any space. */
+  moving = $state<'space' | 'project' | null>(null);
   /** The space being renamed, in the same dialog. */
   renameSpace = $state<string | null>(null);
   /** The ⌘K palette is open. */

@@ -185,4 +185,20 @@ describe('command palette', () => {
     expect([ui.page, ui.creating]).toEqual(['projects', 'project']);
     unmount(comp);
   });
+
+  it('moves the selected task to another space or project', async () => {
+    const { ui, comp } = await setup(CommandPalette, (ui) => {
+      ui.palette = true;
+      ui.selected = 'i2';
+    });
+    const input = document.querySelector<HTMLInputElement>('input')!;
+    type(input, 'move');
+    const rows = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
+    expect(rows.slice(0, 2)).toEqual(['Move PER-3 to project… M', 'Move PER-3 to space…']);
+    type(input, 'to space');
+    key(input, 'Enter');
+    await Promise.resolve();
+    expect(ui.moving).toBe('space');
+    unmount(comp);
+  });
 });

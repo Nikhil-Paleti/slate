@@ -66,6 +66,16 @@ export function newMenu(ui: Screen['ui']): MenuItem[] {
 
 const VIEWS: ViewName[] = ['all', 'in_progress', 'due_soon', 'agents'];
 
+/** The task M and the move commands act on: the open one, else the selected row. */
+export function targetTask(screen: Screen): Task | undefined {
+  const tasks = screen.session.replica.tasks;
+  for (const id of [screen.ui.open, screen.ui.selected]) {
+    const t = id ? tasks.get(id) : undefined;
+    if (t && !t.deleted) return t;
+  }
+  return undefined;
+}
+
 /**
  * Everything the palette can do besides opening a task, grouped as the
  * palette lists them. With a query that names no interest, one more row
@@ -102,6 +112,14 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       run: make(true),
       actions: [{ modifier: 'shift', label: 'Add to Someday', run: make(false) }],
     });
+  }
+  const task = targetTask(screen);
+  if (task) {
+    const key = screen.key(task);
+    out.push(
+      { id: 'move-project', label: `Move ${key} to project…`, group: 'Task', keys: ['M'], run: () => (ui.moving = 'project') },
+      { id: 'move-space', label: `Move ${key} to space…`, group: 'Task', run: () => (ui.moving = 'space') },
+    );
   }
   const go = (c: Omit<Command, 'group'>) => out.push({ ...c, group: 'Go to' });
   for (const v of VIEWS) go({ id: `view-${v}`, label: `Go to ${VIEW_NAMES[v]}`, run: () => ui.showView(v) });
