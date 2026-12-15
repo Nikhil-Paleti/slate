@@ -683,6 +683,26 @@ fn check_references(
         }
     }
 
+    // A space's key is the start of its tasks' ids (GAR-12), so it stays
+    // put once the space has tasks. Remove this check to let keys change;
+    // old ids would then stop finding their tasks.
+    if entity == Entity::Space && field == "key" {
+        if let Some(key) = value.as_str() {
+            let locked: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM spaces s JOIN tasks t ON t.space_id = s.id
+                 WHERE s.id = ?1 AND s.key IS NOT ?2 AND t.deleted = 0)",
+                [id, key],
+                |r| r.get(0),
+            )?;
+            if locked {
+                return Ok(Err(Reject::new(
+                    "key_locked",
+                    "the space has tasks whose ids use its key, so the key can't change",
+                )));
+            }
+        }
+    }
+
     if entity == Entity::Task && field == "parent_id" {
         if let Some(parent) = value.as_str() {
             let depth = |msg: &str| Ok(Err(Reject::new("subtask_depth", msg)));
@@ -1308,6 +1328,29 @@ mod tests {
             codes(out),
             ["ok", "ok", "key_taken", "ok", "ok", "key_taken"],
             "a deleted space frees its key, and can't come back while it's taken"
+        );
+    }
+
+    #[test]
+    fn a_space_keeps_its_key_once_it_has_tasks() {
+        let mut c = conn();
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "g", "key", json!("GAR"), WALL, "mac"),
+                change("space", "g", "key", json!("GDN"), WALL + 1, "mac"),
+                change("task", "t", "space_id", json!("g"), WALL + 2, "mac"),
+                change("space", "g", "key", json!("YRD"), WALL + 3, "mac"),
+                change("space", "g", "key", json!("GDN"), WALL + 4, "mac"),
+                change("task", "t", "deleted", json!(true), WALL + 5, "mac"),
+                change("space", "g", "key", json!("YRD"), WALL + 6, "mac"),
+            ],
+        );
+        assert_eq!(
+            codes(out),
+            ["ok", "ok", "ok", "key_locked", "ok", "ok", "ok"],
+            "free to change with no tasks, the same key again is fine, and deleting the tasks frees it"
         );
     }
 
