@@ -1,5 +1,6 @@
-# slate behind tessera. Add to the VPS's Caddyfile, next to tessera's own
-# sites. The (tessera) snippet is the one from tessera's README ("Put an app
+# slate behind tessera, as one example of a login proxy: slate only reads
+# the headers named in slate.service. Add to the VPS's Caddyfile, next to
+# tessera's own sites. The (tessera) snippet is the one from tessera's README ("Put an app
 # behind tessera"); define it once and every app imports it.
 #
 # Every request to slate carries the proxy secret, so nothing but Caddy can

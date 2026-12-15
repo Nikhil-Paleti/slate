@@ -21,6 +21,9 @@ cargo run
 | `SLATE_DEV` | `--dev <user>` | unset |
 | `SLATE_PROXY_SECRET_FILE` | `--proxy-secret-file` | unset; required outside `--dev` |
 | `SLATE_OWNER` | `--owner` | unset; required outside `--dev` |
+| `SLATE_USER_HEADER` | `--user-header` | `Remote-User` |
+| `SLATE_AGENT_HEADER` | `--agent-header` | unset |
+| `SLATE_SCOPE_HEADER` | `--scope-header` | unset |
 | `SLATE_TIMEZONE` | | the system's |
 
 `SLATE_TIMEZONE` (like `America/Los_Angeles`) is the day habits use when a
@@ -31,14 +34,24 @@ as `me`.
 
 ## Login
 
-slate has no login of its own. On the server, Caddy asks
-[tessera](https://github.com/Nikhil-Paleti/tessera) about every request
-(`forward_auth`), drops any `X-Tessera-*` headers the client sent, and passes
-on tessera's: `X-Tessera-User`, `X-Tessera-Via` (`session`, `token` or
-`oauth`), `X-Tessera-Token` and `X-Tessera-Scope` (`read` or `read-write`).
-slate refuses API requests without a user, and writes from `read` tokens.
+slate has no login of its own. Put any login proxy in front of it that can
+pass on who is calling in a header: Caddy or nginx with `forward_auth`
+(tessera, Authelia, Authentik, oauth2-proxy and the like). The proxy must
+drop those headers from the client's request before it sets its own; slate
+refuses a request that has one twice.
 
-Those headers only mean something if they came from Caddy, so Caddy also
+- `SLATE_USER_HEADER` (default `Remote-User`): the signed-in person.
+- `SLATE_AGENT_HEADER` (optional): an agent's token or app name. Absent,
+  empty or `-` means a person. slate marks agents' changes with this name.
+- `SLATE_SCOPE_HEADER` (optional): `read` or `read-write`. When it's set,
+  a request without `read-write` may only read. When it isn't, everyone the
+  proxy lets in may write.
+
+[`deploy/`](deploy) shows Caddy with
+[tessera](https://github.com/Nikhil-Paleti/tessera), which sends
+`X-Tessera-User`, `X-Tessera-Token` and `X-Tessera-Scope`.
+
+Those headers only mean something if they came from the proxy, so it also
 sends a shared secret in `X-Slate-Proxy-Secret`, read from
 `SLATE_PROXY_SECRET_FILE` (one line, or two while you rotate; at least 32
 bytes; `chmod 600`). slate won't start without it, and refuses every request
@@ -271,14 +284,24 @@ cargo zigbuild --release --target x86_64-unknown-linux-musl
 
 ## Login
 
-slate has no login of its own. On the server, Caddy asks
-[tessera](https://github.com/Nikhil-Paleti/tessera) about every request
-(`forward_auth`), drops any `X-Tessera-*` headers the client sent, and passes
-on tessera's: `X-Tessera-User`, `X-Tessera-Via` (`session`, `token` or
-`oauth`), `X-Tessera-Token` and `X-Tessera-Scope` (`read` or `read-write`).
-slate refuses API requests without a user, and writes from `read` tokens.
+slate has no login of its own. Put any login proxy in front of it that can
+pass on who is calling in a header: Caddy or nginx with `forward_auth`
+(tessera, Authelia, Authentik, oauth2-proxy and the like). The proxy must
+drop those headers from the client's request before it sets its own; slate
+refuses a request that has one twice.
 
-Those headers only mean something if they came from Caddy, so Caddy also
+- `SLATE_USER_HEADER` (default `Remote-User`): the signed-in person.
+- `SLATE_AGENT_HEADER` (optional): an agent's token or app name. Absent,
+  empty or `-` means a person. slate marks agents' changes with this name.
+- `SLATE_SCOPE_HEADER` (optional): `read` or `read-write`. When it's set,
+  a request without `read-write` may only read. When it isn't, everyone the
+  proxy lets in may write.
+
+[`deploy/`](deploy) shows Caddy with
+[tessera](https://github.com/Nikhil-Paleti/tessera), which sends
+`X-Tessera-User`, `X-Tessera-Token` and `X-Tessera-Scope`.
+
+Those headers only mean something if they came from the proxy, so it also
 sends a shared secret in `X-Slate-Proxy-Secret`, read from
 `SLATE_PROXY_SECRET_FILE` (one line, or two while you rotate; at least 32
 bytes; `chmod 600`). slate won't start without it, and refuses every request
