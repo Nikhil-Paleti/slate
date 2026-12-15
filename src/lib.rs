@@ -12,6 +12,7 @@ pub mod hlc;
 pub mod interests;
 pub mod mcp;
 pub mod model;
+pub mod purge;
 pub mod rest;
 pub mod same_site;
 pub mod sync;
