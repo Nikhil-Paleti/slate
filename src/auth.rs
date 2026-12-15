@@ -180,8 +180,16 @@ impl ProxySecrets {
 
     /// Reads the secret file: one secret per line (two while you rotate),
     /// blank lines ignored. On Unix the file must not be readable by group
-    /// or others.
+    /// or others, except that systemd's credentials directory
+    /// (`$CREDENTIALS_DIRECTORY`, from `LoadCredential=`) may hand it over
+    /// group-readable: only the service can reach that directory.
     pub fn from_file(path: &Path) -> anyhow::Result<Self> {
+        let creds = std::env::var_os("CREDENTIALS_DIRECTORY").map(std::path::PathBuf::from);
+        Self::from_file_in(path, creds.as_deref())
+    }
+
+    /// [`Self::from_file`], with systemd's credentials directory passed in.
+    fn from_file_in(path: &Path, credentials: Option<&Path>) -> anyhow::Result<Self> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -189,7 +197,14 @@ impl ProxySecrets {
                 .with_context(|| format!("reading {}", path.display()))?
                 .permissions()
                 .mode();
-            if mode & 0o077 != 0 {
+            let in_credentials = credentials.is_some_and(|dir| {
+                match (std::fs::canonicalize(dir), std::fs::canonicalize(path)) {
+                    (Ok(dir), Ok(file)) => file.parent() == Some(dir.as_path()),
+                    _ => false,
+                }
+            });
+            let private = if in_credentials { 0o007 } else { 0o077 };
+            if mode & private != 0 {
                 anyhow::bail!(
                     "{} is readable by others (mode {:o}); run `chmod 600` on it",
                     path.display(),
@@ -713,5 +728,34 @@ mod tests {
         let secrets = super::ProxySecrets::from_file(&path).unwrap();
         assert!(secrets.matches(secret.as_bytes()));
         assert!(!format!("{err:#}").contains(&secret));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn systemd_credentials_may_be_group_readable_but_not_world_readable() {
+        use std::os::unix::fs::PermissionsExt;
+        let creds = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let secret = "s".repeat(64);
+        let mode = |path: &std::path::Path, m: u32| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(m)).unwrap()
+        };
+        let path = creds.path().join("proxy-secret");
+        std::fs::write(&path, &secret).unwrap();
+
+        // LoadCredential= hands the file over as 0440.
+        mode(&path, 0o440);
+        let secrets = super::ProxySecrets::from_file_in(&path, Some(creds.path())).unwrap();
+        assert!(secrets.matches(secret.as_bytes()));
+        mode(&path, 0o444);
+        let err = super::ProxySecrets::from_file_in(&path, Some(creds.path())).unwrap_err();
+        assert!(err.to_string().contains("chmod 600"), "{err:#}");
+
+        // The same mode outside the credentials directory is refused.
+        mode(&path, 0o440);
+        let err = super::ProxySecrets::from_file_in(&path, Some(elsewhere.path())).unwrap_err();
+        assert!(err.to_string().contains("chmod 600"), "{err:#}");
+        let err = super::ProxySecrets::from_file_in(&path, None).unwrap_err();
+        assert!(err.to_string().contains("chmod 600"), "{err:#}");
     }
 }
