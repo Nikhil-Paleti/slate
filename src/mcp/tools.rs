@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, checklist, context, habits, interests, projects, read, time,
-    write,
+    INVALID_PARAMS, batch, budget, checklist, context, habits, interests, projects, read, spaces,
+    time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -213,6 +213,33 @@ pub const TOOLS: &[Tool] = &[
         schema: projects::create_label_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "create_space",
+        title: "Create a space",
+        description: "Makes a new space with a name and a short key (like Garden, GAR). Its \
+        tasks get ids from the key (GAR-1). Only make one when the owner asks.",
+        schema: spaces::create_space_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "update_space",
+        title: "Rename a space",
+        description: "Changes a space's name or key. The key can only change while the space \
+        has no tasks, since their ids start with it.",
+        schema: spaces::update_space_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "delete_space",
+        title: "Delete a space",
+        description: "Deletes a space with its tasks, projects, habits and labels. Only when \
+        the owner asks for that space by name. Answers with how many tasks went with it.",
+        schema: spaces::delete_space_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "list_habits",
@@ -453,6 +480,9 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "create_project" => projects::create_project(ctx, args).await,
         "update_project" => projects::update_project(ctx, args).await,
         "create_label" => projects::create_label(ctx, args).await,
+        "create_space" => spaces::create_space(ctx, args).await,
+        "update_space" => spaces::update_space(ctx, args).await,
+        "delete_space" => spaces::delete_space(ctx, args).await,
         "list_habits" => habits::list_habits(ctx, args).await,
         "check_in" => habits::check_in(ctx, args).await,
         "create_habit" => habits::create_habit(ctx, args).await,
@@ -513,7 +543,10 @@ mod tests {
             .filter(|t| t["annotations"]["destructiveHint"] == true)
             .map(|t| t["name"].as_str().unwrap())
             .collect();
-        assert_eq!(destructive, ["batch", "update_checklist_item"]);
+        assert_eq!(
+            destructive,
+            ["batch", "update_checklist_item", "delete_space"]
+        );
     }
 
     #[test]

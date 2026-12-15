@@ -142,49 +142,57 @@ async fn delete(
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
     engine
-        .write(caller.author(), move |w| {
-            let deleted: Option<bool> = w
-                .tx()
-                .query_row("SELECT deleted FROM spaces WHERE id = ?1", [&id], |r| {
-                    r.get(0)
-                })
-                .optional()?;
-            match deleted {
-                None => return Err(not_found(Entity::Space).into()),
-                // Deleting it again is fine.
-                Some(true) => return Ok(()),
-                Some(false) => {}
-            }
-            let gone = |table: &str| -> rusqlite::Result<Vec<String>> {
-                w.tx()
-                    .prepare(&format!(
-                        "SELECT id FROM {table} WHERE space_id = ?1 AND deleted = 0"
-                    ))?
-                    .query_map([&id], |r| r.get(0))?
-                    .collect()
-            };
-            let mut rows = Vec::new();
-            for (table, entity) in [
-                ("tasks", Entity::Task),
-                ("projects", Entity::Project),
-                ("habits", Entity::Habit),
-                ("labels", Entity::Label),
-            ] {
-                rows.extend(gone(table)?.into_iter().map(|r| (entity, r)));
-            }
-            let deleted = || {
-                let mut f = Fields::new();
-                f.insert("deleted".into(), Value::Bool(true));
-                f
-            };
-            update_in(w, Entity::Space, &id, deleted())?;
-            for (entity, row) in rows {
-                update_in(w, entity, &row, deleted())?;
-            }
-            Ok(())
-        })
+        .write(caller.author(), move |w| delete_in(w, &id).map(|_| ()))
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// [`delete`] inside an open write: how many tasks went with the space.
+/// Deleting a deleted space again does nothing.
+pub fn delete_in(w: &mut crate::engine::LocalWriter<'_>, id: &str) -> anyhow::Result<usize> {
+    let deleted: Option<bool> = w
+        .tx()
+        .query_row("SELECT deleted FROM spaces WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    match deleted {
+        None => return Err(not_found(Entity::Space).into()),
+        Some(true) => return Ok(0),
+        Some(false) => {}
+    }
+    let gone = |table: &str| -> rusqlite::Result<Vec<String>> {
+        w.tx()
+            .prepare(&format!(
+                "SELECT id FROM {table} WHERE space_id = ?1 AND deleted = 0"
+            ))?
+            .query_map([id], |r| r.get(0))?
+            .collect()
+    };
+    let mut rows = Vec::new();
+    let mut tasks = 0;
+    for (table, entity) in [
+        ("tasks", Entity::Task),
+        ("projects", Entity::Project),
+        ("habits", Entity::Habit),
+        ("labels", Entity::Label),
+    ] {
+        let ids = gone(table)?;
+        if entity == Entity::Task {
+            tasks = ids.len();
+        }
+        rows.extend(ids.into_iter().map(|r| (entity, r)));
+    }
+    let deleted = || {
+        let mut f = Fields::new();
+        f.insert("deleted".into(), Value::Bool(true));
+        f
+    };
+    update_in(w, Entity::Space, id, deleted())?;
+    for (entity, row) in rows {
+        update_in(w, entity, &row, deleted())?;
+    }
+    Ok(tasks)
 }
 
 #[cfg(test)]
