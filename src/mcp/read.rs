@@ -134,7 +134,7 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let mut parents = HashMap::new();
             let mut out = Vec::new();
             for i in rows.iter().take(limit as usize) {
-                let parent = parent_key(c, &mut parents, &i["parent_id"])?;
+                let parent = parent_key(c, &names, &mut parents, &i["parent_id"])?;
                 out.push(names.task(i, parent.as_deref(), false));
             }
             let spaces = names.by_space(out, "tasks", q.space.as_deref());
@@ -143,9 +143,11 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .await?
 }
 
-/// A parent's short id, remembered across one list.
+/// A parent's short id, remembered across one list. None for a parent in a
+/// space the caller can't see, so its id doesn't leak.
 fn parent_key(
     c: &rusqlite::Connection,
+    names: &Names,
     seen: &mut HashMap<String, Option<String>>,
     parent_id: &Value,
 ) -> rusqlite::Result<Option<String>> {
@@ -155,16 +157,20 @@ fn parent_key(
     if let Some(k) = seen.get(id) {
         return Ok(k.clone());
     }
-    let key = c
+    let key = match c
         .query_row(
-            "SELECT s.key || '-' || i.number FROM tasks i JOIN spaces s ON s.id = i.space_id
-             WHERE i.id = ?1",
+            "SELECT space_id, number FROM tasks WHERE id = ?1",
             [id],
-            |r| r.get::<_, Option<String>>(0),
+            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<i64>>(1)?)),
         )
         .optional()?
-        .flatten()
-        .or_else(|| Some(id.to_owned()));
+    {
+        None => Some(id.to_owned()),
+        Some((space, number)) => match space.as_deref().map(|s| names.space_key(s)) {
+            Some(Some(key)) => Some(number.map_or_else(|| id.to_owned(), |n| format!("{key}-{n}"))),
+            _ => None,
+        },
+    };
     seen.insert(id.to_owned(), key.clone());
     Ok(key)
 }
@@ -206,7 +212,7 @@ pub fn task_view(
         return Ok(None);
     };
     let mut seen = HashMap::new();
-    let parent = parent_key(c, &mut seen, &task["parent_id"])?;
+    let parent = parent_key(c, names, &mut seen, &task["parent_id"])?;
     let mut out = names.task(&task, parent.as_deref(), true);
     if let Some(name) = crate::interests::of_task(c, task["id"].as_str().unwrap_or_default())? {
         out["interest"] = json!(name);
@@ -383,5 +389,20 @@ mod tests {
         assert_eq!(some["children"].as_array().unwrap().len(), 1, "{some}");
         assert_eq!(some["children"][0]["title"], "Buy milk");
         assert_eq!(some["subtasks"], json!({"total": 1, "done": 1}));
+
+        // A Personal subtask of a Work task doesn't tell n8n the Work task's id.
+        app.request_with(
+            Method::POST,
+            "/api/tasks",
+            Some(json!({"id": "a3", "space_id": "p", "title": "Pack", "parent_id": "a"})),
+            &ME,
+        )
+        .await;
+        let kid = text(&tool_as(&app, "Claude", "get_task", json!({"id": "PER-3"})).await);
+        assert_eq!(kid["parent"], "WRK-1");
+        let kid = text(&tool_as(&app, "n8n", "get_task", json!({"id": "PER-3"})).await);
+        assert!(kid.get("parent").is_none_or(Value::is_null), "{kid}");
+        let list = text(&tool_as(&app, "n8n", "list_tasks", json!({"status": "all"})).await);
+        assert!(!list.to_string().contains("WRK-"), "{list}");
     }
 }
