@@ -12,7 +12,7 @@ import { Ui } from '../lib/ui.svelte';
 import ProjectsPage from './ProjectsPage.svelte';
 
 const newProject = (root: ParentNode) =>
-  [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.querySelector('.text')?.textContent?.trim() === 'New project')!;
+  [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.querySelector('.mica-button-text')?.textContent?.trim() === 'New project')!;
 
 async function setup() {
   const server = fakeServer();

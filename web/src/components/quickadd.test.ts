@@ -89,7 +89,7 @@ describe('quick-add', () => {
 
     const title = titleField();
     type(title, 'Renew car registration !high #errand #dmv fri @home');
-    const kinds = [...document.querySelectorAll<HTMLElement>('.mirror .mark')].map((s) => s.dataset.kind);
+    const kinds = [...document.querySelectorAll<HTMLElement>('.mica-text-field-mirror .mica-text-field-mark')].map((s) => s.dataset.kind);
     expect(kinds).toEqual(['priority', 'label', 'label', 'due', 'project']);
     expect(document.querySelector('.chips')?.textContent).toContain('High');
     expect(document.querySelector('.chips')?.textContent).toContain('+ dmv');

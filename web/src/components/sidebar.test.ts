@@ -49,8 +49,8 @@ describe('sidebar', () => {
     button(target, 'New').click();
     flushSync();
     const items = [...document.querySelectorAll('[role="menuitem"]')].map((i) => [
-      i.querySelector('.label')?.textContent,
-      [...i.querySelectorAll('.cap')].map((c) => c.textContent),
+      i.querySelector('.mica-menu-label')?.textContent,
+      [...i.querySelectorAll('.mica-kbd-cap')].map((c) => c.textContent),
     ]);
     expect(items).toEqual([
       ['Task', ['C']],
@@ -72,8 +72,8 @@ describe('sidebar', () => {
       switcher.click();
       flushSync();
       const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
-      expect(rows.map((r) => r.querySelector('.label')?.textContent)).toEqual(['Work', 'Personal', 'All spaces']);
-      rows.find((r) => r.querySelector('.label')?.textContent === name)!.click();
+      expect(rows.map((r) => r.querySelector('.mica-menu-label')?.textContent)).toEqual(['Work', 'Personal', 'All spaces']);
+      rows.find((r) => r.querySelector('.mica-menu-label')?.textContent === name)!.click();
       flushSync();
     };
     pick('Personal');

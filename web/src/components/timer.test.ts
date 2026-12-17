@@ -55,7 +55,7 @@ describe('the running timer', () => {
     expect(timer.textContent).toMatch(/0:0\d/);
     expect(target.querySelector('[data-task="i2"] [aria-label="0m tracked, timer running"]')).not.toBeNull();
 
-    timer.querySelector<HTMLButtonElement>('.what')!.click();
+    timer.querySelector<HTMLButtonElement>('.mica-timer-bar-what')!.click();
     expect(s.ui.open).toBe('i2');
 
     target.querySelector<HTMLButtonElement>('[aria-label="Stop timer"]')!.click();
