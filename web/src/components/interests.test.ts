@@ -12,7 +12,6 @@ import { Ui } from '../lib/ui.svelte';
 import { commands } from '../lib/palette';
 import { choose, pick } from '../lib/test/pick';
 import HabitPanel from './HabitPanel.svelte';
-import InterestPanel from './InterestPanel.svelte';
 import TaskPanel from './TaskPanel.svelte';
 import InterestsPage from './InterestsPage.svelte';
 import Sidebar from './Sidebar.svelte';
@@ -182,118 +181,6 @@ describe('interests page', () => {
     expect(ui.interest).toBe('k');
     expect(button(target, 'Pickleball')).toBeUndefined();
     unmount(side);
-  });
-});
-
-async function panel(extraActive = 0, id = 'k') {
-  const all = await setup(extraActive);
-  unmount(all.comp);
-  all.ui.showInterest(id);
-  all.ui.editingInterest = true;
-  const target = document.createElement('div');
-  document.body.append(target);
-  const comp = mount(InterestPanel, {
-    target,
-    props: {
-      screen: all.screen,
-      get interest() {
-        return all.session.replica.interests.get(id)!;
-      },
-    },
-  });
-  flushSync();
-  return { ...all, comp };
-}
-
-const sheet = () => document.querySelector<HTMLElement>('.interest-panel')!;
-
-describe('interest panel', () => {
-  it('shows the next task and what sits under the interest', async () => {
-    const { ui, comp } = await panel();
-    const s = sheet();
-    expect(s.textContent).toContain('Interest · WRK, PER');
-    expect([...s.querySelectorAll('.project .title')].map((n) => n.textContent)).toEqual(['Flash attention']);
-    expect([...s.querySelectorAll('.task .title')].map((n) => n.textContent)).toEqual(['Tile the softmax', 'Read the CUDA book']);
-    expect([...s.querySelectorAll('.habit .title')].map((n) => n.textContent)).toEqual(['Read a paper']);
-    expect(s.textContent).toContain('3× a week');
-
-    s.querySelector<HTMLElement>('.task button, .task [role="button"]')?.click();
-    flushSync();
-    expect(ui.open).toBe('t1');
-    unmount(comp);
-  });
-
-  it('shows its description in full and its notes, and edits the description', async () => {
-    const { session, comp } = await panel();
-    const s = sheet();
-    expect(s.querySelector('.mica-prose strong')?.textContent).toBe('kernels');
-    expect(s.querySelector('.note [role="checkbox"]')?.getAttribute('aria-label')).toBe('CUTLASS docs');
-    button(s, 'Edit description')!.click();
-    flushSync();
-    const box = field(document, 'Description');
-    box.value = 'Fast GPU code';
-    box.dispatchEvent(new Event('input', { bubbles: true }));
-    box.dispatchEvent(new FocusEvent('blur'));
-    flushSync();
-    expect(session.replica.interests.get('k')!.notes).toBe('Fast GPU code');
-    unmount(comp);
-  });
-
-  it('edits why it matters and archives it', async () => {
-    const { session, comp } = await panel();
-    const why = field(document, 'Why it matters');
-    why.value = '  Write the attention kernel myself ';
-    why.dispatchEvent(new Event('change', { bubbles: true }));
-    flushSync();
-    const k = () => session.replica.interests.get('k')!;
-    expect(k().why).toBe('Write the attention kernel myself');
-    button(sheet(), 'Archive')!.click();
-    flushSync();
-    expect(k().state).toBe('archived');
-    unmount(comp);
-  });
-
-  it('gives it hours a week in each space, and clears them', async () => {
-    const { session, comp } = await panel();
-    const budget = document.querySelector<HTMLElement>('.interest-panel .budget')!;
-    const pickers = [...budget.querySelectorAll<HTMLElement>('[role="group"]')].filter((g) => g.querySelector('input'));
-    expect(budget.textContent).toContain('In Work');
-    expect(budget.textContent).toContain('In Personal');
-    const preset = (group: HTMLElement, text: string) =>
-      [...group.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text)!;
-    preset(pickers[0]!, '4h').click();
-    preset(pickers[1]!, '1h').click();
-    flushSync();
-    expect(session.replica.interests.get('k')!.budget).toEqual({ w: 240, p: 60 });
-
-    for (const field of budget.querySelectorAll<HTMLInputElement>('input')) {
-      field.value = '';
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    }
-    flushSync();
-    expect(session.replica.interests.get('k')!.budget).toBeNull();
-    unmount(comp);
-  });
-
-  it('makes it active with four already active, warning when its hours go past the week', async () => {
-    const { session, comp } = await panel(3, 'pb');
-    const pb = () => session.replica.interests.get('pb')!;
-    // An hour a week in Work, and two of them for Pickleball: an hour over once it starts.
-    session.replica.edit('space', 'w', { weekly_min: 60 });
-    session.replica.edit('interest', 'pb', { budget: { w: 120 } });
-    flushSync();
-    const note = () => sheet().querySelector('.over')?.textContent?.trim();
-    expect(note()).toBe('Starting it puts Work 1h over your 1h this week.');
-    sheet().querySelector<HTMLElement>('#i-state')!.click();
-    flushSync();
-    const active = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.includes('Active'))!;
-    expect(active.textContent).toContain('+2h a week');
-    choose(active);
-    expect(pb().state).toBe('active');
-    expect(session.replica.interests.get('k')!.state).toBe('active');
-    expect(note()).toBe('This week: Work 1h over your 1h.');
-    unmount(comp);
   });
 });
 

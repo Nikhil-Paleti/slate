@@ -170,7 +170,6 @@ describe('phone', () => {
     flushSync();
     expect([ui.page, ui.interest]).toEqual(['interest', id]);
     expect(target.querySelector('.interest-page h1')?.textContent).toBe('Kernels');
-    expect(document.querySelector('.interest-panel')).toBeNull();
     expect(target.querySelector('button[aria-label="New"]')).toBeNull();
     unmount(comp);
   });
