@@ -190,6 +190,30 @@ impl Engine {
     }
 }
 
+/// Runs `f` with a writer inside a schema migration's transaction, so a
+/// Rust migration step logs its rows as changes that devices pull like any
+/// other. The clock starts past every stored change, as [`Engine::open`]
+/// does, and the changes are slate's own.
+pub fn write_in_migration<T>(
+    tx: &Transaction<'_>,
+    f: impl FnOnce(&mut LocalWriter<'_>) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let max: Option<String> = tx.query_row("SELECT max(hlc) FROM changes", [], |r| r.get(0))?;
+    let mut clock = Clock::new(SERVER_NODE);
+    if let Some(max) = max {
+        let seen: Hlc = max.parse().context("corrupt hlc in change log")?;
+        clock.observe(&seen, hlc::wall_ms());
+    }
+    let author = Author::server();
+    let mut w = LocalWriter {
+        tx,
+        clock: &mut clock,
+        author: &author,
+        ids: None,
+    };
+    f(&mut w)
+}
+
 /// The start of every id derived from `seed`: a stable 64-bit hash
 /// (FNV-1a) of it, so it is the same on every run and every build.
 pub fn id_prefix(seed: &str) -> String {
