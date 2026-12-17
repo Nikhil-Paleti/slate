@@ -6,6 +6,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
+import { field } from '../lib/test/field';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
 import InterestPage from './InterestPage.svelte';
@@ -131,6 +132,28 @@ describe('interest page', () => {
     expect(habit.map((b) => b.querySelector('.mica-button-text')?.textContent?.trim() ?? b.textContent?.trim())).toEqual(['Read a paper']);
     habit[0]!.click();
     expect([ui.page, ui.habit]).toEqual(['habits', 'h1']);
+    unmount(comp);
+  });
+
+  it('edits the interest in a dialog and deletes it from there', async () => {
+    const { target, session, ui, comp } = await interestPage();
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Edit')!.click();
+    flushSync();
+    expect(ui.editingInterest).toBe(true);
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Edit interest');
+    expect(dialog.textContent).toContain('Hours a week');
+    const name = field(document, 'Name');
+    name.value = 'GPU kernels';
+    name.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(session.replica.interests.get('k')!.name).toBe('GPU kernels');
+    expect(target.querySelector('h1')?.textContent).toBe('GPU kernels');
+
+    [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete')!.click();
+    flushSync();
+    expect(session.replica.interests.get('k')!.deleted).toBe(true);
+    expect([ui.page, ui.editingInterest]).toEqual(['interests', false]);
     unmount(comp);
   });
 
