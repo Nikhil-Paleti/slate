@@ -59,7 +59,8 @@ pub const TOOLS: &[Tool] = &[
         title: "Find tasks",
         description: "Searches tasks. By default returns open tasks (backlog, todo, in progress) \
         across every space, most urgent first, 50 at most, grouped by space; `more` says if there were more. \
-        Filter by space, status, title words, project, label, priority, due date or parent. \
+        Filter by space, status, title words, project, interest, label, priority, due date or parent, \
+        or ask for the Inbox (tasks with no project and no interest). \
         Use it to answer \"what's on my plate\" and to check a task doesn't already exist \
         before creating one. Results are short; call get_task for the description.",
         schema: read::list_tasks_schema,
