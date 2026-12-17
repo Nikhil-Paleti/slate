@@ -10,6 +10,7 @@ import { field } from '../lib/test/field';
 import { pick } from '../lib/test/pick';
 import { Ui } from '../lib/ui.svelte';
 import ProjectsPage from './ProjectsPage.svelte';
+import TaskList from './TaskList.svelte';
 
 const newProject = (root: ParentNode) =>
   [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.querySelector('.mica-button-text')?.textContent?.trim() === 'New project')!;
@@ -17,11 +18,12 @@ const newProject = (root: ParentNode) =>
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'task' | 'project' | 'timeentry', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'space' | 'task' | 'project' | 'timeentry' | 'note', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
   put('project', 'q1', { space_id: 'w', name: 'Q1 planning', description: '# Set the **goals**', status: 'active', position: 'h' });
+  put('note', 'n1', { project_id: 'q1', text: 'Planning doc', url: 'https://example.com/plan', position: 'a' });
   put('task', 'a', { space_id: 'w', project_id: 'q1', title: 'One', status: 'done' });
   put('task', 'b', { space_id: 'w', project_id: 'q1', title: 'Two', status: 'todo' });
   put('task', 'c', { space_id: 'w', project_id: 'q1', title: 'Three', status: 'canceled' });
@@ -42,7 +44,7 @@ async function setup() {
   document.body.append(target);
   const comp = mount(ProjectsPage, { target, props: { screen } });
   flushSync();
-  return { session, ui, target, comp };
+  return { session, ui, screen, target, comp };
 }
 
 describe('projects page', () => {
@@ -146,5 +148,24 @@ describe('projects page', () => {
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
     new Ui(storage).showProjects();
     expect(new Ui(storage).page).toBe('projects');
+  });
+});
+
+describe('project page', () => {
+  it('shows the description in full and the notes above the tasks, on desktop and phone', async () => {
+    for (const phone of [false, true]) {
+      const { ui, screen, comp } = await setup();
+      unmount(comp);
+      ui.showProject('q1');
+      const target = document.createElement('div');
+      document.body.append(target);
+      const list = mount(TaskList, { target, props: { screen, phone } });
+      flushSync();
+      const about = target.querySelector('.project-header')!;
+      expect(about.querySelector('.mica-prose h3')?.textContent).toBe('Set the goals');
+      expect(about.querySelector('.note [role="checkbox"]')?.getAttribute('aria-label')).toBe('Planning doc');
+      unmount(list);
+      target.remove();
+    }
   });
 });
