@@ -41,6 +41,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/016_former_ids.sql")),
     Migration::Sql(include_str!("../migrations/017_notes.sql")),
     Migration::Sql(include_str!("../migrations/018_task_kind.sql")),
+    Migration::Rust(crate::note_move::notes_to_tasks),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -188,6 +189,85 @@ mod tests {
             .query_row("SELECT count(*) FROM a", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn notes_become_tasks_of_kind_note() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..18]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO spaces (id, key, position, created_at, updated_at)
+                 VALUES ('w', 'WRK', 'a', 0, 0), ('p', 'PER', 'b', 0, 0);
+             INSERT INTO task_counters (space_id, last) VALUES ('p', 54);
+             INSERT INTO projects (id, space_id, name, created_at, updated_at)
+                 VALUES ('house', 'p', 'House', 0, 0);
+             INSERT INTO interests (id, name, created_at, updated_at)
+                 VALUES ('rl', 'RL', 0, 0), ('art', 'Art', 0, 0);
+             INSERT INTO tasks (id, number, space_id, interest_id, title, created_at, updated_at)
+                 VALUES ('t', 1, 'p', 'rl', 'Read', 0, 0);
+             INSERT INTO notes (id, project_id, interest_id, text, url, done, pinned,
+                                position, deleted, created_at, updated_at) VALUES
+                 ('n1', 'house', NULL, 'Paint colours', '', 0, 0, 'a', 0, 5, 5),
+                 ('n2', 'house', NULL, '', 'https://example.com/plan', 0, 1, 'b', 0, 6, 6),
+                 ('n3', NULL, 'rl', 'Sutton and Barto', '', 1, 0, 'a', 0, 7, 7),
+                 ('n4', NULL, 'art', 'Gone', '', 0, 0, 'a', 1, 8, 8),
+                 ('n5', NULL, 'art', 'Shapes', '', 0, 0, 'a', 0, 9, 9);",
+        )
+        .unwrap();
+        let said = run_migrations(&mut conn, &MIGRATIONS[..19]).unwrap();
+        assert_eq!(said.len(), 4, "{said:?}");
+        assert!(
+            said[0].starts_with("PER-55 todo \"https://example.com/plan\""),
+            "{said:?}"
+        );
+        let rows: Vec<(String, String, String, String, i64, String)> = conn
+            .prepare(
+                "SELECT t.id, s.key || '-' || t.number, t.title, t.status, t.created_at,
+                        t.position
+                 FROM tasks t JOIN spaces s ON s.id = t.space_id
+                 WHERE t.kind = 'note' ORDER BY s.key, t.number",
+            )
+            .unwrap()
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let short: Vec<_> = rows
+            .iter()
+            .map(|r| (r.1.as_str(), r.3.as_str(), r.4))
+            .collect();
+        // The pinned house note first; the RL note in RL's space and done;
+        // the Art note, whose interest reaches no space, in the first space.
+        assert_eq!(
+            short,
+            [
+                ("PER-55", "todo", 6),
+                ("PER-56", "todo", 5),
+                ("PER-57", "done", 7),
+                ("WRK-1", "todo", 9)
+            ]
+        );
+        assert!(rows[0].5 < rows[1].5, "pinned first: {rows:?}");
+        assert_eq!(rows[1].2, "Paint colours");
+        // Devices hear of each new task through the change log.
+        let logged: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM changes WHERE entity = 'task' AND entity_id = 'note-n3'
+                   AND field IN ('kind', 'title', 'status', 'interest_id', 'number')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(logged, 5);
     }
 
     #[test]
