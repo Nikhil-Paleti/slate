@@ -104,6 +104,15 @@
 
   const due = $derived(dueLabel(task, now));
 
+  /**
+   * The row folding or unfolding, passed up through the bound `expanded`.
+   * mica's rows also take `ontoggle`, but since 0.16 its type clashes with
+   * the native toggle event's, so the binding carries it.
+   */
+  function fold(next: boolean | undefined) {
+    if (next !== undefined) ontoggle?.(next);
+  }
+
   function open() {
     onselect();
     onopen();
@@ -169,9 +178,8 @@
     class="mica-reveal-scope"
     {cell}
     depth={tree && child ? 1 : 0}
-    expanded={tree ? expanded : undefined}
+    bind:expanded={() => (tree ? expanded : undefined), fold}
     toggleLabel="Subtasks of {key}"
-    {ontoggle}
     {onparent}
     data-task={task.id}
     {selected}
@@ -184,9 +192,8 @@
   <TreeRow
     class="mica-reveal-scope"
     depth={child ? 1 : 0}
-    {expanded}
+    bind:expanded={() => expanded, fold}
     toggleLabel="Subtasks of {key}"
-    {ontoggle}
     {onparent}
     data-task={task.id}
     {selected}

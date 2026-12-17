@@ -60,7 +60,7 @@ async function setup(extraActive = 0) {
 
 const button = (root: ParentNode, name: string) =>
   [...root.querySelectorAll<HTMLButtonElement>('button')].find(
-    (b) => (b.querySelector('.text')?.textContent ?? b.textContent)?.trim() === name,
+    (b) => (b.querySelector('.mica-button-text')?.textContent ?? b.textContent)?.trim() === name,
   );
 
 describe('interests page', () => {
@@ -108,7 +108,7 @@ describe('interests page', () => {
       return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     };
     const start = () => items().find((i) => i.textContent?.includes('Start now'))!;
-    expect(start().querySelector('.hint')?.textContent).toBe('+2h a week');
+    expect(start().querySelector('.mica-menu-hint')?.textContent).toBe('+2h a week');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     flushSync();
 
@@ -116,7 +116,7 @@ describe('interests page', () => {
     session.replica.edit('space', 'w', { weekly_min: 60 });
     flushSync();
     const item = start();
-    expect(item.querySelector('.hint')?.textContent).toBe('1h over');
+    expect(item.querySelector('.mica-menu-hint')?.textContent).toBe('1h over');
     item.click();
     flushSync();
     expect(session.replica.interests.get('pb')!.state).toBe('active');

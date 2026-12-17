@@ -12,7 +12,7 @@ import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
 import HabitsPage from './HabitsPage.svelte';
 
-const names = (target: HTMLElement) => [...target.querySelectorAll('.habit .text')].map((n) => n.textContent?.trim());
+const names = (target: HTMLElement) => [...target.querySelectorAll('.habit .mica-row-open-text')].map((n) => n.textContent?.trim());
 
 async function setup() {
   const server = fakeServer();
@@ -71,7 +71,7 @@ describe('habits page', () => {
     flushSync();
     expect(row('Water').textContent).toContain('2 of 8 today');
 
-    row('Water').querySelector<HTMLButtonElement>('.text')!.click();
+    row('Water').querySelector<HTMLButtonElement>('.mica-row-open-text')!.click();
     expect(ui.habit).toBe('water');
     unmount(comp);
   });
@@ -160,7 +160,7 @@ describe('habits page', () => {
 describe('habit panel', () => {
   async function open() {
     const s = await setup();
-    s.target.querySelector<HTMLButtonElement>('.habit .text')!.click();
+    s.target.querySelector<HTMLButtonElement>('.habit .mica-row-open-text')!.click();
     flushSync();
     expect(s.session.replica.habits.get('read')).toBeDefined();
     const panelTarget = document.createElement('div');
@@ -188,7 +188,7 @@ describe('habit panel', () => {
     const stats = [...panelTarget.querySelectorAll('.stats [role="group"]')].map((n) => n.textContent?.replace(/\s+/g, ' ').trim());
     expect(stats).toEqual(['Streak 3 days', 'Best 3 days']);
     const thisMonth = [1, 2, 3].map((n) => addDays(today, -n)).filter((d) => d.slice(0, 7) === today.slice(0, 7));
-    expect(panelTarget.querySelectorAll('.mica-month-grid .cell.done')).toHaveLength(thisMonth.length);
+    expect(panelTarget.querySelectorAll('.mica-month-grid .mica-month-grid-cell.done')).toHaveLength(thisMonth.length);
     // Done the last three days: those weekdays are full, the rest not counted yet.
     const bars = [...panelTarget.querySelectorAll('.mica-weekday-bars tbody td')].map((b) => b.textContent?.trim());
     expect(bars.filter((b) => b === '100%')).toHaveLength(3);
@@ -333,23 +333,23 @@ describe('habits page on a wide screen', () => {
     view.happyDOM.setViewport({ width: 1600, height: 900 });
     try {
       const { target, session, ui, comp, today } = await setup();
-      const head = target.querySelector<HTMLElement>('.mica-list-columns .head')!;
+      const head = target.querySelector<HTMLElement>('.mica-list-columns .mica-list-columns-head')!;
       const labels = [...head.children].map((c) => c.textContent?.trim());
       expect([...labels.slice(0, 2), ...labels.slice(3)]).toEqual(['', 'Habit', 'Streak', '30 days', 'Today']);
       // Month names sit over the history column.
       expect(head.children[2]!.querySelector('.mica-history-strip')?.textContent).toMatch(/\p{L}{3}/u);
 
       const read = [...target.querySelectorAll<HTMLElement>('.mica-column-row')].find((r) => r.textContent?.includes('Read'))!;
-      expect(read.querySelector('.cell.main .text')?.textContent?.trim()).toBe('Read');
+      expect(read.querySelector('.mica-column-row-cell.main .mica-row-open-text')?.textContent?.trim()).toBe('Read');
       expect(read.querySelector('[data-column="streak"]')?.textContent?.trim()).toBe('3 days');
       expect(read.querySelector('[data-column="rate"]')?.textContent?.trim()).toBe('100%');
       const strip = read.querySelector('[role="group"][aria-label="Read, the last weeks"]')!;
-      expect(strip.querySelector('.cell.today')?.classList).toContain('empty');
+      expect(strip.querySelector('.mica-history-strip-cell.today')?.classList).toContain('empty');
 
       read.querySelector<HTMLButtonElement>('.ring')!.click();
       flushSync();
       expect(session.replica.checkins.get(`read_${today.replaceAll('-', '')}`)!.count).toBe(1);
-      expect(strip.querySelector('.cell.today')?.classList).toContain('done');
+      expect(strip.querySelector('.mica-history-strip-cell.today')?.classList).toContain('done');
       expect(read.querySelector('[data-column="streak"]')?.textContent?.trim()).toBe('4 days');
 
       read.querySelector<HTMLButtonElement>('.open')!.click();

@@ -191,11 +191,11 @@ describe('list screen', () => {
       const list = mount(TaskList, { target, props: { screen: s } });
       flushSync();
 
-      const head = target.querySelector<HTMLElement>('.mica-list-columns .head')!;
+      const head = target.querySelector<HTMLElement>('.mica-list-columns .mica-list-columns-head')!;
       expect([...head.children].map((c) => c.textContent)).toContain('Title');
       const row = target.querySelector<HTMLElement>('[data-task="i1"]')!;
       expect(row.classList).toContain('mica-column-row');
-      expect(row.querySelector('.cell.main')?.textContent?.trim()).toBe('Fix flaky test');
+      expect(row.querySelector('.mica-column-row-cell.main')?.textContent?.trim()).toBe('Fix flaky test');
       expect(row.textContent).toContain('WRK-45');
       expect(row.querySelector('[aria-label="Checklist 1 of 2 done"]')).not.toBeNull();
 

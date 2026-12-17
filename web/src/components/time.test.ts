@@ -63,9 +63,9 @@ function fill(target: HTMLElement, label: string, value: string) {
 function pickDay(target: HTMLElement, label: string, iso: string) {
   target.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!.click();
   flushSync();
-  const day = (d: string) => document.querySelector<HTMLElement>(`.day[data-value="${d}"]:not([data-outside-month])`);
+  const day = (d: string) => document.querySelector<HTMLElement>(`.mica-date-field-day[data-value="${d}"]:not([data-outside-month])`);
   for (let i = 0; i < 24 && !day(iso); i++) {
-    const shown = document.querySelector<HTMLElement>('.day[data-value]:not([data-outside-month])')!.dataset.value!;
+    const shown = document.querySelector<HTMLElement>('.mica-date-field-day[data-value]:not([data-outside-month])')!.dataset.value!;
     document.querySelector<HTMLButtonElement>(`[aria-label="${shown < iso ? 'Next' : 'Previous'} month"]`)!.click();
     flushSync();
   }
