@@ -69,6 +69,10 @@ pub struct LsArgs {
     /// At most this many.
     #[arg(short = 'n', long)]
     limit: Option<usize>,
+
+    /// List notes (links, ideas, things to keep) instead of tasks.
+    #[arg(long)]
+    notes: bool,
 }
 
 /// The task's id from its short id (WRK-12) or id.
@@ -139,6 +143,9 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     if let Some(s) = &a.sort {
         q.push(("sort", s.clone()));
     }
+    if a.notes {
+        q.push(("kind", "note".into()));
+    }
 
     let labels = resolve::labels(ctx, space_id.as_deref())?;
     let projects = resolve::projects(ctx, space_id.as_deref())?;
@@ -183,7 +190,7 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     let st = ctx.style;
     ctx.out.show(&found, || {
         if tasks.is_empty() {
-            return "No tasks.".into();
+            return if a.notes { "No notes." } else { "No tasks." }.into();
         }
         let rows: Vec<Vec<String>> = tasks
             .iter()
@@ -263,30 +270,37 @@ pub struct AddArgs {
     /// Description, in markdown.
     #[arg(short, long)]
     description: Option<String>,
+
+    /// Add a note instead: something to keep on a project or an interest,
+    /// like a link or an idea. A note has no priority, due day, estimate,
+    /// timer or subtasks, and stays out of task lists.
+    #[arg(long, conflicts_with_all = ["estimate", "on", "priority", "due", "parent"])]
+    note: bool,
 }
 
 /// The line to add: the arguments, else one line from stdin (asking for
 /// it on a terminal).
-fn line(text: &[String]) -> Result<String, Fail> {
+fn line(text: &[String], what: &str) -> Result<String, Fail> {
     if !text.is_empty() {
         return Ok(text.join(" "));
     }
     use std::io::{BufRead, IsTerminal, Write};
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
-        eprint!("New task: ");
+        eprint!("New {what}: ");
         let _ = std::io::stderr().flush();
     }
     let mut s = String::new();
     stdin
         .lock()
         .read_line(&mut s)
-        .map_err(|e| format!("reading the task: {e}"))?;
+        .map_err(|e| format!("reading the {what}: {e}"))?;
     Ok(s.trim().to_owned())
 }
 
 pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
-    let text = line(&a.text)?;
+    let what = if a.note { "note" } else { "task" };
+    let text = line(&a.text, what)?;
     let parent = a.parent.as_deref().map(|p| get(ctx, p)).transpose()?;
     let space = match (&a.space, &parent) {
         (None, Some(p)) => json!({"id": p["space_id"]}),
@@ -299,7 +313,7 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
 
     let mut parsed = quickadd::parse(&text, &labels, &projects, today);
     if parsed.title.trim().is_empty() {
-        return Err("the task needs a title".into());
+        return Err(format!("the {what} needs a title").into());
     }
     if let Some(p) = &a.priority {
         parsed.priority =
@@ -380,6 +394,12 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     }
     if let Some(i) = &a.interest {
         body["interest_id"] = crate::interests::flag(ctx, i)?;
+    }
+    if a.note {
+        body["kind"] = json!("note");
+        if parsed.priority.is_some() || parsed.due.is_some() {
+            return Err("a note takes no priority or due day".into());
+        }
     }
     let task = ctx.api.post("/api/tasks", &body)?;
 
