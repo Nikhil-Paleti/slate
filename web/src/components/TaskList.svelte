@@ -115,6 +115,12 @@
     ui.addTo = null;
     ui.adding = '';
   }
+
+  /** Quick-add as a note, in the project being looked at. */
+  function newNote() {
+    ui.addTo = null;
+    ui.newNote();
+  }
 </script>
 
 <svelte:window {onkeydown} />
@@ -147,6 +153,8 @@
           {/snippet}
         </Menu>
         {#if !phone}<Button size="sm" shortcut="C" onclick={newTask}>New task</Button>{/if}
+      {:else if !phone}
+        <Button size="sm" shortcut="C" onclick={newNote}>New note</Button>
       {/if}
     {/snippet}
     {#snippet below()}
@@ -205,8 +213,10 @@
       {#if !screen.projectNotes.open.length && !screen.projectNotes.done.length}
         <EmptyState
           title="No notes yet"
-          description={`Notes about ${screen.project.name}, like a link or an idea, show up here. Turn a task into a note with its Kind switch.`}
-        />
+          description={`Notes about ${screen.project.name}, like a link or an idea, show up here.`}
+        >
+          {#snippet action()}<Button variant="primary" shortcut="C" onclick={newNote}>New note</Button>{/snippet}
+        </EmptyState>
       {/if}
     </div>
   {:else if ui.layout === 'board' && !phone}

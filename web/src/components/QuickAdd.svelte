@@ -2,12 +2,13 @@
   // The quick-add box (C): one line that reads "!high #errand fri @home" as
   // it's typed, colouring each word it understood, with the task's status,
   // priority, labels, due date and project under it. Enter creates it;
-  // ⌘↵ creates it and keeps the box open for the next one.
-  import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, StatusIcon, TextField } from 'mica';
+  // ⌘↵ creates it and keeps the box open for the next one. The Task / Note
+  // switch makes a note instead, which keeps no status, priority or due day.
+  import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, SegmentedControl, StatusIcon, TextField, type Option } from 'mica';
   import { untrack } from 'svelte';
   import { createTask, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
   import type { Screen } from '../lib/screen.svelte';
-  import type { TaskStatus, Priority } from '../lib/types';
+  import type { TaskKind, TaskStatus, Priority } from '../lib/types';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, visible } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -19,6 +20,16 @@
   // A board column's + says which status or priority to start with; read it once.
   const preset = untrack(() => screen.ui.addTo);
   untrack(() => (screen.ui.addTo = null));
+  // New note, or adding from a project's notes, starts as a note.
+  let kind = $state<TaskKind>(
+    untrack(() => (screen.ui.addingNote || (screen.ui.project !== null && screen.ui.projectTab === 'notes') ? 'note' : 'task')),
+  );
+  untrack(() => (screen.ui.addingNote = false));
+  const note = $derived(kind === 'note');
+  const KINDS: Option<TaskKind>[] = [
+    { value: 'task', label: 'Task' },
+    { value: 'note', label: 'Note' },
+  ];
   let status = $state<TaskStatus>(preset?.status ?? 'todo');
   let priority = $state<Priority | null>(preset?.priority ?? null);
   let chosenSpace = $state<string | null>(null);
@@ -39,7 +50,7 @@
     [...replica.labels.values()].filter((l) => !l.deleted && (l.space_id === null || l.space_id === spaceId)),
   );
   const projects = $derived(spaceId ? visible(replica.projects.values(), spaceId) : []);
-  const parsed = $derived(parseQuickAdd(text, { labels, projects, today: screen.now }));
+  const parsed = $derived(parseQuickAdd(text, { labels, projects, today: screen.now, note }));
   const shownPriority = $derived<Priority>(priority ?? parsed.priority ?? 0);
   const project = $derived(
     chosenProject !== null
@@ -78,7 +89,7 @@
     const id = createTask(
       replica,
       { ...parsed, project, due },
-      { spaceId, status, priority, notes, projectId: project?.id ?? null },
+      { spaceId, status, priority, notes, projectId: project?.id ?? null, kind },
     );
     if (!id) {
       focusTitle();
@@ -86,7 +97,7 @@
     }
     const title = parsed.title;
     ui.selected = id;
-    ui.say(`Created “${title}”`, () => replica.edit('task', id, { deleted: true }));
+    ui.say(note ? `Created note “${title}”` : `Created “${title}”`, () => replica.edit('task', id, { deleted: true }));
     if (!again) return close();
     text = '';
     notes = '';
@@ -106,7 +117,7 @@
 
 <Dialog
   bind:open={() => ui.adding !== null, (v) => !v && close()}
-  title="New task"
+  title={note ? 'New note' : 'New task'}
   headerless
   placement="top"
 >
@@ -118,7 +129,7 @@
   >
     <div class="crumb">
       <Button variant="ghost" size="sm" class="space" title="Change space" onclick={nextSpace}>{space?.name ?? 'No space yet'}</Button>
-      <span aria-hidden="true">›</span> New task
+      <span aria-hidden="true">›</span> {note ? 'New note' : 'New task'}
       {#if space}<span class="num">{space.key}-{nextNumber}</span>{/if}
     </div>
 
@@ -127,7 +138,7 @@
       label="Title"
       hideLabel
       size="lg"
-      placeholder="Task title"
+      placeholder={note ? 'Note, or a link' : 'Task title'}
       autocomplete="off"
       spellcheck="false"
       autofocus
@@ -147,17 +158,20 @@
     />
 
     <div class="chips">
-      <Button size="sm" title="Status" onclick={() => (status = nextOf(STATUSES, status))}>
-        {#snippet icon()}<StatusIcon {status} label="" />{/snippet}
-        {STATUS_NAMES[status]}
-      </Button>
-      <Button size="sm" title="Priority" onclick={() => (priority = nextOf(PRIORITY_ORDER, shownPriority))}>
-        {#snippet icon()}<PriorityIcon priority={shownPriority} label="" />{/snippet}
-        {PRIORITY_NAMES[shownPriority]}
-      </Button>
+      <SegmentedControl label="Kind" size="sm" options={KINDS} value={kind} onchange={(k) => (kind = k)} />
+      {#if !note}
+        <Button size="sm" title="Status" onclick={() => (status = nextOf(STATUSES, status))}>
+          {#snippet icon()}<StatusIcon {status} label="" />{/snippet}
+          {STATUS_NAMES[status]}
+        </Button>
+        <Button size="sm" title="Priority" onclick={() => (priority = nextOf(PRIORITY_ORDER, shownPriority))}>
+          {#snippet icon()}<PriorityIcon priority={shownPriority} label="" />{/snippet}
+          {PRIORITY_NAMES[shownPriority]}
+        </Button>
+      {/if}
       {#each parsed.labels as label (label.id)}<Badge color={label.color || 'gray'}>{label.name}</Badge>{/each}
       {#each parsed.newLabels as name (name)}<Badge variant="outline" color={labelColor(name)}>+ {name}</Badge>{/each}
-      <DateField label="Due date" size="sm" value={due ?? undefined} onchange={(v) => (chosenDue = v ?? '')} />
+      {#if !note}<DateField label="Due date" size="sm" value={due ?? undefined} onchange={(v) => (chosenDue = v ?? '')} />{/if}
       <Combobox
         label="Project"
         size="sm"
@@ -169,7 +183,7 @@
     </div>
 
     <div class="foot">
-      <small class="hint">! priority · # label · @ project · a day or date for due</small>
+      <small class="hint">{note ? '# label · @ project' : '! priority · # label · @ project · a day or date for due'}</small>
       <Button onclick={close}>Cancel</Button>
       <Button type="submit" variant="primary" shortcut="↵" disabled={!parsed.title.trim() || !spaceId}>Create</Button>
     </div>

@@ -107,6 +107,46 @@ describe('quick-add', () => {
     unmount(comp);
   });
 
+  it('makes a note from New note, keeping its days and ! words in the title', async () => {
+    const { session, ui, comp } = await setup(QuickAdd, (ui) => {
+      ui.showProject('home');
+      ui.newNote();
+    });
+    expect(ui.addingNote).toBe(false);
+    expect(document.querySelector('.crumb')?.textContent).toContain('New note');
+    const chips = document.querySelector('.chips')?.textContent ?? '';
+    expect(chips).not.toContain('Todo');
+    expect(chips).not.toContain('No priority');
+    expect(document.querySelector('input[aria-label="Due date"]')).toBeNull();
+    const title = titleField();
+    type(title, 'Call notes fri !important #errand');
+    key(title, 'Enter');
+    const made = [...session.replica.tasks.values()].find((i) => i.title.startsWith('Call notes'))!;
+    expect(made).toMatchObject({ kind: 'note', title: 'Call notes fri !important', project_id: 'home', priority: 0, due: null, status: 'todo' });
+    expect(made.labels).toHaveLength(1);
+    expect(ui.toast?.text).toBe('Created note “Call notes fri !important”');
+    unmount(comp);
+  });
+
+  it("starts as a note from a project's notes, and the switch makes it a task", async () => {
+    const { session, comp } = await setup(QuickAdd, (ui) => {
+      ui.showProject('home');
+      ui.projectTab = 'notes';
+      ui.adding = '';
+    });
+    expect(document.querySelector('.crumb')?.textContent).toContain('New note');
+    [...document.querySelectorAll<HTMLButtonElement>('.chips [role="radio"]')].find((b) => b.textContent?.trim() === 'Task')!.click();
+    flushSync();
+    expect(document.querySelector('.crumb')?.textContent).toContain('New task');
+    const title = titleField();
+    type(title, 'Fix the gate fri');
+    key(title, 'Enter');
+    const made = [...session.replica.tasks.values()].find((i) => i.title === 'Fix the gate')!;
+    expect(made.kind).toBe('task');
+    expect(made.due).not.toBeNull();
+    unmount(comp);
+  });
+
   it('switches space from the crumb and cycles status', async () => {
     const { target, session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
     document.querySelector<HTMLButtonElement>('.space')!.click();
@@ -173,6 +213,7 @@ describe('command palette', () => {
     const rows = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
     expect(rows).toEqual([
       'Create task C',
+      'Create note NN',
       'Create project NP',
       'Create habit NH',
       'Create interest NI',

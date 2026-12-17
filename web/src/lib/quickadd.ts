@@ -11,7 +11,7 @@
 
 import { tidyMarks, type TextMark } from 'mica';
 import type { Replica } from './replica.svelte';
-import type { TaskStatus, Label, Priority, Project } from './types';
+import type { TaskStatus, TaskKind, Label, Priority, Project } from './types';
 import { isoDate } from './view';
 
 export type TokenKind = 'priority' | 'label' | 'project' | 'due';
@@ -118,7 +118,7 @@ const squash = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
 
 export function parseQuickAdd(
   text: string,
-  ctx: { labels: Label[]; projects: Project[]; today: Date },
+  ctx: { labels: Label[]; projects: Project[]; today: Date; note?: boolean },
 ): Parsed {
   const words: Word[] = [];
   for (const m of text.matchAll(/\S+/g)) words.push({ text: m[0], start: m.index, end: m.index + m[0].length });
@@ -137,7 +137,8 @@ export function parseQuickAdd(
 
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!.text;
-    if (w.length > 1 && w.startsWith('!')) {
+    // A note keeps no priority or due day, so its words stay in its title.
+    if (!ctx.note && w.length > 1 && w.startsWith('!')) {
       const p = PRIORITIES[w.slice(1).toLowerCase()];
       if (p !== undefined) {
         out.priority = p;
@@ -167,7 +168,7 @@ export function parseQuickAdd(
       continue;
     }
     // A due date never starts the title: "Monday standup notes" stays a title.
-    if (i > 0) {
+    if (i > 0 && !ctx.note) {
       const due = readDue(words, i, ctx.today);
       if (due) {
         out.due = due.due;
@@ -202,6 +203,8 @@ export interface NewTask {
   notes: string;
   /** The project being looked at; a @project in the text wins. */
   projectId?: string | null;
+  /** A note keeps no priority or due day. */
+  kind?: TaskKind;
 }
 
 /**
@@ -215,15 +218,17 @@ export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | 
   for (const name of parsed.newLabels) {
     labels.push(r.create('label', { space_id: opts.spaceId, name, color: labelColor(name) }));
   }
+  const note = opts.kind === 'note';
   return r.create('task', {
     space_id: opts.spaceId,
+    kind: opts.kind ?? 'task',
     project_id: parsed.project?.id ?? opts.projectId ?? null,
     title,
     description: opts.notes.trim(),
-    status: opts.status,
-    priority: opts.priority ?? parsed.priority ?? 0,
+    status: note ? 'todo' : opts.status,
+    priority: note ? 0 : (opts.priority ?? parsed.priority ?? 0),
     labels,
-    due: parsed.due,
+    due: note ? null : parsed.due,
   });
 }
 

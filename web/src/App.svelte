@@ -121,7 +121,7 @@
   });
 
   /** N then P makes a project, N then H a habit, N then I an interest. */
-  const newChord = new Chord('n', ['p', 'h', 'i']);
+  const newChord = new Chord('n', ['n', 'p', 'h', 'i']);
 
   function onkeydown(e: KeyboardEvent) {
     activity.touch(Date.now());
@@ -153,7 +153,8 @@
       e.preventDefault();
       return;
     }
-    if (chord) ui.create(chord === 'p' ? 'project' : chord === 'h' ? 'habit' : 'interest');
+    if (chord === 'n') ui.newNote();
+    else if (chord) ui.create(chord === 'p' ? 'project' : chord === 'h' ? 'habit' : 'interest');
     else if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
       if (!moveSelectedCard(key)) return;
