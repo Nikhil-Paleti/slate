@@ -10,7 +10,6 @@
   import HabitsPage from './components/HabitsPage.svelte';
   import HoursDialog from './components/HoursDialog.svelte';
   import InterestPage from './components/InterestPage.svelte';
-  import InterestPanel from './components/InterestPanel.svelte';
   import InterestsPage from './components/InterestsPage.svelte';
   import TaskList from './components/TaskList.svelte';
   import TaskPanel from './components/TaskPanel.svelte';
@@ -134,21 +133,18 @@
       return;
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving) return;
-    if (ui.palette || ui.adding !== null || ui.settings || ui.hours || ui.newSpace || ui.renameSpace) return;
+    if (ui.palette || ui.adding !== null || ui.settings || ui.hours || ui.newSpace || ui.renameSpace || ui.editingInterest) return;
     // Beside the list (wide screens), the panel leaves keys pressed outside it
     // to the list: J and K move through tasks and the panel follows.
     const beside = wide.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
-    const editing = ui.page === 'interest' && openInterest && ui.editingInterest;
-    const sidePanel = openHabit || editing;
+    const sidePanel = openHabit;
     if (sidePanel && !beside) return;
     if (beside && e.key === 'Escape' && (ui.open || sidePanel)) {
       ui.open = null;
       ui.habit = null;
-      ui.editingInterest = false;
       e.preventDefault();
       return;
     }
-    if (editing) return;
     const key = e.key;
     const chord = e.shiftKey ? null : newChord.press(key, Date.now());
     if (chord === 'start') {
@@ -238,8 +234,6 @@
             <TaskPanel {screen} task={openTask} />
           {:else if ui.page === 'habits' && openHabit}
             <HabitPanel {screen} habit={openHabit} />
-          {:else if ui.page === 'interest' && openInterest && ui.editingInterest}
-            <InterestPanel {screen} interest={openInterest} />
           {/if}
         {/snippet}
       </SplitView>

@@ -14,7 +14,6 @@
   import HabitPanel from './HabitPanel.svelte';
   import HabitsPage from './HabitsPage.svelte';
   import InterestPage from './InterestPage.svelte';
-  import InterestPanel from './InterestPanel.svelte';
   import InterestsPage from './InterestsPage.svelte';
   import TaskList from './TaskList.svelte';
   import TaskPanel from './TaskPanel.svelte';
@@ -99,8 +98,6 @@
       <TaskPanel {screen} task={open} />
     {:else if habit}
       <HabitPanel {screen} {habit} />
-    {:else if interest && ui.tab === 'interests' && ui.editingInterest}
-      <InterestPanel {screen} {interest} />
     {/if}
   </div>
 

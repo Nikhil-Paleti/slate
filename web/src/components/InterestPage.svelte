@@ -4,12 +4,13 @@
   // against its budget and the last 8 weeks, then its description and its open
   // tasks grouped by project, loose ones last, or its notes behind the Tasks /
   // Notes switch. Its habits sit as one line under the header. Edit opens its
-  // settings beside it.
+  // settings in a dialog.
   import { Badge, Button, CapacityMeter, EmptyState, IconChip, ListGroup, PageHeader, SegmentedControl, Sparkbars, iconPath, type Option } from 'mica';
   import { habitHue, scheduleText } from '../lib/habits';
   import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue, taskGroups } from '../lib/interests';
   import { toggleTimer } from '../lib/time';
   import Description from './Description.svelte';
+  import InterestDialog from './InterestDialog.svelte';
   import NoteList from './NoteList.svelte';
   import TaskRow from './TaskRow.svelte';
   import type { Screen } from '../lib/screen.svelte';
@@ -146,6 +147,7 @@
       </section>
     {/if}
   </div>
+  {#if ui.editingInterest}<InterestDialog {screen} {interest} />{/if}
 </main>
 
 <style>
