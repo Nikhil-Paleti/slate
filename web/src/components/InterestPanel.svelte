@@ -1,5 +1,5 @@
 <script lang="ts">
-  // An interest's panel: why it matters, its description and notes, Active, Someday or Archive (with a
+  // An interest's panel: why it matters, its pinned links, description and notes, Active, Someday or Archive (with a
   // warning when its hours would go past a space's week), its hours a week
   // in each space, the next task, how the weeks went,
   // and the projects, loose tasks and habits under it. Each of those opens
@@ -25,6 +25,7 @@
   } from 'mica';
   import Description from './Description.svelte';
   import Notes from './Notes.svelte';
+  import PinnedLinks from './PinnedLinks.svelte';
   import { COLOR_OPTIONS, HABIT_ICONS, habitHue, scheduleText } from '../lib/habits';
   import {
     STATE_NAMES,
@@ -170,6 +171,7 @@
       onchange={(e: Event & { currentTarget: HTMLInputElement }) => editInterest(replica, interest, { why: e.currentTarget.value })}
     />
 
+    <PinnedLinks {screen} owner={{ interest_id: interest.id }} />
     <Description text={interest.notes} placeholder="What it is, in Markdown" onsave={(notes) => editInterest(replica, interest, { notes })} />
 
     <Notes {screen} owner={{ interest_id: interest.id }} />
