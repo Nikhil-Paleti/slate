@@ -603,6 +603,15 @@ pub fn apply(
             params![id, sql_value],
         )?;
     }
+    let moved_from: Option<Option<String>> = if entity == Entity::Task && field == "project_id" {
+        Some(
+            tx.query_row("SELECT project_id FROM tasks WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })?,
+        )
+    } else {
+        None
+    };
     // `field` is a known column name: model::check accepted it.
     tx.execute(
         &format!("UPDATE {table} SET {field} = ?1 WHERE id = ?2"),
@@ -614,7 +623,61 @@ pub fn apply(
             params![ms, id],
         )?;
     }
+    if let Some(from) = moved_from {
+        follow_project(tx, id, from.as_deref(), stamp)?;
+    }
     Ok(Outcome::Accepted)
+}
+
+/// After a task moves into a project it drops its own interest, since it
+/// takes the project's. After it leaves one it keeps the project's interest
+/// as its own, so it stays on that interest's page. These are server
+/// changes stamped at the move itself, so a later change to the task's
+/// interest, from the same push or the same write, still wins.
+fn follow_project(
+    tx: &Transaction<'_>,
+    id: &str,
+    from: Option<&str>,
+    stamp: &Hlc,
+) -> anyhow::Result<()> {
+    let (project, own): (Option<String>, Option<String>) = tx.query_row(
+        "SELECT project_id, interest_id FROM tasks WHERE id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let interest = match (&project, from) {
+        (Some(_), _) if own.is_some() => Value::Null,
+        (None, Some(from)) if own.is_none() => {
+            let theirs: Option<String> = tx
+                .query_row(
+                    "SELECT interest_id FROM projects WHERE id = ?1 AND deleted = 0",
+                    [from],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
+            match theirs {
+                Some(i) => Value::from(i),
+                None => return Ok(()),
+            }
+        }
+        _ => return Ok(()),
+    };
+    let at = Hlc {
+        ms: stamp.ms,
+        counter: stamp.counter,
+        node: SERVER_NODE.into(),
+    };
+    apply(
+        tx,
+        Entity::Task,
+        id,
+        "interest_id",
+        &interest,
+        &at,
+        (Writer::Server, &Author::server()),
+    )?;
+    Ok(())
 }
 
 /// Checks that ids a field points at exist, and that subtasks stay one
@@ -1170,6 +1233,105 @@ mod tests {
             ["interest_follows_project", "ok", "ok", "ok", "ok"],
             "a deleted project holds nothing, and out of a project it may have one"
         );
+    }
+
+    #[test]
+    fn moving_a_task_into_or_out_of_a_project_sets_its_interest() {
+        let mut c = conn();
+        push(
+            &mut c,
+            "mac",
+            &[
+                change("interest", "rl", "name", json!("RL"), WALL, "mac"),
+                change("interest", "k", "name", json!("Kernels"), WALL, "mac"),
+                change("project", "p", "interest_id", json!("rl"), WALL, "mac"),
+                change("project", "bare", "name", json!("Bare"), WALL, "mac"),
+                change("task", "t", "interest_id", json!("k"), WALL, "mac"),
+                change("task", "u", "title", json!("u"), WALL, "mac"),
+            ],
+        );
+        let interest = |c: &Connection, id: &str| -> Option<String> {
+            c.query_row("SELECT interest_id FROM tasks WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        // Into a project: its own interest goes.
+        push(
+            &mut c,
+            "mac",
+            &[change(
+                "task",
+                "t",
+                "project_id",
+                json!("p"),
+                WALL + 1,
+                "mac",
+            )],
+        );
+        assert_eq!(interest(&c, "t"), None);
+        // Out again: it keeps the project's.
+        push(
+            &mut c,
+            "mac",
+            &[change(
+                "task",
+                "t",
+                "project_id",
+                json!(null),
+                WALL + 2,
+                "mac",
+            )],
+        );
+        assert_eq!(interest(&c, "t").as_deref(), Some("rl"));
+        // Out, then given another in the same push: that one wins.
+        let out = push(
+            &mut c,
+            "phone",
+            &[
+                change("task", "u", "project_id", json!("p"), WALL + 3, "phone"),
+                change("task", "u", "project_id", json!(null), WALL + 4, "phone"),
+                change("task", "u", "interest_id", json!("k"), WALL + 5, "phone"),
+            ],
+        );
+        assert_eq!(codes(out), ["ok", "ok", "ok"]);
+        assert_eq!(interest(&c, "u").as_deref(), Some("k"));
+        // A project with no interest leaves it with none.
+        push(
+            &mut c,
+            "mac",
+            &[change(
+                "task",
+                "t",
+                "project_id",
+                json!("bare"),
+                WALL + 6,
+                "mac",
+            )],
+        );
+        push(
+            &mut c,
+            "mac",
+            &[change(
+                "task",
+                "t",
+                "project_id",
+                json!(null),
+                WALL + 7,
+                "mac",
+            )],
+        );
+        assert_eq!(interest(&c, "t"), None);
+        // Every device hears of it.
+        let by_server: i64 = c
+            .query_row(
+                "SELECT count(*) FROM changes WHERE entity = 'task' AND entity_id = 't'
+                 AND field = 'interest_id' AND client_id = 'server'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(by_server, 1);
     }
 
     #[test]

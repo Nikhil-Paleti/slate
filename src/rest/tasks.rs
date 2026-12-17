@@ -562,6 +562,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn moving_out_of_a_project_and_choosing_an_interest_in_one_patch() {
+        let app = setup().await;
+        seed(
+            &app,
+            &[
+                ("interest", "k", json!({"name": "Kernels"})),
+                ("interest", "j", json!({"name": "Japanese"})),
+                ("project", "launch", json!({"interest_id": "k"})),
+            ],
+        )
+        .await;
+        let (status, a) = app
+            .request(
+                axum::http::Method::PATCH,
+                "/api/tasks/a",
+                Some(json!({"interest_id": "j", "project_id": null})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{a}");
+        assert_eq!(
+            (a["project_id"].clone(), a["interest_id"].clone()),
+            (json!(null), json!("j"))
+        );
+        let (_, b) = app
+            .request(
+                axum::http::Method::PATCH,
+                "/api/tasks/b",
+                Some(json!({"project_id": null})),
+            )
+            .await;
+        assert_eq!(b["interest_id"], "k", "it keeps the project's");
+    }
+
+    #[tokio::test]
     async fn bad_filters() {
         let app = setup().await;
         for q in [
