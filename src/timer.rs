@@ -272,7 +272,8 @@ fn stop_where(
 
 /// The timer follows a task's status change from `was` to `status`:
 /// moving to In progress starts its timer beside any others, and Done or
-/// Canceled stops its timer if it runs. Other moves leave timers alone.
+/// Canceled stops its timer if it runs. Other moves leave timers alone, and
+/// a note never takes a timer.
 /// Returns whether it started or stopped one.
 pub fn follow_status(
     w: &mut LocalWriter<'_>,
@@ -282,6 +283,13 @@ pub fn follow_status(
     now: i64,
 ) -> anyhow::Result<bool> {
     if was == status {
+        return Ok(false);
+    }
+    let note: bool = w
+        .tx()
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND kind = 'note')")?
+        .query_row([task_id], |r| r.get(0))?;
+    if note {
         return Ok(false);
     }
     let timed: bool = w
