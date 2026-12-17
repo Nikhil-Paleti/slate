@@ -1,5 +1,5 @@
 <script lang="ts">
-  // An interest's panel: why it matters, Active, Someday or Archive (with a
+  // An interest's panel: why it matters, its description and notes, Active, Someday or Archive (with a
   // warning when its hours would go past a space's week), its hours a week
   // in each space, the next task, how the weeks went,
   // and the projects, loose tasks and habits under it. Each of those opens
@@ -23,6 +23,8 @@
     TextField,
     ToggleGroup,
   } from 'mica';
+  import Description from './Description.svelte';
+  import Notes from './Notes.svelte';
   import { COLOR_OPTIONS, HABIT_ICONS, habitHue, scheduleText } from '../lib/habits';
   import {
     STATE_NAMES,
@@ -168,6 +170,10 @@
       onchange={(e: Event & { currentTarget: HTMLInputElement }) => editInterest(replica, interest, { why: e.currentTarget.value })}
     />
 
+    <Description text={interest.notes} placeholder="What it is, in Markdown" onsave={(notes) => editInterest(replica, interest, { notes })} />
+
+    <Notes {screen} owner={{ interest_id: interest.id }} />
+
     <section class="group">
       <Select id="i-state" label="State" showLabel options={STATE_OPTIONS} value={interest.state} onchange={setState} />
       {#if overText}
@@ -263,14 +269,6 @@
         {/each}
       </section>
     {/if}
-
-    <TextField
-      label="Notes"
-      multiline
-      placeholder="Links, what to try next"
-      value={interest.notes}
-      onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => editInterest(replica, interest, { notes: e.currentTarget.value })}
-    />
 
     <section class="group">
       <Subhead title="Look" level={3} />
