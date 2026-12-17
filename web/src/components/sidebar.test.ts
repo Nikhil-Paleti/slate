@@ -88,6 +88,25 @@ describe('sidebar', () => {
     unmount(comp);
   });
 
+  it('has an Inbox for the space showing, counting its open loose tasks', async () => {
+    const { ui, target, comp, screen } = await setup();
+    const r = screen.session.replica;
+    r.edit('task', 'i2', { space_id: 'w', title: 'Filed', project_id: 'home' });
+    r.edit('task', 'i3', { space_id: 'w', title: 'Done already', status: 'done' });
+    r.edit('task', 'i4', { space_id: 'p', title: 'Call the bank' });
+    flushSync();
+    const inbox = () => [...target.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.includes('Inbox'))!;
+    expect(inbox().querySelector('.mica-nav-item-count')?.textContent?.trim()).toBe('1');
+    inbox().click();
+    flushSync();
+    expect([ui.page, ui.view]).toEqual(['tasks', 'inbox']);
+    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Inbox');
+    ui.showSpace('p');
+    flushSync();
+    expect(inbox().querySelector('.mica-nav-item-count')?.textContent?.trim()).toBe('1');
+    unmount(comp);
+  });
+
   it('shows each space’s week, warns past his hours, and asks for hours where none are set', async () => {
     const { ui, target, comp, screen } = await setup();
     const r = screen.session.replica;

@@ -65,7 +65,7 @@ export function newMenu(ui: Screen['ui']): MenuItem[] {
   ];
 }
 
-const VIEWS: ViewName[] = ['all', 'in_progress', 'due_soon', 'agents'];
+const VIEWS: ViewName[] = ['all', 'inbox', 'in_progress', 'due_soon', 'agents'];
 
 /** The task M and the move commands act on: the open one, else the selected row. */
 export function targetTask(screen: Screen): Task | undefined {

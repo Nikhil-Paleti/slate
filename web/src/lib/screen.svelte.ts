@@ -118,11 +118,12 @@ export class Screen {
 
   readonly title = $derived.by(() => (this.project ? this.project.name : VIEW_NAMES[this.ui.view]));
 
-  /** Sidebar counts: open tasks for All, the rest as they are. */
+  /** Sidebar counts: open tasks for All and the Inbox, the rest as they are. */
   readonly counts = $derived.by<Record<ViewName, number>>(() => {
     const count = (v: ViewName) => tasksIn(this.spaceTasks, 'all', v, this.marks, this.now).length;
     return {
       all: this.spaceTasks.filter((i) => !isClosed(i)).length,
+      inbox: tasksIn(this.spaceTasks, 'all', 'inbox', this.marks, this.now).filter((i) => !isClosed(i)).length,
       in_progress: count('in_progress'),
       due_soon: count('due_soon'),
       agents: count('agents'),
