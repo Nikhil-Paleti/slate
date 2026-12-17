@@ -162,3 +162,59 @@ fn change_and_make_tasks_of_notes() {
     assert_eq!(task["identifier"], "PER-2");
     assert_eq!(task["title"], "Donut tutorial");
 }
+
+#[test]
+fn show_has_the_notes() {
+    let s = Server::with_spaces();
+    s.slate(&[
+        "project",
+        "add",
+        "Launch",
+        "-s",
+        "PER",
+        "-d",
+        "Ship the **site**.\n\nThen tell people.",
+    ])
+    .ok();
+    let out = s.slate(&["project", "show", "launch"]).ok();
+    assert_eq!(
+        out,
+        "Launch  active  no tasks\n\nShip the **site**.\n\nThen tell people.\n"
+    );
+    s.slate(&["note", "add", "-p", "launch", "Brand kit", "--pin"])
+        .ok();
+    let out = s.slate(&["project", "show", "launch"]).ok();
+    assert!(
+        out.ends_with("Then tell people.\n\nNotes 1 open\n  1 ○ Brand kit · pinned\n"),
+        "{out}"
+    );
+    let json = s.slate(&["project", "show", "launch", "--json"]).json();
+    assert_eq!(json["note_list"][0]["text"], "Brand kit");
+
+    let blender = s
+        .slate(&[
+            "interest",
+            "add",
+            "Blender",
+            "--why",
+            "Make short films",
+            "--json",
+        ])
+        .json();
+    s.api(
+        "PATCH",
+        &format!("/api/interests/{}", blender["id"].as_str().unwrap()),
+        Some(json!({"notes": "Start with the donut."})),
+    );
+    s.slate(&["note", "add", "-i", "blender", "Donut tutorial"])
+        .ok();
+    let out = s.slate(&["interest", "show", "blender"]).ok();
+    assert!(
+        out.contains("Make short films\n\nStart with the donut.\n\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("0m in all\n\nNotes 1 open\n  1 ○ Donut tutorial\n"),
+        "{out}"
+    );
+}
