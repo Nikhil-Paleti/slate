@@ -87,6 +87,23 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
+    /// Bring the database up to this version's schema and print what moved,
+    /// then exit. Run it on a copy first to see what an upgrade will do:
+    /// `cp slate.db /tmp/try.db && slate migrate --db /tmp/try.db`.
+    Migrate,
+}
+
+fn migrate(db: &std::path::Path) -> anyhow::Result<()> {
+    let m = slate::db::migrate_file(db)?;
+    for line in &m.said {
+        println!("{line}");
+    }
+    if m.from == m.to {
+        println!("{} is already at schema {}.", db.display(), m.to);
+    } else {
+        println!("{} went from schema {} to {}.", db.display(), m.from, m.to);
+    }
+    Ok(())
 }
 
 async fn purge(db: &std::path::Path, space: &str, yes: bool) -> anyhow::Result<()> {
@@ -123,6 +140,9 @@ async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     if let Some(Command::PurgeSpace { space, yes }) = &args.command {
         return purge(&args.db, space, *yes).await;
+    }
+    if let Some(Command::Migrate) = &args.command {
+        return migrate(&args.db);
     }
     if args.socket.is_none() {
         check_addr(args.addr, args.allow_non_loopback)?;

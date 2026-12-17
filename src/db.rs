@@ -100,6 +100,33 @@ impl Db {
     }
 }
 
+/// What [`migrate_file`] did: the schema before and after, and a line for
+/// each thing the Rust steps changed.
+pub struct Migrated {
+    pub from: usize,
+    pub to: usize,
+    pub said: Vec<String>,
+}
+
+/// Brings the database at `path` up to this binary's schema, for
+/// `slate migrate`: run it on a copy to see what an upgrade will do.
+pub fn migrate_file(path: &Path) -> anyhow::Result<Migrated> {
+    if !path.exists() {
+        bail!("no database at {}", path.display());
+    }
+    let mut conn =
+        Connection::open(path).with_context(|| format!("opening database {}", path.display()))?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    conn.pragma_update(None, "busy_timeout", 5000)?;
+    let from = schema_version(&conn)?;
+    let said = migrate(&mut conn)?;
+    Ok(Migrated {
+        from,
+        to: schema_version(&conn)?,
+        said,
+    })
+}
+
 /// Current schema version stored in the database.
 pub fn schema_version(conn: &Connection) -> rusqlite::Result<usize> {
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
@@ -268,6 +295,19 @@ mod tests {
             )
             .unwrap();
         assert_eq!(logged, 5);
+    }
+
+    #[test]
+    fn migrate_file_reports_the_versions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.db");
+        assert!(migrate_file(&path).is_err(), "no file, no new database");
+        let mut conn = Connection::open(&path).unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..17]).unwrap();
+        drop(conn);
+        let m = migrate_file(&path).unwrap();
+        assert_eq!((m.from, m.to), (17, MIGRATIONS.len()));
+        assert!(m.said.is_empty());
     }
 
     #[test]
