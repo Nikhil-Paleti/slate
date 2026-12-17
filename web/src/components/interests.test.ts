@@ -28,7 +28,8 @@ async function setup(extraActive = 0) {
   const now = Date.now();
   put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
   put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
-  put('interest', 'k', { name: 'Kernels', why: 'Write fast GPU code', state: 'active', position: 'a' });
+  put('interest', 'k', { name: 'Kernels', why: 'Write fast GPU code', notes: 'GPU **kernels**', state: 'active', position: 'a' });
+  put('note', 'n1', { interest_id: 'k', text: 'CUTLASS docs', url: 'https://example.com/cutlass', position: 'a' });
   put('interest', 'pb', { name: 'Pickleball', why: 'Play twice a week', state: 'someday', position: 'b' });
   put('interest', 'old', { name: 'Chess', state: 'archived', position: 'c' });
   for (let n = 0; n < extraActive; n++) put('interest', `x${n}`, { name: `Extra ${n}`, state: 'active', position: `d${n}` });
@@ -218,6 +219,22 @@ describe('interest panel', () => {
     s.querySelector<HTMLElement>('.task button, .task [role="button"]')?.click();
     flushSync();
     expect(ui.open).toBe('t1');
+    unmount(comp);
+  });
+
+  it('shows its description in full and its notes, and edits the description', async () => {
+    const { session, comp } = await panel();
+    const s = sheet();
+    expect(s.querySelector('.mica-prose strong')?.textContent).toBe('kernels');
+    expect(s.querySelector('.note [role="checkbox"]')?.getAttribute('aria-label')).toBe('CUTLASS docs');
+    button(s, 'Edit description')!.click();
+    flushSync();
+    const box = field(document, 'Description');
+    box.value = 'Fast GPU code';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.dispatchEvent(new FocusEvent('blur'));
+    flushSync();
+    expect(session.replica.interests.get('k')!.notes).toBe('Fast GPU code');
     unmount(comp);
   });
 
