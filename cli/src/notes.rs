@@ -1,6 +1,8 @@
-//! `slate notes` and `slate note add`: notes on a project or an interest,
-//! for links, ideas and references that aren't tasks. Name the project
-//! with -p (and --space to tell two apart) or the interest with -i.
+//! `slate notes` and `slate note add|done|undo|pin|unpin|edit|rm|task`:
+//! notes on a project or an interest, for links, ideas and references that
+//! aren't tasks. Name the project with -p (and --space to tell two apart)
+//! or the interest with -i. Notes are named by their number in the list (1
+//! is the first) or by their text.
 
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
@@ -45,6 +47,50 @@ pub enum Command {
         #[arg(long)]
         pin: bool,
     },
+    /// Tick notes off: slate note done -p launch 1 3, or by text: kit
+    Done(Picked),
+    /// Untick notes.
+    Undo(Picked),
+    /// Pin notes to the top.
+    Pin(Picked),
+    /// Unpin notes.
+    Unpin(Picked),
+    /// Change a note's text or link: slate note edit -p launch 2 'Press kit'
+    Edit {
+        #[command(flatten)]
+        whose: Whose,
+        /// The note's number or text.
+        note: String,
+        /// The new text.
+        text: Option<String>,
+        /// The new link; '' takes it off.
+        #[arg(short, long)]
+        url: Option<String>,
+    },
+    /// Take notes off the list.
+    #[command(visible_alias = "delete")]
+    Rm(Picked),
+    /// Make a note a task, in the backlog, and take the note off the list:
+    /// slate note task -i blender 1
+    Task {
+        #[command(flatten)]
+        whose: Whose,
+        /// The note's number or text.
+        note: String,
+        /// The space for an interest's note, when the interest is in more
+        /// than one.
+        #[arg(long = "in", value_name = "SPACE")]
+        in_space: Option<String>,
+    },
+}
+
+#[derive(Debug, Args)]
+pub struct Picked {
+    #[command(flatten)]
+    whose: Whose,
+    /// Note numbers (1 is the first) or texts.
+    #[arg(required = true)]
+    notes: Vec<String>,
 }
 
 /// A project or interest, found, with its notes.
@@ -151,8 +197,108 @@ pub fn list(ctx: &Ctx, whose: Whose) -> Done {
     Ok(())
 }
 
+/// The note `given` names: its number, its exact text, or the one note
+/// with it in its text.
+fn pick<'a>(notes: &'a [Value], given: &str) -> Result<&'a Value, Fail> {
+    crate::pick::by_number_or_text(
+        notes,
+        given,
+        crate::pick::Words {
+            one: "note",
+            all: "the notes are",
+            none: "there are no notes yet",
+        },
+    )
+}
+
+fn note_path(note: &Value) -> String {
+    format!(
+        "/api/notes/{}",
+        enc(note["id"].as_str().unwrap_or_default())
+    )
+}
+
+/// Finds every note before changing any, so a typo changes nothing.
+fn picked(owner: &Owner, given: &[String]) -> Result<Vec<String>, Fail> {
+    given
+        .iter()
+        .map(|g| pick(&owner.notes, g).map(note_path))
+        .collect()
+}
+
+/// Sets one field on each picked note, then prints the list.
+fn set(ctx: &Ctx, p: Picked, field: &str, value: bool) -> Done {
+    let owner = owner(ctx, &p.whose)?;
+    for path in picked(&owner, &p.notes)? {
+        ctx.api.patch(&path, &json!({ field: value }))?;
+    }
+    print(ctx, &crate::notes::owner(ctx, &p.whose)?);
+    Ok(())
+}
+
 pub fn run(ctx: &Ctx, c: Command) -> Done {
     match c {
+        Command::Done(p) => set(ctx, p, "done", true),
+        Command::Undo(p) => set(ctx, p, "done", false),
+        Command::Pin(p) => set(ctx, p, "pinned", true),
+        Command::Unpin(p) => set(ctx, p, "pinned", false),
+        Command::Rm(p) => {
+            let owner = owner(ctx, &p.whose)?;
+            for path in picked(&owner, &p.notes)? {
+                ctx.api.delete(&path)?;
+            }
+            print(ctx, &crate::notes::owner(ctx, &p.whose)?);
+            Ok(())
+        }
+        Command::Edit {
+            whose,
+            note,
+            text,
+            url,
+        } => {
+            let mut body = json!({});
+            if let Some(t) = text {
+                let t = t.trim();
+                if t.is_empty() {
+                    return Err(Fail::new("a note needs some text"));
+                }
+                body["text"] = json!(t);
+            }
+            if let Some(u) = url {
+                body["url"] = json!(u.trim());
+            }
+            if body == json!({}) {
+                return Err(Fail::new("give the new text, or a link with --url"));
+            }
+            let owner = owner(ctx, &whose)?;
+            let path = note_path(pick(&owner.notes, &note)?);
+            ctx.api.patch(&path, &body)?;
+            print(ctx, &crate::notes::owner(ctx, &whose)?);
+            Ok(())
+        }
+        Command::Task {
+            whose,
+            note,
+            in_space,
+        } => {
+            let owner = owner(ctx, &whose)?;
+            let mut body = json!({});
+            if let Some(name) = &in_space {
+                body["space_id"] = need_space(ctx, Some(name))?["id"].clone();
+            }
+            let path = format!("{}/task", note_path(pick(&owner.notes, &note)?));
+            let task = ctx.api.post(&path, &body)?;
+            let st = ctx.style;
+            ctx.out.show(&task, || {
+                format!(
+                    "{}  {}\nIn the backlog; the note is off {}'s list.",
+                    st.bold(task["identifier"].as_str().unwrap_or_default()),
+                    task["title"].as_str().unwrap_or_default(),
+                    owner.name
+                )
+            });
+            Ok(())
+        }
         Command::Add {
             whose,
             notes,
