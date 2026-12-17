@@ -25,6 +25,8 @@ interface Saved {
   interest?: string | null;
   subtasks: SubtaskMode;
   panelWidth: number;
+  /** Interests folded shut in the sidebar, on this device. */
+  folded?: string[];
 }
 
 export interface Toast {
@@ -47,6 +49,8 @@ export class Ui {
   pageTab = $state<'tasks' | 'notes'>('tasks');
   /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
   panelWidth = $state(560);
+  /** Interests folded shut in the sidebar; every one starts open. */
+  folded = $state<string[]>([]);
   tab = $state<Tab>('today');
   /** The row the keyboard is on. */
   selected = $state<string | null>(null);
@@ -99,6 +103,7 @@ export class Ui {
         if (this.page === 'interest') this.interest = saved.interest ?? null;
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
+        this.folded = Array.isArray(saved.folded) ? saved.folded.filter((id) => typeof id === 'string') : [];
       }
     } catch {
       // Start fresh.
@@ -116,8 +121,16 @@ export class Ui {
       interest: this.page === 'interest' ? this.interest : null,
       subtasks: this.subtasks,
       panelWidth: this.panelWidth,
+      folded: this.folded,
     };
     this.storage?.setItem(KEY, JSON.stringify(saved));
+  }
+
+  /** Fold an interest's projects shut in the sidebar, or open them again. */
+  fold(interestId: string, shut: boolean): void {
+    const rest = this.folded.filter((id) => id !== interestId);
+    this.folded = shut ? [...rest, interestId] : rest;
+    this.save();
   }
 
   showView(view: ViewName): void {
