@@ -174,12 +174,9 @@ fn project_interests(c: &Connection) -> rusqlite::Result<HashMap<String, String>
 /// Each project's open notes, for projects that have any.
 fn open_notes(c: &Connection) -> rusqlite::Result<HashMap<String, i64>> {
     c.prepare_cached(
-        "SELECT project_id, count(*) FROM (
-             SELECT project_id FROM notes
-             WHERE project_id IS NOT NULL AND deleted = 0 AND done = 0
-             UNION ALL SELECT project_id FROM tasks
-             WHERE project_id IS NOT NULL AND deleted = 0 AND kind = 'note'
-               AND status NOT IN ('done', 'canceled'))
+        "SELECT project_id, count(*) FROM tasks
+         WHERE project_id IS NOT NULL AND deleted = 0 AND kind = 'note'
+           AND status NOT IN ('done', 'canceled')
          GROUP BY project_id",
     )?
     .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?

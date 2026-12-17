@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, checklist, context, habits, interests, notes, projects, read,
-    spaces, time, write,
+    INVALID_PARAMS, batch, budget, checklist, context, habits, interests, projects, read, spaces,
+    time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -112,7 +112,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Runs up to 50 changes in one call, in order, all or nothing: create_task, \
         update_task, add_checklist_items, update_checklist_item, create_project, \
         update_project, create_label, create_habit, check_in, create_interest, \
-        update_interest, add_notes, update_note, note_to_task, each with its own arguments. Name a step with `as` and use @name in \
+        update_interest, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a project then tasks in it, or a task \
         then its subtasks. If a step fails nothing is saved and the error names the step. \
         dry_run checks it all and shows the result without saving. Answers with every item \
@@ -138,48 +138,6 @@ pub const TOOLS: &[Tool] = &[
         schema: checklist::update_checklist_item_schema,
         writes: true,
         destructive: true,
-    },
-    Tool {
-        name: "list_notes",
-        title: "See a project's or interest's notes",
-        description: "Lists the notes on a project or an interest: things worth keeping about \
-        it that aren't work to do, like links, ideas or references. Notes never show up as \
-        tasks. Numbered from 1, pinned first.",
-        schema: notes::list_notes_schema,
-        writes: false,
-        destructive: false,
-    },
-    Tool {
-        name: "add_notes",
-        title: "Add notes",
-        description: "Adds notes to a project or an interest: things to keep about it that \
-        aren't work to do, like a link, an idea or a reference, each optionally with a link \
-        and pinned to the top. Use this, not create_task, for anything that isn't a step to \
-        do. Returns all its notes, numbered from 1.",
-        schema: notes::add_notes_schema,
-        writes: true,
-        destructive: false,
-    },
-    Tool {
-        name: "update_note",
-        title: "Change a note",
-        description: "Ticks or unticks, pins or unpins, rewrites, relinks or deletes one note \
-        on a project or an interest, named by its number (1 is the first) or its text. Returns \
-        all its notes.",
-        schema: notes::update_note_schema,
-        writes: true,
-        destructive: true,
-    },
-    Tool {
-        name: "note_to_task",
-        title: "Make a note a task",
-        description: "Turns one note on a project or an interest into a task, when it has \
-        become work to do, and removes the note. A project's note goes into the project; an \
-        interest's note is linked to the interest, in the one space it reaches or in_space. \
-        Returns the new task in full.",
-        schema: notes::note_to_task_schema,
-        writes: true,
-        destructive: false,
     },
     Tool {
         name: "get_timer",
@@ -513,10 +471,6 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "update_task" => write::update_task(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
-        "list_notes" => notes::list_notes(ctx, args).await,
-        "add_notes" => notes::add_notes(ctx, args).await,
-        "update_note" => notes::update_note(ctx, args).await,
-        "note_to_task" => notes::note_to_task(ctx, args).await,
         "get_timer" => time::get_timer(ctx).await,
         "start_timer" => time::start_timer(ctx, args).await,
         "stop_timer" => time::stop_timer(ctx, args).await,
@@ -590,12 +544,7 @@ mod tests {
             .collect();
         assert_eq!(
             destructive,
-            [
-                "batch",
-                "update_checklist_item",
-                "update_note",
-                "delete_space"
-            ]
+            ["batch", "update_checklist_item", "delete_space"]
         );
     }
 
