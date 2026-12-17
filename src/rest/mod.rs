@@ -266,6 +266,12 @@ fn set_in(
     };
     let gate =
         entity == Entity::Task && (body.contains_key("status") || body.contains_key("estimate"));
+    // A task's project goes first, so the interest that comes with it can
+    // be changed by the same write (see engine::follow_project).
+    let mut body = body;
+    if let Some(project) = body.remove("project_id") {
+        w.set(entity, id, "project_id", project)?;
+    }
     for (field, value) in body {
         w.set(entity, id, &field, value)?;
     }
