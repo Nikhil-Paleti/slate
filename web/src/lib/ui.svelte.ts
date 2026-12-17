@@ -68,6 +68,8 @@ export class Ui {
   palette = $state(false);
   /** The quick-add box is open, starting with this text. */
   adding = $state<string | null>(null);
+  /** The next quick-add starts as a note. */
+  addingNote = $state(false);
   /** The status or priority the next quick-add starts with, from a board column's +. */
   addTo = $state<{ status?: TaskStatus; priority?: Priority } | null>(null);
   /** A project or habit to create next: its page opens its new-item dialog and clears this. */
@@ -124,6 +126,12 @@ export class Ui {
     this.page = 'tasks';
     this.tab = 'tasks';
     this.save();
+  }
+
+  /** The quick-add box, starting as a note. */
+  newNote(): void {
+    this.addingNote = true;
+    this.adding = '';
   }
 
   showProjects(): void {

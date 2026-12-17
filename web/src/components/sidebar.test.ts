@@ -54,11 +54,12 @@ describe('sidebar', () => {
     ]);
     expect(items).toEqual([
       ['Task', ['C']],
+      ['Note', ['N', 'N']],
       ['Project', ['N', 'P']],
       ['Habit', ['N', 'H']],
       ['Interest', ['N', 'I']],
     ]);
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][1]!.click();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][2]!.click();
     flushSync();
     expect([ui.page, ui.creating]).toEqual(['projects', 'project']);
     unmount(comp);

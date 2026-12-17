@@ -52,12 +52,13 @@ export function searchTasks(tasks: Iterable<Task>, keyOf: (i: Task) => string, q
 export type { Command };
 
 /** The shortcut for each thing slate creates, as shown in the New menu and the palette. */
-export const CREATE_KEYS = { task: ['C'], project: ['N', 'P'], habit: ['N', 'H'], interest: ['N', 'I'] } as const;
+export const CREATE_KEYS = { task: ['C'], note: ['N', 'N'], project: ['N', 'P'], habit: ['N', 'H'], interest: ['N', 'I'] } as const;
 
 /** The global New menu: what slate creates, most common first, with its shortcut. */
 export function newMenu(ui: Screen['ui']): MenuItem[] {
   return [
     { label: 'Task', keys: [...CREATE_KEYS.task], onselect: () => (ui.adding = '') },
+    { label: 'Note', keys: [...CREATE_KEYS.note], onselect: () => ui.newNote() },
     { label: 'Project', keys: [...CREATE_KEYS.project], onselect: () => ui.create('project') },
     { label: 'Habit', keys: [...CREATE_KEYS.habit], onselect: () => ui.create('habit') },
     { label: 'Interest', keys: [...CREATE_KEYS.interest], onselect: () => ui.create('interest') },
@@ -85,6 +86,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   const ui = screen.ui;
   const out: Command[] = [
     { id: 'new', label: 'Create task', group: 'Create', keys: [...CREATE_KEYS.task], run: () => newTask('') },
+    { id: 'new-note', label: 'Create note', group: 'Create', keys: [...CREATE_KEYS.note], run: () => ui.newNote() },
     { id: 'new-project', label: 'Create project', group: 'Create', keys: [...CREATE_KEYS.project], run: () => ui.create('project') },
     { id: 'new-habit', label: 'Create habit', group: 'Create', keys: [...CREATE_KEYS.habit], run: () => ui.create('habit') },
     {

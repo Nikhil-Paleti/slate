@@ -146,6 +146,8 @@ describe('list screen', () => {
     expect(target.textContent).toContain('Link to the spec');
     expect(target.textContent).not.toContain('Fix flaky test');
     expect(target.textContent).not.toContain('New task');
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New note'))!.click();
+    expect([s.ui.adding, s.ui.addingNote]).toEqual(['', true]);
 
     // Another project opens on its tasks.
     s.ui.showProject('other');
@@ -162,6 +164,7 @@ describe('list screen', () => {
     const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
     expect(target.textContent).toContain('No notes yet');
+    expect(target.querySelector('.mica-empty-state .primary')?.textContent).toContain('New note');
     unmount(list);
   });
 

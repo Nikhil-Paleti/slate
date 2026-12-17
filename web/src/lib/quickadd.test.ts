@@ -41,6 +41,14 @@ describe('parseQuickAdd', () => {
     expect(parse('Pay rent 2027-02-31').due).toBeNull();
   });
 
+  it('leaves days and ! words in a note\'s title', () => {
+    const p = parseQuickAdd('Call notes fri !high #errand @home', { labels, projects, today: SUN, note: true });
+    expect(p.title).toBe('Call notes fri !high');
+    expect([p.due, p.priority]).toEqual([null, null]);
+    expect(p.labels.map((l) => l.id)).toEqual(['e']);
+    expect(p.project?.id).toBe('h');
+  });
+
   it('leaves the title alone where nothing matches', () => {
     const p = parse('Monday standup notes @nowhere !soon');
     expect(p.title).toBe('Monday standup notes @nowhere !soon');
