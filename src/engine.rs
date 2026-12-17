@@ -733,8 +733,38 @@ fn check_references(
         }
     }
 
+    // A note stands on its own: it is never a subtask and never holds any.
+    let is_note = |task: &str| -> rusqlite::Result<bool> {
+        tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND kind = 'note')",
+            [task],
+            |r| r.get(0),
+        )
+    };
+    let note_subtask = |msg: &str| Ok(Err(Reject::new("note_subtask", msg)));
+    if entity == Entity::Task && field == "kind" && value.as_str() == Some("note") {
+        let (has_parent, has_children): (bool, bool) = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND parent_id IS NOT NULL),
+                    EXISTS (SELECT 1 FROM tasks WHERE parent_id = ?1 AND deleted = 0)",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if has_parent {
+            return note_subtask("a subtask can't be a note; move it out of its parent first");
+        }
+        if has_children {
+            return note_subtask("a task with subtasks can't be a note");
+        }
+    }
+
     if entity == Entity::Task && field == "parent_id" {
         if let Some(parent) = value.as_str() {
+            if is_note(id)? {
+                return note_subtask("a note can't be a subtask");
+            }
+            if is_note(parent)? {
+                return note_subtask("a note can't hold subtasks");
+            }
             let depth = |msg: &str| Ok(Err(Reject::new("subtask_depth", msg)));
             if parent == id {
                 return depth("a task can't be its own parent");
@@ -1071,6 +1101,37 @@ mod tests {
                 "subtask_depth",
                 "subtask_depth",
                 "subtask_depth",
+                "ok"
+            ]
+        );
+    }
+
+    #[test]
+    fn notes_stay_out_of_subtasks() {
+        let mut c = conn();
+        let t = |id: &str| change("task", id, "title", json!(id), WALL, "mac");
+        let kind = |id: &str, k: &str| change("task", id, "kind", json!(k), WALL + 1, "mac");
+        let parent = |id: &str, p: &str| change("task", id, "parent_id", json!(p), WALL + 2, "mac");
+        push(&mut c, "mac", &[t("n"), t("a"), t("b"), t("c")]);
+        push(&mut c, "mac", &[kind("n", "note"), parent("b", "a")]);
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                parent("n", "a"),  // a note under a task
+                parent("c", "n"),  // a task under a note
+                kind("b", "note"), // a subtask becoming a note
+                kind("a", "note"), // a parent becoming a note
+                kind("c", "note"), // a plain task becoming a note: fine
+            ],
+        );
+        assert_eq!(
+            codes(out),
+            [
+                "note_subtask",
+                "note_subtask",
+                "note_subtask",
+                "note_subtask",
                 "ok"
             ]
         );
