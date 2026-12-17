@@ -122,3 +122,44 @@ fn needs_a_space_and_a_title() {
     assert_eq!(run.code(), 1);
     assert!(run.stderr().contains("needs a title"), "{}", run.stderr());
 }
+
+#[test]
+fn adds_and_lists_notes() {
+    let s = seed();
+    let note = s
+        .slate(&[
+            "add",
+            "-s",
+            "per",
+            "Paint colours #errand @home",
+            "--note",
+            "-d",
+            "https://example.com/paint",
+            "--json",
+        ])
+        .json();
+    assert_eq!(note["kind"], "note");
+    assert_eq!(note["status"], "todo");
+    assert_eq!(note["project_id"], "home");
+    s.slate(&["add", "-s", "per", "Fix the gate"]).ok();
+
+    let tasks = s.slate(&["ls", "-s", "per", "--json"]).json();
+    let titles: Vec<_> = tasks["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| &t["title"])
+        .collect();
+    assert_eq!(titles, ["Fix the gate"], "notes stay out of task lists");
+    let notes = s.slate(&["ls", "-s", "per", "--notes"]).ok();
+    assert!(notes.contains("Paint colours"), "{notes}");
+    assert!(!notes.contains("Fix the gate"), "{notes}");
+
+    let run = s.slate(&["add", "-s", "per", "Read !high", "--note"]);
+    assert_eq!(run.code(), 1);
+    assert!(run.stderr().contains("no priority"), "{}", run.stderr());
+    let run = s.slate(&["add", "-s", "per", "Read", "--note", "-e", "1h"]);
+    assert_eq!(run.code(), 2, "clap turns away an estimate on a note");
+    let empty = s.slate(&["ls", "-s", "work", "--notes"]).ok();
+    assert!(empty.contains("No notes."), "{empty}");
+}
