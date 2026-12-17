@@ -42,6 +42,25 @@ export function sortedInterests(interests: Iterable<Interest>): Interest[] {
     );
 }
 
+/**
+ * Projects under each live interest, in the interests' order, then those
+ * with no interest (or one that is gone). Interests with no project here
+ * are left out; each group keeps the projects' own order.
+ */
+export function projectsByInterest(
+  projects: readonly Project[],
+  interests: Iterable<Interest>,
+): { interest: Interest | null; projects: Project[] }[] {
+  const live = sortedInterests(interests);
+  const known = new Set(live.map((i) => i.id));
+  const groups: { interest: Interest | null; projects: Project[] }[] = live
+    .map((interest) => ({ interest, projects: projects.filter((p) => p.interest_id === interest.id) }))
+    .filter((g) => g.projects.length);
+  const loose = projects.filter((p) => !p.interest_id || !known.has(p.interest_id));
+  if (loose.length) groups.push({ interest: null, projects: loose });
+  return groups;
+}
+
 export function activeCount(interests: Iterable<Interest>): number {
   let n = 0;
   for (const i of interests) if (!i.deleted && i.state === 'active') n++;
