@@ -1,13 +1,16 @@
 <script lang="ts">
   // One interest's own page: its name and why it matters at the top, with
-  // Interests to go back to the list. Edit opens its settings beside it.
-  import { Button, IconChip, PageHeader, iconPath } from 'mica';
-  import { interestHue } from '../lib/interests';
+  // Interests to go back to the list, then its state, this week's hours
+  // against its budget and the last 8 weeks. Edit opens its settings beside it.
+  import { Badge, Button, CapacityMeter, IconChip, PageHeader, Sparkbars, iconPath } from 'mica';
+  import { STATE_NAMES, budgetIn, hoursText, interestHue } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
   import type { Interest } from '../lib/types';
 
   let { screen, interest, phone = false }: { screen: Screen; interest: Interest; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
+  const f = $derived(screen.interestFacts.get(interest.id));
+  const budget = $derived(budgetIn(interest, screen.space ?? 'all'));
   const glyph = $derived(interest.icon && iconPath(interest.icon) ? interest.icon : undefined);
 </script>
 
@@ -25,6 +28,27 @@
     {#snippet actions()}
       <Button size="sm" variant="ghost" onclick={() => (ui.editingInterest = true)}>Edit</Button>
     {/snippet}
+    {#snippet below()}
+      <div class="week">
+        <Badge variant="outline" size="sm" color={interest.state === 'active' ? 'green' : 'gray'}>{STATE_NAMES[interest.state]}</Badge>
+        <CapacityMeter
+          class="meter"
+          label="This week"
+          value={f?.weekMs ?? 0}
+          limit={budget}
+          color={interestHue(interest)}
+          format={hoursText}
+        />
+        <Sparkbars
+          values={f?.weeks ?? []}
+          limit={budget}
+          label="Hours on {interest.name}, last 8 weeks"
+          color={interestHue(interest)}
+          format={hoursText}
+        />
+      </div>
+      {#if f?.quietDays}<p class="quiet">Nothing in {f.quietDays} days</p>{/if}
+    {/snippet}
   </PageHeader>
   <div class="body" class:phone></div>
 </main>
@@ -36,6 +60,25 @@
     display: flex;
     flex-direction: column;
     overflow: auto;
+  }
+
+  .week {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--mica-space-4);
+  }
+
+  .week :global(.meter) {
+    flex: 1;
+    min-width: 200px;
+    max-width: 360px;
+  }
+
+  .quiet {
+    margin: var(--mica-space-1) 0 0;
+    color: var(--mica-warn-text);
+    font-size: var(--mica-font-size-sm);
   }
 
   .body {
