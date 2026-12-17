@@ -553,8 +553,6 @@ mod tests {
                 ("interest", "k", json!({"name": "Kernels"})),
                 ("interest", "j", json!({"name": "Japanese"})),
                 ("project", "launch", json!({"interest_id": "k"})),
-                // Its own interest doesn't count while it's in a project.
-                ("task", "a", json!({"interest_id": "j"})),
                 ("task", "c", json!({"interest_id": "j"})),
             ],
         )

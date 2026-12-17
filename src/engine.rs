@@ -697,6 +697,24 @@ fn check_references(
         }
     }
 
+    // A task in a project belongs to its project's interest and can't name
+    // its own (src/interests.rs).
+    if entity == Entity::Task && field == "interest_id" && !value.is_null() {
+        let in_project: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM tasks t JOIN projects p ON p.id = t.project_id
+             WHERE t.id = ?1 AND p.deleted = 0)",
+            [id],
+            |r| r.get(0),
+        )?;
+        if in_project {
+            return Ok(Err(Reject::new(
+                "interest_follows_project",
+                "a task in a project takes its project's interest; change the project's \
+                 interest or move the task out of the project",
+            )));
+        }
+    }
+
     if entity == Entity::Task && field == "labels" {
         for label in value
             .as_array()
@@ -1120,6 +1138,38 @@ mod tests {
             )
             .unwrap();
         assert_eq!(linked, 2, "the task was unlinked again");
+    }
+
+    #[test]
+    fn a_task_in_a_project_takes_the_projects_interest() {
+        let mut c = conn();
+        push(
+            &mut c,
+            "mac",
+            &[
+                change("interest", "rl", "name", json!("RL"), WALL, "mac"),
+                change("project", "p", "name", json!("PPO"), WALL, "mac"),
+                change("project", "gone", "deleted", json!(true), WALL, "mac"),
+                change("task", "t", "project_id", json!("p"), WALL, "mac"),
+                change("task", "u", "project_id", json!("gone"), WALL, "mac"),
+            ],
+        );
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                change("task", "t", "interest_id", json!("rl"), WALL + 1, "mac"),
+                change("task", "t", "interest_id", json!(null), WALL + 2, "mac"),
+                change("task", "u", "interest_id", json!("rl"), WALL + 1, "mac"),
+                change("task", "t", "project_id", json!(null), WALL + 3, "mac"),
+                change("task", "t", "interest_id", json!("rl"), WALL + 4, "mac"),
+            ],
+        );
+        assert_eq!(
+            codes(out),
+            ["interest_follows_project", "ok", "ok", "ok", "ok"],
+            "a deleted project holds nothing, and out of a project it may have one"
+        );
     }
 
     #[test]
