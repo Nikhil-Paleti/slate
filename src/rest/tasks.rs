@@ -39,7 +39,7 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
            (SELECT count(*) FROM checkitems k WHERE k.task_id = i.id AND k.deleted = 0),
            (SELECT count(*) FROM checkitems k
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1),
-           {own}, {children}, {running}, i.interest_id, i.estimate, i.do_on
+           {own}, {children}, {running}, i.interest_id, i.estimate, i.do_on, i.kind
     FROM tasks i
     LEFT JOIN spaces s ON s.id = i.space_id
     WHERE i.deleted = 0"
@@ -80,6 +80,7 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "interest_id": r.get::<_, Option<String>>(23)?,
         "estimate": r.get::<_, Option<i64>>(24)?,
         "do_on": r.get::<_, Option<String>>(25)?,
+        "kind": r.get::<_, String>(26)?,
     }))
 }
 
@@ -154,6 +155,9 @@ pub struct ListQuery {
     pub unestimated: Option<bool>,
     /// Words that must all appear in the title, case-insensitive.
     pub q: Option<String>,
+    /// `task` (the default: notes stay out), `note` for notes only, or
+    /// `all` for both.
+    pub kind: Option<String>,
     /// `priority` (default: urgent first, no priority last), `manual`
     /// (board position), `updated`, `created` or `due`.
     pub sort: Option<String>,
@@ -172,6 +176,17 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
         args.push(v);
         sql.push_str(&clause.replace('?', &format!("?{}", args.len())));
     };
+    match q.kind.as_deref().unwrap_or("task") {
+        "all" => {}
+        kind if model::TASK_KINDS.contains(&kind) => {
+            arg(&mut sql, " AND i.kind = ?", Sql::Text(kind.to_owned()))
+        }
+        other => {
+            return Err(ApiError::BadRequest(format!(
+                "unknown kind {other:?}; use task, note or all"
+            )));
+        }
+    }
     if let Some(space) = &q.space {
         arg(&mut sql, " AND i.space_id = ?", Sql::Text(space.clone()));
     }
@@ -462,6 +477,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn lists_skip_notes_unless_asked() {
+        let app = setup().await;
+        seed(&app, &[(
+            "task",
+            "n",
+            json!({"space_id": "w", "title": "Rust book", "project_id": "launch", "kind": "note"}),
+        )])
+        .await;
+        assert_eq!(ids(&app, "").await, ["a", "b", "c", "a1"]);
+        assert_eq!(ids(&app, "?kind=note").await, ["n"]);
+        assert_eq!(
+            ids(&app, "?kind=all&project=launch&sort=manual").await,
+            ["n", "b", "a"]
+        );
+        let (_, n) = app.get("/api/tasks/n").await;
+        assert_eq!(n["kind"], "note");
+        let (_, a) = app.get("/api/tasks/a").await;
+        assert_eq!(a["kind"], "task");
+    }
+
+    #[tokio::test]
     async fn filters() {
         let app = setup().await;
         assert_eq!(
@@ -505,6 +541,7 @@ mod tests {
             "?sort=random",
             "?due_before=soon",
             "?do_on_before=fri",
+            "?kind=idea",
         ] {
             let (status, _) = app.get(&format!("/api/tasks{q}")).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{q}");
