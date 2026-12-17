@@ -33,6 +33,7 @@ async function setup(extraActive = 0) {
   put('interest', 'old', { name: 'Chess', state: 'archived', position: 'c' });
   for (let n = 0; n < extraActive; n++) put('interest', `x${n}`, { name: `Extra ${n}`, state: 'active', position: `d${n}` });
   put('project', 'flash', { space_id: 'w', name: 'Flash attention', interest_id: 'k', status: 'active', position: 'a' });
+  put('project', 'move', { space_id: 'w', name: 'Move house', status: 'active', position: 'b' });
   put('task', 't1', { space_id: 'w', project_id: 'flash', title: 'Tile the softmax', status: 'in_progress', number: 7 });
   put('task', 't2', { space_id: 'p', interest_id: 'k', title: 'Read the CUDA book', status: 'todo', number: 3 });
   put('habit', 'h1', { space_id: 'p', name: 'Read a paper', interest_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
@@ -177,7 +178,11 @@ describe('interests page', () => {
     const rows = () => [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.includes('Interests and projects'))!;
     const labels = () => [...rows().querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
     // All interests and All projects first, then active, then someday (dimmed); archived stays off.
-    expect(labels()).toEqual(['All interests', 'All projects', 'Kernels', 'Flash attention', 'Pickleball']);
+    // Projects with no interest come last, at the top level.
+    expect(labels()).toEqual(['All interests', 'All projects', 'Kernels', 'Flash attention', 'Pickleball', 'Move house']);
+    expect(button(target, 'Move house')!.closest('.mica-nav-item-children')).toBeNull();
+    expect(button(target, 'Flash attention')!.closest('.mica-nav-item-children')).not.toBeNull();
+    expect([...target.querySelectorAll('.mica-nav-section')].some((s) => s.textContent?.trim().startsWith('Projects'))).toBe(false);
     expect(button(target, 'Pickleball')!.closest('.mica-nav-item')!.classList).toContain('someday');
     expect(button(target, 'Chess')).toBeUndefined();
     button(target, 'Kernels')!.click();
