@@ -51,6 +51,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     let active = interests::list(c, Some("active"))?;
     let timers = running(c)?;
     let notes = open_notes(c)?;
+    let project_interest = project_interests(c)?;
 
     let mut spaces = Vec::new();
     for (s, mut out) in names
@@ -85,8 +86,19 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
             if let Some(n) = p["id"].as_str().and_then(|id| notes.get(id)) {
                 p["open_notes"] = json!(n);
             }
+            if let Some(name) = p["id"].as_str().and_then(|id| project_interest.get(id)) {
+                p["interest"] = json!(name);
+            }
         }
         o.insert("open_tasks".into(), json!(open));
+        let inbox: i64 = c.query_row(
+            "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'task'
+               AND project_id IS NULL AND interest_id IS NULL
+               AND status IN ('backlog', 'todo', 'in_progress')",
+            [&s.id],
+            |r| r.get(0),
+        )?;
+        o.insert("inbox".into(), json!(inbox));
         let open_notes: i64 = c.query_row(
             "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'note'
                AND status NOT IN ('done', 'canceled')",
@@ -146,6 +158,17 @@ pub fn project_progress(c: &Connection) -> rusqlite::Result<HashMap<String, (i64
     )?;
     stmt.query_map([], |r| Ok((r.get(0)?, (r.get(2)?, r.get(3)?, r.get(1)?))))?
         .collect()
+}
+
+/// Each live project's interest by name, for projects that have one.
+fn project_interests(c: &Connection) -> rusqlite::Result<HashMap<String, String>> {
+    c.prepare_cached(
+        "SELECT p.id, i.name FROM projects p
+         JOIN interests i ON i.id = p.interest_id AND i.deleted = 0
+         WHERE p.deleted = 0",
+    )?
+    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+    .collect()
 }
 
 /// Each project's open notes, for projects that have any.
@@ -311,6 +334,8 @@ mod tests {
         let (work, personal) = (&out["spaces"][0], &out["spaces"][1]);
         assert_eq!(work["key"], "WRK");
         assert_eq!(work["projects"][0]["name"], "Launch");
+        assert_eq!(work["projects"][0]["interest"], "Kernels");
+        assert_eq!(work["inbox"], 0, "WRK-1 is in Launch");
         assert_eq!(work["labels"], json!(["bug"]));
         assert_eq!(work["open_tasks"], 1);
         assert_eq!(work["in_progress"][0]["id"], "WRK-1");
@@ -322,6 +347,7 @@ mod tests {
 
         assert_eq!(personal["key"], "PER");
         assert_eq!(personal["open_tasks"], 1);
+        assert_eq!(personal["inbox"], 1);
         assert_eq!(personal["habits"][0]["name"], "Walk");
         assert_eq!(personal["habits"][0]["today"]["done"], false);
         assert_eq!(personal["interests"], json!([]));
