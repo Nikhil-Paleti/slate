@@ -102,11 +102,14 @@ pub fn insert_in(
         ))
         .into());
     }
-    for (field, value) in fields {
+    // A task's project goes first, as in [`update_in`].
+    let (first, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(f, _)| f == "project_id");
+    for (field, value) in first.into_iter().chain(rest) {
         w.set(entity, id, &field, value)?;
     }
     if entity == Entity::Task {
         needs_estimate(w.tx(), id)?;
+        needs_home(w.tx(), id)?;
     }
     Ok(())
 }
@@ -266,6 +269,10 @@ fn set_in(
     };
     let gate =
         entity == Entity::Task && (body.contains_key("status") || body.contains_key("estimate"));
+    let home = entity == Entity::Task
+        && ["kind", "project_id", "interest_id"]
+            .iter()
+            .any(|f| body.contains_key(*f));
     // A task's project goes first, so the interest that comes with it can
     // be changed by the same write (see engine::follow_project).
     let mut body = body;
@@ -277,6 +284,9 @@ fn set_in(
     }
     if gate {
         needs_estimate(w.tx(), id)?;
+    }
+    if home {
+        needs_home(w.tx(), id)?;
     }
     if let Some((was, to)) = status_change {
         crate::timer::follow_status(w, id, &was, &to, crate::timer::now_ms())?;
@@ -319,6 +329,26 @@ fn needs_estimate(c: &Connection, id: &str) -> anyhow::Result<()> {
              or keep it in backlog",
             key.unwrap_or_else(|| "the task".into())
         ))
+        .into());
+    }
+    Ok(())
+}
+
+/// A note lives on its project's or its interest's page, so it needs one of
+/// them; the Inbox holds tasks only.
+fn needs_home(c: &Connection, id: &str) -> anyhow::Result<()> {
+    let homeless: bool = c.query_row(
+        "SELECT kind = 'note' AND project_id IS NULL AND interest_id IS NULL
+         FROM tasks WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    if homeless {
+        return Err(ApiError::BadRequest(
+            "a note needs a project or an interest to live on: send one, \
+             or keep it a task"
+                .into(),
+        )
         .into());
     }
     Ok(())

@@ -61,12 +61,15 @@ describe('actions', () => {
     expect(r.tasks.get('i')!.labels).toEqual(['any']);
   });
 
-  it('makes a task a note only when it has no subtasks, parent or timer', () => {
+  it('makes a task a note only when it has a home and no subtasks, parent or timer', () => {
     const r = replica();
     const kid = addSubtask(r, r.tasks.get('i')!, 'Kid')!;
     expect(setKind(r, r.tasks.get('i')!, 'note')).toContain('subtasks');
     expect(setKind(r, r.tasks.get(kid)!, 'note')).toContain('subtask');
     r.edit('task', 'b', { space_id: 'w', title: 'Read', status: 'backlog' });
+    expect(setKind(r, r.tasks.get('b')!, 'note')).toBe('A note needs a project or an interest: give it one first.');
+    expect(r.tasks.get('b')!.kind ?? 'task').toBe('task');
+    r.edit('task', 'b', { interest_id: 'k' });
     expect(setKind(r, r.tasks.get('b')!, 'note')).toBeNull();
     expect(r.tasks.get('b')).toMatchObject({ kind: 'note', status: 'todo' });
     expect(addSubtask(r, r.tasks.get('b')!, 'Under a note')).toBeNull();

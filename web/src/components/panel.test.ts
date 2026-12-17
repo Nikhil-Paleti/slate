@@ -81,8 +81,16 @@ describe('task panel', () => {
   it('switches a task to a note, which hides what a note has no use for', async () => {
     const { target, session, comp } = await setup();
     expect(target.querySelector('#p-priority')).not.toBeNull();
-    const note = [...target.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent?.trim() === 'Note')!;
-    note.click();
+    const note = () => [...target.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent?.trim() === 'Note')!;
+    // A note needs a home first.
+    note().click();
+    flushSync();
+    expect(session.replica.tasks.get('i1')!.kind ?? 'task').toBe('task');
+    expect(note().getAttribute('aria-checked')).toBe('false');
+    session.replica.edit('interest', 'k', { name: 'Kernels', state: 'active' });
+    session.replica.edit('task', 'i1', { interest_id: 'k' });
+    flushSync();
+    note().click();
     flushSync();
     expect(session.replica.tasks.get('i1')!.kind).toBe('note');
     for (const id of ['p-priority', 'p-due', 'p-do-on']) expect(target.querySelector(`#${id}`)).toBeNull();
