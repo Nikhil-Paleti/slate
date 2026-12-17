@@ -111,7 +111,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Runs up to 50 changes in one call, in order, all or nothing: create_task, \
         update_task, add_checklist_items, update_checklist_item, create_project, \
         update_project, create_label, create_habit, check_in, create_interest, \
-        update_interest, add_notes, update_note, each with its own arguments. Name a step with `as` and use @name in \
+        update_interest, add_notes, update_note, note_to_task, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a project then tasks in it, or a task \
         then its subtasks. If a step fails nothing is saved and the error names the step. \
         dry_run checks it all and shows the result without saving. Answers with every item \
@@ -168,6 +168,17 @@ pub const TOOLS: &[Tool] = &[
         schema: notes::update_note_schema,
         writes: true,
         destructive: true,
+    },
+    Tool {
+        name: "note_to_task",
+        title: "Make a note a task",
+        description: "Turns one note on a project or an interest into a task, when it has \
+        become work to do, and removes the note. A project's note goes into the project; an \
+        interest's note is linked to the interest, in the one space it reaches or in_space. \
+        Returns the new task in full.",
+        schema: notes::note_to_task_schema,
+        writes: true,
+        destructive: false,
     },
     Tool {
         name: "get_timer",
@@ -504,6 +515,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "list_notes" => notes::list_notes(ctx, args).await,
         "add_notes" => notes::add_notes(ctx, args).await,
         "update_note" => notes::update_note(ctx, args).await,
+        "note_to_task" => notes::note_to_task(ctx, args).await,
         "get_timer" => time::get_timer(ctx).await,
         "start_timer" => time::start_timer(ctx, args).await,
         "stop_timer" => time::stop_timer(ctx, args).await,

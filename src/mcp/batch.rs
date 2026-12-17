@@ -32,6 +32,7 @@ const STEP_TOOLS: &[&str] = &[
     "update_interest",
     "add_notes",
     "update_note",
+    "note_to_task",
 ];
 
 pub fn batch_schema() -> Value {
@@ -183,6 +184,7 @@ fn run_step(
             let target = notes::update_note_in(w, names, args)?;
             Made::Notes(notes::view(w.tx(), &target)?)
         }
+        "note_to_task" => Made::Task(notes::note_to_task_in(w, names, args)?),
         other => return Err(ToolError(format!("{other} can't run in a batch"))),
     })
 }
