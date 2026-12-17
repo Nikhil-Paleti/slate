@@ -77,7 +77,7 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
             let Some(mut project) = read(c, &id)? else {
                 return Ok(None);
             };
-            project["notes"] = json!(notes::list(c, Parent::Project, &id)?);
+            project["note_list"] = json!(notes::list(c, Parent::Project, &id)?);
             Ok(Some(project))
         })
         .await?

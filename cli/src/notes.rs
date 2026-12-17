@@ -133,7 +133,7 @@ pub fn owner(ctx: &Ctx, whose: &Whose) -> Result<Owner, Fail> {
         kind,
         id,
         name: found["name"].as_str().unwrap_or_default().to_owned(),
-        notes: found["notes"].as_array().cloned().unwrap_or_default(),
+        notes: found["note_list"].as_array().cloned().unwrap_or_default(),
     })
 }
 

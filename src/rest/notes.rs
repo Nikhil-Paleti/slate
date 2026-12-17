@@ -279,7 +279,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{paint}");
 
         let (_, house) = app.get("/api/projects/house").await;
-        let texts: Vec<_> = house["notes"]
+        let texts: Vec<_> = house["note_list"]
             .as_array()
             .unwrap()
             .iter()
@@ -288,7 +288,7 @@ mod tests {
         assert_eq!(texts, ["Pick paint", "Floor plan"]);
         let (_, list) = app.get("/api/projects").await;
         assert!(
-            list["projects"][0].get("notes").is_none(),
+            list["projects"][0].get("note_list").is_none(),
             "lists stay short"
         );
 
@@ -299,7 +299,7 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (_, house) = app.get("/api/projects/house").await;
-        assert_eq!(house["notes"].as_array().unwrap().len(), 1);
+        assert_eq!(house["note_list"].as_array().unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -310,8 +310,15 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::CREATED, "{note}");
         assert_eq!(note["interest_id"], "rl");
+        app.request(
+            Method::PATCH,
+            "/api/interests/rl",
+            Some(json!({"notes": "Why I care"})),
+        )
+        .await;
         let (_, rl) = app.get("/api/interests/rl").await;
-        assert_eq!(rl["notes"][0]["text"], "Read Sutton");
+        assert_eq!(rl["note_list"][0]["text"], "Read Sutton");
+        assert_eq!(rl["notes"], "Why I care", "the interest's own text stays");
 
         let url = format!("/api/notes/{}", note["id"].as_str().unwrap());
         let (status, body) = app
@@ -341,7 +348,7 @@ mod tests {
         assert_eq!(task["identifier"], "PER-1");
 
         let (_, house) = app.get("/api/projects/house").await;
-        assert_eq!(house["notes"], json!([]));
+        assert_eq!(house["note_list"], json!([]));
         let (status, _) = app.post(&url, json!({})).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "a note becomes one task");
     }

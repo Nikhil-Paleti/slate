@@ -30,7 +30,7 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
             let Some(mut interest) = interests::read(c, &id)? else {
                 return Ok(None);
             };
-            interest["notes"] = json!(notes::list(c, Parent::Interest, &id)?);
+            interest["note_list"] = json!(notes::list(c, Parent::Interest, &id)?);
             Ok(Some(interest))
         })
         .await?
