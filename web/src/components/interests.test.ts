@@ -28,7 +28,6 @@ async function setup(extraActive = 0) {
   put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
   put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
   put('interest', 'k', { name: 'Kernels', why: 'Write fast GPU code', notes: 'GPU **kernels**', state: 'active', position: 'a' });
-  put('note', 'n1', { interest_id: 'k', text: 'CUTLASS docs', url: 'https://example.com/cutlass', position: 'a' });
   put('interest', 'pb', { name: 'Pickleball', why: 'Play twice a week', state: 'someday', position: 'b' });
   put('interest', 'old', { name: 'Chess', state: 'archived', position: 'c' });
   for (let n = 0; n < extraActive; n++) put('interest', `x${n}`, { name: `Extra ${n}`, state: 'active', position: `d${n}` });
