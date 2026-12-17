@@ -47,7 +47,7 @@
     }
     return out;
   });
-  /** Projects not nested under an interest shown here. */
+  /** Projects not nested under an interest shown here: at the top level, below the interests. */
   const looseProjects = $derived(screen.projects.filter((p) => !p.interest_id || !nested.has(p.interest_id)));
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
@@ -162,13 +162,8 @@
         </NavItem>
       {/if}
     {/each}
+    {#each looseProjects as project (project.id)}{@render projectItem(project)}{/each}
   </NavSection>
-
-  {#if looseProjects.length}
-    <NavSection title="Projects">
-      {#each looseProjects as project (project.id)}{@render projectItem(project)}{/each}
-    </NavSection>
-  {/if}
 
   {#snippet footer()}
     <div class="foot">
