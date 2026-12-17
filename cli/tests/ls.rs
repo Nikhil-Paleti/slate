@@ -75,6 +75,7 @@ fn filters() {
     assert_eq!(ids(&s, &["-q", "launch"]), ["WRK-2"]);
     assert_eq!(ids(&s, &["-n", "1"]), ["WRK-1"]);
     assert_eq!(ids(&s, &["--unestimated"]), ["PER-1"]);
+    assert_eq!(ids(&s, &["--inbox"]), ["WRK-2", "PER-1"], "no project");
 
     s.slate(&["use", "PER"]).ok();
     assert_eq!(ids(&s, &[]), ["PER-1"], "the default space");
