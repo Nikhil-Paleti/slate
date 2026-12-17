@@ -205,6 +205,8 @@ export interface NewTask {
   projectId?: string | null;
   /** A note keeps no priority or due day. */
   kind?: TaskKind;
+  /** The interest being looked at: a task with no project goes under it. A task in a project takes its project's. */
+  interestId?: string | null;
 }
 
 /**
@@ -219,10 +221,12 @@ export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | 
     labels.push(r.create('label', { space_id: opts.spaceId, name, color: labelColor(name) }));
   }
   const note = opts.kind === 'note';
+  const projectId = parsed.project?.id ?? opts.projectId ?? null;
   return r.create('task', {
     space_id: opts.spaceId,
     kind: opts.kind ?? 'task',
-    project_id: parsed.project?.id ?? opts.projectId ?? null,
+    project_id: projectId,
+    interest_id: projectId ? null : (opts.interestId ?? null),
     title,
     description: opts.notes.trim(),
     status: note ? 'todo' : opts.status,

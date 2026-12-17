@@ -79,6 +79,28 @@ describe('interest page', () => {
     unmount(comp);
   });
 
+  it('lists its open tasks by project, loose ones last, and adds one under it', async () => {
+    const { target, ui, comp } = await interestPage((put) => {
+      put('project', 'quiet', { space_id: 'w', name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
+      put('task', 'done1', { space_id: 'p', interest_id: 'k', title: 'Old chapter', status: 'done', number: 4 });
+      put('task', 'n1', { space_id: 'p', interest_id: 'k', title: 'A link', kind: 'note', number: 5 });
+    });
+    const groups = [...target.querySelectorAll('.tasks .mica-list-group')];
+    const titles = groups.map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim());
+    expect(titles).toEqual(['Flash attention', 'Quiet one', 'No project']);
+    expect(groups[0]!.textContent).toContain('Tile the softmax');
+    expect(groups[1]!.textContent).toContain('Nothing open');
+    expect(groups[2]!.textContent).toContain('Read the CUDA book');
+    expect(target.textContent).not.toContain('Old chapter');
+    expect(target.textContent).not.toContain('A link');
+
+    target.querySelector<HTMLButtonElement>('[data-task="t2"] .open')!.click();
+    expect(ui.open).toBe('t2');
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New task'))!.click();
+    expect(ui.adding).toBe('');
+    unmount(comp);
+  });
+
   it('stays on the interest after a reload', async () => {
     const { comp } = await interestPage();
     const again = new Ui(localStorage);
