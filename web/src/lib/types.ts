@@ -31,6 +31,11 @@ export type InterestState = (typeof INTEREST_STATES)[number];
 export const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'done', 'canceled'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
+/** A task is work to do; a note is something to keep on a project or an
+ * interest, like a link or an idea, and stays out of task views. */
+export const TASK_KINDS = ['task', 'note'] as const;
+export type TaskKind = (typeof TASK_KINDS)[number];
+
 export const PROJECT_STATUSES = ['planned', 'active', 'paused', 'done', 'canceled'] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
@@ -110,6 +115,12 @@ export interface Task extends Base {
   estimate: number | null;
   /** YYYY-MM-DD he means to work on it, apart from its due date. */
   do_on: string | null;
+  kind: TaskKind;
+}
+
+/** Whether a task is a note rather than work to do. */
+export function isNote(t: Pick<Task, 'kind'>): boolean {
+  return t.kind === 'note';
 }
 
 /** Every day, set weekdays (Monday = 1 ... Sunday = 7), or any N days a week. */
@@ -253,6 +264,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       completed: null,
       estimate: null,
       do_on: null,
+      kind: 'task',
     },
     habit: {
       ...base,

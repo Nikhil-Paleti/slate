@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryStore } from './persist';
 import { Replica, uuidv7 } from './replica.svelte';
 import { hlc } from './test/fake-server';
-import type { LoggedChange } from './types';
+import { isNote, type LoggedChange } from './types';
 
 function remote(field: string, value: unknown, ms: number, agent?: string, id = 'i1'): LoggedChange {
   return { entity: 'task', id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil', ...(agent ? { agent } : {}) };
@@ -56,6 +56,21 @@ describe('Replica', () => {
     r.applyRemote(pulled('task', 'i1', 'interest_id', 'n1', 1001), true);
     expect(r.interests.get('n1')).toMatchObject({ name: 'Rust', state: 'someday', why: '' });
     expect(r.tasks.get('i1')?.interest_id).toBe('n1');
+  });
+
+  it('takes a note mark, and reads a task saved before kinds as a task', async () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    r.applyRemote(remote('kind', 'note', 1000), true);
+    expect(r.tasks.get('i1')?.kind).toBe('note');
+    expect(isNote(r.tasks.get('i1')!)).toBe(true);
+
+    const store = new MemoryStore();
+    const row = { id: 't1', deleted: false, created: 1, updated: 1, title: 'Old' };
+    await store.putRows([{ key: 'task:t1', entity: 'task', row, hlc: { title: hlc(1) } } as never], []);
+    const saved = new Replica(store, 'web-test0001');
+    saved.load(await store.load());
+    expect(saved.tasks.get('t1')?.kind).toBe('task');
+    expect(isNote(saved.tasks.get('t1')!)).toBe(false);
   });
 
   it('keeps the newest change per field, whichever arrives first', () => {
