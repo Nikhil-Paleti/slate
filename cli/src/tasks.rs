@@ -35,8 +35,12 @@ pub struct LsArgs {
     label: Option<String>,
 
     /// Only tasks in this project.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "inbox")]
     project: Option<String>,
+
+    /// Only the Inbox: tasks with no project and no interest.
+    #[arg(long)]
+    inbox: bool,
 
     /// Due on or before this day: today, fri, dec 24, 2026-12-24.
     #[arg(long, value_name = "DAY")]
@@ -131,6 +135,9 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     }
     if a.unestimated {
         q.push(("unestimated", "true".into()));
+    }
+    if a.inbox {
+        q.push(("inbox", "true".into()));
     }
     if let Some(p) = &a.parent {
         q.push(("parent", task_id(ctx, p)?));
