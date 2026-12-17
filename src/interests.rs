@@ -174,12 +174,19 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
         |r| r.get(0),
     )?;
 
+    let open_notes: i64 = c.query_row(
+        "SELECT count(*) FROM tasks WHERE interest_id = ?1 AND deleted = 0
+         AND kind = 'note' AND status NOT IN ('done', 'canceled')",
+        [id],
+        |r| r.get(0),
+    )?;
+
     let o = out.as_object_mut().expect("an object");
     o.insert("spaces".into(), json!(spaces));
     o.insert(
         "counts".into(),
         json!({"open_tasks": open, "done_tasks": done, "projects": projects, "habits": habits,
-               "open_notes": crate::notes::open_count(c, crate::notes::Parent::Interest, id)?}),
+               "open_notes": open_notes}),
     );
     o.insert("next_task".into(), next.unwrap_or(Value::Null));
     o.insert(
