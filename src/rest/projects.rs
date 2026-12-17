@@ -32,7 +32,7 @@ static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
                 count(i.id) FILTER (WHERE i.status = 'done'),
                 {}
          FROM projects p
-         LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0
+         LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
          WHERE p.deleted = 0",
         crate::timer::project_sql("p.id")
     )
@@ -210,6 +210,11 @@ mod tests {
         task(&app, "b", "todo").await;
         task(&app, "c", "canceled").await;
         task(&app, "d", "in_progress").await;
+        let (status, _) = app
+            .request(Method::PATCH, "/api/tasks/b", Some(json!({"kind": "note"})))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        task(&app, "b2", "todo").await;
         let (_, p) = app.get("/api/projects/launch").await;
         assert_eq!(p["progress"]["done"], 1);
         assert_eq!(p["progress"]["total"], 3);

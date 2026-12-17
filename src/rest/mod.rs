@@ -280,7 +280,11 @@ fn set_in(
 
 /// The status a new task starts in when the caller doesn't say: Todo with
 /// an estimate, Backlog without one, so a quick add is never turned away.
+/// A note starts in Todo: it is open until ticked, and takes no estimate.
 pub fn default_task_status(body: &Fields) -> Value {
+    if body.get("kind").and_then(Value::as_str) == Some("note") {
+        return Value::from("todo");
+    }
     match body.get("estimate") {
         Some(v) if !v.is_null() => Value::from("todo"),
         _ => Value::from("backlog"),
@@ -289,15 +293,16 @@ pub fn default_task_status(body: &Fields) -> Value {
 
 /// Todo and In progress need an estimate. Only the API checks this, not
 /// sync, so a device that was offline is never turned away; such a task
-/// shows as unestimated instead.
+/// shows as unestimated instead. A note is no work, so it never needs one.
 fn needs_estimate(c: &Connection, id: &str) -> anyhow::Result<()> {
-    let (status, estimate, key): (String, Option<i64>, Option<String>) = c.query_row(
-        "SELECT t.status, t.estimate, s.key || '-' || t.number
+    let (status, estimate, key, kind): (String, Option<i64>, Option<String>, String) = c
+        .query_row(
+            "SELECT t.status, t.estimate, s.key || '-' || t.number, t.kind
          FROM tasks t LEFT JOIN spaces s ON s.id = t.space_id WHERE t.id = ?1",
-        [id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
-    if estimate.is_none() && matches!(status.as_str(), "todo" | "in_progress") {
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
+    if kind == "task" && estimate.is_none() && matches!(status.as_str(), "todo" | "in_progress") {
         let what = if status == "todo" {
             "Todo"
         } else {

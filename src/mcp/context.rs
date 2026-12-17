@@ -70,7 +70,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
             .collect();
         let (in_progress, more) = in_progress(c, &s.id)?;
         let open: i64 = c.query_row(
-            "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0
+            "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'task'
                AND status IN ('backlog', 'todo', 'in_progress')",
             [&s.id],
             |r| r.get(0),
@@ -132,7 +132,7 @@ pub fn project_progress(c: &Connection) -> rusqlite::Result<HashMap<String, (i64
                 count(i.id) FILTER (WHERE i.status = 'done'),
                 count(i.id) FILTER (WHERE i.status != 'canceled')
          FROM projects p
-         LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0
+         LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
          WHERE p.deleted = 0 GROUP BY p.id",
     )?;
     stmt.query_map([], |r| Ok((r.get(0)?, (r.get(2)?, r.get(3)?, r.get(1)?))))?
@@ -207,7 +207,7 @@ fn in_progress(c: &Connection, space_id: &str) -> rusqlite::Result<(Vec<Value>, 
     let mut stmt = c.prepare_cached(
         "SELECT s.key, t.number, t.title, t.priority, t.due FROM tasks t
          JOIN spaces s ON s.id = t.space_id
-         WHERE t.space_id = ?1 AND t.deleted = 0 AND t.status = 'in_progress'
+         WHERE t.space_id = ?1 AND t.deleted = 0 AND t.kind = 'task' AND t.status = 'in_progress'
          ORDER BY CASE t.priority WHEN 0 THEN 5 ELSE t.priority END, t.position, t.created_at
          LIMIT ?2",
     )?;
