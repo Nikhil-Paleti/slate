@@ -92,3 +92,30 @@ export function removeNote(r: Replica, n: Note): void {
 export function restoreNote(r: Replica, n: Note): void {
   r.edit('note', n.id, { deleted: false });
 }
+
+/**
+ * Makes a backlog task from a note, as the server's note-to-task does: its
+ * text as the title, its link as the description, in the note's project (and
+ * that project's space) or under its interest in `spaceId`. The note goes.
+ * Returns the task's id, or null when there's no space to put it in.
+ */
+export function noteToTask(r: Replica, n: Note, spaceId: string | null): string | null {
+  const project = n.project_id ? r.projects.get(n.project_id) : undefined;
+  const space = project ? project.space_id : spaceId;
+  if (!space) return null;
+  const id = r.create('task', {
+    space_id: space,
+    ...(project ? { project_id: project.id } : { interest_id: n.interest_id }),
+    title: n.text,
+    description: n.url,
+    status: 'backlog',
+  });
+  removeNote(r, n);
+  return id;
+}
+
+/** Takes back noteToTask: the task goes and the note comes back. */
+export function undoNoteToTask(r: Replica, n: Note, taskId: string): void {
+  r.edit('task', taskId, { deleted: true });
+  restoreNote(r, n);
+}

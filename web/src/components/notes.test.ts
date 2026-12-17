@@ -123,4 +123,21 @@ describe('notes list', () => {
     expect(target.querySelector('form.edit')).toBeNull();
     unmount(comp);
   });
+
+  it('makes a note a task, with undo', async () => {
+    const { target, comp, session, screen, texts } = await setup();
+    target.querySelector<HTMLElement>('[aria-label="More for Try sculpting"]')!.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((m) => m.textContent?.includes('Make it a task')).at(-1)!.click();
+    flushSync();
+    const task = [...session.replica.tasks.values()].find((t) => t.title === 'Try sculpting')!;
+    expect(task).toMatchObject({ project_id: 'q', space_id: 'p', status: 'backlog' });
+    expect(texts()).not.toContain('Try sculpting');
+    expect(screen.ui.toast?.text).toBe('Made “Try sculpting” a task in Personal');
+    screen.ui.toast!.undo!();
+    flushSync();
+    expect(session.replica.tasks.get(task.id)!.deleted).toBe(true);
+    expect(texts()).toContain('Try sculpting');
+    unmount(comp);
+  });
 });

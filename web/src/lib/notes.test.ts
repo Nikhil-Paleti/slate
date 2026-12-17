@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addNote, editNote, linkOf, notesOf, openCount, pinNote, removeNote, restoreNote, toggleNote } from './notes';
+import { addNote, editNote, linkOf, notesOf, noteToTask, openCount, pinNote, removeNote, restoreNote, toggleNote, undoNoteToTask } from './notes';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 import { hlc } from './test/fake-server';
@@ -64,5 +64,28 @@ describe('notes', () => {
     r.applyRemote(pulled('n1', 'pinned', true, 1002), true);
     expect(list(r, blender)).toMatchObject([{ id: 'n1', text: 'Donut tutorial', pinned: true, done: false }]);
     expect(r.agentEdits.size).toBe(0);
+  });
+
+  it('makes a note a backlog task, and undo brings the note back', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    r.create('space', { name: 'Personal', key: 'PER', position: 'a' });
+    const space = [...r.spaces.values()][0]!.id;
+    const project = r.create('project', { space_id: space, name: 'House', status: 'active', position: 'a' });
+    const owner = { project_id: project };
+    addNote(r, owner, 'Call the roofer', 'example.com/roof', list(r, owner));
+    addNote(r, blender, 'Donut tutorial', '', list(r, blender));
+
+    const roof = list(r, owner)[0]!;
+    const id = noteToTask(r, roof, null)!;
+    expect(r.tasks.get(id)).toMatchObject({ space_id: space, project_id: project, title: 'Call the roofer', description: 'https://example.com/roof', status: 'backlog' });
+    expect(texts(r, owner)).toEqual([]);
+    undoNoteToTask(r, roof, id);
+    expect(r.tasks.get(id)!.deleted).toBe(true);
+    expect(texts(r, owner)).toEqual(['Call the roofer']);
+
+    const donut = list(r, blender)[0]!;
+    expect(noteToTask(r, donut, null)).toBeNull();
+    const t = noteToTask(r, donut, space)!;
+    expect(r.tasks.get(t)).toMatchObject({ space_id: space, interest_id: 'blender', project_id: null });
   });
 });
