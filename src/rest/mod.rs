@@ -9,6 +9,7 @@ pub mod checklist;
 pub mod habits;
 pub mod interests;
 pub mod labels;
+pub mod notes;
 pub mod projects;
 pub mod spaces;
 pub mod tasks;
@@ -33,6 +34,7 @@ pub fn routes() -> Router<Engine> {
         .merge(habits::routes())
         .merge(interests::routes())
         .merge(checklist::routes())
+        .merge(notes::routes())
         .merge(time::routes())
         .merge(agent::routes())
         .route("/api/me", axum::routing::get(crate::auth::me))
