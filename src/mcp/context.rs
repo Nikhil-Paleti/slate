@@ -50,6 +50,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     )?;
     let active = interests::list(c, Some("active"))?;
     let timers = running(c)?;
+    let notes = open_notes(c)?;
 
     let mut spaces = Vec::new();
     for (s, mut out) in names
@@ -75,6 +76,16 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
             |r| r.get(0),
         )?;
         let o = out.as_object_mut().expect("a space is an object");
+        for p in o
+            .get_mut("projects")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(n) = p["id"].as_str().and_then(|id| notes.get(id)) {
+                p["open_notes"] = json!(n);
+            }
+        }
         o.insert("open_tasks".into(), json!(open));
         o.insert("in_progress".into(), json!(in_progress));
         if more {
@@ -128,6 +139,16 @@ pub fn project_progress(c: &Connection) -> rusqlite::Result<HashMap<String, (i64
         .collect()
 }
 
+/// Each project's open notes, for projects that have any.
+fn open_notes(c: &Connection) -> rusqlite::Result<HashMap<String, i64>> {
+    c.prepare_cached(
+        "SELECT project_id, count(*) FROM notes
+         WHERE project_id IS NOT NULL AND deleted = 0 AND done = 0 GROUP BY project_id",
+    )?
+    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+    .collect()
+}
+
 fn reaches(i: &Value, key: &str) -> bool {
     i["spaces"]
         .as_array()
@@ -175,6 +196,7 @@ fn interest(i: &Value) -> Value {
             _ => Value::Null,
         },
         "open_tasks": i["counts"]["open_tasks"],
+        "open_notes": i["counts"]["open_notes"],
         "budget": i["budget_by_key"],
         "minutes_this_week": i["time"]["week_ms"].as_i64().unwrap_or(0) / 60_000,
     })
