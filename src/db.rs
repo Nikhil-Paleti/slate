@@ -42,6 +42,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/017_notes.sql")),
     Migration::Sql(include_str!("../migrations/018_task_kind.sql")),
     Migration::Rust(crate::note_move::notes_to_tasks),
+    Migration::Rust(crate::task_home::tasks_follow_projects),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -216,6 +217,58 @@ mod tests {
             .query_row("SELECT count(*) FROM a", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn tasks_in_projects_drop_their_own_interest() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..19]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO spaces (id, key, position, created_at, updated_at)
+                 VALUES ('w', 'WRK', 'a', 0, 0);
+             INSERT INTO interests (id, name, created_at, updated_at)
+                 VALUES ('rl', 'RL', 0, 0), ('k', 'Kernels', 0, 0);
+             INSERT INTO projects (id, space_id, name, interest_id, deleted, created_at, updated_at)
+                 VALUES ('ppo', 'w', 'PPO', 'rl', 0, 0, 0), ('old', 'w', 'Old', NULL, 1, 0, 0);
+             INSERT INTO tasks (id, number, space_id, project_id, interest_id, title,
+                                created_at, updated_at) VALUES
+                 ('a', 1, 'w', 'ppo', 'k', 'Tune', 0, 0),
+                 ('b', 2, 'w', 'ppo', NULL, 'Plot', 0, 0),
+                 ('c', 3, 'w', NULL, 'k', 'Loose', 0, 0),
+                 ('d', 4, 'w', 'old', 'k', 'In a deleted project', 0, 0);",
+        )
+        .unwrap();
+        let said = run_migrations(&mut conn, &MIGRATIONS[..20]).unwrap();
+        assert_eq!(
+            said,
+            ["WRK-1 \"Tune\" follows its project \"PPO\"'s interest now"]
+        );
+        let own: Vec<(String, Option<String>)> = conn
+            .prepare("SELECT id, interest_id FROM tasks ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let k = Some("k".to_owned());
+        assert_eq!(
+            own,
+            [
+                ("a".to_owned(), None),
+                ("b".to_owned(), None),
+                ("c".to_owned(), k.clone()),
+                ("d".to_owned(), k)
+            ]
+        );
+        let logged: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM changes WHERE entity = 'task' AND entity_id = 'a'
+                   AND field = 'interest_id' AND client_id = 'server'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(logged, 1, "devices hear of it");
     }
 
     #[test]

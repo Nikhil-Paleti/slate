@@ -9,7 +9,7 @@
 //! person's order. The note's created time is kept.
 //!
 //! The rows are written as changes from slate itself, so devices pull them
-//! like any other write. The notes table stays until migration 20 drops it.
+//! like any other write. The notes table stays until migration 21 drops it.
 //! This code reads only SQL and task fields, so it keeps working after the
 //! notes code is gone.
 
