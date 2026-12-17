@@ -36,7 +36,7 @@ pub fn factor(c: &Connection, space_id: &str) -> rusqlite::Result<(f64, usize)> 
     let mut ratios: Vec<f64> = c
         .prepare_cached(&format!(
             "SELECT t.estimate, {own} AS tracked FROM tasks t
-             WHERE t.space_id = ?1 AND t.deleted = 0 AND t.status = 'done'
+             WHERE t.space_id = ?1 AND t.deleted = 0 AND t.kind = 'task' AND t.status = 'done'
                AND t.estimate IS NOT NULL AND tracked > 0
              ORDER BY t.completed_at DESC LIMIT {FACTOR_TASKS}",
             own = timer::own_sql("t.id")
@@ -92,7 +92,7 @@ pub fn week(c: &Connection, space_id: &str, today: Date) -> anyhow::Result<Value
                 (SELECT coalesce(sum({dur}), 0) FROM timeentries e
                  WHERE e.task_id = t.id AND {LIVE} AND e.started_at < ?2)
          FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
-         WHERE t.space_id = ?1 AND t.deleted = 0
+         WHERE t.space_id = ?1 AND t.deleted = 0 AND t.kind = 'task'
            AND (t.status = 'in_progress'
                 OR (t.status IN ('backlog', 'todo') AND t.do_on BETWEEN ?3 AND ?4))",
         dur = timer::duration_sql()

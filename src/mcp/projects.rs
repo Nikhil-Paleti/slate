@@ -80,7 +80,7 @@ pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Valu
         "SELECT p.name, p.status, p.space_id, p.description, n.name,
                 count(i.id) FILTER (WHERE i.status = 'done'),
                 count(i.id) FILTER (WHERE i.status != 'canceled')
-         FROM projects p LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0
+         FROM projects p LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
          LEFT JOIN interests n ON n.id = p.interest_id AND n.deleted = 0
          WHERE p.id = ?1 GROUP BY p.id",
         [id],

@@ -11,8 +11,16 @@ use serde_json::{Value, json};
 use crate::timer::{LIVE, NOW_MS, duration_sql};
 
 /// The live tasks of the interest whose id is `?1`, by the rule above.
+/// Notes stay out: they aren't work, so no count, next step or hour sees them.
 const TASKS: &str = "SELECT t.id, t.space_id, t.status, t.number, t.title, t.position,
            t.created_at, t.completed_at
+    FROM tasks t LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
+    WHERE t.deleted = 0 AND t.kind = 'task'
+      AND coalesce(p.interest_id, t.interest_id) = ?1";
+
+/// The spaces of the interest's live tasks and notes: a note alone still
+/// brings its interest into its space.
+const ITEM_SPACES: &str = "SELECT t.space_id
     FROM tasks t LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
     WHERE t.deleted = 0 AND coalesce(p.interest_id, t.interest_id) = ?1";
 
@@ -36,7 +44,7 @@ fn reached(c: &Connection, id: &str, column: &str) -> rusqlite::Result<Vec<Strin
     c.prepare_cached(&format!(
         "SELECT DISTINCT s.{column}, s.position, s.key FROM spaces s
          WHERE s.deleted = 0 AND s.id IN (
-             SELECT space_id FROM ({TASKS})
+             {ITEM_SPACES}
              UNION SELECT space_id FROM projects WHERE interest_id = ?1 AND deleted = 0
              UNION SELECT space_id FROM habits WHERE interest_id = ?1 AND deleted = 0)
          ORDER BY s.position, s.key"

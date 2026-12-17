@@ -173,6 +173,14 @@ mod tests {
         )
         .await;
 
+        // A note on the interest is no work: no count or next step sees it.
+        made(
+            &app,
+            "/api/tasks",
+            json!({"id": "n", "space_id": "p", "title": "Sutton and Barto", "interest_id": "rl", "status": "todo", "kind": "note"}),
+        )
+        .await;
+
         let (_, rl) = app.get("/api/interests/rl").await;
         assert_eq!(rl["spaces"], json!(["PER", "WRK"]));
         assert_eq!(
