@@ -22,7 +22,7 @@
 import { addDays, DAY_ENDS_HOUR, weekStart } from './habits';
 import type { Replica } from './replica.svelte';
 import { durationOf, isLive } from './time';
-import type { Interest, Schedule, Task, TimeEntry } from './types';
+import { isNote, type Interest, type Schedule, type Task, type TimeEntry } from './types';
 
 /** Done tasks the factor looks back over. */
 const FACTOR_TASKS = 20;
@@ -84,7 +84,7 @@ function entriesByTask(entries: Iterable<TimeEntry>): Map<string, TimeEntry[]> {
 /** The median of tracked over estimated for the space's recent done tasks, and how many it came from. */
 export function factor(r: Tables, spaceId: string, now: number, byTask = entriesByTask(r.timeentries.values())): [number, number] {
   const ratios = [...r.tasks.values()]
-    .filter((t) => t.space_id === spaceId && !t.deleted && t.status === 'done' && t.estimate !== null)
+    .filter((t) => t.space_id === spaceId && !t.deleted && !isNote(t) && t.status === 'done' && t.estimate !== null)
     .map((t) => ({ t, ms: (byTask.get(t.id) ?? []).reduce((a, e) => a + durationOf(e, now), 0) }))
     .filter(({ ms }) => ms > 0)
     .sort((a, b) => (b.t.completed ?? 0) - (a.t.completed ?? 0))
@@ -120,7 +120,7 @@ export function weekOf(r: Tables, spaceId: string, today: string, now: number): 
     t.status === 'in_progress' ||
     ((t.status === 'backlog' || t.status === 'todo') && t.do_on !== null && t.do_on >= start && t.do_on <= end);
   for (const t of r.tasks.values()) {
-    if (t.space_id !== spaceId || t.deleted || !planned(t)) continue;
+    if (t.space_id !== spaceId || t.deleted || isNote(t) || !planned(t)) continue;
     if (t.estimate === null) {
       unestimated++;
       continue;

@@ -34,6 +34,8 @@ describe('a space’s week', () => {
     r.edit('task', 'b', { space_id: 'w', estimate: 60, status: 'in_progress' });
     r.edit('task', 'c', { space_id: 'w', estimate: 600, status: 'todo', do_on: '2026-12-15' });
     r.edit('task', 'd', { space_id: 'w', status: 'backlog', do_on: '2026-12-11' });
+    // A note set for the week plans nothing.
+    r.edit('task', 'n', { space_id: 'w', kind: 'note', estimate: 90, status: 'todo', do_on: '2026-12-10' });
     // Half an hour on b before the week.
     time(r, 'e1', 'b', 1_764_000_000_000, 30);
     // 3 days a week, 45 minutes; and one with no minutes.

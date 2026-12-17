@@ -9,7 +9,7 @@ import { goneSpaces, interestFacts, sortedInterests, type Facts } from './intere
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
 import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } from './time';
-import type { CheckItem, Habit, Interest, Task, Label, Project, Space, TimeEntry } from './types';
+import { isNote, type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type Space, type TimeEntry } from './types';
 import type { Ui } from './ui.svelte';
 import {
   VIEW_NAMES,
@@ -146,6 +146,20 @@ export class Screen {
   timerOn(taskId: string): TimeEntry | null {
     return this.timers.find((e) => e.task_id === taskId) ?? null;
   }
+
+  /** Live notes, in the space showing. Task views never show these. */
+  readonly spaceNotes = $derived.by<Task[]>(() => {
+    const gone = deletedSpaces(this.session.replica.spaces.values());
+    const space = this.space;
+    if (!space) return [];
+    return [...this.session.replica.tasks.values()].filter(
+      (t) =>
+        isNote(t) &&
+        !t.deleted &&
+        (space === 'all' || t.space_id === space) &&
+        !(t.space_id && gone.has(t.space_id)),
+    );
+  });
 
   /** The task the running timer is on. */
   readonly runningTask = $derived.by<Task | null>(() => {

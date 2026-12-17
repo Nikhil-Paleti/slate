@@ -8,7 +8,7 @@ import { habitHue } from './habits';
 import { between } from './order';
 import type { Replica } from './replica.svelte';
 import { durationOf, isLive } from './time';
-import type { Checkin, Habit, Interest, InterestState, Project, Task, TimeEntry } from './types';
+import { isNote, type Checkin, type Habit, type Interest, type InterestState, type Project, type Task, type TimeEntry } from './types';
 import type { SpaceChoice } from './view';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -158,6 +158,8 @@ export function interestFacts(
     const f = id ? out.get(id) : undefined;
     if (!f || t.space_id === null || gone.has(t.space_id)) continue;
     spaces.get(id!)!.add(t.space_id);
+    // A note brings its interest into its space, but is no work.
+    if (isNote(t)) continue;
     taskInterest.set(t.id, { id: id!, space: t.space_id });
     later(f, t.completed);
     if (!inSpace(t.space_id, space, gone)) continue;

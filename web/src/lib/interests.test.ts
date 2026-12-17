@@ -101,6 +101,16 @@ describe('interests', () => {
     expect(k.quietDays).toBeNull();
   });
 
+  it('counts no note as work, though a note brings its interest into its space', () => {
+    const r = setup();
+    r.tasks.set('n1', { ...blank('task', 'n1'), space_id: 'x', interest_id: 'k', kind: 'note', title: 'Paper list' });
+    const k = facts(r).get('k')!;
+    expect(k.spaces.sort()).toEqual(['p', 'w', 'x']);
+    expect(k.openTasks).toBe(3);
+    expect(k.loose.map((t) => t.id)).toEqual(['t3']);
+    expect(k.next?.id).toBe('t2');
+  });
+
   it('shows one side of an interest in a space', () => {
     const k = facts(setup(), 'w').get('k')!;
     expect(k.projects.map((p) => p.id)).toEqual(['prof']);
