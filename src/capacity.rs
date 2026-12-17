@@ -82,16 +82,17 @@ pub fn week(c: &Connection, space_id: &str, today: Date) -> anyhow::Result<Value
     )?;
     let (f, samples) = factor(c, space_id)?;
 
-    // Per interest: what its own tasks and habits already plan.
+    // Per interest: what its own tasks and habits already plan. A task in a
+    // project counts for its project's interest (src/interests.rs).
     let mut by_interest: HashMap<String, i64> = HashMap::new();
 
     let mut tasks_min = 0;
     let mut unestimated = 0;
     let mut stmt = c.prepare_cached(&format!(
-        "SELECT t.estimate, coalesce(t.interest_id, p.interest_id),
+        "SELECT t.estimate, coalesce(p.interest_id, t.interest_id),
                 (SELECT coalesce(sum({dur}), 0) FROM timeentries e
                  WHERE e.task_id = t.id AND {LIVE} AND e.started_at < ?2)
-         FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
+         FROM tasks t LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
          WHERE t.space_id = ?1 AND t.deleted = 0 AND t.kind = 'task'
            AND (t.status = 'in_progress'
                 OR (t.status IN ('backlog', 'todo') AND t.do_on BETWEEN ?3 AND ?4))",
@@ -287,6 +288,50 @@ mod tests {
         let out = week(&app).await;
         assert_eq!(out["over_minutes"], 90);
         assert_eq!(out["left_minutes"], 0);
+    }
+
+    #[tokio::test]
+    async fn a_task_in_a_project_counts_for_the_projects_interest() {
+        let app = TestApp::new().await;
+        made(
+            &app,
+            "/api/spaces",
+            json!({"id": "w", "name": "Work", "key": "WRK"}),
+        )
+        .await;
+        for (id, name, min) in [("k", "Kernels", 240), ("j", "Japanese", 30)] {
+            made(
+                &app,
+                "/api/interests",
+                json!({"id": id, "name": name, "state": "active", "budget": {"w": min}}),
+            )
+            .await;
+        }
+        made(
+            &app,
+            "/api/projects",
+            json!({"id": "flash", "space_id": "w", "name": "Flash attention", "interest_id": "k"}),
+        )
+        .await;
+        // An hour this week, in Kernels' project, with Japanese left on it
+        // from before it moved there.
+        made(
+            &app,
+            "/api/tasks",
+            json!({"id": "a", "space_id": "w", "title": "Tile the softmax", "project_id": "flash",
+                   "estimate": 60, "status": "todo", "do_on": "2026-12-10"}),
+        )
+        .await;
+        app.request(
+            Method::PATCH,
+            "/api/tasks/a",
+            Some(json!({"interest_id": "j"})),
+        )
+        .await;
+
+        let out = week(&app).await;
+        assert_eq!(out["tasks_minutes"], 60);
+        assert_eq!(out["interests_minutes"], (240 - 60) + 30, "{out}");
     }
 
     #[tokio::test]

@@ -143,6 +143,9 @@ pub struct ListQuery {
     /// One status or several, comma separated: `todo,in_progress`.
     pub status: Option<String>,
     pub project: Option<String>,
+    /// Tasks of this interest: a task in a project belongs to the
+    /// project's interest, any other to its own.
+    pub interest: Option<String>,
     pub label: Option<String>,
     pub priority: Option<i64>,
     /// A parent id for its subtasks, or `none` for top-level tasks only.
@@ -223,6 +226,14 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
             &mut sql,
             " AND i.project_id = ?",
             Sql::Text(project.clone()),
+        );
+    }
+    if let Some(interest) = &q.interest {
+        arg(
+            &mut sql,
+            " AND coalesce((SELECT p.interest_id FROM projects p
+                            WHERE p.id = i.project_id AND p.deleted = 0), i.interest_id) = ?",
+            Sql::Text(interest.clone()),
         );
     }
     if let Some(label) = &q.label {
@@ -531,6 +542,25 @@ mod tests {
             (a["estimate"].clone(), a["do_on"].clone()),
             (json!(null), json!(null))
         );
+    }
+
+    #[tokio::test]
+    async fn filters_by_interest_through_the_project() {
+        let app = setup().await;
+        seed(
+            &app,
+            &[
+                ("interest", "k", json!({"name": "Kernels"})),
+                ("interest", "j", json!({"name": "Japanese"})),
+                ("project", "launch", json!({"interest_id": "k"})),
+                // Its own interest doesn't count while it's in a project.
+                ("task", "a", json!({"interest_id": "j"})),
+                ("task", "c", json!({"interest_id": "j"})),
+            ],
+        )
+        .await;
+        assert_eq!(ids(&app, "?interest=k&sort=manual").await, ["b", "a"]);
+        assert_eq!(ids(&app, "?interest=j").await, ["c"]);
     }
 
     #[tokio::test]
