@@ -169,6 +169,24 @@ fn tasks_projects_and_habits_go_under_an_interest() {
     assert_eq!(photo["counts"]["open_tasks"], 1, "the project's task");
     assert_eq!(photo["counts"]["habits"], 1);
 
+    // A task in a project takes the project's interest, not one of its own.
+    let refused = "takes its project's interest";
+    let run = s.slate(&[
+        "add",
+        "Color grade",
+        "-s",
+        "per",
+        "--project",
+        "video",
+        "-i",
+        "photo",
+    ]);
+    assert_eq!(run.code(), 1);
+    assert!(run.stderr().contains(refused), "{}", run.stderr());
+    let run = s.slate(&["edit", "PER-2", "-i", "photo"]);
+    assert_eq!(run.code(), 1);
+    assert!(run.stderr().contains(refused), "{}", run.stderr());
+
     let run = s.slate(&["add", "x", "-s", "per", "-i", "chess"]);
     assert_eq!(run.stderr(), "slate: no interest \"chess\"\n");
 }

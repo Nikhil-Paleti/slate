@@ -49,8 +49,8 @@ pub struct EditArgs {
     #[arg(long)]
     project: Option<String>,
 
-    /// An interest it's for, or none. A task in a project follows the
-    /// project's interest.
+    /// An interest it's for, or none. A task in a project takes the
+    /// project's interest and can't have its own.
     #[arg(short, long)]
     interest: Option<String>,
 
