@@ -72,6 +72,8 @@
       : (parsed.project ?? (viewProject?.space_id === spaceId ? viewProject : null)),
   );
   const due = $derived(chosenDue !== null ? chosenDue || null : parsed.due);
+  /** A note lives on a project's or an interest's page, so it needs one. */
+  const homeless = $derived(note && !project && !viewInterest);
   const projectOptions = $derived([{ value: '', label: 'No project' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]);
   const nextNumber = $derived.by(() => {
     let n = 0;
@@ -99,7 +101,7 @@
 
   /** Creates the task; `again` keeps the box open, empty, for the next one. */
   function create(again = false) {
-    if (!spaceId) return;
+    if (!spaceId || homeless) return;
     const id = createTask(
       replica,
       { ...parsed, project, due },
@@ -198,9 +200,15 @@
     </div>
 
     <div class="foot">
-      <small class="hint">{note ? '# label · @ project' : '! priority · # label · @ project · a day or date for due'}</small>
+      <small class="hint" role={homeless ? 'note' : undefined}>
+        {homeless
+          ? 'A note needs a project: pick one, or add it from an interest’s page'
+          : note
+            ? '# label · @ project'
+            : '! priority · # label · @ project · a day or date for due'}
+      </small>
       <Button onclick={close}>Cancel</Button>
-      <Button type="submit" variant="primary" shortcut="↵" disabled={!parsed.title.trim() || !spaceId}>Create</Button>
+      <Button type="submit" variant="primary" shortcut="↵" disabled={!parsed.title.trim() || !spaceId || homeless}>Create</Button>
     </div>
   </form>
 </Dialog>

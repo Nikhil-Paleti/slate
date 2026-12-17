@@ -128,6 +128,21 @@ describe('quick-add', () => {
     unmount(comp);
   });
 
+  it('asks for a project before making a note with no home', async () => {
+    const { session, comp } = await setup(QuickAdd, (ui) => ui.newNote());
+    const hint = () => document.querySelector('.hint')?.textContent?.trim();
+    expect(hint()).toBe('A note needs a project: pick one, or add it from an interest’s page');
+    const title = titleField();
+    type(title, 'Paint colours');
+    key(title, 'Enter');
+    expect([...session.replica.tasks.values()].some((i) => i.title === 'Paint colours')).toBe(false);
+    type(title, 'Paint colours @home');
+    expect(hint()).toBe('# label · @ project');
+    key(title, 'Enter');
+    expect([...session.replica.tasks.values()].find((i) => i.title === 'Paint colours')).toMatchObject({ kind: 'note', project_id: 'home' });
+    unmount(comp);
+  });
+
   it("starts as a note from a project's notes, and the switch makes it a task", async () => {
     const { session, comp } = await setup(QuickAdd, (ui) => {
       ui.showProject('home');

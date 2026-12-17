@@ -33,6 +33,7 @@ export function timeWithStatus(r: Replica, taskId: string, was: TaskStatus, stat
 export function setKind(r: Replica, i: Task, kind: TaskKind): string | null {
   if ((i.kind ?? 'task') === kind) return null;
   if (kind === 'note') {
+    if (!i.project_id && !i.interest_id) return 'A note needs a project or an interest: give it one first.';
     if (i.parent_id) return 'A subtask can’t be a note.';
     for (const t of r.tasks.values()) {
       if (t.parent_id === i.id && !t.deleted) return 'A task with subtasks can’t be a note.';

@@ -160,6 +160,13 @@ fn adds_and_lists_notes() {
     assert!(run.stderr().contains("no priority"), "{}", run.stderr());
     let run = s.slate(&["add", "-s", "per", "Read", "--note", "-e", "1h"]);
     assert_eq!(run.code(), 2, "clap turns away an estimate on a note");
+    let run = s.slate(&["add", "-s", "per", "Loose idea", "--note"]);
+    assert_eq!(run.code(), 1);
+    assert!(
+        run.stderr().contains("needs a project or an interest"),
+        "{}",
+        run.stderr()
+    );
     let empty = s.slate(&["ls", "-s", "work", "--notes"]).ok();
     assert!(empty.contains("No notes."), "{empty}");
 }

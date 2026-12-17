@@ -525,11 +525,19 @@ mod tests {
     async fn notes_through_the_task_tools() {
         let app = TestApp::new().await;
         seed(&app).await;
+        // A note needs a project or an interest to live on.
+        let msg = tool_error(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Rust book", "kind": "note"}),
+        )
+        .await;
+        assert!(msg.contains("needs a project or an interest"), "{msg}");
         // A note may share a task's title, and starts open with no estimate.
         let note = tool(
             &app,
             "create_task",
-            json!({"space": "WRK", "title": "Fix login bug", "kind": "note"}),
+            json!({"space": "WRK", "title": "Fix login bug", "kind": "note", "project": "Launch"}),
         )
         .await;
         assert_eq!(note["kind"], "note");
@@ -546,6 +554,9 @@ mod tests {
         assert!(task.get("kind").is_none(), "{task}");
         let msg = tool_error(&app, "update_task", json!({"id": id, "kind": "idea"})).await;
         assert!(msg.contains("task or note"), "{msg}");
+        // A loose task can't become a note until it has a home.
+        let msg = tool_error(&app, "update_task", json!({"id": "PER-1", "kind": "note"})).await;
+        assert!(msg.contains("needs a project or an interest"), "{msg}");
     }
 
     #[tokio::test]

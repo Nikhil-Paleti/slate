@@ -215,7 +215,17 @@ fn moves_a_task_to_another_space() {
 #[test]
 fn turns_a_task_into_a_note_and_back() {
     let s = seed();
-    let note = s.slate(&["edit", "PER-2", "--note", "--json"]).json();
+    // A note needs a project or an interest to live on.
+    let run = s.slate(&["edit", "PER-2", "--note"]);
+    assert_eq!(run.code(), 1);
+    assert!(
+        run.stderr().contains("needs a project or an interest"),
+        "{}",
+        run.stderr()
+    );
+    let note = s
+        .slate(&["edit", "PER-2", "--note", "--project", "home", "--json"])
+        .json();
     assert_eq!(note["kind"], "note");
     let open = s.slate(&["ls", "-s", "per", "--json"]).json();
     assert!(!open.to_string().contains("Fix the sink"), "{open}");

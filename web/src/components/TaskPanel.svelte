@@ -47,6 +47,7 @@
       label: note && s === 'todo' ? 'Open' : STATUS_NAMES[s],
     })),
   );
+  let kindRefusals = $state(0);
   const kindOptions: { value: TaskKind; label: string }[] = [
     { value: 'task', label: 'Task' },
     { value: 'note', label: 'Note' },
@@ -182,16 +183,22 @@
     <div class="props">
       <Field label="Kind" inline id="p-kind">
         {#snippet children()}
-          <SegmentedControl
-            size="sm"
-            label="Task or note"
-            options={kindOptions}
-            value={(note ? 'note' : 'task') as TaskKind}
-            onchange={(v) => {
-              const why = act.setKind(replica, task, v);
-              if (why) ui.say(why);
-            }}
-          />
+          <!-- A refused switch remounts it, so it shows the kind the task kept. -->
+          {#key kindRefusals}
+            <SegmentedControl
+              size="sm"
+              label="Task or note"
+              options={kindOptions}
+              value={(note ? 'note' : 'task') as TaskKind}
+              onchange={(v) => {
+                const why = act.setKind(replica, task, v);
+                if (why) {
+                  ui.say(why);
+                  kindRefusals++;
+                }
+              }}
+            />
+          {/key}
         {/snippet}
       </Field>
 
