@@ -90,8 +90,9 @@ describe('phone', () => {
     tab('Interests').click();
     flushSync();
     expect([ui.page, ui.tab]).toEqual(['interests', 'interests']);
-    expect(target.querySelector('.other-project')?.textContent).toContain('Home');
-    target.querySelector<HTMLButtonElement>('.all-projects .open')!.click();
+    const navLabels = () => [...target.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
+    expect(navLabels()).toEqual(['All projects', 'Home']);
+    [...target.querySelectorAll<HTMLButtonElement>('.mica-nav-item-item')].find((b) => b.textContent?.includes('All projects'))!.click();
     flushSync();
     expect([ui.page, ui.tab]).toEqual(['projects', 'interests']);
     expect(target.querySelector('.project')?.textContent).toContain('Home');
@@ -164,9 +165,13 @@ describe('phone', () => {
   it('opens an interest from the Interests tab', async () => {
     const { session, ui, target, comp, tab } = await setup();
     const id = session.replica.create('interest', { name: 'Kernels', state: 'active', deleted: false, position: 'a' });
+    session.replica.edit('project', 'home', { interest_id: id });
     tab('Interests').click();
     flushSync();
-    target.querySelector<HTMLElement>('.interest button, .interest a')!.click();
+    // Each interest with its projects under it, as in the sidebar.
+    expect([...target.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent)).toEqual(['All projects', 'Kernels', 'Home']);
+    expect(target.querySelector('.mica-nav-item-children')?.textContent).toContain('Home');
+    [...target.querySelectorAll<HTMLButtonElement>('.mica-nav-item-item')].find((b) => b.textContent?.includes('Kernels'))!.click();
     flushSync();
     expect([ui.page, ui.interest]).toEqual(['interest', id]);
     expect(target.querySelector('.interest-page h1')?.textContent).toBe('Kernels');
