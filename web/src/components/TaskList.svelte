@@ -30,6 +30,10 @@
     value: v,
     label: VIEW_NAMES[v],
   }));
+  const TABS: Option<'tasks' | 'notes'>[] = [
+    { value: 'tasks', label: 'Tasks' },
+    { value: 'notes', label: 'Notes' },
+  ];
   const LAYOUTS: Option<Layout>[] = [
     { value: 'list', label: 'List', hint: 'L' },
     { value: 'board', label: 'Board', hint: 'B' },
@@ -38,6 +42,8 @@
   /** Wide screens line the list up in columns; narrower ones keep compact rows. */
   const wide = new MediaQuery(media('xl'));
   const columns = $derived(wide.current && !phone);
+  /** A project page showing its notes in place of its tasks. */
+  const notes = $derived(screen.project !== null && ui.projectTab === 'notes');
 
   /** What an empty view was looking for. */
   const MISSING: Record<ViewName, string> = {
@@ -49,7 +55,7 @@
 
   /** Done and canceled start folded; the rest start open. */
   let unfolded = $state<Record<string, boolean>>({});
-  const isOpen = (key: string) => unfolded[key] ?? !(key === 'done' || key === 'canceled');
+  const isOpen = (key: string) => unfolded[key] ?? !(key === 'done' || key === 'canceled' || key === 'notes-done');
 
   /** The project's space as a crumb; a view stands on its own. */
   const breadcrumb = $derived(screen.project ? [{ label: screen.spaceName }] : []);
@@ -116,7 +122,16 @@
 <main class="list">
   <PageHeader title={screen.title} {breadcrumb}>
     {#snippet actions()}
-      {#if !phone}
+      {#if screen.project}
+        <SegmentedControl
+          label="Show"
+          size="sm"
+          options={TABS}
+          value={ui.projectTab}
+          onchange={(tab) => (ui.projectTab = tab)}
+        />
+      {/if}
+      {#if !phone && !notes}
         <SegmentedControl
           label="Layout"
           size="sm"
@@ -125,12 +140,14 @@
           onchange={(layout) => ((ui.layout = layout), ui.save())}
         />
       {/if}
-      <Menu label="View options" items={more} align="end">
-        {#snippet trigger(props)}
-          <Button {...props as object} variant="ghost" size="sm">More</Button>
-        {/snippet}
-      </Menu>
-      {#if !phone}<Button size="sm" shortcut="C" onclick={newTask}>New task</Button>{/if}
+      {#if !notes}
+        <Menu label="View options" items={more} align="end">
+          {#snippet trigger(props)}
+            <Button {...props as object} variant="ghost" size="sm">More</Button>
+          {/snippet}
+        </Menu>
+        {#if !phone}<Button size="sm" shortcut="C" onclick={newTask}>New task</Button>{/if}
+      {/if}
     {/snippet}
     {#snippet below()}
       {#if phone}
@@ -147,7 +164,52 @@
     {/snippet}
   </PageHeader>
 
-  {#if ui.layout === 'board' && !phone}
+  {#snippet noteRows(rows: Task[])}
+    {#each rows as task (task.id)}
+      <TaskRow
+        {task}
+        key={screen.key(task)}
+        child={false}
+        selected={ui.selected === task.id}
+        labels={screen.labelsOf(task)}
+        project={undefined}
+        progress={null}
+        checklist={screen.checklistProgressOf(task)}
+        showSpace={false}
+        mark={screen.markOf(task)}
+        now={screen.now}
+        onselect={() => (ui.selected = task.id)}
+        onopen={() => (ui.open = task.id)}
+      />
+    {/each}
+  {/snippet}
+
+  {#if notes && screen.project}
+    <div class="rows">
+      {#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}
+      {#if screen.projectNotes.open.length}
+        <ListGroup title="Open" count={screen.projectNotes.open.length} sticky>
+          {@render noteRows(screen.projectNotes.open)}
+        </ListGroup>
+      {/if}
+      {#if screen.projectNotes.done.length}
+        <ListGroup
+          title="Done"
+          count={screen.projectNotes.done.length}
+          sticky
+          bind:collapsed={() => !isOpen('notes-done'), (folded) => (unfolded['notes-done'] = !folded)}
+        >
+          {@render noteRows(screen.projectNotes.done)}
+        </ListGroup>
+      {/if}
+      {#if !screen.projectNotes.open.length && !screen.projectNotes.done.length}
+        <EmptyState
+          title="No notes yet"
+          description={`Notes about ${screen.project.name}, like a link or an idea, show up here. Turn a task into a note with its Kind switch.`}
+        />
+      {/if}
+    </div>
+  {:else if ui.layout === 'board' && !phone}
     {#if screen.project}<div class="about">{#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}</div>{/if}
     <Board {screen} />
   {:else}

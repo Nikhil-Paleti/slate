@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blank, type Task, type Space } from './types';
 import {
+  notesIn,
   ago,
   firstLine,
   percent,
@@ -180,6 +181,22 @@ describe('view', () => {
     const ids = (cols: ReturnType<typeof boardColumns>) => cols.map((c) => c.tasks.map((i) => i.id));
     expect(ids(boardColumns(tasks, 'status'))).toEqual([[], ['parent', 'stray'], []]);
     expect(ids(boardColumns(tasks, 'status', 'separate'))).toEqual([[], ['parent', 'stray'], ['kid']]);
+  });
+});
+
+describe('project notes', () => {
+  it("lists a project's notes, open then done, in the person's order", () => {
+    const all = [
+      task('b', { kind: 'note', project_id: 'p', position: 'b' }),
+      task('a', { kind: 'note', project_id: 'p', position: 'a' }),
+      task('d', { kind: 'note', project_id: 'p', status: 'done' }),
+      task('t', { project_id: 'p' }),
+      task('x', { kind: 'note', project_id: 'other' }),
+      task('gone', { kind: 'note', project_id: 'p', deleted: true }),
+    ];
+    const notes = notesIn(all, 'p');
+    expect(notes.open.map((t) => t.id)).toEqual(['a', 'b']);
+    expect(notes.done.map((t) => t.id)).toEqual(['d']);
   });
 });
 

@@ -41,6 +41,8 @@ export class Ui {
   /** Subtasks under their parent, or each on its own. */
   subtasks = $state<SubtaskMode>('nested');
   page = $state<Page>('tasks');
+  /** A project page shows its tasks or its notes. Each project opens on its tasks. */
+  projectTab = $state<'tasks' | 'notes'>('tasks');
   /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
   panelWidth = $state(560);
   tab = $state<Tab>('today');
@@ -117,6 +119,7 @@ export class Ui {
   }
 
   showProject(id: string): void {
+    if (this.project !== id) this.projectTab = 'tasks';
     this.project = id;
     this.page = 'tasks';
     this.tab = 'tasks';
