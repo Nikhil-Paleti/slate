@@ -13,6 +13,7 @@
   import type { SpaceChoice } from '../lib/view';
   import HabitPanel from './HabitPanel.svelte';
   import HabitsPage from './HabitsPage.svelte';
+  import InterestPage from './InterestPage.svelte';
   import InterestPanel from './InterestPanel.svelte';
   import InterestsPage from './InterestsPage.svelte';
   import TaskList from './TaskList.svelte';
@@ -85,6 +86,8 @@
         </Button>
       </div>
       <ProjectsPage {screen} />
+    {:else if ui.tab === 'interests' && ui.page === 'interest' && interest}
+      <InterestPage {screen} {interest} phone />
     {:else if ui.tab === 'interests'}
       <InterestsPage {screen} phone />
     {:else if ui.tab === 'habits'}
@@ -96,7 +99,7 @@
       <TaskPanel {screen} task={open} />
     {:else if habit}
       <HabitPanel {screen} {habit} />
-    {:else if interest && ui.tab === 'interests'}
+    {:else if interest && ui.tab === 'interests' && ui.editingInterest}
       <InterestPanel {screen} {interest} />
     {/if}
   </div>

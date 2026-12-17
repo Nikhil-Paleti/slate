@@ -83,7 +83,7 @@ describe('interests page', () => {
     card.querySelector<HTMLElement>('button, a')!.click();
     flushSync();
     expect(ui.interest).toBe('k');
-    expect(ui.page).toBe('interests');
+    expect(ui.page).toBe('interest');
     unmount(comp);
   });
 
@@ -188,7 +188,8 @@ describe('interests page', () => {
 async function panel(extraActive = 0, id = 'k') {
   const all = await setup(extraActive);
   unmount(all.comp);
-  all.ui.showInterests(id);
+  all.ui.showInterest(id);
+  all.ui.editingInterest = true;
   const target = document.createElement('div');
   document.body.append(target);
   const comp = mount(InterestPanel, {
@@ -348,7 +349,7 @@ describe('interests in the palette', () => {
     const open = commands(screen, () => {}).find((c) => c.id === 'interest-pb')!;
     expect([open.label, open.hint]).toEqual(['Open interest Pickleball', 'Someday']);
     open.run();
-    expect([ui.page, ui.interest]).toEqual(['interests', 'pb']);
+    expect([ui.page, ui.interest]).toEqual(['interest', 'pb']);
 
     expect(commands(screen, () => {}, 'kernels').some((c) => c.id === 'new-interest-named')).toBe(false);
     const make = commands(screen, () => {}, ' Bazel ').find((c) => c.id === 'new-interest-named')!;

@@ -9,6 +9,7 @@
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
   import HoursDialog from './components/HoursDialog.svelte';
+  import InterestPage from './components/InterestPage.svelte';
   import InterestPanel from './components/InterestPanel.svelte';
   import InterestsPage from './components/InterestsPage.svelte';
   import TaskList from './components/TaskList.svelte';
@@ -137,16 +138,17 @@
     // Beside the list (wide screens), the panel leaves keys pressed outside it
     // to the list: J and K move through tasks and the panel follows.
     const beside = wide.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
-    const sidePanel = openHabit || (ui.page === 'interests' && openInterest);
+    const editing = ui.page === 'interest' && openInterest && ui.editingInterest;
+    const sidePanel = openHabit || editing;
     if (sidePanel && !beside) return;
     if (beside && e.key === 'Escape' && (ui.open || sidePanel)) {
       ui.open = null;
       ui.habit = null;
-      ui.interest = null;
+      ui.editingInterest = false;
       e.preventDefault();
       return;
     }
-    if (ui.page === 'interests' && openInterest) return;
+    if (editing) return;
     const key = e.key;
     const chord = e.shiftKey ? null : newChord.press(key, Date.now());
     if (chord === 'start') {
@@ -169,7 +171,7 @@
       if (space) ui.showSpace(space.id);
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
-    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'habits' || ui.page === 'interests' || ui.page === 'spaces') return; // The rest act on the task list.
+    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'habits' || ui.page === 'interests' || ui.page === 'interest' || ui.page === 'spaces') return; // The rest act on the task list.
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
@@ -222,7 +224,9 @@
           <ProjectsPage {screen} />
         {:else if ui.page === 'habits'}
           <HabitsPage {screen} />
-        {:else if ui.page === 'interests'}
+        {:else if ui.page === 'interest' && openInterest}
+          <InterestPage {screen} interest={openInterest} />
+        {:else if ui.page === 'interests' || ui.page === 'interest'}
           <InterestsPage {screen} />
         {:else if ui.page === 'spaces'}
           <SpacesPage {screen} />
@@ -234,7 +238,7 @@
             <TaskPanel {screen} task={openTask} />
           {:else if ui.page === 'habits' && openHabit}
             <HabitPanel {screen} habit={openHabit} />
-          {:else if ui.page === 'interests' && openInterest}
+          {:else if ui.page === 'interest' && openInterest && ui.editingInterest}
             <InterestPanel {screen} interest={openInterest} />
           {/if}
         {/snippet}

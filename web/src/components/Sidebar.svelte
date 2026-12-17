@@ -98,11 +98,11 @@
   </NavSection>
 
   <NavSection title="Interests">
-    <NavItem label="All interests" active={ui.page === 'interests' && !ui.interest} onclick={() => ui.showInterests()}>
+    <NavItem label="All interests" active={ui.page === 'interests'} onclick={() => ui.showInterests()}>
       {#snippet icon()}<Icon name="compass" />{/snippet}
     </NavItem>
     {#each activeInterests as interest (interest.id)}
-      <NavItem label={interest.name} active={ui.page === 'interests' && ui.interest === interest.id} onclick={() => ui.showInterests(interest.id)}>
+      <NavItem label={interest.name} active={ui.page === 'interest' && ui.interest === interest.id} onclick={() => ui.showInterest(interest.id)}>
         {#snippet icon()}
           <span class="hue" style:color={colorShades(interestHue(interest)).text}>
             <Icon name={interest.icon && iconPath(interest.icon) ? interest.icon : 'target'} />

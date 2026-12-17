@@ -88,7 +88,7 @@
     const made = createInterest(replica, replica.interests.values(), name, why, start);
     if (!made) return;
     adding = false;
-    ui.showInterests(made.id);
+    ui.showInterest(made.id);
   }
 
   function onsubmit(e: SubmitEvent) {
@@ -162,8 +162,7 @@
     class="interest"
     label={i.name}
     color={interestHue(i)}
-    selected={ui.interest === i.id}
-    onclick={() => ui.showInterests(i.id)}
+    onclick={() => ui.showInterest(i.id)}
     data-interest={i.id}
   >
     <div class="top">
@@ -201,7 +200,7 @@
 
 {#snippet row(i: Interest)}
   {@const f = factsOf(i)}
-  <ListRow class="interest-row" onclick={() => ui.showInterests(i.id)} muted={i.state === 'archived'}>
+  <ListRow class="interest-row" onclick={() => ui.showInterest(i.id)} muted={i.state === 'archived'}>
     {#snippet leading()}{@render chip(i, 'sm')}{/snippet}
     <span class="name">{i.name}</span>
     {#snippet description()}
