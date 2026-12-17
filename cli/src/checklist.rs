@@ -120,41 +120,15 @@ pub fn show(ctx: &Ctx, key: &str) -> Done {
 /// The item `given` names: its number, its exact text (any case), or the
 /// one item whose text has it in it.
 fn pick<'a>(items: &'a [Value], given: &str) -> Result<&'a Value, Fail> {
-    let list = || {
-        items
-            .iter()
-            .enumerate()
-            .map(|(n, i)| format!("{} {}", n + 1, i["text"].as_str().unwrap_or_default()))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    if items.is_empty() {
-        return Err(Fail::new("this task has no checklist yet"));
-    }
-    let given = given.trim();
-    if let Ok(n) = given.parse::<usize>() {
-        return n
-            .checked_sub(1)
-            .and_then(|n| items.get(n))
-            .ok_or_else(|| Fail::new(format!("no item {n}; the checklist is {}", list())));
-    }
-    let want = given.to_lowercase();
-    let lower = |i: &Value| i["text"].as_str().unwrap_or_default().to_lowercase();
-    if let Some(i) = items.iter().find(|i| lower(i) == want) {
-        return Ok(i);
-    }
-    let found: Vec<&Value> = items.iter().filter(|i| lower(i).contains(&want)).collect();
-    match found.as_slice() {
-        [one] => Ok(one),
-        [] => Err(Fail::new(format!(
-            "no item {given:?}; the checklist is {}",
-            list()
-        ))),
-        _ => Err(Fail::new(format!(
-            "{given:?} could be more than one item; use its number: {}",
-            list()
-        ))),
-    }
+    crate::pick::by_number_or_text(
+        items,
+        given,
+        crate::pick::Words {
+            one: "item",
+            all: "the checklist is",
+            none: "this task has no checklist yet",
+        },
+    )
 }
 
 fn item_id(i: &Value) -> String {

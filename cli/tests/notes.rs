@@ -64,3 +64,101 @@ fn notes_from_the_terminal() {
     let ls = s.slate(&["ls", "-s", "PER"]).ok();
     assert!(!ls.contains("Brand kit"), "{ls}");
 }
+
+#[test]
+fn change_and_make_tasks_of_notes() {
+    let s = Server::with_spaces();
+    s.api(
+        "POST",
+        "/api/projects",
+        Some(json!({"id": "launch", "space_id": "p", "name": "Launch"})),
+    );
+    s.slate(&[
+        "note",
+        "add",
+        "-p",
+        "launch",
+        "Brand kit",
+        "Press list",
+        "Venue",
+    ])
+    .ok();
+
+    let out = s
+        .slate(&["note", "done", "-p", "launch", "1", "press"])
+        .ok();
+    assert!(
+        out.contains("Notes 1 open\n  1 ✓ Brand kit\n  2 ✓ Press list\n  3 ○ Venue"),
+        "{out}"
+    );
+    let out = s.slate(&["note", "undo", "-p", "launch", "kit"]).ok();
+    assert!(out.contains("  1 ○ Brand kit"), "{out}");
+
+    // A pinned note goes to the top.
+    let out = s.slate(&["note", "pin", "-p", "launch", "venue"]).ok();
+    assert!(
+        out.contains("  1 ○ Venue · pinned\n  2 ○ Brand kit"),
+        "{out}"
+    );
+    let out = s.slate(&["note", "unpin", "-p", "launch", "1"]).ok();
+    assert!(out.contains("  3 ○ Venue\n"), "{out}");
+
+    let out = s
+        .slate(&[
+            "note",
+            "edit",
+            "-p",
+            "launch",
+            "1",
+            "Brand kit v2",
+            "--url",
+            "https://example.com/kit",
+        ])
+        .ok();
+    assert!(
+        out.contains("  1 ○ Brand kit v2  https://example.com/kit"),
+        "{out}"
+    );
+    let out = s
+        .slate(&["note", "edit", "-p", "launch", "kit", "--url", ""])
+        .ok();
+    assert!(out.contains("  1 ○ Brand kit v2\n"), "{out}");
+    let run = s.slate(&["note", "edit", "-p", "launch", "1"]);
+    assert_eq!(
+        run.stderr(),
+        "slate: give the new text, or a link with --url\n"
+    );
+
+    // A typo changes nothing.
+    let run = s.slate(&["note", "rm", "-p", "launch", "venue", "nope"]);
+    assert!(
+        run.stderr().contains("no note \"nope\""),
+        "{}",
+        run.stderr()
+    );
+    let out = s.slate(&["note", "rm", "-p", "launch", "venue"]).ok();
+    assert!(!out.contains("Venue"), "{out}");
+
+    // A project's note becomes a task in the project.
+    let out = s.slate(&["note", "task", "-p", "launch", "press"]).ok();
+    assert_eq!(
+        out,
+        "PER-1  Press list\nIn the backlog; the note is off Launch's list.\n"
+    );
+    let out = s.slate(&["notes", "-p", "launch"]).ok();
+    assert_eq!(out, "Launch\nNotes 1 open\n  1 ○ Brand kit v2\n");
+
+    // An interest in no space yet needs one named.
+    s.slate(&["interest", "add", "Blender"]).ok();
+    s.slate(&["note", "add", "-i", "blender", "Donut tutorial"])
+        .ok();
+    let run = s.slate(&["note", "task", "-i", "blender", "1"]);
+    assert_ne!(run.code(), 0);
+    let task = s
+        .slate(&[
+            "note", "task", "-i", "blender", "1", "--in", "PER", "--json",
+        ])
+        .json();
+    assert_eq!(task["identifier"], "PER-2");
+    assert_eq!(task["title"], "Donut tutorial");
+}

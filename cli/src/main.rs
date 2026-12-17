@@ -15,6 +15,7 @@ mod labels;
 mod notes;
 mod order;
 mod out;
+mod pick;
 mod projects;
 mod quickadd;
 mod resolve;
