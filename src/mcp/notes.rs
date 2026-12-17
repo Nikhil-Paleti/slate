@@ -87,6 +87,20 @@ pub fn update_note_schema() -> Value {
     schema(props.as_object().cloned().unwrap_or_default(), &["note"])
 }
 
+pub fn note_to_task_schema() -> Value {
+    let props = json!({
+        "note": {
+            "type": ["integer", "string"],
+            "description": "The note's number in the list (1 is the first) or its text."
+        },
+        "in_space": {
+            "type": "string",
+            "description": "Space key for an interest's note, when the interest reaches more than one space."
+        }
+    });
+    schema(props.as_object().cloned().unwrap_or_default(), &["note"])
+}
+
 /// Whose notes a call is about.
 pub struct Target {
     pub parent: Parent,
@@ -344,6 +358,33 @@ pub fn update_note_in(
     Ok(target)
 }
 
+/// `note_to_task` inside an open write: the new task's id.
+pub fn note_to_task_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<String, ToolError> {
+    let (target, id) = find(w.tx(), names, args, true)?;
+    let mut body = crate::rest::Fields::new();
+    match args["in_space"].as_str() {
+        Some(key) => {
+            body.insert("space_id".into(), json!(names.space(key)?.id));
+        }
+        None if target.parent == Parent::Interest => {
+            let spaces = interests::space_ids(w.tx(), &target.id)?;
+            if spaces.len() != 1 {
+                let keys: Vec<&str> = names.spaces.iter().map(|s| s.key.as_str()).collect();
+                return Err(ToolError(format!(
+                    "this interest isn't in exactly one space yet; give in_space, one of {}",
+                    keys.join(", ")
+                )));
+            }
+        }
+        None => {}
+    }
+    Ok(crate::rest::notes::to_task_in(w, &id, body)?)
+}
+
 /// The notes of whatever a note hangs off, as the note tools answer, for
 /// a batch that already ran.
 pub fn view_of_note(c: &Connection, names: &Names, note_id: &str) -> Result<Value, ToolError> {
@@ -379,6 +420,12 @@ pub async fn add_notes(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         view(w.tx(), &target)
     })
     .await
+}
+
+/// `note_to_task`.
+pub async fn note_to_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let id = in_write(ctx, move |w, names| note_to_task_in(w, names, &args)).await?;
+    super::write::show(ctx, id).await
 }
 
 /// `update_note`.
@@ -516,6 +563,52 @@ mod tests {
         let list = tool(&app, "list_notes", json!({"project": "Garden"})).await;
         assert_eq!(list["notes"].as_array().unwrap().len(), 2);
         assert_eq!(list["notes"][1]["done"], true);
+    }
+
+    #[tokio::test]
+    async fn a_note_becomes_a_task() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(
+            &app,
+            "add_notes",
+            json!({"project": "Launch", "notes": [{"text": "Book the venue", "url": "https://example.com/v"}, "Logo ideas"]}),
+        )
+        .await;
+        let task = tool(
+            &app,
+            "note_to_task",
+            json!({"project": "Launch", "note": "venue"}),
+        )
+        .await;
+        assert_eq!(task["id"], "WRK-3");
+        assert_eq!(task["title"], "Book the venue");
+        assert_eq!(task["project"], "Launch");
+        let list = tool(&app, "list_notes", json!({"project": "Launch"})).await;
+        assert_eq!(list["notes"].as_array().unwrap().len(), 1, "the note went");
+
+        tool(&app, "create_interest", json!({"name": "Blender"})).await;
+        tool(
+            &app,
+            "add_notes",
+            json!({"interest": "Blender", "notes": ["Donut tutorial"]}),
+        )
+        .await;
+        let msg = tool_error(
+            &app,
+            "note_to_task",
+            json!({"interest": "Blender", "note": 1}),
+        )
+        .await;
+        assert!(msg.contains("in_space"), "{msg}");
+        let task = tool(
+            &app,
+            "note_to_task",
+            json!({"interest": "Blender", "note": 1, "in_space": "PER"}),
+        )
+        .await;
+        assert_eq!(task["id"], "PER-2");
+        assert_eq!(task["interest"], "Blender");
     }
 
     #[tokio::test]
