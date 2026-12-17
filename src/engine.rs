@@ -643,6 +643,36 @@ fn check_references(
         }
     }
 
+    // A note's parent is set once: one project or one interest, never both
+    // and never moved, so devices that edit it at once can't split it.
+    if entity == Entity::Note && matches!(field, "project_id" | "interest_id") {
+        let other = if field == "project_id" {
+            "interest_id"
+        } else {
+            "project_id"
+        };
+        let row: Option<(Option<String>, Option<String>)> = tx
+            .query_row(
+                &format!("SELECT {field}, {other} FROM notes WHERE id = ?1"),
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (mine, theirs) = row.unwrap_or_default();
+        if mine.is_some() && mine.as_deref() != value.as_str() {
+            return Ok(Err(Reject::new(
+                "note_parent",
+                "a note stays with the project or interest it was made in; make a new note instead",
+            )));
+        }
+        if theirs.is_some() && !value.is_null() {
+            return Ok(Err(Reject::new(
+                "note_parent",
+                "a note belongs to one project or one interest, not both",
+            )));
+        }
+    }
+
     if entity == Entity::Task && field == "labels" {
         for label in value
             .as_array()
@@ -1345,6 +1375,59 @@ mod tests {
             ],
         );
         assert_eq!(codes(bad), ["missing_reference", "invalid_value"]);
+    }
+
+    #[test]
+    fn a_note_keeps_its_one_parent() {
+        let mut c = conn();
+        let ok = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
+                change("project", "a", "space_id", json!("p"), WALL, "mac"),
+                change("project", "b", "space_id", json!("p"), WALL, "mac"),
+                change("interest", "rl", "name", json!("RL"), WALL, "mac"),
+                change("note", "n", "project_id", json!("a"), WALL, "mac"),
+                // The same value again, as a device replaying it would send.
+                change("note", "n", "project_id", json!("a"), WALL + 1, "mac"),
+                change("note", "n", "interest_id", json!(null), WALL, "mac"),
+                change("note", "i", "interest_id", json!("rl"), WALL, "mac"),
+            ],
+        );
+        assert!(ok.iter().all(|o| *o == Outcome::Accepted), "{ok:?}");
+
+        let bad = push(
+            &mut c,
+            "phone",
+            &[
+                change("note", "n", "project_id", json!("b"), WALL + 2, "phone"),
+                change("note", "n", "project_id", json!(null), WALL + 2, "phone"),
+                change("note", "n", "interest_id", json!("rl"), WALL + 2, "phone"),
+                change("note", "i", "project_id", json!("a"), WALL + 2, "phone"),
+            ],
+        );
+        assert_eq!(
+            codes(bad),
+            ["note_parent", "note_parent", "note_parent", "note_parent"]
+        );
+        let parent: String = c
+            .query_row("SELECT project_id FROM notes WHERE id = 'n'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(parent, "a");
+
+        // A deleted note keeps its parent too.
+        let gone = push(
+            &mut c,
+            "mac",
+            &[
+                change("note", "n", "deleted", json!(true), WALL + 3, "mac"),
+                change("note", "n", "project_id", json!("b"), WALL + 3, "mac"),
+            ],
+        );
+        assert_eq!(codes(gone), ["ok", "note_parent"]);
     }
 
     fn settle(c: &mut Connection) {
