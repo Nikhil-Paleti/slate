@@ -201,6 +201,19 @@ describe('interests page', () => {
     side = mount(Sidebar, { target, props: { screen } });
     flushSync();
     expect(target.querySelector('[aria-label="Projects in Kernels"]')!.getAttribute('aria-expanded')).toBe('false');
+
+    // Opening a project from elsewhere highlights its row and opens its interest.
+    ui.showProject('flash');
+    flushSync();
+    expect(target.querySelector('[aria-label="Projects in Kernels"]')!.getAttribute('aria-expanded')).toBe('true');
+    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Flash attention');
+    // He can still fold it shut while the project shows.
+    target.querySelector<HTMLButtonElement>('[aria-label="Projects in Kernels"]')!.click();
+    flushSync();
+    expect(ui.folded).toEqual(['k']);
+    ui.showHabits();
+    flushSync();
+    expect(target.querySelector('[aria-current="page"]')?.textContent).not.toContain('Flash attention');
     unmount(side);
   });
 });
