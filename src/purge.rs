@@ -18,7 +18,6 @@ pub struct Purged {
     pub checkins: usize,
     pub checkitems: usize,
     pub timeentries: usize,
-    pub notes: usize,
     pub changes: usize,
 }
 
@@ -27,7 +26,7 @@ impl std::fmt::Display for Purged {
         write!(
             f,
             "{} tasks, {} projects, {} labels, {} habits, {} check-ins, {} checklist items, \
-             {} time entries, {} notes, {} change-log rows",
+             {} time entries, {} change-log rows",
             self.tasks,
             self.projects,
             self.labels,
@@ -35,7 +34,6 @@ impl std::fmt::Display for Purged {
             self.checkins,
             self.checkitems,
             self.timeentries,
-            self.notes,
             self.changes
         )
     }
@@ -116,10 +114,6 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
             "timeentry",
             "SELECT id FROM timeentries WHERE task_id IN (SELECT id FROM tasks WHERE space_id = ?1)",
         ),
-        (
-            "note",
-            "SELECT id FROM notes WHERE project_id IN (SELECT id FROM projects WHERE space_id = ?1)",
-        ),
         ("space", "SELECT id FROM spaces WHERE id = ?1"),
     ];
     for (entity, select) in fill {
@@ -146,7 +140,6 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         checkins: count("checkin")?,
         checkitems: count("checkitem")?,
         timeentries: count("timeentry")?,
-        notes: count("note")?,
         changes: 0,
     };
     out.changes = tx.query_row(
@@ -167,7 +160,6 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         ("checkin", "checkins"),
         ("checkitem", "checkitems"),
         ("timeentry", "timeentries"),
-        ("note", "notes"),
         ("task", "tasks"),
         ("project", "projects"),
         ("label", "labels"),
@@ -195,7 +187,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
 
 #[cfg(test)]
 mod tests {
-    use crate::testutil::{TestApp, hlc_at};
+    use crate::testutil::TestApp;
     use axum::http::{Method, StatusCode};
     use serde_json::json;
 
@@ -235,7 +227,6 @@ mod tests {
                 json!({"id": "h", "space_id": "w", "name": "Standup"}),
             ),
             ("/api/tasks/t/checklist", json!({"text": "Secret item"})),
-            ("/api/interests", json!({"id": "rl", "name": "RL"})),
             (
                 "/api/tasks/t/time",
                 json!({"started_at": 1_765_000_000_000_i64, "ended_at": 1_765_000_060_000_i64}),
@@ -248,23 +239,6 @@ mod tests {
             let (status, out) = app.post(path, body).await;
             assert!(status.is_success(), "{path}: {out}");
         }
-        // Old notes only come in from devices now.
-        let (status, out) = app
-            .post(
-                "/api/sync/push",
-                json!({
-                    "client_id": "mac",
-                    "changes": [
-                        {"entity": "note", "id": "n", "field": "project_id", "value": "launch", "hlc": hlc_at(1, "mac")},
-                        {"entity": "note", "id": "n", "field": "text", "value": "Secret note", "hlc": hlc_at(2, "mac")},
-                        {"entity": "note", "id": "keep", "field": "interest_id", "value": "rl", "hlc": hlc_at(3, "mac")},
-                        {"entity": "note", "id": "keep", "field": "text", "value": "Read Sutton", "hlc": hlc_at(4, "mac")},
-                    ]
-                }),
-            )
-            .await;
-        assert!(status.is_success(), "{out}");
-        assert!(!out.to_string().contains("rejected"), "{out}");
         let (status, _) = app
             .request(
                 Method::PUT,
@@ -348,10 +322,7 @@ mod tests {
             (dry.tasks, dry.projects, dry.labels, dry.habits),
             (2, 1, 1, 1)
         );
-        assert_eq!(
-            (dry.checkins, dry.checkitems, dry.timeentries, dry.notes),
-            (1, 1, 1, 1)
-        );
+        assert_eq!((dry.checkins, dry.checkitems, dry.timeentries), (1, 1, 1));
         assert!(dry.changes > 0);
         assert_eq!(
             count(&app, "SELECT count(*) FROM tasks WHERE space_id = 'w'").await,
@@ -374,10 +345,9 @@ mod tests {
             "SELECT count(*) FROM checkins WHERE habit_id = 'h'",
             "SELECT count(*) FROM checkitems WHERE task_id = 't'",
             "SELECT count(*) FROM timeentries WHERE task_id = 't'",
-            "SELECT count(*) FROM notes WHERE id = 'n'",
             "SELECT count(*) FROM task_former_ids WHERE space_id = 'w'",
             "SELECT count(*) FROM task_counters WHERE space_id = 'w'",
-            "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops', 'n')",
+            "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops')",
         ] {
             assert_eq!(count(&app, sql).await, 0, "{sql}");
         }
@@ -401,11 +371,6 @@ mod tests {
             )
             .await,
             others
-        );
-        // An interest's notes belong to no space, so they stay.
-        assert_eq!(
-            count(&app, "SELECT count(*) FROM notes WHERE id = 'keep'").await,
-            1
         );
         // A full pull no longer mentions Work.
         let (_, pull) = app.get("/api/sync/pull?since=0").await;

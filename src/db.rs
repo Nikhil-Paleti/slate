@@ -43,6 +43,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/018_task_kind.sql")),
     Migration::Rust(crate::note_move::notes_to_tasks),
     Migration::Rust(crate::task_home::tasks_follow_projects),
+    Migration::Sql(include_str!("../migrations/021_drop_notes.sql")),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -348,6 +349,35 @@ mod tests {
             )
             .unwrap();
         assert_eq!(logged, 5);
+    }
+
+    #[test]
+    fn old_notes_table_goes() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..20]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO changes (entity, entity_id, field, value, hlc, client_id) VALUES
+                 ('note', 'n1', 'text', '\"Paint\"', 'h1', 'mac'),
+                 ('task', 't1', 'title', '\"Read\"', 'h2', 'mac');",
+        )
+        .unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..21]).unwrap();
+        let tables: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE name = 'notes'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 0);
+        let left: Vec<String> = conn
+            .prepare("SELECT entity FROM changes ORDER BY seq")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(left, ["task"]);
     }
 
     #[test]

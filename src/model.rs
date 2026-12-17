@@ -18,7 +18,6 @@ pub enum Entity {
     CheckItem,
     TimeEntry,
     Interest,
-    Note,
 }
 
 impl Entity {
@@ -33,7 +32,6 @@ impl Entity {
             Entity::CheckItem => "checkitems",
             Entity::TimeEntry => "timeentries",
             Entity::Interest => "interests",
-            Entity::Note => "notes",
         }
     }
 
@@ -48,7 +46,6 @@ impl Entity {
             Entity::CheckItem => "checkitem",
             Entity::TimeEntry => "timeentry",
             Entity::Interest => "interest",
-            Entity::Note => "note",
         }
     }
 
@@ -63,7 +60,6 @@ impl Entity {
             "checkitem" => Entity::CheckItem,
             "timeentry" => Entity::TimeEntry,
             "interest" => Entity::Interest,
-            "note" => Entity::Note,
             _ => return None,
         })
     }
@@ -140,7 +136,6 @@ enum Kind {
     ServerInt,
     Time,
     OptTime,
-    Url,
 }
 
 fn kind(entity: Entity, field: &str) -> Option<Kind> {
@@ -211,13 +206,6 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Interest, "icon") => Icon,
         (Entity::Interest, "position") => Text(POSITION),
         (Entity::Interest, "budget") => Budget,
-        (Entity::Note, "project_id") => OptId,
-        (Entity::Note, "interest_id") => OptId,
-        (Entity::Note, "text") => Text(500),
-        (Entity::Note, "url") => Url,
-        (Entity::Note, "done") => Bool,
-        (Entity::Note, "pinned") => Bool,
-        (Entity::Note, "position") => Text(POSITION),
         _ => return None,
     })
 }
@@ -322,12 +310,6 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
                 _ => Err(bad("a time in Unix milliseconds, or null while running")),
             },
         },
-        Kind::Url => match value.as_str() {
-            Some(s) if s.is_empty() || valid_url(s) => Ok(Sql::Text(s.to_owned())),
-            _ => Err(bad(
-                "an http:// or https:// link of at most 2000 characters, or \"\"",
-            )),
-        },
         Kind::Icon => match value.as_str() {
             Some(s) if valid_icon(s) => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad(
@@ -381,24 +363,6 @@ pub fn valid_time(ms: i64) -> bool {
 }
 
 /// Ids are made by clients: 1-64 ASCII letters, digits, `_` or `-`.
-/// The longest link a note keeps.
-pub const MAX_URL: usize = 2000;
-
-/// A link a page can open safely: http or https, a host, and no spaces,
-/// quotes or angle brackets, so it can't become script or break out of an
-/// attribute where the web app shows it.
-pub fn valid_url(s: &str) -> bool {
-    let lower = s.to_ascii_lowercase();
-    let rest = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"));
-    s.len() <= MAX_URL
-        && rest.is_some_and(|r| !r.is_empty() && !r.starts_with('/'))
-        && !s
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || "<>\"'`\\".contains(c))
-}
-
 pub fn valid_id(s: &str) -> bool {
     crate::hlc::valid_node(s)
 }
@@ -730,63 +694,6 @@ mod tests {
             "unknown_field"
         );
         assert_eq!(Entity::parse("checkitem"), Some(Entity::CheckItem));
-    }
-
-    #[test]
-    fn note_fields() {
-        assert_eq!(Entity::parse("note"), Some(Entity::Note));
-        assert_eq!(Entity::Note.table(), "notes");
-        assert_eq!(
-            ok(Entity::Note, "text", json!("Donut tutorial")),
-            Sql::Text("Donut tutorial".into())
-        );
-        assert_eq!(
-            code(Entity::Note, "text", json!("x".repeat(501))),
-            "invalid_value"
-        );
-        assert_eq!(ok(Entity::Note, "pinned", json!(true)), Sql::Integer(1));
-        assert_eq!(ok(Entity::Note, "done", json!(false)), Sql::Integer(0));
-        assert_eq!(ok(Entity::Note, "project_id", json!(null)), Sql::Null);
-        assert_eq!(
-            ok(Entity::Note, "interest_id", json!("rl")),
-            Sql::Text("rl".into())
-        );
-        assert_eq!(code(Entity::Note, "space_id", json!("w")), "unknown_field");
-        assert_eq!(code(Entity::Note, "status", json!("done")), "unknown_field");
-    }
-
-    #[test]
-    fn note_links() {
-        for good in [
-            "",
-            "https://www.blender.org/",
-            "http://example.com",
-            "HTTPS://Example.com/a?b=c#d",
-        ] {
-            assert_eq!(ok(Entity::Note, "url", json!(good)), Sql::Text(good.into()));
-        }
-        for bad in [
-            "javascript:alert(1)",
-            "JAVASCRIPT:alert(1)",
-            "data:text/html,hi",
-            "ftp://example.com",
-            "example.com",
-            "https://",
-            "https:///path",
-            "https://a b",
-            "https://a\"onmouseover=x",
-            "https://a<b>",
-            "https://a\n",
-        ] {
-            assert_eq!(
-                code(Entity::Note, "url", json!(bad)),
-                "invalid_value",
-                "{bad}"
-            );
-        }
-        let long = format!("https://example.com/{}", "a".repeat(MAX_URL));
-        assert_eq!(code(Entity::Note, "url", json!(long)), "invalid_value");
-        assert_eq!(code(Entity::Note, "url", json!(null)), "invalid_value");
     }
 
     #[test]
