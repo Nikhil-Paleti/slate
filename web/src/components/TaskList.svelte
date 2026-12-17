@@ -22,6 +22,7 @@
   import type { Layout } from '../lib/ui.svelte';
   import { VIEW_NAMES, type ViewName } from '../lib/view';
   import Board from './Board.svelte';
+  import ProjectHeader from './ProjectHeader.svelte';
   import TaskRow, { TASK_COLUMNS } from './TaskRow.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
@@ -147,6 +148,7 @@
   </PageHeader>
 
   {#if ui.layout === 'board' && !phone}
+    {#if screen.project}<div class="about">{#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}</div>{/if}
     <Board {screen} />
   {:else}
     {#snippet groups()}
@@ -193,6 +195,7 @@
       {/each}
     {/snippet}
     <div class="rows">
+      {#if screen.project}{#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}{/if}
       {#if columns && screen.groups.length}
         <ListColumns columns={TASK_COLUMNS}>{@render groups()}</ListColumns>
       {:else}
@@ -259,6 +262,11 @@
     display: flex;
     flex-direction: column;
     background: var(--mica-raised);
+  }
+
+  .about {
+    max-height: 40%;
+    overflow-y: auto;
   }
 
   .rows {
