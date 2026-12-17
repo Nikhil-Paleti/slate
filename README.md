@@ -9,7 +9,8 @@ MCP server for agents.
 - **Spaces you make.** Keep home, side projects and anything else apart,
   each with its own projects, labels and keys like `PER-12`.
 - **More than tasks.** Subtasks, checklists, habits, interests, timers,
-  and notes with pinned links on projects and interests.
+  and notes: links and ideas kept on a project or an interest, made and
+  edited like tasks but out of your task lists.
 - **Works offline.** Every device keeps its own copy and syncs field by
   field, so edits on two devices both survive.
 - **Fast.** List and board views, Cmd-K, and quick-add like
