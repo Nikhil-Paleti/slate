@@ -1,8 +1,9 @@
-//! `slate notes` and `slate note add|done|undo|pin|unpin|edit|rm|task`:
-//! notes on a project or an interest, for links, ideas and references that
-//! aren't tasks. Name the project with -p (and --space to tell two apart)
-//! or the interest with -i. Notes are named by their number in the list (1
-//! is the first) or by their text.
+//! `slate notes` and `slate note add`: the notes on a project or an
+//! interest, for links, ideas and references that aren't work to do. A note
+//! is a task of kind note, so the task commands work on it by its id:
+//! `slate done PER-55`, `slate edit PER-55 --task`, `slate rm PER-55`.
+//! Name the project with -p (and --space to tell two apart) or the interest
+//! with -i.
 
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
@@ -22,8 +23,9 @@ pub struct Whose {
         required_unless_present = "interest"
     )]
     project: Option<String>,
-    /// The space the project is in, to tell two apart.
-    #[arg(short, long, requires = "project")]
+    /// The space the project is in, to tell two apart; for an interest, the
+    /// space a new note goes in.
+    #[arg(short, long)]
     space: Option<String>,
     /// An interest's name, or the start of it.
     #[arg(short, long)]
@@ -32,7 +34,7 @@ pub struct Whose {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Add notes at the end, one per argument:
+    /// Add notes, one per argument:
     /// slate note add -i blender 'Donut tutorial' --url https://…
     Add {
         #[command(flatten)]
@@ -40,57 +42,10 @@ pub enum Command {
         /// One note per argument.
         #[arg(required = true)]
         notes: Vec<String>,
-        /// A link for the note (one note only).
-        #[arg(short, long)]
-        url: Option<String>,
-        /// Pin the notes to the top.
-        #[arg(long)]
-        pin: bool,
-    },
-    /// Tick notes off: slate note done -p launch 1 3, or by text: kit
-    Done(Picked),
-    /// Untick notes.
-    Undo(Picked),
-    /// Pin notes to the top.
-    Pin(Picked),
-    /// Unpin notes.
-    Unpin(Picked),
-    /// Change a note's text or link: slate note edit -p launch 2 'Press kit'
-    Edit {
-        #[command(flatten)]
-        whose: Whose,
-        /// The note's number or text.
-        note: String,
-        /// The new text.
-        text: Option<String>,
-        /// The new link; '' takes it off.
+        /// A link for the note (one note only); it goes in the description.
         #[arg(short, long)]
         url: Option<String>,
     },
-    /// Take notes off the list.
-    #[command(visible_alias = "delete")]
-    Rm(Picked),
-    /// Make a note a task, in the backlog, and take the note off the list:
-    /// slate note task -i blender 1
-    Task {
-        #[command(flatten)]
-        whose: Whose,
-        /// The note's number or text.
-        note: String,
-        /// The space for an interest's note, when the interest is in more
-        /// than one.
-        #[arg(long = "in", value_name = "SPACE")]
-        in_space: Option<String>,
-    },
-}
-
-#[derive(Debug, Args)]
-pub struct Picked {
-    #[command(flatten)]
-    whose: Whose,
-    /// Note numbers (1 is the first) or texts.
-    #[arg(required = true)]
-    notes: Vec<String>,
 }
 
 /// A project or interest, found, with its notes.
@@ -99,14 +54,24 @@ pub struct Owner {
     pub kind: &'static str,
     pub id: String,
     pub name: String,
+    /// Where a new note goes: the project's space, or the interest's first.
+    pub space_id: Option<String>,
     pub notes: Vec<Value>,
 }
 
-impl Owner {
-    /// Where its notes are added.
-    pub fn path(&self) -> String {
-        format!("/api/{}s/{}/notes", self.kind, enc(&self.id))
+/// The notes on a project or an interest, in their order, done ones too.
+pub fn notes_of(ctx: &Ctx, kind: &str, id: &str) -> Result<Vec<Value>, Fail> {
+    let mut q = "kind=note&sort=manual".to_owned();
+    if kind == "project" {
+        q.push_str(&format!("&project={}", enc(id)));
     }
+    let found = ctx.api.get(&format!("/api/tasks?{q}"))?;
+    let mut notes = found["tasks"].as_array().cloned().unwrap_or_default();
+    if kind == "interest" {
+        // An interest's own notes; a project's notes are on its project.
+        notes.retain(|n| n["interest_id"] == id && n["project_id"].is_null());
+    }
+    Ok(notes)
 }
 
 /// Finds the project or interest and reads its notes.
@@ -129,55 +94,66 @@ pub fn owner(ctx: &Ctx, whose: &Whose) -> Result<Owner, Fail> {
         (None, None) => return Err(Fail::new("name a project with -p or an interest with -i")),
     };
     let found = ctx.api.get(&format!("/api/{kind}s/{}", enc(&id)))?;
+    let space_id = match kind {
+        "project" => found["space_id"].as_str().map(str::to_owned),
+        _ => match whose
+            .space
+            .as_deref()
+            .or(found["spaces"][0].as_str())
+            .or(ctx.config.space.as_deref())
+        {
+            Some(s) => need_space(ctx, Some(s))?["id"].as_str().map(str::to_owned),
+            None => None,
+        },
+    };
     Ok(Owner {
         kind,
-        id,
         name: found["name"].as_str().unwrap_or_default().to_owned(),
-        notes: found["note_list"].as_array().cloned().unwrap_or_default(),
+        space_id,
+        notes: notes_of(ctx, kind, &id)?,
+        id,
     })
 }
 
-/// The notes as text, numbered, for `slate notes` and `show`.
+/// The note's link: its description, when that is one link.
+fn link(note: &Value) -> Option<&str> {
+    let d = note["description"].as_str()?.trim();
+    let one_link =
+        (d.starts_with("http://") || d.starts_with("https://")) && !d.contains(char::is_whitespace);
+    one_link.then_some(d)
+}
+
+/// The notes as text, by id, for `slate notes` and `show`.
 pub fn text(st: Style, notes: &[Value]) -> String {
-    let open = notes.iter().filter(|n| n["done"] != true).count();
-    let width = notes.len().to_string().len();
+    let done = |n: &Value| matches!(n["status"].as_str(), Some("done" | "canceled"));
+    let open = notes.iter().filter(|n| !done(n)).count();
+    let width = notes
+        .iter()
+        .filter_map(|n| n["identifier"].as_str())
+        .map(str::len)
+        .max()
+        .unwrap_or(0);
     let mut out = st.bold(&format!("Notes {open} open"));
-    for (n, note) in notes.iter().enumerate() {
-        let text = note["text"].as_str().unwrap_or_default();
-        let mut line = if note["done"] == true {
-            format!("{} {}", st.green("✓"), st.dim(text))
+    for note in notes {
+        let title = note["title"].as_str().unwrap_or_default();
+        let mut line = if done(note) {
+            format!("{} {}", st.green("✓"), st.dim(title))
         } else {
-            format!("○ {text}")
+            format!("○ {title}")
         };
-        if note["pinned"] == true {
-            line.push_str(&st.dim(" · pinned"));
-        }
-        if let Some(url) = note["url"].as_str().filter(|u| !u.is_empty()) {
+        if let Some(url) = link(note).filter(|u| *u != title) {
             line.push_str(&format!("  {}", st.cyan(url)));
         }
-        out.push_str(&format!("\n  {:>width$} {line}", n + 1));
+        let id = note["identifier"].as_str().unwrap_or_default();
+        out.push_str(&format!("\n  {:<width$} {line}", st.dim(id)));
     }
     out
 }
 
-/// The notes in `--json`: whose they are, and the notes numbered from 1.
-fn as_json(owner: &Owner) -> Value {
-    let notes: Vec<Value> = owner
-        .notes
-        .iter()
-        .enumerate()
-        .map(|(n, note)| {
-            let mut note = note.clone();
-            note["n"] = json!(n + 1);
-            note
-        })
-        .collect();
-    json!({ owner.kind: owner.name, "notes": notes })
-}
-
 pub fn print(ctx: &Ctx, owner: &Owner) {
     let st = ctx.style;
-    ctx.out.show(&as_json(owner), || {
+    let found = json!({ owner.kind: owner.name, "notes": owner.notes });
+    ctx.out.show(&found, || {
         let head = st.bold(&owner.name);
         if owner.notes.is_empty() {
             format!(
@@ -197,114 +173,9 @@ pub fn list(ctx: &Ctx, whose: Whose) -> Done {
     Ok(())
 }
 
-/// The note `given` names: its number, its exact text, or the one note
-/// with it in its text.
-fn pick<'a>(notes: &'a [Value], given: &str) -> Result<&'a Value, Fail> {
-    crate::pick::by_number_or_text(
-        notes,
-        given,
-        crate::pick::Words {
-            one: "note",
-            all: "the notes are",
-            none: "there are no notes yet",
-        },
-    )
-}
-
-fn note_path(note: &Value) -> String {
-    format!(
-        "/api/notes/{}",
-        enc(note["id"].as_str().unwrap_or_default())
-    )
-}
-
-/// Finds every note before changing any, so a typo changes nothing.
-fn picked(owner: &Owner, given: &[String]) -> Result<Vec<String>, Fail> {
-    given
-        .iter()
-        .map(|g| pick(&owner.notes, g).map(note_path))
-        .collect()
-}
-
-/// Sets one field on each picked note, then prints the list.
-fn set(ctx: &Ctx, p: Picked, field: &str, value: bool) -> Done {
-    let owner = owner(ctx, &p.whose)?;
-    for path in picked(&owner, &p.notes)? {
-        ctx.api.patch(&path, &json!({ field: value }))?;
-    }
-    print(ctx, &crate::notes::owner(ctx, &p.whose)?);
-    Ok(())
-}
-
 pub fn run(ctx: &Ctx, c: Command) -> Done {
     match c {
-        Command::Done(p) => set(ctx, p, "done", true),
-        Command::Undo(p) => set(ctx, p, "done", false),
-        Command::Pin(p) => set(ctx, p, "pinned", true),
-        Command::Unpin(p) => set(ctx, p, "pinned", false),
-        Command::Rm(p) => {
-            let owner = owner(ctx, &p.whose)?;
-            for path in picked(&owner, &p.notes)? {
-                ctx.api.delete(&path)?;
-            }
-            print(ctx, &crate::notes::owner(ctx, &p.whose)?);
-            Ok(())
-        }
-        Command::Edit {
-            whose,
-            note,
-            text,
-            url,
-        } => {
-            let mut body = json!({});
-            if let Some(t) = text {
-                let t = t.trim();
-                if t.is_empty() {
-                    return Err(Fail::new("a note needs some text"));
-                }
-                body["text"] = json!(t);
-            }
-            if let Some(u) = url {
-                body["url"] = json!(u.trim());
-            }
-            if body == json!({}) {
-                return Err(Fail::new("give the new text, or a link with --url"));
-            }
-            let owner = owner(ctx, &whose)?;
-            let path = note_path(pick(&owner.notes, &note)?);
-            ctx.api.patch(&path, &body)?;
-            print(ctx, &crate::notes::owner(ctx, &whose)?);
-            Ok(())
-        }
-        Command::Task {
-            whose,
-            note,
-            in_space,
-        } => {
-            let owner = owner(ctx, &whose)?;
-            let mut body = json!({});
-            if let Some(name) = &in_space {
-                body["space_id"] = need_space(ctx, Some(name))?["id"].clone();
-            }
-            let path = format!("{}/task", note_path(pick(&owner.notes, &note)?));
-            let task = ctx.api.post(&path, &body)?;
-            let st = ctx.style;
-            ctx.out.show(&task, || {
-                format!(
-                    "{}  {}\nIn the backlog; the note is off {}'s list.",
-                    st.bold(task["identifier"].as_str().unwrap_or_default()),
-                    task["title"].as_str().unwrap_or_default(),
-                    owner.name
-                )
-            });
-            Ok(())
-        }
-        Command::Add {
-            whose,
-            notes,
-            url,
-            pin,
-        } => {
+        Command::Add { whose, notes, url } => {
             let texts: Vec<String> = notes.iter().map(|t| t.trim().to_owned()).collect();
             if texts.iter().any(String::is_empty) {
                 return Err(Fail::new("a note needs some text"));
@@ -313,12 +184,22 @@ pub fn run(ctx: &Ctx, c: Command) -> Done {
                 return Err(Fail::new("--url goes with one note at a time"));
             }
             let owner = owner(ctx, &whose)?;
+            let Some(space_id) = &owner.space_id else {
+                return Err(Fail::new(
+                    "which space? this interest is in none yet; pass --space PER",
+                ));
+            };
             for t in texts {
-                let mut body = json!({ "text": t, "pinned": pin });
+                let mut body = json!({
+                    "space_id": space_id,
+                    "kind": "note",
+                    "title": t,
+                    format!("{}_id", owner.kind): owner.id,
+                });
                 if let Some(u) = &url {
-                    body["url"] = json!(u.trim());
+                    body["description"] = json!(u.trim());
                 }
-                ctx.api.post(&owner.path(), &body)?;
+                ctx.api.post("/api/tasks", &body)?;
             }
             print(ctx, &crate::notes::owner(ctx, &whose)?);
             Ok(())
@@ -334,12 +215,12 @@ mod tests {
     fn the_text() {
         let st = Style { on: false };
         let notes = [
-            json!({"text": "Brand kit", "url": "https://example.com/kit", "pinned": true, "done": false}),
-            json!({"text": "Press list", "url": "", "pinned": false, "done": true}),
+            json!({"identifier": "PER-55", "title": "Brand kit", "description": "https://example.com/kit", "status": "todo"}),
+            json!({"identifier": "PER-9", "title": "Press list", "description": "call them", "status": "done"}),
         ];
         assert_eq!(
             text(st, &notes),
-            "Notes 1 open\n  1 ○ Brand kit · pinned  https://example.com/kit\n  2 ✓ Press list"
+            "Notes 1 open\n  PER-55 ○ Brand kit  https://example.com/kit\n  PER-9  ✓ Press list"
         );
     }
 }
