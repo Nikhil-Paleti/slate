@@ -59,6 +59,17 @@ describe('a space’s week', () => {
     expect(w.left).toBe(0);
   });
 
+  it('counts a task in a project for the project’s interest, as the server does', () => {
+    const r = setup();
+    r.edit('interest', 'k', { name: 'Kernels', state: 'active', budget: { w: 240 } });
+    r.edit('interest', 'j', { name: 'Jazz', state: 'active', budget: { w: 30 } });
+    r.edit('project', 'flash', { space_id: 'w', name: 'Flash attention', interest_id: 'k' });
+    // An own interest left from before tasks in projects took the project's.
+    r.edit('task', 'a', { space_id: 'w', estimate: 60, status: 'in_progress', project_id: 'flash', interest_id: 'j' });
+    const w = weekOf(r, 'w', TODAY, NOW);
+    expect(w.interests).toBe(240 - 60 + 30);
+  });
+
   it('takes the factor as the median after five done tasks', () => {
     const r = setup();
     // Took 1.0, 1.5, 2.0, 2.0 and 3.0 times the estimate.
