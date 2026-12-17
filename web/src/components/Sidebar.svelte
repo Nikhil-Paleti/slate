@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { Button, Icon, Menu, NavItem, NavSection, Sidebar, StatusDot, StatusIcon, Switcher, colorShades, iconPath, type DotState, type IconName } from 'mica';
   import '../lib/glyphs';
   import { MOD } from '../lib/keys';
@@ -49,6 +50,16 @@
   });
   /** Projects not nested under an interest shown here: at the top level, below the interests. */
   const looseProjects = $derived(screen.projects.filter((p) => !p.interest_id || !nested.has(p.interest_id)));
+  /** The project showing, highlighted; its interest opens so its row is in sight. */
+  const current = $derived(ui.page === 'tasks' ? ui.project : null);
+  // Only when the project showing changes, so he can still fold that interest shut afterwards.
+  $effect(() => {
+    const id = current;
+    untrack(() => {
+      const interestId = screen.projects.find((p) => p.id === id)?.interest_id;
+      if (interestId && nested.has(interestId) && ui.folded.includes(interestId)) ui.fold(interestId, false);
+    });
+  });
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
   const syncState = $derived(
@@ -64,7 +75,7 @@
 </script>
 
 {#snippet projectItem(project: Project)}
-  <NavItem label={project.name} active={ui.project === project.id} onclick={() => ui.showProject(project.id)}>
+  <NavItem label={project.name} active={current === project.id} onclick={() => ui.showProject(project.id)}>
     {#snippet icon()}
       <span class="hue" style:color={projectColor(project.id)}><Icon name="projects" /></span>
     {/snippet}
