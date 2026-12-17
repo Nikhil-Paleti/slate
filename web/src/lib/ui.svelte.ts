@@ -8,8 +8,8 @@ import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 const KEY = 'slate.ui';
 
 export type Layout = 'list' | 'board';
-/** Tasks (a view or one project), the page of project cards, habits, interests, or the list of spaces. */
-export type Page = 'tasks' | 'projects' | 'habits' | 'interests' | 'spaces';
+/** Tasks (a view or one project), the page of project cards, habits, interests, one interest, or the list of spaces. */
+export type Page = 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
 /** The phone's tabs. Projects sit under Interests there. */
 export type Tab = 'today' | 'tasks' | 'habits' | 'interests';
@@ -21,6 +21,8 @@ interface Saved {
   layout: Layout;
   groupBy: GroupBy;
   page: Page;
+  /** The interest whose page shows. */
+  interest?: string | null;
   subtasks: SubtaskMode;
   panelWidth: number;
 }
@@ -52,8 +54,10 @@ export class Ui {
   open = $state<string | null>(null);
   /** The habit open in its panel. */
   habit = $state<string | null>(null);
-  /** The interest open beside the interests page. */
+  /** The interest whose page shows. */
   interest = $state<string | null>(null);
+  /** The interest's settings are open beside its page. */
+  editingInterest = $state(false);
   /** The settings sheet is open. */
   settings = $state(false);
   /** The space whose hours are being set, in their dialog. */
@@ -89,7 +93,10 @@ export class Ui {
         // Anything else, like a page saved under an older name, opens tasks.
         this.page = saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces'
             ? saved.page
-             : 'tasks';
+             : saved.page === 'interest' && saved.interest
+               ? 'interest'
+               : 'tasks';
+        if (this.page === 'interest') this.interest = saved.interest ?? null;
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
       }
@@ -106,6 +113,7 @@ export class Ui {
       layout: this.layout,
       groupBy: this.groupBy,
       page: this.page,
+      interest: this.page === 'interest' ? this.interest : null,
       subtasks: this.subtasks,
       panelWidth: this.panelWidth,
     };
@@ -161,12 +169,23 @@ export class Ui {
     this.save();
   }
 
-  /** The interests page, with one interest open beside it when given. */
-  showInterests(open: string | null = null): void {
+  /** The page of every interest. */
+  showInterests(): void {
     this.page = 'interests';
     this.tab = 'interests';
     this.project = null;
-    this.interest = open;
+    this.interest = null;
+    this.editingInterest = false;
+    this.save();
+  }
+
+  /** One interest's own page. */
+  showInterest(id: string): void {
+    if (this.interest !== id) this.editingInterest = false;
+    this.page = 'interest';
+    this.tab = 'interests';
+    this.project = null;
+    this.interest = id;
     this.save();
   }
 

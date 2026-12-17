@@ -103,7 +103,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   if (name && !screen.interests.some((i) => i.name.toLowerCase() === name.toLowerCase())) {
     const make = (active: boolean) => () => {
       const made = createInterest(replica, replica.interests.values(), name, '', active);
-      if (made) ui.showInterests(made.id);
+      if (made) ui.showInterest(made.id);
     };
     out.push({
       id: 'new-interest-named',
@@ -143,7 +143,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       id: `interest-${i.id}`,
       label: `Open interest ${i.name}`,
       hint: STATE_NAMES[i.state],
-      run: () => ui.showInterests(i.id),
+      run: () => ui.showInterest(i.id),
     });
   for (const p of screen.projects) go({ id: `project-${p.id}`, label: `Open project ${p.name}`, run: () => ui.showProject(p.id) });
   for (const h of screen.habits) {

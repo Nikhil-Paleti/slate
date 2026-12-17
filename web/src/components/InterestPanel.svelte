@@ -68,8 +68,7 @@
   });
 
   function close() {
-    ui.interest = null;
-    ui.save();
+    ui.editingInterest = false;
   }
 
   function setState(state: InterestState) {
@@ -92,7 +91,7 @@
   function remove() {
     const { id, name } = interest;
     replica.edit('interest', id, { deleted: true });
-    close();
+    ui.showInterests();
     ui.say(`Deleted ${name}`, () => replica.edit('interest', id, { deleted: false }));
   }
 
