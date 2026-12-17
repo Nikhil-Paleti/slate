@@ -755,6 +755,27 @@ fn check_references(
         if has_children {
             return note_subtask("a task with subtasks can't be a note");
         }
+        let timed: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM timeentries
+             WHERE task_id = ?1 AND ended_at IS NULL AND deleted = 0)",
+            [id],
+            |r| r.get(0),
+        )?;
+        if timed {
+            return Ok(Err(Reject::new(
+                "note_timer",
+                "this task's timer is running; stop it before making it a note",
+            )));
+        }
+    }
+
+    // A note isn't work, so it takes no time.
+    if entity == Entity::TimeEntry && field == "task_id" {
+        if let Some(task) = value.as_str() {
+            if is_note(task)? {
+                return Ok(Err(Reject::new("note_timer", "a note takes no timer")));
+            }
+        }
     }
 
     if entity == Entity::Task && field == "parent_id" {
@@ -1135,6 +1156,42 @@ mod tests {
                 "ok"
             ]
         );
+    }
+
+    #[test]
+    fn notes_take_no_timers() {
+        let mut c = conn();
+        let t = |id: &str| change("task", id, "title", json!(id), WALL, "mac");
+        push(&mut c, "mac", &[t("n"), t("a")]);
+        push(
+            &mut c,
+            "mac",
+            &[change("task", "n", "kind", json!("note"), WALL, "mac")],
+        );
+        let entry =
+            |id: &str, task: &str| change("timeentry", id, "task_id", json!(task), WALL, "mac");
+        let started = |id: &str| {
+            change(
+                "timeentry",
+                id,
+                "started_at",
+                json!(WALL as i64),
+                WALL,
+                "mac",
+            )
+        };
+        let out = push(
+            &mut c,
+            "mac",
+            &[entry("e1", "n"), entry("e2", "a"), started("e2")],
+        );
+        assert_eq!(codes(out), ["note_timer", "ok", "ok"]);
+        let out = push(
+            &mut c,
+            "mac",
+            &[change("task", "a", "kind", json!("note"), WALL + 1, "mac")],
+        );
+        assert_eq!(codes(out), ["note_timer"]);
     }
 
     #[test]
