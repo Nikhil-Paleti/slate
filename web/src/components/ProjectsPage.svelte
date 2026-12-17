@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Every project in the space as a row with how far along it is. A row
-  // opens the project's tasks; New project adds one at the end, and each
-  // row's menu edits or deletes it. Done and canceled projects fold away
-  // under Closed.
+  // Every project in the space as a row with how far along it is, open ones
+  // grouped by interest with No interest last. A row opens the project's
+  // tasks; New project adds one at the end, and each row's menu edits or
+  // deletes it. Done and canceled projects fold away under Closed.
   import {
     Button,
     Dialog,
@@ -19,7 +19,7 @@
     type MenuItem,
   } from 'mica';
   import { createProject, editProject, removeProject, restoreProject, setProjectStatus } from '../lib/actions';
-  import { interestOptions, setInterest } from '../lib/interests';
+  import { interestOptions, projectsByInterest, setInterest } from '../lib/interests';
   import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import { formatLength } from '../lib/time';
@@ -49,6 +49,8 @@
   const isClosed = (p: Project) => p.status === 'done' || p.status === 'canceled';
   const open = $derived(screen.projects.filter((p) => !isClosed(p)));
   const closed = $derived(screen.projects.filter(isClosed));
+  /** Open projects by interest; one plain Open group when none has an interest. */
+  const groups = $derived(projectsByInterest(open, replica.interests.values()));
   let hideClosed = $state(true);
 
   let editing = $state<Project | null>(null);
@@ -159,9 +161,15 @@
     </EmptyState>
   {:else}
     {#if open.length}
-      <ListGroup title="Open" count={open.length} collapsible={false}>
-        {#each open as project (project.id)}{@render row(project)}{/each}
-      </ListGroup>
+      {#each groups as group (group.interest?.id ?? '')}
+        <ListGroup
+          title={group.interest ? group.interest.name : groups.length > 1 ? 'No interest' : 'Open'}
+          count={group.projects.length}
+          collapsible={false}
+        >
+          {#each group.projects as project (project.id)}{@render row(project)}{/each}
+        </ListGroup>
+      {/each}
     {:else}
       <EmptyState variant="inline" title="Every project here is closed" />
     {/if}

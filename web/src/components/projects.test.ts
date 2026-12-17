@@ -62,6 +62,24 @@ describe('projects page', () => {
     unmount(comp);
   });
 
+  it('groups open projects by interest, with No interest last', async () => {
+    const { session, target, comp } = await setup();
+    const r = session.replica;
+    const titles = () => [...target.querySelectorAll('.mica-list-group-title')].map((t) => t.textContent?.trim());
+    expect(titles()).toEqual(['Open']);
+    r.edit('interest', 'k', { name: 'Kernels', state: 'active', position: 'b' });
+    r.edit('interest', 'rl', { name: 'RL', state: 'active', position: 'a' });
+    r.edit('interest', 'old', { name: 'Gone', state: 'active', deleted: true });
+    r.edit('project', 'flash', { space_id: 'w', name: 'Flash attention', interest_id: 'k', status: 'active', position: 'a' });
+    r.edit('project', 'cart', { space_id: 'w', name: 'Cartpole', interest_id: 'rl', status: 'active', position: 'b' });
+    r.edit('project', 'lost', { space_id: 'w', name: 'Leftover', interest_id: 'old', status: 'active', position: 'c' });
+    flushSync();
+    expect(titles()).toEqual(['RL', 'Kernels', 'No interest']);
+    const names = [...target.querySelectorAll('.project .name')].map((n) => n.textContent);
+    expect(names).toEqual(['Cartpole', 'Flash attention', 'Leftover', 'Q1 planning']);
+    unmount(comp);
+  });
+
   it('adds a project and changes a status', async () => {
     const { target, session, comp } = await setup();
     newProject(target).click();
