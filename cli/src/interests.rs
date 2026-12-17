@@ -75,7 +75,7 @@ pub enum Command {
     Week,
 }
 
-fn all(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
+pub fn all(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
     let found = ctx.api.get("/api/interests")?;
     Ok(found["interests"].as_array().cloned().unwrap_or_default())
 }

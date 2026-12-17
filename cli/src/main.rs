@@ -12,6 +12,7 @@ mod habits;
 mod hours;
 mod interests;
 mod labels;
+mod notes;
 mod order;
 mod out;
 mod projects;
@@ -120,6 +121,12 @@ enum Command {
     /// Add, tick, change, move or remove checklist items on a task.
     #[command(subcommand)]
     Check(checklist::Command),
+    /// Show the notes on a project (-p) or an interest (-i): links, ideas
+    /// and references that aren't tasks.
+    Notes(notes::Whose),
+    /// Add notes to a project or an interest.
+    #[command(subcommand)]
+    Note(notes::Command),
     /// List projects with their progress.
     Projects(projects::ListArgs),
     /// Make or change a project.
@@ -242,6 +249,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Rm(a) => edit::rm(&ctx, a),
         Command::Checklist { task } => checklist::show(&ctx, &task),
         Command::Check(c) => checklist::run(&ctx, c),
+        Command::Notes(w) => notes::list(&ctx, w),
+        Command::Note(c) => notes::run(&ctx, c),
         Command::Projects(a) => projects::list(&ctx, a),
         Command::Project(c) => projects::run(&ctx, c),
         Command::Labels(a) => labels::list(&ctx, a),
