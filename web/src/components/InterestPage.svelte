@@ -3,8 +3,10 @@
   // Interests to go back to the list, then its state, this week's hours
   // against its budget and the last 8 weeks, then its description and its open
   // tasks grouped by project, loose ones last, or its notes behind the Tasks /
-  // Notes switch. Edit opens its settings beside it.
+  // Notes switch. Its habits sit as one line under the header. Edit opens its
+  // settings beside it.
   import { Badge, Button, CapacityMeter, EmptyState, IconChip, ListGroup, PageHeader, SegmentedControl, Sparkbars, iconPath, type Option } from 'mica';
+  import { habitHue, scheduleText } from '../lib/habits';
   import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue, taskGroups } from '../lib/interests';
   import { toggleTimer } from '../lib/time';
   import Description from './Description.svelte';
@@ -80,6 +82,21 @@
         />
       </div>
       {#if f?.quietDays}<p class="quiet">Nothing in {f.quietDays} days</p>{/if}
+      {#if f?.habits.length}
+        <div class="habits" aria-label="Habits">
+          {#each f.habits as h (h.id)}
+            {@const hIcon = h.icon && iconPath(h.icon) ? h.icon : undefined}
+            <Button variant="ghost" size="sm" title={scheduleText(h)} onclick={() => (ui.showHabits(), (ui.habit = h.id))}>
+              {#snippet icon()}
+                <IconChip icon={hIcon} color={habitHue(h)} size="sm">
+                  {#if !hIcon}{h.name.trim().slice(0, 1).toUpperCase()}{/if}
+                </IconChip>
+              {/snippet}
+              {h.name}
+            </Button>
+          {/each}
+        </div>
+      {/if}
     {/snippet}
   </PageHeader>
   <div class="body" class:phone>
@@ -151,6 +168,13 @@
     flex: 1;
     min-width: 200px;
     max-width: 360px;
+  }
+
+  .habits {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mica-space-1);
+    margin-top: var(--mica-space-2);
   }
 
   .quiet {

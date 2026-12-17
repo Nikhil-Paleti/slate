@@ -123,6 +123,17 @@ describe('interest page', () => {
     unmount(comp);
   });
 
+  it('lists its habits under the header, each opening its habit', async () => {
+    const { target, ui, comp } = await interestPage((put) => {
+      put('habit', 'h1', { space_id: 'p', name: 'Read a paper', interest_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
+    });
+    const habit = [...target.querySelectorAll<HTMLButtonElement>('.habits button')];
+    expect(habit.map((b) => b.querySelector('.mica-button-text')?.textContent?.trim() ?? b.textContent?.trim())).toEqual(['Read a paper']);
+    habit[0]!.click();
+    expect([ui.page, ui.habit]).toEqual(['habits', 'h1']);
+    unmount(comp);
+  });
+
   it('stays on the interest after a reload', async () => {
     const { comp } = await interestPage();
     const again = new Ui(localStorage);
