@@ -111,7 +111,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Runs up to 50 changes in one call, in order, all or nothing: create_task, \
         update_task, add_checklist_items, update_checklist_item, create_project, \
         update_project, create_label, create_habit, check_in, create_interest, \
-        update_interest, each with its own arguments. Name a step with `as` and use @name in \
+        update_interest, add_notes, update_note, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a project then tasks in it, or a task \
         then its subtasks. If a step fails nothing is saved and the error names the step. \
         dry_run checks it all and shows the result without saving. Answers with every item \
@@ -158,6 +158,16 @@ pub const TOOLS: &[Tool] = &[
         schema: notes::add_notes_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "update_note",
+        title: "Change a note",
+        description: "Ticks or unticks, pins or unpins, rewrites, relinks or deletes one note \
+        on a project or an interest, named by its number (1 is the first) or its text. Returns \
+        all its notes.",
+        schema: notes::update_note_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "get_timer",
@@ -493,6 +503,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
         "list_notes" => notes::list_notes(ctx, args).await,
         "add_notes" => notes::add_notes(ctx, args).await,
+        "update_note" => notes::update_note(ctx, args).await,
         "get_timer" => time::get_timer(ctx).await,
         "start_timer" => time::start_timer(ctx, args).await,
         "stop_timer" => time::stop_timer(ctx, args).await,
@@ -566,7 +577,12 @@ mod tests {
             .collect();
         assert_eq!(
             destructive,
-            ["batch", "update_checklist_item", "delete_space"]
+            [
+                "batch",
+                "update_checklist_item",
+                "update_note",
+                "delete_space"
+            ]
         );
     }
 

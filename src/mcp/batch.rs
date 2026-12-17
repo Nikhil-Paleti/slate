@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::names::Names;
 use super::tools::{Ctx, TOOLS, ToolError, ToolResult, unknown_argument};
-use super::{checklist, habits, interests, projects, read, write};
+use super::{checklist, habits, interests, notes, projects, read, write};
 use crate::engine::{LocalWriter, derived_id, id_prefix};
 
 /// Most steps in one batch.
@@ -30,6 +30,8 @@ const STEP_TOOLS: &[&str] = &[
     "check_in",
     "create_interest",
     "update_interest",
+    "add_notes",
+    "update_note",
 ];
 
 pub fn batch_schema() -> Value {
@@ -52,7 +54,7 @@ pub fn batch_schema() -> Value {
                 }
             },
             "dry_run": { "type": "boolean", "description": "Check every step and show the result, but save nothing. Default false." },
-            "key": { "type": "string", "description": "A retry key, any text unique to this batch. If the call fails on the way back and you send the same batch with the same key, it isn't done twice: the answer is what the first run made. Only batches that make something (a task, project, label, habit, interest or checklist item) can tell they ran." }
+            "key": { "type": "string", "description": "A retry key, any text unique to this batch. If the call fails on the way back and you send the same batch with the same key, it isn't done twice: the answer is what the first run made. Only batches that make something (a task, project, label, habit, interest, checklist item or note) can tell they ran." }
         },
         "required": ["steps"],
         "additionalProperties": false
@@ -74,6 +76,7 @@ enum Made {
     Habit(String),
     CheckIn(String, Date),
     Interest(String),
+    Notes(Value),
 }
 
 fn parse(args: &Value) -> Result<Vec<Step>, ToolError> {
@@ -172,6 +175,14 @@ fn run_step(
         }
         "create_interest" => Made::Interest(interests::create_interest_in(w, names, args)?),
         "update_interest" => Made::Interest(interests::update_interest_in(w, names, args)?),
+        "add_notes" => {
+            let target = notes::add_notes_in(w, names, args)?;
+            Made::Notes(notes::view(w.tx(), &target)?)
+        }
+        "update_note" => {
+            let target = notes::update_note_in(w, names, args)?;
+            Made::Notes(notes::view(w.tx(), &target)?)
+        }
         other => return Err(ToolError(format!("{other} can't run in a batch"))),
     })
 }
@@ -186,6 +197,7 @@ fn reference(c: &Connection, made: &Made) -> rusqlite::Result<String> {
             id.clone()
         }
         Made::Label(l) => l["name"].as_str().unwrap_or_default().to_owned(),
+        Made::Notes(_) => String::new(),
     })
 }
 
@@ -200,6 +212,7 @@ fn view(c: &Connection, names: &Names, made: &Made) -> Result<Value, ToolError> 
         Made::Habit(id) => habits::new_habit_view(c, id),
         Made::CheckIn(id, date) => habits::habit_view(c, id, *date),
         Made::Interest(id) => interests::interest_view(c, id),
+        Made::Notes(v) => Ok(v.clone()),
     }
 }
 
@@ -211,6 +224,7 @@ const MADE_IN: &[(&str, &str)] = &[
     ("labels", "label"),
     ("habits", "habit"),
     ("interests", "interest"),
+    ("notes", "note"),
 ];
 
 /// What a row with this id is, if a batch made one.
@@ -253,12 +267,13 @@ fn already_ran(c: &Connection, names: &Names, prefix: &str) -> Result<Option<Val
                 )
                 .ok(),
             "habit" => habits::new_habit_view(c, &id).ok(),
+            "note" => notes::view_of_note(c, names, &id).ok(),
             _ => interests::interest_view(c, &id).ok(),
         };
         if let Some(item) = item
             && !items
                 .iter()
-                .any(|i| i["id"].is_string() && i["id"] == item["id"])
+                .any(|i| *i == item || (i["id"].is_string() && i["id"] == item["id"]))
         {
             items.push(item);
         }
