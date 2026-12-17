@@ -1,9 +1,10 @@
 <script lang="ts">
   // A project's or an interest's notes: links, ideas and references that
-  // aren't work to do. Tick, pin a link to the top, edit, remove with undo.
+  // aren't work to do. Tick, pin a link to the top, edit, make it a task or
+  // remove it, either with undo.
   // Ticked notes fold under Done. Notes never show in task lists or the hours.
   import { Button, Checkbox, Icon, LinkChip, ListGroup, ListRow, Menu, TextField, type MenuItem } from 'mica';
-  import { addNote, editNote, linkOf, notesOf, pinNote, removeNote, restoreNote, toggleNote, type NoteOwner } from '../lib/notes';
+  import { addNote, editNote, linkOf, notesOf, noteToTask, pinNote, removeNote, restoreNote, toggleNote, undoNoteToTask, type NoteOwner } from '../lib/notes';
   import type { Screen } from '../lib/screen.svelte';
   import type { Note } from '../lib/types';
 
@@ -49,6 +50,24 @@
     screen.ui.say(`Removed “${n.text}”`, () => restoreNote(replica, n));
   }
 
+  /** Where a note's task can go: its project's space, or the spaces its interest reaches (any space if none yet). */
+  const taskSpaces = $derived.by(() => {
+    if ('project_id' in owner) {
+      const p = replica.projects.get(owner.project_id);
+      return screen.spaces.filter((s) => s.id === p?.space_id);
+    }
+    const reach = screen.interestFacts.get(owner.interest_id)?.spaces ?? [];
+    const in_ = screen.spaces.filter((s) => reach.includes(s.id));
+    return in_.length ? in_ : screen.spaces;
+  });
+
+  function makeTask(n: Note, spaceId: string) {
+    const id = noteToTask(replica, n, spaceId);
+    if (!id) return;
+    const space = screen.spaces.find((s) => s.id === spaceId);
+    screen.ui.say(`Made “${n.text}” a task in ${space?.name ?? 'the backlog'}`, () => undoNoteToTask(replica, n, id));
+  }
+
   function startEdit(n: Note) {
     editing = n.id;
     editText = n.text;
@@ -60,6 +79,10 @@
     return [
       ...(n.url ? [{ label: n.pinned ? 'Unpin' : 'Pin to top', onselect: () => pinNote(replica, n, !n.pinned) }] : []),
       { label: 'Edit', onselect: () => startEdit(n) },
+      ...taskSpaces.map((sp) => ({
+        label: taskSpaces.length > 1 ? `Make it a task in ${sp.name}` : 'Make it a task',
+        onselect: () => makeTask(n, sp.id),
+      })),
       { separator: true as const },
       { label: 'Remove', danger: true, onselect: () => remove(n) },
     ];
