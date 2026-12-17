@@ -18,6 +18,7 @@ pub struct Purged {
     pub checkins: usize,
     pub checkitems: usize,
     pub timeentries: usize,
+    pub notes: usize,
     pub changes: usize,
 }
 
@@ -26,7 +27,7 @@ impl std::fmt::Display for Purged {
         write!(
             f,
             "{} tasks, {} projects, {} labels, {} habits, {} check-ins, {} checklist items, \
-             {} time entries, {} change-log rows",
+             {} time entries, {} notes, {} change-log rows",
             self.tasks,
             self.projects,
             self.labels,
@@ -34,6 +35,7 @@ impl std::fmt::Display for Purged {
             self.checkins,
             self.checkitems,
             self.timeentries,
+            self.notes,
             self.changes
         )
     }
@@ -114,6 +116,10 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
             "timeentry",
             "SELECT id FROM timeentries WHERE task_id IN (SELECT id FROM tasks WHERE space_id = ?1)",
         ),
+        (
+            "note",
+            "SELECT id FROM notes WHERE project_id IN (SELECT id FROM projects WHERE space_id = ?1)",
+        ),
         ("space", "SELECT id FROM spaces WHERE id = ?1"),
     ];
     for (entity, select) in fill {
@@ -140,6 +146,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         checkins: count("checkin")?,
         checkitems: count("checkitem")?,
         timeentries: count("timeentry")?,
+        notes: count("note")?,
         changes: 0,
     };
     out.changes = tx.query_row(
@@ -160,6 +167,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         ("checkin", "checkins"),
         ("checkitem", "checkitems"),
         ("timeentry", "timeentries"),
+        ("note", "notes"),
         ("task", "tasks"),
         ("project", "projects"),
         ("label", "labels"),
@@ -227,6 +235,15 @@ mod tests {
                 json!({"id": "h", "space_id": "w", "name": "Standup"}),
             ),
             ("/api/tasks/t/checklist", json!({"text": "Secret item"})),
+            (
+                "/api/projects/launch/notes",
+                json!({"id": "n", "text": "Secret note"}),
+            ),
+            ("/api/interests", json!({"id": "rl", "name": "RL"})),
+            (
+                "/api/interests/rl/notes",
+                json!({"id": "keep", "text": "Read Sutton"}),
+            ),
             (
                 "/api/tasks/t/time",
                 json!({"started_at": 1_765_000_000_000_i64, "ended_at": 1_765_000_060_000_i64}),
@@ -322,7 +339,10 @@ mod tests {
             (dry.tasks, dry.projects, dry.labels, dry.habits),
             (2, 1, 1, 1)
         );
-        assert_eq!((dry.checkins, dry.checkitems, dry.timeentries), (1, 1, 1));
+        assert_eq!(
+            (dry.checkins, dry.checkitems, dry.timeentries, dry.notes),
+            (1, 1, 1, 1)
+        );
         assert!(dry.changes > 0);
         assert_eq!(
             count(&app, "SELECT count(*) FROM tasks WHERE space_id = 'w'").await,
@@ -345,9 +365,10 @@ mod tests {
             "SELECT count(*) FROM checkins WHERE habit_id = 'h'",
             "SELECT count(*) FROM checkitems WHERE task_id = 't'",
             "SELECT count(*) FROM timeentries WHERE task_id = 't'",
+            "SELECT count(*) FROM notes WHERE id = 'n'",
             "SELECT count(*) FROM task_former_ids WHERE space_id = 'w'",
             "SELECT count(*) FROM task_counters WHERE space_id = 'w'",
-            "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops')",
+            "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops', 'n')",
         ] {
             assert_eq!(count(&app, sql).await, 0, "{sql}");
         }
@@ -371,6 +392,11 @@ mod tests {
             )
             .await,
             others
+        );
+        // An interest's notes belong to no space, so they stay.
+        assert_eq!(
+            count(&app, "SELECT count(*) FROM notes WHERE id = 'keep'").await,
+            1
         );
         // A full pull no longer mentions Work.
         let (_, pull) = app.get("/api/sync/pull?since=0").await;
