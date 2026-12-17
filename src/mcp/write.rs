@@ -26,7 +26,7 @@ fn task_fields() -> Map<String, Value> {
         "do_on": { "type": ["string", "null"], "description": "YYYY-MM-DD: the day to work on it, apart from when it's due. null clears it." },
         "project": { "type": ["string", "null"], "description": "Project name or id in the task's space, or null for none." },
         "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
-        "interest": super::interests::link_schema("task or note (a task in a project follows the project's)")
+        "interest": super::interests::link_schema("task or note. A task in a project takes the project's interest and can't have its own; moving a task out of a project keeps the project's. With no project and no interest a task sits in its space's Inbox, and a note needs one of them")
     });
     props.as_object().cloned().unwrap_or_default()
 }

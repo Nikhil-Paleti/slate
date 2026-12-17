@@ -34,8 +34,8 @@ pub const TOOLS: &[Tool] = &[
         title: "Get context",
         description: "Call this first. Returns each space on its own (like Personal, key PER), \
         so spaces never mix: its projects (status, done/total \
-        tasks), labels, habits with today's state, active interests, tasks in progress, open \
-        task count and open note count, the timers running on its tasks, and this_week: the owner's hours for the \
+        tasks, and the interest each belongs to), labels, habits with today's state, active interests, tasks in progress, open \
+        task count, open note count and inbox (open tasks with no project and no interest), the timers running on its tasks, and this_week: the owner's hours for the \
         space (if set), minutes planned and tracked, what's left or over, and the owner's \
         estimate accuracy factor. Check left_minutes before adding work to a week. `shared` holds labels every \
         space can use and active interests not yet tied to a space. Other tools take these \
