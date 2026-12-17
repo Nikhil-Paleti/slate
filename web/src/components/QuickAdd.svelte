@@ -42,8 +42,20 @@
     const p = ui.project ? replica.projects.get(ui.project) : undefined;
     return p && !p.deleted ? p : null;
   });
+  // Adding on an interest's page puts a task with no project under that interest.
+  const viewInterest = $derived.by(() => {
+    const i = ui.page === 'interest' && ui.interest ? replica.interests.get(ui.interest) : undefined;
+    return i && !i.deleted ? i : null;
+  });
+  /** With All spaces showing, the interest's first space. */
+  const interestSpace = $derived(viewInterest ? (screen.interestFacts.get(viewInterest.id)?.spaces[0] ?? null) : null);
   const spaceId = $derived(
-    chosenSpace ?? viewProject?.space_id ?? (screen.space !== 'all' ? screen.space : null) ?? screen.spaces[0]?.id ?? null,
+    chosenSpace ??
+      viewProject?.space_id ??
+      (screen.space !== 'all' ? screen.space : null) ??
+      interestSpace ??
+      screen.spaces[0]?.id ??
+      null,
   );
   const space = $derived(screen.spaces.find((s) => s.id === spaceId));
   const labels = $derived(
@@ -89,7 +101,7 @@
     const id = createTask(
       replica,
       { ...parsed, project, due },
-      { spaceId, status, priority, notes, projectId: project?.id ?? null, kind },
+      { spaceId, status, priority, notes, projectId: project?.id ?? null, kind, interestId: viewInterest?.id ?? null },
     );
     if (!id) {
       focusTitle();
@@ -130,6 +142,7 @@
     <div class="crumb">
       <Button variant="ghost" size="sm" class="space" title="Change space" onclick={nextSpace}>{space?.name ?? 'No space yet'}</Button>
       <span aria-hidden="true">›</span> {note ? 'New note' : 'New task'}
+      {#if viewInterest && !project}<span class="interest">in {viewInterest.name}</span>{/if}
       {#if space}<span class="num">{space.key}-{nextNumber}</span>{/if}
     </div>
 
