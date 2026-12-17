@@ -19,6 +19,7 @@ pub mod purge;
 pub mod rest;
 pub mod same_site;
 pub mod sync;
+pub mod task_home;
 #[cfg(test)]
 pub(crate) mod testutil;
 pub mod timer;
