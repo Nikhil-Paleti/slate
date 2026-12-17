@@ -209,6 +209,16 @@ describe('interest pickers', () => {
     expect(follows.disabled).toBe(true);
     expect(follows.getAttribute('aria-label')).toContain('from Flash attention');
     unmount(inProject);
+
+    // A project with no interest still decides: its tasks get none of their own.
+    session.replica.edit('project', 'flash', { interest_id: null });
+    flushSync();
+    const none = mount(TaskPanel, { target, props: { screen, task: session.replica.tasks.get('t1')! } });
+    flushSync();
+    const locked = document.querySelector<HTMLButtonElement>('#p-interest')!;
+    expect(locked.disabled).toBe(true);
+    expect(locked.getAttribute('aria-label')).toContain('from Flash attention');
+    unmount(none);
   });
 
   it('puts a habit under an interest, leaving archived ones out', async () => {

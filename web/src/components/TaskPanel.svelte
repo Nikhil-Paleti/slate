@@ -59,8 +59,8 @@
   let estimateError = $state('');
   /** Todo and In progress count toward the week only with an estimate: say so, never stop it. */
   const wantsEstimate = $derived(task.estimate === null && (task.status === 'todo' || task.status === 'in_progress'));
-  /** A task in a project with an interest follows the project's; otherwise it has its own. */
-  const fromProject = $derived(project && !project.deleted && project.interest_id ? project : null);
+  /** A task in a project takes the project's interest, even none; only a loose task has its own. */
+  const fromProject = $derived(project && !project.deleted ? project : null);
   const interestId = $derived(fromProject ? fromProject.interest_id : task.interest_id);
   const interestChoices = $derived(interestOptions(replica.interests.values(), interestId));
   const projectOptions = $derived([
