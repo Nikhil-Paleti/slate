@@ -37,6 +37,12 @@ changing the server.
 - **Checklist items**: on a task (`task_id`), with `text`, `done` and a
   `position` for their order. Any task can hold a checklist, like a
   shopping list.
+- **Notes**: links, ideas and references on a project (`project_id`) or
+  an interest (`interest_id`), never both, set when the note is made. Each
+  has `text`, a `url` (`""` or an http(s) link), `done`, `pinned` (a
+  pinned link shows at the top of its page) and a `position`. Notes stay
+  out of task lists, the board and the hours. Making one a task removes
+  the note. An interest's own `notes` text is its description.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running
@@ -63,6 +69,9 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
 | `POST /api/tasks/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
 | `PATCH/DELETE /api/checklist/{id}` | `text`, `done`, `position` |
+| `POST /api/projects/{id}/notes`, `POST /api/interests/{id}/notes` | `{"text": "Docs", "url": "https://…"}`; goes at the end unless `position` is given |
+| `PATCH/DELETE /api/notes/{id}` | `text`, `url`, `done`, `pinned`, `position` |
+| `POST /api/notes/{id}/task` | makes a backlog task from the note and removes it; an interest's note takes `space_id` when the interest reaches more than one space |
 | `GET /api/timer` | every running timer as `timers`, and the newest as `running` |
 | `POST /api/tasks/{id or WRK-12}/timer` | starts a timer beside the others (optional `note`; `"switch": true` stops the others) |
 | `POST /api/tasks/{id or WRK-12}/timer/stop` | stops that task's timer |
@@ -88,6 +97,9 @@ Projects come with `time_ms`, all the time on their tasks. A running
 timer counts up to now. In `GET /api/time`, each entry's `in_range_ms` is
 the part inside those days and `total_ms` adds them up; a day runs 4 AM to
 4 AM in `SLATE_TIMEZONE`, like habits.
+
+`GET` one project or interest adds its notes in order, pinned first, as
+`note_list`.
 
 Interests come with the `spaces` they reach (keys), `counts` (`open_tasks`,
 `done_tasks`, `projects`, `habits`), `next_task` (the first open one, work
