@@ -87,6 +87,15 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
             }
         }
         o.insert("open_tasks".into(), json!(open));
+        let open_notes: i64 = c.query_row(
+            "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'note'
+               AND status NOT IN ('done', 'canceled')",
+            [&s.id],
+            |r| r.get(0),
+        )?;
+        if open_notes > 0 {
+            o.insert("open_notes".into(), json!(open_notes));
+        }
         o.insert("in_progress".into(), json!(in_progress));
         if more {
             o.insert("in_progress_more".into(), json!(true));
@@ -142,8 +151,13 @@ pub fn project_progress(c: &Connection) -> rusqlite::Result<HashMap<String, (i64
 /// Each project's open notes, for projects that have any.
 fn open_notes(c: &Connection) -> rusqlite::Result<HashMap<String, i64>> {
     c.prepare_cached(
-        "SELECT project_id, count(*) FROM notes
-         WHERE project_id IS NOT NULL AND deleted = 0 AND done = 0 GROUP BY project_id",
+        "SELECT project_id, count(*) FROM (
+             SELECT project_id FROM notes
+             WHERE project_id IS NOT NULL AND deleted = 0 AND done = 0
+             UNION ALL SELECT project_id FROM tasks
+             WHERE project_id IS NOT NULL AND deleted = 0 AND kind = 'note'
+               AND status NOT IN ('done', 'canceled'))
+         GROUP BY project_id",
     )?
     .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
     .collect()

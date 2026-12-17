@@ -392,6 +392,9 @@ impl Names {
             "space": i["space_id"].as_str().and_then(|s| self.space_key(s)),
         });
         let o = out.as_object_mut().expect("object");
+        if i["kind"] == "note" {
+            o.insert("kind".into(), json!("note"));
+        }
         if let Some(p) = i["project_id"].as_str() {
             o.insert("project".into(), json!(self.project_name(p).unwrap_or(p)));
         }

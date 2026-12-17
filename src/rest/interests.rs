@@ -173,7 +173,7 @@ mod tests {
         )
         .await;
 
-        // A note on the interest is no work: no count or next step sees it.
+        // A note on the interest is no work: it counts as a note, never a task.
         made(
             &app,
             "/api/tasks",
@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(rl["spaces"], json!(["PER", "WRK"]));
         assert_eq!(
             rl["counts"],
-            json!({"open_tasks": 1, "done_tasks": 1, "projects": 1, "habits": 1, "open_notes": 0})
+            json!({"open_tasks": 1, "done_tasks": 1, "projects": 1, "habits": 1, "open_notes": 1})
         );
         assert_eq!(rl["next_task"]["id"], "a");
         assert_eq!(rl["next_task"]["identifier"], "WRK-1");
