@@ -170,7 +170,8 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     o.insert("spaces".into(), json!(spaces));
     o.insert(
         "counts".into(),
-        json!({"open_tasks": open, "done_tasks": done, "projects": projects, "habits": habits}),
+        json!({"open_tasks": open, "done_tasks": done, "projects": projects, "habits": habits,
+               "open_notes": crate::notes::open_count(c, crate::notes::Parent::Interest, id)?}),
     );
     o.insert("next_task".into(), next.unwrap_or(Value::Null));
     o.insert(

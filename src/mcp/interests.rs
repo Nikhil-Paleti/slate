@@ -71,6 +71,7 @@ fn short(i: &Value, now: i64) -> Value {
             _ => Value::Null,
         },
         "open_tasks": i["counts"]["open_tasks"],
+        "open_notes": i["counts"]["open_notes"],
         "projects": i["counts"]["projects"],
         "habits": i["counts"]["habits"],
         "budget": i["budget_by_key"],

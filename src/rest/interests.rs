@@ -177,7 +177,7 @@ mod tests {
         assert_eq!(rl["spaces"], json!(["PER", "WRK"]));
         assert_eq!(
             rl["counts"],
-            json!({"open_tasks": 1, "done_tasks": 1, "projects": 1, "habits": 1})
+            json!({"open_tasks": 1, "done_tasks": 1, "projects": 1, "habits": 1, "open_notes": 0})
         );
         assert_eq!(rl["next_task"]["id"], "a");
         assert_eq!(rl["next_task"]["identifier"], "WRK-1");

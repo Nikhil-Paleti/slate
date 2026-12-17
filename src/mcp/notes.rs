@@ -612,6 +612,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn counts_show_and_notes_are_never_the_next_step() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(
+            &app,
+            "create_interest",
+            json!({"name": "Blender", "state": "active"}),
+        )
+        .await;
+        tool(
+            &app,
+            "update_project",
+            json!({"project": "Launch", "interest": "Blender"}),
+        )
+        .await;
+        tool(
+            &app,
+            "add_notes",
+            json!({"interest": "Blender", "notes": ["Donut tutorial", "Sculpting course"]}),
+        )
+        .await;
+        tool(
+            &app,
+            "add_notes",
+            json!({"project": "Launch", "notes": ["Press list", "Old idea"]}),
+        )
+        .await;
+        tool(
+            &app,
+            "update_note",
+            json!({"project": "Launch", "note": 2, "done": true}),
+        )
+        .await;
+
+        let ctx = tool(&app, "get_context", json!({})).await;
+        let work = &ctx["spaces"][0];
+        assert_eq!(work["projects"][0]["open_notes"], 1);
+        assert_eq!(work["interests"][0]["open_notes"], 2);
+        assert_eq!(work["interests"][0]["next_step"], "WRK-1 Fix login bug");
+        let list = tool(&app, "list_interests", json!({})).await;
+        assert_eq!(list["interests"][0]["open_notes"], 2);
+        assert_eq!(list["interests"][0]["open_tasks"], 1, "notes aren't tasks");
+    }
+
+    #[tokio::test]
     async fn explains_what_it_cant_do() {
         let app = TestApp::new().await;
         seed(&app).await;
