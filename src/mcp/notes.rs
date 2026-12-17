@@ -72,6 +72,21 @@ pub fn add_notes_schema() -> Value {
     schema(props.as_object().cloned().unwrap_or_default(), &["notes"])
 }
 
+pub fn update_note_schema() -> Value {
+    let props = json!({
+        "note": {
+            "type": ["integer", "string"],
+            "description": "The note's number in the list (1 is the first) or its text."
+        },
+        "done": { "type": "boolean", "description": "Tick (true) or untick (false)." },
+        "text": { "type": "string", "description": "New text." },
+        "url": { "type": "string", "description": "New http:// or https:// link, or \"\" for none." },
+        "pinned": { "type": "boolean", "description": "Keep it at the top (true) or not (false)." },
+        "remove": { "type": "boolean", "description": "Delete the note." }
+    });
+    schema(props.as_object().cloned().unwrap_or_default(), &["note"])
+}
+
 /// Whose notes a call is about.
 pub struct Target {
     pub parent: Parent,
@@ -224,6 +239,127 @@ pub fn add_notes_in(
     Ok(target)
 }
 
+/// Finds one note by number or text: an exact match (ignoring case) first,
+/// then the one note whose text contains the words given.
+pub fn pick<'a>(list: &'a [Value], given: &Value) -> Result<&'a Value, ToolError> {
+    let all = || {
+        list.iter()
+            .enumerate()
+            .map(|(n, i)| format!("{}. {}", n + 1, i["text"].as_str().unwrap_or_default()))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    if list.is_empty() {
+        return Err(ToolError("there are no notes here yet".into()));
+    }
+    if let Some(n) = given.as_u64() {
+        return usize::try_from(n)
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|n| list.get(n))
+            .ok_or_else(|| ToolError(format!("no note {n}; the notes are: {}", all())));
+    }
+    let Some(text) = given.as_str().map(|t| t.trim().to_lowercase()) else {
+        return Err(ToolError(
+            "note is a number (1 is the first) or the note's text".into(),
+        ));
+    };
+    let lower = |i: &Value| i["text"].as_str().unwrap_or_default().to_lowercase();
+    if let Some(i) = list.iter().find(|i| lower(i) == text) {
+        return Ok(i);
+    }
+    let found: Vec<&Value> = list.iter().filter(|i| lower(i).contains(&text)).collect();
+    match found.as_slice() {
+        [one] => Ok(one),
+        [] => Err(ToolError(format!(
+            "no note like {text:?}; the notes are: {}",
+            all()
+        ))),
+        _ => Err(ToolError(format!(
+            "{text:?} fits more than one note; give its number. The notes are: {}",
+            all()
+        ))),
+    }
+}
+
+/// The note a call names, found in its target's list as it stands: the
+/// target and the note's id.
+pub fn find(
+    c: &Connection,
+    names: &Names,
+    args: &Value,
+    write: bool,
+) -> Result<(Target, String), ToolError> {
+    let target = target(c, names, args, write)?;
+    let list = notes::list(c, target.parent, &target.id)?;
+    let id = pick(&list, &args["note"])?["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    Ok((target, id))
+}
+
+/// The changes `done`, `text`, `url`, `pinned` and `remove` ask for.
+fn changes(args: &Value) -> Result<Vec<(&'static str, Value)>, ToolError> {
+    let mut fields: Vec<(&str, Value)> = Vec::new();
+    for key in ["done", "pinned"] {
+        match &args[key] {
+            Value::Null => {}
+            Value::Bool(b) => fields.push((key, json!(b))),
+            _ => return Err(ToolError(format!("{key} must be true or false"))),
+        }
+    }
+    match &args["text"] {
+        Value::Null => {}
+        Value::String(t) if !t.trim().is_empty() => fields.push(("text", json!(t.trim()))),
+        _ => return Err(ToolError("text must be the note's new text".into())),
+    }
+    match &args["url"] {
+        Value::Null => {}
+        Value::String(u) => fields.push(("url", json!(u.trim()))),
+        _ => return Err(ToolError("url must be a link, or \"\" for none".into())),
+    }
+    if args["remove"] == json!(true) {
+        fields.push(("deleted", json!(true)));
+    }
+    if fields.is_empty() {
+        return Err(ToolError(
+            "nothing to change: give done, text, url, pinned or remove".into(),
+        ));
+    }
+    Ok(fields)
+}
+
+/// `update_note` inside an open write: whose note it was.
+pub fn update_note_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<Target, ToolError> {
+    let fields = changes(args)?;
+    let (target, id) = find(w.tx(), names, args, true)?;
+    for (field, value) in fields {
+        w.set(Entity::Note, &id, field, value)?;
+    }
+    Ok(target)
+}
+
+/// The notes of whatever a note hangs off, as the note tools answer, for
+/// a batch that already ran.
+pub fn view_of_note(c: &Connection, names: &Names, note_id: &str) -> Result<Value, ToolError> {
+    let (project, interest): (Option<String>, Option<String>) = c.query_row(
+        "SELECT project_id, interest_id FROM notes WHERE id = ?1",
+        [note_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let args = match (project, interest) {
+        (Some(p), _) => json!({ "project": p }),
+        (_, Some(i)) => json!({ "interest": i }),
+        _ => return Err(ToolError("the note is gone".into())),
+    };
+    view(c, &target(c, names, &args, false)?)
+}
+
 /// `list_notes`.
 pub async fn list_notes(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let only = ctx.spaces.clone();
@@ -240,6 +376,15 @@ pub async fn list_notes(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 pub async fn add_notes(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     in_write(ctx, move |w, names| {
         let target = add_notes_in(w, names, &args)?;
+        view(w.tx(), &target)
+    })
+    .await
+}
+
+/// `update_note`.
+pub async fn update_note(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    in_write(ctx, move |w, names| {
+        let target = update_note_in(w, names, &args)?;
         view(w.tx(), &target)
     })
     .await
@@ -291,6 +436,86 @@ mod tests {
         let tasks = tool(&app, "list_tasks", json!({})).await;
         assert!(!tasks.to_string().contains("Donut"), "{tasks}");
         assert!(!tasks.to_string().contains("Press list"), "{tasks}");
+    }
+
+    #[tokio::test]
+    async fn tick_pin_edit_and_remove() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(
+            &app,
+            "add_notes",
+            json!({"project": "Launch", "notes": ["Press list", "Press kit", "Venue"]}),
+        )
+        .await;
+        let out = tool(
+            &app,
+            "update_note",
+            json!({"project": "Launch", "note": "venue", "pinned": true}),
+        )
+        .await;
+        assert_eq!(out["notes"][0]["text"], "Venue");
+        let out = tool(
+            &app,
+            "update_note",
+            json!({"project": "Launch", "note": 2, "done": true, "url": "https://example.com/p"}),
+        )
+        .await;
+        assert_eq!(
+            out["notes"][1],
+            json!({"n": 2, "text": "Press list", "url": "https://example.com/p", "done": true, "pinned": false})
+        );
+        let out = tool(
+            &app,
+            "update_note",
+            json!({"project": "Launch", "note": "kit", "text": "Media kit"}),
+        )
+        .await;
+        assert_eq!(out["notes"][2]["text"], "Media kit");
+        let msg = tool_error(
+            &app,
+            "update_note",
+            json!({"project": "Launch", "note": "e", "done": true}),
+        )
+        .await;
+        assert!(
+            msg.contains("1. Venue; 2. Press list; 3. Media kit"),
+            "{msg}"
+        );
+        let out = tool(
+            &app,
+            "update_note",
+            json!({"project": "Launch", "note": 1, "remove": true}),
+        )
+        .await;
+        assert_eq!(out["notes"].as_array().unwrap().len(), 2);
+        assert_eq!(out["notes"][0]["n"], 1);
+        let msg = tool_error(&app, "update_note", json!({"project": "Launch", "note": 1})).await;
+        assert!(msg.contains("nothing to change"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn batches_take_notes() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let steps = json!({"key": "notes-once", "steps": [
+            {"tool": "create_project", "args": {"space": "PER", "name": "Garden"}, "as": "g"},
+            {"tool": "add_notes", "args": {"project": "@g", "notes": ["Seed list", "Soil"]}},
+            {"tool": "update_note", "args": {"project": "@g", "note": "soil", "done": true}}
+        ]});
+        let out = tool(&app, "batch", steps.clone()).await;
+        assert_eq!(out["steps"][2]["item"]["notes"][1]["done"], true);
+        let again = tool(&app, "batch", steps).await;
+        assert_eq!(again["already_done"], true, "a key runs once");
+        assert_eq!(again["items"][0]["name"], "Garden");
+        assert_eq!(
+            again["items"][1], out["steps"][2]["item"],
+            "the notes, once"
+        );
+        assert_eq!(again["items"].as_array().unwrap().len(), 2);
+        let list = tool(&app, "list_notes", json!({"project": "Garden"})).await;
+        assert_eq!(list["notes"].as_array().unwrap().len(), 2);
+        assert_eq!(list["notes"][1]["done"], true);
     }
 
     #[tokio::test]
