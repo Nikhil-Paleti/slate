@@ -25,6 +25,26 @@ fn budget(text: Option<String>) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// The ids of the live spaces an interest reaches through anything linked,
+/// in the sidebar's order.
+pub fn space_ids(c: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
+    reached(c, id, "id")
+}
+
+/// One column (`id` or `key`) of the spaces an interest reaches.
+fn reached(c: &Connection, id: &str, column: &str) -> rusqlite::Result<Vec<String>> {
+    c.prepare_cached(&format!(
+        "SELECT DISTINCT s.{column}, s.position, s.key FROM spaces s
+         WHERE s.deleted = 0 AND s.id IN (
+             SELECT space_id FROM ({TASKS})
+             UNION SELECT space_id FROM projects WHERE interest_id = ?1 AND deleted = 0
+             UNION SELECT space_id FROM habits WHERE interest_id = ?1 AND deleted = 0)
+         ORDER BY s.position, s.key"
+    ))?
+    .query_map([id], |r| r.get(0))?
+    .collect()
+}
+
 pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     let Some(mut out) = c
         .query_row(
@@ -54,16 +74,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     };
 
     // The spaces it reaches, as keys (WRK, PER), through anything linked.
-    let spaces: Vec<String> = c
-        .prepare_cached(&format!(
-            "SELECT DISTINCT s.key FROM spaces s WHERE s.deleted = 0 AND s.id IN (
-                 SELECT space_id FROM ({TASKS})
-                 UNION SELECT space_id FROM projects WHERE interest_id = ?1 AND deleted = 0
-                 UNION SELECT space_id FROM habits WHERE interest_id = ?1 AND deleted = 0)
-             ORDER BY s.position, s.key"
-        ))?
-        .query_map([id], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
+    let spaces = reached(c, id, "key")?;
 
     // The budget by space key, for agents and the CLI: {"WRK": 240}.
     let mut by_key = serde_json::Map::new();
