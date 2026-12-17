@@ -73,6 +73,12 @@ describe('interest page', () => {
     unmount(comp);
   });
 
+  it('shows its description', async () => {
+    const { target, comp } = await interestPage();
+    expect(target.querySelector('.body strong')?.textContent).toBe('kernels');
+    unmount(comp);
+  });
+
   it('stays on the interest after a reload', async () => {
     const { comp } = await interestPage();
     const again = new Ui(localStorage);

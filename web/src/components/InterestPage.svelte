@@ -1,9 +1,11 @@
 <script lang="ts">
   // One interest's own page: its name and why it matters at the top, with
   // Interests to go back to the list, then its state, this week's hours
-  // against its budget and the last 8 weeks. Edit opens its settings beside it.
+  // against its budget and the last 8 weeks, then its description. Edit opens
+  // its settings beside it.
   import { Badge, Button, CapacityMeter, IconChip, PageHeader, Sparkbars, iconPath } from 'mica';
-  import { STATE_NAMES, budgetIn, hoursText, interestHue } from '../lib/interests';
+  import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue } from '../lib/interests';
+  import Description from './Description.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import type { Interest } from '../lib/types';
 
@@ -50,7 +52,13 @@
       {#if f?.quietDays}<p class="quiet">Nothing in {f.quietDays} days</p>{/if}
     {/snippet}
   </PageHeader>
-  <div class="body" class:phone></div>
+  <div class="body" class:phone>
+    <Description
+      text={interest.notes}
+      placeholder="What it is, in Markdown"
+      onsave={(notes) => editInterest(screen.session.replica, interest, { notes })}
+    />
+  </div>
 </main>
 
 <style>
