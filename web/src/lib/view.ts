@@ -3,7 +3,7 @@
 // functions, so they're easy to test and cheap to rerun.
 
 import type { AgentEdit } from './persist';
-import type { Task, TaskStatus, Priority, Project, ProjectStatus, Space } from './types';
+import { isNote, type Task, type TaskStatus, type Priority, type Project, type ProjectStatus, type Space } from './types';
 
 /** A space id, or every space at once. */
 export type SpaceChoice = string | 'all';
@@ -161,7 +161,7 @@ export function deletedSpaces(spaces: Iterable<Space>): Set<string> {
   return new Set([...spaces].filter((s) => s.deleted).map((s) => s.id));
 }
 
-/** Tasks in a space and view, live only, and none from a deleted space. */
+/** Tasks in a space and view, live only, no notes, and none from a deleted space. */
 export function tasksIn(
   tasks: Iterable<Task>,
   space: SpaceChoice,
@@ -172,7 +172,7 @@ export function tasksIn(
 ): Task[] {
   const out: Task[] = [];
   for (const i of tasks) {
-    if (i.deleted || (space !== 'all' && i.space_id !== space)) continue;
+    if (i.deleted || isNote(i) || (space !== 'all' && i.space_id !== space)) continue;
     if (i.space_id && gone.has(i.space_id)) continue;
     if (inView(i, view, marks, now)) out.push(i);
   }

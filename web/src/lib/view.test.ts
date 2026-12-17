@@ -53,6 +53,7 @@ describe('view', () => {
       task('d', { due: '2026-12-30' }),
       task('e', { due: '2026-12-01', status: 'done' }),
       task('f', { deleted: true }),
+      task('g', { kind: 'note' }),
     ];
     const ids = (xs: Task[]) => xs.map((i) => i.id);
     expect(ids(tasksIn(all, 'w', 'all', new Map(), NOW))).toEqual(['a', 'c', 'd', 'e']);
