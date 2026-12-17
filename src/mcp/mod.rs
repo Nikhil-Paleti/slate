@@ -16,6 +16,7 @@ pub(crate) mod context;
 mod habits;
 pub(crate) mod interests;
 mod names;
+mod notes;
 mod projects;
 mod read;
 mod spaces;
