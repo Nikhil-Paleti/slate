@@ -13,6 +13,12 @@ changing the server.
 - **Tasks**: title, markdown description, status (`backlog`, `todo`,
   `in_progress`, `done`, `canceled`), priority (0 none, 1 urgent, 2 high,
   3 medium, 4 low), labels, due date, project, and one level of subtasks.
+  A task has one home: a project, an interest (`interest_id`, only when it
+  has no project), or neither, which puts it in its space's Inbox. Its
+  `kind` is `task`, or `note` for a link, idea or reference kept on a
+  project or interest. Notes are made and edited like tasks, but stay out
+  of task lists, the board and the hours; changing `kind` turns one into
+  the other.
   Each gets a short id counted per space, like `WRK-12` or `PER-3`. Moving
   a task to another space gives it the next number there, and its old id
   still finds it; its project and the old space's labels come off, and its
@@ -29,7 +35,9 @@ changing the server.
   `name`, a one-line `why`, `notes`, a `state` (`active`, `someday`,
   `archived`), `color` and `icon`. An interest has no space: projects,
   tasks and habits carry an `interest_id`, so one interest can have work
-  and personal sides. A task in a project follows its project's interest.
+  and personal sides. A task in a project follows its project's interest
+  and can't name its own. An interest's own `notes` text is its
+  description.
 - **Check-ins**: one per habit per day, with id `<habit id>_<yyyymmdd>` so
   every device names the same day the same way. `count` (0 is not done)
   and `skipped` (a day off that doesn't break a streak). Never removed;
@@ -37,12 +45,6 @@ changing the server.
 - **Checklist items**: on a task (`task_id`), with `text`, `done` and a
   `position` for their order. Any task can hold a checklist, like a
   shopping list.
-- **Notes**: links, ideas and references on a project (`project_id`) or
-  an interest (`interest_id`), never both, set when the note is made. Each
-  has `text`, a `url` (`""` or an http(s) link), `done`, `pinned` (a
-  pinned link shows at the top of its page) and a `position`. Notes stay
-  out of task lists, the board and the hours. Making one a task removes
-  the note. An interest's own `notes` text is its description.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running
@@ -69,9 +71,6 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
 | `POST /api/tasks/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
 | `PATCH/DELETE /api/checklist/{id}` | `text`, `done`, `position` |
-| `POST /api/projects/{id}/notes`, `POST /api/interests/{id}/notes` | `{"text": "Docs", "url": "https://…"}`; goes at the end unless `position` is given |
-| `PATCH/DELETE /api/notes/{id}` | `text`, `url`, `done`, `pinned`, `position` |
-| `POST /api/notes/{id}/task` | makes a backlog task from the note and removes it; an interest's note takes `space_id` when the interest reaches more than one space |
 | `GET /api/timer` | every running timer as `timers`, and the newest as `running` |
 | `POST /api/tasks/{id or WRK-12}/timer` | starts a timer beside the others (optional `note`; `"switch": true` stops the others) |
 | `POST /api/tasks/{id or WRK-12}/timer/stop` | stops that task's timer |
@@ -98,17 +97,16 @@ timer counts up to now. In `GET /api/time`, each entry's `in_range_ms` is
 the part inside those days and `total_ms` adds them up; a day runs 4 AM to
 4 AM in `SLATE_TIMEZONE`, like habits.
 
-`GET` one project or interest adds its notes in order, pinned first, as
-`note_list`.
-
 Interests come with the `spaces` they reach (keys), `counts` (`open_tasks`,
-`done_tasks`, `projects`, `habits`), `next_task` (the first open one, work
+`done_tasks`, `projects`, `habits`, `open_notes`), `next_task` (the first open one, work
 in progress first), `time` (`week_ms` over the last 7 days, `total_ms`)
 and `last_active_at`. Tasks, projects and habits show their `interest_id`.
 
 Task list filters: `space`, `status` (comma separated), `project`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`, `q`
-(title words), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
+(title words), `interest` (a task in a project counts for the project's
+interest), `inbox=true` (no project and no interest), `kind` (`task`, the
+default, `note` or `all`), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
 `limit`.
 
 ## Sync
