@@ -10,7 +10,8 @@ export type Entity =
   | 'habit'
   | 'checkin'
   | 'checkitem'
-  | 'timeentry';
+  | 'timeentry'
+  | 'note';
 export const ENTITIES: readonly Entity[] = [
   'space',
   'label',
@@ -21,6 +22,7 @@ export const ENTITIES: readonly Entity[] = [
   'checkin',
   'checkitem',
   'timeentry',
+  'note',
 ];
 
 export const INTEREST_STATES = ['active', 'someday', 'archived'] as const;
@@ -160,6 +162,22 @@ export interface TimeEntry extends Base {
   note: string;
 }
 
+/**
+ * A note on a project or an interest (exactly one): a link, an idea or a
+ * reference that isn't work to do. Never a task, never in the hours.
+ */
+export interface Note extends Base {
+  project_id: string | null;
+  interest_id: string | null;
+  text: string;
+  /** A link, or ''. */
+  url: string;
+  done: boolean;
+  /** Pinned notes sort first. */
+  pinned: boolean;
+  position: string;
+}
+
 export interface Rows {
   space: Space;
   label: Label;
@@ -170,6 +188,7 @@ export interface Rows {
   checkin: Checkin;
   checkitem: CheckItem;
   timeentry: TimeEntry;
+  note: Note;
 }
 
 export type Row = Rows[Entity];
@@ -253,6 +272,16 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
     timeentry: { ...base, task_id: null, started_at: null, ended_at: null, note: '' },
+    note: {
+      ...base,
+      project_id: null,
+      interest_id: null,
+      text: '',
+      url: '',
+      done: false,
+      pinned: false,
+      position: '',
+    },
   };
   return rows[entity] as Rows[E];
 }
