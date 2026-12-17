@@ -3,7 +3,7 @@
   // list on wide screens and over it on narrower ones (the whole screen on
   // phones). Every property edits in
   // place and syncs as it changes.
-  import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, Kbd, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, Select, SidePanel, StatusIcon, TextField } from 'mica';
+  import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, Kbd, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, SegmentedControl, Select, SidePanel, StatusIcon, TextField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { moveTask } from '../lib/move';
@@ -11,7 +11,7 @@
   import { interestOptions, setInterest } from '../lib/interests';
   import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
-  import { TASK_STATUSES, type Task } from '../lib/types';
+  import { isNote, TASK_STATUSES, type Task, type TaskKind } from '../lib/types';
   import {
     PRIORITY_NAMES,
     PRIORITY_ORDER,
@@ -39,7 +39,18 @@
   );
   const html = $derived(renderMarkdown(task.description));
 
-  const statusOptions = TASK_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));
+  const note = $derived(isNote(task));
+  /** A note is open or done; the rest of the statuses are for work. */
+  const statusOptions = $derived(
+    TASK_STATUSES.filter((s) => !note || s === 'todo' || s === 'done' || s === task.status).map((s) => ({
+      value: s,
+      label: note && s === 'todo' ? 'Open' : STATUS_NAMES[s],
+    })),
+  );
+  const kindOptions: { value: TaskKind; label: string }[] = [
+    { value: 'task', label: 'Task' },
+    { value: 'note', label: 'Note' },
+  ];
   const priorityOptions = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
   const spaceOptions = $derived(screen.spaces.map((s) => ({ value: s.id, label: s.name })));
   /** His day in the task's space, so "2d" means two of them; days are off until he sets it. */
@@ -169,6 +180,21 @@
     />
 
     <div class="props">
+      <Field label="Kind" inline id="p-kind">
+        {#snippet children()}
+          <SegmentedControl
+            size="sm"
+            label="Task or note"
+            options={kindOptions}
+            value={(note ? 'note' : 'task') as TaskKind}
+            onchange={(v) => {
+              const why = act.setKind(replica, task, v);
+              if (why) ui.say(why);
+            }}
+          />
+        {/snippet}
+      </Field>
+
       <Field label="Status" inline id="p-status">
         {#snippet children({ id })}
           <Select
@@ -184,6 +210,7 @@
         {/snippet}
       </Field>
 
+      {#if !note}
       <Field label="Priority" inline id="p-priority">
         {#snippet children({ id })}
           <Select
@@ -198,6 +225,7 @@
           </Select>
         {/snippet}
       </Field>
+      {/if}
 
       <Field label="Labels" inline mode="group">
         {#snippet children()}
@@ -225,6 +253,7 @@
         {/snippet}
       </Field>
 
+      {#if !note}
       <Field label="Due" inline id="p-due">
         {#snippet children({ id })}
           <DateField
@@ -249,6 +278,7 @@
           />
         {/snippet}
       </Field>
+      {/if}
 
       <Field label="Space" inline id="p-space">
         {#snippet children({ id })}
@@ -296,6 +326,7 @@
       </Field>
     </div>
 
+    {#if !note}
     <div class="estimate">
       <DurationPicker
         label="Estimate"
@@ -309,6 +340,7 @@
         }}
       />
     </div>
+    {/if}
 
     <div class="description">
       {#if editingDescription}
@@ -334,9 +366,11 @@
 
     <Checklist {screen} {task} />
 
-    <TimeTracker {screen} {task} />
+    {#if !note}
+      <TimeTracker {screen} {task} />
+    {/if}
 
-    {#if !task.parent_id}
+    {#if !task.parent_id && !note}
       <div class="subs">
         <ListGroup title="Subtasks" collapsible={false}>
           {#snippet actions()}

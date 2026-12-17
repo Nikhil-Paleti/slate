@@ -3,8 +3,8 @@
 
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
-import { startTimer, stopTask } from './time';
-import type { Habit, Task, TaskStatus, Priority, Project, ProjectStatus, Schedule } from './types';
+import { runningEntries, startTimer, stopTask } from './time';
+import { isNote, type Habit, type Task, type TaskKind, type TaskStatus, type Priority, type Project, type ProjectStatus, type Schedule } from './types';
 import type { Column } from './view';
 
 export function setStatus(r: Replica, i: Task, status: TaskStatus, now = Date.now()): void {
@@ -23,6 +23,29 @@ export function timeWithStatus(r: Replica, taskId: string, was: TaskStatus, stat
   if (was === status) return;
   if (status === 'in_progress') startTimer(r, taskId, now);
   else if (status === 'done' || status === 'canceled') stopTask(r, taskId, now);
+}
+
+/**
+ * Makes a task a note or a note a task. A note takes no subtasks, parent or
+ * timer, as on the server, so those come back as the reason it can't.
+ * A note is open or done: one in the backlog or under way becomes Todo.
+ */
+export function setKind(r: Replica, i: Task, kind: TaskKind): string | null {
+  if ((i.kind ?? 'task') === kind) return null;
+  if (kind === 'note') {
+    if (i.parent_id) return 'A subtask can’t be a note.';
+    for (const t of r.tasks.values()) {
+      if (t.parent_id === i.id && !t.deleted) return 'A task with subtasks can’t be a note.';
+    }
+    if (runningEntries(r.timeentries.values()).some((e) => e.task_id === i.id)) {
+      return 'Stop its timer first: a note takes no timer.';
+    }
+    const status = i.status === 'backlog' || i.status === 'in_progress' ? 'todo' : i.status;
+    r.edit('task', i.id, status === i.status ? { kind } : { kind, status });
+  } else {
+    r.edit('task', i.id, { kind });
+  }
+  return null;
 }
 
 export function setPriority(r: Replica, i: Task, priority: Priority): void {
@@ -88,7 +111,7 @@ export function moveToSpace(r: Replica, i: Task, spaceId: string): void {
 /** A new subtask under `parent`, in its space and project. Only one level deep. */
 export function addSubtask(r: Replica, parent: Task, title: string): string | null {
   const t = title.trim();
-  if (!t || parent.parent_id || !parent.space_id) return null;
+  if (!t || parent.parent_id || isNote(parent) || !parent.space_id) return null;
   return r.create('task', {
     space_id: parent.space_id,
     project_id: parent.project_id,
