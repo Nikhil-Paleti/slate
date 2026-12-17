@@ -14,11 +14,16 @@
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
   const sync = $derived(screen.session.sync);
-  const VIEWS: ViewName[] = ['all', 'in_progress', 'due_soon', 'agents'];
+  const VIEWS: ViewName[] = ['all', 'inbox', 'in_progress', 'due_soon', 'agents'];
   /** Views whose count is work waiting on the person; the rest show none. */
-  const WAITING: ViewName[] = ['due_soon', 'agents'];
+  const WAITING: ViewName[] = ['inbox', 'due_soon', 'agents'];
   /** In progress uses the status's own icon; the rest draw from the icon set. */
-  const VIEW_ICONS: Record<Exclude<ViewName, 'in_progress'>, IconName> = { all: 'list', due_soon: 'clock', agents: 'bot' };
+  const VIEW_ICONS: Record<Exclude<ViewName, 'in_progress'>, IconName> = {
+    all: 'list',
+    inbox: 'inbox',
+    due_soon: 'clock',
+    agents: 'bot',
+  };
   /** Habits still to do today. */
   const habitsLeft = $derived(
     [...screen.habitStats.values()].filter((s) => s.today.due && !s.today.done && !s.today.skipped).length,

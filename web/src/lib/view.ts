@@ -7,7 +7,7 @@ import { isNote, type Task, type TaskStatus, type Priority, type Project, type P
 
 /** A space id, or every space at once. */
 export type SpaceChoice = string | 'all';
-export type ViewName = 'all' | 'in_progress' | 'due_soon' | 'agents';
+export type ViewName = 'all' | 'inbox' | 'in_progress' | 'due_soon' | 'agents';
 export type GroupBy = 'status' | 'priority';
 /** Subtasks under their parent (the default), or each on its own like any task. */
 export type SubtaskMode = 'nested' | 'separate';
@@ -44,6 +44,7 @@ export const PROJECT_STATUS_NAMES: Record<ProjectStatus, string> = {
 
 export const VIEW_NAMES: Record<ViewName, string> = {
   all: 'All tasks',
+  inbox: 'Inbox',
   in_progress: 'In progress',
   due_soon: 'Due soon',
   agents: 'Changed by agents',
@@ -147,6 +148,9 @@ export function inView(
   switch (view) {
     case 'all':
       return true;
+    case 'inbox':
+      // Not yet given a home: no project and no interest.
+      return i.project_id === null && i.interest_id === null;
     case 'in_progress':
       return i.status === 'in_progress';
     case 'due_soon':

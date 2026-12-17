@@ -64,6 +64,19 @@ describe('view', () => {
     expect(ids(tasksIn(all, 'w', 'agents', new Map([['d', 1]]), NOW))).toEqual(['d']);
   });
 
+  it('keeps the Inbox to tasks with no project and no interest', () => {
+    const all = [
+      task('a'),
+      task('b', { project_id: 'launch' }),
+      task('c', { interest_id: 'k' }),
+      task('d', { space_id: 'p' }),
+      task('e', { kind: 'note' }),
+    ];
+    const ids = (xs: Task[]) => xs.map((i) => i.id);
+    expect(ids(tasksIn(all, 'w', 'inbox', new Map(), NOW))).toEqual(['a']);
+    expect(ids(tasksIn(all, 'all', 'inbox', new Map(), NOW))).toEqual(['a', 'd']);
+  });
+
   it("leaves a deleted space's tasks out of the All view", () => {
     const all = [task('a'), task('b', { space_id: 'old' })];
     const spaces: Space[] = [blank('space', 'w'), { ...blank('space', 'old'), deleted: true }];
