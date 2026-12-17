@@ -104,6 +104,8 @@ pub const WEEK_MIN: i64 = 60 * 24 * 7;
 pub const DAY_MIN: i64 = 60 * 24;
 
 pub const TASK_STATUSES: &[&str] = &["backlog", "todo", "in_progress", "done", "canceled"];
+/// What a task is: work to do, or a note to keep.
+pub const TASK_KINDS: &[&str] = &["task", "note"];
 /// A habit's color: one of mica's label hues, or "" to let the app choose.
 pub const HABIT_COLORS: &[&str] = &[
     "", "gray", "red", "orange", "amber", "green", "teal", "blue", "purple", "pink",
@@ -176,6 +178,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "interest_id") => OptId,
         (Entity::Task, "estimate") => OptInt(1, MAX_ESTIMATE),
         (Entity::Task, "do_on") => OptDate,
+        (Entity::Task, "kind") => Enum(TASK_KINDS),
         (Entity::Habit, "space_id") => Id,
         (Entity::Habit, "name") => Text(NAME),
         (Entity::Habit, "notes") => Text(MARKDOWN),
@@ -559,6 +562,24 @@ mod tests {
         );
         assert_eq!(ok(Entity::Task, "do_on", json!(null)), Sql::Null);
         assert_eq!(code(Entity::Task, "do_on", json!("fri")), "invalid_value");
+    }
+
+    #[test]
+    fn task_kinds() {
+        assert_eq!(
+            ok(Entity::Task, "kind", json!("note")),
+            Sql::Text("note".into())
+        );
+        assert_eq!(
+            ok(Entity::Task, "kind", json!("task")),
+            Sql::Text("task".into())
+        );
+        assert_eq!(code(Entity::Task, "kind", json!("idea")), "invalid_value");
+        assert_eq!(code(Entity::Task, "kind", json!(null)), "invalid_value");
+        assert_eq!(
+            code(Entity::Project, "kind", json!("note")),
+            "unknown_field"
+        );
     }
 
     #[test]
