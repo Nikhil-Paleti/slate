@@ -146,6 +146,8 @@ pub struct ListQuery {
     /// Tasks of this interest: a task in a project belongs to the
     /// project's interest, any other to its own.
     pub interest: Option<String>,
+    /// `true` for the space's Inbox: tasks with no project and no interest.
+    pub inbox: Option<bool>,
     pub label: Option<String>,
     pub priority: Option<i64>,
     /// A parent id for its subtasks, or `none` for top-level tasks only.
@@ -235,6 +237,11 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
                             WHERE p.id = i.project_id AND p.deleted = 0), i.interest_id) = ?",
             Sql::Text(interest.clone()),
         );
+    }
+    match q.inbox {
+        Some(true) => sql.push_str(" AND i.project_id IS NULL AND i.interest_id IS NULL"),
+        Some(false) => sql.push_str(" AND (i.project_id IS NOT NULL OR i.interest_id IS NOT NULL)"),
+        None => {}
     }
     if let Some(label) = &q.label {
         arg(
@@ -559,6 +566,8 @@ mod tests {
         .await;
         assert_eq!(ids(&app, "?interest=k&sort=manual").await, ["b", "a"]);
         assert_eq!(ids(&app, "?interest=j").await, ["c"]);
+        assert_eq!(ids(&app, "?inbox=true").await, ["a1"]);
+        assert_eq!(ids(&app, "?inbox=false&sort=manual").await, ["c", "b", "a"]);
     }
 
     #[tokio::test]

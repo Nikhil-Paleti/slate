@@ -43,6 +43,8 @@ pub fn list_tasks_schema() -> Value {
             },
             "query": { "type": "string", "description": "Words that must all appear in the title (case-insensitive)." },
             "project": { "type": "string", "description": "Project name or id." },
+            "interest": { "type": "string", "description": "Interest name or id: its tasks, where a task in a project counts for the project's interest." },
+            "inbox": { "type": "boolean", "description": "true: only the Inbox, tasks with no project and no interest." },
             "label": { "type": "string", "description": "Label name." },
             "priority": { "type": "string", "enum": ["none", "urgent", "high", "medium", "low"] },
             "due_before": { "type": "string", "description": "Only tasks due on or before this date, YYYY-MM-DD." },
@@ -87,12 +89,14 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         due_before: arg("due_before").map(str::to_owned),
         do_on_before: arg("do_on_before").map(str::to_owned),
         unestimated: args["unestimated"].as_bool(),
+        inbox: args["inbox"].as_bool(),
         kind: arg("kind").map(str::to_owned),
         sort: arg("sort").map(str::to_owned),
         priority,
         limit: Some(limit + 1),
         ..Default::default()
     };
+    let interest = arg("interest").map(str::to_owned);
     let only = ctx.spaces.clone();
     ctx.engine
         .db
@@ -100,6 +104,15 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let names = Names::load(c, only.as_deref())?;
             q.spaces = names.space_ids();
             let resolved = (|| -> Result<(), ToolError> {
+                if let Some(i) = &interest {
+                    q.interest = Some(
+                        crate::interests::resolve(c, i)
+                            .map_err(|e| ToolError(e.to_string()))?
+                            .ok_or_else(|| {
+                                ToolError(format!("no interest {i:?}; see list_interests"))
+                            })?,
+                    );
+                }
                 if let Some(s) = &space {
                     q.space = Some(names.space(s)?.id.clone());
                 }
@@ -321,6 +334,35 @@ mod tests {
         assert_eq!(first["project"], "Launch");
         assert_eq!(first["space"], "WRK");
         assert!(first.get("description").is_none(), "lists stay short");
+    }
+
+    #[tokio::test]
+    async fn list_tasks_by_interest_and_inbox() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        assert_eq!(ids(&app, json!({"inbox": true})).await, ["PER-1"]);
+        tool(&app, "create_interest", json!({"name": "Errands"})).await;
+        tool(&app, "create_interest", json!({"name": "Shipping"})).await;
+        tool(
+            &app,
+            "update_task",
+            json!({"id": "PER-1", "interest": "Errands"}),
+        )
+        .await;
+        tool(
+            &app,
+            "update_project",
+            json!({"project": "Launch", "interest": "Shipping"}),
+        )
+        .await;
+        assert_eq!(
+            ids(&app, json!({"inbox": true})).await,
+            Vec::<String>::new()
+        );
+        assert_eq!(ids(&app, json!({"interest": "errands"})).await, ["PER-1"]);
+        assert_eq!(ids(&app, json!({"interest": "Shipping"})).await, ["WRK-1"]);
+        let msg = tool_error(&app, "list_tasks", json!({"interest": "Chess"})).await;
+        assert!(msg.contains("no interest \"Chess\""), "{msg}");
     }
 
     #[tokio::test]
