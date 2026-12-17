@@ -48,6 +48,7 @@ pub fn list_tasks_schema() -> Value {
             "due_before": { "type": "string", "description": "Only tasks due on or before this date, YYYY-MM-DD." },
             "do_on_before": { "type": "string", "description": "Only tasks set to be worked on on or before this date, YYYY-MM-DD." },
             "unestimated": { "type": "boolean", "description": "true: only tasks with no estimate; false: only tasks with one." },
+            "kind": { "type": "string", "enum": ["task", "note", "all"], "description": "task (default) leaves notes out; note lists only notes; all lists both." },
             "parent": { "type": "string", "description": "A task's short id, for its subtasks; or none for top-level tasks only." },
             "sort": { "type": "string", "enum": ["priority", "due", "do_on", "updated", "created", "manual"], "description": "Default priority (urgent first)." },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50." }
@@ -86,6 +87,7 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         due_before: arg("due_before").map(str::to_owned),
         do_on_before: arg("do_on_before").map(str::to_owned),
         unestimated: args["unestimated"].as_bool(),
+        kind: arg("kind").map(str::to_owned),
         sort: arg("sort").map(str::to_owned),
         priority,
         limit: Some(limit + 1),

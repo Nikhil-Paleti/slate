@@ -15,6 +15,7 @@ const STATUS: &str = "backlog, todo, in_progress, done or canceled";
 fn task_fields() -> Map<String, Value> {
     let props = json!({
         "title": { "type": "string", "description": "Short and specific, like a commit subject." },
+        "kind": { "type": "string", "enum": ["task", "note"], "description": "task (default): work to do. note: something to keep on a project or an interest, like a course, a link or an idea; it takes no estimate, timer or subtasks, and task lists skip it." },
         "description": { "type": "string", "description": "Markdown." },
         "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "done", "canceled"] },
         "priority": { "type": "string", "enum": ["none", "urgent", "high", "medium", "low"] },
@@ -25,7 +26,7 @@ fn task_fields() -> Map<String, Value> {
         "do_on": { "type": ["string", "null"], "description": "YYYY-MM-DD: the day to work on it, apart from when it's due. null clears it." },
         "project": { "type": ["string", "null"], "description": "Project name or id in the task's space, or null for none." },
         "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
-        "interest": super::interests::link_schema("task (a task in a project follows the project's)")
+        "interest": super::interests::link_schema("task or note (a task in a project follows the project's)")
     });
     props.as_object().cloned().unwrap_or_default()
 }
@@ -94,6 +95,12 @@ fn fields(
             }
             _ => return Err(ToolError(format!("{key} must be text"))),
         }
+    }
+    if let Some(k) = args.get("kind") {
+        match k.as_str() {
+            Some(k @ ("task" | "note")) => f.insert("kind".into(), json!(k)),
+            _ => return Err(ToolError("kind must be task or note".into())),
+        };
     }
     if let Some(s) = args.get("status") {
         match s.as_str() {
@@ -248,13 +255,14 @@ fn plain(title: &str) -> String {
         .join(" ")
 }
 
-/// An open task in `space` whose title is nearly `title`: the same words
-/// give or take filler, or a letter or two off in a longer title. Its short
-/// id and title.
+/// An open task (or note, for `kind` note) in `space` whose title is nearly
+/// `title`: the same words give or take filler, or a letter or two off in a
+/// longer title. Its short id and title.
 pub fn near_duplicate(
     c: &rusqlite::Connection,
     space: &str,
     title: &str,
+    kind: &str,
 ) -> rusqlite::Result<Option<(String, String)>> {
     let want = plain(title);
     if want.is_empty() {
@@ -264,9 +272,10 @@ pub fn near_duplicate(
     let allowed = want.chars().count() / 12;
     let mut stmt = c.prepare_cached(
         "SELECT s.key || '-' || t.number, t.title FROM tasks t JOIN spaces s ON s.id = t.space_id
-         WHERE t.space_id = ?1 AND t.deleted = 0 AND t.status IN ('backlog', 'todo', 'in_progress')",
+         WHERE t.space_id = ?1 AND t.deleted = 0 AND t.kind = ?2
+           AND t.status IN ('backlog', 'todo', 'in_progress')",
     )?;
-    let rows = stmt.query_map([space], |r| {
+    let rows = stmt.query_map([space, kind], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
     })?;
     for row in rows {
@@ -293,8 +302,9 @@ pub async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
 }
 
 /// Fields a new task starts with when the agent leaves them out.
-fn task_defaults() -> [(&'static str, Value); 10] {
+fn task_defaults() -> [(&'static str, Value); 11] {
     [
+        ("kind", json!("task")),
         ("description", json!("")),
         ("priority", json!(0)),
         ("labels", json!([])),
@@ -323,8 +333,12 @@ pub fn create_task_in(
         return Err(ToolError("title is required".into()));
     }
     if args["allow_duplicate"] != true
-        && let Some((id, title)) =
-            near_duplicate(w.tx(), &space, args["title"].as_str().unwrap_or_default())?
+        && let Some((id, title)) = near_duplicate(
+            w.tx(),
+            &space,
+            args["title"].as_str().unwrap_or_default(),
+            args["kind"].as_str().unwrap_or("task"),
+        )?
     {
         return Err(ToolError(format!(
             "{id} {title:?} is already open in that space; change it with update_task, or \
@@ -505,6 +519,33 @@ mod tests {
         assert!(msg.contains("checklist"), "{msg}");
         let ctx = tool(&app, "get_context", json!({})).await;
         assert_eq!(ctx["spaces"][0]["labels"], json!(["bug", "infra"]));
+    }
+
+    #[tokio::test]
+    async fn notes_through_the_task_tools() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        // A note may share a task's title, and starts open with no estimate.
+        let note = tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Fix login bug", "kind": "note"}),
+        )
+        .await;
+        assert_eq!(note["kind"], "note");
+        assert_eq!(note["status"], "todo");
+        let id = note["id"].as_str().unwrap().to_owned();
+        let open = tool(&app, "list_tasks", json!({"space": "WRK"})).await;
+        assert!(!open.to_string().contains(&id), "{open}");
+        let notes = tool(&app, "list_tasks", json!({"kind": "note"})).await;
+        assert_eq!(notes["spaces"][0]["tasks"][0]["id"], json!(id));
+        let ctx = tool(&app, "get_context", json!({})).await;
+        assert_eq!(ctx["spaces"][0]["open_notes"], 1, "{ctx}");
+        // Flipped back to a task, it shows in lists again.
+        let task = tool(&app, "update_task", json!({"id": id, "kind": "task"})).await;
+        assert!(task.get("kind").is_none(), "{task}");
+        let msg = tool_error(&app, "update_task", json!({"id": id, "kind": "idea"})).await;
+        assert!(msg.contains("task or note"), "{msg}");
     }
 
     #[tokio::test]

@@ -74,7 +74,11 @@ pub fn next_position(c: &Connection, parent: Parent, id: &str) -> rusqlite::Resu
 pub fn open_count(c: &Connection, parent: Parent, id: &str) -> rusqlite::Result<i64> {
     let col = parent.column();
     c.query_row(
-        &format!("SELECT count(*) FROM notes WHERE {col} = ?1 AND deleted = 0 AND done = 0"),
+        &format!(
+            "SELECT (SELECT count(*) FROM notes WHERE {col} = ?1 AND deleted = 0 AND done = 0)
+                  + (SELECT count(*) FROM tasks WHERE {col} = ?1 AND deleted = 0
+                     AND kind = 'note' AND status NOT IN ('done', 'canceled'))"
+        ),
         [id],
         |r| r.get(0),
     )
