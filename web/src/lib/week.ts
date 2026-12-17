@@ -20,6 +20,7 @@
 // space's last 20 done tasks that have both, and 1 until there are 5.
 
 import { addDays, DAY_ENDS_HOUR, weekStart } from './habits';
+import { interestIdOf } from './interests';
 import type { Replica } from './replica.svelte';
 import { durationOf, isLive } from './time';
 import { isNote, type Interest, type Schedule, type Task, type TimeEntry } from './types';
@@ -130,7 +131,7 @@ export function weekOf(r: Tables, spaceId: string, today: string, now: number): 
       .reduce((a, e) => a + durationOf(e, now), 0);
     const left = Math.max(0, Math.round(t.estimate * f) - Math.floor(before / MINUTE));
     tasks += left;
-    toInterest(t.interest_id ?? (t.project_id ? r.projects.get(t.project_id)?.interest_id : null), left);
+    toInterest(interestIdOf(t, r.projects), left);
   }
 
   let habits = 0;
