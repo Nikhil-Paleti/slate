@@ -6,6 +6,7 @@
   import { newMenu } from '../lib/palette';
   import { spaceItems, spaceMenuActions } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
+  import type { Interest, Project } from '../lib/types';
   import type { SpaceChoice } from '../lib/view';
   import { VIEW_NAMES, projectColor, type ViewName } from '../lib/view';
   import RunningTimer from './RunningTimer.svelte';
@@ -34,8 +35,20 @@
   const weekSpaces = $derived(
     screen.space === 'all' ? screen.spaces.map((s) => s.id) : screen.space ? [screen.space] : [],
   );
-  /** Active interests in the space showing, each a jump to it. */
-  const activeInterests = $derived(screen.spaceInterests.filter((i) => i.state === 'active'));
+  /** Interests in the space showing, active then someday; archived ones stay off. */
+  const interests = $derived(screen.spaceInterests.filter((i) => i.state !== 'archived'));
+  /** Each interest's projects here, nested under it. */
+  const nested = $derived.by(() => {
+    const shown = new Set(interests.map((i) => i.id));
+    const out = new Map<string, typeof screen.projects>();
+    for (const p of screen.projects) {
+      if (!p.interest_id || !shown.has(p.interest_id)) continue;
+      out.set(p.interest_id, [...(out.get(p.interest_id) ?? []), p]);
+    }
+    return out;
+  });
+  /** Projects not nested under an interest shown here. */
+  const looseProjects = $derived(screen.projects.filter((p) => !p.interest_id || !nested.has(p.interest_id)));
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
   const syncState = $derived(
@@ -49,6 +62,20 @@
     )[sync.connection],
   );
 </script>
+
+{#snippet projectItem(project: Project)}
+  <NavItem label={project.name} active={ui.project === project.id} onclick={() => ui.showProject(project.id)}>
+    {#snippet icon()}
+      <span class="hue" style:color={projectColor(project.id)}><Icon name="projects" /></span>
+    {/snippet}
+  </NavItem>
+{/snippet}
+
+{#snippet interestIcon(interest: Interest)}
+  <span class="hue" style:color={colorShades(interestHue(interest)).text}>
+    <Icon name={interest.icon && iconPath(interest.icon) ? interest.icon : 'target'} />
+  </span>
+{/snippet}
 
 <Sidebar label="Sidebar">
   {#snippet header()}
@@ -102,33 +129,46 @@
     </NavItem>
   </NavSection>
 
-  <NavSection title="Interests">
+  <NavSection title="Interests and projects">
     <NavItem label="All interests" active={ui.page === 'interests'} onclick={() => ui.showInterests()}>
       {#snippet icon()}<Icon name="compass" />{/snippet}
     </NavItem>
-    {#each activeInterests as interest (interest.id)}
-      <NavItem label={interest.name} active={ui.page === 'interest' && ui.interest === interest.id} onclick={() => ui.showInterest(interest.id)}>
-        {#snippet icon()}
-          <span class="hue" style:color={colorShades(interestHue(interest)).text}>
-            <Icon name={interest.icon && iconPath(interest.icon) ? interest.icon : 'target'} />
-          </span>
-        {/snippet}
-      </NavItem>
-    {/each}
-  </NavSection>
-
-  <NavSection title="Projects">
     <NavItem label="All projects" active={ui.page === 'projects' && !ui.project} onclick={() => ui.showProjects()}>
       {#snippet icon()}<Icon name="projects" />{/snippet}
     </NavItem>
-    {#each screen.projects as project (project.id)}
-      <NavItem label={project.name} active={ui.project === project.id} onclick={() => ui.showProject(project.id)}>
-        {#snippet icon()}
-          <span class="hue" style:color={projectColor(project.id)}><Icon name="projects" /></span>
-        {/snippet}
-      </NavItem>
+    {#each interests as interest (interest.id)}
+      {@const projects = nested.get(interest.id)}
+      {#if projects}
+        <NavItem
+          class={interest.state === 'someday' ? 'someday' : undefined}
+          label={interest.name}
+          active={ui.page === 'interest' && ui.interest === interest.id}
+          onclick={() => ui.showInterest(interest.id)}
+          open={!ui.folded.includes(interest.id)}
+          ontoggle={(open) => ui.fold(interest.id, !open)}
+          toggleLabel="Projects in {interest.name}"
+        >
+          {#snippet icon()}{@render interestIcon(interest)}{/snippet}
+          {#each projects as project (project.id)}{@render projectItem(project)}{/each}
+        </NavItem>
+      {:else}
+        <NavItem
+          class={interest.state === 'someday' ? 'someday' : undefined}
+          label={interest.name}
+          active={ui.page === 'interest' && ui.interest === interest.id}
+          onclick={() => ui.showInterest(interest.id)}
+        >
+          {#snippet icon()}{@render interestIcon(interest)}{/snippet}
+        </NavItem>
+      {/if}
     {/each}
   </NavSection>
+
+  {#if looseProjects.length}
+    <NavSection title="Projects">
+      {#each looseProjects as project (project.id)}{@render projectItem(project)}{/each}
+    </NavSection>
+  {/if}
 
   {#snippet footer()}
     <div class="foot">
@@ -159,6 +199,12 @@
 
   .hue {
     display: inline-flex;
+  }
+
+  /* Someday interests sit after the active ones, quieter. */
+  :global(.mica-nav-item.someday > .mica-nav-item-row > .mica-nav-item-item),
+  :global(.mica-nav-item.someday > .mica-nav-item-item) {
+    opacity: 0.6;
   }
 
   .weeks {

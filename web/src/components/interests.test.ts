@@ -167,19 +167,35 @@ describe('interests page', () => {
     unmount(comp);
   });
 
-  it('lists active interests in the sidebar', async () => {
+  it('lists interests in the sidebar with their projects nested and foldable', async () => {
     const { screen, ui, comp } = await setup();
     unmount(comp);
     const target = document.createElement('div');
     document.body.append(target);
-    const side = mount(Sidebar, { target, props: { screen } });
+    let side = mount(Sidebar, { target, props: { screen } });
     flushSync();
-    const all = button(target, 'All interests')!;
-    expect(all).toBeDefined();
+    const rows = () => [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.includes('Interests and projects'))!;
+    const labels = () => [...rows().querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
+    // All interests and All projects first, then active, then someday (dimmed); archived stays off.
+    expect(labels()).toEqual(['All interests', 'All projects', 'Kernels', 'Flash attention', 'Pickleball']);
+    expect(button(target, 'Pickleball')!.closest('.mica-nav-item')!.classList).toContain('someday');
+    expect(button(target, 'Chess')).toBeUndefined();
     button(target, 'Kernels')!.click();
     flushSync();
     expect(ui.interest).toBe('k');
-    expect(button(target, 'Pickleball')).toBeUndefined();
+
+    // Every interest starts open; a fold is kept on this device.
+    const fold = target.querySelector<HTMLButtonElement>('[aria-label="Projects in Kernels"]')!;
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    fold.click();
+    flushSync();
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(ui.folded).toEqual(['k']);
+    expect(new Ui(localStorage).folded).toEqual(['k']);
+    unmount(side);
+    side = mount(Sidebar, { target, props: { screen } });
+    flushSync();
+    expect(target.querySelector('[aria-label="Projects in Kernels"]')!.getAttribute('aria-expanded')).toBe('false');
     unmount(side);
   });
 });
