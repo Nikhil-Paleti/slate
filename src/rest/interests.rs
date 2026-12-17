@@ -15,6 +15,7 @@ use crate::engine::Engine;
 use crate::error::ApiResult;
 use crate::interests;
 use crate::model::Entity;
+use crate::notes::{self, Parent};
 
 pub fn routes() -> Router<Engine> {
     Router::new()
@@ -25,7 +26,13 @@ pub fn routes() -> Router<Engine> {
 async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
     engine
         .db
-        .call(move |c| Ok(interests::read(c, &id)?))
+        .call(move |c| {
+            let Some(mut interest) = interests::read(c, &id)? else {
+                return Ok(None);
+            };
+            interest["notes"] = json!(notes::list(c, Parent::Interest, &id)?);
+            Ok(Some(interest))
+        })
         .await?
         .map(Json)
         .ok_or_else(|| not_found(Entity::Interest))

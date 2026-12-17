@@ -13,6 +13,7 @@ use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiResult;
 use crate::model::Entity;
+use crate::notes::{self, Parent};
 
 pub fn routes() -> Router<Engine> {
     Router::new()
@@ -59,7 +60,8 @@ fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     }))
 }
 
-fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
+/// One live project by id, without its notes.
+pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     c.query_row(
         &format!("{} AND p.id = ?1 GROUP BY p.id", *SELECT),
         [id],
@@ -71,7 +73,13 @@ fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
 async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
     engine
         .db
-        .call(move |c| Ok(read(c, &id)?))
+        .call(move |c| {
+            let Some(mut project) = read(c, &id)? else {
+                return Ok(None);
+            };
+            project["notes"] = json!(notes::list(c, Parent::Project, &id)?);
+            Ok(Some(project))
+        })
         .await?
         .map(Json)
         .ok_or_else(|| not_found(Entity::Project))
