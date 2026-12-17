@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, checklist, context, habits, interests, projects, read, spaces,
-    time, write,
+    INVALID_PARAMS, batch, budget, checklist, context, habits, interests, notes, projects, read,
+    spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -137,6 +137,27 @@ pub const TOOLS: &[Tool] = &[
         schema: checklist::update_checklist_item_schema,
         writes: true,
         destructive: true,
+    },
+    Tool {
+        name: "list_notes",
+        title: "See a project's or interest's notes",
+        description: "Lists the notes on a project or an interest: things worth keeping about \
+        it that aren't work to do, like links, ideas or references. Notes never show up as \
+        tasks. Numbered from 1, pinned first.",
+        schema: notes::list_notes_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "add_notes",
+        title: "Add notes",
+        description: "Adds notes to a project or an interest: things to keep about it that \
+        aren't work to do, like a link, an idea or a reference, each optionally with a link \
+        and pinned to the top. Use this, not create_task, for anything that isn't a step to \
+        do. Returns all its notes, numbered from 1.",
+        schema: notes::add_notes_schema,
+        writes: true,
+        destructive: false,
     },
     Tool {
         name: "get_timer",
@@ -470,6 +491,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "update_task" => write::update_task(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
+        "list_notes" => notes::list_notes(ctx, args).await,
+        "add_notes" => notes::add_notes(ctx, args).await,
         "get_timer" => time::get_timer(ctx).await,
         "start_timer" => time::start_timer(ctx, args).await,
         "stop_timer" => time::stop_timer(ctx, args).await,
