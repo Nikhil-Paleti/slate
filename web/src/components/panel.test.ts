@@ -78,6 +78,19 @@ describe('task panel', () => {
     unmount(comp);
   });
 
+  it('switches a task to a note, which hides what a note has no use for', async () => {
+    const { target, session, comp } = await setup();
+    expect(target.querySelector('#p-priority')).not.toBeNull();
+    const note = [...target.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent?.trim() === 'Note')!;
+    note.click();
+    flushSync();
+    expect(session.replica.tasks.get('i1')!.kind).toBe('note');
+    for (const id of ['p-priority', 'p-due', 'p-do-on']) expect(target.querySelector(`#${id}`)).toBeNull();
+    expect(target.textContent).not.toContain('Estimate');
+    expect(target.textContent).not.toContain('Add a subtask');
+    unmount(comp);
+  });
+
   it('edits status and adds a subtask', async () => {
     const { target, session, comp } = await setup();
     expect(target.querySelector('label[for="p-status"]')?.textContent?.trim()).toBe('Status');

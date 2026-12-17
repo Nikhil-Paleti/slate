@@ -6,6 +6,7 @@ import {
   moveToSpace,
   rename,
   setProjectStatus,
+  setKind,
   setStatus,
   toggleLabel,
 } from './actions';
@@ -58,6 +59,22 @@ describe('actions', () => {
     expect(r.outbox.length).toBe(before);
     toggleLabel(r, r.tasks.get('i')!, 'bug');
     expect(r.tasks.get('i')!.labels).toEqual(['any']);
+  });
+
+  it('makes a task a note only when it has no subtasks, parent or timer', () => {
+    const r = replica();
+    const kid = addSubtask(r, r.tasks.get('i')!, 'Kid')!;
+    expect(setKind(r, r.tasks.get('i')!, 'note')).toContain('subtasks');
+    expect(setKind(r, r.tasks.get(kid)!, 'note')).toContain('subtask');
+    r.edit('task', 'b', { space_id: 'w', title: 'Read', status: 'backlog' });
+    expect(setKind(r, r.tasks.get('b')!, 'note')).toBeNull();
+    expect(r.tasks.get('b')).toMatchObject({ kind: 'note', status: 'todo' });
+    expect(addSubtask(r, r.tasks.get('b')!, 'Under a note')).toBeNull();
+    expect(setKind(r, r.tasks.get('b')!, 'task')).toBeNull();
+    expect(r.tasks.get('b')!.kind).toBe('task');
+    setStatus(r, r.tasks.get('b')!, 'in_progress', 5000);
+    expect(setKind(r, r.tasks.get('b')!, 'note')).toContain('timer');
+    expect(r.tasks.get('b')!.kind).toBe('task');
   });
 
   it('drops a card into another column and place', () => {
