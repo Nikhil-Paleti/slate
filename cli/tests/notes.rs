@@ -27,17 +27,19 @@ fn notes_from_the_terminal() {
             "Brand kit",
             "--url",
             "https://example.com/kit",
-            "--pin",
         ])
         .ok();
     assert_eq!(
         out,
-        "Launch\nNotes 1 open\n  1 ○ Brand kit · pinned  https://example.com/kit\n"
+        "Launch\nNotes 1 open\n  PER-1 ○ Brand kit  https://example.com/kit\n"
     );
     let out = s
         .slate(&["note", "add", "-p", "Launch", "Press list", " Venue "])
         .ok();
-    assert!(out.contains("  2 ○ Press list\n  3 ○ Venue\n"), "{out}");
+    assert!(
+        out.contains("  PER-2 ○ Press list\n  PER-3 ○ Venue\n"),
+        "{out}"
+    );
 
     let run = s.slate(&[
         "note",
@@ -51,116 +53,26 @@ fn notes_from_the_terminal() {
     ]);
     assert_eq!(run.stderr(), "slate: --url goes with one note at a time\n");
 
-    // An interest's notes.
-    s.slate(&["interest", "add", "Blender"]).ok();
-    s.slate(&["note", "add", "-i", "blend", "Donut tutorial"])
-        .ok();
-    let json = s.slate(&["notes", "-i", "Blender", "--json"]).json();
-    assert_eq!(json["interest"], "Blender");
-    assert_eq!(json["notes"][0]["n"], 1);
-    assert_eq!(json["notes"][0]["text"], "Donut tutorial");
+    // A note is a task of kind note: the task commands work on it.
+    s.slate(&["done", "PER-2"]).ok();
+    let out = s.slate(&["notes", "-p", "launch"]).ok();
+    assert!(out.contains("Notes 2 open"), "{out}");
+    assert!(out.contains("  PER-2 ✓ Press list"), "{out}");
 
     // Notes aren't tasks.
     let ls = s.slate(&["ls", "-s", "PER"]).ok();
     assert!(!ls.contains("Brand kit"), "{ls}");
-}
 
-#[test]
-fn change_and_make_tasks_of_notes() {
-    let s = Server::with_spaces();
-    s.api(
-        "POST",
-        "/api/projects",
-        Some(json!({"id": "launch", "space_id": "p", "name": "Launch"})),
-    );
-    s.slate(&[
-        "note",
-        "add",
-        "-p",
-        "launch",
-        "Brand kit",
-        "Press list",
-        "Venue",
-    ])
-    .ok();
-
-    let out = s
-        .slate(&["note", "done", "-p", "launch", "1", "press"])
-        .ok();
-    assert!(
-        out.contains("Notes 1 open\n  1 ✓ Brand kit\n  2 ✓ Press list\n  3 ○ Venue"),
-        "{out}"
-    );
-    let out = s.slate(&["note", "undo", "-p", "launch", "kit"]).ok();
-    assert!(out.contains("  1 ○ Brand kit"), "{out}");
-
-    // A pinned note goes to the top.
-    let out = s.slate(&["note", "pin", "-p", "launch", "venue"]).ok();
-    assert!(
-        out.contains("  1 ○ Venue · pinned\n  2 ○ Brand kit"),
-        "{out}"
-    );
-    let out = s.slate(&["note", "unpin", "-p", "launch", "1"]).ok();
-    assert!(out.contains("  3 ○ Venue\n"), "{out}");
-
-    let out = s
-        .slate(&[
-            "note",
-            "edit",
-            "-p",
-            "launch",
-            "1",
-            "Brand kit v2",
-            "--url",
-            "https://example.com/kit",
-        ])
-        .ok();
-    assert!(
-        out.contains("  1 ○ Brand kit v2  https://example.com/kit"),
-        "{out}"
-    );
-    let out = s
-        .slate(&["note", "edit", "-p", "launch", "kit", "--url", ""])
-        .ok();
-    assert!(out.contains("  1 ○ Brand kit v2\n"), "{out}");
-    let run = s.slate(&["note", "edit", "-p", "launch", "1"]);
-    assert_eq!(
-        run.stderr(),
-        "slate: give the new text, or a link with --url\n"
-    );
-
-    // A typo changes nothing.
-    let run = s.slate(&["note", "rm", "-p", "launch", "venue", "nope"]);
-    assert!(
-        run.stderr().contains("no note \"nope\""),
-        "{}",
-        run.stderr()
-    );
-    let out = s.slate(&["note", "rm", "-p", "launch", "venue"]).ok();
-    assert!(!out.contains("Venue"), "{out}");
-
-    // A project's note becomes a task in the project.
-    let out = s.slate(&["note", "task", "-p", "launch", "press"]).ok();
-    assert_eq!(
-        out,
-        "PER-1  Press list\nIn the backlog; the note is off Launch's list.\n"
-    );
-    let out = s.slate(&["notes", "-p", "launch"]).ok();
-    assert_eq!(out, "Launch\nNotes 1 open\n  1 ○ Brand kit v2\n");
-
-    // An interest in no space yet needs one named.
+    // An interest's notes go in the space it's in, or the one named.
     s.slate(&["interest", "add", "Blender"]).ok();
-    s.slate(&["note", "add", "-i", "blender", "Donut tutorial"])
+    let run = s.slate(&["note", "add", "-i", "blend", "Donut tutorial"]);
+    assert!(run.stderr().contains("which space?"), "{}", run.stderr());
+    s.slate(&["note", "add", "-i", "blend", "-s", "PER", "Donut tutorial"])
         .ok();
-    let run = s.slate(&["note", "task", "-i", "blender", "1"]);
-    assert_ne!(run.code(), 0);
-    let task = s
-        .slate(&[
-            "note", "task", "-i", "blender", "1", "--in", "PER", "--json",
-        ])
-        .json();
-    assert_eq!(task["identifier"], "PER-2");
-    assert_eq!(task["title"], "Donut tutorial");
+    let json = s.slate(&["notes", "-i", "Blender", "--json"]).json();
+    assert_eq!(json["interest"], "Blender");
+    assert_eq!(json["notes"][0]["identifier"], "PER-4");
+    assert_eq!(json["notes"][0]["title"], "Donut tutorial");
 }
 
 #[test]
@@ -181,15 +93,14 @@ fn show_has_the_notes() {
         out,
         "Launch  active  no tasks\n\nShip the **site**.\n\nThen tell people.\n"
     );
-    s.slate(&["note", "add", "-p", "launch", "Brand kit", "--pin"])
-        .ok();
+    s.slate(&["note", "add", "-p", "launch", "Brand kit"]).ok();
     let out = s.slate(&["project", "show", "launch"]).ok();
     assert!(
-        out.ends_with("Then tell people.\n\nNotes 1 open\n  1 ○ Brand kit · pinned\n"),
+        out.ends_with("Then tell people.\n\nNotes 1 open\n  PER-1 ○ Brand kit\n"),
         "{out}"
     );
     let json = s.slate(&["project", "show", "launch", "--json"]).json();
-    assert_eq!(json["note_list"][0]["text"], "Brand kit");
+    assert_eq!(json["note_list"][0]["title"], "Brand kit");
 
     let blender = s
         .slate(&[
@@ -206,15 +117,23 @@ fn show_has_the_notes() {
         &format!("/api/interests/{}", blender["id"].as_str().unwrap()),
         Some(json!({"notes": "Start with the donut."})),
     );
-    s.slate(&["note", "add", "-i", "blender", "Donut tutorial"])
-        .ok();
+    s.slate(&[
+        "note",
+        "add",
+        "-i",
+        "blender",
+        "-s",
+        "PER",
+        "Donut tutorial",
+    ])
+    .ok();
     let out = s.slate(&["interest", "show", "blender"]).ok();
     assert!(
         out.contains("Make short films\n\nStart with the donut.\n\n"),
         "{out}"
     );
     assert!(
-        out.contains("0m in all\n\nNotes 1 open\n  1 ○ Donut tutorial\n"),
+        out.contains("0m in all\n\nNotes 1 open\n  PER-2 ○ Donut tutorial\n"),
         "{out}"
     );
 }

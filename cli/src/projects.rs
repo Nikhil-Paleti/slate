@@ -198,7 +198,9 @@ fn show(ctx: &Ctx, project: &str, space: Option<&str>) -> Done {
     let projects = resolve::projects(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
     let found = resolve::pick_project(&projects, project)?;
     let id = found["id"].as_str().unwrap_or_default();
-    let p = ctx.api.get(&format!("/api/projects/{}", enc(id)))?;
+    let mut p = ctx.api.get(&format!("/api/projects/{}", enc(id)))?;
+    let notes = crate::notes::notes_of(ctx, "project", id)?;
+    p["note_list"] = serde_json::json!(notes);
     let st = ctx.style;
     ctx.out.show(&p, || {
         let mut out = format!(
@@ -214,12 +216,8 @@ fn show(ctx: &Ctx, project: &str, space: Option<&str>) -> Done {
         {
             out.push_str(&format!("\n\n{d}"));
         }
-        let notes = p["note_list"]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or_default();
         if !notes.is_empty() {
-            out.push_str(&format!("\n\n{}", crate::notes::text(st, notes)));
+            out.push_str(&format!("\n\n{}", crate::notes::text(st, &notes)));
         }
         out
     });

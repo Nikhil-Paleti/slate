@@ -326,7 +326,7 @@ fn show(ctx: &Ctx, interest: &str) -> Done {
     let interests = all(ctx)?;
     let mut i = pick(&interests, interest)?.clone();
     let id = i["id"].as_str().unwrap_or_default().to_owned();
-    i["note_list"] = ctx.api.get(&format!("/api/interests/{}", enc(&id)))?["note_list"].take();
+    i["note_list"] = json!(crate::notes::notes_of(ctx, "interest", &id)?);
     let i = &i;
     let st = ctx.style;
     ctx.out.show(i, || {
