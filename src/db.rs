@@ -8,30 +8,39 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, bail};
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
+
+/// One schema step: plain SQL, or Rust for a move that SQL can't say
+/// well. A Rust step runs inside the migration's transaction and returns
+/// one line for each thing it changed, for `slate migrate` to print.
+#[derive(Clone, Copy)]
+pub enum Migration {
+    Sql(&'static str),
+    Rust(fn(&Transaction) -> anyhow::Result<Vec<String>>),
+}
 
 /// Schema migrations, applied in order. Index `i` moves the database from
 /// `user_version = i` to `i + 1`. Never edit a migration that has shipped;
 /// add a new one.
-const MIGRATIONS: &[&str] = &[
-    include_str!("../migrations/001_spaces_labels.sql"),
-    include_str!("../migrations/002_projects.sql"),
-    include_str!("../migrations/003_issues.sql"),
-    include_str!("../migrations/004_changes.sql"),
-    include_str!("../migrations/005_per_space_numbers.sql"),
-    include_str!("../migrations/006_change_authors.sql"),
-    include_str!("../migrations/007_habits.sql"),
-    include_str!("../migrations/008_checklists.sql"),
-    include_str!("../migrations/009_time_entries.sql"),
-    include_str!("../migrations/010_log_gaps.sql"),
-    include_str!("../migrations/011_habit_look.sql"),
-    include_str!("../migrations/012_tasks.sql"),
-    include_str!("../migrations/013_interests.sql"),
-    include_str!("../migrations/014_estimates.sql"),
-    include_str!("../migrations/015_budgets.sql"),
-    include_str!("../migrations/016_former_ids.sql"),
-    include_str!("../migrations/017_notes.sql"),
-    include_str!("../migrations/018_task_kind.sql"),
+const MIGRATIONS: &[Migration] = &[
+    Migration::Sql(include_str!("../migrations/001_spaces_labels.sql")),
+    Migration::Sql(include_str!("../migrations/002_projects.sql")),
+    Migration::Sql(include_str!("../migrations/003_issues.sql")),
+    Migration::Sql(include_str!("../migrations/004_changes.sql")),
+    Migration::Sql(include_str!("../migrations/005_per_space_numbers.sql")),
+    Migration::Sql(include_str!("../migrations/006_change_authors.sql")),
+    Migration::Sql(include_str!("../migrations/007_habits.sql")),
+    Migration::Sql(include_str!("../migrations/008_checklists.sql")),
+    Migration::Sql(include_str!("../migrations/009_time_entries.sql")),
+    Migration::Sql(include_str!("../migrations/010_log_gaps.sql")),
+    Migration::Sql(include_str!("../migrations/011_habit_look.sql")),
+    Migration::Sql(include_str!("../migrations/012_tasks.sql")),
+    Migration::Sql(include_str!("../migrations/013_interests.sql")),
+    Migration::Sql(include_str!("../migrations/014_estimates.sql")),
+    Migration::Sql(include_str!("../migrations/015_budgets.sql")),
+    Migration::Sql(include_str!("../migrations/016_former_ids.sql")),
+    Migration::Sql(include_str!("../migrations/017_notes.sql")),
+    Migration::Sql(include_str!("../migrations/018_task_kind.sql")),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -95,11 +104,13 @@ pub fn schema_version(conn: &Connection) -> rusqlite::Result<usize> {
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
-fn migrate(conn: &mut Connection) -> anyhow::Result<()> {
+fn migrate(conn: &mut Connection) -> anyhow::Result<Vec<String>> {
     run_migrations(conn, MIGRATIONS)
 }
 
-fn run_migrations(conn: &mut Connection, migrations: &[&str]) -> anyhow::Result<()> {
+/// Applies the migrations the database hasn't had, each in its own
+/// transaction, and returns what the Rust steps said they changed.
+fn run_migrations(conn: &mut Connection, migrations: &[Migration]) -> anyhow::Result<Vec<String>> {
     let current = schema_version(conn)?;
     if current > migrations.len() {
         bail!(
@@ -108,22 +119,29 @@ fn run_migrations(conn: &mut Connection, migrations: &[&str]) -> anyhow::Result<
             migrations.len()
         );
     }
-    for (i, sql) in migrations.iter().enumerate().skip(current) {
+    let mut said = Vec::new();
+    for (i, step) in migrations.iter().enumerate().skip(current) {
         let tx = conn.transaction()?;
-        tx.execute_batch(sql)
-            .with_context(|| format!("applying migration {}", i + 1))?;
+        match step {
+            Migration::Sql(sql) => tx.execute_batch(sql).map_err(anyhow::Error::from),
+            Migration::Rust(f) => f(&tx).map(|lines| said.extend(lines)),
+        }
+        .with_context(|| format!("applying migration {}", i + 1))?;
         tx.pragma_update(None, "user_version", i + 1)?;
         tx.commit()?;
         tracing::info!(version = i + 1, "applied migration");
     }
-    Ok(())
+    Ok(said)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const TEST: &[&str] = &["CREATE TABLE a (x INTEGER);", "CREATE TABLE b (y INTEGER);"];
+    const TEST: &[Migration] = &[
+        Migration::Sql("CREATE TABLE a (x INTEGER);"),
+        Migration::Sql("CREATE TABLE b (y INTEGER);"),
+    ];
 
     #[test]
     fn migrations_apply_once_in_order() {
@@ -139,9 +157,37 @@ mod tests {
     #[test]
     fn failed_migration_rolls_back() {
         let mut conn = Connection::open_in_memory().unwrap();
-        let bad = &["CREATE TABLE a (x INTEGER);", "CREATE TABLE c (; nope"];
+        let bad = &[
+            Migration::Sql("CREATE TABLE a (x INTEGER);"),
+            Migration::Sql("CREATE TABLE c (; nope"),
+        ];
         assert!(run_migrations(&mut conn, bad).is_err());
         assert_eq!(schema_version(&conn).unwrap(), 1);
+    }
+
+    #[test]
+    fn rust_steps_run_in_order_and_report() {
+        fn fill(tx: &Transaction) -> anyhow::Result<Vec<String>> {
+            tx.execute("INSERT INTO a (x) VALUES (1), (2)", [])?;
+            Ok(vec!["filled a".into()])
+        }
+        fn fail(tx: &Transaction) -> anyhow::Result<Vec<String>> {
+            tx.execute("INSERT INTO a (x) VALUES (3)", [])?;
+            bail!("no")
+        }
+        let mut conn = Connection::open_in_memory().unwrap();
+        let steps = &[TEST[0], Migration::Rust(fill), Migration::Rust(fail)];
+        assert_eq!(
+            run_migrations(&mut conn, &steps[..2]).unwrap(),
+            ["filled a"]
+        );
+        // A Rust step that fails leaves nothing behind.
+        assert!(run_migrations(&mut conn, steps).is_err());
+        assert_eq!(schema_version(&conn).unwrap(), 2);
+        let n: i64 = conn
+            .query_row("SELECT count(*) FROM a", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 2);
     }
 
     #[test]
