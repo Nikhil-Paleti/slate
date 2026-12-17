@@ -13,7 +13,6 @@ use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiResult;
 use crate::model::Entity;
-use crate::notes::{self, Parent};
 
 pub fn routes() -> Router<Engine> {
     Router::new()
@@ -73,13 +72,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
 async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
     engine
         .db
-        .call(move |c| {
-            let Some(mut project) = read(c, &id)? else {
-                return Ok(None);
-            };
-            project["note_list"] = json!(notes::list(c, Parent::Project, &id)?);
-            Ok(Some(project))
-        })
+        .call(move |c| Ok(read(c, &id)?))
         .await?
         .map(Json)
         .ok_or_else(|| not_found(Entity::Project))

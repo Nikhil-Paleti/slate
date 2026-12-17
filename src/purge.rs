@@ -195,7 +195,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
 
 #[cfg(test)]
 mod tests {
-    use crate::testutil::TestApp;
+    use crate::testutil::{TestApp, hlc_at};
     use axum::http::{Method, StatusCode};
     use serde_json::json;
 
@@ -235,15 +235,7 @@ mod tests {
                 json!({"id": "h", "space_id": "w", "name": "Standup"}),
             ),
             ("/api/tasks/t/checklist", json!({"text": "Secret item"})),
-            (
-                "/api/projects/launch/notes",
-                json!({"id": "n", "text": "Secret note"}),
-            ),
             ("/api/interests", json!({"id": "rl", "name": "RL"})),
-            (
-                "/api/interests/rl/notes",
-                json!({"id": "keep", "text": "Read Sutton"}),
-            ),
             (
                 "/api/tasks/t/time",
                 json!({"started_at": 1_765_000_000_000_i64, "ended_at": 1_765_000_060_000_i64}),
@@ -256,6 +248,23 @@ mod tests {
             let (status, out) = app.post(path, body).await;
             assert!(status.is_success(), "{path}: {out}");
         }
+        // Old notes only come in from devices now.
+        let (status, out) = app
+            .post(
+                "/api/sync/push",
+                json!({
+                    "client_id": "mac",
+                    "changes": [
+                        {"entity": "note", "id": "n", "field": "project_id", "value": "launch", "hlc": hlc_at(1, "mac")},
+                        {"entity": "note", "id": "n", "field": "text", "value": "Secret note", "hlc": hlc_at(2, "mac")},
+                        {"entity": "note", "id": "keep", "field": "interest_id", "value": "rl", "hlc": hlc_at(3, "mac")},
+                        {"entity": "note", "id": "keep", "field": "text", "value": "Read Sutton", "hlc": hlc_at(4, "mac")},
+                    ]
+                }),
+            )
+            .await;
+        assert!(status.is_success(), "{out}");
+        assert!(!out.to_string().contains("rejected"), "{out}");
         let (status, _) = app
             .request(
                 Method::PUT,
