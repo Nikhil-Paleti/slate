@@ -1,4 +1,4 @@
-//! `slate projects` and `slate project add|edit`.
+//! `slate projects` and `slate project add|edit|show`.
 
 use clap::{Args, Subcommand};
 use serde_json::{Map, Value, json};
@@ -74,6 +74,14 @@ pub enum Command {
         /// An interest it's for, or none.
         #[arg(short, long)]
         interest: Option<String>,
+    },
+    /// Show a project: status, progress, description and notes.
+    Show {
+        /// Its name, or the start of it.
+        project: String,
+        /// Look in this space only.
+        #[arg(short, long)]
+        space: Option<String>,
     },
 }
 
@@ -181,7 +189,41 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
             description,
             interest,
         ),
+        Command::Show { project, space } => show(ctx, &project, space.as_deref()),
     }
+}
+
+fn show(ctx: &Ctx, project: &str, space: Option<&str>) -> Done {
+    let space = resolve::space(ctx, space)?;
+    let projects = resolve::projects(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+    let found = resolve::pick_project(&projects, project)?;
+    let id = found["id"].as_str().unwrap_or_default();
+    let p = ctx.api.get(&format!("/api/projects/{}", enc(id)))?;
+    let st = ctx.style;
+    ctx.out.show(&p, || {
+        let mut out = format!(
+            "{}  {}  {}",
+            st.bold(p["name"].as_str().unwrap_or_default()),
+            status_cell(st, p["status"].as_str().unwrap_or_default()),
+            progress(st, &p["progress"])
+        );
+        if let Some(d) = p["description"]
+            .as_str()
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+        {
+            out.push_str(&format!("\n\n{d}"));
+        }
+        let notes = p["note_list"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if !notes.is_empty() {
+            out.push_str(&format!("\n\n{}", crate::notes::text(st, notes)));
+        }
+        out
+    });
+    Ok(())
 }
 
 fn add(

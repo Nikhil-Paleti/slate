@@ -324,7 +324,10 @@ fn edit(ctx: &Ctx, interest: &str, name: Option<String>, why: Option<String>) ->
 
 fn show(ctx: &Ctx, interest: &str) -> Done {
     let interests = all(ctx)?;
-    let i = pick(&interests, interest)?;
+    let mut i = pick(&interests, interest)?.clone();
+    let id = i["id"].as_str().unwrap_or_default().to_owned();
+    i["note_list"] = ctx.api.get(&format!("/api/interests/{}", enc(&id)))?["note_list"].take();
+    let i = &i;
     let st = ctx.style;
     ctx.out.show(i, || {
         let mut lines = vec![format!(
@@ -335,6 +338,10 @@ fn show(ctx: &Ctx, interest: &str) -> Done {
         )];
         if let Some(why) = i["why"].as_str().filter(|w| !w.is_empty()) {
             lines.push(why.to_owned());
+        }
+        if let Some(text) = i["notes"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+            lines.push(String::new());
+            lines.push(text.to_owned());
         }
         lines.push(String::new());
         let c = &i["counts"];
@@ -367,6 +374,14 @@ fn show(ctx: &Ctx, interest: &str) -> Done {
             ),
         ]);
         lines.push(table(&rows).trim_end().to_owned());
+        let notes = i["note_list"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if !notes.is_empty() {
+            lines.push(String::new());
+            lines.push(crate::notes::text(st, notes));
+        }
         lines.join("\n") + "\n"
     });
     Ok(())
