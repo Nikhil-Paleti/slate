@@ -142,7 +142,7 @@ describe('list screen', () => {
     const tab = (name: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === name)!;
     tab('Notes').click();
     flushSync();
-    expect(s.ui.projectTab).toBe('notes');
+    expect(s.ui.pageTab).toBe('notes');
     expect(target.textContent).toContain('Link to the spec');
     expect(target.textContent).not.toContain('Fix flaky test');
     expect(target.textContent).not.toContain('New task');
@@ -151,14 +151,14 @@ describe('list screen', () => {
 
     // Another project opens on its tasks.
     s.ui.showProject('other');
-    expect(s.ui.projectTab).toBe('tasks');
+    expect(s.ui.pageTab).toBe('tasks');
     unmount(list);
   });
 
   it('says how to make a note when a project has none', async () => {
     const s = await screen();
     s.ui.showProject('dash');
-    s.ui.projectTab = 'notes';
+    s.ui.pageTab = 'notes';
     const target = document.createElement('div');
     document.body.append(target);
     const list = mount(TaskList, { target, props: { screen: s } });
