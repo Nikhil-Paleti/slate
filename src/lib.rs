@@ -12,6 +12,8 @@ pub mod hlc;
 pub mod interests;
 pub mod mcp;
 pub mod model;
+pub mod notes;
+pub mod order;
 pub mod purge;
 pub mod rest;
 pub mod same_site;
