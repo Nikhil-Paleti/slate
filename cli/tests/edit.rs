@@ -211,3 +211,23 @@ fn moves_a_task_to_another_space() {
     let old = s.slate(&["show", "PER-1", "--json"]).json();
     assert_eq!(old["id"], "a");
 }
+
+#[test]
+fn turns_a_task_into_a_note_and_back() {
+    let s = seed();
+    let note = s.slate(&["edit", "PER-2", "--note", "--json"]).json();
+    assert_eq!(note["kind"], "note");
+    let open = s.slate(&["ls", "-s", "per", "--json"]).json();
+    assert!(!open.to_string().contains("Fix the sink"), "{open}");
+
+    let task = s.slate(&["edit", "PER-2", "--task", "--json"]).json();
+    assert_eq!(task["kind"], "task");
+
+    // A task with a subtask can't become a note; the server says why.
+    s.slate(&["edit", "PER-2", "--parent", "PER-1"]).ok();
+    let run = s.slate(&["edit", "PER-1", "--note"]);
+    assert_eq!(run.code(), 1);
+    assert!(run.stderr().contains("subtask"), "{}", run.stderr());
+    let run = s.slate(&["edit", "PER-1", "--note", "--task"]);
+    assert_eq!(run.code(), 2);
+}

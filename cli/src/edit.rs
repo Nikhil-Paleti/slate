@@ -73,6 +73,15 @@ pub struct EditArgs {
     /// Edit the description in $VISUAL or $EDITOR.
     #[arg(short, long)]
     editor: bool,
+
+    /// Make it a note: it leaves task lists, hours and budgets. A task with
+    /// subtasks, a parent or a running timer can't be one.
+    #[arg(long, conflicts_with_all = ["task_kind", "estimate", "on", "priority", "due", "parent"])]
+    note: bool,
+
+    /// Make a note a task again.
+    #[arg(long = "task", id = "task_kind")]
+    task_kind: bool,
 }
 
 /// True for the words that clear a field.
@@ -189,6 +198,12 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
             json!(id(&get(ctx, p)?))
         };
         body.insert("parent_id".into(), parent);
+    }
+
+    if a.note {
+        body.insert("kind".into(), json!("note"));
+    } else if a.task_kind {
+        body.insert("kind".into(), json!("task"));
     }
 
     if let Some(d) = &a.description {
