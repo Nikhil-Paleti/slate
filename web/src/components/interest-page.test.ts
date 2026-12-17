@@ -157,6 +157,58 @@ describe('interest page', () => {
     unmount(comp);
   });
 
+  it('edits why it matters and archives it from the dialog', async () => {
+    const { session, ui, comp } = await interestPage();
+    ui.editingInterest = true;
+    flushSync();
+    const why = field(document, 'Why it matters');
+    why.value = '  Write the attention kernel myself ';
+    why.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    const k = () => session.replica.interests.get('k')!;
+    expect(k().why).toBe('Write the attention kernel myself');
+    const dialog = document.querySelector('[role="dialog"]')!;
+    [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Archive')!.click();
+    flushSync();
+    expect(k().state).toBe('archived');
+    unmount(comp);
+  });
+
+  it('gives it hours a week in each space from the dialog, and clears them', async () => {
+    const { session, ui, comp } = await interestPage();
+    ui.editingInterest = true;
+    flushSync();
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const pickers = [...dialog.querySelectorAll<HTMLElement>('[role="group"]')].filter((g) => g.querySelector('input'));
+    expect(dialog.textContent).toContain('In Work');
+    expect(dialog.textContent).toContain('In Personal');
+    const preset = (group: HTMLElement, text: string) =>
+      [...group.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text)!;
+    preset(pickers[0]!, '4h').click();
+    preset(pickers[1]!, '1h').click();
+    flushSync();
+    expect(session.replica.interests.get('k')!.budget).toEqual({ w: 240, p: 60 });
+
+    for (const box of pickers.map((g) => g.querySelector<HTMLInputElement>('input')!)) {
+      box.value = '';
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    }
+    flushSync();
+    expect(session.replica.interests.get('k')!.budget).toBeNull();
+    unmount(comp);
+  });
+
+  it('warns in the dialog when its hours go past the week', async () => {
+    const { session, ui, comp } = await interestPage();
+    session.replica.edit('space', 'w', { weekly_min: 60 });
+    ui.editingInterest = true;
+    flushSync();
+    const note = () => document.querySelector('[role="dialog"] .over')?.textContent?.trim();
+    expect(note()).toBe('This week: Work 3h over your 1h.');
+    unmount(comp);
+  });
+
   it('stays on the interest after a reload', async () => {
     const { comp } = await interestPage();
     const again = new Ui(localStorage);
