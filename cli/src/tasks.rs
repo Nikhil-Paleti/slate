@@ -259,7 +259,7 @@ pub struct AddArgs {
     due: Option<String>,
 
     /// An interest it's for (see slate interests). A task in a project
-    /// follows the project's interest.
+    /// takes the project's interest and can't have its own.
     #[arg(short, long)]
     interest: Option<String>,
 
