@@ -191,21 +191,22 @@ mod tests {
         assert_eq!(rl["next_task"]["identifier"], "WRK-1");
         assert!(rl["last_active_at"].is_i64(), "the done task counts: {rl}");
 
-        // A task set to another interest still follows its project's.
+        // A task in a project can't be given another interest.
         made(
             &app,
             "/api/interests",
             json!({"id": "k", "name": "Kernels"}),
         )
         .await;
-        let (status, _) = app
+        let (status, body) = app
             .request(
                 Method::PATCH,
                 "/api/tasks/a",
                 Some(json!({"interest_id": "k"})),
             )
             .await;
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "interest_follows_project");
         let (_, k) = app.get("/api/interests/k").await;
         assert_eq!(k["counts"]["open_tasks"], 0);
 

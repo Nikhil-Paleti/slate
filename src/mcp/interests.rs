@@ -366,14 +366,14 @@ mod tests {
         )
         .await;
         assert_eq!(p["interest"], "Rust");
-        // A task in the project follows the project, whatever its own says.
-        let t = tool(
+        // A task in the project follows the project and can't name its own.
+        let err = tool_error(
             &app,
             "update_task",
             json!({"id": "WRK-1", "interest": "Cooking"}),
         )
         .await;
-        assert_eq!(t["interest"], "Rust");
+        assert!(err.contains("takes its project's interest"), "{err}");
         let t = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
         assert_eq!(t["interest"], "Rust");
 
