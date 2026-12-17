@@ -1294,6 +1294,59 @@ mod tests {
         assert_eq!(codes(bad), ["missing_reference"]);
     }
 
+    #[test]
+    fn notes_sync_like_any_row() {
+        let mut c = conn();
+        let ok = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
+                change("project", "pr", "space_id", json!("p"), WALL, "mac"),
+                change("note", "n", "project_id", json!("pr"), WALL, "mac"),
+                change("note", "n", "text", json!("Donut tutorial"), WALL, "mac"),
+                change(
+                    "note",
+                    "n",
+                    "url",
+                    json!("https://example.com/donut"),
+                    WALL,
+                    "mac",
+                ),
+                change("note", "n", "pinned", json!(true), WALL, "mac"),
+            ],
+        );
+        assert!(ok.iter().all(|o| *o == Outcome::Accepted), "{ok:?}");
+        let (text, url, pinned, done): (String, String, bool, bool) = c
+            .query_row(
+                "SELECT text, url, pinned, done FROM notes WHERE id = 'n'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (text.as_str(), url.as_str(), pinned, done),
+            ("Donut tutorial", "https://example.com/donut", true, false)
+        );
+
+        let bad = push(
+            &mut c,
+            "mac",
+            &[
+                change("note", "m", "interest_id", json!("nope"), WALL, "mac"),
+                change(
+                    "note",
+                    "n",
+                    "url",
+                    json!("javascript:alert(1)"),
+                    WALL + 1,
+                    "mac",
+                ),
+            ],
+        );
+        assert_eq!(codes(bad), ["missing_reference", "invalid_value"]);
+    }
+
     fn settle(c: &mut Connection) {
         let tx = c.transaction().unwrap();
         settle_timers(&tx, &mut Clock::new(SERVER_NODE), WALL).unwrap();
