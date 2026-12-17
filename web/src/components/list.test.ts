@@ -127,6 +127,44 @@ describe('list screen', () => {
     unmount(list);
   });
 
+  it("switches a project's page between its tasks and its notes", async () => {
+    const s = await screen();
+    s.session.replica.create('task', { space_id: 'w', title: 'Link to the spec', kind: 'note', project_id: 'dash', position: 'a' });
+    s.ui.showProject('dash');
+    s.ui.layout = 'list';
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(TaskList, { target, props: { screen: s } });
+    flushSync();
+
+    expect(target.textContent).toContain('Fix flaky test');
+    expect(target.textContent).not.toContain('Link to the spec');
+    const tab = (name: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === name)!;
+    tab('Notes').click();
+    flushSync();
+    expect(s.ui.projectTab).toBe('notes');
+    expect(target.textContent).toContain('Link to the spec');
+    expect(target.textContent).not.toContain('Fix flaky test');
+    expect(target.textContent).not.toContain('New task');
+
+    // Another project opens on its tasks.
+    s.ui.showProject('other');
+    expect(s.ui.projectTab).toBe('tasks');
+    unmount(list);
+  });
+
+  it('says how to make a note when a project has none', async () => {
+    const s = await screen();
+    s.ui.showProject('dash');
+    s.ui.projectTab = 'notes';
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(TaskList, { target, props: { screen: s } });
+    flushSync();
+    expect(target.textContent).toContain('No notes yet');
+    unmount(list);
+  });
+
   it('offers to show all tasks when a view is empty', async () => {
     const s = await screen();
     s.ui.showView('due_soon');

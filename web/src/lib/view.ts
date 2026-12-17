@@ -179,6 +179,18 @@ export function tasksIn(
   return out;
 }
 
+/** A project's live notes, open then done, each in the person's own order. */
+export function notesIn(tasks: Iterable<Task>, projectId: string): { open: Task[]; done: Task[] } {
+  const open: Task[] = [];
+  const done: Task[] = [];
+  for (const t of tasks) {
+    if (t.deleted || !isNote(t) || t.project_id !== projectId) continue;
+    (isClosed(t) ? done : open).push(t);
+  }
+  const order = (a: Task, b: Task) => cmp(a.position, b.position) || a.created - b.created || cmp(a.id, b.id);
+  return { open: open.sort(order), done: done.sort(order) };
+}
+
 /** Most urgent first, then soonest due, then the person's own order, then oldest. */
 export function compareTasks(a: Task, b: Task): number {
   return (

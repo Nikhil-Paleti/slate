@@ -18,6 +18,7 @@ import {
   deletedSpaces,
   groupTasks,
   isClosed,
+  notesIn,
   taskKey,
   tasksIn,
   projectProgress,
@@ -160,6 +161,11 @@ export class Screen {
         !(t.space_id && gone.has(t.space_id)),
     );
   });
+
+  /** The open project's notes, open then done. */
+  readonly projectNotes = $derived.by(() =>
+    this.project ? notesIn(this.session.replica.tasks.values(), this.project.id) : { open: [], done: [] },
+  );
 
   /** The task the running timer is on. */
   readonly runningTask = $derived.by<Task | null>(() => {
