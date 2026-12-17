@@ -181,10 +181,31 @@ export function tasksIn(
 
 /** A project's live notes, open then done, each in the person's own order. */
 export function notesIn(tasks: Iterable<Task>, projectId: string): { open: Task[]; done: Task[] } {
+  return splitNotes(tasks, (t) => t.project_id === projectId);
+}
+
+/** An interest's own notes (not its projects'), in the space showing, open then done. */
+export function interestNotesIn(
+  tasks: Iterable<Task>,
+  interestId: string,
+  space: SpaceChoice,
+  gone: ReadonlySet<string> = new Set(),
+): { open: Task[]; done: Task[] } {
+  return splitNotes(
+    tasks,
+    (t) =>
+      t.interest_id === interestId &&
+      !t.project_id &&
+      !(t.space_id && gone.has(t.space_id)) &&
+      (space === 'all' || t.space_id === space),
+  );
+}
+
+function splitNotes(tasks: Iterable<Task>, mine: (t: Task) => boolean): { open: Task[]; done: Task[] } {
   const open: Task[] = [];
   const done: Task[] = [];
   for (const t of tasks) {
-    if (t.deleted || !isNote(t) || t.project_id !== projectId) continue;
+    if (t.deleted || !isNote(t) || !mine(t)) continue;
     (isClosed(t) ? done : open).push(t);
   }
   const order = (a: Task, b: Task) => cmp(a.position, b.position) || a.created - b.created || cmp(a.id, b.id);

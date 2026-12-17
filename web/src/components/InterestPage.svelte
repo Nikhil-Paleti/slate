@@ -2,11 +2,13 @@
   // One interest's own page: its name and why it matters at the top, with
   // Interests to go back to the list, then its state, this week's hours
   // against its budget and the last 8 weeks, then its description and its open
-  // tasks grouped by project, loose ones last. Edit opens its settings beside it.
-  import { Badge, Button, CapacityMeter, EmptyState, IconChip, ListGroup, PageHeader, Sparkbars, iconPath } from 'mica';
+  // tasks grouped by project, loose ones last, or its notes behind the Tasks /
+  // Notes switch. Edit opens its settings beside it.
+  import { Badge, Button, CapacityMeter, EmptyState, IconChip, ListGroup, PageHeader, SegmentedControl, Sparkbars, iconPath, type Option } from 'mica';
   import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue, taskGroups } from '../lib/interests';
   import { toggleTimer } from '../lib/time';
   import Description from './Description.svelte';
+  import NoteList from './NoteList.svelte';
   import TaskRow from './TaskRow.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import type { Interest } from '../lib/types';
@@ -14,12 +16,23 @@
   let { screen, interest, phone = false }: { screen: Screen; interest: Interest; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
   const f = $derived(screen.interestFacts.get(interest.id));
+  const TABS: Option<'tasks' | 'notes'>[] = [
+    { value: 'tasks', label: 'Tasks' },
+    { value: 'notes', label: 'Notes' },
+  ];
+  const notes = $derived(ui.pageTab === 'notes');
   const groups = $derived(f ? taskGroups(f) : []);
   const budget = $derived(budgetIn(interest, screen.space ?? 'all'));
   /** Quick-add, under this interest (or in a project's group, in that project). */
   function newTask() {
     ui.addTo = null;
     ui.adding = '';
+  }
+
+  /** Quick-add as a note, under this interest. */
+  function newNote() {
+    ui.addTo = null;
+    ui.newNote();
   }
 
   const glyph = $derived(interest.icon && iconPath(interest.icon) ? interest.icon : undefined);
@@ -38,7 +51,14 @@
     {/snippet}
     {#snippet actions()}
       <Button size="sm" variant="ghost" onclick={() => (ui.editingInterest = true)}>Edit</Button>
-      {#if !phone}<Button size="sm" shortcut="C" onclick={newTask}>New task</Button>{/if}
+      <SegmentedControl label="Show" size="sm" options={TABS} value={ui.pageTab} onchange={(tab) => (ui.pageTab = tab)} />
+      {#if !phone}
+        {#if notes}
+          <Button size="sm" shortcut="C" onclick={newNote}>New note</Button>
+        {:else}
+          <Button size="sm" shortcut="C" onclick={newTask}>New task</Button>
+        {/if}
+      {/if}
     {/snippet}
     {#snippet below()}
       <div class="week">
@@ -69,39 +89,45 @@
       onsave={(notes) => editInterest(screen.session.replica, interest, { notes })}
     />
 
-    <section class="tasks" aria-label="Tasks">
-      {#each groups as g (g.project?.id ?? 'loose')}
-        <ListGroup title={g.project?.name ?? 'No project'} count={g.tasks.length} collapsible={false}>
-          {#each g.tasks as task (task.id)}
-            <TaskRow
-              {task}
-              key={screen.key(task)}
-              child={false}
-              selected={ui.selected === task.id}
-              labels={screen.labelsOf(task)}
-              project={undefined}
-              progress={screen.progressOf(task)}
-              checklist={screen.checklistProgressOf(task)}
-              time={screen.timeOf(task)}
-              running={screen.timerOn(task.id) !== null}
-              ontimer={() => toggleTimer(screen.session.replica, task.id, Date.now())}
-              mark={screen.markOf(task)}
-              showSpace={screen.space === 'all'}
-              now={screen.now}
-              onselect={() => (ui.selected = task.id)}
-              onopen={() => ((ui.selected = task.id), (ui.open = task.id))}
-            />
-          {/each}
-          {#if g.project && !g.tasks.length}
-            <Button variant="ghost" size="sm" onclick={() => ui.showProject(g.project!.id)}>Nothing open. Open {g.project.name}</Button>
-          {/if}
-        </ListGroup>
-      {:else}
-        <EmptyState title="No open tasks" description={`Tasks under ${interest.name} or its projects show up here.`}>
-          {#snippet action()}<Button variant="primary" shortcut="C" onclick={newTask}>New task</Button>{/snippet}
-        </EmptyState>
-      {/each}
-    </section>
+    {#if notes}
+      <section class="notes" aria-label="Notes">
+        <NoteList {screen} notes={screen.interestNotes} name={interest.name} onnew={newNote} />
+      </section>
+    {:else}
+      <section class="tasks" aria-label="Tasks">
+        {#each groups as g (g.project?.id ?? 'loose')}
+          <ListGroup title={g.project?.name ?? 'No project'} count={g.tasks.length} collapsible={false}>
+            {#each g.tasks as task (task.id)}
+              <TaskRow
+                {task}
+                key={screen.key(task)}
+                child={false}
+                selected={ui.selected === task.id}
+                labels={screen.labelsOf(task)}
+                project={undefined}
+                progress={screen.progressOf(task)}
+                checklist={screen.checklistProgressOf(task)}
+                time={screen.timeOf(task)}
+                running={screen.timerOn(task.id) !== null}
+                ontimer={() => toggleTimer(screen.session.replica, task.id, Date.now())}
+                mark={screen.markOf(task)}
+                showSpace={screen.space === 'all'}
+                now={screen.now}
+                onselect={() => (ui.selected = task.id)}
+                onopen={() => ((ui.selected = task.id), (ui.open = task.id))}
+              />
+            {/each}
+            {#if g.project && !g.tasks.length}
+              <Button variant="ghost" size="sm" onclick={() => ui.showProject(g.project!.id)}>Nothing open. Open {g.project.name}</Button>
+            {/if}
+          </ListGroup>
+        {:else}
+          <EmptyState title="No open tasks" description={`Tasks under ${interest.name} or its projects show up here.`}>
+            {#snippet action()}<Button variant="primary" shortcut="C" onclick={newTask}>New task</Button>{/snippet}
+          </EmptyState>
+        {/each}
+      </section>
+    {/if}
   </div>
 </main>
 

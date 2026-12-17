@@ -22,6 +22,7 @@
   import type { Layout } from '../lib/ui.svelte';
   import { VIEW_NAMES, type ViewName } from '../lib/view';
   import Board from './Board.svelte';
+  import NoteList from './NoteList.svelte';
   import ProjectHeader from './ProjectHeader.svelte';
   import TaskRow, { TASK_COLUMNS } from './TaskRow.svelte';
 
@@ -43,7 +44,7 @@
   const wide = new MediaQuery(media('xl'));
   const columns = $derived(wide.current && !phone);
   /** A project page showing its notes in place of its tasks. */
-  const notes = $derived(screen.project !== null && ui.projectTab === 'notes');
+  const notes = $derived(screen.project !== null && ui.pageTab === 'notes');
 
   /** What an empty view was looking for. */
   const MISSING: Record<ViewName, string> = {
@@ -55,7 +56,7 @@
 
   /** Done and canceled start folded; the rest start open. */
   let unfolded = $state<Record<string, boolean>>({});
-  const isOpen = (key: string) => unfolded[key] ?? !(key === 'done' || key === 'canceled' || key === 'notes-done');
+  const isOpen = (key: string) => unfolded[key] ?? !(key === 'done' || key === 'canceled');
 
   /** The project's space as a crumb; a view stands on its own. */
   const breadcrumb = $derived(screen.project ? [{ label: screen.spaceName }] : []);
@@ -133,8 +134,8 @@
           label="Show"
           size="sm"
           options={TABS}
-          value={ui.projectTab}
-          onchange={(tab) => (ui.projectTab = tab)}
+          value={ui.pageTab}
+          onchange={(tab) => (ui.pageTab = tab)}
         />
       {/if}
       {#if !phone && !notes}
@@ -172,52 +173,10 @@
     {/snippet}
   </PageHeader>
 
-  {#snippet noteRows(rows: Task[])}
-    {#each rows as task (task.id)}
-      <TaskRow
-        {task}
-        key={screen.key(task)}
-        child={false}
-        selected={ui.selected === task.id}
-        labels={screen.labelsOf(task)}
-        project={undefined}
-        progress={null}
-        checklist={screen.checklistProgressOf(task)}
-        showSpace={false}
-        mark={screen.markOf(task)}
-        now={screen.now}
-        onselect={() => (ui.selected = task.id)}
-        onopen={() => (ui.open = task.id)}
-      />
-    {/each}
-  {/snippet}
-
   {#if notes && screen.project}
     <div class="rows">
       {#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}
-      {#if screen.projectNotes.open.length}
-        <ListGroup title="Open" count={screen.projectNotes.open.length} sticky>
-          {@render noteRows(screen.projectNotes.open)}
-        </ListGroup>
-      {/if}
-      {#if screen.projectNotes.done.length}
-        <ListGroup
-          title="Done"
-          count={screen.projectNotes.done.length}
-          sticky
-          bind:collapsed={() => !isOpen('notes-done'), (folded) => (unfolded['notes-done'] = !folded)}
-        >
-          {@render noteRows(screen.projectNotes.done)}
-        </ListGroup>
-      {/if}
-      {#if !screen.projectNotes.open.length && !screen.projectNotes.done.length}
-        <EmptyState
-          title="No notes yet"
-          description={`Notes about ${screen.project.name}, like a link or an idea, show up here.`}
-        >
-          {#snippet action()}<Button variant="primary" shortcut="C" onclick={newNote}>New note</Button>{/snippet}
-        </EmptyState>
-      {/if}
+      <NoteList {screen} notes={screen.projectNotes} name={screen.project.name} onnew={newNote} />
     </div>
   {:else if ui.layout === 'board' && !phone}
     {#if screen.project}<div class="about">{#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}</div>{/if}

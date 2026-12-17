@@ -18,6 +18,7 @@ import {
   deletedSpaces,
   groupTasks,
   isClosed,
+  interestNotesIn,
   notesIn,
   taskKey,
   tasksIn,
@@ -166,6 +167,13 @@ export class Screen {
   readonly projectNotes = $derived.by(() =>
     this.project ? notesIn(this.session.replica.tasks.values(), this.project.id) : { open: [], done: [] },
   );
+
+  /** The notes of the interest whose page shows, in the space showing. */
+  readonly interestNotes = $derived.by(() => {
+    const id = this.ui.page === 'interest' ? this.ui.interest : null;
+    if (!id || !this.space) return { open: [], done: [] };
+    return interestNotesIn(this.session.replica.tasks.values(), id, this.space, deletedSpaces(this.session.replica.spaces.values()));
+  });
 
   /** The task the running timer is on. */
   readonly runningTask = $derived.by<Task | null>(() => {

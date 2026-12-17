@@ -101,6 +101,28 @@ describe('interest page', () => {
     unmount(comp);
   });
 
+  it("switches to the interest's own notes and adds one", async () => {
+    const { target, ui, comp } = await interestPage((put) => {
+      put('task', 'n1', { space_id: 'p', interest_id: 'k', title: 'CUTLASS docs', kind: 'note', number: 5 });
+      put('task', 'n2', { space_id: 'w', project_id: 'flash', title: 'Paper link', kind: 'note', number: 8 });
+    });
+    const tab = (name: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === name)!;
+    tab('Notes').click();
+    flushSync();
+    expect(ui.pageTab).toBe('notes');
+    expect(target.textContent).toContain('CUTLASS docs');
+    // A project's notes stay on the project's page.
+    expect(target.textContent).not.toContain('Paper link');
+    expect(target.textContent).not.toContain('Tile the softmax');
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New note'))!.click();
+    expect([ui.adding, ui.addingNote]).toEqual(['', true]);
+
+    // Another interest opens on its tasks.
+    ui.showInterest('other');
+    expect(ui.pageTab).toBe('tasks');
+    unmount(comp);
+  });
+
   it('stays on the interest after a reload', async () => {
     const { comp } = await interestPage();
     const again = new Ui(localStorage);

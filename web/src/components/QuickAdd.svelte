@@ -22,7 +22,9 @@
   untrack(() => (screen.ui.addTo = null));
   // New note, or adding from a project's notes, starts as a note.
   let kind = $state<TaskKind>(
-    untrack(() => (screen.ui.addingNote || (screen.ui.project !== null && screen.ui.projectTab === 'notes') ? 'note' : 'task')),
+    untrack(() =>
+      screen.ui.addingNote || ((screen.ui.project !== null || screen.ui.page === 'interest') && screen.ui.pageTab === 'notes') ? 'note' : 'task',
+    ),
   );
   untrack(() => (screen.ui.addingNote = false));
   const note = $derived(kind === 'note');

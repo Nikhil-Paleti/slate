@@ -131,7 +131,7 @@ describe('quick-add', () => {
   it("starts as a note from a project's notes, and the switch makes it a task", async () => {
     const { session, comp } = await setup(QuickAdd, (ui) => {
       ui.showProject('home');
-      ui.projectTab = 'notes';
+      ui.pageTab = 'notes';
       ui.adding = '';
     });
     expect(document.querySelector('.crumb')?.textContent).toContain('New note');
