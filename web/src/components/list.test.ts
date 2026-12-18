@@ -145,6 +145,9 @@ describe('list screen', () => {
     expect(s.ui.pageTab).toBe('notes');
     expect(target.textContent).toContain('Link to the spec');
     expect(target.textContent).not.toContain('Fix flaky test');
+    // A note's row has no priority, ID or status, only its title and a day.
+    expect(target.querySelector('.mica-priority-icon')).toBeNull();
+    expect(target.textContent).not.toMatch(/WRK-/);
     expect(target.textContent).not.toContain('New task');
     [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New note'))!.click();
     expect([s.ui.adding, s.ui.addingNote]).toEqual(['', true]);
