@@ -82,6 +82,8 @@ export class Ui {
   addTo = $state<{ status?: TaskStatus; priority?: Priority } | null>(null);
   /** A project or habit to create next: its page opens its new-item dialog and clears this. */
   creating = $state<'project' | 'habit' | 'interest' | null>(null);
+  /** The interest whose page a New project was asked for on, to put the project under it. */
+  creatingIn = $state<string | null>(null);
   /** The last note said, like "Deleted WRK-41", with its Undo. mica's Toaster shows it. */
   toast = $state<Toast | null>(null);
 
@@ -207,6 +209,7 @@ export class Ui {
 
   /** New project, habit or interest from anywhere: go to its page and open its new-item dialog. */
   create(kind: 'project' | 'habit' | 'interest'): void {
+    this.creatingIn = kind === 'project' && this.page === 'interest' ? this.interest : null;
     if (kind === 'project') this.showProjects();
     else if (kind === 'habit') this.showHabits();
     else this.showInterests();

@@ -44,7 +44,7 @@
   $effect(() => {
     if (ui.creating !== 'project') return;
     ui.creating = null;
-    startAdding();
+    startAdding(ui.creatingIn);
   });
 
   const isClosed = (p: Project) => p.status === 'done' || p.status === 'canceled';
@@ -59,8 +59,12 @@
   let editDescription = $state('');
   let editInterest = $state<string | null>(null);
 
-  function startAdding() {
+  /** The interest a new project goes under: the one whose page asked for it, or none. */
+  let newInterest = $state<string | null>(null);
+
+  function startAdding(interestId: string | null = null) {
     name = '';
+    newInterest = interestId;
     adding = true;
   }
 
@@ -69,6 +73,7 @@
     if (!addTo) return;
     const id = createProject(replica, addTo, name, screen.projects);
     if (id) {
+      if (newInterest) replica.edit('project', id, { interest_id: newInterest });
       name = '';
       adding = false;
     }
@@ -108,7 +113,7 @@
 </script>
 
 {#snippet newButton(variant: 'primary' | 'secondary')}
-  <Button {variant} shortcut={keyHint(CREATE_KEYS.project.join(' '))} onclick={startAdding}>New project</Button>
+  <Button {variant} shortcut={keyHint(CREATE_KEYS.project.join(' '))} onclick={() => startAdding()}>New project</Button>
 {/snippet}
 
 {#snippet row(project: Project)}
@@ -188,6 +193,13 @@
     {#if !spaceId}
       <Select label="Space" options={spaceOptions} value={addTo} onchange={(v) => (chosenSpace = v)} />
     {/if}
+    <Select
+      label="Interest"
+      showLabel
+      options={interestOptions(replica.interests.values(), newInterest)}
+      value={newInterest}
+      onchange={(v) => (newInterest = v)}
+    />
   </form>
   {#snippet footer()}
     <Button onclick={() => (adding = false)}>Cancel</Button>
