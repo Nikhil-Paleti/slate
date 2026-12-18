@@ -94,7 +94,11 @@ describe('interest page', () => {
     const titles = groups.map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim());
     expect(titles).toEqual(['Flash attention', 'Quiet one', 'No project']);
     expect(groups[0]!.textContent).toContain('Tile the softmax');
-    expect(groups[1]!.textContent).toContain('Nothing open');
+    expect(groups[1]!.querySelector('.empty')?.textContent).toContain('No open tasks.');
+    [...groups[1]!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Open the project')!.click();
+    expect([ui.page, ui.project]).toEqual(['tasks', 'quiet']);
+    ui.showInterest('k');
+    flushSync();
     expect(groups[2]!.textContent).toContain('Read the CUDA book');
     expect(target.textContent).not.toContain('Old chapter');
     expect(target.textContent).not.toContain('A link');

@@ -168,7 +168,10 @@
           />
         {/each}
         {#if g.project && !g.tasks.length}
-          <Button variant="ghost" size="sm" onclick={() => ui.showProject(g.project!.id)}>Nothing open. Open {g.project.name}</Button>
+          <p class="empty">
+            No open tasks.
+            <Button variant="ghost" size="sm" onclick={() => ui.showProject(g.project!.id)}>Open the project</Button>
+          </p>
         {/if}
       </ListGroup>
     {/each}
@@ -196,6 +199,15 @@
     flex: 1;
     min-width: 200px;
     max-width: 360px;
+  }
+
+  .empty {
+    display: flex;
+    align-items: center;
+    gap: var(--mica-space-2);
+    margin: 0;
+    padding: var(--mica-space-1) var(--mica-space-4);
+    color: var(--mica-text-2);
   }
 
   .habits {
