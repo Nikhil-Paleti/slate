@@ -22,6 +22,14 @@
     { id: 'time', label: 'Tracked', width: '112px', hideBelow: 1020 },
     { id: 'due', label: 'Due', width: '64px', align: 'end' },
   ];
+
+  /** Columns that can drop out of a view where no row has anything in them. */
+  export const OPTIONAL_COLUMNS = new Set(['project']);
+
+  /** TASK_COLUMNS less the optional ones no row in the view fills. */
+  export function taskColumns(filled: ReadonlySet<string>): ListColumn[] {
+    return TASK_COLUMNS.filter((c) => !OPTIONAL_COLUMNS.has(c.id) || filled.has(c.id));
+  }
 </script>
 
 <script lang="ts">
