@@ -35,6 +35,23 @@ async function setup({ signOutUrl = 'https://login.example.test/logout' as strin
 }
 
 describe('settings', () => {
+  it("lists each space's hours and opens them, and goes to the spaces", async () => {
+    const { session, ui, comp, button } = await setup();
+    const id = session.replica.create('space', { name: 'Home', key: 'HOM', position: 'a', weekly_min: 2400, day_min: 480 });
+    flushSync();
+    const hours = document.querySelector<HTMLElement>('section[aria-label="Hours"]')!;
+    expect(hours.textContent).toContain('Home');
+    expect(hours.textContent).toContain('40h a week, 8h days');
+    hours.querySelector<HTMLButtonElement>('.space button')!.click();
+    flushSync();
+    expect([ui.settings, ui.hours]).toEqual([false, id]);
+    ui.settings = true;
+    flushSync();
+    button('Manage spaces').click();
+    expect([ui.settings, ui.page]).toEqual([false, 'spaces']);
+    unmount(comp);
+  });
+
   it('turns the device copy off, which reloads into online-only', async () => {
     const { target, comp, went } = await setup();
     const toggle = document.querySelector<HTMLButtonElement>('[role="switch"]')!;

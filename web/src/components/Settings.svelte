@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Settings: whether this device keeps a copy, the sync state, and sign
-  // out. Signing out wipes the device's copy, then goes to the login
+  // Settings: each space's hours and day length, a way to the spaces,
+  // whether this device keeps a copy, the sync state, and sign out. Signing out wipes the device's copy, then goes to the login
   // service's sign-out page; with none set on the server, there's no Sign out.
-  import { Button, Dialog, Switch } from 'mica';
+  import { Button, Dialog, Switch, formatDuration } from 'mica';
   import { untrack } from 'svelte';
   import type { Screen } from '../lib/screen.svelte';
   import { ago } from '../lib/view';
@@ -44,6 +44,18 @@
     }
   }
 
+  /** One space's hours in a line, like "40h a week, 8h days". */
+  function hoursLine(weekly: number | null | undefined, day: number | null | undefined): string {
+    const parts = [weekly ? `${formatDuration(weekly)} a week` : '', day ? `${formatDuration(day)} days` : ''];
+    return parts.filter(Boolean).join(', ') || 'No hours set';
+  }
+
+  /** Swaps this dialog for one that can't sit on top of it. */
+  function swap(go: () => void) {
+    ui.settings = false;
+    go();
+  }
+
   async function signOut() {
     busy = true;
     await session.signOut();
@@ -52,6 +64,23 @@
 
 <Dialog bind:open title="Settings" size="sm" onclose={close}>
   <div class="rows">
+    {#if screen.spaces.length}
+      <section class="hours" aria-label="Hours">
+        <strong>Hours</strong>
+        {#each screen.spaces as space (space.id)}
+          <div class="space">
+            <div class="text">
+              <span>{space.name}</span>
+              <small class="note">{hoursLine(space.weekly_min, space.day_min)}</small>
+            </div>
+            <Button size="sm" onclick={() => swap(() => (ui.hours = space.id))}>Set hours</Button>
+          </div>
+        {/each}
+        <div>
+          <Button variant="ghost" size="sm" onclick={() => swap(() => ui.showSpaces())}>Manage spaces</Button>
+        </div>
+      </section>
+    {/if}
     <Switch
       bind:checked={keep}
       disabled={busy}
@@ -107,6 +136,19 @@
 
   .rows :global(.mica-switch) {
     width: 100%;
+  }
+
+  .hours {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mica-space-2);
+  }
+
+  .space {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--mica-space-3);
   }
 
   .text {
