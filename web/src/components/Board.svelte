@@ -39,9 +39,9 @@
 
 {#snippet plus()}<Icon name="plus" size="sm" />{/snippet}
 
-<!-- Narrower columns than mica's default, so five priority columns fit
-     beside the task panel on a laptop without scrolling sideways. -->
-<div class="board">
+<!-- Columns sized to the board's width (see .board), at least 224px so
+     five priority columns fit beside the task panel on a laptop. -->
+<div class="board" style:--columns={columns.length}>
   <Board
     {columns}
     id={(task) => task.id}
@@ -78,8 +78,17 @@
 </div>
 
 <style>
+  /*
+   * The columns share the board's width, from 224px (five fit beside the
+   * open task on a laptop) to 420px, so a few columns fill a wide window
+   * instead of huddling at its left. 24px is mica's board padding, 10px its gap.
+   */
   .board {
-    display: contents;
-    --mica-board-column-width: 224px;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    container-type: inline-size;
+    --mica-board-column-width: clamp(224px, calc((100cqw - 24px - (var(--columns) - 1) * 10px) / var(--columns)), 420px);
   }
 </style>
