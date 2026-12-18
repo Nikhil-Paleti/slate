@@ -64,6 +64,8 @@ export class Ui {
   editingInterest = $state(false);
   /** The settings sheet is open. */
   settings = $state(false);
+  /** The keyboard hints show under the desktop list; ? toggles them. */
+  keyHints = $state(false);
   /** The space whose hours are being set, in their dialog. */
   hours = $state<string | null>(null);
   /** The new-space dialog is open. */

@@ -113,8 +113,14 @@
     document.querySelector<HTMLElement>(`[data-task="${CSS.escape(task.parent_id)}"] .open`)?.focus();
   }
 
-  /** Left and Right fold the selected row's subtasks, as they do on a focused row. */
+  /** ? shows or hides the keyboard hints; Left and Right fold the selected row's subtasks, as they do on a focused row. */
   function onkeydown(e: KeyboardEvent) {
+    if (e.key === '?' && !phone && !e.defaultPrevented && plain(e) && !isTyping(e)) {
+      if (ui.open || ui.palette || ui.adding !== null || ui.settings) return;
+      ui.keyHints = !ui.keyHints;
+      e.preventDefault();
+      return;
+    }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     if (e.defaultPrevented || e.shiftKey || !plain(e) || isTyping(e)) return;
     if (ui.layout === 'board' && !phone) return;
@@ -265,7 +271,8 @@
     </div>
   {/if}
 
-  {#if !phone}
+  <!-- Shown on ?, so they don't sit under every list. -->
+  {#if !phone && ui.keyHints}
     <footer aria-hidden="true">
       {#if ui.layout === 'board'}
         <span>Drag a card to change its {ui.groupBy}. Done tasks stay on the list.</span>
