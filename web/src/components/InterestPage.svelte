@@ -169,6 +169,7 @@
             onselect={() => (ui.selected = task.id)}
             onopen={() => ((ui.selected = task.id), (ui.open = task.id))}
             {columns}
+            brief={phone}
           />
         {/each}
         {#if g.project && !g.tasks.length}
