@@ -7,13 +7,14 @@
   // first screen. The week's meter, the last 8 weeks and its description sit
   // below them. Edit opens its settings in a dialog.
   import { keyHint } from '../lib/keyboard.svelte';
-  import { Badge, Button, CapacityMeter, EmptyState, IconChip, ListColumns, ListGroup, PageHeader, SegmentedControl, Sparkbars, iconPath, media, type Option } from 'mica';
+  import { Badge, Button, EmptyState, IconChip, ListColumns, ListGroup, PageHeader, SegmentedControl, Sparkbars, iconPath, media, type Option } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
   import { habitHue, scheduleText } from '../lib/habits';
   import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue, taskGroups } from '../lib/interests';
   import { toggleTimer } from '../lib/time';
   import Description from './Description.svelte';
   import InterestDialog from './InterestDialog.svelte';
+  import InterestWeek from './InterestWeek.svelte';
   import NoteList from './NoteList.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import type { Screen } from '../lib/screen.svelte';
@@ -125,14 +126,8 @@
     {/if}
 
     <section class="week" aria-label="This week">
-      <CapacityMeter
-        class="meter"
-        label="This week"
-        value={f?.weekMs ?? 0}
-        limit={budget}
-        color={interestHue(interest)}
-        format={hoursText}
-      />
+      <InterestWeek value={f?.weekMs ?? 0} limit={budget} color={interestHue(interest)} />
+      <!-- The weeks before this one, which only this page shows. -->
       <Sparkbars
         values={f?.weeks ?? []}
         limit={budget}
@@ -197,7 +192,7 @@
     gap: var(--mica-space-4);
   }
 
-  .week :global(.meter) {
+  .week :global(.interest-week) {
     flex: 1;
     min-width: 200px;
     max-width: 360px;

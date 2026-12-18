@@ -8,7 +8,6 @@
   import { keyHint } from '../lib/keyboard.svelte';
   import {
     Badge,
-    BarList,
     Button,
     Card,
     Dialog,
@@ -19,19 +18,18 @@
     ListRow,
     Menu,
     PageHeader,
-    Sparkbars,
     StatusIcon,
     TextField,
     formatDuration,
     iconPath,
-    type BarItem,
     type MenuItem,
   } from 'mica';
-  import { budgetIn, budgetTotal, createInterest, hoursText, interestHue, setInterestState, type Facts } from '../lib/interests';
+  import { budgetIn, budgetTotal, createInterest, interestHue, setInterestState, type Facts } from '../lib/interests';
   import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import type { Interest } from '../lib/types';
   import { overIfActive } from '../lib/week';
+  import InterestWeek from './InterestWeek.svelte';
   import InterestsNav from './InterestsNav.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
@@ -100,31 +98,9 @@
     add(true);
   }
 
-  /** The last seven days on each active interest, split by space when showing all. */
-  const weekItems = $derived.by<BarItem[]>(() => {
-    const first = screen.spaces[0]?.id;
-    return active.map((i) => {
-      const f = factsOf(i);
-      const ms = f?.weekMs ?? 0;
-      const parts = screen.spaces
-        .map((s) => ({ name: s.name.toLowerCase(), ms: f?.weekBySpace.get(s.id) ?? 0 }))
-        .filter((p) => p.ms > 0);
-      const split = screen.space === 'all' && parts.length > 1 && first ? (f?.weekBySpace.get(first) ?? 0) : undefined;
-      return {
-        id: i.id,
-        label: i.name,
-        value: ms,
-        split,
-        detail: split !== undefined ? parts.map((p) => `${hoursText(p.ms)} ${p.name}`).join(', ') : undefined,
-        color: interestHue(i),
-        limit: budgetIn(i, screen.space ?? 'all'),
-        note: f?.quietDays ? `Nothing in ${f.quietDays} days` : undefined,
-        noteColor: f?.quietDays ? 'warn' : undefined,
-      };
-    });
-  });
-  const weekTotal = $derived(weekItems.reduce((n, item) => n + item.value, 0));
-  const byId = $derived(new Map(active.map((i) => [i.id, i])));
+  /** The last seven days on all active interests, and their budgets added up. */
+  const weekTotal = $derived(active.reduce((n, i) => n + (factsOf(i)?.weekMs ?? 0), 0));
+  const budgetTotalMs = $derived(active.reduce((n, i) => n + (budgetIn(i, screen.space ?? 'all') ?? 0), 0));
 </script>
 
 {#snippet chip(i: Interest, size: 'sm' | 'md')}
@@ -157,14 +133,7 @@
       </div>
     </div>
     <div class="week">
-      <div class="hours"><b>{hoursText(f?.weekMs ?? 0)}</b> this week</div>
-      <Sparkbars
-        values={f?.weeks ?? []}
-        limit={budgetIn(i, screen.space ?? 'all')}
-        label="Hours on {i.name}, last 8 weeks"
-        color={interestHue(i)}
-        format={hoursText}
-      />
+      <InterestWeek size="sm" value={f?.weekMs ?? 0} limit={budgetIn(i, screen.space ?? 'all')} color={interestHue(i)} />
     </div>
     {#if f?.next}
       <div class="next">
@@ -266,14 +235,11 @@
       {#if active.length}
         <aside class="this-week" aria-labelledby="{uid}-week">
           <h2 id="{uid}-week">This week</h2>
-          <p class="sub">Last 7 days</p>
-          <p class="total"><b>{hoursText(weekTotal)}</b> on {active.length} active {active.length === 1 ? 'interest' : 'interests'}</p>
-          <BarList items={weekItems} label="Hours on each interest, last 7 days" format={hoursText}>
-            {#snippet leading(item)}
-              {@const i = byId.get(item.id)}
-              {#if i}{@render chip(i, 'sm')}{/if}
-            {/snippet}
-          </BarList>
+          <InterestWeek
+            label="{active.length} active {active.length === 1 ? 'interest' : 'interests'}"
+            value={weekTotal}
+            limit={budgetTotalMs || undefined}
+          />
         </aside>
       {/if}
     </div>
@@ -361,19 +327,7 @@
   }
 
   .week {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
     margin-top: var(--mica-space-3);
-    color: var(--mica-text-3);
-    font-size: var(--mica-font-size-sm);
-  }
-
-  .hours b {
-    color: var(--mica-text);
-    font-size: var(--mica-font-size-lg);
-    font-variant-numeric: tabular-nums;
-    margin-right: 4px;
   }
 
   .next {
@@ -414,23 +368,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--mica-space-2);
-  }
-
-  .sub {
-    margin: 0;
-    color: var(--mica-text-3);
-    font-size: var(--mica-font-size-sm);
-  }
-
-  .total {
-    margin: var(--mica-space-2) 0;
-    color: var(--mica-text-3);
-  }
-
-  .total b {
-    color: var(--mica-text);
-    font-size: var(--mica-font-size-xl);
-    font-variant-numeric: tabular-nums;
   }
 
   .fields {

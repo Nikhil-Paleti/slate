@@ -70,14 +70,17 @@ describe('interests page', () => {
     expect(cards.map((c) => c.querySelector('.name')!.textContent)).toEqual(['Kernels']);
     const card = cards[0]!;
     expect(card.textContent).toContain('Write fast GPU code');
-    expect(card.querySelector('.hours')!.textContent).toContain('3h');
+    // The same week meter as the interest page, in the interest's color.
+    expect(card.querySelector('.week .interest-week')!.textContent).toContain('3h');
     expect(card.querySelector('.next')!.textContent).toContain('WRK-7');
     expect(card.querySelector('.next')!.textContent).toContain('Tile the softmax');
     expect(card.querySelector('.foot')!.textContent).toContain('1 project');
     expect([...card.querySelectorAll('.foot .mica-badge')].map((b) => b.textContent?.trim())).toEqual(['WRK', 'PER']);
 
     expect([...target.querySelectorAll('.interest-row .name')].map((n) => n.textContent)).toEqual(['Pickleball']);
-    expect(target.querySelector('.this-week')!.textContent).toContain('2h work, 1h personal');
+    // One meter for all active interests, drawn the same way.
+    expect(target.querySelector('.this-week .interest-week')!.textContent).toContain('1 active interest');
+    expect(target.querySelector('.this-week')!.textContent).toContain('3h');
 
     card.querySelector<HTMLElement>('button, a')!.click();
     flushSync();
@@ -86,14 +89,15 @@ describe('interests page', () => {
     unmount(comp);
   });
 
-  it('marks each interest’s budget on its bars, over it in red', async () => {
+  it('marks each interest’s budget on its week meter, and how far over', async () => {
     const { session, target, comp } = await setup();
     // 3h on Kernels in the last 7 days, against an hour a week in each space.
     session.replica.edit('interest', 'k', { budget: { w: 60, p: 60 } });
     flushSync();
-    expect(target.querySelector('.this-week')!.textContent).toContain('budget 2h, 1h over');
-    const spark = target.querySelector('.interest .mica-sparkbars')!;
-    expect(spark.querySelector('[role="table"]')!.getAttribute('aria-label')).toContain('limit 2h');
+    expect(target.querySelector('.this-week')!.textContent).toContain('3h of 2h');
+    const card = target.querySelector('.interest .week')!;
+    expect(card.textContent).toContain('3h of 2h');
+    expect(card.textContent).toContain('1h over');
     unmount(comp);
   });
 
@@ -128,7 +132,7 @@ describe('interests page', () => {
     ui.showSpace('p');
     flushSync();
     const card = target.querySelector('.interest')!;
-    expect(card.querySelector('.hours')!.textContent).toContain('1h');
+    expect(card.querySelector('.week')!.textContent).toContain('1h');
     expect(card.querySelector('.next')!.textContent).toContain('PER-3');
     expect(card.querySelectorAll('.foot .mica-badge')).toHaveLength(0);
     unmount(comp);
