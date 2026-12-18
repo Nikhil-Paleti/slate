@@ -67,6 +67,10 @@ describe('interest page', () => {
     expect(meter.textContent).toContain('2h');
     expect(meter.textContent).toContain('4h');
     expect(target.querySelector('.mica-sparkbars [role="table"]')?.getAttribute('aria-label')).toContain('last 8 weeks');
+    // One line up top; the tasks come before the charts and the description.
+    expect(target.querySelector('.summary')?.textContent).toContain('2h of 4h this week');
+    const order = [...target.querySelectorAll('.body > *')].map((el) => el.getAttribute('aria-label'));
+    expect(order.indexOf('Tasks')).toBeLessThan(order.indexOf('This week'));
 
     const back = [...target.querySelectorAll<HTMLButtonElement>('nav button')].find((b) => b.textContent?.trim() === 'Interests')!;
     back.click();
