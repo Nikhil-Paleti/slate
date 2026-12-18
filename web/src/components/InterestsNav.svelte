@@ -6,10 +6,9 @@
   import { untrack } from 'svelte';
   import { Icon, NavItem, NavSection, colorShades, iconPath } from 'mica';
   import '../lib/glyphs';
-  import { interestHue } from '../lib/interests';
+  import { interestHue, projectHue } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
   import type { Interest, Project } from '../lib/types';
-  import { projectColor } from '../lib/view';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
@@ -27,11 +26,6 @@
   });
   /** Projects not nested under an interest shown here: at the top level, below the interests. */
   const looseProjects = $derived(screen.projects.filter((p) => !p.interest_id || !nested.has(p.interest_id)));
-  /** A project wears its interest's color, so it reads as part of it; one with none keeps its own. */
-  function projectHue(p: Project): string {
-    const interest = p.interest_id ? screen.session.replica.interests.get(p.interest_id) : undefined;
-    return interest && !interest.deleted ? colorShades(interestHue(interest)).text : projectColor(p.id);
-  }
   /** The project showing, highlighted; its interest opens so its row is in sight. */
   const current = $derived(ui.page === 'tasks' ? ui.project : null);
   // Only when the project showing changes, so he can still fold that interest shut afterwards.
@@ -47,7 +41,7 @@
 {#snippet projectItem(project: Project)}
   <NavItem label={project.name} active={current === project.id} onclick={() => ui.showProject(project.id)}>
     {#snippet icon()}
-      <span class="hue" style:color={projectHue(project)}><Icon name="projects" /></span>
+      <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" /></span>
     {/snippet}
   </NavItem>
 {/snippet}

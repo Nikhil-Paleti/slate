@@ -39,36 +39,47 @@
 
 {#snippet plus()}<Icon name="plus" size="sm" />{/snippet}
 
-<Board
-  {columns}
-  id={(task) => task.id}
-  onmove={move}
-  onopen={open}
-  selected={ui.selected ?? undefined}
-  labels={{ drop: (title) => `Drop to set ${title}` }}
-  label="Tasks by {ui.groupBy}"
->
-  {#snippet columnIcon(column)}
-    {@const col = columnOf(column.key)}
-    {#if col?.status}<StatusIcon status={col.status} label="" />{/if}
-    {#if col?.priority !== undefined}<PriorityIcon priority={col.priority} label="" />{/if}
-  {/snippet}
-  {#snippet columnAction(column)}
-    <Button variant="ghost" size="sm" label="New task in {column.title}" onclick={() => addIn(column.key)}>
-      {#snippet icon()}{@render plus()}{/snippet}
-    </Button>
-  {/snippet}
-  {#snippet empty(column)}
-    <EmptyState variant="inline" title="No tasks">
-      {#snippet action()}
-        <Button variant="ghost" size="sm" onclick={() => addIn(column.key)}>
-          {#snippet icon()}{@render plus()}{/snippet}
-          New task
-        </Button>
-      {/snippet}
-    </EmptyState>
-  {/snippet}
-  {#snippet card(task)}
-    <BoardCard {screen} {task} onopenparent={open} />
-  {/snippet}
-</Board>
+<!-- Narrower columns than mica's default, so five priority columns fit
+     beside the task panel on a laptop without scrolling sideways. -->
+<div class="board">
+  <Board
+    {columns}
+    id={(task) => task.id}
+    onmove={move}
+    onopen={open}
+    selected={ui.selected ?? undefined}
+    labels={{ drop: (title) => `Drop to set ${title}` }}
+    label="Tasks by {ui.groupBy}"
+  >
+    {#snippet columnIcon(column)}
+      {@const col = columnOf(column.key)}
+      {#if col?.status}<StatusIcon status={col.status} label="" />{/if}
+      {#if col?.priority !== undefined}<PriorityIcon priority={col.priority} label="" />{/if}
+    {/snippet}
+    {#snippet columnAction(column)}
+      <Button variant="ghost" size="sm" label="New task in {column.title}" onclick={() => addIn(column.key)}>
+        {#snippet icon()}{@render plus()}{/snippet}
+      </Button>
+    {/snippet}
+    {#snippet empty(column)}
+      <EmptyState variant="inline" title="No tasks">
+        {#snippet action()}
+          <Button variant="ghost" size="sm" onclick={() => addIn(column.key)}>
+            {#snippet icon()}{@render plus()}{/snippet}
+            New task
+          </Button>
+        {/snippet}
+      </EmptyState>
+    {/snippet}
+    {#snippet card(task)}
+      <BoardCard {screen} {task} onopenparent={open} />
+    {/snippet}
+  </Board>
+</div>
+
+<style>
+  .board {
+    display: contents;
+    --mica-board-column-width: 224px;
+  }
+</style>
