@@ -171,7 +171,7 @@
 
 {#snippet tail()}
   {#if brief}
-    {#if running}<TimeBadge {time} {running} estimate={task.estimate} label="Time on {key}" />{/if}
+    <!-- No time here: a running timer has its own bar above the tab bar, and the meter would squeeze the title out. -->
     {#if !child}<span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>{/if}
   {:else}
   {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
