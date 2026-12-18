@@ -10,6 +10,7 @@
     PageHeader,
     PriorityIcon,
     SegmentedControl,
+    Select,
     StatusIcon,
     type MenuItem,
     type Option,
@@ -179,16 +180,10 @@
       {/if}
     {/snippet}
     {#snippet below()}
-      {#if phone}
-        <div class="views">
-          <SegmentedControl
-            label="Views"
-            size="sm"
-            options={VIEWS}
-            value={screen.project ? undefined : ui.view}
-            onchange={(view) => ui.showView(view)}
-          />
-        </div>
+      <!-- Five views don't fit side by side on a phone, so they sit in one
+           picker; a project page is no view, so it shows none. -->
+      {#if phone && !screen.project}
+        <Select label="View" size="sm" class="views" options={VIEWS} value={ui.view} onchange={(view) => ui.showView(view)} />
       {/if}
     {/snippet}
   </PageHeader>
@@ -302,9 +297,8 @@
 </main>
 
 <style>
-  .views {
-    overflow-x: auto;
-    scrollbar-width: none;
+  .list :global(.views) {
+    align-self: flex-start;
   }
 
   .list {
