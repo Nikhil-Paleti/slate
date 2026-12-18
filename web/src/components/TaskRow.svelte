@@ -1,5 +1,7 @@
 <script module lang="ts">
   import type { ListColumn } from 'mica';
+  import type { Screen } from '../lib/screen.svelte';
+  import type { Task } from '../lib/types';
 
   /**
    * The list's columns on wide screens, left to right. The less a column
@@ -30,6 +32,27 @@
   export function taskColumns(filled: ReadonlySet<string>): ListColumn[] {
     return TASK_COLUMNS.filter((c) => !OPTIONAL_COLUMNS.has(c.id) || filled.has(c.id));
   }
+
+  /**
+   * The columns these rows fill: one that would be empty on every row is left
+   * out, so the title gets its room. `project` is false where every row's
+   * project already shows (a project page, or groups by project).
+   */
+  export function rowColumns(
+    screen: Screen,
+    rows: Iterable<{ task: Task; child?: boolean }>,
+    project: boolean,
+  ): ListColumn[] {
+    const filled = new Set<string>();
+    for (const { task, child } of rows) {
+      if (!child && project && screen.projectOf(task)) filled.add('project');
+      if (!child && screen.labelsOf(task).length) filled.add('labels');
+      if (screen.progressOf(task)) filled.add('subtasks');
+      if (screen.checklistProgressOf(task)) filled.add('checklist');
+      if (task.estimate !== null || screen.timeOf(task) || screen.timerOn(task.id) !== null) filled.add('time');
+    }
+    return taskColumns(filled);
+  }
 </script>
 
 <script lang="ts">
@@ -46,7 +69,7 @@
   } from 'mica';
   import type { AgentEdit } from '../lib/persist';
   import type { TaskTime } from '../lib/time';
-  import type { Task, Label, Project } from '../lib/types';
+  import type { Label, Project } from '../lib/types';
   import { dueLabel, isClosed, type Progress } from '../lib/view';
   import AgentMark from './AgentMark.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
