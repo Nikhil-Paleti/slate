@@ -83,13 +83,10 @@
   }
 
   // Edit project saves each field as it changes, like Edit interest and the
-  // habit panel; Done (or Enter) closes it.
+  // habit panel; Done (or Enter) closes it. The description is edited in one
+  // place, above the project's tasks.
   function saveName(value: string) {
     if (editing) editProject(replica, editing, value, editing.description);
-  }
-
-  function saveDescription(value: string) {
-    if (editing) editProject(replica, editing, editing.name, value);
   }
 
   function doneEditing(e: SubmitEvent) {
@@ -220,14 +217,6 @@
         value={editing.name}
         autofocus
         onchange={(e: Event & { currentTarget: HTMLInputElement }) => saveName(e.currentTarget.value)}
-      />
-      <TextField
-        label="Description"
-        multiline
-        rows={3}
-        value={editing.description}
-        placeholder="What it's for, in Markdown"
-        onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => saveDescription(e.currentTarget.value)}
       />
       <Select
         label="Interest"

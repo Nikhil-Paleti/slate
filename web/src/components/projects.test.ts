@@ -153,6 +153,8 @@ describe('projects page', () => {
     const buttons = () => [...dialog.querySelectorAll('button')].map((b) => b.textContent?.trim());
     expect(buttons()).toContain('Done');
     expect(buttons()).not.toContain('Cancel');
+    // The description is edited above the project's tasks, not here.
+    expect(dialog.querySelector('textarea')).toBeNull();
     const name = document.querySelector<HTMLInputElement>('.edit input')!;
     name.value = 'Q1 goals';
     name.dispatchEvent(new Event('change', { bubbles: true }));
