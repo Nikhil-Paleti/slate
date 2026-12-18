@@ -46,6 +46,14 @@ async function setup() {
   return { session, ui, screen, target, comp };
 }
 
+/** Picks a status from a project row's menu. */
+function setStatus(root: HTMLElement, name: string, status: string) {
+  root.querySelector<HTMLButtonElement>(`button[aria-label="More for ${name}"]`)!.click();
+  flushSync();
+  [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes(status))!.click();
+  flushSync();
+}
+
 describe('projects page', () => {
   it('shows each project with its progress and opens it', async () => {
     const { target, ui, comp } = await setup();
@@ -91,10 +99,13 @@ describe('projects page', () => {
     expect([...target.querySelectorAll('.project .name')].map((n) => n.textContent)).toEqual(['Q1 planning', 'Hiring']);
     const empty = target.querySelectorAll('.project')[1]!;
     expect(empty.querySelector('.nums')!.textContent!.trim()).toBe('No tasks yet');
-    expect(empty.querySelector('.bar')).toBeNull();
+    // One progress mark, the ring, and the status in the row's menu.
+    expect(empty.querySelector('.mica-progress-bar')).toBeNull();
+    expect(target.querySelector('button[aria-label^="Status of"]')).toBeNull();
 
-    pick(target.querySelector<HTMLElement>('button[aria-label^="Status of"]')!, 'Paused');
+    setStatus(target, 'Q1 planning', 'Paused');
     expect(session.replica.projects.get('q1')!.status).toBe('paused');
+    expect(target.querySelector('.project .status')?.textContent).toBe('Paused');
     unmount(comp);
   });
 
@@ -178,7 +189,7 @@ describe('projects page', () => {
     flushSync();
     expect(session.replica.projects.get('q1')!.name).toBe('Q1 goals');
 
-    pick(target.querySelector<HTMLElement>('button[aria-label^="Status of"]')!, 'Done');
+    setStatus(target, 'Q1 goals', 'Done');
     expect(target.querySelector('.project')).toBeNull();
     [...target.querySelectorAll('button')].find((b) => b.textContent?.replace(/\s+/g, '') === 'Closed1')!.click();
     flushSync();

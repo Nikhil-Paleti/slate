@@ -13,7 +13,6 @@
     ListRow,
     Menu,
     PageHeader,
-    ProgressBar,
     ProgressRing,
     Select,
     TextField,
@@ -104,11 +103,16 @@
 
   const menuFor = (p: Project): MenuItem[] => [
     { label: 'Edit', onselect: () => startEdit(p) },
+    { heading: 'Status' },
+    ...PROJECT_STATUSES.map((s) => ({
+      label: PROJECT_STATUS_NAMES[s],
+      checked: p.status === s,
+      radio: true,
+      onselect: () => setProjectStatus(replica, p, s),
+    })),
     { separator: true },
     { label: 'Delete', danger: true, onselect: () => remove(p) },
   ];
-
-  const statusOptions = PROJECT_STATUSES.map((s) => ({ value: s, label: PROJECT_STATUS_NAMES[s] }));
 
   const spaceOf = (id: string | null) => screen.spaces.find((s) => s.id === id)?.name ?? '';
 </script>
@@ -126,6 +130,7 @@
     {/snippet}
     <span class="name">{project.name}</span>
     {#snippet description()}
+      {#if project.status !== 'active'}<span class="status">{PROJECT_STATUS_NAMES[project.status]}</span> ·{/if}
       {#if screen.space === 'all'}{spaceOf(project.space_id)} ·{/if}
       {#if project.description}<span class="desc">{firstLine(project.description)}</span> ·{/if}
       <span class="nums">
@@ -134,14 +139,6 @@
       </span>
     {/snippet}
     {#snippet end()}
-      {#if p.total}<ProgressBar class="bar" size="sm" label="{project.name} progress" value={p.done} max={p.total} color={projectColor(project.id)} />{/if}
-      <Select
-        size="sm"
-        label="Status of {project.name}"
-        options={statusOptions}
-        value={project.status}
-        onchange={(v) => setProjectStatus(replica, project, v)}
-      />
       <Menu label="Actions for {project.name}" items={menuFor(project)} align="end">
         {#snippet trigger(props)}
           <Button {...props as object} variant="ghost" size="sm" label="More for {project.name}">
@@ -245,9 +242,5 @@
     display: flex;
     flex-direction: column;
     gap: var(--mica-space-3);
-  }
-
-  .projects :global(.bar) {
-    width: 80px;
   }
 </style>
