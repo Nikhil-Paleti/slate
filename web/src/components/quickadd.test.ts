@@ -230,6 +230,22 @@ describe('command palette', () => {
     unmount(comp);
   });
 
+  it('shows a note as a note, with nothing to mark done', async () => {
+    const { session, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
+    const n1 = session.replica.create('task', { space_id: 'p', title: 'Passport office hours', kind: 'note', project_id: 'home', position: 'z' });
+    flushSync();
+    const input = document.querySelector<HTMLInputElement>('input')!;
+    type(input, 'office hours');
+    const row = [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Passport office hours'))!;
+    expect(row.querySelector('.mica-status-icon')).toBeNull();
+    expect(row.querySelector('.mica-icon')).not.toBeNull();
+    expect(document.body.textContent).not.toContain('Mark done');
+    key(input, 'Enter', { metaKey: !!isApple(), ctrlKey: !isApple() });
+    await Promise.resolve();
+    expect(session.replica.tasks.get(n1)!.status).not.toBe('done');
+    unmount(comp);
+  });
+
   it('marks done with ⌘↵, runs commands, and hands text to quick-add with ⌥↵', async () => {
     const { target, session, ui, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
     const input = () => document.querySelector<HTMLInputElement>('input')!;

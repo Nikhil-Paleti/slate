@@ -1,7 +1,7 @@
 <script lang="ts">
-  // A project's or an interest's notes: open ones, then done ones folded,
+  // A project's or an interest's notes: the ones in use, then done ones folded,
   // each opening in the task editor. A note's row is its title, a note mark
-  // and the day it last changed, with none of a task's priority, ID or
+  // and "Edited" with the day it last changed, with none of a task's priority, ID or
   // status. With none, it offers New note.
   import { keyHint } from '../lib/keyboard.svelte';
   import { Button, EmptyState, Icon, ListGroup, ListRow } from 'mica';
@@ -28,14 +28,15 @@
       <span class="title">{task.title || 'Untitled'}</span>
       {#snippet end()}
         {#if mark}<AgentMark edit={mark} now={screen.now.getTime()} />{/if}
-        <span class="day" title="Last changed">{dayLabel(task.updated, screen.now)}</span>
+        <span class="day">Edited {dayLabel(task.updated, screen.now)}</span>
       {/snippet}
     </ListRow>
   {/each}
 {/snippet}
 
 {#if notes.open.length}
-  <ListGroup title="Open" count={notes.open.length} sticky>
+  <!-- A note isn't work to finish, so the ones in use are just Notes; Done holds the ones put away. -->
+  <ListGroup title="Notes" count={notes.open.length} sticky>
     {@render rows(notes.open)}
   </ListGroup>
 {/if}

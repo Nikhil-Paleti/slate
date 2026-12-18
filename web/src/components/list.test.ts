@@ -167,6 +167,9 @@ describe('list screen', () => {
     expect(target.querySelector('.mica-priority-icon')).toBeNull();
     expect(target.textContent).not.toMatch(/WRK-/);
     expect(target.textContent).not.toContain('New task');
+    // Under Notes, not "Open" like work, and the day says what it is.
+    expect(target.querySelector('.mica-list-group-title')?.textContent).toContain('Notes');
+    expect(target.querySelector('.day')?.textContent).toMatch(/^Edited /);
     [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New note'))!.click();
     expect([s.ui.adding, s.ui.addingNote]).toEqual(['', true]);
 
