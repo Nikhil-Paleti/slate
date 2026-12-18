@@ -49,12 +49,35 @@
     description="{longDate(screen.now)} · {screen.session.loaded ? summary : 'Loading your tasks…'}"
   />
 
-  {#if weekSpaces.length}
-    <section class="weeks">
-      <Subhead title="This week" />
-      <WeekMeter {screen} spaceIds={weekSpaces} label={screen.space === 'all' ? 'All spaces' : screen.spaceName} />
-    </section>
-  {/if}
+  {#each sections as section (section.key)}
+    <ListGroup title={section.name} count={section.tasks.length} collapsible={false}>
+      {#each section.tasks as task (task.id)}
+        <TaskRow
+          {task}
+          key={screen.key(task)}
+          child={false}
+          selected={ui.selected === task.id}
+          labels={screen.labelsOf(task)}
+          project={screen.projectOf(task)}
+          progress={screen.progressOf(task)}
+          checklist={screen.checklistProgressOf(task)}
+          time={screen.timeOf(task)}
+          running={screen.timerOn(task.id) !== null}
+          ontimer={() => toggleTimer(screen.session.replica, task.id, Date.now())}
+          mark={screen.markOf(task)}
+          showSpace={screen.space === 'all'}
+          now={screen.now}
+          onselect={() => (ui.selected = task.id)}
+          onopen={() => (ui.open = task.id)}
+          brief
+        />
+      {/each}
+    </ListGroup>
+  {:else}
+    {#if screen.session.loaded}
+      <EmptyState title="Nothing left for today" description="You're all caught up." />
+    {/if}
+  {/each}
 
   {#if habits.length}
     <section class="habits">
@@ -102,35 +125,12 @@
     </Button>
   {/if}
 
-  {#each sections as section (section.key)}
-    <ListGroup title={section.name} count={section.tasks.length} collapsible={false}>
-      {#each section.tasks as task (task.id)}
-        <TaskRow
-          {task}
-          key={screen.key(task)}
-          child={false}
-          selected={ui.selected === task.id}
-          labels={screen.labelsOf(task)}
-          project={screen.projectOf(task)}
-          progress={screen.progressOf(task)}
-          checklist={screen.checklistProgressOf(task)}
-          time={screen.timeOf(task)}
-          running={screen.timerOn(task.id) !== null}
-          ontimer={() => toggleTimer(screen.session.replica, task.id, Date.now())}
-          mark={screen.markOf(task)}
-          showSpace={screen.space === 'all'}
-          now={screen.now}
-          onselect={() => (ui.selected = task.id)}
-          onopen={() => (ui.open = task.id)}
-          brief
-        />
-      {/each}
-    </ListGroup>
-  {:else}
-    {#if screen.session.loaded}
-      <EmptyState title="Nothing left for today" description="You're all caught up." />
-    {/if}
-  {/each}
+  {#if weekSpaces.length}
+    <section class="weeks">
+      <Subhead title="This week" />
+      <WeekMeter {screen} spaceIds={weekSpaces} label={screen.space === 'all' ? 'All spaces' : screen.spaceName} />
+    </section>
+  {/if}
 </main>
 
 <style>
