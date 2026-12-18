@@ -45,15 +45,19 @@
   const wide = new MediaQuery(media('xl'));
   const columns = $derived(wide.current && !phone);
   /**
-   * The columns this view fills. A project page never shows the Project
-   * column (every row is in it), and a view where no task has a project
-   * leaves it out rather than show it empty.
+   * The columns this view fills: one that would be empty on every row is
+   * left out, so the title gets its room. A project page never shows the
+   * Project column, since every row is in it.
    */
   const shownColumns = $derived.by(() => {
     const filled = new Set<string>();
-    if (!screen.project) {
-      for (const group of screen.groups) {
-        for (const row of group.rows) if (!row.child && screen.projectOf(row.task)) filled.add('project');
+    for (const group of screen.groups) {
+      for (const { task, child } of group.rows) {
+        if (!child && !screen.project && screen.projectOf(task)) filled.add('project');
+        if (!child && screen.labelsOf(task).length) filled.add('labels');
+        if (screen.progressOf(task)) filled.add('subtasks');
+        if (screen.checklistProgressOf(task)) filled.add('checklist');
+        if (task.estimate !== null || screen.timeOf(task) || screen.timerOn(task.id) !== null) filled.add('time');
       }
     }
     return taskColumns(filled);

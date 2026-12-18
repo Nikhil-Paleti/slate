@@ -24,7 +24,7 @@
   ];
 
   /** Columns that can drop out of a view where no row has anything in them. */
-  export const OPTIONAL_COLUMNS = new Set(['project']);
+  export const OPTIONAL_COLUMNS = new Set(['labels', 'project', 'subtasks', 'checklist', 'time']);
 
   /** TASK_COLUMNS less the optional ones no row in the view fills. */
   export function taskColumns(filled: ReadonlySet<string>): ListColumn[] {
