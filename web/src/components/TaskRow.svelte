@@ -15,8 +15,9 @@
     { id: 'timer', width: '22px' },
     { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1100 },
     { id: 'project', label: 'Project', width: '120px', hideBelow: 760 },
-    { id: 'subtasks', label: 'Subtasks', width: '64px', hideBelow: 860 },
-    { id: 'checklist', label: 'Checklist', width: '64px', hideBelow: 960 },
+    // A 36px bar, a 6px gap and a count up to "12/14".
+    { id: 'subtasks', label: 'Subtasks', width: '80px', hideBelow: 860 },
+    { id: 'checklist', label: 'Checklist', width: '80px', hideBelow: 960 },
     { id: 'time', label: 'Tracked', width: '84px', hideBelow: 1020 },
     { id: 'due', label: 'Due', width: '64px', align: 'end' },
   ];
