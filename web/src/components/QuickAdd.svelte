@@ -4,8 +4,11 @@
   // priority, labels, due date and project under it. Enter creates it;
   // ⌘↵ creates it and keeps the box open for the next one. The Task / Note
   // switch makes a note instead, which keeps no status, priority or due day.
+  // As in the API, a task starts in Todo with an estimate and in Backlog
+  // without one, and Todo or In progress need an estimate.
   import { keyHint } from '../lib/keyboard.svelte';
-  import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, SegmentedControl, StatusIcon, TextField, type Option } from 'mica';
+  import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, SegmentedControl, StatusIcon, TextField, parseDuration, type Option } from 'mica';
+  import { MAX_ESTIMATE } from '../lib/actions';
   import { untrack } from 'svelte';
   import { createTask, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
   import type { Screen } from '../lib/screen.svelte';
@@ -33,7 +36,9 @@
     { value: 'task', label: 'Task' },
     { value: 'note', label: 'Note' },
   ];
-  let status = $state<TaskStatus>(preset?.status ?? 'todo');
+  /** A status picked on the chip or by a board column; until then it follows the estimate. */
+  let pickedStatus = $state<TaskStatus | null>(preset?.status ?? null);
+  let estimateText = $state('');
   let priority = $state<Priority | null>(preset?.priority ?? null);
   let chosenSpace = $state<string | null>(null);
   /** A due date or project picked below the title; '' picks none. Each wins over the text. */
@@ -61,6 +66,14 @@
       null,
   );
   const space = $derived(screen.spaces.find((s) => s.id === spaceId));
+  /** Minutes, or null when blank or unreadable ("2d" needs the space's day length). */
+  const estimate = $derived(parseDuration(estimateText, { dayMinutes: space?.day_min ?? 0 }));
+  const estimateBad = $derived(
+    estimateText.trim() !== '' && (estimate === null || estimate < 1 || estimate > MAX_ESTIMATE),
+  );
+  const status = $derived<TaskStatus>(pickedStatus ?? (estimate ? 'todo' : 'backlog'));
+  /** Todo and In progress count toward the week, so they need an estimate. */
+  const needsEstimate = $derived(!note && !estimate && (status === 'todo' || status === 'in_progress'));
   const labels = $derived(
     [...replica.labels.values()].filter((l) => !l.deleted && (l.space_id === null || l.space_id === spaceId)),
   );
@@ -102,11 +115,20 @@
 
   /** Creates the task; `again` keeps the box open, empty, for the next one. */
   function create(again = false) {
-    if (!spaceId || homeless) return;
+    if (!spaceId || homeless || (!note && (needsEstimate || estimateBad))) return;
     const id = createTask(
       replica,
       { ...parsed, project, due },
-      { spaceId, status, priority, notes, projectId: project?.id ?? null, kind, interestId: viewInterest?.id ?? null },
+      {
+        spaceId,
+        status,
+        priority,
+        notes,
+        projectId: project?.id ?? null,
+        kind,
+        interestId: viewInterest?.id ?? null,
+        estimate: note ? null : estimate,
+      },
     );
     if (!id) {
       focusTitle();
@@ -119,6 +141,7 @@
     text = '';
     notes = '';
     chosenDue = null;
+    estimateText = '';
     focusTitle();
   }
 
@@ -178,7 +201,7 @@
     <div class="chips">
       <SegmentedControl label="Kind" size="sm" options={KINDS} value={kind} onchange={(k) => (kind = k)} />
       {#if !note}
-        <Button size="sm" title="Status" onclick={() => (status = nextOf(STATUSES, status))}>
+        <Button size="sm" title="Status" onclick={() => (pickedStatus = nextOf(STATUSES, status))}>
           {#snippet icon()}<StatusIcon {status} label="" />{/snippet}
           {STATUS_NAMES[status]}
         </Button>
@@ -189,7 +212,20 @@
       {/if}
       {#each parsed.labels as label (label.id)}<Badge color={label.color || 'gray'}>{label.name}</Badge>{/each}
       {#each parsed.newLabels as name (name)}<Badge variant="outline" color={labelColor(name)}>+ {name}</Badge>{/each}
-      {#if !note}<DateField label="Due date" size="sm" value={due ?? undefined} onchange={(v) => (chosenDue = v ?? '')} />{/if}
+      {#if !note}
+        <DateField label="Due date" size="sm" value={due ?? undefined} onchange={(v) => (chosenDue = v ?? '')} />
+        <TextField
+          label="Estimate"
+          hideLabel
+          size="sm"
+          class="estimate"
+          placeholder="Estimate"
+          autocomplete="off"
+          bind:value={estimateText}
+          invalid={estimateBad || undefined}
+          onkeydown={(e: KeyboardEvent) => keys(e, false)}
+        />
+      {/if}
       <Combobox
         label="Project"
         size="sm"
@@ -201,15 +237,19 @@
     </div>
 
     <div class="foot">
-      <small class="hint" role={homeless ? 'note' : undefined}>
+      <small class="hint" role={homeless || needsEstimate || estimateBad ? 'note' : undefined}>
         {homeless
           ? 'A note needs a project: pick one, or add it from an interest’s page'
+          : estimateBad
+            ? 'Write the estimate like 45m, 1h 30m or 2h (up to 31 days)'
+            : needsEstimate
+              ? `${STATUS_NAMES[status]} needs an estimate, or make it Backlog`
           : note
             ? '# label · @ project'
             : '! priority · # label · @ project · a day or date for due'}
       </small>
       <Button onclick={close}>Cancel</Button>
-      <Button type="submit" variant="primary" shortcut={keyHint('↵')} disabled={!parsed.title.trim() || !spaceId || homeless}>Create</Button>
+      <Button type="submit" variant="primary" shortcut={keyHint('↵')} disabled={!parsed.title.trim() || !spaceId || homeless || (!note && (needsEstimate || estimateBad))}>Create</Button>
     </div>
   </form>
 </Dialog>
@@ -244,6 +284,10 @@
     display: flex;
     align-items: center;
     gap: var(--mica-space-2);
+  }
+
+  .chips :global(.estimate) {
+    width: 96px;
   }
 
   .hint {

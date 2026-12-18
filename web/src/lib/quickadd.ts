@@ -207,6 +207,8 @@ export interface NewTask {
   kind?: TaskKind;
   /** The interest being looked at: a task with no project goes under it. A task in a project takes its project's. */
   interestId?: string | null;
+  /** Minutes; a note takes none. */
+  estimate?: number | null;
 }
 
 /**
@@ -233,6 +235,7 @@ export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | 
     priority: note ? 0 : (opts.priority ?? parsed.priority ?? 0),
     labels,
     due: note ? null : parsed.due,
+    estimate: note ? null : (opts.estimate ?? null),
   });
 }
 
