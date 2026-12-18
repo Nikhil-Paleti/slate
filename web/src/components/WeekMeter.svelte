@@ -1,42 +1,54 @@
 <script lang="ts">
-  // One space's week: time tracked, the rest of the plan, and his hours
-  // for it. Over his hours it turns red and says by how much; it never
-  // stops anything. With no hours set it says so and offers to set them.
+  // The week for one space, or for all of them added up: time tracked, the
+  // rest of the plan, and his hours. Over his hours it turns red and says by
+  // how much; it never stops anything. Hours are set in Settings; with none
+  // set it says so and offers to open Settings.
   import { Button, CapacityMeter, formatDuration } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
 
-  let { screen, spaceId, size = 'md' }: { screen: Screen; spaceId: string; size?: 'sm' | 'md' } = $props();
-  const week = $derived(screen.weeks.get(spaceId));
-  const space = $derived(screen.session.replica.spaces.get(spaceId));
+  let {
+    screen,
+    spaceIds,
+    label,
+    size = 'md',
+  }: { screen: Screen; spaceIds: string[]; label: string; size?: 'sm' | 'md' } = $props();
+  const weeks = $derived(spaceIds.flatMap((id) => screen.weeks.get(id) ?? []));
+  const sum = (pick: (w: (typeof weeks)[number]) => number) => weeks.reduce((n, w) => n + pick(w), 0);
+  const tracked = $derived(sum((w) => w.tracked));
+  const planned = $derived(sum((w) => w.planned));
+  /** His hours across these spaces; none until at least one has hours. */
+  const hours = $derived(weeks.some((w) => w.hours !== null) ? sum((w) => w.hours ?? 0) : null);
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   /** What the plan leaves out because it has no length yet. */
-  const missing = $derived(
-    [
-      week?.unestimated ? `${plural(week.unestimated, 'planned task', 'planned tasks')} without an estimate` : '',
-      week?.habitsWithoutMinutes ? `${plural(week.habitsWithoutMinutes, 'habit', 'habits')} without minutes` : '',
+  const missing = $derived.by(() => {
+    const tasks = sum((w) => w.unestimated);
+    const habits = sum((w) => w.habitsWithoutMinutes);
+    return [
+      tasks ? `${plural(tasks, 'planned task', 'planned tasks')} without an estimate` : '',
+      habits ? `${plural(habits, 'habit', 'habits')} without minutes` : '',
     ]
       .filter(Boolean)
-      .join(' · '),
-  );
+      .join(' · ');
+  });
 </script>
 
-{#if week && space}
-  <div class="week" data-space={spaceId}>
+{#if weeks.length}
+  <div class="week" data-spaces={spaceIds.join(' ')}>
     <CapacityMeter
       {size}
-      label={space.name}
-      value={week.tracked}
-      planned={Math.max(week.planned, week.tracked)}
-      limit={week.hours ?? undefined}
+      {label}
+      value={tracked}
+      planned={Math.max(planned, tracked)}
+      limit={hours ?? undefined}
       format={(m) => formatDuration(m)}
       labels={{ unset: 'No hours set' }}
     />
     {#if missing}<p class="missing">{missing}</p>{/if}
-    <div class="set">
-      <Button variant="ghost" size="sm" onclick={() => (screen.ui.hours = spaceId)}>
-        {week.hours === null ? 'Set your hours' : 'Change hours'}
-      </Button>
-    </div>
+    {#if hours === null}
+      <div class="set">
+        <Button variant="ghost" size="sm" onclick={() => (screen.ui.settings = true)}>Set your hours</Button>
+      </div>
+    {/if}
   </div>
 {/if}
 

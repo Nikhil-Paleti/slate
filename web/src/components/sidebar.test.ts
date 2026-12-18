@@ -107,14 +107,14 @@ describe('sidebar', () => {
     unmount(comp);
   });
 
-  it('shows each space’s week, warns past his hours, and asks for hours where none are set', async () => {
+  it('shows the week, warns past his hours, and points to Settings where none are set', async () => {
     const { ui, target, comp, screen } = await setup();
     const r = screen.session.replica;
-    const week = (id: string) => target.querySelector<HTMLElement>(`.week[data-space="${id}"]`);
-    expect(week('w')?.textContent).toContain('No hours set');
-    expect(week('p')).toBeNull();
-    button(week('w')!, 'Set your hours').click();
-    expect(ui.hours).toBe('w');
+    const week = () => target.querySelector<HTMLElement>('.week')!;
+    expect(week().dataset.spaces).toBe('w');
+    expect(week().textContent).toContain('No hours set');
+    button(week(), 'Set your hours').click();
+    expect(ui.settings).toBe(true);
 
     // 10h in progress and 2h done of it, against 8h: 2h over, never blocked.
     screen.now = new Date(2026, 11, 9, 12);
@@ -124,16 +124,22 @@ describe('sidebar', () => {
     r.edit('timeentry', 'e1', { task_id: 'i1', started_at: now - 120 * 60_000, ended_at: now });
     r.edit('task', 'i2', { space_id: 'w', status: 'in_progress' });
     flushSync();
-    const meter = week('w')!.querySelector<HTMLElement>('.mica-capacity-meter')!;
+    const meter = week().querySelector<HTMLElement>('.mica-capacity-meter')!;
     expect(meter.classList).toContain('over');
     expect(meter.textContent).toContain('2h of 8h');
     expect(meter.textContent).toContain('2h over');
-    expect(week('w')!.textContent).toContain('1 planned task without an estimate');
-    expect(button(week('w')!, 'Change hours')).toBeTruthy();
+    expect(week().textContent).toContain('1 planned task without an estimate');
+    // Hours are changed in Settings, not here.
+    expect([...week().querySelectorAll('button')]).toEqual([]);
 
+    // All adds the spaces up into one meter.
+    r.edit('space', 'p', { weekly_min: 120 });
     ui.showSpace('all');
     flushSync();
-    expect([week('w'), week('p')].every(Boolean)).toBe(true);
+    expect(target.querySelectorAll('.week').length).toBe(1);
+    expect(week().dataset.spaces).toBe('w p');
+    expect(week().textContent).toContain('All spaces');
+    expect(week().textContent).toContain('2h of 10h');
     unmount(comp);
   });
 
