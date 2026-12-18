@@ -156,7 +156,7 @@
       </span>
     {/if}
     {#if project}<span class="project">{project.name}</span>{/if}
-    <span class="due" class:urgent={due?.urgent}>{due?.text ?? ''}</span>
+    <span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
 {/snippet}
 
@@ -179,7 +179,7 @@
   {:else if column.id === 'labels'}
     {#each labels as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
   {:else if column.id === 'project'}{#if project}<span class="project">{project.name}</span>{/if}
-  {:else if column.id === 'due'}<span class="due" class:urgent={due?.urgent}>{due?.text ?? ''}</span>
+  {:else if column.id === 'due'}<span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
 {/snippet}
 
