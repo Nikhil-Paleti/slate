@@ -144,7 +144,8 @@
 <svelte:window {onkeydown} />
 
 <main class="list">
-  <PageHeader title={screen.title} {breadcrumb}>
+  <!-- On a phone the view picker below names the view, so the page takes its tab's name. -->
+  <PageHeader title={phone && !screen.project ? 'Tasks' : screen.title} {breadcrumb}>
     {#snippet actions()}
       {#if screen.project}
         <SegmentedControl
