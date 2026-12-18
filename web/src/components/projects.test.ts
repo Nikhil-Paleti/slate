@@ -62,7 +62,8 @@ describe('projects page', () => {
     expect(card.textContent).toContain('Set the goals');
     expect(card.textContent).toContain('50%');
     expect(card.textContent).toContain('1 of 2 done');
-    expect(card.textContent).toContain('45m tracked');
+    // Spaced like the rest of the line, not "done· 45m".
+    expect(card.querySelector('.nums')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('50% · 1 of 2 done · 45m tracked');
     card.querySelector<HTMLButtonElement>('.open')!.click();
     expect(ui.project).toBe('q1');
     expect(ui.page).toBe('tasks');
@@ -99,8 +100,9 @@ describe('projects page', () => {
     expect([...target.querySelectorAll('.project .name')].map((n) => n.textContent)).toEqual(['Q1 planning', 'Hiring']);
     const empty = target.querySelectorAll('.project')[1]!;
     expect(empty.querySelector('.nums')!.textContent!.trim()).toBe('No tasks yet');
-    // One progress mark, the ring, and the status in the row's menu.
-    expect(empty.querySelector('.mica-progress-bar')).toBeNull();
+    // The project's folder leads the row, not a ring that reads as a spinner; the words give the progress.
+    expect(empty.querySelector('.mica-progress-bar, .mica-progress-ring')).toBeNull();
+    expect(empty.querySelector('.hue .mica-icon')).not.toBeNull();
     expect(target.querySelector('button[aria-label^="Status of"]')).toBeNull();
 
     setStatus(target, 'Q1 planning', 'Paused');
