@@ -120,6 +120,8 @@ describe('phone', () => {
     expect([ui.page, ui.tab]).toEqual(['habits', 'habits']);
     expect(target.querySelector('.habits h1')?.textContent).toContain('Habits');
     expect(target.querySelector('.habits .head')).toBeNull();
+    // The New button by the tab bar adds habits, so the header has none.
+    expect(target.querySelector('.habits .mica-page-header')?.textContent).not.toContain('New habit');
     tab('Tasks').click();
     flushSync();
     expect([ui.page, ui.tab]).toEqual(['tasks', 'tasks']);
@@ -174,6 +176,7 @@ describe('phone', () => {
     session.replica.edit('project', 'home', { interest_id: id });
     tab('Interests').click();
     flushSync();
+    expect(target.querySelector('.interests .mica-page-header')?.textContent).not.toContain('New interest');
     // Each interest with its projects under it, as in the sidebar.
     expect([...target.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent)).toEqual(['All projects', 'Kernels', 'Home']);
     expect(target.querySelector('.mica-nav-item-children')?.textContent).toContain('Home');

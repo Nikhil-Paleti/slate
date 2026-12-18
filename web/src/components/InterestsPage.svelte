@@ -206,7 +206,8 @@
 <main class="interests">
   <PageHeader title="Interests" breadcrumb={[{ label: screen.spaceName }]}>
     {#snippet actions()}
-      <Button shortcut={keyHint(CREATE_KEYS.interest.join(' '))} onclick={startAdding}>New interest</Button>
+      <!-- The phone's New button, by the tab bar, already adds one. -->
+      {#if !phone}<Button shortcut={keyHint(CREATE_KEYS.interest.join(' '))} onclick={startAdding}>New interest</Button>{/if}
     {/snippet}
   </PageHeader>
 
