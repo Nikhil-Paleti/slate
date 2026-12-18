@@ -205,6 +205,13 @@ describe('habit panel', () => {
     const after = panelTarget.querySelector(`.mica-month-grid [data-date="${today}"]`)!;
     expect(after.classList.contains('skipped')).toBe(true);
     expect(after.getAttribute('aria-label')).toMatch(/: skipped$/);
+    // With no Alt key (a touch screen), Skip days makes a tap skip: here it clears the skip.
+    [...panelTarget.querySelectorAll<HTMLButtonElement>('.skip button')].find((b) => b.textContent?.trim() === 'Skip days')!.click();
+    flushSync();
+    expect(panelTarget.querySelector('.skip .hint')?.textContent).toContain('Tap a day to skip it');
+    panelTarget.querySelector<HTMLButtonElement>(`.mica-month-grid [data-date="${today}"]`)!.click();
+    flushSync();
+    expect(panelTarget.querySelector(`.mica-month-grid [data-date="${today}"]`)!.classList.contains('skipped')).toBe(false);
     unmount(panel);
     unmount(comp);
   });
