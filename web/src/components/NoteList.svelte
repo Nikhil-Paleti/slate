@@ -1,6 +1,7 @@
 <script lang="ts">
   // A project's or an interest's notes: open ones, then done ones folded,
   // each opening in the task editor. With none, it offers New note.
+  import { keyHint } from '../lib/keyboard.svelte';
   import { Button, EmptyState, ListGroup } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
@@ -44,6 +45,6 @@
 {/if}
 {#if !notes.open.length && !notes.done.length}
   <EmptyState title="No notes yet" description={`Notes about ${name}, like a link or an idea, show up here.`}>
-    {#snippet action()}<Button variant="primary" shortcut="C" onclick={onnew}>New note</Button>{/snippet}
+    {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={onnew}>New note</Button>{/snippet}
   </EmptyState>
 {/if}

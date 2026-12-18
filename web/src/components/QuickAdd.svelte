@@ -4,6 +4,7 @@
   // priority, labels, due date and project under it. Enter creates it;
   // ⌘↵ creates it and keeps the box open for the next one. The Task / Note
   // switch makes a note instead, which keeps no status, priority or due day.
+  import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, SegmentedControl, StatusIcon, TextField, type Option } from 'mica';
   import { untrack } from 'svelte';
   import { createTask, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
@@ -208,7 +209,7 @@
             : '! priority · # label · @ project · a day or date for due'}
       </small>
       <Button onclick={close}>Cancel</Button>
-      <Button type="submit" variant="primary" shortcut="↵" disabled={!parsed.title.trim() || !spaceId || homeless}>Create</Button>
+      <Button type="submit" variant="primary" shortcut={keyHint('↵')} disabled={!parsed.title.trim() || !spaceId || homeless}>Create</Button>
     </div>
   </form>
 </Dialog>

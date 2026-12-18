@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keyHint } from '../lib/keyboard.svelte';
   import {
     Button,
     EmptyState,
@@ -35,10 +36,10 @@
     { value: 'tasks', label: 'Tasks' },
     { value: 'notes', label: 'Notes' },
   ];
-  const LAYOUTS: Option<Layout>[] = [
-    { value: 'list', label: 'List', hint: 'L' },
-    { value: 'board', label: 'Board', hint: 'B' },
-  ];
+  const LAYOUTS: Option<Layout>[] = $derived([
+    { value: 'list', label: 'List', hint: keyHint('L') },
+    { value: 'board', label: 'Board', hint: keyHint('B') },
+  ]);
   const ui = $derived(screen.ui);
   /** Wide screens line the list up in columns; narrower ones keep compact rows. */
   const wide = new MediaQuery(media('xl'));
@@ -154,9 +155,9 @@
             <Button {...props as object} variant="ghost" size="sm">More</Button>
           {/snippet}
         </Menu>
-        {#if !phone}<Button size="sm" shortcut="C" onclick={newTask}>New task</Button>{/if}
+        {#if !phone}<Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/if}
       {:else if !phone}
-        <Button size="sm" shortcut="C" onclick={newNote}>New note</Button>
+        <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
       {/if}
     {/snippet}
     {#snippet below()}
@@ -253,7 +254,7 @@
               ? `Tasks you add to ${screen.project.name} show up here.`
               : 'Tasks you add show up here.'}
           >
-            {#snippet action()}<Button variant="primary" shortcut="C" onclick={newTask}>New task</Button>{/snippet}
+            {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/snippet}
           </EmptyState>
         {/if}
       {/if}
