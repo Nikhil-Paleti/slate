@@ -156,7 +156,9 @@
     gap: var(--mica-space-3);
   }
 
+  /* Centered on the Show all button beside it (the actions row stretches by default). */
   .n {
+    align-self: center;
     color: var(--mica-text-2);
   }
 

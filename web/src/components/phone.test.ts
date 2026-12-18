@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
@@ -180,6 +180,13 @@ describe('phone', () => {
   });
 
   it('shows the running timer above the tab bar on every tab', async () => {
+    // A phone's width, so no min-width media query matches.
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
     const { session, target, comp, tab } = await setup();
     expect(target.querySelector('.timing')).toBeNull();
     startTimer(session.replica, 'paint', Date.now());
@@ -190,16 +197,24 @@ describe('phone', () => {
     tab('Interests').click();
     flushSync();
     expect(target.querySelector('.timing')!.textContent).toContain('PER-2');
-    // A second timer gets its own bar with its own stop.
-    startTimer(session.replica, 'rent', Date.now());
+    // A second timer: the newest bar shows with a +1 that opens the other, each with its own stop.
+    startTimer(session.replica, 'rent', Date.now() + 1000);
+    flushSync();
+    expect(target.querySelectorAll('.timing [aria-label="Stop timer"]')).toHaveLength(1);
+    const more = target.querySelector<HTMLButtonElement>('.timing [aria-label="Show 1 more running"]')!;
+    expect(more.textContent?.trim()).toBe('+1');
+    more.click();
     flushSync();
     expect(target.querySelectorAll('.timing [aria-label="Stop timer"]')).toHaveLength(2);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
     stopTask(session.replica, 'rent', Date.now());
     flushSync();
+    expect(target.querySelector('.timing [aria-expanded]')).toBeNull();
     target.querySelector<HTMLButtonElement>('[aria-label="Stop timer"]')!.click();
     flushSync();
     expect(target.querySelector('.timing')).toBeNull();
     unmount(comp);
+    vi.unstubAllGlobals();
   });
 
   it('opens an interest from the Interests tab', async () => {
