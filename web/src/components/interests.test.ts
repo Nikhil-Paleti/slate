@@ -240,7 +240,8 @@ describe('interest pickers', () => {
     const follows = document.querySelector<HTMLButtonElement>('#p-interest')!;
     expect(follows.textContent).toContain('Kernels');
     expect(follows.disabled).toBe(true);
-    expect(follows.getAttribute('aria-label')).toContain('from Flash attention');
+    const why = document.getElementById(follows.getAttribute('aria-describedby')!.split(' ')[0]!)!;
+    expect(why.textContent).toContain('Set by the project Flash attention');
     unmount(inProject);
 
     // A project with no interest still decides: its tasks get none of their own.
@@ -250,7 +251,8 @@ describe('interest pickers', () => {
     flushSync();
     const locked = document.querySelector<HTMLButtonElement>('#p-interest')!;
     expect(locked.disabled).toBe(true);
-    expect(locked.getAttribute('aria-label')).toContain('from Flash attention');
+    const lockedWhy = document.getElementById(locked.getAttribute('aria-describedby')!.split(' ')[0]!)!;
+    expect(lockedWhy.textContent).toContain('Set by the project Flash attention');
     unmount(none);
   });
 
