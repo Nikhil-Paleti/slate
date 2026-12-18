@@ -126,14 +126,23 @@
 
     <section class="week" aria-label="This week">
       <InterestWeek value={f?.weekMs ?? 0} limit={budget} color={interestHue(interest)} />
-      <!-- The weeks before this one, which only this page shows. -->
-      <Sparkbars
-        values={f?.weeks ?? []}
-        limit={budget}
-        label="Hours on {interest.name}, last 8 weeks"
-        color={interestHue(interest)}
-        format={hoursText}
-      />
+      <!-- The weeks before this one, which only this page shows, captioned like the meter beside it. -->
+      <figure class="history">
+        <figcaption>Last 8 weeks</figcaption>
+        {#if f?.weeks.some((ms) => ms > 0)}
+          <Sparkbars
+            values={f.weeks}
+            limit={budget}
+            label="Hours on {interest.name}, last 8 weeks"
+            color={interestHue(interest)}
+            format={hoursText}
+            height={28}
+            barWidth={10}
+          />
+        {:else}
+          <span class="quiet">Nothing tracked yet</span>
+        {/if}
+      </figure>
     </section>
     <Description
       text={interest.notes}
@@ -193,14 +202,30 @@
   .week {
     display: flex;
     flex-wrap: wrap;
-    align-items: end;
-    gap: var(--mica-space-4);
+    align-items: flex-start;
+    gap: var(--mica-space-4) var(--mica-space-8);
   }
 
   .week :global(.interest-week) {
     flex: 1;
     min-width: 200px;
-    max-width: 360px;
+    max-width: 420px;
+  }
+
+  .history {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mica-space-2);
+    margin: 0;
+  }
+
+  .history figcaption {
+    font: var(--mica-type-label);
+  }
+
+  .history .quiet {
+    color: var(--mica-text-3);
+    font: var(--mica-type-small);
   }
 
   .empty {

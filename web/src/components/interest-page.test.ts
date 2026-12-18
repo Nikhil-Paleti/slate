@@ -70,6 +70,7 @@ describe('interest page', () => {
     expect(meter.textContent).toContain('2h');
     expect(meter.textContent).toContain('4h');
     expect(target.querySelector('.mica-sparkbars [role="table"]')?.getAttribute('aria-label')).toContain('last 8 weeks');
+    expect(target.querySelector('.history figcaption')?.textContent).toBe('Last 8 weeks');
     // One line up top; the tasks come before the charts and the description.
     expect(target.querySelector('.summary')?.textContent).toContain('2h of 4h this week');
     const order = [...target.querySelectorAll('.body > *')].map((el) => el.getAttribute('aria-label'));
@@ -78,6 +79,15 @@ describe('interest page', () => {
     const back = [...target.querySelectorAll<HTMLButtonElement>('nav button')].find((b) => b.textContent?.trim() === 'Interests')!;
     back.click();
     expect([ui.page, ui.interest]).toEqual(['interests', null]);
+    unmount(comp);
+  });
+
+  it('says nothing was tracked instead of drawing eight empty bars', async () => {
+    const { target, session, comp } = await interestPage();
+    session.replica.edit('timeentry', 'e1', { deleted: true });
+    flushSync();
+    expect(target.querySelector('.history .mica-sparkbars')).toBeNull();
+    expect(target.querySelector('.history')?.textContent).toContain('Nothing tracked yet');
     unmount(comp);
   });
 
