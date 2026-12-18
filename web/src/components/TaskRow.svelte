@@ -57,7 +57,6 @@
 
 <script lang="ts">
   import {
-    Badge,
     ColumnRow,
     ListRow,
     ParentLine,
@@ -73,6 +72,7 @@
   import { dueLabel, isClosed, type Progress } from '../lib/view';
   import AgentMark from './AgentMark.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
+  import LabelChips from './LabelChips.svelte';
   import TimeBadge from './TimeBadge.svelte';
 
   let {
@@ -172,7 +172,8 @@
 {#snippet tail()}
   {#if brief}
     <!-- No time here: a running timer has its own bar above the tab bar, and the meter would squeeze the title out. -->
-    {#if !child}<span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>{/if}
+    <!-- Only with a date: an empty due cell would hold 64px the title could use. -->
+    {#if !child && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   {:else}
   {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
   {@render timer()}
@@ -180,11 +181,7 @@
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
   <TimeBadge {time} {running} estimate={task.estimate} label="Time on {key}" />
   {#if !child}
-    {#if labels.length}
-      <span class="labels">
-        {#each labels as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
-      </span>
-    {/if}
+    {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
     {#if project}<span class="project">{project.name}</span>{/if}
     <span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
@@ -207,8 +204,7 @@
   {:else if column.id === 'time'}<TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" />
   {:else if child}
     <!-- Subtasks share their parent's labels, project and due line. -->
-  {:else if column.id === 'labels'}
-    {#each labels as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
+  {:else if column.id === 'labels'}{#if labels.length}<LabelChips {labels} />{/if}
   {:else if column.id === 'project'}{#if project}<span class="project">{project.name}</span>{/if}
   {:else if column.id === 'due'}<span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
@@ -277,7 +273,8 @@
 
   .labels {
     display: flex;
-    gap: var(--mica-space-1);
+    min-width: 0;
+    max-width: 180px;
   }
 
   .project {

@@ -139,6 +139,9 @@ describe('phone', () => {
     expect(today.target.querySelector('.today [aria-label="Checklist 0 of 1 done"]')).toBeNull();
     const rent = [...today.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Pay rent'))!;
     expect(rent.querySelector('.due')?.textContent).toBe('Today');
+    // No due date, no empty due cell holding the title's room.
+    const paint = [...today.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Paint the fence'))!;
+    expect(paint.querySelector('.due')).toBeNull();
     unmount(today.comp);
 
     // A running timer stays in its bar above the tab bar, not in the row, so the title keeps its room.
