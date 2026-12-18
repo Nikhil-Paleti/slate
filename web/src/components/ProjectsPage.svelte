@@ -54,10 +54,9 @@
   const groups = $derived(projectsByInterest(open, replica.interests.values()));
   let hideClosed = $state(true);
 
-  let editing = $state<Project | null>(null);
-  let editName = $state('');
-  let editDescription = $state('');
-  let editInterest = $state<string | null>(null);
+  /** The project in Edit project, read fresh so each field shows what it saved. */
+  let editingId = $state<string | null>(null);
+  const editing = $derived(editingId ? (replica.projects.get(editingId) ?? null) : null);
 
   /** The interest a new project goes under: the one whose page asked for it, or none. */
   let newInterest = $state<string | null>(null);
@@ -80,19 +79,24 @@
   }
 
   function startEdit(p: Project) {
-    editing = p;
-    editName = p.name;
-    editDescription = p.description;
-    editInterest = p.interest_id;
+    editingId = p.id;
   }
 
-  function saveEdit(e: SubmitEvent) {
+  // Edit project saves each field as it changes, like Edit interest and the
+  // habit panel; Done (or Enter) closes it.
+  function saveName(value: string) {
+    if (editing) editProject(replica, editing, value, editing.description);
+  }
+
+  function saveDescription(value: string) {
+    if (editing) editProject(replica, editing, editing.name, value);
+  }
+
+  function doneEditing(e: SubmitEvent) {
     e.preventDefault();
-    if (editing) {
-      editProject(replica, editing, editName, editDescription);
-      setInterest(replica, 'project', editing, editInterest);
-    }
-    editing = null;
+    const name = new FormData(e.currentTarget as HTMLFormElement).get('name');
+    if (typeof name === 'string') saveName(name);
+    editingId = null;
   }
 
   function remove(p: Project) {
@@ -207,21 +211,35 @@
   {/snippet}
 </Dialog>
 
-<Dialog bind:open={() => editing !== null, (v) => !v && (editing = null)} title="Edit {editing?.name ?? 'project'}">
-  <form id="{uid}-edit" class="fields edit" onsubmit={saveEdit}>
-    <TextField label="Project name" bind:value={editName} autofocus />
-    <TextField label="Description" multiline rows={3} bind:value={editDescription} placeholder="What it's for, in Markdown" />
-    <Select
-      label="Interest"
-      showLabel
-      options={interestOptions(replica.interests.values(), editInterest)}
-      value={editInterest}
-      onchange={(v) => (editInterest = v)}
-    />
-  </form>
+<Dialog bind:open={() => editing !== null, (v) => !v && (editingId = null)} title="Edit {editing?.name ?? 'project'}">
+  {#if editing}
+    <form id="{uid}-edit" class="fields edit" onsubmit={doneEditing}>
+      <TextField
+        label="Project name"
+        name="name"
+        value={editing.name}
+        autofocus
+        onchange={(e: Event & { currentTarget: HTMLInputElement }) => saveName(e.currentTarget.value)}
+      />
+      <TextField
+        label="Description"
+        multiline
+        rows={3}
+        value={editing.description}
+        placeholder="What it's for, in Markdown"
+        onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => saveDescription(e.currentTarget.value)}
+      />
+      <Select
+        label="Interest"
+        showLabel
+        options={interestOptions(replica.interests.values(), editing.interest_id)}
+        value={editing.interest_id}
+        onchange={(v) => editing && setInterest(replica, 'project', editing, v)}
+      />
+    </form>
+  {/if}
   {#snippet footer()}
-    <Button onclick={() => (editing = null)}>Cancel</Button>
-    <Button variant="primary" type="submit" form="{uid}-edit" disabled={!editName.trim()}>Save</Button>
+    <Button variant="primary" type="submit" form="{uid}-edit">Done</Button>
   {/snippet}
 </Dialog>
 

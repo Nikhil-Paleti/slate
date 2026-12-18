@@ -142,6 +142,27 @@ describe('projects page', () => {
     unmount(comp);
   });
 
+  it('saves Edit project as each field changes, with Done to close', async () => {
+    const { target, session, comp } = await setup();
+    session.replica.edit('interest', 'k', { name: 'Kernels', state: 'active', position: 'a' });
+    target.querySelector<HTMLButtonElement>('button[aria-label="More for Q1 planning"]')!.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes('Edit'))!.click();
+    flushSync();
+    const dialog = document.querySelector('.edit')!.closest('[role="dialog"]')!;
+    const buttons = () => [...dialog.querySelectorAll('button')].map((b) => b.textContent?.trim());
+    expect(buttons()).toContain('Done');
+    expect(buttons()).not.toContain('Cancel');
+    const name = document.querySelector<HTMLInputElement>('.edit input')!;
+    name.value = 'Q1 goals';
+    name.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(session.replica.projects.get('q1')!.name).toBe('Q1 goals');
+    pick([...dialog.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === 'None')!, 'Kernels');
+    expect(session.replica.projects.get('q1')!.interest_id).toBe('k');
+    unmount(comp);
+  });
+
   it('edits, deletes and restores a project, and folds closed ones away', async () => {
     const { target, session, ui, comp } = await setup();
     target.querySelector<HTMLButtonElement>('button[aria-label="More for Q1 planning"]')!.click();
