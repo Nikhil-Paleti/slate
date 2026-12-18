@@ -161,6 +161,21 @@ describe('phone', () => {
     unmount(comp);
   });
 
+  it('puts the back link above the Spaces page, with no tab current', async () => {
+    const { ui, target, comp, tab } = await setup();
+    ui.showSpaces();
+    flushSync();
+    const stack = target.querySelector('.stack')!;
+    expect(stack.firstElementChild?.classList.contains('back')).toBe(true);
+    expect(stack.querySelector('main.spaces')).not.toBeNull();
+    expect(target.querySelector('.mica-tab-bar-tab[aria-current="page"]')).toBeNull();
+    tab('Today').click();
+    flushSync();
+    expect(target.querySelector('main.spaces')).toBeNull();
+    expect(target.querySelector('h1')?.textContent).toBe('Today');
+    unmount(comp);
+  });
+
   it('shows the running timer above the tab bar on every tab', async () => {
     const { session, target, comp, tab } = await setup();
     expect(target.querySelector('.timing')).toBeNull();
