@@ -5,6 +5,7 @@
   // New interest adds one, active or to Someday as he picks. On the phone
   // it is the sidebar's list instead: each interest with its projects, then
   // the projects with no interest, and Archive below.
+  import { keyHint } from '../lib/keyboard.svelte';
   import {
     Badge,
     BarList,
@@ -205,7 +206,7 @@
 <main class="interests">
   <PageHeader title="Interests" breadcrumb={[{ label: screen.spaceName }]}>
     {#snippet actions()}
-      <Button shortcut={CREATE_KEYS.interest.join(' ')} onclick={startAdding}>New interest</Button>
+      <Button shortcut={keyHint(CREATE_KEYS.interest.join(' '))} onclick={startAdding}>New interest</Button>
     {/snippet}
   </PageHeader>
 

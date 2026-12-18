@@ -5,6 +5,7 @@
   // tasks grouped by project, loose ones last, or its notes behind the Tasks /
   // Notes switch. Its habits sit as one line under the header. Edit opens its
   // settings in a dialog.
+  import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, CapacityMeter, EmptyState, IconChip, ListGroup, PageHeader, SegmentedControl, Sparkbars, iconPath, type Option } from 'mica';
   import { habitHue, scheduleText } from '../lib/habits';
   import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue, taskGroups } from '../lib/interests';
@@ -57,9 +58,9 @@
       <SegmentedControl label="Show" size="sm" options={TABS} value={ui.pageTab} onchange={(tab) => (ui.pageTab = tab)} />
       {#if !phone}
         {#if notes}
-          <Button size="sm" shortcut="C" onclick={newNote}>New note</Button>
+          <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
         {:else}
-          <Button size="sm" shortcut="C" onclick={newTask}>New task</Button>
+          <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>
         {/if}
       {/if}
     {/snippet}
@@ -141,7 +142,7 @@
           </ListGroup>
         {:else}
           <EmptyState title="No open tasks" description={`Tasks under ${interest.name} or its projects show up here.`}>
-            {#snippet action()}<Button variant="primary" shortcut="C" onclick={newTask}>New task</Button>{/snippet}
+            {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/snippet}
           </EmptyState>
         {/each}
       </section>

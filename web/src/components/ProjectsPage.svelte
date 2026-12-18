@@ -3,6 +3,7 @@
   // grouped by interest with No interest last. A row opens the project's
   // tasks; New project adds one at the end, and each row's menu edits or
   // deletes it. Done and canceled projects fold away under Closed.
+  import { keyHint } from '../lib/keyboard.svelte';
   import {
     Button,
     Dialog,
@@ -107,7 +108,7 @@
 </script>
 
 {#snippet newButton(variant: 'primary' | 'secondary')}
-  <Button {variant} shortcut={CREATE_KEYS.project.join(' ')} onclick={startAdding}>New project</Button>
+  <Button {variant} shortcut={keyHint(CREATE_KEYS.project.join(' '))} onclick={startAdding}>New project</Button>
 {/snippet}
 
 {#snippet row(project: Project)}
