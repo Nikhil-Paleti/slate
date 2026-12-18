@@ -3,8 +3,8 @@
   // ones as rows, and Archive folded away. Beside them, how the last seven
   // days went across the active ones. A card or row opens the interest;
   // New interest adds one, active or to Someday as he picks. On the phone
-  // it is the sidebar's list instead: each interest with its projects, then
-  // the projects with no interest, and Archive below.
+  // it is the sidebar's list instead: the active ones' week, each interest
+  // with its projects, then the projects with no interest, and Archive below.
   import { keyHint } from '../lib/keyboard.svelte';
   import {
     Badge,
@@ -172,6 +172,19 @@
   </ListRow>
 {/snippet}
 
+{#snippet thisWeek()}
+  {#if active.length}
+    <aside class="this-week" aria-labelledby="{uid}-week">
+      <h2 id="{uid}-week">This week</h2>
+      <InterestWeek
+        label="{active.length} active {active.length === 1 ? 'interest' : 'interests'}"
+        value={weekTotal}
+        limit={budgetTotalMs || undefined}
+      />
+    </aside>
+  {/if}
+{/snippet}
+
 <main class="interests">
   <PageHeader title="Interests" breadcrumb={[{ label: screen.spaceName }]}>
     {#snippet actions()}
@@ -189,6 +202,8 @@
       />
     {/if}
     <div class="body">
+      <!-- The active interests' week first, as Today puts the week where a glance finds it. -->
+      {@render thisWeek()}
       <div class="lists">
         <InterestsNav {screen} phone />
         {#if archived.length}
@@ -232,16 +247,7 @@
         {/if}
       </div>
 
-      {#if active.length}
-        <aside class="this-week" aria-labelledby="{uid}-week">
-          <h2 id="{uid}-week">This week</h2>
-          <InterestWeek
-            label="{active.length} active {active.length === 1 ? 'interest' : 'interests'}"
-            value={weekTotal}
-            limit={budgetTotalMs || undefined}
-          />
-        </aside>
-      {/if}
+      {@render thisWeek()}
     </div>
   {/if}
 </main>
@@ -378,8 +384,10 @@
   }
 
   @media (max-width: 1100px) {
+    /* Stacked, the lists take the full width (flex-start would shrink them to their content). */
     .body {
       flex-direction: column;
+      align-items: stretch;
     }
 
     .this-week {

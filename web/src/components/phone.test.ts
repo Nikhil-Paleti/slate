@@ -229,6 +229,8 @@ describe('phone', () => {
     // Each interest with its projects under it, as in the sidebar.
     expect([...target.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent)).toEqual(['All projects', 'Kernels', 'Home']);
     expect(target.querySelector('.mica-nav-item-children')?.textContent).toContain('Home');
+    // The active interests' week heads the list, as on a wide screen.
+    expect(target.querySelector('.interests .this-week')?.textContent).toContain('1 active interest');
     [...target.querySelectorAll<HTMLButtonElement>('.mica-nav-item-item')].find((b) => b.textContent?.includes('Kernels'))!.click();
     flushSync();
     expect([ui.page, ui.interest]).toEqual(['interest', id]);
