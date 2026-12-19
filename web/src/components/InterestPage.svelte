@@ -7,7 +7,7 @@
   // first screen. The week's meter, the last 8 weeks and its description sit
   // below them. Edit opens its settings in a dialog.
   import { keyHint } from '../lib/keyboard.svelte';
-  import { Badge, Button, EmptyState, IconChip, ListColumns, ListGroup, PageHeader, SegmentedControl, Sparkbars, iconPath, media, type Option } from 'mica';
+  import { Badge, Button, EmptyState, Icon, IconChip, ListColumns, ListGroup, PageHeader, SegmentedControl, Sparkbars, colorShades, iconPath, media, type Option } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
   import { habitHue, scheduleText } from '../lib/habits';
   import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue, taskGroups } from '../lib/interests';
@@ -67,9 +67,8 @@
     breadcrumb={[{ label: 'Interests', onclick: () => ui.showInterests() }]}
   >
     {#snippet icon()}
-      <IconChip icon={glyph} color={interestHue(interest)} size="sm">
-        {#if !glyph}{interest.name.trim().slice(0, 1).toUpperCase()}{/if}
-      </IconChip>
+      <!-- The header's icon slot is one line high: the glyph in its hue, as in the sidebar, not a tile that spills under the title. -->
+      <span class="hue" style:color={colorShades(interestHue(interest)).text}><Icon name={glyph ?? 'target'} /></span>
     {/snippet}
     {#snippet actions()}
       <Button size="sm" variant="ghost" onclick={() => (ui.editingInterest = true)}>Edit</Button>
@@ -180,6 +179,9 @@
 </main>
 
 <style>
+  .hue {
+    display: flex;
+  }
   .interest-page {
     flex: 1;
     min-width: 0;

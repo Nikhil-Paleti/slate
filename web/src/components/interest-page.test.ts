@@ -61,6 +61,9 @@ describe('interest page', () => {
   it('shows the name, why, state, week against budget and the last 8 weeks', async () => {
     const { target, ui, comp } = await interestPage();
     expect(target.querySelector('h1')?.textContent).toBe('Kernels');
+    // A one-line glyph beside the title, not a tile that spills over the why.
+    expect(target.querySelector('.mica-page-header-icon .mica-icon')).not.toBeNull();
+    expect(target.querySelector('.mica-page-header-icon .mica-icon-chip')).toBeNull();
     expect(target.textContent).toContain('Write fast GPU code');
     expect(target.textContent).toContain('Active');
     const meter = target.querySelector('.interest-week')!;
