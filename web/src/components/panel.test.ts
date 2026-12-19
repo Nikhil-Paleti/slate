@@ -73,6 +73,10 @@ describe('task panel', () => {
     expect(target.querySelector('h3')?.textContent).toBe('Goal');
     expect(target.querySelector('.md strong')?.textContent).toBe('one page');
     expect(target.querySelector('.md script')).toBeNull();
+    // The description comes before the properties, and Status leads them.
+    const body = target.querySelector('.body')!;
+    expect([...body.children].indexOf(body.querySelector('.description')!)).toBeLessThan([...body.children].indexOf(body.querySelector('.props')!));
+    expect(body.querySelector('.props label')?.textContent?.trim()).toBe('Status');
     expect(target.textContent).toContain('WRK-41');
     expect(target.textContent).toContain('Priority raised by claude');
     unmount(comp);
