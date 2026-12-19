@@ -115,6 +115,33 @@ describe('projects page', () => {
     unmount(comp);
   });
 
+  it('puts a new project under the interest whose page asked for it, or the one picked', async () => {
+    const { target, session, ui, comp } = await setup();
+    const r = session.replica;
+    r.edit('interest', 'k', { name: 'Kernels', state: 'active', position: 'a' });
+    r.edit('interest', 'rl', { name: 'RL', state: 'active', position: 'b' });
+    const add = (name: string) => {
+      const input = field(document, 'Project name');
+      input.value = name;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      flushSync();
+      return [...r.projects.values()].find((p) => p.name === name)!;
+    };
+    // From Kernels' page, New project starts under Kernels.
+    ui.showInterest('k');
+    ui.create('project');
+    flushSync();
+    expect(add('Flash attention').interest_id).toBe('k');
+    // From the Projects page it starts with none, and the picker sets one.
+    newProject(target).click();
+    flushSync();
+    const interest = [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === 'None')!;
+    pick(interest, 'RL');
+    expect(add('Cartpole').interest_id).toBe('rl');
+    unmount(comp);
+  });
+
   it('edits, deletes and restores a project, and folds closed ones away', async () => {
     const { target, session, ui, comp } = await setup();
     target.querySelector<HTMLButtonElement>('button[aria-label="More for Q1 planning"]')!.click();
