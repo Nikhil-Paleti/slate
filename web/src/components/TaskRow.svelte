@@ -99,6 +99,7 @@
     onselect,
     onopen,
     columns = false,
+    brief = false,
   }: {
     task: Task;
     key: string;
@@ -133,6 +134,8 @@
     onopen: () => void;
     /** Lined up in TASK_COLUMNS, inside a mica ListColumns (wide screens). */
     columns?: boolean;
+    /** Phones: the due date beside the title, and the rest left to the editor. */
+    brief?: boolean;
   } = $props();
 
   const due = $derived(dueLabel(task, now));
@@ -167,6 +170,10 @@
 {/snippet}
 
 {#snippet tail()}
+  {#if brief}
+    {#if running}<TimeBadge {time} {running} estimate={task.estimate} label="Time on {key}" />{/if}
+    {#if !child}<span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>{/if}
+  {:else}
   {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
   {@render timer()}
   {#if progress}<ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" />{/if}
@@ -180,6 +187,7 @@
     {/if}
     {#if project}<span class="project">{project.name}</span>{/if}
     <span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
+  {/if}
   {/if}
 {/snippet}
 

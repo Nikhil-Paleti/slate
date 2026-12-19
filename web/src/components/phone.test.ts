@@ -126,9 +126,12 @@ describe('phone', () => {
     unmount(comp);
   });
 
-  it("shows a task's checklist count on Today and the checklist when it's open", async () => {
+  it("keeps Today's rows to the title and due date, and shows the checklist when it's open", async () => {
     const today = await setup();
-    expect(today.target.querySelector('.today [aria-label="Checklist 0 of 1 done"]')).not.toBeNull();
+    // Counts and time stay in the editor, so the title has the row.
+    expect(today.target.querySelector('.today [aria-label="Checklist 0 of 1 done"]')).toBeNull();
+    const rent = [...today.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Pay rent'))!;
+    expect(rent.querySelector('.due')?.textContent).toBe('Today');
     unmount(today.comp);
 
     const { session, comp } = await setup('paint');

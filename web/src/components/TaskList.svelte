@@ -224,6 +224,7 @@
               onopenparent={() => parent && openTask(parent.id)}
               onselect={() => (ui.selected = row.task.id)}
               onopen={() => (ui.open = row.task.id)}
+              brief={phone}
               {columns}
             />
           {/each}

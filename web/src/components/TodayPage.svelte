@@ -122,6 +122,7 @@
           now={screen.now}
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}
+          brief
         />
       {/each}
     </ListGroup>
