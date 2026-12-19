@@ -1,6 +1,7 @@
 <script lang="ts">
   // What goes on a board card; mica's Board draws the card around it.
-  import { Badge, CardDisclosure, Checkbox, ListRow, ParentLine, StatusIcon, TimerToggle } from 'mica';
+  import { Badge, CardDisclosure, Checkbox, Icon, ListRow, ParentLine, StatusIcon, TimerToggle } from 'mica';
+  import { projectHue } from '../lib/interests';
   import { setStatus } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
   import { toggleTimer } from '../lib/time';
@@ -75,7 +76,12 @@
     estimate={task.estimate}
     label="Time on {key}"
   />
-  {#if project}<span>{project.name}</span>{/if}
+  {#if project}
+    <span class="project" title="Project">
+      <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" size="sm" /></span>
+      {project.name}
+    </span>
+  {/if}
   {#if due}<span class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
 </span>
 {#if progress}
@@ -140,6 +146,17 @@
   .kids {
     display: flex;
     flex-direction: column;
+  }
+
+  .project {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .hue {
+    display: inline-flex;
   }
 
   .urgent {

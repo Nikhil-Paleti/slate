@@ -4,12 +4,13 @@
 // one side of it. A task in a live project follows the project's interest,
 // as the server reads it.
 
+import { colorShades } from 'mica';
 import { habitHue } from './habits';
 import { between } from './order';
 import type { Replica } from './replica.svelte';
 import { durationOf, isLive } from './time';
 import { isNote, type Checkin, type Habit, type Interest, type InterestState, type Project, type Task, type TimeEntry } from './types';
-import { compareTasks, type SpaceChoice } from './view';
+import { compareTasks, projectColor, type SpaceChoice } from './view';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const WEEK_MS = 7 * DAY_MS;
@@ -28,6 +29,15 @@ const STATE_ORDER: Record<InterestState, number> = { active: 0, someday: 1, arch
 
 export function interestHue(i: Pick<Interest, 'id' | 'color'>): string {
   return habitHue(i);
+}
+
+/**
+ * The color a project wears: its interest's, so it reads as part of it, or
+ * its own when it has none. Text strength, for an icon or a name.
+ */
+export function projectHue(r: Replica, p: Project): string {
+  const interest = p.interest_id ? r.interests.get(p.interest_id) : undefined;
+  return interest && !interest.deleted ? colorShades(interestHue(interest)).text : projectColor(p.id);
 }
 
 /** Live interests: active first, then someday, then archived, each in his order. */
