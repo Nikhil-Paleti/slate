@@ -1,11 +1,11 @@
 <script lang="ts">
   // One interest's own page: its name and why it matters at the top, with
-  // Interests to go back to the list, then its state, this week's hours
-  // against its budget and the last 8 weeks, then its description and its open
-  // tasks grouped by project, loose ones last, in the task list's columns on
-  // wide screens, or its notes behind the Tasks /
-  // Notes switch. Its habits sit as one line under the header. Edit opens its
-  // settings in a dialog.
+  // Interests to go back to the list, then one line with its state and this
+  // week's hours against its budget, and its habits. Its open tasks come next,
+  // grouped by project, loose ones last, in the task list's columns on wide
+  // screens (or its notes behind the Tasks / Notes switch), so they fill the
+  // first screen. The week's meter, the last 8 weeks and its description sit
+  // below them. Edit opens its settings in a dialog.
   import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, CapacityMeter, EmptyState, IconChip, ListColumns, ListGroup, PageHeader, SegmentedControl, Sparkbars, iconPath, media, type Option } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
@@ -29,6 +29,10 @@
   const notes = $derived(ui.pageTab === 'notes');
   const groups = $derived(f ? taskGroups(f) : []);
   const budget = $derived(budgetIn(interest, screen.space ?? 'all'));
+  /** The week in one line: "2h of 4h this week", or "2h this week" with no budget. */
+  const weekLine = $derived(
+    budget ? `${hoursText(f?.weekMs ?? 0)} of ${hoursText(budget)} this week` : `${hoursText(f?.weekMs ?? 0)} this week`,
+  );
   /** Wide screens line the tasks up in the same columns as the task list. */
   const wide = new MediaQuery(media('xl'));
   const columns = $derived(wide.current && !phone);
@@ -78,25 +82,11 @@
       {/if}
     {/snippet}
     {#snippet below()}
-      <div class="week">
+      <p class="summary">
         <Badge variant="outline" size="sm" color={interest.state === 'active' ? 'green' : 'gray'}>{STATE_NAMES[interest.state]}</Badge>
-        <CapacityMeter
-          class="meter"
-          label="This week"
-          value={f?.weekMs ?? 0}
-          limit={budget}
-          color={interestHue(interest)}
-          format={hoursText}
-        />
-        <Sparkbars
-          values={f?.weeks ?? []}
-          limit={budget}
-          label="Hours on {interest.name}, last 8 weeks"
-          color={interestHue(interest)}
-          format={hoursText}
-        />
-      </div>
-      {#if f?.quietDays}<p class="quiet">Nothing in {f.quietDays} days</p>{/if}
+        <span>{weekLine}</span>
+        {#if f?.quietDays}<span class="quiet">Nothing in {f.quietDays} days</span>{/if}
+      </p>
       {#if f?.habits.length}
         <div class="habits" aria-label="Habits">
           {#each f.habits as h (h.id)}
@@ -115,12 +105,6 @@
     {/snippet}
   </PageHeader>
   <div class="body" class:phone>
-    <Description
-      text={interest.notes}
-      placeholder="What it is, in Markdown"
-      onsave={(notes) => editInterest(screen.session.replica, interest, { notes })}
-    />
-
     {#if notes}
       <section class="notes" aria-label="Notes">
         <NoteList {screen} notes={screen.interestNotes} name={interest.name} onnew={newNote} />
@@ -139,6 +123,29 @@
         {/if}
       </section>
     {/if}
+
+    <section class="week" aria-label="This week">
+      <CapacityMeter
+        class="meter"
+        label="This week"
+        value={f?.weekMs ?? 0}
+        limit={budget}
+        color={interestHue(interest)}
+        format={hoursText}
+      />
+      <Sparkbars
+        values={f?.weeks ?? []}
+        limit={budget}
+        label="Hours on {interest.name}, last 8 weeks"
+        color={interestHue(interest)}
+        format={hoursText}
+      />
+    </section>
+    <Description
+      text={interest.notes}
+      placeholder="What it is, in Markdown"
+      onsave={(notes) => editInterest(screen.session.replica, interest, { notes })}
+    />
   </div>
   {#snippet taskGroups()}
     {#each groups as g (g.project?.id ?? 'loose')}
@@ -202,10 +209,18 @@
     margin-top: var(--mica-space-2);
   }
 
-  .quiet {
-    margin: var(--mica-space-1) 0 0;
-    color: var(--mica-warn-text);
+  .summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--mica-space-2);
+    margin: 0;
+    color: var(--mica-text-muted);
     font-size: var(--mica-font-size-sm);
+  }
+
+  .quiet {
+    color: var(--mica-warn-text);
   }
 
   .body {
