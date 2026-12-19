@@ -47,7 +47,11 @@
     if (tab === 'interests') ui.showInterests();
     else if (tab === 'habits') ui.showHabits();
     else if (tab === 'tasks' && ui.page !== 'tasks') ui.showView(ui.view);
-    else ui.tab = tab;
+    else {
+      // Today from the Spaces page, which no tab leads to, leaves it.
+      if (ui.page === 'spaces') ui.page = 'tasks';
+      ui.tab = tab;
+    }
   }
 </script>
 
@@ -68,23 +72,27 @@
 
   <div class="body">
     {#if ui.page === 'spaces'}
-      <div class="back">
-        <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
-          {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
-          Tasks
-        </Button>
+      <div class="stack">
+        <div class="back">
+          <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
+            {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
+            Tasks
+          </Button>
+        </div>
+        <SpacesPage {screen} />
       </div>
-      <SpacesPage {screen} />
     {:else if ui.tab === 'today'}
       <TodayPage {screen} />
     {:else if ui.tab === 'interests' && ui.page === 'projects'}
-      <div class="back">
-        <Button variant="ghost" size="sm" onclick={() => ui.showInterests()}>
-          {#snippet icon()}<Icon name="compass" size="sm" />{/snippet}
-          Interests
-        </Button>
+      <div class="stack">
+        <div class="back">
+          <Button variant="ghost" size="sm" onclick={() => ui.showInterests()}>
+            {#snippet icon()}<Icon name="compass" size="sm" />{/snippet}
+            Interests
+          </Button>
+        </div>
+        <ProjectsPage {screen} />
       </div>
-      <ProjectsPage {screen} />
     {:else if ui.tab === 'interests' && ui.page === 'interest' && interest}
       <InterestPage {screen} {interest} phone />
     {:else if ui.tab === 'interests'}
@@ -105,7 +113,7 @@
     <div class="timing"><RunningTimer {screen} /></div>
   {/if}
 
-  <TabBar tabs={TABS} value={ui.tab} onchange={show} label="Tabs">
+  <TabBar tabs={TABS} value={ui.page === 'spaces' ? undefined : ui.tab} onchange={show} label="Tabs">
     {#snippet icon(tab)}
       <Icon name={TAB_ICONS[tab.value]} size="lg" />
     {/snippet}
@@ -154,6 +162,14 @@
     padding: var(--mica-space-2) var(--mica-space-3) 0;
   }
 
+  /* A back link above its page: the body lays pages out in a row. */
+  .stack {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
   .back {
     padding: var(--mica-space-2) var(--mica-space-3) 0;
   }
