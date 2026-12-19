@@ -25,6 +25,7 @@
     type GridDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
+  import { hasPointer } from '../lib/keyboard.svelte';
   import {
     COLOR_OPTIONS,
     HABIT_ICONS,
@@ -93,9 +94,12 @@
   let second = false;
   const note = (e: PointerEvent | KeyboardEvent) => (second = e.altKey || e.shiftKey);
 
-  /** A click (or Enter) ticks the day; with Alt or Shift it skips it (or clears the skip). */
+  /** Skip days: taps skip a day (or clear its skip) instead of ticking it, for touch screens with no Alt key. */
+  let skipping = $state(false);
+
+  /** A click (or Enter) ticks the day; with Alt or Shift, or with Skip days on, it skips it (or clears the skip). */
   function onday(date: string) {
-    const skip = second;
+    const skip = second || skipping;
     second = false;
     if (skip) {
       checkIn(replica, habit, date, dayOf(date)?.skipped ? { skipped: false } : { skipped: true });
@@ -194,7 +198,14 @@
           onselect={onday}
         />
       </div>
-      <p class="hint">Click a day to tick it, Alt-click to skip it.</p>
+      <div class="skip">
+        <ToggleButton size="sm" bind:pressed={skipping}>Skip days</ToggleButton>
+        <p class="hint">
+          {#if skipping}Tap a day to skip it, or to clear its skip.
+          {:else if hasPointer()}Click a day to tick it, Alt-click to skip it.
+          {:else}Tap a day to tick it.{/if}
+        </p>
+      </div>
     </section>
 
     {#if weekdays.some((v) => v !== null)}
@@ -370,6 +381,16 @@
   .hint {
     font: var(--mica-type-caption);
     color: var(--mica-text-2);
+  }
+
+  .skip {
+    display: flex;
+    align-items: center;
+    gap: var(--mica-space-2);
+  }
+
+  .skip .hint {
+    margin: 0;
   }
 
   .map {
