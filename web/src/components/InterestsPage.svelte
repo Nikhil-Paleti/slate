@@ -270,7 +270,7 @@
   .body {
     display: flex;
     gap: var(--mica-space-6);
-    padding: 0 var(--mica-space-6) var(--mica-space-6);
+    padding: var(--mica-space-4) var(--mica-space-6) var(--mica-space-6);
     align-items: flex-start;
   }
 
@@ -340,6 +340,8 @@
   }
 
   .key {
+    flex: none;
+    white-space: nowrap;
     color: var(--mica-text-3);
     font-family: var(--mica-font-mono);
     font-size: var(--mica-font-size-xs);
@@ -361,7 +363,6 @@
     font-size: var(--mica-font-size-xs);
   }
 
-  .quiet,
   .this-week {
     width: 300px;
     flex: none;
