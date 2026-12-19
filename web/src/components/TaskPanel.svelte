@@ -4,7 +4,7 @@
   // phones). The title and description come first, so a task reads without
   // scrolling; the properties follow. Every property edits in place and
   // syncs as it changes.
-  import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, Kbd, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, SegmentedControl, Select, SidePanel, StatusIcon, TextField } from 'mica';
+  import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, SegmentedControl, Select, SidePanel, StatusIcon, TextField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { moveTask } from '../lib/move';
@@ -158,7 +158,6 @@
   {/snippet}
   {#snippet actions()}
     <Button variant="ghost" size="sm" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</Button>
-    <span aria-hidden="true"><Kbd keys="Esc" /></span>
   {/snippet}
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
