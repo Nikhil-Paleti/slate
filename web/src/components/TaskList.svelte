@@ -25,7 +25,7 @@
   import Board from './Board.svelte';
   import NoteList from './NoteList.svelte';
   import ProjectHeader from './ProjectHeader.svelte';
-  import TaskRow, { TASK_COLUMNS } from './TaskRow.svelte';
+  import TaskRow, { taskColumns } from './TaskRow.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const VIEWS: Option<ViewName>[] = (['all', 'inbox', 'in_progress', 'due_soon', 'agents'] as const).map((v) => ({
@@ -44,6 +44,20 @@
   /** Wide screens line the list up in columns; narrower ones keep compact rows. */
   const wide = new MediaQuery(media('xl'));
   const columns = $derived(wide.current && !phone);
+  /**
+   * The columns this view fills. A project page never shows the Project
+   * column (every row is in it), and a view where no task has a project
+   * leaves it out rather than show it empty.
+   */
+  const shownColumns = $derived.by(() => {
+    const filled = new Set<string>();
+    if (!screen.project) {
+      for (const group of screen.groups) {
+        for (const row of group.rows) if (!row.child && screen.projectOf(row.task)) filled.add('project');
+      }
+    }
+    return taskColumns(filled);
+  });
   /** A project page showing its notes in place of its tasks. */
   const notes = $derived(screen.project !== null && ui.pageTab === 'notes');
 
@@ -230,7 +244,7 @@
     <div class="rows">
       {#if screen.project}{#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}{/if}
       {#if columns && screen.groups.length}
-        <ListColumns columns={TASK_COLUMNS}>{@render groups()}</ListColumns>
+        <ListColumns columns={shownColumns}>{@render groups()}</ListColumns>
       {:else}
         {@render groups()}
       {/if}
