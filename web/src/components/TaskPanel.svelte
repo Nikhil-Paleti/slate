@@ -317,12 +317,18 @@
         {/snippet}
       </Field>
 
-      <Field label="Interest" inline id="p-interest">
-        {#snippet children({ id })}
+      <Field
+        label="Interest"
+        inline
+        id="p-interest"
+        description={fromProject ? `Set by the project ${fromProject.name}` : undefined}
+      >
+        {#snippet children({ id, describedBy })}
           <Select
             {id}
             size="sm"
-            label={fromProject ? `Interest, from ${fromProject.name}` : 'Interest'}
+            label="Interest"
+            aria-describedby={describedBy}
             searchable={interestChoices.length > 8}
             options={interestChoices}
             value={interestId}
