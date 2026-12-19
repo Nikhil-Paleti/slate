@@ -51,6 +51,12 @@ function titleField() {
   return document.getElementById(label.htmlFor) as HTMLInputElement;
 }
 
+/** The estimate box, next to the due date. */
+function estimateField() {
+  const label = [...document.querySelectorAll('label')].find((l) => l.textContent?.trim() === 'Estimate')!;
+  return document.getElementById(label.htmlFor) as HTMLInputElement;
+}
+
 function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   el.value = value;
   el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -76,9 +82,10 @@ describe('quick-add', () => {
     expect(document.querySelector<HTMLInputElement>('input[aria-label="Project"]')?.value).toBe('Home');
     const title = titleField();
     type(title, 'Fix the gate');
+    type(estimateField(), '1h 30m');
     key(title, 'Enter');
     const made = [...session.replica.tasks.values()].find((i) => i.title === 'Fix the gate')!;
-    expect(made).toMatchObject({ space_id: 'p', project_id: 'home', status: 'in_progress' });
+    expect(made).toMatchObject({ space_id: 'p', project_id: 'home', status: 'in_progress', estimate: 90 });
     unmount(comp);
   });
 
@@ -167,6 +174,7 @@ describe('quick-add', () => {
     document.querySelector<HTMLButtonElement>('.space')!.click();
     flushSync();
     expect(document.querySelector('.num')?.textContent).toBe('WRK-42');
+    type(estimateField(), '2h');
     const status = [...document.querySelectorAll('button')].find((b) => b.title === 'Status')!;
     status.click();
     flushSync();
@@ -177,6 +185,31 @@ describe('quick-add', () => {
     // ⌘↵ keeps the box open, empty, for the next one.
     expect(ui.adding).not.toBeNull();
     expect(titleField().value).toBe('');
+    unmount(comp);
+  });
+
+  it('starts in Backlog with no estimate and holds Todo until one is given', async () => {
+    const { session, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
+    const chips = () => document.querySelector('.chips')!.textContent;
+    const create = () => [...document.querySelectorAll('button')].find((b) => b.type === 'submit')!;
+    type(titleField(), 'Clean the garage');
+    expect(chips()).toContain('Backlog');
+    type(estimateField(), '45m');
+    expect(chips()).toContain('Todo');
+    type(estimateField(), '');
+    expect(chips()).toContain('Backlog');
+    // Picking Todo by hand without an estimate holds the task back and says why.
+    [...document.querySelectorAll('button')].find((b) => b.title === 'Status')!.click();
+    flushSync();
+    expect(chips()).toContain('Todo');
+    expect(create().disabled).toBe(true);
+    expect(document.querySelector('.hint')?.textContent).toContain('needs an estimate');
+    key(titleField(), 'Enter');
+    expect([...session.replica.tasks.values()].some((i) => i.title === 'Clean the garage')).toBe(false);
+    type(estimateField(), '1h');
+    key(titleField(), 'Enter');
+    const made = [...session.replica.tasks.values()].find((i) => i.title === 'Clean the garage')!;
+    expect(made).toMatchObject({ status: 'todo', estimate: 60 });
     unmount(comp);
   });
 });
