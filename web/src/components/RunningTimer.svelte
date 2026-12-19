@@ -3,7 +3,7 @@
   // the one started last on top, each with what's being timed, a clock that
   // ticks every second and its own stop button. Nothing shows when no timer
   // runs.
-  import { TimerBar, media } from 'mica';
+  import { Button, TimerBar, media } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
   import { stopTask } from '../lib/time';
   import type { Task } from '../lib/types';
@@ -18,6 +18,8 @@
 
   /** Phones get the bigger, touch-sized bar. */
   let wide = $state(true);
+  /** The phone's other timers, opened. */
+  let more = $state(false);
   $effect(() => {
     if (typeof matchMedia !== 'function') return;
     const query = matchMedia(media('sm'));
@@ -28,22 +30,46 @@
   });
 </script>
 
+<!-- On a phone, more than one bar would eat the page: the newest shows, and
+     a +N beside it opens the rest. -->
 {#if timers.length}
   <div class="timers">
-    {#each timers as t (t.id)}
-      <TimerBar
-        since={t.since}
-        title={t.task.title || 'Untitled'}
-        tag={screen.key(t.task)}
-        size={wide ? 'sm' : 'md'}
-        onopen={() => (screen.ui.open = t.task.id)}
-        onstop={() => stopTask(screen.session.replica, t.task.id, Date.now())}
-      />
+    {#each wide || more ? timers : timers.slice(0, 1) as t, i (t.id)}
+      <div class="row">
+        <TimerBar
+          since={t.since}
+          title={t.task.title || 'Untitled'}
+          tag={screen.key(t.task)}
+          size={wide ? 'sm' : 'md'}
+          onopen={() => (screen.ui.open = t.task.id)}
+          onstop={() => stopTask(screen.session.replica, t.task.id, Date.now())}
+        />
+        {#if !wide && i === 0 && timers.length > 1}
+          <Button
+            variant="ghost"
+            aria-expanded={more}
+            label={more ? 'Show only the newest timer' : `Show ${timers.length - 1} more running`}
+            onclick={() => (more = !more)}
+          >
+            {more ? 'Less' : `+${timers.length - 1}`}
+          </Button>
+        {/if}
+      </div>
     {/each}
   </div>
 {/if}
 
 <style>
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--mica-space-1);
+  }
+
+  .row > :global(.mica-timer-bar) {
+    flex: 1;
+  }
+
   .timers {
     display: flex;
     flex-direction: column;
