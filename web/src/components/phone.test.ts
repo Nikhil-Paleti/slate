@@ -93,6 +93,8 @@ describe('phone', () => {
     expect(target.textContent).toContain('Someday idea');
     // The five views sit in one picker, which a project page leaves out.
     expect(target.querySelector('.list .views')?.textContent).toContain('All');
+    // The picker names the view; the page takes its tab's name, not the view's again.
+    expect(target.querySelector('.list h1')?.textContent).toBe('Tasks');
 
     tab('Interests').click();
     flushSync();
