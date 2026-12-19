@@ -18,7 +18,8 @@
     // A 36px bar, a 6px gap and a count up to "12/14".
     { id: 'subtasks', label: 'Subtasks', width: '80px', hideBelow: 860 },
     { id: 'checklist', label: 'Checklist', width: '80px', hideBelow: 960 },
-    { id: 'time', label: 'Tracked', width: '84px', hideBelow: 1020 },
+    // Text only, up to "16h 30m / 12h" in a badge.
+    { id: 'time', label: 'Tracked', width: '112px', hideBelow: 1020 },
     { id: 'due', label: 'Due', width: '64px', align: 'end' },
   ];
 </script>
@@ -164,7 +165,7 @@
         label="Subtasks of {key}"
       />{/if}
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}
-  {:else if column.id === 'time'}<TimeBadge {time} {running} estimate={task.estimate} label="Time on {key}" />
+  {:else if column.id === 'time'}<TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" />
   {:else if child}
     <!-- Subtasks share their parent's labels, project and due line. -->
   {:else if column.id === 'labels'}
