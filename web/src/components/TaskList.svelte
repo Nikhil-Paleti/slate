@@ -26,7 +26,7 @@
   import Board from './Board.svelte';
   import NoteList from './NoteList.svelte';
   import ProjectHeader from './ProjectHeader.svelte';
-  import TaskRow, { taskColumns } from './TaskRow.svelte';
+  import TaskRow, { rowColumns } from './TaskRow.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const VIEWS: Option<ViewName>[] = (['all', 'inbox', 'in_progress', 'due_soon', 'agents'] as const).map((v) => ({
@@ -45,24 +45,14 @@
   /** Wide screens line the list up in columns; narrower ones keep compact rows. */
   const wide = new MediaQuery(media('xl'));
   const columns = $derived(wide.current && !phone);
-  /**
-   * The columns this view fills: one that would be empty on every row is
-   * left out, so the title gets its room. A project page never shows the
-   * Project column, since every row is in it.
-   */
-  const shownColumns = $derived.by(() => {
-    const filled = new Set<string>();
-    for (const group of screen.groups) {
-      for (const { task, child } of group.rows) {
-        if (!child && !screen.project && screen.projectOf(task)) filled.add('project');
-        if (!child && screen.labelsOf(task).length) filled.add('labels');
-        if (screen.progressOf(task)) filled.add('subtasks');
-        if (screen.checklistProgressOf(task)) filled.add('checklist');
-        if (task.estimate !== null || screen.timeOf(task) || screen.timerOn(task.id) !== null) filled.add('time');
-      }
-    }
-    return taskColumns(filled);
-  });
+  /** The columns this view fills; a project page never shows the Project column. */
+  const shownColumns = $derived(
+    rowColumns(
+      screen,
+      screen.groups.flatMap((g) => g.rows),
+      !screen.project,
+    ),
+  );
   /** A project page showing its notes in place of its tasks. */
   const notes = $derived(screen.project !== null && ui.pageTab === 'notes');
 

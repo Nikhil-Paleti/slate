@@ -2,18 +2,20 @@
   // One interest's own page: its name and why it matters at the top, with
   // Interests to go back to the list, then its state, this week's hours
   // against its budget and the last 8 weeks, then its description and its open
-  // tasks grouped by project, loose ones last, or its notes behind the Tasks /
+  // tasks grouped by project, loose ones last, in the task list's columns on
+  // wide screens, or its notes behind the Tasks /
   // Notes switch. Its habits sit as one line under the header. Edit opens its
   // settings in a dialog.
   import { keyHint } from '../lib/keyboard.svelte';
-  import { Badge, Button, CapacityMeter, EmptyState, IconChip, ListGroup, PageHeader, SegmentedControl, Sparkbars, iconPath, type Option } from 'mica';
+  import { Badge, Button, CapacityMeter, EmptyState, IconChip, ListColumns, ListGroup, PageHeader, SegmentedControl, Sparkbars, iconPath, media, type Option } from 'mica';
+  import { MediaQuery } from 'svelte/reactivity';
   import { habitHue, scheduleText } from '../lib/habits';
   import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue, taskGroups } from '../lib/interests';
   import { toggleTimer } from '../lib/time';
   import Description from './Description.svelte';
   import InterestDialog from './InterestDialog.svelte';
   import NoteList from './NoteList.svelte';
-  import TaskRow from './TaskRow.svelte';
+  import TaskRow, { rowColumns } from './TaskRow.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import type { Interest } from '../lib/types';
 
@@ -27,6 +29,17 @@
   const notes = $derived(ui.pageTab === 'notes');
   const groups = $derived(f ? taskGroups(f) : []);
   const budget = $derived(budgetIn(interest, screen.space ?? 'all'));
+  /** Wide screens line the tasks up in the same columns as the task list. */
+  const wide = new MediaQuery(media('xl'));
+  const columns = $derived(wide.current && !phone);
+  // Grouped by project, so each row's project already shows in its group.
+  const shownColumns = $derived(
+    rowColumns(
+      screen,
+      groups.flatMap((g) => g.tasks.map((task) => ({ task }))),
+      false,
+    ),
+  );
   /** Quick-add, under this interest (or in a project's group, in that project). */
   function newTask() {
     ui.addTo = null;
@@ -114,40 +127,49 @@
       </section>
     {:else}
       <section class="tasks" aria-label="Tasks">
-        {#each groups as g (g.project?.id ?? 'loose')}
-          <ListGroup title={g.project?.name ?? 'No project'} count={g.tasks.length} collapsible={false}>
-            {#each g.tasks as task (task.id)}
-              <TaskRow
-                {task}
-                key={screen.key(task)}
-                child={false}
-                selected={ui.selected === task.id}
-                labels={screen.labelsOf(task)}
-                project={undefined}
-                progress={screen.progressOf(task)}
-                checklist={screen.checklistProgressOf(task)}
-                time={screen.timeOf(task)}
-                running={screen.timerOn(task.id) !== null}
-                ontimer={() => toggleTimer(screen.session.replica, task.id, Date.now())}
-                mark={screen.markOf(task)}
-                showSpace={screen.space === 'all'}
-                now={screen.now}
-                onselect={() => (ui.selected = task.id)}
-                onopen={() => ((ui.selected = task.id), (ui.open = task.id))}
-              />
-            {/each}
-            {#if g.project && !g.tasks.length}
-              <Button variant="ghost" size="sm" onclick={() => ui.showProject(g.project!.id)}>Nothing open. Open {g.project.name}</Button>
-            {/if}
-          </ListGroup>
+        {#if columns && groups.length}
+          <ListColumns columns={shownColumns}>{@render taskGroups()}</ListColumns>
         {:else}
+          {@render taskGroups()}
+        {/if}
+        {#if !groups.length}
           <EmptyState title="No open tasks" description={`Tasks under ${interest.name} or its projects show up here.`}>
             {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/snippet}
           </EmptyState>
-        {/each}
+        {/if}
       </section>
     {/if}
   </div>
+  {#snippet taskGroups()}
+    {#each groups as g (g.project?.id ?? 'loose')}
+      <ListGroup title={g.project?.name ?? 'No project'} count={g.tasks.length} sticky collapsible={false}>
+        {#each g.tasks as task (task.id)}
+          <TaskRow
+            {task}
+            key={screen.key(task)}
+            child={false}
+            selected={ui.selected === task.id}
+            labels={screen.labelsOf(task)}
+            project={undefined}
+            progress={screen.progressOf(task)}
+            checklist={screen.checklistProgressOf(task)}
+            time={screen.timeOf(task)}
+            running={screen.timerOn(task.id) !== null}
+            ontimer={() => toggleTimer(screen.session.replica, task.id, Date.now())}
+            mark={screen.markOf(task)}
+            showSpace={screen.space === 'all'}
+            now={screen.now}
+            onselect={() => (ui.selected = task.id)}
+            onopen={() => ((ui.selected = task.id), (ui.open = task.id))}
+            {columns}
+          />
+        {/each}
+        {#if g.project && !g.tasks.length}
+          <Button variant="ghost" size="sm" onclick={() => ui.showProject(g.project!.id)}>Nothing open. Open {g.project.name}</Button>
+        {/if}
+      </ListGroup>
+    {/each}
+  {/snippet}
   {#if ui.editingInterest}<InterestDialog {screen} {interest} />{/if}
 </main>
 
