@@ -21,7 +21,7 @@
       return t && (t.due || t.count > 0 || t.skipped);
     }),
   );
-  /** The spaces whose week shows: the one showing, or each under All. */
+  /** The spaces whose week shows: the one showing, or all of them added up under All. */
   const weekSpaces = $derived(
     screen.space === 'all' ? screen.spaces.map((s) => s.id) : screen.space ? [screen.space] : [],
   );
@@ -52,7 +52,7 @@
   {#if weekSpaces.length}
     <section class="weeks">
       <Subhead title="This week" />
-      {#each weekSpaces as id (id)}<WeekMeter {screen} spaceId={id} />{/each}
+      <WeekMeter {screen} spaceIds={weekSpaces} label={screen.space === 'all' ? 'All spaces' : screen.spaceName} />
     </section>
   {/if}
 

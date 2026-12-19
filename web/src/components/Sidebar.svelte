@@ -30,7 +30,7 @@
   );
   const spaces = $derived(spaceItems(screen.spaces));
   const spaceActions = $derived(spaceMenuActions(ui));
-  /** The spaces whose week shows: the one showing, or each under All. */
+  /** The spaces whose week shows: the one showing, or all of them added up under All. */
   const weekSpaces = $derived(
     screen.space === 'all' ? screen.spaces.map((s) => s.id) : screen.space ? [screen.space] : [],
   );
@@ -73,7 +73,7 @@
   {#if weekSpaces.length}
     <NavSection title="This week">
       <div class="weeks">
-        {#each weekSpaces as id (id)}<WeekMeter {screen} spaceId={id} />{/each}
+        <WeekMeter {screen} spaceIds={weekSpaces} label={screen.space === 'all' ? 'All spaces' : screen.spaceName} />
       </div>
     </NavSection>
   {/if}
