@@ -17,10 +17,10 @@ body {
 }
 
 /*
- * mica's CSS sits in its own layer. This reset goes in a layer before it,
- * so mica's buttons keep their look and slate's classes still win over both.
+ * mica's CSS sits in its own layer. This reset goes in a layer before it
+ * (the order is set in layers.css), so mica's buttons keep their look and
+ * slate's classes still win over both.
  */
-@layer reset, mica;
 @layer reset {
   button {
     border: 0;

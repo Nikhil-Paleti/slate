@@ -1,0 +1,7 @@
+/*
+ * The cascade layers, named before any other CSS. The first time a layer
+ * name appears fixes its place, so this file must load first (main.ts):
+ * mica's tokens open @layer mica, and if that came first the reset below
+ * mica would win over it and strip mica's buttons, checkboxes and switches.
+ */
+@layer reset, mica;
