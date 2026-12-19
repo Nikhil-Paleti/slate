@@ -156,6 +156,12 @@ describe('interest page', () => {
 
     [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete')!.click();
     flushSync();
+    // It asks first, since its budgets go with it.
+    expect(session.replica.interests.get('k')!.deleted).toBe(false);
+    const ask = [...document.querySelectorAll('.mica-dialog')].find((d) => d.textContent?.includes('Delete GPU kernels?'))!;
+    expect(ask.textContent).toContain('Its weekly budgets go with it.');
+    [...ask.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete interest')!.click();
+    flushSync();
     expect(session.replica.interests.get('k')!.deleted).toBe(true);
     expect([ui.page, ui.editingInterest]).toEqual(['interests', false]);
     unmount(comp);

@@ -2,6 +2,7 @@
   // A habit's panel: its name, schedule and notes, the streak, and a month
   // calendar to fill in or skip any day that has passed.
   import {
+    ConfirmDialog,
     Button,
     DateField,
     DurationPicker,
@@ -58,6 +59,8 @@
   /** The panel closes itself (Escape, the scrim, its close button); the habit goes once it has gone. */
   let open = $state(true);
   let minutesError = $state('');
+  /** Delete asks first: a habit takes its check-ins with it. */
+  let confirming = $state(false);
 
   // The panel takes focus when it opens, and again on another habit (beside the list, only if it had it).
   $effect(() => {
@@ -307,10 +310,18 @@
       <Button size="sm" onclick={() => editHabit(replica, habit, { archived: !habit.archived })}>
         {habit.archived ? 'Bring back' : 'Archive'}
       </Button>
-      <Button size="sm" variant="danger" onclick={remove}>Delete</Button>
+      <Button size="sm" variant="danger" onclick={() => (confirming = true)}>Delete</Button>
     </div>
   </div>
 </SidePanel>
+
+<ConfirmDialog
+  bind:open={confirming}
+  title="Delete {habit.name}?"
+  description="Its check-ins go with it."
+  confirm="Delete habit"
+  onconfirm={remove}
+/>
 
 <style>
   .where {

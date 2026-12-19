@@ -3,7 +3,7 @@
   // a warning when its hours would go past a space's week), its hours a week
   // in each space, its color and icon, and Archive or Delete. Everything else
   // about it is on its page.
-  import { Button, Dialog, DurationPicker, Field, Select, Subhead, TextField, ToggleGroup, formatDuration } from 'mica';
+  import { Button, ConfirmDialog, Dialog, DurationPicker, Field, Select, Subhead, TextField, ToggleGroup, formatDuration } from 'mica';
   import { COLOR_OPTIONS, HABIT_ICONS } from '../lib/habits';
   import { STATE_NAMES, budgetTotal, editInterest, interestHue, setBudget, setInterestState } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
@@ -16,6 +16,8 @@
 
   /** A budget past what a week holds, by space id, until it's fixed. */
   let budgetErrors = $state<Record<string, string>>({});
+  /** Delete asks first: an interest takes its budgets with it. */
+  let confirming = $state(false);
 
   function setState(state: InterestState) {
     setInterestState(replica, interest, state);
@@ -126,10 +128,18 @@
     <Button size="sm" onclick={() => setState(interest.state === 'archived' ? 'someday' : 'archived')}>
       {interest.state === 'archived' ? 'Bring back' : 'Archive'}
     </Button>
-    <Button size="sm" variant="danger" onclick={remove}>Delete</Button>
+    <Button size="sm" variant="danger" onclick={() => (confirming = true)}>Delete</Button>
     <Button size="sm" variant="primary" onclick={() => (ui.editingInterest = false)}>Done</Button>
   {/snippet}
 </Dialog>
+
+<ConfirmDialog
+  bind:open={confirming}
+  title="Delete {interest.name}?"
+  description="Its weekly budgets go with it. Its projects and tasks stay."
+  confirm="Delete interest"
+  onconfirm={remove}
+/>
 
 <style>
   .body {

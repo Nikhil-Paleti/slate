@@ -260,6 +260,13 @@ describe('habit panel', () => {
     button('Archive').click();
     expect(session.replica.habits.get('read')!.archived).toBe(true);
     button('Delete').click();
+    flushSync();
+    // It asks first, since the check-ins go with it.
+    expect(session.replica.habits.get('read')!.deleted).toBe(false);
+    const ask = [...document.querySelectorAll('.mica-dialog')].find((d) => d.textContent?.includes('Delete Read?'))!;
+    expect(ask.textContent).toContain('Its check-ins go with it.');
+    [...ask.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete habit')!.click();
+    flushSync();
     expect(session.replica.habits.get('read')!.deleted).toBe(true);
     expect(ui.habit).toBeNull();
     expect(ui.toast?.text).toBe('Deleted Read');
