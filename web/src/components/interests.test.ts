@@ -177,9 +177,14 @@ describe('interests page', () => {
     const rows = () => [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.includes('Interests and projects'))!;
     const labels = () => [...rows().querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
     // All interests and All projects first, then active, then someday (dimmed); archived stays off.
-    // Projects with no interest come last, at the top level.
-    expect(labels()).toEqual(['All interests', 'All projects', 'Kernels', 'Flash attention', 'Pickleball', 'Move house']);
+    // Projects with no interest come last, under their own heading.
+    expect(labels()).toEqual(['All interests', 'All projects', 'Kernels', 'Flash attention', 'Pickleball']);
+    const other = [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.includes('Other projects'))!;
+    expect([...other.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent)).toEqual(['Move house']);
     expect(button(target, 'Move house')!.closest('.mica-nav-item-children')).toBeNull();
+    // A project wears its interest's color.
+    const hue = (name: string) => button(target, name)!.querySelector<HTMLElement>('.hue')!.style.color;
+    expect(hue('Flash attention')).toBe(button(target, 'Kernels')!.querySelector<HTMLElement>('.hue')!.style.color);
     expect(button(target, 'Flash attention')!.closest('.mica-nav-item-children')).not.toBeNull();
     expect([...target.querySelectorAll('.mica-nav-section')].some((s) => s.textContent?.trim().startsWith('Projects'))).toBe(false);
     expect(button(target, 'Pickleball')!.closest('.mica-nav-item')!.classList).toContain('someday');

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Interests with their projects nested under them, folding open or shut,
-  // then the projects with no interest. The sidebar's section, and on the
+  // then the projects with no interest under a heading of their own. A
+  // project wears its interest's color. The sidebar's section, and on the
   // phone the Interests tab's list.
   import { untrack } from 'svelte';
   import { Icon, NavItem, NavSection, colorShades, iconPath } from 'mica';
@@ -26,6 +27,11 @@
   });
   /** Projects not nested under an interest shown here: at the top level, below the interests. */
   const looseProjects = $derived(screen.projects.filter((p) => !p.interest_id || !nested.has(p.interest_id)));
+  /** A project wears its interest's color, so it reads as part of it; one with none keeps its own. */
+  function projectHue(p: Project): string {
+    const interest = p.interest_id ? screen.session.replica.interests.get(p.interest_id) : undefined;
+    return interest && !interest.deleted ? colorShades(interestHue(interest)).text : projectColor(p.id);
+  }
   /** The project showing, highlighted; its interest opens so its row is in sight. */
   const current = $derived(ui.page === 'tasks' ? ui.project : null);
   // Only when the project showing changes, so he can still fold that interest shut afterwards.
@@ -41,7 +47,7 @@
 {#snippet projectItem(project: Project)}
   <NavItem label={project.name} active={current === project.id} onclick={() => ui.showProject(project.id)}>
     {#snippet icon()}
-      <span class="hue" style:color={projectColor(project.id)}><Icon name="projects" /></span>
+      <span class="hue" style:color={projectHue(project)}><Icon name="projects" /></span>
     {/snippet}
   </NavItem>
 {/snippet}
@@ -87,8 +93,17 @@
       </NavItem>
     {/if}
   {/each}
-  {#each looseProjects as project (project.id)}{@render projectItem(project)}{/each}
+  {#if !interests.length}
+    {#each looseProjects as project (project.id)}{@render projectItem(project)}{/each}
+  {/if}
 </NavSection>
+<!-- Under interests, the projects with none get a heading of their own, so
+     nothing reads as one more interest. -->
+{#if interests.length && looseProjects.length}
+  <NavSection title="Other projects">
+    {#each looseProjects as project (project.id)}{@render projectItem(project)}{/each}
+  </NavSection>
+{/if}
 
 <style>
   .hue {
