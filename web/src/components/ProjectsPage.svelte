@@ -13,18 +13,17 @@
     ListRow,
     Menu,
     PageHeader,
-    ProgressRing,
     Select,
     TextField,
     type MenuItem,
   } from 'mica';
   import { createProject, editProject, removeProject, restoreProject, setProjectStatus } from '../lib/actions';
-  import { interestOptions, projectsByInterest, setInterest } from '../lib/interests';
+  import { interestOptions, projectHue, projectsByInterest, setInterest } from '../lib/interests';
   import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import { formatLength } from '../lib/time';
   import { PROJECT_STATUSES, type Project } from '../lib/types';
-  import { PROJECT_STATUS_NAMES, firstLine, percent, projectColor } from '../lib/view';
+  import { PROJECT_STATUS_NAMES, firstLine, percent } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -125,18 +124,21 @@
   {@const p = screen.projectProgress.get(project.id) ?? { done: 0, total: 0 }}
   {@const tracked = screen.projectTimeOf(project)}
   <ListRow class="project" onclick={() => ui.showProject(project.id)} muted={isClosed(project)}>
+    <!-- The project's folder in its hue, as in the sidebar: a 16px ring read as a spinner, and the words say how far along it is. -->
     {#snippet leading()}
-      <ProgressRing value={p.done} max={p.total} size={16} color={projectColor(project.id)} />
+      <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" /></span>
     {/snippet}
     <span class="name">{project.name}</span>
     {#snippet description()}
       {#if project.status !== 'active'}<span class="status">{PROJECT_STATUS_NAMES[project.status]}</span> ·{/if}
       {#if screen.space === 'all'}{spaceOf(project.space_id)} ·{/if}
-      {#if project.description}<span class="desc">{firstLine(project.description)}</span> ·{/if}
       <span class="nums">
-        {#if p.total}{percent(p)}% · {p.done} of {p.total} done{:else}No tasks yet{/if}{#if tracked > 0}
-          · {formatLength(tracked)} tracked{/if}
+        {#if p.total}{percent(p)}% · {p.done} of {p.total} done{:else}No tasks yet{/if}{#if tracked > 0}{' · '}{formatLength(
+            tracked,
+          )} tracked{/if}
       </span>
+      <!-- After the numbers, so a narrow row cuts the description, not how far along it is. -->
+      {#if project.description}· <span class="desc">{firstLine(project.description)}</span>{/if}
     {/snippet}
     {#snippet end()}
       <Menu label="Actions for {project.name}" items={menuFor(project)} align="end">
@@ -230,6 +232,10 @@
 </Dialog>
 
 <style>
+  .hue {
+    display: inline-flex;
+  }
+
   .projects {
     flex: 1;
     min-width: 0;
