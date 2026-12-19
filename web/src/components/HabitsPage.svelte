@@ -195,7 +195,8 @@
 <main class="habits" class:phone>
   <PageHeader title="Habits" breadcrumb={[{ label: screen.spaceName }]}>
     {#snippet actions()}
-      {#if screen.spaces.length}
+      <!-- The phone's New button, by the tab bar, already adds one. -->
+      {#if screen.spaces.length && !phone}
         <Button onclick={() => (adding = true)}>New habit</Button>
       {/if}
     {/snippet}
