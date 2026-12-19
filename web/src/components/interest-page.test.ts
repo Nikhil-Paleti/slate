@@ -63,7 +63,7 @@ describe('interest page', () => {
     expect(target.querySelector('h1')?.textContent).toBe('Kernels');
     expect(target.textContent).toContain('Write fast GPU code');
     expect(target.textContent).toContain('Active');
-    const meter = target.querySelector('.meter')!;
+    const meter = target.querySelector('.interest-week')!;
     expect(meter.textContent).toContain('2h');
     expect(meter.textContent).toContain('4h');
     expect(target.querySelector('.mica-sparkbars [role="table"]')?.getAttribute('aria-label')).toContain('last 8 weeks');
