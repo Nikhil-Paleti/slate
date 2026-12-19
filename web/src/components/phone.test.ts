@@ -52,6 +52,11 @@ describe('phone', () => {
     expect(text).toContain('Pay rent');
     expect(text).toContain('Paint the fence');
     expect(text).not.toContain('Someday idea');
+    // Tasks come first and the week last, so the day's work is on the first screen.
+    const parts = [...target.querySelector('.today')!.children].map((el) => el.className);
+    expect(parts.findIndex((c) => c.includes('mica-list-group'))).toBeGreaterThanOrEqual(0);
+    expect(parts.findIndex((c) => c.includes('mica-list-group'))).toBeLessThan(parts.findIndex((c) => c.includes('weeks')));
+    expect(parts.at(-1)).toContain('weeks');
     unmount(comp);
   });
 
