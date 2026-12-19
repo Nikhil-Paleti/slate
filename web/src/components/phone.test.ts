@@ -141,6 +141,15 @@ describe('phone', () => {
     expect(rent.querySelector('.due')?.textContent).toBe('Today');
     unmount(today.comp);
 
+    // A running timer stays in its bar above the tab bar, not in the row, so the title keeps its room.
+    const timed = await setup();
+    startTimer(timed.session.replica, 'rent', Date.now());
+    flushSync();
+    const row = [...timed.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Pay rent'))!;
+    expect(row.querySelector('[aria-label*="timer running"]')).toBeNull();
+    expect(timed.target.querySelector('.timing')!.textContent).toContain('Pay rent');
+    unmount(timed.comp);
+
     const { session, comp } = await setup('paint');
     // The open task is a mica Sheet, drawn at the end of the page.
     const panel = document.querySelector<HTMLElement>('.task-panel')!;
