@@ -106,6 +106,24 @@ describe('list screen', () => {
     unmount(list);
   });
 
+  it('keeps the keyboard hints out of the way until ? asks for them', async () => {
+    const s = await screen();
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(TaskList, { target, props: { screen: s } });
+    flushSync();
+    expect(target.querySelector('footer')).toBeNull();
+    const press = () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', shiftKey: true, bubbles: true }));
+      flushSync();
+    };
+    press();
+    expect(target.querySelector('footer')?.textContent).toContain('priority');
+    press();
+    expect(target.querySelector('footer')).toBeNull();
+    unmount(list);
+  });
+
   it('shows an empty project as a place to add the first task', async () => {
     const s = await screen();
     s.session.replica.create('project', { space_id: 'w', name: 'Empty one', status: 'active', position: 'z' });
