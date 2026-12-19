@@ -2,12 +2,12 @@
   // ⌘K: type to find any task in any space by key or title, or to run a
   // command. ↵ opens or runs, ⌘↵ (Ctrl+↵ off Apple) marks the task done,
   // ⌥↵ makes a new task from what's typed.
-  import { CommandPalette, StatusIcon, type Command } from 'mica';
+  import { CommandPalette, Icon, StatusIcon, type Command } from 'mica';
   import { setStatus } from '../lib/actions';
   import { hasPointer } from '../lib/keyboard.svelte';
   import { commands, searchTasks } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Task } from '../lib/types';
+  import { isNote, type Task } from '../lib/types';
   import { isClosed } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -30,7 +30,8 @@
       group: 'Tasks',
       enterLabel: 'Open',
       run: () => open(task),
-      actions: isClosed(task) ? [] : [{ modifier: 'mod' as const, label: 'Mark done', run: () => markDone(task) }],
+      // A note is nothing to finish: no Mark done.
+      actions: isClosed(task) || isNote(task) ? [] : [{ modifier: 'mod' as const, label: 'Mark done', run: () => markDone(task) }],
     })),
     // A touch screen has no keys to press, so commands show none.
     ...commands(screen, (text) => (ui.adding = text), query).map((c) => (hasPointer() ? c : { ...c, keys: undefined })),
@@ -76,6 +77,6 @@
 >
   {#snippet icon(command)}
     {@const task = byId.get(command.id)}
-    {#if task}<StatusIcon status={task.status} />{/if}
+    {#if task && isNote(task)}<Icon name="note" />{:else if task}<StatusIcon status={task.status} />{/if}
   {/snippet}
 </CommandPalette>
