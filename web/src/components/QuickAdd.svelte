@@ -248,8 +248,10 @@
             ? '# label · @ project'
             : '! priority · # label · @ project · a day or date for due'}
       </small>
-      <Button onclick={close}>Cancel</Button>
-      <Button type="submit" variant="primary" shortcut={keyHint('↵')} disabled={!parsed.title.trim() || !spaceId || homeless || (!note && (needsEstimate || estimateBad))}>Create</Button>
+      <span class="actions">
+        <Button onclick={close}>Cancel</Button>
+        <Button type="submit" variant="primary" shortcut={keyHint('↵')} disabled={!parsed.title.trim() || !spaceId || homeless || (!note && (needsEstimate || estimateBad))}>Create</Button>
+      </span>
     </div>
   </form>
 </Dialog>
@@ -280,10 +282,18 @@
     gap: var(--mica-space-2);
   }
 
+  /* The hint beside the buttons where there's room; on a phone it takes a line and the buttons go under it, at the end. */
   .foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--mica-space-2);
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--mica-space-2);
+    margin-left: auto;
   }
 
   .chips :global(.estimate) {
@@ -291,7 +301,7 @@
   }
 
   .hint {
-    flex: 1;
+    flex: 1 1 16rem;
     color: var(--mica-text-2);
   }
 </style>
