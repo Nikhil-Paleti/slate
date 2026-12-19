@@ -78,7 +78,13 @@ export interface Due {
   urgent: boolean;
 }
 
-/** "Today", "Tomorrow", "Yesterday", or "Dec 10" ("Dec 10, 2027" in another year). */
+/** Days either side of today a date shows its day without the year. */
+const NEAR_DAYS = 180;
+
+/**
+ * "Today", "Tomorrow", "Yesterday", "Dec 10" within about six months, or
+ * "Dec 2025" further off, short enough for the list's Due column.
+ */
 export function dueLabel(i: Task, now = new Date()): Due | null {
   if (!i.due) return null;
   const t = today(now);
@@ -88,12 +94,8 @@ export function dueLabel(i: Task, now = new Date()): Due | null {
   if (days === 1) return { text: 'Tomorrow', urgent };
   if (days === -1) return { text: 'Yesterday', urgent };
   const d = new Date(+i.due.slice(0, 4), +i.due.slice(5, 7) - 1, +i.due.slice(8, 10));
-  const sameYear = d.getFullYear() === now.getFullYear();
-  const text = d.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  });
+  const near = Math.abs(days) <= NEAR_DAYS;
+  const text = d.toLocaleDateString('en-US', near ? { month: 'short', day: 'numeric' } : { month: 'short', year: 'numeric' });
   return { text, urgent };
 }
 

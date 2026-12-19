@@ -29,7 +29,9 @@ describe('view', () => {
     expect(at('2026-12-05')).toEqual({ text: 'Yesterday', urgent: true });
     expect(at('2026-12-01', 'done')).toEqual({ text: 'Dec 1', urgent: false });
     expect(at('2026-12-18')?.text).toBe('Dec 18');
-    expect(at('2027-01-04')?.text).toBe('Jan 4, 2027');
+    expect(at('2027-01-04')?.text).toBe('Jan 4');
+    expect(at('2025-12-20')?.text).toBe('Dec 2025');
+    expect(at('2027-09-01')?.text).toBe('Sep 2027');
     expect(dueLabel(task('a'), NOW)).toBeNull();
   });
 

@@ -76,7 +76,7 @@
     label="Time on {key}"
   />
   {#if project}<span>{project.name}</span>{/if}
-  {#if due}<span class:urgent={due.urgent}>{due.text}</span>{/if}
+  {#if due}<span class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
 </span>
 {#if progress}
   <div class="kids">
