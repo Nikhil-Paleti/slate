@@ -148,7 +148,8 @@
     <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
   {/snippet}
   {#snippet actions()}
-    <span aria-hidden="true"><Kbd keys="esc" variant="outline" /></span>
+    <!-- Esc closes the panel; a touch screen has no Esc key to press. -->
+    {#if hasPointer()}<span aria-hidden="true"><Kbd keys="esc" variant="outline" /></span>{/if}
   {/snippet}
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
