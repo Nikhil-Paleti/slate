@@ -67,6 +67,10 @@ function field(target: HTMLElement, name: string): HTMLInputElement {
   return target.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`)!;
 }
 
+/** The editor's title box, a textarea named Title. */
+const titleBox = (target: HTMLElement) =>
+  [...target.querySelectorAll<HTMLTextAreaElement>('textarea')].find((a) => a.labels?.[0]?.textContent === 'Title')!;
+
 describe('task panel', () => {
   it('shows the task with its description rendered safely', async () => {
     const { target, comp } = await setup();
@@ -123,7 +127,7 @@ describe('task panel', () => {
     const { target, session, comp } = await setup();
     [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit description')!.click();
     flushSync();
-    const area = target.querySelector<HTMLTextAreaElement>('textarea')!;
+    const area = [...target.querySelectorAll<HTMLTextAreaElement>('textarea')].find((a) => a !== titleBox(target))!;
     area.value = 'Done by Friday';
     area.dispatchEvent(new Event('input', { bubbles: true }));
     area.dispatchEvent(new FocusEvent('blur'));
@@ -131,9 +135,14 @@ describe('task panel', () => {
     expect(session.replica.tasks.get('i1')!.description).toBe('Done by Friday');
     expect(target.querySelector('.md')?.textContent).toBe('Done by Friday');
 
-    const title = target.querySelector<HTMLInputElement>('input[type="text"]')!;
-    expect(title.labels?.[0]?.textContent).toBe('Title');
+    // The title wraps in a one-row box that grows, so a long one shows whole.
+    const title = titleBox(target);
+    expect(title.getAttribute('rows')).toBe('1');
     title.value = 'Profile the full sweep';
+    title.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(session.replica.tasks.get('i1')!.title).toBe('Profile the full sweep');
+    // A pasted line break becomes a space: a title is one line.
+    title.value = 'Profile the\nfull sweep';
     title.dispatchEvent(new Event('change', { bubbles: true }));
     expect(session.replica.tasks.get('i1')!.title).toBe('Profile the full sweep');
     unmount(comp);
@@ -257,7 +266,7 @@ describe('task panel', () => {
   it('closes on Escape, but Escape in a field only leaves the field', async () => {
     const { target, screen, comp } = await setup();
     screen.ui.open = 'i1';
-    const title = target.querySelector<HTMLInputElement>('input[type="text"]')!;
+    const title = titleBox(target);
     title.focus();
     title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     flushSync();

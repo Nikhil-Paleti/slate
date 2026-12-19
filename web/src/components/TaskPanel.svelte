@@ -75,6 +75,37 @@
   let copied = $state(false);
   let labelPick = $state<string | undefined>();
   let body: HTMLElement | undefined = $state();
+  let titleBox: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
+
+  /** A title is one line of text, however it was typed or pasted. */
+  function oneLine(text: string): string {
+    return text.replace(/\s*[\r\n]+\s*/g, ' ');
+  }
+
+  /** The title box as tall as its text, so a long title wraps instead of running out of view. */
+  function fitTitle() {
+    if (!titleBox) return;
+    titleBox.style.height = 'auto';
+    // Not laid out yet (the panel still opening): leave it to the observer below.
+    if (titleBox.scrollHeight) titleBox.style.height = `${titleBox.scrollHeight}px`;
+  }
+  $effect(() => {
+    void task.title;
+    fitTitle();
+  });
+  // Fit again when its width changes: the panel opening, resized, or the phone turned.
+  $effect(() => {
+    const box = titleBox;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    let width = -1;
+    const watch = new ResizeObserver(([entry]) => {
+      if (!entry || entry.contentRect.width === width) return;
+      width = entry.contentRect.width;
+      fitTitle();
+    });
+    watch.observe(box);
+    return () => watch.disconnect();
+  });
   /** The panel closes itself (Escape, the scrim, its close button); the task goes once it has gone. */
   let open = $state(true);
 
@@ -166,13 +197,19 @@
       <ParentLine tag={screen.key(parent)} title={parent.title} onclick={() => (ui.open = parent.id)} />
     {/if}
 
+    <!-- One row that grows to show the whole title; Enter still finishes it, and a pasted line break becomes a space. -->
     <TextField
       size="lg"
       label="Title"
       hideLabel
+      multiline
+      rows={1}
+      class="title"
+      bind:ref={titleBox}
       value={task.title}
-      onchange={(e: Event & { currentTarget: HTMLInputElement }) => act.rename(replica, task, e.currentTarget.value)}
-      onkeydown={(e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+      oninput={() => fitTitle()}
+      onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => act.rename(replica, task, oneLine(e.currentTarget.value))}
+      onkeydown={(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
         if (e.key === 'Enter') {
           e.preventDefault();
           e.currentTarget.blur();
@@ -235,7 +272,7 @@
       </Field>
       {/if}
 
-      <Field label="Labels" inline mode="group">
+      <Field label="Labels" inline mode="group" class="labels">
         {#snippet children()}
           {#each screen.labelsOf(task) as label (label.id)}
             <Badge
@@ -477,6 +514,18 @@
 
   .none {
     color: var(--mica-text-2);
+  }
+
+  /* As tall as the other rows' controls, so labels alone don't pull Due up under them. */
+  .props :global(.labels .mica-field-control) {
+    min-height: var(--mica-control-sm);
+  }
+
+  /* One row to start, not a textarea's usual three; fitTitle grows it. */
+  .body :global(.mica-text-field.title textarea) {
+    min-height: 0;
+    resize: none;
+    overflow: hidden;
   }
 
   .props :global(.add-label) {
