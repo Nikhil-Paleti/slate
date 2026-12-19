@@ -5,6 +5,7 @@
 import type { Command, MenuItem } from 'mica';
 import { tap } from './habits';
 import { STATE_NAMES, createInterest } from './interests';
+import { hasPointer } from './keyboard.svelte';
 import { stopTask, stopTimer, toggleTimer } from './time';
 import type { Screen } from './screen.svelte';
 import type { Task } from './types';
@@ -54,14 +55,17 @@ export type { Command };
 /** The shortcut for each thing slate creates, as shown in the New menu and the palette. */
 export const CREATE_KEYS = { task: ['C'], note: ['N', 'N'], project: ['N', 'P'], habit: ['N', 'H'], interest: ['N', 'I'] } as const;
 
-/** The global New menu: what slate creates, most common first, with its shortcut. */
+/** The global New menu: what slate creates, most common first, with its
+ * shortcut on a device with a keyboard. On a touch screen the keys would read
+ * as part of each label, so they are left out. */
 export function newMenu(ui: Screen['ui']): MenuItem[] {
+  const keys = (k: readonly string[]) => (hasPointer() ? [...k] : undefined);
   return [
-    { label: 'Task', keys: [...CREATE_KEYS.task], onselect: () => (ui.adding = '') },
-    { label: 'Note', keys: [...CREATE_KEYS.note], onselect: () => ui.newNote() },
-    { label: 'Project', keys: [...CREATE_KEYS.project], onselect: () => ui.create('project') },
-    { label: 'Habit', keys: [...CREATE_KEYS.habit], onselect: () => ui.create('habit') },
-    { label: 'Interest', keys: [...CREATE_KEYS.interest], onselect: () => ui.create('interest') },
+    { label: 'Task', keys: keys(CREATE_KEYS.task), onselect: () => (ui.adding = '') },
+    { label: 'Note', keys: keys(CREATE_KEYS.note), onselect: () => ui.newNote() },
+    { label: 'Project', keys: keys(CREATE_KEYS.project), onselect: () => ui.create('project') },
+    { label: 'Habit', keys: keys(CREATE_KEYS.habit), onselect: () => ui.create('habit') },
+    { label: 'Interest', keys: keys(CREATE_KEYS.interest), onselect: () => ui.create('interest') },
   ];
 }
 
