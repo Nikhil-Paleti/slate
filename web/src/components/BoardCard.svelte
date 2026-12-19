@@ -76,14 +76,19 @@
     estimate={task.estimate}
     label="Time on {key}"
   />
-  {#if project}
-    <span class="project" title="Project">
-      <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" size="sm" /></span>
-      {project.name}
-    </span>
-  {/if}
-  {#if due}<span class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
 </span>
+<!-- Project and due date on a line of their own, the date at the end, so every card reads the same. -->
+{#if project || due}
+  <span class="foot">
+    {#if project}
+      <span class="project" title="Project">
+        <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" size="sm" /></span>
+        <span class="name">{project.name}</span>
+      </span>
+    {/if}
+    {#if due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
+  </span>
+{/if}
 {#if progress}
   <div class="kids">
     <CardDisclosure done={progress.done} total={progress.total} label="Subtasks of {key}" bind:open={unfolded}>
@@ -148,11 +153,30 @@
     flex-direction: column;
   }
 
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: var(--mica-space-2);
+    color: var(--mica-text-2);
+    font: var(--mica-type-small);
+  }
+
   .project {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     min-width: 0;
+  }
+
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .due {
+    flex: none;
+    margin-left: auto;
   }
 
   .hue {
