@@ -4,6 +4,7 @@
   // ⌥↵ makes a new task from what's typed.
   import { CommandPalette, StatusIcon, type Command } from 'mica';
   import { setStatus } from '../lib/actions';
+  import { hasPointer } from '../lib/keyboard.svelte';
   import { commands, searchTasks } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
@@ -31,7 +32,8 @@
       run: () => open(task),
       actions: isClosed(task) ? [] : [{ modifier: 'mod' as const, label: 'Mark done', run: () => markDone(task) }],
     })),
-    ...commands(screen, (text) => (ui.adding = text), query),
+    // A touch screen has no keys to press, so commands show none.
+    ...commands(screen, (text) => (ui.adding = text), query).map((c) => (hasPointer() ? c : { ...c, keys: undefined })),
   ]);
 
   function open(task: Task) {
@@ -69,8 +71,8 @@
   groups={['Tasks', 'Create', 'Go to', 'Habits', 'View', 'Settings']}
   label="Search or jump"
   placeholder="Search tasks or type a command"
-  labels={{ empty: 'Nothing matches. ⌥↵ makes it a new task.' }}
-  hints
+  labels={{ empty: hasPointer() ? 'Nothing matches. ⌥↵ makes it a new task.' : 'Nothing matches.' }}
+  hints={hasPointer()}
 >
   {#snippet icon(command)}
     {@const task = byId.get(command.id)}
