@@ -86,6 +86,8 @@ describe('phone', () => {
     expect(target.querySelector('.list')).not.toBeNull();
     expect(target.querySelector('.mica-board')).toBeNull();
     expect(target.textContent).toContain('Someday idea');
+    // The five views sit in one picker, which a project page leaves out.
+    expect(target.querySelector('.list .views')?.textContent).toContain('All');
 
     tab('Interests').click();
     flushSync();
@@ -100,6 +102,7 @@ describe('phone', () => {
     flushSync();
     expect(ui.tab).toBe('tasks');
     expect(ui.project).toBe('home');
+    expect(target.querySelector('.list .views')).toBeNull();
 
     target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
     flushSync();
