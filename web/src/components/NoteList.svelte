@@ -1,11 +1,14 @@
 <script lang="ts">
   // A project's or an interest's notes: open ones, then done ones folded,
-  // each opening in the task editor. With none, it offers New note.
+  // each opening in the task editor. A note's row is its title, a note mark
+  // and the day it last changed, with none of a task's priority, ID or
+  // status. With none, it offers New note.
   import { keyHint } from '../lib/keyboard.svelte';
-  import { Button, EmptyState, ListGroup } from 'mica';
+  import { Button, EmptyState, Icon, ListGroup, ListRow } from 'mica';
+  import { dayLabel, isClosed } from '../lib/view';
+  import AgentMark from './AgentMark.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
-  import TaskRow from './TaskRow.svelte';
 
   let { screen, notes, name, onnew }: { screen: Screen; notes: { open: Task[]; done: Task[] }; name: string; onnew: () => void } =
     $props();
@@ -15,21 +18,19 @@
 
 {#snippet rows(list: Task[])}
   {#each list as task (task.id)}
-    <TaskRow
-      {task}
-      key={screen.key(task)}
-      child={false}
+    {@const mark = screen.markOf(task)}
+    <ListRow
       selected={ui.selected === task.id}
-      labels={screen.labelsOf(task)}
-      project={undefined}
-      progress={null}
-      checklist={screen.checklistProgressOf(task)}
-      showSpace={false}
-      mark={screen.markOf(task)}
-      now={screen.now}
-      onselect={() => (ui.selected = task.id)}
-      onopen={() => ((ui.selected = task.id), (ui.open = task.id))}
-    />
+      muted={isClosed(task)}
+      onclick={() => ((ui.selected = task.id), (ui.open = task.id))}
+    >
+      {#snippet leading()}<Icon name="note" size="sm" />{/snippet}
+      <span class="title">{task.title || 'Untitled'}</span>
+      {#snippet end()}
+        {#if mark}<AgentMark edit={mark} now={screen.now.getTime()} />{/if}
+        <span class="day" title="Last changed">{dayLabel(task.updated, screen.now)}</span>
+      {/snippet}
+    </ListRow>
   {/each}
 {/snippet}
 
@@ -48,3 +49,17 @@
     {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={onnew}>New note</Button>{/snippet}
   </EmptyState>
 {/if}
+
+<style>
+  .title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .day {
+    font: var(--mica-type-caption);
+    color: var(--mica-text-2);
+    white-space: nowrap;
+  }
+</style>

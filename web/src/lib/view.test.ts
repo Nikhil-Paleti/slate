@@ -6,6 +6,7 @@ import {
   firstLine,
   percent,
   boardColumns,
+  dayLabel,
   dueLabel,
   groupTasks,
   taskKey,
@@ -33,6 +34,11 @@ describe('view', () => {
     expect(at('2025-12-20')?.text).toBe('Dec 2025');
     expect(at('2027-09-01')?.text).toBe('Sep 2027');
     expect(dueLabel(task('a'), NOW)).toBeNull();
+  });
+
+  it('labels a day this year without the year, and before with it', () => {
+    expect(dayLabel(new Date(2026, 10, 3).getTime(), NOW)).toBe('Nov 3');
+    expect(dayLabel(new Date(2025, 11, 20).getTime(), NOW)).toBe('Dec 20, 2025');
   });
 
   it('names tasks by space key and number', () => {

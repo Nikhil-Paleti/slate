@@ -99,6 +99,13 @@ export function dueLabel(i: Task, now = new Date()): Due | null {
   return { text, urgent };
 }
 
+/** A day as a note row shows it: "Dec 14" this year, "Dec 14, 2025" before. */
+export function dayLabel(ms: number, now = new Date()): string {
+  const d = new Date(ms);
+  const thisYear = d.getFullYear() === now.getFullYear();
+  return d.toLocaleDateString('en-US', thisYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 /** "WRK-41", or "WRK-…" until the server numbers it. */
 export function taskKey(i: Task, spaces: ReadonlyMap<string, Space>): string {
   const key = (i.space_id && spaces.get(i.space_id)?.key) || '?';
