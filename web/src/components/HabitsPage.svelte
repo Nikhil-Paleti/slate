@@ -390,8 +390,9 @@
     color: var(--mica-text-2);
   }
 
-  .phone .rows {
-    padding-bottom: 96px;
+  /* Room at the end of the page, as Today has, after the help line rather than between it and the habits. */
+  .phone {
+    padding-bottom: var(--mica-space-6);
   }
 
   .streak {
