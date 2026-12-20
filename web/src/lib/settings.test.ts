@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { Replica } from './replica.svelte';
+import { MemoryStore } from './persist';
+import { isClock, setEveningAt, settingsOf } from './settings';
+
+function replica(): Replica {
+  return new Replica(new MemoryStore(), 'mac');
+}
+
+describe('settings', () => {
+  it('start empty, with no defaults', () => {
+    expect(settingsOf(replica()).evening_at).toBeNull();
+  });
+
+  it('keep the evening time in the one settings row and queue it', () => {
+    const r = replica();
+    expect(setEveningAt(r, '21:30')).toBe(true);
+    expect(settingsOf(r).evening_at).toBe('21:30');
+    expect(r.outbox.map((o) => [o.entity, o.id, o.field, o.value])).toEqual([['setting', 'me', 'evening_at', '21:30']]);
+    expect(setEveningAt(r, null)).toBe(true);
+    expect(settingsOf(r).evening_at).toBeNull();
+  });
+
+  it('turn away times the server would', () => {
+    const r = replica();
+    for (const bad of ['24:00', '9:30', '09:60', '0930', '']) expect(setEveningAt(r, bad)).toBe(false);
+    expect(r.outbox).toHaveLength(0);
+    expect(isClock('00:00')).toBe(true);
+    expect(isClock('23:59')).toBe(true);
+  });
+
+  it('send nothing when the time is unchanged', () => {
+    const r = replica();
+    setEveningAt(r, '20:00');
+    setEveningAt(r, '20:00');
+    expect(r.outbox).toHaveLength(1);
+  });
+});

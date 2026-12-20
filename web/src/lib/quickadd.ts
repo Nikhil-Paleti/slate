@@ -8,13 +8,18 @@
 //   @project       a project in the space; its name without spaces works
 //   due            today, tomorrow, a weekday (mon, friday), "next fri",
 //                  dec 11, 11 dec, 12/11, 2026-12-11
+//   time           10:00, 9:30, 3pm, 9:30pm, "at 3pm": plans it for then.
+//                  With a time, the day is the day to do it (do_on), not
+//                  a due day; with no day, it's today.
+//   repeat         daily, every day, every weekday, every mon wed, 3x a week:
+//                  makes a habit with that schedule instead of a task.
 
 import { tidyMarks, type TextMark } from 'mica';
 import type { Replica } from './replica.svelte';
-import type { TaskStatus, TaskKind, Label, Priority, Project } from './types';
+import type { TaskStatus, TaskKind, Label, Priority, Project, Schedule } from './types';
 import { isoDate } from './view';
 
-export type TokenKind = 'priority' | 'label' | 'project' | 'due';
+export type TokenKind = 'priority' | 'label' | 'project' | 'due' | 'at' | 'repeat';
 
 export interface Token {
   kind: TokenKind;
@@ -32,6 +37,12 @@ export interface Parsed {
   newLabels: string[];
   project: Project | null;
   due: string | null;
+  /** The day to do it, set when a time is given. */
+  doOn: string | null;
+  /** 24-hour HH:MM to do it. */
+  doAt: string | null;
+  /** A repeat: the line makes a habit on this schedule instead of a task. */
+  repeat: Schedule | null;
   tokens: Token[];
 }
 
@@ -114,6 +125,59 @@ function readDue(words: Word[], i: number, today: Date): { due: string; take: nu
   return null;
 }
 
+/** A time of day as 24-hour HH:MM, from 10:00, 9:30, 3pm or 9:30pm. */
+export function readClock(word: string): string | null {
+  const m = /^(\d{1,2})(?::(\d{2}))?(am|pm)?$/i.exec(word);
+  if (!m || (!m[2] && !m[3])) return null;
+  let h = +m[1]!;
+  const min = m[2] ? +m[2] : 0;
+  if (min > 59) return null;
+  if (m[3]) {
+    if (h < 1 || h > 12) return null;
+    h = (h % 12) + (m[3].toLowerCase() === 'pm' ? 12 : 0);
+  } else if (h > 23) return null;
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+/** A time starting at words[i], with or without "at" before it. */
+function readAt(words: Word[], i: number): { at: string; take: number } | null {
+  const w = words[i]!.text;
+  if (w.toLowerCase() === 'at' && words[i + 1]) {
+    const at = readClock(words[i + 1]!.text);
+    return at ? { at, take: 2 } : null;
+  }
+  const at = readClock(w);
+  return at ? { at, take: 1 } : null;
+}
+
+/** A repeat starting at words[i], as a habit's schedule. */
+function readRepeat(words: Word[], i: number): { repeat: Schedule; take: number } | null {
+  const w = (k: number) => words[i + k]?.text.toLowerCase().replace(/,$/, '') ?? '';
+  if (w(0) === 'daily') return { repeat: { every: 'day' }, take: 1 };
+  if (w(0) === 'every') {
+    if (w(1) === 'day') return { repeat: { every: 'day' }, take: 2 };
+    if (w(1) === 'weekday' || w(1) === 'weekdays') return { repeat: { days: [1, 2, 3, 4, 5] }, take: 2 };
+    const days: number[] = [];
+    let k = 1;
+    for (; words[i + k]; k++) {
+      const d = weekday(w(k));
+      if (d === -1) break;
+      days.push(d === 0 ? 7 : d); // Monday = 1 ... Sunday = 7
+    }
+    if (days.length) return { repeat: { days: [...new Set(days)].sort((a, b) => a - b) }, take: k };
+    return null;
+  }
+  // 3x a week, 3 times a week
+  const n = /^(\d)x?$/.exec(w(0));
+  if (n && +n[1]! >= 1 && +n[1]! <= 7) {
+    const x = w(0).endsWith('x');
+    const rest = x ? [w(1), w(2)] : [w(1), w(2), w(3)];
+    const want = x ? ['a', 'week'] : ['times', 'a', 'week'];
+    if (rest.join(' ') === want.join(' ')) return { repeat: { per_week: +n[1]! }, take: rest.length + 1 };
+  }
+  return null;
+}
+
 const squash = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
 
 export function parseQuickAdd(
@@ -123,7 +187,18 @@ export function parseQuickAdd(
   const words: Word[] = [];
   for (const m of text.matchAll(/\S+/g)) words.push({ text: m[0], start: m.index, end: m.index + m[0].length });
 
-  const out: Parsed = { title: '', priority: null, labels: [], newLabels: [], project: null, due: null, tokens: [] };
+  const out: Parsed = {
+    title: '',
+    priority: null,
+    labels: [],
+    newLabels: [],
+    project: null,
+    due: null,
+    doOn: null,
+    doAt: null,
+    repeat: null,
+    tokens: [],
+  };
   const used = new Set<number>();
   const token = (kind: TokenKind, from: number, take: number) => {
     for (let k = from; k < from + take; k++) used.add(k);
@@ -174,8 +249,27 @@ export function parseQuickAdd(
         out.due = due.due;
         token('due', i, due.take);
         i += due.take - 1;
+        continue;
+      }
+      const at = readAt(words, i);
+      if (at) {
+        out.doAt = at.at;
+        token('at', i, at.take);
+        i += at.take - 1;
+        continue;
+      }
+      const repeat = readRepeat(words, i);
+      if (repeat) {
+        out.repeat = repeat.repeat;
+        token('repeat', i, repeat.take);
+        i += repeat.take - 1;
       }
     }
+  }
+  // With a time, the day named is the day to do it, not a due day.
+  if (out.doAt) {
+    out.doOn = out.due ?? isoDate(ctx.today);
+    out.due = null;
   }
 
   out.title = words
@@ -235,6 +329,8 @@ export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | 
     priority: note ? 0 : (opts.priority ?? parsed.priority ?? 0),
     labels,
     due: note ? null : parsed.due,
+    do_on: note ? null : parsed.doOn,
+    do_at: note ? null : parsed.doAt,
     estimate: note ? null : (opts.estimate ?? null),
   });
 }
@@ -244,6 +340,8 @@ const TOKEN_COLORS: Record<TokenKind, string> = {
   priority: 'var(--mica-warn-text)',
   label: 'var(--mica-ok-text)',
   due: 'var(--mica-accent-text)',
+  at: 'var(--mica-accent-text)',
+  repeat: 'var(--mica-ok-text)',
   project: 'pink',
 };
 

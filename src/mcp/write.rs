@@ -24,6 +24,7 @@ fn task_fields() -> Map<String, Value> {
         "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null for no due date." },
         "estimate": { "type": ["string", "integer", "null"], "description": "How long it should take: minutes (90) or text like 45m, 2h, 1h30. 1d works once the space's day length is set. null clears it." },
         "do_on": { "type": ["string", "null"], "description": "YYYY-MM-DD: the day to work on it, apart from when it's due. null clears it." },
+        "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day; its estimate is how long. Set do_on too; a time with no day means nothing. null clears it." },
         "project": { "type": ["string", "null"], "description": "Project name or id in the task's space, or null for none." },
         "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
         "interest": super::interests::link_schema("task or note. A task in a project takes the project's interest and can't have its own; moving a task out of a project keeps the project's. With no project and no interest a task sits in its space's Inbox, and a note needs one of them")
@@ -119,6 +120,9 @@ fn fields(
     }
     if let Some(day) = args.get("do_on") {
         f.insert("do_on".into(), day.clone());
+    }
+    if let Some(at) = args.get("do_at") {
+        f.insert("do_at".into(), at.clone());
     }
     if let Some(est) = args.get("estimate") {
         let minutes = match est {
@@ -302,7 +306,7 @@ pub async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
 }
 
 /// Fields a new task starts with when the agent leaves them out.
-fn task_defaults() -> [(&'static str, Value); 11] {
+fn task_defaults() -> [(&'static str, Value); 12] {
     [
         ("kind", json!("task")),
         ("description", json!("")),
@@ -311,6 +315,7 @@ fn task_defaults() -> [(&'static str, Value); 11] {
         ("due", Value::Null),
         ("estimate", Value::Null),
         ("do_on", Value::Null),
+        ("do_at", Value::Null),
         ("project_id", Value::Null),
         ("parent_id", Value::Null),
         ("position", json!("")),
@@ -714,21 +719,24 @@ mod tests {
         let out = tool(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "estimate": "1h30", "do_on": "2026-12-18"}),
+            json!({"id": "WRK-1", "estimate": "1h30", "do_on": "2026-12-18", "do_at": "14:00"}),
         )
         .await;
         assert_eq!(out["estimate_minutes"], 90);
         assert_eq!(out["do_on"], "2026-12-18");
+        assert_eq!(out["do_at"], "14:00");
         let out = tool(&app, "update_task", json!({"id": "WRK-1", "estimate": 45})).await;
         assert_eq!(out["estimate_minutes"], 45);
         let out = tool(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "estimate": null, "do_on": null}),
+            json!({"id": "WRK-1", "estimate": null, "do_on": null, "do_at": null}),
         )
         .await;
         assert!(
-            out.get("estimate_minutes").is_none() && out.get("do_on").is_none(),
+            out.get("estimate_minutes").is_none()
+                && out.get("do_on").is_none()
+                && out.get("do_at").is_none(),
             "{out}"
         );
         for (est, want) in [

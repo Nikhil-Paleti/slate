@@ -88,6 +88,20 @@ describe('sidebar', () => {
     unmount(comp);
   });
 
+  it('opens Today and Upcoming, which it keeps across a reload', async () => {
+    const { ui, target, comp } = await setup();
+    button(target, 'Today').click();
+    flushSync();
+    expect(ui.page).toBe('today');
+    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Today');
+    expect(new Ui(localStorage).page).toBe('today');
+    button(target, 'Upcoming').click();
+    flushSync();
+    expect(ui.page).toBe('upcoming');
+    expect(new Ui(localStorage).page).toBe('upcoming');
+    unmount(comp);
+  });
+
   it('has an Inbox for the space showing, counting its open loose tasks', async () => {
     const { ui, target, comp, screen } = await setup();
     const r = screen.session.replica;

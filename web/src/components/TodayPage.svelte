@@ -2,18 +2,32 @@
   // The iPhone's first screen: the day's date, the week against his hours,
   // what's late or due, what's under way, and what comes next, in the space
   // showing.
-  import { Button, EmptyState, Icon, ListGroup, PageHeader, ProgressRing, Subhead } from 'mica';
+  import { Button, DayStrip, EmptyState, Icon, ListGroup, PageHeader, ProgressRing, Subhead } from 'mica';
   import { checkIn, habitHue, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Habit } from '../lib/types';
+  import { planFor } from '../lib/actions';
+  import type { Habit, Task } from '../lib/types';
   import { toggleTimer } from '../lib/time';
-  import { longDate, todaySections } from '../lib/today';
+  import { settingsOf } from '../lib/settings';
+  import { dayMarks, dayPlan, isEvening, longDate, nextDay } from '../lib/today';
+  import { today } from '../lib/view';
   import TaskRow from './TaskRow.svelte';
   import WeekMeter from './WeekMeter.svelte';
 
-  let { screen }: { screen: Screen } = $props();
+  /** `week`: show the week against his hours (the desktop sidebar has its own). */
+  let { screen, week = true }: { screen: Screen; week?: boolean } = $props();
   const ui = $derived(screen.ui);
-  const sections = $derived(todaySections(screen.spaceTasks, screen.now));
+  const now = $derived(today(screen.now));
+  /** The day showing; null follows today, so it moves on at midnight. */
+  let picked = $state<string | null>(null);
+  const day = $derived(picked ?? now);
+  const isToday = $derived(day === now);
+  const sections = $derived(dayPlan(screen.spaceTasks, day, screen.now));
+  const marks = $derived(dayMarks(screen.spaceTasks));
+  /** From his evening on, today's open tasks can move to tomorrow. */
+  const evening = $derived(isToday && isEvening(screen.now, settingsOf(screen.session.replica).evening_at));
+  /** The day showing, as a date at noon so time zones can't move it. */
+  const dayDate = $derived(new Date(`${day}T12:00:00`));
   /** Today's habits: the ones it asks for, and any already ticked. */
   const habits = $derived(
     screen.habits.filter((h) => {
@@ -33,24 +47,51 @@
     checkIn(screen.session.replica, h, screen.day, { skipped: !skipped });
   }
 
-  const count = (key: string) => sections.find((s) => s.key === key)?.tasks.length ?? 0;
-  const summary = $derived.by(() => {
-    const parts: string[] = [];
-    if (count('overdue')) parts.push(`${count('overdue')} overdue`);
-    if (count('today')) parts.push(`${count('today')} due today`);
-    if (count('progress')) parts.push(`${count('progress')} in progress`);
-    return parts.length ? parts.join(', ') : 'Nothing due today';
-  });
+  /** Plans these tasks for `to`, with an Undo. */
+  function moveAll(tasks: Task[], to: string, name: string) {
+    const undo = planFor(screen.session.replica, tasks, to);
+    ui.say(tasks.length === 1 ? `Moved ${screen.key(tasks[0]!)} to ${name}` : `Moved ${tasks.length} tasks to ${name}`, undo);
+  }
+
+  // Each section shows its own count, so the header keeps to one short line that fits a phone.
+  const planned = $derived(sections.find((s) => s.key === 'day')?.tasks.length ?? 0);
 </script>
 
 <main class="today">
   <PageHeader
-    title="Today"
-    description="{longDate(screen.now)} · {screen.session.loaded ? summary : 'Loading your tasks…'}"
+    title={isToday ? 'Today' : longDate(dayDate)}
+    description={!screen.session.loaded
+      ? 'Loading your tasks…'
+      : isToday
+        ? longDate(screen.now)
+        : planned
+          ? `${planned} planned`
+          : 'Nothing planned'}
+  />
+
+  <DayStrip
+    class="strip"
+    label="Day"
+    value={day}
+    today={now}
+    max=""
+    marks={(d) => marks.get(d) ?? []}
+    onchange={(d) => (picked = d === now ? null : d)}
   />
 
   {#each sections as section (section.key)}
-    <ListGroup title={section.name} count={section.tasks.length} collapsible={false}>
+    <ListGroup title={section.key === 'today' && evening ? 'Still on your plate' : section.name} count={section.tasks.length} collapsible={false}>
+      {#snippet actions()}
+        {#if section.key === 'overdue' || section.key === 'earlier'}
+          <Button variant="ghost" size="sm" onclick={() => moveAll(section.tasks, now, 'today')}>
+            {section.tasks.length === 1 ? 'Move to today' : 'Move all to today'}
+          </Button>
+        {:else if section.key === 'today' && evening}
+          <Button variant="ghost" size="sm" onclick={() => moveAll(section.tasks, nextDay(now), 'tomorrow')}>
+            {section.tasks.length === 1 ? 'Move to tomorrow' : 'Move all to tomorrow'}
+          </Button>
+        {/if}
+      {/snippet}
       {#each section.tasks as task (task.id)}
         <TaskRow
           {task}
@@ -70,16 +111,21 @@
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}
           brief
+          at={(section.key === 'today' || section.key === 'day') && task.do_on ? task.do_at : null}
         />
       {/each}
     </ListGroup>
   {:else}
     {#if screen.session.loaded}
-      <EmptyState title="Nothing left for today" description="You're all caught up." />
+      {#if isToday}
+        <EmptyState title="Nothing left for today" description="You're all caught up." />
+      {:else}
+        <EmptyState title="Nothing planned" description="Set a task's Do on day to plan it here." />
+      {/if}
     {/if}
   {/each}
 
-  {#if habits.length}
+  {#if isToday && habits.length}
     <section class="habits">
       <Subhead title="Habits">
         {#snippet actions()}
@@ -125,7 +171,7 @@
     </Button>
   {/if}
 
-  {#if weekSpaces.length}
+  {#if week && weekSpaces.length}
     <section class="weeks">
       <Subhead title="This week" />
       <WeekMeter {screen} spaceIds={weekSpaces} label={screen.space === 'all' ? 'All spaces' : screen.spaceName} />
@@ -144,6 +190,7 @@
     padding-bottom: var(--mica-space-6);
   }
 
+  .today > :global(.strip),
   .weeks,
   .habits,
   .today > :global(.mica-button) {

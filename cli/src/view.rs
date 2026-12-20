@@ -183,7 +183,11 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
         facts.push(format!("due {}", due_cell(st, due, today, closed)));
     }
     if let Some(day) = i["do_on"].as_str() {
-        facts.push(format!("do on {}", due_cell(st, day, today, closed)));
+        let at = i["do_at"]
+            .as_str()
+            .map(|t| format!(" at {t}"))
+            .unwrap_or_default();
+        facts.push(format!("do on {}{at}", due_cell(st, day, today, closed)));
     }
     match i["estimate"].as_i64() {
         Some(m) => facts.push(format!("est {}", crate::estimate::show(m))),

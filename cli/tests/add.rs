@@ -170,3 +170,30 @@ fn adds_and_lists_notes() {
     let empty = s.slate(&["ls", "-s", "work", "--notes"]).ok();
     assert!(empty.contains("No notes."), "{empty}");
 }
+
+#[test]
+fn add_and_edit_a_time_of_day() {
+    let s = Server::with_spaces();
+    let t = s
+        .slate(&[
+            "add",
+            "-s",
+            "wrk",
+            "Call the dentist",
+            "--at",
+            "3pm",
+            "--json",
+        ])
+        .json();
+    assert_eq!(t["do_at"], "15:00");
+    assert!(t["do_on"].is_string(), "a time alone means today");
+    let id = t["key"].as_str().unwrap_or("WRK-1").to_owned();
+    let out = s.slate(&["show", &id]).ok();
+    assert!(out.contains("at 15:00"), "{out}");
+
+    let t = s.slate(&["edit", &id, "--at", "9:30", "--json"]).json();
+    assert_eq!(t["do_at"], "09:30");
+    let t = s.slate(&["edit", &id, "--at", "none", "--json"]).json();
+    assert!(t["do_at"].is_null());
+    assert_eq!(s.slate(&["edit", &id, "--at", "later"]).code(), 1);
+}

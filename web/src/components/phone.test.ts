@@ -8,6 +8,8 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { startTimer, stopTask } from '../lib/time';
 import { isoDate } from '../lib/view';
+import { longDate } from '../lib/today';
+import { setEveningAt } from '../lib/settings';
 import { Ui } from '../lib/ui.svelte';
 import Phone from './Phone.svelte';
 
@@ -47,7 +49,9 @@ describe('phone', () => {
   it('opens on Today with what is due and under way', async () => {
     const { target, comp } = await setup();
     expect(target.querySelector('h1')?.textContent).toBe('Today');
-    expect(target.querySelector('.mica-page-header')?.textContent).toContain('1 due today, 1 in progress');
+    // The header is just the date; each section carries its own count.
+    expect(target.querySelector('.mica-page-header')?.textContent).toContain(longDate(new Date()));
+    expect(target.querySelector('.mica-page-header')?.textContent).not.toContain('for today');
     const text = target.querySelector('.today')!.textContent!;
     expect(text).toContain('Pay rent');
     expect(text).toContain('Paint the fence');
@@ -57,6 +61,77 @@ describe('phone', () => {
     expect(parts.findIndex((c) => c.includes('mica-list-group'))).toBeGreaterThanOrEqual(0);
     expect(parts.findIndex((c) => c.includes('mica-list-group'))).toBeLessThan(parts.findIndex((c) => c.includes('weeks')));
     expect(parts.at(-1)).toContain('weeks');
+    unmount(comp);
+  });
+
+  it('lists what is planned for today with its time, timed tasks first', async () => {
+    const { session, target, comp } = await setup();
+    const space = [...session.replica.spaces.values()][0]!;
+    const d = new Date();
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    session.replica.edit('task', 'call', { space_id: space.id, title: 'Call the dentist', do_on: day, do_at: '15:30' });
+    flushSync();
+    const rows = [...target.querySelectorAll('.today .mica-list-group')].find((g) => g.textContent?.includes('Call the dentist'))!;
+    expect(rows.textContent).toContain('3:30 PM');
+    expect(rows.textContent!.indexOf('Call the dentist')).toBeLessThan(rows.textContent!.indexOf('Pay rent') === -1 ? Infinity : rows.textContent!.indexOf('Pay rent'));
+    unmount(comp);
+  });
+
+  it('shows another day picked on the strip, with what is planned then', async () => {
+    const { session, target, comp } = await setup();
+    const space = [...session.replica.spaces.values()][0]!;
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const next = new Date();
+    next.setDate(next.getDate() + 1);
+    const tomorrow = iso(next);
+    session.replica.edit('task', 'wash', { space_id: space.id, title: 'Wash the car', do_on: tomorrow, do_at: '09:00' });
+    flushSync();
+    expect(target.querySelector('.today')!.textContent).not.toContain('Wash the car');
+    if (!target.querySelector(`[role="radio"][data-date="${tomorrow}"]`)) {
+      // Today is the last day of the week shown: step on a week.
+      [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.getAttribute('aria-label') === 'Next week')!.click();
+      flushSync();
+    }
+    target.querySelector<HTMLButtonElement>(`[role="radio"][data-date="${tomorrow}"]`)!.click();
+    flushSync();
+    const text = target.querySelector('.today')!.textContent!;
+    expect(text).toContain('Wash the car');
+    expect(text).toContain('9:00 AM');
+    expect(target.querySelector('h1')?.textContent).not.toBe('Today');
+    expect(text).not.toContain('Pay rent');
+    unmount(comp);
+  });
+
+  it('moves what was left from earlier days to today, with an undo', async () => {
+    const { ui, session, target, comp } = await setup();
+    const space = [...session.replica.spaces.values()][0]!;
+    session.replica.edit('task', 'old', { space_id: space.id, title: 'Sort the mail', do_on: '2020-01-02' });
+    flushSync();
+    const group = () => [...target.querySelectorAll('.today .mica-list-group')].find((g) => g.textContent?.includes('From earlier'));
+    [...group()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Move to today')!.click();
+    flushSync();
+    expect(group()).toBeUndefined();
+    expect(session.replica.tasks.get('old')!.do_on).not.toBe('2020-01-02');
+    expect(ui.toast?.text).toMatch(/^Moved .* to today$/);
+    ui.toast!.undo!();
+    flushSync();
+    expect(session.replica.tasks.get('old')!.do_on).toBe('2020-01-02');
+    unmount(comp);
+  });
+
+  it('offers to move what is left to tomorrow once his evening starts, and not before he sets it', async () => {
+    const { session, target, comp } = await setup();
+    const groups = () => [...target.querySelectorAll('.today .mica-list-group')];
+    expect(groups().some((g) => g.textContent?.includes('Still on your plate'))).toBe(false);
+    expect(target.querySelector('.today')!.textContent).not.toContain('to tomorrow');
+    setEveningAt(session.replica, '00:00');
+    flushSync();
+    const plate = groups().find((g) => g.textContent?.includes('Still on your plate'))!;
+    const left = [...plate.querySelectorAll('.mica-list-row, li')].length;
+    expect(left).toBeGreaterThan(0);
+    [...plate.querySelectorAll('button')].find((b) => /^Move (all )?to tomorrow$/.test(b.textContent!.trim()))!.click();
+    flushSync();
+    expect(groups().some((g) => g.textContent?.includes('Still on your plate'))).toBe(false);
     unmount(comp);
   });
 

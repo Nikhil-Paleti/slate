@@ -5,6 +5,9 @@ import {
   moveCard,
   moveToSpace,
   rename,
+  planFor,
+  setDoAt,
+  setDoOn,
   setProjectStatus,
   setKind,
   setStatus,
@@ -26,6 +29,28 @@ function replica() {
 }
 
 describe('actions', () => {
+  it('plans tasks for a day, keeping their times, and undoes it', () => {
+    const r = replica();
+    r.edit('task', 'a', { space_id: 'w', title: 'A', do_on: '2026-12-01', do_at: '09:00' });
+    r.edit('task', 'b', { space_id: 'w', title: 'B', due: '2026-12-02' });
+    const undo = planFor(r, [r.tasks.get('a')!, r.tasks.get('b')!], '2026-12-06');
+    expect([r.tasks.get('a')!.do_on, r.tasks.get('a')!.do_at, r.tasks.get('b')!.do_on]).toEqual(['2026-12-06', '09:00', '2026-12-06']);
+    undo();
+    expect([r.tasks.get('a')!.do_on, r.tasks.get('b')!.do_on]).toEqual(['2026-12-01', null]);
+  });
+
+  it('plans a time on its day, today when it has none, and clears both together', () => {
+    const r = replica();
+    const t = () => r.tasks.get('i')!;
+    expect(setDoAt(r, t(), '10:00', '2026-12-21')).toBe(true);
+    expect([t().do_on, t().do_at]).toEqual(['2026-12-21', '10:00']);
+    setDoOn(r, t(), '2026-12-24');
+    expect([t().do_on, t().do_at]).toEqual(['2026-12-24', '10:00']);
+    expect(setDoAt(r, t(), '10am', '2026-12-21')).toBe(false);
+    setDoOn(r, t(), null);
+    expect([t().do_on, t().do_at]).toEqual([null, null]);
+  });
+
   it('moves a task and its subtasks, dropping what belonged to the old space', () => {
     const r = replica();
     const kid = addSubtask(r, r.tasks.get('i')!, 'Kid')!;

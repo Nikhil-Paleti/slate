@@ -1,16 +1,19 @@
 <script lang="ts">
   // Settings: each space's hours and day length, a way to the spaces,
+  // when his evening starts (for Today's move-to-tomorrow card),
   // whether this device keeps a copy, the sync state, and sign out. Signing out wipes the device's copy, then goes to the login
   // service's sign-out page; with none set on the server, there's no Sign out.
-  import { Button, Dialog, Switch, formatDuration } from 'mica';
+  import { Button, Dialog, Switch, TimeField, formatDuration } from 'mica';
   import { untrack } from 'svelte';
   import type { Screen } from '../lib/screen.svelte';
+  import { setEveningAt, settingsOf } from '../lib/settings';
   import { sinceText } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
   const session = $derived(screen.session);
   const sync = $derived(session.sync);
+  const eveningAt = $derived(settingsOf(session.replica).evening_at);
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
   let open = $state(true);
@@ -81,6 +84,30 @@
         </div>
       </section>
     {/if}
+    <section class="day" aria-label="Your day">
+      <strong>Your day</strong>
+      <div class="space">
+        <div class="text">
+          <span>Evening starts</span>
+          <small class="note">
+            {eveningAt
+              ? "From then, Today offers to move what's left to tomorrow."
+              : "Not set, so Today won't offer to move what's left to tomorrow."}
+          </small>
+        </div>
+        <div class="evening">
+          <TimeField
+            size="sm"
+            label="Evening starts"
+            value={eveningAt ?? undefined}
+            onchange={(v) => setEveningAt(session.replica, v ?? null)}
+          />
+          {#if eveningAt}
+            <Button variant="ghost" size="sm" onclick={() => setEveningAt(session.replica, null)}>Clear</Button>
+          {/if}
+        </div>
+      </div>
+    </section>
     <Switch
       bind:checked={keep}
       disabled={busy}
@@ -138,9 +165,16 @@
     width: 100%;
   }
 
-  .hours {
+  .hours,
+  .day {
     display: flex;
     flex-direction: column;
+    gap: var(--mica-space-2);
+  }
+
+  .evening {
+    display: flex;
+    align-items: center;
     gap: var(--mica-space-2);
   }
 

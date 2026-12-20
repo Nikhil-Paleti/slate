@@ -13,6 +13,10 @@ changing the server.
 - **Tasks**: title, markdown description, status (`backlog`, `todo`,
   `in_progress`, `done`, `canceled`), priority (0 none, 1 urgent, 2 high,
   3 medium, 4 low), labels, due date, project, and one level of subtasks.
+  A task's `do_on` is the day you mean to work on it, apart from its due
+  date, and `do_at` (24-hour `HH:MM`) the time on that day; its
+  `estimate` (minutes) is how long that takes. A `do_at` with no `do_on`
+  means nothing and apps ignore it.
   A task has one home: a project, an interest (`interest_id`, only when it
   has no project), or neither, which puts it in its space's Inbox. Its
   `kind` is `task`, or `note` for a link, idea or reference kept on a
@@ -45,6 +49,10 @@ changing the server.
 - **Checklist items**: on a task (`task_id`), with `text`, `done` and a
   `position` for their order. Any task can hold a checklist, like a
   shopping list.
+- **Settings**: one row, id `me`, for how slate plans a day. Every field
+  is empty until you set it, and slate has no default for any of them.
+  `evening_at` (24-hour `HH:MM`): from then on Today offers to move what's
+  left to tomorrow.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running
@@ -68,6 +76,7 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET/POST /api/tasks`, `GET/PATCH/DELETE /api/tasks/{id or WRK-12}` | see below |
 | `GET/POST /api/habits`, `GET/PATCH/DELETE /api/habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
 | `GET/POST /api/interests`, `GET/PATCH/DELETE /api/interests/{id}` | `?state=` |
+| `GET/PATCH /api/settings` | `{"evening_at": "21:00"}`; null clears; empty until set |
 | `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
 | `POST /api/tasks/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
 | `PATCH/DELETE /api/checklist/{id}` | `text`, `done`, `position` |

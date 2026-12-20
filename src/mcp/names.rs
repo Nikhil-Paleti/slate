@@ -410,6 +410,9 @@ impl Names {
         }
         if !i["do_on"].is_null() {
             o.insert("do_on".into(), i["do_on"].clone());
+            if !i["do_at"].is_null() {
+                o.insert("do_at".into(), i["do_at"].clone());
+            }
         }
         if let Some(parent) = parent {
             o.insert("parent".into(), json!(parent));

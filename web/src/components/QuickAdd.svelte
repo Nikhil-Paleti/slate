@@ -8,12 +8,13 @@
   // without one, and Todo or In progress need an estimate.
   import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, SegmentedControl, StatusIcon, TextField, parseDuration, type Option } from 'mica';
-  import { MAX_ESTIMATE } from '../lib/actions';
+  import { MAX_ESTIMATE, createHabit } from '../lib/actions';
+  import { scheduleText } from '../lib/habits';
   import { untrack } from 'svelte';
-  import { createTask, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
+  import { createTask, dayName, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
   import type { Screen } from '../lib/screen.svelte';
   import type { TaskKind, TaskStatus, Priority } from '../lib/types';
-  import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, visible } from '../lib/view';
+  import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, clockLabel, visible } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -72,13 +73,16 @@
     estimateText.trim() !== '' && (estimate === null || estimate < 1 || estimate > MAX_ESTIMATE),
   );
   const status = $derived<TaskStatus>(pickedStatus ?? (estimate ? 'todo' : 'backlog'));
-  /** Todo and In progress count toward the week, so they need an estimate. */
-  const needsEstimate = $derived(!note && !estimate && (status === 'todo' || status === 'in_progress'));
   const labels = $derived(
     [...replica.labels.values()].filter((l) => !l.deleted && (l.space_id === null || l.space_id === spaceId)),
   );
   const projects = $derived(spaceId ? visible(replica.projects.values(), spaceId) : []);
   const parsed = $derived(parseQuickAdd(text, { labels, projects, today: screen.now, note }));
+  /** A repeat in the line makes a habit instead of a task. */
+  const habit = $derived(!note && parsed.repeat !== null);
+  /** Todo and In progress count toward the week, so they need an estimate. */
+  const needsEstimate = $derived(!note && !habit && !estimate && (status === 'todo' || status === 'in_progress'));
+
   const shownPriority = $derived<Priority>(priority ?? parsed.priority ?? 0);
   const project = $derived(
     chosenProject !== null
@@ -115,6 +119,7 @@
 
   /** Creates the task; `again` keeps the box open, empty, for the next one. */
   function create(again = false) {
+    if (habit && spaceId) return makeHabit(again);
     if (!spaceId || homeless || (!note && (needsEstimate || estimateBad))) return;
     const id = createTask(
       replica,
@@ -145,6 +150,18 @@
     focusTitle();
   }
 
+  /** Makes the habit the line describes, on its schedule, starting today. */
+  function makeHabit(again: boolean) {
+    const name = parsed.title.trim();
+    const id = spaceId && parsed.repeat ? createHabit(replica, spaceId, name, parsed.repeat, 1, screen.day, [...replica.habits.values()]) : null;
+    if (!id) return focusTitle();
+    ui.say(`Created habit “${name}”`, () => replica.edit('habit', id, { deleted: true }));
+    if (!again) return close();
+    text = '';
+    notes = '';
+    focusTitle();
+  }
+
   /** ⌘↵ creates and keeps the box open from either field; a plain ↵ creates from the title. */
   function keys(e: KeyboardEvent, title: boolean) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) create(true);
@@ -157,7 +174,7 @@
 
 <Dialog
   bind:open={() => ui.adding !== null, (v) => !v && close()}
-  title={note ? 'New note' : 'New task'}
+  title={note ? 'New note' : habit ? 'New habit' : 'New task'}
   headerless
   placement="top"
 >
@@ -169,9 +186,9 @@
   >
     <div class="crumb">
       <Button variant="ghost" size="sm" class="space" title="Change space" onclick={nextSpace}>{space?.name ?? 'No space yet'}</Button>
-      <span aria-hidden="true">›</span> {note ? 'New note' : 'New task'}
+      <span aria-hidden="true">›</span> {note ? 'New note' : habit ? 'New habit' : 'New task'}
       {#if viewInterest && !project}<span class="interest">in {viewInterest.name}</span>{/if}
-      {#if space}<span class="num">{space.key}-{nextNumber}</span>{/if}
+      {#if space && !habit}<span class="num">{space.key}-{nextNumber}</span>{/if}
     </div>
 
     <TextField
@@ -199,41 +216,46 @@
     />
 
     <div class="chips">
-      <SegmentedControl label="Kind" size="sm" options={KINDS} value={kind} onchange={(k) => (kind = k)} />
-      {#if !note}
-        <Button size="sm" title="Status" onclick={() => (pickedStatus = nextOf(STATUSES, status))}>
-          {#snippet icon()}<StatusIcon {status} label="" />{/snippet}
-          {STATUS_NAMES[status]}
-        </Button>
-        <Button size="sm" title="Priority" onclick={() => (priority = nextOf(PRIORITY_ORDER, shownPriority))}>
-          {#snippet icon()}<PriorityIcon priority={shownPriority} label="" />{/snippet}
-          {PRIORITY_NAMES[shownPriority]}
-        </Button>
-      {/if}
-      {#each parsed.labels as label (label.id)}<Badge color={label.color || 'gray'}>{label.name}</Badge>{/each}
-      {#each parsed.newLabels as name (name)}<Badge variant="outline" color={labelColor(name)}>+ {name}</Badge>{/each}
-      {#if !note}
-        <DateField label="Due date" size="sm" value={due ?? undefined} onchange={(v) => (chosenDue = v ?? '')} />
-        <TextField
-          label="Estimate"
-          hideLabel
+      {#if habit && parsed.repeat}
+        <Badge variant="outline">Habit: {scheduleText({ schedule: parsed.repeat, target: 1 })}</Badge>
+      {:else}
+        <SegmentedControl label="Kind" size="sm" options={KINDS} value={kind} onchange={(k) => (kind = k)} />
+        {#if !note}
+          <Button size="sm" title="Status" onclick={() => (pickedStatus = nextOf(STATUSES, status))}>
+            {#snippet icon()}<StatusIcon {status} label="" />{/snippet}
+            {STATUS_NAMES[status]}
+          </Button>
+          <Button size="sm" title="Priority" onclick={() => (priority = nextOf(PRIORITY_ORDER, shownPriority))}>
+            {#snippet icon()}<PriorityIcon priority={shownPriority} label="" />{/snippet}
+            {PRIORITY_NAMES[shownPriority]}
+          </Button>
+        {/if}
+        {#if !note && parsed.doOn && parsed.doAt}<Badge variant="outline">Do {dayName(parsed.doOn)}, {clockLabel(parsed.doAt)}</Badge>{/if}
+        {#each parsed.labels as label (label.id)}<Badge color={label.color || 'gray'}>{label.name}</Badge>{/each}
+        {#each parsed.newLabels as name (name)}<Badge variant="outline" color={labelColor(name)}>+ {name}</Badge>{/each}
+        {#if !note}
+          <DateField label="Due date" size="sm" value={due ?? undefined} onchange={(v) => (chosenDue = v ?? '')} />
+          <TextField
+            label="Estimate"
+            hideLabel
+            size="sm"
+            class="estimate"
+            placeholder="Estimate"
+            autocomplete="off"
+            bind:value={estimateText}
+            invalid={estimateBad || undefined}
+            onkeydown={(e: KeyboardEvent) => keys(e, false)}
+          />
+        {/if}
+        <Combobox
+          label="Project"
           size="sm"
-          class="estimate"
-          placeholder="Estimate"
-          autocomplete="off"
-          bind:value={estimateText}
-          invalid={estimateBad || undefined}
-          onkeydown={(e: KeyboardEvent) => keys(e, false)}
+          placeholder="No project"
+          options={projectOptions}
+          value={project?.id ?? ''}
+          onchange={(v) => (chosenProject = v)}
         />
       {/if}
-      <Combobox
-        label="Project"
-        size="sm"
-        placeholder="No project"
-        options={projectOptions}
-        value={project?.id ?? ''}
-        onchange={(v) => (chosenProject = v)}
-      />
     </div>
 
     <div class="foot">
@@ -246,11 +268,13 @@
               ? `${STATUS_NAMES[status]} needs an estimate, or make it Backlog`
           : note
             ? '# label · @ project'
-            : '! priority · # label · @ project · a day or date for due'}
+            : habit
+              ? 'Makes a habit on this schedule'
+              : '! priority · # label · @ project · a day for due · a time like 3pm to plan it · daily or every mon to make a habit'}
       </small>
       <span class="actions">
         <Button onclick={close}>Cancel</Button>
-        <Button type="submit" variant="primary" shortcut={keyHint('↵')} disabled={!parsed.title.trim() || !spaceId || homeless || (!note && (needsEstimate || estimateBad))}>Create</Button>
+        <Button type="submit" variant="primary" shortcut={keyHint('↵')} disabled={!parsed.title.trim() || !spaceId || homeless || (!note && !habit && (needsEstimate || estimateBad))}>Create</Button>
       </span>
     </div>
   </form>

@@ -10,7 +10,8 @@ export type Entity =
   | 'habit'
   | 'checkin'
   | 'checkitem'
-  | 'timeentry';
+  | 'timeentry'
+  | 'setting';
 export const ENTITIES: readonly Entity[] = [
   'space',
   'label',
@@ -21,6 +22,7 @@ export const ENTITIES: readonly Entity[] = [
   'checkin',
   'checkitem',
   'timeentry',
+  'setting',
 ];
 
 export const INTEREST_STATES = ['active', 'someday', 'archived'] as const;
@@ -113,6 +115,8 @@ export interface Task extends Base {
   estimate: number | null;
   /** YYYY-MM-DD he means to work on it, apart from its due date. */
   do_on: string | null;
+  /** 24-hour HH:MM on its do_on day; ignored without one. */
+  do_at: string | null;
   kind: TaskKind;
 }
 
@@ -171,6 +175,18 @@ export interface TimeEntry extends Base {
   note: string;
 }
 
+/**
+ * His settings for planning a day: one row, id SETTINGS_ID. Every field
+ * is null until he sets it, and the app has no default for any of them.
+ */
+export interface Setting extends Base {
+  /** 24-hour HH:MM from when Today offers to move what's left to tomorrow. */
+  evening_at: string | null;
+}
+
+/** The one settings row's id, the same on every device. */
+export const SETTINGS_ID = 'me';
+
 export interface Rows {
   space: Space;
   label: Label;
@@ -181,6 +197,7 @@ export interface Rows {
   checkin: Checkin;
   checkitem: CheckItem;
   timeentry: TimeEntry;
+  setting: Setting;
 }
 
 export type Row = Rows[Entity];
@@ -245,6 +262,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       completed: null,
       estimate: null,
       do_on: null,
+      do_at: null,
       kind: 'task',
     },
     habit: {
@@ -265,6 +283,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
     timeentry: { ...base, task_id: null, started_at: null, ended_at: null, note: '' },
+    setting: { ...base, evening_at: null },
   };
   return rows[entity] as Rows[E];
 }
