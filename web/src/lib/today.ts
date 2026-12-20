@@ -56,6 +56,20 @@ export function dayPlan(tasks: Iterable<Task>, day: string, now = new Date()): S
   ].filter((s) => s.tasks.length);
 }
 
+/** Each day's planned tasks as marks for mica's DayStrip: done or not. */
+export function dayMarks(tasks: Iterable<Task>): Map<string, { done: boolean }[]> {
+  const out = new Map<string, { done: boolean }[]>();
+  for (const i of tasks) {
+    if (i.deleted || i.status === 'canceled') continue;
+    const day = i.do_on ?? i.due;
+    if (!day) continue;
+    const marks = out.get(day) ?? [];
+    marks.push({ done: i.status === 'done' });
+    out.set(day, marks);
+  }
+  return out;
+}
+
 /** "Sunday, December 6". */
 export function longDate(now: Date): string {
   return now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
