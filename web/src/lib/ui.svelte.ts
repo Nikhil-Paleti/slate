@@ -8,8 +8,8 @@ import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 const KEY = 'slate.ui';
 
 export type Layout = 'list' | 'board';
-/** Today, tasks (a view or one project), the page of project cards, habits, interests, one interest, or the list of spaces. */
-export type Page = 'today' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
+/** Today, upcoming, tasks (a view or one project), the page of project cards, habits, interests, one interest, or the list of spaces. */
+export type Page = 'today' | 'upcoming' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
 /** The phone's tabs. Projects sit under Interests there. */
 export type Tab = 'today' | 'tasks' | 'habits' | 'interests';
@@ -99,7 +99,7 @@ export class Ui {
         this.layout = saved.layout ?? 'list';
         this.groupBy = saved.groupBy ?? 'status';
         // Anything else, like a page saved under an older name, opens tasks.
-        this.page = saved.page === 'today' || saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces'
+        this.page = saved.page === 'today' || saved.page === 'upcoming' || saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces'
             ? saved.page
              : saved.page === 'interest' && saved.interest
                ? 'interest'
@@ -142,6 +142,13 @@ export class Ui {
     this.project = null;
     this.page = 'today';
     this.tab = 'today';
+    this.save();
+  }
+
+  /** Everything dated from today on, by day. */
+  showUpcoming(): void {
+    this.project = null;
+    this.page = 'upcoming';
     this.save();
   }
 

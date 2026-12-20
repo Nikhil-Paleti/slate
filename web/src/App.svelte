@@ -17,6 +17,7 @@
   import Picker from './components/Picker.svelte';
   import ProjectsPage from './components/ProjectsPage.svelte';
   import TodayPage from './components/TodayPage.svelte';
+  import UpcomingPage from './components/UpcomingPage.svelte';
   import SpacesPage from './components/SpacesPage.svelte';
   import QuickAdd from './components/QuickAdd.svelte';
   import Settings from './components/Settings.svelte';
@@ -168,7 +169,7 @@
       if (space) ui.showSpace(space.id);
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
-    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'today' || ui.page === 'habits' || ui.page === 'interests' || ui.page === 'interest' || ui.page === 'spaces') return; // The rest act on the task list.
+    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'today' || ui.page === 'upcoming' || ui.page === 'habits' || ui.page === 'interests' || ui.page === 'interest' || ui.page === 'spaces') return; // The rest act on the task list.
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
@@ -219,6 +220,8 @@
       <SplitView bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
         {#if ui.page === 'today'}
           <TodayPage {screen} week={false} />
+        {:else if ui.page === 'upcoming'}
+          <UpcomingPage {screen} />
         {:else if ui.page === 'projects' && !ui.project}
           <ProjectsPage {screen} />
         {:else if ui.page === 'habits'}
