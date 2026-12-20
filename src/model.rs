@@ -18,6 +18,7 @@ pub enum Entity {
     CheckItem,
     TimeEntry,
     Interest,
+    Setting,
 }
 
 impl Entity {
@@ -32,6 +33,7 @@ impl Entity {
             Entity::CheckItem => "checkitems",
             Entity::TimeEntry => "timeentries",
             Entity::Interest => "interests",
+            Entity::Setting => "settings",
         }
     }
 
@@ -46,6 +48,7 @@ impl Entity {
             Entity::CheckItem => "checkitem",
             Entity::TimeEntry => "timeentry",
             Entity::Interest => "interest",
+            Entity::Setting => "setting",
         }
     }
 
@@ -60,6 +63,7 @@ impl Entity {
             "checkitem" => Entity::CheckItem,
             "timeentry" => Entity::TimeEntry,
             "interest" => Entity::Interest,
+            "setting" => Entity::Setting,
             _ => return None,
         })
     }
@@ -99,6 +103,9 @@ pub const WEEK_MIN: i64 = 60 * 24 * 7;
 /// Minutes in a day.
 pub const DAY_MIN: i64 = 60 * 24;
 
+/// The one settings row's id: settings are his, not per device.
+pub const SETTINGS_ID: &str = "me";
+
 pub const TASK_STATUSES: &[&str] = &["backlog", "todo", "in_progress", "done", "canceled"];
 /// What a task is: work to do, or a note to keep.
 pub const TASK_KINDS: &[&str] = &["task", "note"];
@@ -136,6 +143,7 @@ enum Kind {
     ServerInt,
     Time,
     OptTime,
+    OptClock,
 }
 
 fn kind(entity: Entity, field: &str) -> Option<Kind> {
@@ -206,6 +214,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Interest, "icon") => Icon,
         (Entity::Interest, "position") => Text(POSITION),
         (Entity::Interest, "budget") => Budget,
+        (Entity::Setting, "evening_at") => OptClock,
         _ => return None,
     })
 }
@@ -310,6 +319,11 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
                 _ => Err(bad("a time in Unix milliseconds, or null while running")),
             },
         },
+        Kind::OptClock => match value {
+            Value::Null => Ok(Sql::Null),
+            Value::String(s) if valid_clock(s) => Ok(Sql::Text(s.clone())),
+            _ => Err(bad("a 24-hour HH:MM time or null")),
+        },
         Kind::Icon => match value.as_str() {
             Some(s) if valid_icon(s) => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad(
@@ -387,6 +401,23 @@ fn valid_icon(s: &str) -> bool {
 
 fn valid_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// A time of day in 24-hour HH:MM form, 00:00 to 23:59.
+pub fn valid_clock(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 5
+        || b[2] != b':'
+        || !b
+            .iter()
+            .enumerate()
+            .all(|(i, c)| i == 2 || c.is_ascii_digit())
+    {
+        return false;
+    }
+    let h = (b[0] - b'0') * 10 + (b[1] - b'0');
+    let m = (b[3] - b'0') * 10 + (b[4] - b'0');
+    h < 24 && m < 60
 }
 
 /// A real calendar date in YYYY-MM-DD form.
@@ -507,6 +538,30 @@ mod tests {
         );
         assert_eq!(code(Entity::Space, "key", json!("wrk")), "invalid_value");
         assert_eq!(code(Entity::Label, "color", json!("red")), "invalid_value");
+    }
+
+    #[test]
+    fn clock_fields() {
+        assert_eq!(
+            ok(Entity::Setting, "evening_at", json!("21:30")),
+            Sql::Text("21:30".into())
+        );
+        assert_eq!(
+            ok(Entity::Setting, "evening_at", json!("00:00")),
+            Sql::Text("00:00".into())
+        );
+        assert_eq!(ok(Entity::Setting, "evening_at", json!(null)), Sql::Null);
+        for bad in ["24:00", "9:30", "09:60", "0930", "ab:cd", "09:30:00", ""] {
+            assert_eq!(
+                code(Entity::Setting, "evening_at", json!(bad)),
+                "invalid_value",
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            code(Entity::Setting, "evening_at", json!(930)),
+            "invalid_value"
+        );
     }
 
     #[test]
