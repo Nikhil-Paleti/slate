@@ -1,7 +1,7 @@
 import { splitMarks } from 'mica';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from './persist';
-import { createTask, parseQuickAdd, tokenMarks } from './quickadd';
+import { createTask, parseQuickAdd, readClock, tokenMarks } from './quickadd';
 import { Replica } from './replica.svelte';
 import { blank, type Label, type Project } from './types';
 
@@ -39,6 +39,38 @@ describe('parseQuickAdd', () => {
     expect(parse('Pay rent 1/15').due).toBe('2027-01-15');
     expect(parse('Pay rent 2027-02-01').due).toBe('2027-02-01');
     expect(parse('Pay rent 2027-02-31').due).toBeNull();
+  });
+
+  it('plans a task for a time, on the day named or today', () => {
+    let p = parse('Call the dentist fri 10:00');
+    expect([p.title, p.due, p.doOn, p.doAt]).toEqual(['Call the dentist', null, '2026-12-11', '10:00']);
+    p = parse('Standup at 9:30am');
+    expect([p.title, p.doOn, p.doAt]).toEqual(['Standup', '2026-12-06', '09:30']);
+    p = parse('Pick up the cake 3pm tomorrow');
+    expect([p.title, p.doOn, p.doAt]).toEqual(['Pick up the cake', '2026-12-07', '15:00']);
+    expect(p.tokens.map((t) => [t.kind, t.text])).toEqual([
+      ['at', '3pm'],
+      ['due', 'tomorrow'],
+    ]);
+    // No time: the day stays a due day.
+    p = parse('Pay rent fri');
+    expect([p.due, p.doOn, p.doAt]).toEqual(['2026-12-11', null, null]);
+    // A time never starts the title, and a bare number isn't one.
+    expect(parse('10am standup notes').title).toBe('10am standup notes');
+    expect(parse('Buy 12 eggs').doAt).toBeNull();
+  });
+
+  it('reads times of day', () => {
+    expect(['10:00', '9:30', '3pm', '9:30pm', '12am', '12pm', '23:59'].map(readClock)).toEqual([
+      '10:00',
+      '09:30',
+      '15:00',
+      '21:30',
+      '00:00',
+      '12:00',
+      '23:59',
+    ]);
+    expect(['24:00', '13pm', '9', '9:60', 'noon'].map(readClock)).toEqual([null, null, null, null, null]);
   });
 
   it('leaves days and ! words in a note\'s title', () => {
