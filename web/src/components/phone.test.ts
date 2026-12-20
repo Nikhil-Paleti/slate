@@ -8,6 +8,7 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { startTimer, stopTask } from '../lib/time';
 import { isoDate } from '../lib/view';
+import { setEveningAt } from '../lib/settings';
 import { Ui } from '../lib/ui.svelte';
 import Phone from './Phone.svelte';
 
@@ -112,6 +113,22 @@ describe('phone', () => {
     ui.toast!.undo!();
     flushSync();
     expect(session.replica.tasks.get('old')!.do_on).toBe('2020-01-02');
+    unmount(comp);
+  });
+
+  it('offers to move what is left to tomorrow once his evening starts, and not before he sets it', async () => {
+    const { session, target, comp } = await setup();
+    const groups = () => [...target.querySelectorAll('.today .mica-list-group')];
+    expect(groups().some((g) => g.textContent?.includes('Still on your plate'))).toBe(false);
+    expect(target.querySelector('.today')!.textContent).not.toContain('to tomorrow');
+    setEveningAt(session.replica, '00:00');
+    flushSync();
+    const plate = groups().find((g) => g.textContent?.includes('Still on your plate'))!;
+    const left = [...plate.querySelectorAll('.mica-list-row, li')].length;
+    expect(left).toBeGreaterThan(0);
+    [...plate.querySelectorAll('button')].find((b) => /^Move (all )?to tomorrow$/.test(b.textContent!.trim()))!.click();
+    flushSync();
+    expect(groups().some((g) => g.textContent?.includes('Still on your plate'))).toBe(false);
     unmount(comp);
   });
 
