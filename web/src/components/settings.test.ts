@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
+import { setEveningAt, settingsOf } from '../lib/settings';
 import { Session } from '../lib/session.svelte';
 import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
@@ -49,6 +50,20 @@ describe('settings', () => {
     flushSync();
     button('Manage spaces').click();
     expect([ui.settings, ui.page]).toEqual([false, 'spaces']);
+    unmount(comp);
+  });
+
+  it('shows when his evening starts, empty until he sets it, and clears it', async () => {
+    const { session, comp, button } = await setup();
+    const day = () => document.querySelector('section[aria-label="Your day"]')!.textContent!;
+    expect(day()).toContain("Not set, so Today won't offer");
+    expect(button('Clear')).toBeUndefined();
+    setEveningAt(session.replica, '21:00');
+    flushSync();
+    expect(day()).toContain("From then, Today offers to move what's left to tomorrow.");
+    button('Clear').click();
+    flushSync();
+    expect(settingsOf(session.replica).evening_at).toBeNull();
     unmount(comp);
   });
 
