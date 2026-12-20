@@ -73,6 +73,31 @@ describe('phone', () => {
     unmount(comp);
   });
 
+  it('shows another day picked on the strip, with what is planned then', async () => {
+    const { session, target, comp } = await setup();
+    const space = [...session.replica.spaces.values()][0]!;
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const next = new Date();
+    next.setDate(next.getDate() + 1);
+    const tomorrow = iso(next);
+    session.replica.edit('task', 'wash', { space_id: space.id, title: 'Wash the car', do_on: tomorrow, do_at: '09:00' });
+    flushSync();
+    expect(target.querySelector('.today')!.textContent).not.toContain('Wash the car');
+    if (!target.querySelector(`[role="radio"][data-date="${tomorrow}"]`)) {
+      // Today is the last day of the week shown: step on a week.
+      [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.getAttribute('aria-label') === 'Next week')!.click();
+      flushSync();
+    }
+    target.querySelector<HTMLButtonElement>(`[role="radio"][data-date="${tomorrow}"]`)!.click();
+    flushSync();
+    const text = target.querySelector('.today')!.textContent!;
+    expect(text).toContain('Wash the car');
+    expect(text).toContain('9:00 AM');
+    expect(target.querySelector('h1')?.textContent).not.toBe('Today');
+    expect(text).not.toContain('Pay rent');
+    unmount(comp);
+  });
+
   it('shows the week on Today, and points to Settings for its hours', async () => {
     const { ui, session, target, comp } = await setup();
     const week = target.querySelector<HTMLElement>('.today .weeks')!;

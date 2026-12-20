@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayPlan, longDate } from './today';
+import { dayMarks, dayPlan, longDate } from './today';
 import { blank, type Task } from './types';
 
 const NOW = new Date(2026, 11, 6, 9);
@@ -61,6 +61,22 @@ describe('today', () => {
     ];
     expect(shape(tasks, '2026-12-09')).toEqual([['day', ['planned', 'due']]]);
     expect(shape(tasks, '2026-12-11')).toEqual([]);
+  });
+
+  it('marks each day with its planned tasks, done or not', () => {
+    const marks = dayMarks([
+      task('a', { do_on: '2026-12-07' }),
+      task('b', { do_on: '2026-12-07', status: 'done' }),
+      task('c', { due: '2026-12-07', do_on: '2026-12-09' }),
+      task('d', { due: '2026-12-08' }),
+      task('x', { do_on: '2026-12-07', status: 'canceled' }),
+      task('y', { do_on: '2026-12-07', deleted: true }),
+    ]);
+    expect(Object.fromEntries(marks)).toEqual({
+      '2026-12-07': [{ done: false }, { done: true }],
+      '2026-12-08': [{ done: false }],
+      '2026-12-09': [{ done: false }],
+    });
   });
 
   it('leaves out empty sections and names the day', () => {
