@@ -34,7 +34,7 @@ async function setup() {
   document.body.append(target);
   const comp = mount(CalendarPage, { target, props: { screen } });
   flushSync();
-  return { ui, target, comp, t };
+  return { ui, target, comp, t, r };
 }
 
 const text = (el: Element) => el.textContent ?? '';
@@ -75,4 +75,21 @@ describe('calendar page', () => {
     expect(ui.open).toBe('a');
     unmount(comp);
   });
+
+  it('moves a block with Shift and an arrow, with an Undo, and sets its estimate with Alt, Shift and an arrow', async () => {
+    const { ui, target, comp, r } = await setup();
+    const find = () => [...target.querySelectorAll<HTMLElement>('.mica-time-grid-item')].find((b) => text(b).includes('Standup'))!;
+    find().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
+    flushSync();
+    expect(r.tasks.get('a')!.do_at).toBe('09:30');
+    expect(ui.toast?.text).toContain('9:30 AM');
+    ui.toast!.undo!();
+    flushSync();
+    expect(r.tasks.get('a')!.do_at).toBe('09:15');
+    find().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, altKey: true, bubbles: true }));
+    flushSync();
+    expect(r.tasks.get('a')!.estimate).toBe(30);
+    unmount(comp);
+  });
 });
+
