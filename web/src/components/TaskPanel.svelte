@@ -4,7 +4,7 @@
   // phones). The title and description come first, so a task reads without
   // scrolling; the properties follow. Every property edits in place and
   // syncs as it changes.
-  import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, SegmentedControl, Select, SidePanel, StatusIcon, TextField } from 'mica';
+  import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, SegmentedControl, Select, SidePanel, StatusIcon, TextField, TimeField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { moveTask } from '../lib/move';
@@ -20,6 +20,7 @@
     ago,
     describeAgentEdit,
     isClosed,
+    today,
   } from '../lib/view';
   import Checklist from './Checklist.svelte';
   import TimeTracker from './TimeTracker.svelte';
@@ -314,13 +315,21 @@
 
       <Field label="Do on" inline id="p-do-on">
         {#snippet children({ id })}
-          <DateField
-            {id}
-            size="sm"
-            label="Do on"
-            value={task.do_on ?? undefined}
-            onchange={(v) => act.setDoOn(replica, task, v ?? null)}
-          />
+          <div class="when">
+            <DateField
+              {id}
+              size="sm"
+              label="Do on"
+              value={task.do_on ?? undefined}
+              onchange={(v) => act.setDoOn(replica, task, v ?? null)}
+            />
+            <TimeField
+              size="sm"
+              label="At"
+              value={task.do_at ?? undefined}
+              onchange={(v) => act.setDoAt(replica, task, v ?? null, today(screen.now))}
+            />
+          </div>
         {/snippet}
       </Field>
       {/if}
@@ -484,6 +493,12 @@
 </SidePanel>
 
 <style>
+  .when {
+    display: flex;
+    align-items: center;
+    gap: var(--mica-space-2);
+  }
+
   .id {
     font-size: 11.5px;
     font-weight: 500;

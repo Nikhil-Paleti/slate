@@ -193,6 +193,16 @@ describe('task panel', () => {
     unmount(comp);
   });
 
+  it('shows the planned time beside the Do on day', async () => {
+    const { target, session, comp } = await setup();
+    session.replica.edit('task', 'i1', { do_on: '2026-12-21', do_at: '15:30' });
+    flushSync();
+    const at = target.querySelector('.when [role="group"][aria-label="At"], .when [aria-label="At"]');
+    expect(at).not.toBeNull();
+    expect(at!.textContent).toMatch(/3.*30.*PM|15.*30/);
+    unmount(comp);
+  });
+
   it('takes an estimate, in days once the space has a day length, and warns without one', async () => {
     const { target, session, comp } = await setup();
     const task = () => session.replica.tasks.get('i1')!;
