@@ -98,6 +98,23 @@ describe('phone', () => {
     unmount(comp);
   });
 
+  it('moves what was left from earlier days to today, with an undo', async () => {
+    const { ui, session, target, comp } = await setup();
+    const space = [...session.replica.spaces.values()][0]!;
+    session.replica.edit('task', 'old', { space_id: space.id, title: 'Sort the mail', do_on: '2020-01-02' });
+    flushSync();
+    const group = () => [...target.querySelectorAll('.today .mica-list-group')].find((g) => g.textContent?.includes('From earlier'));
+    [...group()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Move to today')!.click();
+    flushSync();
+    expect(group()).toBeUndefined();
+    expect(session.replica.tasks.get('old')!.do_on).not.toBe('2020-01-02');
+    expect(ui.toast?.text).toMatch(/^Moved .* to today$/);
+    ui.toast!.undo!();
+    flushSync();
+    expect(session.replica.tasks.get('old')!.do_on).toBe('2020-01-02');
+    unmount(comp);
+  });
+
   it('shows the week on Today, and points to Settings for its hours', async () => {
     const { ui, session, target, comp } = await setup();
     const week = target.querySelector<HTMLElement>('.today .weeks')!;
