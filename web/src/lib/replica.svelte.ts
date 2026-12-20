@@ -23,6 +23,7 @@ import {
   type Row,
   type Rows,
   type Space,
+  type Setting,
   type TimeEntry,
 } from './types';
 
@@ -48,6 +49,7 @@ export class Replica {
   readonly checkins = new SvelteMap<string, Checkin>();
   readonly checkitems = new SvelteMap<string, CheckItem>();
   readonly timeentries = new SvelteMap<string, TimeEntry>();
+  readonly settings = new SvelteMap<string, Setting>();
   readonly agentEdits = new SvelteMap<string, AgentEdit>();
   /** Local changes the server hasn't taken yet. */
   outbox = $state<OutboxItem[]>([]);
@@ -90,6 +92,7 @@ export class Replica {
       checkin: this.checkins,
       checkitem: this.checkitems,
       timeentry: this.timeentries,
+      setting: this.settings,
     };
     return tables[entity] as unknown as SvelteMap<string, Rows[E]>;
   }

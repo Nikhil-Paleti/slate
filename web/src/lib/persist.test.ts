@@ -122,4 +122,23 @@ describe('IdbStore', () => {
     expect(snap.rows).toHaveLength(1);
     expect(snap.meta.has('cursor')).toBe(false);
   });
+
+  it('pulls everything again once it knows settings', async () => {
+    const name = 'slate-test-v4';
+    const old = await openDB(name, 4, {
+      upgrade(db) {
+        db.createObjectStore('rows', { keyPath: 'key' });
+        db.createObjectStore('outbox', { keyPath: 'n' });
+        db.createObjectStore('agentEdits', { keyPath: 'key' });
+        db.createObjectStore('meta');
+      },
+    });
+    await old.put('rows', { key: 'task/t1', entity: 'task', row: { id: 't1' }, hlc: {} });
+    await old.put('meta', 40, 'cursor');
+    old.close();
+
+    const snap = await new IdbStore(name).load();
+    expect(snap.rows).toHaveLength(1);
+    expect(snap.meta.has('cursor')).toBe(false);
+  });
 });
