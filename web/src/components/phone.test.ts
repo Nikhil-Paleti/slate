@@ -49,6 +49,9 @@ describe('phone', () => {
   it('opens on Today with what is due and under way', async () => {
     const { target, comp } = await setup();
     expect(target.querySelector('h1')?.textContent).toBe('Today');
+    // mica's frame: the page in a panel, the tab bar under it on the frame.
+    expect(target.querySelector('.phone.mica-frame > .mica-panel')).not.toBeNull();
+    expect(target.querySelector('.phone.mica-frame > .mica-tab-bar')).not.toBeNull();
     // The header is just the date; each section carries its own count.
     expect(target.querySelector('.mica-page-header')?.classList.contains('lg')).toBe(true);
     expect(target.querySelector('.mica-page-header')?.textContent).toContain(longDate(new Date()));

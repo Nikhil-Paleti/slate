@@ -3,7 +3,7 @@
   // bottom (projects open from Interests) with the same New menu as the sidebar, and spaces and search at
   // the top. No board: dragging cards on a phone is fiddly, and the list
   // does the same work.
-  import { Button, Icon, Menu, Switcher, TabBar, type IconName, type Tab as BarTab } from 'mica';
+  import { Button, Icon, Menu, Panel, Switcher, TabBar, type IconName, type Tab as BarTab } from 'mica';
   import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
   import { spaceItems, spaceMenuActions } from '../lib/spaces';
@@ -55,63 +55,67 @@
   }
 </script>
 
-<div class="phone">
-  <div class="top">
-    <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: 'No spaces yet' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
-    <Button variant="ghost" size="lg" label="Search" onclick={() => (ui.palette = true)}>
-      {#snippet icon()}
-        <Icon name="search" size="lg" />
-      {/snippet}
-    </Button>
-    <Button variant="ghost" size="lg" label="Settings" onclick={() => (ui.settings = true)}>
-      {#snippet icon()}
-        <Icon name="settings" size="lg" />
-      {/snippet}
-    </Button>
-  </div>
-
-  <div class="body">
-    {#if ui.page === 'spaces'}
-      <div class="stack">
-        <div class="back">
-          <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
-            {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
-            Tasks
-          </Button>
-        </div>
-        <SpacesPage {screen} />
+<div class="phone mica-frame">
+  <Panel element="div" padded={false} label="Page" class="page">
+    <div class="screen">
+      <div class="top">
+        <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: 'No spaces yet' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
+        <Button variant="ghost" size="lg" label="Search" onclick={() => (ui.palette = true)}>
+          {#snippet icon()}
+            <Icon name="search" size="lg" />
+          {/snippet}
+        </Button>
+        <Button variant="ghost" size="lg" label="Settings" onclick={() => (ui.settings = true)}>
+          {#snippet icon()}
+            <Icon name="settings" size="lg" />
+          {/snippet}
+        </Button>
       </div>
-    {:else if ui.tab === 'today'}
-      <TodayPage {screen} />
-    {:else if ui.tab === 'interests' && ui.page === 'projects'}
-      <div class="stack">
-        <div class="back">
-          <Button variant="ghost" size="sm" onclick={() => ui.showInterests()}>
-            {#snippet icon()}<Icon name="compass" size="sm" />{/snippet}
-            Interests
-          </Button>
-        </div>
-        <ProjectsPage {screen} />
-      </div>
-    {:else if ui.tab === 'interests' && ui.page === 'interest' && interest}
-      <InterestPage {screen} {interest} phone />
-    {:else if ui.tab === 'interests'}
-      <InterestsPage {screen} phone />
-    {:else if ui.tab === 'habits'}
-      <HabitsPage {screen} phone />
-    {:else}
-      <TaskList {screen} phone />
-    {/if}
-    {#if open && !open.deleted}
-      <TaskPanel {screen} task={open} />
-    {:else if habit}
-      <HabitPanel {screen} {habit} />
-    {/if}
-  </div>
 
-  {#if screen.timers.length}
-    <div class="timing"><RunningTimer {screen} /></div>
-  {/if}
+      <div class="body">
+        {#if ui.page === 'spaces'}
+          <div class="stack">
+            <div class="back">
+              <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
+                {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
+                Tasks
+              </Button>
+            </div>
+            <SpacesPage {screen} />
+          </div>
+        {:else if ui.tab === 'today'}
+          <TodayPage {screen} />
+        {:else if ui.tab === 'interests' && ui.page === 'projects'}
+          <div class="stack">
+            <div class="back">
+              <Button variant="ghost" size="sm" onclick={() => ui.showInterests()}>
+                {#snippet icon()}<Icon name="compass" size="sm" />{/snippet}
+                Interests
+              </Button>
+            </div>
+            <ProjectsPage {screen} />
+          </div>
+        {:else if ui.tab === 'interests' && ui.page === 'interest' && interest}
+          <InterestPage {screen} {interest} phone />
+        {:else if ui.tab === 'interests'}
+          <InterestsPage {screen} phone />
+        {:else if ui.tab === 'habits'}
+          <HabitsPage {screen} phone />
+        {:else}
+          <TaskList {screen} phone />
+        {/if}
+        {#if open && !open.deleted}
+          <TaskPanel {screen} task={open} />
+        {:else if habit}
+          <HabitPanel {screen} {habit} />
+        {/if}
+      </div>
+
+      {#if screen.timers.length}
+        <div class="timing"><RunningTimer {screen} /></div>
+      {/if}
+    </div>
+  </Panel>
 
   <TabBar tabs={TABS} value={ui.page === 'spaces' ? undefined : ui.tab} onchange={show} label="Tabs">
     {#snippet icon(tab)}
@@ -134,15 +138,22 @@
 </div>
 
 <style>
+  /* mica's frame stacks the page over the tab bar, which sits on the frame
+     clear of the home indicator, with the running timer just above it. */
   .phone {
     position: fixed;
     inset: 0;
+  }
+
+  .phone :global(.page) {
+    flex: 1;
+  }
+
+  .screen {
+    height: 100%;
     display: flex;
     flex-direction: column;
-    background: var(--mica-bg-subtle);
     padding-top: env(safe-area-inset-top);
-    /* Room for the floating tab bar, with the running timer just above it. */
-    padding-bottom: calc(76px + env(safe-area-inset-bottom));
   }
 
   .top {
