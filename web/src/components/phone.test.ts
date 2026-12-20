@@ -8,6 +8,7 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { startTimer, stopTask } from '../lib/time';
 import { isoDate } from '../lib/view';
+import { longDate } from '../lib/today';
 import { setEveningAt } from '../lib/settings';
 import { Ui } from '../lib/ui.svelte';
 import Phone from './Phone.svelte';
@@ -48,7 +49,9 @@ describe('phone', () => {
   it('opens on Today with what is due and under way', async () => {
     const { target, comp } = await setup();
     expect(target.querySelector('h1')?.textContent).toBe('Today');
-    expect(target.querySelector('.mica-page-header')?.textContent).toContain('1 for today, 1 in progress');
+    // The header is just the date; each section carries its own count.
+    expect(target.querySelector('.mica-page-header')?.textContent).toContain(longDate(new Date()));
+    expect(target.querySelector('.mica-page-header')?.textContent).not.toContain('for today');
     const text = target.querySelector('.today')!.textContent!;
     expect(text).toContain('Pay rent');
     expect(text).toContain('Paint the fence');

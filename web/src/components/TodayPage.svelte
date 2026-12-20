@@ -53,22 +53,20 @@
     ui.say(tasks.length === 1 ? `Moved ${screen.key(tasks[0]!)} to ${name}` : `Moved ${tasks.length} tasks to ${name}`, undo);
   }
 
-  const count = (key: string) => sections.find((s) => s.key === key)?.tasks.length ?? 0;
-  const summary = $derived.by(() => {
-    const parts: string[] = [];
-    if (count('overdue')) parts.push(`${count('overdue')} overdue`);
-    if (count('earlier')) parts.push(`${count('earlier')} from earlier`);
-    if (count('today')) parts.push(`${count('today')} for today`);
-    if (count('progress')) parts.push(`${count('progress')} in progress`);
-    if (count('day')) parts.push(`${count('day')} planned`);
-    return parts.length ? parts.join(', ') : isToday ? 'Nothing planned for today' : 'Nothing planned';
-  });
+  // Each section shows its own count, so the header keeps to one short line that fits a phone.
+  const planned = $derived(sections.find((s) => s.key === 'day')?.tasks.length ?? 0);
 </script>
 
 <main class="today">
   <PageHeader
     title={isToday ? 'Today' : longDate(dayDate)}
-    description="{isToday ? `${longDate(screen.now)} · ` : ''}{screen.session.loaded ? summary : 'Loading your tasks…'}"
+    description={!screen.session.loaded
+      ? 'Loading your tasks…'
+      : isToday
+        ? longDate(screen.now)
+        : planned
+          ? `${planned} planned`
+          : 'Nothing planned'}
   />
 
   <DayStrip
