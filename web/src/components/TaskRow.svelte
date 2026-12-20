@@ -182,7 +182,7 @@
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
     {#if due}<span class="when" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
     <span class="key">{key}</span>
-    {#if project}<span class="project">{project.name}</span>{/if}
+    {#if project}<span class="place">{project.name}</span>{/if}
     {#if labels.length}<LabelChips {labels} />{/if}
   </span>
 {/snippet}
@@ -318,12 +318,14 @@
     text-align: right;
   }
 
+  /* As tall as a label chip, so a row with labels is no taller than one without. */
   .meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--mica-space-1) var(--mica-space-3);
     min-width: 0;
+    min-height: var(--mica-chip-sm);
   }
 
   .meta .key {
