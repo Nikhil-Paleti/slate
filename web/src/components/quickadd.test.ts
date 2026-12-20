@@ -114,6 +114,21 @@ describe('quick-add', () => {
     unmount(comp);
   });
 
+  it('plans the task for a time it reads, showing the day and time before creating it', async () => {
+    const { target, session, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
+    const title = titleField();
+    type(title, 'Call the dentist tomorrow 3pm');
+    const kinds = [...document.querySelectorAll<HTMLElement>('.mica-text-field-mirror .mica-text-field-mark')].map((s) => s.dataset.kind);
+    expect(kinds).toEqual(['due', 'at']);
+    expect(document.querySelector('.chips')?.textContent).toMatch(/Do \w{3}, \w{3} \d+, 3:00 PM/);
+    key(title, 'Enter');
+    const made = [...session.replica.tasks.values()].find((i) => i.title === 'Call the dentist')!;
+    expect(made.do_at).toBe('15:00');
+    expect(made.do_on).not.toBeNull();
+    expect(made.due).toBeNull();
+    unmount(comp);
+  });
+
   it('makes a note from New note, keeping its days and ! words in the title', async () => {
     const { session, ui, comp } = await setup(QuickAdd, (ui) => {
       ui.showProject('home');

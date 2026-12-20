@@ -10,10 +10,10 @@
   import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, SegmentedControl, StatusIcon, TextField, parseDuration, type Option } from 'mica';
   import { MAX_ESTIMATE } from '../lib/actions';
   import { untrack } from 'svelte';
-  import { createTask, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
+  import { createTask, dayName, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
   import type { Screen } from '../lib/screen.svelte';
   import type { TaskKind, TaskStatus, Priority } from '../lib/types';
-  import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, visible } from '../lib/view';
+  import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, clockLabel, visible } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -210,6 +210,7 @@
           {PRIORITY_NAMES[shownPriority]}
         </Button>
       {/if}
+      {#if !note && parsed.doOn && parsed.doAt}<Badge variant="outline">Do {dayName(parsed.doOn)}, {clockLabel(parsed.doAt)}</Badge>{/if}
       {#each parsed.labels as label (label.id)}<Badge color={label.color || 'gray'}>{label.name}</Badge>{/each}
       {#each parsed.newLabels as name (name)}<Badge variant="outline" color={labelColor(name)}>+ {name}</Badge>{/each}
       {#if !note}
@@ -246,7 +247,7 @@
               ? `${STATUS_NAMES[status]} needs an estimate, or make it Backlog`
           : note
             ? '# label · @ project'
-            : '! priority · # label · @ project · a day or date for due'}
+            : '! priority · # label · @ project · a day for due · a time like 3pm to plan it'}
       </small>
       <span class="actions">
         <Button onclick={close}>Cancel</Button>
