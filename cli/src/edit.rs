@@ -39,6 +39,11 @@ pub struct EditArgs {
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
 
+    /// The time to work on it: 10:00, 3pm, or none to clear it. With no
+    /// day set, it's today.
+    #[arg(long, value_name = "TIME")]
+    at: Option<String>,
+
     /// Move it to another space, with its subtasks. It gets the next id
     /// there and the old one still finds it; its project and the old
     /// space's labels come off.
@@ -76,7 +81,7 @@ pub struct EditArgs {
 
     /// Make it a note: it leaves task lists, hours and budgets. A task with
     /// subtasks, a parent or a running timer can't be one.
-    #[arg(long, conflicts_with_all = ["task_kind", "estimate", "on", "priority", "due", "parent"])]
+    #[arg(long, conflicts_with_all = ["task_kind", "estimate", "on", "at", "priority", "due", "parent"])]
     note: bool,
 
     /// Make a note a task again.
@@ -137,6 +142,13 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     if let Some(d) = &a.on {
         let day = dates::flag(d, today)?;
         body.insert("do_on".into(), json!(day.map(|d| d.to_string())));
+    }
+    if let Some(t) = &a.at {
+        let at = dates::at_flag(t)?;
+        if at.is_some() && a.on.is_none() && task["do_on"].is_null() {
+            body.insert("do_on".into(), json!(today.to_string()));
+        }
+        body.insert("do_at".into(), json!(at));
     }
 
     let projects = resolve::projects(ctx, Some(&space_id))?;
