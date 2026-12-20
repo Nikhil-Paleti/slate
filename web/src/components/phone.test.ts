@@ -47,7 +47,7 @@ describe('phone', () => {
   it('opens on Today with what is due and under way', async () => {
     const { target, comp } = await setup();
     expect(target.querySelector('h1')?.textContent).toBe('Today');
-    expect(target.querySelector('.mica-page-header')?.textContent).toContain('1 due today, 1 in progress');
+    expect(target.querySelector('.mica-page-header')?.textContent).toContain('1 for today, 1 in progress');
     const text = target.querySelector('.today')!.textContent!;
     expect(text).toContain('Pay rent');
     expect(text).toContain('Paint the fence');
@@ -57,6 +57,19 @@ describe('phone', () => {
     expect(parts.findIndex((c) => c.includes('mica-list-group'))).toBeGreaterThanOrEqual(0);
     expect(parts.findIndex((c) => c.includes('mica-list-group'))).toBeLessThan(parts.findIndex((c) => c.includes('weeks')));
     expect(parts.at(-1)).toContain('weeks');
+    unmount(comp);
+  });
+
+  it('lists what is planned for today with its time, timed tasks first', async () => {
+    const { session, target, comp } = await setup();
+    const space = [...session.replica.spaces.values()][0]!;
+    const d = new Date();
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    session.replica.edit('task', 'call', { space_id: space.id, title: 'Call the dentist', do_on: day, do_at: '15:30' });
+    flushSync();
+    const rows = [...target.querySelectorAll('.today .mica-list-group')].find((g) => g.textContent?.includes('Call the dentist'))!;
+    expect(rows.textContent).toContain('3:30 PM');
+    expect(rows.textContent!.indexOf('Call the dentist')).toBeLessThan(rows.textContent!.indexOf('Pay rent') === -1 ? Infinity : rows.textContent!.indexOf('Pay rent'));
     unmount(comp);
   });
 
