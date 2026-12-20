@@ -13,7 +13,7 @@
 </script>
 
 <main class="upcoming">
-  <PageHeader title="Upcoming" description="Everything planned or due from today on" />
+  <PageHeader size="lg" title="Upcoming" description="Everything planned or due from today on" />
 
   {#each days as day (day.date)}
     <ListGroup title={day.name} count={day.tasks.length} collapsible={false}>

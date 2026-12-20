@@ -50,6 +50,7 @@ describe('phone', () => {
     const { target, comp } = await setup();
     expect(target.querySelector('h1')?.textContent).toBe('Today');
     // The header is just the date; each section carries its own count.
+    expect(target.querySelector('.mica-page-header')?.classList.contains('lg')).toBe(true);
     expect(target.querySelector('.mica-page-header')?.textContent).toContain(longDate(new Date()));
     expect(target.querySelector('.mica-page-header')?.textContent).not.toContain('for today');
     const text = target.querySelector('.today')!.textContent!;

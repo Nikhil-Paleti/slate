@@ -59,6 +59,7 @@
 
 <main class="today">
   <PageHeader
+    size="lg"
     title={isToday ? 'Today' : longDate(dayDate)}
     description={!screen.session.loaded
       ? 'Loading your tasks…'
