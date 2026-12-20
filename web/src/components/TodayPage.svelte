@@ -112,6 +112,7 @@
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}
           brief
+          day
           at={(section.key === 'today' || section.key === 'day') && task.do_on ? task.do_at : null}
         />
       {/each}
