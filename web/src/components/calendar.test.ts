@@ -30,6 +30,7 @@ async function setup() {
   r.edit('task', 'a', { space_id: 'w', title: 'Standup', do_on: t, do_at: '09:15', estimate: 15 });
   r.edit('task', 'b', { space_id: 'w', title: 'Water the plants', do_on: t });
   r.edit('task', 'c', { space_id: 'w', title: 'Far off', do_on: addDays(t, 30) });
+  r.edit('habit', 'h', { space_id: 'w', name: 'Stretch', schedule: { every: 'day' }, target: 1, starts: addDays(t, -10), position: 'a' });
   const target = document.createElement('div');
   document.body.append(target);
   const comp = mount(CalendarPage, { target, props: { screen } });
@@ -91,5 +92,15 @@ describe('calendar page', () => {
     expect(r.tasks.get('a')!.estimate).toBe(30);
     unmount(comp);
   });
-});
 
+  it('shows a daily habit on each day all day, and opens it on the Habits page', async () => {
+    const { ui, target, comp } = await setup();
+    const lanes = [...target.querySelectorAll('.mica-time-grid-all-day')].map(text);
+    expect(lanes.filter((l) => l.includes('Stretch'))).toHaveLength(7);
+    const block = [...target.querySelectorAll<HTMLElement>('.mica-time-grid-item')].find((b) => text(b).includes('Stretch'))!;
+    block.click();
+    flushSync();
+    expect([ui.page, ui.habit]).toEqual(['habits', 'h']);
+    unmount(comp);
+  });
+});
