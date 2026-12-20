@@ -17,7 +17,7 @@
     PRIORITY_NAMES,
     PRIORITY_ORDER,
     STATUS_NAMES,
-    ago,
+    sinceText,
     describeAgentEdit,
     isClosed,
     today,
@@ -475,7 +475,7 @@
             </Badge>
           {/snippet}
           {describeAgentEdit(m)}
-          {#snippet description()}agent · {ago(m.at, screen.now.getTime())} ago{/snippet}
+          {#snippet description()}agent · {sinceText(m.at, screen.now.getTime())}{/snippet}
           {#snippet end()}
             <Button variant="ghost" size="sm" onclick={() => replica.dismissAgentEdit(m.key)}>Keep</Button>
             <Button variant="ghost" size="sm" onclick={() => replica.undoAgentEdit(m.key)}>Undo</Button>
@@ -483,7 +483,7 @@
         </ListRow>
       {/each}
       {#if task.updated > task.created}
-        <ListRow size="sm">Last changed {ago(task.updated, screen.now.getTime())} ago</ListRow>
+        <ListRow size="sm">Last changed {sinceText(task.updated, screen.now.getTime())}</ListRow>
       {/if}
       <ListRow size="sm">Created {new Date(task.created).toLocaleDateString()}</ListRow>
     </ListGroup>
