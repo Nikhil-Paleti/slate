@@ -2,7 +2,7 @@
   // The app window: sidebar on the left, the task list beside it, and the
   // task or habit panel when one is open: beside the list on wide screens,
   // over it on narrower ones. Phones get Phone instead.
-  import { Icon, PriorityIcon, SplitView, StatusIcon, Toaster, media } from 'mica';
+  import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, media } from 'mica';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import CommandPalette from './components/CommandPalette.svelte';
@@ -214,36 +214,38 @@
 {#if phone.current}
   <Phone {screen} open={openTask} />
 {:else}
-  <div class="shell">
+  <div class="shell mica-frame">
     <Sidebar {screen} />
-    <div class="main">
-      <SplitView bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
-        {#if ui.page === 'today'}
-          <TodayPage {screen} week={false} />
-        {:else if ui.page === 'upcoming'}
-          <UpcomingPage {screen} />
-        {:else if ui.page === 'projects' && !ui.project}
-          <ProjectsPage {screen} />
-        {:else if ui.page === 'habits'}
-          <HabitsPage {screen} />
-        {:else if ui.page === 'interest' && openInterest}
-          <InterestPage {screen} interest={openInterest} />
-        {:else if ui.page === 'interests' || ui.page === 'interest'}
-          <InterestsPage {screen} />
-        {:else if ui.page === 'spaces'}
-          <SpacesPage {screen} />
-        {:else}
-          <TaskList {screen} />
-        {/if}
-        {#snippet panel()}
-          {#if openTask && !openTask.deleted}
-            <TaskPanel {screen} task={openTask} />
-          {:else if ui.page === 'habits' && openHabit}
-            <HabitPanel {screen} habit={openHabit} />
+    <Panel element="div" padded={false} label="Page" class="page">
+      <div class="main">
+        <SplitView bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
+          {#if ui.page === 'today'}
+            <TodayPage {screen} week={false} />
+          {:else if ui.page === 'upcoming'}
+            <UpcomingPage {screen} />
+          {:else if ui.page === 'projects' && !ui.project}
+            <ProjectsPage {screen} />
+          {:else if ui.page === 'habits'}
+            <HabitsPage {screen} />
+          {:else if ui.page === 'interest' && openInterest}
+            <InterestPage {screen} interest={openInterest} />
+          {:else if ui.page === 'interests' || ui.page === 'interest'}
+            <InterestsPage {screen} />
+          {:else if ui.page === 'spaces'}
+            <SpacesPage {screen} />
+          {:else}
+            <TaskList {screen} />
           {/if}
-        {/snippet}
-      </SplitView>
-    </div>
+          {#snippet panel()}
+            {#if openTask && !openTask.deleted}
+              <TaskPanel {screen} task={openTask} />
+            {:else if ui.page === 'habits' && openHabit}
+              <HabitPanel {screen} habit={openHabit} />
+            {/if}
+          {/snippet}
+        </SplitView>
+      </div>
+    </Panel>
   </div>
 {/if}
 
@@ -299,20 +301,23 @@
 <Toaster offset={phone.current ? 72 + 56 * screen.timers.length : 0} />
 
 <style>
-  /* slate fills the whole window, like a native app: no frame around it. */
+  /* slate fills the whole window, like a native app. mica's .mica-frame sets
+     the sidebar on its ground and the page in as a rounded panel. */
   .shell {
     position: fixed;
     inset: 0;
     overflow: hidden;
-    display: flex;
+  }
+
+  .shell :global(.page) {
+    flex: 1;
   }
 
   .main {
-    flex: 1;
+    height: 100%;
     min-width: 0;
     display: flex;
     position: relative;
-    background: var(--mica-raised);
     /* Keep clear of the notch, status bar and home bar on iPad and iPhone. */
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
   }
