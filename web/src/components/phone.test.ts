@@ -22,7 +22,7 @@ async function setup(open?: string) {
   put('space', 'p', { name: 'Personal', key: 'PER', position: 'a' });
   put('project', 'home', { space_id: 'p', name: 'Home', position: 'a' });
   put('task', 'rent', { space_id: 'p', title: 'Pay rent', due: isoDate(new Date()), number: 1 });
-  put('task', 'paint', { space_id: 'p', title: 'Paint the fence', status: 'in_progress', number: 2 });
+  put('task', 'paint', { space_id: 'p', project_id: 'home', title: 'Paint the fence', status: 'in_progress', number: 2 });
   put('task', 'idea', { space_id: 'p', title: 'Someday idea', priority: 4, number: 3 });
   put('checkitem', 'k1', { task_id: 'paint', text: 'Buy paint', done: false, position: 'i' });
   localStorage.clear();
@@ -221,6 +221,8 @@ describe('phone', () => {
     // No due date, no empty date in the line under the title.
     const paint = [...today.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Paint the fence'))!;
     expect(paint.querySelector('.when')).toBeNull();
+    // Its project still shows on a phone, under the title.
+    expect(paint.querySelector('.meta .place')?.textContent).toBe('Home');
     unmount(today.comp);
 
     // A running timer stays in its bar above the tab bar, not in the row, so the title keeps its room.
