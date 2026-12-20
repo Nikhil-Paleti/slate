@@ -41,6 +41,7 @@ describe('upcoming page', () => {
     r.edit('task', 'c', { space_id: 'w', title: 'File taxes', due: '2099-04-15' });
     flushSync();
     const groups = [...target.querySelectorAll('.mica-list-group')];
+    expect(document.querySelector('.mica-page-header')?.classList.contains('lg')).toBe(true);
     expect(groups).toHaveLength(2);
     expect(groups[0]!.textContent).toContain('Today');
     expect(groups[0]!.textContent!.indexOf('Standup')).toBeLessThan(groups[0]!.textContent!.indexOf('Water the plants'));
