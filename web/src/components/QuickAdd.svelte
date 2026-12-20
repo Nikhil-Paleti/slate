@@ -216,43 +216,46 @@
     />
 
     <div class="chips">
-      <SegmentedControl label="Kind" size="sm" options={KINDS} value={kind} onchange={(k) => (kind = k)} />
-      {#if !note}
-        <Button size="sm" title="Status" onclick={() => (pickedStatus = nextOf(STATUSES, status))}>
-          {#snippet icon()}<StatusIcon {status} label="" />{/snippet}
-          {STATUS_NAMES[status]}
-        </Button>
-        <Button size="sm" title="Priority" onclick={() => (priority = nextOf(PRIORITY_ORDER, shownPriority))}>
-          {#snippet icon()}<PriorityIcon priority={shownPriority} label="" />{/snippet}
-          {PRIORITY_NAMES[shownPriority]}
-        </Button>
-      {/if}
-      {#if habit && parsed.repeat}<Badge variant="outline">Habit: {scheduleText({ schedule: parsed.repeat, target: 1 })}</Badge>{/if}
-      {#if !habit && !note && parsed.doOn && parsed.doAt}<Badge variant="outline">Do {dayName(parsed.doOn)}, {clockLabel(parsed.doAt)}</Badge>{/if}
-      {#each parsed.labels as label (label.id)}<Badge color={label.color || 'gray'}>{label.name}</Badge>{/each}
-      {#each parsed.newLabels as name (name)}<Badge variant="outline" color={labelColor(name)}>+ {name}</Badge>{/each}
-      {#if !note}
-        <DateField label="Due date" size="sm" value={due ?? undefined} onchange={(v) => (chosenDue = v ?? '')} />
-        <TextField
-          label="Estimate"
-          hideLabel
+      {#if habit && parsed.repeat}
+        <Badge variant="outline">Habit: {scheduleText({ schedule: parsed.repeat, target: 1 })}</Badge>
+      {:else}
+        <SegmentedControl label="Kind" size="sm" options={KINDS} value={kind} onchange={(k) => (kind = k)} />
+        {#if !note}
+          <Button size="sm" title="Status" onclick={() => (pickedStatus = nextOf(STATUSES, status))}>
+            {#snippet icon()}<StatusIcon {status} label="" />{/snippet}
+            {STATUS_NAMES[status]}
+          </Button>
+          <Button size="sm" title="Priority" onclick={() => (priority = nextOf(PRIORITY_ORDER, shownPriority))}>
+            {#snippet icon()}<PriorityIcon priority={shownPriority} label="" />{/snippet}
+            {PRIORITY_NAMES[shownPriority]}
+          </Button>
+        {/if}
+        {#if !note && parsed.doOn && parsed.doAt}<Badge variant="outline">Do {dayName(parsed.doOn)}, {clockLabel(parsed.doAt)}</Badge>{/if}
+        {#each parsed.labels as label (label.id)}<Badge color={label.color || 'gray'}>{label.name}</Badge>{/each}
+        {#each parsed.newLabels as name (name)}<Badge variant="outline" color={labelColor(name)}>+ {name}</Badge>{/each}
+        {#if !note}
+          <DateField label="Due date" size="sm" value={due ?? undefined} onchange={(v) => (chosenDue = v ?? '')} />
+          <TextField
+            label="Estimate"
+            hideLabel
+            size="sm"
+            class="estimate"
+            placeholder="Estimate"
+            autocomplete="off"
+            bind:value={estimateText}
+            invalid={estimateBad || undefined}
+            onkeydown={(e: KeyboardEvent) => keys(e, false)}
+          />
+        {/if}
+        <Combobox
+          label="Project"
           size="sm"
-          class="estimate"
-          placeholder="Estimate"
-          autocomplete="off"
-          bind:value={estimateText}
-          invalid={estimateBad || undefined}
-          onkeydown={(e: KeyboardEvent) => keys(e, false)}
+          placeholder="No project"
+          options={projectOptions}
+          value={project?.id ?? ''}
+          onchange={(v) => (chosenProject = v)}
         />
       {/if}
-      <Combobox
-        label="Project"
-        size="sm"
-        placeholder="No project"
-        options={projectOptions}
-        value={project?.id ?? ''}
-        onchange={(v) => (chosenProject = v)}
-      />
     </div>
 
     <div class="foot">
