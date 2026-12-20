@@ -60,6 +60,20 @@ describe('parseQuickAdd', () => {
     expect(parse('Buy 12 eggs').doAt).toBeNull();
   });
 
+  it('reads a repeat as a habit schedule', () => {
+    expect(parse('Floss daily').repeat).toEqual({ every: 'day' });
+    expect(parse('Stretch every day').repeat).toEqual({ every: 'day' });
+    expect(parse('Standup notes every weekday').repeat).toEqual({ days: [1, 2, 3, 4, 5] });
+    const p = parse('Run every mon, wed fri');
+    expect([p.title, p.repeat]).toEqual(['Run', { days: [1, 3, 5] }]);
+    expect(parse('Gym every sun').repeat).toEqual({ days: [7] });
+    expect(parse('Climb 3x a week').repeat).toEqual({ per_week: 3 });
+    expect(parse('Climb 2 times a week').repeat).toEqual({ per_week: 2 });
+    expect(parse('Buy 3 apples').repeat).toBeNull();
+    expect(parse('every day counts').repeat).toBeNull();
+    expect(parse('Read every').repeat).toBeNull();
+  });
+
   it('reads times of day', () => {
     expect(['10:00', '9:30', '3pm', '9:30pm', '12am', '12pm', '23:59'].map(readClock)).toEqual([
       '10:00',
