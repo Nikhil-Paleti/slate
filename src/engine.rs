@@ -704,6 +704,13 @@ fn check_references(
         ))
     };
 
+    if entity == Entity::Setting && id != model::SETTINGS_ID {
+        return Ok(Err(Reject::new(
+            "settings_id",
+            format!("settings live in one row, id {:?}", model::SETTINGS_ID),
+        )));
+    }
+
     if entity == Entity::Checkin {
         if let Some(v) = value.as_str() {
             if !checkin_id_fits(id, field, v) {
@@ -1607,6 +1614,41 @@ mod tests {
             ]
         );
         assert_eq!(checkin_id("h", "2026-12-06"), "h_20261206");
+    }
+
+    #[test]
+    fn settings_live_in_one_row() {
+        let mut c = conn();
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                change("setting", "me", "evening_at", json!("21:00"), WALL, "mac"),
+                change(
+                    "setting",
+                    "other",
+                    "evening_at",
+                    json!("21:00"),
+                    WALL,
+                    "mac",
+                ),
+                change(
+                    "setting",
+                    "me",
+                    "evening_at",
+                    json!("25:00"),
+                    WALL + 1,
+                    "mac",
+                ),
+            ],
+        );
+        assert_eq!(codes(out), ["ok", "settings_id", "invalid_value"]);
+        let at: Option<String> = c
+            .query_row("SELECT evening_at FROM settings WHERE id = 'me'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(at.as_deref(), Some("21:00"));
     }
 
     #[test]

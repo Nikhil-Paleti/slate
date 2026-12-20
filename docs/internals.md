@@ -45,6 +45,10 @@ changing the server.
 - **Checklist items**: on a task (`task_id`), with `text`, `done` and a
   `position` for their order. Any task can hold a checklist, like a
   shopping list.
+- **Settings**: one row, id `me`, for how slate plans a day. Every field
+  is empty until you set it, and slate has no default for any of them.
+  `evening_at` (24-hour `HH:MM`): from then on Today offers to move what's
+  left to tomorrow.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running
