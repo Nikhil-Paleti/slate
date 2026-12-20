@@ -101,6 +101,7 @@
     columns = false,
     brief = false,
     at = null,
+    day = false,
   }: {
     task: Task;
     key: string;
@@ -139,6 +140,8 @@
     brief?: boolean;
     /** The time it's planned for (HH:MM), shown on the day's own lists. */
     at?: string | null;
+    /** On a day's list (Today, Upcoming): the status ring takes the priority's color in place of the priority bars. */
+    day?: boolean;
   } = $props();
 
   const due = $derived(dueLabel(task, now));
@@ -159,9 +162,14 @@
 </script>
 
 {#snippet lead()}
-  <PriorityIcon priority={task.priority} />
-  <span class="key" class:spaced={showSpace}>{key}</span>
-  <StatusIcon status={task.status} />
+  {#if day}
+    <span class="key" class:spaced={showSpace}>{key}</span>
+    <StatusIcon status={task.status} priority={task.priority} />
+  {:else}
+    <PriorityIcon priority={task.priority} />
+    <span class="key" class:spaced={showSpace}>{key}</span>
+    <StatusIcon status={task.status} />
+  {/if}
 {/snippet}
 
 {#snippet under()}

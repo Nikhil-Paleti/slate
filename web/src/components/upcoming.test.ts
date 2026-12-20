@@ -38,7 +38,7 @@ describe('upcoming page', () => {
     const t = today();
     r.edit('task', 'a', { space_id: 'w', title: 'Water the plants', do_on: t });
     r.edit('task', 'b', { space_id: 'w', title: 'Standup', do_on: t, do_at: '09:15' });
-    r.edit('task', 'c', { space_id: 'w', title: 'File taxes', due: '2099-04-15' });
+    r.edit('task', 'c', { space_id: 'w', title: 'File taxes', due: '2099-04-15', priority: 1 });
     flushSync();
     const groups = [...target.querySelectorAll('.mica-list-group')];
     expect(document.querySelector('.mica-page-header')?.classList.contains('lg')).toBe(true);
@@ -47,6 +47,9 @@ describe('upcoming page', () => {
     expect(groups[0]!.textContent!.indexOf('Standup')).toBeLessThan(groups[0]!.textContent!.indexOf('Water the plants'));
     expect(groups[0]!.textContent).toContain('9:15 AM');
     expect(groups[1]!.textContent).toContain('April 15');
+    // The ring carries the priority's color; there are no separate priority bars.
+    expect(groups[1]!.querySelector('.mica-status-icon.p1')).not.toBeNull();
+    expect(target.querySelector('.mica-priority-icon')).toBeNull();
     unmount(comp);
   });
 
