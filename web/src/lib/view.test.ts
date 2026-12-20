@@ -3,6 +3,7 @@ import { blank, type Task, type Space } from './types';
 import {
   notesIn,
   ago,
+  sinceText,
   firstLine,
   percent,
   boardColumns,
@@ -51,6 +52,8 @@ describe('view', () => {
     const now = 10_000_000;
     expect(ago(now - 5_000, now)).toBe('now');
     expect(ago(now - 120_000, now)).toBe('2m');
+    expect(sinceText(now - 5_000, now)).toBe('just now');
+    expect(sinceText(now - 120_000, now)).toBe('2m ago');
     expect(ago(now - 3 * 3_600_000, now)).toBe('3h');
   });
 
