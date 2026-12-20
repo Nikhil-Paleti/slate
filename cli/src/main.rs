@@ -19,6 +19,7 @@ mod pick;
 mod projects;
 mod quickadd;
 mod resolve;
+mod settings;
 mod spaces;
 mod tasks;
 mod time;
@@ -99,6 +100,8 @@ enum Command {
     Hours(hours::HoursArgs),
     /// This week against your hours: planned, tracked, left or over.
     Week(hours::WeekArgs),
+    /// Your day settings: slate settings --evening 21:00
+    Settings(settings::SettingsArgs),
     /// Mark tasks canceled; stops a timer running on one.
     Cancel {
         /// Short ids, like WRK-12 PER-3.
@@ -244,6 +247,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Est { task, length } => edit::estimate(&ctx, &task, &length),
         Command::Today(a) => tasks::today(&ctx, a),
         Command::Hours(a) => hours::hours(&ctx, a),
+        Command::Settings(a) => settings::settings(&ctx, a),
         Command::Week(a) => hours::week(&ctx, a),
         Command::Cancel { tasks } => edit::set_status(&ctx, &tasks, "canceled"),
         Command::Reopen { tasks } => edit::reopen(&ctx, &tasks),

@@ -1,0 +1,111 @@
+//! `/api/settings`: his settings for planning a day, one row for all his
+//! devices. Every field is null until he sets it; slate has no defaults.
+
+use axum::extract::State;
+use axum::routing::get;
+use axum::{Json, Router};
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::{Value, json};
+
+use super::Fields;
+use crate::auth::Caller;
+use crate::engine::Engine;
+use crate::error::ApiResult;
+use crate::model::{Entity, SETTINGS_ID};
+
+pub fn routes() -> Router<Engine> {
+    Router::new().route("/api/settings", get(one).patch(patch))
+}
+
+/// The settings, with null for each one he hasn't set.
+pub fn read(c: &Connection) -> rusqlite::Result<Value> {
+    let evening_at: Option<String> = c
+        .query_row(
+            "SELECT evening_at FROM settings WHERE id = ?1 AND deleted = 0",
+            [SETTINGS_ID],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(json!({ "evening_at": evening_at }))
+}
+
+async fn one(State(engine): State<Engine>) -> ApiResult<Json<Value>> {
+    Ok(Json(engine.db.call(|c| Ok(read(c)?)).await?))
+}
+
+/// `PATCH /api/settings {"evening_at": "21:00"}`: sets the fields given,
+/// all or nothing; null clears one.
+async fn patch(
+    State(engine): State<Engine>,
+    caller: Caller,
+    Json(body): Json<Fields>,
+) -> ApiResult<Json<Value>> {
+    engine
+        .write(caller.author(), move |w| {
+            for (field, value) in body {
+                if field == "id" || field == "deleted" {
+                    continue;
+                }
+                w.set(Entity::Setting, SETTINGS_ID, &field, value)?;
+            }
+            Ok(())
+        })
+        .await?;
+    Ok(Json(engine.db.call(|c| Ok(read(c)?)).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testutil::TestApp;
+    use axum::http::{Method, StatusCode};
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn settings_start_empty_and_keep_what_he_sets() {
+        let app = TestApp::new().await;
+        let (status, s) = app.get("/api/settings").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(s, json!({"evening_at": null}));
+
+        let (status, s) = app
+            .request(
+                Method::PATCH,
+                "/api/settings",
+                Some(json!({"evening_at": "21:30"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(s["evening_at"], "21:30");
+
+        let (status, e) = app
+            .request(
+                Method::PATCH,
+                "/api/settings",
+                Some(json!({"evening_at": "9pm"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(e["error"]["code"], "invalid_value");
+        let (_, s) = app.get("/api/settings").await;
+        assert_eq!(s["evening_at"], "21:30");
+
+        let (_, e) = app
+            .request(
+                Method::PATCH,
+                "/api/settings",
+                Some(json!({"bedtime": "23:00"})),
+            )
+            .await;
+        assert_eq!(e["error"]["code"], "unknown_field");
+
+        let (_, s) = app
+            .request(
+                Method::PATCH,
+                "/api/settings",
+                Some(json!({"evening_at": null})),
+            )
+            .await;
+        assert_eq!(s["evening_at"], json!(null));
+    }
+}
