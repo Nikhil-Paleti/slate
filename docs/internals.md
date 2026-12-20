@@ -13,6 +13,10 @@ changing the server.
 - **Tasks**: title, markdown description, status (`backlog`, `todo`,
   `in_progress`, `done`, `canceled`), priority (0 none, 1 urgent, 2 high,
   3 medium, 4 low), labels, due date, project, and one level of subtasks.
+  A task's `do_on` is the day you mean to work on it, apart from its due
+  date, and `do_at` (24-hour `HH:MM`) the time on that day; its
+  `estimate` (minutes) is how long that takes. A `do_at` with no `do_on`
+  means nothing and apps ignore it.
   A task has one home: a project, an interest (`interest_id`, only when it
   has no project), or neither, which puts it in its space's Inbox. Its
   `kind` is `task`, or `note` for a link, idea or reference kept on a

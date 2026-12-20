@@ -39,7 +39,7 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
            (SELECT count(*) FROM checkitems k WHERE k.task_id = i.id AND k.deleted = 0),
            (SELECT count(*) FROM checkitems k
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1),
-           {own}, {children}, {running}, i.interest_id, i.estimate, i.do_on, i.kind
+           {own}, {children}, {running}, i.interest_id, i.estimate, i.do_on, i.kind, i.do_at
     FROM tasks i
     LEFT JOIN spaces s ON s.id = i.space_id
     WHERE i.deleted = 0"
@@ -81,6 +81,7 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "estimate": r.get::<_, Option<i64>>(24)?,
         "do_on": r.get::<_, Option<String>>(25)?,
         "kind": r.get::<_, String>(26)?,
+        "do_at": r.get::<_, Option<String>>(27)?,
     }))
 }
 
@@ -306,7 +307,9 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
         "updated" => " ORDER BY i.updated_at DESC, i.number",
         "created" => " ORDER BY i.created_at DESC, i.number DESC",
         "due" => " ORDER BY (i.due IS NULL), i.due, i.priority = 0, i.priority, i.number",
-        "do_on" => " ORDER BY (i.do_on IS NULL), i.do_on, i.priority = 0, i.priority, i.number",
+        "do_on" => {
+            " ORDER BY (i.do_on IS NULL), i.do_on, (i.do_at IS NULL), i.do_at, i.priority = 0, i.priority, i.number"
+        }
         other => {
             return Err(ApiError::BadRequest(format!(
                 "unknown sort {other:?}; use priority, manual, updated, created, due or do_on"
@@ -393,6 +396,7 @@ async fn post(
         ("due", Value::Null),
         ("estimate", Value::Null),
         ("do_on", Value::Null),
+        ("do_at", Value::Null),
         ("project_id", Value::Null),
         ("parent_id", Value::Null),
         ("position", json!("")),
@@ -438,7 +442,7 @@ async fn delete(
 mod tests {
     use crate::hlc::{self, Hlc};
     use crate::testutil::TestApp;
-    use axum::http::StatusCode;
+    use axum::http::{Method, StatusCode};
     use serde_json::{Value, json};
 
     /// Seeds data through sync; the task write API lands in the next PR.
@@ -549,6 +553,61 @@ mod tests {
             (a["estimate"].clone(), a["do_on"].clone()),
             (json!(null), json!(null))
         );
+        assert_eq!(a["do_at"], json!(null));
+    }
+
+    #[tokio::test]
+    async fn a_task_can_be_planned_for_a_time_of_day() {
+        let app = TestApp::new().await;
+        app.post(
+            "/api/spaces",
+            json!({"id": "w", "name": "Work", "key": "WRK"}),
+        )
+        .await;
+        let (status, t) = app
+            .post(
+                "/api/tasks",
+                json!({"space_id": "w", "title": "Call the dentist", "do_on": "2026-12-21", "do_at": "10:00"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(t["do_at"], "10:00");
+        app.post(
+            "/api/tasks",
+            json!({"id": "late", "space_id": "w", "title": "Late one", "do_on": "2026-12-21", "do_at": "16:30"}),
+        )
+        .await;
+        app.post(
+            "/api/tasks",
+            json!({"id": "loose", "space_id": "w", "title": "Any time", "do_on": "2026-12-21"}),
+        )
+        .await;
+        let (_, list) = app.get("/api/tasks?sort=do_on").await;
+        let titles: Vec<&str> = list["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(titles, ["Call the dentist", "Late one", "Any time"]);
+
+        let (status, e) = app
+            .request(
+                Method::PATCH,
+                "/api/tasks/WRK-1",
+                Some(json!({"do_at": "10am"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(e["error"]["code"], "invalid_value");
+        let (_, t) = app
+            .request(
+                Method::PATCH,
+                "/api/tasks/WRK-1",
+                Some(json!({"do_at": null})),
+            )
+            .await;
+        assert_eq!(t["do_at"], json!(null));
     }
 
     #[tokio::test]

@@ -45,6 +45,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Rust(crate::task_home::tasks_follow_projects),
     Migration::Sql(include_str!("../migrations/021_drop_notes.sql")),
     Migration::Sql(include_str!("../migrations/022_settings.sql")),
+    Migration::Sql(include_str!("../migrations/023_do_at.sql")),
 ];
 
 /// Handle to the database, cheap to clone.

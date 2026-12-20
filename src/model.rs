@@ -181,6 +181,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "interest_id") => OptId,
         (Entity::Task, "estimate") => OptInt(1, MAX_ESTIMATE),
         (Entity::Task, "do_on") => OptDate,
+        (Entity::Task, "do_at") => OptClock,
         (Entity::Task, "kind") => Enum(TASK_KINDS),
         (Entity::Habit, "space_id") => Id,
         (Entity::Habit, "name") => Text(NAME),
@@ -560,6 +561,19 @@ mod tests {
         }
         assert_eq!(
             code(Entity::Setting, "evening_at", json!(930)),
+            "invalid_value"
+        );
+    }
+
+    #[test]
+    fn a_task_takes_a_time_of_day() {
+        assert_eq!(
+            ok(Entity::Task, "do_at", json!("09:30")),
+            Sql::Text("09:30".into())
+        );
+        assert_eq!(ok(Entity::Task, "do_at", json!(null)), Sql::Null);
+        assert_eq!(
+            code(Entity::Task, "do_at", json!("9:30am")),
             "invalid_value"
         );
     }
