@@ -3,6 +3,7 @@
 
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
+import { isClock } from './settings';
 import { runningEntries, startTimer, stopTask } from './time';
 import { isNote, type Habit, type Task, type TaskKind, type TaskStatus, type Priority, type Project, type ProjectStatus, type Schedule } from './types';
 import type { Column } from './view';
@@ -58,7 +59,20 @@ export function setDue(r: Replica, i: Task, due: string | null): void {
 }
 
 export function setDoOn(r: Replica, i: Task, doOn: string | null): void {
-  if (i.do_on !== doOn) r.edit('task', i.id, { do_on: doOn });
+  if (i.do_on === doOn) return;
+  // A time means nothing without its day, so clearing the day clears it too.
+  r.edit('task', i.id, doOn === null && i.do_at !== null ? { do_on: null, do_at: null } : { do_on: doOn });
+}
+
+/**
+ * Sets or clears the time he means to work on it. A time with no day yet
+ * plans it for `today`. False for a time the server won't take.
+ */
+export function setDoAt(r: Replica, i: Task, at: string | null, today: string): boolean {
+  if (at !== null && !isClock(at)) return false;
+  if (at !== null && i.do_on === null) r.edit('task', i.id, { do_on: today, do_at: at });
+  else if (i.do_at !== at) r.edit('task', i.id, { do_at: at });
+  return true;
 }
 
 /** The longest estimate the server takes, in minutes: a month of days. */

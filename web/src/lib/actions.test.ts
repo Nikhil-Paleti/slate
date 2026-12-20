@@ -5,6 +5,8 @@ import {
   moveCard,
   moveToSpace,
   rename,
+  setDoAt,
+  setDoOn,
   setProjectStatus,
   setKind,
   setStatus,
@@ -26,6 +28,18 @@ function replica() {
 }
 
 describe('actions', () => {
+  it('plans a time on its day, today when it has none, and clears both together', () => {
+    const r = replica();
+    const t = () => r.tasks.get('i')!;
+    expect(setDoAt(r, t(), '10:00', '2026-12-21')).toBe(true);
+    expect([t().do_on, t().do_at]).toEqual(['2026-12-21', '10:00']);
+    setDoOn(r, t(), '2026-12-24');
+    expect([t().do_on, t().do_at]).toEqual(['2026-12-24', '10:00']);
+    expect(setDoAt(r, t(), '10am', '2026-12-21')).toBe(false);
+    setDoOn(r, t(), null);
+    expect([t().do_on, t().do_at]).toEqual([null, null]);
+  });
+
   it('moves a task and its subtasks, dropping what belonged to the old space', () => {
     const r = replica();
     const kid = addSubtask(r, r.tasks.get('i')!, 'Kid')!;

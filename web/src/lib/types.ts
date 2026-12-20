@@ -115,6 +115,8 @@ export interface Task extends Base {
   estimate: number | null;
   /** YYYY-MM-DD he means to work on it, apart from its due date. */
   do_on: string | null;
+  /** 24-hour HH:MM on its do_on day; ignored without one. */
+  do_at: string | null;
   kind: TaskKind;
 }
 
@@ -260,6 +262,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       completed: null,
       estimate: null,
       do_on: null,
+      do_at: null,
       kind: 'task',
     },
     habit: {
