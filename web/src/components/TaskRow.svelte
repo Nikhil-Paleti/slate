@@ -69,7 +69,7 @@
   import type { AgentEdit } from '../lib/persist';
   import type { TaskTime } from '../lib/time';
   import type { Label, Project } from '../lib/types';
-  import { dueLabel, isClosed, type Progress } from '../lib/view';
+  import { clockLabel, dueLabel, isClosed, type Progress } from '../lib/view';
   import AgentMark from './AgentMark.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import LabelChips from './LabelChips.svelte';
@@ -100,6 +100,7 @@
     onopen,
     columns = false,
     brief = false,
+    at = null,
   }: {
     task: Task;
     key: string;
@@ -136,6 +137,8 @@
     columns?: boolean;
     /** Phones: the due date beside the title, and the rest left to the editor. */
     brief?: boolean;
+    /** The time it's planned for (HH:MM), shown on the day's own lists. */
+    at?: string | null;
   } = $props();
 
   const due = $derived(dueLabel(task, now));
@@ -173,6 +176,7 @@
   {#if brief}
     <!-- No time here: a running timer has its own bar above the tab bar, and the meter would squeeze the title out. -->
     <!-- Only with a date: an empty due cell would hold 64px the title could use. -->
+    {#if at}<span class="at">{clockLabel(at)}</span>{/if}
     {#if !child && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   {:else}
   {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
@@ -281,6 +285,12 @@
     max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .at {
+    color: var(--mica-text-2);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 

@@ -7,13 +7,14 @@
   import type { Screen } from '../lib/screen.svelte';
   import type { Habit } from '../lib/types';
   import { toggleTimer } from '../lib/time';
-  import { longDate, todaySections } from '../lib/today';
+  import { dayPlan, longDate } from '../lib/today';
+  import { today } from '../lib/view';
   import TaskRow from './TaskRow.svelte';
   import WeekMeter from './WeekMeter.svelte';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
-  const sections = $derived(todaySections(screen.spaceTasks, screen.now));
+  const sections = $derived(dayPlan(screen.spaceTasks, today(screen.now), screen.now));
   /** Today's habits: the ones it asks for, and any already ticked. */
   const habits = $derived(
     screen.habits.filter((h) => {
@@ -37,9 +38,10 @@
   const summary = $derived.by(() => {
     const parts: string[] = [];
     if (count('overdue')) parts.push(`${count('overdue')} overdue`);
-    if (count('today')) parts.push(`${count('today')} due today`);
+    if (count('earlier')) parts.push(`${count('earlier')} from earlier`);
+    if (count('today')) parts.push(`${count('today')} for today`);
     if (count('progress')) parts.push(`${count('progress')} in progress`);
-    return parts.length ? parts.join(', ') : 'Nothing due today';
+    return parts.length ? parts.join(', ') : 'Nothing planned for today';
   });
 </script>
 
@@ -70,6 +72,7 @@
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}
           brief
+          at={section.key === 'today' && task.do_on ? task.do_at : null}
         />
       {/each}
     </ListGroup>

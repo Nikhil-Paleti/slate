@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { longDate, todaySections } from './today';
+import { dayPlan, longDate } from './today';
 import { blank, type Task } from './types';
 
 const NOW = new Date(2026, 11, 6, 9);
 const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), space_id: 'p', ...f });
+const shape = (tasks: Task[], day = '2026-12-06') =>
+  dayPlan(tasks, day, NOW).map((s) => [s.key, s.tasks.map((i) => i.id)]);
 
 describe('today', () => {
   it('puts each open task in its first section', () => {
@@ -17,7 +19,7 @@ describe('today', () => {
       task('shipped', { due: '2026-12-06', status: 'done' }),
       task('gone', { due: '2026-12-06', deleted: true }),
     ];
-    expect(todaySections(tasks, NOW).map((s) => [s.key, s.tasks.map((i) => i.id)])).toEqual([
+    expect(shape(tasks)).toEqual([
       ['overdue', ['late']],
       ['today', ['due']],
       ['progress', ['doing']],
@@ -25,8 +27,44 @@ describe('today', () => {
     ]);
   });
 
+  it('holds what was planned for today, timed tasks first in time order', () => {
+    const tasks = [
+      task('any', { do_on: '2026-12-06', priority: 1 }),
+      task('late', { do_on: '2026-12-06', do_at: '16:00' }),
+      task('early', { do_on: '2026-12-06', do_at: '09:30' }),
+      task('due', { due: '2026-12-06' }),
+      // Due today but planned for later: it waits for its day.
+      task('moved', { due: '2026-12-06', do_on: '2026-12-08' }),
+    ];
+    expect(shape(tasks)).toEqual([['today', ['early', 'late', 'any', 'due']]]);
+  });
+
+  it('brings back what was planned for an earlier day and left open', () => {
+    const tasks = [
+      task('left', { do_on: '2026-12-04' }),
+      task('replanned', { due: '2026-12-01', do_on: '2026-12-06' }),
+      task('both', { due: '2026-12-01', do_on: '2026-12-03' }),
+    ];
+    expect(shape(tasks)).toEqual([
+      ['overdue', ['both']],
+      ['earlier', ['left']],
+      ['today', ['replanned']],
+    ]);
+  });
+
+  it('shows only what is planned or due on another day', () => {
+    const tasks = [
+      task('planned', { do_on: '2026-12-09', do_at: '08:00' }),
+      task('due', { due: '2026-12-09' }),
+      task('elsewhere', { due: '2026-12-09', do_on: '2026-12-10' }),
+      task('hi', { priority: 1 }),
+    ];
+    expect(shape(tasks, '2026-12-09')).toEqual([['day', ['planned', 'due']]]);
+    expect(shape(tasks, '2026-12-11')).toEqual([]);
+  });
+
   it('leaves out empty sections and names the day', () => {
-    expect(todaySections([], NOW)).toEqual([]);
+    expect(dayPlan([], '2026-12-06', NOW)).toEqual([]);
     expect(longDate(NOW)).toBe('Sunday, December 6');
   });
 });
