@@ -11,13 +11,15 @@
 //   time           10:00, 9:30, 3pm, 9:30pm, "at 3pm": plans it for then.
 //                  With a time, the day is the day to do it (do_on), not
 //                  a due day; with no day, it's today.
+//   repeat         daily, every day, every weekday, every mon wed, 3x a week:
+//                  makes a habit with that schedule instead of a task.
 
 import { tidyMarks, type TextMark } from 'mica';
 import type { Replica } from './replica.svelte';
-import type { TaskStatus, TaskKind, Label, Priority, Project } from './types';
+import type { TaskStatus, TaskKind, Label, Priority, Project, Schedule } from './types';
 import { isoDate } from './view';
 
-export type TokenKind = 'priority' | 'label' | 'project' | 'due' | 'at';
+export type TokenKind = 'priority' | 'label' | 'project' | 'due' | 'at' | 'repeat';
 
 export interface Token {
   kind: TokenKind;
@@ -39,6 +41,8 @@ export interface Parsed {
   doOn: string | null;
   /** 24-hour HH:MM to do it. */
   doAt: string | null;
+  /** A repeat: the line makes a habit on this schedule instead of a task. */
+  repeat: Schedule | null;
   tokens: Token[];
 }
 
@@ -146,6 +150,34 @@ function readAt(words: Word[], i: number): { at: string; take: number } | null {
   return at ? { at, take: 1 } : null;
 }
 
+/** A repeat starting at words[i], as a habit's schedule. */
+function readRepeat(words: Word[], i: number): { repeat: Schedule; take: number } | null {
+  const w = (k: number) => words[i + k]?.text.toLowerCase().replace(/,$/, '') ?? '';
+  if (w(0) === 'daily') return { repeat: { every: 'day' }, take: 1 };
+  if (w(0) === 'every') {
+    if (w(1) === 'day') return { repeat: { every: 'day' }, take: 2 };
+    if (w(1) === 'weekday' || w(1) === 'weekdays') return { repeat: { days: [1, 2, 3, 4, 5] }, take: 2 };
+    const days: number[] = [];
+    let k = 1;
+    for (; words[i + k]; k++) {
+      const d = weekday(w(k));
+      if (d === -1) break;
+      days.push(d === 0 ? 7 : d); // Monday = 1 ... Sunday = 7
+    }
+    if (days.length) return { repeat: { days: [...new Set(days)].sort((a, b) => a - b) }, take: k };
+    return null;
+  }
+  // 3x a week, 3 times a week
+  const n = /^(\d)x?$/.exec(w(0));
+  if (n && +n[1]! >= 1 && +n[1]! <= 7) {
+    const x = w(0).endsWith('x');
+    const rest = x ? [w(1), w(2)] : [w(1), w(2), w(3)];
+    const want = x ? ['a', 'week'] : ['times', 'a', 'week'];
+    if (rest.join(' ') === want.join(' ')) return { repeat: { per_week: +n[1]! }, take: rest.length + 1 };
+  }
+  return null;
+}
+
 const squash = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
 
 export function parseQuickAdd(
@@ -164,6 +196,7 @@ export function parseQuickAdd(
     due: null,
     doOn: null,
     doAt: null,
+    repeat: null,
     tokens: [],
   };
   const used = new Set<number>();
@@ -223,6 +256,13 @@ export function parseQuickAdd(
         out.doAt = at.at;
         token('at', i, at.take);
         i += at.take - 1;
+        continue;
+      }
+      const repeat = readRepeat(words, i);
+      if (repeat) {
+        out.repeat = repeat.repeat;
+        token('repeat', i, repeat.take);
+        i += repeat.take - 1;
       }
     }
   }
@@ -301,6 +341,7 @@ const TOKEN_COLORS: Record<TokenKind, string> = {
   label: 'var(--mica-ok-text)',
   due: 'var(--mica-accent-text)',
   at: 'var(--mica-accent-text)',
+  repeat: 'var(--mica-ok-text)',
   project: 'pink',
 };
 

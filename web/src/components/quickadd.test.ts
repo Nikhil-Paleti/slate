@@ -129,6 +129,20 @@ describe('quick-add', () => {
     unmount(comp);
   });
 
+  it('makes a habit when the line repeats, on that schedule', async () => {
+    const { session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
+    const title = titleField();
+    type(title, 'Stretch every mon wed');
+    expect(document.querySelector('.crumb')?.textContent).toContain('New habit');
+    expect(document.querySelector('.chips')?.textContent).toContain('Habit: Mon Wed');
+    key(title, 'Enter');
+    const made = [...session.replica.habits.values()].find((h) => h.name === 'Stretch')!;
+    expect(made).toMatchObject({ space_id: 'p', schedule: { days: [1, 3] }, target: 1 });
+    expect([...session.replica.tasks.values()].some((i) => i.title.startsWith('Stretch'))).toBe(false);
+    expect(ui.toast?.text).toBe('Created habit “Stretch”');
+    unmount(comp);
+  });
+
   it('makes a note from New note, keeping its days and ! words in the title', async () => {
     const { session, ui, comp } = await setup(QuickAdd, (ui) => {
       ui.showProject('home');
