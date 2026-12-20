@@ -8,8 +8,8 @@ import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 const KEY = 'slate.ui';
 
 export type Layout = 'list' | 'board';
-/** Tasks (a view or one project), the page of project cards, habits, interests, one interest, or the list of spaces. */
-export type Page = 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
+/** Today, tasks (a view or one project), the page of project cards, habits, interests, one interest, or the list of spaces. */
+export type Page = 'today' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
 /** The phone's tabs. Projects sit under Interests there. */
 export type Tab = 'today' | 'tasks' | 'habits' | 'interests';
@@ -99,7 +99,7 @@ export class Ui {
         this.layout = saved.layout ?? 'list';
         this.groupBy = saved.groupBy ?? 'status';
         // Anything else, like a page saved under an older name, opens tasks.
-        this.page = saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces'
+        this.page = saved.page === 'today' || saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces'
             ? saved.page
              : saved.page === 'interest' && saved.interest
                ? 'interest'
@@ -134,6 +134,14 @@ export class Ui {
   fold(interestId: string, shut: boolean): void {
     const rest = this.folded.filter((id) => id !== interestId);
     this.folded = shut ? [...rest, interestId] : rest;
+    this.save();
+  }
+
+  /** The day's plan (desktop; phones have it as a tab). */
+  showToday(): void {
+    this.project = null;
+    this.page = 'today';
+    this.tab = 'today';
     this.save();
   }
 
