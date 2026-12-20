@@ -56,6 +56,23 @@ export function dayPlan(tasks: Iterable<Task>, day: string, now = new Date()): S
   ].filter((s) => s.tasks.length);
 }
 
+/**
+ * Whether it's his evening: past the time he set in Settings. Never, while
+ * he hasn't set one.
+ */
+export function isEvening(now: Date, eveningAt: string | null): boolean {
+  if (!eveningAt) return false;
+  const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  return hhmm >= eveningAt;
+}
+
+/** The day after `day` (YYYY-MM-DD). */
+export function nextDay(day: string): string {
+  const d = new Date(`${day}T12:00:00`);
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 /** Each day's planned tasks as marks for mica's DayStrip: done or not. */
 export function dayMarks(tasks: Iterable<Task>): Map<string, { done: boolean }[]> {
   const out = new Map<string, { done: boolean }[]>();

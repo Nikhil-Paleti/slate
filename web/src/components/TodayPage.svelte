@@ -8,7 +8,8 @@
   import { planFor } from '../lib/actions';
   import type { Habit, Task } from '../lib/types';
   import { toggleTimer } from '../lib/time';
-  import { dayMarks, dayPlan, longDate } from '../lib/today';
+  import { settingsOf } from '../lib/settings';
+  import { dayMarks, dayPlan, isEvening, longDate, nextDay } from '../lib/today';
   import { today } from '../lib/view';
   import TaskRow from './TaskRow.svelte';
   import WeekMeter from './WeekMeter.svelte';
@@ -23,6 +24,8 @@
   const isToday = $derived(day === now);
   const sections = $derived(dayPlan(screen.spaceTasks, day, screen.now));
   const marks = $derived(dayMarks(screen.spaceTasks));
+  /** From his evening on, today's open tasks can move to tomorrow. */
+  const evening = $derived(isToday && isEvening(screen.now, settingsOf(screen.session.replica).evening_at));
   /** The day showing, as a date at noon so time zones can't move it. */
   const dayDate = $derived(new Date(`${day}T12:00:00`));
   /** Today's habits: the ones it asks for, and any already ticked. */
@@ -79,11 +82,15 @@
   />
 
   {#each sections as section (section.key)}
-    <ListGroup title={section.name} count={section.tasks.length} collapsible={false}>
+    <ListGroup title={section.key === 'today' && evening ? 'Still on your plate' : section.name} count={section.tasks.length} collapsible={false}>
       {#snippet actions()}
         {#if section.key === 'overdue' || section.key === 'earlier'}
           <Button variant="ghost" size="sm" onclick={() => moveAll(section.tasks, now, 'today')}>
             {section.tasks.length === 1 ? 'Move to today' : 'Move all to today'}
+          </Button>
+        {:else if section.key === 'today' && evening}
+          <Button variant="ghost" size="sm" onclick={() => moveAll(section.tasks, nextDay(now), 'tomorrow')}>
+            {section.tasks.length === 1 ? 'Move to tomorrow' : 'Move all to tomorrow'}
           </Button>
         {/if}
       {/snippet}

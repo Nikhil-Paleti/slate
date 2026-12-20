@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayMarks, dayPlan, longDate } from './today';
+import { dayMarks, dayPlan, isEvening, longDate, nextDay } from './today';
 import { blank, type Task } from './types';
 
 const NOW = new Date(2026, 11, 6, 9);
@@ -77,6 +77,13 @@ describe('today', () => {
       '2026-12-08': [{ done: false }],
       '2026-12-09': [{ done: false }],
     });
+  });
+
+  it('knows his evening only once he has set it', () => {
+    expect(isEvening(new Date(2026, 11, 6, 22, 0), null)).toBe(false);
+    expect(isEvening(new Date(2026, 11, 6, 20, 59), '21:00')).toBe(false);
+    expect(isEvening(new Date(2026, 11, 6, 21, 0), '21:00')).toBe(true);
+    expect(nextDay('2026-12-31')).toBe('2027-01-01');
   });
 
   it('leaves out empty sections and names the day', () => {
