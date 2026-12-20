@@ -143,6 +143,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
         "today": today.to_string(),
         "spaces": spaces,
         "shared": { "labels": overview["shared_labels"], "interests": loose },
+        "settings": crate::rest::settings::read(c)?,
     }))
 }
 
@@ -351,6 +352,7 @@ mod tests {
         assert_eq!(personal["timers"][0]["task"], "PER-1");
 
         assert_eq!(out["shared"]["labels"], json!(["errand"]));
+        assert_eq!(out["settings"], json!({"evening_at": null}));
         assert_eq!(out["shared"]["interests"][0]["name"], "Pickleball");
         assert!(out["today"].as_str().is_some());
     }

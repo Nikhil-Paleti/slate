@@ -72,6 +72,7 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET/POST /api/tasks`, `GET/PATCH/DELETE /api/tasks/{id or WRK-12}` | see below |
 | `GET/POST /api/habits`, `GET/PATCH/DELETE /api/habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
 | `GET/POST /api/interests`, `GET/PATCH/DELETE /api/interests/{id}` | `?state=` |
+| `GET/PATCH /api/settings` | `{"evening_at": "21:00"}`; null clears; empty until set |
 | `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
 | `POST /api/tasks/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
 | `PATCH/DELETE /api/checklist/{id}` | `text`, `done`, `position` |
