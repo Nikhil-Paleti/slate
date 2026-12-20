@@ -211,15 +211,16 @@ describe('phone', () => {
     unmount(comp);
   });
 
-  it("keeps Today's rows to the title and due date, and shows the checklist when it's open", async () => {
+  it("keeps Today's rows to the title with its day line under it, and shows the checklist when it's open", async () => {
     const today = await setup();
     // Counts and time stay in the editor, so the title has the row.
     expect(today.target.querySelector('.today [aria-label="Checklist 0 of 1 done"]')).toBeNull();
     const rent = [...today.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Pay rent'))!;
-    expect(rent.querySelector('.due')?.textContent).toBe('Today');
-    // No due date, no empty due cell holding the title's room.
+    expect(rent.querySelector('.meta .when')?.textContent).toBe('Today');
+    expect(rent.querySelector('.meta .key')?.textContent).toBe('PER-1');
+    // No due date, no empty date in the line under the title.
     const paint = [...today.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Paint the fence'))!;
-    expect(paint.querySelector('.due')).toBeNull();
+    expect(paint.querySelector('.when')).toBeNull();
     unmount(today.comp);
 
     // A running timer stays in its bar above the tab bar, not in the row, so the title keeps its room.

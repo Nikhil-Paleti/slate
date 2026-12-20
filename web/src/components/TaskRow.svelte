@@ -163,7 +163,6 @@
 
 {#snippet lead()}
   {#if day}
-    <span class="key" class:spaced={showSpace}>{key}</span>
     <StatusIcon status={task.status} priority={task.priority} />
   {:else}
     <PriorityIcon priority={task.priority} />
@@ -174,6 +173,18 @@
 
 {#snippet under()}
   {#if parent}<ParentLine tag={parent.key} title={parent.title} onclick={onopenparent} />{/if}
+{/snippet}
+
+<!-- A day's row: the title, and under it when, what and where. -->
+{#snippet dayLine()}
+  {#if parent}<ParentLine tag={parent.key} title={parent.title} onclick={onopenparent} />{/if}
+  <span class="meta">
+    {#if at}<span class="at">{clockLabel(at)}</span>{/if}
+    {#if due}<span class="when" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
+    <span class="key">{key}</span>
+    {#if project}<span class="project">{project.name}</span>{/if}
+    {#if labels.length}<LabelChips {labels} />{/if}
+  </span>
 {/snippet}
 
 {#snippet timer()}
@@ -264,8 +275,8 @@
     muted={isClosed(task)}
     onclick={open}
     leading={lead}
-    end={tail}
-    description={parent ? under : undefined}
+    end={day ? undefined : tail}
+    description={day ? dayLine : parent ? under : undefined}
   >
     {task.title || 'Untitled'}
   </ListRow>
@@ -307,7 +318,20 @@
     text-align: right;
   }
 
-  .due.urgent {
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--mica-space-1) var(--mica-space-3);
+    min-width: 0;
+  }
+
+  .meta .key {
+    width: auto;
+  }
+
+  .due.urgent,
+  .when.urgent {
     color: var(--overdue);
     font-weight: var(--mica-weight-medium);
   }
