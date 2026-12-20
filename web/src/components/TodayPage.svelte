@@ -12,7 +12,8 @@
   import TaskRow from './TaskRow.svelte';
   import WeekMeter from './WeekMeter.svelte';
 
-  let { screen }: { screen: Screen } = $props();
+  /** `week`: show the week against his hours (the desktop sidebar has its own). */
+  let { screen, week = true }: { screen: Screen; week?: boolean } = $props();
   const ui = $derived(screen.ui);
   const sections = $derived(dayPlan(screen.spaceTasks, today(screen.now), screen.now));
   /** Today's habits: the ones it asks for, and any already ticked. */
@@ -128,7 +129,7 @@
     </Button>
   {/if}
 
-  {#if weekSpaces.length}
+  {#if week && weekSpaces.length}
     <section class="weeks">
       <Subhead title="This week" />
       <WeekMeter {screen} spaceIds={weekSpaces} label={screen.space === 'all' ? 'All spaces' : screen.spaceName} />

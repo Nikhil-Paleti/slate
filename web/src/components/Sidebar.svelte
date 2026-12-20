@@ -79,6 +79,9 @@
   {/if}
 
   <NavSection title="Views">
+    <NavItem label="Today" active={ui.page === 'today'} onclick={() => ui.showToday()}>
+      {#snippet icon()}<Icon name="calendar" />{/snippet}
+    </NavItem>
     {#each VIEWS as view (view)}
       <NavItem
         label={VIEW_NAMES[view]}
