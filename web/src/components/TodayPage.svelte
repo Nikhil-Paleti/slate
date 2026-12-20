@@ -5,7 +5,8 @@
   import { Button, DayStrip, EmptyState, Icon, ListGroup, PageHeader, ProgressRing, Subhead } from 'mica';
   import { checkIn, habitHue, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Habit } from '../lib/types';
+  import { planFor } from '../lib/actions';
+  import type { Habit, Task } from '../lib/types';
   import { toggleTimer } from '../lib/time';
   import { dayMarks, dayPlan, longDate } from '../lib/today';
   import { today } from '../lib/view';
@@ -43,6 +44,12 @@
     checkIn(screen.session.replica, h, screen.day, { skipped: !skipped });
   }
 
+  /** Plans these tasks for `to`, with an Undo. */
+  function moveAll(tasks: Task[], to: string, name: string) {
+    const undo = planFor(screen.session.replica, tasks, to);
+    ui.say(tasks.length === 1 ? `Moved ${screen.key(tasks[0]!)} to ${name}` : `Moved ${tasks.length} tasks to ${name}`, undo);
+  }
+
   const count = (key: string) => sections.find((s) => s.key === key)?.tasks.length ?? 0;
   const summary = $derived.by(() => {
     const parts: string[] = [];
@@ -73,6 +80,13 @@
 
   {#each sections as section (section.key)}
     <ListGroup title={section.name} count={section.tasks.length} collapsible={false}>
+      {#snippet actions()}
+        {#if section.key === 'overdue' || section.key === 'earlier'}
+          <Button variant="ghost" size="sm" onclick={() => moveAll(section.tasks, now, 'today')}>
+            {section.tasks.length === 1 ? 'Move to today' : 'Move all to today'}
+          </Button>
+        {/if}
+      {/snippet}
       {#each section.tasks as task (task.id)}
         <TaskRow
           {task}

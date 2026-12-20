@@ -65,6 +65,18 @@ export function setDoOn(r: Replica, i: Task, doOn: string | null): void {
 }
 
 /**
+ * Plans every task in `tasks` for `day`, keeping their times, and returns
+ * an undo that puts each one's day back.
+ */
+export function planFor(r: Replica, tasks: readonly Task[], day: string): () => void {
+  const was = tasks.filter((i) => i.do_on !== day).map((i) => [i.id, i.do_on] as const);
+  for (const [id] of was) r.edit('task', id, { do_on: day });
+  return () => {
+    for (const [id, doOn] of was) r.edit('task', id, { do_on: doOn });
+  };
+}
+
+/**
  * Sets or clears the time he means to work on it. A time with no day yet
  * plans it for `today`. False for a time the server won't take.
  */
