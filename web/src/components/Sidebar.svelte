@@ -80,6 +80,9 @@
 
   <NavSection title="Views">
     <NavItem label="Today" active={ui.page === 'today'} onclick={() => ui.showToday()}>
+      {#snippet icon()}<Icon name="today" />{/snippet}
+    </NavItem>
+    <NavItem label="Upcoming" active={ui.page === 'upcoming'} onclick={() => ui.showUpcoming()}>
       {#snippet icon()}<Icon name="calendar" />{/snippet}
     </NavItem>
     {#each VIEWS as view (view)}
