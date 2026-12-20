@@ -88,7 +88,7 @@ describe('sidebar', () => {
     unmount(comp);
   });
 
-  it('opens Today and Upcoming, which it keeps across a reload', async () => {
+  it('opens Today, Upcoming and the Calendar, which it keeps across a reload', async () => {
     const { ui, target, comp } = await setup();
     button(target, 'Today').click();
     flushSync();
@@ -99,6 +99,10 @@ describe('sidebar', () => {
     flushSync();
     expect(ui.page).toBe('upcoming');
     expect(new Ui(localStorage).page).toBe('upcoming');
+    button(target, 'Calendar').click();
+    flushSync();
+    expect(ui.page).toBe('calendar');
+    expect(new Ui(localStorage).page).toBe('calendar');
     unmount(comp);
   });
 

@@ -2,14 +2,15 @@
 // task is selected. Kept in localStorage so the app reopens where it was.
 
 import { toast } from 'mica';
+import { VIEW_DAYS, type CalendarView } from './calendar';
 import type { TaskStatus, Priority } from './types';
 import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 
 const KEY = 'slate.ui';
 
 export type Layout = 'list' | 'board';
-/** Today, upcoming, tasks (a view or one project), the page of project cards, habits, interests, one interest, or the list of spaces. */
-export type Page = 'today' | 'upcoming' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
+/** Today, upcoming, the calendar, tasks (a view or one project), the page of project cards, habits, interests, one interest, or the list of spaces. */
+export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
 /** The phone's tabs. Projects sit under Interests there. */
 export type Tab = 'today' | 'tasks' | 'habits' | 'interests';
@@ -27,6 +28,8 @@ interface Saved {
   panelWidth: number;
   /** Interests folded shut in the sidebar, on this device. */
   folded?: string[];
+  /** The Calendar's view. */
+  calendarView?: CalendarView;
 }
 
 export interface Toast {
@@ -52,6 +55,8 @@ export class Ui {
   /** Interests folded shut in the sidebar; every one starts open. */
   folded = $state<string[]>([]);
   tab = $state<Tab>('today');
+  /** The Calendar shows a day, three days or a week. */
+  calendarView = $state<CalendarView>('week');
   /** The row the keyboard is on. */
   selected = $state<string | null>(null);
   /** The task open in the panel. */
@@ -99,7 +104,7 @@ export class Ui {
         this.layout = saved.layout ?? 'list';
         this.groupBy = saved.groupBy ?? 'status';
         // Anything else, like a page saved under an older name, opens tasks.
-        this.page = saved.page === 'today' || saved.page === 'upcoming' || saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces'
+        this.page = saved.page === 'today' || saved.page === 'upcoming' || saved.page === 'calendar' || saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces'
             ? saved.page
              : saved.page === 'interest' && saved.interest
                ? 'interest'
@@ -108,6 +113,7 @@ export class Ui {
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
         this.folded = Array.isArray(saved.folded) ? saved.folded.filter((id) => typeof id === 'string') : [];
+        if (saved.calendarView && saved.calendarView in VIEW_DAYS) this.calendarView = saved.calendarView;
       }
     } catch {
       // Start fresh.
@@ -126,6 +132,7 @@ export class Ui {
       subtasks: this.subtasks,
       panelWidth: this.panelWidth,
       folded: this.folded,
+      calendarView: this.calendarView,
     };
     this.storage?.setItem(KEY, JSON.stringify(saved));
   }
@@ -149,6 +156,13 @@ export class Ui {
   showUpcoming(): void {
     this.project = null;
     this.page = 'upcoming';
+    this.save();
+  }
+
+  /** Planned and due tasks on an hour grid, a day, three days or a week at a time. */
+  showCalendar(): void {
+    this.project = null;
+    this.page = 'calendar';
     this.save();
   }
 

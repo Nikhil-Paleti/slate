@@ -1,0 +1,78 @@
+// @vitest-environment happy-dom
+import { flushSync, mount, unmount } from 'svelte';
+import { describe, expect, it } from 'vitest';
+import { Api } from '../lib/api';
+import { addDays } from '../lib/habits';
+import { MemoryStore } from '../lib/persist';
+import { Screen } from '../lib/screen.svelte';
+import { Session } from '../lib/session.svelte';
+import { fakeServer } from '../lib/test/fake-server';
+import { Ui } from '../lib/ui.svelte';
+import { today } from '../lib/view';
+import CalendarPage from './CalendarPage.svelte';
+
+async function setup() {
+  localStorage.clear();
+  const session = new Session({
+    storage: localStorage,
+    store: new MemoryStore(),
+    api: new Api('', fakeServer().fetch),
+    openStream: null,
+    navigate: () => {},
+  });
+  await session.open();
+  const ui = new Ui(localStorage);
+  const screen = new Screen(session, ui);
+  ui.showSpace('all');
+  const r = session.replica;
+  r.edit('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
+  const t = today();
+  r.edit('task', 'a', { space_id: 'w', title: 'Standup', do_on: t, do_at: '09:15', estimate: 15 });
+  r.edit('task', 'b', { space_id: 'w', title: 'Water the plants', do_on: t });
+  r.edit('task', 'c', { space_id: 'w', title: 'Far off', do_on: addDays(t, 30) });
+  const target = document.createElement('div');
+  document.body.append(target);
+  const comp = mount(CalendarPage, { target, props: { screen } });
+  flushSync();
+  return { ui, target, comp, t };
+}
+
+const text = (el: Element) => el.textContent ?? '';
+
+describe('calendar page', () => {
+  it('opens on the week holding today, timed tasks as blocks and the rest all day', async () => {
+    const { target, comp } = await setup();
+    expect(target.querySelector('.mica-page-header')?.classList.contains('lg')).toBe(true);
+    expect(target.querySelectorAll('.mica-time-grid-day').length).toBe(7);
+    const blocks = [...target.querySelectorAll('.mica-time-grid-item')].map(text);
+    expect(blocks.some((b) => b.includes('Standup'))).toBe(true);
+    expect([...target.querySelectorAll('.mica-time-grid-all-day')].map(text).join(' ')).toContain('Water the plants');
+    expect(text(target)).not.toContain('Far off');
+    unmount(comp);
+  });
+
+  it('switches to one day and keeps the choice, and steps ahead a view at a time', async () => {
+    const { ui, target, comp, t } = await setup();
+    const day = [...target.querySelectorAll('button, [role="radio"]')].find((b) => text(b).trim() === 'Day') as HTMLElement;
+    day.click();
+    flushSync();
+    expect(ui.calendarView).toBe('day');
+    expect(new Ui(localStorage).calendarView).toBe('day');
+    expect(target.querySelectorAll('.mica-time-grid-day').length).toBe(1);
+    (target.querySelector('[aria-label="Ahead"]') as HTMLElement).click();
+    flushSync();
+    expect(text(target)).not.toContain('Standup');
+    const back = new Date(`${addDays(t, 1)}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
+    expect(text(target.querySelector('.mica-page-header')!)).toContain(back);
+    unmount(comp);
+  });
+
+  it('opens a task beside the calendar', async () => {
+    const { ui, target, comp } = await setup();
+    const block = [...target.querySelectorAll('.mica-time-grid-item')].find((b) => text(b).includes('Standup')) as HTMLElement;
+    block.click();
+    flushSync();
+    expect(ui.open).toBe('a');
+    unmount(comp);
+  });
+});
