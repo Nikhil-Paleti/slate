@@ -135,6 +135,10 @@ describe('quick-add', () => {
     type(title, 'Stretch every mon wed');
     expect(document.querySelector('.crumb')?.textContent).toContain('New habit');
     expect(document.querySelector('.chips')?.textContent).toContain('Habit: Mon Wed');
+    // A habit has no kind, status, priority, due date, estimate or project here.
+    expect(document.querySelector('.chips')?.textContent).not.toContain('Backlog');
+    expect(document.querySelector('.chips input[placeholder="Estimate"]')).toBeNull();
+    expect(document.querySelector('.chips [aria-label="Kind"], .chips [role="radiogroup"]')).toBeNull();
     key(title, 'Enter');
     const made = [...session.replica.habits.values()].find((h) => h.name === 'Stretch')!;
     expect(made).toMatchObject({ space_id: 'p', schedule: { days: [1, 3] }, target: 1 });
