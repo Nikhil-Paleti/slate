@@ -121,6 +121,12 @@ export function ago(ms: number, now = Date.now()): string {
   return `${Math.floor(s / 86_400)}d`;
 }
 
+/** "just now", or "2m ago": `ago` as words that read in a sentence. */
+export function sinceText(ms: number, now = Date.now()): string {
+  const a = ago(ms, now);
+  return a === 'now' ? 'just now' : `${a} ago`;
+}
+
 /** Live rows in a space choice, sorted by position. */
 export function visible<T extends { deleted: boolean; position: string; space_id?: string | null }>(
   rows: Iterable<T>,

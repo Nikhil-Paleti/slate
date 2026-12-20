@@ -5,7 +5,7 @@
   import { Button, Dialog, Switch, formatDuration } from 'mica';
   import { untrack } from 'svelte';
   import type { Screen } from '../lib/screen.svelte';
-  import { ago } from '../lib/view';
+  import { sinceText } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -20,7 +20,7 @@
   const status = $derived(
     {
       connecting: 'Connecting…',
-      online: sync.syncedAt ? `Synced to ${host} ${ago(sync.syncedAt, screen.now.getTime())} ago` : `Synced to ${host}`,
+      online: sync.syncedAt ? `Synced to ${host} ${sinceText(sync.syncedAt, screen.now.getTime())}` : `Synced to ${host}`,
       offline: "Offline. Changes made here wait until it's back.",
       'signed-out': 'Signing you in again…',
     }[sync.connection],
