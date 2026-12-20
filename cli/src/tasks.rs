@@ -249,6 +249,10 @@ pub struct AddArgs {
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
 
+    /// The time to work on it: 10:00, 9:30 or 3pm. Without --on it's today.
+    #[arg(long, value_name = "TIME")]
+    at: Option<String>,
+
     /// urgent, high, medium, low or none.
     #[arg(short, long)]
     priority: Option<String>,
@@ -281,7 +285,7 @@ pub struct AddArgs {
     /// Add a note instead: something to keep on a project or an interest,
     /// like a link or an idea. A note has no priority, due day, estimate,
     /// timer or subtasks, and stays out of task lists.
-    #[arg(long, conflicts_with_all = ["estimate", "on", "priority", "due", "parent"])]
+    #[arg(long, conflicts_with_all = ["estimate", "on", "at", "priority", "due", "parent"])]
     note: bool,
 }
 
@@ -364,10 +368,17 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         )?),
         None => None,
     };
-    let do_on = match &a.on {
+    let mut do_on = match &a.on {
         Some(d) => dates::flag(d, today)?,
         None => None,
     };
+    let do_at = match &a.at {
+        Some(t) => dates::at_flag(t)?,
+        None => None,
+    };
+    if do_at.is_some() && do_on.is_none() {
+        do_on = Some(today);
+    }
 
     for name in &parsed.new_labels {
         let made = ctx.api.post(
@@ -395,6 +406,9 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     }
     if let Some(d) = do_on {
         body["do_on"] = json!(d.to_string());
+    }
+    if let Some(t) = do_at {
+        body["do_at"] = json!(t);
     }
     if let Some(d) = &a.description {
         body["description"] = json!(d);

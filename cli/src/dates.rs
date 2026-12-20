@@ -144,6 +144,49 @@ pub fn flag(text: &str, today: Date) -> Result<Option<Date>, String> {
 
 /// A habit's day: like the server, a day runs until 4 AM, so a tick at
 /// 1 AM still counts for the evening before.
+/// A time of day as the server takes it, 24-hour HH:MM, from 10:00,
+/// 9:30, 10am, 3pm or 9:30pm.
+pub fn clock(text: &str) -> Option<String> {
+    let t = text.trim().to_ascii_lowercase();
+    let (body, half) = if let Some(b) = t.strip_suffix("am") {
+        (b.trim(), Some(false))
+    } else if let Some(b) = t.strip_suffix("pm") {
+        (b.trim(), Some(true))
+    } else {
+        (t.as_str(), None)
+    };
+    let (h, m) = match body.split_once(':') {
+        Some((h, m)) if m.len() == 2 => (h, m),
+        Some(_) => return None,
+        None if half.is_some() => (body, "00"),
+        None => return None,
+    };
+    if h.is_empty() || h.len() > 2 || !h.bytes().chain(m.bytes()).all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (mut h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    if m > 59 {
+        return None;
+    }
+    match half {
+        Some(pm) if (1..=12).contains(&h) => h = h % 12 + if pm { 12 } else { 0 },
+        Some(_) => return None,
+        None if h > 23 => return None,
+        None => {}
+    }
+    Some(format!("{h:02}:{m:02}"))
+}
+
+/// A `--at` value: a time of day, or `none` to clear it.
+pub fn at_flag(text: &str) -> Result<Option<String>, String> {
+    if text.eq_ignore_ascii_case("none") {
+        return Ok(None);
+    }
+    clock(text)
+        .map(Some)
+        .ok_or_else(|| format!("{text:?} isn't a time; try 10:00, 9:30 or 3pm"))
+}
+
 pub fn habit_today() -> Date {
     let now = jiff::ZonedDateTime::now();
     now.checked_sub(jiff::Span::new().hours(4))
@@ -218,6 +261,27 @@ mod tests {
     use super::*;
 
     const SUN: Date = jiff::civil::date(2026, 12, 6);
+
+    #[test]
+    fn times_of_day() {
+        for (text, want) in [
+            ("10:00", "10:00"),
+            ("9:30", "09:30"),
+            ("10am", "10:00"),
+            ("12am", "00:00"),
+            ("12pm", "12:00"),
+            ("3pm", "15:00"),
+            ("9:30 PM", "21:30"),
+            ("23:59", "23:59"),
+        ] {
+            assert_eq!(clock(text).as_deref(), Some(want), "{text}");
+        }
+        for bad in ["24:00", "13pm", "0am", "9:5", "9", "noon", "", "10:60"] {
+            assert_eq!(clock(bad), None, "{bad}");
+        }
+        assert_eq!(at_flag("none"), Ok(None));
+        assert!(at_flag("later").is_err());
+    }
 
     fn due(text: &str) -> Option<String> {
         let words: Vec<&str> = text.split_whitespace().collect();
