@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use rusqlite::OptionalExtension;
+use rusqlite::{Connection, OptionalExtension};
 
 use super::names::{Names, priority_number};
 use super::tools::{Ctx, ToolError, ToolResult};
@@ -61,94 +61,119 @@ pub fn list_tasks_schema() -> Value {
     })
 }
 
+/// A task filter as `list_tasks` takes it, before names are looked up.
+pub struct Filter {
+    q: ListQuery,
+    space: Option<String>,
+    project: Option<String>,
+    label: Option<String>,
+    interest: Option<String>,
+    parent: Option<String>,
+}
+
+impl Filter {
+    /// Reads `list_tasks`' filter arguments (all but `limit`).
+    pub fn parse(args: &Value) -> Result<Self, ToolError> {
+        let arg = |k: &str| args[k].as_str().map(str::trim).filter(|s| !s.is_empty());
+        let status = match &args["status"] {
+            Value::Null => Some(OPEN.to_owned()),
+            Value::String(s) if s == "open" => Some(OPEN.to_owned()),
+            Value::String(s) if s == "all" => None,
+            Value::String(s) => Some(s.clone()),
+            Value::Array(a) => Some(
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            _ => return Err(ToolError("status must be a string or a list".into())),
+        };
+        Ok(Filter {
+            q: ListQuery {
+                status,
+                q: arg("query").map(str::to_owned),
+                due_before: arg("due_before").map(str::to_owned),
+                do_on_before: arg("do_on_before").map(str::to_owned),
+                due_after: arg("due_after").map(str::to_owned),
+                do_on_after: arg("do_on_after").map(str::to_owned),
+                unestimated: args["unestimated"].as_bool(),
+                inbox: args["inbox"].as_bool(),
+                kind: arg("kind").map(str::to_owned),
+                sort: arg("sort").map(str::to_owned),
+                priority: arg("priority").map(priority_number).transpose()?,
+                ..Default::default()
+            },
+            space: arg("space").map(str::to_owned),
+            project: arg("project").map(str::to_owned),
+            label: arg("label").map(str::to_owned),
+            interest: arg("interest").map(str::to_owned),
+            parent: arg("parent").map(str::to_owned),
+        })
+    }
+
+    /// The space the filter names, once looked up.
+    pub fn space_id(&self) -> Option<&str> {
+        self.q.space.as_deref()
+    }
+
+    /// The tasks that match, as REST reads them, at most `limit` of them.
+    /// Names are looked up first; a name that matches nothing is an error.
+    pub fn run(
+        &mut self,
+        c: &Connection,
+        names: &Names,
+        limit: i64,
+    ) -> Result<Vec<Value>, ToolError> {
+        let q = &mut self.q;
+        q.spaces = names.space_ids();
+        q.limit = Some(limit);
+        if let Some(i) = &self.interest {
+            q.interest = Some(
+                crate::interests::resolve(c, i)
+                    .map_err(|e| ToolError(e.to_string()))?
+                    .ok_or_else(|| ToolError(format!("no interest {i:?}; see list_interests")))?,
+            );
+        }
+        if let Some(s) = &self.space {
+            q.space = Some(names.space(s)?.id.clone());
+        }
+        if let Some(p) = &self.project {
+            q.project = Some(names.project(p, q.space.as_deref())?.id.clone());
+        }
+        if let Some(l) = &self.label {
+            q.label = Some(names.label(l, q.space.as_deref())?.id.clone());
+        }
+        q.parent = match self.parent.as_deref() {
+            None | Some("none") => self.parent.clone(),
+            Some(p) => Some(
+                names
+                    .find_task(c, p)?
+                    .and_then(|i| i["id"].as_str().map(str::to_owned))
+                    .ok_or_else(|| ToolError(format!("no task {p:?}")))?,
+            ),
+        };
+        let (sql, sql_args) = tasks::list_sql(q)?;
+        let mut stmt = c.prepare_cached(&sql)?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(sql_args), tasks::to_json)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+}
+
 /// `list_tasks`: search and filter.
 pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let arg = |k: &str| args[k].as_str().map(str::trim).filter(|s| !s.is_empty());
-    let status = match &args["status"] {
-        Value::Null => Some(OPEN.to_owned()),
-        Value::String(s) if s == "open" => Some(OPEN.to_owned()),
-        Value::String(s) if s == "all" => None,
-        Value::String(s) => Some(s.clone()),
-        Value::Array(a) => Some(
-            a.iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(","),
-        ),
-        _ => return Err(ToolError("status must be a string or a list".into())),
-    };
     let limit = args["limit"].as_i64().unwrap_or(50).clamp(1, 200);
-    let (space, project, label, priority, parent) = (
-        arg("space").map(str::to_owned),
-        arg("project").map(str::to_owned),
-        arg("label").map(str::to_owned),
-        arg("priority").map(priority_number).transpose()?,
-        arg("parent").map(str::to_owned),
-    );
-    let mut q = ListQuery {
-        status,
-        q: arg("query").map(str::to_owned),
-        due_before: arg("due_before").map(str::to_owned),
-        do_on_before: arg("do_on_before").map(str::to_owned),
-        due_after: arg("due_after").map(str::to_owned),
-        do_on_after: arg("do_on_after").map(str::to_owned),
-        unestimated: args["unestimated"].as_bool(),
-        inbox: args["inbox"].as_bool(),
-        kind: arg("kind").map(str::to_owned),
-        sort: arg("sort").map(str::to_owned),
-        priority,
-        limit: Some(limit + 1),
-        ..Default::default()
-    };
-    let interest = arg("interest").map(str::to_owned);
+    let mut filter = Filter::parse(&args)?;
     let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            q.spaces = names.space_ids();
-            let resolved = (|| -> Result<(), ToolError> {
-                if let Some(i) = &interest {
-                    q.interest = Some(
-                        crate::interests::resolve(c, i)
-                            .map_err(|e| ToolError(e.to_string()))?
-                            .ok_or_else(|| {
-                                ToolError(format!("no interest {i:?}; see list_interests"))
-                            })?,
-                    );
-                }
-                if let Some(s) = &space {
-                    q.space = Some(names.space(s)?.id.clone());
-                }
-                if let Some(p) = &project {
-                    q.project = Some(names.project(p, q.space.as_deref())?.id.clone());
-                }
-                if let Some(l) = &label {
-                    q.label = Some(names.label(l, q.space.as_deref())?.id.clone());
-                }
-                q.parent = match parent.as_deref() {
-                    None | Some("none") => parent.clone(),
-                    Some(p) => Some(
-                        names
-                            .find_task(c, p)
-                            .map_err(|e| ToolError(e.to_string()))?
-                            .and_then(|i| i["id"].as_str().map(str::to_owned))
-                            .ok_or_else(|| ToolError(format!("no task {p:?}")))?,
-                    ),
-                };
-                Ok(())
-            })();
-            if let Err(e) = resolved {
-                return Ok(Err(e));
-            }
-            let (sql, sql_args) = match tasks::list_sql(&q) {
-                Ok(x) => x,
-                Err(e) => return Ok(Err(e.into())),
+            let rows = match filter.run(c, &names, limit + 1) {
+                Ok(rows) => rows,
+                Err(e) => return Ok(Err(e)),
             };
-            let mut stmt = c.prepare_cached(&sql)?;
-            let rows = stmt
-                .query_map(rusqlite::params_from_iter(sql_args), tasks::to_json)?
-                .collect::<Result<Vec<_>, _>>()?;
             let more = rows.len() as i64 > limit;
             let mut parents = HashMap::new();
             let mut out = Vec::new();
@@ -156,7 +181,7 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 let parent = parent_key(c, &names, &mut parents, &i["parent_id"])?;
                 out.push(names.task(i, parent.as_deref(), false));
             }
-            let spaces = names.by_space(out, "tasks", q.space.as_deref());
+            let spaces = names.by_space(out, "tasks", filter.space_id());
             Ok(Ok(json!({ "spaces": spaces, "more": more })))
         })
         .await?

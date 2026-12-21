@@ -11,6 +11,7 @@
 
 pub(crate) mod batch;
 mod budget;
+mod bulk;
 mod canvas;
 mod checklist;
 pub(crate) mod context;
