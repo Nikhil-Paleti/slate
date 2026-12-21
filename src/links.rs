@@ -31,9 +31,24 @@ pub fn save_in(
         return Ok(id);
     }
     let id = link_id(from, to, kind);
-    w.set(Entity::Link, &id, "from_id", json!(from))?;
-    w.set(Entity::Link, &id, "to_id", json!(to))?;
-    w.set(Entity::Link, &id, "kind", json!(kind))?;
+    let made: bool = w.tx().query_row(
+        "SELECT EXISTS (SELECT 1 FROM links WHERE id = ?1 AND from_id IS NOT NULL)",
+        [&id],
+        |r| r.get(0),
+    )?;
+    // A removed link comes back with the tasks it had. A new one has its
+    // ends in the order its id uses, so `relates` made from either end, on
+    // any device, writes the same values.
+    if !made {
+        let (from, to) = if kind == "relates" && to < from {
+            (to, from)
+        } else {
+            (from, to)
+        };
+        w.set(Entity::Link, &id, "from_id", json!(from))?;
+        w.set(Entity::Link, &id, "to_id", json!(to))?;
+        w.set(Entity::Link, &id, "kind", json!(kind))?;
+    }
     w.set(Entity::Link, &id, "deleted", json!(false))?;
     Ok(id)
 }

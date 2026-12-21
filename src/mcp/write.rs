@@ -46,6 +46,14 @@ pub fn create_task_schema() -> Value {
         "checklist".into(),
         json!({ "type": "array", "items": { "type": "string" }, "description": "Checklist items to start with, in order." }),
     );
+    props.insert(
+        "near".into(),
+        json!({ "type": "string", "description": "Short id of a card on a canvas: the new task or note goes on that canvas beside it (and in its frame). Its own project's or interest's canvas comes first if that card is there. Without near, a task in a project or interest waits off the canvas, unplaced." }),
+    );
+    props.insert(
+        "link".into(),
+        json!({ "type": "string", "enum": crate::model::LINK_KINDS, "description": "With near: also links near to the new one. source: near led to it, like a paper's note and the task it gave. relates: they relate. blocks: near blocks it." }),
+    );
     json!({ "type": "object", "properties": props, "required": ["space", "title"],
             "additionalProperties": false })
 }
@@ -367,6 +375,11 @@ pub fn create_task_in(
     let (id, fields) = rest::prepare(f, &task_defaults(), &["space_id", "title"])?;
     rest::insert_in(w, Entity::Task, &id, fields)?;
     super::checklist::add_in(w, &id, checklist)?;
+    match (&args["near"], &args["link"]) {
+        (Value::Null, Value::Null) => {}
+        (Value::Null, _) => return Err(ToolError("link needs near: the card to link from".into())),
+        (near, link) => super::canvas::place_new_near(w, names, &id, near, link)?,
+    }
     Ok(id)
 }
 
