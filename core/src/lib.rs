@@ -3,5 +3,6 @@
 //! network code lives here.
 
 pub mod duration;
+pub mod labels;
 pub mod order;
 pub mod priority;
