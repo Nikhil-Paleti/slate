@@ -1,11 +1,12 @@
 <script lang="ts">
-  // ⌘K: type to find any task in any space by key or title, or to run a
+  // ⌘K: type to find any task in any space by key, title or the text in
+  // it, archived ones last, or to run a
   // command. ↵ opens or runs, ⌘↵ (Ctrl+↵ off Apple) marks the task done,
   // ⌥↵ makes a new task from what's typed.
   import { CommandPalette, Icon, StatusIcon, type Command } from 'mica';
   import { setStatus } from '../lib/actions';
   import { hasPointer } from '../lib/keyboard.svelte';
-  import { commands, searchTasks } from '../lib/palette';
+  import { commands, searchTasks, taskText } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import { taskArchived } from '../lib/archive';
   import { isNote, type Task } from '../lib/types';
@@ -17,24 +18,42 @@
 
   let query = $state('');
 
+  /** Descriptions, checklists and time notes, read only while the palette is open. */
+  const more = $derived(
+    ui.palette ? taskText(replica.tasks.values(), replica.checkitems.values(), replica.timeentries.values()) : new Map<string, string>(),
+  );
+  const tasks = $derived([...replica.tasks.values()]);
+  const moreOf = (t: Task) => more.get(t.id) ?? '';
   const found = $derived(
     searchTasks(
-      [...replica.tasks.values()].filter((t) => !taskArchived(t, replica)),
+      tasks.filter((t) => !taskArchived(t, replica)),
       (i) => screen.key(i),
       query,
+      20,
+      moreOf,
+    ),
+  );
+  /** Archived matches, listed after everything else. */
+  const archived = $derived(
+    searchTasks(
+      tasks.filter((t) => taskArchived(t, replica)),
+      (i) => screen.key(i),
+      query,
+      10,
+      moreOf,
     ),
   );
   /** The task behind each task row, for its status icon. */
-  const byId = $derived(new Map(found.map((f) => [`task-${f.task.id}`, f.task])));
+  const byId = $derived(new Map([...found, ...archived].map((f) => [`task-${f.task.id}`, f.task])));
   const all = $derived<Command[]>([
     // slate's own search decides which tasks match; the query in their
     // keywords keeps the palette's letter-by-letter filter from dropping them.
-    ...found.map(({ task, key }) => ({
+    ...[...found.map((f) => ({ ...f, group: 'Tasks' })), ...archived.map((f) => ({ ...f, group: 'Archived' }))].map(({ task, key, group }) => ({
       id: `task-${task.id}`,
       label: task.title || 'Untitled',
       detail: key,
       keywords: `${key} ${query}`,
-      group: 'Tasks',
+      group,
       enterLabel: 'Open',
       run: () => open(task),
       // A note is nothing to finish: no Mark done.
@@ -76,7 +95,7 @@
   bind:open={() => ui.palette, (v) => (ui.palette = v)}
   bind:query
   commands={all}
-  groups={['Tasks', 'Create', 'Go to', 'Habits', 'View', 'Settings']}
+  groups={['Tasks', 'Create', 'Go to', 'Habits', 'View', 'Settings', 'Archived']}
   label="Search or jump"
   placeholder="Search tasks or type a command"
   labels={{ empty: hasPointer() ? 'Nothing matches. ⌥↵ makes it a new task.' : 'Nothing matches.' }}
