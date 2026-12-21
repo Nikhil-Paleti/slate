@@ -18,7 +18,7 @@
   const others = $derived(
     [...replica.tasks.values()]
       .filter((t) => !t.deleted && t.id !== task.id && !linked.has(t.id))
-      .map((t) => ({ value: t.id, label: t.title || 'Untitled', keywords: screen.key(t) })),
+      .map((t) => ({ value: t.id, label: t.title || 'Untitled', hint: screen.key(t), keywords: screen.key(t) })),
   );
 
   function link(otherId: string) {
@@ -67,7 +67,12 @@
       options={others}
       bind:value={pick}
       onchange={link}
-    />
+    >
+      {#snippet icon(option)}
+        {@const t = replica.tasks.get(option.value)}
+        {#if t && isNote(t)}<Icon name="note" size="sm" />{:else if t}<StatusIcon status={t.status} />{/if}
+      {/snippet}
+    </Combobox>
   </div>
 </div>
 
