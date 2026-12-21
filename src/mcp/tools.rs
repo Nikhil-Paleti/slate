@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, checklist, context, habits, interests, links, projects, read,
-    spaces, time, write,
+    INVALID_PARAMS, batch, budget, canvas, checklist, context, habits, interests, links, projects,
+    read, spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -139,6 +139,20 @@ pub const TOOLS: &[Tool] = &[
         schema: checklist::update_checklist_item_schema,
         writes: true,
         destructive: true,
+    },
+    Tool {
+        name: "get_canvas",
+        title: "Show a canvas",
+        description: "Shows a project's or an interest's canvas as an outline: its frames \
+        (titled areas that group cards by theme, or lanes tied to a status) in reading order, \
+        each with the cards inside it, then cards in no frame, the links between cards \
+        (off_canvas when the other task isn't on this canvas), and unplaced: open tasks and \
+        notes homed here that aren't on the canvas yet. A card is a task or a note, named by \
+        its short id; lives_in names its home when that's another project or interest. \
+        Positions aren't shown and agents never set them.",
+        schema: canvas::get_canvas_schema,
+        writes: false,
+        destructive: false,
     },
     Tool {
         name: "link_tasks",
@@ -491,6 +505,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "update_task" => write::update_task(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
+        "get_canvas" => canvas::get_canvas(ctx, args).await,
         "link_tasks" => links::link_tasks(ctx, args).await,
         "unlink_tasks" => links::unlink_tasks(ctx, args).await,
         "get_timer" => time::get_timer(ctx).await,
