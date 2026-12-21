@@ -11,6 +11,7 @@ import { pick } from '../lib/test/pick';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
 import HabitsPage from './HabitsPage.svelte';
+import { lastToast } from '../lib/test/toast';
 
 const names = (target: HTMLElement) => [...target.querySelectorAll('.habit .mica-row-open-text')].map((n) => n.textContent?.trim());
 
@@ -276,8 +277,8 @@ describe('habit panel', () => {
     flushSync();
     expect(session.replica.habits.get('read')!.deleted).toBe(true);
     expect(ui.habit).toBeNull();
-    expect(ui.toast?.text).toBe('Deleted Read');
-    ui.toast!.undo!();
+    expect(lastToast()?.text).toBe('Deleted Read');
+    lastToast()!.undo!();
     expect(session.replica.habits.get('read')!.deleted).toBe(false);
     unmount(panel);
     unmount(comp);

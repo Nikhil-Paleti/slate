@@ -10,6 +10,7 @@ import { Ui } from '../lib/ui.svelte';
 import SpaceDialog from './SpaceDialog.svelte';
 import SpacesPage from './SpacesPage.svelte';
 import TaskList from './TaskList.svelte';
+import { lastToast } from '../lib/test/toast';
 
 async function setup(spaces: [string, string, string][] = []) {
   const server = fakeServer();
@@ -162,7 +163,7 @@ describe('manage spaces', () => {
     pick(target, 'Garden', 'Delete');
     expect(session.replica.spaces.get('g')!.deleted).toBe(true);
     expect(document.querySelector('.mica-dialog')).toBeNull();
-    ui.toast!.undo!();
+    lastToast()!.undo!();
     expect(session.replica.spaces.get('g')!.deleted).toBe(false);
     unmount(comp);
   });
@@ -194,7 +195,7 @@ describe('manage spaces', () => {
     expect(r.tasks.get(other)!.deleted).toBe(false);
     // The app moves on to the space that's left.
     expect(screen.space).toBe('s');
-    ui.toast!.undo!();
+    lastToast()!.undo!();
     expect(r.spaces.get('g')!.deleted).toBe(false);
     expect([a, b].map((id) => r.tasks.get(id)!.deleted)).toEqual([false, false]);
     expect(r.projects.get(project)!.deleted).toBe(false);

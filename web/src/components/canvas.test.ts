@@ -11,6 +11,7 @@ import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import QuickAdd from './QuickAdd.svelte';
 import TaskList from './TaskList.svelte';
+import { lastToast } from '../lib/test/toast';
 
 async function setup(withCards = false) {
   localStorage.clear();
@@ -98,8 +99,8 @@ describe('canvas layout', () => {
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('a');
     select('x');
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).not.toContain('x');
-    expect(ui.toast?.text).toMatch(/^Took WRK-.* off the canvas$/);
-    ui.toast!.undo!();
+    expect(lastToast()?.text).toMatch(/^Took WRK-.* off the canvas$/);
+    lastToast()!.undo!();
     flushSync();
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('x');
     unmount(comp);
@@ -139,7 +140,7 @@ describe('canvas layout', () => {
     expect(linksOf(r.links.values(), r.tasks, 'a').map((l) => l.other.id)).toEqual([made.id]);
     expect(ui.selected).toBe(made.id);
 
-    ui.toast!.undo!();
+    lastToast()!.undo!();
     flushSync();
     expect(r.tasks.get(made.id)?.deleted).toBe(true);
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).not.toContain(made.id);
@@ -175,8 +176,8 @@ describe('canvas layout', () => {
     target.querySelector('.mica-canvas-surface')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
     flushSync();
     expect(linksOf(r.links.values(), r.tasks, 'a')).toEqual([]);
-    expect(ui.toast?.text).toBe('Removed a link');
-    ui.toast!.undo!();
+    expect(lastToast()?.text).toBe('Removed a link');
+    lastToast()!.undo!();
     flushSync();
     expect(linksOf(r.links.values(), r.tasks, 'a').length).toBe(1);
     // Both cards stay on the canvas throughout.
@@ -280,9 +281,9 @@ describe('canvas layout', () => {
     frame.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
     flushSync();
     expect(target.querySelector('.mica-canvas-frame')).toBeNull();
-    expect(ui.toast?.text).toBe('Removed a frame');
+    expect(lastToast()?.text).toBe('Removed a frame');
     expect(cardsOn(r, canvasId('p')).length).toBe(2);
-    ui.toast!.undo!();
+    lastToast()!.undo!();
     flushSync();
     expect(text(target.querySelector('.mica-canvas-frame'))).toContain('Reading list');
     unmount(comp);
@@ -304,8 +305,8 @@ describe('canvas layout', () => {
     card.click();
     flushSync();
     expect(r.tasks.get('b')!.status).toBe('done');
-    expect(ui.toast?.text).toMatch(/^WRK-.* set to Done$/);
-    ui.toast!.undo!();
+    expect(lastToast()?.text).toMatch(/^WRK-.* set to Done$/);
+    lastToast()!.undo!();
     expect(r.tasks.get('b')!.status).toBe('todo');
     box.mockRestore();
     unmount(comp);
@@ -435,10 +436,10 @@ describe('canvas layout', () => {
     button.click();
     flushSync();
     await new Promise((done) => setTimeout(done, 300));
-    expect(ui.toast?.text).toBe('Arranged the canvas');
+    expect(lastToast()?.text).toBe('Arranged the canvas');
     expect(cardsOn(r, canvasId('p')).length).toBe(2);
     // Undo puts the view back where it was, as well as the cards.
-    ui.toast?.undo?.();
+    lastToast()?.undo?.();
     flushSync();
     const back = (target.querySelector('[style*="translate"]') as HTMLElement).style.transform;
     expect(back).toBe(view);

@@ -9,6 +9,7 @@ import { fakeServer, hlc } from '../lib/test/fake-server';
 import { entriesOf, localParts, runningEntries } from '../lib/time';
 import { Ui } from '../lib/ui.svelte';
 import TaskPanel from './TaskPanel.svelte';
+import { lastToast } from '../lib/test/toast';
 
 const HOUR = 3_600_000;
 const at = (day: string, clock: string) => new Date(`${day}T${clock}:00`).getTime();
@@ -180,8 +181,8 @@ describe('time in the task panel', () => {
     button(target, 'Remove').click();
     flushSync();
     expect(entries()).toHaveLength(0);
-    expect(screen.ui.toast?.text).toBe('Removed 1h 00m of time');
-    screen.ui.toast!.undo!();
+    expect(lastToast()?.text).toBe('Removed 1h 00m of time');
+    lastToast()!.undo!();
     flushSync();
     expect(entries()).toHaveLength(1);
     unmount(comp);

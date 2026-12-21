@@ -37,11 +37,6 @@ interface Saved {
   calendarTracked?: boolean;
 }
 
-export interface Toast {
-  text: string;
-  undo?: () => void;
-}
-
 export class Ui {
   /** null until the spaces load; then the first space. */
   space = $state<SpaceChoice | null>(null);
@@ -131,8 +126,6 @@ export class Ui {
   creating = $state<'project' | 'habit' | 'interest' | null>(null);
   /** The interest whose page a New project was asked for on, to put the project under it. */
   creatingIn = $state<string | null>(null);
-  /** The last note said, like "Deleted WRK-41", with its Undo. mica's Toaster shows it. */
-  toast = $state<Toast | null>(null);
   /** A canvas asked to arrange itself, by its id; the canvas on screen does it and clears this. */
   arrangeAsk = $state<string | null>(null);
 
@@ -246,7 +239,6 @@ export class Ui {
 
   /** A short note in a toast; with `undo`, an Undo button for eight seconds. */
   say(text: string, undo?: () => void): void {
-    this.toast = undo ? { text, undo } : { text };
     toast(text, undo ? { action: { label: 'Undo', run: undo }, duration: 8000 } : {});
   }
 
