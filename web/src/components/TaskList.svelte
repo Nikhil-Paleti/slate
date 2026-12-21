@@ -294,7 +294,7 @@
     <footer aria-hidden="true">
       {#if layout === 'canvas'}
         <span>Drag a card to move it, or one from the side to place it. Double-click opens it.</span>
-        <span class="right"><Kbd keys="⌫" variant="outline" /> takes the selected cards off the canvas</span>
+        <span class="right"><Kbd keys="⌫" variant="outline" /> removes the selected links</span>
       {:else if layout === 'board'}
         <span>Drag a card to change its {ui.groupBy}. Done tasks stay on the list.</span>
         <span class="right"><Kbd keys="⇧" variant="outline" /> + arrows move a card without the mouse</span>
