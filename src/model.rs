@@ -113,7 +113,7 @@ pub const PROJECT_STATUSES: &[&str] = &["planned", "active", "paused", "done", "
 /// Active interests are being worked on now; someday ones are parked.
 pub const INTEREST_STATES: &[&str] = &["active", "someday", "archived"];
 /// The longest estimate slate takes, in minutes: a month of days.
-pub const MAX_ESTIMATE: i64 = 60 * 24 * 31;
+pub const MAX_ESTIMATE: i64 = slate_core::duration::MAX_MINUTES;
 /// Minutes in a week: the most any weekly budget can be.
 pub const WEEK_MIN: i64 = 60 * 24 * 7;
 /// Minutes in a day.
