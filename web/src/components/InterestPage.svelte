@@ -17,6 +17,7 @@
   import Description from './Description.svelte';
   import InterestDialog from './InterestDialog.svelte';
   import InterestWeek from './InterestWeek.svelte';
+  import ArchivedList from './ArchivedList.svelte';
   import NoteList from './NoteList.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import type { Screen } from '../lib/screen.svelte';
@@ -35,6 +36,8 @@
   /** The interest's canvas: its own tasks and notes as cards, in place of the lists and the week. */
   const canvas = $derived(ui.pageTab === 'canvas' && !phone);
   const groups = $derived(f ? taskGroups(f) : []);
+  /** Its archived projects and work, folded at the foot of the page. */
+  const archived = $derived(screen.archivedOfInterest(interest.id));
   const budget = $derived(budgetIn(interest, screen.space ?? 'all'));
   /** The week in one line: "2h of 4h this week", or "2h this week" with no budget. */
   const weekLine = $derived(
@@ -138,6 +141,7 @@
             {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/snippet}
           </EmptyState>
         {/if}
+        <ArchivedList {screen} projects={archived.projects} tasks={archived.tasks} />
       </section>
     {/if}
 
@@ -183,7 +187,7 @@
             checklist={screen.checklistProgressOf(task)}
             time={screen.timeOf(task)}
             running={screen.timerOn(task.id) !== null}
-            ontimer={() => toggleTimer(screen.session.replica, task.id, Date.now())}
+            ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
             mark={screen.markOf(task)}
             showSpace={screen.space === 'all'}
             now={screen.now}

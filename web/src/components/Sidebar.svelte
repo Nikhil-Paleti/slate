@@ -108,6 +108,12 @@
     <NavItem label="Habits" active={ui.page === 'habits'} count={habitsLeft} onclick={() => ui.showHabits()}>
       {#snippet icon()}<Icon name="repeat" />{/snippet}
     </NavItem>
+    <NavItem label="Review" active={ui.page === 'review'} onclick={() => ui.showReview()}>
+      {#snippet icon()}<Icon name="chart" />{/snippet}
+    </NavItem>
+    <NavItem label="Archive" active={ui.page === 'archive'} onclick={() => ui.showArchive()}>
+      {#snippet icon()}<Icon name="archive" />{/snippet}
+    </NavItem>
   </NavSection>
 
   <InterestsNav {screen} />

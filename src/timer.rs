@@ -60,7 +60,7 @@ pub fn project_sql(project_col: &str) -> String {
 fn select() -> String {
     format!(
         "SELECT e.id, e.task_id, s.key, i.number, i.title, e.started_at, e.ended_at,
-                e.note, e.created_at, e.updated_at, {}
+                e.note, e.created_at, e.updated_at, {}, e.agent
          FROM timeentries e
          LEFT JOIN tasks i ON i.id = e.task_id
          LEFT JOIN spaces s ON s.id = i.space_id
@@ -86,6 +86,8 @@ pub fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "running": ended.is_none(),
         "duration_ms": r.get::<_, i64>(10)?,
         "note": r.get::<_, String>(7)?,
+        // The agent that started or logged it; null when the owner did.
+        "agent": r.get::<_, Option<String>>("agent")?,
         "created_at": r.get::<_, i64>(8)?,
         "updated_at": r.get::<_, i64>(9)?,
     }))
@@ -146,7 +148,7 @@ pub fn report(
     let sql = format!(
         "SELECT e.id, e.task_id, s.key, i.number, i.title, e.started_at, e.ended_at,
                 e.note, e.created_at, e.updated_at, {dur},
-                max(0, min(coalesce(e.ended_at, {NOW_MS}), ?2) - max(e.started_at, ?1))
+                max(0, min(coalesce(e.ended_at, {NOW_MS}), ?2) - max(e.started_at, ?1)), e.agent
          FROM timeentries e
          LEFT JOIN tasks i ON i.id = e.task_id
          LEFT JOIN spaces s ON s.id = i.space_id
@@ -227,7 +229,7 @@ pub fn start(
     if let Some(id) = current {
         return Ok((id, others));
     }
-    let id = uuid::Uuid::now_v7().to_string();
+    let id = w.new_id();
     w.set(Entity::TimeEntry, &id, "task_id", json!(task_id))?;
     w.set(Entity::TimeEntry, &id, "note", json!(note))?;
     w.set(Entity::TimeEntry, &id, "deleted", json!(false))?;

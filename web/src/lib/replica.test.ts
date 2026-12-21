@@ -279,4 +279,20 @@ describe('Replica device writes', () => {
     await c.flush();
     expect(store.meta.get('cursor')).toBe(9);
   });
+
+  it('saves an edit to the outbox at once, even while rows are still being written', async () => {
+    const store = new MemoryStore();
+    store.putRows = () => new Promise(() => {}); // a row write that never ends
+    const r = new Replica(store, 'web-test0001');
+    r.edit('task', 'a', { title: 'first' });
+    void r.flush();
+    r.edit('task', 'a', { title: 'second' });
+    await new Promise((res) => setTimeout(res, 0));
+    expect([...store.outbox.values()].map((i) => i.value)).toEqual(['first', 'second']);
+
+    // A settled change leaves the outbox in order after it was put there.
+    r.settle(r.outbox.map((i) => i.n));
+    await new Promise((res) => setTimeout(res, 0));
+    expect(store.outbox.size).toBe(0);
+  });
 });

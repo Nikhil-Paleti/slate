@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Activity, IDLE_MS, IdleNudge, idleSince, newestChange } from './idle';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
-import { runningEntries, runningEntry, startTimer, stopTask } from './time';
+import { runningEntries, startTimer, stopTask } from './time';
 import type { TimeEntry } from './types';
 
 const MIN = 60_000;
@@ -62,7 +62,7 @@ describe('the idle nudge', () => {
     expect(shown()).toHaveLength(1);
 
     shown()[0]!.action!.run();
-    expect(runningEntry(r.timeentries.values())).toBeNull();
+    expect(runningEntries(r.timeentries.values())).toEqual([]);
     const ended = [...r.timeentries.values()][0]!;
     expect(ended.ended_at).toBeGreaterThanOrEqual(start);
     expect(ended.ended_at).toBeLessThan(start + MIN);

@@ -415,6 +415,21 @@ pub fn apply_remote(
     {
         return reject("invalid_time", format!("{} is in the future", change.field));
     }
+    // A purged row stays gone: a device that missed the purge can't make
+    // it again (src/purge.rs).
+    let purged: bool = tx
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM purged_ids WHERE entity = ?1 AND id = ?2)")?
+        .query_row(params![entity.as_str(), change.id], |r| r.get(0))?;
+    if purged {
+        let what = entity.as_str();
+        return reject(
+            "purged",
+            format!(
+                "{what} {:?} was purged from this server for good",
+                change.id
+            ),
+        );
+    }
     clock.observe(&stamp, wall);
     let outcome = apply(
         tx,
@@ -645,6 +660,15 @@ pub fn apply(
     } else {
         None
     };
+    // An entry's agent is whoever first gave it a task: the agent that
+    // started or logged it, or none when the owner did. Old Rust
+    // migrations run on a schema without the column.
+    if entity == Entity::TimeEntry && field == "task_id" && has_column(tx, table, "agent")? {
+        tx.execute(
+            "UPDATE timeentries SET agent = ?1 WHERE id = ?2 AND task_id IS NULL",
+            params![author.agent, id],
+        )?;
+    }
     // `field` is a known column name: model::check accepted it.
     tx.execute(
         &format!("UPDATE {table} SET {field} = ?1 WHERE id = ?2"),
@@ -712,7 +736,10 @@ fn has_column(tx: &Transaction<'_>, table: &str, column: &str) -> rusqlite::Resu
 /// takes the project's. After it leaves one it keeps the project's interest
 /// as its own, so it stays on that interest's page. These are server
 /// changes stamped at the move itself, so a later change to the task's
-/// interest, from the same push or the same write, still wins.
+/// interest, from the same push or the same write, still wins. The drop is
+/// the exception when the interest was set later than the move (on a device
+/// that hadn't seen it yet): it's stamped just past that set, since a task
+/// in a project can't keep an interest of its own, whatever came first.
 fn follow_project(
     tx: &Transaction<'_>,
     id: &str,
@@ -742,11 +769,25 @@ fn follow_project(
         }
         _ => return Ok(()),
     };
-    let at = Hlc {
+    let mut at = Hlc {
         ms: stamp.ms,
         counter: stamp.counter,
         node: SERVER_NODE.into(),
     };
+    if interest.is_null() {
+        let current: Option<Hlc> = tx
+            .query_row(
+                "SELECT hlc FROM changes
+                 WHERE entity = 'task' AND entity_id = ?1 AND field = 'interest_id'",
+                [id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+            .and_then(|h| h.parse().ok());
+        if let Some(current) = current.filter(|c| *c >= at) {
+            at = current.just_after(SERVER_NODE);
+        }
+    }
     apply(
         tx,
         Entity::Task,
@@ -801,20 +842,9 @@ fn check_references(
         }
     }
 
-    let target = match field {
-        "space_id" => Some(("spaces", "space")),
-        "habit_id" => Some(("habits", "habit")),
-        "task_id" => Some(("tasks", "task")),
-        "project_id" => Some(("projects", "project")),
-        "parent_id" => Some(("tasks", "task")),
-        "interest_id" => Some(("interests", "interest")),
-        "from_id" | "to_id" => Some(("tasks", "task")),
-        "canvas_id" => Some(("canvases", "canvas")),
-        _ => None,
-    };
-    if let (Some((table, what)), Some(ref_id)) = (target, value.as_str()) {
-        if !exists(table, ref_id)? {
-            return Ok(missing(what, ref_id));
+    if let (Some(to), Some(ref_id)) = (model::reference(entity, field), value.as_str()) {
+        if !exists(to.table(), ref_id)? {
+            return Ok(missing(to.as_str(), ref_id));
         }
     }
 
@@ -1618,6 +1648,72 @@ mod tests {
             )
             .unwrap();
         assert_eq!(by_server, 1);
+    }
+
+    #[test]
+    fn a_move_into_a_project_drops_an_interest_set_after_it() {
+        let mut c = conn();
+        push(
+            &mut c,
+            "mac",
+            &[
+                change("interest", "k", "name", json!("Kernels"), WALL, "mac"),
+                change("project", "p", "name", json!("PPO"), WALL, "mac"),
+                change("task", "t", "title", json!("t"), WALL, "mac"),
+            ],
+        );
+        // The phone gives the task an interest after the mac moved it into
+        // a project, but the phone's push lands first.
+        let out = push(
+            &mut c,
+            "phone",
+            &[change(
+                "task",
+                "t",
+                "interest_id",
+                json!("k"),
+                WALL + 20,
+                "phone",
+            )],
+        );
+        assert_eq!(codes(out), ["ok"]);
+        let out = push(
+            &mut c,
+            "mac",
+            &[change(
+                "task",
+                "t",
+                "project_id",
+                json!("p"),
+                WALL + 10,
+                "mac",
+            )],
+        );
+        assert_eq!(codes(out), ["ok"]);
+        let (project, interest): (Option<String>, Option<String>) = c
+            .query_row(
+                "SELECT project_id, interest_id FROM tasks WHERE id = 't'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(project.as_deref(), Some("p"));
+        assert_eq!(interest, None, "a task in a project keeps no interest");
+        // Devices learn the drop: it sorts after the phone's set.
+        let hlc: String = c
+            .query_row(
+                "SELECT hlc FROM changes WHERE entity = 'task' AND entity_id = 't'
+                 AND field = 'interest_id'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let phone = Hlc {
+            ms: WALL + 20,
+            counter: 0,
+            node: "phone".into(),
+        };
+        assert!(hlc > phone.to_string(), "{hlc}");
     }
 
     #[test]

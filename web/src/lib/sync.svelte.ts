@@ -1,7 +1,7 @@
 // Keeps the replica and the server in step: push the outbox, then pull
 // what's new, one cycle at a time. A cycle runs after every local edit,
 // when the change stream says the server moved, when the app comes back to
-// the foreground, and on a backoff timer while offline.
+// the foreground or gets focus, and on a backoff timer while offline.
 
 import { Api, HttpError, SignedOut } from './api';
 import { parse } from './hlc';
@@ -18,6 +18,14 @@ const PUSH_BYTES = 1_000_000;
 const MAX_BACKOFF_MS = 60_000;
 /** A device clock this far off the server's is corrected by it. */
 const CLOCK_SLACK_MS = 30_000;
+/**
+ * The server sends an event at least every 20 s, a `ping` when nothing
+ * changed. A stream this long without one is dead (a proxy or a sleeping
+ * laptop cut it without the browser noticing), and opens again.
+ */
+export const STREAM_SILENT_MS = 60_000;
+/** How often the stream's silence is checked. */
+const STREAM_CHECK_MS = 15_000;
 
 /** stopped: this tab let go of the device copy, or couldn't open it, and needs a reload. */
 export type Connection = 'connecting' | 'online' | 'offline' | 'signed-out' | 'stopped';
@@ -31,8 +39,15 @@ export interface SyncHooks {
   synced?(): void;
 }
 
-/** Opens the change stream; returns a function that closes it. */
-export type StreamOpener = (onCursor: (cursor: number) => void, onClosed: () => void) => () => void;
+/**
+ * Opens the change stream; returns a function that closes it. `onPing`
+ * hears the server's keep-alive, so a quiet stream can be told from a dead one.
+ */
+export type StreamOpener = (
+  onCursor: (cursor: number) => void,
+  onClosed: () => void,
+  onPing: () => void,
+) => () => void;
 
 export class Sync {
   connection = $state<Connection>('connecting');
@@ -44,6 +59,9 @@ export class Sync {
   private backoff = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private closeStream: (() => void) | null = null;
+  /** When the stream last sent anything, Unix ms. */
+  private heard = 0;
+  private watchdog: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
   private toldClock = false;
 
@@ -61,22 +79,24 @@ export class Sync {
     await this.cycle();
     this.listen();
     if (typeof window !== 'undefined') {
-      window.addEventListener('online', this.wake);
+      for (const e of WINDOW_WAKES) window.addEventListener(e, this.wake);
       document.addEventListener('visibilitychange', this.wake);
     }
   }
 
   private wake = (): void => {
-    if (document.visibilityState === 'visible') this.request();
+    if (document.visibilityState !== 'visible') return;
+    this.request();
+    // Back from sleep, the watchdog may not have run yet.
+    this.checkStream();
   };
 
   stop(): void {
     this.stopped = true;
-    this.closeStream?.();
-    this.closeStream = null;
+    this.dropStream();
     if (this.retryTimer) clearTimeout(this.retryTimer);
     if (typeof window !== 'undefined') {
-      window.removeEventListener('online', this.wake);
+      for (const e of WINDOW_WAKES) window.removeEventListener(e, this.wake);
       document.removeEventListener('visibilitychange', this.wake);
     }
   }
@@ -255,8 +275,10 @@ export class Sync {
 
   private listen(): void {
     if (!this.openStream || this.stopped) return;
+    this.heard = Date.now();
     this.closeStream = this.openStream(
       (cursor) => {
+        this.heard = Date.now();
         // Behind means news; ahead of the server means its data was
         // restored, and a cycle finds out.
         if (cursor !== this.replica.cursor) this.request();
@@ -264,17 +286,42 @@ export class Sync {
       () => {
         // The server turned the stream away; a cycle finds out why (often
         // a sign-in), then the stream opens again.
-        this.closeStream = null;
+        this.dropStream();
         this.request();
         setTimeout(() => this.listen(), 5000);
       },
+      () => {
+        this.heard = Date.now();
+      },
     );
+    this.watchdog = setInterval(() => this.checkStream(), STREAM_CHECK_MS);
+  }
+
+  /** Opens the stream again if it has gone quiet for too long. */
+  private checkStream(): void {
+    if (!this.closeStream || this.stopped) return;
+    if (Date.now() - this.heard < STREAM_SILENT_MS) return;
+    this.dropStream();
+    // Whatever the dead stream missed.
+    this.request();
+    this.listen();
+  }
+
+  private dropStream(): void {
+    this.closeStream?.();
+    this.closeStream = null;
+    if (this.watchdog) clearInterval(this.watchdog);
+    this.watchdog = null;
   }
 }
 
+/** Window events after which the app may have missed news. */
+const WINDOW_WAKES = ['online', 'focus', 'pageshow'] as const;
+
 /** The change stream, with the browser's EventSource. */
-const browserStream: StreamOpener = (onCursor, onClosed) => {
+const browserStream: StreamOpener = (onCursor, onClosed, onPing) => {
   const es = new EventSource('/api/sync/stream');
+  es.addEventListener('ping', onPing);
   es.addEventListener('changes', (ev) => {
     try {
       onCursor(Number((JSON.parse((ev as MessageEvent).data) as { cursor: number }).cursor));

@@ -53,6 +53,9 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/028_archive.sql")),
     Migration::Sql(include_str!("../migrations/029_closed_at.sql")),
     Migration::Sql(include_str!("../migrations/030_archive_after.sql")),
+    Migration::Sql(include_str!("../migrations/031_search.sql")),
+    Migration::Sql(include_str!("../migrations/032_timer_agent.sql")),
+    Migration::Sql(include_str!("../migrations/033_purged_ids.sql")),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -227,6 +230,37 @@ mod tests {
             .query_row("SELECT count(*) FROM a", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn search_starts_with_what_is_there() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..30]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tasks (id, title, description, deleted, created_at, updated_at) VALUES
+                 ('t', 'Tune PPO', 'clip ratio', 0, 0, 0),
+                 ('gone', 'Tune SAC', '', 1, 0, 0);
+             INSERT INTO checkitems (id, task_id, text, created_at, updated_at)
+                 VALUES ('c', 't', 'entropy bonus', 0, 0);
+             INSERT INTO projects (id, name, description, created_at, updated_at)
+                 VALUES ('p', 'RL', 'policy gradients', 0, 0);",
+        )
+        .unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..31]).unwrap();
+        let hits = |q: &str| -> Vec<String> {
+            conn.prepare(
+                "SELECT s.id FROM search JOIN search_ids s ON s.n = search.rowid
+                 WHERE search MATCH ?1 ORDER BY s.id",
+            )
+            .unwrap()
+            .query_map([q], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+        };
+        assert_eq!(hits("tune"), ["t"], "deleted work isn't indexed");
+        assert_eq!(hits("entropy"), ["t"]);
+        assert_eq!(hits("gradients"), ["p"]);
     }
 
     #[test]
@@ -580,6 +614,35 @@ mod tests {
             count("SELECT count(*) FROM sqlite_schema WHERE name LIKE '%issue%'"),
             0
         );
+    }
+
+    #[test]
+    fn timer_agent_migration_fills_in_who_made_each_entry() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let at = MIGRATIONS
+            .iter()
+            .position(|m| matches!(m, Migration::Sql(s) if s.contains("TABLE timeentries ADD COLUMN agent")))
+            .unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..at]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO timeentries (id, task_id, started_at, ended_at, created_at, updated_at)
+             VALUES ('mine', 't', 0, 1, 0, 0), ('theirs', 't', 0, 1, 0, 0), ('old', 't', 0, 1, 0, 0);
+             INSERT INTO changes (entity, entity_id, field, value, hlc, client_id, author, agent)
+             VALUES ('timeentry', 'mine', 'task_id', '\"t\"', 'h1', 'n', 'Nikhil', NULL),
+                    ('timeentry', 'theirs', 'task_id', '\"t\"', 'h2', 'n', 'Nikhil', 'Claude'),
+                    ('timeentry', 'theirs', 'note', '\"\"', 'h3', 'n', 'Nikhil', 'n8n');",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let agent = |id: &str| -> Option<String> {
+            conn.query_row("SELECT agent FROM timeentries WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(agent("mine"), None);
+        assert_eq!(agent("theirs").as_deref(), Some("Claude"));
+        assert_eq!(agent("old"), None, "no change logged, so the owner's");
     }
 
     #[tokio::test]

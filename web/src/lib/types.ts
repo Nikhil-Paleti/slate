@@ -100,6 +100,10 @@ export interface Project extends Base {
   description: string;
   status: ProjectStatus;
   position: string;
+  /** When it was archived (Unix ms), or null while live. */
+  archived_at: number | null;
+  /** When status first became done or canceled, from that change's clock. */
+  closed: number | null;
 }
 
 export interface Task extends Base {
@@ -119,6 +123,10 @@ export interface Task extends Base {
   number: number | null;
   /** When status last became done, from that change's clock. */
   completed: number | null;
+  /** When status first became done or canceled, from that change's clock. */
+  closed: number | null;
+  /** When it was archived (Unix ms), or null while live. */
+  archived_at: number | null;
   /** How long it should take, in whole minutes; null until it has one. */
   estimate: number | null;
   /** YYYY-MM-DD he means to work on it, apart from its due date. */
@@ -181,6 +189,12 @@ export interface TimeEntry extends Base {
   /** Unix ms; null while the timer runs. */
   ended_at: number | null;
   note: string;
+  /**
+   * The agent that started or logged it; null or missing when he did.
+   * Not a synced field: the device reads it off the change that gave the
+   * entry its task, as the server does.
+   */
+  agent?: string | null;
 }
 
 /**
@@ -192,6 +206,8 @@ export interface Setting extends Base {
   evening_at: string | null;
   /** The day his weeks start on, 0 Sunday to 6 Saturday; Monday until set. */
   week_start: number | null;
+  /** Archive done or canceled work after this many days closed; never until set. */
+  archive_after_days: number | null;
 }
 
 /** How two tasks are linked: the first blocks the second, they relate, or the first led to the second. */
@@ -291,6 +307,8 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       description: '',
       status: 'planned',
       position: '',
+      archived_at: null,
+      closed: null,
     },
     task: {
       ...base,
@@ -307,6 +325,8 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       position: '',
       number: null,
       completed: null,
+      closed: null,
+      archived_at: null,
       estimate: null,
       do_on: null,
       do_at: null,
@@ -330,7 +350,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
     timeentry: { ...base, task_id: null, started_at: null, ended_at: null, note: '' },
-    setting: { ...base, evening_at: null, week_start: null },
+    setting: { ...base, evening_at: null, week_start: null, archive_after_days: null },
     link: { ...base, from_id: null, to_id: null, kind: 'relates' },
     canvas: { ...base, project_id: null, interest_id: null },
     placement: { ...base, canvas_id: null, task_id: null, rect: null },

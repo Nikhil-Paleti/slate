@@ -20,6 +20,8 @@ mod pick;
 mod projects;
 mod quickadd;
 mod resolve;
+mod review;
+mod search;
 mod settings;
 mod spaces;
 mod tasks;
@@ -65,6 +67,12 @@ enum Command {
     /// List tasks: open ones in the default space, by priority.
     #[command(visible_alias = "list")]
     Ls(tasks::LsArgs),
+    /// Search tasks, notes and projects, archived ones too:
+    /// slate search 'tiled matmul' --from 2026-01-01
+    Search(search::SearchArgs),
+    /// What got done in a year or a stretch of months, by interest and
+    /// project, with the time tracked: slate review 2026, slate review --last 6m
+    Review(review::ReviewArgs),
     /// Show one task: details, description, checklist, links and subtasks.
     Show {
         /// Its short id, like WRK-12.
@@ -111,6 +119,19 @@ enum Command {
     },
     /// Put tasks back to todo.
     Reopen {
+        /// Short ids, like WRK-12 PER-3.
+        #[arg(required = true)]
+        tasks: Vec<String>,
+    },
+    /// Archive tasks or notes: they leave lists but stay editable and
+    /// searchable. Their subtasks go with them.
+    Archive {
+        /// Short ids, like WRK-12 PER-3.
+        #[arg(required = true)]
+        tasks: Vec<String>,
+    },
+    /// Bring archived tasks or notes back.
+    Unarchive {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
         tasks: Vec<String>,
@@ -263,6 +284,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Whoami => auth::whoami(&ctx),
         Command::Add(a) => tasks::add(&ctx, a),
         Command::Ls(a) => tasks::ls(&ctx, a),
+        Command::Search(a) => search::search(&ctx, a),
+        Command::Review(a) => review::review(&ctx, a),
         Command::Show { task } => tasks::show(&ctx, &task),
         Command::Edit(a) => edit::edit(&ctx, a),
         Command::Done { tasks } => edit::set_status(&ctx, &tasks, "done"),
@@ -274,6 +297,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Week(a) => hours::week(&ctx, a),
         Command::Cancel { tasks } => edit::set_status(&ctx, &tasks, "canceled"),
         Command::Reopen { tasks } => edit::reopen(&ctx, &tasks),
+        Command::Archive { tasks } => edit::archive(&ctx, &tasks, true),
+        Command::Unarchive { tasks } => edit::archive(&ctx, &tasks, false),
         Command::Rm(a) => edit::rm(&ctx, a),
         Command::Checklist { task } => checklist::show(&ctx, &task),
         Command::Check(c) => checklist::run(&ctx, c),

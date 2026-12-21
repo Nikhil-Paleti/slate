@@ -34,6 +34,14 @@ pub struct ListArgs {
     /// Include done and canceled projects.
     #[arg(short, long)]
     all: bool,
+
+    /// Only archived projects (archived themselves or with their interest).
+    #[arg(long, conflicts_with = "with_archived")]
+    archived: bool,
+
+    /// Archived projects too.
+    #[arg(long)]
+    with_archived: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -75,6 +83,23 @@ pub enum Command {
         #[arg(short, long)]
         interest: Option<String>,
     },
+    /// Archive a project: it and everything in it leave lists, but stay
+    /// editable and searchable.
+    Archive {
+        /// Its name, or the start of it.
+        project: String,
+        /// Look in this space only.
+        #[arg(short, long)]
+        space: Option<String>,
+    },
+    /// Bring an archived project back, with what it took along.
+    Unarchive {
+        /// Its name, or the start of it.
+        project: String,
+        /// Look in this space only.
+        #[arg(short, long)]
+        space: Option<String>,
+    },
     /// Show a project: status, progress, description and notes.
     Show {
         /// Its name, or the start of it.
@@ -112,7 +137,13 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
     let space = resolve::space(ctx, a.space.as_deref())?;
     let space_id = space.as_ref().and_then(|s| s["id"].as_str());
     let mut projects = resolve::projects(ctx, space_id)?;
-    if !a.all {
+    let archived = |p: &Value| p["archived"].as_bool() == Some(true);
+    if a.archived {
+        projects.retain(archived);
+    } else if !a.with_archived {
+        projects.retain(|p| !archived(p));
+    }
+    if !a.all && !a.archived {
         projects.retain(|p| !matches!(p["status"].as_str(), Some("done" | "canceled")));
     }
     let keys: Vec<(String, String)> = if space.is_none() {
@@ -190,7 +221,37 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
             interest,
         ),
         Command::Show { project, space } => show(ctx, &project, space.as_deref()),
+        Command::Archive { project, space } => archive(ctx, &project, space.as_deref(), true),
+        Command::Unarchive { project, space } => archive(ctx, &project, space.as_deref(), false),
     }
+}
+
+fn archive(ctx: &Ctx, project: &str, space: Option<&str>, archive: bool) -> Done {
+    let space = resolve::space(ctx, space)?;
+    let projects = resolve::projects(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+    let found = resolve::pick_project(&projects, project)?;
+    let at = if archive {
+        json!(crate::edit::now_ms())
+    } else {
+        Value::Null
+    };
+    let id = found["id"].as_str().unwrap_or_default();
+    let updated = ctx.api.patch(
+        &format!("/api/projects/{}", enc(id)),
+        &json!({ "archived_at": at }),
+    )?;
+    let st = ctx.style;
+    ctx.out.show(&updated, || {
+        let name = st.bold(updated["name"].as_str().unwrap_or_default());
+        if archive {
+            format!("Archived project {name} and what's in it")
+        } else if updated["archived"].as_bool() == Some(true) {
+            format!("Unarchived project {name}; its interest is still archived")
+        } else {
+            format!("Brought back project {name}")
+        }
+    });
+    Ok(())
 }
 
 fn show(ctx: &Ctx, project: &str, space: Option<&str>) -> Done {

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   addSubtask,
+  archiveProject,
+  archiveTask,
+  unarchiveProject,
+  unarchiveTask,
   createProject,
   moveCard,
   moveToSpace,
@@ -17,7 +21,7 @@ import {
 import { boardColumns, visible } from './view';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
-import { runningEntries, runningEntry } from './time';
+import { runningEntries } from './time';
 
 function replica() {
   const r = new Replica(new MemoryStore(), 'web-test0001');
@@ -130,7 +134,7 @@ describe('actions', () => {
 
 describe('the timer follows status', () => {
   const T = Date.UTC(2026, 11, 10, 17, 0);
-  const running = (r: Replica) => runningEntry(r.timeentries.values());
+  const running = (r: Replica) => runningEntries(r.timeentries.values())[0] ?? null;
 
   it('starts on In progress and stops on Done or Canceled', () => {
     const r = replica();
@@ -143,6 +147,17 @@ describe('the timer follows status', () => {
     setStatus(r, r.tasks.get('i')!, 'in_progress', T + 120_000);
     setStatus(r, r.tasks.get('i')!, 'canceled', T + 180_000);
     expect(running(r)).toBeNull();
+  });
+
+  it("stamps the timer by the server-corrected clock, not the device's", () => {
+    const r = replica();
+    r.clock.offset = 3_600_000; // this device is an hour behind
+    const before = Date.now();
+    const board = boardColumns([...r.tasks.values()], 'status');
+    moveCard(r, board.find((c) => c.status === 'in_progress')!, r.tasks.get('i')!, 0);
+    expect(running(r)!.started_at).toBeGreaterThanOrEqual(before + 3_600_000);
+    setStatus(r, r.tasks.get('i')!, 'done');
+    expect([...r.timeentries.values()][0]!.ended_at).toBeGreaterThanOrEqual(before + 3_600_000);
   });
 
   it('starting another task runs beside the first, and Done stops only its own', () => {
@@ -186,5 +201,39 @@ describe('projects', () => {
     expect(r.projects.get(a)!.status).toBe('active');
     setProjectStatus(r, r.projects.get(b)!, 'paused');
     expect(r.projects.get(b)!.status).toBe('paused');
+  });
+});
+
+describe('archive', () => {
+  it('archives and brings back tasks and projects', () => {
+    const r = replica();
+    archiveTask(r, r.tasks.get('i')!, 5000);
+    expect(r.tasks.get('i')!.archived_at).toBe(5000);
+    unarchiveTask(r, r.tasks.get('i')!);
+    expect(r.tasks.get('i')!.archived_at).toBeNull();
+    r.edit('project', 'proj', { space_id: 'w', name: 'Launch' });
+    archiveProject(r, r.projects.get('proj')!, 6000);
+    expect(r.projects.get('proj')!.archived_at).toBe(6000);
+    unarchiveProject(r, r.projects.get('proj')!);
+    expect(r.projects.get('proj')!.archived_at).toBeNull();
+  });
+
+  it('brings work back when it reopens, not when it moves along', () => {
+    const r = replica();
+    setStatus(r, r.tasks.get('i')!, 'done', 1000);
+    archiveTask(r, r.tasks.get('i')!, 2000);
+    setStatus(r, r.tasks.get('i')!, 'canceled', 3000);
+    expect(r.tasks.get('i')!.archived_at).toBe(2000);
+    setStatus(r, r.tasks.get('i')!, 'backlog', 4000);
+    expect(r.tasks.get('i')!.archived_at).toBeNull();
+
+    archiveTask(r, r.tasks.get('i')!, 5000);
+    setStatus(r, r.tasks.get('i')!, 'todo', 6000);
+    expect(r.tasks.get('i')!.archived_at).toBe(5000);
+
+    r.edit('project', 'proj', { space_id: 'w', name: 'Launch', status: 'done' });
+    archiveProject(r, r.projects.get('proj')!, 7000);
+    setProjectStatus(r, r.projects.get('proj')!, 'active');
+    expect(r.projects.get('proj')!.archived_at).toBeNull();
   });
 });

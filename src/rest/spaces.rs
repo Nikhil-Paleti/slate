@@ -22,14 +22,15 @@ pub fn routes() -> Router<Engine> {
 
 const COLUMNS: &str = "id, name, key, position, created_at, updated_at, weekly_min, day_min";
 
+/// A row of [`COLUMNS`], read by column name.
 fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     Ok(json!({
-        "id": r.get::<_, String>(0)?,
-        "name": r.get::<_, String>(1)?,
-        "key": r.get::<_, String>(2)?,
-        "position": r.get::<_, String>(3)?,
-        "created_at": r.get::<_, i64>(4)?,
-        "updated_at": r.get::<_, i64>(5)?,
+        "id": r.get::<_, String>("id")?,
+        "name": r.get::<_, String>("name")?,
+        "key": r.get::<_, String>("key")?,
+        "position": r.get::<_, String>("position")?,
+        "created_at": r.get::<_, i64>("created_at")?,
+        "updated_at": r.get::<_, i64>("updated_at")?,
         "weekly_min": r.get::<_, Option<i64>>(6)?,
         "day_min": r.get::<_, Option<i64>>(7)?,
     }))
