@@ -73,6 +73,28 @@ describe('Sync', () => {
     expect(sync.connection).toBe('online');
   });
 
+  it('keeps the saved cursor below rows of a kind this app does not know yet', async () => {
+    const { server, replica, sync } = setup();
+    server.add({ entity: 'task', id: 'i1', field: 'title', value: 'a', hlc: hlc(1000) });
+    server.add({ entity: 'gizmo' as never, id: 'g', field: 'name', value: 'new', hlc: hlc(1001) });
+    server.add({ entity: 'task', id: 'i2', field: 'title', value: 'b', hlc: hlc(1002) });
+    await sync.cycle();
+    expect(replica.tasks.size).toBe(2);
+    expect(replica.cursor).toBe(3);
+    const saved = async () => (await replica.store.load()).meta.get('cursor');
+    expect(await saved()).toBe(1);
+    server.add({ entity: 'task', id: 'i3', field: 'title', value: 'c', hlc: hlc(1003) });
+    await sync.cycle();
+    expect(replica.cursor).toBe(4);
+    expect(await saved()).toBe(1);
+
+    // Opened again, it pulls from there; rows it has are skipped by their clocks.
+    const again = new Replica(replica.store, 'web-test0002');
+    again.load(await replica.store.load());
+    expect(again.cursor).toBe(1);
+    expect(again.tasks.size).toBe(3);
+  });
+
   it('pulls page after page', async () => {
     const { server, replica, sync } = setup();
     server.pageSize = 2;

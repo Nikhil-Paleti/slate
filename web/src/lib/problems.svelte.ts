@@ -1,5 +1,6 @@
 // The session's problems (a failed save or sync) as mica toasts that stay
-// until dismissed. Dismissing one drops it from the session too.
+// until dismissed. Dismissing one drops it from the session too. A tab
+// that can't go on gets a toast with Reload instead.
 
 import { dismiss, toast, toasts } from 'mica';
 import { untrack } from 'svelte';
@@ -37,3 +38,19 @@ export function showProblems(source: { problems: string[] }): void {
     });
   });
 }
+
+/**
+ * Keeps a toast with a Reload button up while `source.reload` says the tab
+ * can't go on without one. Call while a component sets up.
+ */
+export function showReload(source: { reload: string | null }, reload: () => void = () => location.reload()): void {
+  $effect(() => {
+    const why = source.reload;
+    untrack(() => {
+      if (why) toast(why, { tone: 'problem', id: RELOAD, duration: 0, action: { label: 'Reload', run: reload } });
+      else dismiss(RELOAD);
+    });
+  });
+}
+
+const RELOAD = 'reload';

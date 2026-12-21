@@ -49,8 +49,18 @@ export interface Store {
   dropOutbox(ns: number[]): Promise<void>;
   putAgentEdits(edits: AgentEdit[], dropped: string[]): Promise<void>;
   setMeta(key: string, value: unknown): Promise<void>;
-  /** Forgets every row and the cursor, keeping the outbox and settings. */
-  clearRows(): Promise<void>;
+  /**
+   * Saves the cursor, unless a tab has rebuilt the copy since `epoch` (the
+   * `epoch` meta value this tab loaded, or its own last `clearRows`): this
+   * tab's cursor then says nothing about the rows saved now. Returns
+   * whether it was saved.
+   */
+  putCursor(cursor: number, epoch: number): Promise<boolean>;
+  /**
+   * Forgets every row and the cursor, keeping the outbox and settings, and
+   * starts a new epoch, which it returns.
+   */
+  clearRows(): Promise<number>;
   /** Removes everything this device holds. */
   wipe(): Promise<void>;
 }
@@ -104,6 +114,10 @@ async function learnSettings(tx: IDBPTransaction<unknown, ArrayLike<string>, 've
  * Version 6: the app knows links, canvases, placements and frames. As for
  * interests, older copies skipped those rows while moving the cursor past
  * them, so the cursor goes and the next sync pulls everything again.
+ *
+ * The last such bump: the saved cursor now stays below the first row of a
+ * kind the app doesn't know (see `Replica.setCursor`), so an updated app
+ * pulls those rows on its own.
  */
 async function learnCanvases(tx: IDBPTransaction<unknown, ArrayLike<string>, 'versionchange'>): Promise<void> {
   await tx.objectStore('meta').delete('cursor');
@@ -111,11 +125,32 @@ async function learnCanvases(tx: IDBPTransaction<unknown, ArrayLike<string>, 've
 
 export const DB_NAME = 'slate';
 
+/** What the device copy tells the app about other tabs. */
+export interface StoreEvents {
+  /**
+   * This tab needs a newer copy, and a tab still on the old one holds it
+   * open. Opening goes on once that tab closes or reloads.
+   */
+  blocked?(): void;
+  /**
+   * Another tab needs a newer copy. This one is let go so the other can
+   * open, after `beforeClose` saves what's pending; nothing more is saved here.
+   */
+  replaced?(): void;
+  beforeClose?(): Promise<void>;
+}
+
 export class IdbStore implements Store {
   private db: Promise<IDBPDatabase>;
+  /** Set by the app before anything opens. */
+  events: StoreEvents = {};
 
   constructor(private name = DB_NAME) {
+    // Arrow functions, so `this.events` is read when the event comes, after
+    // the app has set it.
     this.db = openDB(name, 6, {
+      blocked: () => this.events.blocked?.(),
+      blocking: () => void this.letGo(),
       async upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion < 1) {
           db.createObjectStore('rows', { keyPath: 'key' });
@@ -131,6 +166,14 @@ export class IdbStore implements Store {
         if (oldVersion < 6) await learnCanvases(tx);
       },
     });
+  }
+
+  /** Saves what's pending and closes, so a newer tab can open the copy. */
+  private async letGo(): Promise<void> {
+    const db = await this.db;
+    await this.events.beforeClose?.().catch(() => {});
+    db.close();
+    this.events.replaced?.();
   }
 
   async load(): Promise<Snapshot> {
@@ -150,8 +193,13 @@ export class IdbStore implements Store {
   async putRows(rows: RowRecord[], deleted: string[]): Promise<void> {
     const db = await this.db;
     const tx = db.transaction('rows', 'readwrite');
-    for (const r of rows) tx.store.put(plain(r));
-    for (const k of deleted) tx.store.delete(k);
+    // Another tab may have saved newer fields of the same row: merge, field
+    // by field, rather than put this tab's whole row over them.
+    for (const r of rows) {
+      const saved = (await tx.store.get(r.key)) as RowRecord | undefined;
+      await tx.store.put(mergeRecord(saved, plain(r)));
+    }
+    for (const k of deleted) await tx.store.delete(k);
     await tx.done;
   }
 
@@ -182,15 +230,32 @@ export class IdbStore implements Store {
     await db.put('meta', plain(value), key);
   }
 
-  async clearRows(): Promise<void> {
+  async putCursor(cursor: number, epoch: number): Promise<boolean> {
+    const db = await this.db;
+    const tx = db.transaction('meta', 'readwrite');
+    const now = Number((await tx.store.get('epoch')) ?? 0);
+    if (now !== epoch) {
+      await tx.done;
+      return false;
+    }
+    await tx.store.put(cursor, 'cursor');
+    await tx.done;
+    return true;
+  }
+
+  async clearRows(): Promise<number> {
     const db = await this.db;
     const tx = db.transaction(['rows', 'agentEdits', 'meta'], 'readwrite');
+    const meta = tx.objectStore('meta');
+    const epoch = Number((await meta.get('epoch')) ?? 0) + 1;
     await Promise.all([
       tx.objectStore('rows').clear(),
       tx.objectStore('agentEdits').clear(),
-      tx.objectStore('meta').delete('cursor'),
+      meta.delete('cursor'),
+      meta.put(epoch, 'epoch'),
       tx.done,
     ]);
+    return epoch;
   }
 
   async wipe(): Promise<void> {
@@ -219,7 +284,7 @@ export class MemoryStore implements Store {
   }
   async putRows(rows: RowRecord[], deleted: string[]) {
     if (!this.keepsData) return;
-    for (const r of rows) this.rows.set(r.key, structuredClone(r));
+    for (const r of rows) this.rows.set(r.key, mergeRecord(this.rows.get(r.key), structuredClone(r)));
     for (const k of deleted) this.rows.delete(k);
   }
   async putOutbox(items: OutboxItem[]) {
@@ -237,10 +302,18 @@ export class MemoryStore implements Store {
   async setMeta(key: string, value: unknown) {
     this.meta.set(key, value);
   }
+  async putCursor(cursor: number, epoch: number) {
+    if (Number(this.meta.get('epoch') ?? 0) !== epoch) return false;
+    this.meta.set('cursor', cursor);
+    return true;
+  }
   async clearRows() {
     this.rows.clear();
     this.agentEdits.clear();
     this.meta.delete('cursor');
+    const epoch = Number(this.meta.get('epoch') ?? 0) + 1;
+    this.meta.set('epoch', epoch);
+    return epoch;
   }
   async wipe() {
     this.rows.clear();
@@ -248,6 +321,32 @@ export class MemoryStore implements Store {
     this.agentEdits.clear();
     this.meta.clear();
   }
+}
+
+/**
+ * A saved row with another copy of it laid on top, field by field: the
+ * newer clock wins, as on the server. Two tabs share one device copy, and
+ * each saves the rows it changed; without this, a tab that hadn't pulled
+ * yet would put back old values another tab had already saved, and the
+ * saved cursor would keep them from ever coming back.
+ */
+export function mergeRecord(saved: RowRecord | undefined, rec: RowRecord): RowRecord {
+  if (!saved) return rec;
+  const row = { ...saved.row } as Record<string, unknown> & Row;
+  const hlc = { ...saved.hlc };
+  const incoming = rec.row as Record<string, unknown> & Row;
+  for (const [field, h] of Object.entries(rec.hlc)) {
+    const mine = hlc[field];
+    if (mine !== undefined && mine >= h) continue;
+    hlc[field] = h;
+    row[field] = incoming[field];
+    // A task's completed time follows its status.
+    if (field === 'status' && 'completed' in incoming) row.completed = incoming.completed;
+  }
+  // Times with no clock of their own cover both copies.
+  if (incoming.created) row.created = row.created ? Math.min(row.created, incoming.created) : incoming.created;
+  row.updated = Math.max(row.updated ?? 0, incoming.updated ?? 0);
+  return { ...rec, row, hlc };
 }
 
 /** IndexedDB can't store Svelte's state proxies; a plain copy can. */
