@@ -65,10 +65,12 @@
 
   /** Marks the note as cut while it doesn't fit, so only then does its end fade. */
   function cut(node: HTMLElement, _html: string) {
-    // A card with room for one line shows that line whole; the fade only ends a longer run of text.
+    // A card with room for one line ends that line in "…"; the fade only ends a longer run of text.
     const check = () => {
       const line = parseFloat(getComputedStyle(node).lineHeight) || 20;
-      node.classList.toggle('cut', node.scrollHeight > node.clientHeight + 1 && node.clientHeight >= 2 * line);
+      const over = node.scrollHeight > node.clientHeight + 1;
+      node.classList.toggle('cut', over && node.clientHeight >= 2 * line);
+      node.classList.toggle('one', over && node.clientHeight < 2 * line);
     };
     const seen = new ResizeObserver(check);
     seen.observe(node);
@@ -184,6 +186,12 @@
 
   .excerpt:global(.cut) {
     mask-image: linear-gradient(to bottom, #000 calc(100% - 1lh), transparent);
+  }
+
+  .excerpt:global(.one) > :global(:first-child) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .excerpt :global(h1),
