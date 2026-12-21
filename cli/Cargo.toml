@@ -23,6 +23,8 @@ rpassword = "7"
 # ring rather than aws-lc-rs: no cmake or clang needed to cross-build.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = "1"
+# The parsers the server shares (lengths, times, dates), from core/.
+slate-core = { path = "../core" }
 # The system's trust store, so it works behind corporate TLS proxies too.
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "json"] }
 

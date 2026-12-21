@@ -904,6 +904,7 @@ dependencies = [
  "rust-embed",
  "serde",
  "serde_json",
+ "slate-core",
  "tempfile",
  "tokio",
  "tower",
@@ -911,6 +912,10 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
 ]
+
+[[package]]
+name = "slate-core"
+version = "0.1.0"
 
 [[package]]
 name = "smallvec"
