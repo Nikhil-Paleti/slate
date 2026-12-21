@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CARD,
+  ARRANGE_GAP,
   FRAME_HEADER,
   arrange,
   GAP,
@@ -178,27 +179,29 @@ describe('canvas', () => {
     expect(framesOn(r, c).map((f) => f.frame.id)).toEqual(['f']);
   });
 
-  it('arranges each frame’s cards in rows inside it, and loose cards under the frames, with a way back', () => {
+  it('arranges frames side by side, each parent with its subtasks under it, loose cards below, with a way back', () => {
     const r = replica();
     const c = canvasId('p');
-    // A frame two cards wide holding a, b and its subtask d; c and e loose.
-    r.edit('frame', 'f', { canvas_id: c, name: 'Kitchen', rect: `0,0,${GAP + 2 * (CARD.w + GAP)},200` });
+    // One frame holding b, its subtask d and a; c loose.
+    r.edit('frame', 'f', { canvas_id: c, name: 'Kitchen', rect: '0,0,560,200' });
     place(r, home, 'a', { x: 300, y: 60, w: CARD.w, h: 0 });
     place(r, home, 'b', { x: 30, y: 50, w: CARD.w, h: 0 });
     place(r, home, 'd', { x: 40, y: 1, w: CARD.w, h: 0 });
     place(r, home, 'c', { x: 900, y: 900, w: CARD.w, h: 0 });
     const before = cardsOn(r, c).map((x) => [x.task.id, x.placement.rect]);
-    const back = arrange(r, c);
+    // b is drawn 200 high; the rest aren't measured and count a card's room.
+    const back = arrange(r, c, (id) => (id === 'b' ? 200 : undefined));
     const at = new Map(cardsOn(r, c).map((x) => [x.task.id, x.rect]));
-    // Reading order: d (y 1) read first, but it follows its parent b.
+    // Reading order: d (y 1) reads first, but it hangs under its parent b.
     expect(at.get('b')).toMatchObject({ x: GAP, y: FRAME_HEADER });
-    expect(at.get('d')).toMatchObject({ x: GAP + CARD.w + GAP, y: FRAME_HEADER });
-    expect(at.get('a')).toMatchObject({ x: GAP, y: FRAME_HEADER + CARD.h + GAP });
-    // The frame grew to hold its second row.
-    expect(parseRect(r.frames.get('f')!.rect)!.h).toBe(FRAME_HEADER + 2 * (CARD.h + GAP));
-    expect(at.get('c')).toMatchObject({ x: 0, y: FRAME_HEADER + 2 * (CARD.h + GAP) + 2 * GAP });
+    expect(at.get('d')).toMatchObject({ x: GAP, y: FRAME_HEADER + 200 + ARRANGE_GAP });
+    expect(at.get('a')).toMatchObject({ x: GAP + CARD.w + ARRANGE_GAP, y: FRAME_HEADER });
+    // The frame fits what it holds.
+    const tall = 200 + ARRANGE_GAP + CARD.h;
+    expect(parseRect(r.frames.get('f')!.rect)).toEqual({ x: 0, y: 0, w: 2 * CARD.w + ARRANGE_GAP + 2 * GAP, h: FRAME_HEADER + tall + GAP });
+    expect(at.get('c')).toMatchObject({ x: 0, y: FRAME_HEADER + tall + GAP + ARRANGE_GAP });
     back();
     expect(cardsOn(r, c).map((x) => [x.task.id, x.placement.rect])).toEqual(before);
-    expect(r.frames.get('f')!.rect).toBe(`0,0,${GAP + 2 * (CARD.w + GAP)},200`);
+    expect(r.frames.get('f')!.rect).toBe('0,0,560,200');
   });
 });

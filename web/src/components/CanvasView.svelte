@@ -36,10 +36,11 @@
     type CanvasPoint,
     type CanvasRect,
   } from 'mica/canvas';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import {
     CARD,
     addFrame,
+    arrange,
     canvasId,
     cardsOn,
     frameAround,
@@ -64,6 +65,7 @@
   import { isNote, type Link, type Task, type TaskStatus } from '../lib/types';
   import { STATUS_NAMES } from '../lib/view';
   import CanvasCard from './CanvasCard.svelte';
+  import CanvasHeights from './CanvasHeights.svelte';
   import FrameDialog from './FrameDialog.svelte';
 
   let { screen, home, name }: { screen: Screen; home: Home; name: string } = $props();
@@ -91,6 +93,19 @@
     views.set(canvas, { x, y, scale });
   });
   let selected = $state<string[]>([]);
+  /** The height each card is drawn at, once the surface is up. */
+  let heightOf: (id: string) => number | undefined = () => undefined;
+  // Arrange, asked from the page header: lays the cards out by the heights they're drawn at, with Undo.
+  $effect(() => {
+    if (ui.arrangeAsk !== canvas) return;
+    untrack(() => {
+      ui.arrangeAsk = null;
+      const back = arrange(r, canvas, heightOf);
+      ui.say('Arranged the canvas', back);
+      void tick().then(() => surface?.fit());
+    });
+  });
+
   /** The frame whose name, color and lane are being edited. */
   let editingFrame = $state<string | null>(null);
   /** The pressed tool: what dragging the ground does. */
@@ -287,6 +302,7 @@
       ground={tool === 'pan' ? 'pan' : 'select'}
       fitOnMount={!seen}
     >
+      <CanvasHeights onready={(h) => (heightOf = h)} />
       {#each frames as f (f.frame.id)}
         <CanvasFrame
           id={f.frame.id}
