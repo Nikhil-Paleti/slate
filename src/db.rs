@@ -53,6 +53,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/028_archive.sql")),
     Migration::Sql(include_str!("../migrations/029_closed_at.sql")),
     Migration::Sql(include_str!("../migrations/030_archive_after.sql")),
+    Migration::Sql(include_str!("../migrations/031_search.sql")),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -227,6 +228,37 @@ mod tests {
             .query_row("SELECT count(*) FROM a", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn search_starts_with_what_is_there() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..30]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tasks (id, title, description, deleted, created_at, updated_at) VALUES
+                 ('t', 'Tune PPO', 'clip ratio', 0, 0, 0),
+                 ('gone', 'Tune SAC', '', 1, 0, 0);
+             INSERT INTO checkitems (id, task_id, text, created_at, updated_at)
+                 VALUES ('c', 't', 'entropy bonus', 0, 0);
+             INSERT INTO projects (id, name, description, created_at, updated_at)
+                 VALUES ('p', 'RL', 'policy gradients', 0, 0);",
+        )
+        .unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..31]).unwrap();
+        let hits = |q: &str| -> Vec<String> {
+            conn.prepare(
+                "SELECT s.id FROM search JOIN search_ids s ON s.n = search.rowid
+                 WHERE search MATCH ?1 ORDER BY s.id",
+            )
+            .unwrap()
+            .query_map([q], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+        };
+        assert_eq!(hits("tune"), ["t"], "deleted work isn't indexed");
+        assert_eq!(hits("entropy"), ["t"]);
+        assert_eq!(hits("gradients"), ["p"]);
     }
 
     #[test]
