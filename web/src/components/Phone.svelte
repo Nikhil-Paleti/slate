@@ -185,10 +185,13 @@
     padding: var(--mica-space-2) var(--mica-space-3) 0;
   }
 
+  /* The page fades out over its last stretch above the tab bar, so each
+     page pads its scroller by --page-end to let the last row scroll clear. */
   .body {
     flex: 1;
     min-height: 0;
     display: flex;
     position: relative;
+    --page-end: var(--mica-frame-fade);
   }
 </style>
