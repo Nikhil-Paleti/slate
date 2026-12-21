@@ -157,6 +157,7 @@
   .over {
     margin: 0;
     font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
     color: var(--mica-warn-text);
   }
 

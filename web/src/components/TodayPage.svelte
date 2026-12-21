@@ -235,6 +235,7 @@
 
   .name {
     font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;

@@ -339,6 +339,7 @@
 <style>
   .where {
     font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
     color: var(--mica-on-surface-variant);
     white-space: nowrap;
     overflow: hidden;
@@ -382,6 +383,7 @@
 
   .hint {
     font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
     color: var(--mica-on-surface-variant);
   }
 
