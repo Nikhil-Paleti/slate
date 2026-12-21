@@ -12,6 +12,7 @@ mod habits;
 mod hours;
 mod interests;
 mod labels;
+mod links;
 mod notes;
 mod order;
 mod out;
@@ -64,7 +65,7 @@ enum Command {
     /// List tasks: open ones in the default space, by priority.
     #[command(visible_alias = "list")]
     Ls(tasks::LsArgs),
-    /// Show one task: details, description, checklist and subtasks.
+    /// Show one task: details, description, checklist, links and subtasks.
     Show {
         /// Its short id, like WRK-12.
         task: String,
@@ -125,6 +126,28 @@ enum Command {
     /// Add, tick, change, move or remove checklist items on a task.
     #[command(subcommand)]
     Check(checklist::Command),
+    /// Link two tasks: slate link PER-9 blocks PER-17
+    ///
+    /// The kind is blocks (the first blocks the second), relates, or source
+    /// (the first led to the second, like a note and the task it started).
+    Link {
+        /// The first task, like PER-9.
+        from: String,
+        /// blocks, relates or source.
+        kind: String,
+        /// The second task, like PER-17.
+        to: String,
+    },
+    /// Remove the links between two tasks: slate unlink PER-9 PER-17
+    Unlink {
+        /// One task, like PER-9.
+        one: String,
+        /// The other, like PER-17.
+        other: String,
+        /// Only links of this kind: blocks, relates or source.
+        #[arg(short, long)]
+        kind: Option<String>,
+    },
     /// Show the notes on a project (-p) or an interest (-i): links, ideas
     /// and references that aren't tasks.
     Notes(notes::Whose),
@@ -254,6 +277,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Rm(a) => edit::rm(&ctx, a),
         Command::Checklist { task } => checklist::show(&ctx, &task),
         Command::Check(c) => checklist::run(&ctx, c),
+        Command::Link { from, kind, to } => links::link(&ctx, &from, &kind, &to),
+        Command::Unlink { one, other, kind } => links::unlink(&ctx, &one, &other, kind.as_deref()),
         Command::Notes(w) => notes::list(&ctx, w),
         Command::Note(c) => notes::run(&ctx, c),
         Command::Projects(a) => projects::list(&ctx, a),

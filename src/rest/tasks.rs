@@ -337,8 +337,8 @@ async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiRe
     Ok(Json(json!({ "tasks": tasks })))
 }
 
-/// `GET /api/tasks/{id or WRK-12}`, with its subtasks, checklist and
-/// time entries.
+/// `GET /api/tasks/{id or WRK-12}`, with its subtasks, checklist, time
+/// entries and links.
 async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let task = engine
         .db
@@ -358,6 +358,8 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
             task["checklist_items"] = Value::Array(items);
             let entries = crate::timer::entries(c, task["id"].as_str().unwrap_or_default())?;
             task["time_entries"] = Value::Array(entries);
+            let links = crate::links::of_task(c, task["id"].as_str().unwrap_or_default())?;
+            task["links"] = Value::Array(links);
             Ok(Some(task))
         })
         .await?;
