@@ -52,7 +52,7 @@ describe('IdbStore', () => {
     expect(snap.outbox).toHaveLength(0);
   });
 
-  it('moves a version 1 copy to tasks, keeping unsent changes', async () => {
+  it('moves a version 1 copy from issues to tasks, keeping unsent changes', async () => {
     const name = 'slate-test-v1';
     const old = await openDB(name, 1, {
       upgrade(db) {
@@ -63,8 +63,8 @@ describe('IdbStore', () => {
       },
     });
     await old.put('rows', { key: 'task/i1', entity: 'task', row: { id: 'i1' }, hlc: {} });
-    await old.put('outbox', { n: 1, entity: 'task', id: 'i1', field: 'title', value: 'Milk', hlc: 'a' });
-    await old.put('outbox', { n: 2, entity: 'checkitem', id: 'k1', field: 'task_id', value: 'i1', hlc: 'b' });
+    await old.put('outbox', { n: 1, entity: 'issue', id: 'i1', field: 'title', value: 'Milk', hlc: 'a' });
+    await old.put('outbox', { n: 2, entity: 'checkitem', id: 'k1', field: 'issue_id', value: 'i1', hlc: 'b' });
     await old.put('outbox', { n: 3, entity: 'space', id: 's1', field: 'name', value: 'Home', hlc: 'c' });
     await old.put('agentEdits', { key: 'task/i1/title', entity: 'task' });
     await old.put('meta', 12, 'cursor');
