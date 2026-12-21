@@ -82,7 +82,7 @@
   >
     {#snippet icon()}
       <!-- The header's icon slot is one line high: the glyph in its hue, as in the sidebar, not a tile that spills under the title. -->
-      <span class="hue" style:color={colorShades(interestHue(interest)).text}><Icon name={glyph ?? 'target'} /></span>
+      <span class="hue" style:color={colorShades(interestHue(interest)).text}><Icon name={glyph ?? 'target'} size="xl" /></span>
     {/snippet}
     {#snippet actions()}
       <Button size="sm" variant="ghost" onclick={() => (ui.editingInterest = true)}>Edit</Button>

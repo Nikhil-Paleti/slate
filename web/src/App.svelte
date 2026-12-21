@@ -312,7 +312,7 @@
     }}
     onclose={() => (ui.moving = null)}
   >
-    {#snippet icon(to: Place)}<Icon name={ui.moving === 'space' ? 'layers' : to.project ? 'projects' : 'minus'} size="sm" />{/snippet}
+    {#snippet icon(to: Place)}<Icon name={ui.moving === 'space' ? 'layers' : to.project ? 'projects' : 'minus'} size="lg" />{/snippet}
   </Picker>
 {/if}
 

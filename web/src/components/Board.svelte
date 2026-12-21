@@ -37,7 +37,7 @@
   }
 </script>
 
-{#snippet plus()}<Icon name="plus" size="sm" />{/snippet}
+{#snippet plus()}<Icon name="plus" />{/snippet}
 
 <!-- Columns sized to the board's width (see .board), at least 224px so
      five priority columns fit beside the task panel on a laptop. -->

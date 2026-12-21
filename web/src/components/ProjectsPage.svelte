@@ -156,7 +156,7 @@
   <ListRow class="project" onclick={() => ui.showProject(project.id)} muted={isClosed(project)}>
     <!-- The project's folder in its hue, as in the sidebar: a 16px ring read as a spinner, and the words say how far along it is. -->
     {#snippet leading()}
-      <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" /></span>
+      <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" size="lg" /></span>
     {/snippet}
     <span class="name">{project.name}</span>
     {#snippet description()}
@@ -174,7 +174,7 @@
       <Menu label="Actions for {project.name}" items={menuFor(project)} align="end">
         {#snippet trigger(props)}
           <Button {...props as object} variant="ghost" size="sm" label="More for {project.name}">
-            {#snippet icon()}<Icon name="more" size="sm" />{/snippet}
+            {#snippet icon()}<Icon name="more" />{/snippet}
           </Button>
         {/snippet}
       </Menu>

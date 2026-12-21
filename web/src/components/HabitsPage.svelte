@@ -146,7 +146,7 @@
 
 {#snippet streakOf(st: Stats | undefined)}
   {#if st?.current}
-    <span class="streak on"><Icon name="flame" size={12} />{streak(st.current, st.unit)}</span>
+    <span class="streak on"><Icon name="flame" size="sm" />{streak(st.current, st.unit)}</span>
   {:else}
     <span class="streak">No streak</span>
   {/if}

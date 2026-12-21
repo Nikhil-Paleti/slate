@@ -40,26 +40,26 @@
 
 {#snippet projectItem(project: Project)}
   <NavItem label={project.name} active={current === project.id} onclick={() => ui.showProject(project.id)}>
-    {#snippet icon()}
-      <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" /></span>
+    {#snippet icon(active)}
+      <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" size="xl" filled={active} /></span>
     {/snippet}
   </NavItem>
 {/snippet}
 
-{#snippet interestIcon(interest: Interest)}
+{#snippet interestIcon(interest: Interest, active: boolean)}
   <span class="hue" style:color={colorShades(interestHue(interest)).text}>
-    <Icon name={interest.icon && iconPath(interest.icon) ? interest.icon : 'target'} />
+    <Icon name={interest.icon && iconPath(interest.icon) ? interest.icon : 'target'} size="xl" filled={active} />
   </span>
 {/snippet}
 
 <NavSection title="Interests and projects">
   {#if !phone}
     <NavItem label="All interests" active={ui.page === 'interests'} onclick={() => ui.showInterests()}>
-      {#snippet icon()}<Icon name="compass" />{/snippet}
+      {#snippet icon(active)}<Icon name="compass" size="xl" filled={active} />{/snippet}
     </NavItem>
   {/if}
   <NavItem label="All projects" active={ui.page === 'projects' && !ui.project} onclick={() => ui.showProjects()}>
-    {#snippet icon()}<Icon name="projects" />{/snippet}
+    {#snippet icon(active)}<Icon name="projects" size="xl" filled={active} />{/snippet}
   </NavItem>
   {#each interests as interest (interest.id)}
     {@const projects = nested.get(interest.id)}
@@ -73,7 +73,7 @@
         ontoggle={(open) => ui.fold(interest.id, !open)}
         toggleLabel="Projects in {interest.name}"
       >
-        {#snippet icon()}{@render interestIcon(interest)}{/snippet}
+        {#snippet icon(active)}{@render interestIcon(interest, active)}{/snippet}
         {#each projects as project (project.id)}{@render projectItem(project)}{/each}
       </NavItem>
     {:else}
@@ -83,7 +83,7 @@
         active={ui.page === 'interest' && ui.interest === interest.id}
         onclick={() => ui.showInterest(interest.id)}
       >
-        {#snippet icon()}{@render interestIcon(interest)}{/snippet}
+        {#snippet icon(active)}{@render interestIcon(interest, active)}{/snippet}
       </NavItem>
     {/if}
   {/each}

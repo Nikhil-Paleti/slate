@@ -137,7 +137,7 @@
     </div>
     {#if f?.next}
       <div class="next">
-        <StatusIcon status={f.next.status} label="" size={14} />
+        <StatusIcon status={f.next.status} label="" />
         <span class="key">{screen.key(f.next)}</span>
         <span class="task">{f.next.title}</span>
       </div>
@@ -164,7 +164,7 @@
       <Menu label="Actions for {i.name}" items={menuFor(i)} align="end">
         {#snippet trigger(props)}
           <Button {...props as object} variant="ghost" size="sm" label="More for {i.name}">
-            {#snippet icon()}<Icon name="more" size="sm" />{/snippet}
+            {#snippet icon()}<Icon name="more" />{/snippet}
           </Button>
         {/snippet}
       </Menu>
