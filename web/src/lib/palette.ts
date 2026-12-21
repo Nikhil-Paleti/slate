@@ -203,7 +203,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       label: `Stop timer on ${screen.key(t)}`,
       group: 'Timer',
       keys: t.id === target?.id ? ['T'] : undefined,
-      run: () => stopTask(replica, t.id, Date.now()),
+      run: () => stopTask(replica, t.id, replica.clock.now()),
     });
   }
   if (timed.length > 1) {
@@ -211,7 +211,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       id: 'timer-stop-all',
       label: `Stop all ${timed.length} timers`,
       group: 'Timer',
-      run: () => stopTimer(replica, Date.now()),
+      run: () => stopTimer(replica, replica.clock.now()),
     });
   }
   const targetTimed = !!target && timed.some((t) => t.id === target.id);
@@ -221,7 +221,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       label: `Start timer on ${screen.key(target)}`,
       group: 'Timer',
       keys: ['T'],
-      run: () => toggleTimer(replica, target.id, Date.now()),
+      run: () => toggleTimer(replica, target.id, replica.clock.now()),
     });
   }
   if (target && !target.deleted && timed.some((t) => t.id !== target.id)) {
@@ -230,7 +230,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       label: `Time only ${screen.key(target)}`,
       group: 'Timer',
       keys: ['⇧T'],
-      run: () => toggleTimer(replica, target.id, Date.now(), true),
+      run: () => toggleTimer(replica, target.id, replica.clock.now(), true),
     });
   }
   const set = (f: () => void) => () => {

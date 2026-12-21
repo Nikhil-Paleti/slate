@@ -9,7 +9,7 @@ import { runningEntries, startTimer, stopTask } from './time';
 import { isNote, type Habit, type Task, type TaskKind, type TaskStatus, type Priority, type Project, type ProjectStatus, type Schedule } from './types';
 import type { Column } from './view';
 
-export function setStatus(r: Replica, i: Task, status: TaskStatus, now = Date.now()): void {
+export function setStatus(r: Replica, i: Task, status: TaskStatus, now = r.clock.now()): void {
   if (i.status === status) return;
   const was = i.status;
   // Reopening archived work brings it back, as the server does.
@@ -194,7 +194,7 @@ export function restore(r: Replica, i: Task): void {
  * Drops a card into a board column at `index` (counted among the column's
  * other cards): sets the column's status or priority, and the order.
  */
-export function moveCard(r: Replica, col: Column, i: Task, index: number, now = Date.now()): void {
+export function moveCard(r: Replica, col: Column, i: Task, index: number, now = r.clock.now()): void {
   const was = i.status;
   const fields: Partial<Task> = {};
   if (col.status !== undefined && i.status !== col.status) fields.status = col.status;
