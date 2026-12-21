@@ -359,4 +359,18 @@ describe('canvas layout', () => {
     expect(text(target).indexOf('Reading list')).toBeLessThan(text(target).indexOf('No frame'));
     unmount(comp);
   });
+
+  it('fits a task’s card to its content whatever height it was saved with, and leaves a bare link out of a note', async () => {
+    const { target, comp, r } = await setup(true);
+    r.edit('task', 'a', { description: 'https://arxiv.org/abs/2210.02747\nLearns a velocity field.' });
+    place(r, { kind: 'project', id: 'p' }, 'b', { x: 400, y: 0, w: CARD.w, h: 128 });
+    flushSync();
+    const task = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="b"]')!;
+    expect(task.style.height).toBe('');
+    const note = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"]')!;
+    expect(text(note)).toContain('arxiv.org');
+    expect(text(note)).not.toContain('https://');
+    expect(text(note)).toContain('Learns a velocity field.');
+    unmount(comp);
+  });
 });
