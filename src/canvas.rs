@@ -95,6 +95,28 @@ impl Home {
     }
 }
 
+/// The home a canvas belongs to, from its row.
+pub fn home_of(c: &Connection, canvas: &str) -> rusqlite::Result<Option<Home>> {
+    c.query_row(
+        "SELECT project_id, interest_id FROM canvases WHERE id = ?1 AND deleted = 0",
+        [canvas],
+        |r| {
+            Ok(
+                match (
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                ) {
+                    (Some(p), _) => Some(Home::Project(p)),
+                    (None, Some(i)) => Some(Home::Interest(i)),
+                    _ => None,
+                },
+            )
+        },
+    )
+    .optional()
+    .map(Option::flatten)
+}
+
 /// The task's own home, if it has a project or an interest.
 pub fn home_of_task(c: &Connection, task: &str) -> rusqlite::Result<Option<Home>> {
     c.query_row(

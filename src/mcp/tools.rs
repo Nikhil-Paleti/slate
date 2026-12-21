@@ -71,8 +71,9 @@ pub const TOOLS: &[Tool] = &[
         name: "get_task",
         title: "Show a task",
         description: "Shows one task in full by its short id (e.g. PER-12): description (markdown), \
-        labels, project, due date, parent, subtasks, checklist (numbered from 1) and links \
-        to other tasks (blocks, blocked_by, relates, source_of, came_from).",
+        labels, project, due date, parent, subtasks, checklist (numbered from 1), links \
+        to other tasks (blocks, blocked_by, relates, source_of, came_from), and the canvases \
+        it sits on, with the frame it's in on each.",
         schema: read::get_task_schema,
         writes: false,
         destructive: false,
