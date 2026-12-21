@@ -1105,3 +1105,91 @@ mod tests {
         }
     }
 }
+
+/// Writes what the server syncs (each kind of row, its fields and a fresh
+/// row's defaults) to `web/src/lib/test/schema.json`, which the web app's
+/// tests check `blank()` and `ENTITIES` against. Fails when the committed
+/// file is stale, after writing the new one: commit it.
+#[cfg(test)]
+mod schema_fixture {
+    use super::*;
+    use serde_json::{Map, json};
+
+    /// Every entity. The match fails to compile when one is added.
+    fn all() -> Vec<Entity> {
+        use Entity::*;
+        let all = vec![
+            Space, Label, Interest, Project, Task, Habit, Checkin, CheckItem, TimeEntry, Setting,
+            Link, Canvas, Placement, Frame,
+        ];
+        for e in &all {
+            match e {
+                Space | Label | Interest | Project | Task | Habit | Checkin | CheckItem
+                | TimeEntry | Setting | Link | Canvas | Placement | Frame => {}
+            }
+        }
+        all
+    }
+
+    /// A column's SQL default as the value a client sees.
+    fn default_of(kind: Kind, sql: Option<String>) -> Value {
+        let Some(sql) = sql else { return Value::Null };
+        if sql.eq_ignore_ascii_case("null") {
+            return Value::Null;
+        }
+        let v = match sql.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+            Some(text) => Value::String(text.replace("''", "'")),
+            None => sql
+                .parse::<i64>()
+                .map(Value::from)
+                .unwrap_or_else(|_| panic!("default {sql}")),
+        };
+        match (kind, &v) {
+            (Kind::Bool, Value::Number(n)) => Value::Bool(n.as_i64() != Some(0)),
+            (Kind::Labels | Kind::Schedule | Kind::Budget, Value::String(s)) => {
+                serde_json::from_str(s).unwrap_or(v)
+            }
+            _ => v,
+        }
+    }
+
+    fn schema() -> Value {
+        let conn = crate::db::Db::open_in_memory().unwrap().into_connection();
+        let mut out = Map::new();
+        for e in all() {
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT name, dflt_value FROM pragma_table_info('{}') ORDER BY cid",
+                    e.table()
+                ))
+                .unwrap();
+            let cols = stmt
+                .query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                })
+                .unwrap()
+                .map(Result::unwrap);
+            let mut fields = Map::new();
+            for (name, dflt) in cols {
+                // Columns clients don't sync (times, ids, server bookkeeping).
+                let Some(kind) = kind(e, &name) else { continue };
+                fields.insert(name, default_of(kind, dflt));
+            }
+            assert!(!fields.is_empty(), "{} has no synced fields", e.as_str());
+            out.insert(e.as_str().into(), Value::Object(fields));
+        }
+        json!(out)
+    }
+
+    #[test]
+    fn web_schema_fixture_is_current() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/src/lib/test/schema.json");
+        let fresh = serde_json::to_string_pretty(&schema()).unwrap() + "\n";
+        let saved = std::fs::read_to_string(&path).unwrap_or_default();
+        if saved != fresh {
+            std::fs::write(&path, &fresh).unwrap();
+            panic!("{} was stale and is rewritten: commit it", path.display());
+        }
+    }
+}
