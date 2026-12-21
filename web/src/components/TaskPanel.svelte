@@ -23,6 +23,7 @@
     today,
   } from '../lib/view';
   import Checklist from './Checklist.svelte';
+  import Links from './Links.svelte';
   import TimeTracker from './TimeTracker.svelte';
 
   let { screen, task }: { screen: Screen; task: Task } = $props();
@@ -423,6 +424,8 @@
     {/if}
 
     <Checklist {screen} {task} />
+
+    <Links {screen} {task} />
 
     {#if !note}
       <TimeTracker {screen} {task} />
