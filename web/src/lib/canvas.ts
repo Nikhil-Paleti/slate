@@ -486,7 +486,8 @@ function layOut(
 export function arrange(r: Replica, canvas: string, height?: (taskId: string) => number | undefined): () => void {
   const frames = framesOn(r, canvas);
   const cards = cardsOn(r, canvas);
-  const tallOf = (c: Card) => height?.(c.task.id) || tall(c.rect);
+  // A card is measured at the detail it was drawn at, which can be less than at 100%: keep at least its room.
+  const tallOf = (c: Card) => Math.max(height?.(c.task.id) ?? 0, tall(c.rect));
   const links = linksOn(r, cards);
   const before = new Map<string, { entity: 'placement' | 'frame'; id: string; rect: string | null }>();
   const keep = (entity: 'placement' | 'frame', id: string, rect: string | null) => {

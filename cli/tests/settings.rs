@@ -7,7 +7,7 @@ fn settings_start_empty_and_are_his_to_set() {
     let s = Server::with_spaces();
     assert_eq!(
         s.slate(&["settings"]).ok(),
-        "evening starts  -\nweek starts     -\n"
+        "evening starts  -\nweek starts     -\narchive         -\n"
     );
     let v = s.slate(&["settings", "--json"]).json();
     assert!(v["evening_at"].is_null(), "no default");
@@ -18,7 +18,7 @@ fn settings_start_empty_and_are_his_to_set() {
     assert_eq!(v["evening_at"], "21:30");
     assert_eq!(
         s.slate(&["settings"]).ok(),
-        "evening starts  21:30\nweek starts     -\n"
+        "evening starts  21:30\nweek starts     -\narchive         -\n"
     );
 
     let run = s.slate(&["settings", "--evening", "9pm"]);
@@ -42,4 +42,19 @@ fn settings_start_empty_and_are_his_to_set() {
         .slate(&["settings", "--week-start", "none", "--json"])
         .json();
     assert!(v["week_start"].is_null());
+
+    let v = s
+        .slate(&["settings", "--archive-after", "6m", "--json"])
+        .json();
+    assert_eq!(v["archive_after_days"], 180);
+    assert!(
+        s.slate(&["settings"])
+            .ok()
+            .contains("archive         180 days after closing")
+    );
+    assert_eq!(s.slate(&["settings", "--archive-after", "soon"]).code(), 1);
+    let v = s
+        .slate(&["settings", "--archive-after", "none", "--json"])
+        .json();
+    assert!(v["archive_after_days"].is_null());
 }

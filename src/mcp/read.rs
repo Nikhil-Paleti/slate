@@ -41,7 +41,7 @@ pub fn list_tasks_schema() -> Value {
                 "description": "open (default: backlog, todo, in_progress), all, or one or more of backlog, todo, in_progress, done, canceled.",
                 "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
             },
-            "query": { "type": "string", "description": "Words that must all appear in the title (case-insensitive)." },
+            "query": { "type": "string", "description": "Words that must all appear in the title or description; the start of a word counts, and \"quoted words\" match as a phrase. For checklists, time notes and projects too, use search." },
             "project": { "type": "string", "description": "Project name or id." },
             "interest": { "type": "string", "description": "Interest name or id: its tasks, where a task in a project counts for the project's interest." },
             "inbox": { "type": "boolean", "description": "true: only the Inbox, tasks with no project and no interest." },
@@ -54,6 +54,7 @@ pub fn list_tasks_schema() -> Value {
             "unestimated": { "type": "boolean", "description": "true: only tasks with no estimate; false: only tasks with one." },
             "kind": { "type": "string", "enum": ["task", "note", "all"], "description": "task (default) leaves notes out; note lists only notes; all lists both." },
             "parent": { "type": "string", "description": "A task's short id, for its subtasks; or none for top-level tasks only." },
+            "archived": { "type": "string", "enum": ["exclude", "only", "include"], "description": "exclude (default) leaves archived work out: archived itself, or with its project, parent task or interest. only lists just archived work; include lists both." },
             "sort": { "type": "string", "enum": ["priority", "due", "do_on", "updated", "created", "manual"], "description": "Default priority (urgent first)." },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50." }
         },
@@ -99,6 +100,7 @@ impl Filter {
                 unestimated: args["unestimated"].as_bool(),
                 inbox: args["inbox"].as_bool(),
                 kind: arg("kind").map(str::to_owned),
+                archived: arg("archived").map(str::to_owned),
                 sort: arg("sort").map(str::to_owned),
                 priority: arg("priority").map(priority_number).transpose()?,
                 ..Default::default()

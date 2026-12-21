@@ -19,7 +19,9 @@ pub mod note_move;
 pub mod order;
 pub mod purge;
 pub mod rest;
+pub mod review;
 pub mod same_site;
+pub mod search;
 pub mod sync;
 pub mod task_home;
 #[cfg(test)]
