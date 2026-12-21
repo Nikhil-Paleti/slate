@@ -72,12 +72,6 @@ export function projectsByInterest(
   return groups;
 }
 
-export function activeCount(interests: Iterable<Interest>): number {
-  let n = 0;
-  for (const i of interests) if (!i.deleted && i.state === 'active') n++;
-  return n;
-}
-
 /** The interest a task sits under: its live project's, else its own. */
 export function interestIdOf(t: Task, projects: ReadonlyMap<string, Project>): string | null {
   const p = t.project_id ? projects.get(t.project_id) : undefined;
