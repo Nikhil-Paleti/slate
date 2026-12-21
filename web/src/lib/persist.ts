@@ -111,11 +111,32 @@ async function learnCanvases(tx: IDBPTransaction<unknown, ArrayLike<string>, 've
 
 export const DB_NAME = 'slate';
 
+/** What the device copy tells the app about other tabs. */
+export interface StoreEvents {
+  /**
+   * This tab needs a newer copy, and a tab still on the old one holds it
+   * open. Opening goes on once that tab closes or reloads.
+   */
+  blocked?(): void;
+  /**
+   * Another tab needs a newer copy. This one is let go so the other can
+   * open, after `beforeClose` saves what's pending; nothing more is saved here.
+   */
+  replaced?(): void;
+  beforeClose?(): Promise<void>;
+}
+
 export class IdbStore implements Store {
   private db: Promise<IDBPDatabase>;
+  /** Set by the app before anything opens. */
+  events: StoreEvents = {};
 
   constructor(private name = DB_NAME) {
+    // Arrow functions, so `this.events` is read when the event comes, after
+    // the app has set it.
     this.db = openDB(name, 6, {
+      blocked: () => this.events.blocked?.(),
+      blocking: () => void this.letGo(),
       async upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion < 1) {
           db.createObjectStore('rows', { keyPath: 'key' });
@@ -131,6 +152,14 @@ export class IdbStore implements Store {
         if (oldVersion < 6) await learnCanvases(tx);
       },
     });
+  }
+
+  /** Saves what's pending and closes, so a newer tab can open the copy. */
+  private async letGo(): Promise<void> {
+    const db = await this.db;
+    await this.events.beforeClose?.().catch(() => {});
+    db.close();
+    this.events.replaced?.();
   }
 
   async load(): Promise<Snapshot> {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Api } from './api';
 import { MemoryStore } from './persist';
-import { Session } from './session.svelte';
+import { NEWER_COPY, OPEN_FAILED, Session } from './session.svelte';
 import { fakeServer, hlc } from './test/fake-server';
 
 function memoryStorage() {
@@ -217,5 +217,21 @@ describe('Session', () => {
     expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);
     expect(storage.m.get('slate.onlineOnly')).toBe('1');
     expect(went).toEqual([null]);
+  });
+
+  it("says to reload when the device copy won't open, and doesn't sync", async () => {
+    const store = new MemoryStore();
+    store.load = () => Promise.reject(new DOMException('newer', 'VersionError'));
+    const { server, storage } = setup();
+    const session = new Session({ storage, store, api: new Api('', server.fetch), openStream: null, navigate: () => {} });
+    await session.open();
+    expect(session.loaded).toBe(false);
+    expect(session.reload).toBe(NEWER_COPY);
+    expect(server.requests).toEqual([]);
+
+    store.load = () => Promise.reject(new Error('disk'));
+    const other = new Session({ storage, store, api: new Api('', server.fetch), openStream: null, navigate: () => {} });
+    await other.open();
+    expect(other.reload).toBe(OPEN_FAILED);
   });
 });

@@ -160,4 +160,32 @@ describe('IdbStore', () => {
     expect(snap.rows).toHaveLength(1);
     expect(snap.meta.has('cursor')).toBe(false);
   });
+
+  it('waits for a tab on an older version, and lets go for a newer one', async () => {
+    // A tab still running the old app, which knows nothing of letting go.
+    const old = await openDB('slate-test-tabs', 5, {
+      upgrade(db) {
+        for (const name of ['rows', 'outbox', 'agentEdits']) db.createObjectStore(name, { keyPath: name === 'outbox' ? 'n' : 'key' });
+        db.createObjectStore('meta');
+      },
+    });
+    const store = new IdbStore('slate-test-tabs');
+    const said: string[] = [];
+    store.events = {
+      blocked: () => said.push('blocked'),
+      beforeClose: async () => void said.push('saved'),
+      replaced: () => said.push('let go'),
+    };
+    const loading = store.load();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(said).toEqual(['blocked']);
+    old.close();
+    expect((await loading).rows).toEqual([]);
+
+    // Now a newer app opens it in another tab: this one saves, then lets go.
+    const newer = await openDB('slate-test-tabs', 7);
+    expect(said).toEqual(['blocked', 'saved', 'let go']);
+    expect(newer.version).toBe(7);
+    newer.close();
+  });
 });

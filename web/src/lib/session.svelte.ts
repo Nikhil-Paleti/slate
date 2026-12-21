@@ -14,6 +14,17 @@ const CLIENT_KEY = 'slate.client';
 const SIGN_OUT_KEY = 'slate.signOutUrl';
 const ONLINE_ONLY_KEY = 'slate.onlineOnly';
 
+/** Shown while another tab on an older version holds the device copy. */
+export const WAITING_FOR_OLD_TAB =
+  'slate is updating, and another tab still has the old version open. Close or reload that tab, and this one will open.';
+/** Shown in a tab that let go of the device copy for a newer one. */
+export const LET_GO =
+  'slate was updated or changed in another tab. Reload this tab to keep going; what you did here is saved.';
+/** Shown when the device copy is newer than this app. */
+export const NEWER_COPY = 'A newer slate is open on this device. Reload to get it.';
+/** Shown when the device copy won't open for another reason. */
+export const OPEN_FAILED = "slate couldn't open its copy on this device. Reload to try again.";
+
 export interface SessionDeps {
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
   api?: Api;
@@ -31,6 +42,11 @@ export class Session {
   /** True once the device copy is loaded; screens can render. */
   loaded = $state(false);
   /**
+   * Why this tab can't go on without a reload (the device copy wouldn't
+   * open, or another tab took it over), or null.
+   */
+  reload = $state<string | null>(null);
+  /**
    * The login service's sign-out page, as the server names it
    * (`SLATE_SIGN_OUT_URL`). Null when it names none: slate can't sign
    * anyone out itself, so the app then shows no Sign out.
@@ -40,6 +56,8 @@ export class Session {
   private storage: NonNullable<SessionDeps['storage']>;
   private navigate: NonNullable<SessionDeps['navigate']>;
   private api: Api;
+  /** Set while this tab itself wipes the copy, so letting go isn't news. */
+  private leaving = false;
 
   constructor(deps: SessionDeps = {}) {
     this.storage = deps.storage ?? localStorage;
@@ -59,6 +77,16 @@ export class Session {
       },
       deps.openStream,
     );
+    if (store instanceof IdbStore) {
+      store.events = {
+        blocked: () => this.say(WAITING_FOR_OLD_TAB),
+        beforeClose: () => this.replica.flush(),
+        replaced: () => {
+          this.sync.stop();
+          if (!this.leaving) this.reload = LET_GO;
+        },
+      };
+    }
     this.replica.onWriteError = () => {
       this.problems = [
         ...this.problems.slice(-4),
@@ -67,9 +95,26 @@ export class Session {
     };
   }
 
-  /** Loads the device copy, then syncs. Resolves once the copy is on screen. */
+  private say(message: string): void {
+    if (!this.problems.includes(message)) this.problems = [...this.problems.slice(-4), message];
+  }
+
+  /**
+   * Loads the device copy, then syncs. Resolves once the copy is on screen,
+   * or with `reload` set if it can't be opened.
+   */
   async open(): Promise<void> {
-    this.replica.load(await this.replica.store.load());
+    let snap;
+    try {
+      snap = await this.replica.store.load();
+    } catch (e) {
+      console.error('slate: opening the device copy failed', e);
+      this.reload = e instanceof DOMException && e.name === 'VersionError' ? NEWER_COPY : OPEN_FAILED;
+      return;
+    } finally {
+      this.problems = this.problems.filter((p) => p !== WAITING_FOR_OLD_TAB);
+    }
+    this.replica.load(snap);
     this.loaded = true;
     await Promise.all([this.sync.start(), this.loadConfig()]);
   }
@@ -115,6 +160,7 @@ export class Session {
       if (this.unsynced) return false;
       await this.replica.flush();
       this.storage.setItem(ONLINE_ONLY_KEY, '1');
+      this.leaving = true;
       await Promise.resolve()
         .then(() => deleteDB(DB_NAME))
         .catch(() => {});
