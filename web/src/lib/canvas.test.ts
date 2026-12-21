@@ -17,7 +17,6 @@ import {
   rectText,
   resizeCard,
   unplace,
-  unplacedFor,
 } from './canvas';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
@@ -49,9 +48,8 @@ describe('canvas', () => {
     expect(rectText({ x: 1.4, y: 2.6, w: 232, h: 0 })).toBe('1,3,232,0');
   });
 
-  it('lists what waits off the canvas, then places it at free spots and moves it', () => {
+  it('places cards at free spots and moves them', () => {
     const r = replica();
-    expect(unplacedFor(r, home, new Set()).map((t) => t.id)).toEqual(['a', 'b']);
     const first = place(r, home, 'a');
     expect(first).toEqual({ x: 0, y: 0, w: CARD.w, h: CARD.h });
     expect(r.canvases.get('canvas_p')).toMatchObject({ project_id: 'p', deleted: false });
@@ -59,7 +57,6 @@ describe('canvas', () => {
     expect(second.x).toBe(CARD.w + GAP);
     const on = cardsOn(r, 'canvas_p');
     expect(on.map((c) => c.task.id)).toEqual(['a', 'b']);
-    expect(unplacedFor(r, home, new Set(on.map((c) => c.task.id)))).toEqual([]);
 
     moveCards(r, 'canvas_p', [{ id: 'a', x: 600, y: 40 }]);
     resizeCard(r, 'canvas_p', 'b', { x: 0, y: 200, w: 320, h: 160 });

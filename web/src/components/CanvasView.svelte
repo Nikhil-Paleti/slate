@@ -8,12 +8,13 @@
 </script>
 
 <script lang="ts">
-  // A project's or an interest's canvas: its tasks and notes as cards on a
-  // plane, beside a tray of the ones homed here that aren't on it yet. Drag
-  // a card (or Shift and the arrows) to move it, drag one from the tray to
-  // place it, resize a note by its handles, and Delete takes the selected
-  // cards off the canvas. Double-click or Enter opens one.
-  import { Button, EmptyState, Icon, ListGroup, ListRow, StatusIcon } from 'mica';
+  // A project's or an interest's canvas: all of its tasks and notes as
+  // cards on a plane, done ones too, each subtask under its parent. Work
+  // with no place yet gets one as the canvas opens or as it's made. Drag a
+  // card (or Shift and the arrows) to move it, with its subtasks; resize a
+  // note by its handles; Delete removes a selected link, or takes off a card
+  // of another home's work. Double-click or Enter opens one.
+  import { Button, EmptyState, Icon } from 'mica';
   import {
     CanvasConnector,
     CanvasItem,
@@ -30,11 +31,9 @@
     cardsOn,
     linksOn,
     moveCards,
-    place,
-    placeAt,
+    placeHomed,
     resizeCard,
     unplace,
-    unplacedFor,
     type Home,
   } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
@@ -49,7 +48,13 @@
   const canvas = $derived(canvasId(home.id));
   const cards = $derived(cardsOn(r, canvas));
   const lines = $derived(linksOn(r, cards));
-  const waiting = $derived(unplacedFor(r, home, new Set(cards.map((c) => c.task.id))));
+  // Everything homed here sits on the canvas: place what has no place yet,
+  // now and whenever more work comes (from here, another device or an agent).
+  $effect(() => {
+    void r.tasks.size;
+    for (const t of r.tasks.values()) void t.project_id, void t.interest_id, void t.parent_id, void t.deleted;
+    untrack(() => placeHomed(r, home));
+  });
 
   let surface = $state<ReturnType<typeof CanvasSurface> | null>(null);
   const seen = untrack(() => views.get(canvasId(home.id)));
@@ -103,32 +108,6 @@
     resizeCard(r, canvas, id, { x: box.x, y: box.y, w: box.width, h: box.height });
   }
 
-  /** A task from the tray, dropped on the canvas: centred where it landed, on the grid. */
-  const TRAY_TYPE = 'application/x-slate-task';
-  function ondropat(at: CanvasPoint, event: DragEvent) {
-    const id = event.dataTransfer?.getData(TRAY_TYPE);
-    if (!id || !r.tasks.get(id)) return;
-    placeAt(r, home, id, at);
-    selected = [id];
-  }
-  const canDrop = (event: DragEvent) => event.dataTransfer?.types.includes(TRAY_TYPE) ?? false;
-
-  function drag(event: DragEvent, task: Task) {
-    event.dataTransfer?.setData(TRAY_TYPE, task.id);
-    event.dataTransfer?.setData('text/plain', screen.key(task));
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-  }
-
-  function placeOne(task: Task) {
-    place(r, home, task.id);
-    selected = [task.id];
-  }
-
-  function placeAll() {
-    for (const t of waiting) place(r, home, t.id);
-    queueMicrotask(() => surface?.fit());
-  }
-
   /**
    * Tab beside a card starts a new one next to it, linked to it, of the same
    * kind; so does a line drawn out of a card onto the ground, there.
@@ -149,10 +128,20 @@
     besideOne(selected[0]!);
   }
 
-  /** Delete or Backspace takes the selected cards off the canvas and unlinks the selected lines, with Undo. */
+  /** Whether a card is this home's own work, which always shows here. */
+  const own = (t: Task) => (home.kind === 'project' ? t.project_id === home.id : t.interest_id === home.id && !t.project_id);
+
+  /**
+   * Delete or Backspace removes the selected links, and takes off the
+   * selected cards of other homes' work, with Undo. This home's own work
+   * stays.
+   */
   function ondelete(ids: string[]) {
     if (ui.open) return;
-    const cardIds = ids.filter((id) => r.tasks.has(id));
+    const cardIds = ids.filter((id) => {
+      const t = r.tasks.get(id);
+      return !!t && !own(t);
+    });
     const gone = ids.map((id) => r.links.get(id)).filter((l): l is Link => !!l && !l.deleted);
     if (!cardIds.length && !gone.length) return;
     const putBack = unplace(r, canvas, cardIds);
@@ -202,8 +191,6 @@
       {onresize}
       {ondelete}
       {onconnect}
-      {ondropat}
-      {canDrop}
       fitOnMount={!seen}
     >
       {#each lines as l (l.id)}
@@ -248,40 +235,10 @@
     </CanvasSurface>
     {#if !cards.length}
       <div class="empty">
-        <EmptyState
-          title="Nothing on the canvas yet"
-          description={waiting.length
-            ? 'Drag a task or note from the side onto the canvas, or place them all.'
-            : `Tasks and notes you add to ${name} wait at the side until you place them.`}
-        >
-          {#snippet action()}
-            {#if waiting.length}<Button variant="primary" onclick={placeAll}>Place all</Button>{/if}
-          {/snippet}
-        </EmptyState>
+        <EmptyState title="Nothing here yet" description={`Tasks and notes you add to ${name} show up on its canvas.`} />
       </div>
     {/if}
   </div>
-  {#if waiting.length}
-    <aside class="tray" aria-label="Not on the canvas">
-      <ListGroup title="Not on the canvas" count={waiting.length} collapsible={false}>
-        {#snippet actions()}<Button size="sm" variant="ghost" onclick={placeAll}>Place all</Button>{/snippet}
-        {#each waiting as task (task.id)}
-          <ListRow
-            size="sm"
-            draggable="true"
-            ondragstart={(e: DragEvent) => drag(e, task)}
-            onclick={() => placeOne(task)}
-          >
-            {#snippet leading()}
-              {#if isNote(task)}<Icon name="note" size="sm" />{:else}<StatusIcon status={task.status} />{/if}
-            {/snippet}
-            {task.title || 'Untitled'}
-            {#snippet end()}<span class="key">{screen.key(task)}</span>{/snippet}
-          </ListRow>
-        {/each}
-      </ListGroup>
-    </aside>
-  {/if}
 </div>
 
 <style>
@@ -318,20 +275,6 @@
     pointer-events: none;
   }
 
-  .empty :global(button) {
-    pointer-events: auto;
-  }
 
-  .tray {
-    width: 280px;
-    flex: none;
-    overflow-y: auto;
-    border-left: 1px solid var(--mica-line);
-  }
 
-  .key {
-    font-family: var(--mica-font-mono);
-    font-size: var(--mica-font-size-xs);
-    color: var(--mica-text-3);
-  }
 </style>

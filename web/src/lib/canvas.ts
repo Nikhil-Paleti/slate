@@ -67,25 +67,6 @@ export function cardsOn(r: Replica, canvas: string): Card[] {
   return out.sort((a, b) => readingOrder(a.rect, b.rect));
 }
 
-/**
- * Open tasks and notes homed here that aren't on the canvas yet, in their
- * own order. Subtasks ride inside their parent's card, so they're left out.
- */
-export function unplacedFor(r: Replica, home: Home, on: ReadonlySet<string>): Task[] {
-  const homed = (t: Task) =>
-    home.kind === 'project' ? t.project_id === home.id : t.interest_id === home.id && !t.project_id;
-  return [...r.tasks.values()]
-    .filter(
-      (t) =>
-        !t.deleted &&
-        !t.parent_id &&
-        homed(t) &&
-        !on.has(t.id) &&
-        (t.kind === 'note' || (t.status !== 'done' && t.status !== 'canceled')),
-    )
-    .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created));
-}
-
 /** Whether a task's home is this project or interest. */
 const homedIn = (home: Home) => (t: Task) =>
   home.kind === 'project' ? t.project_id === home.id : t.interest_id === home.id && !t.project_id;

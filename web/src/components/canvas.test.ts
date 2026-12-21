@@ -44,21 +44,17 @@ async function setup(withCards = false) {
 const text = (el: Element | null) => el?.textContent ?? '';
 
 describe('canvas layout', () => {
-  it('starts empty with the project’s work at the side, and places it', async () => {
+  it('puts all the project’s work on the canvas as it opens, done work too', async () => {
     const { target, comp, r } = await setup();
-    expect(text(target)).toContain('Nothing on the canvas yet');
-    const tray = target.querySelector('.tray')!;
-    expect(text(tray)).toContain('Read the CUTLASS docs');
-    expect(text(tray)).toContain('Write a GEMM');
+    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toEqual(['a', 'b']);
+    expect(target.querySelectorAll('.mica-canvas-item').length).toBe(2);
+    expect(target.querySelector('.tray')).toBeNull();
     // The Tasks and Notes switch goes: a canvas holds both.
     expect(target.querySelector('[aria-label="Show"]')).toBeNull();
-
-    const place = [...target.querySelectorAll('button')].find((b) => text(b).trim() === 'Place all')!;
-    place.click();
+    // Work made later lands on it too.
+    r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Shipped it', status: 'done' });
     flushSync();
-    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toEqual(['a', 'b']);
-    expect(target.querySelector('.tray')).toBeNull();
-    expect(target.querySelectorAll('.mica-canvas-item').length).toBe(2);
+    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('c');
     unmount(comp);
   });
 
@@ -78,21 +74,27 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
-  it('takes the selected cards off with Delete, and puts them back on Undo', async () => {
+  it('keeps its own work on Delete, and takes off another project’s card with Undo', async () => {
     const { ui, target, comp, r } = await setup(true);
-    const item = target.querySelector<HTMLElement>('.mica-canvas-item')!;
-    item.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
-    item.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
-    item.click();
+    r.edit('project', 'q', { space_id: 'w', name: 'Other', status: 'active', position: 'b' });
+    r.edit('task', 'x', { space_id: 'w', project_id: 'q', title: 'From elsewhere', status: 'todo' });
+    place(r, { kind: 'project', id: 'p' }, 'x');
     flushSync();
-    expect(ui.selected).toBe('a');
-    item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
-    flushSync();
-    expect(cardsOn(r, canvasId('p'))).toEqual([]);
+    const select = (id: string) => {
+      const item = target.querySelector<HTMLElement>(`.mica-canvas-item[data-id="${id}"]`)!;
+      item.click();
+      flushSync();
+      item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+      flushSync();
+    };
+    select('a');
+    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('a');
+    select('x');
+    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).not.toContain('x');
     expect(ui.toast?.text).toMatch(/^Took WRK-.* off the canvas$/);
     ui.toast!.undo!();
     flushSync();
-    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toEqual(['a']);
+    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('x');
     unmount(comp);
   });
 
@@ -123,14 +125,17 @@ describe('canvas layout', () => {
     const made = [...r.tasks.values()].find((t) => t.title === 'Swizzles')!;
     expect(made).toMatchObject({ kind: 'note', project_id: 'p' });
     const on = cardsOn(r, canvasId('p'));
-    expect(on.find((c) => c.task.id === made.id)?.rect).toMatchObject({ x: CARD.w + LINKED_GAP, y: 0 });
+    const a = on.find((c) => c.task.id === 'a')!.rect;
+    const mine = on.find((c) => c.task.id === made.id)!.rect;
+    // Beside it, a clear line's length off.
+    expect(Math.abs(mine.x - a.x) >= CARD.w + LINKED_GAP || Math.abs(mine.y - a.y) >= CARD.h + LINKED_GAP).toBe(true);
     expect(linksOf(r.links.values(), r.tasks, 'a').map((l) => l.other.id)).toEqual([made.id]);
     expect(ui.selected).toBe(made.id);
 
     ui.toast!.undo!();
     flushSync();
     expect(r.tasks.get(made.id)?.deleted).toBe(true);
-    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toEqual(['a']);
+    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).not.toContain(made.id);
     expect(linksOf(r.links.values(), r.tasks, 'a')).toEqual([]);
     unmount(add);
     unmount(comp);
