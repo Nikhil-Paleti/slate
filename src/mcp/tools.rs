@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, checklist, context, habits, interests, links, projects, read,
-    spaces, time, write,
+    INVALID_PARAMS, batch, budget, canvas, checklist, context, habits, interests, links, projects,
+    read, spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -71,8 +71,9 @@ pub const TOOLS: &[Tool] = &[
         name: "get_task",
         title: "Show a task",
         description: "Shows one task in full by its short id (e.g. PER-12): description (markdown), \
-        labels, project, due date, parent, subtasks, checklist (numbered from 1) and links \
-        to other tasks (blocks, blocked_by, relates, source_of, came_from).",
+        labels, project, due date, parent, subtasks, checklist (numbered from 1), links \
+        to other tasks (blocks, blocked_by, relates, source_of, came_from), and the canvases \
+        it sits on, with the frame it's in on each.",
         schema: read::get_task_schema,
         writes: false,
         destructive: false,
@@ -88,7 +89,9 @@ pub const TOOLS: &[Tool] = &[
         allow_duplicate to make another anyway). labels and the project must already \
         exist (see get_context); new_labels are made in the task's space if missing. A \
         checklist can come with it in the same call. For a subtask, give the parent's short \
-        id. If any part is wrong nothing is made, and the error says what to fix.",
+        id. To grow a canvas, give near (a card on it) and the new one sits beside it, \
+        linked from it when link names a kind. If any part is wrong nothing is made, and the \
+        error says what to fix.",
         schema: write::create_task_schema,
         writes: true,
         destructive: false,
@@ -111,7 +114,8 @@ pub const TOOLS: &[Tool] = &[
         name: "batch",
         title: "Make many changes at once",
         description: "Runs up to 50 changes in one call, in order, all or nothing: create_task, \
-        update_task, add_checklist_items, update_checklist_item, create_project, \
+        update_task, add_checklist_items, update_checklist_item, link_tasks, unlink_tasks, \
+        place_on_canvas, remove_from_canvas, create_frame, update_frame, create_project, \
         update_project, create_label, create_habit, check_in, create_interest, \
         update_interest, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a project then tasks in it, or a task \
@@ -139,6 +143,63 @@ pub const TOOLS: &[Tool] = &[
         schema: checklist::update_checklist_item_schema,
         writes: true,
         destructive: true,
+    },
+    Tool {
+        name: "get_canvas",
+        title: "Show a canvas",
+        description: "Shows a project's or an interest's canvas as an outline: its frames \
+        (titled areas that group cards by theme, or lanes tied to a status) in reading order, \
+        each with the cards inside it, then cards in no frame, the links between cards \
+        (off_canvas when the other task isn't on this canvas), and unplaced: open tasks and \
+        notes homed here that aren't on the canvas yet. A card is a task or a note, named by \
+        its short id; lives_in names its home when that's another project or interest. \
+        Positions aren't shown and agents never set them.",
+        schema: canvas::get_canvas_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "place_on_canvas",
+        title: "Put a card on a canvas",
+        description: "Puts a task or note on a canvas as a card: its own project's or \
+        interest's by default, or any project's or interest's, where it shows that it lives \
+        elsewhere. It goes to a free place, or beside the card named in near (and into that \
+        card's frame), or into the frame named in frame. A card already on the canvas stays \
+        put unless near or frame moves it. Use it to lay out related notes and tasks, like a \
+        paper's notes beside each other. Returns the canvas outline.",
+        schema: canvas::place_on_canvas_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "remove_from_canvas",
+        title: "Take a card off a canvas",
+        description: "Takes a task or note off a canvas. The task itself, its links and its \
+        places on other canvases stay. Returns the canvas outline.",
+        schema: canvas::remove_from_canvas_schema,
+        writes: true,
+        destructive: true,
+    },
+    Tool {
+        name: "create_frame",
+        title: "Draw a frame on a canvas",
+        description: "Draws a frame on a project's or an interest's canvas: a titled, \
+        tinted area that groups cards by theme, like a paper's notes or a part of a project. \
+        It goes to a free place, sized for the tasks given, and they go in it (ones already \
+        on the canvas move in). A frame with a lane is tied to a status, like a board column. \
+        Put more cards in later with place_on_canvas and frame. Returns the canvas outline.",
+        schema: canvas::create_frame_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "update_frame",
+        title: "Rename or recolor a frame",
+        description: "Renames a frame on a canvas, changes its tint, or ties it to a status \
+        (lane) or unties it. Its cards stay where they are. Returns the canvas outline.",
+        schema: canvas::update_frame_schema,
+        writes: true,
+        destructive: false,
     },
     Tool {
         name: "link_tasks",
@@ -491,6 +552,11 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "update_task" => write::update_task(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
+        "get_canvas" => canvas::get_canvas(ctx, args).await,
+        "place_on_canvas" => canvas::place_on_canvas(ctx, args).await,
+        "remove_from_canvas" => canvas::remove_from_canvas(ctx, args).await,
+        "create_frame" => canvas::create_frame(ctx, args).await,
+        "update_frame" => canvas::update_frame(ctx, args).await,
         "link_tasks" => links::link_tasks(ctx, args).await,
         "unlink_tasks" => links::unlink_tasks(ctx, args).await,
         "get_timer" => time::get_timer(ctx).await,
@@ -569,6 +635,7 @@ mod tests {
             [
                 "batch",
                 "update_checklist_item",
+                "remove_from_canvas",
                 "unlink_tasks",
                 "delete_space"
             ]

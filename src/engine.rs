@@ -792,6 +792,23 @@ fn check_references(
                 "a link joins two different tasks",
             )));
         }
+        // Its id comes from its two tasks, so they're set once: two devices
+        // that make the same link write the same ends, and a link to other
+        // tasks is another link.
+        let this_end: Option<String> = tx
+            .query_row(
+                &format!("SELECT {field} FROM links WHERE id = ?1"),
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        if this_end.is_some_and(|e| Some(e.as_str()) != value.as_str()) {
+            return Ok(Err(Reject::new(
+                "link_ends",
+                "a link's tasks are set when it's made; remove it and make another",
+            )));
+        }
     }
 
     // A task in a project belongs to its project's interest and can't name
@@ -1768,6 +1785,7 @@ mod tests {
                 change("space", "p", "key", json!("PER"), WALL, "mac"),
                 change("task", "a", "space_id", json!("p"), WALL, "mac"),
                 change("task", "b", "space_id", json!("p"), WALL, "mac"),
+                change("task", "c", "space_id", json!("p"), WALL, "mac"),
                 change("link", "l", "from_id", json!("a"), WALL, "mac"),
                 change("link", "l", "to_id", json!("b"), WALL, "mac"),
                 change("link", "l", "kind", json!("blocks"), WALL, "mac"),
@@ -1797,6 +1815,15 @@ mod tests {
             codes(bad),
             ["self_link", "ok", "self_link", "missing_reference"]
         );
+        let moved = push(
+            &mut c,
+            "mac",
+            &[
+                change("link", "l", "to_id", json!("c"), WALL + 2, "mac"),
+                change("link", "l", "to_id", json!("b"), WALL + 2, "mac"),
+            ],
+        );
+        assert_eq!(codes(moved), ["link_ends", "ok"]);
     }
 
     #[test]

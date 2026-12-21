@@ -49,6 +49,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/024_links.sql")),
     Migration::Sql(include_str!("../migrations/025_canvases.sql")),
     Migration::Sql(include_str!("../migrations/026_frames.sql")),
+    Migration::Sql(include_str!("../migrations/027_week_start.sql")),
 ];
 
 /// Handle to the database, cheap to clone.
