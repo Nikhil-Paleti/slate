@@ -1,5 +1,6 @@
 //! slate server library: the HTTP app and everything behind it.
 
+pub mod archive;
 pub mod auth;
 pub mod canvas;
 pub mod capacity;
@@ -19,6 +20,7 @@ pub mod order;
 pub mod purge;
 pub mod rest;
 pub mod same_site;
+pub mod search;
 pub mod sync;
 pub mod task_home;
 #[cfg(test)]
