@@ -18,6 +18,7 @@ pub struct Purged {
     pub checkins: usize,
     pub checkitems: usize,
     pub timeentries: usize,
+    pub links: usize,
     pub changes: usize,
 }
 
@@ -26,7 +27,7 @@ impl std::fmt::Display for Purged {
         write!(
             f,
             "{} tasks, {} projects, {} labels, {} habits, {} check-ins, {} checklist items, \
-             {} time entries, {} change-log rows",
+             {} time entries, {} links, {} change-log rows",
             self.tasks,
             self.projects,
             self.labels,
@@ -34,6 +35,7 @@ impl std::fmt::Display for Purged {
             self.checkins,
             self.checkitems,
             self.timeentries,
+            self.links,
             self.changes
         )
     }
@@ -114,6 +116,11 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
             "timeentry",
             "SELECT id FROM timeentries WHERE task_id IN (SELECT id FROM tasks WHERE space_id = ?1)",
         ),
+        (
+            "link",
+            "SELECT id FROM links WHERE from_id IN (SELECT id FROM tasks WHERE space_id = ?1)
+             OR to_id IN (SELECT id FROM tasks WHERE space_id = ?1)",
+        ),
         ("space", "SELECT id FROM spaces WHERE id = ?1"),
     ];
     for (entity, select) in fill {
@@ -140,6 +147,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         checkins: count("checkin")?,
         checkitems: count("checkitem")?,
         timeentries: count("timeentry")?,
+        links: count("link")?,
         changes: 0,
     };
     out.changes = tx.query_row(
@@ -160,6 +168,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         ("checkin", "checkins"),
         ("checkitem", "checkitems"),
         ("timeentry", "timeentries"),
+        ("link", "links"),
         ("task", "tasks"),
         ("project", "projects"),
         ("label", "labels"),
@@ -247,6 +256,14 @@ mod tests {
             )
             .await;
         assert!(status.is_success());
+        // A link from Work to Personal goes with Work.
+        app.engine
+            .write(crate::engine::Author::server(), |w| {
+                w.set(crate::model::Entity::Link, "ln", "from_id", json!("t"))?;
+                w.set(crate::model::Entity::Link, "ln", "to_id", json!("o"))
+            })
+            .await
+            .unwrap();
         // Move a task out of Work and back, so a former id points at it.
         app.request(
             Method::PATCH,
@@ -323,6 +340,7 @@ mod tests {
             (2, 1, 1, 1)
         );
         assert_eq!((dry.checkins, dry.checkitems, dry.timeentries), (1, 1, 1));
+        assert_eq!(dry.links, 1);
         assert!(dry.changes > 0);
         assert_eq!(
             count(&app, "SELECT count(*) FROM tasks WHERE space_id = 'w'").await,
@@ -345,9 +363,10 @@ mod tests {
             "SELECT count(*) FROM checkins WHERE habit_id = 'h'",
             "SELECT count(*) FROM checkitems WHERE task_id = 't'",
             "SELECT count(*) FROM timeentries WHERE task_id = 't'",
+            "SELECT count(*) FROM links WHERE id = 'ln'",
             "SELECT count(*) FROM task_former_ids WHERE space_id = 'w'",
             "SELECT count(*) FROM task_counters WHERE space_id = 'w'",
-            "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops')",
+            "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops', 'ln')",
         ] {
             assert_eq!(count(&app, sql).await, 0, "{sql}");
         }

@@ -49,6 +49,11 @@ changing the server.
 - **Checklist items**: on a task (`task_id`), with `text`, `done` and a
   `position` for their order. Any task can hold a checklist, like a
   shopping list.
+- **Links**: between two tasks (notes too): `from_id`, `to_id` and a
+  `kind`: `blocks` (the first blocks the second), `relates`, or `source`
+  (the first is where the second came from, like a paper's note and the
+  task it led to). A link belongs to its tasks, not to a view, and a link
+  can't join a task to itself. Lists leave out a link whose task is deleted.
 - **Settings**: one row, id `me`, for how slate plans a day. Every field
   is empty until you set it, and slate has no default for any of them.
   `evening_at` (24-hour `HH:MM`): from then on Today offers to move what's
