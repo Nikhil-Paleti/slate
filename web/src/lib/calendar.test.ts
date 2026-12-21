@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarHabits, calendarTasks, calendarTimes, endOf, firstHour, itemId, rangeLabel, slotOf, stepDate, taskCounts, viewDates } from './calendar';
+import { calendarHabits, calendarTasks, calendarTimes, endOf, firstHour, itemId, rangeLabel, slotOf, stepDate, tasksByDay, viewDates } from './calendar';
 import { fromLocalParts } from './time';
 import { blank, type Habit, type Task, type TimeEntry } from './types';
 
@@ -57,18 +57,18 @@ describe('calendar', () => {
     expect(shown.map((i) => i.id)).toEqual(['in', 'due']);
   });
 
-  it('counts the open tasks on each day of a month', () => {
+  it('lists the open tasks on each day of a month, timed ones first', () => {
     const tasks = [
-      task('a', { do_on: '2026-12-02', do_at: '09:00' }),
       task('b', { do_on: '2026-12-02' }),
+      task('a', { do_on: '2026-12-02', do_at: '09:00' }),
       task('c', { due: '2026-12-09' }),
       task('d', { do_on: '2027-01-02' }),
       task('e', { do_on: '2026-12-02', status: 'done' }),
     ];
-    const counts = taskCounts(tasks, viewDates('month', '2026-12-15'));
-    expect([...counts]).toEqual([
-      ['2026-12-02', 2],
-      ['2026-12-09', 1],
+    const days = tasksByDay(tasks, viewDates('month', '2026-12-15'));
+    expect([...days].map(([d, list]) => [d, list.map((t) => t.id)])).toEqual([
+      ['2026-12-02', ['a', 'b']],
+      ['2026-12-09', ['c']],
     ]);
   });
 

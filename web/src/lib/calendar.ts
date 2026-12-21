@@ -47,14 +47,16 @@ export function stepDate(view: CalendarView, anchor: string, by: -1 | 1, start: 
   return addDays(view === 'week' ? weekOf(anchor, start) : anchor, by * VIEW_DAYS[view]);
 }
 
-/** How many open tasks sit on each day, for the month view. */
-export function taskCounts(tasks: Iterable<Task>, dates: readonly string[]): Map<string, number> {
-  const counts = new Map<string, number>();
+/** The open tasks on each day, for the month view: timed ones first, by time, then the rest by title. */
+export function tasksByDay(tasks: Iterable<Task>, dates: readonly string[]): Map<string, Task[]> {
+  const days = new Map<string, Task[]>();
   for (const t of calendarTasks(tasks, dates)) {
     const d = slotOf(t)!.date;
-    counts.set(d, (counts.get(d) ?? 0) + 1);
+    days.set(d, [...(days.get(d) ?? []), t]);
   }
-  return counts;
+  const at = (t: Task) => slotOf(t)!.start ?? '99:99';
+  for (const list of days.values()) list.sort((a, b) => at(a).localeCompare(at(b)) || a.title.localeCompare(b.title));
+  return days;
 }
 
 /** Where a task sits on the grid: its day, and its start and length when timed. */
