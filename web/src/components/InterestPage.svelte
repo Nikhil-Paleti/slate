@@ -273,7 +273,7 @@
     align-items: center;
     gap: var(--mica-space-2);
     margin: 0;
-    color: var(--mica-text-muted);
+    color: var(--mica-on-surface-variant);
     font-size: var(--mica-font-size-sm);
   }
 
