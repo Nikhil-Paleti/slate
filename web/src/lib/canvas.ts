@@ -364,3 +364,93 @@ export function addFrame(r: Replica, home: Home, rect: Rect): string {
   const canvas = ensureCanvas(r, home);
   return r.create('frame', { canvas_id: canvas, name: '', color: '', rect: rectText(rect), lane: null });
 }
+
+/** Columns for loose cards when they're arranged. */
+const LOOSE_COLUMNS = 4;
+
+/**
+ * Lays cards out in rows a gap apart: from `at`, `columns` to a row, each
+ * row as tall as its tallest card. Returns where each goes and how tall the
+ * rows came to.
+ */
+function grid(cards: Card[], at: { x: number; y: number }, columns: number): { moves: Map<string, Rect>; height: number } {
+  const moves = new Map<string, Rect>();
+  const width = Math.max(CARD.w, ...cards.map((c) => c.rect.w));
+  let y = at.y;
+  for (let i = 0; i < cards.length; i += columns) {
+    const row = cards.slice(i, i + columns);
+    row.forEach((c, j) => moves.set(c.task.id, { ...c.rect, x: at.x + j * (width + GAP), y }));
+    y += Math.max(...row.map((c) => tall(c.rect))) + GAP;
+  }
+  return { moves, height: y - at.y };
+}
+
+/** Cards in reading order, each subtask right after its parent when they're together. */
+function familyOrder(cards: Card[]): Card[] {
+  const ids = new Set(cards.map((c) => c.task.id));
+  const kids = new Map<string, Card[]>();
+  const top: Card[] = [];
+  for (const c of cards) {
+    const p = c.task.parent_id;
+    if (p && ids.has(p)) kids.set(p, [...(kids.get(p) ?? []), c]);
+    else top.push(c);
+  }
+  return top.flatMap((c) => [c, ...(kids.get(c.task.id) ?? [])]);
+}
+
+/**
+ * Tidies a canvas: each frame's cards in rows inside it from its top left,
+ * the frame growing to hold them, and the cards in no frame in rows of four
+ * under the frames. Order is kept: reading order, each subtask after its
+ * parent. Returns a function that puts every card and frame back.
+ */
+export function arrange(r: Replica, canvas: string): () => void {
+  const frames = framesOn(r, canvas);
+  const cards = cardsOn(r, canvas);
+  const before = new Map<string, string>();
+  const keep = (entity: 'placement' | 'frame', id: string, rect: string | null) => before.set(`${entity}:${id}`, rect ?? '');
+  const inFrame = new Map<string, Card[]>(frames.map((f) => [f.frame.id, []]));
+  const loose: Card[] = [];
+  for (const c of cards) {
+    const f = frameOf(frames, c.rect);
+    if (f) inFrame.get(f.frame.id)!.push(c);
+    else loose.push(c);
+  }
+  const place = (moves: Map<string, Rect>) => {
+    for (const [id, rect] of moves) {
+      const p = r.placements.get(placementId(canvas, id))!;
+      keep('placement', p.id, p.rect);
+      r.edit('placement', p.id, { rect: rectText(rect) });
+    }
+  };
+  let bottom = -Infinity;
+  let left = Infinity;
+  for (const f of frames) {
+    const held = familyOrder(inFrame.get(f.frame.id)!);
+    const width = Math.max(CARD.w, ...held.map((c) => c.rect.w));
+    const columns = Math.max(1, Math.floor((f.rect.w - GAP) / (width + GAP)));
+    const { moves, height } = grid(held, { x: f.rect.x + GAP, y: f.rect.y + FRAME_HEADER }, columns);
+    place(moves);
+    const h = Math.max(f.rect.h, FRAME_HEADER + height);
+    const w = Math.max(f.rect.w, GAP + width + GAP);
+    if (h !== f.rect.h || w !== f.rect.w) {
+      keep('frame', f.frame.id, f.frame.rect);
+      r.edit('frame', f.frame.id, { rect: rectText({ ...f.rect, w, h }) });
+    }
+    bottom = Math.max(bottom, f.rect.y + h);
+    left = Math.min(left, f.rect.x);
+  }
+  if (loose.length) {
+    const ordered = familyOrder(loose);
+    const at = frames.length
+      ? { x: left, y: bottom + 2 * GAP }
+      : { x: Math.min(...loose.map((c) => c.rect.x)), y: Math.min(...loose.map((c) => c.rect.y)) };
+    place(grid(ordered, at, LOOSE_COLUMNS).moves);
+  }
+  return () => {
+    for (const [key, rect] of before) {
+      const [entity, id] = key.split(/:(.*)/) as ['placement' | 'frame', string];
+      r.edit(entity, id, { rect });
+    }
+  };
+}
