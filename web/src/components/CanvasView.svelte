@@ -16,6 +16,8 @@
   // off a card of another home's work. Double-click or Enter opens one.
   // Frames are titled areas: drag one by its header and its cards come along.
   // A lane is a frame tied to a status: a task moved into it takes that status.
+  // Double-click a frame's header (or Enter on it) to name it, color it or
+  // make it a lane.
   import { Button, EmptyState, Icon } from 'mica';
   import {
     CanvasConnector,
@@ -51,6 +53,7 @@
   import { isNote, type Link, type Task, type TaskStatus } from '../lib/types';
   import { STATUS_NAMES } from '../lib/view';
   import CanvasCard from './CanvasCard.svelte';
+  import FrameDialog from './FrameDialog.svelte';
 
   let { screen, home, name }: { screen: Screen; home: Home; name: string } = $props();
   const r = $derived(screen.session.replica);
@@ -77,6 +80,8 @@
     views.set(canvas, { x, y, scale });
   });
   let selected = $state<string[]>([]);
+  /** The frame whose name, color and lane are being edited. */
+  let editingFrame = $state<string | null>(null);
 
   // One card picked is the task the rest of the app acts on (S, P, T, the panel).
   $effect(() => {
@@ -243,6 +248,7 @@
           lane={!!f.frame.lane}
           hint={f.frame.lane ? `Sets ${STATUS_NAMES[f.frame.lane]}` : undefined}
           onadd={f.frame.lane ? (ids) => intoLane(f.frame.lane!, ids) : undefined}
+          onopen={(id) => (editingFrame = id)}
         />
       {/each}
       <!-- A subtask hangs under its parent by a fixed line: drawn from the
@@ -291,6 +297,9 @@
         </div>
       {/snippet}
     </CanvasSurface>
+    {#if editingFrame}
+      <FrameDialog replica={r} frameId={editingFrame} onclose={() => (editingFrame = null)} />
+    {/if}
     {#if !cards.length}
       <div class="empty">
         <EmptyState title="Nothing here yet" description={`Tasks and notes you add to ${name} show up on its canvas.`} />

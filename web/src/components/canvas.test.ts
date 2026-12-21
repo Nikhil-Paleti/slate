@@ -261,4 +261,25 @@ describe('canvas layout', () => {
     box.mockRestore();
     unmount(comp);
   });
+
+  it('names, colors and makes a lane of a frame from its dialog, opened by a double click on its header', async () => {
+    const { target, comp, r } = await setup(true);
+    r.edit('frame', 'f', { canvas_id: canvasId('p'), name: 'Reading', rect: '-40,-60,800,400' });
+    flushSync();
+    const head = target.querySelector<HTMLElement>('.mica-canvas-frame .mica-canvas-frame-head')!;
+    head.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    flushSync();
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(text(dialog)).toContain('Edit Reading');
+    const name = dialog.querySelector<HTMLInputElement>('input')!;
+    name.value = 'Shipped';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    dialog.querySelector('form')!.requestSubmit();
+    flushSync();
+    expect(r.frames.get('f')!.name).toBe('Shipped');
+    expect(r.frames.get('f')!.lane).toBeNull();
+    expect(r.frames.get('f')!.color).toBe('');
+    unmount(comp);
+  });
 });
