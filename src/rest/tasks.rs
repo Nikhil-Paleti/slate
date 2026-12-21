@@ -168,7 +168,8 @@ pub struct ListQuery {
     pub do_on_after: Option<String>,
     /// Only tasks with no estimate (`true`) or only with one (`false`).
     pub unestimated: Option<bool>,
-    /// Words that must all appear in the title, case-insensitive.
+    /// Words that must all appear in the title or description, each as a
+    /// word or the start of one; quoted words as a phrase.
     pub q: Option<String>,
     /// `task` (the default: notes stay out), `note` for notes only, or
     /// `all` for both.
@@ -313,15 +314,12 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
         Some(false) => sql.push_str(" AND i.estimate IS NOT NULL"),
         None => {}
     }
-    for word in q.q.as_deref().unwrap_or("").split_whitespace() {
-        let escaped = word
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
+    if let Some(fts) = crate::search::fts_query(q.q.as_deref().unwrap_or("")) {
         arg(
             &mut sql,
-            " AND i.title LIKE ? ESCAPE '\\'",
-            Sql::Text(format!("%{escaped}%")),
+            " AND i.id IN (SELECT s.id FROM search JOIN search_ids s ON s.n = search.rowid
+                           WHERE s.kind = 'task' AND search MATCH ?)",
+            Sql::Text(format!("{{title body}} : ({fts})")),
         );
     }
     sql.push_str(match q.sort.as_deref().unwrap_or("priority") {
@@ -638,6 +636,16 @@ mod tests {
         assert_eq!(ids(&app, "?sort=due").await, ["c", "b", "a", "a1"]);
         assert_eq!(ids(&app, "?q=LOGIN%20bug").await, ["a", "a1"]);
         assert_eq!(ids(&app, "?q=100%25").await, Vec::<String>::new());
+        assert_eq!(
+            ids(&app, "?q=log").await,
+            ["a", "a1"],
+            "the start of a word"
+        );
+        assert_eq!(
+            ids(&app, "?q=%22login%20bug%22").await,
+            ["a", "a1"],
+            "a phrase"
+        );
         assert_eq!(ids(&app, "?limit=1").await, ["a"]);
         assert_eq!(ids(&app, "?do_on_before=2026-12-10").await, ["b"]);
         assert_eq!(ids(&app, "?do_on_after=2026-12-09").await, ["b", "c"]);
