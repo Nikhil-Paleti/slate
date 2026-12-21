@@ -133,7 +133,7 @@ impl Filter {
             q.interest = Some(
                 crate::interests::resolve(c, i)
                     .map_err(|e| ToolError(e.to_string()))?
-                    .ok_or_else(|| ToolError(format!("no interest {i:?}; see list_interests")))?,
+                    .map_err(ToolError)?,
             );
         }
         if let Some(s) = &self.space {
