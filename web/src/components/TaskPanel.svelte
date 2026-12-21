@@ -177,7 +177,6 @@
   bind:open
   label="{key} {task.title}"
   width="var(--panel-width)"
-  fullscreenBelow={760}
   padded={false}
   class="task-panel"
   onclose={() => {

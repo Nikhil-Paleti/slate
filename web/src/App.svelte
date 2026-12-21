@@ -2,7 +2,7 @@
   // The app window: sidebar on the left, the task list beside it, and the
   // task or habit panel when one is open: beside the list on wide screens,
   // over it on narrower ones. Phones get Phone instead.
-  import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, media } from 'mica';
+  import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, breakpoints, media } from 'mica';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import CommandPalette from './components/CommandPalette.svelte';
@@ -67,8 +67,8 @@
     if (document.visibilityState === 'visible') idle.check(Date.now());
   }
 
-  /** Phone-sized screens get the Today tabs instead of the sidebar window. */
-  const phone = new MediaQuery('(max-width: 760px)');
+  /** Phone-sized screens (below mica's sm) get the Today tabs instead of the sidebar window. */
+  const phone = new MediaQuery(`(width < ${breakpoints.sm}px)`);
   /** Wide enough for the panel to sit beside the list (mica's SplitView docks from xl). */
   const wide = new MediaQuery(media('xl'));
 
