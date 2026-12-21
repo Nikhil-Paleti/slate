@@ -317,6 +317,11 @@
     color: var(--mica-on-surface-variant);
   }
 
+  /* The space's name, not its button's clear edge, sits in the line. */
+  .crumb :global(.space) {
+    margin: 0 calc(-1 * var(--mica-space-2)) 0 calc(-1 * var(--mica-space-3));
+  }
+
   .num {
     margin-left: auto;
   }
