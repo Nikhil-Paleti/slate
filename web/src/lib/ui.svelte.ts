@@ -117,6 +117,8 @@ export class Ui {
   creatingIn = $state<string | null>(null);
   /** The last note said, like "Deleted WRK-41", with its Undo. mica's Toaster shows it. */
   toast = $state<Toast | null>(null);
+  /** A canvas asked to arrange itself, by its id; the canvas on screen does it and clears this. */
+  arrangeAsk = $state<string | null>(null);
 
   constructor(private storage: Pick<Storage, 'getItem' | 'setItem'> | null = globalThis.localStorage ?? null) {
     try {
