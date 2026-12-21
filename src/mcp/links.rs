@@ -76,7 +76,7 @@ fn kind(args: &Value) -> Result<Option<&str>, ToolError> {
 }
 
 /// `link_tasks` inside an open write: the first task's id. The same link
-/// made twice is one link.
+/// made twice is one link, with the id [`links::link_id`] gives it.
 pub fn link_tasks_in(
     w: &mut LocalWriter<'_>,
     names: &Names,
@@ -88,13 +88,7 @@ pub fn link_tasks_in(
     if from == to {
         return Err(ToolError("a link joins two different tasks".into()));
     }
-    if links::existing(w.tx(), &from, &to, kind)?.is_none() {
-        let id = uuid::Uuid::now_v7().to_string();
-        w.set(Entity::Link, &id, "from_id", json!(from))?;
-        w.set(Entity::Link, &id, "to_id", json!(to))?;
-        w.set(Entity::Link, &id, "kind", json!(kind))?;
-        w.set(Entity::Link, &id, "deleted", json!(false))?;
-    }
+    links::save_in(w, &from, &to, kind)?;
     Ok(from)
 }
 
