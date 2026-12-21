@@ -65,6 +65,7 @@ pub fn update_task_schema() -> Value {
         json!({ "type": "string", "description": "Short id, e.g. WRK-12." }),
     );
     props.insert("space".into(), json!({ "type": "string", "description": "Move to this space, with its subtasks. It gets a new short id there (the old one still finds it); its project and the old space's labels come off unless given." }));
+    props.insert("archived".into(), json!({ "type": "boolean", "description": "true archives it: it leaves lists, the board and get_context but stays editable, searchable and counted, and its subtasks go with it. false brings it back. Setting an archived task back to an open status brings it back too." }));
     props.insert("add_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to add, keeping the others." }));
     props.insert("remove_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to take off." }));
     if let Value::Object(more) = super::checklist::task_edit_props() {
@@ -110,6 +111,14 @@ fn fields(
             Some(k @ ("task" | "note")) => f.insert("kind".into(), json!(k)),
             _ => return Err(ToolError("kind must be task or note".into())),
         };
+    }
+    if let Some(a) = args.get("archived") {
+        let at = match a.as_bool() {
+            Some(true) => json!(crate::timer::now_ms()),
+            Some(false) => Value::Null,
+            None => return Err(ToolError("archived must be true or false".into())),
+        };
+        f.insert("archived_at".into(), at);
     }
     if let Some(s) = args.get("status") {
         match s.as_str() {

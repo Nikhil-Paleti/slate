@@ -9,6 +9,7 @@
   import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, SegmentedControl, StatusIcon, TextField, parseDuration, type Option } from 'mica';
   import { MAX_ESTIMATE, createHabit } from '../lib/actions';
+  import { projectArchived } from '../lib/archive';
   import { scheduleText } from '../lib/habits';
   import { untrack } from 'svelte';
   import { canvasId, placeAt, placeBeside, unplace } from '../lib/canvas';
@@ -84,7 +85,9 @@
   const labels = $derived(
     [...replica.labels.values()].filter((l) => !l.deleted && (l.space_id === null || l.space_id === spaceId)),
   );
-  const projects = $derived(spaceId ? visible(replica.projects.values(), spaceId) : []);
+  const projects = $derived(
+    spaceId ? visible(replica.projects.values(), spaceId).filter((p) => !projectArchived(p, replica)) : [],
+  );
   const parsed = $derived(parseQuickAdd(text, { labels, projects, today: screen.now, note }));
   /** A repeat in the line makes a habit instead of a task. */
   const habit = $derived(!note && parsed.repeat !== null);

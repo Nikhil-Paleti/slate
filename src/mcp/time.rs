@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 
 use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
+use super::write::in_write;
+use crate::engine::LocalWriter;
 use crate::habits::{parse_date, server_today, server_zone};
 use crate::model::Entity;
 use crate::timer;
@@ -154,24 +156,6 @@ fn running(c: &Connection, names: &Names) -> rusqlite::Result<Vec<Value>> {
     Ok(out)
 }
 
-/// Reads entries by id, in the agent's shape.
-async fn read_all(ctx: &Ctx<'_>, ids: Vec<String>) -> Result<Vec<Value>, ToolError> {
-    let found = ctx
-        .engine
-        .db
-        .call(move |c| {
-            let mut out = Vec::new();
-            for id in ids {
-                if let Some(e) = timer::read(c, &id)? {
-                    out.push(entry(&e));
-                }
-            }
-            Ok(out)
-        })
-        .await?;
-    Ok(found)
-}
-
 /// `get_timer`.
 pub async fn get_timer(ctx: &Ctx<'_>) -> ToolResult {
     let only = ctx.spaces.clone();
@@ -187,9 +171,53 @@ pub async fn get_timer(ctx: &Ctx<'_>) -> ToolResult {
     Ok(json!({ "running": timers.first(), "timers": timers }))
 }
 
-/// `start_timer`.
-pub async fn start_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let given = args["id"].as_str().unwrap_or_default().to_owned();
+/// What a timer step did: the entries it started, stopped or logged, and
+/// the task it was on (none when it stopped every timer).
+#[derive(Default)]
+pub struct TimerStep {
+    pub task: Option<String>,
+    pub started: Vec<String>,
+    pub stopped: Vec<String>,
+    pub logged: Vec<String>,
+}
+
+impl TimerStep {
+    /// Every entry it touched, as `timer_view` shows them.
+    pub fn view(&self, c: &Connection) -> rusqlite::Result<Value> {
+        let read = |ids: &[String]| -> rusqlite::Result<Vec<Value>> {
+            let mut out = Vec::new();
+            for id in ids {
+                if let Some(e) = timer::read(c, id)? {
+                    out.push(entry(&e));
+                }
+            }
+            Ok(out)
+        };
+        let mut out = json!({});
+        if !self.started.is_empty() {
+            out["started"] = json!(read(&self.started)?.first());
+        }
+        if !self.stopped.is_empty() {
+            out["stopped"] = json!(read(&self.stopped)?);
+        }
+        if !self.logged.is_empty() {
+            out["logged"] = json!(read(&self.logged)?.first());
+        }
+        if self.started.is_empty() && self.stopped.is_empty() && self.logged.is_empty() {
+            out["stopped"] = json!([]);
+            out["message"] = json!("no timer was running");
+        }
+        Ok(out)
+    }
+}
+
+/// `start_timer`'s work inside a write, as `start_timer` and `batch` run it.
+pub fn start_timer_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<TimerStep, ToolError> {
+    let given = args["id"].as_str().unwrap_or_default();
     let note = match &args["note"] {
         Value::Null => String::new(),
         Value::String(n) => n.trim().to_owned(),
@@ -200,102 +228,76 @@ pub async fn start_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         Value::Bool(b) => *b,
         _ => return Err(ToolError("switch must be true or false".into())),
     };
-    let only = ctx.spaces.clone();
-    let (id, others) = ctx
-        .engine
-        .db
-        .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
-            let id = match task(c, &names, &given)? {
-                Ok(id) => id,
-                Err(e) => return Ok(Err(e)),
-            };
-            // Switching stops only the timers the caller can see.
-            let others: Vec<String> = if switch {
-                running(c, &names)?
-                    .iter()
-                    .filter_map(|e| e["task_id"].as_str())
-                    .filter(|t| *t != id)
-                    .map(str::to_owned)
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            Ok(Ok((id, others)))
-        })
-        .await??;
-    let (started, stopped) = ctx
-        .engine
-        .write(ctx.caller.author(), move |w| {
-            let now = timer::now_ms();
-            let mut stopped = Vec::new();
-            for t in &others {
-                stopped.extend(timer::stop_task(w, t, now)?);
-            }
-            let (started, _) = timer::start(w, &id, now, &note, false)?;
-            Ok((started, stopped))
-        })
-        .await?;
-    let started = read_all(ctx, vec![started]).await?;
-    let mut out = json!({ "started": started.first() });
-    if !stopped.is_empty() {
-        out["stopped"] = json!(read_all(ctx, stopped).await?);
+    let id = task(w.tx(), names, given)??;
+    // Switching stops only the timers the caller can see.
+    let others: Vec<String> = if switch {
+        running(w.tx(), names)?
+            .iter()
+            .filter_map(|e| e["task_id"].as_str())
+            .filter(|t| *t != id)
+            .map(str::to_owned)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let now = timer::now_ms();
+    let mut stopped = Vec::new();
+    for t in &others {
+        stopped.extend(timer::stop_task(w, t, now)?);
     }
-    Ok(out)
+    let (started, _) = timer::start(w, &id, now, &note, false)?;
+    Ok(TimerStep {
+        task: Some(id),
+        started: vec![started],
+        stopped,
+        ..TimerStep::default()
+    })
 }
 
-/// `stop_timer`: one task's timer, or every one the caller can see.
-pub async fn stop_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let given = args["id"].as_str().map(str::to_owned);
-    let only = ctx.spaces.clone();
-    let tasks = ctx
-        .engine
-        .db
-        .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
-            Ok(match given {
-                Some(given) => task(c, &names, &given)?.map(|id| vec![id]),
-                None => Ok(running(c, &names)?
-                    .iter()
-                    .filter_map(|e| e["task_id"].as_str().map(str::to_owned))
-                    .collect()),
-            })
-        })
-        .await??;
-    let stopped = ctx
-        .engine
-        .write(ctx.caller.author(), move |w| {
-            let now = timer::now_ms();
-            let mut stopped = Vec::new();
-            for t in &tasks {
-                stopped.extend(timer::stop_task(w, t, now)?);
-            }
-            Ok(stopped)
-        })
-        .await?;
-    if stopped.is_empty() {
-        return Ok(json!({ "stopped": [], "message": "no timer was running" }));
+/// `stop_timer`'s work inside a write: one task's timer, or every one the
+/// caller can see.
+pub fn stop_timer_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<TimerStep, ToolError> {
+    let (one, tasks) = match &args["id"] {
+        Value::Null => (
+            None,
+            running(w.tx(), names)?
+                .iter()
+                .filter_map(|e| e["task_id"].as_str().map(str::to_owned))
+                .collect(),
+        ),
+        Value::String(given) => {
+            let id = task(w.tx(), names, given)??;
+            (Some(id.clone()), vec![id])
+        }
+        _ => {
+            return Err(ToolError(
+                "id must be a task's short id, e.g. PER-12".into(),
+            ));
+        }
+    };
+    let now = timer::now_ms();
+    let mut stopped = Vec::new();
+    for t in &tasks {
+        stopped.extend(timer::stop_task(w, t, now)?);
     }
-    Ok(json!({ "stopped": read_all(ctx, stopped).await? }))
+    Ok(TimerStep {
+        task: one,
+        stopped,
+        ..TimerStep::default()
+    })
 }
 
-/// Reads `YYYY-MM-DDTHH:MM` in the server's zone, or an RFC 3339 time.
-fn parse_time(s: &str) -> Option<i64> {
-    let s = s.trim();
-    if let Ok(t) = s.parse::<Timestamp>() {
-        return Some(t.as_millisecond());
-    }
-    let dt: DateTime = s.replace(' ', "T").parse().ok()?;
-    let zoned = server_zone()
-        .to_ambiguous_zoned_datetime(dt)
-        .compatible()
-        .ok()?;
-    Some(zoned.timestamp().as_millisecond())
-}
-
-/// `log_time`.
-pub async fn log_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let given = args["id"].as_str().unwrap_or_default().to_owned();
+/// `log_time`'s work inside a write.
+pub fn log_time_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<TimerStep, ToolError> {
+    let given = args["id"].as_str().unwrap_or_default();
     let Some(mins) = args["minutes"]
         .as_i64()
         .filter(|m| (1..=MAX_MINUTES).contains(m))
@@ -315,34 +317,58 @@ pub async fn log_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let started = ended - mins * 60_000;
     timer::check_span(started, Some(ended), now).map_err(|r| ToolError(r.message))?;
     let note = args["note"].as_str().unwrap_or_default().trim().to_owned();
-    let only = ctx.spaces.clone();
-    let id = ctx
-        .engine
-        .db
-        .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
-            Ok(task(c, &names, &given)?)
-        })
-        .await??;
-    let entry_id = uuid::Uuid::now_v7().to_string();
-    let key = entry_id.clone();
-    ctx.engine
-        .write(ctx.caller.author(), move |w| {
-            // The end before the start, so it never looks like a running timer.
-            w.set(Entity::TimeEntry, &key, "task_id", json!(id))?;
-            w.set(Entity::TimeEntry, &key, "ended_at", json!(ended))?;
-            w.set(Entity::TimeEntry, &key, "note", json!(note))?;
-            w.set(Entity::TimeEntry, &key, "deleted", json!(false))?;
-            w.set(Entity::TimeEntry, &key, "started_at", json!(started))?;
-            Ok(())
-        })
-        .await?;
-    let saved = ctx
-        .engine
-        .db
-        .call(move |c| Ok(timer::read(c, &entry_id)?))
-        .await?;
-    Ok(json!({ "logged": saved.as_ref().map(entry) }))
+    let id = task(w.tx(), names, given)??;
+    let key = w.new_id();
+    // The end before the start, so it never looks like a running timer.
+    w.set(Entity::TimeEntry, &key, "task_id", json!(id))?;
+    w.set(Entity::TimeEntry, &key, "ended_at", json!(ended))?;
+    w.set(Entity::TimeEntry, &key, "note", json!(note))?;
+    w.set(Entity::TimeEntry, &key, "deleted", json!(false))?;
+    w.set(Entity::TimeEntry, &key, "started_at", json!(started))?;
+    Ok(TimerStep {
+        task: Some(id),
+        logged: vec![key],
+        ..TimerStep::default()
+    })
+}
+
+/// Runs a timer step in a write of its own and answers with what it did.
+async fn timer_tool(
+    ctx: &Ctx<'_>,
+    args: Value,
+    step: fn(&mut LocalWriter<'_>, &Names, &Value) -> Result<TimerStep, ToolError>,
+) -> ToolResult {
+    let done = in_write(ctx, move |w, names| step(w, names, &args)).await?;
+    Ok(ctx.engine.db.call(move |c| Ok(done.view(c)?)).await?)
+}
+
+/// `start_timer`.
+pub async fn start_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    timer_tool(ctx, args, start_timer_in).await
+}
+
+/// `stop_timer`: one task's timer, or every one the caller can see.
+pub async fn stop_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    timer_tool(ctx, args, stop_timer_in).await
+}
+
+/// Reads `YYYY-MM-DDTHH:MM` in the server's zone, or an RFC 3339 time.
+fn parse_time(s: &str) -> Option<i64> {
+    let s = s.trim();
+    if let Ok(t) = s.parse::<Timestamp>() {
+        return Some(t.as_millisecond());
+    }
+    let dt: DateTime = s.replace(' ', "T").parse().ok()?;
+    let zoned = server_zone()
+        .to_ambiguous_zoned_datetime(dt)
+        .compatible()
+        .ok()?;
+    Some(zoned.timestamp().as_millisecond())
+}
+
+/// `log_time`.
+pub async fn log_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    timer_tool(ctx, args, log_time_in).await
 }
 
 /// `time_report`.

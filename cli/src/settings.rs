@@ -17,6 +17,25 @@ pub struct SettingsArgs {
     /// and the day strips start their weeks on it.
     #[arg(long, value_name = "DAY")]
     week_start: Option<String>,
+    /// Archive done or canceled work once it has been closed this long:
+    /// 90d, 12w, 6m, 1y, or none to stop. One setting for every space.
+    #[arg(long, value_name = "LENGTH")]
+    archive_after: Option<String>,
+}
+
+/// Days in `90d`, `12w`, `6m` or `1y`; a month counts 30 days, a year 365.
+fn days(len: &str) -> Option<i64> {
+    let len = len.trim().to_ascii_lowercase();
+    let at = len.find(|c: char| !c.is_ascii_digit())?;
+    let n: i64 = len[..at].parse().ok().filter(|n| *n > 0)?;
+    let per = match len[at..].trim() {
+        "d" | "day" | "days" => 1,
+        "w" | "week" | "weeks" => 7,
+        "m" | "month" | "months" => 30,
+        "y" | "year" | "years" => 365,
+        _ => return None,
+    };
+    n.checked_mul(per)
 }
 
 fn show(v: &Value) -> String {
@@ -24,13 +43,18 @@ fn show(v: &Value) -> String {
         .as_i64()
         .and_then(crate::dates::weekday_name)
         .unwrap_or_else(|| "-".into());
+    let archive = v["archive_after_days"]
+        .as_i64()
+        .map(|d| format!("{d} days after closing"))
+        .unwrap_or_else(|| "-".into());
     format!(
-        "evening starts  {}\nweek starts     {week}",
+        "evening starts  {}\nweek starts     {week}\narchive         {archive}",
         v["evening_at"].as_str().unwrap_or("-")
     )
 }
 
-/// `slate settings [--evening 21:00|none] [--week-start monday|none]`: shows or sets them.
+/// `slate settings [--evening 21:00|none] [--week-start monday|none]
+/// [--archive-after 90d|none]`: shows or sets them.
 pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
     let mut body = Map::new();
     if let Some(e) = &a.evening {
@@ -56,6 +80,21 @@ pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
         };
         body.insert("week_start".into(), v);
     }
+    if let Some(len) = &a.archive_after {
+        let v = if len.eq_ignore_ascii_case("none") {
+            Value::Null
+        } else {
+            match days(len) {
+                Some(n) => Value::from(n),
+                None => {
+                    return Err(Fail::new(format!(
+                        "can't read {len:?}; try 90d, 12w, 6m, 1y or none"
+                    )));
+                }
+            }
+        };
+        body.insert("archive_after_days".into(), v);
+    }
     let out = if body.is_empty() {
         ctx.api.get("/api/settings")?
     } else {
@@ -63,4 +102,21 @@ pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
     };
     ctx.out.show(&out, || show(&out));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::days;
+
+    #[test]
+    fn reads_lengths_in_days() {
+        assert_eq!(days("90d"), Some(90));
+        assert_eq!(days("12w"), Some(84));
+        assert_eq!(days("6m"), Some(180));
+        assert_eq!(days("1y"), Some(365));
+        assert_eq!(days("2 weeks"), Some(14));
+        assert_eq!(days("0d"), None);
+        assert_eq!(days("soon"), None);
+        assert_eq!(days("90"), None);
+    }
 }

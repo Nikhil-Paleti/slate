@@ -35,7 +35,8 @@ pub fn update_project_schema() -> Value {
             "name": { "type": "string", "description": "A new name." },
             "description": { "type": "string", "description": "Markdown." },
             "status": { "type": "string", "enum": PROJECT_STATUS },
-            "interest": super::interests::link_schema("project")
+            "interest": super::interests::link_schema("project"),
+            "archived": { "type": "boolean", "description": "true archives it with everything in it: they leave lists and get_context but stay editable, searchable and counted. false brings it back, with what it took along." }
         },
         "required": ["project"],
         "additionalProperties": false
@@ -77,16 +78,19 @@ fn text_fields(args: &Value) -> Result<Fields, ToolError> {
 pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Value> {
     let names = Names::load(c, None)?;
     c.query_row(
-        "SELECT p.name, p.status, p.space_id, p.description, n.name,
-                count(i.id) FILTER (WHERE i.status = 'done'),
-                count(i.id) FILTER (WHERE i.status != 'canceled')
-         FROM projects p LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
-         LEFT JOIN interests n ON n.id = p.interest_id AND n.deleted = 0
-         WHERE p.id = ?1 GROUP BY p.id",
+        &format!(
+            "SELECT p.name, p.status, p.space_id, p.description, n.name,
+                    count(i.id) FILTER (WHERE i.status = 'done'),
+                    count(i.id) FILTER (WHERE i.status != 'canceled'), {}
+             FROM projects p LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
+             LEFT JOIN interests n ON n.id = p.interest_id AND n.deleted = 0
+             WHERE p.id = ?1 GROUP BY p.id",
+            crate::archive::project_sql("p")
+        ),
         [id],
         |r| {
             let space: Option<String> = r.get(2)?;
-            Ok(json!({
+            let mut v = json!({
                 "id": id,
                 "name": r.get::<_, String>(0)?,
                 "space": space.as_deref().and_then(|s| names.space_key(s)),
@@ -95,7 +99,11 @@ pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Valu
                 "interest": r.get::<_, Option<String>>(4)?,
                 "done": r.get::<_, i64>(5)?,
                 "total": r.get::<_, i64>(6)?,
-            }))
+            });
+            if r.get::<_, bool>(7)? {
+                v["archived"] = json!(true);
+            }
+            Ok(v)
         },
     )
 }
@@ -169,6 +177,14 @@ pub fn update_project_in(
         let id = super::interests::link(w.tx(), names.limited, interest)?;
         f.insert("interest_id".into(), id);
     }
+    if let Some(a) = args.get("archived") {
+        let at = match a.as_bool() {
+            Some(true) => json!(crate::timer::now_ms()),
+            Some(false) => Value::Null,
+            None => return Err(ToolError("archived must be true or false".into())),
+        };
+        f.insert("archived_at".into(), at);
+    }
     if f.is_empty() {
         return Err(ToolError("nothing to change".into()));
     }
@@ -230,9 +246,70 @@ pub async fn create_label(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{seed, tool, tool_error};
+    use crate::mcp::test::{flat, seed, tool, tool_error};
     use crate::testutil::TestApp;
-    use serde_json::json;
+    use serde_json::{Value, json};
+
+    #[tokio::test]
+    async fn archive_through_tools() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let ids = |out: &Value| -> Vec<String> {
+            flat(out, "tasks")
+                .iter()
+                .map(|t| t["id"].as_str().unwrap_or_default().to_owned())
+                .collect()
+        };
+        let t = tool(
+            &app,
+            "update_task",
+            json!({"id": "PER-1", "archived": true}),
+        )
+        .await;
+        assert_eq!(t["archived"], true);
+        let live = tool(&app, "list_tasks", json!({})).await;
+        assert_eq!(ids(&live), ["WRK-1"]);
+        let only = tool(&app, "list_tasks", json!({"archived": "only"})).await;
+        assert_eq!(ids(&only), ["PER-1"]);
+
+        let p = tool(
+            &app,
+            "update_project",
+            json!({"project": "Launch", "archived": true}),
+        )
+        .await;
+        assert_eq!(p["archived"], true);
+        let live = tool(&app, "list_tasks", json!({})).await;
+        assert!(ids(&live).is_empty(), "the project took WRK-1 along");
+        let context = tool(&app, "get_context", json!({})).await;
+        let work = &context["spaces"][0];
+        assert_eq!(work["projects"], json!([]), "{work}");
+        assert_eq!(work["open_tasks"], 0);
+
+        // Still named, to bring it back.
+        let p = tool(
+            &app,
+            "update_project",
+            json!({"project": "Launch", "archived": false}),
+        )
+        .await;
+        assert!(p.get("archived").is_none());
+        let t = tool(
+            &app,
+            "update_task",
+            json!({"id": "PER-1", "archived": false}),
+        )
+        .await;
+        assert!(t.get("archived").is_none());
+        assert_eq!(ids(&tool(&app, "list_tasks", json!({})).await).len(), 2);
+        let msg = tool_error(
+            &app,
+            "update_task",
+            json!({"id": "PER-1", "archived": "yes"}),
+        )
+        .await;
+        assert!(msg.contains("true or false"), "{msg}");
+    }
 
     #[tokio::test]
     async fn projects() {

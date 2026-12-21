@@ -30,6 +30,9 @@ pub struct Project {
     pub id: String,
     pub name: String,
     pub space_id: Option<String>,
+    /// Archived itself or with its interest: still named, left out of
+    /// the overview.
+    pub archived: bool,
 }
 
 /// Every live space, label and project.
@@ -84,15 +87,17 @@ impl Names {
             .collect::<Result<_, _>>()?;
         labels.retain(|l| visible(&l.space_id));
         let mut projects: Vec<Project> = c
-            .prepare_cached(
-                "SELECT id, name, space_id FROM projects WHERE deleted = 0
+            .prepare_cached(&format!(
+                "SELECT id, name, space_id, {} FROM projects WHERE deleted = 0
                  ORDER BY position, created_at",
-            )?
+                crate::archive::project_sql("projects")
+            ))?
             .query_map([], |r| {
                 Ok(Project {
                     id: r.get(0)?,
                     name: r.get(1)?,
                     space_id: r.get(2)?,
+                    archived: r.get(3)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -288,7 +293,7 @@ impl Names {
                 let projects: Vec<Value> = self
                     .projects
                     .iter()
-                    .filter(|p| p.space_id.as_deref() == Some(&s.id))
+                    .filter(|p| p.space_id.as_deref() == Some(&s.id) && !p.archived)
                     .map(|p| {
                         let (done, total, status) =
                             progress.get(&p.id).cloned().unwrap_or_default();
@@ -394,6 +399,9 @@ impl Names {
         let o = out.as_object_mut().expect("object");
         if i["kind"] == "note" {
             o.insert("kind".into(), json!("note"));
+        }
+        if i["archived"] == true {
+            o.insert("archived".into(), json!(true));
         }
         if let Some(p) = i["project_id"].as_str() {
             o.insert("project".into(), json!(self.project_name(p).unwrap_or(p)));

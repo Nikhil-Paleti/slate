@@ -3,6 +3,7 @@
 // it reruns only when the rows or the choices it reads change.
 
 import { SvelteSet } from 'svelte/reactivity';
+import { ownArchived, projectArchived, taskArchived } from './archive';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
@@ -62,16 +63,21 @@ export class Screen {
     agentMarks(this.session.replica.agentEdits.values()),
   );
 
+  /** Live projects in the space showing; archived ones stay out. */
   readonly projects = $derived.by<Project[]>(() =>
-    this.space ? visible(this.session.replica.projects.values(), this.space) : [],
+    this.space
+      ? visible(this.session.replica.projects.values(), this.space).filter(
+          (p) => !projectArchived(p, this.session.replica),
+        )
+      : [],
   );
 
   readonly project = $derived.by(() =>
     this.ui.project ? (this.session.replica.projects.get(this.ui.project) ?? null) : null,
   );
 
-  /** Live tasks, in the space showing. */
-  readonly spaceTasks = $derived.by<Task[]>(() =>
+  /** Tasks in the space showing, archived ones too. */
+  readonly allSpaceTasks = $derived.by<Task[]>(() =>
     this.space
       ? tasksIn(
           this.session.replica.tasks.values(),
@@ -84,9 +90,15 @@ export class Screen {
       : [],
   );
 
+  /** Live tasks, in the space showing: archived work stays out of everyday views. */
+  readonly spaceTasks = $derived.by<Task[]>(() =>
+    this.allSpaceTasks.filter((t) => !taskArchived(t, this.session.replica)),
+  );
+
   readonly tasks = $derived.by<Task[]>(() => {
     const p = this.project;
-    if (p) return this.spaceTasks.filter((i) => i.project_id === p.id);
+    // A project's own page shows its work even while the project is archived.
+    if (p) return this.allSpaceTasks.filter((i) => i.project_id === p.id && !ownArchived(i, this.session.replica));
     return tasksIn(this.spaceTasks, 'all', this.ui.view, this.marks, this.now);
   });
 
@@ -144,7 +156,7 @@ export class Screen {
   });
 
   readonly projectProgress = $derived.by<Map<string, Progress>>(() =>
-    new Map(this.projects.map((p) => [p.id, projectProgress(p, this.spaceTasks)])),
+    new Map(this.projects.map((p) => [p.id, projectProgress(p, this.allSpaceTasks)])),
   );
 
   /** Checklist items done out of all, by task id. */
@@ -172,6 +184,7 @@ export class Screen {
       (t) =>
         isNote(t) &&
         !t.deleted &&
+        !taskArchived(t, this.session.replica) &&
         (space === 'all' || t.space_id === space) &&
         !(t.space_id && gone.has(t.space_id)),
     );
@@ -179,14 +192,20 @@ export class Screen {
 
   /** The open project's notes, open then done. */
   readonly projectNotes = $derived.by(() =>
-    this.project ? notesIn(this.session.replica.tasks.values(), this.project.id) : { open: [], done: [] },
+    this.project ? notesIn(this.liveOwn(), this.project.id) : { open: [], done: [] },
   );
+
+  /** Tasks and notes not archived themselves or with their parent. */
+  private liveOwn(): Task[] {
+    const r = this.session.replica;
+    return [...r.tasks.values()].filter((t) => !ownArchived(t, r));
+  }
 
   /** The notes of the interest whose page shows, in the space showing. */
   readonly interestNotes = $derived.by(() => {
     const id = this.ui.page === 'interest' ? this.ui.interest : null;
     if (!id || !this.space) return { open: [], done: [] };
-    return interestNotesIn(this.session.replica.tasks.values(), id, this.space, deletedSpaces(this.session.replica.spaces.values()));
+    return interestNotesIn(this.liveOwn(), id, this.space, deletedSpaces(this.session.replica.spaces.values()));
   });
 
   /** The task the running timer is on. */
@@ -233,6 +252,7 @@ export class Screen {
       {
         projects: r.projects,
         tasks: r.tasks.values(),
+        archive: r,
         habits: r.habits.values(),
         checkins: r.checkins.values(),
         timeentries: r.timeentries.values(),
@@ -293,8 +313,12 @@ export class Screen {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  /** Projects a task can move to: live ones, and its own even if archived. */
   projectsFor(i: Task): Project[] {
-    return i.space_id ? visible(this.session.replica.projects.values(), i.space_id) : [];
+    const r = this.session.replica;
+    return i.space_id
+      ? visible(r.projects.values(), i.space_id).filter((p) => !projectArchived(p, r) || p.id === i.project_id)
+      : [];
   }
 
   /** Live subtasks, in list order. */
