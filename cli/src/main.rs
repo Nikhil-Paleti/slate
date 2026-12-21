@@ -20,6 +20,7 @@ mod pick;
 mod projects;
 mod quickadd;
 mod resolve;
+mod review;
 mod search;
 mod settings;
 mod spaces;
@@ -69,6 +70,9 @@ enum Command {
     /// Search tasks, notes and projects, archived ones too:
     /// slate search 'tiled matmul' --from 2026-01-01
     Search(search::SearchArgs),
+    /// What got done in a year or a stretch of months, by interest and
+    /// project, with the time tracked: slate review 2026, slate review --last 6m
+    Review(review::ReviewArgs),
     /// Show one task: details, description, checklist, links and subtasks.
     Show {
         /// Its short id, like WRK-12.
@@ -281,6 +285,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Add(a) => tasks::add(&ctx, a),
         Command::Ls(a) => tasks::ls(&ctx, a),
         Command::Search(a) => search::search(&ctx, a),
+        Command::Review(a) => review::review(&ctx, a),
         Command::Show { task } => tasks::show(&ctx, &task),
         Command::Edit(a) => edit::edit(&ctx, a),
         Command::Done { tasks } => edit::set_status(&ctx, &tasks, "done"),
