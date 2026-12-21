@@ -166,6 +166,11 @@ default, `note` or `all`), `archived` (`exclude`, the default, `only` or
 `include`), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
 `limit`.
 
+The server keeps a full-text index (SQLite FTS5) over task and note titles,
+descriptions, checklist items and time-entry notes, and project names and
+descriptions, archived work included. Triggers keep it in step with every
+write; it's never synced.
+
 Work is archived when it is itself, or its project, parent task or interest
 is (a project: itself or its interest). Tasks and projects show this as
 `archived`; `archived_at` is only their own. Lists leave archived work out
