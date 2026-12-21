@@ -241,6 +241,22 @@ describe('IdbStore', () => {
     expect(mergeRecord(undefined, b)).toBe(b);
   });
 
+  it('puts back a refused field over the saved copy, unless a newer change was saved', () => {
+    const row = (title: string, status = 'todo') => ({ ...blank('task', 'x'), title, status }) as never;
+    const saved: RowRecord = { key: 'k', entity: 'task', row: row('Refused', 'done'), hlc: { title: '5', status: '6' } };
+    // title back to its old value and clock; status had none before.
+    const back: RowRecord = { key: 'k', entity: 'task', row: row('Old'), hlc: { title: '3' }, undo: { title: ['4', '5'], status: ['6'] } };
+    const merged = mergeRecord(saved, back);
+    expect(merged.row).toMatchObject({ title: 'Old', status: 'todo', completed: null });
+    expect(merged.hlc).toEqual({ title: '3' });
+    expect('undo' in merged).toBe(false);
+
+    // Another tab saved a newer title since: it stays.
+    const newer: RowRecord = { ...saved, row: row('Newer', 'done'), hlc: { title: '7', status: '6' } };
+    expect(mergeRecord(newer, back).row).toMatchObject({ title: 'Newer', status: 'todo' });
+    expect('undo' in mergeRecord(undefined, back)).toBe(false);
+  });
+
   it('saves the cursor only for the copy it belongs to', async () => {
     const store = new IdbStore('slate-test-epoch');
     expect(await store.putCursor(10, 0)).toBe(true);
