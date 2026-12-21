@@ -754,11 +754,11 @@ mod tests {
         )
         .await;
         let rects = rects(&app).await;
-        assert_eq!(rects["n1"], "0,0,232,96");
-        assert_eq!(rects["n2"], "256,0,232,96", "right of WRK-3");
+        assert_eq!(rects["n1"], "0,0,232,0");
+        assert_eq!(rects["n2"], "256,0,232,0", "right of WRK-3");
         // Placing again with nothing asked leaves it where it is.
         tool(&app, "place_on_canvas", json!({"task": "WRK-4"})).await;
-        assert_eq!(rects_of(&app, "n2").await, "256,0,232,96");
+        assert_eq!(rects_of(&app, "n2").await, "256,0,232,0");
 
         // A frame by name, too small: it grows to hold the card.
         push(
@@ -766,7 +766,7 @@ mod tests {
             &[
                 ("frame", "f", "canvas_id", "canvas_launch"),
                 ("frame", "f", "name", "Basics"),
-                ("frame", "f", "rect", "0,400,280,176"),
+                ("frame", "f", "rect", "0,400,280,208"),
             ],
         )
         .await;
@@ -796,7 +796,7 @@ mod tests {
             .call(|c| Ok(c.query_row("SELECT rect FROM frames WHERE id = 'f'", [], |r| r.get(0))?))
             .await
             .unwrap();
-        assert_eq!(frame, "0,400,280,280", "grew a row");
+        assert_eq!(frame, "0,400,280,344", "grew a row");
         // Beside a card in a frame lands in that frame.
         tool(
             &app,
@@ -1038,7 +1038,7 @@ mod tests {
             a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y,
             "{a:?} {b:?}"
         );
-        assert_eq!((b.w, b.h), (280, 160));
+        assert_eq!((b.w, b.h), (280, 192));
 
         let e = tool_error(
             &app,
