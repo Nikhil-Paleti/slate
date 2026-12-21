@@ -6,6 +6,7 @@ import { addDays, checkIn } from '../lib/habits';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
+import { setWeekStart } from '../lib/settings';
 import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import { today } from '../lib/view';
@@ -49,6 +50,18 @@ describe('calendar page', () => {
     expect(blocks.some((b) => b.includes('Standup'))).toBe(true);
     expect([...target.querySelectorAll('.mica-time-grid-all-day')].map(text).join(' ')).toContain('Water the plants');
     expect(text(target)).not.toContain('Far off');
+    unmount(comp);
+  });
+
+  it('starts the week on the day he picked', async () => {
+    const { target, comp, r, t } = await setup();
+    const first = () => text(target.querySelector('.mica-time-grid-day')!);
+    const name = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' });
+    expect(first()).toContain('Mon');
+    setWeekStart(r, 0);
+    flushSync();
+    expect(first()).toContain('Sun');
+    expect([...target.querySelectorAll('.mica-time-grid-day')].map(text).some((d) => d.includes(name(t)))).toBe(true);
     unmount(comp);
   });
 

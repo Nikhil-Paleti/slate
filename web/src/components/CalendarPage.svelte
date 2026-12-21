@@ -37,7 +37,7 @@
   const now = $derived(today(screen.now));
   /** The day the view is built around. It opens on today each time. */
   let anchor = $state(today(new Date()));
-  const dates = $derived(viewDates(ui.calendarView, anchor));
+  const dates = $derived(viewDates(ui.calendarView, anchor, screen.weekStart));
   const items = $derived<CalendarItem[]>([
     ...calendarTasks(screen.spaceTasks, dates).map((task) => ({ kind: 'task' as const, task })),
     ...calendarHabits(screen.habits, dates),
@@ -99,10 +99,10 @@
     {#snippet actions()}
       <SegmentedControl label="View" size="sm" options={VIEWS} value={ui.calendarView} onchange={pick} />
       <Button size="sm" disabled={dates.includes(now)} onclick={() => (anchor = now)}>Today</Button>
-      <Button variant="ghost" size="sm" label="Back" onclick={() => (anchor = stepDate(ui.calendarView, anchor, -1))}>
+      <Button variant="ghost" size="sm" label="Back" onclick={() => (anchor = stepDate(ui.calendarView, anchor, -1, screen.weekStart))}>
         {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
       </Button>
-      <Button variant="ghost" size="sm" label="Ahead" onclick={() => (anchor = stepDate(ui.calendarView, anchor, 1))}>
+      <Button variant="ghost" size="sm" label="Ahead" onclick={() => (anchor = stepDate(ui.calendarView, anchor, 1, screen.weekStart))}>
         {#snippet icon()}<Icon name="chevron-right" size="sm" />{/snippet}
       </Button>
     {/snippet}
