@@ -170,11 +170,14 @@
     if (id) selected = [id];
   }
 
-  /** How each kind of link looks: a plain line relates, an arrow blocks, a dashed arrow led to. */
+  /**
+   * How each kind of link looks, each named on its line: blocks is a solid
+   * arrow, led to a dotted arrow, and relates a plain, quieter curve.
+   */
   function look(l: Link) {
-    if (l.kind === 'blocks') return { end: 'arrow' as const, line: 'solid' as const, label: 'blocks' };
-    if (l.kind === 'source') return { end: 'arrow' as const, line: 'dashed' as const, label: undefined };
-    return { end: 'none' as const, line: 'solid' as const, label: undefined };
+    if (l.kind === 'blocks') return { end: 'arrow' as const, line: 'solid' as const, label: 'blocks', class: 'blocks' };
+    if (l.kind === 'source') return { end: 'arrow' as const, line: 'dotted' as const, label: 'led to', class: 'source' };
+    return { end: 'none' as const, line: 'solid' as const, label: 'relates', class: 'relates' };
   }
 
   const percent = $derived(`${Math.round(scale * 100)}%`);
@@ -265,6 +268,11 @@
 
   .plane > :global(*:first-child) {
     flex: 1;
+  }
+
+  /* A relates line is the quiet one, below the arrows and a subtask's line to its parent. */
+  .plane :global(.mica-canvas-connector.relates) {
+    --mica-canvas-line: var(--mica-text-3);
   }
 
   .zoom {
