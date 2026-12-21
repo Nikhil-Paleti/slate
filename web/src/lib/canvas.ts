@@ -60,7 +60,7 @@ export function parseRect(s: string | null): Rect | null {
 export const rectText = (r: Rect) => `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.w)},${Math.round(r.h)}`;
 
 /** The height a rect takes up, for finding room: a card's own when it fits its content. */
-const tall = (r: Rect) => r.h || CARD.h;
+const tall = (r: Rect) => (sizedNote(r) ? r.h : CARD.h);
 
 /** Top to bottom in bands half a card high, then left to right. */
 const readingOrder = (a: Rect, b: Rect) => Math.floor(a.y / (CARD.h / 2)) - Math.floor(b.y / (CARD.h / 2)) || a.x - b.x;
