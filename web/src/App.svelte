@@ -127,6 +127,11 @@
   /** N then P makes a project, N then H a habit, N then I an interest. */
   const newChord = new Chord('n', ['n', 'p', 'h', 'i']);
 
+  /** Whether a project's canvas shows (an interest page leaves every key to its own page). */
+  function onCanvas(): boolean {
+    return ui.layout === 'canvas' && screen.project !== null;
+  }
+
   function onkeydown(e: KeyboardEvent) {
     activity.touch(Date.now());
     // ⌘K (Ctrl+K off the Mac) works from anywhere, even while typing.
@@ -171,13 +176,16 @@
       if (space) ui.showSpace(space.id);
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
-    } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'today' || ui.page === 'upcoming' || ui.page === 'habits' || ui.page === 'interests' || ui.page === 'interest' || ui.page === 'spaces') return; // The rest act on the task list.
+    } else if (key === 'v' && ui.page === 'interest' && openInterest) ui.pageTab = 'canvas';
+    else if ((ui.page === 'projects' && !ui.project) || ui.page === 'today' || ui.page === 'upcoming' || ui.page === 'habits' || ui.page === 'interests' || ui.page === 'interest' || ui.page === 'spaces') return; // The rest act on the task list.
+    // The canvas moves and opens its own cards with the arrows and Enter.
+    else if (onCanvas() && (key.startsWith('Arrow') || key === 'Enter' || key === 'j' || key === 'k')) return;
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
       if (ui.open && ui.selected) ui.open = ui.selected;
-    } else if (key === 'l' || key === 'b') {
-      ui.layout = key === 'l' ? 'list' : 'board';
+    } else if (key === 'l' || key === 'b' || (key === 'v' && screen.project)) {
+      ui.layout = key === 'l' ? 'list' : key === 'b' ? 'board' : 'canvas';
       ui.save();
     } else if (key === 'Enter' && ui.selected) {
       ui.open = ui.selected;

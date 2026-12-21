@@ -3,12 +3,14 @@
 
 import { toast } from 'mica';
 import { CALENDAR_VIEWS, type CalendarView } from './calendar';
+import type { Home } from './canvas';
 import type { TaskStatus, Priority } from './types';
 import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 
 const KEY = 'slate.ui';
 
-export type Layout = 'list' | 'board';
+/** A canvas belongs to a project or an interest, so elsewhere 'canvas' shows the list. */
+export type Layout = 'list' | 'board' | 'canvas';
 /** Today, upcoming, the calendar, tasks (a view or one project), the page of project cards, habits, interests, one interest, or the list of spaces. */
 export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
@@ -51,7 +53,7 @@ export class Ui {
   subtasks = $state<SubtaskMode>('nested');
   page = $state<Page>('tasks');
   /** A project's or an interest's page shows its tasks or its notes. Each one opens on its tasks. */
-  pageTab = $state<'tasks' | 'notes'>('tasks');
+  pageTab = $state<'tasks' | 'notes' | 'canvas'>('tasks');
   /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
   panelWidth = $state(560);
   /** Interests folded shut in the sidebar; every one starts open. */
@@ -91,8 +93,11 @@ export class Ui {
   adding = $state<string | null>(null);
   /** The next quick-add starts as a note. */
   addingNote = $state(false);
-  /** The status or priority the next quick-add starts with, from a board column's +. */
-  addTo = $state<{ status?: TaskStatus; priority?: Priority } | null>(null);
+  /**
+   * The status or priority the next quick-add starts with, from a board
+   * column's +; or a canvas card to link the new one to, put beside it or at `at`.
+   */
+  addTo = $state<{ status?: TaskStatus; priority?: Priority; beside?: { home: Home; id: string; at?: { x: number; y: number } } } | null>(null);
   /** A project or habit to create next: its page opens its new-item dialog and clears this. */
   creating = $state<'project' | 'habit' | 'interest' | null>(null);
   /** The interest whose page a New project was asked for on, to put the project under it. */

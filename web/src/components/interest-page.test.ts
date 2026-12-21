@@ -242,4 +242,25 @@ describe('interest page', () => {
     expect([again.page, again.interest]).toEqual(['interest', 'k']);
     unmount(comp);
   });
+
+  it('shows its canvas, with only the work homed on the interest itself in the tray', async () => {
+    const { ui, target, comp, session } = await interestPage();
+    const show = target.querySelector('[aria-label="Show"]')!;
+    expect(show.textContent).toContain('Canvas');
+    ui.pageTab = 'canvas';
+    flushSync();
+    expect(target.querySelector('.mica-canvas-surface')).not.toBeNull();
+    // The week and the lists give the canvas their room.
+    expect(target.querySelector('.week')).toBeNull();
+    const tray = target.querySelector('.tray')!;
+    expect(tray.textContent).toContain('Read the CUDA book');
+    // A task of one of its projects belongs on that project's canvas.
+    expect(tray.textContent).not.toContain('Tile the softmax');
+    const placeAll = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Place all')!;
+    placeAll.click();
+    flushSync();
+    expect(session.replica.canvases.get('canvas_k')).toMatchObject({ interest_id: 'k', project_id: null });
+    expect(target.querySelectorAll('.mica-canvas-item').length).toBe(1);
+    unmount(comp);
+  });
 });

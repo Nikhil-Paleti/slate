@@ -11,6 +11,8 @@
   import { MAX_ESTIMATE, createHabit } from '../lib/actions';
   import { scheduleText } from '../lib/habits';
   import { untrack } from 'svelte';
+  import { canvasId, placeAt, placeBeside, unplace } from '../lib/canvas';
+  import { addLink } from '../lib/links';
   import { createTask, dayName, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
   import type { Screen } from '../lib/screen.svelte';
   import type { TaskKind, TaskStatus, Priority } from '../lib/types';
@@ -33,6 +35,12 @@
   );
   untrack(() => (screen.ui.addingNote = false));
   const note = $derived(kind === 'note');
+  /** The canvas card Tab was pressed on: the new one goes beside it, linked. */
+  const beside = $derived.by(() => {
+    const b = preset?.beside;
+    const t = b ? replica.tasks.get(b.id) : undefined;
+    return b && t && !t.deleted ? { ...b, title: t.title } : null;
+  });
   const KINDS: Option<TaskKind>[] = [
     { value: 'task', label: 'Task' },
     { value: 'note', label: 'Note' },
@@ -140,8 +148,17 @@
       return;
     }
     const title = parsed.title;
+    const undo: (() => void)[] = [() => replica.edit('task', id, { deleted: true })];
+    const b = beside;
+    if (b) {
+      if (b.at) placeAt(replica, b.home, id, b.at);
+      else placeBeside(replica, b.home, b.id, id);
+      const link = addLink(replica, b.id, id, 'relates');
+      undo.push(() => unplace(replica, canvasId(b.home.id), [id]));
+      if (link) undo.push(() => replica.edit('link', link, { deleted: true }));
+    }
     ui.selected = id;
-    ui.say(note ? `Created note “${title}”` : `Created “${title}”`, () => replica.edit('task', id, { deleted: true }));
+    ui.say(note ? `Created note “${title}”` : `Created “${title}”`, () => undo.forEach((f) => f()));
     if (!again) return close();
     text = '';
     notes = '';
@@ -188,6 +205,7 @@
       <Button variant="ghost" size="sm" class="space" title="Change space" onclick={nextSpace}>{space?.name ?? 'No space yet'}</Button>
       <span aria-hidden="true">›</span> {note ? 'New note' : habit ? 'New habit' : 'New task'}
       {#if viewInterest && !project}<span class="interest">in {viewInterest.name}</span>{/if}
+      {#if beside}<span class="linked">linked to {beside.title}</span>{/if}
       {#if space && !habit}<span class="num">{space.key}-{nextNumber}</span>{/if}
     </div>
 
@@ -297,6 +315,14 @@
 
   .num {
     margin-left: auto;
+  }
+
+  /* A long title of the card it's linked to shortens, keeping the number in view. */
+  .linked {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .chips {
