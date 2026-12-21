@@ -75,4 +75,22 @@ describe('canvas layout', () => {
     expect(target.querySelector('.mica-canvas-surface')).toBeNull();
     unmount(comp);
   });
+
+  it('takes the selected cards off with Delete, and puts them back on Undo', async () => {
+    const { ui, target, comp, r } = await setup(true);
+    const item = target.querySelector<HTMLElement>('.mica-canvas-item')!;
+    item.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    item.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+    item.click();
+    flushSync();
+    expect(ui.selected).toBe('a');
+    item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    flushSync();
+    expect(cardsOn(r, canvasId('p'))).toEqual([]);
+    expect(ui.toast?.text).toMatch(/^Took WRK-.* off the canvas$/);
+    ui.toast!.undo!();
+    flushSync();
+    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toEqual(['a']);
+    unmount(comp);
+  });
 });

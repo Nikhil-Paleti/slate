@@ -289,7 +289,8 @@
   {#if !phone && ui.keyHints}
     <footer aria-hidden="true">
       {#if layout === 'canvas'}
-        <span>Drag a task or note from the side to place it. Double-click a card to open it.</span>
+        <span>Drag a card to move it, or one from the side to place it. Double-click opens it.</span>
+        <span class="right"><Kbd keys="⌫" variant="outline" /> takes the selected cards off the canvas</span>
       {:else if layout === 'board'}
         <span>Drag a card to change its {ui.groupBy}. Done tasks stay on the list.</span>
         <span class="right"><Kbd keys="⇧" variant="outline" /> + arrows move a card without the mouse</span>
