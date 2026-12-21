@@ -15,6 +15,7 @@ mod canvas;
 mod checklist;
 pub(crate) mod context;
 mod habits;
+mod history;
 pub(crate) mod interests;
 mod links;
 mod names;

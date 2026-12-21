@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, canvas, checklist, context, habits, interests, links, projects,
-    read, settings, spaces, time, write,
+    INVALID_PARAMS, batch, budget, canvas, checklist, context, habits, history, interests, links,
+    projects, read, settings, spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -288,6 +288,27 @@ pub const TOOLS: &[Tool] = &[
         or id, or archives it (archived true) with everything in it, or brings it back. Send only what changes.",
         schema: projects::update_project_schema,
         writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "search",
+        title: "Search past work",
+        description: "Finds tasks, notes and projects by words in their titles, descriptions, \
+        checklists and time notes, archived ones too (listed last and marked archived). Use it \
+        to find something done long ago, or anything list_tasks' filters don't reach. Filters: \
+        space, project, interest, kind, status, and from/to on when work closed.",
+        schema: history::search_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "review",
+        title: "Review a period",
+        description: "What got done over some days, like a year (from 2026-01-01) or the last \
+        six months: tasks done and projects finished, by interest and then project, with the \
+        time tracked and how many tasks were canceled. Archived work counts.",
+        schema: history::review_schema,
+        writes: false,
         destructive: false,
     },
     Tool {
@@ -581,6 +602,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "create_project" => projects::create_project(ctx, args).await,
         "update_project" => projects::update_project(ctx, args).await,
         "update_settings" => settings::update_settings(ctx, args).await,
+        "search" => history::search(ctx, args).await,
+        "review" => history::review(ctx, args).await,
         "create_label" => projects::create_label(ctx, args).await,
         "create_space" => spaces::create_space(ctx, args).await,
         "update_space" => spaces::update_space(ctx, args).await,
