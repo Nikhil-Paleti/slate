@@ -154,7 +154,7 @@
   {#if form}
     <form class="form" onsubmit={save} aria-label={form.id ? 'Fix time' : 'Add time'}>
       <div class="fields">
-        <DateField size="sm" label="Day" value={f.day || undefined} max={localParts(now)[0]} onchange={(v) => (f.day = v ?? '')} />
+        <DateField size="sm" label="Day" weekStart={screen.weekStart} value={f.day || undefined} max={localParts(now)[0]} onchange={(v) => (f.day = v ?? '')} />
         <TimeField size="sm" label="Start" bind:value={() => f.start || undefined, (v) => (f.start = v ?? '')} />
         <span class="to" aria-hidden="true">–</span>
         <TimeField size="sm" label="End" bind:value={() => f.end || undefined, (v) => (f.end = v ?? '')} />

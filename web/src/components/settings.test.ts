@@ -5,6 +5,7 @@ import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { setEveningAt, settingsOf } from '../lib/settings';
+import { pick } from '../lib/test/pick';
 import { Session } from '../lib/session.svelte';
 import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
@@ -64,6 +65,17 @@ describe('settings', () => {
     button('Clear').click();
     flushSync();
     expect(settingsOf(session.replica).evening_at).toBeNull();
+    unmount(comp);
+  });
+
+  it('starts weeks on Monday until he picks another day', async () => {
+    const { session, comp } = await setup();
+    const trigger = () => document.querySelector<HTMLElement>('section[aria-label="Your day"] [aria-label^="Week starts on"]')!;
+    expect(trigger().textContent).toContain('Monday');
+    pick(trigger(), 'Sunday');
+    flushSync();
+    expect(settingsOf(session.replica).week_start).toBe(0);
+    expect(trigger().textContent).toContain('Sunday');
     unmount(comp);
   });
 

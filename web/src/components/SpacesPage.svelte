@@ -92,6 +92,7 @@
     flex-direction: column;
     min-height: 0;
     overflow: auto;
+    padding-bottom: var(--page-end, 0);
   }
   .key {
     font-family: var(--mica-font-mono);
