@@ -112,7 +112,7 @@ pub const TOOLS: &[Tool] = &[
         title: "Make many changes at once",
         description: "Runs up to 50 changes in one call, in order, all or nothing: create_task, \
         update_task, add_checklist_items, update_checklist_item, link_tasks, unlink_tasks, \
-        place_on_canvas, remove_from_canvas, create_project, \
+        place_on_canvas, remove_from_canvas, create_frame, update_frame, create_project, \
         update_project, create_label, create_habit, check_in, create_interest, \
         update_interest, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a project then tasks in it, or a task \
@@ -176,6 +176,27 @@ pub const TOOLS: &[Tool] = &[
         schema: canvas::remove_from_canvas_schema,
         writes: true,
         destructive: true,
+    },
+    Tool {
+        name: "create_frame",
+        title: "Draw a frame on a canvas",
+        description: "Draws a frame on a project's or an interest's canvas: a titled, \
+        tinted area that groups cards by theme, like a paper's notes or a part of a project. \
+        It goes to a free place, sized for the tasks given, and they go in it (ones already \
+        on the canvas move in). A frame with a lane is tied to a status, like a board column. \
+        Put more cards in later with place_on_canvas and frame. Returns the canvas outline.",
+        schema: canvas::create_frame_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "update_frame",
+        title: "Rename or recolor a frame",
+        description: "Renames a frame on a canvas, changes its tint, or ties it to a status \
+        (lane) or unties it. Its cards stay where they are. Returns the canvas outline.",
+        schema: canvas::update_frame_schema,
+        writes: true,
+        destructive: false,
     },
     Tool {
         name: "link_tasks",
@@ -531,6 +552,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "get_canvas" => canvas::get_canvas(ctx, args).await,
         "place_on_canvas" => canvas::place_on_canvas(ctx, args).await,
         "remove_from_canvas" => canvas::remove_from_canvas(ctx, args).await,
+        "create_frame" => canvas::create_frame(ctx, args).await,
+        "update_frame" => canvas::update_frame(ctx, args).await,
         "link_tasks" => links::link_tasks(ctx, args).await,
         "unlink_tasks" => links::unlink_tasks(ctx, args).await,
         "get_timer" => time::get_timer(ctx).await,

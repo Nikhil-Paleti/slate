@@ -1,6 +1,6 @@
-//! Tools for canvases: `get_canvas` reads one as an outline, and
+//! Tools for canvases: `get_canvas` reads one as an outline,
 //! `place_on_canvas` and `remove_from_canvas` put cards on it and take them
-//! off. Agents name a canvas by its project or interest and never give
+//! off, and `create_frame` and `update_frame` group them. Agents name a canvas by its project or interest and never give
 //! coordinates: a card goes to a free place, beside a card or in a frame
 //! when asked.
 
@@ -10,8 +10,9 @@ use serde_json::{Map, Value, json};
 use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
-use crate::canvas::{self, Home, Spot};
+use crate::canvas::{self, CARD, FRAME_HEADER, GAP, Home, Spot};
 use crate::engine::LocalWriter;
+use crate::model::{Entity, HABIT_COLORS, TASK_STATUSES};
 use crate::rest;
 
 /// The `project` and `interest` arguments that name a canvas.
@@ -124,28 +125,7 @@ pub fn place_on_canvas_in(
     }
     if let Some(given) = args["frame"].as_str() {
         let frames = canvas::frames(w.tx(), &canvas_id)?;
-        let given = given.trim();
-        let matches: Vec<&canvas::Frame> = match frames.iter().find(|f| f.id == given) {
-            Some(f) => vec![f],
-            None => frames
-                .iter()
-                .filter(|f| f.name.eq_ignore_ascii_case(given))
-                .collect(),
-        };
-        let f = match matches.as_slice() {
-            [one] => *one,
-            [] => {
-                return Err(ToolError(format!(
-                    "no frame {given:?} on {name}'s canvas{}; get_canvas lists them",
-                    super::names::did_you_mean(given, frames.iter().map(|f| f.name.as_str()))
-                )));
-            }
-            _ => {
-                return Err(ToolError(format!(
-                    "more than one frame is called {given:?}; give its id"
-                )));
-            }
-        };
+        let f = find_frame(&frames, given, &name)?;
         if let Some(lane) = &f.lane {
             if t["kind"] == "note" {
                 return Err(ToolError(format!(
@@ -156,13 +136,197 @@ pub fn place_on_canvas_in(
             if t["status"] != lane.as_str() {
                 let mut fields = rest::Fields::new();
                 fields.insert("status".into(), json!(lane));
-                rest::update_in(w, crate::model::Entity::Task, &id_of(&t), fields)?;
+                rest::update_in(w, Entity::Task, &id_of(&t), fields)?;
             }
         }
         spot.frame = Some(f.id.clone());
     }
     canvas::place_in(w, &canvas_id, &id_of(&t), &spot)?;
     Ok((home, name, id_of(&t)))
+}
+
+/// A frame an agent named, by id or name, on the canvas of `home_name`.
+fn find_frame<'a>(
+    frames: &'a [canvas::Frame],
+    given: &str,
+    home_name: &str,
+) -> Result<&'a canvas::Frame, ToolError> {
+    let given = given.trim();
+    let matches: Vec<&canvas::Frame> = match frames.iter().find(|f| f.id == given) {
+        Some(f) => vec![f],
+        None => frames
+            .iter()
+            .filter(|f| f.name.eq_ignore_ascii_case(given))
+            .collect(),
+    };
+    match matches.as_slice() {
+        [one] => Ok(one),
+        [] => Err(ToolError(format!(
+            "no frame {given:?} on {home_name}'s canvas{}; get_canvas lists them",
+            super::names::did_you_mean(given, frames.iter().map(|f| f.name.as_str()))
+        ))),
+        _ => Err(ToolError(format!(
+            "more than one frame is called {given:?}; give its id"
+        ))),
+    }
+}
+
+fn frame_props() -> Map<String, Value> {
+    let props = json!({
+        "name": { "type": "string", "description": "The frame's title, like a theme or a chapter: Basics, Papers, Pantry." },
+        "color": { "type": "string", "enum": HABIT_COLORS, "description": "Its tint. Empty for none." },
+        "lane": { "type": ["string", "null"], "enum": [null, "backlog", "todo", "in_progress", "done", "canceled"], "description": "Ties the frame to a task status, like a board column: a task put in it takes that status. null for a plain frame." }
+    });
+    props.as_object().cloned().unwrap_or_default()
+}
+
+pub fn create_frame_schema() -> Value {
+    let mut props = home_props("to draw it on");
+    props.extend(frame_props());
+    props.insert("tasks".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Short ids of tasks and notes to put in it, in order; ones already on the canvas move in." }));
+    json!({ "type": "object", "properties": props, "required": ["name"],
+            "additionalProperties": false })
+}
+
+pub fn update_frame_schema() -> Value {
+    let mut props = home_props("it's on");
+    props.extend(frame_props());
+    props.insert("frame".into(), json!({ "type": "string", "description": "The frame's current name or its id (see get_canvas)." }));
+    props.insert(
+        "name".into(),
+        json!({ "type": "string", "description": "A new title." }),
+    );
+    json!({ "type": "object", "properties": props, "required": ["frame"],
+            "additionalProperties": false })
+}
+
+/// The name, color and lane an agent gave, checked.
+fn frame_fields(args: &Value) -> Result<Vec<(&'static str, Value)>, ToolError> {
+    let mut out = Vec::new();
+    match &args["name"] {
+        Value::Null => {}
+        Value::String(n) if !n.trim().is_empty() => out.push(("name", json!(n.trim()))),
+        _ => return Err(ToolError("a frame's name is some text".into())),
+    }
+    match &args["color"] {
+        Value::Null => {}
+        Value::String(c) if HABIT_COLORS.contains(&c.as_str()) => out.push(("color", json!(c))),
+        _ => {
+            return Err(ToolError(format!(
+                "color is one of {}",
+                HABIT_COLORS[1..].join(", ")
+            )));
+        }
+    }
+    if let Some(a) = args.as_object()
+        && let Some(lane) = a.get("lane")
+    {
+        match lane {
+            Value::Null => out.push(("lane", Value::Null)),
+            Value::String(l) if TASK_STATUSES.contains(&l.as_str()) => out.push(("lane", json!(l))),
+            _ => {
+                return Err(ToolError(format!(
+                    "lane is a status ({}) or null",
+                    TASK_STATUSES.join(", ")
+                )));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `create_frame` inside an open write: the canvas and the frame's id. The
+/// frame goes to a free place, sized for its tasks, and they go in it.
+pub fn create_frame_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<(Home, String, String), ToolError> {
+    let (home, name) = home(w.tx(), names, args)?;
+    let fields = frame_fields(args)?;
+    if args["name"].is_null() {
+        return Err(ToolError("name is required".into()));
+    }
+    let tasks: Vec<Value> = match &args["tasks"] {
+        Value::Null => vec![],
+        Value::Array(a) => a.clone(),
+        _ => return Err(ToolError("tasks is a list of short ids".into())),
+    };
+    let canvas_id = canvas::ensure_in(w, &home)?;
+    let n = tasks.len().max(1) as i64;
+    let cols = n.min(3);
+    let rows = (n + cols - 1) / cols;
+    let size = (
+        GAP + cols * (CARD.0 + GAP),
+        FRAME_HEADER + rows * (CARD.1 + GAP),
+    );
+    let mut taken: Vec<canvas::Rect> = canvas::frames(w.tx(), &canvas_id)?
+        .into_iter()
+        .map(|f| f.rect)
+        .collect();
+    let moving: Vec<String> = tasks
+        .iter()
+        .filter_map(|t| t.as_str())
+        .filter_map(|t| names.find_task(w.tx(), t).ok().flatten())
+        .map(|t| id_of(&t))
+        .collect();
+    taken.extend(
+        canvas::placed(w.tx(), &canvas_id)?
+            .into_iter()
+            .filter(|(t, _)| !moving.contains(t))
+            .map(|(_, r)| r),
+    );
+    let rect = canvas::free_spot(&taken, size, None, None);
+    let id = w.new_id();
+    w.set(Entity::Frame, &id, "canvas_id", json!(canvas_id))?;
+    w.set(Entity::Frame, &id, "rect", json!(rect.text()))?;
+    for (field, value) in fields {
+        w.set(Entity::Frame, &id, field, value)?;
+    }
+    let mut on = json!({ "frame": id });
+    match &home {
+        Home::Project(p) => on["project"] = json!(p),
+        Home::Interest(i) => on["interest"] = json!(i),
+    }
+    for t in tasks {
+        on["task"] = t;
+        place_on_canvas_in(w, names, &on)?;
+    }
+    Ok((home, name, id))
+}
+
+/// `update_frame` inside an open write: the canvas and the frame's id.
+pub fn update_frame_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<(Home, String, String), ToolError> {
+    let (home, name) = home(w.tx(), names, args)?;
+    let given = args["frame"]
+        .as_str()
+        .ok_or_else(|| ToolError("frame is required: its name or id".into()))?;
+    let frames = canvas::frames(w.tx(), &home.canvas_id())?;
+    let id = find_frame(&frames, given, &name)?.id.clone();
+    let fields = frame_fields(args)?;
+    if fields.is_empty() {
+        return Err(ToolError("nothing to change".into()));
+    }
+    for (field, value) in fields {
+        w.set(Entity::Frame, &id, field, value)?;
+    }
+    Ok((home, name, id))
+}
+
+/// `create_frame`.
+pub async fn create_frame(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let (home, name, _) = in_write(ctx, move |w, names| create_frame_in(w, names, &args)).await?;
+    show(ctx, home, name).await
+}
+
+/// `update_frame`.
+pub async fn update_frame(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let (home, name, _) = in_write(ctx, move |w, names| update_frame_in(w, names, &args)).await?;
+    show(ctx, home, name).await
 }
 
 /// `remove_from_canvas` inside an open write: the canvas and the task's id.
@@ -643,5 +807,104 @@ mod tests {
         )
         .await;
         assert_eq!(r["isError"], true, "PER-1 is out of sight: {r}");
+    }
+
+    #[tokio::test]
+    async fn frames_are_drawn_with_their_cards_and_renamed() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        for (id, title) in [("n1", "Attention"), ("n2", "Softmax")] {
+            task(&app, json!({"id": id, "space_id": "w", "title": title, "kind": "note", "project_id": "launch"})).await;
+        }
+        tool(&app, "place_on_canvas", json!({"task": "WRK-1"})).await;
+        let out = tool(
+            &app,
+            "create_frame",
+            json!({"project": "Launch", "name": "Transformers", "color": "blue", "tasks": ["WRK-3", "WRK-4"]}),
+        )
+        .await;
+        let f = &out["frames"][0];
+        assert_eq!(f["name"], "Transformers");
+        assert_eq!(f["color"], "blue");
+        assert_eq!(f["cards"].as_array().unwrap().len(), 2, "{out}");
+        assert_eq!(
+            out["cards"][0]["task"], "WRK-1",
+            "the loose card stays out of it"
+        );
+        let id = f["frame"].as_str().unwrap().to_owned();
+
+        let out = tool(
+            &app,
+            "update_frame",
+            json!({"project": "Launch", "frame": "transformers", "name": "Attention papers", "lane": null}),
+        )
+        .await;
+        assert_eq!(out["frames"][0]["name"], "Attention papers");
+        assert_eq!(out["frames"][0]["frame"], id.as_str());
+
+        // A second frame lands clear of the first, and an empty one is one card big.
+        let out = tool(
+            &app,
+            "create_frame",
+            json!({"project": "Launch", "name": "Later"}),
+        )
+        .await;
+        assert_eq!(out["frames"].as_array().unwrap().len(), 2);
+        let rects: Vec<String> = app
+            .engine
+            .db
+            .call(|c| {
+                let mut stmt = c.prepare("SELECT rect FROM frames ORDER BY created_at")?;
+                let rows = stmt
+                    .query_map([], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?;
+                Ok(rows)
+            })
+            .await
+            .unwrap();
+        let a = crate::canvas::Rect::parse(&rects[0]).unwrap();
+        let b = crate::canvas::Rect::parse(&rects[1]).unwrap();
+        assert!(
+            a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y,
+            "{a:?} {b:?}"
+        );
+        assert_eq!((b.w, b.h), (280, 160));
+
+        let e = tool_error(
+            &app,
+            "update_frame",
+            json!({"project": "Launch", "frame": "Later"}),
+        )
+        .await;
+        assert!(e.contains("nothing to change"), "{e}");
+        let e = tool_error(
+            &app,
+            "update_frame",
+            json!({"project": "Launch", "frame": "Later", "color": "mauve"}),
+        )
+        .await;
+        assert!(e.contains("color is one of"), "{e}");
+        let e = tool_error(&app, "create_frame", json!({"project": "Launch"})).await;
+        assert!(e.contains("name"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn a_batch_draws_a_lane_and_fills_it() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let out = tool(
+            &app,
+            "batch",
+            json!({"steps": [
+                {"tool": "create_frame", "args": {"project": "Launch", "name": "Doing", "lane": "in_progress"}, "as": "doing"},
+                {"tool": "update_task", "args": {"id": "WRK-1", "estimate": "1h"}},
+                {"tool": "place_on_canvas", "args": {"task": "WRK-1", "frame": "@doing"}}
+            ]}),
+        )
+        .await;
+        assert!(out.to_string().contains("in_progress"), "{out}");
+        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        assert_eq!(out["frames"][0]["lane"], "in_progress");
+        assert_eq!(out["frames"][0]["cards"][0]["status"], "in_progress");
     }
 }
