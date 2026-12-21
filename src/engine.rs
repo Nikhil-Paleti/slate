@@ -1459,6 +1459,109 @@ mod tests {
             .collect()
     }
 
+    /// The tasks and projects as devices would see them, without the
+    /// numbers the server hands out in arrival order.
+    fn state(c: &Connection) -> Vec<String> {
+        let mut stmt = c
+            .prepare(
+                "SELECT json_array(id, space_id, project_id, parent_id, title, status, priority,
+                        labels, interest_id, kind, completed_at, deleted)
+                 FROM tasks ORDER BY id",
+            )
+            .unwrap();
+        let mut out: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let mut stmt = c
+            .prepare("SELECT json_array(id, interest_id, status) FROM projects ORDER BY id")
+            .unwrap();
+        out.extend(
+            stmt.query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .map(Result::unwrap),
+        );
+        out
+    }
+
+    #[test]
+    fn the_same_changes_in_any_order_end_the_same() {
+        let base = [
+            change("space", "w", "name", json!("Work"), WALL, "mac"),
+            change("interest", "k", "name", json!("Kernels"), WALL, "mac"),
+            change("interest", "k2", "name", json!("RL"), WALL, "mac"),
+            change("project", "p1", "space_id", json!("w"), WALL, "mac"),
+            change("label", "l1", "name", json!("bug"), WALL, "mac"),
+            change("task", "t1", "space_id", json!("w"), WALL, "mac"),
+            change("task", "t2", "space_id", json!("w"), WALL, "mac"),
+            change("task", "t3", "space_id", json!("w"), WALL, "mac"),
+        ];
+        // Two devices' edits, some to the same fields, some that depend on
+        // each other (a task moved into a project while the other device
+        // gives it an interest of its own).
+        let edits = [
+            change("task", "t1", "project_id", json!("p1"), WALL + 10, "mac"),
+            change("task", "t1", "title", json!("A"), WALL + 11, "mac"),
+            change("task", "t2", "parent_id", json!("t1"), WALL + 12, "mac"),
+            change("task", "t1", "status", json!("done"), WALL + 13, "mac"),
+            change("project", "p1", "interest_id", json!("k"), WALL + 14, "mac"),
+            change("task", "t3", "kind", json!("note"), WALL + 15, "mac"),
+            change("task", "t2", "labels", json!(["l1"]), WALL + 16, "mac"),
+            change("task", "t1", "status", json!("todo"), WALL + 9, "phone"),
+            change("task", "t1", "interest_id", json!("k2"), WALL + 20, "phone"),
+            change("task", "t1", "title", json!("B"), WALL + 21, "phone"),
+            change("task", "t3", "interest_id", json!("k"), WALL + 22, "phone"),
+            change("task", "t2", "priority", json!(2), WALL + 23, "phone"),
+            change(
+                "project",
+                "p1",
+                "status",
+                json!("active"),
+                WALL + 24,
+                "phone",
+            ),
+            change("task", "t3", "title", json!("C"), WALL + 5, "phone"),
+        ];
+        let mut seed: u64 = 7;
+        let mut first: Option<Vec<String>> = None;
+        for round in 0..40 {
+            let mut order: Vec<&Change> = edits.iter().collect();
+            if round > 0 {
+                // Fisher-Yates with a fixed little generator.
+                for i in (1..order.len()).rev() {
+                    seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    order.swap(i, (seed >> 33) as usize % (i + 1));
+                }
+            }
+            let mut c = conn();
+            push(&mut c, "mac", &base);
+            // Each change in its own push, as devices that sync often send them.
+            for ch in order {
+                let client = ch.hlc.parse::<Hlc>().unwrap().node;
+                push(&mut c, &client, std::slice::from_ref(ch));
+            }
+            let now = state(&c);
+            // Every order ends valid: a task in a project has no interest
+            // of its own.
+            let own: i64 = c
+                .query_row(
+                    "SELECT count(*) FROM tasks WHERE project_id IS NOT NULL
+                     AND interest_id IS NOT NULL",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(own, 0, "round {round}: {now:#?}");
+            match &first {
+                None => first = Some(now),
+                Some(want) => assert_eq!(&now, want, "round {round}"),
+            }
+        }
+        let want = first.unwrap();
+        assert!(want[0].contains("\"B\""), "the newest title wins: {want:?}");
+    }
+
     #[test]
     fn references_must_exist() {
         let mut c = conn();
