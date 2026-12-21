@@ -2,12 +2,14 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { Api } from '../lib/api';
-import { canvasId, cardsOn, place } from '../lib/canvas';
+import { CARD, GAP, canvasId, cardsOn, place } from '../lib/canvas';
+import { linksOf } from '../lib/links';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
+import QuickAdd from './QuickAdd.svelte';
 import TaskList from './TaskList.svelte';
 
 async function setup(withCards = false) {
@@ -36,7 +38,7 @@ async function setup(withCards = false) {
   document.body.append(target);
   const comp = mount(TaskList, { target, props: { screen } });
   flushSync();
-  return { ui, target, comp, r };
+  return { ui, target, comp, r, screen };
 }
 
 const text = (el: Element | null) => el?.textContent ?? '';
@@ -91,6 +93,46 @@ describe('canvas layout', () => {
     ui.toast!.undo!();
     flushSync();
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toEqual(['a']);
+    unmount(comp);
+  });
+
+  it('makes a linked note beside a note with Tab, and Undo takes it all back', async () => {
+    const { ui, target, comp, r, screen } = await setup(true);
+    const item = target.querySelector<HTMLElement>('.mica-canvas-item')!;
+    item.click();
+    flushSync();
+    item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    flushSync();
+    expect(ui.adding).toBe('');
+    expect(ui.addTo?.beside).toEqual({ home: { kind: 'project', id: 'p' }, id: 'a' });
+    expect(ui.addingNote).toBe(true);
+
+    const box = document.createElement('div');
+    document.body.append(box);
+    const add = mount(QuickAdd, { target: box, props: { screen } });
+    flushSync();
+    expect(box.ownerDocument.body.textContent).toContain('linked to Read the CUTLASS docs');
+    const label = [...document.querySelectorAll('label')].find((l) => l.textContent?.trim() === 'Title')!;
+    const title = document.getElementById(label.htmlFor) as HTMLInputElement;
+    title.value = 'Swizzles';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    flushSync();
+
+    const made = [...r.tasks.values()].find((t) => t.title === 'Swizzles')!;
+    expect(made).toMatchObject({ kind: 'note', project_id: 'p' });
+    const on = cardsOn(r, canvasId('p'));
+    expect(on.find((c) => c.task.id === made.id)?.rect).toMatchObject({ x: CARD.w + GAP, y: 0 });
+    expect(linksOf(r.links.values(), r.tasks, 'a').map((l) => l.other.id)).toEqual([made.id]);
+    expect(ui.selected).toBe(made.id);
+
+    ui.toast!.undo!();
+    flushSync();
+    expect(r.tasks.get(made.id)?.deleted).toBe(true);
+    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toEqual(['a']);
+    expect(linksOf(r.links.values(), r.tasks, 'a')).toEqual([]);
+    unmount(add);
     unmount(comp);
   });
 });

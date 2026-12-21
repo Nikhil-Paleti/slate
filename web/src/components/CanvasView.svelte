@@ -43,6 +43,13 @@
       if (one && ui.selected !== one) ui.selected = one;
     });
   });
+  // And a task picked elsewhere, like one just made beside a card, is picked here too.
+  $effect(() => {
+    const picked = ui.selected;
+    untrack(() => {
+      if (picked && !selected.includes(picked) && cards.some((c) => c.task.id === picked)) selected = [picked];
+    });
+  });
 
   /** The name of the project or interest a task lives in, when that's not this canvas's. */
   function livesIn(task: Task): string | null {
@@ -94,11 +101,24 @@
     queueMicrotask(() => surface?.fit());
   }
 
-  /** Delete or Backspace takes the selected cards off the canvas, with Undo. */
+  /** Tab beside a card starts a new one next to it, linked to it, of the same kind. */
+  function besideOne(id: string) {
+    ui.addTo = { beside: { home, id } };
+    const task = r.tasks.get(id);
+    ui.addingNote = !!task && isNote(task);
+    ui.adding = '';
+  }
+
+  /** Delete or Backspace takes the selected cards off the canvas, with Undo; Tab adds one beside. */
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+    if (e.key !== 'Delete' && e.key !== 'Backspace' && e.key !== 'Tab') return;
     if (!selected.length || !plain(e) || isTyping(e) || ui.open) return;
     if (!(e.target as Element | null)?.closest?.('.canvas')) return;
+    if (e.key === 'Tab') {
+      if (selected.length !== 1 || e.shiftKey) return;
+      e.preventDefault();
+      return besideOne(selected[0]!);
+    }
     const ids = [...selected];
     const putBack = unplace(r, canvas, ids);
     selected = [];

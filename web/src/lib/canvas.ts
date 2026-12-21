@@ -162,6 +162,17 @@ export function place(r: Replica, home: Home, taskId: string, rect?: Rect): Rect
   return at;
 }
 
+/**
+ * Puts a task on the home's canvas at the nearest free place beside another
+ * card (right first), or wherever there's room when that one isn't on it.
+ */
+export function placeBeside(r: Replica, home: Home, besideId: string, taskId: string): Rect {
+  const canvas = ensureCanvas(r, home);
+  const others = cardsOn(r, canvas).filter((c) => c.task.id !== taskId);
+  const beside = others.find((c) => c.task.id === besideId)?.rect;
+  return place(r, home, taskId, freeSpot(others.map((c) => c.rect), { w: CARD.w, h: CARD.h }, beside));
+}
+
 /** Moves cards to new top-left corners, keeping their sizes. */
 export function moveCards(r: Replica, canvas: string, moves: { id: string; x: number; y: number }[]): void {
   for (const m of moves) {
