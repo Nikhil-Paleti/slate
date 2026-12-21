@@ -453,6 +453,19 @@ pub struct Ctx<'a> {
     pub caller: &'a Caller,
     /// Space keys this agent is limited to, if any.
     pub spaces: Option<Vec<String>>,
+    /// Called over MCP, by an agent; false for the same tools over REST,
+    /// from the CLI and scripts.
+    pub mcp: bool,
+}
+
+impl Ctx<'_> {
+    /// Who a tool's changes are by: the caller, and whether through MCP.
+    pub fn author(&self) -> crate::engine::Author {
+        crate::engine::Author {
+            mcp: self.mcp,
+            ..self.caller.author()
+        }
+    }
 }
 
 /// Why a tool call failed, in words for the model. It can travel through
@@ -549,6 +562,7 @@ pub async fn call(
         engine,
         caller,
         spaces,
+        mcp: true,
     };
     let outcome = if let Some(e) = unknown {
         Err(e)

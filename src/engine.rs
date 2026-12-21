@@ -306,6 +306,9 @@ pub(crate) fn last_seq(conn: &Connection) -> rusqlite::Result<i64> {
 pub struct Author {
     pub user: String,
     pub agent: Option<String>,
+    /// Through the MCP endpoint: an agent's tool call, not one of his own
+    /// devices or the CLI.
+    pub mcp: bool,
 }
 
 impl Author {
@@ -313,6 +316,7 @@ impl Author {
         Author {
             user: user.into(),
             agent: None,
+            mcp: false,
         }
     }
 
@@ -660,15 +664,21 @@ pub fn apply(
     } else {
         None
     };
-    // An entry's agent is whoever first gave it a task: the agent that
-    // started or logged it, or none when the owner did. Old Rust
-    // migrations run on a schema without the column.
-    if entity == Entity::TimeEntry && field == "task_id" && has_column(tx, table, "agent")? {
-        tx.execute(
-            "UPDATE timeentries SET agent = ?1 WHERE id = ?2 AND task_id IS NULL",
-            params![author.agent, id],
-        )?;
-    }
+    // An entry made through an agent's tool call names the agent: the
+    // first time it gets a task, from an MCP write by a named agent. His
+    // own devices, the CLI included, leave it unset.
+    let agent_made = entity == Entity::TimeEntry
+        && field == "task_id"
+        && author.mcp
+        && author.agent.is_some()
+        && tx
+            .query_row(
+                "SELECT task_id IS NULL FROM timeentries WHERE id = ?1",
+                [id],
+                |r| r.get::<_, bool>(0),
+            )
+            .optional()?
+            .unwrap_or(false);
     // `field` is a known column name: model::check accepted it.
     tx.execute(
         &format!("UPDATE {table} SET {field} = ?1 WHERE id = ?2"),
@@ -696,6 +706,22 @@ pub fn apply(
     }
     if let Some(from) = moved_from {
         follow_project(tx, id, from.as_deref(), stamp)?;
+    }
+    if agent_made {
+        let at = Hlc {
+            ms: stamp.ms,
+            counter: stamp.counter,
+            node: SERVER_NODE.into(),
+        };
+        apply(
+            tx,
+            Entity::TimeEntry,
+            id,
+            "agent",
+            &Value::String(author.agent.clone().unwrap_or_default()),
+            &at,
+            (Writer::Server, author),
+        )?;
     }
     if reopened_archived {
         // Stamped at the reopen itself, so an archive made after it, on

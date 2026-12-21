@@ -446,7 +446,7 @@ where
     let only = ctx.spaces.clone();
     Ok(ctx
         .engine
-        .write(ctx.caller.author(), move |w| {
+        .write(ctx.author(), move |w| {
             let names = Names::load(w.tx(), only.as_deref())?;
             step(w, &names).map_err(anyhow::Error::new)
         })
