@@ -20,6 +20,16 @@ pub enum Error {
 
 /// Minutes in `text`. `day` is the day length in minutes, if set.
 pub fn minutes(text: &str, day: Option<i64>) -> Result<i64, Error> {
+    let m = exact(text, day)?.round();
+    if !(1.0..=MAX_MINUTES as f64).contains(&m) {
+        return Err(Error::OutOfRange);
+    }
+    Ok(m as i64)
+}
+
+/// Minutes in `text` as written, not rounded or range-checked: 0.5m is
+/// half a minute. For time entries, which keep milliseconds.
+pub fn exact(text: &str, day: Option<i64>) -> Result<f64, Error> {
     let t = text.trim().to_ascii_lowercase().replace(' ', "");
     if t.is_empty() {
         return Err(Error::Unreadable);
@@ -77,11 +87,7 @@ pub fn minutes(text: &str, day: Option<i64>) -> Result<i64, Error> {
     if !total.is_finite() {
         return Err(Error::Unreadable);
     }
-    let m = total.round();
-    if !(1.0..=MAX_MINUTES as f64).contains(&m) {
-        return Err(Error::OutOfRange);
-    }
-    Ok(m as i64)
+    Ok(total)
 }
 
 /// Whether `text` counts days, so reading it needs the day length.
@@ -150,6 +156,14 @@ mod tests {
         for text in ["0", "0m", "-5", "1000h", "2000h"] {
             assert_eq!(minutes(text, None), Err(Error::OutOfRange), "{text}");
         }
+    }
+
+    #[test]
+    fn exact_lengths() {
+        assert_eq!(exact("0.5m", None), Ok(0.5));
+        assert_eq!(exact("1h30", None), Ok(90.0));
+        assert_eq!(exact("0", None), Ok(0.0));
+        assert_eq!(exact("x", None), Err(Error::Unreadable));
     }
 
     #[test]
