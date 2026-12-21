@@ -72,6 +72,42 @@ export class Screen {
       : [],
   );
 
+  /** Archived projects in the space showing, for the Projects page's Archived group. */
+  readonly archivedProjects = $derived.by<Project[]>(() =>
+    this.space
+      ? visible(this.session.replica.projects.values(), this.space).filter((p) =>
+          projectArchived(p, this.session.replica),
+        )
+      : [],
+  );
+
+  /** The open project's tasks and notes archived on their own (or with their parent). */
+  readonly projectArchived = $derived.by<Task[]>(() => {
+    const p = this.project;
+    if (!p) return [];
+    const r = this.session.replica;
+    return [...r.tasks.values()].filter((t) => !t.deleted && t.project_id === p.id && ownArchived(t, r));
+  });
+
+  /** An interest's own archived projects, and archived work homed on it, in the space showing. */
+  archivedOfInterest(id: string): { projects: Project[]; tasks: Task[] } {
+    const r = this.session.replica;
+    const space = this.space;
+    if (!space) return { projects: [], tasks: [] };
+    const inSpace = (s: string | null) => space === 'all' || s === space;
+    const projects = [...r.projects.values()].filter(
+      (p) => !p.deleted && p.interest_id === id && p.archived_at != null && inSpace(p.space_id),
+    );
+    const tasks = [...r.tasks.values()].filter((t) => {
+      if (t.deleted || !inSpace(t.space_id) || !ownArchived(t, r)) return false;
+      const project = t.project_id ? r.projects.get(t.project_id) : undefined;
+      // Work in an archived project goes with the project's row.
+      if (project && !project.deleted) return project.interest_id === id && project.archived_at == null;
+      return t.interest_id === id;
+    });
+    return { projects, tasks };
+  }
+
   readonly project = $derived.by(() =>
     this.ui.project ? (this.session.replica.projects.get(this.ui.project) ?? null) : null,
   );

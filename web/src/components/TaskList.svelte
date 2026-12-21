@@ -28,6 +28,7 @@
   import type { Layout } from '../lib/ui.svelte';
   import { VIEW_NAMES, type ViewName } from '../lib/view';
   import Board from './Board.svelte';
+  import ArchivedList from './ArchivedList.svelte';
   import NoteList from './NoteList.svelte';
   import ProjectHeader from './ProjectHeader.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
@@ -297,6 +298,7 @@
       {:else}
         {@render groups()}
       {/if}
+      {#if screen.project}<ArchivedList {screen} tasks={screen.projectArchived} />{/if}
       {#if !screen.groups.length}
         {#if screen.empty === 'reload'}
           <EmptyState title="Reload to open slate" description={screen.session.reload ?? undefined}>

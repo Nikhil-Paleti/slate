@@ -31,6 +31,7 @@
   import { interestOptions, projectHue, projectsByInterest, setInterest } from '../lib/interests';
   import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
+  import ArchivedList from './ArchivedList.svelte';
   import { formatLength } from '../lib/time';
   import { PROJECT_STATUSES, isNote, type Project } from '../lib/types';
   import { PROJECT_STATUS_NAMES, firstLine, percent } from '../lib/view';
@@ -214,6 +215,7 @@
       </ListGroup>
     {/if}
   {/if}
+  <ArchivedList {screen} projects={screen.archivedProjects} />
 </main>
 
 <ConfirmDialog
