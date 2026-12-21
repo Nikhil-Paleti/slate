@@ -9,6 +9,7 @@ import { Session } from '../lib/session.svelte';
 import { setWeekStart } from '../lib/settings';
 import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
+import { fromLocalParts } from '../lib/time';
 import { today } from '../lib/view';
 import CalendarPage from './CalendarPage.svelte';
 
@@ -109,6 +110,27 @@ describe('calendar page', () => {
     expect(target.querySelector('aside[aria-label="Inbox, not planned"]')).toBeNull();
     expect(new Ui(localStorage).calendarInbox).toBe(false);
     expect(ui.calendarInbox).toBe(false);
+    unmount(comp);
+  });
+
+  it('lays tracked time over the grid when Tracked is on, and opens its task', async () => {
+    const { ui, target, comp, r, t } = await setup();
+    const start = fromLocalParts(t, '07:00');
+    r.edit('timeentry', 'e', { task_id: 'b', started_at: start, ended_at: start + 45 * 60_000 });
+    flushSync();
+    const tracked = () => [...target.querySelectorAll<HTMLElement>('.mica-time-grid-item')].find((b) => text(b).includes('Water the plants') && text(b).includes('7'));
+    expect(tracked()).toBeUndefined();
+    (target.querySelector('button[aria-label="Tracked"]') as HTMLElement).click();
+    flushSync();
+    expect(ui.calendarTracked).toBe(true);
+    expect(new Ui(localStorage).calendarTracked).toBe(true);
+    const now = Date.now();
+    r.edit('timeentry', 'run', { task_id: 'a', started_at: now - 20 * 60_000, ended_at: null });
+    flushSync();
+    expect([...target.querySelectorAll('.mica-time-grid-item')].map(text).some((b) => b.includes('– now'))).toBe(true);
+    tracked()!.click();
+    flushSync();
+    expect(ui.open).toBe('b');
     unmount(comp);
   });
 

@@ -6,7 +6,8 @@
 
 import { addDays, scheduledOn, weekday } from './habits';
 import type { WeekDay } from './settings';
-import type { Habit, Task } from './types';
+import { isLive, localParts } from './time';
+import type { Habit, Task, TimeEntry } from './types';
 import { isClosed } from './view';
 
 export type CalendarView = 'day' | '3day' | 'week' | 'month';
@@ -93,8 +94,43 @@ export function rangeLabel(dates: readonly string[], view?: CalendarView): strin
   return `${day(first, { month: 'short', day: 'numeric' })} – ${day(last, sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}, ${last.slice(0, 4)}`;
 }
 
-/** One thing on the grid: a task, or a habit on one of its days. */
-export type CalendarItem = { kind: 'task'; task: Task } | { kind: 'habit'; habit: Habit; date: string };
+/** One thing on the grid: a task, a habit on one of its days, or the part of a tracked span on one day. */
+export type CalendarItem =
+  | { kind: 'task'; task: Task }
+  | { kind: 'habit'; habit: Habit; date: string }
+  | { kind: 'time'; entry: TimeEntry; task: Task; date: string; start: string; minutes: number; running: boolean };
+
+/**
+ * Tracked time on the grid: each live entry from its start to its end (or
+ * `now` while it runs), cut at midnight so each day gets its own part, on
+ * the days shown. Entries of deleted tasks drop off.
+ */
+export function calendarTimes(
+  entries: Iterable<TimeEntry>,
+  tasks: ReadonlyMap<string, Task>,
+  dates: readonly string[],
+  now: number,
+): CalendarItem[] {
+  const shown = new Set(dates);
+  const out: CalendarItem[] = [];
+  for (const entry of entries) {
+    if (!isLive(entry)) continue;
+    const task = tasks.get(entry.task_id!);
+    if (!task || task.deleted) continue;
+    const end = entry.ended_at ?? now;
+    let at = entry.started_at!;
+    while (at < end) {
+      const [date, start] = localParts(at);
+      const midnight = new Date(at);
+      midnight.setHours(24, 0, 0, 0);
+      const stop = Math.min(end, midnight.getTime());
+      const minutes = Math.max(1, Math.round((stop - at) / 60_000));
+      if (shown.has(date)) out.push({ kind: 'time', entry, task, date, start, minutes, running: entry.ended_at === null });
+      at = stop;
+    }
+  }
+  return out;
+}
 
 /** Daily habits and those that ask for set weekdays, on each of `dates` they ask for. A few times a week has no day. */
 export function calendarHabits(habits: Iterable<Habit>, dates: readonly string[]): CalendarItem[] {
@@ -107,11 +143,15 @@ export function calendarHabits(habits: Iterable<Habit>, dates: readonly string[]
 }
 
 export function itemId(item: CalendarItem): string {
-  return item.kind === 'task' ? item.task.id : `${item.habit.id}@${item.date}`;
+  if (item.kind === 'task') return item.task.id;
+  if (item.kind === 'time') return `${item.entry.id}@${item.date}`;
+  return `${item.habit.id}@${item.date}`;
 }
 
 export function itemSlot(item: CalendarItem): Slot {
-  return item.kind === 'task' ? slotOf(item.task)! : { date: item.date };
+  if (item.kind === 'task') return slotOf(item.task)!;
+  if (item.kind === 'time') return { date: item.date, start: item.start, minutes: item.minutes };
+  return { date: item.date };
 }
 
 /** "HH:MM" plus `minutes`, kept within the day. */

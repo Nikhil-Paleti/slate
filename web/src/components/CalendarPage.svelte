@@ -9,6 +9,8 @@
   // The month view shades each day by how many tasks sit on it, against the
   // month's busiest day; picking a day opens it in the day view. Beside the
   // hour grid, the Inbox's unplanned tasks can be dragged onto a day or a time.
+  // The Tracked switch lays the time he tracked over the grid as outlined
+  // blocks, so planned and actual sit side by side; opening one opens its task.
   import {
     Button,
     CalendarBlock,
@@ -29,6 +31,7 @@
   import {
     calendarHabits,
     calendarTasks,
+    calendarTimes,
     endOf,
     firstHour,
     itemId,
@@ -59,9 +62,12 @@
   /** The day the view is built around. It opens on today each time. */
   let anchor = $state(today(new Date()));
   const dates = $derived(viewDates(ui.calendarView, anchor, screen.weekStart));
+  /** The space's tasks by id, for tracked time: only time on tasks in the space shows. */
+  const tracked = $derived(new Map(screen.spaceTasks.map((t) => [t.id, t])));
   const items = $derived<CalendarItem[]>([
     ...calendarTasks(screen.spaceTasks, dates).map((task) => ({ kind: 'task' as const, task })),
     ...calendarHabits(screen.habits, dates),
+    ...(ui.calendarTracked ? calendarTimes(screen.session.replica.timeentries.values(), tracked, dates, screen.now.getTime()) : []),
   ]);
   const month = $derived(ui.calendarView === 'month');
   const counts = $derived(month ? taskCounts(screen.spaceTasks, dates) : new Map<string, number>());
@@ -110,6 +116,11 @@
     ui.save();
   }
 
+  function toggleTracked(on: boolean) {
+    ui.calendarTracked = on;
+    ui.save();
+  }
+
   /** A day picked on the month: open it in the day view. */
   function openDay(date: string) {
     anchor = date;
@@ -138,9 +149,9 @@
     if (item.kind === 'task') setEstimate(screen.session.replica, item.task, minutes);
   }
 
-  /** A task opens beside the calendar; a habit opens on the Habits page. */
+  /** A task, or tracked time, opens its task beside the calendar; a habit opens on the Habits page. */
   function open(item: CalendarItem) {
-    if (item.kind === 'task') {
+    if (item.kind === 'task' || item.kind === 'time') {
       ui.selected = item.task.id;
       ui.open = item.task.id;
     } else {
@@ -160,6 +171,18 @@
       short={state.short}
       selected={state.selected}
     />
+  {:else if item.kind === 'time'}
+    <CalendarBlock
+      title={item.task.title || 'Untitled'}
+      start={item.start}
+      end={endOf(item.start, item.minutes)}
+      time={item.running ? `${clockLabel(item.start)} – now` : undefined}
+      variant="outline"
+      short={state.short}
+      selected={state.selected}
+    >
+      {#snippet icon()}<Icon name="timer" size="sm" />{/snippet}
+    </CalendarBlock>
   {:else}
     {@const done = habitOn(screen.session.replica, item.habit, item.date).done}
     <CalendarBlock title={item.habit.name} color={habitHue(item.habit)} variant={done ? 'filled' : 'outline'} short={state.short}>
@@ -172,6 +195,9 @@
   <PageHeader size="lg" title="Calendar" description={rangeLabel(dates, ui.calendarView)}>
     {#snippet actions()}
       {#if !month}
+        <ToggleButton size="sm" label="Tracked" bind:pressed={() => ui.calendarTracked, toggleTracked}>
+          {#snippet icon()}<Icon name="timer" size="sm" />{/snippet}
+        </ToggleButton>
         <ToggleButton size="sm" label="Inbox" bind:pressed={() => ui.calendarInbox, toggleInbox}>
           {#snippet icon()}<Icon name="inbox" size="sm" />{/snippet}
         </ToggleButton>
@@ -211,7 +237,7 @@
         {items}
         id={itemId}
         place={itemSlot}
-        title={(item: CalendarItem) => (item.kind === 'task' ? item.task.title || 'Untitled' : item.habit.name)}
+        title={(item: CalendarItem) => (item.kind === 'habit' ? item.habit.name : item.task.title || 'Untitled')}
         {block}
         {selected}
         onopen={open}
