@@ -11,8 +11,8 @@ const KEY = 'slate.ui';
 
 /** A canvas belongs to a project or an interest, so elsewhere 'canvas' shows the list. */
 export type Layout = 'list' | 'board' | 'canvas';
-/** Today, upcoming, the calendar, tasks (a view or one project), the page of project cards, habits, interests, one interest, or the list of spaces. */
-export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
+/** Today, upcoming, the calendar, tasks (a view or one project), the page of project cards, habits, interests, one interest, the list of spaces, the archive, or a review of a period. */
+export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces' | 'archive' | 'review';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
 /** The phone's tabs. Projects sit under Interests there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
@@ -131,7 +131,7 @@ export class Ui {
         this.projectLayout = saved.projectLayout ?? 'canvas';
         this.groupBy = saved.groupBy ?? 'status';
         // Anything else, like a page saved under an older name, opens tasks.
-        this.page = saved.page === 'today' || saved.page === 'upcoming' || saved.page === 'calendar' || saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces'
+        this.page = saved.page === 'today' || saved.page === 'upcoming' || saved.page === 'calendar' || saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces' || saved.page === 'archive' || saved.page === 'review'
             ? saved.page
              : saved.page === 'interest' && saved.interest
                ? 'interest'
@@ -232,6 +232,20 @@ export class Ui {
   say(text: string, undo?: () => void): void {
     this.toast = undo ? { text, undo } : { text };
     toast(text, undo ? { action: { label: 'Undo', run: undo }, duration: 8000 } : {});
+  }
+
+  /** The archive: past work found by its words, archived and live alike. */
+  showArchive(): void {
+    this.page = 'archive';
+    this.project = null;
+    this.save();
+  }
+
+  /** What got done in a period, by interest and project. */
+  showReview(): void {
+    this.page = 'review';
+    this.project = null;
+    this.save();
   }
 
   /** The page that lists the spaces, to rename and delete them. */

@@ -5,6 +5,7 @@
   import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, media } from 'mica';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import ArchivePage from './components/ArchivePage.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
@@ -258,6 +259,8 @@
             <InterestsPage {screen} />
           {:else if ui.page === 'spaces'}
             <SpacesPage {screen} />
+          {:else if ui.page === 'archive'}
+            <ArchivePage {screen} />
           {:else}
             <TaskList {screen} />
           {/if}
