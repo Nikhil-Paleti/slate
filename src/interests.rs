@@ -10,19 +10,40 @@ use serde_json::{Value, json};
 
 use crate::timer::{LIVE, NOW_MS, duration_sql};
 
+/// The interest a task belongs to, by the rule above, as SQL over a task
+/// `t` and its live project `p` (`LEFT JOIN projects p ON p.id =
+/// t.project_id AND p.deleted = 0`). A task in a project goes by the
+/// project alone, so one with no interest leaves the task with none, even
+/// if the row still holds an interest of its own from before the move.
+macro_rules! task_interest {
+    () => {
+        "CASE WHEN p.id IS NOT NULL THEN p.interest_id ELSE t.interest_id END"
+    };
+}
+
+/// [`task_interest!`] for `format!`.
+pub const TASK_INTEREST: &str = task_interest!();
+
 /// The live tasks of the interest whose id is `?1`, by the rule above.
 /// Notes stay out: they aren't work, so no count, next step or hour sees them.
-const TASKS: &str = "SELECT t.id, t.space_id, t.status, t.number, t.title, t.position,
+const TASKS: &str = concat!(
+    "SELECT t.id, t.space_id, t.status, t.number, t.title, t.position,
            t.created_at, t.completed_at
     FROM tasks t LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
-    WHERE t.deleted = 0 AND t.kind = 'task'
-      AND coalesce(p.interest_id, t.interest_id) = ?1";
+    WHERE t.deleted = 0 AND t.kind = 'task' AND ",
+    task_interest!(),
+    " = ?1"
+);
 
 /// The spaces of the interest's live tasks and notes: a note alone still
 /// brings its interest into its space.
-const ITEM_SPACES: &str = "SELECT t.space_id
+const ITEM_SPACES: &str = concat!(
+    "SELECT t.space_id
     FROM tasks t LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
-    WHERE t.deleted = 0 AND coalesce(p.interest_id, t.interest_id) = ?1";
+    WHERE t.deleted = 0 AND ",
+    task_interest!(),
+    " = ?1"
+);
 
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
@@ -237,10 +258,12 @@ pub fn resolve(c: &Connection, name_or_id: &str) -> rusqlite::Result<Option<Stri
 /// The name of the interest a task belongs to, by the rule at the top.
 pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Option<String>> {
     c.query_row(
-        "SELECT n.name FROM tasks t
-         LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
-         JOIN interests n ON n.id = coalesce(p.interest_id, t.interest_id) AND n.deleted = 0
-         WHERE t.id = ?1",
+        &format!(
+            "SELECT n.name FROM tasks t
+             LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
+             JOIN interests n ON n.id = {TASK_INTEREST} AND n.deleted = 0
+             WHERE t.id = ?1"
+        ),
         [task_id],
         |r| r.get(0),
     )
