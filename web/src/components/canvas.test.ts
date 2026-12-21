@@ -211,6 +211,9 @@ describe('canvas layout', () => {
     expect(dialog).not.toBeNull();
     [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cancel')!.click();
     flushSync();
+    // Cancel on a frame just drawn takes it back.
+    expect(frames[0]!.deleted).toBe(false);
+    expect([...r.frames.values()].filter((f) => !f.deleted)).toEqual([]);
     // The tool goes back to Select.
     const select = target.querySelector<HTMLButtonElement>('.mica-canvas-toolbar button[aria-label="Select"]')!;
     expect(select.getAttribute('aria-pressed') ?? select.getAttribute('data-state')).toMatch(/true|on/);

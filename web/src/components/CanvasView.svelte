@@ -108,6 +108,8 @@
 
   /** The frame whose name, color and lane are being edited. */
   let editingFrame = $state<string | null>(null);
+  /** Whether that frame was just drawn, so Cancel takes it back. */
+  let freshFrame = $state(false);
   /** The pressed tool: what dragging the ground does. */
   let tool = $state('select');
   let width = $state(0);
@@ -125,6 +127,7 @@
     const id = addFrame(r, home, around.length ? frameAround(around) : frameAt(center));
     selected = [id];
     editingFrame = id;
+    freshFrame = true;
   }
 
   /** Keys that act on one picked card; with more picked, none of them do. */
@@ -315,7 +318,7 @@
           lane={!!f.frame.lane}
           hint={f.frame.lane ? `Sets ${STATUS_NAMES[f.frame.lane]}` : undefined}
           onadd={f.frame.lane ? (ids) => intoLane(f.frame.lane!, ids) : undefined}
-          onopen={(id) => (editingFrame = id)}
+          onopen={(id) => ((editingFrame = id), (freshFrame = false))}
         />
       {/each}
       <!-- A subtask hangs under its parent by a heavier fixed line: drawn
@@ -364,7 +367,7 @@
       {/snippet}
     </CanvasSurface>
     {#if editingFrame}
-      <FrameDialog replica={r} frameId={editingFrame} onclose={() => (editingFrame = null)} />
+      <FrameDialog replica={r} frameId={editingFrame} fresh={freshFrame} onclose={() => (editingFrame = null)} />
     {/if}
     {#if !cards.length}
       <div class="empty">
