@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, checklist, context, habits, interests, projects, read, spaces,
-    time, write,
+    INVALID_PARAMS, batch, budget, checklist, context, habits, interests, links, projects, read,
+    spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -71,7 +71,8 @@ pub const TOOLS: &[Tool] = &[
         name: "get_task",
         title: "Show a task",
         description: "Shows one task in full by its short id (e.g. PER-12): description (markdown), \
-        labels, project, due date, parent, subtasks and checklist (numbered from 1).",
+        labels, project, due date, parent, subtasks, checklist (numbered from 1) and links \
+        to other tasks (blocks, blocked_by, relates, source_of, came_from).",
         schema: read::get_task_schema,
         writes: false,
         destructive: false,
@@ -136,6 +137,25 @@ pub const TOOLS: &[Tool] = &[
         description: "Ticks or unticks, renames or removes one item on a task's checklist, \
         named by its number (1 is the first) or its text. Returns the task in full.",
         schema: checklist::update_checklist_item_schema,
+        writes: true,
+        destructive: true,
+    },
+    Tool {
+        name: "link_tasks",
+        title: "Link two tasks",
+        description: "Links two tasks or notes by short id: blocks (from blocks to), relates, \
+        or source (from is where to came from, like a paper's note and the task it led to). \
+        Linking them again changes nothing. get_task shows a task's links.",
+        schema: links::link_tasks_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "unlink_tasks",
+        title: "Unlink two tasks",
+        description: "Removes the links between two tasks, either way round, or only those \
+        of one kind.",
+        schema: links::unlink_tasks_schema,
         writes: true,
         destructive: true,
     },
@@ -471,6 +491,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "update_task" => write::update_task(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
+        "link_tasks" => links::link_tasks(ctx, args).await,
+        "unlink_tasks" => links::unlink_tasks(ctx, args).await,
         "get_timer" => time::get_timer(ctx).await,
         "start_timer" => time::start_timer(ctx, args).await,
         "stop_timer" => time::stop_timer(ctx, args).await,
@@ -544,7 +566,12 @@ mod tests {
             .collect();
         assert_eq!(
             destructive,
-            ["batch", "update_checklist_item", "delete_space"]
+            [
+                "batch",
+                "update_checklist_item",
+                "unlink_tasks",
+                "delete_space"
+            ]
         );
     }
 
