@@ -16,7 +16,7 @@ use crate::model::Entity;
 
 /// A card's size when nothing has sized it: the app draws a rect with a
 /// width or height of 0 at this size.
-pub const CARD: (i64, i64) = (232, 96);
+pub const CARD: (i64, i64) = (232, 128);
 /// The space left between cards.
 pub const GAP: i64 = 24;
 /// Room for a frame's title above its cards.
@@ -49,8 +49,11 @@ impl Rect {
         })
     }
 
+    /// As stored: a card's own height (the room kept for one) is saved as
+    /// 0, so the card fits its content.
     pub fn text(&self) -> String {
-        format!("{},{},{},{}", self.x, self.y, self.w, self.h)
+        let h = if self.h == CARD.1 { 0 } else { self.h };
+        format!("{},{},{},{}", self.x, self.y, self.w, h)
     }
 
     /// Whether the two come closer than `margin` to each other.
@@ -362,6 +365,32 @@ pub fn free_spot(
     unreachable!("a canvas always has room further down")
 }
 
+/// A free place for a subtask's card: in a column under its parent's card,
+/// the first gap going down; inside `within` (the parent's frame) when given.
+/// Beside the parent, as `free_spot` finds, when the column is blocked.
+pub fn under_spot(taken: &[Rect], size: (i64, i64), parent: Rect, within: Option<Rect>) -> Rect {
+    let (w, h) = size;
+    for k in 0..24 {
+        let r = Rect {
+            x: parent.x,
+            y: parent.y + parent.h + GAP + k * (h + GAP),
+            w,
+            h,
+        };
+        if within.is_some_and(|f| !r.fits_in(&f)) {
+            break;
+        }
+        if taken
+            .iter()
+            .filter(|t| Some(**t) != within)
+            .all(|t| !r.near(t, GAP / 2))
+        {
+            return r;
+        }
+    }
+    free_spot(taken, size, Some(parent), within)
+}
+
 /// Where a card goes, as the caller asked.
 #[derive(Clone, Debug, Default)]
 pub struct Spot {
@@ -385,6 +414,21 @@ pub fn place_in(
     if let (Some(r), None, None) = (mine, &spot.near, &spot.frame) {
         return Ok(r);
     }
+    // A subtask with no place asked for goes under its parent's card, when
+    // that's on this canvas.
+    let parent = match (&spot.near, &spot.frame) {
+        (None, None) => {
+            let p: Option<String> = w
+                .tx()
+                .query_row("SELECT parent_id FROM tasks WHERE id = ?1", [task], |r| {
+                    r.get(0)
+                })
+                .optional()?
+                .flatten();
+            p.and_then(|p| cards.iter().find(|(t, _)| *t == p).map(|(_, r)| *r))
+        }
+        _ => None,
+    };
     let frames = frames(w.tx(), canvas)?;
     let size = mine.map_or(CARD, |r| (r.w, r.h));
     let near = match &spot.near {
@@ -405,8 +449,10 @@ pub fn place_in(
                 .cloned()
                 .ok_or_else(|| anyhow::anyhow!("no frame {id:?} on this canvas"))?,
         ),
-        // Beside a card in a frame stays in that frame.
-        None => near.and_then(|n| frame_holding(&frames, &n).cloned()),
+        // Beside a card in a frame, or under a parent in one, stays in that frame.
+        None => near
+            .or(parent)
+            .and_then(|n| frame_holding(&frames, &n).cloned()),
     };
     let taken: Vec<Rect> = cards
         .iter()
@@ -414,7 +460,11 @@ pub fn place_in(
         .map(|(_, r)| *r)
         .chain(frames.iter().map(|f| f.rect))
         .collect();
-    let r = free_spot(&taken, size, near, frame.as_ref().map(|f| f.rect));
+    let within = frame.as_ref().map(|f| f.rect);
+    let r = match parent {
+        Some(p) => under_spot(&taken, size, p, within),
+        None => free_spot(&taken, size, near, within),
+    };
     if let Some(f) = &frame
         && !r.fits_in(&f.rect)
     {
@@ -431,6 +481,30 @@ pub fn place_in(
     w.set(Entity::Placement, &id, "rect", json!(r.text()))?;
     w.set(Entity::Placement, &id, "deleted", json!(false))?;
     Ok(r)
+}
+
+/// Puts a task on its own project's or interest's canvas, where all the
+/// work homed there sits, if it isn't there yet: a subtask under its parent,
+/// placing the parent first when that's homed there too.
+pub fn place_at_home_in(w: &mut LocalWriter<'_>, task: &str) -> anyhow::Result<()> {
+    let Some(home) = home_of_task(w.tx(), task)? else {
+        return Ok(());
+    };
+    let canvas = ensure_in(w, &home)?;
+    let parent: Option<String> = w
+        .tx()
+        .query_row("SELECT parent_id FROM tasks WHERE id = ?1", [task], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .flatten();
+    if let Some(p) = parent
+        && home_of_task(w.tx(), &p)?.as_ref() == Some(&home)
+    {
+        place_in(w, &canvas, &p, &Spot::default())?;
+    }
+    place_in(w, &canvas, task, &Spot::default())?;
+    Ok(())
 }
 
 /// Takes a task off a canvas. The task itself stays as it is. False if it
@@ -455,6 +529,10 @@ pub fn unplace_in(w: &mut LocalWriter<'_>, canvas: &str, task: &str) -> anyhow::
 /// A task as a card in an outline.
 struct Card {
     key: Option<String>,
+    /// The parent's key, for a subtask.
+    parent: Option<String>,
+    /// Done and all of its subtasks, leaving out canceled ones, when it has any.
+    subtasks: Option<(i64, i64)>,
     title: String,
     kind: String,
     status: String,
@@ -465,8 +543,14 @@ struct Card {
 fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Card>> {
     let mut stmt = c.prepare_cached(
         "SELECT t.id, s.key, t.number, t.title, t.kind, t.status, t.space_id, t.project_id,
-                t.interest_id
+                t.interest_id, ps.key, p.number,
+                (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
+                   AND k.status != 'canceled'),
+                (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
+                   AND k.status = 'done')
          FROM tasks t LEFT JOIN spaces s ON s.id = t.space_id
+           LEFT JOIN tasks p ON p.id = t.parent_id AND p.deleted = 0
+           LEFT JOIN spaces ps ON ps.id = p.space_id
          WHERE t.id = ?1 AND t.deleted = 0",
     )?;
     let mut out = HashMap::new();
@@ -477,8 +561,13 @@ fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Car
                 let number: Option<i64> = r.get(2)?;
                 let project: Option<String> = r.get(7)?;
                 let interest: Option<String> = r.get(8)?;
+                let pkey: Option<String> = r.get(9)?;
+                let pnumber: Option<i64> = r.get(10)?;
+                let (all, done): (i64, i64) = (r.get(11)?, r.get(12)?);
                 Ok(Card {
                     key: key.zip(number).map(|(k, n)| format!("{k}-{n}")),
+                    parent: pkey.zip(pnumber).map(|(k, n)| format!("{k}-{n}")),
+                    subtasks: (all > 0).then_some((done, all)),
                     title: r.get(3)?,
                     kind: r.get(4)?,
                     status: r.get(5)?,
@@ -498,30 +587,45 @@ fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Car
     Ok(out)
 }
 
-/// Open tasks and notes homed here that aren't on the canvas yet, oldest
-/// first. Subtasks ride inside their parent's card, so they're left out.
+/// Tasks and notes homed here that aren't on the canvas yet (none, once the
+/// app has opened it), in their order, each subtask right after its parent.
 fn unplaced(c: &Connection, home: &Home, on: &HashSet<String>) -> rusqlite::Result<Vec<String>> {
     let sql = match home {
         Home::Project(_) => {
-            "SELECT id FROM tasks WHERE project_id = ?1 AND deleted = 0 AND parent_id IS NULL
-               AND (kind = 'note' OR status NOT IN ('done', 'canceled'))
+            "SELECT id, parent_id FROM tasks WHERE project_id = ?1 AND deleted = 0
              ORDER BY position, created_at"
         }
         Home::Interest(_) => {
-            "SELECT id FROM tasks WHERE interest_id = ?1 AND project_id IS NULL AND deleted = 0
-               AND parent_id IS NULL AND (kind = 'note' OR status NOT IN ('done', 'canceled'))
+            "SELECT id, parent_id FROM tasks WHERE interest_id = ?1 AND project_id IS NULL
+               AND deleted = 0
              ORDER BY position, created_at"
         }
     };
     let mut stmt = c.prepare_cached(sql)?;
-    let ids: Vec<String> = stmt
-        .query_map([home.id()], |r| r.get(0))?
+    let rows: Vec<(String, Option<String>)> = stmt
+        .query_map([home.id()], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(ids.into_iter().filter(|id| !on.contains(id)).collect())
+    let ids: HashSet<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
+    let mut kids: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (id, parent) in &rows {
+        if let Some(p) = parent.as_deref().filter(|p| ids.contains(p)) {
+            kids.entry(p).or_default().push(id);
+        }
+    }
+    let mut out = Vec::new();
+    // Top level first; a subtask whose parent isn't listed (done, or homed
+    // elsewhere) stands on its own.
+    for (id, parent) in &rows {
+        if parent.as_deref().is_some_and(|p| ids.contains(p)) {
+            continue;
+        }
+        out.push(id.clone());
+        for k in kids.get(id.as_str()).into_iter().flatten() {
+            out.push((*k).to_owned());
+        }
+    }
+    Ok(out.into_iter().filter(|id| !on.contains(id)).collect())
 }
-
-/// The most unplaced tasks an outline lists.
-pub const UNPLACED_SHOWN: usize = 50;
 
 /// A canvas as an outline, for agents and the phone: its frames in reading
 /// order with the cards inside each, the cards in no frame, the links
@@ -557,6 +661,12 @@ pub fn outline(
             v["kind"] = json!("note");
         } else {
             v["status"] = json!(k.status);
+        }
+        if let Some(p) = &k.parent {
+            v["parent"] = json!(p);
+        }
+        if let Some((done, all)) = k.subtasks {
+            v["subtasks"] = json!(format!("{done}/{all}"));
         }
         if let Some(h) = &k.home
             && h != home
@@ -610,23 +720,14 @@ pub fn outline(
             links.push(v);
         }
     }
-    let unplaced: Vec<Value> = waiting
-        .iter()
-        .filter(|t| seen(t))
-        .take(UNPLACED_SHOWN)
-        .map(|t| show(t))
-        .collect();
-    let mut out = json!({
+    // Everything homed here is on the canvas; work the app hasn't laid out
+    // yet counts as cards in no frame.
+    loose.extend(waiting.iter().filter(|t| seen(t)).map(|t| show(t)));
+    Ok(json!({
         "frames": frames_out,
         "cards": loose,
         "links": links,
-        "unplaced": unplaced,
-    });
-    let more = waiting.iter().filter(|t| seen(t)).count();
-    if more > UNPLACED_SHOWN {
-        out["unplaced_more"] = json!(more - UNPLACED_SHOWN);
-    }
-    Ok(out)
+    }))
 }
 
 #[cfg(test)]
