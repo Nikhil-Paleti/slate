@@ -86,6 +86,14 @@ describe('task panel', () => {
     unmount(comp);
   });
 
+  it('dates its history with mica\'s relative times', async () => {
+    const { session, target, comp } = await setup();
+    const task = session.replica.tasks.get('i1')!;
+    const times = [...target.querySelectorAll('time.mica-relative-time')].map((t) => t.getAttribute('datetime'));
+    expect(times).toContain(new Date(task.updated).toISOString());
+    unmount(comp);
+  });
+
   it('switches a task to a note, which hides what a note has no use for', async () => {
     const { target, session, comp } = await setup();
     expect(target.querySelector('#p-priority')).not.toBeNull();
