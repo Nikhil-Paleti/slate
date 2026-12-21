@@ -7,8 +7,24 @@
   // the all-day lane on their days, in their own color, filled once done;
   // opening one opens it. The grid opens an hour before the day's first block.
   // The month view shades each day by how many tasks sit on it, against the
-  // month's busiest day; picking a day opens it in the day view.
-  import { Button, CalendarBlock, Icon, MonthGrid, PageHeader, SegmentedControl, TimeGrid, type GridDay, type Option, type TimeGridBlockState } from 'mica';
+  // month's busiest day; picking a day opens it in the day view. Beside the
+  // hour grid, the Inbox's unplanned tasks can be dragged onto a day or a time.
+  import {
+    Button,
+    CalendarBlock,
+    EmptyState,
+    Icon,
+    ListGroup,
+    MonthGrid,
+    PageHeader,
+    SegmentedControl,
+    TimeGrid,
+    ToggleButton,
+    type GridDay,
+    type Option,
+    type TimeGridBlockState,
+    type TimeGridSlot,
+  } from 'mica';
   import { planAt, setEstimate } from '../lib/actions';
   import {
     calendarHabits,
@@ -26,7 +42,8 @@
   } from '../lib/calendar';
   import { habitHue, habitOn } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
-  import { clockLabel, today } from '../lib/view';
+  import { clockLabel, isClosed, tasksIn, today } from '../lib/view';
+  import TaskRow from './TaskRow.svelte';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -58,6 +75,39 @@
     const n = counts.get(d.date) ?? 0;
     const name = new Date(`${d.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     return `${d.today ? 'Today, ' : ''}${name}: ${n === 0 ? 'nothing planned' : n === 1 ? '1 task' : `${n} tasks`}`;
+  }
+
+  /** The Inbox's open tasks with no plan day: what can be dragged onto the grid. Its title says
+   * "not planned", since the sidebar's Inbox count also holds the planned ones. */
+  const unplanned = $derived(
+    screen.space
+      ? tasksIn(screen.spaceTasks, screen.space, 'inbox', screen.marks, screen.now).filter((i) => !isClosed(i) && !i.do_on)
+      : [],
+  );
+  const showInbox = $derived(!month && ui.calendarInbox);
+
+  /** What a dragged Inbox row carries: the task's id, under slate's own type. */
+  const DRAG_TYPE = 'application/x-slate-task';
+
+  function grab(event: DragEvent, id: string) {
+    if (!event.dataTransfer) return;
+    event.dataTransfer.setData(DRAG_TYPE, id);
+    event.dataTransfer.effectAllowed = 'move';
+  }
+
+  /** A task dropped from the Inbox: plan it for that day, at the time if dropped on the hours, with an Undo. */
+  function drop(slot: TimeGridSlot, event: DragEvent) {
+    const task = screen.session.replica.tasks.get(event.dataTransfer?.getData(DRAG_TYPE) ?? '');
+    if (!task || task.deleted) return;
+    const undo = planAt(screen.session.replica, task, slot.date, slot.start ?? null);
+    const day = new Date(`${slot.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    ui.say(`Planned ${screen.key(task)} for ${day}${slot.start ? `, ${clockLabel(slot.start)}` : ''}`, undo);
+  }
+
+  /** ToggleButton's onchange clashes with the button's own type in mica 0.18.1, so the switch binds. */
+  function toggleInbox(on: boolean) {
+    ui.calendarInbox = on;
+    ui.save();
   }
 
   /** A day picked on the month: open it in the day view. */
@@ -121,6 +171,11 @@
 <main class="calendar">
   <PageHeader size="lg" title="Calendar" description={rangeLabel(dates, ui.calendarView)}>
     {#snippet actions()}
+      {#if !month}
+        <ToggleButton size="sm" label="Inbox" bind:pressed={() => ui.calendarInbox, toggleInbox}>
+          {#snippet icon()}<Icon name="inbox" size="sm" />{/snippet}
+        </ToggleButton>
+      {/if}
       <SegmentedControl label="View" size="sm" options={VIEWS} value={ui.calendarView} onchange={pick} />
       <Button size="sm" disabled={dates.includes(now)} onclick={() => (anchor = now)}>Today</Button>
       {#if !month}
@@ -148,23 +203,56 @@
       />
     </div>
   {:else}
-  <TimeGrid
-    class="grid"
-    label="Calendar"
-    {dates}
-    {items}
-    id={itemId}
-    place={itemSlot}
-    title={(item: CalendarItem) => (item.kind === 'task' ? item.task.title || 'Untitled' : item.habit.name)}
-    {block}
-    {selected}
-    onopen={open}
-    onmove={move}
-    onresize={resize}
-    today={now}
-    now={screen.now}
-    scrollTo={firstHour(items)}
-  />
+    <div class="body">
+      <TimeGrid
+        class="grid"
+        label="Calendar"
+        {dates}
+        {items}
+        id={itemId}
+        place={itemSlot}
+        title={(item: CalendarItem) => (item.kind === 'task' ? item.task.title || 'Untitled' : item.habit.name)}
+        {block}
+        {selected}
+        onopen={open}
+        onmove={move}
+        onresize={resize}
+        ondropslot={drop}
+        canDrop={(event: DragEvent) => !!event.dataTransfer?.types.includes(DRAG_TYPE)}
+        today={now}
+        now={screen.now}
+        scrollTo={firstHour(items)}
+      />
+      {#if showInbox}
+        <aside class="inbox" aria-label="Inbox, not planned">
+          <ListGroup title="Inbox, not planned" count={unplanned.length} collapsible={false}>
+            {#each unplanned as task (task.id)}
+              <TaskRow
+                {task}
+                key={screen.key(task)}
+                child={false}
+                selected={ui.selected === task.id}
+                labels={screen.labelsOf(task)}
+                project={screen.projectOf(task)}
+                progress={screen.progressOf(task)}
+                checklist={screen.checklistProgressOf(task)}
+                mark={screen.markOf(task)}
+                showSpace={screen.space === 'all'}
+                now={screen.now}
+                onselect={() => (ui.selected = task.id)}
+                onopen={() => (ui.open = task.id)}
+                brief
+                day
+                ondragstart={(event) => grab(event, task.id)}
+              />
+            {/each}
+          </ListGroup>
+          {#if !unplanned.length && screen.session.loaded}
+            <EmptyState title="Nothing left to plan" description="Inbox tasks with no plan day show up here, to drag onto the calendar." />
+          {/if}
+        </aside>
+      {/if}
+    </div>
   {/if}
 </main>
 
@@ -182,9 +270,23 @@
     padding: var(--mica-space-4) var(--mica-space-6) var(--page-end, var(--mica-space-6));
   }
 
-  /* The grid scrolls inside what's left under the header. */
-  .calendar :global(.grid) {
+  /* The grid and the Inbox share what's left under the header, each scrolling. */
+  .body {
     flex: 1;
     min-height: 0;
+    display: flex;
+  }
+
+  .body :global(.grid) {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .inbox {
+    width: 280px;
+    flex: none;
+    overflow-y: auto;
+    border-left: var(--mica-line-width) solid var(--mica-line);
   }
 </style>
