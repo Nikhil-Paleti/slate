@@ -89,3 +89,11 @@ export function endOf(start: string, minutes: number): string {
   const end = Math.min(24 * 60, +start.slice(0, 2) * 60 + +start.slice(3, 5) + minutes);
   return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
 }
+
+/** Where the grid opens: an hour before the earliest timed item, or mica's own pick with none. */
+export function firstHour(items: readonly CalendarItem[]): string | undefined {
+  const starts = items.map((i) => itemSlot(i).start).filter((s): s is string => !!s).sort();
+  if (!starts.length) return undefined;
+  const hour = Math.max(0, +starts[0]!.slice(0, 2) - 1);
+  return `${String(hour).padStart(2, '0')}:00`;
+}
