@@ -211,7 +211,7 @@
   /* Centered on the Show all button beside it (the actions row stretches by default). */
   .n {
     align-self: center;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .rings {
@@ -230,11 +230,11 @@
     flex-direction: column;
     align-items: center;
     gap: var(--mica-space-1);
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .name {
-    font: var(--mica-type-caption);
+    font: var(--mica-type-body-small);
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;

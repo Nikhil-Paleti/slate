@@ -338,8 +338,8 @@
 
 <style>
   .where {
-    font: var(--mica-type-small);
-    color: var(--mica-text-2);
+    font: var(--mica-type-body-medium);
+    color: var(--mica-on-surface-variant);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -373,7 +373,7 @@
   }
 
   .flame {
-    color: var(--mica-text-3);
+    color: var(--mica-on-surface-variant);
   }
 
   .flame.on {
@@ -381,8 +381,8 @@
   }
 
   .hint {
-    font: var(--mica-type-caption);
-    color: var(--mica-text-2);
+    font: var(--mica-type-body-small);
+    color: var(--mica-on-surface-variant);
   }
 
   .skip {

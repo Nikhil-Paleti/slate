@@ -357,9 +357,9 @@
   }
 
   .label {
-    font: var(--mica-type-label);
+    font: var(--mica-type-label-large);
     font-size: var(--mica-font-size-sm);
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .look {
@@ -389,7 +389,7 @@
 
   .rate {
     font-variant-numeric: tabular-nums;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   /* Room at the end of the page, as Today has, after the help line rather than between it and the habits. */
@@ -410,7 +410,7 @@
 
   .hint {
     padding: var(--mica-space-1) var(--mica-space-5) var(--mica-space-3);
-    font: var(--mica-type-caption);
-    color: var(--mica-text-2);
+    font: var(--mica-type-body-small);
+    color: var(--mica-on-surface-variant);
   }
 </style>

@@ -534,13 +534,13 @@
   .id {
     font-size: 11.5px;
     font-weight: 500;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     white-space: nowrap;
   }
 
   .where {
     font-size: 12px;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -560,7 +560,7 @@
   }
 
   .none {
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   /* As tall as the other rows' controls, so labels alone don't pull Due up under them. */

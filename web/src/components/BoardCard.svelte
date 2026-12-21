@@ -118,7 +118,7 @@
   }
 
   .key {
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     font: var(--mica-weight-medium) var(--mica-font-size-xs) / 1 var(--mica-font-mono);
   }
 
@@ -139,8 +139,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    color: var(--mica-text-2);
-    font: var(--mica-type-small);
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-body-medium);
   }
 
   .meta:empty {
@@ -157,8 +157,8 @@
     display: flex;
     align-items: center;
     gap: var(--mica-space-2);
-    color: var(--mica-text-2);
-    font: var(--mica-type-small);
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-body-medium);
   }
 
   .project {

@@ -400,7 +400,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    background: var(--mica-raised);
+    background: var(--mica-surface-container);
   }
 
   .about {
@@ -423,8 +423,8 @@
     display: flex;
     gap: 16px;
     padding: 8px 16px;
-    border-top: 1px solid var(--mica-line);
+    border-top: 1px solid var(--mica-outline-variant);
     font-size: 12px;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 </style>

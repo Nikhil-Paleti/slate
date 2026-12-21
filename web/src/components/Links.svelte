@@ -95,14 +95,14 @@
   }
 
   .role {
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     margin-inline-end: var(--mica-space-1);
   }
 
   .key {
     font-family: var(--mica-font-mono);
     font-size: var(--mica-font-size-xs);
-    color: var(--mica-text-3);
+    color: var(--mica-on-surface-variant);
     margin-inline-end: var(--mica-space-2);
   }
 </style>

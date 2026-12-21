@@ -213,14 +213,14 @@
   }
 
   .sum {
-    font: var(--mica-type-small);
+    font: var(--mica-type-body-medium);
     font-weight: var(--mica-weight-medium);
     font-variant-numeric: tabular-nums;
   }
 
   .of {
     font-weight: var(--mica-weight-regular);
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .bar,
@@ -245,7 +245,7 @@
 
   .span,
   .to {
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .span {
@@ -257,8 +257,8 @@
   }
 
   .problem {
-    font: var(--mica-type-small);
-    color: var(--mica-danger-text);
+    font: var(--mica-type-body-medium);
+    color: var(--mica-error);
   }
 
   .grow {

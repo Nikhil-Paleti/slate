@@ -327,6 +327,6 @@
     width: 280px;
     flex: none;
     overflow-y: auto;
-    border-left: var(--mica-line-width) solid var(--mica-line);
+    border-left: var(--mica-line-width) solid var(--mica-outline-variant);
   }
 </style>
