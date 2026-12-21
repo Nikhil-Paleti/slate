@@ -21,6 +21,7 @@ pub struct Purged {
     pub links: usize,
     pub canvases: usize,
     pub placements: usize,
+    pub frames: usize,
     pub changes: usize,
 }
 
@@ -29,7 +30,7 @@ impl std::fmt::Display for Purged {
         write!(
             f,
             "{} tasks, {} projects, {} labels, {} habits, {} check-ins, {} checklist items, \
-             {} time entries, {} links, {} canvases, {} placements, {} change-log rows",
+             {} time entries, {} links, {} canvases, {} placements, {} frames, {} change-log rows",
             self.tasks,
             self.projects,
             self.labels,
@@ -40,6 +41,7 @@ impl std::fmt::Display for Purged {
             self.links,
             self.canvases,
             self.placements,
+            self.frames,
             self.changes
         )
     }
@@ -135,6 +137,11 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
              OR canvas_id IN (SELECT id FROM canvases
                               WHERE project_id IN (SELECT id FROM projects WHERE space_id = ?1))",
         ),
+        (
+            "frame",
+            "SELECT id FROM frames WHERE canvas_id IN (SELECT id FROM canvases
+                WHERE project_id IN (SELECT id FROM projects WHERE space_id = ?1))",
+        ),
         ("space", "SELECT id FROM spaces WHERE id = ?1"),
     ];
     for (entity, select) in fill {
@@ -164,6 +171,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         links: count("link")?,
         canvases: count("canvas")?,
         placements: count("placement")?,
+        frames: count("frame")?,
         changes: 0,
     };
     out.changes = tx.query_row(
@@ -186,6 +194,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         ("timeentry", "timeentries"),
         ("link", "links"),
         ("placement", "placements"),
+        ("frame", "frames"),
         ("canvas", "canvases"),
         ("task", "tasks"),
         ("project", "projects"),
@@ -298,7 +307,13 @@ mod tests {
                     "canvas_id",
                     json!("canvas_launch"),
                 )?;
-                w.set(crate::model::Entity::Placement, "po", "task_id", json!("o"))
+                w.set(crate::model::Entity::Placement, "po", "task_id", json!("o"))?;
+                w.set(
+                    crate::model::Entity::Frame,
+                    "fr",
+                    "canvas_id",
+                    json!("canvas_launch"),
+                )
             })
             .await
             .unwrap();
@@ -378,7 +393,10 @@ mod tests {
             (2, 1, 1, 1)
         );
         assert_eq!((dry.checkins, dry.checkitems, dry.timeentries), (1, 1, 1));
-        assert_eq!((dry.links, dry.canvases, dry.placements), (1, 1, 2));
+        assert_eq!(
+            (dry.links, dry.canvases, dry.placements, dry.frames),
+            (1, 1, 2, 1)
+        );
         assert!(dry.changes > 0);
         assert_eq!(
             count(&app, "SELECT count(*) FROM tasks WHERE space_id = 'w'").await,
@@ -404,9 +422,10 @@ mod tests {
             "SELECT count(*) FROM links WHERE id = 'ln'",
             "SELECT count(*) FROM canvases WHERE id = 'canvas_launch'",
             "SELECT count(*) FROM placements WHERE id IN ('pl', 'po')",
+            "SELECT count(*) FROM frames WHERE id = 'fr'",
             "SELECT count(*) FROM task_former_ids WHERE space_id = 'w'",
             "SELECT count(*) FROM task_counters WHERE space_id = 'w'",
-            "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops', 'ln', 'canvas_launch', 'pl', 'po')",
+            "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops', 'ln', 'canvas_launch', 'pl', 'po', 'fr')",
         ] {
             assert_eq!(count(&app, sql).await, 0, "{sql}");
         }

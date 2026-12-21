@@ -1869,6 +1869,38 @@ mod tests {
     }
 
     #[test]
+    fn frames_sit_on_a_canvas() {
+        let mut c = conn();
+        let ok = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
+                change("project", "k", "space_id", json!("p"), WALL, "mac"),
+                change("canvas", "canvas_k", "project_id", json!("k"), WALL, "mac"),
+                change("frame", "f", "canvas_id", json!("canvas_k"), WALL, "mac"),
+                change("frame", "f", "name", json!("Done"), WALL, "mac"),
+                change("frame", "f", "lane", json!("done"), WALL, "mac"),
+                change("frame", "f", "rect", json!("608,300,280,176"), WALL, "mac"),
+            ],
+        );
+        assert!(ok.iter().all(|o| *o == Outcome::Accepted), "{ok:?}");
+        let bad = push(
+            &mut c,
+            "mac",
+            &[change(
+                "frame",
+                "g",
+                "canvas_id",
+                json!("canvas_nope"),
+                WALL + 1,
+                "mac",
+            )],
+        );
+        assert_eq!(codes(bad), ["missing_reference"]);
+    }
+
+    #[test]
     fn old_notes_from_a_device_are_turned_away() {
         // A device still on 0.2.0 may hold old notes in its outbox. They're
         // turned away, so the device drops them and its other changes go on.
