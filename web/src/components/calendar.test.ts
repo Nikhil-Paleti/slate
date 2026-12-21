@@ -31,6 +31,7 @@ async function setup() {
   r.edit('task', 'a', { space_id: 'w', title: 'Standup', do_on: t, do_at: '09:15', estimate: 15 });
   r.edit('task', 'b', { space_id: 'w', title: 'Water the plants', do_on: t });
   r.edit('task', 'c', { space_id: 'w', title: 'Far off', do_on: addDays(t, 30) });
+  r.edit('task', 'd', { space_id: 'w', title: 'Call the bank' });
   r.edit('habit', 'h', { space_id: 'w', name: 'Stretch', schedule: { every: 'day' }, target: 1, starts: addDays(t, -10), position: 'a' });
   const target = document.createElement('div');
   document.body.append(target);
@@ -69,6 +70,45 @@ describe('calendar page', () => {
     flushSync();
     expect(ui.calendarView).toBe('day');
     expect([...target.querySelectorAll('.mica-time-grid-item')].map(text).some((b) => b.includes('Standup'))).toBe(true);
+    unmount(comp);
+  });
+
+  it('lists the Inbox beside the grid and plans a task dropped from it, with an Undo', async () => {
+    const { ui, target, comp, r, t } = await setup();
+    const inbox = () => target.querySelector('aside[aria-label="Inbox, not planned"]');
+    expect(text(inbox()!)).toContain('Call the bank');
+    expect(text(inbox()!)).not.toContain('Standup');
+    const row = inbox()!.querySelector<HTMLElement>('[draggable="true"]')!;
+    const carried = new Map<string, string>();
+    const drag = (type: string, el: Element) => {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'dataTransfer', {
+        value: { types: [...carried.keys()], setData: (k: string, v: string) => carried.set(k, v), getData: (k: string) => carried.get(k) ?? '', effectAllowed: '' },
+      });
+      el.dispatchEvent(e);
+      flushSync();
+    };
+    drag('dragstart', row);
+    const lane = target.querySelectorAll('.mica-time-grid-all-day')[[...target.querySelectorAll('.mica-time-grid-day')].findIndex((d) => text(d).includes(new Date(`${t}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })))]!;
+    drag('dragover', lane);
+    drag('drop', lane);
+    expect(r.tasks.get('d')!.do_on).toBe(t);
+    expect(r.tasks.get('d')!.do_at).toBeNull();
+    expect(text(inbox()!)).not.toContain('Call the bank');
+    expect(ui.toast?.text).toContain('Planned');
+    ui.toast!.undo!();
+    flushSync();
+    expect(r.tasks.get('d')!.do_on).toBeNull();
+    unmount(comp);
+  });
+
+  it('hides the Inbox when he turns it off, and remembers', async () => {
+    const { ui, target, comp } = await setup();
+    (target.querySelector('button[aria-label="Inbox"]') as HTMLElement).click();
+    flushSync();
+    expect(target.querySelector('aside[aria-label="Inbox, not planned"]')).toBeNull();
+    expect(new Ui(localStorage).calendarInbox).toBe(false);
+    expect(ui.calendarInbox).toBe(false);
     unmount(comp);
   });
 
