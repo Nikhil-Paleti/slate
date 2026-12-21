@@ -352,7 +352,10 @@ mod tests {
         assert_eq!(personal["timers"][0]["task"], "PER-1");
 
         assert_eq!(out["shared"]["labels"], json!(["errand"]));
-        assert_eq!(out["settings"], json!({"evening_at": null}));
+        assert_eq!(
+            out["settings"],
+            json!({"evening_at": null, "week_start": null})
+        );
         assert_eq!(out["shared"]["interests"][0]["name"], "Pickleball");
         assert!(out["today"].as_str().is_some());
     }
