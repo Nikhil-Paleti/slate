@@ -826,8 +826,8 @@ fn follow_project(
     Ok(())
 }
 
-/// Checks that ids a field points at exist, and that subtasks stay one
-/// level deep. Deleted rows still count as existing, so a device that
+/// Checks that ids a field points at exist, then the entity's own rules
+/// (src/rules). Deleted rows still count as existing, so a device that
 /// hasn't seen a delete yet isn't turned away.
 fn check_references(
     tx: &Transaction<'_>,
@@ -836,253 +836,15 @@ fn check_references(
     field: &str,
     value: &Value,
 ) -> anyhow::Result<Result<(), Reject>> {
-    let exists = |table: &str, ref_id: &str| -> rusqlite::Result<bool> {
-        tx.query_row(
-            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?1)"),
-            [ref_id],
-            |r| r.get(0),
-        )
-    };
-    let missing = |what: &str, ref_id: &str| {
-        Err(Reject::new(
-            "missing_reference",
-            format!("no {what} with id {ref_id:?}; push it first"),
-        ))
-    };
-
-    if entity == Entity::Setting && id != model::SETTINGS_ID {
-        return Ok(Err(Reject::new(
-            "settings_id",
-            format!("settings live in one row, id {:?}", model::SETTINGS_ID),
-        )));
+    if let Err(r) = crate::rules::id(entity, id, field, value) {
+        return Ok(Err(r));
     }
-
-    if entity == Entity::Checkin {
-        if let Some(v) = value.as_str() {
-            if !checkin_id_fits(id, field, v) {
-                return Ok(Err(Reject::new(
-                    "checkin_id",
-                    "a check-in's id is <habit id>_<yyyymmdd>, matching its habit_id and date",
-                )));
-            }
-        }
-    }
-
     if let (Some(to), Some(ref_id)) = (model::reference(entity, field), value.as_str()) {
-        if !exists(to.table(), ref_id)? {
-            return Ok(missing(to.as_str(), ref_id));
+        if !crate::rules::exists(tx, to.table(), ref_id)? {
+            return Ok(crate::rules::missing(to.as_str(), ref_id));
         }
     }
-
-    // A project or an interest has one canvas, named after it, so devices
-    // that make it apart make the same row.
-    if entity == Entity::Canvas && matches!(field, "project_id" | "interest_id") {
-        if let Some(home) = value.as_str() {
-            if id != canvas_id(home) {
-                return Ok(Err(Reject::new(
-                    "canvas_id",
-                    "a canvas's id is canvas_<its project's or interest's id>",
-                )));
-            }
-        }
-    }
-
-    // A link joins two different tasks.
-    if entity == Entity::Link && matches!(field, "from_id" | "to_id") {
-        let other = if field == "from_id" {
-            "to_id"
-        } else {
-            "from_id"
-        };
-        let other_end: Option<String> = tx
-            .query_row(
-                &format!("SELECT {other} FROM links WHERE id = ?1"),
-                [id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten();
-        if other_end
-            .as_deref()
-            .is_some_and(|o| Some(o) == value.as_str())
-        {
-            return Ok(Err(Reject::new(
-                "self_link",
-                "a link joins two different tasks",
-            )));
-        }
-        // Its id comes from its two tasks, so they're set once: two devices
-        // that make the same link write the same ends, and a link to other
-        // tasks is another link.
-        let this_end: Option<String> = tx
-            .query_row(
-                &format!("SELECT {field} FROM links WHERE id = ?1"),
-                [id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten();
-        if this_end.is_some_and(|e| Some(e.as_str()) != value.as_str()) {
-            return Ok(Err(Reject::new(
-                "link_ends",
-                "a link's tasks are set when it's made; remove it and make another",
-            )));
-        }
-    }
-
-    // A task in a project belongs to its project's interest and can't name
-    // its own (src/interests.rs).
-    if entity == Entity::Task && field == "interest_id" && !value.is_null() {
-        let in_project: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM tasks t JOIN projects p ON p.id = t.project_id
-             WHERE t.id = ?1 AND p.deleted = 0)",
-            [id],
-            |r| r.get(0),
-        )?;
-        if in_project {
-            return Ok(Err(Reject::new(
-                "interest_follows_project",
-                "a task in a project takes its project's interest; change the project's \
-                 interest or move the task out of the project",
-            )));
-        }
-    }
-
-    if entity == Entity::Task && field == "labels" {
-        for label in value
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-        {
-            if !exists("labels", label)? {
-                return Ok(missing("label", label));
-            }
-        }
-    }
-
-    // Agents are scoped by space key, so two live spaces with one key
-    // would let an agent for one see the other.
-    if entity == Entity::Space && matches!(field, "key" | "deleted") {
-        let key: Option<String> = match field {
-            "key" => value.as_str().map(str::to_owned),
-            _ if value == &Value::Bool(false) => tx
-                .query_row("SELECT key FROM spaces WHERE id = ?1", [id], |r| r.get(0))
-                .optional()?
-                .flatten(),
-            _ => None,
-        };
-        if let Some(key) = key {
-            let taken: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM spaces
-                 WHERE upper(key) = upper(?1) AND id <> ?2 AND deleted = 0)",
-                [key.as_str(), id],
-                |r| r.get(0),
-            )?;
-            if taken {
-                return Ok(Err(Reject::new(
-                    "key_taken",
-                    format!("another space already uses the key {key:?}"),
-                )));
-            }
-        }
-    }
-
-    // A space's key is the start of its tasks' ids (GAR-12), so it stays
-    // put once the space has tasks. Remove this check to let keys change;
-    // old ids would then stop finding their tasks.
-    if entity == Entity::Space && field == "key" {
-        if let Some(key) = value.as_str() {
-            let locked: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM spaces s JOIN tasks t ON t.space_id = s.id
-                 WHERE s.id = ?1 AND s.key IS NOT ?2 AND t.deleted = 0)",
-                [id, key],
-                |r| r.get(0),
-            )?;
-            if locked {
-                return Ok(Err(Reject::new(
-                    "key_locked",
-                    "the space has tasks whose ids use its key, so the key can't change",
-                )));
-            }
-        }
-    }
-
-    // A note stands on its own: it is never a subtask and never holds any.
-    let is_note = |task: &str| -> rusqlite::Result<bool> {
-        tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND kind = 'note')",
-            [task],
-            |r| r.get(0),
-        )
-    };
-    let note_subtask = |msg: &str| Ok(Err(Reject::new("note_subtask", msg)));
-    if entity == Entity::Task && field == "kind" && value.as_str() == Some("note") {
-        let (has_parent, has_children): (bool, bool) = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND parent_id IS NOT NULL),
-                    EXISTS (SELECT 1 FROM tasks WHERE parent_id = ?1 AND deleted = 0)",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        if has_parent {
-            return note_subtask("a subtask can't be a note; move it out of its parent first");
-        }
-        if has_children {
-            return note_subtask("a task with subtasks can't be a note");
-        }
-        let timed: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM timeentries
-             WHERE task_id = ?1 AND ended_at IS NULL AND deleted = 0)",
-            [id],
-            |r| r.get(0),
-        )?;
-        if timed {
-            return Ok(Err(Reject::new(
-                "note_timer",
-                "this task's timer is running; stop it before making it a note",
-            )));
-        }
-    }
-
-    // A note isn't work, so it takes no time.
-    if entity == Entity::TimeEntry && field == "task_id" {
-        if let Some(task) = value.as_str() {
-            if is_note(task)? {
-                return Ok(Err(Reject::new("note_timer", "a note takes no timer")));
-            }
-        }
-    }
-
-    if entity == Entity::Task && field == "parent_id" {
-        if let Some(parent) = value.as_str() {
-            if is_note(id)? {
-                return note_subtask("a note can't be a subtask");
-            }
-            if is_note(parent)? {
-                return note_subtask("a note can't hold subtasks");
-            }
-            let depth = |msg: &str| Ok(Err(Reject::new("subtask_depth", msg)));
-            if parent == id {
-                return depth("a task can't be its own parent");
-            }
-            let grandparent: Option<String> =
-                tx.query_row("SELECT parent_id FROM tasks WHERE id = ?1", [parent], |r| {
-                    r.get(0)
-                })?;
-            if grandparent.is_some() {
-                return depth("the parent is itself a subtask; subtasks go one level deep");
-            }
-            let has_children: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM tasks WHERE parent_id = ?1 AND deleted = 0)",
-                [id],
-                |r| r.get(0),
-            )?;
-            if has_children {
-                return depth("this task has subtasks, so it can't become one");
-            }
-        }
-    }
-    Ok(Ok(()))
+    crate::rules::check(tx, entity, id, field, value)
 }
 
 /// The id of a project's or an interest's canvas: `canvas_<its id>`.
@@ -1103,7 +865,7 @@ pub fn checkin_id(habit_id: &str, date: &str) -> String {
 
 /// Whether a check-in's habit_id or date agrees with its id, so every
 /// device names a habit's day the same way and edits to it meet in one row.
-fn checkin_id_fits(id: &str, field: &str, value: &str) -> bool {
+pub(crate) fn checkin_id_fits(id: &str, field: &str, value: &str) -> bool {
     let Some((habit, day)) = id.rsplit_once('_') else {
         return false;
     };

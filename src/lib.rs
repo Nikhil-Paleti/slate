@@ -21,6 +21,7 @@ pub mod purge;
 pub mod resolve;
 pub mod rest;
 pub mod review;
+pub mod rules;
 pub mod same_site;
 pub mod search;
 pub mod sync;
