@@ -225,6 +225,22 @@ pub fn id_prefix(seed: &str) -> String {
     format!("k{h:016x}")
 }
 
+/// An id that every device works out the same way from `seed`, so rows
+/// made apart for the same thing are one row: `<kind>_` and a 128-bit
+/// hash (two FNV-1a passes) in hex.
+pub fn stable_id(kind: &str, seed: &str) -> String {
+    let fnv = |basis: u64| {
+        seed.bytes().fold(basis, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
+    };
+    format!(
+        "{kind}_{:016x}{:016x}",
+        fnv(0xcbf2_9ce4_8422_2325),
+        fnv(0x6c62_272e_07bb_0142)
+    )
+}
+
 /// The `n`th id (from 1) derived from a prefix.
 pub fn derived_id(prefix: &str, n: u32) -> String {
     format!("{prefix}-{n}")
@@ -729,11 +745,38 @@ fn check_references(
         "project_id" => Some(("projects", "project")),
         "parent_id" => Some(("tasks", "task")),
         "interest_id" => Some(("interests", "interest")),
+        "from_id" | "to_id" => Some(("tasks", "task")),
         _ => None,
     };
     if let (Some((table, what)), Some(ref_id)) = (target, value.as_str()) {
         if !exists(table, ref_id)? {
             return Ok(missing(what, ref_id));
+        }
+    }
+
+    // A link joins two different tasks.
+    if entity == Entity::Link && matches!(field, "from_id" | "to_id") {
+        let other = if field == "from_id" {
+            "to_id"
+        } else {
+            "from_id"
+        };
+        let other_end: Option<String> = tx
+            .query_row(
+                &format!("SELECT {other} FROM links WHERE id = ?1"),
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        if other_end
+            .as_deref()
+            .is_some_and(|o| Some(o) == value.as_str())
+        {
+            return Ok(Err(Reject::new(
+                "self_link",
+                "a link joins two different tasks",
+            )));
         }
     }
 
@@ -1688,6 +1731,47 @@ mod tests {
             )],
         );
         assert_eq!(codes(bad), ["missing_reference"]);
+    }
+
+    #[test]
+    fn links_join_two_tasks() {
+        let mut c = conn();
+        let ok = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
+                change("task", "a", "space_id", json!("p"), WALL, "mac"),
+                change("task", "b", "space_id", json!("p"), WALL, "mac"),
+                change("link", "l", "from_id", json!("a"), WALL, "mac"),
+                change("link", "l", "to_id", json!("b"), WALL, "mac"),
+                change("link", "l", "kind", json!("blocks"), WALL, "mac"),
+            ],
+        );
+        assert!(ok.iter().all(|o| *o == Outcome::Accepted), "{ok:?}");
+        let row: (String, String, String) = c
+            .query_row(
+                "SELECT from_id, to_id, kind FROM links WHERE id = 'l'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("a".into(), "b".into(), "blocks".into()));
+
+        let bad = push(
+            &mut c,
+            "mac",
+            &[
+                change("link", "l", "to_id", json!("a"), WALL + 1, "mac"),
+                change("link", "m", "to_id", json!("b"), WALL + 1, "mac"),
+                change("link", "m", "from_id", json!("b"), WALL + 1, "mac"),
+                change("link", "n", "from_id", json!("nope"), WALL + 1, "mac"),
+            ],
+        );
+        assert_eq!(
+            codes(bad),
+            ["self_link", "ok", "self_link", "missing_reference"]
+        );
     }
 
     #[test]

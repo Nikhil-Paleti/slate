@@ -49,6 +49,15 @@ changing the server.
 - **Checklist items**: on a task (`task_id`), with `text`, `done` and a
   `position` for their order. Any task can hold a checklist, like a
   shopping list.
+- **Links**: between two tasks (notes too): `from_id`, `to_id` and a
+  `kind`: `blocks` (the first blocks the second), `relates`, or `source`
+  (the first is where the second came from, like a paper's note and the
+  task it led to). A link belongs to its tasks, not to a view, and a link
+  can't join a task to itself. Lists leave out a link whose task is deleted.
+  A link's id is `link_` and a hash of `<from>|<to>|<kind>` (two 64-bit
+  FNV-1a passes, bases `cbf29ce484222325` and `6c62272e07bb0142`, in hex;
+  `relates` puts its two ids in sorted order), so the same link made on two
+  devices is one row.
 - **Settings**: one row, id `me`, for how slate plans a day. Every field
   is empty until you set it, and slate has no default for any of them.
   `evening_at` (24-hour `HH:MM`): from then on Today offers to move what's
@@ -80,6 +89,8 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
 | `POST /api/tasks/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
 | `PATCH/DELETE /api/checklist/{id}` | `text`, `done`, `position` |
+| `POST /api/links` | `{"from": "PER-9", "to": "PER-17", "kind": "blocks"}` (ids or short ids); the same link again answers 200 with the first |
+| `DELETE /api/links/{id}` | |
 | `GET /api/timer` | every running timer as `timers`, and the newest as `running` |
 | `POST /api/tasks/{id or WRK-12}/timer` | starts a timer beside the others (optional `note`; `"switch": true` stops the others) |
 | `POST /api/tasks/{id or WRK-12}/timer/stop` | stops that task's timer |
@@ -100,7 +111,10 @@ a year of `checkins` (`?history=` days).
 Tasks come with `checklist` (`total`, `done`) and `subtasks` counts,
 and `time`: `own_ms` on the task itself, `total_ms` with its subtasks,
 and whether a timer `running` on it. `GET` one task adds its `children`,
-its `checklist_items` in order and its `time_entries`, newest first.
+its `checklist_items` in order, its `time_entries`, newest first, and
+its `links`, each with its `role` from this task's side (`blocks`,
+`blocked_by`, `relates`, `source_of`, `came_from`) and the `task` at the
+other end.
 Projects come with `time_ms`, all the time on their tasks. A running
 timer counts up to now. In `GET /api/time`, each entry's `in_range_ms` is
 the part inside those days and `total_ms` adds them up; a day runs 4 AM to
