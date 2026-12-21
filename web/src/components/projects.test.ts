@@ -252,3 +252,34 @@ describe('project page', () => {
     }
   });
 });
+
+describe('archiving a project', () => {
+  it('asks first while it has open tasks, then folds it into Archived', async () => {
+    const { target, session, comp } = await setup();
+    target.querySelector<HTMLButtonElement>('button[aria-label="More for Q1 planning"]')!.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === 'Archive')!.click();
+    flushSync();
+    const confirm = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Archive project');
+    expect(confirm, 'open task Two goes with it, so it asks').toBeTruthy();
+    confirm!.click();
+    flushSync();
+    // Let the dialog finish closing before the page goes.
+    await new Promise((r) => setTimeout(r, 400));
+    expect(session.replica.projects.get('q1')!.archived_at).not.toBeNull();
+    expect(target.querySelector('.project')).toBeNull();
+    const group = [...target.querySelectorAll('.mica-list-group')].find((g) => g.textContent?.includes('Archived'));
+    expect(group?.textContent).toContain('1');
+
+    group!.querySelector<HTMLButtonElement>('button')!.click();
+    flushSync();
+    await new Promise((r) => setTimeout(r, 400));
+    const unarchive = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Unarchive');
+    unarchive!.click();
+    flushSync();
+    expect(session.replica.projects.get('q1')!.archived_at).toBeNull();
+    expect(target.querySelector('.project')).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 400));
+    unmount(comp);
+  });
+});
