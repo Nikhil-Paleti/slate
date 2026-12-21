@@ -244,11 +244,13 @@
 
   .history figcaption {
     font: var(--mica-type-label-large);
+    letter-spacing: var(--mica-tracking-label-large);
   }
 
   .history .quiet {
     color: var(--mica-on-surface-variant);
     font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
   }
 
   .empty {

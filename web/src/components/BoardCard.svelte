@@ -120,6 +120,7 @@
   .key {
     color: var(--mica-on-surface-variant);
     font: var(--mica-weight-medium) var(--mica-font-size-xs) / 1 var(--mica-font-mono);
+    letter-spacing: 0;
   }
 
   .end {
@@ -142,6 +143,7 @@
     gap: 6px;
     color: var(--mica-on-surface-variant);
     font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
   }
 
   .meta:empty {
@@ -160,6 +162,7 @@
     gap: var(--mica-space-2);
     color: var(--mica-on-surface-variant);
     font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
   }
 
   .project {

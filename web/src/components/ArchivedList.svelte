@@ -62,6 +62,7 @@
 
   .day {
     font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
     color: var(--mica-on-surface-variant);
     white-space: nowrap;
   }

@@ -202,6 +202,7 @@
 
   .more {
     font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
     color: var(--mica-on-surface-variant);
     padding: var(--mica-space-3) var(--mica-space-4);
   }

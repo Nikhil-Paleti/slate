@@ -358,6 +358,7 @@
 
   .label {
     font: var(--mica-type-label-large);
+    letter-spacing: var(--mica-tracking-label-large);
     font-size: var(--mica-font-size-sm);
     color: var(--mica-on-surface-variant);
   }
@@ -411,6 +412,7 @@
   .hint {
     padding: var(--mica-space-1) var(--mica-space-5) var(--mica-space-3);
     font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
     color: var(--mica-on-surface-variant);
   }
 </style>
