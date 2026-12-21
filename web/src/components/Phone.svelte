@@ -21,6 +21,7 @@
   import ProjectsPage from './ProjectsPage.svelte';
   import SpacesPage from './SpacesPage.svelte';
   import ArchivePage from './ArchivePage.svelte';
+  import ReviewPage from './ReviewPage.svelte';
   import RunningTimer from './RunningTimer.svelte';
   import TodayPage from './TodayPage.svelte';
 
@@ -96,6 +97,16 @@
               </Button>
             </div>
             <ArchivePage {screen} phone />
+          </div>
+        {:else if ui.page === 'review'}
+          <div class="stack">
+            <div class="back">
+              <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
+                {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
+                Tasks
+              </Button>
+            </div>
+            <ReviewPage {screen} phone />
           </div>
         {:else if ui.tab === 'today'}
           <TodayPage {screen} />
