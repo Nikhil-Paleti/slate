@@ -656,4 +656,127 @@ mod tests {
             assert!(before <= now && now <= after);
         }
     }
+
+    /// Every winning field a server holds, as a device would pull it.
+    async fn state(app: &TestApp) -> std::collections::BTreeMap<String, serde_json::Value> {
+        let (_, page) = app.get("/api/sync/pull?since=0&limit=1000").await;
+        page["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    format!("{}/{}/{}", c["entity"], c["id"], c["field"]),
+                    c["value"].clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// Two devices edit links and a canvas while offline, then sync, in
+    /// either order: both orders end the same, one row per link and per
+    /// placement, and each drag keeps its x, y, width and height together.
+    #[tokio::test]
+    async fn links_and_canvases_from_two_devices_converge_in_any_order() {
+        use crate::engine::{canvas_id, placement_id};
+        use crate::links::link_id;
+        let canvas = canvas_id("p1");
+        let place = placement_id(&canvas, "t1");
+        let link = link_id("t2", "t1", "relates");
+        // Both devices make the same link, from either end: the same id.
+        assert_eq!(link, link_id("t1", "t2", "relates"));
+        let row = |entity: &str, id: &str, field: &str, value: serde_json::Value, hlc: &str| json!({"entity": entity, "id": id, "field": field, "value": value, "hlc": hlc});
+        // What both devices start from, already on the server.
+        let base: Vec<serde_json::Value> = {
+            let h = |ms| hlc_at(ms, "seed");
+            vec![
+                row("space", "s1", "name", json!("Work"), &h(1)),
+                row("space", "s1", "key", json!("WRK"), &h(2)),
+                row("project", "p1", "space_id", json!("s1"), &h(3)),
+                row("project", "p1", "name", json!("Launch"), &h(4)),
+                row("task", "t1", "space_id", json!("s1"), &h(5)),
+                row("task", "t1", "title", json!("Read the paper"), &h(6)),
+                row("task", "t2", "space_id", json!("s1"), &h(7)),
+                row("task", "t2", "title", json!("Try it"), &h(8)),
+            ]
+        };
+        let (a, b) = (|ms| hlc_at(ms, "mac"), |ms| hlc_at(ms, "phone"));
+        let mac = vec![
+            row("canvas", &canvas, "project_id", json!("p1"), &a(10)),
+            row("placement", &place, "canvas_id", json!(canvas), &a(11)),
+            row("placement", &place, "task_id", json!("t1"), &a(12)),
+            row("placement", &place, "rect", json!("0,0,232,96"), &a(13)),
+            row("link", &link, "from_id", json!("t1"), &a(14)),
+            row("link", &link, "to_id", json!("t2"), &a(15)),
+            row("link", &link, "kind", json!("relates"), &a(16)),
+            row("frame", "f1", "canvas_id", json!(canvas), &a(17)),
+            row("frame", "f1", "name", json!("Reading"), &a(18)),
+            row("frame", "f1", "rect", json!("0,0,600,400"), &a(19)),
+            // Then the mac removes the link and drags the card again.
+            row("link", &link, "deleted", json!(true), &a(30)),
+            row("placement", &place, "rect", json!("40,60,300,120"), &a(31)),
+        ];
+        let phone = vec![
+            row("canvas", &canvas, "project_id", json!("p1"), &b(20)),
+            row("placement", &place, "canvas_id", json!(canvas), &b(21)),
+            row("placement", &place, "task_id", json!("t1"), &b(22)),
+            row("placement", &place, "rect", json!("500,500,232,96"), &b(23)),
+            // Made from the other end, it still writes the ends in id order.
+            row("link", &link, "from_id", json!("t1"), &b(24)),
+            row("link", &link, "to_id", json!("t2"), &b(25)),
+            row("link", &link, "kind", json!("relates"), &b(26)),
+            row("link", &link, "deleted", json!(false), &b(27)),
+            row("frame", "f1", "name", json!("Papers"), &b(28)),
+            // The phone takes the card off later than the mac's last drag.
+            row("placement", &place, "deleted", json!(true), &b(40)),
+        ];
+        let mut ends = Vec::new();
+        for first_mac in [true, false] {
+            let app = TestApp::new().await;
+            let push = |client: &str, changes: &Vec<serde_json::Value>| {
+                app.post(
+                    "/api/sync/push",
+                    json!({"client_id": client, "changes": changes}),
+                )
+            };
+            let (status, out) = push("seed", &base).await;
+            assert_eq!(status, StatusCode::OK, "{out}");
+            let order = if first_mac {
+                [("mac", &mac), ("phone", &phone)]
+            } else {
+                [("phone", &phone), ("mac", &mac)]
+            };
+            for (client, changes) in order {
+                let (status, out) = push(client, changes).await;
+                assert_eq!(status, StatusCode::OK, "{out}");
+                for r in out["results"].as_array().unwrap() {
+                    assert_ne!(r["result"], "rejected", "{client}: {out}");
+                }
+            }
+            let rows: (i64, i64, String, bool) = app
+                .engine
+                .db
+                .call(move |c| {
+                    Ok(c.query_row(
+                        "SELECT (SELECT count(*) FROM links), (SELECT count(*) FROM placements),
+                                (SELECT rect FROM placements), (SELECT deleted FROM links)",
+                        [],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    )?)
+                })
+                .await
+                .unwrap();
+            // One link and one placement; the newest drag whole; the link
+            // the mac removed after the phone made it stays removed.
+            assert_eq!(rows, (1, 1, "40,60,300,120".to_owned(), true));
+            ends.push(state(&app).await);
+        }
+        assert_eq!(ends[0], ends[1]);
+        let end = &ends[0];
+        let at = |e: &str, id: &str, f: &str| end[&format!("\"{e}\"/\"{id}\"/\"{f}\"")].clone();
+        assert_eq!(at("frame", "f1", "name"), "Papers");
+        assert_eq!(at("placement", &place, "deleted"), true);
+        assert_eq!(at("link", &link, "from_id"), "t1");
+        assert_eq!(at("link", &link, "to_id"), "t2");
+    }
 }

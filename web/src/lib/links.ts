@@ -55,7 +55,9 @@ export function ends(taskId: string, otherId: string, role: Role): [string, stri
     case 'came_from':
       return [otherId, taskId, 'source'];
     default:
-      return [taskId, otherId, 'relates'];
+      // Either way round is the same link; its ends go in the order its id
+      // uses, so two devices write the same values.
+      return taskId < otherId ? [taskId, otherId, 'relates'] : [otherId, taskId, 'relates'];
   }
 }
 
@@ -92,7 +94,9 @@ export function addLink(r: Replica, taskId: string, otherId: string, role: Role)
   );
   if (live) return live.id;
   const id = linkId(from, to, kind);
-  r.edit('link', id, { from_id: from, to_id: to, kind, deleted: false });
+  // A removed link comes back with the tasks it had: they're set once.
+  if (r.links.get(id)?.from_id) r.edit('link', id, { deleted: false });
+  else r.edit('link', id, { from_id: from, to_id: to, kind, deleted: false });
   return id;
 }
 

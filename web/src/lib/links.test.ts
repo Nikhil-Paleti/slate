@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { addLink, linkId, linksOf, removeLink } from './links';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
+import { Api } from './api';
+import { Sync } from './sync.svelte';
+import { fakeServer } from './test/fake-server';
 
 describe('links', () => {
   it('works out ids the way the server does', () => {
@@ -39,5 +42,39 @@ describe('links', () => {
     addLink(r, a, b, 'relates');
     r.edit('task', b, { deleted: true });
     expect(linksOf(r.links.values(), r.tasks, a)).toEqual([]);
+  });
+
+  it('makes the same link on two offline devices, which sync to one row', async () => {
+    const server = fakeServer();
+    const device = (name: string) => {
+      const r = new Replica(new MemoryStore(), name);
+      const sync = new Sync(r, new Api('', server.fetch), { signedOut: () => {}, problem: () => {} }, null);
+      r.onLocalEdit = null;
+      return { r, sync };
+    };
+    const mac = device('web-mac00001');
+    const phone = device('web-phone001');
+    for (const d of [mac, phone]) {
+      d.r.edit('task', 'a', { space_id: 's', title: 'Read' });
+      d.r.edit('task', 'b', { space_id: 's', title: 'Try' });
+    }
+    // Offline, each links them from its own end.
+    const one = addLink(mac.r, 'b', 'a', 'relates');
+    const two = addLink(phone.r, 'a', 'b', 'relates');
+    expect(one).toBe(two);
+    for (const d of [mac, phone, mac]) await d.sync.cycle();
+    for (const d of [mac, phone]) {
+      expect([...d.r.links.values()]).toEqual([
+        expect.objectContaining({ id: one, from_id: 'a', to_id: 'b', kind: 'relates', deleted: false }),
+      ]);
+    }
+    // One removes it, then the other puts it back: the newest wins on both.
+    removeLink(mac.r, mac.r.links.get(one!)!);
+    await mac.sync.cycle();
+    await phone.sync.cycle();
+    expect(phone.r.links.get(one!)!.deleted).toBe(true);
+    expect(addLink(phone.r, 'b', 'a', 'relates')).toBe(one);
+    for (const d of [phone, mac]) await d.sync.cycle();
+    expect(mac.r.links.get(one!)).toMatchObject({ from_id: 'a', to_id: 'b', deleted: false });
   });
 });
