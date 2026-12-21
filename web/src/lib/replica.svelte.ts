@@ -190,7 +190,7 @@ export class Replica {
     const before = this.table(c.entity).get(c.id) as Row | undefined;
     const hadPrev = before !== undefined;
     const prev = before ? (before as unknown as Record<string, unknown>)[c.field] : undefined;
-    if (!this.apply(c)) return false;
+    if (!this.apply(c, c.agent ?? null)) return false;
     if (
       trackAgents &&
       c.agent &&
@@ -221,7 +221,8 @@ export class Replica {
   }
 
   /** The core write: newest clock per field wins. */
-  private apply(c: Change): boolean {
+  /** `agent` is who made a pulled change: null for him, undefined for this device's own edit. */
+  private apply(c: Change, agent?: string | null): boolean {
     const key = rowKey(c.entity, c.id);
     const clocks = this.hlc.get(key) ?? {};
     const current = clocks[c.field];
@@ -229,8 +230,13 @@ export class Replica {
     this.hlc.set(key, { ...clocks, [c.field]: c.hlc });
 
     const table = this.table(c.entity);
-    const row = { ...(table.get(c.id) ?? blank(c.entity, c.id)) } as Record<string, unknown> & Row;
+    const was = table.get(c.id) as (Row & { task_id?: unknown }) | undefined;
+    const row = { ...(was ?? blank(c.entity, c.id)) } as Record<string, unknown> & Row;
     const ms = msOf(c.hlc);
+    // A time entry belongs to whoever first gave it a task, as on the server.
+    if (c.entity === 'timeentry' && c.field === 'task_id' && agent !== undefined && !was?.task_id) {
+      (row as unknown as TimeEntry).agent = agent;
+    }
     row[c.field] = c.value;
     row.created = row.created ? Math.min(row.created, ms) : ms;
     row.updated = Math.max(row.updated, ms);
