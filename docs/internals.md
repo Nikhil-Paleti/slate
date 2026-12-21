@@ -30,7 +30,9 @@ changing the server.
 - **Archive**: tasks (notes too) and projects have `archived_at`, the
   time they were archived (Unix ms), or null while live. It sits beside
   status, so a done task stays done. Archived work stays editable,
-  searchable and counted; it only drops out of everyday views.
+  searchable and counted; it only drops out of everyday views. Setting
+  archived work back to an open status unarchives it, unless it was
+  archived after that reopen.
   `closed_at` is when status became `done` or `canceled`, null while
   open; the server keeps it and devices work it out from the status
   change's clock.
