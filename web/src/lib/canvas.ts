@@ -383,11 +383,12 @@ interface Family {
 }
 
 /**
- * Cards as families: each subtask goes with its parent when they're
- * together. In reading order, except that a family linked to one already
- * laid out comes right after it, so linked cards stay near each other.
+ * Cards as families, each subtask with its parent when they're together,
+ * gathered into runs of families linked to each other. Runs come in reading
+ * order of their first family, and inside a run each family follows one
+ * it's linked to, so linked cards stay near each other.
  */
-function families(cards: Card[], links: Link[] = []): Family[] {
+function families(cards: Card[], links: Link[] = []): Family[][] {
   const ids = new Set(cards.map((c) => c.task.id));
   const kids = new Map<string, Card[]>();
   const top: Card[] = [];
@@ -405,31 +406,37 @@ function families(cards: Card[], links: Link[] = []): Family[] {
     const b = familyOf.get(l.to_id ?? '');
     if (a && b && a !== b) near.get(a)!.add(b), near.get(b)!.add(a);
   }
-  const order: Family[] = [];
+  const runs: Family[][] = [];
   const seen = new Set<Family>();
-  const visit = (f: Family) => {
+  const visit = (f: Family, run: Family[]) => {
     if (seen.has(f)) return;
     seen.add(f);
-    order.push(f);
-    for (const g of fams) if (near.get(f)!.has(g)) visit(g);
+    run.push(f);
+    for (const g of fams) if (near.get(f)!.has(g)) visit(g, run);
   };
-  for (const f of fams) visit(f);
-  return order;
+  for (const f of fams) {
+    if (seen.has(f)) continue;
+    const run: Family[] = [];
+    visit(f, run);
+    runs.push(run);
+  }
+  return runs;
 }
 
 /**
  * Lays families out from `at`: each parent with its subtasks in a row under
- * it, families side by side until a row reaches `wrap` wide. Returns where
- * each card goes and the size it all takes.
+ * it, families side by side until a row reaches `wrap` wide. A run of linked
+ * families starts a new row rather than break across one, when it fits in
+ * a row. Returns where each card goes and the size it all takes.
  */
 function layOut(
-  fams: Family[],
+  runs: Family[][],
   at: { x: number; y: number },
   wrap: number,
   height: (c: Card) => number,
 ): { moves: Map<string, Rect>; w: number; h: number } {
   const moves = new Map<string, Rect>();
-  const blocks = fams.map((f) => {
+  const block = (f: Family) => {
     const kidsWide = f.kids.reduce((w, k) => w + k.rect.w, 0) + Math.max(0, f.kids.length - 1) * GAP;
     const kidsTall = Math.max(0, ...f.kids.map(height));
     return {
@@ -437,13 +444,19 @@ function layOut(
       w: Math.max(f.parent.rect.w, kidsWide),
       h: height(f.parent) + (f.kids.length ? ARRANGE_GAP + kidsTall : 0),
     };
+  };
+  const blocks = runs.flatMap((run) => {
+    const bs = run.map(block);
+    const wide = bs.reduce((w, b) => w + b.w, 0) + (bs.length - 1) * ARRANGE_GAP;
+    return bs.map((b, i) => ({ ...b, runWide: i === 0 ? wide : 0 }));
   });
   let x = 0;
   let y = 0;
   let rowH = 0;
   let w = 0;
   for (const b of blocks) {
-    if (x > 0 && x + b.w > wrap) {
+    const room = b.runWide && b.runWide <= wrap ? b.runWide : b.w;
+    if (x > 0 && x + room > wrap) {
       x = 0;
       y += rowH + ARRANGE_GAP;
       rowH = 0;
@@ -503,7 +516,7 @@ export function arrange(r: Replica, canvas: string, height?: (taskId: string) =>
   let bottom = start.y;
   for (const f of frames) {
     const fams = families(inFrame.get(f.frame.id)!, links);
-    const columns = Math.min(ARRANGE_COLUMNS - 1, Math.max(1, fams.length));
+    const columns = Math.min(ARRANGE_COLUMNS - 1, Math.max(1, fams.flat().length));
     const inner = layOut(fams, { x: x + GAP, y: start.y + FRAME_HEADER }, columns * CARD.w + (columns - 1) * ARRANGE_GAP, tallOf);
     place(inner.moves);
     const rect = { x, y: start.y, w: Math.max(CARD.w, inner.w) + 2 * GAP, h: FRAME_HEADER + Math.max(CARD.h, inner.h) + GAP };
@@ -520,4 +533,25 @@ export function arrange(r: Replica, canvas: string, height?: (taskId: string) =>
   return () => {
     for (const b of before.values()) r.edit(b.entity, b.id, { rect: b.rect });
   };
+}
+
+/**
+ * Everything on a canvas as one box, with room around it for what the
+ * canvas draws over its edges (the minimap and tool bar at the bottom): a
+ * tenth of its size on each side and a fifth more under it. `height` gives a
+ * card's height as drawn, where known.
+ */
+export function shownBounds(r: Replica, canvas: string, height?: (taskId: string) => number | undefined): Rect | null {
+  const boxes = [
+    ...cardsOn(r, canvas).map((c) => ({ ...c.rect, h: height?.(c.task.id) || tall(c.rect) })),
+    ...framesOn(r, canvas).map((f) => f.rect),
+  ];
+  if (!boxes.length) return null;
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  const w = Math.max(...boxes.map((b) => b.x + b.w)) - x;
+  const h = Math.max(...boxes.map((b) => b.y + b.h)) - y;
+  const side = Math.round(w / 10);
+  const top = Math.round(h / 10);
+  return { x: x - side, y: y - top, w: w + 2 * side, h: h + top + Math.round(h / 5) };
 }
