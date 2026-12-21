@@ -9,7 +9,19 @@
   import { TASK_STATUSES, type TaskStatus } from '../lib/types';
   import { STATUS_NAMES } from '../lib/view';
 
-  let { replica, frameId, onclose }: { replica: Replica; frameId: string; onclose: () => void } = $props();
+  let {
+    replica,
+    frameId,
+    fresh = false,
+    onclose,
+  }: {
+    replica: Replica;
+    frameId: string;
+    /** A frame just drawn: closing without saving takes it back off the canvas. */
+    fresh?: boolean;
+    onclose: () => void;
+  } = $props();
+  let saved = false;
 
   const NO_LANE = 'none';
   const LANE_OPTIONS = [
@@ -23,6 +35,17 @@
   let color = $state(start?.color || 'gray');
   let lane = $state<string>(start?.lane ?? NO_LANE);
 
+  /** Cancel or Esc on a frame just drawn takes it back; then the dialog goes. */
+  function takeBack() {
+    if (fresh && !saved) replica.edit('frame', frameId, { deleted: true });
+    saved = true;
+  }
+
+  function close() {
+    takeBack();
+    onclose();
+  }
+
   function save() {
     const f = replica.frames.get(frameId);
     if (f && !f.deleted) {
@@ -32,11 +55,12 @@
         lane: lane === NO_LANE ? null : (lane as TaskStatus),
       });
     }
+    saved = true;
     open = false;
   }
 </script>
 
-<Dialog bind:open title={start?.name ? `Edit ${start.name}` : 'Frame'} size="sm" {onclose} onsubmit={save}>
+<Dialog bind:open title={fresh ? 'New frame' : start?.name ? `Edit ${start.name}` : 'Frame'} size="sm" onclose={close} onsubmit={save}>
   <div class="fields">
     <TextField
       label="Name"
@@ -55,7 +79,7 @@
     />
   </div>
   {#snippet footer()}
-    <Button onclick={() => (open = false)}>Cancel</Button>
+    <Button onclick={() => (takeBack(), (open = false))}>Cancel</Button>
     <Button variant="primary" type="submit">Save</Button>
   {/snippet}
 </Dialog>
