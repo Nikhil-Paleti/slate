@@ -183,8 +183,13 @@ export class IdbStore implements Store {
   async putRows(rows: RowRecord[], deleted: string[]): Promise<void> {
     const db = await this.db;
     const tx = db.transaction('rows', 'readwrite');
-    for (const r of rows) tx.store.put(plain(r));
-    for (const k of deleted) tx.store.delete(k);
+    // Another tab may have saved newer fields of the same row: merge, field
+    // by field, rather than put this tab's whole row over them.
+    for (const r of rows) {
+      const saved = (await tx.store.get(r.key)) as RowRecord | undefined;
+      await tx.store.put(mergeRecord(saved, plain(r)));
+    }
+    for (const k of deleted) await tx.store.delete(k);
     await tx.done;
   }
 
@@ -252,7 +257,7 @@ export class MemoryStore implements Store {
   }
   async putRows(rows: RowRecord[], deleted: string[]) {
     if (!this.keepsData) return;
-    for (const r of rows) this.rows.set(r.key, structuredClone(r));
+    for (const r of rows) this.rows.set(r.key, mergeRecord(this.rows.get(r.key), structuredClone(r)));
     for (const k of deleted) this.rows.delete(k);
   }
   async putOutbox(items: OutboxItem[]) {
@@ -281,6 +286,32 @@ export class MemoryStore implements Store {
     this.agentEdits.clear();
     this.meta.clear();
   }
+}
+
+/**
+ * A saved row with another copy of it laid on top, field by field: the
+ * newer clock wins, as on the server. Two tabs share one device copy, and
+ * each saves the rows it changed; without this, a tab that hadn't pulled
+ * yet would put back old values another tab had already saved, and the
+ * saved cursor would keep them from ever coming back.
+ */
+export function mergeRecord(saved: RowRecord | undefined, rec: RowRecord): RowRecord {
+  if (!saved) return rec;
+  const row = { ...saved.row } as Record<string, unknown> & Row;
+  const hlc = { ...saved.hlc };
+  const incoming = rec.row as Record<string, unknown> & Row;
+  for (const [field, h] of Object.entries(rec.hlc)) {
+    const mine = hlc[field];
+    if (mine !== undefined && mine >= h) continue;
+    hlc[field] = h;
+    row[field] = incoming[field];
+    // A task's completed time follows its status.
+    if (field === 'status' && 'completed' in incoming) row.completed = incoming.completed;
+  }
+  // Times with no clock of their own cover both copies.
+  if (incoming.created) row.created = row.created ? Math.min(row.created, incoming.created) : incoming.created;
+  row.updated = Math.max(row.updated ?? 0, incoming.updated ?? 0);
+  return { ...rec, row, hlc };
 }
 
 /** IndexedDB can't store Svelte's state proxies; a plain copy can. */
