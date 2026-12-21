@@ -5,6 +5,7 @@ import {
   canvasId,
   cardsOn,
   freeSpot,
+  placeBeside,
   moveCards,
   parseRect,
   place,
@@ -83,5 +84,13 @@ describe('canvas', () => {
     expect(freeSpot([a, right], CARD, a)).toEqual({ x: 0, y: CARD.h + GAP, ...CARD });
     const row = [0, 1, 2, 3].map((i) => ({ x: i * (CARD.w + GAP), y: 0, ...CARD }));
     expect(freeSpot(row, CARD)).toEqual({ x: 0, y: CARD.h + GAP, ...CARD });
+  });
+
+  it('puts a card beside another, or anywhere when that one is not on the canvas', () => {
+    const r = replica();
+    place(r, home, 'a', { x: 100, y: 50, ...CARD });
+    expect(placeBeside(r, home, 'a', 'b')).toEqual({ x: 100 + CARD.w + GAP, y: 50, ...CARD });
+    expect(placeBeside(r, home, 'e', 'c')).not.toBeNull();
+    expect(cardsOn(r, 'canvas_p').map((c) => c.task.id).sort()).toEqual(['a', 'b', 'c']);
   });
 });

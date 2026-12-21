@@ -3,6 +3,7 @@
 
 import { toast } from 'mica';
 import { CALENDAR_VIEWS, type CalendarView } from './calendar';
+import type { Home } from './canvas';
 import type { TaskStatus, Priority } from './types';
 import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 
@@ -92,8 +93,11 @@ export class Ui {
   adding = $state<string | null>(null);
   /** The next quick-add starts as a note. */
   addingNote = $state(false);
-  /** The status or priority the next quick-add starts with, from a board column's +. */
-  addTo = $state<{ status?: TaskStatus; priority?: Priority } | null>(null);
+  /**
+   * The status or priority the next quick-add starts with, from a board
+   * column's +; or a canvas card to put the new one beside, linked to it.
+   */
+  addTo = $state<{ status?: TaskStatus; priority?: Priority; beside?: { home: Home; id: string } } | null>(null);
   /** A project or habit to create next: its page opens its new-item dialog and clears this. */
   creating = $state<'project' | 'habit' | 'interest' | null>(null);
   /** The interest whose page a New project was asked for on, to put the project under it. */
