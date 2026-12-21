@@ -916,6 +916,9 @@ dependencies = [
 [[package]]
 name = "slate-core"
 version = "0.1.0"
+dependencies = [
+ "jiff",
+]
 
 [[package]]
 name = "smallvec"
