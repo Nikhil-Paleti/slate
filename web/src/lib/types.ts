@@ -190,6 +190,8 @@ export interface TimeEntry extends Base {
 export interface Setting extends Base {
   /** 24-hour HH:MM from when Today offers to move what's left to tomorrow. */
   evening_at: string | null;
+  /** The day his weeks start on, 0 Sunday to 6 Saturday; Monday until set. */
+  week_start: number | null;
 }
 
 /** How two tasks are linked: the first blocks the second, they relate, or the first led to the second. */
@@ -328,7 +330,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
     timeentry: { ...base, task_id: null, started_at: null, ended_at: null, note: '' },
-    setting: { ...base, evening_at: null },
+    setting: { ...base, evening_at: null, week_start: null },
     link: { ...base, from_id: null, to_id: null, kind: 'relates' },
     canvas: { ...base, project_id: null, interest_id: null },
     placement: { ...base, canvas_id: null, task_id: null, rect: null },
