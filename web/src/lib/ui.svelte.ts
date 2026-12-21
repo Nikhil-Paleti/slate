@@ -95,9 +95,9 @@ export class Ui {
   addingNote = $state(false);
   /**
    * The status or priority the next quick-add starts with, from a board
-   * column's +; or a canvas card to put the new one beside, linked to it.
+   * column's +; or a canvas card to link the new one to, put beside it or at `at`.
    */
-  addTo = $state<{ status?: TaskStatus; priority?: Priority; beside?: { home: Home; id: string } } | null>(null);
+  addTo = $state<{ status?: TaskStatus; priority?: Priority; beside?: { home: Home; id: string; at?: { x: number; y: number } } } | null>(null);
   /** A project or habit to create next: its page opens its new-item dialog and clears this. */
   creating = $state<'project' | 'habit' | 'interest' | null>(null);
   /** The interest whose page a New project was asked for on, to put the project under it. */

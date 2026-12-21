@@ -135,4 +135,39 @@ describe('canvas layout', () => {
     unmount(add);
     unmount(comp);
   });
+
+  it('draws a line between linked cards, links two with L, and removes a line with Delete', async () => {
+    const { ui, target, comp, r } = await setup(true);
+    place(r, { kind: 'project', id: 'p' }, 'b');
+    flushSync();
+    expect(target.querySelectorAll('.mica-canvas-connector').length).toBe(0);
+
+    // L on a card, the arrow to the other, Enter: a link that relates them.
+    const item = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"], .mica-canvas-item')!;
+    item.click();
+    flushSync();
+    const keydown = (key: string) => {
+      item.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      flushSync();
+    };
+    keydown('l');
+    keydown('ArrowRight');
+    keydown('Enter');
+    const links = linksOf(r.links.values(), r.tasks, 'a');
+    expect(links.map((l) => [l.role, l.other.id])).toEqual([['relates', 'b']]);
+    expect(target.querySelectorAll('.mica-canvas-connector').length).toBe(1);
+
+    // The new line is picked; Delete removes the link, and Undo brings it back.
+    expect(ui.selected).not.toBe(links[0]!.link.id);
+    target.querySelector('.mica-canvas-surface')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+    flushSync();
+    expect(linksOf(r.links.values(), r.tasks, 'a')).toEqual([]);
+    expect(ui.toast?.text).toBe('Removed a link');
+    ui.toast!.undo!();
+    flushSync();
+    expect(linksOf(r.links.values(), r.tasks, 'a').length).toBe(1);
+    // Both cards stay on the canvas throughout.
+    expect(cardsOn(r, canvasId('p')).length).toBe(2);
+    unmount(comp);
+  });
 });
