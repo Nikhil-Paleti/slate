@@ -480,6 +480,30 @@ pub fn place_in(
     Ok(r)
 }
 
+/// Puts a task on its own project's or interest's canvas, where all the
+/// work homed there sits, if it isn't there yet: a subtask under its parent,
+/// placing the parent first when that's homed there too.
+pub fn place_at_home_in(w: &mut LocalWriter<'_>, task: &str) -> anyhow::Result<()> {
+    let Some(home) = home_of_task(w.tx(), task)? else {
+        return Ok(());
+    };
+    let canvas = ensure_in(w, &home)?;
+    let parent: Option<String> = w
+        .tx()
+        .query_row("SELECT parent_id FROM tasks WHERE id = ?1", [task], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .flatten();
+    if let Some(p) = parent
+        && home_of_task(w.tx(), &p)?.as_ref() == Some(&home)
+    {
+        place_in(w, &canvas, &p, &Spot::default())?;
+    }
+    place_in(w, &canvas, task, &Spot::default())?;
+    Ok(())
+}
+
 /// Takes a task off a canvas. The task itself stays as it is. False if it
 /// wasn't on it.
 pub fn unplace_in(w: &mut LocalWriter<'_>, canvas: &str, task: &str) -> anyhow::Result<bool> {
@@ -560,18 +584,17 @@ fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Car
     Ok(out)
 }
 
-/// Open tasks and notes homed here that aren't on the canvas yet, in their
-/// order, each subtask right after its parent.
+/// Tasks and notes homed here that aren't on the canvas yet (none, once the
+/// app has opened it), in their order, each subtask right after its parent.
 fn unplaced(c: &Connection, home: &Home, on: &HashSet<String>) -> rusqlite::Result<Vec<String>> {
     let sql = match home {
         Home::Project(_) => {
             "SELECT id, parent_id FROM tasks WHERE project_id = ?1 AND deleted = 0
-               AND (kind = 'note' OR status NOT IN ('done', 'canceled'))
              ORDER BY position, created_at"
         }
         Home::Interest(_) => {
             "SELECT id, parent_id FROM tasks WHERE interest_id = ?1 AND project_id IS NULL
-               AND deleted = 0 AND (kind = 'note' OR status NOT IN ('done', 'canceled'))
+               AND deleted = 0
              ORDER BY position, created_at"
         }
     };
@@ -600,9 +623,6 @@ fn unplaced(c: &Connection, home: &Home, on: &HashSet<String>) -> rusqlite::Resu
     }
     Ok(out.into_iter().filter(|id| !on.contains(id)).collect())
 }
-
-/// The most unplaced tasks an outline lists.
-pub const UNPLACED_SHOWN: usize = 50;
 
 /// A canvas as an outline, for agents and the phone: its frames in reading
 /// order with the cards inside each, the cards in no frame, the links
@@ -697,23 +717,14 @@ pub fn outline(
             links.push(v);
         }
     }
-    let unplaced: Vec<Value> = waiting
-        .iter()
-        .filter(|t| seen(t))
-        .take(UNPLACED_SHOWN)
-        .map(|t| show(t))
-        .collect();
-    let mut out = json!({
+    // Everything homed here is on the canvas; work the app hasn't laid out
+    // yet counts as cards in no frame.
+    loose.extend(waiting.iter().filter(|t| seen(t)).map(|t| show(t)));
+    Ok(json!({
         "frames": frames_out,
         "cards": loose,
         "links": links,
-        "unplaced": unplaced,
-    });
-    let more = waiting.iter().filter(|t| seen(t)).count();
-    if more > UNPLACED_SHOWN {
-        out["unplaced_more"] = json!(more - UNPLACED_SHOWN);
-    }
-    Ok(out)
+    }))
 }
 
 #[cfg(test)]
