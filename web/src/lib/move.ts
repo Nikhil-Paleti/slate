@@ -3,6 +3,7 @@
 // changed. A move to another space gives the task the next id there; its
 // old id still finds it.
 
+import { projectArchived } from './archive';
 import { moveToSpace, setProject } from './actions';
 import type { Replica } from './replica.svelte';
 import type { Project, Space, Task } from './types';
@@ -38,7 +39,10 @@ export function projectChoices(r: Replica, task: Task): Choice[] {
   if (!here) return [];
   const spaces = sortedSpaces(r.spaces.values());
   const out: Choice[] = [{ value: { space: here, project: null }, label: 'No project' }];
-  const of = (s: Space) => visible(r.projects.values(), s.id).filter((p) => open(p) || p.id === task.project_id);
+  const of = (s: Space) =>
+    visible(r.projects.values(), s.id).filter(
+      (p) => (open(p) && !projectArchived(p, r)) || p.id === task.project_id,
+    );
   const home = spaces.find((s) => s.id === here);
   if (home) for (const p of of(home)) out.push({ value: { space: here, project: p.id }, label: p.name });
   for (const s of spaces) {

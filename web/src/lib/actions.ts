@@ -1,6 +1,7 @@
 // Edits the screens make to tasks, each a few fields at once. They go
 // through the replica, so they show at once and sync in the background.
 
+import { closedStatus } from './archive';
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
 import { isClock } from './settings';
@@ -11,8 +12,30 @@ import type { Column } from './view';
 export function setStatus(r: Replica, i: Task, status: TaskStatus, now = Date.now()): void {
   if (i.status === status) return;
   const was = i.status;
-  r.edit('task', i.id, { status });
+  // Reopening archived work brings it back, as the server does.
+  const reopened = closedStatus(was) && !closedStatus(status) && i.archived_at != null;
+  r.edit('task', i.id, reopened ? { status, archived_at: null } : { status });
   timeWithStatus(r, i.id, was, status, now);
+}
+
+/** Archives a task or note: it leaves lists but stays editable and searchable. */
+export function archiveTask(r: Replica, i: Task, now = Date.now()): void {
+  if (i.archived_at == null) r.edit('task', i.id, { archived_at: now });
+}
+
+/** Brings an archived task or note back. */
+export function unarchiveTask(r: Replica, i: Task): void {
+  if (i.archived_at != null) r.edit('task', i.id, { archived_at: null });
+}
+
+/** Archives a project, and with it everything in it. */
+export function archiveProject(r: Replica, p: Project, now = Date.now()): void {
+  if (p.archived_at == null) r.edit('project', p.id, { archived_at: now });
+}
+
+/** Brings an archived project back, with what it took along. */
+export function unarchiveProject(r: Replica, p: Project): void {
+  if (p.archived_at != null) r.edit('project', p.id, { archived_at: null });
 }
 
 /**
@@ -193,7 +216,9 @@ export function createProject(r: Replica, spaceId: string, name: string, after: 
 }
 
 export function setProjectStatus(r: Replica, p: Project, status: ProjectStatus): void {
-  if (p.status !== status) r.edit('project', p.id, { status });
+  if (p.status === status) return;
+  const reopened = closedStatus(p.status) && !closedStatus(status) && p.archived_at != null;
+  r.edit('project', p.id, reopened ? { status, archived_at: null } : { status });
 }
 
 /** Renames and re-describes a project; a blank name keeps the old one. */

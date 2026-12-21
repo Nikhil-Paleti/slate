@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, canvas, checklist, context, habits, history, interests, links,
-    projects, read, settings, spaces, time, write,
+    INVALID_PARAMS, batch, budget, bulk, canvas, checklist, context, habits, history, interests,
+    links, projects, read, settings, spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -112,13 +112,26 @@ pub const TOOLS: &[Tool] = &[
         destructive: false,
     },
     Tool {
+        name: "update_tasks",
+        title: "Update many tasks at once",
+        description: "Makes one change to every task a filter matches, all or nothing: `where` \
+        takes list_tasks' filters, `set` takes update_task's fields (no id), and `expect` is how \
+        many tasks you counted with list_tasks first. If the filter matches another number, \
+        nothing changes and the error says how many it matches. At most 100 tasks. Use it for \
+        things like moving every open task with a label to a project, or closing a project's \
+        backlog when the owner asks. dry_run shows the result without saving.",
+        schema: bulk::update_tasks_schema,
+        writes: true,
+        destructive: true,
+    },
+    Tool {
         name: "batch",
         title: "Make many changes at once",
         description: "Runs up to 50 changes in one call, in order, all or nothing: create_task, \
         update_task, add_checklist_items, update_checklist_item, link_tasks, unlink_tasks, \
         place_on_canvas, remove_from_canvas, create_frame, update_frame, create_project, \
         update_project, create_label, create_habit, check_in, create_interest, \
-        update_interest, each with its own arguments. Name a step with `as` and use @name in \
+        update_interest, start_timer, stop_timer, log_time, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a project then tasks in it, or a task \
         then its subtasks. If a step fails nothing is saved and the error names the step. \
         dry_run checks it all and shows the result without saving. Answers with every item \
@@ -585,6 +598,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "get_task" => read::get_task(ctx, args).await,
         "create_task" => write::create_task(ctx, args).await,
         "update_task" => write::update_task(ctx, args).await,
+        "update_tasks" => bulk::update_tasks(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
         "get_canvas" => canvas::get_canvas(ctx, args).await,
@@ -671,6 +685,7 @@ mod tests {
         assert_eq!(
             destructive,
             [
+                "update_tasks",
                 "batch",
                 "update_checklist_item",
                 "remove_from_canvas",
