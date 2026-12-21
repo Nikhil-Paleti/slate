@@ -18,6 +18,11 @@ describe('calendar', () => {
     expect(stepDate('day', '2026-12-31', 1)).toBe('2027-01-01');
     expect(stepDate('3day', '2026-12-23', -1)).toBe('2026-12-20');
     expect(stepDate('week', '2026-12-23', 1)).toBe('2026-12-28');
+    // Weeks that start on Sunday: Dec 23 2026 is a Wednesday.
+    expect(viewDates('week', '2026-12-23', 0)[0]).toBe('2026-12-20');
+    expect(viewDates('week', '2026-12-20', 0)[0]).toBe('2026-12-20');
+    expect(viewDates('week', '2026-12-26', 6)[0]).toBe('2026-12-26');
+    expect(stepDate('week', '2026-12-23', 1, 0)).toBe('2026-12-27');
   });
 
   it('places a task at its time for its estimate, all day without a time, or on its due day', () => {

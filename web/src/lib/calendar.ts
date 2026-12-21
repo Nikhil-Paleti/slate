@@ -4,7 +4,8 @@
 // plan day sits on its due day, all day. Notes, done and canceled tasks drop off.
 // Daily habits, and those that ask for set weekdays, sit in the all-day lane on their days.
 
-import { addDays, scheduledOn, weekStart } from './habits';
+import { addDays, scheduledOn, weekday } from './habits';
+import type { WeekDay } from './settings';
 import type { Habit, Task } from './types';
 import { isClosed } from './view';
 
@@ -16,15 +17,20 @@ export const VIEW_DAYS: Record<CalendarView, number> = { day: 1, '3day': 3, week
 /** A block's length when the task has no estimate. */
 export const DEFAULT_MINUTES = 30;
 
-/** The days a view shows around `anchor`: the week holding it (Monday first), or `anchor` on. */
-export function viewDates(view: CalendarView, anchor: string): string[] {
-  const first = view === 'week' ? weekStart(anchor) : anchor;
+/** The first day of the week holding `date`, for weeks that start on `start` (0 Sunday to 6 Saturday). */
+export function weekOf(date: string, start: WeekDay): string {
+  return addDays(date, -((weekday(date) - start + 7) % 7));
+}
+
+/** The days a view shows around `anchor`: the week holding it, from his week start, or `anchor` on. */
+export function viewDates(view: CalendarView, anchor: string, start: WeekDay = 1): string[] {
+  const first = view === 'week' ? weekOf(anchor, start) : anchor;
   return Array.from({ length: VIEW_DAYS[view] }, (_, n) => addDays(first, n));
 }
 
 /** The anchor a step back or ahead lands on: a view's worth of days. */
-export function stepDate(view: CalendarView, anchor: string, by: -1 | 1): string {
-  return addDays(view === 'week' ? weekStart(anchor) : anchor, by * VIEW_DAYS[view]);
+export function stepDate(view: CalendarView, anchor: string, by: -1 | 1, start: WeekDay = 1): string {
+  return addDays(view === 'week' ? weekOf(anchor, start) : anchor, by * VIEW_DAYS[view]);
 }
 
 /** Where a task sits on the grid: its day, and its start and length when timed. */

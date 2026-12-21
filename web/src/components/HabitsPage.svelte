@@ -250,6 +250,7 @@
     <DayStrip
       class="strip"
       label="Day"
+      weekStart={screen.weekStart}
       bind:value={picked}
       today={screen.day}
       marks={(d) => stripMarks(replica, screen.habits, d)}
