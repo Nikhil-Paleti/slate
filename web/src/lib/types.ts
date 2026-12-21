@@ -189,12 +189,8 @@ export interface TimeEntry extends Base {
   /** Unix ms; null while the timer runs. */
   ended_at: number | null;
   note: string;
-  /**
-   * The agent that started or logged it; null or missing when he did.
-   * Not a synced field: the device reads it off the change that gave the
-   * entry its task, as the server does.
-   */
-  agent?: string | null;
+  /** The agent whose tool call made it; null when he did, in the app or the CLI. Only the server writes it. */
+  agent: string | null;
 }
 
 /**
@@ -349,7 +345,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     },
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
-    timeentry: { ...base, task_id: null, started_at: null, ended_at: null, note: '' },
+    timeentry: { ...base, task_id: null, started_at: null, ended_at: null, note: '', agent: null },
     setting: { ...base, evening_at: null, week_start: null, archive_after_days: null },
     link: { ...base, from_id: null, to_id: null, kind: 'relates' },
     canvas: { ...base, project_id: null, interest_id: null },
