@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { openDB } from 'idb';
-import { IdbStore } from './persist';
+import { IdbStore, MemoryStore, mergeRecord, type RowRecord, type Store } from './persist';
 import { blank } from './types';
 
 describe('IdbStore', () => {
@@ -187,5 +187,37 @@ describe('IdbStore', () => {
     expect(said).toEqual(['blocked', 'saved', 'let go']);
     expect(newer.version).toBe(7);
     newer.close();
+  });
+
+  it("keeps another tab's newer fields when a tab saves its copy of a row", async () => {
+    for (const store of [new IdbStore('slate-test-merge'), new MemoryStore()] as Store[]) {
+      const key = 'task/i1';
+      const rec = (row: object, hlc: Record<string, string>): RowRecord => ({
+        key,
+        entity: 'task',
+        row: { ...blank('task', 'i1'), ...row },
+        hlc,
+      });
+      // One tab pulled a new title and a done status.
+      await store.putRows(
+        [rec({ title: 'New', status: 'done', completed: 5, created: 2, updated: 5 }, { title: 'b', status: 'b' })],
+        [],
+      );
+      // An idle tab, still holding the old title, sets a priority.
+      await store.putRows(
+        [rec({ title: 'Old', status: 'todo', priority: 2, created: 1, updated: 6 }, { title: 'a', status: 'a', priority: 'c' })],
+        [],
+      );
+      const [saved] = (await store.load()).rows;
+      expect(saved!.row).toMatchObject({ title: 'New', status: 'done', completed: 5, priority: 2, created: 1, updated: 6 });
+      expect(saved!.hlc).toEqual({ title: 'b', status: 'b', priority: 'c' });
+    }
+  });
+
+  it('merges a row field by field, the newer clock winning', () => {
+    const a: RowRecord = { key: 'k', entity: 'task', row: { ...blank('task', 'x'), title: 'A' }, hlc: { title: '2' } };
+    const b: RowRecord = { key: 'k', entity: 'task', row: { ...blank('task', 'x'), title: 'B' }, hlc: { title: '2' } };
+    expect(mergeRecord(a, b).row).toMatchObject({ title: 'A' });
+    expect(mergeRecord(undefined, b)).toBe(b);
   });
 });
