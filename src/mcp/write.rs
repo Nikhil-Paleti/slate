@@ -48,7 +48,7 @@ pub fn create_task_schema() -> Value {
     );
     props.insert(
         "near".into(),
-        json!({ "type": "string", "description": "Short id of a card on a canvas: the new task or note goes on that canvas beside it (and in its frame). Its own project's or interest's canvas comes first if that card is there. Either way, a task in a project or interest also goes on that one's canvas, a subtask under its parent." }),
+        json!({ "type": "string", "description": "Short id of a card on a canvas: the new task or note goes on that canvas beside it (and in its frame). Its own project's or interest's canvas comes first if that card is there. Without near, a task in a project or interest waits off the canvas, unplaced." }),
     );
     props.insert(
         "link".into(),
@@ -380,8 +380,6 @@ pub fn create_task_in(
         (Value::Null, _) => return Err(ToolError("link needs near: the card to link from".into())),
         (near, link) => super::canvas::place_new_near(w, names, &id, near, link)?,
     }
-    // Everything homed on a project or interest sits on its canvas.
-    crate::canvas::place_at_home_in(w, &id)?;
     Ok(id)
 }
 
