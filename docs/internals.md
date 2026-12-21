@@ -61,6 +61,11 @@ changing the server.
   and `rect`, `"x,y,w,h"` in whole numbers (a `w` or `h` of 0 lets the app
   choose). One task can sit on several canvases. A task with no placement
   on a canvas is unplaced there.
+- **Frames**: titled areas on a canvas (`canvas_id`), with a `name`, a
+  `color` from mica's label hues (or `""`) and a `rect` like a placement's.
+  A card belongs to a frame by sitting inside it. A frame with a `lane`
+  (a task status) stacks its tasks in their own order, and a task dropped
+  in takes that status, so a canvas can be laid out as a board.
 - **Settings**: one row, id `me`, for how slate plans a day. Every field
   is empty until you set it, and slate has no default for any of them.
   `evening_at` (24-hour `HH:MM`): from then on Today offers to move what's

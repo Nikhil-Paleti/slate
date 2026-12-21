@@ -22,6 +22,7 @@ pub enum Entity {
     Link,
     Canvas,
     Placement,
+    Frame,
 }
 
 impl Entity {
@@ -40,6 +41,7 @@ impl Entity {
             Entity::Link => "links",
             Entity::Canvas => "canvases",
             Entity::Placement => "placements",
+            Entity::Frame => "frames",
         }
     }
 
@@ -58,6 +60,7 @@ impl Entity {
             Entity::Link => "link",
             Entity::Canvas => "canvas",
             Entity::Placement => "placement",
+            Entity::Frame => "frame",
         }
     }
 
@@ -76,6 +79,7 @@ impl Entity {
             "link" => Entity::Link,
             "canvas" => Entity::Canvas,
             "placement" => Entity::Placement,
+            "frame" => Entity::Frame,
             _ => return None,
         })
     }
@@ -146,6 +150,7 @@ enum Kind {
     OptId,
     Bool,
     Enum(&'static [&'static str]),
+    OptEnum(&'static [&'static str]),
     Priority,
     Labels,
     OptDate,
@@ -240,6 +245,11 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Placement, "canvas_id") => Id,
         (Entity::Placement, "task_id") => Id,
         (Entity::Placement, "rect") => Rect,
+        (Entity::Frame, "canvas_id") => Id,
+        (Entity::Frame, "name") => Text(NAME),
+        (Entity::Frame, "color") => Enum(HABIT_COLORS),
+        (Entity::Frame, "rect") => Rect,
+        (Entity::Frame, "lane") => OptEnum(TASK_STATUSES),
         _ => return None,
     })
 }
@@ -290,6 +300,11 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
         Kind::Enum(allowed) => match value.as_str() {
             Some(s) if allowed.contains(&s) => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad(&format!("one of {}", allowed.join(", ")))),
+        },
+        Kind::OptEnum(allowed) => match value {
+            Value::Null => Ok(Sql::Null),
+            Value::String(s) if allowed.contains(&s.as_str()) => Ok(Sql::Text(s.clone())),
+            _ => Err(bad(&format!("one of {}, or null", allowed.join(", ")))),
         },
         Kind::Priority => match value.as_i64() {
             Some(p @ 0..=4) => Ok(Sql::Integer(p)),
@@ -865,6 +880,35 @@ mod tests {
             "invalid_value"
         );
         assert_eq!(Entity::parse("placement"), Some(Entity::Placement));
+    }
+
+    #[test]
+    fn frame_fields() {
+        assert_eq!(
+            ok(Entity::Frame, "name", json!("Cabinets")),
+            Sql::Text("Cabinets".into())
+        );
+        assert_eq!(
+            ok(Entity::Frame, "color", json!("amber")),
+            Sql::Text("amber".into())
+        );
+        assert_eq!(ok(Entity::Frame, "color", json!("")), Sql::Text("".into()));
+        assert_eq!(
+            ok(Entity::Frame, "rect", json!("0,0,568,372")),
+            Sql::Text("0,0,568,372".into())
+        );
+        assert_eq!(
+            ok(Entity::Frame, "lane", json!("done")),
+            Sql::Text("done".into())
+        );
+        assert_eq!(ok(Entity::Frame, "lane", json!(null)), Sql::Null);
+        assert_eq!(code(Entity::Frame, "lane", json!("later")), "invalid_value");
+        assert_eq!(
+            code(Entity::Frame, "color", json!("#ff0000")),
+            "invalid_value"
+        );
+        assert_eq!(code(Entity::Frame, "rect", json!("0,0")), "invalid_value");
+        assert_eq!(Entity::parse("frame"), Some(Entity::Frame));
     }
 
     #[test]
