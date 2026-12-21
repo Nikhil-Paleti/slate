@@ -637,43 +637,69 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_entry_keeps_the_agent_that_made_it() {
+    async fn only_an_agents_tool_call_marks_an_entry() {
         let app = setup_behind_proxy().await;
-        let headers = [
-            ("x-auth-user", "Nikhil"),
-            ("x-auth-via", "token"),
-            ("x-auth-agent", "Claude"),
-            ("x-auth-scope", "read-write"),
-        ];
+        let token = |agent: &'static str| {
+            [
+                ("x-auth-user", "Nikhil"),
+                ("x-auth-agent", agent),
+                ("x-auth-scope", "read-write"),
+            ]
+        };
         let now = now_ms();
-        let (status, made) = app
+        // His CLI uses a token too, but over REST: his own time.
+        let (status, cli) = app
             .request_with(
                 Method::POST,
                 "/api/tasks/a/time",
-                Some(json!({"started_at": now - HOUR, "ended_at": now - HOUR / 2})),
-                &headers,
+                Some(json!({"started_at": now - 3 * HOUR, "ended_at": now - 2 * HOUR})),
+                &token("mac-cli"),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "{made}");
-        assert_eq!(made["agent"], "Claude");
+        assert_eq!(status, StatusCode::CREATED, "{cli}");
+        assert_eq!(cli["agent"], Value::Null);
+        // An agent's tool call over MCP names the agent.
+        let (status, r) = app
+            .request_with(
+                Method::POST,
+                "/mcp",
+                Some(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": {"name": "log_time", "arguments": {"id": "PER-1", "minutes": 20}}})),
+                &token("Claude"),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{r}");
+        let (_, report) = app.get("/api/time").await;
+        let made = report["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["agent"] == "Claude")
+            .cloned()
+            .expect("the agent's entry");
+        // He fixing its times leaves it the agent's.
         let id = made["id"].as_str().unwrap();
-        // The owner fixing its times leaves it the agent's.
         let (status, fixed) = app
             .request(
                 Method::PATCH,
                 &format!("/api/time/{id}"),
-                Some(json!({"started_at": now - 2 * HOUR})),
+                Some(json!({"note": "reviewed"})),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{fixed}");
         assert_eq!(fixed["agent"], "Claude");
-        let (_, mine) = app
-            .request(
-                Method::POST,
-                "/api/tasks/a/time",
-                Some(json!({"started_at": now - 3 * HOUR, "ended_at": now - 2 * HOUR})),
-            )
-            .await;
-        assert_eq!(mine["agent"], Value::Null);
+        assert_eq!(report["agent_ms"], 20 * 60_000);
+        // Devices pull it as a field of the entry, and can't write it.
+        let (_, pulled) = app.get("/api/sync/pull?since=0&limit=1000").await;
+        assert!(
+            pulled["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["entity"] == "timeentry"
+                    && c["field"] == "agent"
+                    && c["value"] == "Claude"),
+            "{pulled}"
+        );
     }
 }

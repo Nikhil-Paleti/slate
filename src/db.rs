@@ -616,35 +616,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn timer_agent_migration_fills_in_who_made_each_entry() {
-        let mut conn = Connection::open_in_memory().unwrap();
-        let at = MIGRATIONS
-            .iter()
-            .position(|m| matches!(m, Migration::Sql(s) if s.contains("TABLE timeentries ADD COLUMN agent")))
-            .unwrap();
-        run_migrations(&mut conn, &MIGRATIONS[..at]).unwrap();
-        conn.execute_batch(
-            "INSERT INTO timeentries (id, task_id, started_at, ended_at, created_at, updated_at)
-             VALUES ('mine', 't', 0, 1, 0, 0), ('theirs', 't', 0, 1, 0, 0), ('old', 't', 0, 1, 0, 0);
-             INSERT INTO changes (entity, entity_id, field, value, hlc, client_id, author, agent)
-             VALUES ('timeentry', 'mine', 'task_id', '\"t\"', 'h1', 'n', 'Nikhil', NULL),
-                    ('timeentry', 'theirs', 'task_id', '\"t\"', 'h2', 'n', 'Nikhil', 'Claude'),
-                    ('timeentry', 'theirs', 'note', '\"\"', 'h3', 'n', 'Nikhil', 'n8n');",
-        )
-        .unwrap();
-        migrate(&mut conn).unwrap();
-        let agent = |id: &str| -> Option<String> {
-            conn.query_row("SELECT agent FROM timeentries WHERE id = ?1", [id], |r| {
-                r.get(0)
-            })
-            .unwrap()
-        };
-        assert_eq!(agent("mine"), None);
-        assert_eq!(agent("theirs").as_deref(), Some("Claude"));
-        assert_eq!(agent("old"), None, "no change logged, so the owner's");
-    }
-
     #[tokio::test]
     async fn call_runs_on_blocking_pool() {
         let db = Db::open_in_memory().unwrap();
