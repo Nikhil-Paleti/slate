@@ -360,6 +360,22 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
+  it('shows the one-card keys in the selection bar only while one card is picked', async () => {
+    const { target, comp } = await setup(true);
+    const a = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"]')!;
+    const b = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="b"]')!;
+    a.click();
+    flushSync();
+    expect(text(target.querySelector('.mica-canvas-selection-bar'))).toContain('opens it');
+    b.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    flushSync();
+    const bar = text(target.querySelector('.mica-canvas-selection-bar'));
+    expect(bar).toContain('2 selected');
+    expect(bar).not.toContain('opens it');
+    expect(bar).toContain('Frame');
+    unmount(comp);
+  });
+
   it('fits a task’s card to its content whatever height it was saved with, and leaves a bare link out of a note', async () => {
     const { target, comp, r } = await setup(true);
     r.edit('task', 'a', { description: 'https://arxiv.org/abs/2210.02747\nLearns a velocity field.' });

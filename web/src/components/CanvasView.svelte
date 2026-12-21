@@ -112,11 +112,13 @@
     editingFrame = id;
   }
 
+  /** Keys that act on one picked card; with more picked, none of them do. */
   const HINTS = [
     { key: 'Enter', label: 'opens it' },
     { key: 'L', label: 'draws a link' },
     { key: 'Tab', label: 'adds one beside it' },
   ];
+  const hints = $derived(selected.length === 1 && r.tasks.has(selected[0]!) ? HINTS : []);
   /** Whether any picked item is a card, which a new frame can go around. */
   const cardPicked = $derived(selected.some((id) => r.tasks.has(id)));
 
@@ -335,7 +337,7 @@
       {/each}
       {#snippet overlay()}
         <CanvasMinimap />
-        <CanvasSelectionBar hints={HINTS}>
+        <CanvasSelectionBar {hints}>
           {#snippet children()}
             {#if cardPicked}
               <Button size="sm" variant="ghost" onclick={newFrame}>Frame</Button>
