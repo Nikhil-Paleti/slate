@@ -108,6 +108,17 @@ pub fn insert_in(
         ))
         .into());
     }
+    let mut fields = fields;
+    if entity == Entity::Task {
+        let note = fields
+            .iter()
+            .any(|(f, v)| f == "kind" && v.as_str() == Some("note"));
+        for (f, v) in &mut fields {
+            if note && f == "status" && matches!(v.as_str(), Some("backlog" | "in_progress")) {
+                *v = Value::from("todo");
+            }
+        }
+    }
     // A task's project goes first, as in [`update_in`].
     let (first, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(f, _)| f == "project_id");
     for (field, value) in first.into_iter().chain(rest) {
@@ -263,6 +274,10 @@ fn set_in(
     if !found {
         return Err(not_found(entity).into());
     }
+    let mut body = body;
+    if entity == Entity::Task {
+        note_status(w.tx(), id, &mut body)?;
+    }
     // A task's timer follows its status (see timer::follow_status).
     let status_change = match (entity, body.get("status")) {
         (Entity::Task, Some(Value::String(to))) => {
@@ -281,7 +296,6 @@ fn set_in(
             .any(|f| body.contains_key(*f));
     // A task's project goes first, so the interest that comes with it can
     // be changed by the same write (see engine::follow_project).
-    let mut body = body;
     if let Some(project) = body.remove("project_id") {
         w.set(entity, id, "project_id", project)?;
     }
@@ -296,6 +310,24 @@ fn set_in(
     }
     if let Some((was, to)) = status_change {
         crate::timer::follow_status(w, id, &was, &to, crate::timer::now_ms())?;
+    }
+    Ok(())
+}
+
+/// A note has no Backlog or In progress, as in the web app: a write that
+/// makes a task a note moves it to Todo from either.
+fn note_status(c: &Connection, id: &str, body: &mut Fields) -> anyhow::Result<()> {
+    if body.get("kind").and_then(Value::as_str) != Some("note") {
+        return Ok(());
+    }
+    let status = match body.get("status") {
+        Some(s) => s.as_str().map(str::to_owned),
+        None => c
+            .query_row("SELECT status FROM tasks WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?,
+    };
+    if matches!(status.as_deref(), Some("backlog" | "in_progress")) {
+        body.insert("status".into(), Value::from("todo"));
     }
     Ok(())
 }

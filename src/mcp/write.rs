@@ -586,6 +586,29 @@ mod tests {
         // A loose task can't become a note until it has a home.
         let msg = tool_error(&app, "update_task", json!({"id": "PER-1", "kind": "note"})).await;
         assert!(msg.contains("needs a project or an interest"), "{msg}");
+        // A note has no Backlog: one made from a backlog task, or asked for
+        // in Backlog, is in Todo.
+        let task = tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Watch the course", "project": "Launch"}),
+        )
+        .await;
+        assert_eq!(task["status"], "backlog");
+        let note = tool(
+            &app,
+            "update_task",
+            json!({"id": task["id"], "kind": "note"}),
+        )
+        .await;
+        assert_eq!(note["status"], "todo", "{note}");
+        let note = tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "A link", "kind": "note", "project": "Launch", "status": "in_progress"}),
+        )
+        .await;
+        assert_eq!(note["status"], "todo", "{note}");
     }
 
     #[tokio::test]
