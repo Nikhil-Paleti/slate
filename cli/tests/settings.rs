@@ -5,7 +5,10 @@ use common::Server;
 #[test]
 fn settings_start_empty_and_are_his_to_set() {
     let s = Server::with_spaces();
-    assert_eq!(s.slate(&["settings"]).ok(), "evening starts  -\n");
+    assert_eq!(
+        s.slate(&["settings"]).ok(),
+        "evening starts  -\nweek starts     -\n"
+    );
     let v = s.slate(&["settings", "--json"]).json();
     assert!(v["evening_at"].is_null(), "no default");
 
@@ -13,11 +16,30 @@ fn settings_start_empty_and_are_his_to_set() {
         .slate(&["settings", "--evening", "21:30", "--json"])
         .json();
     assert_eq!(v["evening_at"], "21:30");
-    assert_eq!(s.slate(&["settings"]).ok(), "evening starts  21:30\n");
+    assert_eq!(
+        s.slate(&["settings"]).ok(),
+        "evening starts  21:30\nweek starts     -\n"
+    );
 
     let run = s.slate(&["settings", "--evening", "9pm"]);
     assert_eq!(run.code(), 1, "not a 24-hour time");
 
     let v = s.slate(&["settings", "--evening", "none", "--json"]).json();
     assert!(v["evening_at"].is_null());
+
+    let v = s
+        .slate(&["settings", "--week-start", "sun", "--json"])
+        .json();
+    assert_eq!(v["week_start"], 0);
+    assert!(
+        s.slate(&["settings"])
+            .ok()
+            .contains("week starts     Sunday")
+    );
+    let run = s.slate(&["settings", "--week-start", "funday"]);
+    assert_eq!(run.code(), 1, "not a weekday");
+    let v = s
+        .slate(&["settings", "--week-start", "none", "--json"])
+        .json();
+    assert!(v["week_start"].is_null());
 }

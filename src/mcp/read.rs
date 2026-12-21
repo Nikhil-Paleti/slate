@@ -48,7 +48,9 @@ pub fn list_tasks_schema() -> Value {
             "label": { "type": "string", "description": "Label name." },
             "priority": { "type": "string", "enum": ["none", "urgent", "high", "medium", "low"] },
             "due_before": { "type": "string", "description": "Only tasks due on or before this date, YYYY-MM-DD." },
+            "due_after": { "type": "string", "description": "Only tasks due on or after this date, YYYY-MM-DD. With due_before, a range." },
             "do_on_before": { "type": "string", "description": "Only tasks set to be worked on on or before this date, YYYY-MM-DD." },
+            "do_on_after": { "type": "string", "description": "Only tasks set to be worked on on or after this date, YYYY-MM-DD. With do_on_before, a range, like what is planned this week." },
             "unestimated": { "type": "boolean", "description": "true: only tasks with no estimate; false: only tasks with one." },
             "kind": { "type": "string", "enum": ["task", "note", "all"], "description": "task (default) leaves notes out; note lists only notes; all lists both." },
             "parent": { "type": "string", "description": "A task's short id, for its subtasks; or none for top-level tasks only." },
@@ -88,6 +90,8 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         q: arg("query").map(str::to_owned),
         due_before: arg("due_before").map(str::to_owned),
         do_on_before: arg("do_on_before").map(str::to_owned),
+        due_after: arg("due_after").map(str::to_owned),
+        do_on_after: arg("do_on_after").map(str::to_owned),
         unestimated: args["unestimated"].as_bool(),
         inbox: args["inbox"].as_bool(),
         kind: arg("kind").map(str::to_owned),
@@ -334,6 +338,19 @@ mod tests {
         assert_eq!(
             ids(&app, json!({"due_before": "2026-12-31"})).await,
             ["PER-1"]
+        );
+        assert_eq!(
+            ids(
+                &app,
+                json!({"due_after": "2026-12-01", "due_before": "2026-12-07"})
+            )
+            .await,
+            ["PER-1"]
+        );
+        assert!(
+            ids(&app, json!({"due_after": "2026-12-08"}))
+                .await
+                .is_empty()
         );
 
         let out = tool(&app, "list_tasks", json!({"limit": 1})).await;

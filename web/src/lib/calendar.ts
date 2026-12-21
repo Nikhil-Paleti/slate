@@ -4,27 +4,57 @@
 // plan day sits on its due day, all day. Notes, done and canceled tasks drop off.
 // Daily habits, and those that ask for set weekdays, sit in the all-day lane on their days.
 
-import { addDays, scheduledOn, weekStart } from './habits';
-import type { Habit, Task } from './types';
+import { addDays, scheduledOn, weekday } from './habits';
+import type { WeekDay } from './settings';
+import { isLive, localParts } from './time';
+import type { Habit, Task, TimeEntry } from './types';
 import { isClosed } from './view';
 
-export type CalendarView = 'day' | '3day' | 'week';
+export type CalendarView = 'day' | '3day' | 'week' | 'month';
 
-/** How many days each view shows. */
-export const VIEW_DAYS: Record<CalendarView, number> = { day: 1, '3day': 3, week: 7 };
+/** Every view, in the order the switch shows them. */
+export const CALENDAR_VIEWS: readonly CalendarView[] = ['day', '3day', 'week', 'month'];
+
+/** How many days each view on the hour grid shows. */
+export const VIEW_DAYS: Record<Exclude<CalendarView, 'month'>, number> = { day: 1, '3day': 3, week: 7 };
 
 /** A block's length when the task has no estimate. */
 export const DEFAULT_MINUTES = 30;
 
-/** The days a view shows around `anchor`: the week holding it (Monday first), or `anchor` on. */
-export function viewDates(view: CalendarView, anchor: string): string[] {
-  const first = view === 'week' ? weekStart(anchor) : anchor;
+/** The first day of the week holding `date`, for weeks that start on `start` (0 Sunday to 6 Saturday). */
+export function weekOf(date: string, start: WeekDay): string {
+  return addDays(date, -((weekday(date) - start + 7) % 7));
+}
+
+/** The days a view shows around `anchor`: the month or week holding it (weeks from his week start), or `anchor` on. */
+export function viewDates(view: CalendarView, anchor: string, start: WeekDay = 1): string[] {
+  if (view === 'month') {
+    const first = `${anchor.slice(0, 7)}-01`;
+    const days = Array.from({ length: 31 }, (_, n) => addDays(first, n));
+    return days.filter((d) => d.slice(0, 7) === first.slice(0, 7));
+  }
+  const first = view === 'week' ? weekOf(anchor, start) : anchor;
   return Array.from({ length: VIEW_DAYS[view] }, (_, n) => addDays(first, n));
 }
 
-/** The anchor a step back or ahead lands on: a view's worth of days. */
-export function stepDate(view: CalendarView, anchor: string, by: -1 | 1): string {
-  return addDays(view === 'week' ? weekStart(anchor) : anchor, by * VIEW_DAYS[view]);
+/** The anchor a step back or ahead lands on: a view's worth of days, or the first of the next or last month. */
+export function stepDate(view: CalendarView, anchor: string, by: -1 | 1, start: WeekDay = 1): string {
+  if (view === 'month') {
+    const y = +anchor.slice(0, 4);
+    const m = +anchor.slice(5, 7) - 1 + by;
+    return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+  }
+  return addDays(view === 'week' ? weekOf(anchor, start) : anchor, by * VIEW_DAYS[view]);
+}
+
+/** How many open tasks sit on each day, for the month view. */
+export function taskCounts(tasks: Iterable<Task>, dates: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const t of calendarTasks(tasks, dates)) {
+    const d = slotOf(t)!.date;
+    counts.set(d, (counts.get(d) ?? 0) + 1);
+  }
+  return counts;
 }
 
 /** Where a task sits on the grid: its day, and its start and length when timed. */
@@ -53,18 +83,55 @@ export function calendarTasks(tasks: Iterable<Task>, dates: readonly string[]): 
 }
 
 /** The view's days as a header line: "Dec 21" or "Dec 21 – 27, 2026". */
-export function rangeLabel(dates: readonly string[]): string {
+export function rangeLabel(dates: readonly string[], view?: CalendarView, short = false): string {
+  if (view === 'month') return new Date(`${dates[0]}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const day = (d: string, opts: Intl.DateTimeFormatOptions) =>
     new Date(`${d}T12:00:00`).toLocaleDateString('en-US', opts);
   const first = dates[0]!;
   const last = dates[dates.length - 1]!;
-  if (first === last) return day(first, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  if (first === last)
+    return day(first, short ? { weekday: 'short', month: 'short', day: 'numeric' } : { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   const sameMonth = first.slice(0, 7) === last.slice(0, 7);
   return `${day(first, { month: 'short', day: 'numeric' })} – ${day(last, sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}, ${last.slice(0, 4)}`;
 }
 
-/** One thing on the grid: a task, or a habit on one of its days. */
-export type CalendarItem = { kind: 'task'; task: Task } | { kind: 'habit'; habit: Habit; date: string };
+/** One thing on the grid: a task, a habit on one of its days, or the part of a tracked span on one day. */
+export type CalendarItem =
+  | { kind: 'task'; task: Task }
+  | { kind: 'habit'; habit: Habit; date: string }
+  | { kind: 'time'; entry: TimeEntry; task: Task; date: string; start: string; minutes: number; running: boolean };
+
+/**
+ * Tracked time on the grid: each live entry from its start to its end (or
+ * `now` while it runs), cut at midnight so each day gets its own part, on
+ * the days shown. Entries of deleted tasks drop off.
+ */
+export function calendarTimes(
+  entries: Iterable<TimeEntry>,
+  tasks: ReadonlyMap<string, Task>,
+  dates: readonly string[],
+  now: number,
+): CalendarItem[] {
+  const shown = new Set(dates);
+  const out: CalendarItem[] = [];
+  for (const entry of entries) {
+    if (!isLive(entry)) continue;
+    const task = tasks.get(entry.task_id!);
+    if (!task || task.deleted) continue;
+    const end = entry.ended_at ?? now;
+    let at = entry.started_at!;
+    while (at < end) {
+      const [date, start] = localParts(at);
+      const midnight = new Date(at);
+      midnight.setHours(24, 0, 0, 0);
+      const stop = Math.min(end, midnight.getTime());
+      const minutes = Math.max(1, Math.round((stop - at) / 60_000));
+      if (shown.has(date)) out.push({ kind: 'time', entry, task, date, start, minutes, running: entry.ended_at === null });
+      at = stop;
+    }
+  }
+  return out;
+}
 
 /** Daily habits and those that ask for set weekdays, on each of `dates` they ask for. A few times a week has no day. */
 export function calendarHabits(habits: Iterable<Habit>, dates: readonly string[]): CalendarItem[] {
@@ -77,11 +144,15 @@ export function calendarHabits(habits: Iterable<Habit>, dates: readonly string[]
 }
 
 export function itemId(item: CalendarItem): string {
-  return item.kind === 'task' ? item.task.id : `${item.habit.id}@${item.date}`;
+  if (item.kind === 'task') return item.task.id;
+  if (item.kind === 'time') return `${item.entry.id}@${item.date}`;
+  return `${item.habit.id}@${item.date}`;
 }
 
 export function itemSlot(item: CalendarItem): Slot {
-  return item.kind === 'task' ? slotOf(item.task)! : { date: item.date };
+  if (item.kind === 'task') return slotOf(item.task)!;
+  if (item.kind === 'time') return { date: item.date, start: item.start, minutes: item.minutes };
+  return { date: item.date };
 }
 
 /** "HH:MM" plus `minutes`, kept within the day. */

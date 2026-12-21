@@ -307,6 +307,7 @@
             {id}
             size="sm"
             label="Due"
+            weekStart={screen.weekStart}
             value={task.due ?? undefined}
             warnPast={!isClosed(task)}
             onchange={(v) => act.setDue(replica, task, v ?? null)}
@@ -321,6 +322,7 @@
               {id}
               size="sm"
               label="Do on"
+              weekStart={screen.weekStart}
               value={task.do_on ?? undefined}
               onchange={(v) => act.setDoOn(replica, task, v ?? null)}
             />

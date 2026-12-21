@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Replica } from './replica.svelte';
 import { MemoryStore } from './persist';
-import { isClock, setEveningAt, settingsOf } from './settings';
+import { isClock, setEveningAt, setWeekStart, settingsOf, weekStartOf } from './settings';
 
 function replica(): Replica {
   return new Replica(new MemoryStore(), 'mac');
@@ -34,5 +34,24 @@ describe('settings', () => {
     setEveningAt(r, '20:00');
     setEveningAt(r, '20:00');
     expect(r.outbox).toHaveLength(1);
+  });
+
+  it('start weeks on Monday until he picks a day, then keep his day', () => {
+    const r = replica();
+    expect(settingsOf(r).week_start).toBeNull();
+    expect(weekStartOf(r)).toBe(1);
+    expect(setWeekStart(r, 0)).toBe(true);
+    expect(weekStartOf(r)).toBe(0);
+    expect(r.outbox.map((o) => [o.entity, o.id, o.field, o.value])).toEqual([['setting', 'me', 'week_start', 0]]);
+    expect(setWeekStart(r, 0)).toBe(true);
+    expect(r.outbox).toHaveLength(1);
+    expect(setWeekStart(r, null)).toBe(true);
+    expect(weekStartOf(r)).toBe(1);
+  });
+
+  it('turn away a week start the server would', () => {
+    const r = replica();
+    for (const bad of [7, -1, 1.5]) expect(setWeekStart(r, bad)).toBe(false);
+    expect(r.outbox).toHaveLength(0);
   });
 });
