@@ -186,7 +186,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn needs_text_and_an_task() {
+    async fn needs_text_and_a_task() {
         let app = setup().await;
         let (status, _) = app.post("/api/tasks/shop/checklist", json!({})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);

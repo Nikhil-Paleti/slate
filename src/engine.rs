@@ -408,7 +408,7 @@ pub fn apply_remote(
             "this device's clock is more than 5 minutes ahead".into(),
         );
     }
-    // A start or end in the future would win the one-running-timer rule
+    // A start or end in the future would win the one-timer-per-task rule
     // and stretch every report, so devices get the same check as the API.
     if entity == Entity::TimeEntry
         && matches!(change.field.as_str(), "started_at" | "ended_at")
@@ -1889,7 +1889,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_an_task_gives_it_the_next_number_in_the_new_space() {
+    fn moving_a_task_gives_it_the_next_number_in_the_new_space() {
         let mut c = conn();
         push(
             &mut c,
@@ -2514,7 +2514,7 @@ mod tests {
     }
 
     #[test]
-    fn deleting_an_task_stops_its_timer() {
+    fn deleting_a_task_stops_its_timer() {
         let mut c = conn();
         let start = |id: &str, task: &str, at: u64| {
             vec![

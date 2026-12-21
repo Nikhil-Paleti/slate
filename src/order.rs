@@ -1,5 +1,5 @@
 //! Position keys: strings that sort in the order the person put things in.
-//! Shared by checklist items and notes.
+//! Used for checklist items, and by the migration that made old notes tasks.
 
 const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
