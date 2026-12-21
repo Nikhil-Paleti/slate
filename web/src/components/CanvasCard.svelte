@@ -92,6 +92,7 @@
         {#if !note}
           <span class="end">
             <TimeBadge
+              compact
               time={screen.timeOf(task)}
               running={screen.timerOn(task.id) !== null}
               estimate={task.estimate}

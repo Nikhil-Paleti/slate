@@ -83,7 +83,7 @@
               {#snippet leading()}<Icon name="projects" size="lg" />{/snippet}
               <span class="name">{project.name}</span>
               {#snippet description()}
-                {count(p.done.length, 'task done', 'tasks done')}{#if p.timeMs} · {formatLength(p.timeMs)}{/if}{#if p.canceled} · {p.canceled} canceled{/if}
+                {count(p.done.length, 'task done', 'tasks done')}{#if p.timeMs}{' · '}{formatLength(p.timeMs)}{/if}{#if p.canceled}{' · '}{p.canceled} canceled{/if}
               {/snippet}
               {#snippet end()}
                 {#if p.finishedAt != null}<Badge color="ok" variant="soft">Finished {dayLabel(p.finishedAt, screen.now)}</Badge>{/if}
@@ -94,7 +94,7 @@
               {#snippet leading()}<Icon name="inbox" size="lg" />{/snippet}
               <span class="name">No project</span>
               {#snippet description()}
-                {count(p.done.length, 'task done', 'tasks done')}{#if p.timeMs} · {formatLength(p.timeMs)}{/if}{#if p.canceled} · {p.canceled} canceled{/if}
+                {count(p.done.length, 'task done', 'tasks done')}{#if p.timeMs}{' · '}{formatLength(p.timeMs)}{/if}{#if p.canceled}{' · '}{p.canceled} canceled{/if}
               {/snippet}
             </ListRow>
           {/if}
@@ -128,7 +128,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--mica-space-2);
-    padding: var(--mica-space-2) var(--mica-space-4);
+    padding-bottom: var(--mica-space-1);
   }
 
   .stats {
