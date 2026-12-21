@@ -225,6 +225,22 @@ pub fn id_prefix(seed: &str) -> String {
     format!("k{h:016x}")
 }
 
+/// An id that every device works out the same way from `seed`, so rows
+/// made apart for the same thing are one row: `<kind>_` and a 128-bit
+/// hash (two FNV-1a passes) in hex.
+pub fn stable_id(kind: &str, seed: &str) -> String {
+    let fnv = |basis: u64| {
+        seed.bytes().fold(basis, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
+    };
+    format!(
+        "{kind}_{:016x}{:016x}",
+        fnv(0xcbf2_9ce4_8422_2325),
+        fnv(0x6c62_272e_07bb_0142)
+    )
+}
+
 /// The `n`th id (from 1) derived from a prefix.
 pub fn derived_id(prefix: &str, n: u32) -> String {
     format!("{prefix}-{n}")
@@ -936,6 +952,12 @@ fn check_references(
 /// The id of a project's or an interest's canvas: `canvas_<its id>`.
 pub fn canvas_id(home_id: &str) -> String {
     format!("canvas_{home_id}")
+}
+
+/// The id of a task's place on a canvas, worked out like a link's, so a
+/// task placed on two devices has one place.
+pub fn placement_id(canvas_id: &str, task_id: &str) -> String {
+    stable_id("place", &format!("{canvas_id}|{task_id}"))
 }
 
 /// The id of a habit's check-in on a day: `<habit id>_<yyyymmdd>`.
@@ -1775,6 +1797,15 @@ mod tests {
             codes(bad),
             ["self_link", "ok", "self_link", "missing_reference"]
         );
+    }
+
+    #[test]
+    fn a_task_has_one_place_on_a_canvas() {
+        let id = placement_id("canvas_k", "a");
+        assert_eq!(id, placement_id("canvas_k", "a"));
+        assert!(id.starts_with("place_") && model::valid_id(&id), "{id}");
+        assert_ne!(id, placement_id("canvas_k", "b"));
+        assert_ne!(id, placement_id("canvas_j", "a"));
     }
 
     #[test]
