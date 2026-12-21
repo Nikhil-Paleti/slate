@@ -375,6 +375,12 @@ pub fn remove_from_canvas_in(
 ) -> Result<(Home, String, String), ToolError> {
     let t = task(w, names, &args["task"], "task")?;
     let (home, name) = canvas_for(w.tx(), names, args, &t)?;
+    if canvas::home_of_task(w.tx(), &id_of(&t))?.as_ref() == Some(&home) {
+        return Err(ToolError(format!(
+            "{} lives in {name}, so it always shows on its canvas",
+            t["identifier"].as_str().unwrap_or_default()
+        )));
+    }
     if !canvas::unplace_in(w, &home.canvas_id(), &id_of(&t))? {
         return Err(ToolError(format!(
             "{} isn't on {name}'s canvas",
@@ -558,18 +564,59 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_empty_canvas_lists_its_unplaced_work() {
+    async fn an_agent_s_new_work_goes_on_its_home_canvas() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Plan the demo", "project": "Launch"}),
+        )
+        .await;
+        tool(&app, "create_task", json!({"space": "WRK", "title": "Book the room", "project": "Launch", "parent": "WRK-3"})).await;
+        let r = rects(&app).await;
+        let row = |id: &str| -> Vec<i64> {
+            let id = r
+                .keys()
+                .find(|k| k.as_str() == id)
+                .cloned()
+                .unwrap_or_default();
+            r[&id].split(',').map(|n| n.parse().unwrap()).collect()
+        };
+        let ids: Vec<String> = app
+            .engine
+            .db
+            .call(|c| {
+                let mut s = c.prepare("SELECT id FROM tasks WHERE title IN ('Plan the demo', 'Book the room') ORDER BY number")?;
+                let ids = s.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+                Ok(ids)
+            })
+            .await
+            .unwrap();
+        let (parent, sub) = (row(&ids[0]), row(&ids[1]));
+        assert_eq!(
+            sub[0], parent[0],
+            "the subtask sits under its parent: {r:?}"
+        );
+        assert!(sub[1] > parent[1], "{r:?}");
+    }
+
+    #[tokio::test]
+    async fn all_the_work_homed_here_is_on_the_canvas() {
         let app = TestApp::new().await;
         seed(&app).await;
         let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
         assert_eq!(out["project"], "Launch");
         assert_eq!(out["frames"], json!([]));
-        assert_eq!(out["cards"], json!([]));
-        // The done task stays off the tray.
+        // Done work too; the app lays out what it hasn't placed yet.
         assert_eq!(
-            out["unplaced"],
-            json!([{"task": "WRK-1", "title": "Fix login bug", "status": "backlog"}])
+            out["cards"],
+            json!([
+                {"task": "WRK-1", "title": "Fix login bug", "status": "backlog"},
+                {"task": "WRK-2", "title": "Write launch post", "status": "done"}
+            ])
         );
+        assert!(out.get("unplaced").is_none(), "{out}");
 
         let e = tool_error(&app, "get_canvas", json!({})).await;
         assert!(e.contains("give a project or an interest"), "{e}");
@@ -578,21 +625,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn subtasks_wait_after_their_parent_and_go_on_under_it() {
+    async fn subtasks_follow_their_parent_and_go_on_under_it() {
         let app = TestApp::new().await;
         seed(&app).await;
         task(&app, json!({"id": "a1", "space_id": "w", "title": "Repro on Safari", "project_id": "launch", "parent_id": "a"})).await;
         task(&app, json!({"id": "a2", "space_id": "w", "title": "Patch the cookie", "project_id": "launch", "parent_id": "a"})).await;
         let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
-        let keys: Vec<&str> = out["unplaced"]
+        let keys: Vec<&str> = out["cards"]
             .as_array()
             .unwrap()
             .iter()
             .map(|c| c["task"].as_str().unwrap())
             .collect();
-        assert_eq!(keys, ["WRK-1", "WRK-3", "WRK-4"]);
-        assert_eq!(out["unplaced"][0]["subtasks"], "0/2");
-        assert_eq!(out["unplaced"][1]["parent"], "WRK-1");
+        assert_eq!(keys, ["WRK-1", "WRK-3", "WRK-4", "WRK-2"]);
+        assert_eq!(out["cards"][0]["subtasks"], "0/2");
+        assert_eq!(out["cards"][1]["parent"], "WRK-1");
 
         tool(
             &app,
@@ -667,9 +714,11 @@ mod tests {
         );
         assert_eq!(
             out["cards"],
-            json!([{"task": "WRK-1", "title": "Fix login bug", "status": "backlog"}])
+            json!([
+                {"task": "WRK-1", "title": "Fix login bug", "status": "backlog"},
+                {"task": "WRK-2", "title": "Write launch post", "status": "done"}
+            ])
         );
-        assert_eq!(out["unplaced"], json!([]));
         assert_eq!(
             out["links"],
             json!([
@@ -694,8 +743,9 @@ mod tests {
         let out = tool(&app, "place_on_canvas", json!({"task": "WRK-3"})).await;
         assert_eq!(out["project"], "Launch");
         assert_eq!(
-            out["cards"],
-            json!([{"task": "WRK-3", "title": "Attention", "kind": "note"}])
+            out["cards"][0],
+            json!({"task": "WRK-3", "title": "Attention", "kind": "note"}),
+            "placed cards come first"
         );
         tool(
             &app,
@@ -832,7 +882,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_card_comes_off_and_can_sit_on_another_canvas() {
+    async fn a_card_comes_off_another_canvas_but_not_its_own() {
         let app = TestApp::new().await;
         seed(&app).await;
         tool(&app, "create_interest", json!({"name": "Rust"})).await;
@@ -846,20 +896,25 @@ mod tests {
         .await;
         assert_eq!(out["interest"], "Rust");
         assert_eq!(out["cards"][0]["lives_in"], "Launch");
-        let out = tool(&app, "remove_from_canvas", json!({"task": "WRK-1"})).await;
-        assert_eq!(out["cards"], json!([]));
-        assert_eq!(out["unplaced"][0]["task"], "WRK-1", "back in the tray");
-        let out = tool(&app, "get_canvas", json!({"interest": "Rust"})).await;
-        assert_eq!(
-            out["cards"][0]["task"], "WRK-1",
-            "still on the other canvas"
-        );
+        // Its own project's canvas always shows it; the other one can let it go.
         let e = tool_error(&app, "remove_from_canvas", json!({"task": "WRK-1"})).await;
-        assert!(e.contains("isn't on Launch's canvas"), "{e}");
-        // Back on, it starts over at a free place.
-        tool(&app, "place_on_canvas", json!({"task": "WRK-1"})).await;
+        assert!(e.contains("always shows on its canvas"), "{e}");
+        let out = tool(
+            &app,
+            "remove_from_canvas",
+            json!({"task": "WRK-1", "interest": "Rust"}),
+        )
+        .await;
+        assert_eq!(out["cards"], json!([]));
         let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
-        assert_eq!(out["cards"][0]["task"], "WRK-1");
+        assert_eq!(out["cards"][0]["task"], "WRK-1", "still on its own canvas");
+        let e = tool_error(
+            &app,
+            "remove_from_canvas",
+            json!({"task": "WRK-1", "interest": "Rust"}),
+        )
+        .await;
+        assert!(e.contains("isn't on Rust's canvas"), "{e}");
     }
 
     #[tokio::test]
@@ -879,7 +934,8 @@ mod tests {
         )
         .await;
         let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
-        assert_eq!(out["cards"].as_array().unwrap().len(), 2, "{out}");
+        // The two new ones, and the project's own two from before.
+        assert_eq!(out["cards"].as_array().unwrap().len(), 4, "{out}");
         assert_eq!(
             out["links"],
             json!([{"from": "WRK-3", "kind": "source", "to": "WRK-4"}])
