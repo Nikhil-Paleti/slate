@@ -17,6 +17,7 @@
   import Picker from './components/Picker.svelte';
   import ProjectsPage from './components/ProjectsPage.svelte';
   import TodayPage from './components/TodayPage.svelte';
+  import CalendarPage from './components/CalendarPage.svelte';
   import UpcomingPage from './components/UpcomingPage.svelte';
   import SpacesPage from './components/SpacesPage.svelte';
   import QuickAdd from './components/QuickAdd.svelte';
@@ -223,6 +224,8 @@
             <TodayPage {screen} week={false} />
           {:else if ui.page === 'upcoming'}
             <UpcomingPage {screen} />
+          {:else if ui.page === 'calendar'}
+            <CalendarPage {screen} />
           {:else if ui.page === 'projects' && !ui.project}
             <ProjectsPage {screen} />
           {:else if ui.page === 'habits'}
