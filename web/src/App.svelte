@@ -339,6 +339,10 @@
     position: fixed;
     inset: 0;
     overflow: hidden;
+    /* Hidden still scrolls when something inside takes focus or is
+       scrolled into view, which shifted the whole app up and left a gray
+       band under it. Clip can't scroll at all. */
+    overflow: clip;
   }
 
   .shell :global(.page) {
