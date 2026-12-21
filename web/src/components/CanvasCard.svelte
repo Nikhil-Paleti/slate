@@ -35,6 +35,8 @@
 
   const key = $derived(screen.key(task));
   const note = $derived(isNote(task));
+  /** Done or canceled work stays on the canvas, faded. */
+  const finished = $derived(!note && (task.status === 'done' || task.status === 'canceled'));
   const due = $derived(note ? null : dueLabel(task, screen.now));
   const labels = $derived(screen.labelsOf(task));
   const subtasks = $derived(screen.progressOf(task));
@@ -79,7 +81,7 @@
   }
 </script>
 
-<Card size="sm" {selected} class="canvas-card" data-detail={detail}>
+<Card size="sm" {selected} muted={finished} class="canvas-card" data-detail={detail}>
   {#if detail === 'overview'}
     <span class="title mica-canvas-readable">{task.title || 'Untitled'}</span>
   {:else}
@@ -99,7 +101,7 @@
         {/if}
       {/if}
     </span>
-    <span class="title" class:done={task.status === 'done' && !note}>{task.title || 'Untitled'}</span>
+    <span class="title">{task.title || 'Untitled'}</span>
     {#if detail === 'full'}
       <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
       {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt}>{@html excerpt}</div>{/if}
@@ -164,10 +166,6 @@
   :global(.canvas-card[data-detail='overview']) .title {
     -webkit-line-clamp: 2;
     line-clamp: 2;
-  }
-
-  .done {
-    color: var(--mica-text-3);
   }
 
   /* As much of the note as the card has room for, fading out where it's cut rather than slicing a line. */

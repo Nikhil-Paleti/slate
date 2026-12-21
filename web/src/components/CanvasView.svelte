@@ -385,6 +385,7 @@
           width={card.rect.w}
           height={isNote(card.task) && sizedNote(card.rect) ? card.rect.h : undefined}
           resizable={isNote(card.task)}
+          tint={isNote(card.task) ? 'amber' : undefined}
           minWidth={160}
           minHeight={64}
           onopen={open}

@@ -541,10 +541,9 @@ export function arrange(r: Replica, canvas: string, height?: (taskId: string) =>
 }
 
 /**
- * Everything on a canvas as one box, with room around it for what the
- * canvas draws over its edges (the minimap and tool bar at the bottom): a
- * tenth of its size on each side and a fifth more under it. `height` gives a
- * card's height as drawn, where known.
+ * Everything on a canvas as one box. mica's fit keeps it clear of the bars
+ * and minimap drawn over the canvas's edges. `height` gives a card's height
+ * as drawn, where known: a card never on screen counts 0 high to mica.
  */
 export function shownBounds(r: Replica, canvas: string, height?: (taskId: string) => number | undefined): Rect | null {
   const boxes = [
@@ -556,7 +555,5 @@ export function shownBounds(r: Replica, canvas: string, height?: (taskId: string
   const y = Math.min(...boxes.map((b) => b.y));
   const w = Math.max(...boxes.map((b) => b.x + b.w)) - x;
   const h = Math.max(...boxes.map((b) => b.y + b.h)) - y;
-  const side = Math.round(w / 10);
-  const top = Math.round(h / 10);
-  return { x: x - side, y: y - top, w: w + 2 * side, h: h + top + Math.round(h / 5) };
+  return { x, y, w, h };
 }

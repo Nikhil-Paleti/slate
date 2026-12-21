@@ -55,6 +55,11 @@ describe('canvas layout', () => {
     r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Shipped it', status: 'done' });
     flushSync();
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('c');
+    // Done work stays in view, faded; open work doesn't.
+    const cardOf = (title: string) =>
+      [...target.querySelectorAll('.mica-card')].find((c) => c.textContent?.includes(title))!;
+    expect(cardOf('Shipped it').classList).toContain('muted');
+    expect(target.querySelectorAll('.mica-card.muted').length).toBe(1);
     unmount(comp);
   });
 
@@ -63,6 +68,8 @@ describe('canvas layout', () => {
     const card = target.querySelector('.mica-canvas-item')!;
     expect(text(card)).toContain('Read the CUTLASS docs');
     expect(text(card)).toContain('Tiles and layouts');
+    // A note's card is tinted, so notes read apart from tasks.
+    expect(card.classList).toContain('tinted');
     unmount(comp);
   });
 
