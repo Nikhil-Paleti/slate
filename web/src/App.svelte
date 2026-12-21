@@ -172,12 +172,14 @@
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
     } else if ((ui.page === 'projects' && !ui.project) || ui.page === 'today' || ui.page === 'upcoming' || ui.page === 'habits' || ui.page === 'interests' || ui.page === 'interest' || ui.page === 'spaces') return; // The rest act on the task list.
+    // The canvas moves and opens its own cards with the arrows and Enter.
+    else if (ui.layout === 'canvas' && screen.project && (key.startsWith('Arrow') || key === 'Enter' || key === 'j' || key === 'k')) return;
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
       if (ui.open && ui.selected) ui.open = ui.selected;
-    } else if (key === 'l' || key === 'b') {
-      ui.layout = key === 'l' ? 'list' : 'board';
+    } else if (key === 'l' || key === 'b' || (key === 'v' && screen.project)) {
+      ui.layout = key === 'l' ? 'list' : key === 'b' ? 'board' : 'canvas';
       ui.save();
     } else if (key === 'Enter' && ui.selected) {
       ui.open = ui.selected;
