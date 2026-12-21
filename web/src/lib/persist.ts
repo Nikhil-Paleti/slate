@@ -11,6 +11,14 @@ export interface RowRecord {
   entity: Entity;
   row: Row;
   hlc: Record<string, string>;
+  /**
+   * Fields put back after the server refused this device's changes, each
+   * with the clocks of the refused changes. Saving lays them over the saved
+   * copy even though their clock is older, if the saved clock is one of
+   * those, so not when a newer change to the field was saved since. Not
+   * kept itself.
+   */
+  undo?: Record<string, string[]>;
 }
 
 /** A local change waiting to be pushed. */
@@ -368,7 +376,8 @@ export class MemoryStore implements Store {
  * saved cursor would keep them from ever coming back.
  */
 export function mergeRecord(saved: RowRecord | undefined, rec: RowRecord): RowRecord {
-  if (!saved) return rec;
+  const { undo, ...whole } = rec;
+  if (!saved) return undo ? whole : rec;
   const row = { ...saved.row } as Record<string, unknown> & Row;
   const hlc = { ...saved.hlc };
   const incoming = rec.row as Record<string, unknown> & Row;
@@ -381,10 +390,20 @@ export function mergeRecord(saved: RowRecord | undefined, rec: RowRecord): RowRe
     if (field === 'status' && 'completed' in incoming) row.completed = incoming.completed;
     if (field === 'status' && 'closed' in incoming) row.closed = incoming.closed;
   }
+  // A refused change goes back to what came before it, older clock and
+  // all, or to no clock if the field had none.
+  for (const [field, refused] of Object.entries(undo ?? {})) {
+    if (!refused.includes(saved.hlc[field]!)) continue;
+    const h = rec.hlc[field];
+    if (h === undefined) delete hlc[field];
+    else hlc[field] = h;
+    row[field] = incoming[field];
+    if (field === 'status' && 'completed' in incoming) row.completed = incoming.completed;
+  }
   // Times with no clock of their own cover both copies.
   if (incoming.created) row.created = row.created ? Math.min(row.created, incoming.created) : incoming.created;
   row.updated = Math.max(row.updated ?? 0, incoming.updated ?? 0);
-  return { ...rec, row, hlc };
+  return { ...whole, row, hlc };
 }
 
 /** The errors IndexedDB gives once a connection has been closed or broken. */
