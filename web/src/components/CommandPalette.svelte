@@ -7,6 +7,7 @@
   import { hasPointer } from '../lib/keyboard.svelte';
   import { commands, searchTasks } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
+  import { taskArchived } from '../lib/archive';
   import { isNote, type Task } from '../lib/types';
   import { isClosed } from '../lib/view';
 
@@ -16,7 +17,13 @@
 
   let query = $state('');
 
-  const found = $derived(searchTasks(replica.tasks.values(), (i) => screen.key(i), query));
+  const found = $derived(
+    searchTasks(
+      [...replica.tasks.values()].filter((t) => !taskArchived(t, replica)),
+      (i) => screen.key(i),
+      query,
+    ),
+  );
   /** The task behind each task row, for its status icon. */
   const byId = $derived(new Map(found.map((f) => [`task-${f.task.id}`, f.task])));
   const all = $derived<Command[]>([

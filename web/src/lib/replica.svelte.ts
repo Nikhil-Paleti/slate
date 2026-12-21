@@ -234,6 +234,11 @@ export class Replica {
     row[c.field] = c.value;
     row.created = row.created ? Math.min(row.created, ms) : ms;
     row.updated = Math.max(row.updated, ms);
+    if ((c.entity === 'task' || c.entity === 'project') && c.field === 'status') {
+      // Closed at the first done or canceled, as the server keeps it.
+      const closing = c.value === 'done' || c.value === 'canceled';
+      row.closed = closing ? ((row.closed as number | null) ?? ms) : null;
+    }
     if (c.entity === 'task') {
       const task = row as unknown as Task;
       if (c.field === 'status') task.completed = c.value === 'done' ? ms : null;
