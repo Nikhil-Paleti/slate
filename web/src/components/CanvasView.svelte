@@ -12,11 +12,13 @@
   // cards on a plane, done ones too, each subtask under its parent. Work
   // with no place yet gets one as the canvas opens or as it's made. Drag a
   // card (or Shift and the arrows) to move it, with its subtasks; resize a
-  // note by its handles; Delete removes a selected link, or takes off a card
-  // of another home's work. Double-click or Enter opens one.
+  // note by its handles; Delete removes a selected link or frame, or takes
+  // off a card of another home's work. Double-click or Enter opens one.
+  // Frames are titled areas: drag one by its header and its cards come along.
   import { Button, EmptyState, Icon } from 'mica';
   import {
     CanvasConnector,
+    CanvasFrame,
     CanvasItem,
     CanvasSurface,
     type CanvasLink,
@@ -29,11 +31,15 @@
     CARD,
     canvasId,
     cardsOn,
+    framesOn,
     linksOn,
     parentLines,
     moveCards,
+    moveFrames,
     placeHomed,
+    removeFrames,
     resizeCard,
+    resizeFrame,
     unplace,
     type Home,
   } from '../lib/canvas';
@@ -50,6 +56,7 @@
   const cards = $derived(cardsOn(r, canvas));
   const lines = $derived(linksOn(r, cards));
   const family = $derived(parentLines(cards));
+  const frames = $derived(framesOn(r, canvas));
   // Everything homed here sits on the canvas: place what has no place yet,
   // now and whenever more work comes (from here, another device or an agent).
   $effect(() => {
@@ -104,10 +111,13 @@
 
   function onmove(moves: CanvasMove[]) {
     moveCards(r, canvas, moves);
+    moveFrames(r, moves);
   }
 
   function onresize(id: string, box: CanvasRect) {
-    resizeCard(r, canvas, id, { x: box.x, y: box.y, w: box.width, h: box.height });
+    const rect = { x: box.x, y: box.y, w: box.width, h: box.height };
+    if (r.frames.has(id)) resizeFrame(r, id, rect);
+    else resizeCard(r, canvas, id, rect);
   }
 
   /**
@@ -134,9 +144,9 @@
   const own = (t: Task) => (home.kind === 'project' ? t.project_id === home.id : t.interest_id === home.id && !t.project_id);
 
   /**
-   * Delete or Backspace removes the selected links, and takes off the
-   * selected cards of other homes' work, with Undo. This home's own work
-   * stays.
+   * Delete or Backspace removes the selected links and frames (their cards
+   * stay put), and takes off the selected cards of other homes' work, with
+   * Undo. This home's own work stays.
    */
   function ondelete(ids: string[]) {
     if (ui.open) return;
@@ -145,17 +155,23 @@
       return !!t && !own(t);
     });
     const gone = ids.map((id) => r.links.get(id)).filter((l): l is Link => !!l && !l.deleted);
-    if (!cardIds.length && !gone.length) return;
+    const frameIds = ids.filter((id) => r.frames.get(id)?.deleted === false);
+    if (!cardIds.length && !gone.length && !frameIds.length) return;
     const putBack = unplace(r, canvas, cardIds);
+    const framesBack = removeFrames(r, frameIds);
     for (const l of gone) r.edit('link', l.id, { deleted: true });
-    const what = [
-      cardIds.length === 1 ? screen.key(r.tasks.get(cardIds[0]!)!) : cardIds.length ? `${cardIds.length} cards` : '',
+    const removed = [
       gone.length === 1 ? 'a link' : gone.length ? `${gone.length} links` : '',
+      frameIds.length === 1 ? 'a frame' : frameIds.length ? `${frameIds.length} frames` : '',
     ].filter(Boolean);
+    const card = cardIds.length === 1 ? screen.key(r.tasks.get(cardIds[0]!)!) : `${cardIds.length} cards`;
     ui.toast = {
-      text: cardIds.length ? `Took ${what.join(' and ')} off the canvas` : `Removed ${what[0]}`,
+      text: [cardIds.length ? `Took ${card} off the canvas` : '', removed.length ? `Removed ${removed.join(' and ')}` : '']
+        .filter(Boolean)
+        .join('. '),
       undo: () => {
         putBack();
+        framesBack();
         for (const l of gone) r.edit('link', l.id, { deleted: false });
       },
     };
@@ -198,6 +214,17 @@
       {onconnect}
       fitOnMount={!seen}
     >
+      {#each frames as f (f.frame.id)}
+        <CanvasFrame
+          id={f.frame.id}
+          label={f.frame.name || 'Untitled frame'}
+          x={f.rect.x}
+          y={f.rect.y}
+          width={f.rect.w}
+          height={f.rect.h}
+          color={f.frame.color || undefined}
+        />
+      {/each}
       <!-- A subtask hangs under its parent by a fixed line: drawn from the
            subtask's parent, never selected or deleted like a link. -->
       {#each family as f (f.child)}

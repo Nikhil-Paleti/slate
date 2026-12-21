@@ -5,17 +5,22 @@ import {
   LINKED_GAP,
   canvasId,
   cardsOn,
+  frameOf,
+  framesOn,
   freeSpot,
   homedOn,
   placeHomed,
   linksOn,
   placeBeside,
   moveCards,
+  moveFrames,
   parseRect,
   place,
   placementId,
   rectText,
+  removeFrames,
   resizeCard,
+  resizeFrame,
   unplace,
 } from './canvas';
 import { MemoryStore } from './persist';
@@ -137,5 +142,37 @@ describe('canvas', () => {
       { id: 'd', x: 400, y: 0 },
     ]);
     expect(cardsOn(r, 'canvas_p').find((c) => c.task.id === 'd')?.rect).toMatchObject({ x: 400, y: 0 });
+  });
+
+  it('reads a canvas’s frames in reading order and finds the one a card sits in', () => {
+    const r = replica();
+    const c = canvasId('p');
+    r.edit('frame', 'f2', { canvas_id: c, name: 'Later', rect: '0,400,600,300' });
+    r.edit('frame', 'f1', { canvas_id: c, name: 'Reading', rect: '0,0,600,300' });
+    r.edit('frame', 'f3', { canvas_id: 'canvas_q', name: 'Elsewhere', rect: '0,0,600,300' });
+    r.edit('frame', 'f4', { canvas_id: c, name: 'Gone', rect: '0,0,600,300', deleted: true });
+    const frames = framesOn(r, c);
+    expect(frames.map((f) => f.frame.id)).toEqual(['f1', 'f2']);
+    // A card is in the frame that holds its middle; one that fits its content counts a card high.
+    expect(frameOf(frames, { x: 20, y: 40, w: CARD.w, h: 0 })?.frame.id).toBe('f1');
+    expect(frameOf(frames, { x: 20, y: 420, w: CARD.w, h: 0 })?.frame.id).toBe('f2');
+    expect(frameOf(frames, { x: 500, y: 250, w: CARD.w, h: CARD.h })).toBeUndefined();
+  });
+
+  it('moves and resizes a frame, and removes it with a way back', () => {
+    const r = replica();
+    const c = canvasId('p');
+    r.edit('frame', 'f', { canvas_id: c, name: 'Reading', rect: '0,0,600,300' });
+    moveFrames(r, [
+      { id: 'f', x: 40, y: 80 },
+      { id: 'a', x: 1, y: 1 },
+    ]);
+    expect(r.frames.get('f')!.rect).toBe('40,80,600,300');
+    resizeFrame(r, 'f', { x: 40, y: 80, w: 700, h: 360 });
+    expect(r.frames.get('f')!.rect).toBe('40,80,700,360');
+    const back = removeFrames(r, ['f', 'a']);
+    expect(framesOn(r, c)).toEqual([]);
+    back();
+    expect(framesOn(r, c).map((f) => f.frame.id)).toEqual(['f']);
   });
 });

@@ -5,7 +5,7 @@
 
 import { stableId } from './links';
 import type { Replica } from './replica.svelte';
-import type { Link, Placement, Task } from './types';
+import type { Frame, Link, Placement, Task } from './types';
 
 /**
  * A card's width, and the height to keep free for one when nothing has
@@ -284,5 +284,59 @@ export function unplace(r: Replica, canvas: string, taskIds: string[]): () => vo
   for (const p of gone) r.edit('placement', p.id, { deleted: true });
   return () => {
     for (const p of gone) r.edit('placement', p.id, { deleted: false });
+  };
+}
+
+/** A frame on a canvas, where it sits. */
+export interface PlacedFrame {
+  frame: Frame;
+  rect: Rect;
+}
+
+/** The live frames on a canvas, in reading order: a later one is drawn over an earlier one. */
+export function framesOn(r: Replica, canvas: string): PlacedFrame[] {
+  const out: PlacedFrame[] = [];
+  for (const frame of r.frames.values()) {
+    if (frame.deleted || frame.canvas_id !== canvas) continue;
+    const rect = parseRect(frame.rect);
+    if (rect && rect.h > 0) out.push({ frame, rect });
+  }
+  return out.sort((a, b) => readingOrder(a.rect, b.rect));
+}
+
+/** Whether a frame's rect holds a card's middle, as the server works it out. */
+export function holds(frame: Rect, card: Rect): boolean {
+  const mx = card.x + card.w / 2;
+  const my = card.y + tall(card) / 2;
+  return mx >= frame.x && mx < frame.x + frame.w && my >= frame.y && my < frame.y + frame.h;
+}
+
+/** The frame a card sits in, if any: the last one drawn wins, as on screen. */
+export function frameOf(frames: PlacedFrame[], card: Rect): PlacedFrame | undefined {
+  for (let i = frames.length - 1; i >= 0; i--) if (holds(frames[i]!.rect, card)) return frames[i];
+  return undefined;
+}
+
+/** Moves frames to new top left corners; their size stays. Ids that aren't frames are skipped. */
+export function moveFrames(r: Replica, moves: { id: string; x: number; y: number }[]): void {
+  for (const m of moves) {
+    const f = r.frames.get(m.id);
+    const rect = f && !f.deleted ? parseRect(f.rect) : null;
+    if (rect) r.edit('frame', f!.id, { rect: rectText({ ...rect, x: m.x, y: m.y }) });
+  }
+}
+
+/** Gives a frame a new box. */
+export function resizeFrame(r: Replica, id: string, box: Rect): void {
+  const f = r.frames.get(id);
+  if (f && !f.deleted) r.edit('frame', id, { rect: rectText(box) });
+}
+
+/** Removes frames; the cards in them stay where they are. Returns a function that puts them back. */
+export function removeFrames(r: Replica, ids: string[]): () => void {
+  const gone = ids.map((id) => r.frames.get(id)).filter((f): f is Frame => !!f && !f.deleted);
+  for (const f of gone) r.edit('frame', f.id, { deleted: true });
+  return () => {
+    for (const f of gone) r.edit('frame', f.id, { deleted: false });
   };
 }

@@ -221,4 +221,23 @@ describe('canvas layout', () => {
     expect(card('a')).toContain('arxiv.org');
     unmount(comp);
   });
+
+  it('draws the canvas’s frames, and Delete removes one with Undo while its cards stay', async () => {
+    const { ui, target, comp, r } = await setup(true);
+    r.edit('frame', 'f', { canvas_id: canvasId('p'), name: 'Reading list', color: 'teal', rect: '-40,-60,800,400' });
+    flushSync();
+    const frame = target.querySelector<HTMLElement>('.mica-canvas-frame')!;
+    expect(text(frame)).toContain('Reading list');
+    frame.click();
+    flushSync();
+    frame.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+    flushSync();
+    expect(target.querySelector('.mica-canvas-frame')).toBeNull();
+    expect(ui.toast?.text).toBe('Removed a frame');
+    expect(cardsOn(r, canvasId('p')).length).toBe(2);
+    ui.toast!.undo!();
+    flushSync();
+    expect(text(target.querySelector('.mica-canvas-frame'))).toContain('Reading list');
+    unmount(comp);
+  });
 });
