@@ -179,18 +179,49 @@ describe('canvas layout', () => {
 
   it('comes back zoomed as it was when drawn again, as when a panel opens beside it', async () => {
     const { target, comp, screen } = await setup(true);
-    const zoomIn = target.querySelector<HTMLButtonElement>('button[aria-label="Zoom in"]')!;
-    zoomIn.click();
+    const zoom = (root: Element) => [...root.querySelectorAll<HTMLButtonElement>('.mica-canvas-toolbar-zoom')].find((b) => b.textContent?.trim() === '50%')!;
+    zoom(target).click();
     flushSync();
-    const shown = [...target.querySelectorAll('button')].find((b) => /%$/.test(b.textContent?.trim() ?? ''))!.textContent!.trim();
-    expect(shown).toBe('125%');
+    expect(zoom(target).getAttribute('aria-pressed')).toBe('true');
     unmount(comp);
     const again = document.createElement('div');
     document.body.append(again);
     const next = mount(TaskList, { target: again, props: { screen } });
     flushSync();
-    expect([...again.querySelectorAll('button')].some((b) => b.textContent?.trim() === shown)).toBe(true);
+    expect(zoom(again).getAttribute('aria-pressed')).toBe('true');
+    // Back to 100% for the tests after.
+    [...again.querySelectorAll<HTMLButtonElement>('.mica-canvas-toolbar-zoom')].find((b) => b.textContent?.trim() === '100%')!.click();
+    flushSync();
     unmount(next);
+  });
+
+  it('draws a new frame around the picked card with the Frame tool, and asks its name', async () => {
+    const { target, comp, r } = await setup(true);
+    const card = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"]')!;
+    card.click();
+    flushSync();
+    target.querySelector<HTMLButtonElement>('.mica-canvas-toolbar button[aria-label="Frame"]')!.click();
+    flushSync();
+    const frames = [...r.frames.values()];
+    expect(frames.length).toBe(1);
+    expect(frames[0]!.canvas_id).toBe(canvasId('p'));
+    const at = cardsOn(r, canvasId('p')).find((c) => c.task.id === 'a')!.rect;
+    expect(frames[0]!.rect).toBe(`${at.x - 24},${at.y - 40},${CARD.w + 48},${CARD.h + 64}`);
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    // The tool goes back to Select.
+    const select = target.querySelector<HTMLButtonElement>('.mica-canvas-toolbar button[aria-label="Select"]')!;
+    expect(select.getAttribute('aria-pressed') ?? select.getAttribute('data-state')).toMatch(/true|on/);
+    unmount(comp);
+  });
+
+  it('turns dragging the ground to panning with H or the Pan tool', async () => {
+    const { target, comp } = await setup(true);
+    const pan = target.querySelector<HTMLButtonElement>('.mica-canvas-toolbar button[aria-label="Pan"]')!;
+    expect(pan.getAttribute('aria-pressed') ?? pan.getAttribute('data-state')).toMatch(/false|off/);
+    target.querySelector('.mica-canvas-surface')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true, cancelable: true }));
+    flushSync();
+    expect(pan.getAttribute('aria-pressed') ?? pan.getAttribute('data-state')).toMatch(/true|on/);
+    unmount(comp);
   });
 
   it('hangs a subtask under its parent by a fixed line that can’t be picked', async () => {

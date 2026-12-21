@@ -14,6 +14,8 @@ import type { Frame, Link, Placement, Task } from './types';
 export const CARD = { w: 232, h: 128 } as const;
 /** The space left between cards. */
 export const GAP = 24;
+/** Room for a frame's header above its cards, as on the server. */
+export const FRAME_HEADER = 40;
 
 /** What a canvas belongs to. */
 export interface Home {
@@ -339,4 +341,26 @@ export function removeFrames(r: Replica, ids: string[]): () => void {
   return () => {
     for (const f of gone) r.edit('frame', f.id, { deleted: false });
   };
+}
+
+/** A frame snug around some cards: a gap at the sides and bottom, its header above. */
+export function frameAround(cards: Rect[]): Rect {
+  const left = Math.min(...cards.map((c) => c.x));
+  const top = Math.min(...cards.map((c) => c.y));
+  const right = Math.max(...cards.map((c) => c.x + c.w));
+  const bottom = Math.max(...cards.map((c) => c.y + tall(c)));
+  return { x: left - GAP, y: top - FRAME_HEADER, w: right - left + 2 * GAP, h: bottom - top + FRAME_HEADER + GAP };
+}
+
+/** An empty frame centered on a point, with room for two rows of three cards. */
+export function frameAt(center: { x: number; y: number }): Rect {
+  const w = GAP + 3 * (CARD.w + GAP);
+  const h = FRAME_HEADER + 2 * (CARD.h + GAP);
+  return { x: Math.round(center.x - w / 2), y: Math.round(center.y - h / 2), w, h };
+}
+
+/** Draws a new, unnamed frame on a home's canvas, and returns its id. */
+export function addFrame(r: Replica, home: Home, rect: Rect): string {
+  const canvas = ensureCanvas(r, home);
+  return r.create('frame', { canvas_id: canvas, name: '', color: '', rect: rectText(rect), lane: null });
 }
