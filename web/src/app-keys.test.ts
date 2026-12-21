@@ -1,0 +1,121 @@
+// @vitest-environment happy-dom
+import { flushSync, mount, unmount } from 'svelte';
+import { afterEach, describe, expect, it } from 'vitest';
+import App from './App.svelte';
+import { Api } from './lib/api';
+import { MemoryStore } from './lib/persist';
+import { Session } from './lib/session.svelte';
+import { fakeServer } from './lib/test/fake-server';
+import { Ui } from './lib/ui.svelte';
+
+let comp: ReturnType<typeof mount> | null = null;
+
+const view = window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } };
+
+/** The whole app on a 1600px screen (the panel sits beside the list), with three tasks in one space. */
+async function setup() {
+  view.happyDOM.setViewport({ width: 1600, height: 900 });
+  localStorage.clear();
+  const session = new Session({
+    storage: localStorage,
+    store: new MemoryStore(),
+    api: new Api('', fakeServer().fetch),
+    openStream: null,
+    navigate: () => {},
+  });
+  await session.open();
+  const r = session.replica;
+  r.edit('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
+  r.edit('project', 'p', { space_id: 'w', name: 'Sweep', position: 'a' });
+  r.edit('task', 'a', { space_id: 'w', title: 'First', number: 1, project_id: 'p', position: 'a' });
+  r.edit('task', 'b', { space_id: 'w', title: 'Second', number: 2, project_id: 'p', position: 'b' });
+  r.edit('task', 'c', { space_id: 'w', title: 'Third', number: 3, project_id: 'p', position: 'c' });
+  const ui = new Ui(localStorage);
+  ui.showSpace('w');
+  const target = document.createElement('div');
+  document.body.append(target);
+  comp = mount(App, { target, props: { session, ui } });
+  flushSync();
+  return { ui };
+}
+
+/** A key pressed on the page, outside any panel or field. */
+function press(key: string, opts: KeyboardEventInit = {}) {
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...opts }));
+  flushSync();
+}
+
+afterEach(() => {
+  // Unmounted here, so a failed test leaves no app running into the next.
+  if (comp) unmount(comp);
+  comp = null;
+  view.happyDOM.setViewport({ width: 1024, height: 768 });
+  document.body.innerHTML = '';
+  localStorage.clear();
+  // An open task puts itself in the address bar; the next app would open it.
+  history.replaceState(null, '', '/');
+});
+
+describe('list keys', () => {
+  it('J, K and Enter move through and open the tasks on the list', async () => {
+    const { ui } = await setup();
+    ui.showView('all');
+    flushSync();
+    press('j');
+    expect(ui.selected).not.toBeNull();
+    const first = ui.selected;
+    press('j');
+    expect(ui.selected).not.toBe(first);
+    press('k');
+    expect(ui.selected).toBe(first);
+    press('Enter');
+    expect(ui.open).toBe(first);
+  });
+
+  for (const [page, show] of [
+    ['Calendar', (ui: Ui) => ui.showCalendar()],
+    ['Today', (ui: Ui) => ui.showToday()],
+    ['Upcoming', (ui: Ui) => ui.showUpcoming()],
+    ['Habits', (ui: Ui) => ui.showHabits()],
+    ['Interests', (ui: Ui) => ui.showInterests()],
+    ['Spaces', (ui: Ui) => ui.showSpaces()],
+  ] as const) {
+    it(`leaves J, K, Enter, L and B alone on ${page}, where no task list shows`, async () => {
+      const { ui } = await setup();
+      ui.selected = 'a';
+      show(ui);
+      flushSync();
+      for (const key of ['j', 'ArrowDown', 'k', 'ArrowUp']) press(key);
+      expect(ui.selected).toBe('a');
+      press('Enter');
+      expect(ui.open).toBeNull();
+      press('b');
+      press('l');
+      expect(ui.viewLayout).toBe('list');
+    });
+  }
+
+  it('keeps an open panel on its task when J is pressed on the Calendar', async () => {
+    const { ui } = await setup();
+    ui.showCalendar();
+    ui.selected = 'a';
+    ui.open = 'a';
+    flushSync();
+    press('j');
+    expect(ui.open).toBe('a');
+    expect(ui.selected).toBe('a');
+  });
+
+  it('leaves the hidden tasks alone while a project shows its notes', async () => {
+    const { ui } = await setup();
+    ui.showProject('p');
+    ui.layout = 'list';
+    ui.pageTab = 'notes';
+    ui.selected = 'a';
+    flushSync();
+    press('j');
+    expect(ui.selected).toBe('a');
+    press('b');
+    expect(ui.layout).toBe('list');
+  });
+});

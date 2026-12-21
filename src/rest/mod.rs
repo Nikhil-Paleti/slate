@@ -11,6 +11,8 @@ pub mod interests;
 pub mod labels;
 pub mod links;
 pub mod projects;
+pub mod review;
+pub mod search;
 pub mod settings;
 pub mod spaces;
 pub mod tasks;
@@ -35,6 +37,8 @@ pub fn routes() -> Router<Engine> {
         .merge(habits::routes())
         .merge(interests::routes())
         .merge(settings::routes())
+        .merge(search::routes())
+        .merge(review::routes())
         .merge(checklist::routes())
         .merge(links::routes())
         .merge(time::routes())

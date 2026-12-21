@@ -91,6 +91,9 @@ changing the server.
   the day the calendar's weeks and the day strips start on; Monday until
   it's set. `archive_after_days` (1 to 3653): done or canceled work is
   archived once it has been closed that long; nothing is until it's set.
+  The server looks when it starts and every hour, archives as slate (so
+  the change shows and can be undone), skips projects with open tasks,
+  and leaves alone anything unarchived after it closed.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running
@@ -113,6 +116,8 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=`, `?archived=` |
 | `GET/POST /api/tasks`, `GET/PATCH/DELETE /api/tasks/{id or WRK-12}` | see below |
 | `GET/POST /api/habits`, `GET/PATCH/DELETE /api/habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
+| `GET /api/search?q=` | full-text search; see below |
+| `GET /api/review?from=` | a period's finished work; see below |
 | `GET/POST /api/interests`, `GET/PATCH/DELETE /api/interests/{id}` | `?state=` |
 | `GET/PATCH /api/settings` | `{"evening_at": "21:00", "week_start": 0}`; null clears; empty until set |
 | `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
@@ -157,11 +162,28 @@ and `last_active_at`. Tasks, projects and habits show their `interest_id`.
 Task list filters: `space`, `status` (comma separated), `project`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`,
 `due_after`, `do_on_before`, `do_on_after` (each a YYYY-MM-DD bound), `q`
-(title words), `interest` (a task in a project counts for the project's
-interest), `inbox=true` (no project and no interest), `kind` (`task`, the
+(words in the title or description, as search reads them), `interest`
+(a task in a project counts for the project's interest), `inbox=true` (no project and no interest), `kind` (`task`, the
 default, `note` or `all`), `archived` (`exclude`, the default, `only` or
 `include`), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
 `limit`.
+
+The server keeps a full-text index (SQLite FTS5) over task and note titles,
+descriptions, checklist items and time-entry notes, and project names and
+descriptions, archived work included. Triggers keep it in step with every
+write; it's never synced. `GET /api/search?q=` reads it: every word must
+match, the start of a word counts and `"quoted words"` match as a phrase.
+Filters: `space`, `project`, `interest`, `kind` (`task`, `note` or
+`project`), `status`, `from` and `to` (YYYY-MM-DD, on when work closed, or
+was made if open), `archived` (`include`, the default, `only` or
+`exclude`), `limit` (50, up to 500). Results come live first, then
+archived, best match first, each with the item, `matched` (its fields that
+matched) and a `snippet` with matches in `**`.
+
+`GET /api/review?from=YYYY-MM-DD[&to=][&space=]` (to is today when left
+out) reviews those days: tasks done and projects finished in them, by
+interest and then project, with the time tracked in them and how many
+tasks were canceled. Archived work counts; notes don't.
 
 Work is archived when it is itself, or its project, parent task or interest
 is (a project: itself or its interest). Tasks and projects show this as
