@@ -235,4 +235,16 @@ describe('Session', () => {
     await other.open();
     expect(other.reload).toBe(OPEN_FAILED);
   });
+
+  it("says to reload when the device copy opens but can't be read", async () => {
+    const store = new MemoryStore();
+    store.load = async () => ({ rows: null as never, outbox: [], agentEdits: [], meta: new Map() });
+    const { server, storage } = setup();
+    const session = new Session({ storage, store, api: new Api('', server.fetch), openStream: null, navigate: () => {} });
+    await expect(session.open()).resolves.toBeUndefined();
+    expect(session.loaded).toBe(false);
+    expect(session.reload).toBe(OPEN_FAILED);
+    expect(session.sync.connection).toBe('stopped');
+    expect(server.requests).toEqual([]);
+  });
 });
