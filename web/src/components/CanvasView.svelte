@@ -41,6 +41,7 @@
     CARD,
     addFrame,
     arrange,
+    shownBounds,
     canvasId,
     cardsOn,
     frameAround,
@@ -111,16 +112,22 @@
    */
   async function arrangeHere() {
     const first = arrange(r, canvas, heightOf);
-    await tick();
-    surface?.fit();
+    await fitAll();
     await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))));
     const second = arrange(r, canvas, heightOf);
-    await tick();
-    surface?.fit();
+    await fitAll();
     ui.say('Arranged the canvas', () => {
       second();
       first();
+      void fitAll();
     });
+  }
+
+  /** Fits everything in the view, clear of the minimap and tool bar at the bottom. */
+  async function fitAll() {
+    await tick();
+    const b = shownBounds(r, canvas, heightOf);
+    if (b) surface?.fit({ x: b.x, y: b.y, width: b.w, height: b.h });
   }
 
   // A frame taken away (Cancel on a new one, or another device) leaves the selection.

@@ -219,4 +219,19 @@ describe('canvas', () => {
     expect(at.get('c')).toBe(CARD.w + ARRANGE_GAP);
     expect(at.get('b')).toBe(2 * (CARD.w + ARRANGE_GAP));
   });
+
+  it('starts a run of linked cards on a new row rather than break it across rows', () => {
+    const r = replica();
+    const c = canvasId('p');
+    r.edit('task', 'g', { space_id: 's', project_id: 'p', title: 'G', status: 'todo' });
+    r.edit('task', 'h', { space_id: 's', project_id: 'p', title: 'H', status: 'todo' });
+    ['a', 'b', 'c', 'g', 'h'].forEach((id, i) => place(r, home, id, { x: i * 300, y: 0, w: CARD.w, h: 0 }));
+    r.edit('link', 'l', { from_id: 'g', to_id: 'h', kind: 'blocks' });
+    arrange(r, c);
+    const at = new Map(cardsOn(r, c).map((x) => [x.task.id, x.rect]));
+    // a, b and c fill most of the first row; g would fit there but h wouldn't, so both go down.
+    expect(at.get('g')!.y).toBe(at.get('h')!.y);
+    expect(at.get('g')!.y).toBeGreaterThan(at.get('a')!.y);
+    expect(at.get('h')!.x - at.get('g')!.x).toBe(CARD.w + ARRANGE_GAP);
+  });
 });
