@@ -214,6 +214,7 @@
 
   .sum {
     font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
     font-weight: var(--mica-weight-medium);
     font-variant-numeric: tabular-nums;
   }
@@ -258,6 +259,7 @@
 
   .problem {
     font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
     color: var(--mica-error);
   }
 

@@ -300,6 +300,7 @@
     width: 58px;
     color: var(--mica-on-surface-variant);
     font: var(--mica-weight-medium) var(--mica-font-size-xs) / 1 var(--mica-font-mono);
+    letter-spacing: 0;
     white-space: nowrap;
   }
 

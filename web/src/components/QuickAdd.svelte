@@ -313,6 +313,7 @@
     align-items: center;
     gap: var(--mica-space-1);
     font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
     color: var(--mica-on-surface-variant);
   }
 
