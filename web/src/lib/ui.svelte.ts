@@ -8,7 +8,8 @@ import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 
 const KEY = 'slate.ui';
 
-export type Layout = 'list' | 'board';
+/** A canvas belongs to a project or an interest, so elsewhere 'canvas' shows the list. */
+export type Layout = 'list' | 'board' | 'canvas';
 /** Today, upcoming, the calendar, tasks (a view or one project), the page of project cards, habits, interests, one interest, or the list of spaces. */
 export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */

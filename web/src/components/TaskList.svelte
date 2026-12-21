@@ -27,6 +27,7 @@
   import NoteList from './NoteList.svelte';
   import ProjectHeader from './ProjectHeader.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
+  import CanvasView from './CanvasView.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const VIEWS: Option<ViewName>[] = (['all', 'inbox', 'in_progress', 'due_soon', 'agents'] as const).map((v) => ({
@@ -40,6 +41,8 @@
   const LAYOUTS: Option<Layout>[] = $derived([
     { value: 'list', label: 'List', hint: keyHint('L') },
     { value: 'board', label: 'Board', hint: keyHint('B') },
+    // A canvas is a project's own, so only its page offers one.
+    ...(screen.project ? [{ value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') }] : []),
   ]);
   const ui = $derived(screen.ui);
   /** Wide screens line the list up in columns; narrower ones keep compact rows. */
@@ -55,6 +58,10 @@
   );
   /** A project page showing its notes in place of its tasks. */
   const notes = $derived(screen.project !== null && ui.pageTab === 'notes');
+  /** A project's canvas: tasks and notes together, so the Tasks and Notes switch goes. */
+  const canvas = $derived(screen.project !== null && ui.layout === 'canvas' && !phone);
+  /** The layout shown: a saved Canvas is the list on pages with no canvas. */
+  const layout = $derived<Layout>(ui.layout === 'canvas' && !canvas ? 'list' : ui.layout);
 
   /** What an empty view was looking for. */
   const MISSING: Record<ViewName, string> = {
@@ -123,7 +130,7 @@
     }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     if (e.defaultPrevented || e.shiftKey || !plain(e) || isTyping(e)) return;
-    if (ui.layout === 'board' && !phone) return;
+    if (layout !== 'list' && !phone) return;
     if (ui.open || ui.palette || ui.adding !== null || ui.settings) return;
     if (screen.foldSelected(e.key)) e.preventDefault();
   }
@@ -147,7 +154,7 @@
   <!-- On a phone the view picker below names the view, so the page takes its tab's name. -->
   <PageHeader title={phone && !screen.project ? 'Tasks' : screen.title} {breadcrumb}>
     {#snippet actions()}
-      {#if screen.project}
+      {#if screen.project && !canvas}
         <SegmentedControl
           label="Show"
           size="sm"
@@ -161,11 +168,13 @@
           label="Layout"
           size="sm"
           options={LAYOUTS}
-          value={ui.layout}
-          onchange={(layout) => ((ui.layout = layout), ui.save())}
+          value={layout}
+          onchange={(next) => ((ui.layout = next), ui.save())}
         />
       {/if}
-      {#if !notes}
+      {#if canvas}
+        {#if !phone}<Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/if}
+      {:else if !notes}
         <Menu label="View options" items={more} align="end">
           {#snippet trigger(props)}
             <Button {...props as object} variant="ghost" size="sm">More</Button>
@@ -185,12 +194,16 @@
     {/snippet}
   </PageHeader>
 
-  {#if notes && screen.project}
+  {#if canvas && screen.project}
+    {#key screen.project.id}
+      <CanvasView {screen} home={{ kind: 'project', id: screen.project.id }} name={screen.project.name} />
+    {/key}
+  {:else if notes && screen.project}
     <div class="rows">
       {#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}
       <NoteList {screen} notes={screen.projectNotes} name={screen.project.name} onnew={newNote} />
     </div>
-  {:else if ui.layout === 'board' && !phone}
+  {:else if layout === 'board' && !phone}
     {#if screen.project}<div class="about">{#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}</div>{/if}
     <Board {screen} />
   {:else}
@@ -275,7 +288,9 @@
   <!-- Shown on ?, so they don't sit under every list. -->
   {#if !phone && ui.keyHints}
     <footer aria-hidden="true">
-      {#if ui.layout === 'board'}
+      {#if layout === 'canvas'}
+        <span>Drag a task or note from the side to place it. Double-click a card to open it.</span>
+      {:else if layout === 'board'}
         <span>Drag a card to change its {ui.groupBy}. Done tasks stay on the list.</span>
         <span class="right"><Kbd keys="⇧" variant="outline" /> + arrows move a card without the mouse</span>
       {:else}
