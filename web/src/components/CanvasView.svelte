@@ -17,13 +17,16 @@
   // Frames are titled areas: drag one by its header and its cards come along.
   // A lane is a frame tied to a status: a task moved into it takes that status.
   // Double-click a frame's header (or Enter on it) to name it, color it or
-  // make it a lane.
-  import { Button, EmptyState, Icon } from 'mica';
+  // make it a lane. The tool bar picks what dragging the ground does (Select
+  // or Pan, V or H), draws a new frame (around the picked cards, or in the
+  // middle of the view) and zooms.
+  import { EmptyState } from 'mica';
   import {
     CanvasConnector,
     CanvasFrame,
     CanvasItem,
     CanvasSurface,
+    CanvasToolbar,
     type CanvasLink,
     type CanvasMove,
     type CanvasPoint,
@@ -32,8 +35,11 @@
   import { untrack } from 'svelte';
   import {
     CARD,
+    addFrame,
     canvasId,
     cardsOn,
+    frameAround,
+    frameAt,
     framesOn,
     linksOn,
     parentLines,
@@ -82,6 +88,31 @@
   let selected = $state<string[]>([]);
   /** The frame whose name, color and lane are being edited. */
   let editingFrame = $state<string | null>(null);
+  /** The pressed tool: what dragging the ground does. */
+  let tool = $state('select');
+  let width = $state(0);
+  let height = $state(0);
+  const TOOLS = [
+    { value: 'select', label: 'Select', icon: 'cursor', hint: 'V' },
+    { value: 'pan', label: 'Pan', icon: 'pan', hint: 'H' },
+    { value: 'frame', label: 'Frame', icon: 'frame' },
+  ];
+
+  /** A new frame around the picked cards, or in the middle of the view; then its name. */
+  function newFrame() {
+    const around = cards.filter((c) => selected.includes(c.task.id)).map((c) => c.rect);
+    const center = { x: x + width / 2 / scale, y: y + height / 2 / scale };
+    const id = addFrame(r, home, around.length ? frameAround(around) : frameAt(center));
+    selected = [id];
+    editingFrame = id;
+  }
+
+  /** Frame draws one and goes back to the tool before it. */
+  function ontool(next: string) {
+    if (next !== 'frame') return;
+    tool = 'select';
+    newFrame();
+  }
 
   // One card picked is the task the rest of the app acts on (S, P, T, the panel).
   $effect(() => {
@@ -139,13 +170,20 @@
     ui.adding = '';
   }
 
-  /** Tab on a card adds one beside it. */
+  /** Tab on a card adds one beside it; V and H press a tool. F, the canvas's own, fits. */
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Tab' || e.shiftKey || selected.length !== 1 || !r.tasks.has(selected[0]!)) return;
-    if (!plain(e) || isTyping(e) || ui.open) return;
+    if (e.defaultPrevented || !plain(e) || isTyping(e) || ui.open || editingFrame) return;
     if (!(e.target as Element | null)?.closest?.('.canvas')) return;
-    e.preventDefault();
-    besideOne(selected[0]!);
+    const key = e.shiftKey ? '' : e.key;
+    // H goes on to the app too, as the end of N H (a new habit).
+    if (key === 'v') {
+      e.preventDefault();
+      tool = 'select';
+    } else if (key === 'h') tool = 'pan';
+    else if (e.key === 'Tab' && !e.shiftKey && selected.length === 1 && r.tasks.has(selected[0]!)) {
+      e.preventDefault();
+      besideOne(selected[0]!);
+    }
   }
 
   /** Whether a card is this home's own work, which always shows here. */
@@ -218,11 +256,10 @@
     return { end: 'none' as const, line: 'solid' as const, label: 'relates', class: 'relates' };
   }
 
-  const percent = $derived(`${Math.round(scale * 100)}%`);
 </script>
 
 <div class="canvas" role="presentation" {onkeydown}>
-  <div class="plane">
+  <div class="plane" bind:clientWidth={width} bind:clientHeight={height}>
     <CanvasSurface
       bind:this={surface}
       label="{name} canvas"
@@ -234,6 +271,7 @@
       {onresize}
       {ondelete}
       {onconnect}
+      ground={tool === 'pan' ? 'pan' : 'select'}
       fitOnMount={!seen}
     >
       {#each frames as f (f.frame.id)}
@@ -285,16 +323,7 @@
         </CanvasItem>
       {/each}
       {#snippet overlay()}
-        <div class="zoom">
-          <Button size="sm" variant="ghost" label="Zoom out" onclick={() => surface?.zoomTo(scale / 1.25)}>
-            {#snippet icon()}<Icon name="minus" size="sm" />{/snippet}
-          </Button>
-          <Button size="sm" variant="ghost" onclick={() => surface?.zoomTo(1)}>{percent}</Button>
-          <Button size="sm" variant="ghost" label="Zoom in" onclick={() => surface?.zoomTo(scale * 1.25)}>
-            {#snippet icon()}<Icon name="plus" size="sm" />{/snippet}
-          </Button>
-          <Button size="sm" variant="ghost" onclick={() => surface?.fit()}>Fit</Button>
-        </div>
+        <CanvasToolbar tools={TOOLS} bind:tool {ontool} />
       {/snippet}
     </CanvasSurface>
     {#if editingFrame}
@@ -331,13 +360,6 @@
     --mica-canvas-line: var(--mica-text-3);
   }
 
-  .zoom {
-    position: absolute;
-    right: var(--mica-space-3);
-    bottom: var(--mica-space-3);
-    display: flex;
-    gap: var(--mica-space-1);
-  }
 
   .empty {
     position: absolute;
