@@ -27,6 +27,10 @@ changing the server.
   a task to another space gives it the next number there, and its old id
   still finds it; its project and the old space's labels come off, and its
   subtasks go along.
+- **Archive**: tasks (notes too) and projects have `archived_at`, the
+  time they were archived (Unix ms), or null while live. It sits beside
+  status, so a done task stays done. Archived work stays editable,
+  searchable and counted; it only drops out of everyday views.
 - **Labels**: per space or shared.
 - **Habits**: in a space, with a schedule (`{"every":"day"}`,
   `{"days":[1,3,5]}` with Monday = 1, or `{"per_week":3}`), a daily
