@@ -216,9 +216,9 @@
 {:else}
   <div class="shell mica-frame">
     <Sidebar {screen} />
-    <Panel element="div" padded={false} label="Page" class="page">
-      <div class="main">
-        <SplitView bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
+    <SplitView bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
+      <Panel element="div" padded={false} label="Page" class="page">
+        <div class="main">
           {#if ui.page === 'today'}
             <TodayPage {screen} week={false} />
           {:else if ui.page === 'upcoming'}
@@ -236,16 +236,16 @@
           {:else}
             <TaskList {screen} />
           {/if}
-          {#snippet panel()}
-            {#if openTask && !openTask.deleted}
-              <TaskPanel {screen} task={openTask} />
-            {:else if ui.page === 'habits' && openHabit}
-              <HabitPanel {screen} habit={openHabit} />
-            {/if}
-          {/snippet}
-        </SplitView>
-      </div>
-    </Panel>
+        </div>
+      </Panel>
+      {#snippet panel()}
+        {#if openTask && !openTask.deleted}
+          <TaskPanel {screen} task={openTask} />
+        {:else if ui.page === 'habits' && openHabit}
+          <HabitPanel {screen} habit={openHabit} />
+        {/if}
+      {/snippet}
+    </SplitView>
   </div>
 {/if}
 
@@ -302,7 +302,8 @@
 
 <style>
   /* slate fills the whole window, like a native app. mica's .mica-frame sets
-     the sidebar on its ground and the page in as a rounded panel. */
+     the sidebar on its ground, the page in as a rounded panel and an open
+     task beside it as another. */
   .shell {
     position: fixed;
     inset: 0;
