@@ -67,7 +67,7 @@
 
   <NavSection label="Search">
     <NavItem label="Search or jump" hint={[MOD, 'K']} onclick={() => (ui.palette = true)}>
-      {#snippet icon()}<Icon name="search" />{/snippet}
+      {#snippet icon()}<Icon name="search" size="xl" />{/snippet}
     </NavItem>
   </NavSection>
 
@@ -81,13 +81,13 @@
 
   <NavSection title="Views">
     <NavItem label="Today" active={ui.page === 'today'} onclick={() => ui.showToday()}>
-      {#snippet icon()}<Icon name="today" />{/snippet}
+      {#snippet icon(active)}<Icon name="today" size="xl" filled={active} />{/snippet}
     </NavItem>
     <NavItem label="Upcoming" active={ui.page === 'upcoming'} onclick={() => ui.showUpcoming()}>
-      {#snippet icon()}<Icon name="calendar" />{/snippet}
+      {#snippet icon(active)}<Icon name="calendar" size="xl" filled={active} />{/snippet}
     </NavItem>
     <NavItem label="Calendar" active={ui.page === 'calendar'} onclick={() => ui.showCalendar()}>
-      {#snippet icon()}<Icon name="calendar-week" />{/snippet}
+      {#snippet icon(active)}<Icon name="calendar-week" size="xl" filled={active} />{/snippet}
     </NavItem>
     {#each VIEWS as view (view)}
       <NavItem
@@ -96,23 +96,23 @@
         count={WAITING.includes(view) ? screen.counts[view] : undefined}
         onclick={() => ui.showView(view)}
       >
-        {#snippet icon()}
+        {#snippet icon(active)}
           {#if view === 'in_progress'}
-            <StatusIcon status="in_progress" label="" size={16} />
+            <StatusIcon status="in_progress" label="" />
           {:else}
-            <Icon name={VIEW_ICONS[view]} class={view === 'agents' && screen.counts.agents > 0 ? 'agents' : ''} />
+            <Icon name={VIEW_ICONS[view]} size="xl" filled={active} class={view === 'agents' && screen.counts.agents > 0 ? 'agents' : ''} />
           {/if}
         {/snippet}
       </NavItem>
     {/each}
     <NavItem label="Habits" active={ui.page === 'habits'} count={habitsLeft} onclick={() => ui.showHabits()}>
-      {#snippet icon()}<Icon name="repeat" />{/snippet}
+      {#snippet icon(active)}<Icon name="repeat" size="xl" filled={active} />{/snippet}
     </NavItem>
     <NavItem label="Review" active={ui.page === 'review'} onclick={() => ui.showReview()}>
-      {#snippet icon()}<Icon name="chart" />{/snippet}
+      {#snippet icon(active)}<Icon name="chart" size="xl" filled={active} />{/snippet}
     </NavItem>
     <NavItem label="Archive" active={ui.page === 'archive'} onclick={() => ui.showArchive()}>
-      {#snippet icon()}<Icon name="archive" />{/snippet}
+      {#snippet icon(active)}<Icon name="archive" size="xl" filled={active} />{/snippet}
     </NavItem>
   </NavSection>
 
@@ -122,7 +122,7 @@
     <div class="foot">
       <StatusDot class="sync" size="sm" live state={syncState.state} label={syncState.text} />
       <Button variant="ghost" size="sm" label="Settings" onclick={() => (ui.settings = true)}>
-        {#snippet icon()}<Icon name="settings" size="sm" />{/snippet}
+        {#snippet icon()}<Icon name="settings" />{/snippet}
       </Button>
     </div>
   {/snippet}

@@ -24,7 +24,7 @@
   <ListGroup title="Archived" {count} bind:collapsed>
     {#each shownProjects as p (p.id)}
       <ListRow muted onclick={() => ui.showProject(p.id)}>
-        {#snippet leading()}<Icon name="projects" size="sm" />{/snippet}
+        {#snippet leading()}<Icon name="projects" size="lg" />{/snippet}
         <span class="title">{p.name}</span>
         {#snippet end()}
           {#if p.archived_at != null}
@@ -36,7 +36,7 @@
     {/each}
     {#each shownTasks as task (task.id)}
       <ListRow muted onclick={() => ((ui.selected = task.id), (ui.open = task.id))}>
-        {#snippet leading()}<Icon name={isNote(task) ? 'note' : 'checklist'} size="sm" />{/snippet}
+        {#snippet leading()}<Icon name={isNote(task) ? 'note' : 'checklist'} size="lg" />{/snippet}
         <span class="title">{#if !isNote(task)}<span class="key mono">{screen.key(task)}</span> {/if}{task.title || 'Untitled'}</span>
         {#snippet end()}
           {#if task.archived_at != null}

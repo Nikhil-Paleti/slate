@@ -82,7 +82,7 @@
   <span class="foot">
     {#if project}
       <span class="project" title="Project">
-        <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" size="sm" /></span>
+        <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" /></span>
         <span class="name">{project.name}</span>
       </span>
     {/if}

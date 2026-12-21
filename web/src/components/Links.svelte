@@ -43,14 +43,14 @@
       {#each links as l (l.link.id)}
         <ListRow onclick={() => open(l)}>
           {#snippet leading()}
-            {#if isNote(l.other)}<Icon name="note" size="sm" />{:else}<StatusIcon status={l.other.status} />{/if}
+            {#if isNote(l.other)}<Icon name="note" size="lg" />{:else}<StatusIcon status={l.other.status} />{/if}
           {/snippet}
           <span class="role">{ROLE_NAMES[l.role]}</span>
           <span class="key">{screen.key(l.other)}</span>
           {l.other.title || 'Untitled'}
           {#snippet end()}
             <Button variant="ghost" size="sm" label="Remove the link to {screen.key(l.other)}" onclick={() => remove(l)}>
-              {#snippet icon()}<Icon name="close" size="sm" />{/snippet}
+              {#snippet icon()}<Icon name="close" />{/snippet}
             </Button>
           {/snippet}
         </ListRow>
@@ -70,7 +70,7 @@
     >
       {#snippet icon(option)}
         {@const t = replica.tasks.get(option.value)}
-        {#if t && isNote(t)}<Icon name="note" size="sm" />{:else if t}<StatusIcon status={t.status} />{/if}
+        {#if t && isNote(t)}<Icon name="note" size="lg" />{:else if t}<StatusIcon status={t.status} />{/if}
       {/snippet}
     </Combobox>
   </div>

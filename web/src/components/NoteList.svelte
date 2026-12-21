@@ -36,7 +36,7 @@
       muted={isClosed(task)}
       onclick={() => ((ui.selected = task.id), (ui.open = task.id))}
     >
-      {#snippet leading()}<Icon name="note" size="sm" />{/snippet}
+      {#snippet leading()}<Icon name="note" size="lg" />{/snippet}
       <span class="title">{task.title || 'Untitled'}</span>
       {#snippet end()}
         {#if mark}<AgentMark edit={mark} now={screen.now.getTime()} />{/if}

@@ -66,7 +66,7 @@
           <Menu label="Actions for {space.name}" items={menuFor(space)} align="end">
             {#snippet trigger(props)}
               <Button {...props as object} variant="ghost" size="sm" label="More for {space.name}">
-                {#snippet icon()}<Icon name="more" size="sm" />{/snippet}
+                {#snippet icon()}<Icon name="more" />{/snippet}
               </Button>
             {/snippet}
           </Menu>
