@@ -54,6 +54,10 @@ changing the server.
   (the first is where the second came from, like a paper's note and the
   task it led to). A link belongs to its tasks, not to a view, and a link
   can't join a task to itself. Lists leave out a link whose task is deleted.
+  A link's id is `link_` and a hash of `<from>|<to>|<kind>` (two 64-bit
+  FNV-1a passes, bases `cbf29ce484222325` and `6c62272e07bb0142`, in hex;
+  `relates` puts its two ids in sorted order), so the same link made on two
+  devices is one row.
 - **Settings**: one row, id `me`, for how slate plans a day. Every field
   is empty until you set it, and slate has no default for any of them.
   `evening_at` (24-hour `HH:MM`): from then on Today offers to move what's
