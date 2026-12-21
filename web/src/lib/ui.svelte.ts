@@ -77,8 +77,25 @@ export class Ui {
   calendarInbox = $state(true);
   /** Whether the Calendar lays tracked time over the grid. */
   calendarTracked = $state(false);
+  #selected = $state<string | null>(null);
+  /** The page `selected` was picked on, as `here` names it. */
+  #selectedAt = $state('');
   /** The row the keyboard is on. */
-  selected = $state<string | null>(null);
+  get selected(): string | null {
+    return this.#selected;
+  }
+  set selected(id: string | null) {
+    this.#selected = id;
+    this.#selectedAt = this.here;
+  }
+  /** The selected row, if it was picked on the page showing now: S, P, M and T act on it. */
+  get selectedHere(): string | null {
+    return this.#selectedAt === this.here ? this.#selected : null;
+  }
+  /** The page showing, down to its space, view, project, interest and tab. */
+  private get here(): string {
+    return [this.page, this.space, this.view, this.project, this.interest, this.pageTab].join('|');
+  }
   /** The task open in the panel. */
   open = $state<string | null>(null);
   /** The habit open in its panel. */

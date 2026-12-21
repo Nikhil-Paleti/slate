@@ -84,8 +84,8 @@
     return i && !i.deleted ? i : undefined;
   });
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
-  /** The task S, P and T act on: the open one, else the selected row. */
-  const target = $derived(openTask ?? selectedTask);
+  /** The task S, P, M and T act on: the open one, else the row selected on this page. */
+  const target = $derived(openTask ?? (ui.selectedHere ? session.replica.tasks.get(ui.selectedHere) : undefined));
   let picking = $state<'status' | 'priority' | null>(null);
 
   // A link like /t/WRK-41 opens that task once it has synced.
