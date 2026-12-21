@@ -514,25 +514,8 @@ pub fn parse_duration(text: &str) -> Option<i64> {
 
 /// Reads a clock time: 9:00, 17:30, 9, 9am, 2:30pm.
 pub fn parse_clock(text: &str) -> Option<Time> {
-    let t = text.trim().to_ascii_lowercase().replace(' ', "");
-    let (t, half) = if let Some(t) = t.strip_suffix("am") {
-        (t, Some(false))
-    } else if let Some(t) = t.strip_suffix("pm") {
-        (t, Some(true))
-    } else {
-        (t.as_str(), None)
-    };
-    let (h, m) = match t.split_once(':') {
-        Some((h, m)) if m.len() == 2 => (h.parse::<i8>().ok()?, m.parse::<i8>().ok()?),
-        None if !t.is_empty() && t.len() <= 2 => (t.parse::<i8>().ok()?, 0),
-        _ => return None,
-    };
-    let h = match half {
-        None if (0..24).contains(&h) => h,
-        Some(pm) if (1..=12).contains(&h) => h % 12 + if pm { 12 } else { 0 },
-        _ => return None,
-    };
-    Time::new(h, m, 0, 0).ok()
+    let (h, m) = slate_core::clock::read_loose(text)?;
+    Time::new(i8::try_from(h).ok()?, i8::try_from(m).ok()?, 0, 0).ok()
 }
 
 fn ms_at(d: Date, t: Time) -> Result<i64, Fail> {

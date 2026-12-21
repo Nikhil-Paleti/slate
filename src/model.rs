@@ -510,19 +510,7 @@ pub fn valid_rect(s: &str) -> bool {
 }
 
 pub fn valid_clock(s: &str) -> bool {
-    let b = s.as_bytes();
-    if b.len() != 5
-        || b[2] != b':'
-        || !b
-            .iter()
-            .enumerate()
-            .all(|(i, c)| i == 2 || c.is_ascii_digit())
-    {
-        return false;
-    }
-    let h = (b[0] - b'0') * 10 + (b[1] - b'0');
-    let m = (b[3] - b'0') * 10 + (b[4] - b'0');
-    h < 24 && m < 60
+    slate_core::clock::is_hhmm(s)
 }
 
 /// A real calendar date in YYYY-MM-DD form.
