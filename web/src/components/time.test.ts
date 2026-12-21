@@ -122,7 +122,7 @@ describe('time in the task panel', () => {
     expect(session.replica.agentEdits.has('timeentry/e9/agent')).toBe(false);
     const head = target.querySelector('.time .mica-subhead')!.textContent!;
     expect(head).toContain('1h 15m');
-    expect(head).toContain('15m by agents');
+    expect(head).toContain('1h 15m · 15m by agents');
     const rows = [...target.querySelectorAll('.time .entry')];
     expect(rows.filter((r) => r.textContent!.includes('Claude'))).toHaveLength(1);
     unmount(comp);

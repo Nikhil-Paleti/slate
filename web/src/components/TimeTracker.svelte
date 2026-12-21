@@ -126,7 +126,7 @@
     {#snippet actions()}
       {#if own || fromKids}
         <span class="sum">
-          {formatLength(own)}{#if byAgents}<span class="of"> · {formatLength(byAgents)} by agents</span>{/if}{#if fromKids}<span class="of"> · {formatLength(own + fromKids)} with subtasks</span>{/if}
+          {formatLength(own)}{#if byAgents}<span class="of">{' · '}{formatLength(byAgents)} by agents</span>{/if}{#if fromKids}<span class="of">{' · '}{formatLength(own + fromKids)} with subtasks</span>{/if}
         </span>
       {/if}
     {/snippet}
@@ -239,6 +239,8 @@
 
   .entries {
     list-style: none;
+    margin: 0;
+    padding: 0;
   }
 
   .span,
