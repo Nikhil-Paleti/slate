@@ -180,8 +180,8 @@
     <CalendarBlock
       title={item.task.title || 'Untitled'}
       start={item.start}
-      end={endOf(item.start, item.minutes)}
-      time={item.running ? `${clockLabel(item.start)} – now` : undefined}
+      end={item.running ? undefined : endOf(item.start, item.minutes)}
+      running={item.running}
       variant="outline"
       short={state.short}
       selected={state.selected}
