@@ -52,7 +52,7 @@ export class Ui {
   subtasks = $state<SubtaskMode>('nested');
   page = $state<Page>('tasks');
   /** A project's or an interest's page shows its tasks or its notes. Each one opens on its tasks. */
-  pageTab = $state<'tasks' | 'notes'>('tasks');
+  pageTab = $state<'tasks' | 'notes' | 'canvas'>('tasks');
   /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
   panelWidth = $state(560);
   /** Interests folded shut in the sidebar; every one starts open. */
