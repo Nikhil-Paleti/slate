@@ -359,4 +359,20 @@ describe('canvas layout', () => {
     expect(text(target).indexOf('Reading list')).toBeLessThan(text(target).indexOf('No frame'));
     unmount(comp);
   });
+
+  it('shows the one-card keys in the selection bar only while one card is picked', async () => {
+    const { target, comp } = await setup(true);
+    const a = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"]')!;
+    const b = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="b"]')!;
+    a.click();
+    flushSync();
+    expect(text(target.querySelector('.mica-canvas-selection-bar'))).toContain('opens it');
+    b.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    flushSync();
+    const bar = text(target.querySelector('.mica-canvas-selection-bar'));
+    expect(bar).toContain('2 selected');
+    expect(bar).not.toContain('opens it');
+    expect(bar).toContain('Frame');
+    unmount(comp);
+  });
 });
