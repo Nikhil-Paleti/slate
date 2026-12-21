@@ -77,6 +77,12 @@ export class Replica {
   private droppedEdits = new Set<string>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private flushing: Promise<void> = Promise.resolve();
+  /**
+   * Outbox writes, in order, on their own chain: an edit is saved at once,
+   * not after a batch of rows still being written. A row write that fails
+   * or stalls doesn't hold the edit back; pushing one twice is harmless.
+   */
+  private outboxWrites: Promise<void> = Promise.resolve();
   /** Set once a write to the device failed; the saved cursor then stays put. */
   private writeFailed = false;
   /**
@@ -159,7 +165,7 @@ export class Replica {
     }
     if (!items.length) return;
     this.outbox = [...this.outbox, ...items];
-    this.flushing = this.flushing.then(() => this.store.putOutbox(items)).catch((e) => this.writeError(e));
+    this.writeOutbox(() => this.store.putOutbox(items));
     this.scheduleFlush();
     this.onLocalEdit?.();
   }
@@ -264,7 +270,7 @@ export class Replica {
     if (!ns.length) return;
     const done = new Set(ns);
     this.outbox = this.outbox.filter((i) => !done.has(i.n));
-    this.flushing = this.flushing.then(() => this.store.dropOutbox(ns)).catch((e) => this.writeError(e));
+    this.writeOutbox(() => this.store.dropOutbox(ns));
   }
 
   /**
@@ -284,6 +290,10 @@ export class Replica {
         }
       })
       .catch((e) => this.writeError(e));
+  }
+
+  private writeOutbox(write: () => Promise<void>): void {
+    this.outboxWrites = this.outboxWrites.then(write).catch((e) => this.writeError(e));
   }
 
   private writeError(e: unknown): void {
@@ -338,7 +348,7 @@ export class Replica {
     }));
     this.settle([...old]);
     this.outbox = [...this.outbox, ...fresh];
-    this.flushing = this.flushing.then(() => this.store.putOutbox(fresh)).catch((e) => this.writeError(e));
+    this.writeOutbox(() => this.store.putOutbox(fresh));
     return fresh;
   }
 
@@ -401,7 +411,7 @@ export class Replica {
         if (edits.length || dropped.length) await this.store.putAgentEdits(edits, dropped);
       })
       .catch((e) => this.writeError(e));
-    await this.flushing;
+    await Promise.all([this.flushing, this.outboxWrites]);
   }
 }
 
