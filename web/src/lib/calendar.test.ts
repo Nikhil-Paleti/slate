@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarHabits, calendarTasks, endOf, itemId, rangeLabel, slotOf, stepDate, viewDates } from './calendar';
+import { calendarHabits, calendarTasks, endOf, firstHour, itemId, rangeLabel, slotOf, stepDate, viewDates } from './calendar';
 import { blank, type Habit, type Task } from './types';
 
 const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), space_id: 'p', ...f });
@@ -66,5 +66,16 @@ describe('calendar', () => {
   it('adds minutes to a start, within the day', () => {
     expect(endOf('09:15', 30)).toBe('09:45');
     expect(endOf('23:30', 90)).toBe('24:00');
+  });
+
+  it('opens the grid an hour before the earliest timed block', () => {
+    const items = [
+      { kind: 'task' as const, task: task('a', { do_on: '2026-12-21', do_at: '13:00' }) },
+      { kind: 'task' as const, task: task('b', { do_on: '2026-12-22', do_at: '09:15' }) },
+      { kind: 'task' as const, task: task('c', { do_on: '2026-12-22' }) },
+    ];
+    expect(firstHour(items)).toBe('08:00');
+    expect(firstHour([items[2]!])).toBeUndefined();
+    expect(firstHour([{ kind: 'task', task: task('d', { do_on: '2026-12-22', do_at: '00:30' }) }])).toBe('00:00');
   });
 });
