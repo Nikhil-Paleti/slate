@@ -237,6 +237,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Interest, "position") => Text(POSITION),
         (Entity::Interest, "budget") => Budget,
         (Entity::Setting, "evening_at") => OptClock,
+        (Entity::Setting, "week_start") => OptInt(0, 6),
         (Entity::Link, "from_id") => Id,
         (Entity::Link, "to_id") => Id,
         (Entity::Link, "kind") => Enum(LINK_KINDS),
@@ -629,6 +630,20 @@ mod tests {
             code(Entity::Setting, "evening_at", json!(930)),
             "invalid_value"
         );
+    }
+
+    #[test]
+    fn a_week_starts_on_a_day_from_sunday_to_saturday() {
+        assert_eq!(ok(Entity::Setting, "week_start", json!(0)), Sql::Integer(0));
+        assert_eq!(ok(Entity::Setting, "week_start", json!(6)), Sql::Integer(6));
+        assert_eq!(ok(Entity::Setting, "week_start", json!(null)), Sql::Null);
+        for bad in [json!(7), json!(-1), json!("monday"), json!(1.5)] {
+            assert_eq!(
+                code(Entity::Setting, "week_start", bad.clone()),
+                "invalid_value",
+                "{bad}"
+            );
+        }
     }
 
     #[test]
