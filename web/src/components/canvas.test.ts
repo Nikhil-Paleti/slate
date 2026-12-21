@@ -344,4 +344,19 @@ describe('canvas layout', () => {
     flushSync();
     unmount(comp);
   });
+
+  it('groups the project’s list by the frames on its canvas, with No frame last', async () => {
+    const { ui, target, comp, r } = await setup();
+    r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Profile it', status: 'todo' });
+    flushSync();
+    const a = cardsOn(r, canvasId('p')).find((c) => c.task.id === 'b')!.rect;
+    r.edit('frame', 'f', { canvas_id: canvasId('p'), name: 'Reading list', rect: `${a.x - 24},${a.y - 40},${a.w + 48},${CARD.h + 64}` });
+    ui.layout = 'list';
+    ui.groupBy = 'frame';
+    flushSync();
+    expect(text(target)).toContain('Reading list');
+    expect(text(target)).toContain('No frame');
+    expect(text(target).indexOf('Reading list')).toBeLessThan(text(target).indexOf('No frame'));
+    unmount(comp);
+  });
 });

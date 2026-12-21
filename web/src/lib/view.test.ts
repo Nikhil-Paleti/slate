@@ -123,6 +123,28 @@ describe('view', () => {
     expect(groups[2]!.rows.map((r) => [r.task.id, r.child, r.away])).toEqual([['orphan', false, true]]);
   });
 
+  it('groups a project’s list by frame, frames in canvas order and the rest under No frame', () => {
+    const tasks = [
+      task('loose', { status: 'todo' }),
+      task('read', { status: 'todo' }),
+      task('kid', { parent_id: 'read', status: 'todo' }),
+      task('ship', { status: 'done' }),
+      task('stale', { status: 'todo' }),
+    ];
+    const at: Record<string, string> = { read: 'f1', kid: 'f2', ship: 'f2', stale: 'gone' };
+    const frames = { frames: [{ id: 'f1', name: 'Reading' }, { id: 'f2', name: '' }, { id: 'f3', name: 'Empty' }], of: (t: Task) => at[t.id] ?? null };
+    const groups = groupTasks(tasks, 'frame', 'nested', new Set(), frames);
+    expect(groups.map((g) => [g.key, g.name, g.frame, g.count])).toEqual([
+      ['f1', 'Reading', 'f1', 1],
+      ['f2', 'Untitled frame', 'f2', 1],
+      ['no-frame', 'No frame', null, 2],
+    ]);
+    // A subtask stays under its parent, whichever frame its own card is in.
+    expect(groups[0]!.rows.map((r) => r.task.id)).toEqual(['read', 'kid']);
+    // Off a project's page there are no frames: by status instead.
+    expect(groupTasks(tasks, 'frame').map((g) => g.name)).toEqual(['Todo', 'Done']);
+  });
+
   it('shows each subtask once, and folds them away under their parent', () => {
     const tasks = [
       task('parent', { status: 'in_progress' }),

@@ -49,7 +49,7 @@
     onopen={open}
     selected={ui.selected ?? undefined}
     labels={{ drop: (title) => `Drop to set ${title}` }}
-    label="Tasks by {ui.groupBy}"
+    label="Tasks by {ui.groupBy === 'priority' ? 'priority' : 'status'}"
   >
     {#snippet columnIcon(column)}
       {@const col = columnOf(column.key)}
