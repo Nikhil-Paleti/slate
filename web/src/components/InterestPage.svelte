@@ -12,6 +12,7 @@
   import { habitHue, scheduleText } from '../lib/habits';
   import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue, taskGroups } from '../lib/interests';
   import { toggleTimer } from '../lib/time';
+  import CanvasView from './CanvasView.svelte';
   import Description from './Description.svelte';
   import InterestDialog from './InterestDialog.svelte';
   import InterestWeek from './InterestWeek.svelte';
@@ -23,11 +24,15 @@
   let { screen, interest, phone = false }: { screen: Screen; interest: Interest; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
   const f = $derived(screen.interestFacts.get(interest.id));
-  const TABS: Option<'tasks' | 'notes'>[] = [
+  // The canvas needs room to drag cards about, so the phone keeps to the lists.
+  const TABS = $derived<Option<'tasks' | 'notes' | 'canvas'>[]>([
     { value: 'tasks', label: 'Tasks' },
     { value: 'notes', label: 'Notes' },
-  ];
+    ...(phone ? [] : [{ value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') }]),
+  ]);
   const notes = $derived(ui.pageTab === 'notes');
+  /** The interest's canvas: its own tasks and notes as cards, in place of the lists and the week. */
+  const canvas = $derived(ui.pageTab === 'canvas' && !phone);
   const groups = $derived(f ? taskGroups(f) : []);
   const budget = $derived(budgetIn(interest, screen.space ?? 'all'));
   /** The week in one line: "2h of 4h this week", or "2h this week" with no budget. */
@@ -104,6 +109,11 @@
       {/if}
     {/snippet}
   </PageHeader>
+  {#if canvas}
+    {#key interest.id}
+      <CanvasView {screen} home={{ kind: 'interest', id: interest.id }} name={interest.name} />
+    {/key}
+  {:else}
   <div class="body" class:phone>
     {#if notes}
       <section class="notes" aria-label="Notes">
@@ -150,6 +160,7 @@
       onsave={(notes) => editInterest(screen.session.replica, interest, { notes })}
     />
   </div>
+  {/if}
   {#snippet taskGroups()}
     {#each groups as g (g.project?.id ?? 'loose')}
       <ListGroup title={g.project?.name ?? 'No project'} count={g.tasks.length} sticky collapsible={false}>
