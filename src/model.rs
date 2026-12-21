@@ -119,6 +119,9 @@ pub const WEEK_MIN: i64 = 60 * 24 * 7;
 /// Minutes in a day.
 pub const DAY_MIN: i64 = 60 * 24;
 
+/// The longest auto-archive delay: ten years of days.
+pub const MAX_ARCHIVE_DAYS: i64 = 3653;
+
 /// The one settings row's id: settings are his, not per device.
 pub const SETTINGS_ID: &str = "me";
 
@@ -242,6 +245,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Interest, "budget") => Budget,
         (Entity::Setting, "evening_at") => OptClock,
         (Entity::Setting, "week_start") => OptInt(0, 6),
+        (Entity::Setting, "archive_after_days") => OptInt(1, MAX_ARCHIVE_DAYS),
         (Entity::Link, "from_id") => Id,
         (Entity::Link, "to_id") => Id,
         (Entity::Link, "kind") => Enum(LINK_KINDS),

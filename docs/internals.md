@@ -89,7 +89,8 @@ changing the server.
   `evening_at` (24-hour `HH:MM`): from then on Today offers to move what's
   left to tomorrow. `week_start` (0 Sunday, 1 Monday, up to 6 Saturday):
   the day the calendar's weeks and the day strips start on; Monday until
-  it's set.
+  it's set. `archive_after_days` (1 to 3653): done or canceled work is
+  archived once it has been closed that long; nothing is until it's set.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running
