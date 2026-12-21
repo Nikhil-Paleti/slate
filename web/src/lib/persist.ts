@@ -49,8 +49,18 @@ export interface Store {
   dropOutbox(ns: number[]): Promise<void>;
   putAgentEdits(edits: AgentEdit[], dropped: string[]): Promise<void>;
   setMeta(key: string, value: unknown): Promise<void>;
-  /** Forgets every row and the cursor, keeping the outbox and settings. */
-  clearRows(): Promise<void>;
+  /**
+   * Saves the cursor, unless a tab has rebuilt the copy since `epoch` (the
+   * `epoch` meta value this tab loaded, or its own last `clearRows`): this
+   * tab's cursor then says nothing about the rows saved now. Returns
+   * whether it was saved.
+   */
+  putCursor(cursor: number, epoch: number): Promise<boolean>;
+  /**
+   * Forgets every row and the cursor, keeping the outbox and settings, and
+   * starts a new epoch, which it returns.
+   */
+  clearRows(): Promise<number>;
   /** Removes everything this device holds. */
   wipe(): Promise<void>;
 }
@@ -220,15 +230,32 @@ export class IdbStore implements Store {
     await db.put('meta', plain(value), key);
   }
 
-  async clearRows(): Promise<void> {
+  async putCursor(cursor: number, epoch: number): Promise<boolean> {
+    const db = await this.db;
+    const tx = db.transaction('meta', 'readwrite');
+    const now = Number((await tx.store.get('epoch')) ?? 0);
+    if (now !== epoch) {
+      await tx.done;
+      return false;
+    }
+    await tx.store.put(cursor, 'cursor');
+    await tx.done;
+    return true;
+  }
+
+  async clearRows(): Promise<number> {
     const db = await this.db;
     const tx = db.transaction(['rows', 'agentEdits', 'meta'], 'readwrite');
+    const meta = tx.objectStore('meta');
+    const epoch = Number((await meta.get('epoch')) ?? 0) + 1;
     await Promise.all([
       tx.objectStore('rows').clear(),
       tx.objectStore('agentEdits').clear(),
-      tx.objectStore('meta').delete('cursor'),
+      meta.delete('cursor'),
+      meta.put(epoch, 'epoch'),
       tx.done,
     ]);
+    return epoch;
   }
 
   async wipe(): Promise<void> {
@@ -275,10 +302,18 @@ export class MemoryStore implements Store {
   async setMeta(key: string, value: unknown) {
     this.meta.set(key, value);
   }
+  async putCursor(cursor: number, epoch: number) {
+    if (Number(this.meta.get('epoch') ?? 0) !== epoch) return false;
+    this.meta.set('cursor', cursor);
+    return true;
+  }
   async clearRows() {
     this.rows.clear();
     this.agentEdits.clear();
     this.meta.delete('cursor');
+    const epoch = Number(this.meta.get('epoch') ?? 0) + 1;
+    this.meta.set('epoch', epoch);
+    return epoch;
   }
   async wipe() {
     this.rows.clear();
