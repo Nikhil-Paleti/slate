@@ -79,6 +79,12 @@ export class Replica {
   private flushing: Promise<void> = Promise.resolve();
   /** Set once a write to the device failed; the saved cursor then stays put. */
   private writeFailed = false;
+  /**
+   * The seq of the first change this app couldn't read (a kind of row from
+   * a newer server). The saved cursor stays below it, so once the app is
+   * updated and knows that kind, the next open pulls those rows again.
+   */
+  private unknownFrom: number | null = null;
   /** Called the first time a write to the device fails (disk full, say). */
   onWriteError: ((e: unknown) => void) | null = null;
 
@@ -168,8 +174,11 @@ export class Replica {
    */
   applyRemote(c: LoggedChange, trackAgents: boolean): boolean {
     // A kind of row from a newer server than this app knows: skip it
-    // rather than fail the whole pull.
-    if (!known(c.entity)) return false;
+    // rather than fail the whole pull, and keep the saved cursor below it.
+    if (!known(c.entity)) {
+      if (this.unknownFrom === null || c.seq < this.unknownFrom) this.unknownFrom = c.seq;
+      return false;
+    }
     this.clock.observe(c.hlc);
     const before = this.table(c.entity).get(c.id) as Row | undefined;
     const hadPrev = before !== undefined;
@@ -242,13 +251,15 @@ export class Replica {
 
   /**
    * Moves the cursor. Saved only after the rows it covers (call `flush`
-   * first), and never once a write has failed: a reload then pulls those
-   * changes again instead of skipping them.
+   * first), never past a change this app couldn't read, and never once a
+   * write has failed: a reload then pulls those changes again instead of
+   * skipping them.
    */
   setCursor(cursor: number): void {
     this.cursor = cursor;
+    const saved = this.unknownFrom === null ? cursor : Math.min(cursor, this.unknownFrom - 1);
     this.flushing = this.flushing
-      .then(() => (this.writeFailed ? undefined : this.store.setMeta('cursor', cursor)))
+      .then(() => (this.writeFailed ? undefined : this.store.setMeta('cursor', saved)))
       .catch((e) => this.writeError(e));
   }
 
@@ -270,6 +281,7 @@ export class Replica {
     this.dirtyEdits.clear();
     this.droppedEdits.clear();
     this.cursor = 0;
+    this.unknownFrom = null;
     await this.flushing;
     await this.store.clearRows();
   }
