@@ -1,12 +1,18 @@
-//! Tools for canvases: `get_canvas` reads one as an outline. Agents name a
-//! canvas by its project or interest and never give coordinates.
+//! Tools for canvases: `get_canvas` reads one as an outline, and
+//! `place_on_canvas` and `remove_from_canvas` put cards on it and take them
+//! off. Agents name a canvas by its project or interest and never give
+//! coordinates: a card goes to a free place, beside a card or in a frame
+//! when asked.
 
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 
 use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
-use crate::canvas::{self, Home};
+use super::write::in_write;
+use crate::canvas::{self, Home, Spot};
+use crate::engine::LocalWriter;
+use crate::rest;
 
 /// The `project` and `interest` arguments that name a canvas.
 pub fn home_props(what: &str) -> Map<String, Value> {
@@ -23,6 +29,183 @@ pub fn get_canvas_schema() -> Value {
         "properties": home_props("to show"),
         "additionalProperties": false
     })
+}
+
+fn card_props(what: &str) -> Map<String, Value> {
+    let mut props = home_props(&format!(
+        "{what}; leave both out for the task's own project or interest"
+    ));
+    props.insert(
+        "task".into(),
+        json!({ "type": "string", "description": "The task's or note's short id, e.g. PER-12." }),
+    );
+    props
+}
+
+pub fn place_on_canvas_schema() -> Value {
+    let mut props = card_props("to put it on");
+    props.insert("near".into(), json!({ "type": "string", "description": "Short id of a card already on the canvas to put it beside (and in that card's frame). Moves it there if it's already on the canvas." }));
+    props.insert("frame".into(), json!({ "type": "string", "description": "Name or id of a frame on the canvas to put it in (see get_canvas); the frame grows if it's full. Putting a task in a lane sets its status to the lane's." }));
+    json!({ "type": "object", "properties": props, "required": ["task"],
+            "additionalProperties": false })
+}
+
+pub fn remove_from_canvas_schema() -> Value {
+    json!({ "type": "object", "properties": card_props("to take it off"), "required": ["task"],
+            "additionalProperties": false })
+}
+
+/// A task an agent named: its row.
+fn task(
+    w: &LocalWriter<'_>,
+    names: &Names,
+    given: &Value,
+    field: &str,
+) -> Result<Value, ToolError> {
+    let given = given
+        .as_str()
+        .ok_or_else(|| ToolError(format!("{field} is required, e.g. PER-12")))?;
+    names
+        .find_task(w.tx(), given)?
+        .ok_or_else(|| ToolError(format!("no task {given:?}")))
+}
+
+fn id_of(task: &Value) -> String {
+    task["id"].as_str().unwrap_or_default().to_owned()
+}
+
+/// The canvas an agent named, or else the task's own project's or
+/// interest's.
+fn canvas_for(
+    c: &Connection,
+    names: &Names,
+    args: &Value,
+    task: &Value,
+) -> Result<(Home, String), ToolError> {
+    if !args["project"].is_null() || !args["interest"].is_null() {
+        return home(c, names, args);
+    }
+    let key = task["identifier"].as_str().unwrap_or_default();
+    let own = canvas::home_of_task(c, &id_of(task))?.ok_or_else(|| {
+        ToolError(format!(
+            "{key} sits in its space's Inbox; say whose canvas with project or interest"
+        ))
+    })?;
+    let name = home_name(c, names, &own).ok_or_else(|| {
+        ToolError(format!(
+            "{key}'s interest spans spaces you can't see; say whose canvas with project"
+        ))
+    })?;
+    Ok((own, name))
+}
+
+/// `place_on_canvas` inside an open write: the canvas and the task's id.
+pub fn place_on_canvas_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<(Home, String, String), ToolError> {
+    let t = task(w, names, &args["task"], "task")?;
+    let (home, name) = canvas_for(w.tx(), names, args, &t)?;
+    let canvas_id = canvas::ensure_in(w, &home)?;
+    let mut spot = Spot::default();
+    if !args["near"].is_null() {
+        let n = task(w, names, &args["near"], "near")?;
+        let on = canvas::placed(w.tx(), &canvas_id)?
+            .iter()
+            .any(|(id, _)| *id == id_of(&n));
+        if !on {
+            return Err(ToolError(format!(
+                "{} isn't on {name}'s canvas; put it there first",
+                n["identifier"].as_str().unwrap_or_default()
+            )));
+        }
+        spot.near = Some(id_of(&n));
+    }
+    if let Some(given) = args["frame"].as_str() {
+        let frames = canvas::frames(w.tx(), &canvas_id)?;
+        let given = given.trim();
+        let matches: Vec<&canvas::Frame> = match frames.iter().find(|f| f.id == given) {
+            Some(f) => vec![f],
+            None => frames
+                .iter()
+                .filter(|f| f.name.eq_ignore_ascii_case(given))
+                .collect(),
+        };
+        let f = match matches.as_slice() {
+            [one] => *one,
+            [] => {
+                return Err(ToolError(format!(
+                    "no frame {given:?} on {name}'s canvas{}; get_canvas lists them",
+                    super::names::did_you_mean(given, frames.iter().map(|f| f.name.as_str()))
+                )));
+            }
+            _ => {
+                return Err(ToolError(format!(
+                    "more than one frame is called {given:?}; give its id"
+                )));
+            }
+        };
+        if let Some(lane) = &f.lane {
+            if t["kind"] == "note" {
+                return Err(ToolError(format!(
+                    "{:?} is a lane for {lane} tasks, and a note has no status",
+                    f.name
+                )));
+            }
+            if t["status"] != lane.as_str() {
+                let mut fields = rest::Fields::new();
+                fields.insert("status".into(), json!(lane));
+                rest::update_in(w, crate::model::Entity::Task, &id_of(&t), fields)?;
+            }
+        }
+        spot.frame = Some(f.id.clone());
+    }
+    canvas::place_in(w, &canvas_id, &id_of(&t), &spot)?;
+    Ok((home, name, id_of(&t)))
+}
+
+/// `remove_from_canvas` inside an open write: the canvas and the task's id.
+pub fn remove_from_canvas_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<(Home, String, String), ToolError> {
+    let t = task(w, names, &args["task"], "task")?;
+    let (home, name) = canvas_for(w.tx(), names, args, &t)?;
+    if !canvas::unplace_in(w, &home.canvas_id(), &id_of(&t))? {
+        return Err(ToolError(format!(
+            "{} isn't on {name}'s canvas",
+            t["identifier"].as_str().unwrap_or_default()
+        )));
+    }
+    Ok((home, name, id_of(&t)))
+}
+
+/// Answers a canvas write with the canvas as it now is.
+async fn show(ctx: &Ctx<'_>, home: Home, name: String) -> ToolResult {
+    let only = ctx.spaces.clone();
+    ctx.engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c, only.as_deref())?;
+            Ok(outline(c, &names, &home, &name))
+        })
+        .await?
+}
+
+/// `place_on_canvas`.
+pub async fn place_on_canvas(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let (home, name, _) =
+        in_write(ctx, move |w, names| place_on_canvas_in(w, names, &args)).await?;
+    show(ctx, home, name).await
+}
+
+/// `remove_from_canvas`.
+pub async fn remove_from_canvas(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let (home, name, _) =
+        in_write(ctx, move |w, names| remove_from_canvas_in(w, names, &args)).await?;
+    show(ctx, home, name).await
 }
 
 /// The canvas an agent named, and its home's name.
@@ -99,7 +282,49 @@ mod tests {
     use crate::mcp::test::{seed, tool, tool_error};
     use crate::testutil::{TestApp, hlc_at};
     use axum::http::{Method, StatusCode};
-    use serde_json::json;
+    use serde_json::{Value, json};
+
+    /// Sends rows from a device, as the web app would, each field in order.
+    async fn push(app: &TestApp, rows: &[(&str, &str, &str, &str)]) {
+        let changes: Vec<Value> = rows
+            .iter()
+            .enumerate()
+            .map(|(n, (entity, id, field, value))| {
+                json!({"entity": entity, "id": id, "field": field, "value": value,
+                       "hlc": hlc_at(n as u64 + 1, "mac")})
+            })
+            .collect();
+        let (status, out) = app
+            .request_with(
+                Method::POST,
+                "/api/sync/push",
+                Some(json!({"client_id": "mac", "changes": changes})),
+                &crate::mcp::test::ME,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{out}");
+        assert!(
+            out["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|r| r["result"] == "accepted"),
+            "{out}"
+        );
+    }
+
+    /// A task made over REST.
+    async fn task(app: &TestApp, body: Value) {
+        let (status, out) = app
+            .request_with(
+                Method::POST,
+                "/api/tasks",
+                Some(body),
+                &crate::mcp::test::ME,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{out}");
+    }
 
     #[tokio::test]
     async fn an_empty_canvas_lists_its_unplaced_work() {
@@ -125,53 +350,24 @@ mod tests {
     async fn the_outline_puts_cards_in_their_frames_and_lists_links() {
         let app = TestApp::new().await;
         seed(&app).await;
-        let post = |uri: &'static str, body: serde_json::Value| {
-            let app = &app;
-            async move {
-                let (status, out) = app
-                    .request_with(Method::POST, uri, Some(body), &crate::mcp::test::ME)
-                    .await;
-                assert!(status.is_success(), "{status} {out}");
-            }
-        };
-        post("/api/tasks", json!({"id": "d", "space_id": "w", "title": "Read the RFC", "kind": "note", "project_id": "launch"})).await;
-        let rows = [
-            ("canvas", "canvas_launch", "project_id", "launch"),
-            ("frame", "f", "canvas_id", "canvas_launch"),
-            ("frame", "f", "name", "Reading"),
-            ("frame", "f", "rect", "0,0,600,400"),
-            ("placement", "pa", "canvas_id", "canvas_launch"),
-            ("placement", "pa", "task_id", "a"),
-            ("placement", "pa", "rect", "800,0,232,96"),
-            ("placement", "pd", "canvas_id", "canvas_launch"),
-            ("placement", "pd", "task_id", "d"),
-            ("placement", "pd", "rect", "24,40,0,0"),
-        ];
-        let changes: Vec<serde_json::Value> = rows
-            .iter()
-            .enumerate()
-            .map(|(n, (entity, id, field, value))| {
-                json!({"entity": entity, "id": id, "field": field, "value": value,
-                       "hlc": hlc_at(n as u64 + 1, "mac")})
-            })
-            .collect();
-        let (status, out) = app
-            .request_with(
-                Method::POST,
-                "/api/sync/push",
-                Some(json!({"client_id": "mac", "changes": changes})),
-                &crate::mcp::test::ME,
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{out}");
-        assert!(
-            out["results"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|r| r["result"] == "accepted"),
-            "{out}"
-        );
+        task(&app, json!({"id": "d", "space_id": "w", "title": "Read the RFC", "kind": "note", "project_id": "launch"})).await;
+        push(
+            &app,
+            &[
+                ("canvas", "canvas_launch", "project_id", "launch"),
+                ("frame", "f", "canvas_id", "canvas_launch"),
+                ("frame", "f", "name", "Reading"),
+                ("frame", "f", "rect", "0,0,600,400"),
+                ("placement", "pa", "canvas_id", "canvas_launch"),
+                ("placement", "pa", "task_id", "a"),
+                ("placement", "pa", "rect", "800,0,232,96"),
+                ("placement", "pd", "canvas_id", "canvas_launch"),
+                ("placement", "pd", "task_id", "d"),
+                ("placement", "pd", "rect", "24,40,0,0"),
+            ],
+        )
+        .await;
+
         tool(
             &app,
             "link_tasks",
@@ -203,5 +399,249 @@ mod tests {
                 {"from": "WRK-1", "kind": "blocks", "to": "PER-1", "off_canvas": true}
             ])
         );
+    }
+
+    #[tokio::test]
+    async fn cards_go_to_a_free_place_beside_a_card_or_in_a_frame() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        for (id, title) in [
+            ("n1", "Attention"),
+            ("n2", "Softmax"),
+            ("n3", "Positional encoding"),
+        ] {
+            task(&app, json!({"id": id, "space_id": "w", "title": title, "kind": "note", "project_id": "launch"})).await;
+        }
+        // Its own project's canvas by default; the canvas is made on first use.
+        let out = tool(&app, "place_on_canvas", json!({"task": "WRK-3"})).await;
+        assert_eq!(out["project"], "Launch");
+        assert_eq!(
+            out["cards"],
+            json!([{"task": "WRK-3", "title": "Attention", "kind": "note"}])
+        );
+        tool(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-4", "near": "WRK-3"}),
+        )
+        .await;
+        let rects = rects(&app).await;
+        assert_eq!(rects["n1"], "0,0,232,96");
+        assert_eq!(rects["n2"], "256,0,232,96", "right of WRK-3");
+        // Placing again with nothing asked leaves it where it is.
+        tool(&app, "place_on_canvas", json!({"task": "WRK-4"})).await;
+        assert_eq!(rects_of(&app, "n2").await, "256,0,232,96");
+
+        // A frame by name, too small: it grows to hold the card.
+        push(
+            &app,
+            &[
+                ("frame", "f", "canvas_id", "canvas_launch"),
+                ("frame", "f", "name", "Basics"),
+                ("frame", "f", "rect", "0,400,280,176"),
+            ],
+        )
+        .await;
+        tool(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-5", "frame": "basics"}),
+        )
+        .await;
+        tool(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-3", "frame": "Basics"}),
+        )
+        .await;
+        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        assert_eq!(
+            out["frames"][0]["cards"],
+            json!([
+                {"task": "WRK-5", "title": "Positional encoding", "kind": "note"},
+                {"task": "WRK-3", "title": "Attention", "kind": "note"}
+            ])
+        );
+        let frame: String = app
+            .engine
+            .db
+            .call(|c| Ok(c.query_row("SELECT rect FROM frames WHERE id = 'f'", [], |r| r.get(0))?))
+            .await
+            .unwrap();
+        assert_eq!(frame, "0,400,280,280", "grew a row");
+        // Beside a card in a frame lands in that frame.
+        tool(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-1", "near": "WRK-5"}),
+        )
+        .await;
+        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        assert_eq!(
+            out["frames"][0]["cards"].as_array().unwrap().len(),
+            3,
+            "{out}"
+        );
+
+        let e = tool_error(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-2", "frame": "Basiks"}),
+        )
+        .await;
+        assert!(e.contains("no frame") && e.contains("Basics"), "{e}");
+        let e = tool_error(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-2", "near": "WRK-2"}),
+        )
+        .await;
+        assert!(e.contains("isn't on Launch's canvas"), "{e}");
+        let e = tool_error(&app, "place_on_canvas", json!({"task": "PER-1"})).await;
+        assert!(e.contains("Inbox"), "{e}");
+    }
+
+    async fn rects(app: &TestApp) -> std::collections::HashMap<String, String> {
+        app.engine
+            .db
+            .call(|c| {
+                let mut stmt =
+                    c.prepare("SELECT task_id, rect FROM placements WHERE deleted = 0")?;
+                let rows = stmt
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<Result<_, _>>()?;
+                Ok(rows)
+            })
+            .await
+            .unwrap()
+    }
+
+    async fn rects_of(app: &TestApp, task: &str) -> String {
+        rects(app).await[task].clone()
+    }
+
+    #[tokio::test]
+    async fn a_lane_sets_the_status_and_takes_no_notes() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        task(&app, json!({"id": "n", "space_id": "w", "title": "Idea", "kind": "note", "project_id": "launch"})).await;
+        push(
+            &app,
+            &[
+                ("canvas", "canvas_launch", "project_id", "launch"),
+                ("frame", "done", "canvas_id", "canvas_launch"),
+                ("frame", "done", "name", "Done"),
+                ("frame", "done", "lane", "done"),
+                ("frame", "done", "rect", "0,0,280,600"),
+            ],
+        )
+        .await;
+        tool(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-1", "frame": "Done"}),
+        )
+        .await;
+        let t = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        assert_eq!(t["status"], "done");
+        let e = tool_error(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-3", "frame": "Done"}),
+        )
+        .await;
+        assert!(e.contains("a note has no status"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn a_card_comes_off_and_can_sit_on_another_canvas() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(&app, "create_interest", json!({"name": "Rust"})).await;
+        tool(&app, "place_on_canvas", json!({"task": "WRK-1"})).await;
+        // The same task on an interest's canvas shows where it lives.
+        let out = tool(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-1", "interest": "Rust"}),
+        )
+        .await;
+        assert_eq!(out["interest"], "Rust");
+        assert_eq!(out["cards"][0]["lives_in"], "Launch");
+        let out = tool(&app, "remove_from_canvas", json!({"task": "WRK-1"})).await;
+        assert_eq!(out["cards"], json!([]));
+        assert_eq!(out["unplaced"][0]["task"], "WRK-1", "back in the tray");
+        let out = tool(&app, "get_canvas", json!({"interest": "Rust"})).await;
+        assert_eq!(
+            out["cards"][0]["task"], "WRK-1",
+            "still on the other canvas"
+        );
+        let e = tool_error(&app, "remove_from_canvas", json!({"task": "WRK-1"})).await;
+        assert!(e.contains("isn't on Launch's canvas"), "{e}");
+        // Back on, it starts over at a free place.
+        tool(&app, "place_on_canvas", json!({"task": "WRK-1"})).await;
+        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        assert_eq!(out["cards"][0]["task"], "WRK-1");
+    }
+
+    #[tokio::test]
+    async fn cards_go_on_in_a_batch() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(
+            &app,
+            "batch",
+            json!({"steps": [
+                {"tool": "create_task", "args": {"space": "WRK", "title": "Paper notes", "kind": "note", "project": "Launch"}, "as": "p"},
+                {"tool": "place_on_canvas", "args": {"task": "@p"}},
+                {"tool": "create_task", "args": {"space": "WRK", "title": "Try it", "project": "Launch"}, "as": "t"},
+                {"tool": "place_on_canvas", "args": {"task": "@t", "near": "@p"}},
+                {"tool": "link_tasks", "args": {"from": "@p", "to": "@t", "kind": "source"}}
+            ]}),
+        )
+        .await;
+        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        assert_eq!(out["cards"].as_array().unwrap().len(), 2, "{out}");
+        assert_eq!(
+            out["links"],
+            json!([{"from": "WRK-3", "kind": "source", "to": "WRK-4"}])
+        );
+    }
+
+    #[tokio::test]
+    async fn limited_agents_use_project_canvases_only() {
+        let mut app = TestApp::with_proxy().await;
+        app.router = app.router.layer(axum::Extension(
+            "n8n=WRK;Claude=*"
+                .parse::<crate::mcp::AgentSpaces>()
+                .unwrap(),
+        ));
+        seed(&app).await;
+        let r =
+            crate::mcp::test::tool_as(&app, "Claude", "create_interest", json!({"name": "Rust"}))
+                .await;
+        assert_eq!(r["isError"], false, "{r}");
+        let r = crate::mcp::test::tool_as(
+            &app,
+            "Claude",
+            "place_on_canvas",
+            json!({"task": "PER-1", "interest": "Rust"}),
+        )
+        .await;
+        assert_eq!(r["isError"], false, "{r}");
+        let r = crate::mcp::test::tool_as(&app, "n8n", "place_on_canvas", json!({"task": "WRK-1"}))
+            .await;
+        assert_eq!(r["isError"], false, "{r}");
+        let r =
+            crate::mcp::test::tool_as(&app, "n8n", "get_canvas", json!({"interest": "Rust"})).await;
+        assert_eq!(r["isError"], true, "{r}");
+        let r = crate::mcp::test::tool_as(
+            &app,
+            "n8n",
+            "place_on_canvas",
+            json!({"task": "PER-1", "project": "Launch"}),
+        )
+        .await;
+        assert_eq!(r["isError"], true, "PER-1 is out of sight: {r}");
     }
 }

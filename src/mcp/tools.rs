@@ -111,7 +111,8 @@ pub const TOOLS: &[Tool] = &[
         name: "batch",
         title: "Make many changes at once",
         description: "Runs up to 50 changes in one call, in order, all or nothing: create_task, \
-        update_task, add_checklist_items, update_checklist_item, create_project, \
+        update_task, add_checklist_items, update_checklist_item, link_tasks, unlink_tasks, \
+        place_on_canvas, remove_from_canvas, create_project, \
         update_project, create_label, create_habit, check_in, create_interest, \
         update_interest, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a project then tasks in it, or a task \
@@ -153,6 +154,28 @@ pub const TOOLS: &[Tool] = &[
         schema: canvas::get_canvas_schema,
         writes: false,
         destructive: false,
+    },
+    Tool {
+        name: "place_on_canvas",
+        title: "Put a card on a canvas",
+        description: "Puts a task or note on a canvas as a card: its own project's or \
+        interest's by default, or any project's or interest's, where it shows that it lives \
+        elsewhere. It goes to a free place, or beside the card named in near (and into that \
+        card's frame), or into the frame named in frame. A card already on the canvas stays \
+        put unless near or frame moves it. Use it to lay out related notes and tasks, like a \
+        paper's notes beside each other. Returns the canvas outline.",
+        schema: canvas::place_on_canvas_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "remove_from_canvas",
+        title: "Take a card off a canvas",
+        description: "Takes a task or note off a canvas. The task itself, its links and its \
+        places on other canvases stay. Returns the canvas outline.",
+        schema: canvas::remove_from_canvas_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "link_tasks",
@@ -506,6 +529,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
         "get_canvas" => canvas::get_canvas(ctx, args).await,
+        "place_on_canvas" => canvas::place_on_canvas(ctx, args).await,
+        "remove_from_canvas" => canvas::remove_from_canvas(ctx, args).await,
         "link_tasks" => links::link_tasks(ctx, args).await,
         "unlink_tasks" => links::unlink_tasks(ctx, args).await,
         "get_timer" => time::get_timer(ctx).await,
@@ -584,6 +609,7 @@ mod tests {
             [
                 "batch",
                 "update_checklist_item",
+                "remove_from_canvas",
                 "unlink_tasks",
                 "delete_space"
             ]
