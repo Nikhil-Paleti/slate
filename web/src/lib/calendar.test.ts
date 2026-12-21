@@ -107,6 +107,7 @@ describe('calendar', () => {
   it('names the range in the header', () => {
     expect(rangeLabel(['2026-12-23'])).toBe('Wednesday, December 23, 2026');
     expect(rangeLabel(viewDates('week', '2026-12-23'))).toBe('Dec 21 – 27, 2026');
+    expect(rangeLabel(['2026-12-23'], 'day', true)).toBe('Wed, Dec 23');
     expect(rangeLabel(viewDates('week', '2026-12-30'))).toBe('Dec 28 – Jan 3, 2027');
   });
 

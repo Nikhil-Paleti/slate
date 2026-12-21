@@ -83,13 +83,14 @@ export function calendarTasks(tasks: Iterable<Task>, dates: readonly string[]): 
 }
 
 /** The view's days as a header line: "Dec 21" or "Dec 21 – 27, 2026". */
-export function rangeLabel(dates: readonly string[], view?: CalendarView): string {
+export function rangeLabel(dates: readonly string[], view?: CalendarView, short = false): string {
   if (view === 'month') return new Date(`${dates[0]}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const day = (d: string, opts: Intl.DateTimeFormatOptions) =>
     new Date(`${d}T12:00:00`).toLocaleDateString('en-US', opts);
   const first = dates[0]!;
   const last = dates[dates.length - 1]!;
-  if (first === last) return day(first, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  if (first === last)
+    return day(first, short ? { weekday: 'short', month: 'short', day: 'numeric' } : { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   const sameMonth = first.slice(0, 7) === last.slice(0, 7);
   return `${day(first, { month: 'short', day: 'numeric' })} – ${day(last, sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}, ${last.slice(0, 4)}`;
 }
