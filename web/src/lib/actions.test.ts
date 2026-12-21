@@ -21,7 +21,7 @@ import {
 import { boardColumns, visible } from './view';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
-import { runningEntries, runningEntry } from './time';
+import { runningEntries } from './time';
 
 function replica() {
   const r = new Replica(new MemoryStore(), 'web-test0001');
@@ -134,7 +134,7 @@ describe('actions', () => {
 
 describe('the timer follows status', () => {
   const T = Date.UTC(2026, 11, 10, 17, 0);
-  const running = (r: Replica) => runningEntry(r.timeentries.values());
+  const running = (r: Replica) => runningEntries(r.timeentries.values())[0] ?? null;
 
   it('starts on In progress and stops on Done or Canceled', () => {
     const r = replica();
