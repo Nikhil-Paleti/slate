@@ -158,8 +158,9 @@ export class Replica {
     for (const [field, value] of Object.entries(fields)) {
       if (field === 'id' || value === undefined) continue;
       const change: Change = { entity, id, field, value, hlc: this.clock.tick() };
+      const prev = this.fieldNow(entity, id, field);
       this.apply(change);
-      items.push({ ...change, n: this.nextN++ });
+      items.push({ ...change, n: this.nextN++, prev });
       // Editing a field an agent changed settles it: no mark left to undo.
       this.dismissAgentEdit(`${entity}/${id}/${field}`);
     }
@@ -196,7 +197,10 @@ export class Replica {
     const before = this.table(c.entity).get(c.id) as Row | undefined;
     const hadPrev = before !== undefined;
     const prev = before ? (before as unknown as Record<string, unknown>)[c.field] : undefined;
-    if (!this.apply(c)) return false;
+    if (!this.apply(c)) {
+      this.underPending(c);
+      return false;
+    }
     if (
       trackAgents &&
       c.agent &&
@@ -257,6 +261,32 @@ export class Replica {
     this.dirtyRows.add(key);
     this.scheduleFlush();
     return true;
+  }
+
+  /** A field's value and clock on this device now, for an outbox item's `prev`. */
+  private fieldNow(entity: Entity, id: string, field: string): NonNullable<OutboxItem['prev']> {
+    const hlc = this.hlc.get(rowKey(entity, id))?.[field] ?? null;
+    const row = (this.table(entity).get(id) ?? blank(entity, id)) as unknown as Record<string, unknown>;
+    return { value: row[field], hlc };
+  }
+
+  /**
+   * A server change older than a pending local one to the same field: the
+   * local one wins here, but if the server refuses it, this is what the
+   * field goes back to, not what was here before.
+   */
+  private underPending(c: Change): void {
+    const moved: OutboxItem[] = [];
+    const outbox = this.outbox.map((i) => {
+      if (i.entity !== c.entity || i.id !== c.id || i.field !== c.field || !i.prev) return i;
+      if (c.hlc >= i.hlc || (i.prev.hlc !== null && c.hlc <= i.prev.hlc)) return i;
+      const item = { ...i, prev: { value: c.value, hlc: c.hlc } };
+      moved.push(item);
+      return item;
+    });
+    if (!moved.length) return;
+    this.outbox = outbox;
+    this.writeOutbox(() => this.store.putOutbox(moved));
   }
 
   /** Takes pushed changes out of the outbox. */
@@ -332,13 +362,14 @@ export class Replica {
     for (const clocks of this.hlc.values()) Object.values(clocks).forEach(trust);
     for (const i of this.outbox) if (!old.has(i.n)) trust(i.hlc);
     this.clock = clock;
-    const fresh = items.map(({ entity, id, field, value }) => ({
+    const fresh = items.map(({ entity, id, field, value, prev }) => ({
       entity,
       id,
       field,
       value,
       hlc: clock.tick(),
       n: this.nextN++,
+      ...(prev ? { prev } : {}),
     }));
     this.settle([...old]);
     this.outbox = [...this.outbox, ...fresh];
