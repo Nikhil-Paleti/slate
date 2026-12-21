@@ -102,6 +102,7 @@
     brief = false,
     at = null,
     day = false,
+    ondragstart,
   }: {
     task: Task;
     key: string;
@@ -142,6 +143,8 @@
     at?: string | null;
     /** On a day's list (Today, Upcoming): the status ring takes the priority's color in place of the priority bars. */
     day?: boolean;
+    /** Makes a plain row draggable, as onto the calendar; it sets what the drag carries. */
+    ondragstart?: (event: DragEvent) => void;
   } = $props();
 
   const due = $derived(dueLabel(task, now));
@@ -277,6 +280,8 @@
     leading={lead}
     end={day ? undefined : tail}
     description={day ? dayLine : parent ? under : undefined}
+    draggable={ondragstart ? 'true' : undefined}
+    {ondragstart}
   >
     {task.title || 'Untitled'}
   </ListRow>
