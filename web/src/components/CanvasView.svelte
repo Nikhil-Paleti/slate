@@ -251,6 +251,19 @@
     }
   }
 
+  /**
+   * Escape lets go of the picked cards even when focus isn't on the canvas,
+   * as after picking a task on the list and switching here. mica handles it
+   * when focus is on the canvas.
+   */
+  function letGo(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.defaultPrevented || !plain(e) || isTyping(e)) return;
+    if (ui.open || editingFrame || !selected.length) return;
+    selected = [];
+    ui.selected = null;
+    e.preventDefault();
+  }
+
   /** Whether a card is this home's own work, which always shows here. */
   const own = (t: Task) => (home.kind === 'project' ? t.project_id === home.id : t.interest_id === home.id && !t.project_id);
 
@@ -320,6 +333,8 @@
   }
 
 </script>
+
+<svelte:window onkeydown={letGo} />
 
 <div class="canvas" role="presentation" {onkeydown}>
   <div class="plane" bind:clientWidth={width} bind:clientHeight={height}>
