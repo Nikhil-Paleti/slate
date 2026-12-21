@@ -168,7 +168,7 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         }
         Ok(out)
     };
-    let author = ctx.caller.author();
+    let author = ctx.author();
     let out = if dry_run {
         ctx.engine.preview(author, run).await?
     } else {

@@ -166,6 +166,8 @@ enum Kind {
     Schedule,
     Icon,
     ServerInt,
+    /// Text of at most this many characters that only the server writes.
+    ServerText(usize),
     Time,
     OptTime,
     /// A moment in Unix milliseconds, or null.
@@ -237,6 +239,8 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::TimeEntry, "started_at") => Time,
         (Entity::TimeEntry, "ended_at") => OptTime,
         (Entity::TimeEntry, "note") => Text(500),
+        // The agent whose tool call made the entry; set by the server.
+        (Entity::TimeEntry, "agent") => ServerText(NAME),
         (Entity::Interest, "name") => Text(NAME),
         (Entity::Interest, "why") => Text(500),
         (Entity::Interest, "notes") => Text(MARKDOWN),
@@ -291,6 +295,14 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
             .as_i64()
             .map(Sql::Integer)
             .ok_or_else(|| bad("an integer")),
+        Kind::ServerText(_) if who == Writer::Client => Err(Reject::new(
+            "read_only",
+            format!("{field} is set by the server"),
+        )),
+        Kind::ServerText(max) => match value.as_str() {
+            Some(s) if s.chars().count() <= max => Ok(Sql::Text(s.to_owned())),
+            _ => Err(bad(&format!("a string of at most {max} characters"))),
+        },
         Kind::Text(max) => match value.as_str() {
             Some(s) if s.chars().count() <= max => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad(&format!("a string of at most {max} characters"))),

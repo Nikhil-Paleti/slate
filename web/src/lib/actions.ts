@@ -207,6 +207,31 @@ export function moveCard(r: Replica, col: Column, i: Task, index: number, now = 
   if (fields.status) timeWithStatus(r, i.id, was, fields.status, now);
 }
 
+/**
+ * Moves a note dragged in a notes list: to `index` among the other notes of
+ * the group it's dropped in, or to that group's end with no index (dropped
+ * on its header). Dropped in Done it's put away; dropped back in Notes it's
+ * open again, as Todo.
+ */
+export function moveNote(
+  r: Replica,
+  notes: { open: Task[]; done: Task[] },
+  note: Task,
+  to: 'open' | 'done',
+  index?: number,
+): void {
+  const fields: Partial<Task> = {};
+  const done = note.status === 'done' || note.status === 'canceled';
+  if (to === 'done' && !done) fields.status = 'done';
+  if (to === 'open' && done) fields.status = 'todo';
+  const list = notes[to].filter((t) => t.id !== note.id);
+  for (const [id, position] of placeAt(list, note.id, index ?? list.length)) {
+    if (id === note.id) fields.position = position;
+    else r.edit('task', id, { position });
+  }
+  if (Object.keys(fields).length) r.edit('task', note.id, fields);
+}
+
 /** A new project at the end of its space's list. */
 export function createProject(r: Replica, spaceId: string, name: string, after: Project[]): string | null {
   const n = name.trim();
