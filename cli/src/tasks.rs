@@ -394,15 +394,6 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         do_on = Some(today);
     }
 
-    for name in &parsed.new_labels {
-        let made = ctx.api.post(
-            "/api/labels",
-            &json!({"space_id": space_id, "name": name, "color": quickadd::label_color(name)}),
-        )?;
-        parsed
-            .labels
-            .push(made["id"].as_str().unwrap_or_default().to_owned());
-    }
     let mut body = json!({
         "space_id": space_id,
         "title": parsed.title,
@@ -436,7 +427,12 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
             return Err("a note takes no priority or due day".into());
         }
     }
-    let task = ctx.api.post("/api/tasks", &body)?;
+    let task = if parsed.new_labels.is_empty() {
+        ctx.api.post("/api/tasks", &body)?
+    } else {
+        let body = body.as_object().cloned().unwrap_or_default();
+        crate::save::with_new_labels(ctx, None, &body, &space_id, &parsed.new_labels)?
+    };
 
     let all_labels = resolve::labels(ctx, Some(&space_id))?;
     let names = Names::new(&all_labels, &projects);
