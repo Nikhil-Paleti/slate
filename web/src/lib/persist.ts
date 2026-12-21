@@ -405,6 +405,7 @@ export function mergeRecord(saved: RowRecord | undefined, rec: RowRecord): RowRe
     else hlc[field] = h;
     row[field] = incoming[field];
     if (field === 'status' && 'completed' in incoming) row.completed = incoming.completed;
+    if (field === 'status' && 'closed' in incoming) row.closed = incoming.closed;
   }
   // Times with no clock of their own cover both copies.
   if (incoming.created) row.created = row.created ? Math.min(row.created, incoming.created) : incoming.created;

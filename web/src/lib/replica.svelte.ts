@@ -73,6 +73,10 @@ export class Replica {
    */
   private nextN = Date.now() * 1000 + Math.floor(Math.random() * 1000);
   private dirtyRows = new Set<string>();
+  /** Rows to take off the device: made here, and every field refused. */
+  private deadRows = new Set<string>();
+  /** Per row, fields put back after a refusal, with the refused clocks. */
+  private undone = new Map<string, Record<string, string[]>>();
   private dirtyEdits = new Set<string>();
   private droppedEdits = new Set<string>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -237,6 +241,7 @@ export class Replica {
     const current = clocks[c.field];
     if (current !== undefined && current >= c.hlc) return false;
     this.hlc.set(key, { ...clocks, [c.field]: c.hlc });
+    this.deadRows.delete(key);
 
     const table = this.table(c.entity);
     const row = { ...(table.get(c.id) ?? blank(c.entity, c.id)) } as Record<string, unknown> & Row;
@@ -289,6 +294,61 @@ export class Replica {
     this.writeOutbox(() => this.store.putOutbox(moved));
   }
 
+  /**
+   * Puts back the fields of changes the server refused, each to what it
+   * was before, unless a newer change has set the field since. Returns
+   * false if any can't be put back this way (no `prev`, from an older app;
+   * or a task's move to another space, whose number the server set), and
+   * the whole copy needs pulling again.
+   */
+  restore(refused: OutboxItem[]): boolean {
+    let all = true;
+    // Newest first: two refused edits to one field end on the first's prev.
+    for (const item of [...refused].sort((a, b) => b.n - a.n)) {
+      const key = rowKey(item.entity, item.id);
+      const clocks = { ...this.hlc.get(key) };
+      if (clocks[item.field] !== item.hlc) continue;
+      if (!item.prev || (item.entity === 'task' && item.field === 'space_id')) {
+        all = false;
+        continue;
+      }
+      const table = this.table(item.entity);
+      const row = { ...(table.get(item.id) ?? blank(item.entity, item.id)) } as Record<string, unknown>;
+      const { value, hlc } = item.prev;
+      if (hlc === null) {
+        delete clocks[item.field];
+        row[item.field] = (blank(item.entity, item.id) as unknown as Record<string, unknown>)[item.field];
+      } else {
+        clocks[item.field] = hlc;
+        row[item.field] = value;
+      }
+      if ((item.entity === 'task' || item.entity === 'project') && item.field === 'status') {
+        // As `apply` sets them, from the status put back.
+        const at = hlc === null ? null : msOf(hlc);
+        const closing = row.status === 'done' || row.status === 'canceled';
+        row.closed = closing ? ((row.closed as number | null) ?? at) : null;
+        if (item.entity === 'task') row.completed = row.status === 'done' ? at : null;
+      }
+      const undo = this.undone.get(key) ?? {};
+      undo[item.field] = [...(undo[item.field] ?? []), item.hlc];
+      this.undone.set(key, undo);
+      if (!Object.keys(clocks).length) {
+        // Made here and nothing of it taken: it doesn't exist.
+        table.delete(item.id);
+        this.hlc.delete(key);
+        this.dirtyRows.delete(key);
+        this.undone.delete(key);
+        this.deadRows.add(key);
+      } else {
+        table.set(item.id, row as never);
+        this.hlc.set(key, clocks);
+        this.dirtyRows.add(key);
+      }
+    }
+    this.scheduleFlush();
+    return all;
+  }
+
   /** Takes pushed changes out of the outbox. */
   settle(ns: number[]): void {
     if (!ns.length) return;
@@ -335,6 +395,8 @@ export class Replica {
     this.agentEdits.clear();
     this.hlc.clear();
     this.dirtyRows.clear();
+    this.deadRows.clear();
+    this.undone.clear();
     this.dirtyEdits.clear();
     this.droppedEdits.clear();
     this.cursor = 0;
@@ -423,16 +485,20 @@ export class Replica {
     for (const key of this.dirtyRows) {
       const [entity, id] = splitKey(key);
       const row = this.table(entity).get(id);
-      if (row) rows.push({ key, entity, row, hlc: this.hlc.get(key) ?? {} });
+      const undo = this.undone.get(key);
+      if (row) rows.push({ key, entity, row, hlc: this.hlc.get(key) ?? {}, ...(undo ? { undo } : {}) });
     }
+    const dead = [...this.deadRows];
     const edits = [...this.dirtyEdits].flatMap((k) => this.agentEdits.get(k) ?? []);
     const dropped = [...this.droppedEdits];
     this.dirtyRows.clear();
+    this.deadRows.clear();
+    this.undone.clear();
     this.dirtyEdits.clear();
     this.droppedEdits.clear();
     this.flushing = this.flushing
       .then(async () => {
-        if (rows.length) await this.store.putRows(rows, []);
+        if (rows.length || dead.length) await this.store.putRows(rows, dead);
         if (edits.length || dropped.length) await this.store.putAgentEdits(edits, dropped);
       })
       .catch((e) => this.writeError(e));
