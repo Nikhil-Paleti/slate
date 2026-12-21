@@ -211,6 +211,17 @@ fn reading_order(r: &Rect) -> (i64, i64) {
     (r.y.div_euclid(CARD.1 / 2), r.x)
 }
 
+/// The canvases a task sits on, oldest first.
+pub fn of_task(c: &Connection, task: &str) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT p.canvas_id FROM placements p
+         JOIN canvases v ON v.id = p.canvas_id AND v.deleted = 0
+         WHERE p.task_id = ?1 AND p.deleted = 0 AND p.rect IS NOT NULL
+         ORDER BY p.created_at, p.canvas_id",
+    )?;
+    stmt.query_map([task], |r| r.get(0))?.collect()
+}
+
 /// The frame a rect sits in, if any: the last one drawn wins, as on screen.
 pub fn frame_holding<'a>(frames: &'a [Frame], r: &Rect) -> Option<&'a Frame> {
     frames.iter().rev().find(|f| f.rect.holds(r))

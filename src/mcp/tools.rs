@@ -88,7 +88,9 @@ pub const TOOLS: &[Tool] = &[
         allow_duplicate to make another anyway). labels and the project must already \
         exist (see get_context); new_labels are made in the task's space if missing. A \
         checklist can come with it in the same call. For a subtask, give the parent's short \
-        id. If any part is wrong nothing is made, and the error says what to fix.",
+        id. To grow a canvas, give near (a card on it) and the new one sits beside it, \
+        linked from it when link names a kind. If any part is wrong nothing is made, and the \
+        error says what to fix.",
         schema: write::create_task_schema,
         writes: true,
         destructive: false,
