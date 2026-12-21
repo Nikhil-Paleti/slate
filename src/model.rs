@@ -20,6 +20,8 @@ pub enum Entity {
     Interest,
     Setting,
     Link,
+    Canvas,
+    Placement,
 }
 
 impl Entity {
@@ -36,6 +38,8 @@ impl Entity {
             Entity::Interest => "interests",
             Entity::Setting => "settings",
             Entity::Link => "links",
+            Entity::Canvas => "canvases",
+            Entity::Placement => "placements",
         }
     }
 
@@ -52,6 +56,8 @@ impl Entity {
             Entity::Interest => "interest",
             Entity::Setting => "setting",
             Entity::Link => "link",
+            Entity::Canvas => "canvas",
+            Entity::Placement => "placement",
         }
     }
 
@@ -68,6 +74,8 @@ impl Entity {
             "interest" => Entity::Interest,
             "setting" => Entity::Setting,
             "link" => Entity::Link,
+            "canvas" => Entity::Canvas,
+            "placement" => Entity::Placement,
             _ => return None,
         })
     }
@@ -151,6 +159,7 @@ enum Kind {
     Time,
     OptTime,
     OptClock,
+    Rect,
 }
 
 fn kind(entity: Entity, field: &str) -> Option<Kind> {
@@ -226,6 +235,11 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Link, "from_id") => Id,
         (Entity::Link, "to_id") => Id,
         (Entity::Link, "kind") => Enum(LINK_KINDS),
+        (Entity::Canvas, "project_id") => OptId,
+        (Entity::Canvas, "interest_id") => OptId,
+        (Entity::Placement, "canvas_id") => Id,
+        (Entity::Placement, "task_id") => Id,
+        (Entity::Placement, "rect") => Rect,
         _ => return None,
     })
 }
@@ -330,6 +344,12 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
                 _ => Err(bad("a time in Unix milliseconds, or null while running")),
             },
         },
+        Kind::Rect => match value.as_str() {
+            Some(s) if valid_rect(s) => Ok(Sql::Text(s.to_owned())),
+            _ => Err(bad(&format!(
+                "\"x,y,w,h\": whole numbers, x and y within {MAX_PLANE}, w and h from 0 to {MAX_SIDE}"
+            ))),
+        },
         Kind::OptClock => match value {
             Value::Null => Ok(Sql::Null),
             Value::String(s) if valid_clock(s) => Ok(Sql::Text(s.clone())),
@@ -415,6 +435,27 @@ fn valid_color(s: &str) -> bool {
 }
 
 /// A time of day in 24-hour HH:MM form, 00:00 to 23:59.
+/// How far from the middle a canvas reaches, either way, in its own units.
+pub const MAX_PLANE: i64 = 10_000_000;
+/// The widest or tallest anything on a canvas can be.
+pub const MAX_SIDE: i64 = 100_000;
+
+/// A place on a canvas: "x,y,w,h", whole numbers. A width or height of 0
+/// lets the app choose.
+pub fn valid_rect(s: &str) -> bool {
+    let parts: Vec<Option<i64>> = s.split(',').map(|p| p.parse().ok()).collect();
+    match parts.as_slice() {
+        [Some(x), Some(y), Some(w), Some(h)] => {
+            x.abs() <= MAX_PLANE
+                && y.abs() <= MAX_PLANE
+                && (0..=MAX_SIDE).contains(w)
+                && (0..=MAX_SIDE).contains(h)
+                && !s.contains(['+', ' '])
+        }
+        _ => false,
+    }
+}
+
 pub fn valid_clock(s: &str) -> bool {
     let b = s.as_bytes();
     if b.len() != 5
@@ -771,6 +812,59 @@ mod tests {
         assert_eq!(code(Entity::Link, "label", json!("x")), "unknown_field");
         assert_eq!(Entity::parse("link"), Some(Entity::Link));
         assert_eq!(Entity::Link.table(), "links");
+    }
+
+    #[test]
+    fn canvas_fields() {
+        assert_eq!(
+            ok(Entity::Canvas, "project_id", json!("pr")),
+            Sql::Text("pr".into())
+        );
+        assert_eq!(ok(Entity::Canvas, "interest_id", json!(null)), Sql::Null);
+        assert_eq!(
+            code(Entity::Canvas, "space_id", json!("w")),
+            "unknown_field"
+        );
+        assert_eq!(Entity::parse("canvas"), Some(Entity::Canvas));
+        assert_eq!(Entity::Canvas.table(), "canvases");
+    }
+
+    #[test]
+    fn placement_fields() {
+        for rect in ["0,0,0,0", "-120,48,240,96", "10000000,-10000000,100000,0"] {
+            assert_eq!(
+                ok(Entity::Placement, "rect", json!(rect)),
+                Sql::Text(rect.into())
+            );
+        }
+        for rect in [
+            "1,2,3",
+            "1,2,3,4,5",
+            "a,2,3,4",
+            "1.5,2,3,4",
+            "1,2,-3,4",
+            "1,2,3,100001",
+            "10000001,0,1,1",
+            "+1,2,3,4",
+            " 1,2,3,4",
+            "",
+            "1,,3,4",
+        ] {
+            assert_eq!(
+                code(Entity::Placement, "rect", json!(rect)),
+                "invalid_value",
+                "{rect}"
+            );
+        }
+        assert_eq!(
+            code(Entity::Placement, "rect", json!([1, 2, 3, 4])),
+            "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::Placement, "task_id", json!(null)),
+            "invalid_value"
+        );
+        assert_eq!(Entity::parse("placement"), Some(Entity::Placement));
     }
 
     #[test]
