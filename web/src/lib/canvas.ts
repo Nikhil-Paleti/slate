@@ -107,7 +107,7 @@ function near(a: Rect, b: Rect, margin: number): boolean {
  * first, then below, left and above, then further out), else the first gap
  * in rows under and beside what's there, as the server's free_spot does.
  */
-export function freeSpot(taken: Rect[], size: { w: number; h: number }, beside?: Rect): Rect {
+export function freeSpot(taken: Rect[], size: { w: number; h: number }, beside?: Rect, gap = GAP): Rect {
   const clear = (c: Rect) => taken.every((t) => !near(c, t, GAP / 2));
   if (beside) {
     const steps: [number, number][] = [];
@@ -121,7 +121,7 @@ export function freeSpot(taken: Rect[], size: { w: number; h: number }, beside?:
         side(a) - side(b),
     );
     const along = (d: number, start: number, own: number, step: number) =>
-      d > 0 ? start + own + GAP + (d - 1) * (step + GAP) : d < 0 ? start - -d * (step + GAP) : start;
+      d > 0 ? start + own + gap + (d - 1) * (step + gap) : d < 0 ? start - -d * (step + gap) : start;
     for (const [dx, dy] of steps) {
       const c = { x: along(dx, beside.x, beside.w, size.w), y: along(dy, beside.y, tall(beside), size.h), ...size };
       if (clear(c)) return c;
@@ -162,15 +162,19 @@ export function place(r: Replica, home: Home, taskId: string, rect?: Rect): Rect
   return at;
 }
 
+/** How far a linked card sits from the one it was made beside, so the line between them shows. */
+export const LINKED_GAP = 4 * GAP;
+
 /**
  * Puts a task on the home's canvas at the nearest free place beside another
- * card (right first), or wherever there's room when that one isn't on it.
+ * card (right first), far enough off for a line between them, or wherever
+ * there's room when that one isn't on it.
  */
 export function placeBeside(r: Replica, home: Home, besideId: string, taskId: string): Rect {
   const canvas = ensureCanvas(r, home);
   const others = cardsOn(r, canvas).filter((c) => c.task.id !== taskId);
   const beside = others.find((c) => c.task.id === besideId)?.rect;
-  return place(r, home, taskId, freeSpot(others.map((c) => c.rect), { w: CARD.w, h: CARD.h }, beside));
+  return place(r, home, taskId, freeSpot(others.map((c) => c.rect), { w: CARD.w, h: CARD.h }, beside, LINKED_GAP));
 }
 
 /** Puts a task on a canvas centred on a point, on the 16-unit grid; its height fits its content. */
