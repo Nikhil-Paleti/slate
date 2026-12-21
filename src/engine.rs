@@ -415,6 +415,21 @@ pub fn apply_remote(
     {
         return reject("invalid_time", format!("{} is in the future", change.field));
     }
+    // A purged row stays gone: a device that missed the purge can't make
+    // it again (src/purge.rs).
+    let purged: bool = tx
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM purged_ids WHERE entity = ?1 AND id = ?2)")?
+        .query_row(params![entity.as_str(), change.id], |r| r.get(0))?;
+    if purged {
+        let what = entity.as_str();
+        return reject(
+            "purged",
+            format!(
+                "{what} {:?} was purged from this server for good",
+                change.id
+            ),
+        );
+    }
     clock.observe(&stamp, wall);
     let outcome = apply(
         tx,
