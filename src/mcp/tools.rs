@@ -150,10 +150,11 @@ pub const TOOLS: &[Tool] = &[
         description: "Shows a project's or an interest's canvas as an outline: its frames \
         (titled areas that group cards by theme, or lanes tied to a status) in reading order, \
         each with the cards inside it, then cards in no frame, the links between cards \
-        (off_canvas when the other task isn't on this canvas), and unplaced: open tasks and \
-        notes homed here that aren't on the canvas yet. A card is a task or a note, named by \
-        its short id; lives_in names its home when that's another project or interest. \
-        Positions aren't shown and agents never set them.",
+        (off_canvas when the other task isn't on this canvas). Every task and note homed on \
+        the project or interest is on its canvas, done ones too, each subtask under its \
+        parent. A card is a task or a note, named by its short id; parent names a subtask's \
+        parent, subtasks counts a parent's done ones, and lives_in names a card's home when \
+        that's another project or interest. Positions aren't shown and agents never set them.",
         schema: canvas::get_canvas_schema,
         writes: false,
         destructive: false,
@@ -161,9 +162,9 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "place_on_canvas",
         title: "Put a card on a canvas",
-        description: "Puts a task or note on a canvas as a card: its own project's or \
-        interest's by default, or any project's or interest's, where it shows that it lives \
-        elsewhere. It goes to a free place, or beside the card named in near (and into that \
+        description: "Puts a task or note on a canvas as a card, or moves it there: its own \
+        project's or interest's by default (where it already is), or any project's or \
+        interest's, where it shows that it lives elsewhere. It goes to a free place, or beside the card named in near (and into that \
         card's frame), or into the frame named in frame. A card already on the canvas stays \
         put unless near or frame moves it. Use it to lay out related notes and tasks, like a \
         paper's notes beside each other. Returns the canvas outline.",
@@ -174,8 +175,10 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "remove_from_canvas",
         title: "Take a card off a canvas",
-        description: "Takes a task or note off a canvas. The task itself, its links and its \
-        places on other canvases stay. Returns the canvas outline.",
+        description: "Takes a task or note of another project or interest off a canvas. The \
+        task itself, its links and its places on other canvases stay. Work homed on the \
+        canvas's own project or interest always shows there, so it can't come off. Returns \
+        the canvas outline.",
         schema: canvas::remove_from_canvas_schema,
         writes: true,
         destructive: true,

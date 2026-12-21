@@ -17,6 +17,7 @@
     media,
   } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
+  import { arrange, canvasId } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
   import { toggleTimer } from '../lib/time';
   import type { Screen } from '../lib/screen.svelte';
@@ -122,6 +123,12 @@
     },
   ]);
 
+  /** Tidies the project's canvas into rows, frame by frame, with Undo. */
+  function tidy() {
+    if (!screen.project) return;
+    ui.say('Arranged the canvas', arrange(screen.session.replica, canvasId(screen.project.id)));
+  }
+
   function openTask(id: string) {
     ui.selected = id;
     ui.open = id;
@@ -187,6 +194,7 @@
         />
       {/if}
       {#if canvas}
+        <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
         {#if !phone}<Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/if}
       {:else if !notes}
         <Menu label="View options" items={more} align="end">

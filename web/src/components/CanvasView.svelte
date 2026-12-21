@@ -53,6 +53,7 @@
     removeFrames,
     resizeCard,
     resizeFrame,
+    sizedNote,
     unplace,
     type Home,
   } from '../lib/canvas';
@@ -111,11 +112,13 @@
     editingFrame = id;
   }
 
+  /** Keys that act on one picked card; with more picked, none of them do. */
   const HINTS = [
     { key: 'Enter', label: 'opens it' },
     { key: 'L', label: 'draws a link' },
     { key: 'Tab', label: 'adds one beside it' },
   ];
+  const hints = $derived(selected.length === 1 && r.tasks.has(selected[0]!) ? HINTS : []);
   /** Whether any picked item is a card, which a new frame can go around. */
   const cardPicked = $derived(selected.some((id) => r.tasks.has(id)));
 
@@ -223,16 +226,14 @@
       frameIds.length === 1 ? 'a frame' : frameIds.length ? `${frameIds.length} frames` : '',
     ].filter(Boolean);
     const card = cardIds.length === 1 ? screen.key(r.tasks.get(cardIds[0]!)!) : `${cardIds.length} cards`;
-    ui.toast = {
-      text: [cardIds.length ? `Took ${card} off the canvas` : '', removed.length ? `Removed ${removed.join(' and ')}` : '']
-        .filter(Boolean)
-        .join('. '),
-      undo: () => {
-        putBack();
-        framesBack();
-        for (const l of gone) r.edit('link', l.id, { deleted: false });
-      },
-    };
+    const text = [cardIds.length ? `Took ${card} off the canvas` : '', removed.length ? `Removed ${removed.join(' and ')}` : '']
+      .filter(Boolean)
+      .join('. ');
+    ui.say(text, () => {
+      putBack();
+      framesBack();
+      for (const l of gone) r.edit('link', l.id, { deleted: false });
+    });
   }
 
   /** Tasks moved into a lane take its status, with Undo; notes keep theirs. */
@@ -316,7 +317,7 @@
           x={card.rect.x}
           y={card.rect.y}
           width={card.rect.w}
-          height={card.rect.h || undefined}
+          height={isNote(card.task) && sizedNote(card.rect) ? card.rect.h : undefined}
           resizable={isNote(card.task)}
           minWidth={160}
           minHeight={64}
@@ -329,14 +330,14 @@
               detail={state.detail}
               selected={state.selected}
               livesIn={livesIn(card.task)}
-              sized={card.rect.h > 0}
+              sized={isNote(card.task) && sizedNote(card.rect)}
             />
           {/snippet}
         </CanvasItem>
       {/each}
       {#snippet overlay()}
         <CanvasMinimap />
-        <CanvasSelectionBar hints={HINTS}>
+        <CanvasSelectionBar {hints}>
           {#snippet children()}
             {#if cardPicked}
               <Button size="sm" variant="ghost" onclick={newFrame}>Frame</Button>
