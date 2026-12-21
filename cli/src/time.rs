@@ -333,7 +333,12 @@ fn entry_rows(st: Style, entries: &[Value], today: Date, with_task: bool) -> Vec
             if with_task {
                 row.push(st.bold(e["task"].as_str().unwrap_or("?")));
             }
-            row.push(st.dim(e["note"].as_str().unwrap_or("")));
+            let note = e["note"].as_str().unwrap_or("");
+            row.push(match e["agent"].as_str() {
+                Some(agent) if note.is_empty() => st.dim(&format!("by {agent}")),
+                Some(agent) => st.dim(&format!("{note} · by {agent}")),
+                None => st.dim(note),
+            });
             row
         })
         .collect()
@@ -476,8 +481,19 @@ fn report_text(st: Style, r: &Value, from: Date, to: Date, today: Date) -> Strin
     } else {
         String::new()
     };
+    // Agents' timers apart from his own.
+    let agents = r["agent_ms"].as_i64().unwrap_or(0);
+    let split = if agents > 0 {
+        st.dim(&format!(
+            " · you {} · agents {}",
+            length(total - agents),
+            length(agents)
+        ))
+    } else {
+        String::new()
+    };
     let mut out = format!(
-        "{} {}{overlap}\n{}",
+        "{} {}{split}{overlap}\n{}",
         st.bold(&format!("{span}:")),
         st.bold(&length(total)),
         table(&rows)
@@ -789,5 +805,32 @@ mod tests {
         for bad in ["25:00", "9:7", "13pm", "noon", ""] {
             assert_eq!(parse_clock(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn report_shows_agents_time_apart() {
+        const M: i64 = 60_000;
+        let today: Date = "2026-12-01".parse().unwrap();
+        let entry = |id: &str, ms: i64, agent: Option<&str>| {
+            serde_json::json!({
+                "task_id": id, "task": "PER-1", "task_title": "Taxes",
+                "started_at": 0, "ended_at": ms, "duration_ms": ms,
+                "in_range_ms": ms, "note": "", "agent": agent,
+            })
+        };
+        let r = serde_json::json!({
+            "total_ms": 80 * M,
+            "agent_ms": 20 * M,
+            "entries": [entry("a", 60 * M, None), entry("a", 20 * M, Some("Claude"))],
+        });
+        let text = report_text(Style { on: false }, &r, today, today, today);
+        assert!(
+            text.starts_with("Today: 1h 20m · you 1h 00m · agents 20m"),
+            "{text}"
+        );
+        assert!(text.contains("by Claude"), "{text}");
+        let mine = serde_json::json!({ "total_ms": 60 * M, "entries": [entry("a", 60 * M, None)] });
+        let text = report_text(Style { on: false }, &mine, today, today, today);
+        assert!(!text.contains("agents"), "{text}");
     }
 }
