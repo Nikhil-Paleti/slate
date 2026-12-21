@@ -27,6 +27,15 @@ changing the server.
   a task to another space gives it the next number there, and its old id
   still finds it; its project and the old space's labels come off, and its
   subtasks go along.
+- **Archive**: tasks (notes too) and projects have `archived_at`, the
+  time they were archived (Unix ms), or null while live. It sits beside
+  status, so a done task stays done. Archived work stays editable,
+  searchable and counted; it only drops out of everyday views. Setting
+  archived work back to an open status unarchives it, unless it was
+  archived after that reopen.
+  `closed_at` is when status became `done` or `canceled`, null while
+  open; the server keeps it and devices work it out from the status
+  change's clock.
 - **Labels**: per space or shared.
 - **Habits**: in a space, with a schedule (`{"every":"day"}`,
   `{"days":[1,3,5]}` with Monday = 1, or `{"per_week":3}`), a daily
@@ -80,7 +89,11 @@ changing the server.
   `evening_at` (24-hour `HH:MM`): from then on Today offers to move what's
   left to tomorrow. `week_start` (0 Sunday, 1 Monday, up to 6 Saturday):
   the day the calendar's weeks and the day strips start on; Monday until
-  it's set.
+  it's set. `archive_after_days` (1 to 3653): done or canceled work is
+  archived once it has been closed that long; nothing is until it's set.
+  The server looks when it starts and every hour, archives as slate (so
+  the change shows and can be undone), skips projects with open tasks,
+  and leaves alone anything unarchived after it closed.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running
@@ -100,7 +113,7 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET /api/me` | who is calling: `user`, `via`, `token`, `scope` |
 | `GET/POST /api/spaces`, `GET/PATCH/DELETE /api/spaces/{id}` | |
 | `GET/POST /api/labels`, `GET/PATCH/DELETE /api/labels/{id}` | `?space=` |
-| `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=` |
+| `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=`, `?archived=` |
 | `GET/POST /api/tasks`, `GET/PATCH/DELETE /api/tasks/{id or WRK-12}` | see below |
 | `GET/POST /api/habits`, `GET/PATCH/DELETE /api/habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
 | `GET/POST /api/interests`, `GET/PATCH/DELETE /api/interests/{id}` | `?state=` |
@@ -149,8 +162,14 @@ Task list filters: `space`, `status` (comma separated), `project`, `label`,
 `due_after`, `do_on_before`, `do_on_after` (each a YYYY-MM-DD bound), `q`
 (title words), `interest` (a task in a project counts for the project's
 interest), `inbox=true` (no project and no interest), `kind` (`task`, the
-default, `note` or `all`), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
+default, `note` or `all`), `archived` (`exclude`, the default, `only` or
+`include`), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
 `limit`.
+
+Work is archived when it is itself, or its project, parent task or interest
+is (a project: itself or its interest). Tasks and projects show this as
+`archived`; `archived_at` is only their own. Lists leave archived work out
+unless asked.
 
 ## Sync
 

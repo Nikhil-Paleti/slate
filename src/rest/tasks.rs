@@ -23,10 +23,11 @@ pub fn routes() -> Router<Engine> {
 }
 
 pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let (own, children, running) = (
+    let (own, children, running, archived) = (
         crate::timer::own_sql("i.id"),
         crate::timer::children_sql("i.id"),
         crate::timer::running_sql("i.id"),
+        crate::archive::task_sql("i"),
     );
     format!(
         "
@@ -39,7 +40,8 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
            (SELECT count(*) FROM checkitems k WHERE k.task_id = i.id AND k.deleted = 0),
            (SELECT count(*) FROM checkitems k
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1),
-           {own}, {children}, {running}, i.interest_id, i.estimate, i.do_on, i.kind, i.do_at
+           {own}, {children}, {running}, i.interest_id, i.estimate, i.do_on, i.kind, i.do_at,
+           i.archived_at, i.closed_at, {archived}
     FROM tasks i
     LEFT JOIN spaces s ON s.id = i.space_id
     WHERE i.deleted = 0"
@@ -82,6 +84,9 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "do_on": r.get::<_, Option<String>>(25)?,
         "kind": r.get::<_, String>(26)?,
         "do_at": r.get::<_, Option<String>>(27)?,
+        "archived_at": r.get::<_, Option<i64>>(28)?,
+        "closed_at": r.get::<_, Option<i64>>(29)?,
+        "archived": r.get::<_, bool>(30)?,
     }))
 }
 
@@ -168,6 +173,10 @@ pub struct ListQuery {
     /// `task` (the default: notes stay out), `note` for notes only, or
     /// `all` for both.
     pub kind: Option<String>,
+    /// `exclude` (the default: archived work stays out), `only` or
+    /// `include`. Work is archived when it is, or its project, parent task
+    /// or interest is.
+    pub archived: Option<String>,
     /// `priority` (default: urgent first, no priority last), `manual`
     /// (board position), `updated`, `created` or `due`.
     pub sort: Option<String>,
@@ -197,6 +206,8 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
             )));
         }
     }
+    let show = crate::archive::Show::parse(q.archived.as_deref()).map_err(ApiError::BadRequest)?;
+    sql.push_str(&show.clause(&crate::archive::task_sql("i")));
     if let Some(space) = &q.space {
         arg(&mut sql, " AND i.space_id = ?", Sql::Text(space.clone()));
     }
@@ -510,6 +521,81 @@ mod tests {
         ])
         .await;
         app
+    }
+
+    #[tokio::test]
+    async fn tasks_and_projects_can_be_archived_and_brought_back() {
+        let app = setup().await;
+        let at = 1_800_000_000_000_i64;
+        for (path, id) in [("tasks", "a"), ("projects", "launch")] {
+            let uri = format!("/api/{path}/{id}");
+            let (_, before) = app.get(&uri).await;
+            assert_eq!(before["archived_at"], Value::Null, "{path} start live");
+            let (status, archived) = app
+                .request(Method::PATCH, &uri, Some(json!({"archived_at": at})))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{archived}");
+            assert_eq!(archived["archived_at"], at);
+            let (_, back) = app
+                .request(Method::PATCH, &uri, Some(json!({"archived_at": null})))
+                .await;
+            assert_eq!(back["archived_at"], Value::Null);
+        }
+    }
+
+    #[tokio::test]
+    async fn archived_work_stays_out_unless_asked() {
+        let app = setup().await;
+        let at = json!(1_800_000_000_000_i64);
+        seed(&app, &[
+            ("interest", "rl", json!({"name": "RL", "state": "archived"})),
+            ("task", "r", json!({"space_id": "p", "title": "Read Sutton", "interest_id": "rl"})),
+            ("task", "n", json!({"space_id": "w", "title": "Launch notes", "project_id": "launch", "kind": "note"})),
+            ("task", "c", json!({"archived_at": at})),
+        ])
+        .await;
+        assert_eq!(ids(&app, "").await, ["a", "b", "a1"]);
+        assert_eq!(ids(&app, "?archived=only").await, ["c", "r"]);
+        assert_eq!(
+            ids(&app, "?archived=include").await,
+            ["a", "b", "c", "a1", "r"]
+        );
+        let (_, c) = app.get("/api/tasks/c").await;
+        assert_eq!(
+            (c["archived"].clone(), c["archived_at"].clone()),
+            (json!(true), at.clone())
+        );
+
+        // A project takes its tasks, their subtasks and its notes with it.
+        seed(&app, &[("project", "launch", json!({"archived_at": at}))]).await;
+        assert_eq!(ids(&app, "").await, Vec::<String>::new());
+        assert_eq!(
+            ids(&app, "?archived=only&kind=all").await,
+            ["a", "b", "c", "a1", "r", "n"]
+        );
+        let (_, a1) = app.get("/api/tasks/a1").await;
+        assert_eq!(
+            (a1["archived"].clone(), a1["archived_at"].clone()),
+            (json!(true), Value::Null)
+        );
+        let (_, p) = app.get("/api/projects?archived=only").await;
+        assert_eq!(p["projects"][0]["id"], "launch");
+        let (_, p) = app.get("/api/projects").await;
+        assert_eq!(p["projects"], json!([]));
+
+        // Bringing the project back brings what it hid, not what was
+        // archived on its own.
+        seed(&app, &[("project", "launch", json!({"archived_at": null}))]).await;
+        assert_eq!(ids(&app, "").await, ["a", "b", "a1"]);
+
+        // A subtask goes with its parent.
+        seed(&app, &[("task", "a", json!({"archived_at": at}))]).await;
+        assert_eq!(ids(&app, "").await, ["b"]);
+
+        let (status, _) = app.get("/api/tasks?archived=maybe").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = app.get("/api/projects?archived=maybe").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

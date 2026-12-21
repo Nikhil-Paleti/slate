@@ -119,6 +119,9 @@ pub const WEEK_MIN: i64 = 60 * 24 * 7;
 /// Minutes in a day.
 pub const DAY_MIN: i64 = 60 * 24;
 
+/// The longest auto-archive delay: ten years of days.
+pub const MAX_ARCHIVE_DAYS: i64 = 3653;
+
 /// The one settings row's id: settings are his, not per device.
 pub const SETTINGS_ID: &str = "me";
 
@@ -163,6 +166,8 @@ enum Kind {
     ServerInt,
     Time,
     OptTime,
+    /// A moment in Unix milliseconds, or null.
+    OptAt,
     OptClock,
     Rect,
 }
@@ -188,6 +193,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Project, "status") => Enum(PROJECT_STATUSES),
         (Entity::Project, "position") => Text(POSITION),
         (Entity::Project, "interest_id") => OptId,
+        (Entity::Project, "archived_at") => OptAt,
         (Entity::Task, "space_id") => Id,
         (Entity::Task, "project_id") => OptId,
         (Entity::Task, "parent_id") => OptId,
@@ -204,6 +210,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "do_on") => OptDate,
         (Entity::Task, "do_at") => OptClock,
         (Entity::Task, "kind") => Enum(TASK_KINDS),
+        (Entity::Task, "archived_at") => OptAt,
         (Entity::Habit, "space_id") => Id,
         (Entity::Habit, "name") => Text(NAME),
         (Entity::Habit, "notes") => Text(MARKDOWN),
@@ -238,6 +245,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Interest, "budget") => Budget,
         (Entity::Setting, "evening_at") => OptClock,
         (Entity::Setting, "week_start") => OptInt(0, 6),
+        (Entity::Setting, "archive_after_days") => OptInt(1, MAX_ARCHIVE_DAYS),
         (Entity::Link, "from_id") => Id,
         (Entity::Link, "to_id") => Id,
         (Entity::Link, "kind") => Enum(LINK_KINDS),
@@ -352,6 +360,13 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
         Kind::Time => match value.as_i64() {
             Some(ms) if valid_time(ms) => Ok(Sql::Integer(ms)),
             _ => Err(bad("a time in Unix milliseconds")),
+        },
+        Kind::OptAt => match value {
+            Value::Null => Ok(Sql::Null),
+            v => match v.as_i64() {
+                Some(ms) if valid_time(ms) => Ok(Sql::Integer(ms)),
+                _ => Err(bad("a time in Unix milliseconds, or null")),
+            },
         },
         Kind::OptTime => match value {
             Value::Null => Ok(Sql::Null),
@@ -924,6 +939,21 @@ mod tests {
         );
         assert_eq!(code(Entity::Frame, "rect", json!("0,0")), "invalid_value");
         assert_eq!(Entity::parse("frame"), Some(Entity::Frame));
+    }
+
+    #[test]
+    fn archive_fields() {
+        let t = 1_800_000_000_000_i64;
+        for entity in [Entity::Task, Entity::Project] {
+            assert_eq!(ok(entity, "archived_at", json!(t)), Sql::Integer(t));
+            assert_eq!(ok(entity, "archived_at", json!(null)), Sql::Null);
+            assert_eq!(code(entity, "archived_at", json!(true)), "invalid_value");
+            assert_eq!(
+                code(entity, "archived_at", json!(1_800_000_000)),
+                "invalid_value",
+                "seconds, not ms"
+            );
+        }
     }
 
     #[test]

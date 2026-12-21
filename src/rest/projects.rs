@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::{Fields, create, not_found, remove, update};
 use crate::auth::Caller;
 use crate::engine::Engine;
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 use crate::model::Entity;
 
 pub fn routes() -> Router<Engine> {
@@ -26,20 +26,22 @@ pub fn routes() -> Router<Engine> {
 static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "SELECT p.id, p.space_id, p.name, p.description, p.status, p.position,
-                p.created_at, p.updated_at, p.interest_id,
+                p.created_at, p.updated_at, p.interest_id, p.archived_at,
+                p.closed_at, {archived},
                 count(i.id) FILTER (WHERE i.status != 'canceled'),
                 count(i.id) FILTER (WHERE i.status = 'done'),
                 {}
          FROM projects p
          LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
          WHERE p.deleted = 0",
-        crate::timer::project_sql("p.id")
+        crate::timer::project_sql("p.id"),
+        archived = crate::archive::project_sql("p"),
     )
 });
 
 fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
-    let total: i64 = r.get(9)?;
-    let done: i64 = r.get(10)?;
+    let total: i64 = r.get(12)?;
+    let done: i64 = r.get(13)?;
     Ok(json!({
         "id": r.get::<_, String>(0)?,
         "space_id": r.get::<_, Option<String>>(1)?,
@@ -50,12 +52,15 @@ fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "created_at": r.get::<_, i64>(6)?,
         "updated_at": r.get::<_, i64>(7)?,
         "interest_id": r.get::<_, Option<String>>(8)?,
+        "archived_at": r.get::<_, Option<i64>>(9)?,
+        "closed_at": r.get::<_, Option<i64>>(10)?,
+        "archived": r.get::<_, bool>(11)?,
         "progress": {
             "done": done,
             "total": total,
             "fraction": if total == 0 { 0.0 } else { done as f64 / total as f64 },
         },
-        "time_ms": r.get::<_, i64>(11)?,
+        "time_ms": r.get::<_, i64>(14)?,
     }))
 }
 
@@ -82,17 +87,23 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
 struct ListQuery {
     space: Option<String>,
     status: Option<String>,
+    /// `exclude` (the default), `only` or `include`; a project is archived
+    /// when it is or its interest is.
+    archived: Option<String>,
 }
 
-/// `GET /api/projects[?space=ID][&status=active]`, in position order.
+/// `GET /api/projects[?space=ID][&status=active][&archived=only]`, in
+/// position order.
 async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
+    let show = crate::archive::Show::parse(q.archived.as_deref()).map_err(ApiError::BadRequest)?;
     let projects = engine
         .db
         .call(move |c| {
             let mut stmt = c.prepare_cached(&format!(
-                "{} AND (?1 IS NULL OR p.space_id = ?1) AND (?2 IS NULL OR p.status = ?2)
+                "{} AND (?1 IS NULL OR p.space_id = ?1) AND (?2 IS NULL OR p.status = ?2){}
                  GROUP BY p.id ORDER BY p.position, p.created_at",
-                *SELECT
+                *SELECT,
+                show.clause(&crate::archive::project_sql("p")),
             ))?;
             let rows = stmt
                 .query_map([q.space, q.status], to_json)?
