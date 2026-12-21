@@ -11,6 +11,7 @@ import { pick } from '../lib/test/pick';
 import { Ui } from '../lib/ui.svelte';
 import ProjectsPage from './ProjectsPage.svelte';
 import TaskList from './TaskList.svelte';
+import { lastToast } from '../lib/test/toast';
 
 const newProject = (root: ParentNode) =>
   [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.querySelector('.mica-button-text')?.textContent?.trim() === 'New project')!;
@@ -204,7 +205,7 @@ describe('projects page', () => {
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes('Delete'))!.click();
     flushSync();
     expect(session.replica.projects.get('q1')!.deleted).toBe(true);
-    ui.toast!.undo!();
+    lastToast()!.undo!();
     expect(session.replica.projects.get('q1')!.deleted).toBe(false);
     unmount(comp);
   });

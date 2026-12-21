@@ -9,6 +9,7 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import TaskPanel from './TaskPanel.svelte';
+import { lastToast } from '../lib/test/toast';
 
 async function setup() {
   const server = fakeServer();
@@ -98,8 +99,8 @@ describe('checklist in the task panel', () => {
     target.querySelector<HTMLButtonElement>('[aria-label="Remove Eggs"]')!.click();
     flushSync();
     expect(texts()).toEqual(['Milk']);
-    expect(screen.ui.toast?.text).toBe('Removed “Eggs”');
-    screen.ui.toast!.undo!();
+    expect(lastToast()?.text).toBe('Removed “Eggs”');
+    lastToast()!.undo!();
     flushSync();
     expect(texts()).toEqual(['Eggs', 'Milk']);
     unmount(comp);
