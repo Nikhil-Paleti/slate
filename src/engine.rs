@@ -645,6 +645,15 @@ pub fn apply(
     } else {
         None
     };
+    // An entry's agent is whoever first gave it a task: the agent that
+    // started or logged it, or none when the owner did. Old Rust
+    // migrations run on a schema without the column.
+    if entity == Entity::TimeEntry && field == "task_id" && has_column(tx, table, "agent")? {
+        tx.execute(
+            "UPDATE timeentries SET agent = ?1 WHERE id = ?2 AND task_id IS NULL",
+            params![author.agent, id],
+        )?;
+    }
     // `field` is a known column name: model::check accepted it.
     tx.execute(
         &format!("UPDATE {table} SET {field} = ?1 WHERE id = ?2"),
