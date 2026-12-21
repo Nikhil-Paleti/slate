@@ -6,6 +6,8 @@ import {
   canvasId,
   cardsOn,
   freeSpot,
+  homedOn,
+  placeHomed,
   linksOn,
   placeBeside,
   moveCards,
@@ -104,5 +106,39 @@ describe('canvas', () => {
     r.edit('link', 'l2', { from_id: 'a', to_id: 'e', kind: 'blocks' });
     r.edit('link', 'l3', { from_id: 'b', to_id: 'a', kind: 'source', deleted: true });
     expect(linksOn(r, cardsOn(r, 'canvas_p')).map((l) => l.id)).toEqual(['l1']);
+  });
+
+  it('lists all the work homed here, done too, each subtask after its parent', () => {
+    expect(homedOn(replica(), home).map((t) => t.id)).toEqual(['a', 'b', 'd', 'c']);
+  });
+
+  it('puts all the work homed here on the canvas, subtasks under their parent', () => {
+    const r = replica();
+    place(r, home, 'b', { x: 0, y: 0, ...CARD });
+    expect(placeHomed(r, home)).toEqual(['a', 'd', 'c']);
+    const at = new Map(cardsOn(r, 'canvas_p').map((c) => [c.task.id, c.rect]));
+    expect([...at.keys()].sort()).toEqual(['a', 'b', 'c', 'd']);
+    expect(at.get('d')).toEqual({ x: 0, y: CARD.h + GAP, ...CARD });
+    // Nothing more the next time; a card that was taken off comes back where it was.
+    expect(placeHomed(r, home)).toEqual([]);
+    unplace(r, 'canvas_p', ['c']);
+    const was = at.get('c');
+    expect(placeHomed(r, home)).toEqual(['c']);
+    expect(cardsOn(r, 'canvas_p').find((c) => c.task.id === 'c')?.rect).toEqual(was);
+  });
+
+  it('brings a card’s subtasks along when it moves', () => {
+    const r = replica();
+    place(r, home, 'b', { x: 0, y: 0, ...CARD });
+    place(r, home, 'd', { x: 0, y: 120, ...CARD });
+    moveCards(r, 'canvas_p', [{ id: 'b', x: 40, y: 16 }]);
+    const at = new Map(cardsOn(r, 'canvas_p').map((c) => [c.task.id, c.rect]));
+    expect(at.get('d')).toMatchObject({ x: 40, y: 136 });
+    // A subtask moved with its parent goes where it was dropped.
+    moveCards(r, 'canvas_p', [
+      { id: 'b', x: 0, y: 0 },
+      { id: 'd', x: 400, y: 0 },
+    ]);
+    expect(cardsOn(r, 'canvas_p').find((c) => c.task.id === 'd')?.rect).toMatchObject({ x: 400, y: 0 });
   });
 });

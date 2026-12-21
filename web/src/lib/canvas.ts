@@ -86,6 +86,65 @@ export function unplacedFor(r: Replica, home: Home, on: ReadonlySet<string>): Ta
     .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created));
 }
 
+/** Whether a task's home is this project or interest. */
+const homedIn = (home: Home) => (t: Task) =>
+  home.kind === 'project' ? t.project_id === home.id : t.interest_id === home.id && !t.project_id;
+
+const byPosition = (a: Task, b: Task) =>
+  a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created;
+
+/**
+ * Every task and note homed here, done ones too, in their own order, each
+ * subtask right after its parent; a subtask whose parent lives elsewhere
+ * stands on its own.
+ */
+export function homedOn(r: Replica, home: Home): Task[] {
+  const all = [...r.tasks.values()].filter((t) => !t.deleted && homedIn(home)(t)).sort(byPosition);
+  const ids = new Set(all.map((t) => t.id));
+  const kids = new Map<string, Task[]>();
+  for (const t of all) {
+    if (t.parent_id && ids.has(t.parent_id)) kids.set(t.parent_id, [...(kids.get(t.parent_id) ?? []), t]);
+  }
+  return all.filter((t) => !(t.parent_id && ids.has(t.parent_id))).flatMap((t) => [t, ...(kids.get(t.id) ?? [])]);
+}
+
+/**
+ * A free place for a subtask's card: in a column under its parent's card,
+ * the first gap going down, as the server's under_spot does; beside the
+ * parent when the column is blocked.
+ */
+export function underSpot(taken: Rect[], size: { w: number; h: number }, parent: Rect): Rect {
+  for (let k = 0; k < 24; k++) {
+    const c = { x: parent.x, y: parent.y + tall(parent) + GAP + k * (size.h + GAP), ...size };
+    if (taken.every((t) => !near(c, t, GAP / 2))) return c;
+  }
+  return freeSpot(taken, size, parent);
+}
+
+/**
+ * Puts every task and note homed here on the canvas if it isn't on it yet:
+ * where it was before if it had a place, else under its parent for a
+ * subtask, else at the next free place. Returns the ones it placed.
+ */
+export function placeHomed(r: Replica, home: Home): string[] {
+  const canvas = canvasId(home.id);
+  const on = new Map(cardsOn(r, canvas).map((c) => [c.task.id, c.rect]));
+  const missing = homedOn(r, home).filter((t) => !on.has(t.id));
+  if (!missing.length) return [];
+  ensureCanvas(r, home);
+  const size = { w: CARD.w, h: CARD.h };
+  for (const t of missing) {
+    const before = r.placements.get(placementId(canvas, t.id));
+    const parent = t.parent_id ? on.get(t.parent_id) : undefined;
+    const at =
+      parseRect(before?.rect ?? null) ??
+      (parent ? underSpot([...on.values()], size, parent) : freeSpot([...on.values()], size));
+    r.edit('placement', placementId(canvas, t.id), { canvas_id: canvas, task_id: t.id, rect: rectText(at), deleted: false });
+    on.set(t.id, at);
+  }
+  return missing.map((t) => t.id);
+}
+
 /** Makes the home's canvas if this device hasn't got it, and returns its id. */
 export function ensureCanvas(r: Replica, home: Home): string {
   const id = canvasId(home.id);
@@ -191,9 +250,24 @@ export function linksOn(r: Replica, cards: Card[]): Link[] {
     .sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
 }
 
-/** Moves cards to new top-left corners, keeping their sizes. */
+/**
+ * Moves cards to new top-left corners, keeping their sizes. A card's
+ * subtasks on the canvas come along by the same amount, unless they moved
+ * themselves.
+ */
 export function moveCards(r: Replica, canvas: string, moves: { id: string; x: number; y: number }[]): void {
+  const moving = new Set(moves.map((m) => m.id));
+  const along: { id: string; x: number; y: number }[] = [];
   for (const m of moves) {
+    const from = parseRect(r.placements.get(placementId(canvas, m.id))?.rect ?? null);
+    if (!from) continue;
+    for (const c of cardsOn(r, canvas)) {
+      if (c.task.parent_id === m.id && !moving.has(c.task.id)) {
+        along.push({ id: c.task.id, x: c.rect.x + m.x - from.x, y: c.rect.y + m.y - from.y });
+      }
+    }
+  }
+  for (const m of [...moves, ...along]) {
     const p = r.placements.get(placementId(canvas, m.id));
     const rect = p && !p.deleted ? parseRect(p.rect) : null;
     if (!rect) continue;
