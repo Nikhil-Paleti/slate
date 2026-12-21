@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::names::Names;
 use super::tools::{Ctx, TOOLS, ToolError, ToolResult, unknown_argument};
-use super::{checklist, habits, interests, links, projects, read, write};
+use super::{canvas, checklist, habits, interests, links, projects, read, write};
 use crate::engine::{LocalWriter, derived_id, id_prefix};
 
 /// Most steps in one batch.
@@ -25,6 +25,10 @@ const STEP_TOOLS: &[&str] = &[
     "update_checklist_item",
     "link_tasks",
     "unlink_tasks",
+    "place_on_canvas",
+    "remove_from_canvas",
+    "create_frame",
+    "update_frame",
     "create_project",
     "update_project",
     "create_label",
@@ -76,6 +80,7 @@ enum Made {
     Habit(String),
     CheckIn(String, Date),
     Interest(String),
+    Frame(String),
 }
 
 fn parse(args: &Value) -> Result<Vec<Step>, ToolError> {
@@ -166,6 +171,10 @@ fn run_step(
         }
         "link_tasks" => Made::Task(links::link_tasks_in(w, names, args)?),
         "unlink_tasks" => Made::Task(links::unlink_tasks_in(w, names, args)?),
+        "place_on_canvas" => Made::Task(canvas::place_on_canvas_in(w, names, args)?.2),
+        "remove_from_canvas" => Made::Task(canvas::remove_from_canvas_in(w, names, args)?.2),
+        "create_frame" => Made::Frame(canvas::create_frame_in(w, names, args)?.2),
+        "update_frame" => Made::Frame(canvas::update_frame_in(w, names, args)?.2),
         "create_project" => Made::Project(projects::create_project_in(w, names, args)?),
         "update_project" => Made::Project(projects::update_project_in(w, names, args)?),
         "create_label" => Made::Label(projects::create_label_in(w, names, args)?),
@@ -186,9 +195,11 @@ fn reference(c: &Connection, made: &Made) -> rusqlite::Result<String> {
         Made::Task(id) => crate::rest::tasks::read(c, id)?
             .and_then(|t| t["identifier"].as_str().map(str::to_owned))
             .unwrap_or_else(|| id.clone()),
-        Made::Project(id) | Made::Habit(id) | Made::CheckIn(id, _) | Made::Interest(id) => {
-            id.clone()
-        }
+        Made::Project(id)
+        | Made::Habit(id)
+        | Made::CheckIn(id, _)
+        | Made::Interest(id)
+        | Made::Frame(id) => id.clone(),
         Made::Label(l) => l["name"].as_str().unwrap_or_default().to_owned(),
     })
 }
@@ -204,7 +215,15 @@ fn view(c: &Connection, names: &Names, made: &Made) -> Result<Value, ToolError> 
         Made::Habit(id) => habits::new_habit_view(c, id),
         Made::CheckIn(id, date) => habits::habit_view(c, id, *date),
         Made::Interest(id) => interests::interest_view(c, id),
+        Made::Frame(id) => Ok(frame_view(c, id)?),
     }
+}
+
+/// A frame a step drew: its id and name.
+fn frame_view(c: &Connection, id: &str) -> rusqlite::Result<Value> {
+    c.query_row("SELECT name FROM frames WHERE id = ?1", [id], |r| {
+        Ok(json!({ "frame": id, "name": r.get::<_, String>(0)? }))
+    })
 }
 
 /// Tables a batch can add rows to, and the kind of item each holds.
@@ -215,6 +234,7 @@ const MADE_IN: &[(&str, &str)] = &[
     ("labels", "label"),
     ("habits", "habit"),
     ("interests", "interest"),
+    ("frames", "frame"),
 ];
 
 /// What a row with this id is, if a batch made one.
@@ -257,6 +277,7 @@ fn already_ran(c: &Connection, names: &Names, prefix: &str) -> Result<Option<Val
                 )
                 .ok(),
             "habit" => habits::new_habit_view(c, &id).ok(),
+            "frame" => Some(frame_view(c, &id)?),
             _ => interests::interest_view(c, &id).ok(),
         };
         if let Some(item) = item
