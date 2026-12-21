@@ -7,7 +7,8 @@
 
 @import 'mica/tokens.css';
 
-:root {
+:root,
+[data-theme] {
   /* slate's own layout */
   --panel-width: 560px;
 
