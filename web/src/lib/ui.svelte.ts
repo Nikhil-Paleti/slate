@@ -13,7 +13,7 @@ export type Layout = 'list' | 'board';
 export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
 /** The phone's tabs. Projects sit under Interests there. */
-export type Tab = 'today' | 'tasks' | 'habits' | 'interests';
+export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
 
 interface Saved {
   space: SpaceChoice | null;
@@ -173,6 +173,7 @@ export class Ui {
   showCalendar(): void {
     this.project = null;
     this.page = 'calendar';
+    this.tab = 'calendar';
     this.save();
   }
 

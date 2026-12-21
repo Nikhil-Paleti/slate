@@ -48,7 +48,9 @@
   import { clockLabel, isClosed, tasksIn, today } from '../lib/view';
   import TaskRow from './TaskRow.svelte';
 
-  let { screen }: { screen: Screen } = $props();
+  // On a phone it shows a day or three days, with no Inbox to drag from
+  // (dragging onto a small grid is fiddly) and no month.
+  let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
 
   const VIEWS: Option<CalendarView>[] = [
@@ -57,19 +59,23 @@
     { value: 'week', label: 'Week' },
     { value: 'month', label: 'Month' },
   ];
+  const PHONE_VIEWS = VIEWS.slice(0, 2);
+  /** The phone's own view, a day until he picks three days; the desktop's choice stays as it is. */
+  let phoneView = $state<CalendarView>('day');
+  const view = $derived(phone ? phoneView : ui.calendarView);
 
   const now = $derived(today(screen.now));
   /** The day the view is built around. It opens on today each time. */
   let anchor = $state(today(new Date()));
-  const dates = $derived(viewDates(ui.calendarView, anchor, screen.weekStart));
+  const dates = $derived(viewDates(view, anchor, screen.weekStart));
   /** The space's tasks by id, for tracked time: only time on tasks in the space shows. */
   const tracked = $derived(new Map(screen.spaceTasks.map((t) => [t.id, t])));
   const items = $derived<CalendarItem[]>([
     ...calendarTasks(screen.spaceTasks, dates).map((task) => ({ kind: 'task' as const, task })),
     ...calendarHabits(screen.habits, dates),
-    ...(ui.calendarTracked ? calendarTimes(screen.session.replica.timeentries.values(), tracked, dates, screen.now.getTime()) : []),
+    ...(ui.calendarTracked && !phone ? calendarTimes(screen.session.replica.timeentries.values(), tracked, dates, screen.now.getTime()) : []),
   ]);
-  const month = $derived(ui.calendarView === 'month');
+  const month = $derived(view === 'month');
   const counts = $derived(month ? taskCounts(screen.spaceTasks, dates) : new Map<string, number>());
   const busiest = $derived(Math.max(1, ...counts.values()));
 
@@ -90,7 +96,7 @@
       ? tasksIn(screen.spaceTasks, screen.space, 'inbox', screen.marks, screen.now).filter((i) => !isClosed(i) && !i.do_on)
       : [],
   );
-  const showInbox = $derived(!month && ui.calendarInbox);
+  const showInbox = $derived(!month && !phone && ui.calendarInbox);
 
   /** What a dragged Inbox row carries: the task's id, under slate's own type. */
   const DRAG_TYPE = 'application/x-slate-task';
@@ -130,8 +136,12 @@
   /** The open task, or the open habit on each of its days. */
   const selected = $derived(ui.open ?? undefined);
 
-  function pick(view: CalendarView) {
-    ui.calendarView = view;
+  function pick(to: CalendarView) {
+    if (phone) {
+      phoneView = to;
+      return;
+    }
+    ui.calendarView = to;
     ui.save();
   }
 
@@ -192,9 +202,14 @@
 {/snippet}
 
 <main class="calendar">
-  <PageHeader size="lg" title="Calendar" description={rangeLabel(dates, ui.calendarView)}>
+  <!-- On a phone the tab already says Calendar, so the days shown are the title, kept short. -->
+  <PageHeader
+    size={phone ? 'md' : 'lg'}
+    title={phone ? rangeLabel(dates, view, true) : 'Calendar'}
+    description={phone ? undefined : rangeLabel(dates, view)}
+  >
     {#snippet actions()}
-      {#if !month}
+      {#if !month && !phone}
         <ToggleButton size="sm" label="Tracked" bind:pressed={() => ui.calendarTracked, toggleTracked}>
           {#snippet icon()}<Icon name="timer" size="sm" />{/snippet}
         </ToggleButton>
@@ -202,13 +217,13 @@
           {#snippet icon()}<Icon name="inbox" size="sm" />{/snippet}
         </ToggleButton>
       {/if}
-      <SegmentedControl label="View" size="sm" options={VIEWS} value={ui.calendarView} onchange={pick} />
+      <SegmentedControl label="View" size="sm" options={phone ? PHONE_VIEWS : VIEWS} value={view} onchange={pick} />
       <Button size="sm" disabled={dates.includes(now)} onclick={() => (anchor = now)}>Today</Button>
       {#if !month}
-      <Button variant="ghost" size="sm" label="Back" onclick={() => (anchor = stepDate(ui.calendarView, anchor, -1, screen.weekStart))}>
+      <Button variant="ghost" size="sm" label="Back" onclick={() => (anchor = stepDate(view, anchor, -1, screen.weekStart))}>
         {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
       </Button>
-      <Button variant="ghost" size="sm" label="Ahead" onclick={() => (anchor = stepDate(ui.calendarView, anchor, 1, screen.weekStart))}>
+      <Button variant="ghost" size="sm" label="Ahead" onclick={() => (anchor = stepDate(view, anchor, 1, screen.weekStart))}>
         {#snippet icon()}<Icon name="chevron-right" size="sm" />{/snippet}
       </Button>
       {/if}
