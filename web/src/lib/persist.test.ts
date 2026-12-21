@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { openDB } from 'idb';
-import { IdbStore } from './persist';
+import { IdbStore, MemoryStore, mergeRecord, type RowRecord, type Store } from './persist';
 import { blank } from './types';
 
 describe('IdbStore', () => {
@@ -159,5 +159,76 @@ describe('IdbStore', () => {
     const snap = await new IdbStore(name).load();
     expect(snap.rows).toHaveLength(1);
     expect(snap.meta.has('cursor')).toBe(false);
+  });
+
+  it('waits for a tab on an older version, and lets go for a newer one', async () => {
+    // A tab still running the old app, which knows nothing of letting go.
+    const old = await openDB('slate-test-tabs', 5, {
+      upgrade(db) {
+        for (const name of ['rows', 'outbox', 'agentEdits']) db.createObjectStore(name, { keyPath: name === 'outbox' ? 'n' : 'key' });
+        db.createObjectStore('meta');
+      },
+    });
+    const store = new IdbStore('slate-test-tabs');
+    const said: string[] = [];
+    store.events = {
+      blocked: () => said.push('blocked'),
+      beforeClose: async () => void said.push('saved'),
+      replaced: () => said.push('let go'),
+    };
+    const loading = store.load();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(said).toEqual(['blocked']);
+    old.close();
+    expect((await loading).rows).toEqual([]);
+
+    // Now a newer app opens it in another tab: this one saves, then lets go.
+    const newer = await openDB('slate-test-tabs', 7);
+    expect(said).toEqual(['blocked', 'saved', 'let go']);
+    expect(newer.version).toBe(7);
+    newer.close();
+  });
+
+  it("keeps another tab's newer fields when a tab saves its copy of a row", async () => {
+    for (const store of [new IdbStore('slate-test-merge'), new MemoryStore()] as Store[]) {
+      const key = 'task/i1';
+      const rec = (row: object, hlc: Record<string, string>): RowRecord => ({
+        key,
+        entity: 'task',
+        row: { ...blank('task', 'i1'), ...row },
+        hlc,
+      });
+      // One tab pulled a new title and a done status.
+      await store.putRows(
+        [rec({ title: 'New', status: 'done', completed: 5, created: 2, updated: 5 }, { title: 'b', status: 'b' })],
+        [],
+      );
+      // An idle tab, still holding the old title, sets a priority.
+      await store.putRows(
+        [rec({ title: 'Old', status: 'todo', priority: 2, created: 1, updated: 6 }, { title: 'a', status: 'a', priority: 'c' })],
+        [],
+      );
+      const [saved] = (await store.load()).rows;
+      expect(saved!.row).toMatchObject({ title: 'New', status: 'done', completed: 5, priority: 2, created: 1, updated: 6 });
+      expect(saved!.hlc).toEqual({ title: 'b', status: 'b', priority: 'c' });
+    }
+  });
+
+  it('merges a row field by field, the newer clock winning', () => {
+    const a: RowRecord = { key: 'k', entity: 'task', row: { ...blank('task', 'x'), title: 'A' }, hlc: { title: '2' } };
+    const b: RowRecord = { key: 'k', entity: 'task', row: { ...blank('task', 'x'), title: 'B' }, hlc: { title: '2' } };
+    expect(mergeRecord(a, b).row).toMatchObject({ title: 'A' });
+    expect(mergeRecord(undefined, b)).toBe(b);
+  });
+
+  it('saves the cursor only for the copy it belongs to', async () => {
+    const store = new IdbStore('slate-test-epoch');
+    expect(await store.putCursor(10, 0)).toBe(true);
+    expect(await store.clearRows()).toBe(1);
+    expect(await store.putCursor(20, 0)).toBe(false);
+    expect((await store.load()).meta.get('cursor')).toBeUndefined();
+    expect(await store.putCursor(5, 1)).toBe(true);
+    const meta = (await store.load()).meta;
+    expect([meta.get('cursor'), meta.get('epoch')]).toEqual([5, 1]);
   });
 });

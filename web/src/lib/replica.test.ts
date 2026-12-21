@@ -252,4 +252,31 @@ describe('Replica device writes', () => {
     expect(store.meta.has('cursor')).toBe(false);
     expect(store.rows.size).toBe(0);
   });
+
+  it("doesn't save a tab's cursor over a copy another tab rebuilt", async () => {
+    const store = new MemoryStore();
+    const a = new Replica(store, 'web-test000a');
+    const b = new Replica(store, 'web-test000b');
+    a.load(await store.load());
+    b.load(await store.load());
+    a.setCursor(40);
+    await a.flush();
+    expect(store.meta.get('cursor')).toBe(40);
+
+    // b starts over; a, still on the old copy, saves a cursor past rows b has yet to pull.
+    await b.clear();
+    a.setCursor(50);
+    await a.flush();
+    expect(store.meta.get('cursor')).toBeUndefined();
+    b.setCursor(3);
+    await b.flush();
+    expect(store.meta.get('cursor')).toBe(3);
+
+    // A tab opened now is on the new copy.
+    const c = new Replica(store, 'web-test000c');
+    c.load(await store.load());
+    c.setCursor(9);
+    await c.flush();
+    expect(store.meta.get('cursor')).toBe(9);
+  });
 });

@@ -33,7 +33,7 @@
   import { currentChoice, moveTask, projectChoices, spaceChoices, type Place } from './lib/move';
   import { setUpOffline } from './lib/offline';
   import { toggleTimer } from './lib/time';
-  import { showProblems } from './lib/problems.svelte';
+  import { showProblems, showReload } from './lib/problems.svelte';
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
 
@@ -42,6 +42,7 @@
   const screen = new Screen(session, ui);
   void session.open();
   showProblems(session);
+  showReload(session);
   // Only the built app gets the offline worker; dev serves files that change.
   if (import.meta.env.PROD) void setUpOffline(session.onlineOnly).catch(() => {});
 

@@ -2,7 +2,7 @@
 import { dismiss, toasts } from 'mica';
 import { flushSync } from 'svelte';
 import { describe, expect, it } from 'vitest';
-import { showProblems } from './problems.svelte';
+import { showProblems, showReload } from './problems.svelte';
 
 describe('showProblems', () => {
   it('shows each problem as a toast that stays, and dismissing it drops the problem', () => {
@@ -20,6 +20,23 @@ describe('showProblems', () => {
     expect(source.problems).toEqual(["Couldn't save"]);
 
     source.problems = [];
+    flushSync();
+    expect(toasts).toEqual([]);
+    stop();
+  });
+
+  it('shows why a tab needs reloading, with a Reload button', () => {
+    const source = $state<{ reload: string | null }>({ reload: null });
+    let reloads = 0;
+    const stop = $effect.root(() => showReload(source, () => reloads++));
+    flushSync();
+    expect(toasts).toEqual([]);
+    source.reload = 'Reload to keep going.';
+    flushSync();
+    expect(toasts.map((t) => [t.text, t.tone, t.action?.label])).toEqual([['Reload to keep going.', 'problem', 'Reload']]);
+    toasts[0]!.action!.run();
+    expect(reloads).toBe(1);
+    source.reload = null;
     flushSync();
     expect(toasts).toEqual([]);
     stop();
