@@ -31,6 +31,9 @@ changing the server.
   time they were archived (Unix ms), or null while live. It sits beside
   status, so a done task stays done. Archived work stays editable,
   searchable and counted; it only drops out of everyday views.
+  `closed_at` is when status became `done` or `canceled`, null while
+  open; the server keeps it and devices work it out from the status
+  change's clock.
 - **Labels**: per space or shared.
 - **Habits**: in a space, with a schedule (`{"every":"day"}`,
   `{"days":[1,3,5]}` with Monday = 1, or `{"per_week":3}`), a daily
