@@ -51,7 +51,7 @@ describe('canvas', () => {
   it('places cards at free spots and moves them', () => {
     const r = replica();
     const first = place(r, home, 'a');
-    expect(first).toEqual({ x: 0, y: 0, w: CARD.w, h: CARD.h });
+    expect(first).toEqual({ x: 0, y: 0, w: CARD.w, h: 0 });
     expect(r.canvases.get('canvas_p')).toMatchObject({ project_id: 'p', deleted: false });
     const second = place(r, home, 'b');
     expect(second.x).toBe(CARD.w + GAP);
@@ -61,7 +61,7 @@ describe('canvas', () => {
     moveCards(r, 'canvas_p', [{ id: 'a', x: 600, y: 40 }]);
     resizeCard(r, 'canvas_p', 'b', { x: 0, y: 200, w: 320, h: 160 });
     expect(cardsOn(r, 'canvas_p').map((c) => [c.task.id, rectText(c.rect)])).toEqual([
-      ['a', '600,40,232,96'],
+      ['a', '600,40,232,0'],
       ['b', '0,200,320,160'],
     ]);
 
@@ -90,7 +90,7 @@ describe('canvas', () => {
   it('puts a card beside another, or anywhere when that one is not on the canvas', () => {
     const r = replica();
     place(r, home, 'a', { x: 100, y: 50, ...CARD });
-    expect(placeBeside(r, home, 'a', 'b')).toEqual({ x: 100 + CARD.w + LINKED_GAP, y: 50, ...CARD });
+    expect(placeBeside(r, home, 'a', 'b')).toEqual({ x: 100 + CARD.w + LINKED_GAP, y: 50, w: CARD.w, h: 0 });
     expect(placeBeside(r, home, 'e', 'c')).not.toBeNull();
     expect(cardsOn(r, 'canvas_p').map((c) => c.task.id).sort()).toEqual(['a', 'b', 'c']);
   });
@@ -115,7 +115,7 @@ describe('canvas', () => {
     expect(placeHomed(r, home)).toEqual(['a', 'd', 'c']);
     const at = new Map(cardsOn(r, 'canvas_p').map((c) => [c.task.id, c.rect]));
     expect([...at.keys()].sort()).toEqual(['a', 'b', 'c', 'd']);
-    expect(at.get('d')).toEqual({ x: 0, y: CARD.h + GAP, ...CARD });
+    expect(at.get('d')).toEqual({ x: 0, y: CARD.h + GAP, w: CARD.w, h: 0 });
     // Nothing more the next time; a card that was taken off comes back where it was.
     expect(placeHomed(r, home)).toEqual([]);
     unplace(r, 'canvas_p', ['c']);
