@@ -6,6 +6,7 @@
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import ArchivePage from './components/ArchivePage.svelte';
+  import ReviewPage from './components/ReviewPage.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
@@ -261,6 +262,8 @@
             <SpacesPage {screen} />
           {:else if ui.page === 'archive'}
             <ArchivePage {screen} />
+          {:else if ui.page === 'review'}
+            <ReviewPage {screen} />
           {:else}
             <TaskList {screen} />
           {/if}
