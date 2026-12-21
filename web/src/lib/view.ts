@@ -8,7 +8,14 @@ import { isNote, type Task, type TaskStatus, type Priority, type Project, type P
 /** A space id, or every space at once. */
 export type SpaceChoice = string | 'all';
 export type ViewName = 'all' | 'inbox' | 'in_progress' | 'due_soon' | 'agents';
-export type GroupBy = 'status' | 'priority';
+/** Frame groups a project's list by the frames its cards sit in on its canvas. */
+export type GroupBy = 'status' | 'priority' | 'frame';
+
+/** A project's canvas frames in reading order, and the frame each task sits in (null for none). */
+export interface FrameKeys {
+  frames: { id: string; name: string }[];
+  of: (task: Task) => string | null;
+}
 /** Subtasks under their parent (the default), or each on its own like any task. */
 export type SubtaskMode = 'nested' | 'separate';
 
@@ -267,6 +274,8 @@ export interface Group {
   name: string;
   status?: TaskStatus;
   priority?: Priority;
+  /** The frame its tasks sit in, or null for the ones in none. */
+  frame?: string | null;
   rows: ListRow[];
   /** Tasks in the group, not counting subtasks under a parent. */
   count: number;
@@ -277,13 +286,16 @@ export interface Group {
  * when the parent is in the list too, whatever its own status, and never
  * also on its own; otherwise it stands alone, away from its parent.
  * Separate: every task is its own row. Subtasks of a folded parent are
- * left out. Empty groups are left out.
+ * left out. Empty groups are left out. By frame, the frames come in their
+ * canvas's reading order and the tasks in no frame last; without `frames`
+ * (off a project's page) it groups by status.
  */
 export function groupTasks(
   tasks: Task[],
   by: GroupBy,
   mode: SubtaskMode = 'nested',
   folded: ReadonlySet<string> = new Set(),
+  frames?: FrameKeys,
 ): Group[] {
   const ids = new Set(tasks.map((i) => i.id));
   const children = new Map<string, Task[]>();
@@ -297,10 +309,7 @@ export function groupTasks(
       top.push(i);
     }
   }
-  const keys: readonly (TaskStatus | Priority)[] = by === 'status' ? STATUS_ORDER : PRIORITY_ORDER;
-  return keys.flatMap((k) => {
-    const inGroup = top.filter((i) => (by === 'status' ? i.status : i.priority) === k).sort(compareTasks);
-    if (!inGroup.length) return [];
+  const rowsOf = (inGroup: Task[]) => {
     const rows: ListRow[] = [];
     for (const task of inGroup) {
       const kids = (children.get(task.id) ?? []).sort(compareChildren);
@@ -308,8 +317,29 @@ export function groupTasks(
       if (folded.has(task.id)) continue;
       for (const c of kids) rows.push({ task: c, child: true, kids: 0, away: false });
     }
+    return rows;
+  };
+  if (by === 'frame' && frames) {
+    const known = new Set(frames.frames.map((f) => f.id));
+    const frameOf = (t: Task) => {
+      const f = frames.of(t);
+      return f && known.has(f) ? f : null;
+    };
+    return [...frames.frames, { id: null, name: 'No frame' }].flatMap((f) => {
+      const inGroup = top.filter((i) => frameOf(i) === f.id).sort(compareTasks);
+      if (!inGroup.length) return [];
+      const name = f.id === null ? f.name : f.name || 'Untitled frame';
+      return [{ key: f.id ?? 'no-frame', name, frame: f.id, rows: rowsOf(inGroup), count: inGroup.length }];
+    });
+  }
+  const byStatus = by !== 'priority';
+  const keys: readonly (TaskStatus | Priority)[] = byStatus ? STATUS_ORDER : PRIORITY_ORDER;
+  return keys.flatMap((k) => {
+    const inGroup = top.filter((i) => (byStatus ? i.status : i.priority) === k).sort(compareTasks);
+    if (!inGroup.length) return [];
+    const rows = rowsOf(inGroup);
     return [
-      by === 'status'
+      byStatus
         ? { key: String(k), name: STATUS_NAMES[k as TaskStatus], status: k as TaskStatus, rows, count: inGroup.length }
         : { key: String(k), name: PRIORITY_NAMES[k as Priority], priority: k as Priority, rows, count: inGroup.length },
     ];
@@ -417,7 +447,7 @@ export interface Column {
 export const BOARD_STATUSES: readonly TaskStatus[] = ['backlog', 'todo', 'in_progress'];
 
 /**
- * Columns for the board: open tasks only (done and canceled stay on the
+ * Columns for the board, by status or priority: open tasks only (done and canceled stay on the
  * list), every column shown even when empty so it can take a drop. Cards
  * follow the person's own order, then the list's. Nested: a subtask
  * whose parent has a card rides inside that card, not in a column too.
@@ -429,7 +459,8 @@ export function boardColumns(tasks: Task[], by: GroupBy, mode: SubtaskMode = 'ne
     open = open.filter((i) => !i.parent_id || !carded.has(i.parent_id));
   }
   const sort = (xs: Task[]) => xs.sort((a, b) => cmp(a.position, b.position) || compareTasks(a, b));
-  if (by === 'status') {
+  // The board has no frame columns: by frame, it shows status.
+  if (by !== 'priority') {
     return BOARD_STATUSES.map((s) => ({
       key: s,
       name: STATUS_NAMES[s],

@@ -3,6 +3,7 @@
 // it reruns only when the rows or the choices it reads change.
 
 import { SvelteSet } from 'svelte/reactivity';
+import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
@@ -28,6 +29,7 @@ import {
   subProgress,
   visible,
   type Column,
+  type FrameKeys,
   type Group,
   type Progress,
   type SpaceChoice,
@@ -104,8 +106,18 @@ export class Screen {
   /** Parents whose subtasks are folded away in the list. Not saved: every parent opens unfolded. */
   readonly folded = new SvelteSet<string>();
 
+  /** On a project's page, its canvas's frames and the frame each task's card sits in. */
+  readonly frameKeys = $derived.by<FrameKeys | undefined>(() => {
+    if (!this.project || this.ui.groupBy !== 'frame') return undefined;
+    const r = this.session.replica;
+    const canvas = canvasId(this.project.id);
+    const frames = framesOn(r, canvas);
+    const inFrame = new Map(cardsOn(r, canvas).map((c) => [c.task.id, frameOf(frames, c.rect)?.frame.id ?? null]));
+    return { frames: frames.map((f) => ({ id: f.frame.id, name: f.frame.name })), of: (t) => inFrame.get(t.id) ?? null };
+  });
+
   readonly groups = $derived.by<Group[]>(() =>
-    groupTasks(this.tasks, this.ui.groupBy, this.ui.subtasks, this.folded),
+    groupTasks(this.tasks, this.ui.groupBy, this.ui.subtasks, this.folded, this.frameKeys),
   );
 
   readonly columns = $derived.by<Column[]>(() => boardColumns(this.tasks, this.ui.groupBy, this.ui.subtasks));

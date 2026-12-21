@@ -79,20 +79,34 @@
   /** The project's space as a crumb; a view stands on its own. */
   const breadcrumb = $derived(screen.project ? [{ label: screen.spaceName }] : []);
 
+  /** How rows group here: by frame only on a project's list, else by status in its place. */
+  const groupedBy = $derived(ui.groupBy === 'frame' && !(screen.project && layout !== 'board') ? 'status' : ui.groupBy);
+
   /** View options: how rows group and where subtasks sit, each choice ticked. */
   const more = $derived<MenuItem[]>([
     {
       label: 'Group by status',
       radio: true,
-      checked: ui.groupBy === 'status',
+      checked: groupedBy === 'status',
       onselect: () => ((ui.groupBy = 'status'), ui.save()),
     },
     {
       label: 'Group by priority',
       radio: true,
-      checked: ui.groupBy === 'priority',
+      checked: groupedBy === 'priority',
       onselect: () => ((ui.groupBy = 'priority'), ui.save()),
     },
+    // A project's list can follow the frames on its canvas.
+    ...(screen.project && layout !== 'board'
+      ? [
+          {
+            label: 'Group by frame',
+            radio: true,
+            checked: groupedBy === 'frame',
+            onselect: () => ((ui.groupBy = 'frame'), ui.save()),
+          },
+        ]
+      : []),
     { separator: true },
     {
       label: 'Nest subtasks under parents',
@@ -296,7 +310,7 @@
         <span>Drag a card to move it, or one from the side to place it. Double-click opens it.</span>
         <span class="right"><Kbd keys="⌫" variant="outline" /> removes the selected links</span>
       {:else if layout === 'board'}
-        <span>Drag a card to change its {ui.groupBy}. Done tasks stay on the list.</span>
+        <span>Drag a card to change its {ui.groupBy === 'priority' ? 'priority' : 'status'}. Done tasks stay on the list.</span>
         <span class="right"><Kbd keys="⇧" variant="outline" /> + arrows move a card without the mouse</span>
       {:else}
         <span><Kbd keys="J" variant="outline" /> <Kbd keys="K" variant="outline" /> move</span>
