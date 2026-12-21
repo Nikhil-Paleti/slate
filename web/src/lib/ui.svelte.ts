@@ -13,7 +13,6 @@ const KEY = 'slate.ui';
 export type Layout = 'list' | 'board' | 'canvas';
 /** Today, upcoming, the calendar, tasks (a view or one project), the page of project cards, habits, interests, one interest, the list of spaces, the archive, or a review of a period. */
 export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces' | 'archive' | 'review';
-/** The iPhone's tabs. It always opens on Today, so this isn't saved. */
 /** The phone's tabs. Projects sit under Interests there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
 
