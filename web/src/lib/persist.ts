@@ -104,6 +104,10 @@ async function learnSettings(tx: IDBPTransaction<unknown, ArrayLike<string>, 've
  * Version 6: the app knows links, canvases, placements and frames. As for
  * interests, older copies skipped those rows while moving the cursor past
  * them, so the cursor goes and the next sync pulls everything again.
+ *
+ * The last such bump: the saved cursor now stays below the first row of a
+ * kind the app doesn't know (see `Replica.setCursor`), so an updated app
+ * pulls those rows on its own.
  */
 async function learnCanvases(tx: IDBPTransaction<unknown, ArrayLike<string>, 'versionchange'>): Promise<void> {
   await tx.objectStore('meta').delete('cursor');
