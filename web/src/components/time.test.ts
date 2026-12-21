@@ -111,12 +111,15 @@ describe('time in the task panel', () => {
     const { target, comp, session } = await setup();
     const end = Date.now() - 5 * HOUR;
     let t = 5000;
-    for (const [field, value] of Object.entries({ task_id: 'i1', ended_at: end, started_at: end - HOUR / 4 })) {
-      session.replica.applyRemote({ entity: 'timeentry', id: 'e9', field, value, hlc: hlc(t++), seq: t, author: 'Nikhil', agent: 'Claude' }, false);
+    // The server names the agent whose tool call made it.
+    for (const [field, value] of Object.entries({ task_id: 'i1', ended_at: end, started_at: end - HOUR / 4, agent: 'Claude' })) {
+      session.replica.applyRemote({ entity: 'timeentry', id: 'e9', field, value, hlc: hlc(t++), seq: t, author: 'Nikhil', agent: 'Claude' }, true);
     }
     flushSync();
     expect(session.replica.timeentries.get('e9')!.agent).toBe('Claude');
     expect(session.replica.timeentries.get('e1')!.agent).toBeNull();
+    // Its own field isn't an edit to undo.
+    expect(session.replica.agentEdits.has('timeentry/e9/agent')).toBe(false);
     const head = target.querySelector('.time .mica-subhead')!.textContent!;
     expect(head).toContain('1h 15m');
     expect(head).toContain('15m by agents');
