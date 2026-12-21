@@ -130,7 +130,8 @@
   }
 
   .title {
-    font-weight: var(--mica-weight-medium);
+    font: var(--mica-type-title-small);
+    letter-spacing: var(--mica-tracking-title-small);
     overflow-wrap: anywhere;
   }
 

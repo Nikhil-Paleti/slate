@@ -297,8 +297,8 @@
   }
 
   h2 {
-    font-size: var(--mica-font-size-sm);
-    font-weight: 600;
+    font: var(--mica-type-title-small);
+    letter-spacing: var(--mica-tracking-title-small);
     color: var(--mica-on-surface-variant);
     margin: 0;
   }
@@ -384,7 +384,7 @@
     gap: var(--mica-space-3);
   }
 
-  @media (max-width: 1100px) {
+  @media (max-width: 1240px) {
     /* Stacked, the lists take the full width (flex-start would shrink them to their content). */
     .body {
       flex-direction: column;

@@ -81,7 +81,7 @@
   /*
    * The columns share the board's width, from 224px (five fit beside the
    * open task on a laptop) to 420px, so a few columns fill a wide window
-   * instead of huddling at its left. 24px is mica's board padding, 10px its gap.
+   * instead of huddling at its left. 24px is mica's board padding, 12px its gap.
    */
   .board {
     display: flex;
@@ -89,6 +89,6 @@
     min-width: 0;
     min-height: 0;
     container-type: inline-size;
-    --mica-board-column-width: clamp(224px, calc((100cqw - 24px - (var(--columns) - 1) * 10px) / var(--columns)), 420px);
+    --mica-board-column-width: clamp(224px, calc((100cqw - 24px - (var(--columns) - 1) * 12px) / var(--columns)), 420px);
   }
 </style>
