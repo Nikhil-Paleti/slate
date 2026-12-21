@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { calendarTasks, rangeLabel, slotOf, stepDate, viewDates } from './calendar';
-import { blank, type Task } from './types';
+import { calendarHabits, calendarTasks, endOf, itemId, rangeLabel, slotOf, stepDate, viewDates } from './calendar';
+import { blank, type Habit, type Task } from './types';
 
 const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), space_id: 'p', ...f });
 
@@ -49,5 +49,22 @@ describe('calendar', () => {
     expect(rangeLabel(['2026-12-23'])).toBe('Wednesday, December 23, 2026');
     expect(rangeLabel(viewDates('week', '2026-12-23'))).toBe('Dec 21 – 27, 2026');
     expect(rangeLabel(viewDates('week', '2026-12-30'))).toBe('Dec 28 – Jan 3, 2027');
+  });
+
+  it('puts a habit on each day it asks for, and leaves a few-times-a-week habit off', () => {
+    const habit = (id: string, schedule: Habit['schedule']): Habit => ({ ...blank('habit', id), name: id, schedule });
+    const week = viewDates('week', '2026-12-23');
+    const items = calendarHabits(
+      [habit('stretch', { days: [1, 3] }), habit('gym', { per_week: 3 }), habit('read', { every: 'day' })],
+      week.slice(0, 3),
+    );
+    expect(items.map(itemId)).toEqual([
+      'stretch@2026-12-21', 'stretch@2026-12-23', 'read@2026-12-21', 'read@2026-12-22', 'read@2026-12-23',
+    ]);
+  });
+
+  it('adds minutes to a start, within the day', () => {
+    expect(endOf('09:15', 30)).toBe('09:45');
+    expect(endOf('23:30', 90)).toBe('24:00');
   });
 });

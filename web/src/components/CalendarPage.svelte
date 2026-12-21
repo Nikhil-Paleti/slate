@@ -3,12 +3,24 @@
   // at a time. Timed tasks are blocks as tall as their estimate; the rest sit
   // in each day's all-day lane. Opening a block opens the task beside it;
   // dragging it plans it for another day and time, and dragging its bottom
-  // edge sets its estimate.
-  import { Button, Icon, PageHeader, SegmentedControl, TimeGrid, type Option } from 'mica';
+  // edge sets its estimate. Daily habits and those on set weekdays sit in
+  // the all-day lane on their days, in their own color; opening one opens it.
+  import { Button, CalendarBlock, Icon, PageHeader, SegmentedControl, TimeGrid, type Option, type TimeGridBlockState } from 'mica';
   import { planAt, setEstimate } from '../lib/actions';
-  import { calendarTasks, rangeLabel, slotOf, stepDate, viewDates, type CalendarView } from '../lib/calendar';
+  import {
+    calendarHabits,
+    calendarTasks,
+    endOf,
+    itemId,
+    itemSlot,
+    rangeLabel,
+    stepDate,
+    viewDates,
+    type CalendarItem,
+    type CalendarView,
+  } from '../lib/calendar';
+  import { habitHue } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Task } from '../lib/types';
   import { clockLabel, today } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -24,30 +36,60 @@
   /** The day the view is built around. It opens on today each time. */
   let anchor = $state(today(new Date()));
   const dates = $derived(viewDates(ui.calendarView, anchor));
-  const tasks = $derived(calendarTasks(screen.spaceTasks, dates));
+  const items = $derived<CalendarItem[]>([
+    ...calendarTasks(screen.spaceTasks, dates).map((task) => ({ kind: 'task' as const, task })),
+    ...calendarHabits(screen.habits, dates),
+  ]);
+  /** The open task, or the open habit on each of its days. */
+  const selected = $derived(ui.open ?? undefined);
 
   function pick(view: CalendarView) {
     ui.calendarView = view;
     ui.save();
   }
 
-  /** A block dragged to another day or time: plan it there, with an Undo. */
-  function move(i: Task, to: { date: string; start: string }) {
+  /** A block dragged to another day or time: plan it there, with an Undo. Only tasks have times. */
+  function move(item: CalendarItem, to: { date: string; start: string }) {
+    if (item.kind !== 'task') return;
+    const i = item.task;
     const undo = planAt(screen.session.replica, i, to.date, to.start);
     const day = new Date(`${to.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     ui.say(`Moved ${screen.key(i)} to ${day}, ${clockLabel(to.start)}`, undo);
   }
 
   /** A block's bottom edge dragged: its length is the task's estimate. */
-  function resize(i: Task, minutes: number) {
-    setEstimate(screen.session.replica, i, minutes);
+  function resize(item: CalendarItem, minutes: number) {
+    if (item.kind === 'task') setEstimate(screen.session.replica, item.task, minutes);
   }
 
-  function open(i: Task) {
-    ui.selected = i.id;
-    ui.open = i.id;
+  /** A task opens beside the calendar; a habit opens on the Habits page. */
+  function open(item: CalendarItem) {
+    if (item.kind === 'task') {
+      ui.selected = item.task.id;
+      ui.open = item.task.id;
+    } else {
+      ui.showHabits();
+      ui.habit = item.habit.id;
+    }
   }
 </script>
+
+{#snippet block(item: CalendarItem, state: TimeGridBlockState)}
+  {#if item.kind === 'task'}
+    <CalendarBlock
+      title={item.task.title || 'Untitled'}
+      start={state.allDay ? undefined : state.slot.start}
+      end={state.allDay || !state.slot.start ? undefined : endOf(state.slot.start, state.slot.minutes ?? 30)}
+      overdue={!!item.task.due && item.task.due < now}
+      short={state.short}
+      selected={state.selected}
+    />
+  {:else}
+    <CalendarBlock title={item.habit.name} color={habitHue(item.habit)} variant="outline" time="Habit" short={state.short}>
+      {#snippet icon()}<Icon name="repeat" size="sm" />{/snippet}
+    </CalendarBlock>
+  {/if}
+{/snippet}
 
 <main class="calendar">
   <PageHeader size="lg" title="Calendar" description={rangeLabel(dates)}>
@@ -67,11 +109,12 @@
     class="grid"
     label="Calendar"
     {dates}
-    items={tasks}
-    id={(i: Task) => i.id}
-    place={(i: Task) => slotOf(i)!}
-    title={(i: Task) => i.title || 'Untitled'}
-    selected={ui.open ?? undefined}
+    {items}
+    id={itemId}
+    place={itemSlot}
+    title={(item: CalendarItem) => (item.kind === 'task' ? item.task.title || 'Untitled' : item.habit.name)}
+    {block}
+    {selected}
     onopen={open}
     onmove={move}
     onresize={resize}

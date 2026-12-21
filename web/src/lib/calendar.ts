@@ -2,9 +2,10 @@
 // sits on its plan day (do_on), at its time (do_at) as a block as tall as its
 // estimate, or in the day's all-day lane when it has no time. A task with no
 // plan day sits on its due day, all day. Notes, done and canceled tasks drop off.
+// Daily habits, and those that ask for set weekdays, sit in the all-day lane on their days.
 
-import { addDays, weekStart } from './habits';
-import type { Task } from './types';
+import { addDays, scheduledOn, weekStart } from './habits';
+import type { Habit, Task } from './types';
 import { isClosed } from './view';
 
 export type CalendarView = 'day' | '3day' | 'week';
@@ -60,4 +61,31 @@ export function rangeLabel(dates: readonly string[]): string {
   if (first === last) return day(first, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   const sameMonth = first.slice(0, 7) === last.slice(0, 7);
   return `${day(first, { month: 'short', day: 'numeric' })} – ${day(last, sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}, ${last.slice(0, 4)}`;
+}
+
+/** One thing on the grid: a task, or a habit on one of its days. */
+export type CalendarItem = { kind: 'task'; task: Task } | { kind: 'habit'; habit: Habit; date: string };
+
+/** Daily habits and those that ask for set weekdays, on each of `dates` they ask for. A few times a week has no day. */
+export function calendarHabits(habits: Iterable<Habit>, dates: readonly string[]): CalendarItem[] {
+  const out: CalendarItem[] = [];
+  for (const habit of habits) {
+    if ('per_week' in habit.schedule) continue;
+    for (const date of dates) if (scheduledOn(habit.schedule, date)) out.push({ kind: 'habit', habit, date });
+  }
+  return out;
+}
+
+export function itemId(item: CalendarItem): string {
+  return item.kind === 'task' ? item.task.id : `${item.habit.id}@${item.date}`;
+}
+
+export function itemSlot(item: CalendarItem): Slot {
+  return item.kind === 'task' ? slotOf(item.task)! : { date: item.date };
+}
+
+/** "HH:MM" plus `minutes`, kept within the day. */
+export function endOf(start: string, minutes: number): string {
+  const end = Math.min(24 * 60, +start.slice(0, 2) * 60 + +start.slice(3, 5) + minutes);
+  return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
 }
