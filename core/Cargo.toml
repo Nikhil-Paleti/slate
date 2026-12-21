@@ -9,3 +9,6 @@ publish = false
 
 [dependencies]
 jiff = "1"
+
+[dev-dependencies]
+serde_json = "1"
