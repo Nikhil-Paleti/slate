@@ -29,6 +29,7 @@ async fn get_context(State(engine): State<Engine>, caller: Caller) -> ApiResult<
         engine: &engine,
         caller: &caller,
         spaces: None,
+        mcp: false,
     };
     answer(context::get_context(&ctx).await)
 }
@@ -43,6 +44,7 @@ async fn run_batch(
         engine: &engine,
         caller: &caller,
         spaces: None,
+        mcp: false,
     };
     answer(batch::batch(&ctx, body).await)
 }
