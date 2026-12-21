@@ -241,6 +241,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn new_rows_go_at_the_end() {
+        let app = TestApp::new().await;
+        for (id, key) in [("w", "WRK"), ("p", "PER")] {
+            app.post("/api/spaces", json!({"id": id, "name": key, "key": key}))
+                .await;
+        }
+        let pos = |v: &Value| v["position"].as_str().unwrap().to_owned();
+        let (_, a) = app
+            .post("/api/projects", json!({"space_id": "w", "name": "A"}))
+            .await;
+        let (_, b) = app
+            .post("/api/projects", json!({"space_id": "w", "name": "B"}))
+            .await;
+        let (_, other) = app
+            .post("/api/projects", json!({"space_id": "p", "name": "C"}))
+            .await;
+        assert!(!pos(&a).is_empty() && pos(&a) < pos(&b), "{a} {b}");
+        assert_eq!(pos(&other), pos(&a), "each space has its own list");
+        let (_, given) = app
+            .post(
+                "/api/projects",
+                json!({"space_id": "w", "name": "D", "position": "0"}),
+            )
+            .await;
+        assert_eq!(pos(&given), "0", "a position given is kept");
+        let (_, spaces) = app.get("/api/spaces").await;
+        let keys: Vec<&str> = spaces["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["key"].as_str().unwrap())
+            .collect();
+        assert_eq!(keys, ["WRK", "PER"]);
+    }
+
+    #[tokio::test]
     async fn project_needs_a_real_space() {
         let app = TestApp::new().await;
         let (status, _) = app.post("/api/projects", json!({"name": "Launch"})).await;
