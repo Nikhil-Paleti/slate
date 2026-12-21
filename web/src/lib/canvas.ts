@@ -231,6 +231,14 @@ export function linksOn(r: Replica, cards: Card[]): Link[] {
     .sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
 }
 
+/** Each subtask on the canvas whose parent is on it too: the fixed lines to draw between them. */
+export function parentLines(cards: Card[]): { parent: string; child: string }[] {
+  const on = new Set(cards.map((c) => c.task.id));
+  return cards
+    .filter((c) => c.task.parent_id && on.has(c.task.parent_id))
+    .map((c) => ({ parent: c.task.parent_id!, child: c.task.id }));
+}
+
 /**
  * Moves cards to new top-left corners, keeping their sizes. A card's
  * subtasks on the canvas come along by the same amount, unless they moved

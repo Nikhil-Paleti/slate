@@ -30,6 +30,7 @@
     canvasId,
     cardsOn,
     linksOn,
+    parentLines,
     moveCards,
     placeHomed,
     resizeCard,
@@ -48,6 +49,7 @@
   const canvas = $derived(canvasId(home.id));
   const cards = $derived(cardsOn(r, canvas));
   const lines = $derived(linksOn(r, cards));
+  const family = $derived(parentLines(cards));
   // Everything homed here sits on the canvas: place what has no place yet,
   // now and whenever more work comes (from here, another device or an agent).
   $effect(() => {
@@ -193,6 +195,11 @@
       {onconnect}
       fitOnMount={!seen}
     >
+      <!-- A subtask hangs under its parent by a fixed line: drawn from the
+           subtask's parent, never selected or deleted like a link. -->
+      {#each family as f (f.child)}
+        <CanvasConnector from={f.parent} to={f.child} fromSide="bottom" toSide="top" end="none" class="parent-line" />
+      {/each}
       {#each lines as l (l.id)}
         <CanvasConnector id={l.id} from={l.from_id!} to={l.to_id!} {...look(l)} />
       {/each}

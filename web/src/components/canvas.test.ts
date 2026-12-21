@@ -191,4 +191,18 @@ describe('canvas layout', () => {
     expect([...again.querySelectorAll('button')].some((b) => b.textContent?.trim() === shown)).toBe(true);
     unmount(next);
   });
+
+  it('hangs a subtask under its parent by a fixed line that can’t be picked', async () => {
+    const { target, comp, r } = await setup();
+    r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Tile it', status: 'todo', parent_id: 'b' });
+    flushSync();
+    const at = new Map(cardsOn(r, canvasId('p')).map((c) => [c.task.id, c.rect]));
+    expect(at.get('c')).toMatchObject({ x: at.get('b')!.x });
+    expect(at.get('c')!.y).toBeGreaterThan(at.get('b')!.y);
+    const line = target.querySelector('.mica-canvas-connector.parent-line')!;
+    expect(line).not.toBeNull();
+    // Only drawn: no button to select it, so Delete never reaches it.
+    expect(line.querySelector('[role="button"]')).toBeNull();
+    unmount(comp);
+  });
 });
