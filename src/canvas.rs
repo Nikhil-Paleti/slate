@@ -16,7 +16,7 @@ use crate::model::Entity;
 
 /// A card's size when nothing has sized it: the app draws a rect with a
 /// width or height of 0 at this size.
-pub const CARD: (i64, i64) = (232, 96);
+pub const CARD: (i64, i64) = (232, 128);
 /// The space left between cards.
 pub const GAP: i64 = 24;
 /// Room for a frame's title above its cards.
@@ -49,8 +49,11 @@ impl Rect {
         })
     }
 
+    /// As stored: a card's own height (the room kept for one) is saved as
+    /// 0, so the card fits its content.
     pub fn text(&self) -> String {
-        format!("{},{},{},{}", self.x, self.y, self.w, self.h)
+        let h = if self.h == CARD.1 { 0 } else { self.h };
+        format!("{},{},{},{}", self.x, self.y, self.w, h)
     }
 
     /// Whether the two come closer than `margin` to each other.
