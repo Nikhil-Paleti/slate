@@ -2,7 +2,7 @@
 // task is selected. Kept in localStorage so the app reopens where it was.
 
 import { toast } from 'mica';
-import { VIEW_DAYS, type CalendarView } from './calendar';
+import { CALENDAR_VIEWS, type CalendarView } from './calendar';
 import type { TaskStatus, Priority } from './types';
 import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 
@@ -113,7 +113,7 @@ export class Ui {
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
         this.folded = Array.isArray(saved.folded) ? saved.folded.filter((id) => typeof id === 'string') : [];
-        if (saved.calendarView && saved.calendarView in VIEW_DAYS) this.calendarView = saved.calendarView;
+        if (saved.calendarView && CALENDAR_VIEWS.includes(saved.calendarView)) this.calendarView = saved.calendarView;
       }
     } catch {
       // Start fresh.
