@@ -6,7 +6,7 @@
   // screens (or its notes behind the Tasks / Notes switch), so they fill the
   // first screen. The week's meter, the last 8 weeks and its description sit
   // below them. Edit opens its settings in a dialog.
-  import { arrange, canvasId } from '../lib/canvas';
+  import { canvasId } from '../lib/canvas';
   import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, EmptyState, Icon, IconChip, ListColumns, ListGroup, PageHeader, SegmentedControl, Sparkbars, colorShades, iconPath, media, type Option } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
@@ -53,7 +53,7 @@
   );
   /** Tidies the interest's canvas into rows, frame by frame, with Undo. */
   function tidy() {
-    ui.say('Arranged the canvas', arrange(screen.session.replica, canvasId(interest.id)));
+    ui.arrangeAsk = canvasId(interest.id);
   }
 
   /** Quick-add, under this interest (or in a project's group, in that project). */

@@ -371,28 +371,19 @@ export function addFrame(r: Replica, home: Home, rect: Rect): string {
   return r.create('frame', { canvas_id: canvas, name: '', color: '', rect: rectText(rect), lane: null });
 }
 
-/** Columns for loose cards when they're arranged. */
-const LOOSE_COLUMNS = 4;
+/** Room between arranged cards, enough for a link's label to show between them. */
+export const ARRANGE_GAP = 72;
+/** How many card widths a row of arranged cards runs to before it wraps. */
+const ARRANGE_COLUMNS = 4;
 
-/**
- * Lays cards out in rows a gap apart: from `at`, `columns` to a row, each
- * row as tall as its tallest card. Returns where each goes and how tall the
- * rows came to.
- */
-function grid(cards: Card[], at: { x: number; y: number }, columns: number): { moves: Map<string, Rect>; height: number } {
-  const moves = new Map<string, Rect>();
-  const width = Math.max(CARD.w, ...cards.map((c) => c.rect.w));
-  let y = at.y;
-  for (let i = 0; i < cards.length; i += columns) {
-    const row = cards.slice(i, i + columns);
-    row.forEach((c, j) => moves.set(c.task.id, { ...c.rect, x: at.x + j * (width + GAP), y }));
-    y += Math.max(...row.map((c) => tall(c.rect))) + GAP;
-  }
-  return { moves, height: y - at.y };
+/** A parent and the subtasks that hang under it, laid out as one block. */
+interface Family {
+  parent: Card;
+  kids: Card[];
 }
 
-/** Cards in reading order, each subtask right after its parent when they're together. */
-function familyOrder(cards: Card[]): Card[] {
+/** Cards in reading order as families: each subtask goes with its parent when they're together. */
+function families(cards: Card[]): Family[] {
   const ids = new Set(cards.map((c) => c.task.id));
   const kids = new Map<string, Card[]>();
   const top: Card[] = [];
@@ -401,20 +392,70 @@ function familyOrder(cards: Card[]): Card[] {
     if (p && ids.has(p)) kids.set(p, [...(kids.get(p) ?? []), c]);
     else top.push(c);
   }
-  return top.flatMap((c) => [c, ...(kids.get(c.task.id) ?? [])]);
+  return top.map((parent) => ({ parent, kids: kids.get(parent.task.id) ?? [] }));
 }
 
 /**
- * Tidies a canvas: each frame's cards in rows inside it from its top left,
- * the frame growing to hold them, and the cards in no frame in rows of four
- * under the frames. Order is kept: reading order, each subtask after its
- * parent. Returns a function that puts every card and frame back.
+ * Lays families out from `at`: each parent with its subtasks in a row under
+ * it, families side by side until a row reaches `wrap` wide. Returns where
+ * each card goes and the size it all takes.
  */
-export function arrange(r: Replica, canvas: string): () => void {
+function layOut(
+  fams: Family[],
+  at: { x: number; y: number },
+  wrap: number,
+  height: (c: Card) => number,
+): { moves: Map<string, Rect>; w: number; h: number } {
+  const moves = new Map<string, Rect>();
+  const blocks = fams.map((f) => {
+    const kidsWide = f.kids.reduce((w, k) => w + k.rect.w, 0) + Math.max(0, f.kids.length - 1) * GAP;
+    const kidsTall = Math.max(0, ...f.kids.map(height));
+    return {
+      f,
+      w: Math.max(f.parent.rect.w, kidsWide),
+      h: height(f.parent) + (f.kids.length ? ARRANGE_GAP + kidsTall : 0),
+    };
+  });
+  let x = 0;
+  let y = 0;
+  let rowH = 0;
+  let w = 0;
+  for (const b of blocks) {
+    if (x > 0 && x + b.w > wrap) {
+      x = 0;
+      y += rowH + ARRANGE_GAP;
+      rowH = 0;
+    }
+    moves.set(b.f.parent.task.id, { ...b.f.parent.rect, x: at.x + x, y: at.y + y });
+    let kx = at.x + x;
+    const ky = at.y + y + height(b.f.parent) + ARRANGE_GAP;
+    for (const k of b.f.kids) {
+      moves.set(k.task.id, { ...k.rect, x: kx, y: ky });
+      kx += k.rect.w + GAP;
+    }
+    w = Math.max(w, x + b.w);
+    rowH = Math.max(rowH, b.h);
+    x += b.w + ARRANGE_GAP;
+  }
+  return { moves, w, h: blocks.length ? y + rowH : 0 };
+}
+
+/**
+ * Tidies a canvas. Frames go side by side in reading order from where the
+ * first one is, each sized to hold its cards, and the cards in no frame go
+ * in rows under them. Cards keep their reading order, and each parent has
+ * its subtasks in a row under it. Cards and frames sit far enough apart for
+ * a link's label to show between them. `height` gives a card's height as
+ * drawn, where known. Returns a function that puts every card and frame back.
+ */
+export function arrange(r: Replica, canvas: string, height?: (taskId: string) => number | undefined): () => void {
   const frames = framesOn(r, canvas);
   const cards = cardsOn(r, canvas);
-  const before = new Map<string, string>();
-  const keep = (entity: 'placement' | 'frame', id: string, rect: string | null) => before.set(`${entity}:${id}`, rect ?? '');
+  const tallOf = (c: Card) => height?.(c.task.id) || tall(c.rect);
+  const before = new Map<string, { entity: 'placement' | 'frame'; id: string; rect: string | null }>();
+  const keep = (entity: 'placement' | 'frame', id: string, rect: string | null) => {
+    if (!before.has(`${entity}:${id}`)) before.set(`${entity}:${id}`, { entity, id, rect });
+  };
   const inFrame = new Map<string, Card[]>(frames.map((f) => [f.frame.id, []]));
   const loose: Card[] = [];
   for (const c of cards) {
@@ -429,34 +470,30 @@ export function arrange(r: Replica, canvas: string): () => void {
       r.edit('placement', p.id, { rect: rectText(rect) });
     }
   };
-  let bottom = -Infinity;
-  let left = Infinity;
+  const wrap = ARRANGE_COLUMNS * CARD.w + (ARRANGE_COLUMNS - 1) * ARRANGE_GAP;
+  const start = frames.length
+    ? { x: Math.min(...frames.map((f) => f.rect.x)), y: Math.min(...frames.map((f) => f.rect.y)) }
+    : cards.length
+      ? { x: Math.min(...cards.map((c) => c.rect.x)), y: Math.min(...cards.map((c) => c.rect.y)) }
+      : { x: 0, y: 0 };
+  let x = start.x;
+  let bottom = start.y;
   for (const f of frames) {
-    const held = familyOrder(inFrame.get(f.frame.id)!);
-    const width = Math.max(CARD.w, ...held.map((c) => c.rect.w));
-    const columns = Math.max(1, Math.floor((f.rect.w - GAP) / (width + GAP)));
-    const { moves, height } = grid(held, { x: f.rect.x + GAP, y: f.rect.y + FRAME_HEADER }, columns);
-    place(moves);
-    const h = Math.max(f.rect.h, FRAME_HEADER + height);
-    const w = Math.max(f.rect.w, GAP + width + GAP);
-    if (h !== f.rect.h || w !== f.rect.w) {
-      keep('frame', f.frame.id, f.frame.rect);
-      r.edit('frame', f.frame.id, { rect: rectText({ ...f.rect, w, h }) });
-    }
-    bottom = Math.max(bottom, f.rect.y + h);
-    left = Math.min(left, f.rect.x);
+    const fams = families(inFrame.get(f.frame.id)!);
+    const columns = Math.min(ARRANGE_COLUMNS - 1, Math.max(1, fams.length));
+    const inner = layOut(fams, { x: x + GAP, y: start.y + FRAME_HEADER }, columns * CARD.w + (columns - 1) * ARRANGE_GAP, tallOf);
+    place(inner.moves);
+    const rect = { x, y: start.y, w: Math.max(CARD.w, inner.w) + 2 * GAP, h: FRAME_HEADER + Math.max(CARD.h, inner.h) + GAP };
+    keep('frame', f.frame.id, f.frame.rect);
+    r.edit('frame', f.frame.id, { rect: rectText(rect) });
+    x += rect.w + ARRANGE_GAP;
+    bottom = Math.max(bottom, rect.y + rect.h);
   }
   if (loose.length) {
-    const ordered = familyOrder(loose);
-    const at = frames.length
-      ? { x: left, y: bottom + 2 * GAP }
-      : { x: Math.min(...loose.map((c) => c.rect.x)), y: Math.min(...loose.map((c) => c.rect.y)) };
-    place(grid(ordered, at, LOOSE_COLUMNS).moves);
+    const y = frames.length ? bottom + ARRANGE_GAP : start.y;
+    place(layOut(families(loose), { x: start.x, y }, wrap, tallOf).moves);
   }
   return () => {
-    for (const [key, rect] of before) {
-      const [entity, id] = key.split(/:(.*)/) as ['placement' | 'frame', string];
-      r.edit(entity, id, { rect });
-    }
+    for (const b of before.values()) r.edit(b.entity, b.id, { rect: b.rect });
   };
 }

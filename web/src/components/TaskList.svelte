@@ -17,7 +17,7 @@
     media,
   } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
-  import { arrange, canvasId } from '../lib/canvas';
+  import { canvasId } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
   import { toggleTimer } from '../lib/time';
   import type { Screen } from '../lib/screen.svelte';
@@ -126,7 +126,7 @@
   /** Tidies the project's canvas into rows, frame by frame, with Undo. */
   function tidy() {
     if (!screen.project) return;
-    ui.say('Arranged the canvas', arrange(screen.session.replica, canvasId(screen.project.id)));
+    ui.arrangeAsk = canvasId(screen.project.id);
   }
 
   function openTask(id: string) {
