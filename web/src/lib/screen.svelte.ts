@@ -8,6 +8,7 @@ import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
+import { weekStartOf } from './settings';
 import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } from './time';
 import { isNote, type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type Space, type TimeEntry } from './types';
 import type { Ui } from './ui.svelte';
@@ -195,6 +196,8 @@ export class Screen {
 
   /** The habit day: today until 4 AM tomorrow. */
   readonly day = $derived.by(() => habitDay(this.now));
+  /** The day his weeks start on, 0 Sunday to 6 Saturday: Monday until he picks one. */
+  readonly weekStart = $derived.by(() => weekStartOf(this.session.replica));
 
   /** Live habits in the space showing, in order. */
   readonly habits = $derived.by<Habit[]>(() =>

@@ -75,6 +75,7 @@
   <DayStrip
     class="strip"
     label="Day"
+    weekStart={screen.weekStart}
     value={day}
     today={now}
     max=""

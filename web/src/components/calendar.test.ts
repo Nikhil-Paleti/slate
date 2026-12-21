@@ -6,8 +6,10 @@ import { addDays, checkIn } from '../lib/habits';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
+import { setWeekStart } from '../lib/settings';
 import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
+import { fromLocalParts } from '../lib/time';
 import { today } from '../lib/view';
 import CalendarPage from './CalendarPage.svelte';
 
@@ -30,6 +32,7 @@ async function setup() {
   r.edit('task', 'a', { space_id: 'w', title: 'Standup', do_on: t, do_at: '09:15', estimate: 15 });
   r.edit('task', 'b', { space_id: 'w', title: 'Water the plants', do_on: t });
   r.edit('task', 'c', { space_id: 'w', title: 'Far off', do_on: addDays(t, 30) });
+  r.edit('task', 'd', { space_id: 'w', title: 'Call the bank' });
   r.edit('habit', 'h', { space_id: 'w', name: 'Stretch', schedule: { every: 'day' }, target: 1, starts: addDays(t, -10), position: 'a' });
   const target = document.createElement('div');
   document.body.append(target);
@@ -49,6 +52,97 @@ describe('calendar page', () => {
     expect(blocks.some((b) => b.includes('Standup'))).toBe(true);
     expect([...target.querySelectorAll('.mica-time-grid-all-day')].map(text).join(' ')).toContain('Water the plants');
     expect(text(target)).not.toContain('Far off');
+    unmount(comp);
+  });
+
+  it('shades a month by tasks per day and opens a picked day in the day view', async () => {
+    const { ui, target, comp, t } = await setup();
+    const month = [...target.querySelectorAll('button, [role="radio"]')].find((b) => text(b).trim() === 'Month') as HTMLElement;
+    month.click();
+    flushSync();
+    expect(ui.calendarView).toBe('month');
+    expect(target.querySelector('.mica-time-grid')).toBeNull();
+    expect(target.querySelector('[aria-label="Back"]')).toBeNull();
+    const name = new Date(`${t}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    expect(text(target.querySelector('.mica-page-header')!)).toContain(name);
+    const today = [...target.querySelectorAll<HTMLElement>('[aria-label]')].find((d) => d.getAttribute('aria-label')?.startsWith('Today, '))!;
+    expect(today.getAttribute('aria-label')).toContain('2 tasks');
+    today.click();
+    flushSync();
+    expect(ui.calendarView).toBe('day');
+    expect([...target.querySelectorAll('.mica-time-grid-item')].map(text).some((b) => b.includes('Standup'))).toBe(true);
+    unmount(comp);
+  });
+
+  it('lists the Inbox beside the grid and plans a task dropped from it, with an Undo', async () => {
+    const { ui, target, comp, r, t } = await setup();
+    const inbox = () => target.querySelector('aside[aria-label="Inbox, not planned"]');
+    expect(text(inbox()!)).toContain('Call the bank');
+    expect(text(inbox()!)).not.toContain('Standup');
+    const row = inbox()!.querySelector<HTMLElement>('[draggable="true"]')!;
+    const carried = new Map<string, string>();
+    const drag = (type: string, el: Element) => {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'dataTransfer', {
+        value: { types: [...carried.keys()], setData: (k: string, v: string) => carried.set(k, v), getData: (k: string) => carried.get(k) ?? '', effectAllowed: '' },
+      });
+      el.dispatchEvent(e);
+      flushSync();
+    };
+    drag('dragstart', row);
+    const lane = target.querySelectorAll('.mica-time-grid-all-day')[[...target.querySelectorAll('.mica-time-grid-day')].findIndex((d) => text(d).includes(new Date(`${t}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })))]!;
+    drag('dragover', lane);
+    drag('drop', lane);
+    expect(r.tasks.get('d')!.do_on).toBe(t);
+    expect(r.tasks.get('d')!.do_at).toBeNull();
+    expect(text(inbox()!)).not.toContain('Call the bank');
+    expect(ui.toast?.text).toContain('Planned');
+    ui.toast!.undo!();
+    flushSync();
+    expect(r.tasks.get('d')!.do_on).toBeNull();
+    unmount(comp);
+  });
+
+  it('hides the Inbox when he turns it off, and remembers', async () => {
+    const { ui, target, comp } = await setup();
+    (target.querySelector('button[aria-label="Inbox"]') as HTMLElement).click();
+    flushSync();
+    expect(target.querySelector('aside[aria-label="Inbox, not planned"]')).toBeNull();
+    expect(new Ui(localStorage).calendarInbox).toBe(false);
+    expect(ui.calendarInbox).toBe(false);
+    unmount(comp);
+  });
+
+  it('lays tracked time over the grid when Tracked is on, and opens its task', async () => {
+    const { ui, target, comp, r, t } = await setup();
+    const start = fromLocalParts(t, '07:00');
+    r.edit('timeentry', 'e', { task_id: 'b', started_at: start, ended_at: start + 45 * 60_000 });
+    flushSync();
+    const tracked = () => [...target.querySelectorAll<HTMLElement>('.mica-time-grid-item')].find((b) => text(b).includes('Water the plants') && text(b).includes('7'));
+    expect(tracked()).toBeUndefined();
+    (target.querySelector('button[aria-label="Tracked"]') as HTMLElement).click();
+    flushSync();
+    expect(ui.calendarTracked).toBe(true);
+    expect(new Ui(localStorage).calendarTracked).toBe(true);
+    const now = Date.now();
+    r.edit('timeentry', 'run', { task_id: 'a', started_at: now - 20 * 60_000, ended_at: null });
+    flushSync();
+    expect([...target.querySelectorAll('.mica-time-grid-item')].map(text).some((b) => b.includes('– now'))).toBe(true);
+    tracked()!.click();
+    flushSync();
+    expect(ui.open).toBe('b');
+    unmount(comp);
+  });
+
+  it('starts the week on the day he picked', async () => {
+    const { target, comp, r, t } = await setup();
+    const first = () => text(target.querySelector('.mica-time-grid-day')!);
+    const name = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' });
+    expect(first()).toContain('Mon');
+    setWeekStart(r, 0);
+    flushSync();
+    expect(first()).toContain('Sun');
+    expect([...target.querySelectorAll('.mica-time-grid-day')].map(text).some((d) => d.includes(name(t)))).toBe(true);
     unmount(comp);
   });
 
@@ -77,18 +171,25 @@ describe('calendar page', () => {
     unmount(comp);
   });
 
-  it('moves a block with Shift and an arrow, with an Undo, and sets its estimate with Alt, Shift and an arrow', async () => {
+  it('moves a block with Shift and an arrow once Shift comes up, with an Undo, and sets its estimate with Alt, Shift and an arrow', async () => {
     const { ui, target, comp, r } = await setup();
     const find = () => [...target.querySelectorAll<HTMLElement>('.mica-time-grid-item')].find((b) => text(b).includes('Standup'))!;
+    // mica saves a keyboard move once, when Shift comes up.
+    const letGo = () => {
+      window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+      flushSync();
+    };
     find().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
     flushSync();
+    expect(r.tasks.get('a')!.do_at).toBe('09:15');
+    letGo();
     expect(r.tasks.get('a')!.do_at).toBe('09:30');
     expect(ui.toast?.text).toContain('9:30 AM');
     ui.toast!.undo!();
     flushSync();
     expect(r.tasks.get('a')!.do_at).toBe('09:15');
     find().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, altKey: true, bubbles: true }));
-    flushSync();
+    letGo();
     expect(r.tasks.get('a')!.estimate).toBe(30);
     unmount(comp);
   });
