@@ -124,8 +124,8 @@
     { id: 'name', label: 'Habit', width: 'minmax(160px, 1fr)', main: true },
     { id: 'history', head: months, width: 'minmax(0, 2fr)' },
     { id: 'streak', label: 'Streak', width: '104px' },
-    { id: 'rate', label: '30 days', width: '56px', align: 'end' },
-    { id: 'today', label: isToday ? 'Today' : dayWord, width: '72px', align: 'center' },
+    { id: 'rate', label: '30 days', width: '64px', align: 'end' },
+    { id: 'today', label: isToday ? 'Today' : dayWord, width: '80px', align: 'center' },
   ]);
 
   // A tap ticks; holding the ring (or Shift+Enter) skips the day, or takes the skip back.
