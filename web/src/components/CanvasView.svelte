@@ -223,6 +223,7 @@
               detail={state.detail}
               selected={state.selected}
               livesIn={livesIn(card.task)}
+              sized={card.rect.h > 0}
             />
           {/snippet}
         </CanvasItem>

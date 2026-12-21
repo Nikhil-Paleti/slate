@@ -1,14 +1,18 @@
 <script lang="ts">
   // A task or note as a card on a canvas, showing less as the canvas zooms
-  // out: in full the board card's top line, title and what's due; compact,
-  // its status and title; in the overview, its title alone, kept readable.
+  // out. In full: its status (ringed in its priority's color) or note mark,
+  // key and time; title; a note's Markdown and the site it points to; labels
+  // and how far its subtasks and checklist are; where it lives and when it's
+  // due. Compact: status and title. The overview: its title alone, readable.
   import 'mica/prose.css';
-  import { Card, Icon, StatusIcon } from 'mica';
+  import { Badge, Card, Icon, ProgressCount, StatusIcon } from 'mica';
   import type { CanvasDetail } from 'mica/canvas';
   import { renderMarkdown } from '../lib/markdown';
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Task } from '../lib/types';
   import { dueLabel } from '../lib/view';
+  import ChecklistCount from './ChecklistCount.svelte';
+  import TimeBadge from './TimeBadge.svelte';
 
   let {
     screen,
@@ -16,6 +20,7 @@
     detail,
     selected,
     livesIn,
+    sized = false,
   }: {
     screen: Screen;
     task: Task;
@@ -23,11 +28,25 @@
     selected: boolean;
     /** The task's own project or interest, when that's another one than the canvas's. */
     livesIn: string | null;
+    /** Given a height (a resized note): its notes fill the card; else a few lines show. */
+    sized?: boolean;
   } = $props();
 
   const key = $derived(screen.key(task));
   const note = $derived(isNote(task));
   const due = $derived(note ? null : dueLabel(task, screen.now));
+  const labels = $derived(screen.labelsOf(task));
+  const subtasks = $derived(screen.progressOf(task));
+  const checklist = $derived(screen.checklistProgressOf(task));
+  /** The site the first link in its notes points to, like "arxiv.org". */
+  const host = $derived.by(() => {
+    const url = task.description.match(/https?:\/\/[^\s)>\]]+/)?.[0];
+    try {
+      return url ? new URL(url).hostname.replace(/^www\./, '') : null;
+    } catch {
+      return null;
+    }
+  });
   /** A note's Markdown, drawn as it is in the task panel; the card shows as much as fits. */
   const excerpt = $derived(note && task.description.trim() ? renderMarkdown(task.description) : '');
 
@@ -50,13 +69,39 @@
     <span class="title mica-canvas-readable">{task.title || 'Untitled'}</span>
   {:else}
     <span class="top">
-      {#if note}<Icon name="note" size="sm" />{:else}<StatusIcon status={task.status} />{/if}
-      {#if detail === 'full'}<span class="key">{key}</span>{/if}
+      {#if note}<Icon name="note" size="sm" />{:else}<StatusIcon status={task.status} priority={task.priority} />{/if}
+      {#if detail === 'full'}
+        <span class="key">{key}</span>
+        {#if !note}
+          <span class="end">
+            <TimeBadge
+              time={screen.timeOf(task)}
+              running={screen.timerOn(task.id) !== null}
+              estimate={task.estimate}
+              label="Time on {key}"
+            />
+          </span>
+        {/if}
+      {/if}
     </span>
     <span class="title" class:done={task.status === 'done' && !note}>{task.title || 'Untitled'}</span>
     {#if detail === 'full'}
       <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
-      {#if excerpt}<div class="excerpt mica-prose" use:cut={excerpt}>{@html excerpt}</div>{/if}
+      {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt}>{@html excerpt}</div>{/if}
+      {#if host}<span class="host"><Icon name="link" size="sm" />{host}</span>{/if}
+      {#if labels.length || subtasks || checklist}
+        <span class="meta">
+          {#each labels as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
+          {#if subtasks}
+            <ProgressCount
+              value={subtasks.done}
+              max={subtasks.total}
+              label="Subtasks {subtasks.done} of {subtasks.total} done"
+            />
+          {/if}
+          {#if checklist}<ChecklistCount progress={checklist} />{/if}
+        </span>
+      {/if}
       {#if due || livesIn}
         <span class="foot">
           {#if livesIn}<span class="lives">Lives in {livesIn}</span>{/if}
@@ -120,6 +165,10 @@
     font-size: var(--mica-font-size-sm);
   }
 
+  .excerpt.short {
+    max-height: 4lh;
+  }
+
   .excerpt:global(.cut) {
     mask-image: linear-gradient(to bottom, #000 calc(100% - 1lh), transparent);
   }
@@ -134,6 +183,27 @@
 
   .excerpt :global(:first-child) {
     margin-top: 0;
+  }
+
+  .end {
+    margin-left: auto;
+  }
+
+  .host {
+    display: flex;
+    align-items: center;
+    gap: var(--mica-space-1);
+    color: var(--mica-text-2);
+    font-size: var(--mica-font-size-sm);
+    flex: none;
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--mica-space-1);
+    flex: none;
   }
 
   .foot {

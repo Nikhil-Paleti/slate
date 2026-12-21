@@ -205,4 +205,19 @@ describe('canvas layout', () => {
     expect(line.querySelector('[role="button"]')).toBeNull();
     unmount(comp);
   });
+
+  it('shows a card’s labels, subtasks, time and the site its notes point to', async () => {
+    const { target, comp, r } = await setup();
+    r.edit('label', 'l', { space_id: 'w', name: 'paper a week', color: 'purple' });
+    r.edit('task', 'b', { estimate: 120, labels: ['l'] });
+    r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Tile it', status: 'done', parent_id: 'b' });
+    r.edit('task', 'a', { description: 'Read https://www.arxiv.org/abs/2210.02747 first' });
+    flushSync();
+    const card = (id: string) => text(target.querySelector(`.mica-canvas-item[data-id="${id}"]`));
+    expect(card('b')).toContain('paper a week');
+    expect(card('b')).toContain('2h');
+    expect(card('b')).toMatch(/1\s*\/\s*1/);
+    expect(card('a')).toContain('arxiv.org');
+    unmount(comp);
+  });
 });

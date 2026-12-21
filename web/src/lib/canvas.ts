@@ -7,8 +7,11 @@ import { stableId } from './links';
 import type { Replica } from './replica.svelte';
 import type { Link, Placement, Task } from './types';
 
-/** A card's size when nothing has sized it. */
-export const CARD = { w: 232, h: 96 } as const;
+/**
+ * A card's width, and the height to keep free for one when nothing has
+ * sized it: such a card is stored with a height of 0 and fits its content.
+ */
+export const CARD = { w: 232, h: 128 } as const;
 /** The space left between cards. */
 export const GAP = 24;
 
@@ -117,9 +120,10 @@ export function placeHomed(r: Replica, home: Home): string[] {
   for (const t of missing) {
     const before = r.placements.get(placementId(canvas, t.id));
     const parent = t.parent_id ? on.get(t.parent_id) : undefined;
-    const at =
-      parseRect(before?.rect ?? null) ??
-      (parent ? underSpot([...on.values()], size, parent) : freeSpot([...on.values()], size));
+    const at = parseRect(before?.rect ?? null) ?? {
+      ...(parent ? underSpot([...on.values()], size, parent) : freeSpot([...on.values()], size)),
+      h: 0,
+    };
     r.edit('placement', placementId(canvas, t.id), { canvas_id: canvas, task_id: t.id, rect: rectText(at), deleted: false });
     on.set(t.id, at);
   }
@@ -185,14 +189,15 @@ export function freeSpot(taken: Rect[], size: { w: number; h: number }, beside?:
  */
 export function place(r: Replica, home: Home, taskId: string, rect?: Rect): Rect {
   const canvas = ensureCanvas(r, home);
-  const at =
-    rect ??
-    freeSpot(
+  const at = rect ?? {
+    ...freeSpot(
       cardsOn(r, canvas)
         .filter((c) => c.task.id !== taskId)
         .map((c) => c.rect),
       { w: CARD.w, h: CARD.h },
-    );
+    ),
+    h: 0,
+  };
   r.edit('placement', placementId(canvas, taskId), {
     canvas_id: canvas,
     task_id: taskId,
@@ -214,7 +219,8 @@ export function placeBeside(r: Replica, home: Home, besideId: string, taskId: st
   const canvas = ensureCanvas(r, home);
   const others = cardsOn(r, canvas).filter((c) => c.task.id !== taskId);
   const beside = others.find((c) => c.task.id === besideId)?.rect;
-  return place(r, home, taskId, freeSpot(others.map((c) => c.rect), { w: CARD.w, h: CARD.h }, beside, LINKED_GAP));
+  const at = freeSpot(others.map((c) => c.rect), { w: CARD.w, h: CARD.h }, beside, LINKED_GAP);
+  return place(r, home, taskId, { ...at, h: 0 });
 }
 
 /** Puts a task on a canvas centred on a point, on the 16-unit grid; its height fits its content. */
