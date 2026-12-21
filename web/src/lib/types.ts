@@ -11,7 +11,11 @@ export type Entity =
   | 'checkin'
   | 'checkitem'
   | 'timeentry'
-  | 'setting';
+  | 'setting'
+  | 'link'
+  | 'canvas'
+  | 'placement'
+  | 'frame';
 export const ENTITIES: readonly Entity[] = [
   'space',
   'label',
@@ -23,6 +27,10 @@ export const ENTITIES: readonly Entity[] = [
   'checkitem',
   'timeentry',
   'setting',
+  'link',
+  'canvas',
+  'placement',
+  'frame',
 ];
 
 export const INTEREST_STATES = ['active', 'someday', 'archived'] as const;
@@ -184,6 +192,39 @@ export interface Setting extends Base {
   evening_at: string | null;
 }
 
+/** How two tasks are linked: the first blocks the second, they relate, or the first led to the second. */
+export type LinkKind = 'blocks' | 'relates' | 'source';
+
+/** A link between two tasks (notes too). */
+export interface Link extends Base {
+  from_id: string | null;
+  to_id: string | null;
+  kind: LinkKind;
+}
+
+/** A project's or an interest's canvas. Its id is `canvas_<that id>`. */
+export interface Canvas extends Base {
+  project_id: string | null;
+  interest_id: string | null;
+}
+
+/** Where a task sits on a canvas: rect is "x,y,w,h". */
+export interface Placement extends Base {
+  canvas_id: string | null;
+  task_id: string | null;
+  rect: string | null;
+}
+
+/** A titled area on a canvas; with a lane it's tied to a task status. */
+export interface Frame extends Base {
+  canvas_id: string | null;
+  name: string;
+  /** One of mica's label hues, or '' to let the app choose. */
+  color: string;
+  rect: string | null;
+  lane: TaskStatus | null;
+}
+
 /** The one settings row's id, the same on every device. */
 export const SETTINGS_ID = 'me';
 
@@ -198,6 +239,10 @@ export interface Rows {
   checkitem: CheckItem;
   timeentry: TimeEntry;
   setting: Setting;
+  link: Link;
+  canvas: Canvas;
+  placement: Placement;
+  frame: Frame;
 }
 
 export type Row = Rows[Entity];
@@ -284,6 +329,10 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
     timeentry: { ...base, task_id: null, started_at: null, ended_at: null, note: '' },
     setting: { ...base, evening_at: null },
+    link: { ...base, from_id: null, to_id: null, kind: 'relates' },
+    canvas: { ...base, project_id: null, interest_id: null },
+    placement: { ...base, canvas_id: null, task_id: null, rect: null },
+    frame: { ...base, canvas_id: null, name: '', color: '', rect: null, lane: null },
   };
   return rows[entity] as Rows[E];
 }

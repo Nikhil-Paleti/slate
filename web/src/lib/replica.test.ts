@@ -58,6 +58,20 @@ describe('Replica', () => {
     expect(r.tasks.get('i1')?.interest_id).toBe('n1');
   });
 
+  it('takes links, canvases, placements and frames', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
+      ({ entity, id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as unknown as LoggedChange;
+    r.applyRemote(pulled('link', 'l1', 'kind', 'blocks', 1000), true);
+    r.applyRemote(pulled('canvas', 'canvas_p1', 'project_id', 'p1', 1001), true);
+    r.applyRemote(pulled('placement', 'x1', 'rect', '24,52,232,96', 1002), true);
+    r.applyRemote(pulled('frame', 'f1', 'lane', 'done', 1003), true);
+    expect(r.links.get('l1')).toMatchObject({ kind: 'blocks', from_id: null, to_id: null });
+    expect(r.canvases.get('canvas_p1')).toMatchObject({ project_id: 'p1', interest_id: null });
+    expect(r.placements.get('x1')).toMatchObject({ rect: '24,52,232,96', task_id: null });
+    expect(r.frames.get('f1')).toMatchObject({ lane: 'done', name: '', color: '' });
+  });
+
   it('takes a note mark, and reads a task saved before kinds as a task', async () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     r.applyRemote(remote('kind', 'note', 1000), true);
