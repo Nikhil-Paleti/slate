@@ -266,7 +266,9 @@ pub const TOOLS: &[Tool] = &[
         description: "Time spent over some days (today by default), in minutes: the total, by \
         space with each space's tasks, and each entry. Days end \
         at 4 AM. Can be limited to one task. When timers ran at the same time, each task \
-        counts in full and clock_minutes gives the hours that passed.",
+        counts in full and clock_minutes gives the hours that passed. your_minutes is the \
+        owner's own time and agent_minutes the time on timers agents started or logged; an \
+        agent's entry names the agent.",
         schema: time::time_report_schema,
         writes: false,
         destructive: false,

@@ -113,6 +113,9 @@ fn entry(e: &Value) -> Value {
     if e["note"].as_str().is_some_and(|n| !n.is_empty()) {
         o.insert("note".into(), e["note"].clone());
     }
+    if let Some(agent) = e["agent"].as_str() {
+        o.insert("agent".into(), json!(agent));
+    }
     out
 }
 
@@ -386,24 +389,33 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         })
         .await??;
 
-    // Time by task, most first.
-    let mut by: Vec<(Value, Value, i64)> = Vec::new();
+    // Time by task, most first, with the part agents' timers ran.
+    let mut by: Vec<(Value, Value, i64, i64)> = Vec::new();
     for e in &entries {
         let key = e["task"].clone();
         let ms = e["in_range_ms"].as_i64().unwrap_or_default();
-        match by.iter_mut().find(|(k, _, _)| *k == key) {
-            Some(row) => row.2 += ms,
-            None => by.push((key, e["task_title"].clone(), ms)),
+        let agents = if e["agent"].is_string() { ms } else { 0 };
+        match by.iter_mut().find(|(k, ..)| *k == key) {
+            Some(row) => {
+                row.2 += ms;
+                row.3 += agents;
+            }
+            None => by.push((key, e["task_title"].clone(), ms, agents)),
         }
     }
     by.sort_by_key(|b| std::cmp::Reverse(b.2));
+    let agent_ms: i64 = by.iter().map(|b| b.3).sum();
     let listed: Vec<Value> = entries.iter().take(MAX_REPORT_ENTRIES).map(entry).collect();
     // Time by space (Work, Personal), each with its tasks.
     let tasks: Vec<Value> = by
         .iter()
-        .map(|(id, title, ms)| {
+        .map(|(id, title, ms, agents)| {
             let space = id.as_str().and_then(|i| i.rsplit_once('-')).map(|(k, _)| k);
-            json!({ "id": id, "title": title, "minutes": minutes(*ms), "space": space, "ms": ms })
+            let mut t = json!({ "id": id, "title": title, "minutes": minutes(*ms), "space": space, "ms": ms });
+            if *agents > 0 {
+                t["agent_minutes"] = json!(minutes(*agents));
+            }
+            t
         })
         .collect();
     let mut spaces = names.by_space(tasks, "tasks", None);
@@ -422,6 +434,8 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         "from": from.to_string(),
         "to": to.to_string(),
         "total_minutes": minutes(total),
+        "your_minutes": minutes(total - agent_ms),
+        "agent_minutes": minutes(agent_ms),
         "spaces": spaces,
         "entries": listed,
         "days_end": format!("{}:00", crate::habits::DAY_ENDS_HOUR),
@@ -679,5 +693,39 @@ mod tests {
 
         let r = tool_as(&app, "n8n", "get_timer", json!({})).await;
         assert_eq!(text(&r)["running"]["task"], "PER-1");
+    }
+
+    #[tokio::test]
+    async fn report_splits_your_time_from_agents() {
+        // Agents are named only behind a login proxy; "-" is the owner himself.
+        let app = TestApp::with_proxy().await;
+        seed(&app).await;
+        let run = |who: &'static str, name: &'static str, args: Value| {
+            let app = &app;
+            async move {
+                let r = tool_as(app, who, name, args).await;
+                assert_eq!(r["isError"], false, "{r}");
+                serde_json::from_str::<Value>(r["content"][0]["text"].as_str().unwrap()).unwrap()
+            }
+        };
+        let log =
+            |minutes: i64| json!({"id": "WRK-1", "minutes": minutes, "ended": "2026-12-01T12:00"});
+        let mine = run("-", "log_time", log(60)).await;
+        assert!(mine["logged"].get("agent").is_none(), "{mine}");
+        let r = run("Claude", "log_time", log(20)).await;
+        assert_eq!(r["logged"]["agent"], "Claude");
+        let report = run("-", "time_report", json!({"from": "2026-12-01"})).await;
+        assert_eq!(report["total_minutes"], 80);
+        assert_eq!(report["your_minutes"], 60);
+        assert_eq!(report["agent_minutes"], 20);
+        assert_eq!(report["spaces"][0]["tasks"][0]["agent_minutes"], 20);
+        let agents: Vec<&Value> = report["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["agent"] == "Claude")
+            .collect();
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0]["minutes"], 20);
     }
 }
