@@ -149,8 +149,10 @@ enum Kind {
     Text(usize),
     Key,
     Color,
-    Id,
-    OptId,
+    /// The id of a row of this entity.
+    Ref(Entity),
+    /// The id of a row of this entity, or null.
+    OptRef(Entity),
     Bool,
     Enum(&'static [&'static str]),
     OptEnum(&'static [&'static str]),
@@ -184,19 +186,19 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Space, "position") => Text(POSITION),
         (Entity::Space, "weekly_min") => OptInt(0, WEEK_MIN),
         (Entity::Space, "day_min") => OptInt(1, DAY_MIN),
-        (Entity::Label, "space_id") => OptId,
+        (Entity::Label, "space_id") => OptRef(Entity::Space),
         (Entity::Label, "name") => Text(NAME),
         (Entity::Label, "color") => Color,
-        (Entity::Project, "space_id") => Id,
+        (Entity::Project, "space_id") => Ref(Entity::Space),
         (Entity::Project, "name") => Text(NAME),
         (Entity::Project, "description") => Text(MARKDOWN),
         (Entity::Project, "status") => Enum(PROJECT_STATUSES),
         (Entity::Project, "position") => Text(POSITION),
-        (Entity::Project, "interest_id") => OptId,
+        (Entity::Project, "interest_id") => OptRef(Entity::Interest),
         (Entity::Project, "archived_at") => OptAt,
-        (Entity::Task, "space_id") => Id,
-        (Entity::Task, "project_id") => OptId,
-        (Entity::Task, "parent_id") => OptId,
+        (Entity::Task, "space_id") => Ref(Entity::Space),
+        (Entity::Task, "project_id") => OptRef(Entity::Project),
+        (Entity::Task, "parent_id") => OptRef(Entity::Task),
         (Entity::Task, "title") => Text(500),
         (Entity::Task, "description") => Text(MARKDOWN),
         (Entity::Task, "status") => Enum(TASK_STATUSES),
@@ -205,13 +207,13 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "due") => OptDate,
         (Entity::Task, "position") => Text(POSITION),
         (Entity::Task, "number") => ServerInt,
-        (Entity::Task, "interest_id") => OptId,
+        (Entity::Task, "interest_id") => OptRef(Entity::Interest),
         (Entity::Task, "estimate") => OptInt(1, MAX_ESTIMATE),
         (Entity::Task, "do_on") => OptDate,
         (Entity::Task, "do_at") => OptClock,
         (Entity::Task, "kind") => Enum(TASK_KINDS),
         (Entity::Task, "archived_at") => OptAt,
-        (Entity::Habit, "space_id") => Id,
+        (Entity::Habit, "space_id") => Ref(Entity::Space),
         (Entity::Habit, "name") => Text(NAME),
         (Entity::Habit, "notes") => Text(MARKDOWN),
         (Entity::Habit, "schedule") => Schedule,
@@ -221,17 +223,17 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Habit, "position") => Text(POSITION),
         (Entity::Habit, "color") => Enum(HABIT_COLORS),
         (Entity::Habit, "icon") => Icon,
-        (Entity::Habit, "interest_id") => OptId,
+        (Entity::Habit, "interest_id") => OptRef(Entity::Interest),
         (Entity::Habit, "minutes") => OptInt(1, DAY_MIN),
-        (Entity::Checkin, "habit_id") => Id,
+        (Entity::Checkin, "habit_id") => Ref(Entity::Habit),
         (Entity::Checkin, "date") => Date,
         (Entity::Checkin, "count") => Int(0, 999),
         (Entity::Checkin, "skipped") => Bool,
-        (Entity::CheckItem, "task_id") => Id,
+        (Entity::CheckItem, "task_id") => Ref(Entity::Task),
         (Entity::CheckItem, "text") => Text(500),
         (Entity::CheckItem, "done") => Bool,
         (Entity::CheckItem, "position") => Text(POSITION),
-        (Entity::TimeEntry, "task_id") => Id,
+        (Entity::TimeEntry, "task_id") => Ref(Entity::Task),
         (Entity::TimeEntry, "started_at") => Time,
         (Entity::TimeEntry, "ended_at") => OptTime,
         (Entity::TimeEntry, "note") => Text(500),
@@ -246,21 +248,29 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Setting, "evening_at") => OptClock,
         (Entity::Setting, "week_start") => OptInt(0, 6),
         (Entity::Setting, "archive_after_days") => OptInt(1, MAX_ARCHIVE_DAYS),
-        (Entity::Link, "from_id") => Id,
-        (Entity::Link, "to_id") => Id,
+        (Entity::Link, "from_id") => Ref(Entity::Task),
+        (Entity::Link, "to_id") => Ref(Entity::Task),
         (Entity::Link, "kind") => Enum(LINK_KINDS),
-        (Entity::Canvas, "project_id") => OptId,
-        (Entity::Canvas, "interest_id") => OptId,
-        (Entity::Placement, "canvas_id") => Id,
-        (Entity::Placement, "task_id") => Id,
+        (Entity::Canvas, "project_id") => OptRef(Entity::Project),
+        (Entity::Canvas, "interest_id") => OptRef(Entity::Interest),
+        (Entity::Placement, "canvas_id") => Ref(Entity::Canvas),
+        (Entity::Placement, "task_id") => Ref(Entity::Task),
         (Entity::Placement, "rect") => Rect,
-        (Entity::Frame, "canvas_id") => Id,
+        (Entity::Frame, "canvas_id") => Ref(Entity::Canvas),
         (Entity::Frame, "name") => Text(NAME),
         (Entity::Frame, "color") => Enum(HABIT_COLORS),
         (Entity::Frame, "rect") => Rect,
         (Entity::Frame, "lane") => OptEnum(TASK_STATUSES),
         _ => return None,
     })
+}
+
+/// The entity a field's id points at, for a field that holds one.
+pub fn reference(entity: Entity, field: &str) -> Option<Entity> {
+    match kind(entity, field)? {
+        Kind::Ref(to) | Kind::OptRef(to) => Some(to),
+        _ => None,
+    }
 }
 
 /// Checks one field's value and returns what to store in its column.
@@ -293,11 +303,11 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
             Some(s) if valid_color(s) => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad("a #rrggbb color")),
         },
-        Kind::Id => match value.as_str() {
+        Kind::Ref(_) => match value.as_str() {
             Some(s) if valid_id(s) => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad("an id")),
         },
-        Kind::OptId => match value {
+        Kind::OptRef(_) => match value {
             Value::Null => Ok(Sql::Null),
             Value::String(s) if valid_id(s) => Ok(Sql::Text(s.clone())),
             _ => Err(bad("an id or null")),
@@ -709,6 +719,22 @@ mod tests {
             code(Entity::Project, "kind", json!("note")),
             "unknown_field"
         );
+    }
+
+    #[test]
+    fn references_name_their_entity() {
+        for (entity, field, to) in [
+            (Entity::Label, "space_id", Entity::Space),
+            (Entity::Task, "parent_id", Entity::Task),
+            (Entity::Task, "interest_id", Entity::Interest),
+            (Entity::Checkin, "habit_id", Entity::Habit),
+            (Entity::Link, "to_id", Entity::Task),
+            (Entity::Placement, "canvas_id", Entity::Canvas),
+        ] {
+            assert_eq!(reference(entity, field), Some(to), "{field}");
+        }
+        assert_eq!(reference(Entity::Task, "title"), None);
+        assert_eq!(reference(Entity::Task, "nope"), None);
     }
 
     #[test]

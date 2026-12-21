@@ -842,20 +842,9 @@ fn check_references(
         }
     }
 
-    let target = match field {
-        "space_id" => Some(("spaces", "space")),
-        "habit_id" => Some(("habits", "habit")),
-        "task_id" => Some(("tasks", "task")),
-        "project_id" => Some(("projects", "project")),
-        "parent_id" => Some(("tasks", "task")),
-        "interest_id" => Some(("interests", "interest")),
-        "from_id" | "to_id" => Some(("tasks", "task")),
-        "canvas_id" => Some(("canvases", "canvas")),
-        _ => None,
-    };
-    if let (Some((table, what)), Some(ref_id)) = (target, value.as_str()) {
-        if !exists(table, ref_id)? {
-            return Ok(missing(what, ref_id));
+    if let (Some(to), Some(ref_id)) = (model::reference(entity, field), value.as_str()) {
+        if !exists(to.table(), ref_id)? {
+            return Ok(missing(to.as_str(), ref_id));
         }
     }
 
