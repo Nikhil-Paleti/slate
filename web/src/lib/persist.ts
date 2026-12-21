@@ -100,13 +100,22 @@ async function learnSettings(tx: IDBPTransaction<unknown, ArrayLike<string>, 've
   await tx.objectStore('meta').delete('cursor');
 }
 
+/**
+ * Version 6: the app knows links, canvases, placements and frames. As for
+ * interests, older copies skipped those rows while moving the cursor past
+ * them, so the cursor goes and the next sync pulls everything again.
+ */
+async function learnCanvases(tx: IDBPTransaction<unknown, ArrayLike<string>, 'versionchange'>): Promise<void> {
+  await tx.objectStore('meta').delete('cursor');
+}
+
 export const DB_NAME = 'slate';
 
 export class IdbStore implements Store {
   private db: Promise<IDBPDatabase>;
 
   constructor(private name = DB_NAME) {
-    this.db = openDB(name, 5, {
+    this.db = openDB(name, 6, {
       async upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion < 1) {
           db.createObjectStore('rows', { keyPath: 'key' });
@@ -119,6 +128,7 @@ export class IdbStore implements Store {
         if (oldVersion < 3) await learnInterests(tx);
         if (oldVersion < 4) await learnNotes(tx);
         if (oldVersion < 5) await learnSettings(tx);
+        if (oldVersion < 6) await learnCanvases(tx);
       },
     });
   }
