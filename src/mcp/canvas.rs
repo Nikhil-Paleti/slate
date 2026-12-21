@@ -578,6 +578,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn subtasks_wait_after_their_parent_and_go_on_under_it() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        task(&app, json!({"id": "a1", "space_id": "w", "title": "Repro on Safari", "project_id": "launch", "parent_id": "a"})).await;
+        task(&app, json!({"id": "a2", "space_id": "w", "title": "Patch the cookie", "project_id": "launch", "parent_id": "a"})).await;
+        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        let keys: Vec<&str> = out["unplaced"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["task"].as_str().unwrap())
+            .collect();
+        assert_eq!(keys, ["WRK-1", "WRK-3", "WRK-4"]);
+        assert_eq!(out["unplaced"][0]["subtasks"], "0/2");
+        assert_eq!(out["unplaced"][1]["parent"], "WRK-1");
+
+        tool(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-1", "project": "Launch"}),
+        )
+        .await;
+        tool(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-3", "project": "Launch"}),
+        )
+        .await;
+        tool(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-4", "project": "Launch"}),
+        )
+        .await;
+        let r = rects(&app).await;
+        let row = |id: &str| -> Vec<i64> { r[id].split(',').map(|n| n.parse().unwrap()).collect() };
+        let (parent, first, second) = (row("a"), row("a1"), row("a2"));
+        assert_eq!(first[0], parent[0], "under it: {r:?}");
+        assert!(first[1] > parent[1], "{r:?}");
+        assert_eq!(second[0], parent[0], "{r:?}");
+        assert!(
+            second[1] > first[1],
+            "the next one goes further down: {r:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn the_outline_puts_cards_in_their_frames_and_lists_links() {
         let app = TestApp::new().await;
         seed(&app).await;
