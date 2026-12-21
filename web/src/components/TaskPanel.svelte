@@ -587,6 +587,11 @@
     align-items: flex-start;
   }
 
+  /* The button's words, not its clear edge, line up with the text above. */
+  .description > :global(.mica-button) {
+    margin-left: calc(-1 * var(--mica-space-3));
+  }
+
   .md,
   .description > :global(.md-edit) {
     width: 100%;
@@ -603,5 +608,6 @@
     flex-wrap: wrap;
     gap: var(--mica-space-2);
     align-self: flex-start;
+    margin-left: calc(-1 * var(--mica-space-3));
   }
 </style>
