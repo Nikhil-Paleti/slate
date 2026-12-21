@@ -5,6 +5,7 @@
 // as the server reads it.
 
 import { colorShades } from 'mica';
+import { ownArchived, type ArchiveRows } from './archive';
 import { habitHue } from './habits';
 import { between } from './order';
 import type { Replica } from './replica.svelte';
@@ -130,6 +131,8 @@ function byPosition<T extends { position: string; created: number }>(a: T, b: T)
 export interface Source {
   projects: ReadonlyMap<string, Project>;
   tasks: Iterable<Task>;
+  /** Rows to tell archived work by; archived projects and tasks still count but don't list. */
+  archive?: ArchiveRows;
   habits: Iterable<Habit>;
   checkins: Iterable<Checkin>;
   timeentries: Iterable<TimeEntry>;
@@ -177,7 +180,7 @@ export function interestFacts(
     const f = p.interest_id ? out.get(p.interest_id) : undefined;
     if (!f || p.deleted || p.space_id === null || gone.has(p.space_id)) continue;
     spaces.get(p.interest_id!)!.add(p.space_id);
-    if (inSpace(p.space_id, space, gone)) f.projects.push(p);
+    if (inSpace(p.space_id, space, gone) && p.archived_at == null) f.projects.push(p);
   }
 
   const taskInterest = new Map<string, { id: string; space: string | null }>();
@@ -192,6 +195,12 @@ export function interestFacts(
     taskInterest.set(t.id, { id: id!, space: t.space_id });
     later(f, t.completed);
     if (!inSpace(t.space_id, space, gone)) continue;
+    // Archived work, or work in an archived project, counts but doesn't list.
+    const project = t.project_id ? src.projects.get(t.project_id) : undefined;
+    if (src.archive && (ownArchived(t, src.archive) || (project && project.archived_at != null))) {
+      if (t.status === 'done') f.doneTasks++;
+      continue;
+    }
     f.tasks.push(t);
     if (open(t)) f.openTasks++;
     else if (t.status === 'done') f.doneTasks++;
