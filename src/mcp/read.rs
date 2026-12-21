@@ -275,6 +275,10 @@ pub fn task_view(
     if links.as_array().is_some_and(|l| !l.is_empty()) {
         out["links"] = links;
     }
+    let canvases = super::canvas::of_task(c, names, task["id"].as_str().unwrap_or_default())?;
+    if !canvases.is_empty() {
+        out["canvases"] = Value::Array(canvases);
+    }
     Ok(Some(out))
 }
 
