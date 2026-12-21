@@ -1,7 +1,9 @@
 //! Purging a space: removing it and everything in it for good, change log
 //! included, so nothing of it is left to sync or to restore.
 //!
-//! Interests' budgets drop the space too.
+//! The ids that went are kept in `purged_ids`, so a device that was offline
+//! can't bring them back with its old changes, and interests' budgets drop
+//! the space.
 //!
 //! Only a space that's already deleted can be purged. Deleting it in the web
 //! app (or `slate space rm`) first tells every device to drop it; purging
@@ -191,6 +193,10 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
     tx.execute(
         "DELETE FROM changes WHERE EXISTS (SELECT 1 FROM purge p
          WHERE p.entity = changes.entity AND p.id = changes.entity_id)",
+        [],
+    )?;
+    tx.execute(
+        "INSERT OR IGNORE INTO purged_ids (entity, id) SELECT entity, id FROM purge",
         [],
     )?;
     for (entity, table) in [
@@ -446,6 +452,7 @@ mod tests {
             count(&app, "SELECT count(*) FROM tasks WHERE space_id = 'w'").await,
             2
         );
+        assert_eq!(count(&app, "SELECT count(*) FROM purged_ids").await, 0);
 
         let done = app
             .engine
@@ -509,6 +516,52 @@ mod tests {
                 &app,
                 "SELECT count(*) FROM changes WHERE entity = 'interest' AND field = 'budget'
                  AND client_id = 'server'"
+            )
+            .await,
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn a_device_that_missed_the_purge_cant_bring_it_back() {
+        let app = setup().await;
+        app.request(Method::DELETE, "/api/spaces/w", None).await;
+        app.engine
+            .db
+            .call(|c| super::purge_space(c, "w", false))
+            .await
+            .unwrap();
+        let hlc = crate::testutil::hlc_at(1, "phone");
+        let (status, body) = app
+            .post(
+                "/api/sync/push",
+                json!({"client_id": "phone", "changes": [
+                    {"entity": "task", "id": "t", "field": "title", "value": "Secret plan", "hlc": hlc},
+                    {"entity": "space", "id": "w", "field": "deleted", "value": false, "hlc": hlc},
+                    {"entity": "task", "id": "o", "field": "title", "value": "Call dad", "hlc": hlc},
+                ]}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let codes: Vec<_> = body["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["code"].as_str().unwrap_or("ok"))
+            .collect();
+        assert_eq!(codes, ["purged", "purged", "ok"]);
+        for sql in [
+            "SELECT count(*) FROM tasks WHERE id = 't'",
+            "SELECT count(*) FROM spaces WHERE id = 'w'",
+            "SELECT count(*) FROM changes WHERE entity_id IN ('t', 'w')",
+        ] {
+            assert_eq!(count(&app, sql).await, 0, "{sql}");
+        }
+        // Both of Work's tasks are remembered.
+        assert_eq!(
+            count(
+                &app,
+                "SELECT count(*) FROM purged_ids WHERE entity = 'task'"
             )
             .await,
             2

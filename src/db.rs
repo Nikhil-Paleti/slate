@@ -55,6 +55,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/030_archive_after.sql")),
     Migration::Sql(include_str!("../migrations/031_search.sql")),
     Migration::Sql(include_str!("../migrations/032_timer_agent.sql")),
+    Migration::Sql(include_str!("../migrations/033_purged_ids.sql")),
 ];
 
 /// Handle to the database, cheap to clone.
