@@ -1,12 +1,15 @@
 <script lang="ts">
   // Planned and due tasks on mica's hour grid, a day, three days or a week
   // at a time. Timed tasks are blocks as tall as their estimate; the rest sit
-  // in each day's all-day lane. Opening a block opens the task beside it.
+  // in each day's all-day lane. Opening a block opens the task beside it;
+  // dragging it plans it for another day and time, and dragging its bottom
+  // edge sets its estimate.
   import { Button, Icon, PageHeader, SegmentedControl, TimeGrid, type Option } from 'mica';
+  import { planAt, setEstimate } from '../lib/actions';
   import { calendarTasks, rangeLabel, slotOf, stepDate, viewDates, type CalendarView } from '../lib/calendar';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
-  import { today } from '../lib/view';
+  import { clockLabel, today } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -26,6 +29,18 @@
   function pick(view: CalendarView) {
     ui.calendarView = view;
     ui.save();
+  }
+
+  /** A block dragged to another day or time: plan it there, with an Undo. */
+  function move(i: Task, to: { date: string; start: string }) {
+    const undo = planAt(screen.session.replica, i, to.date, to.start);
+    const day = new Date(`${to.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    ui.say(`Moved ${screen.key(i)} to ${day}, ${clockLabel(to.start)}`, undo);
+  }
+
+  /** A block's bottom edge dragged: its length is the task's estimate. */
+  function resize(i: Task, minutes: number) {
+    setEstimate(screen.session.replica, i, minutes);
   }
 
   function open(i: Task) {
@@ -58,6 +73,8 @@
     title={(i: Task) => i.title || 'Untitled'}
     selected={ui.open ?? undefined}
     onopen={open}
+    onmove={move}
+    onresize={resize}
     today={now}
     now={screen.now}
   />
