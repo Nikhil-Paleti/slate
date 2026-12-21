@@ -214,7 +214,11 @@ fn reports_add_up_by_task() {
     assert_eq!(json["entries"].as_array().unwrap().len(), 3);
 
     let out = s.slate(&["time", "ls", "--on", "2026-12-01"]).ok();
-    assert!(out.starts_with("Tue Dec 1: 1h 45m\n"), "{out}");
+    // The test's token is an agent, so its time shows as agents'.
+    assert!(
+        out.starts_with("Tue Dec 1: 1h 45m · you 0m · agents 1h 45m\n"),
+        "{out}"
+    );
     let car = out.find("PER-2  Car service  1h 00m").expect(&out);
     let tax = out.find("PER-1  Taxes        45m").expect(&out);
     assert!(car < tax, "most time first: {out}");
@@ -240,7 +244,7 @@ fn reports_add_up_by_task() {
     day("PER-2", "10:30", "11:30");
     let out = s.slate(&["time", "ls", "--on", "2026-12-01"]).ok();
     assert!(
-        out.starts_with("Tue Dec 1: 2h 45m · 2h 15m on the clock\n"),
+        out.starts_with("Tue Dec 1: 2h 45m · you 0m · agents 2h 45m · 2h 15m on the clock\n"),
         "{out}"
     );
 }
