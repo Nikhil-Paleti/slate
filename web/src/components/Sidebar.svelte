@@ -43,7 +43,7 @@
         online: { state: 'ok', text: `Synced to ${host}` },
         offline: { state: 'warn', text: 'Offline. Changes are kept here.' },
         'signed-out': { state: 'busy', text: 'Signing you in again…' },
-        stopped: { state: 'warn', text: 'Stopped in this tab. Reload to go on.' },
+        stopped: { state: 'warn', text: 'Reload to go on' },
       } satisfies Record<typeof sync.connection, { state: DotState; text: string }>
     )[sync.connection],
   );

@@ -44,13 +44,14 @@ export function showProblems(source: { problems: string[] }): void {
  * can't go on without one. Call while a component sets up.
  */
 export function showReload(source: { reload: string | null }, reload: () => void = () => location.reload()): void {
-  // Closing it doesn't make the tab work again, so it comes back while the reason holds.
+  // Once per reason: closed, it stays closed, since the page and the sidebar still say to reload.
+  let said: string | null = null;
   $effect(() => {
     const why = source.reload;
-    const shown = toasts.find((t) => t.id === RELOAD)?.text;
     untrack(() => {
-      if (why && shown !== why) toast(why, { tone: 'problem', id: RELOAD, duration: 0, action: { label: 'Reload', run: reload } });
-      else if (!why && shown !== undefined) dismiss(RELOAD);
+      if (why && why !== said) toast(why, { tone: 'problem', id: RELOAD, duration: 0, action: { label: 'Reload', run: reload } });
+      else if (!why && said) dismiss(RELOAD);
+      said = why;
     });
   });
 }
