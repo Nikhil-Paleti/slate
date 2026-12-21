@@ -77,18 +77,25 @@ describe('calendar page', () => {
     unmount(comp);
   });
 
-  it('moves a block with Shift and an arrow, with an Undo, and sets its estimate with Alt, Shift and an arrow', async () => {
+  it('moves a block with Shift and an arrow once Shift comes up, with an Undo, and sets its estimate with Alt, Shift and an arrow', async () => {
     const { ui, target, comp, r } = await setup();
     const find = () => [...target.querySelectorAll<HTMLElement>('.mica-time-grid-item')].find((b) => text(b).includes('Standup'))!;
+    // mica saves a keyboard move once, when Shift comes up.
+    const letGo = () => {
+      window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+      flushSync();
+    };
     find().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
     flushSync();
+    expect(r.tasks.get('a')!.do_at).toBe('09:15');
+    letGo();
     expect(r.tasks.get('a')!.do_at).toBe('09:30');
     expect(ui.toast?.text).toContain('9:30 AM');
     ui.toast!.undo!();
     flushSync();
     expect(r.tasks.get('a')!.do_at).toBe('09:15');
     find().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, altKey: true, bubbles: true }));
-    flushSync();
+    letGo();
     expect(r.tasks.get('a')!.estimate).toBe(30);
     unmount(comp);
   });
