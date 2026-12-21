@@ -12,6 +12,12 @@ import type { Frame, Link, Placement, Task } from './types';
  * sized it: such a card is stored with a height of 0 and fits its content.
  */
 export const CARD = { w: 232, h: 128 } as const;
+/**
+ * Whether a note was given a height of its own. The server saved every card
+ * it placed as 232 by 96 before it learned to save 0, so that exact size
+ * counts as none: the note fits its content.
+ */
+export const sizedNote = (r: Rect) => r.h > 0 && !(r.w === CARD.w && r.h === 96);
 /** The space left between cards. */
 export const GAP = 24;
 /** Room for a frame's header above its cards, as on the server. */
@@ -54,7 +60,7 @@ export function parseRect(s: string | null): Rect | null {
 export const rectText = (r: Rect) => `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.w)},${Math.round(r.h)}`;
 
 /** The height a rect takes up, for finding room: a card's own when it fits its content. */
-const tall = (r: Rect) => r.h || CARD.h;
+const tall = (r: Rect) => (sizedNote(r) ? r.h : CARD.h);
 
 /** Top to bottom in bands half a card high, then left to right. */
 const readingOrder = (a: Rect, b: Rect) => Math.floor(a.y / (CARD.h / 2)) - Math.floor(b.y / (CARD.h / 2)) || a.x - b.x;

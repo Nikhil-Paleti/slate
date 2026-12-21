@@ -360,6 +360,27 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
+  it('fits a task’s card to its content whatever height it was saved with, and leaves a bare link out of a note', async () => {
+    const { target, comp, r } = await setup(true);
+    r.edit('task', 'a', { description: 'https://arxiv.org/abs/2210.02747\nLearns a velocity field.' });
+    place(r, { kind: 'project', id: 'p' }, 'b', { x: 400, y: 0, w: CARD.w, h: 128 });
+    flushSync();
+    const task = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="b"]')!;
+    expect(task.style.height).toBe('');
+    // A note the server placed at the old default size fits its content too; one resized keeps its height.
+    place(r, { kind: 'project', id: 'p' }, 'a', { x: 0, y: 0, w: CARD.w, h: 96 });
+    flushSync();
+    expect(target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"]')!.style.height).toBe('');
+    place(r, { kind: 'project', id: 'p' }, 'a', { x: 0, y: 0, w: CARD.w, h: 180 });
+    flushSync();
+    expect(target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"]')!.style.height).toBe('180px');
+    const note = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"]')!;
+    expect(text(note)).toContain('arxiv.org');
+    expect(text(note)).not.toContain('https://');
+    expect(text(note)).toContain('Learns a velocity field.');
+    unmount(comp);
+  });
+
   it('arranges the canvas from the page header, with Undo', async () => {
     const { ui, target, comp, r } = await setup(true);
     const button = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Arrange')!;
