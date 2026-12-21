@@ -85,6 +85,9 @@
     <NavItem label="Upcoming" active={ui.page === 'upcoming'} onclick={() => ui.showUpcoming()}>
       {#snippet icon()}<Icon name="calendar" />{/snippet}
     </NavItem>
+    <NavItem label="Calendar" active={ui.page === 'calendar'} onclick={() => ui.showCalendar()}>
+      {#snippet icon()}<Icon name="clock" />{/snippet}
+    </NavItem>
     {#each VIEWS as view (view)}
       <NavItem
         label={VIEW_NAMES[view]}

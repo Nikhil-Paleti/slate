@@ -87,6 +87,16 @@ export function setDoAt(r: Replica, i: Task, at: string | null, today: string): 
   return true;
 }
 
+/**
+ * Plans a task for a day at a time, as when its block is dragged on the
+ * calendar, and returns an undo that puts its day and time back.
+ */
+export function planAt(r: Replica, i: Task, date: string, at: string): () => void {
+  const was = { do_on: i.do_on, do_at: i.do_at };
+  if (i.do_on !== date || i.do_at !== at) r.edit('task', i.id, { do_on: date, do_at: at });
+  return () => r.edit('task', i.id, was);
+}
+
 /** The longest estimate the server takes, in minutes: a month of days. */
 export const MAX_ESTIMATE = 60 * 24 * 31;
 
