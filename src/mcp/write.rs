@@ -219,9 +219,9 @@ fn new_labels(
         if name.is_empty() {
             return Err(ToolError("new_labels can't hold an empty name".into()));
         }
-        let id = match names.label(name, Some(space)) {
-            Ok(l) => l.id.clone(),
-            Err(_) => match ids
+        let id = match names.label_named(name, Some(space)) {
+            Some(l) => l.id.clone(),
+            None => match ids
                 .iter()
                 .position(|(n, _): &(String, String)| n.eq_ignore_ascii_case(name))
             {

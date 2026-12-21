@@ -130,10 +130,7 @@ pub fn create_project_in(
     if !f.contains_key("name") {
         return Err(ToolError("name is required".into()));
     }
-    if names
-        .project(f["name"].as_str().unwrap_or_default(), Some(&space))
-        .is_ok()
-    {
+    if names.has_project(f["name"].as_str().unwrap_or_default(), Some(&space)) {
         return Err(ToolError(
             "that space already has a project with this name".into(),
         ));
@@ -211,7 +208,10 @@ pub fn create_label_in(
         }
         None => None,
     };
-    if names.label(name, space.map(|s| s.id.as_str())).is_ok() {
+    if names
+        .label_named(name, space.map(|s| s.id.as_str()))
+        .is_some()
+    {
         return Err(ToolError(format!("a label {name:?} already exists there")));
     }
     let mut f = Fields::new();
