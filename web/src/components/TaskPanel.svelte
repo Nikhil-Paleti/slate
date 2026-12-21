@@ -493,10 +493,13 @@
 </SidePanel>
 
 <style>
+  /* The day and the time share a row, and the time drops under the day where the row is too narrow, as on a phone. */
   .when {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--mica-space-2);
+    min-width: 0;
   }
 
   .id {
