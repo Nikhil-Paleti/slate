@@ -83,7 +83,9 @@ export class Session {
         beforeClose: () => this.replica.flush(),
         replaced: () => {
           this.sync.stop();
-          if (!this.leaving) this.reload = LET_GO;
+          if (this.leaving) return;
+          this.sync.connection = 'stopped';
+          this.reload = LET_GO;
         },
       };
     }
@@ -110,6 +112,7 @@ export class Session {
     } catch (e) {
       console.error('slate: opening the device copy failed', e);
       this.reload = e instanceof DOMException && e.name === 'VersionError' ? NEWER_COPY : OPEN_FAILED;
+      this.sync.connection = 'stopped';
       return;
     } finally {
       this.problems = this.problems.filter((p) => p !== WAITING_FOR_OLD_TAB);

@@ -59,7 +59,7 @@
   <Panel element="div" padded={false} label="Page" class="page">
     <div class="screen">
       <div class="top">
-        <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: 'No spaces yet' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
+        <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: screen.session.loaded ? 'No spaces yet' : 'Spaces' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
         <Button variant="ghost" size="lg" label="Search" onclick={() => (ui.palette = true)}>
           {#snippet icon()}
             <Icon name="search" size="lg" />

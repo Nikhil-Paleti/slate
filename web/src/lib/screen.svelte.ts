@@ -91,9 +91,9 @@ export class Screen {
    * Why the list is empty, when it is: still loading, no space made yet, nothing added yet,
    * nothing in this view though there's work elsewhere, or all of it done.
    */
-  readonly empty = $derived.by<'loading' | 'no-spaces' | 'none' | 'filtered' | 'done' | null>(() => {
+  readonly empty = $derived.by<'reload' | 'loading' | 'no-spaces' | 'none' | 'filtered' | 'done' | null>(() => {
     if (this.tasks.length) return null;
-    if (!this.session.loaded) return 'loading';
+    if (!this.session.loaded) return this.session.reload ? 'reload' : 'loading';
     if (!this.spaces.length) return 'no-spaces';
     if (this.project || this.ui.view === 'all' || !this.spaceTasks.length) return 'none';
     if (this.ui.view !== 'agents' && this.spaceTasks.every(isClosed)) return 'done';

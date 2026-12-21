@@ -44,11 +44,13 @@ export function showProblems(source: { problems: string[] }): void {
  * can't go on without one. Call while a component sets up.
  */
 export function showReload(source: { reload: string | null }, reload: () => void = () => location.reload()): void {
+  // Closing it doesn't make the tab work again, so it comes back while the reason holds.
   $effect(() => {
     const why = source.reload;
+    const shown = toasts.find((t) => t.id === RELOAD)?.text;
     untrack(() => {
-      if (why) toast(why, { tone: 'problem', id: RELOAD, duration: 0, action: { label: 'Reload', run: reload } });
-      else dismiss(RELOAD);
+      if (why && shown !== why) toast(why, { tone: 'problem', id: RELOAD, duration: 0, action: { label: 'Reload', run: reload } });
+      else if (!why && shown !== undefined) dismiss(RELOAD);
     });
   });
 }

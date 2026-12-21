@@ -36,6 +36,10 @@ describe('showProblems', () => {
     expect(toasts.map((t) => [t.text, t.tone, t.action?.label])).toEqual([['Reload to keep going.', 'problem', 'Reload']]);
     toasts[0]!.action!.run();
     expect(reloads).toBe(1);
+    // Closing it doesn't make the tab work again: it comes back.
+    dismiss(toasts[0]!.id);
+    flushSync();
+    expect(toasts.map((t) => t.text)).toEqual(['Reload to keep going.']);
     source.reload = null;
     flushSync();
     expect(toasts).toEqual([]);
