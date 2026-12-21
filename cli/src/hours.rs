@@ -102,7 +102,12 @@ pub fn week(ctx: &Ctx, a: WeekArgs) -> Done {
     let mut weeks = Vec::new();
     for s in &spaces {
         let id = s["id"].as_str().unwrap_or_default();
-        let mut w = ctx.api.get(&format!("/api/spaces/{id}/week"))?;
+        // The week holding this computer's today, the same day `--on today` plans
+        // for. Left to the server, the week would turn at its 4 AM day end instead.
+        let today = crate::dates::today();
+        let mut w = ctx
+            .api
+            .get(&format!("/api/spaces/{id}/week?today={today}"))?;
         w["key"] = s["key"].clone();
         w["name"] = s["name"].clone();
         weeks.push(w);
