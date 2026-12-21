@@ -157,7 +157,6 @@
             label="Days before closed work is archived"
             hideLabel
             inputmode="numeric"
-            placeholder="Days"
             class="days"
             bind:value={archiveText}
             invalid={archiveBad}
