@@ -155,8 +155,12 @@ pub struct ListQuery {
     pub parent: Option<String>,
     /// Due on or before this date (YYYY-MM-DD).
     pub due_before: Option<String>,
+    /// Due on or after this date (YYYY-MM-DD).
+    pub due_after: Option<String>,
     /// Set to work on on or before this date (YYYY-MM-DD).
     pub do_on_before: Option<String>,
+    /// Set to work on on or after this date (YYYY-MM-DD).
+    pub do_on_after: Option<String>,
     /// Only tasks with no estimate (`true`) or only with one (`false`).
     pub unestimated: Option<bool>,
     /// Words that must all appear in the title, case-insensitive.
@@ -263,27 +267,35 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
             Sql::Text(parent.to_owned()),
         ),
     }
-    if let Some(due) = &q.due_before {
-        if !model::valid_date(due) {
-            return Err(ApiError::BadRequest("due_before must be YYYY-MM-DD".into()));
-        }
-        arg(
-            &mut sql,
+    // Date ranges: each bound keeps tasks that have that date, within it.
+    for (name, day, cond) in [
+        (
+            "due_before",
+            &q.due_before,
             " AND i.due IS NOT NULL AND i.due <= ?",
-            Sql::Text(due.clone()),
-        );
-    }
-    if let Some(day) = &q.do_on_before {
-        if !model::valid_date(day) {
-            return Err(ApiError::BadRequest(
-                "do_on_before must be YYYY-MM-DD".into(),
-            ));
-        }
-        arg(
-            &mut sql,
+        ),
+        (
+            "due_after",
+            &q.due_after,
+            " AND i.due IS NOT NULL AND i.due >= ?",
+        ),
+        (
+            "do_on_before",
+            &q.do_on_before,
             " AND i.do_on IS NOT NULL AND i.do_on <= ?",
-            Sql::Text(day.clone()),
-        );
+        ),
+        (
+            "do_on_after",
+            &q.do_on_after,
+            " AND i.do_on IS NOT NULL AND i.do_on >= ?",
+        ),
+    ] {
+        if let Some(day) = day {
+            if !model::valid_date(day) {
+                return Err(ApiError::BadRequest(format!("{name} must be YYYY-MM-DD")));
+            }
+            arg(&mut sql, cond, Sql::Text(day.clone()));
+        }
     }
     match q.unestimated {
         Some(true) => sql.push_str(" AND i.estimate IS NULL"),
@@ -542,6 +554,21 @@ mod tests {
         assert_eq!(ids(&app, "?q=100%25").await, Vec::<String>::new());
         assert_eq!(ids(&app, "?limit=1").await, ["a"]);
         assert_eq!(ids(&app, "?do_on_before=2026-12-10").await, ["b"]);
+        assert_eq!(ids(&app, "?do_on_after=2026-12-09").await, ["b", "c"]);
+        assert_eq!(ids(&app, "?do_on_after=2026-12-10").await, ["c"]);
+        assert_eq!(
+            ids(&app, "?do_on_after=2026-12-09&do_on_before=2026-12-10").await,
+            ["b"]
+        );
+        assert_eq!(
+            ids(&app, "?due_after=2026-12-07&sort=due").await,
+            ["c", "b"]
+        );
+        assert_eq!(ids(&app, "?due_after=2026-12-08").await, ["b"]);
+        assert_eq!(
+            ids(&app, "?due_after=2026-12-08&due_before=2026-12-08").await,
+            Vec::<String>::new()
+        );
         assert_eq!(ids(&app, "?sort=do_on").await, ["b", "c", "a", "a1"]);
         assert_eq!(ids(&app, "?unestimated=false").await, ["b"]);
         assert_eq!(ids(&app, "?unestimated=true&space=w").await, ["a", "a1"]);
@@ -673,6 +700,8 @@ mod tests {
             "?sort=random",
             "?due_before=soon",
             "?do_on_before=fri",
+            "?due_after=2026-13-01",
+            "?do_on_after=today",
             "?kind=idea",
         ] {
             let (status, _) = app.get(&format!("/api/tasks{q}")).await;

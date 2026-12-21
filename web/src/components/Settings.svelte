@@ -1,12 +1,13 @@
 <script lang="ts">
   // Settings: each space's hours and day length, a way to the spaces,
-  // when his evening starts (for Today's move-to-tomorrow card),
+  // when his evening starts (for Today's move-to-tomorrow card), the day
+  // his weeks start on (for the calendar and the day strips),
   // whether this device keeps a copy, the sync state, and sign out. Signing out wipes the device's copy, then goes to the login
   // service's sign-out page; with none set on the server, there's no Sign out.
-  import { Button, Dialog, Switch, TimeField, formatDuration } from 'mica';
+  import { Button, Dialog, Select, Switch, TimeField, formatDuration } from 'mica';
   import { untrack } from 'svelte';
   import type { Screen } from '../lib/screen.svelte';
-  import { setEveningAt, settingsOf } from '../lib/settings';
+  import { WEEK_DAYS, setEveningAt, setWeekStart, settingsOf, weekStartOf } from '../lib/settings';
   import { sinceText } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -14,6 +15,8 @@
   const session = $derived(screen.session);
   const sync = $derived(session.sync);
   const eveningAt = $derived(settingsOf(session.replica).evening_at);
+  const weekStart = $derived(weekStartOf(session.replica));
+  const days = WEEK_DAYS.map((label, value) => ({ value, label }));
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
   let open = $state(true);
@@ -107,6 +110,21 @@
           {/if}
         </div>
       </div>
+      <div class="space">
+        <div class="text">
+          <span>Week starts on</span>
+          <small class="note">The calendar's week and the day strips start on this day.</small>
+        </div>
+        <div class="pick">
+          <Select
+            size="sm"
+            label="Week starts on"
+            options={days}
+            value={weekStart}
+            onchange={(d) => setWeekStart(session.replica, d)}
+          />
+        </div>
+      </div>
     </section>
     <Switch
       bind:checked={keep}
@@ -170,6 +188,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--mica-space-2);
+  }
+
+  /* The day's name in full: the note beside it wraps instead. */
+  .pick {
+    flex: none;
   }
 
   .evening {

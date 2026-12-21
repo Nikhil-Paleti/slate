@@ -234,7 +234,7 @@
         {#each parsed.labels as label (label.id)}<Badge color={label.color || 'gray'}>{label.name}</Badge>{/each}
         {#each parsed.newLabels as name (name)}<Badge variant="outline" color={labelColor(name)}>+ {name}</Badge>{/each}
         {#if !note}
-          <DateField label="Due date" size="sm" value={due ?? undefined} onchange={(v) => (chosenDue = v ?? '')} />
+          <DateField label="Due date" size="sm" weekStart={screen.weekStart} value={due ?? undefined} onchange={(v) => (chosenDue = v ?? '')} />
           <TextField
             label="Estimate"
             hideLabel

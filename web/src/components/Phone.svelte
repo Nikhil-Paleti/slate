@@ -12,6 +12,7 @@
   import type { Tab } from '../lib/ui.svelte';
   import type { SpaceChoice } from '../lib/view';
   import HabitPanel from './HabitPanel.svelte';
+  import CalendarPage from './CalendarPage.svelte';
   import HabitsPage from './HabitsPage.svelte';
   import InterestPage from './InterestPage.svelte';
   import InterestsPage from './InterestsPage.svelte';
@@ -35,16 +36,18 @@
 
   const TABS: BarTab<Tab>[] = [
     { value: 'today', label: 'Today' },
+    { value: 'calendar', label: 'Calendar' },
     { value: 'tasks', label: 'Tasks' },
     { value: 'habits', label: 'Habits' },
     { value: 'interests', label: 'Interests' },
   ];
-  const TAB_ICONS: Record<Tab, IconName> = { today: 'today', tasks: 'list', habits: 'repeat', interests: 'compass' };
+  const TAB_ICONS: Record<Tab, IconName> = { today: 'today', calendar: 'calendar-week', tasks: 'list', habits: 'repeat', interests: 'compass' };
   const spaces = $derived(spaceItems(screen.spaces));
   const spaceActions = $derived(spaceMenuActions(ui));
 
   function show(tab: Tab) {
     if (tab === 'interests') ui.showInterests();
+    else if (tab === 'calendar') ui.showCalendar();
     else if (tab === 'habits') ui.showHabits();
     else if (tab === 'tasks' && ui.page !== 'tasks') ui.showView(ui.view);
     else {
@@ -85,6 +88,8 @@
           </div>
         {:else if ui.tab === 'today'}
           <TodayPage {screen} />
+        {:else if ui.tab === 'calendar'}
+          <CalendarPage {screen} phone />
         {:else if ui.tab === 'interests' && ui.page === 'projects'}
           <div class="stack">
             <div class="back">
@@ -185,10 +190,13 @@
     padding: var(--mica-space-2) var(--mica-space-3) 0;
   }
 
+  /* The page fades out over its last stretch above the tab bar, so each
+     page pads its scroller by --page-end to let the last row scroll clear. */
   .body {
     flex: 1;
     min-height: 0;
     display: flex;
     position: relative;
+    --page-end: var(--mica-frame-fade);
   }
 </style>
