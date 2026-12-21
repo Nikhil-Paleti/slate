@@ -346,7 +346,9 @@
     text-overflow: ellipsis;
   }
 
+  /* Holds the labels only screen readers get, so they scroll with the panel instead of reaching past the window. */
   .body {
+    position: relative;
     padding: var(--mica-space-4) var(--mica-space-5) var(--mica-space-6);
     display: flex;
     flex-direction: column;
