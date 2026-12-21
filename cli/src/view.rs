@@ -156,6 +156,9 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     if let Some(m) = i["estimate"].as_i64() {
         extra.push(st.dim(&format!("~{}", crate::estimate::show(m))));
     }
+    if i["archived"].as_bool() == Some(true) {
+        extra.push(st.dim("archived"));
+    }
     if !extra.is_empty() {
         title = format!("{title}  {}", extra.join(" "));
     }

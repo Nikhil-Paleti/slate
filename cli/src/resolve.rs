@@ -74,10 +74,12 @@ pub fn labels(ctx: &Ctx, space: Option<&str>) -> Result<Vec<Value>, Fail> {
 }
 
 /// Projects in `space`, or all of them.
+/// Archived ones too, so they can be named and brought back; lists leave
+/// them out themselves.
 pub fn projects(ctx: &Ctx, space: Option<&str>) -> Result<Vec<Value>, Fail> {
     let path = match space {
-        Some(id) => format!("/api/projects?space={}", enc(id)),
-        None => "/api/projects".into(),
+        Some(id) => format!("/api/projects?archived=include&space={}", enc(id)),
+        None => "/api/projects?archived=include".into(),
     };
     Ok(ctx.api.get(&path)?["projects"]
         .as_array()
