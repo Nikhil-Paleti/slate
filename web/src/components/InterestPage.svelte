@@ -218,6 +218,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    position: relative;
     overflow: auto;
     padding-bottom: var(--page-end, 0);
   }

@@ -91,6 +91,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
+    position: relative;
     overflow: auto;
     padding-bottom: var(--page-end, 0);
   }
