@@ -221,7 +221,7 @@ fn new_labels(
                     let mut f = Fields::new();
                     f.insert("name".into(), json!(name));
                     f.insert("space_id".into(), json!(space));
-                    f.insert("color".into(), json!("#8e8e93"));
+                    f.insert("color".into(), json!(crate::defaults::label_color(name)));
                     f.insert("id".into(), json!(w.new_id()));
                     let (id, fields) = rest::prepare(f, &[("deleted", json!(false))], &["name"])?;
                     rest::insert_in(w, Entity::Label, &id, fields)?;

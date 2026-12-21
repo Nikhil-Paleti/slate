@@ -126,7 +126,7 @@ async fn post(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let defaults = [
         ("description", json!("")),
-        ("status", json!("planned")),
+        ("status", json!(crate::defaults::PROJECT_STATUS)),
         ("position", json!("")),
         ("deleted", json!(false)),
     ];
@@ -237,6 +237,20 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(p["status"], "done");
+    }
+
+    #[tokio::test]
+    async fn a_new_project_is_active() {
+        let app = TestApp::new().await;
+        app.post(
+            "/api/spaces",
+            json!({"id": "w", "name": "Work", "key": "WRK"}),
+        )
+        .await;
+        let (_, p) = app
+            .post("/api/projects", json!({"space_id": "w", "name": "Launch"}))
+            .await;
+        assert_eq!(p["status"], "active", "as the web app and CLI make it");
     }
 
     #[tokio::test]

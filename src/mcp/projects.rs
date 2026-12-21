@@ -48,7 +48,7 @@ pub fn create_label_schema() -> Value {
         "properties": {
             "name": { "type": "string" },
             "space": { "type": "string", "description": "Space key or name. Leave out for a label every space can use." },
-            "color": { "type": "string", "description": "#rrggbb. Default gray." }
+            "color": { "type": "string", "description": "#rrggbb. Leave it out for the colour the app would pick for the name." }
         },
         "required": ["name"],
         "additionalProperties": false
@@ -137,7 +137,7 @@ pub fn create_project_in(
     }
     let defaults = [
         ("description", json!("")),
-        ("status", json!("planned")),
+        ("status", json!(crate::defaults::PROJECT_STATUS)),
         ("position", json!("")),
         ("deleted", json!(false)),
     ];
@@ -203,7 +203,9 @@ pub fn create_label_in(
     f.insert("space_id".into(), json!(space.map(|s| &s.id)));
     f.insert(
         "color".into(),
-        args.get("color").cloned().unwrap_or(json!("#8e8e93")),
+        args.get("color")
+            .cloned()
+            .unwrap_or_else(|| json!(crate::defaults::label_color(name))),
     );
     f.insert("id".into(), json!(w.new_id()));
     let (id, fields) = rest::prepare(f, &[("deleted", json!(false))], &["name"])?;

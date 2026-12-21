@@ -6,6 +6,7 @@ pub mod canvas;
 pub mod capacity;
 pub mod checklist;
 pub mod db;
+pub mod defaults;
 pub mod duration;
 pub mod engine;
 pub mod error;
