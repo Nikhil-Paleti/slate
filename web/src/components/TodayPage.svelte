@@ -62,7 +62,9 @@
     size="lg"
     title={isToday ? 'Today' : longDate(dayDate)}
     description={!screen.session.loaded
-      ? 'Loading your tasks…'
+      ? screen.session.reload
+        ? 'Reload to open slate.'
+        : 'Loading your tasks…'
       : isToday
         ? longDate(screen.now)
         : planned

@@ -44,11 +44,14 @@ export function showProblems(source: { problems: string[] }): void {
  * can't go on without one. Call while a component sets up.
  */
 export function showReload(source: { reload: string | null }, reload: () => void = () => location.reload()): void {
+  // Once per reason: closed, it stays closed, since the page and the sidebar still say to reload.
+  let said: string | null = null;
   $effect(() => {
     const why = source.reload;
     untrack(() => {
-      if (why) toast(why, { tone: 'problem', id: RELOAD, duration: 0, action: { label: 'Reload', run: reload } });
-      else dismiss(RELOAD);
+      if (why && why !== said) toast(why, { tone: 'problem', id: RELOAD, duration: 0, action: { label: 'Reload', run: reload } });
+      else if (!why && said) dismiss(RELOAD);
+      said = why;
     });
   });
 }

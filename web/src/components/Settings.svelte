@@ -29,6 +29,7 @@
       online: sync.syncedAt ? `Synced to ${host} ${sinceText(sync.syncedAt, screen.now.getTime())}` : `Synced to ${host}`,
       offline: "Offline. Changes made here wait until it's back.",
       'signed-out': 'Signing you in again…',
+      stopped: 'Stopped in this tab. Reload to go on.',
     }[sync.connection],
   );
 

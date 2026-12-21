@@ -19,7 +19,8 @@ const MAX_BACKOFF_MS = 60_000;
 /** A device clock this far off the server's is corrected by it. */
 const CLOCK_SLACK_MS = 30_000;
 
-export type Connection = 'connecting' | 'online' | 'offline' | 'signed-out';
+/** stopped: this tab let go of the device copy, or couldn't open it, and needs a reload. */
+export type Connection = 'connecting' | 'online' | 'offline' | 'signed-out' | 'stopped';
 
 export interface SyncHooks {
   /** The login service no longer knows this browser. */

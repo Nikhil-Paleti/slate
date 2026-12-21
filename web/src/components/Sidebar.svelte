@@ -43,6 +43,7 @@
         online: { state: 'ok', text: `Synced to ${host}` },
         offline: { state: 'warn', text: 'Offline. Changes are kept here.' },
         'signed-out': { state: 'busy', text: 'Signing you in again…' },
+        stopped: { state: 'warn', text: 'Reload to go on' },
       } satisfies Record<typeof sync.connection, { state: DotState; text: string }>
     )[sync.connection],
   );
@@ -51,7 +52,7 @@
 <Sidebar label="Sidebar">
   {#snippet header()}
     <RunningTimer {screen} />
-    <Switcher label="Switch space" heading="Spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: 'No spaces yet' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
+    <Switcher label="Switch space" heading="Spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: screen.session.loaded ? 'No spaces yet' : 'Spaces' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
     <div class="new">
       <Menu label="New" items={newMenu(ui)}>
         {#snippet trigger(props)}

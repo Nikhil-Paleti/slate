@@ -259,7 +259,11 @@
         {@render groups()}
       {/if}
       {#if !screen.groups.length}
-        {#if screen.empty === 'loading'}
+        {#if screen.empty === 'reload'}
+          <EmptyState title="Reload to open slate" description={screen.session.reload ?? undefined}>
+            {#snippet action()}<Button variant="primary" onclick={() => location.reload()}>Reload</Button>{/snippet}
+          </EmptyState>
+        {:else if screen.empty === 'loading'}
           <EmptyState title="Loading your tasks…" />
         {:else if screen.empty === 'no-spaces'}
           <EmptyState title="No spaces yet" description="A space keeps one part of your life's tasks together, like Garden or Side projects. Make one to start adding tasks.">

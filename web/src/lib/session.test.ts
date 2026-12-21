@@ -227,6 +227,7 @@ describe('Session', () => {
     await session.open();
     expect(session.loaded).toBe(false);
     expect(session.reload).toBe(NEWER_COPY);
+    expect(session.sync.connection).toBe('stopped');
     expect(server.requests).toEqual([]);
 
     store.load = () => Promise.reject(new Error('disk'));
