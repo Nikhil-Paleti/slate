@@ -37,7 +37,9 @@ pub fn routes() -> Router<Engine> {
 /// revoked login stops getting news without waiting for the device to pull.
 pub const STREAM_LIFETIME: Duration = Duration::from_secs(10 * 60);
 
-/// How often an idle stream sends a comment, so proxies keep it open.
+/// How often an idle stream sends a `ping` event. Proxies keep the stream
+/// open, and the browser, which never sees SSE comments, can tell a quiet
+/// stream from a dead one: no event for a few of these means it's gone.
 pub const STREAM_KEEP_ALIVE: Duration = Duration::from_secs(20);
 
 /// Most change streams open at once. One user rarely has more than a few
@@ -80,7 +82,8 @@ impl Drop for StreamSlot {
 /// `GET /api/sync/stream`: server-sent events. Each `changes` event carries
 /// the change log's newest seq as `{"cursor": N}`; a device whose own cursor
 /// is behind pulls. The first event comes right away, then one after every
-/// write. Events can be merged, so only the newest cursor matters. The
+/// write. Events can be merged, so only the newest cursor matters. A quiet
+/// stream sends a `ping` event (data `{}`) every [`STREAM_KEEP_ALIVE`]. The
 /// stream ends on shutdown or after [`STREAM_LIFETIME`].
 async fn stream(State(engine): State<Engine>) -> axum::response::Response {
     use axum::response::IntoResponse;
@@ -92,10 +95,14 @@ async fn stream(State(engine): State<Engine>) -> axum::response::Response {
         )
             .into_response();
     };
-    events(engine, slot).into_response()
+    events(engine, slot, STREAM_KEEP_ALIVE).into_response()
 }
 
-fn events(engine: Engine, slot: StreamSlot) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+fn events(
+    engine: Engine,
+    slot: StreamSlot,
+    keep_alive: Duration,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let deadline = tokio::time::Instant::now() + STREAM_LIFETIME;
     let start = (engine.subscribe(), engine.closing(), true, slot);
     let events = stream::unfold(
@@ -122,7 +129,10 @@ fn events(engine: Engine, slot: StreamSlot) -> Sse<impl Stream<Item = Result<Eve
             Some((Ok(event), (cursor, closing, false, slot)))
         },
     );
-    Sse::new(events).keep_alive(KeepAlive::new().interval(STREAM_KEEP_ALIVE))
+    // A real event, not a comment: the browser's EventSource hides comments,
+    // and drops events with no data.
+    let ping = Event::default().event("ping").data("{}");
+    Sse::new(events).keep_alive(KeepAlive::new().interval(keep_alive).event(ping))
 }
 
 /// Most changes returned by one pull unless the client asks for fewer.
@@ -358,8 +368,18 @@ mod tests {
         assert_eq!(empty["cursor"], new["cursor"]);
     }
 
-    /// Reads the next server-sent event's text, skipping keep-alive comments.
+    /// Reads the next server-sent event's text, skipping keep-alive pings.
     async fn next_event(body: &mut axum::body::Body) -> Option<String> {
+        loop {
+            let text = next_frame(body).await?;
+            if !text.contains("event: ping") {
+                return Some(text);
+            }
+        }
+    }
+
+    /// Reads the next server-sent event's text, pings included.
+    async fn next_frame(body: &mut axum::body::Body) -> Option<String> {
         use http_body_util::BodyExt;
         loop {
             let frame = tokio::time::timeout(std::time::Duration::from_secs(5), body.frame())
@@ -425,6 +445,26 @@ mod tests {
         assert!(third > second);
         let (_, pulled) = app.get("/api/sync/pull?since=0").await;
         assert_eq!(third, pulled["cursor"].as_i64().unwrap());
+    }
+
+    #[tokio::test]
+    async fn quiet_stream_sends_ping_events() {
+        use axum::response::IntoResponse;
+        let app = TestApp::new().await;
+        let slot = super::StreamSlot::take().unwrap();
+        let res = super::events(
+            app.engine.clone(),
+            slot,
+            std::time::Duration::from_millis(50),
+        )
+        .into_response();
+        let mut body = res.into_body();
+        let first = next_frame(&mut body).await.unwrap();
+        assert!(first.contains("event: changes"), "{first}");
+        // Nothing changes, so the next thing is a ping the browser can see:
+        // a named event with data, not a comment.
+        let ping = next_frame(&mut body).await.unwrap();
+        assert_eq!(ping, "event: ping\ndata: {}\n\n");
     }
 
     #[tokio::test]

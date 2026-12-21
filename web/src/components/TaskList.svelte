@@ -1,6 +1,7 @@
 <script lang="ts">
   import { keyHint } from '../lib/keyboard.svelte';
   import {
+    Badge,
     Button,
     EmptyState,
     Kbd,
@@ -19,7 +20,8 @@
     media,
   } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
-  import { moveCard, setStatus } from '../lib/actions';
+  import { moveCard, setStatus, unarchiveProject } from '../lib/actions';
+  import { projectArchived } from '../lib/archive';
   import { canvasId, ensureCanvas, moveToFrame } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
   import { toggleTimer } from '../lib/time';
@@ -28,6 +30,7 @@
   import type { Layout } from '../lib/ui.svelte';
   import { VIEW_NAMES, type ViewName } from '../lib/view';
   import Board from './Board.svelte';
+  import ArchivedList from './ArchivedList.svelte';
   import NoteList from './NoteList.svelte';
   import ProjectHeader from './ProjectHeader.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
@@ -187,6 +190,14 @@
     if (screen.foldSelected(e.key)) e.preventDefault();
   }
 
+  /** Brings back the archived project being looked at. */
+  function unarchiveShown() {
+    const p = screen.project;
+    if (!p) return;
+    unarchiveProject(screen.session.replica, p);
+    ui.say(`Brought back ${p.name}`);
+  }
+
   /** Quick-add, in the project being looked at, like a board column's +. */
   function newTask() {
     ui.addTo = null;
@@ -206,6 +217,12 @@
   <!-- On a phone the view picker below names the view, so the page takes its tab's name. -->
   <PageHeader title={phone && !screen.project ? 'Tasks' : screen.title} {breadcrumb}>
     {#snippet actions()}
+      {#if screen.project && projectArchived(screen.project, screen.session.replica)}
+        <Badge color="gray" variant="soft">Archived</Badge>
+        {#if screen.project.archived_at != null}
+          <Button size="sm" variant="ghost" onclick={unarchiveShown}>Unarchive</Button>
+        {/if}
+      {/if}
       {#if screen.project && !canvas}
         <SegmentedControl
           label="Show"
@@ -287,7 +304,7 @@
               checklist={screen.checklistProgressOf(row.task)}
               time={screen.timeOf(row.task)}
               running={screen.timerOn(row.task.id) !== null}
-              ontimer={() => toggleTimer(screen.session.replica, row.task.id, Date.now())}
+              ontimer={() => toggleTimer(screen.session.replica, row.task.id, screen.session.replica.clock.now())}
               mark={screen.markOf(row.task)}
               showSpace={screen.space === 'all'}
               now={screen.now}
@@ -315,6 +332,7 @@
           {@render groups()}
         {/if}
       </ListDrag>
+      {#if screen.project}<ArchivedList {screen} tasks={screen.projectArchived} />{/if}
       {#if !screen.groups.length}
         {#if screen.empty === 'reload'}
           <EmptyState title="Reload to open slate" description={screen.session.reload ?? undefined}>

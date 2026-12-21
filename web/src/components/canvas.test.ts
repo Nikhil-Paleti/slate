@@ -418,12 +418,18 @@ describe('canvas layout', () => {
 
   it('arranges the canvas from the page header, with Undo', async () => {
     const { ui, target, comp, r } = await setup(true);
+    const view = (target.querySelector('[style*="translate"]') as HTMLElement).style.transform;
     const button = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Arrange')!;
     button.click();
     flushSync();
     await new Promise((done) => setTimeout(done, 300));
     expect(ui.toast?.text).toBe('Arranged the canvas');
     expect(cardsOn(r, canvasId('p')).length).toBe(2);
+    // Undo puts the view back where it was, as well as the cards.
+    ui.toast?.undo?.();
+    flushSync();
+    const back = (target.querySelector('[style*="translate"]') as HTMLElement).style.transform;
+    expect(back).toBe(view);
     unmount(comp);
   });
 });

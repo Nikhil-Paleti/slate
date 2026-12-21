@@ -57,7 +57,7 @@
       size="sm"
       running={screen.timerOn(task.id) !== null}
       label="Timer for {key}"
-      onchange={() => toggleTimer(screen.session.replica, task.id, Date.now())}
+      onchange={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
     />
   </span>
 </span>

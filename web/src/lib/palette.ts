@@ -1,4 +1,5 @@
-// What the ⌘K palette finds: tasks across every space by key or title,
+// What the ⌘K palette finds: tasks across every space by key, title,
+// description, checklist or time notes,
 // and the commands that move around the app. Plain functions so the
 // matching is easy to test.
 
@@ -30,8 +31,16 @@ export interface Found {
 /**
  * Tasks whose key or title holds every word of the query: an exact key
  * first, then titles that start with it, then the rest, newest first.
+ * With `moreOf`, a task whose other text (its description, checklist and
+ * time notes) holds every word comes after those.
  */
-export function searchTasks(tasks: Iterable<Task>, keyOf: (i: Task) => string, query: string, limit = 20): Found[] {
+export function searchTasks(
+  tasks: Iterable<Task>,
+  keyOf: (i: Task) => string,
+  query: string,
+  limit = 20,
+  moreOf?: (i: Task) => string,
+): Found[] {
   const q = query.trim();
   if (!q) return [];
   const exact = fold(q);
@@ -43,11 +52,31 @@ export function searchTasks(tasks: Iterable<Task>, keyOf: (i: Task) => string, q
     if (fold(key) === exact) score = 0;
     else if (fold(task.title).startsWith(exact)) score = 1;
     else if (matches(`${key} ${task.title}`, q)) score = 2;
+    else if (moreOf && matches(`${key} ${task.title} ${moreOf(task)}`, q)) score = 3;
     else continue;
     scored.push({ f: { task, key }, score });
   }
   scored.sort((a, b) => a.score - b.score || b.f.task.updated - a.f.task.updated);
   return scored.slice(0, limit).map((s) => s.f);
+}
+
+/** Each task's text beyond its title: description, checklist items and time notes. */
+export function taskText(
+  tasks: Iterable<Task>,
+  checkitems: Iterable<{ task_id: string | null; text: string; deleted: boolean }>,
+  timeentries: Iterable<{ task_id: string | null; note: string; deleted: boolean }>,
+): Map<string, string> {
+  const out = new Map<string, string[]>();
+  const add = (id: string | null, text: string) => {
+    if (!id || !text) return;
+    const list = out.get(id);
+    if (list) list.push(text);
+    else out.set(id, [text]);
+  };
+  for (const t of tasks) if (!t.deleted) add(t.id, t.description);
+  for (const c of checkitems) if (!c.deleted) add(c.task_id, c.text);
+  for (const e of timeentries) if (!e.deleted) add(e.task_id, e.note);
+  return new Map([...out].map(([id, list]) => [id, list.join('\n')]));
 }
 
 export type { Command };
@@ -141,6 +170,8 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   go({ id: 'projects', label: 'Go to Projects', run: () => ui.showProjects() });
   go({ id: 'habits', label: 'Go to Habits', run: () => ui.showHabits() });
   go({ id: 'interests', label: 'Go to Interests', run: () => ui.showInterests() });
+  go({ id: 'archive', label: 'Go to Archive', run: () => ui.showArchive() });
+  go({ id: 'review', label: 'Go to Review', run: () => ui.showReview() });
   go({ id: 'spaces', label: 'Manage spaces', run: () => ui.showSpaces() });
   for (const i of screen.interests)
     go({
@@ -172,7 +203,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       label: `Stop timer on ${screen.key(t)}`,
       group: 'Timer',
       keys: t.id === target?.id ? ['T'] : undefined,
-      run: () => stopTask(replica, t.id, Date.now()),
+      run: () => stopTask(replica, t.id, replica.clock.now()),
     });
   }
   if (timed.length > 1) {
@@ -180,7 +211,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       id: 'timer-stop-all',
       label: `Stop all ${timed.length} timers`,
       group: 'Timer',
-      run: () => stopTimer(replica, Date.now()),
+      run: () => stopTimer(replica, replica.clock.now()),
     });
   }
   const targetTimed = !!target && timed.some((t) => t.id === target.id);
@@ -190,7 +221,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       label: `Start timer on ${screen.key(target)}`,
       group: 'Timer',
       keys: ['T'],
-      run: () => toggleTimer(replica, target.id, Date.now()),
+      run: () => toggleTimer(replica, target.id, replica.clock.now()),
     });
   }
   if (target && !target.deleted && timed.some((t) => t.id !== target.id)) {
@@ -199,7 +230,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       label: `Time only ${screen.key(target)}`,
       group: 'Timer',
       keys: ['⇧T'],
-      run: () => toggleTimer(replica, target.id, Date.now(), true),
+      run: () => toggleTimer(replica, target.id, replica.clock.now(), true),
     });
   }
   const set = (f: () => void) => () => {

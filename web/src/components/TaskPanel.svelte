@@ -7,6 +7,7 @@
   import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, SegmentedControl, Select, SidePanel, StatusIcon, TextField, TimeField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
+  import { taskArchived } from '../lib/archive';
   import { moveTask } from '../lib/move';
   import { renderMarkdown } from '../lib/markdown';
   import { interestOptions, setInterest } from '../lib/interests';
@@ -151,6 +152,21 @@
     labelPick = undefined;
   }
 
+  /** Archived itself or with its parent, project or interest. */
+  const archived = $derived(taskArchived(task, replica));
+
+  function archive() {
+    const it = task;
+    act.archiveTask(replica, it);
+    close();
+    ui.say(`Archived ${key}`, () => act.unarchiveTask(replica, it));
+  }
+
+  function unarchive() {
+    act.unarchiveTask(replica, task);
+    ui.say(`Brought back ${key}`);
+  }
+
   function remove() {
     const it = task;
     act.remove(replica, it);
@@ -188,6 +204,7 @@
     <StatusIcon status={task.status} />
     <span class="id mono">{key}</span>
     {#if project}<span class="where">· {project.name}</span>{/if}
+    {#if archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}
   {/snippet}
   {#snippet actions()}
     <Button variant="ghost" size="sm" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</Button>
@@ -493,7 +510,14 @@
       <ListRow size="sm">Created {new Date(task.created).toLocaleDateString()}</ListRow>
     </ListGroup>
 
-    <div class="delete"><Button variant="ghost" size="sm" onclick={remove}>Delete task</Button></div>
+    <div class="delete">
+      {#if task.archived_at != null}
+        <Button variant="ghost" size="sm" onclick={unarchive}>Unarchive</Button>
+      {:else if !archived}
+        <Button variant="ghost" size="sm" onclick={archive}>Archive {note ? 'note' : 'task'}</Button>
+      {/if}
+      <Button variant="ghost" size="sm" onclick={remove}>Delete {note ? 'note' : 'task'}</Button>
+    </div>
   </div>
 </SidePanel>
 
@@ -574,6 +598,9 @@
   }
 
   .delete {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mica-space-2);
     align-self: flex-start;
   }
 </style>

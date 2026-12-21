@@ -106,13 +106,13 @@ export function dueLabel(i: Task, now = new Date()): Due | null {
   return { text, urgent };
 }
 
-/** A day as a note row shows it: "Dec 14" this year, "Dec 14, 2025" before. */
 /** "15:30" as "3:30 PM". */
 export function clockLabel(hhmm: string): string {
   const [h, m] = hhmm.split(':').map(Number);
   return new Date(2000, 0, 1, h, m).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
+/** A day as a note row shows it: "Dec 14" this year, "Dec 14, 2025" before. */
 export function dayLabel(ms: number, now = new Date()): string {
   const d = new Date(ms);
   const thisYear = d.getFullYear() === now.getFullYear();

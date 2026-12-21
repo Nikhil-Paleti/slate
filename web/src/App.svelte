@@ -5,6 +5,8 @@
   import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, media } from 'mica';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import ArchivePage from './components/ArchivePage.svelte';
+  import ReviewPage from './components/ReviewPage.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
@@ -37,8 +39,11 @@
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
 
-  const session = new Session();
-  const ui = new Ui();
+  // Tests pass their own session and ui; the app makes its own. Both are
+  // fixed for the app's life, so they're read once.
+  const props: { session?: Session; ui?: Ui } = $props();
+  const session = untrack(() => props.session) ?? new Session();
+  const ui = untrack(() => props.ui) ?? new Ui();
   const screen = new Screen(session, ui);
   void session.open();
   showProblems(session);
@@ -132,6 +137,16 @@
     return ui.layout === 'canvas' && screen.project !== null;
   }
 
+  /**
+   * Whether the page shows the task list (or board, or a project's canvas)
+   * that J, K, Enter, L and B act on. Every other page, and a project's
+   * notes, leaves those keys alone, so they never move or open a hidden row.
+   */
+  function onTaskList(): boolean {
+    if (ui.page !== 'tasks' && !(ui.page === 'projects' && ui.project)) return false;
+    return !(screen.project && ui.pageTab === 'notes' && !onCanvas());
+  }
+
   function onkeydown(e: KeyboardEvent) {
     activity.touch(Date.now());
     // ⌘K (Ctrl+K off the Mac) works from anywhere, even while typing.
@@ -168,7 +183,7 @@
     } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
     else if (key === 'm' && target) ui.moving = 'project';
-    else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, Date.now(), e.shiftKey);
+    else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, session.replica.clock.now(), e.shiftKey);
     else if (ui.open && !beside) return; // The panel handles its own keys.
     else if (/^[1-9]$/.test(key)) {
       const n = Number(key) - 1;
@@ -177,7 +192,7 @@
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
     } else if (key === 'v' && ui.page === 'interest' && openInterest) ui.pageTab = 'canvas';
-    else if ((ui.page === 'projects' && !ui.project) || ui.page === 'today' || ui.page === 'upcoming' || ui.page === 'habits' || ui.page === 'interests' || ui.page === 'interest' || ui.page === 'spaces') return; // The rest act on the task list.
+    else if (!onTaskList()) return; // The rest act on the task list.
     // The canvas moves and opens its own cards with the arrows and Enter.
     else if (onCanvas() && (key.startsWith('Arrow') || key === 'Enter' || key === 'j' || key === 'k')) return;
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
@@ -245,6 +260,10 @@
             <InterestsPage {screen} />
           {:else if ui.page === 'spaces'}
             <SpacesPage {screen} />
+          {:else if ui.page === 'archive'}
+            <ArchivePage {screen} />
+          {:else if ui.page === 'review'}
+            <ReviewPage {screen} />
           {:else}
             <TaskList {screen} />
           {/if}
