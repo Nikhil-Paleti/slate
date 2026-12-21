@@ -273,3 +273,25 @@ describe('list screen', () => {
     }
   });
 });
+
+describe('task list while loading', () => {
+  it('shows mica skeleton rows until the tasks arrive', () => {
+    localStorage.clear();
+    const session = new Session({
+      storage: localStorage,
+      store: new MemoryStore(),
+      api: new Api('', fakeServer().fetch),
+      openStream: null,
+      navigate: () => {},
+    });
+    const s = new Screen(session, new Ui(localStorage));
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(TaskList, { target, props: { screen: s } });
+    flushSync();
+    const loading = target.querySelector('.mica-skeleton-rows');
+    expect(loading?.getAttribute('role')).toBe('status');
+    expect(loading?.textContent).toContain('Loading your tasks');
+    unmount(list);
+  });
+});
