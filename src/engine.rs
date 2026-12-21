@@ -633,6 +633,20 @@ pub fn apply(
         &format!("UPDATE {table} SET {field} = ?1 WHERE id = ?2"),
         params![sql_value, id],
     )?;
+    // Old Rust migrations write through here on a schema without closed_at.
+    if matches!(entity, Entity::Task | Entity::Project)
+        && field == "status"
+        && has_column(tx, table, "closed_at")?
+    {
+        // Closed at the first done or canceled; open work has none.
+        tx.execute(
+            &format!(
+                "UPDATE {table} SET closed_at = CASE WHEN status IN ('done', 'canceled')
+                     THEN coalesce(closed_at, ?1) END WHERE id = ?2"
+            ),
+            params![ms, id],
+        )?;
+    }
     if entity == Entity::Task && field == "status" {
         tx.execute(
             "UPDATE tasks SET completed_at = CASE WHEN status = 'done' THEN ?1 END WHERE id = ?2",
@@ -643,6 +657,13 @@ pub fn apply(
         follow_project(tx, id, from.as_deref(), stamp)?;
     }
     Ok(Outcome::Accepted)
+}
+
+/// Whether `table` has `column`: Rust migrations run today's engine on the
+/// schema as it stood when they shipped.
+fn has_column(tx: &Transaction<'_>, table: &str, column: &str) -> rusqlite::Result<bool> {
+    tx.prepare_cached("SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)")?
+        .query_row([table, column], |r| r.get(0))
 }
 
 /// After a task moves into a project it drops its own interest, since it
@@ -1037,6 +1058,61 @@ mod tests {
     fn title(conn: &Connection, id: &str) -> String {
         conn.query_row("SELECT title FROM tasks WHERE id = ?1", [id], |r| r.get(0))
             .unwrap()
+    }
+
+    fn closed_at(conn: &Connection, table: &str, id: &str) -> Option<i64> {
+        conn.query_row(
+            &format!("SELECT closed_at FROM {table} WHERE id = ?1"),
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn closing_work_records_when() {
+        let mut c = conn();
+        for entity in ["task", "project"] {
+            let table = if entity == "task" {
+                "tasks"
+            } else {
+                "projects"
+            };
+            push(
+                &mut c,
+                "mac",
+                &[change(entity, "x", "status", json!("done"), WALL, "mac")],
+            );
+            assert_eq!(
+                closed_at(&c, table, "x"),
+                Some(WALL as i64),
+                "{entity} done"
+            );
+            push(
+                &mut c,
+                "mac",
+                &[change(
+                    entity,
+                    "x",
+                    "status",
+                    json!("canceled"),
+                    WALL + 5,
+                    "mac",
+                )],
+            );
+            assert_eq!(
+                closed_at(&c, table, "x"),
+                Some(WALL as i64),
+                "{entity} keeps when it first closed"
+            );
+            let open = if entity == "task" { "todo" } else { "active" };
+            push(
+                &mut c,
+                "mac",
+                &[change(entity, "x", "status", json!(open), WALL + 9, "mac")],
+            );
+            assert_eq!(closed_at(&c, table, "x"), None, "{entity} reopened");
+        }
     }
 
     #[test]
