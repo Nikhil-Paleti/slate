@@ -53,6 +53,7 @@
     removeFrames,
     resizeCard,
     resizeFrame,
+    sizedNote,
     unplace,
     type Home,
   } from '../lib/canvas';
@@ -316,7 +317,7 @@
           x={card.rect.x}
           y={card.rect.y}
           width={card.rect.w}
-          height={isNote(card.task) && card.rect.h > 0 ? card.rect.h : undefined}
+          height={isNote(card.task) && sizedNote(card.rect) ? card.rect.h : undefined}
           resizable={isNote(card.task)}
           minWidth={160}
           minHeight={64}
@@ -329,7 +330,7 @@
               detail={state.detail}
               selected={state.selected}
               livesIn={livesIn(card.task)}
-              sized={isNote(card.task) && card.rect.h > 0}
+              sized={isNote(card.task) && sizedNote(card.rect)}
             />
           {/snippet}
         </CanvasItem>

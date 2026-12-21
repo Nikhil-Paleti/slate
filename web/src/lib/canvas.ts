@@ -12,6 +12,12 @@ import type { Frame, Link, Placement, Task } from './types';
  * sized it: such a card is stored with a height of 0 and fits its content.
  */
 export const CARD = { w: 232, h: 128 } as const;
+/**
+ * Whether a note was given a height of its own. The server saved every card
+ * it placed as 232 by 96 before it learned to save 0, so that exact size
+ * counts as none: the note fits its content.
+ */
+export const sizedNote = (r: Rect) => r.h > 0 && !(r.w === CARD.w && r.h === 96);
 /** The space left between cards. */
 export const GAP = 24;
 /** Room for a frame's header above its cards, as on the server. */

@@ -367,6 +367,13 @@ describe('canvas layout', () => {
     flushSync();
     const task = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="b"]')!;
     expect(task.style.height).toBe('');
+    // A note the server placed at the old default size fits its content too; one resized keeps its height.
+    place(r, { kind: 'project', id: 'p' }, 'a', { x: 0, y: 0, w: CARD.w, h: 96 });
+    flushSync();
+    expect(target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"]')!.style.height).toBe('');
+    place(r, { kind: 'project', id: 'p' }, 'a', { x: 0, y: 0, w: CARD.w, h: 180 });
+    flushSync();
+    expect(target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"]')!.style.height).toBe('180px');
     const note = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"]')!;
     expect(text(note)).toContain('arxiv.org');
     expect(text(note)).not.toContain('https://');
