@@ -5,6 +5,7 @@
 
 import { Api, HttpError, SignedOut } from './api';
 import { parse } from './hlc';
+import type { OutboxItem } from './persist';
 import type { Replica } from './replica.svelte';
 import type { Change, LoggedChange } from './types';
 
@@ -150,66 +151,78 @@ export class Sync {
     if (this.again && this.connection === 'online') this.request();
   }
 
-  /** Pushes the outbox. Returns whether the server refused anything. */
+  /**
+   * Pushes the outbox. A refused change's field goes back to what it was
+   * before; returns whether that couldn't be done for some, or a change was
+   * stamped again by the server's clock, and the copy needs pulling again.
+   */
   private async push(): Promise<boolean> {
-    let refused = false;
+    const refused: OutboxItem[] = [];
+    let restamped = false;
     let maxBytes = PUSH_BYTES;
     // Stamped again by the server's time once; refused again means dropped.
-    const restamped = new Set<number>();
-    while (this.replica.outbox.length) {
-      // Changes carry the clock of the tab that made them, and go up under
-      // that tab's name, one tab at a time: other tabs' leftovers included.
-      const nodeOf = (hlc: string) => parse(hlc)?.node ?? this.replica.clientId;
-      const node = nodeOf(this.replica.outbox[0]!.hlc);
-      const mine = this.replica.outbox.filter((i) => nodeOf(i.hlc) === node);
-      const changes = takeBatch(mine, maxBytes);
-      const batch = mine.slice(0, changes.length);
-      let results, now;
-      try {
-        ({ results, now } = await this.api.push(node, changes));
-      } catch (e) {
-        if (e instanceof HttpError && e.status === 413) {
-          // Too big for something on the way: send less at a time.
-          if (changes.length > 1) {
-            maxBytes = Math.floor(maxBytes / 2);
+    const again = new Set<number>();
+    let restored = true;
+    try {
+      while (this.replica.outbox.length) {
+        // Changes carry the clock of the tab that made them, and go up under
+        // that tab's name, one tab at a time: other tabs' leftovers included.
+        const nodeOf = (hlc: string) => parse(hlc)?.node ?? this.replica.clientId;
+        const node = nodeOf(this.replica.outbox[0]!.hlc);
+        const mine = this.replica.outbox.filter((i) => nodeOf(i.hlc) === node);
+        const changes = takeBatch(mine, maxBytes);
+        const batch = mine.slice(0, changes.length);
+        let results, now;
+        try {
+          ({ results, now } = await this.api.push(node, changes));
+        } catch (e) {
+          if (e instanceof HttpError && e.status === 413) {
+            // Too big for something on the way: send less at a time.
+            if (changes.length > 1) {
+              maxBytes = Math.floor(maxBytes / 2);
+              continue;
+            }
+            // One change alone is too big, and always will be: drop it, or it
+            // holds back everything after it, and put back what was there.
+            this.replica.settle(batch.map((i) => i.n));
+            this.hooks.problem("slate didn't save a change: it was too big to save");
+            refused.push(...batch);
             continue;
           }
-          // One change alone is too big, and always will be: drop it, or it
-          // holds back everything after it. The rebuild puts back the
-          // server's value.
-          this.replica.settle(batch.map((i) => i.n));
-          this.hooks.problem("slate didn't save a change: it was too big to save");
-          refused = true;
-          continue;
+          throw e;
         }
-        throw e;
-      }
-      this.heardTime(now);
-      const messages = new Set<string>();
-      const skewed: typeof batch = [];
-      results.forEach((r, i) => {
-        if (r.result !== 'rejected') return;
-        const item = batch[i]!;
-        if (r.code === 'clock_skew' && !restamped.has(item.n)) {
-          skewed.push(item);
-        } else {
-          messages.add(r.message);
+        this.heardTime(now);
+        const messages = new Set<string>();
+        const skewed: typeof batch = [];
+        results.forEach((r, i) => {
+          if (r.result !== 'rejected') return;
+          const item = batch[i]!;
+          if (r.code === 'clock_skew' && !again.has(item.n)) {
+            skewed.push(item);
+          } else {
+            messages.add(r.message);
+            refused.push(item);
+          }
+        });
+        // Accepted and stale are done; refused ones are dropped, and their
+        // fields go back below.
+        this.replica.settle(batch.map((i) => i.n));
+        for (const i of this.replica.requeue(skewed)) again.add(i.n);
+        // Rows keep the stamps from the clock that ran ahead until a rebuild.
+        if (skewed.length) restamped = true;
+        for (const m of messages) this.hooks.problem(`slate didn't save a change: ${m}`);
+        if (skewed.length && !this.toldClock) {
+          this.toldClock = true;
+          this.hooks.problem(
+            "This device's clock is more than 5 minutes ahead, so slate stamped your edits by the server's time. Setting the clock right fixes it.",
+          );
         }
-        refused = true;
-      });
-      // Accepted and stale are done; refused ones are dropped, and the
-      // rebuild below puts the server's values back.
-      this.replica.settle(batch.map((i) => i.n));
-      for (const i of this.replica.requeue(skewed)) restamped.add(i.n);
-      for (const m of messages) this.hooks.problem(`slate didn't save a change: ${m}`);
-      if (skewed.length && !this.toldClock) {
-        this.toldClock = true;
-        this.hooks.problem(
-          "This device's clock is more than 5 minutes ahead, so slate stamped your edits by the server's time. Setting the clock right fixes it.",
-        );
       }
+    } finally {
+      // Refused before a failed request too: put those back now.
+      restored = this.replica.restore(refused);
     }
-    return refused;
+    return !restored || restamped;
   }
 
   /**
@@ -255,8 +268,9 @@ export class Sync {
 
   /**
    * Starts over from the server's copy, keeping what's still in the outbox.
-   * Used after the server refuses a change, so the device drops it, and
-   * after the server's data was restored.
+   * Used after the server's data was restored, after changes were stamped
+   * again by its clock, and after a refused change that can't be put back
+   * by itself.
    */
   private async rebuild(): Promise<void> {
     await this.replica.clear();
