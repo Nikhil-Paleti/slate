@@ -746,11 +746,25 @@ fn check_references(
         "parent_id" => Some(("tasks", "task")),
         "interest_id" => Some(("interests", "interest")),
         "from_id" | "to_id" => Some(("tasks", "task")),
+        "canvas_id" => Some(("canvases", "canvas")),
         _ => None,
     };
     if let (Some((table, what)), Some(ref_id)) = (target, value.as_str()) {
         if !exists(table, ref_id)? {
             return Ok(missing(what, ref_id));
+        }
+    }
+
+    // A project or an interest has one canvas, named after it, so devices
+    // that make it apart make the same row.
+    if entity == Entity::Canvas && matches!(field, "project_id" | "interest_id") {
+        if let Some(home) = value.as_str() {
+            if id != canvas_id(home) {
+                return Ok(Err(Reject::new(
+                    "canvas_id",
+                    "a canvas's id is canvas_<its project's or interest's id>",
+                )));
+            }
         }
     }
 
@@ -933,6 +947,17 @@ fn check_references(
         }
     }
     Ok(Ok(()))
+}
+
+/// The id of a project's or an interest's canvas: `canvas_<its id>`.
+pub fn canvas_id(home_id: &str) -> String {
+    format!("canvas_{home_id}")
+}
+
+/// The id of a task's place on a canvas, worked out like a link's, so a
+/// task placed on two devices has one place.
+pub fn placement_id(canvas_id: &str, task_id: &str) -> String {
+    stable_id("place", &format!("{canvas_id}|{task_id}"))
 }
 
 /// The id of a habit's check-in on a day: `<habit id>_<yyyymmdd>`.
@@ -1772,6 +1797,107 @@ mod tests {
             codes(bad),
             ["self_link", "ok", "self_link", "missing_reference"]
         );
+    }
+
+    #[test]
+    fn a_task_has_one_place_on_a_canvas() {
+        let id = placement_id("canvas_k", "a");
+        assert_eq!(id, placement_id("canvas_k", "a"));
+        assert!(id.starts_with("place_") && model::valid_id(&id), "{id}");
+        assert_ne!(id, placement_id("canvas_k", "b"));
+        assert_ne!(id, placement_id("canvas_j", "a"));
+    }
+
+    #[test]
+    fn canvases_are_named_after_their_home_and_hold_placements() {
+        let mut c = conn();
+        let ok = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
+                change("project", "k", "space_id", json!("p"), WALL, "mac"),
+                change("task", "a", "space_id", json!("p"), WALL, "mac"),
+                change("canvas", "canvas_k", "project_id", json!("k"), WALL, "mac"),
+                change(
+                    "placement",
+                    "x",
+                    "canvas_id",
+                    json!("canvas_k"),
+                    WALL,
+                    "mac",
+                ),
+                change("placement", "x", "task_id", json!("a"), WALL, "mac"),
+                change("placement", "x", "rect", json!("24,52,232,96"), WALL, "mac"),
+            ],
+        );
+        assert!(ok.iter().all(|o| *o == Outcome::Accepted), "{ok:?}");
+        let rect: String = c
+            .query_row("SELECT rect FROM placements WHERE id = 'x'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(rect, "24,52,232,96");
+
+        let bad = push(
+            &mut c,
+            "mac",
+            &[
+                change("canvas", "mine", "project_id", json!("k"), WALL + 1, "mac"),
+                change(
+                    "canvas",
+                    "canvas_rl",
+                    "interest_id",
+                    json!("rl"),
+                    WALL + 1,
+                    "mac",
+                ),
+                change(
+                    "placement",
+                    "y",
+                    "canvas_id",
+                    json!("canvas_nope"),
+                    WALL + 1,
+                    "mac",
+                ),
+            ],
+        );
+        assert_eq!(
+            codes(bad),
+            ["canvas_id", "missing_reference", "missing_reference"]
+        );
+    }
+
+    #[test]
+    fn frames_sit_on_a_canvas() {
+        let mut c = conn();
+        let ok = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
+                change("project", "k", "space_id", json!("p"), WALL, "mac"),
+                change("canvas", "canvas_k", "project_id", json!("k"), WALL, "mac"),
+                change("frame", "f", "canvas_id", json!("canvas_k"), WALL, "mac"),
+                change("frame", "f", "name", json!("Done"), WALL, "mac"),
+                change("frame", "f", "lane", json!("done"), WALL, "mac"),
+                change("frame", "f", "rect", json!("608,300,280,176"), WALL, "mac"),
+            ],
+        );
+        assert!(ok.iter().all(|o| *o == Outcome::Accepted), "{ok:?}");
+        let bad = push(
+            &mut c,
+            "mac",
+            &[change(
+                "frame",
+                "g",
+                "canvas_id",
+                json!("canvas_nope"),
+                WALL + 1,
+                "mac",
+            )],
+        );
+        assert_eq!(codes(bad), ["missing_reference"]);
     }
 
     #[test]

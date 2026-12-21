@@ -217,7 +217,8 @@ pub async fn get_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 }
 
 /// One task in full, as `get_task` and every task write answer: its
-/// description, interest, the subtasks the caller may see and its checklist.
+/// description, interest, the subtasks the caller may see, its checklist
+/// and its links.
 pub fn task_view(
     c: &rusqlite::Connection,
     names: &Names,
@@ -268,6 +269,11 @@ pub fn task_view(
     let items = crate::checklist::items(c, task["id"].as_str().unwrap_or_default())?;
     if !items.is_empty() {
         out["checklist"] = super::checklist::shape(&items);
+    }
+    let links = crate::links::of_task(c, task["id"].as_str().unwrap_or_default())?;
+    let links = super::links::shape(names, &links);
+    if links.as_array().is_some_and(|l| !l.is_empty()) {
+        out["links"] = links;
     }
     Ok(Some(out))
 }

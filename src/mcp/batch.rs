@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::names::Names;
 use super::tools::{Ctx, TOOLS, ToolError, ToolResult, unknown_argument};
-use super::{checklist, habits, interests, projects, read, write};
+use super::{checklist, habits, interests, links, projects, read, write};
 use crate::engine::{LocalWriter, derived_id, id_prefix};
 
 /// Most steps in one batch.
@@ -23,6 +23,8 @@ const STEP_TOOLS: &[&str] = &[
     "update_task",
     "add_checklist_items",
     "update_checklist_item",
+    "link_tasks",
+    "unlink_tasks",
     "create_project",
     "update_project",
     "create_label",
@@ -162,6 +164,8 @@ fn run_step(
         "update_checklist_item" => {
             Made::Task(checklist::update_checklist_item_in(w, names, args)?.0)
         }
+        "link_tasks" => Made::Task(links::link_tasks_in(w, names, args)?),
+        "unlink_tasks" => Made::Task(links::unlink_tasks_in(w, names, args)?),
         "create_project" => Made::Project(projects::create_project_in(w, names, args)?),
         "update_project" => Made::Project(projects::update_project_in(w, names, args)?),
         "create_label" => Made::Label(projects::create_label_in(w, names, args)?),
