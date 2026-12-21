@@ -213,7 +213,7 @@ describe('canvas layout', () => {
     expect(frames.length).toBe(1);
     expect(frames[0]!.canvas_id).toBe(canvasId('p'));
     const at = cardsOn(r, canvasId('p')).find((c) => c.task.id === 'a')!.rect;
-    expect(frames[0]!.rect).toBe(`${at.x - 24},${at.y - 40},${CARD.w + 48},${CARD.h + 64}`);
+    expect(frames[0]!.rect).toBe(`${at.x - 24},${at.y - 48},${CARD.w + 48},${CARD.h + 72}`);
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog).not.toBeNull();
     [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cancel')!.click();

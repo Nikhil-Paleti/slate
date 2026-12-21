@@ -22,7 +22,7 @@ export const sizedNote = (r: Rect) => r.h > 0 && !(r.w === CARD.w && r.h === 96)
 /** The space left between cards. */
 export const GAP = 24;
 /** Room for a frame's header above its cards, as on the server. */
-export const FRAME_HEADER = 40;
+export const FRAME_HEADER = 48;
 
 /** What a canvas belongs to. */
 export interface Home {
