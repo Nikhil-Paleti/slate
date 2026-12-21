@@ -10,6 +10,7 @@ pub mod error;
 pub mod habits;
 pub mod hlc;
 pub mod interests;
+pub mod links;
 pub mod mcp;
 pub mod model;
 pub mod note_move;
