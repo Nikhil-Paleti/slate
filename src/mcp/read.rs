@@ -46,7 +46,7 @@ pub fn list_tasks_schema() -> Value {
             "interest": { "type": "string", "description": "Interest name or id: its tasks, where a task in a project counts for the project's interest." },
             "inbox": { "type": "boolean", "description": "true: only the Inbox, tasks with no project and no interest." },
             "label": { "type": "string", "description": "Label name." },
-            "priority": { "type": "string", "enum": ["none", "urgent", "high", "medium", "low"] },
+            "priority": { "type": "string", "description": "urgent, high, medium, low or none; u, h, m, l or 1-4 also work." },
             "due_before": { "type": "string", "description": "Only tasks due on or before this date, YYYY-MM-DD." },
             "due_after": { "type": "string", "description": "Only tasks due on or after this date, YYYY-MM-DD. With due_before, a range." },
             "do_on_before": { "type": "string", "description": "Only tasks set to be worked on on or before this date, YYYY-MM-DD." },
@@ -361,6 +361,8 @@ mod tests {
             2
         );
         assert_eq!(ids(&app, json!({"priority": "urgent"})).await, ["WRK-1"]);
+        assert_eq!(ids(&app, json!({"priority": "u"})).await, ["WRK-1"]);
+        assert_eq!(ids(&app, json!({"priority": "1"})).await, ["WRK-1"]);
         assert_eq!(ids(&app, json!({"query": "groceries"})).await, ["PER-1"]);
         assert_eq!(
             ids(&app, json!({"due_before": "2026-12-31"})).await,

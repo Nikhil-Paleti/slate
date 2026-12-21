@@ -385,13 +385,28 @@ pub fn priority_name(p: i64) -> &'static str {
         .unwrap_or("none")
 }
 
+/// Reads a priority as the web app and the CLI do: its name, a short form
+/// (u, h, med or m, l, no) or its number (1 urgent to 4 low, 0 none).
 pub fn priority_number(given: &str) -> Result<i64, ToolError> {
-    let given = given.trim().to_ascii_lowercase();
-    PRIORITIES
-        .iter()
-        .position(|p| *p == given)
-        .map(|p| p as i64)
-        .ok_or_else(|| ToolError(format!("priority must be one of {}", PRIORITIES.join(", "))))
+    let p = match given
+        .trim()
+        .trim_start_matches('!')
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "urgent" | "u" | "1" => 1,
+        "high" | "h" | "2" => 2,
+        "medium" | "med" | "m" | "3" => 3,
+        "low" | "l" | "4" => 4,
+        "none" | "no" | "0" => 0,
+        _ => {
+            return Err(ToolError(format!(
+                "priority must be one of {} (or u, h, m, l, 1-4)",
+                PRIORITIES.join(", ")
+            )));
+        }
+    };
+    Ok(p)
 }
 
 impl Names {
