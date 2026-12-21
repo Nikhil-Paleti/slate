@@ -18,6 +18,7 @@ pub mod model;
 pub mod note_move;
 pub mod order;
 pub mod purge;
+pub mod resolve;
 pub mod rest;
 pub mod review;
 pub mod same_site;
