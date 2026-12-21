@@ -452,6 +452,35 @@ pub fn home_name(c: &Connection, names: &Names, home: &Home) -> Option<String> {
     }
 }
 
+/// The canvases a task sits on, as `get_task` shows them: each one's
+/// project or interest, and the frame the card is in. Canvases the caller
+/// can't see are left out.
+pub fn of_task(c: &Connection, names: &Names, task: &str) -> rusqlite::Result<Vec<Value>> {
+    let mut out = Vec::new();
+    for id in canvas::of_task(c, task)? {
+        let Some(home) = canvas::home_of(c, &id)? else {
+            continue;
+        };
+        let Some(name) = home_name(c, names, &home) else {
+            continue;
+        };
+        let mut v = match home {
+            Home::Project(_) => json!({ "project": name }),
+            Home::Interest(_) => json!({ "interest": name }),
+        };
+        let frames = canvas::frames(c, &id)?;
+        let at = canvas::placed(c, &id)?
+            .into_iter()
+            .find(|(t, _)| t == task)
+            .map(|(_, r)| r);
+        if let Some(f) = at.and_then(|r| canvas::frame_holding(&frames, &r)) {
+            v["frame"] = json!(f.name);
+        }
+        out.push(v);
+    }
+    Ok(out)
+}
+
 /// A canvas's outline as agents see it, tasks named by their short ids.
 pub fn outline(c: &Connection, names: &Names, home: &Home, name: &str) -> Result<Value, ToolError> {
     let visible = |space: &str| names.space_key(space).is_some();
@@ -1011,5 +1040,31 @@ mod tests {
         // Nothing was made by the failed calls.
         let t = tool(&app, "list_tasks", json!({"query": "Nowhere"})).await;
         assert!(!t.to_string().contains("Nowhere\""), "{t}");
+    }
+
+    #[tokio::test]
+    async fn a_task_shows_the_canvases_it_sits_on() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(&app, "create_interest", json!({"name": "Rust"})).await;
+        let t = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        assert!(t.get("canvases").is_none(), "{t}");
+        tool(
+            &app,
+            "create_frame",
+            json!({"project": "Launch", "name": "Now", "tasks": ["WRK-1"]}),
+        )
+        .await;
+        tool(
+            &app,
+            "place_on_canvas",
+            json!({"task": "WRK-1", "interest": "Rust"}),
+        )
+        .await;
+        let t = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        assert_eq!(
+            t["canvases"],
+            json!([{"project": "Launch", "frame": "Now"}, {"interest": "Rust"}])
+        );
     }
 }
