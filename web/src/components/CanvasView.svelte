@@ -108,9 +108,11 @@
   /**
    * Arranges twice: a card never on screen has no height yet, so the first
    * pass fits the view to bring every card on screen to be drawn, and the
-   * second lays them out again by the heights they're drawn at.
+   * second lays them out again by the heights they're drawn at. Undo puts
+   * back the cards and the view as they were.
    */
   async function arrangeHere() {
+    const before = { x, y, scale };
     const first = arrange(r, canvas, heightOf);
     await fitAll();
     await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))));
@@ -119,7 +121,7 @@
     ui.say('Arranged the canvas', () => {
       second();
       first();
-      void fitAll();
+      ({ x, y, scale } = before);
     });
   }
 
