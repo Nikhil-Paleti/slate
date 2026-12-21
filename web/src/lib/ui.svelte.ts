@@ -31,6 +31,7 @@ interface Saved {
   /** The Calendar's view. */
   calendarView?: CalendarView;
   calendarInbox?: boolean;
+  calendarTracked?: boolean;
 }
 
 export interface Toast {
@@ -60,6 +61,8 @@ export class Ui {
   calendarView = $state<CalendarView>('week');
   /** Whether the Calendar shows the Inbox beside the grid, to drag tasks from. */
   calendarInbox = $state(true);
+  /** Whether the Calendar lays tracked time over the grid. */
+  calendarTracked = $state(false);
   /** The row the keyboard is on. */
   selected = $state<string | null>(null);
   /** The task open in the panel. */
@@ -118,6 +121,7 @@ export class Ui {
         this.folded = Array.isArray(saved.folded) ? saved.folded.filter((id) => typeof id === 'string') : [];
         if (saved.calendarView && CALENDAR_VIEWS.includes(saved.calendarView)) this.calendarView = saved.calendarView;
         if (typeof saved.calendarInbox === 'boolean') this.calendarInbox = saved.calendarInbox;
+        if (typeof saved.calendarTracked === 'boolean') this.calendarTracked = saved.calendarTracked;
       }
     } catch {
       // Start fresh.
@@ -138,6 +142,7 @@ export class Ui {
       folded: this.folded,
       calendarView: this.calendarView,
       calendarInbox: this.calendarInbox,
+      calendarTracked: this.calendarTracked,
     };
     this.storage?.setItem(KEY, JSON.stringify(saved));
   }

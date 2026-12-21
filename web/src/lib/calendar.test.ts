@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { calendarHabits, calendarTasks, endOf, firstHour, itemId, rangeLabel, slotOf, stepDate, taskCounts, viewDates } from './calendar';
-import { blank, type Habit, type Task } from './types';
+import { calendarHabits, calendarTasks, calendarTimes, endOf, firstHour, itemId, rangeLabel, slotOf, stepDate, taskCounts, viewDates } from './calendar';
+import { fromLocalParts } from './time';
+import { blank, type Habit, type Task, type TimeEntry } from './types';
 
 const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), space_id: 'p', ...f });
 
@@ -68,6 +69,38 @@ describe('calendar', () => {
     expect([...counts]).toEqual([
       ['2026-12-02', 2],
       ['2026-12-09', 1],
+    ]);
+  });
+
+  it('lays tracked time on its days, cut at midnight, a running entry up to now', () => {
+    const at = (day: string, clock: string) => fromLocalParts(day, clock);
+    const entry = (id: string, task: string, start: number, end: number | null): TimeEntry => ({
+      ...blank('timeentry', id),
+      task_id: task,
+      started_at: start,
+      ended_at: end,
+    });
+    const tasks = new Map([
+      ['a', task('a', { title: 'Write' })],
+      ['b', task('b', { title: 'Gone', deleted: true })],
+    ]);
+    const items = calendarTimes(
+      [
+        entry('e1', 'a', at('2026-12-21', '09:00'), at('2026-12-21', '10:30')),
+        entry('e2', 'a', at('2026-12-21', '23:30'), at('2026-12-22', '00:45')),
+        entry('e3', 'b', at('2026-12-21', '12:00'), at('2026-12-21', '13:00')),
+        entry('e4', 'a', at('2026-12-22', '14:00'), null),
+        entry('e5', 'a', at('2026-12-28', '09:00'), at('2026-12-28', '10:00')),
+      ],
+      tasks,
+      viewDates('week', '2026-12-23'),
+      at('2026-12-22', '14:20'),
+    );
+    expect(items.map((i) => (i.kind === 'time' ? [itemId(i), i.start, i.minutes, i.running] : null))).toEqual([
+      ['e1@2026-12-21', '09:00', 90, false],
+      ['e2@2026-12-21', '23:30', 30, false],
+      ['e2@2026-12-22', '00:00', 45, false],
+      ['e4@2026-12-22', '14:00', 20, true],
     ]);
   });
 
