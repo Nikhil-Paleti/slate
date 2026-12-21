@@ -237,6 +237,8 @@ describe('project page', () => {
       const { ui, screen, comp } = await setup();
       unmount(comp);
       ui.showProject('q1');
+      // A project page opens on its canvas; the description heads its list.
+      ui.layout = 'list';
       const target = document.createElement('div');
       document.body.append(target);
       const list = mount(TaskList, { target, props: { screen, phone } });

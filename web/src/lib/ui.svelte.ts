@@ -22,6 +22,8 @@ interface Saved {
   view: ViewName;
   project: string | null;
   layout: Layout;
+  /** A project page's layout, which starts on the canvas. */
+  projectLayout?: Layout;
   groupBy: GroupBy;
   page: Page;
   /** The interest whose page shows. */
@@ -47,7 +49,18 @@ export class Ui {
   view = $state<ViewName>('all');
   /** A project picked in the sidebar; replaces the view while set. */
   project = $state<string | null>(null);
-  layout = $state<Layout>('list');
+  /** The layout of views like All tasks: list or board. */
+  viewLayout = $state<Layout>('list');
+  /** A project page's layout: the canvas unless he picks another. */
+  projectLayout = $state<Layout>('canvas');
+  /** The layout showing: a project page's own, or the views' one. */
+  get layout(): Layout {
+    return this.project ? this.projectLayout : this.viewLayout;
+  }
+  set layout(next: Layout) {
+    if (this.project) this.projectLayout = next;
+    else this.viewLayout = next;
+  }
   groupBy = $state<GroupBy>('status');
   /** Subtasks under their parent, or each on its own. */
   subtasks = $state<SubtaskMode>('nested');
@@ -112,7 +125,8 @@ export class Ui {
         this.space = saved.space ?? null;
         this.view = saved.view ?? 'all';
         this.project = saved.project ?? null;
-        this.layout = saved.layout ?? 'list';
+        this.viewLayout = saved.layout === 'board' ? 'board' : 'list';
+        this.projectLayout = saved.projectLayout ?? 'canvas';
         this.groupBy = saved.groupBy ?? 'status';
         // Anything else, like a page saved under an older name, opens tasks.
         this.page = saved.page === 'today' || saved.page === 'upcoming' || saved.page === 'calendar' || saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces'
@@ -138,7 +152,8 @@ export class Ui {
       space: this.space,
       view: this.view,
       project: this.project,
-      layout: this.layout,
+      layout: this.viewLayout,
+      projectLayout: this.projectLayout,
       groupBy: this.groupBy,
       page: this.page,
       interest: this.page === 'interest' ? this.interest : null,
@@ -243,9 +258,10 @@ export class Ui {
 
   /** One interest's own page. */
   showInterest(id: string): void {
+    // An interest's page opens on its canvas, as a project's does.
     if (this.page !== 'interest' || this.interest !== id) {
       this.editingInterest = false;
-      this.pageTab = 'tasks';
+      this.pageTab = 'canvas';
     }
     this.page = 'interest';
     this.tab = 'interests';

@@ -31,3 +31,21 @@ describe('Ui.say', () => {
     dismiss(shown.id);
   });
 });
+
+describe('Ui.layout', () => {
+  it('opens project pages on the canvas and keeps the views’ own layout apart', () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const ui = new Ui(storage);
+    expect(ui.layout).toBe('list');
+    ui.showProject('p');
+    expect(ui.layout).toBe('canvas');
+    ui.layout = 'board';
+    ui.save();
+    ui.showView('all');
+    expect(ui.layout).toBe('list');
+    const again = new Ui(storage);
+    again.showProject('p');
+    expect(again.layout).toBe('board');
+  });
+});
