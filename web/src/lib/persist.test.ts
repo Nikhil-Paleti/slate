@@ -220,4 +220,15 @@ describe('IdbStore', () => {
     expect(mergeRecord(a, b).row).toMatchObject({ title: 'A' });
     expect(mergeRecord(undefined, b)).toBe(b);
   });
+
+  it('saves the cursor only for the copy it belongs to', async () => {
+    const store = new IdbStore('slate-test-epoch');
+    expect(await store.putCursor(10, 0)).toBe(true);
+    expect(await store.clearRows()).toBe(1);
+    expect(await store.putCursor(20, 0)).toBe(false);
+    expect((await store.load()).meta.get('cursor')).toBeUndefined();
+    expect(await store.putCursor(5, 1)).toBe(true);
+    const meta = (await store.load()).meta;
+    expect([meta.get('cursor'), meta.get('epoch')]).toEqual([5, 1]);
+  });
 });

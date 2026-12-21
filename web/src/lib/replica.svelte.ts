@@ -85,6 +85,12 @@ export class Replica {
    * updated and knows that kind, the next open pulls those rows again.
    */
   private unknownFrom: number | null = null;
+  /**
+   * Which rebuild of the device copy this tab's rows and cursor belong to.
+   * Another tab that rebuilds starts a new one, and this tab's cursor is no
+   * longer saved over it.
+   */
+  private epoch = 0;
   /** Called the first time a write to the device fails (disk full, say). */
   onWriteError: ((e: unknown) => void) | null = null;
 
@@ -129,6 +135,7 @@ export class Replica {
     this.nextN = Math.max(this.nextN, (this.outbox.at(-1)?.n ?? 0) + 1);
     for (const c of this.outbox) this.clock.observe(c.hlc, 0);
     this.cursor = Number(snap.meta.get('cursor') ?? 0);
+    this.epoch = Number(snap.meta.get('epoch') ?? 0);
     // Rows are written 50ms after an edit, the outbox at once: a tab closed
     // in between left a row without the edit. Laying the outbox back on top
     // shows it again; anything already in the row is skipped by its clock.
@@ -259,7 +266,12 @@ export class Replica {
     this.cursor = cursor;
     const saved = this.unknownFrom === null ? cursor : Math.min(cursor, this.unknownFrom - 1);
     this.flushing = this.flushing
-      .then(() => (this.writeFailed ? undefined : this.store.setMeta('cursor', saved)))
+      .then(async () => {
+        if (this.writeFailed) return;
+        if (!(await this.store.putCursor(saved, this.epoch))) {
+          console.warn("slate: another tab rebuilt the device copy, so this tab's cursor isn't saved");
+        }
+      })
       .catch((e) => this.writeError(e));
   }
 
@@ -283,7 +295,7 @@ export class Replica {
     this.cursor = 0;
     this.unknownFrom = null;
     await this.flushing;
-    await this.store.clearRows();
+    this.epoch = await this.store.clearRows();
   }
 
   /**
