@@ -2,7 +2,7 @@
 // task is selected. Kept in localStorage so the app reopens where it was.
 
 import { toast } from 'mica';
-import { VIEW_DAYS, type CalendarView } from './calendar';
+import { CALENDAR_VIEWS, type CalendarView } from './calendar';
 import type { Home } from './canvas';
 import type { TaskStatus, Priority } from './types';
 import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
@@ -15,7 +15,7 @@ export type Layout = 'list' | 'board' | 'canvas';
 export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
 /** The iPhone's tabs. It always opens on Today, so this isn't saved. */
 /** The phone's tabs. Projects sit under Interests there. */
-export type Tab = 'today' | 'tasks' | 'habits' | 'interests';
+export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
 
 interface Saved {
   space: SpaceChoice | null;
@@ -32,6 +32,8 @@ interface Saved {
   folded?: string[];
   /** The Calendar's view. */
   calendarView?: CalendarView;
+  calendarInbox?: boolean;
+  calendarTracked?: boolean;
 }
 
 export interface Toast {
@@ -59,6 +61,10 @@ export class Ui {
   tab = $state<Tab>('today');
   /** The Calendar shows a day, three days or a week. */
   calendarView = $state<CalendarView>('week');
+  /** Whether the Calendar shows the Inbox beside the grid, to drag tasks from. */
+  calendarInbox = $state(true);
+  /** Whether the Calendar lays tracked time over the grid. */
+  calendarTracked = $state(false);
   /** The row the keyboard is on. */
   selected = $state<string | null>(null);
   /** The task open in the panel. */
@@ -118,7 +124,9 @@ export class Ui {
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
         this.folded = Array.isArray(saved.folded) ? saved.folded.filter((id) => typeof id === 'string') : [];
-        if (saved.calendarView && saved.calendarView in VIEW_DAYS) this.calendarView = saved.calendarView;
+        if (saved.calendarView && CALENDAR_VIEWS.includes(saved.calendarView)) this.calendarView = saved.calendarView;
+        if (typeof saved.calendarInbox === 'boolean') this.calendarInbox = saved.calendarInbox;
+        if (typeof saved.calendarTracked === 'boolean') this.calendarTracked = saved.calendarTracked;
       }
     } catch {
       // Start fresh.
@@ -138,6 +146,8 @@ export class Ui {
       panelWidth: this.panelWidth,
       folded: this.folded,
       calendarView: this.calendarView,
+      calendarInbox: this.calendarInbox,
+      calendarTracked: this.calendarTracked,
     };
     this.storage?.setItem(KEY, JSON.stringify(saved));
   }
@@ -168,6 +178,7 @@ export class Ui {
   showCalendar(): void {
     this.project = null;
     this.page = 'calendar';
+    this.tab = 'calendar';
     this.save();
   }
 

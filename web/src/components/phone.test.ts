@@ -214,6 +214,23 @@ describe('phone', () => {
     unmount(comp);
   });
 
+  it('has a Calendar tab with a day or three days, and no Inbox or month', async () => {
+    const { ui, target, comp, tab } = await setup();
+    tab('Calendar').click();
+    flushSync();
+    expect([ui.page, ui.tab]).toEqual(['calendar', 'calendar']);
+    expect(target.querySelectorAll('.mica-time-grid-day').length).toBe(1);
+    expect(target.querySelector('aside.inbox')).toBeNull();
+    const views = [...target.querySelectorAll('[role="radio"]')].map((b) => b.textContent?.trim());
+    expect(views).toEqual(['Day', '3 days']);
+    ([...target.querySelectorAll('[role="radio"]')].find((b) => b.textContent?.trim() === '3 days') as HTMLElement).click();
+    flushSync();
+    expect(target.querySelectorAll('.mica-time-grid-day').length).toBe(3);
+    // The desktop's own choice stays as it was.
+    expect(ui.calendarView).toBe('week');
+    unmount(comp);
+  });
+
   it("keeps Today's rows to the title with its day line under it, and shows the checklist when it's open", async () => {
     const today = await setup();
     // Counts and time stay in the editor, so the title has the row.
