@@ -6,8 +6,8 @@
   // edge sets its estimate. Daily habits and those on set weekdays sit in
   // the all-day lane on their days, in their own color, filled once done;
   // opening one opens it. The grid opens an hour before the day's first block.
-  // The month view shades each day by how many tasks sit on it, against the
-  // month's busiest day; picking a day opens it in the day view. Beside the
+  // The month view lists each day's tasks as chips, timed ones first; a chip
+  // opens its task, and picking a day (or its "+N") opens it in the day view. Beside the
   // hour grid, the Inbox's unplanned tasks can be dragged onto a day or a time.
   // The Tracked switch lays the time he tracked over the grid as outlined
   // blocks, so planned and actual sit side by side; opening one opens its task.
@@ -22,7 +22,7 @@
     SegmentedControl,
     TimeGrid,
     ToggleButton,
-    type GridDay,
+    type MonthGridItem,
     type Option,
     type TimeGridBlockState,
     type TimeGridSlot,
@@ -38,13 +38,14 @@
     itemSlot,
     rangeLabel,
     stepDate,
-    taskCounts,
+    tasksByDay,
     viewDates,
     type CalendarItem,
     type CalendarView,
   } from '../lib/calendar';
   import { habitHue, habitOn } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
+  import type { Task } from '../lib/types';
   import { clockLabel, isClosed, tasksIn, today } from '../lib/view';
   import TaskRow from './TaskRow.svelte';
 
@@ -76,17 +77,11 @@
     ...(ui.calendarTracked && !phone ? calendarTimes(screen.session.replica.timeentries.values(), tracked, dates, screen.now.getTime()) : []),
   ]);
   const month = $derived(view === 'month');
-  const counts = $derived(month ? taskCounts(screen.spaceTasks, dates) : new Map<string, number>());
-  const busiest = $derived(Math.max(1, ...counts.values()));
+  const byDay = $derived(month ? tasksByDay(screen.spaceTasks, dates) : new Map<string, Task[]>());
 
-  function load(date: string): number {
-    return (counts.get(date) ?? 0) / busiest;
-  }
-
-  function describe(d: GridDay): string {
-    const n = counts.get(d.date) ?? 0;
-    const name = new Date(`${d.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    return `${d.today ? 'Today, ' : ''}${name}: ${n === 0 ? 'nothing planned' : n === 1 ? '1 task' : `${n} tasks`}`;
+  /** A day's chips: its tasks by id and title. */
+  function chips(date: string): MonthGridItem[] {
+    return (byDay.get(date) ?? []).map((t) => ({ id: t.id, title: t.title || 'Untitled' }));
   }
 
   /** The Inbox's open tasks with no plan day: what can be dragged onto the grid. Its title says
@@ -235,11 +230,15 @@
       <MonthGrid
         label="Tasks by day"
         bind:month={anchor}
-        day={load}
+        items={chips}
+        maxItems={4}
+        onopen={(item: MonthGridItem) => {
+          ui.selected = item.id;
+          ui.open = item.id;
+        }}
         today={now}
         max=""
         weekStart={screen.weekStart}
-        describeDay={describe}
         onselect={openDay}
       />
     </div>

@@ -55,7 +55,7 @@ describe('calendar page', () => {
     unmount(comp);
   });
 
-  it('shades a month by tasks per day and opens a picked day in the day view', async () => {
+  it('lists a month\'s tasks as chips, opens a chip\'s task, and opens a picked day in the day view', async () => {
     const { ui, target, comp, t } = await setup();
     const month = [...target.querySelectorAll('button, [role="radio"]')].find((b) => text(b).trim() === 'Month') as HTMLElement;
     month.click();
@@ -65,12 +65,27 @@ describe('calendar page', () => {
     expect(target.querySelector('[aria-label="Back"]')).toBeNull();
     const name = new Date(`${t}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     expect(text(target.querySelector('.mica-page-header')!)).toContain(name);
-    const today = [...target.querySelectorAll<HTMLElement>('[aria-label]')].find((d) => d.getAttribute('aria-label')?.startsWith('Today, '))!;
-    expect(today.getAttribute('aria-label')).toContain('2 tasks');
+    const box = target.querySelector(`.mica-month-grid-day:has([data-date="${t}"])`)!;
+    expect([...box.querySelectorAll('.mica-month-grid-item')].map(text)).toEqual(['Standup', 'Water the plants']);
+    (box.querySelector('.mica-month-grid-item') as HTMLElement).click();
+    flushSync();
+    expect(ui.open).toBe('a');
+    const today = box.querySelector<HTMLElement>(`[data-date="${t}"]`)!;
     today.click();
     flushSync();
     expect(ui.calendarView).toBe('day');
     expect([...target.querySelectorAll('.mica-time-grid-item')].map(text).some((b) => b.includes('Standup'))).toBe(true);
+    unmount(comp);
+  });
+
+  it('shows three chips and how many more on a busy day of the month', async () => {
+    const { target, comp, r, t } = await setup();
+    for (const n of [1, 2, 3, 4]) r.edit('task', `busy${n}`, { space_id: 'w', title: `Busy ${n}`, do_on: t });
+    ([...target.querySelectorAll('button, [role="radio"]')].find((b) => text(b).trim() === 'Month') as HTMLElement).click();
+    flushSync();
+    const box = target.querySelector(`.mica-month-grid-day:has([data-date="${t}"])`)!;
+    expect(box.querySelectorAll('.mica-month-grid-item')).toHaveLength(3);
+    expect(text(box.querySelector('.mica-month-grid-more')!)).toContain('+3');
     unmount(comp);
   });
 
