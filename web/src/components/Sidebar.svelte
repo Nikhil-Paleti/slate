@@ -142,14 +142,14 @@
 
   .foot :global(.sync) {
     flex: 1;
-    padding-left: 10px;
+    padding-left: var(--mica-space-4);
   }
 
   .weeks {
     display: flex;
     flex-direction: column;
     gap: var(--mica-space-3);
-    padding: 0 10px;
+    padding: 0 var(--mica-space-4);
   }
 
   .new {

@@ -240,13 +240,13 @@
       {#if habit && parsed.repeat}
         <Badge variant="outline">Habit: {scheduleText({ schedule: parsed.repeat, target: 1 })}</Badge>
       {:else}
-        <SegmentedControl label="Kind" size="sm" options={KINDS} value={kind} onchange={(k) => (kind = k)} />
+        <SegmentedControl label="Kind" options={KINDS} value={kind} onchange={(k) => (kind = k)} />
         {#if !note}
-          <Button size="sm" title="Status" onclick={() => (pickedStatus = nextOf(STATUSES, status))}>
+          <Button title="Status" onclick={() => (pickedStatus = nextOf(STATUSES, status))}>
             {#snippet icon()}<StatusIcon {status} label="" />{/snippet}
             {STATUS_NAMES[status]}
           </Button>
-          <Button size="sm" title="Priority" onclick={() => (priority = nextOf(PRIORITY_ORDER, shownPriority))}>
+          <Button title="Priority" onclick={() => (priority = nextOf(PRIORITY_ORDER, shownPriority))}>
             {#snippet icon()}<PriorityIcon priority={shownPriority} label="" />{/snippet}
             {PRIORITY_NAMES[shownPriority]}
           </Button>

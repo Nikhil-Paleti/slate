@@ -108,14 +108,14 @@
         <TextField label="Search past work" hideLabel placeholder="Search tasks, notes and projects" bind:value={text} size="sm" class="words">
           {#snippet icon()}<Icon name="search" />{/snippet}
         </TextField>
-        <SegmentedControl label="Show" options={SHOWING} bind:value={showing} size="sm" />
+        <SegmentedControl label="Show" options={SHOWING} bind:value={showing} />
         <Select label="Kind" options={KINDS} bind:value={kind} size="sm" />
         <Select label="Project" options={projectOptions} bind:value={project} size="sm" searchable />
         <Select label="Interest" options={interestChoices} bind:value={interest} size="sm" searchable />
         <DateField label="Closed from" placeholder="From" bind:value={from} size="sm" max={to} />
         <DateField label="Closed until" placeholder="Until" bind:value={to} size="sm" min={from} />
         {#if filtered}
-          <Button variant="ghost" size="sm" onclick={clear}>Clear filters</Button>
+          <Button variant="ghost" onclick={clear}>Clear filters</Button>
         {/if}
       </div>
     {/snippet}

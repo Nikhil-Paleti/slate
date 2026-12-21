@@ -532,14 +532,15 @@
   }
 
   .id {
-    font-size: 11.5px;
+    font-size: var(--mica-font-size-xs);
     font-weight: 500;
     color: var(--mica-on-surface-variant);
     white-space: nowrap;
   }
 
   .where {
-    font-size: 12px;
+    font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
     color: var(--mica-on-surface-variant);
     white-space: nowrap;
     overflow: hidden;
@@ -565,7 +566,7 @@
 
   /* As tall as the other rows' controls, so labels alone don't pull Due up under them. */
   .props :global(.labels .mica-field-control) {
-    min-height: var(--mica-control-sm);
+    min-height: var(--mica-control-md);
   }
 
   /* One row to start, not a textarea's usual three; fitTitle grows it. */

@@ -52,12 +52,12 @@
   <PageHeader title="Review">
     {#snippet below()}
       <div class="period" class:phone>
-        <SegmentedControl label="Period" options={PERIODS} value={period} onchange={choose} size="sm" />
+        <SegmentedControl label="Period" options={PERIODS} value={period} onchange={choose} />
         {#if period === 'custom'}
           <DateField label="From" placeholder="From" bind:value={from} size="sm" max={to} />
           <DateField label="Until" placeholder="Until" bind:value={to} size="sm" min={from} />
         {/if}
-        <Button variant="ghost" size="sm" onclick={() => (showTasks = !showTasks)}>{showTasks ? 'Hide tasks' : 'Show tasks'}</Button>
+        <Button variant="ghost" onclick={() => (showTasks = !showTasks)}>{showTasks ? 'Hide tasks' : 'Show tasks'}</Button>
       </div>
     {/snippet}
   </PageHeader>

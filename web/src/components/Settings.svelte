@@ -82,7 +82,7 @@
   }
 </script>
 
-<Dialog bind:open title="Settings" size="sm" onclose={close}>
+<Dialog bind:open title="Settings" size="md" onclose={close}>
   <div class="rows">
     {#if screen.spaces.length}
       <section class="hours" aria-label="Hours">

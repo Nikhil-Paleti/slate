@@ -108,7 +108,7 @@
             {@const hIcon = h.icon && iconPath(h.icon) ? h.icon : undefined}
             <Button variant="ghost" size="sm" title={scheduleText(h)} onclick={() => (ui.showHabits(), (ui.habit = h.id))}>
               {#snippet icon()}
-                <IconChip icon={hIcon} color={habitHue(h)} size="sm">
+                <IconChip icon={hIcon} color={habitHue(h)} size="xs">
                   {#if !hIcon}{h.name.trim().slice(0, 1).toUpperCase()}{/if}
                 </IconChip>
               {/snippet}
