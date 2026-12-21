@@ -5,22 +5,32 @@
   // place it, resize a note by its handles, and Delete takes the selected
   // cards off the canvas. Double-click or Enter opens one.
   import { Button, EmptyState, Icon, ListGroup, ListRow, StatusIcon } from 'mica';
-  import { CanvasItem, CanvasSurface, type CanvasMove, type CanvasPoint, type CanvasRect } from 'mica/canvas';
+  import {
+    CanvasConnector,
+    CanvasItem,
+    CanvasSurface,
+    type CanvasLink,
+    type CanvasMove,
+    type CanvasPoint,
+    type CanvasRect,
+  } from 'mica/canvas';
   import { untrack } from 'svelte';
   import {
-    CARD,
     canvasId,
     cardsOn,
+    linksOn,
     moveCards,
     place,
+    placeAt,
     resizeCard,
     unplace,
     unplacedFor,
     type Home,
   } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
+  import { addLink } from '../lib/links';
   import type { Screen } from '../lib/screen.svelte';
-  import { isNote, type Task } from '../lib/types';
+  import { isNote, type Link, type Task } from '../lib/types';
   import CanvasCard from './CanvasCard.svelte';
 
   let { screen, home, name }: { screen: Screen; home: Home; name: string } = $props();
@@ -28,6 +38,7 @@
   const ui = $derived(screen.ui);
   const canvas = $derived(canvasId(home.id));
   const cards = $derived(cardsOn(r, canvas));
+  const lines = $derived(linksOn(r, cards));
   const waiting = $derived(unplacedFor(r, home, new Set(cards.map((c) => c.task.id))));
 
   let surface = $state<ReturnType<typeof CanvasSurface> | null>(null);
@@ -38,7 +49,8 @@
 
   // One card picked is the task the rest of the app acts on (S, P, T, the panel).
   $effect(() => {
-    const one = selected.length === 1 ? selected[0]! : null;
+    const picked = selected.filter((id) => r.tasks.has(id));
+    const one = picked.length === 1 && selected.length === 1 ? picked[0]! : null;
     untrack(() => {
       if (one && ui.selected !== one) ui.selected = one;
     });
@@ -79,8 +91,7 @@
   function ondropat(at: CanvasPoint, event: DragEvent) {
     const id = event.dataTransfer?.getData(TRAY_TYPE);
     if (!id || !r.tasks.get(id)) return;
-    const snap = (n: number) => Math.round(n / 16) * 16;
-    place(r, home, id, { x: snap(at.x - CARD.w / 2), y: snap(at.y - CARD.h / 2), w: CARD.w, h: 0 });
+    placeAt(r, home, id, at);
     selected = [id];
   }
   const canDrop = (event: DragEvent) => event.dataTransfer?.types.includes(TRAY_TYPE) ?? false;
@@ -101,32 +112,61 @@
     queueMicrotask(() => surface?.fit());
   }
 
-  /** Tab beside a card starts a new one next to it, linked to it, of the same kind. */
-  function besideOne(id: string) {
-    ui.addTo = { beside: { home, id } };
+  /**
+   * Tab beside a card starts a new one next to it, linked to it, of the same
+   * kind; so does a line drawn out of a card onto the ground, there.
+   */
+  function besideOne(id: string, at?: CanvasPoint) {
+    ui.addTo = { beside: { home, id, at } };
     const task = r.tasks.get(id);
     ui.addingNote = !!task && isNote(task);
     ui.adding = '';
   }
 
-  /** Delete or Backspace takes the selected cards off the canvas, with Undo; Tab adds one beside. */
+  /** Tab on a card adds one beside it. */
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Delete' && e.key !== 'Backspace' && e.key !== 'Tab') return;
-    if (!selected.length || !plain(e) || isTyping(e) || ui.open) return;
+    if (e.key !== 'Tab' || e.shiftKey || selected.length !== 1 || !r.tasks.has(selected[0]!)) return;
+    if (!plain(e) || isTyping(e) || ui.open) return;
     if (!(e.target as Element | null)?.closest?.('.canvas')) return;
-    if (e.key === 'Tab') {
-      if (selected.length !== 1 || e.shiftKey) return;
-      e.preventDefault();
-      return besideOne(selected[0]!);
-    }
-    const ids = [...selected];
-    const putBack = unplace(r, canvas, ids);
-    selected = [];
-    ui.toast = {
-      text: ids.length === 1 ? `Took ${screen.key(r.tasks.get(ids[0]!)!)} off the canvas` : `Took ${ids.length} cards off the canvas`,
-      undo: putBack,
-    };
     e.preventDefault();
+    besideOne(selected[0]!);
+  }
+
+  /** Delete or Backspace takes the selected cards off the canvas and unlinks the selected lines, with Undo. */
+  function ondelete(ids: string[]) {
+    if (ui.open) return;
+    const cardIds = ids.filter((id) => r.tasks.has(id));
+    const gone = ids.map((id) => r.links.get(id)).filter((l): l is Link => !!l && !l.deleted);
+    if (!cardIds.length && !gone.length) return;
+    const putBack = unplace(r, canvas, cardIds);
+    for (const l of gone) r.edit('link', l.id, { deleted: true });
+    const what = [
+      cardIds.length === 1 ? screen.key(r.tasks.get(cardIds[0]!)!) : cardIds.length ? `${cardIds.length} cards` : '',
+      gone.length === 1 ? 'a link' : gone.length ? `${gone.length} links` : '',
+    ].filter(Boolean);
+    ui.toast = {
+      text: cardIds.length ? `Took ${what.join(' and ')} off the canvas` : `Removed ${what[0]}`,
+      undo: () => {
+        putBack();
+        for (const l of gone) r.edit('link', l.id, { deleted: false });
+      },
+    };
+  }
+
+  /** A line drawn from one card to another links them; onto the ground, it starts a new card there. */
+  function onconnect(link: CanvasLink) {
+    if (!r.tasks.has(link.from)) return;
+    if (link.to === undefined) return besideOne(link.from, link.at);
+    if (!r.tasks.has(link.to)) return;
+    const id = addLink(r, link.from, link.to, 'relates');
+    if (id) selected = [id];
+  }
+
+  /** How each kind of link looks: a plain line relates, an arrow blocks, a dashed arrow led to. */
+  function look(l: Link) {
+    if (l.kind === 'blocks') return { end: 'arrow' as const, line: 'solid' as const, label: 'blocks' };
+    if (l.kind === 'source') return { end: 'arrow' as const, line: 'dashed' as const, label: undefined };
+    return { end: 'none' as const, line: 'solid' as const, label: undefined };
   }
 
   const percent = $derived(`${Math.round(scale * 100)}%`);
@@ -143,10 +183,15 @@
       bind:selected
       {onmove}
       {onresize}
+      {ondelete}
+      {onconnect}
       {ondropat}
       {canDrop}
       fitOnMount
     >
+      {#each lines as l (l.id)}
+        <CanvasConnector id={l.id} from={l.from_id!} to={l.to_id!} {...look(l)} />
+      {/each}
       {#each cards as card (card.task.id)}
         <CanvasItem
           id={card.task.id}

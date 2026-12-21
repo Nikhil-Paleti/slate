@@ -11,7 +11,7 @@
   import { MAX_ESTIMATE, createHabit } from '../lib/actions';
   import { scheduleText } from '../lib/habits';
   import { untrack } from 'svelte';
-  import { canvasId, placeBeside, unplace } from '../lib/canvas';
+  import { canvasId, placeAt, placeBeside, unplace } from '../lib/canvas';
   import { addLink } from '../lib/links';
   import { createTask, dayName, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
   import type { Screen } from '../lib/screen.svelte';
@@ -151,7 +151,8 @@
     const undo: (() => void)[] = [() => replica.edit('task', id, { deleted: true })];
     const b = beside;
     if (b) {
-      placeBeside(replica, b.home, b.id, id);
+      if (b.at) placeAt(replica, b.home, id, b.at);
+      else placeBeside(replica, b.home, b.id, id);
       const link = addLink(replica, b.id, id, 'relates');
       undo.push(() => unplace(replica, canvasId(b.home.id), [id]));
       if (link) undo.push(() => replica.edit('link', link, { deleted: true }));

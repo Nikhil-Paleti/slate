@@ -5,6 +5,7 @@ import {
   canvasId,
   cardsOn,
   freeSpot,
+  linksOn,
   placeBeside,
   moveCards,
   parseRect,
@@ -92,5 +93,15 @@ describe('canvas', () => {
     expect(placeBeside(r, home, 'a', 'b')).toEqual({ x: 100 + CARD.w + GAP, y: 50, ...CARD });
     expect(placeBeside(r, home, 'e', 'c')).not.toBeNull();
     expect(cardsOn(r, 'canvas_p').map((c) => c.task.id).sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('draws only the links whose two tasks are on the canvas', () => {
+    const r = replica();
+    place(r, home, 'a');
+    place(r, home, 'b');
+    r.edit('link', 'l1', { from_id: 'a', to_id: 'b', kind: 'relates' });
+    r.edit('link', 'l2', { from_id: 'a', to_id: 'e', kind: 'blocks' });
+    r.edit('link', 'l3', { from_id: 'b', to_id: 'a', kind: 'source', deleted: true });
+    expect(linksOn(r, cardsOn(r, 'canvas_p')).map((l) => l.id)).toEqual(['l1']);
   });
 });

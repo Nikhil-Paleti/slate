@@ -5,7 +5,7 @@
 
 import { stableId } from './links';
 import type { Replica } from './replica.svelte';
-import type { Placement, Task } from './types';
+import type { Link, Placement, Task } from './types';
 
 /** A card's size when nothing has sized it. */
 export const CARD = { w: 232, h: 96 } as const;
@@ -171,6 +171,20 @@ export function placeBeside(r: Replica, home: Home, besideId: string, taskId: st
   const others = cardsOn(r, canvas).filter((c) => c.task.id !== taskId);
   const beside = others.find((c) => c.task.id === besideId)?.rect;
   return place(r, home, taskId, freeSpot(others.map((c) => c.rect), { w: CARD.w, h: CARD.h }, beside));
+}
+
+/** Puts a task on a canvas centred on a point, on the 16-unit grid; its height fits its content. */
+export function placeAt(r: Replica, home: Home, taskId: string, at: { x: number; y: number }): Rect {
+  const snap = (n: number) => Math.round(n / 16) * 16;
+  return place(r, home, taskId, { x: snap(at.x - CARD.w / 2), y: snap(at.y - CARD.h / 2), w: CARD.w, h: 0 });
+}
+
+/** The links whose two tasks are both on the canvas, as lines to draw between them. */
+export function linksOn(r: Replica, cards: Card[]): Link[] {
+  const on = new Set(cards.map((c) => c.task.id));
+  return [...r.links.values()]
+    .filter((l) => !l.deleted && l.from_id && l.to_id && l.from_id !== l.to_id && on.has(l.from_id) && on.has(l.to_id))
+    .sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
 }
 
 /** Moves cards to new top-left corners, keeping their sizes. */
