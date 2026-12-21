@@ -41,7 +41,7 @@ pub fn list_tasks_schema() -> Value {
                 "description": "open (default: backlog, todo, in_progress), all, or one or more of backlog, todo, in_progress, done, canceled.",
                 "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
             },
-            "query": { "type": "string", "description": "Words that must all appear in the title (case-insensitive)." },
+            "query": { "type": "string", "description": "Words that must all appear in the title or description; the start of a word counts, and \"quoted words\" match as a phrase. For checklists, time notes and projects too, use search." },
             "project": { "type": "string", "description": "Project name or id." },
             "interest": { "type": "string", "description": "Interest name or id: its tasks, where a task in a project counts for the project's interest." },
             "inbox": { "type": "boolean", "description": "true: only the Inbox, tasks with no project and no interest." },

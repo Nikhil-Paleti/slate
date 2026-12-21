@@ -161,8 +161,8 @@ and `last_active_at`. Tasks, projects and habits show their `interest_id`.
 Task list filters: `space`, `status` (comma separated), `project`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`,
 `due_after`, `do_on_before`, `do_on_after` (each a YYYY-MM-DD bound), `q`
-(title words), `interest` (a task in a project counts for the project's
-interest), `inbox=true` (no project and no interest), `kind` (`task`, the
+(words in the title or description, as search reads them), `interest`
+(a task in a project counts for the project's interest), `inbox=true` (no project and no interest), `kind` (`task`, the
 default, `note` or `all`), `archived` (`exclude`, the default, `only` or
 `include`), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
 `limit`.
