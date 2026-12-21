@@ -19,12 +19,14 @@
   // Double-click a frame's header (or Enter on it) to name it, color it or
   // make it a lane. The tool bar picks what dragging the ground does (Select
   // or Pan, V or H), draws a new frame (around the picked cards, or in the
-  // middle of the view) and zooms.
+  // middle of the view) and zooms. The minimap shows the whole canvas small;
+  // click or drag in it to move the view.
   import { EmptyState } from 'mica';
   import {
     CanvasConnector,
     CanvasFrame,
     CanvasItem,
+    CanvasMinimap,
     CanvasSurface,
     CanvasToolbar,
     type CanvasLink,
@@ -323,6 +325,7 @@
         </CanvasItem>
       {/each}
       {#snippet overlay()}
+        <CanvasMinimap />
         <CanvasToolbar tools={TOOLS} bind:tool {ontool} />
       {/snippet}
     </CanvasSurface>

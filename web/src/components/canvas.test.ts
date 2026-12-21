@@ -313,4 +313,12 @@ describe('canvas layout', () => {
     expect(r.frames.get('f')!.color).toBe('');
     unmount(comp);
   });
+
+  it('shows the whole canvas small in a minimap, frames and cards', async () => {
+    const { target, comp, r } = await setup(true);
+    r.edit('frame', 'f', { canvas_id: canvasId('p'), name: 'Reading', rect: '-40,-60,800,400' });
+    flushSync();
+    expect(target.querySelector('.mica-canvas-minimap')).not.toBeNull();
+    unmount(comp);
+  });
 });
