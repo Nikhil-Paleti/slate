@@ -242,6 +242,12 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
         out.push_str(&crate::checklist::text(st, &items));
         out.push('\n');
     }
+    let links = i["links"].as_array().cloned().unwrap_or_default();
+    if !links.is_empty() {
+        out.push('\n');
+        out.push_str(&crate::links::text(st, &links));
+        out.push('\n');
+    }
     let children = i["children"].as_array().cloned().unwrap_or_default();
     if !children.is_empty() {
         let done = children.iter().filter(|c| c["status"] == "done").count();
