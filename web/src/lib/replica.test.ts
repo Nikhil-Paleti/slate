@@ -295,4 +295,22 @@ describe('Replica device writes', () => {
     await new Promise((res) => setTimeout(res, 0));
     expect(store.outbox.size).toBe(0);
   });
+
+  it('keeps what each edit replaced, and an older server value that came in under it', async () => {
+    const store = new MemoryStore();
+    const r = new Replica(store, 'web-test0001');
+    r.applyRemote(remote('title', 'one', 1000), false);
+    r.edit('task', 'i1', { title: 'mine', due: '2026-12-24' });
+    expect(r.outbox.map((i) => i.prev)).toEqual([
+      { value: 'one', hlc: hlc(1000) },
+      { value: null, hlc: null },
+    ]);
+    // Older than mine, so mine still shows; but it's what's under mine now.
+    const at = Number(r.outbox[0]!.hlc.split('-')[0]) - 1;
+    r.applyRemote(remote('title', 'theirs', at), false);
+    expect(r.tasks.get('i1')!.title).toBe('mine');
+    expect(r.outbox[0]!.prev).toEqual({ value: 'theirs', hlc: hlc(at) });
+    await r.flush();
+    expect(store.outbox.get(r.outbox[0]!.n)!.prev).toEqual({ value: 'theirs', hlc: hlc(at) });
+  });
 });

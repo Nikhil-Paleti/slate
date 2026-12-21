@@ -24,6 +24,12 @@ export interface RowRecord {
 /** A local change waiting to be pushed. */
 export interface OutboxItem extends Change {
   n: number;
+  /**
+   * The field before this change, so a refused change can be put back by
+   * itself: the value and its clock, or a null clock if the field had none
+   * (it gets a blank row's value). Missing on changes saved by older apps.
+   */
+  prev?: { value: unknown; hlc: string | null };
 }
 
 /** A change an agent made, kept until it's looked at or undone. */
