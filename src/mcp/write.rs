@@ -18,7 +18,7 @@ fn task_fields() -> Map<String, Value> {
         "kind": { "type": "string", "enum": ["task", "note"], "description": "task (default): work to do. note: something to keep on a project or an interest, like a course, a link or an idea; it takes no estimate, timer or subtasks, and task lists skip it." },
         "description": { "type": "string", "description": "Markdown." },
         "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "done", "canceled"] },
-        "priority": { "type": "string", "enum": ["none", "urgent", "high", "medium", "low"] },
+        "priority": { "type": "string", "description": "urgent, high, medium, low or none; u, h, m, l or 1-4 also work." },
         "labels": { "type": "array", "items": { "type": "string" }, "description": "Label names. Each must exist in the task's space or be shared." },
         "new_labels": { "type": "array", "items": { "type": "string" }, "description": "Label names to put on the task, made in its space if they don't exist yet. Use only for labels you mean to add; a typo makes a new label." },
         "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null for no due date." },
@@ -830,6 +830,26 @@ mod tests {
             out.get("do_at").is_none(),
             "a time goes with its day: {out}"
         );
+        for (word, want) in [
+            ("med", "medium"),
+            ("l", "low"),
+            ("4", "low"),
+            ("no", "none"),
+        ] {
+            let out = tool(
+                &app,
+                "update_task",
+                json!({"id": "WRK-1", "priority": word}),
+            )
+            .await;
+            assert_eq!(
+                out.get("priority")
+                    .and_then(Value::as_str)
+                    .unwrap_or("none"),
+                want,
+                "{word}"
+            );
+        }
         let out = tool(
             &app,
             "update_task",
