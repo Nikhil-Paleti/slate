@@ -12,7 +12,7 @@ use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
 use crate::canvas::{self, CARD, FRAME_HEADER, GAP, Home, Spot};
 use crate::engine::LocalWriter;
-use crate::model::{Entity, HABIT_COLORS, TASK_STATUSES};
+use crate::model::{Entity, HABIT_COLORS, LINK_KINDS, TASK_STATUSES};
 use crate::rest;
 
 /// The `project` and `interest` arguments that name a canvas.
@@ -327,6 +327,44 @@ pub async fn create_frame(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 pub async fn update_frame(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let (home, name, _) = in_write(ctx, move |w, names| update_frame_in(w, names, &args)).await?;
     show(ctx, home, name).await
+}
+
+/// Puts a task just made beside `near` (a short id) and links them when
+/// `link` names a kind, from `near` to it. It goes on the canvas `near`
+/// sits on: its own project's or interest's if `near` is there, else
+/// `near`'s own, else the first.
+pub fn place_new_near(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    task: &str,
+    near: &Value,
+    link: &Value,
+) -> Result<(), ToolError> {
+    let n = self::task(w, names, near, "near")?;
+    let key = n["identifier"].as_str().unwrap_or_default().to_owned();
+    let on = canvas::of_task(w.tx(), &id_of(&n))?;
+    let prefer = |h: Option<Home>| h.map(|h| h.canvas_id()).filter(|c| on.contains(c));
+    let canvas_id = prefer(canvas::home_of_task(w.tx(), task)?)
+        .or(prefer(canvas::home_of_task(w.tx(), &id_of(&n))?))
+        .or_else(|| on.first().cloned())
+        .ok_or_else(|| {
+            ToolError(format!(
+                "{key} isn't on a canvas; put it on one with place_on_canvas first, or leave out near"
+            ))
+        })?;
+    let spot = Spot {
+        near: Some(id_of(&n)),
+        frame: None,
+    };
+    canvas::place_in(w, &canvas_id, task, &spot)?;
+    match link {
+        Value::Null => {}
+        Value::String(kind) if LINK_KINDS.contains(&kind.as_str()) => {
+            crate::links::save_in(w, &id_of(&n), task, kind)?;
+        }
+        _ => return Err(ToolError("link is blocks, relates or source".into())),
+    }
+    Ok(())
 }
 
 /// `remove_from_canvas` inside an open write: the canvas and the task's id.
@@ -906,5 +944,72 @@ mod tests {
         let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
         assert_eq!(out["frames"][0]["lane"], "in_progress");
         assert_eq!(out["frames"][0]["cards"][0]["status"], "in_progress");
+    }
+
+    #[tokio::test]
+    async fn a_new_note_grows_the_canvas_beside_another_and_links_to_it() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(&app, "create_interest", json!({"name": "Rust"})).await;
+        let paper = tool(
+            &app,
+            "create_task",
+            json!({"space": "PER", "title": "Ownership chapter", "kind": "note", "interest": "Rust"}),
+        )
+        .await;
+        assert_eq!(paper["id"], "PER-2");
+        tool(&app, "place_on_canvas", json!({"task": "PER-2"})).await;
+        let next = tool(
+            &app,
+            "create_task",
+            json!({"space": "PER", "title": "Borrowing rules", "kind": "note", "interest": "Rust",
+                   "near": "PER-2", "link": "source"}),
+        )
+        .await;
+        assert_eq!(
+            next["links"],
+            json!([{"role": "came_from", "task": "PER-2", "title": "Ownership chapter"}])
+        );
+        let out = tool(&app, "get_canvas", json!({"interest": "Rust"})).await;
+        assert_eq!(
+            out["cards"],
+            json!([
+                {"task": "PER-2", "title": "Ownership chapter", "kind": "note"},
+                {"task": "PER-3", "title": "Borrowing rules", "kind": "note"}
+            ])
+        );
+        assert_eq!(
+            out["links"],
+            json!([{"from": "PER-2", "kind": "source", "to": "PER-3"}])
+        );
+        assert_eq!(rects(&app).await.len(), 2);
+
+        // A task homed elsewhere goes on the canvas near sits on.
+        tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Write a borrow checker post", "project": "Launch", "near": "PER-3"}),
+        )
+        .await;
+        let out = tool(&app, "get_canvas", json!({"interest": "Rust"})).await;
+        assert_eq!(out["cards"][2]["lives_in"], "Launch", "{out}");
+
+        let e = tool_error(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Nowhere", "project": "Launch", "near": "WRK-1"}),
+        )
+        .await;
+        assert!(e.contains("isn't on a canvas"), "{e}");
+        let e = tool_error(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Nowhere", "project": "Launch", "link": "relates"}),
+        )
+        .await;
+        assert!(e.contains("link needs near"), "{e}");
+        // Nothing was made by the failed calls.
+        let t = tool(&app, "list_tasks", json!({"query": "Nowhere"})).await;
+        assert!(!t.to_string().contains("Nowhere\""), "{t}");
     }
 }
