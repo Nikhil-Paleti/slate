@@ -2,7 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { Api } from '../lib/api';
-import { addDays } from '../lib/habits';
+import { addDays, checkIn } from '../lib/habits';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
@@ -101,6 +101,16 @@ describe('calendar page', () => {
     block.click();
     flushSync();
     expect([ui.page, ui.habit]).toEqual(['habits', 'h']);
+    unmount(comp);
+  });
+
+  it("fills a habit's block on a day it was done", async () => {
+    const { target, comp, r, t } = await setup();
+    checkIn(r, r.habits.get('h')!, t, { count: 1 });
+    flushSync();
+    const blocks = [...target.querySelectorAll('.mica-time-grid-item')].filter((b) => text(b).includes('Stretch'));
+    const filled = blocks.filter((b) => !b.querySelector('.mica-calendar-block.outline'));
+    expect(filled).toHaveLength(1);
     unmount(comp);
   });
 });

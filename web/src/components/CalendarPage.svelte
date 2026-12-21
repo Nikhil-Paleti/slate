@@ -4,13 +4,15 @@
   // in each day's all-day lane. Opening a block opens the task beside it;
   // dragging it plans it for another day and time, and dragging its bottom
   // edge sets its estimate. Daily habits and those on set weekdays sit in
-  // the all-day lane on their days, in their own color; opening one opens it.
+  // the all-day lane on their days, in their own color, filled once done;
+  // opening one opens it. The grid opens an hour before the day's first block.
   import { Button, CalendarBlock, Icon, PageHeader, SegmentedControl, TimeGrid, type Option, type TimeGridBlockState } from 'mica';
   import { planAt, setEstimate } from '../lib/actions';
   import {
     calendarHabits,
     calendarTasks,
     endOf,
+    firstHour,
     itemId,
     itemSlot,
     rangeLabel,
@@ -19,7 +21,7 @@
     type CalendarItem,
     type CalendarView,
   } from '../lib/calendar';
-  import { habitHue } from '../lib/habits';
+  import { habitHue, habitOn } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import { clockLabel, today } from '../lib/view';
 
@@ -85,8 +87,9 @@
       selected={state.selected}
     />
   {:else}
-    <CalendarBlock title={item.habit.name} color={habitHue(item.habit)} variant="outline" time="Habit" short={state.short}>
-      {#snippet icon()}<Icon name="repeat" size="sm" />{/snippet}
+    {@const done = habitOn(screen.session.replica, item.habit, item.date).done}
+    <CalendarBlock title={item.habit.name} color={habitHue(item.habit)} variant={done ? 'filled' : 'outline'} short={state.short}>
+      {#snippet icon()}<Icon name={done ? 'check' : 'repeat'} size="sm" />{/snippet}
     </CalendarBlock>
   {/if}
 {/snippet}
@@ -120,6 +123,7 @@
     onresize={resize}
     today={now}
     now={screen.now}
+    scrollTo={firstHour(items)}
   />
 </main>
 
