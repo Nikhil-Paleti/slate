@@ -197,12 +197,12 @@
   }
 
   .key {
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .more {
-    font: var(--mica-type-caption);
-    color: var(--mica-text-2);
+    font: var(--mica-type-body-small);
+    color: var(--mica-on-surface-variant);
     padding: var(--mica-space-3) var(--mica-space-4);
   }
 </style>

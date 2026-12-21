@@ -145,7 +145,7 @@
   }
 
   .key {
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   :global(.review-task) {

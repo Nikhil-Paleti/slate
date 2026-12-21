@@ -243,12 +243,12 @@
   }
 
   .history figcaption {
-    font: var(--mica-type-label);
+    font: var(--mica-type-label-large);
   }
 
   .history .quiet {
-    color: var(--mica-text-3);
-    font: var(--mica-type-small);
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-body-medium);
   }
 
   .empty {
@@ -257,7 +257,7 @@
     gap: var(--mica-space-2);
     margin: 0;
     padding: var(--mica-space-1) var(--mica-space-4);
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .habits {

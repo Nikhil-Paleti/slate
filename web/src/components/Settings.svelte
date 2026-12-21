@@ -269,6 +269,6 @@
 
   .note,
   .warn {
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 </style>

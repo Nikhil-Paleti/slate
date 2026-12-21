@@ -13,6 +13,6 @@
 
   /* What each thing is coloured with. */
   --agent: var(--mica-label-purple);
-  --overdue: var(--mica-danger-text);
+  --overdue: var(--mica-error);
 }
 

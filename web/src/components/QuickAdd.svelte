@@ -312,8 +312,8 @@
     display: flex;
     align-items: center;
     gap: var(--mica-space-1);
-    font: var(--mica-type-small);
-    color: var(--mica-text-2);
+    font: var(--mica-type-body-medium);
+    color: var(--mica-on-surface-variant);
   }
 
   .num {
@@ -355,6 +355,6 @@
 
   .hint {
     flex: 1 1 16rem;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 </style>

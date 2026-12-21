@@ -79,8 +79,8 @@
   }
 
   .day {
-    font: var(--mica-type-caption);
-    color: var(--mica-text-2);
+    font: var(--mica-type-body-small);
+    color: var(--mica-on-surface-variant);
     white-space: nowrap;
   }
 </style>

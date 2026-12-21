@@ -297,7 +297,7 @@
 <style>
   .key {
     width: 58px;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     font: var(--mica-weight-medium) var(--mica-font-size-xs) / 1 var(--mica-font-mono);
     white-space: nowrap;
   }
@@ -320,7 +320,7 @@
   }
 
   .at {
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }

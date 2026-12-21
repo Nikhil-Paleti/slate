@@ -148,7 +148,7 @@
   .key {
     font-family: var(--mica-font-mono);
     font-size: var(--mica-font-size-xs);
-    color: var(--mica-text-3);
+    color: var(--mica-on-surface-variant);
   }
 
   /* Long titles end in "…" after a few lines, and in the overview after two. */
@@ -174,7 +174,7 @@
     min-height: 1lh;
     max-height: 12lh;
     overflow: hidden;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     font-size: var(--mica-font-size-sm);
   }
 
@@ -212,7 +212,7 @@
     display: flex;
     align-items: center;
     gap: var(--mica-space-1);
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     font-size: var(--mica-font-size-sm);
     flex: none;
   }
@@ -231,10 +231,10 @@
     gap: var(--mica-space-2);
     margin-top: auto;
     font-size: var(--mica-font-size-xs);
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .urgent {
-    color: var(--mica-danger-text);
+    color: var(--mica-error);
   }
 </style>

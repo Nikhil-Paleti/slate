@@ -299,7 +299,7 @@
   h2 {
     font-size: var(--mica-font-size-sm);
     font-weight: 600;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     margin: 0;
   }
 
@@ -328,7 +328,7 @@
   }
 
   .why {
-    color: var(--mica-text-3);
+    color: var(--mica-on-surface-variant);
     font-size: var(--mica-font-size-sm);
     margin-top: 2px;
   }
@@ -349,7 +349,7 @@
   .key {
     flex: none;
     white-space: nowrap;
-    color: var(--mica-text-3);
+    color: var(--mica-on-surface-variant);
     font-family: var(--mica-font-mono);
     font-size: var(--mica-font-size-xs);
   }
@@ -366,7 +366,7 @@
     align-items: center;
     gap: var(--mica-space-1) var(--mica-space-2);
     margin-top: var(--mica-space-3);
-    color: var(--mica-text-3);
+    color: var(--mica-on-surface-variant);
     font-size: var(--mica-font-size-xs);
   }
 

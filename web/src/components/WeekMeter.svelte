@@ -67,8 +67,8 @@
 
   .missing {
     margin: 0;
-    font: var(--mica-type-small);
-    color: var(--mica-text-3);
+    font: var(--mica-type-body-medium);
+    color: var(--mica-on-surface-variant);
   }
 
   .set {
