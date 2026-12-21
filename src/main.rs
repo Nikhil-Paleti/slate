@@ -181,6 +181,7 @@ async fn main() -> anyhow::Result<()> {
         .call(|c| Ok(slate::db::schema_version(c)?))
         .await?;
     tracing::info!(version = env!("CARGO_PKG_VERSION"), schema, "slate ready");
+    tokio::spawn(slate::archive::keep_sweeping(engine.clone()));
     let mut app = slate::app(engine.clone(), auth).layer(axum::Extension(args.agent_spaces));
     if let Some(url) = args.sign_out_url {
         tracing::info!(url = url.as_str(), "sign out goes to the login service");
