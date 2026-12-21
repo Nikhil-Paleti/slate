@@ -19,6 +19,7 @@ pub enum Entity {
     TimeEntry,
     Interest,
     Setting,
+    Link,
 }
 
 impl Entity {
@@ -34,6 +35,7 @@ impl Entity {
             Entity::TimeEntry => "timeentries",
             Entity::Interest => "interests",
             Entity::Setting => "settings",
+            Entity::Link => "links",
         }
     }
 
@@ -49,6 +51,7 @@ impl Entity {
             Entity::TimeEntry => "timeentry",
             Entity::Interest => "interest",
             Entity::Setting => "setting",
+            Entity::Link => "link",
         }
     }
 
@@ -64,6 +67,7 @@ impl Entity {
             "timeentry" => Entity::TimeEntry,
             "interest" => Entity::Interest,
             "setting" => Entity::Setting,
+            "link" => Entity::Link,
             _ => return None,
         })
     }
@@ -109,6 +113,9 @@ pub const SETTINGS_ID: &str = "me";
 pub const TASK_STATUSES: &[&str] = &["backlog", "todo", "in_progress", "done", "canceled"];
 /// What a task is: work to do, or a note to keep.
 pub const TASK_KINDS: &[&str] = &["task", "note"];
+/// How two tasks are linked: the first blocks the second, the two relate,
+/// or the first is the source of the second (a note that a task came from).
+pub const LINK_KINDS: &[&str] = &["blocks", "relates", "source"];
 /// A habit's color: one of mica's label hues, or "" to let the app choose.
 pub const HABIT_COLORS: &[&str] = &[
     "", "gray", "red", "orange", "amber", "green", "teal", "blue", "purple", "pink",
@@ -216,6 +223,9 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Interest, "position") => Text(POSITION),
         (Entity::Interest, "budget") => Budget,
         (Entity::Setting, "evening_at") => OptClock,
+        (Entity::Link, "from_id") => Id,
+        (Entity::Link, "to_id") => Id,
+        (Entity::Link, "kind") => Enum(LINK_KINDS),
         _ => return None,
     })
 }
@@ -741,6 +751,26 @@ mod tests {
             code(Entity::Checkin, "interest_id", json!("rl")),
             "unknown_field"
         );
+    }
+
+    #[test]
+    fn link_fields() {
+        assert_eq!(
+            ok(Entity::Link, "from_id", json!("a")),
+            Sql::Text("a".into())
+        );
+        assert_eq!(ok(Entity::Link, "to_id", json!("b")), Sql::Text("b".into()));
+        for kind in LINK_KINDS {
+            assert_eq!(
+                ok(Entity::Link, "kind", json!(kind)),
+                Sql::Text((*kind).into())
+            );
+        }
+        assert_eq!(code(Entity::Link, "kind", json!("parent")), "invalid_value");
+        assert_eq!(code(Entity::Link, "from_id", json!(null)), "invalid_value");
+        assert_eq!(code(Entity::Link, "label", json!("x")), "unknown_field");
+        assert_eq!(Entity::parse("link"), Some(Entity::Link));
+        assert_eq!(Entity::Link.table(), "links");
     }
 
     #[test]
