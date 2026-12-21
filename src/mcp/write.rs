@@ -23,6 +23,7 @@ fn task_fields() -> Map<String, Value> {
         "new_labels": { "type": "array", "items": { "type": "string" }, "description": "Label names to put on the task, made in its space if they don't exist yet. Use only for labels you mean to add; a typo makes a new label." },
         "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null for no due date." },
         "estimate": { "type": ["string", "integer", "null"], "description": "How long it should take: minutes (90) or text like 45m, 2h, 1h30. 1d works once the space's day length is set. null clears it." },
+        "estimate_minutes": { "type": ["integer", "null"], "description": "The same as estimate, named as tasks show it: whole minutes. Give one of the two." },
         "do_on": { "type": ["string", "null"], "description": "YYYY-MM-DD: the day to work on it, apart from when it's due. null clears it." },
         "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day; its estimate is how long. Set do_on too; a time with no day means nothing. null clears it." },
         "project": { "type": ["string", "null"], "description": "Project name or id in the task's space, or null for none." },
@@ -141,7 +142,15 @@ fn fields(
     if let Some(at) = args.get("do_at") {
         f.insert("do_at".into(), at.clone());
     }
-    if let Some(est) = args.get("estimate") {
+    let estimate = match (args.get("estimate"), args.get("estimate_minutes")) {
+        (Some(_), Some(_)) => {
+            return Err(ToolError(
+                "give estimate or estimate_minutes, not both".into(),
+            ));
+        }
+        (est, minutes) => est.or(minutes),
+    };
+    if let Some(est) = estimate {
         let minutes = match est {
             Value::Null => Value::Null,
             v => json!(
@@ -774,6 +783,13 @@ mod tests {
         assert_eq!(out["do_at"], "14:00");
         let out = tool(&app, "update_task", json!({"id": "WRK-1", "estimate": 45})).await;
         assert_eq!(out["estimate_minutes"], 45);
+        let out = tool(
+            &app,
+            "update_task",
+            json!({"id": "WRK-1", "estimate_minutes": 50}),
+        )
+        .await;
+        assert_eq!(out["estimate_minutes"], 50, "the name tasks show works too");
         let out = tool(
             &app,
             "update_task",

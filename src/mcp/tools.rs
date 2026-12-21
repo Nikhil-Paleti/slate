@@ -99,10 +99,12 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "update_task",
         title: "Update a task",
-        description: "Changes a task by its short id: title, description, status, priority, \
-        due date, project, parent, labels (replace with labels, or add_labels / remove_labels; \
-        new_labels makes missing ones), space, and its checklist (checklist_edits, \
-        add_checklist), all in one call. Send only what changes; null clears due, project or parent. Mark work \
+        description: "Changes a task by its short id: title, description, kind (task or note), \
+        status, priority, estimate, due date, do_on (the day to work on it) and do_at (its time \
+        that day), project, interest, parent, labels (replace with labels, or add_labels / \
+        remove_labels; new_labels makes missing ones), space, and its checklist \
+        (checklist_edits, add_checklist), all in one call. Send only what changes; null clears \
+        estimate, due, do_on, do_at, project, interest or parent. Mark work \
         finished with status done, dropped with canceled. Moving a task to in_progress starts its \
         timer, and done or canceled stops it. Moving to todo or in_progress needs an estimate, \
         already on the task or sent in the same call. archived true archives it (it leaves lists \
