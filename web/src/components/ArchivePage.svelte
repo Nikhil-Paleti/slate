@@ -106,7 +106,7 @@
     {#snippet below()}
       <div class="filters" class:phone>
         <TextField label="Search past work" hideLabel placeholder="Search tasks, notes and projects" bind:value={text} size="sm" class="words">
-          {#snippet icon()}<Icon name="search" size="sm" />{/snippet}
+          {#snippet icon()}<Icon name="search" />{/snippet}
         </TextField>
         <SegmentedControl label="Show" options={SHOWING} bind:value={showing} size="sm" />
         <Select label="Kind" options={KINDS} bind:value={kind} size="sm" />
@@ -126,13 +126,13 @@
       title={text.trim() ? 'Nothing matches' : showing === 'archived' ? 'Nothing archived yet' : 'Nothing here'}
       description={text.trim() || filtered ? 'Try other words, or clear the filters.' : 'Archive a task, note or project from its menu, or set a delay in Settings to archive closed work for you.'}
     >
-      {#snippet icon()}<Icon name="archive" />{/snippet}
+      {#snippet icon()}<Icon name="archive" size="xl" />{/snippet}
     </EmptyState>
   {:else}
     <ul class="hits">
       {#each hits as h (h.kind + (h.task?.id ?? h.project?.id))}
         <ListRow muted={h.archived} onclick={() => open(h)}>
-          {#snippet leading()}<Icon name={ICONS[h.kind]} size="sm" />{/snippet}
+          {#snippet leading()}<Icon name={ICONS[h.kind]} size="lg" />{/snippet}
           <span class="title">
             {#if h.kind === 'task' && h.task}<span class="key mono">{screen.key(h.task)}</span> {/if}<Highlight text={h.title} ranges={wordRanges(h.title, text)} />
           </span>

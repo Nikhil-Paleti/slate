@@ -67,12 +67,12 @@
         <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: screen.session.loaded ? 'No spaces yet' : 'Spaces' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
         <Button variant="ghost" size="lg" label="Search" onclick={() => (ui.palette = true)}>
           {#snippet icon()}
-            <Icon name="search" size="lg" />
+            <Icon name="search" />
           {/snippet}
         </Button>
         <Button variant="ghost" size="lg" label="Settings" onclick={() => (ui.settings = true)}>
           {#snippet icon()}
-            <Icon name="settings" size="lg" />
+            <Icon name="settings" />
           {/snippet}
         </Button>
       </div>
@@ -82,7 +82,7 @@
           <div class="stack">
             <div class="back">
               <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
-                {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
+                {#snippet icon()}<Icon name="chevron-left" />{/snippet}
                 Tasks
               </Button>
             </div>
@@ -92,7 +92,7 @@
           <div class="stack">
             <div class="back">
               <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
-                {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
+                {#snippet icon()}<Icon name="chevron-left" />{/snippet}
                 Tasks
               </Button>
             </div>
@@ -102,7 +102,7 @@
           <div class="stack">
             <div class="back">
               <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
-                {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
+                {#snippet icon()}<Icon name="chevron-left" />{/snippet}
                 Tasks
               </Button>
             </div>
@@ -116,7 +116,7 @@
           <div class="stack">
             <div class="back">
               <Button variant="ghost" size="sm" onclick={() => ui.showInterests()}>
-                {#snippet icon()}<Icon name="compass" size="sm" />{/snippet}
+                {#snippet icon()}<Icon name="compass" />{/snippet}
                 Interests
               </Button>
             </div>
@@ -145,8 +145,8 @@
   </Panel>
 
   <TabBar tabs={TABS} value={ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs">
-    {#snippet icon(tab)}
-      <Icon name={TAB_ICONS[tab.value]} size="lg" />
+    {#snippet icon(tab, selected)}
+      <Icon name={TAB_ICONS[tab.value]} size="xl" filled={selected} />
     {/snippet}
     {#snippet action()}
       {#if !open && !habit && !(interest && ui.tab === 'interests')}
@@ -154,7 +154,7 @@
           {#snippet trigger(props)}
             <Button {...props as object} variant="primary" size="lg" label="New">
               {#snippet icon()}
-                <Icon name="plus" size="lg" />
+                <Icon name="plus" />
               {/snippet}
             </Button>
           {/snippet}

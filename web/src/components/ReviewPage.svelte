@@ -71,7 +71,7 @@
 
   {#if !result.interests.length}
     <EmptyState title="Nothing finished in this period" description="Tasks you finish and time you track show up here.">
-      {#snippet icon()}<Icon name="chart" />{/snippet}
+      {#snippet icon()}<Icon name="chart" size="xl" />{/snippet}
     </EmptyState>
   {:else}
     {#each result.interests as group (group.interest?.id ?? 'none')}
@@ -80,7 +80,7 @@
           {#if p.project}
             {@const project = p.project}
             <ListRow onclick={() => ui.showProject(project.id)}>
-              {#snippet leading()}<Icon name="projects" size="sm" />{/snippet}
+              {#snippet leading()}<Icon name="projects" size="lg" />{/snippet}
               <span class="name">{project.name}</span>
               {#snippet description()}
                 {count(p.done.length, 'task done', 'tasks done')}{#if p.timeMs} · {formatLength(p.timeMs)}{/if}{#if p.canceled} · {p.canceled} canceled{/if}
@@ -91,7 +91,7 @@
             </ListRow>
           {:else}
             <ListRow>
-              {#snippet leading()}<Icon name="inbox" size="sm" />{/snippet}
+              {#snippet leading()}<Icon name="inbox" size="lg" />{/snippet}
               <span class="name">No project</span>
               {#snippet description()}
                 {count(p.done.length, 'task done', 'tasks done')}{#if p.timeMs} · {formatLength(p.timeMs)}{/if}{#if p.canceled} · {p.canceled} canceled{/if}
@@ -101,7 +101,7 @@
           {#if showTasks}
             {#each p.done as t (t.id)}
               <ListRow size="sm" class="review-task" onclick={() => openTask(t)}>
-                {#snippet leading()}<Icon name="check" size="sm" />{/snippet}
+                {#snippet leading()}<Icon name="check" size="lg" />{/snippet}
                 <span class="name"><span class="key mono">{screen.key(t)}</span> {t.title || 'Untitled'}</span>
               </ListRow>
             {/each}

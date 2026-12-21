@@ -86,7 +86,7 @@
     <span class="title mica-canvas-readable">{task.title || 'Untitled'}</span>
   {:else}
     <span class="top">
-      {#if note}<Icon name="note" size="sm" />{:else}<StatusIcon status={task.status} priority={task.priority} />{/if}
+      {#if note}<Icon name="note" size="lg" />{:else}<StatusIcon status={task.status} priority={task.priority} />{/if}
       {#if detail === 'full'}
         <span class="key">{key}</span>
         {#if !note}
@@ -105,7 +105,7 @@
     {#if detail === 'full'}
       <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
       {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt}>{@html excerpt}</div>{/if}
-      {#if host}<span class="host"><Icon name="link" size="sm" />{host}</span>{/if}
+      {#if host}<span class="host"><Icon name="link" />{host}</span>{/if}
       {#if labels.length || subtasks || checklist}
         <span class="meta">
           {#each labels as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}

@@ -130,7 +130,7 @@
             onkeydown={(e) => nudge(e, k)}
           />
           <Button variant="ghost" size="sm" label="Remove {k.text}" onclick={() => remove(k)}>
-            {#snippet icon()}<Icon name="close" size="sm" />{/snippet}
+            {#snippet icon()}<Icon name="close" />{/snippet}
           </Button>
         {/snippet}
       </ListRow>
