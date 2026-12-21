@@ -225,6 +225,22 @@ pub fn id_prefix(seed: &str) -> String {
     format!("k{h:016x}")
 }
 
+/// An id that every device works out the same way from `seed`, so rows
+/// made apart for the same thing are one row: `<kind>_` and a 128-bit
+/// hash (two FNV-1a passes) in hex.
+pub fn stable_id(kind: &str, seed: &str) -> String {
+    let fnv = |basis: u64| {
+        seed.bytes().fold(basis, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
+    };
+    format!(
+        "{kind}_{:016x}{:016x}",
+        fnv(0xcbf2_9ce4_8422_2325),
+        fnv(0x6c62_272e_07bb_0142)
+    )
+}
+
 /// The `n`th id (from 1) derived from a prefix.
 pub fn derived_id(prefix: &str, n: u32) -> String {
     format!("{prefix}-{n}")
