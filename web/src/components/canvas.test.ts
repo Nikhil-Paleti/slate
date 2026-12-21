@@ -369,6 +369,13 @@ describe('canvas layout', () => {
     expect(text(target)).toContain('Reading list');
     expect(text(target)).toContain('No frame');
     expect(text(target).indexOf('Reading list')).toBeLessThan(text(target).indexOf('No frame'));
+    // Rows can be dragged onto another frame's header; an empty frame still shows to take them.
+    expect(target.querySelector('[data-drag-id="c"]')).not.toBeNull();
+    expect(target.querySelector('[data-drop-group="f"]')).not.toBeNull();
+    expect(target.querySelector('[data-drop-group="no-frame"]')).not.toBeNull();
+    r.edit('frame', 'g', { canvas_id: canvasId('p'), name: 'Later', rect: '5000,5000,600,400' });
+    flushSync();
+    expect(target.querySelector('[data-drop-group="g"]')).not.toBeNull();
     unmount(comp);
   });
 

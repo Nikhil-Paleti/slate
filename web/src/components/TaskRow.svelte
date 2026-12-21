@@ -103,6 +103,7 @@
     at = null,
     day = false,
     ondragstart,
+    dragId,
   }: {
     task: Task;
     key: string;
@@ -145,6 +146,8 @@
     day?: boolean;
     /** Makes a plain row draggable, as onto the calendar; it sets what the drag carries. */
     ondragstart?: (event: DragEvent) => void;
+    /** Lets a ListDrag move the row, into another group or place. */
+    dragId?: string;
   } = $props();
 
   const due = $derived(dueLabel(task, now));
@@ -245,6 +248,7 @@
     toggleLabel="Subtasks of {key}"
     {onparent}
     data-task={task.id}
+    {dragId}
     {selected}
     current={selected}
     muted={isClosed(task)}
@@ -252,6 +256,7 @@
     description={parent ? under : undefined}
   />
 {:else if tree}
+  <!-- TreeRow hands dragId on to its ListRow, though its type leaves it out (mica 0.21.0). -->
   <TreeRow
     class="mica-reveal-scope"
     depth={child ? 1 : 0}
@@ -259,6 +264,7 @@
     toggleLabel="Subtasks of {key}"
     {onparent}
     data-task={task.id}
+    {...{ dragId } as {}}
     {selected}
     current={selected}
     muted={isClosed(task)}
@@ -273,6 +279,7 @@
   <ListRow
     class="mica-reveal-scope"
     data-task={task.id}
+    {dragId}
     {selected}
     current={selected}
     muted={isClosed(task)}

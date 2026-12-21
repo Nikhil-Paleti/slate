@@ -327,7 +327,8 @@ export function groupTasks(
     };
     return [...frames.frames, { id: null, name: 'No frame' }].flatMap((f) => {
       const inGroup = top.filter((i) => frameOf(i) === f.id).sort(compareTasks);
-      if (!inGroup.length) return [];
+      // An empty frame still shows, so a row can be dragged into it; No frame shows only with rows.
+      if (!inGroup.length && f.id === null) return [];
       const name = f.id === null ? f.name : f.name || 'Untitled frame';
       return [{ key: f.id ?? 'no-frame', name, frame: f.id, rows: rowsOf(inGroup), count: inGroup.length }];
     });

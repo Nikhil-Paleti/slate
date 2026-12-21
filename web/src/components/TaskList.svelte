@@ -5,6 +5,7 @@
     EmptyState,
     Kbd,
     ListColumns,
+    ListDrag,
     ListGroup,
     Menu,
     PageHeader,
@@ -12,12 +13,14 @@
     SegmentedControl,
     Select,
     StatusIcon,
+    type ListMove,
     type MenuItem,
     type Option,
     media,
   } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
-  import { canvasId } from '../lib/canvas';
+  import { moveCard, setStatus } from '../lib/actions';
+  import { canvasId, ensureCanvas, moveToFrame } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
   import { toggleTimer } from '../lib/time';
   import type { Screen } from '../lib/screen.svelte';
@@ -129,6 +132,34 @@
     ui.arrangeAsk = canvasId(screen.project.id);
   }
 
+  /**
+   * A row dragged into another group: by frame, its card moves into that
+   * frame on the canvas (a lane sets its status too), with Undo; by status or
+   * priority, it takes the group's, at the place it was dropped.
+   */
+  function moved({ id, to, index }: ListMove) {
+    const r = screen.session.replica;
+    const task = r.tasks.get(id);
+    const group = screen.groups.find((g) => g.key === to);
+    if (!task || !group) return;
+    ui.selected = id;
+    if (group.frame !== undefined) {
+      if (!screen.project) return;
+      const canvas = ensureCanvas(r, { kind: 'project', id: screen.project.id });
+      const back = moveToFrame(r, canvas, id, group.frame);
+      const lane = group.frame ? r.frames.get(group.frame)?.lane : null;
+      const was = task.status;
+      if (lane && was !== lane) setStatus(r, task, lane);
+      ui.say(`${screen.key(task)} moved to ${group.name}`, () => {
+        if (lane && was !== lane) setStatus(r, r.tasks.get(id)!, was);
+        back();
+      });
+      return;
+    }
+    const others = group.rows.map((row) => row.task).filter((t) => t.id !== id);
+    moveCard(r, { key: group.key, name: group.name, status: group.status, priority: group.priority, tasks: others }, task, index ?? others.length);
+  }
+
   function openTask(id: string) {
     ui.selected = id;
     ui.open = id;
@@ -232,6 +263,7 @@
     {#snippet groups()}
       {#each screen.groups as group (group.key)}
         <ListGroup
+          key={group.key}
           title={group.name}
           count={group.count}
           sticky
@@ -244,6 +276,7 @@
           {#each group.rows as row (row.task.id)}
             {@const parent = row.away ? screen.parentOf(row.task) : undefined}
             <TaskRow
+              dragId={row.task.id}
               task={row.task}
               key={screen.key(row.task)}
               child={row.child}
@@ -275,11 +308,13 @@
     {/snippet}
     <div class="rows">
       {#if screen.project}{#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}{/if}
-      {#if columns && screen.groups.length}
-        <ListColumns columns={shownColumns}>{@render groups()}</ListColumns>
-      {:else}
-        {@render groups()}
-      {/if}
+      <ListDrag onmove={moved}>
+        {#if columns && screen.groups.length}
+          <ListColumns columns={shownColumns}>{@render groups()}</ListColumns>
+        {:else}
+          {@render groups()}
+        {/if}
+      </ListDrag>
       {#if !screen.groups.length}
         {#if screen.empty === 'reload'}
           <EmptyState title="Reload to open slate" description={screen.session.reload ?? undefined}>

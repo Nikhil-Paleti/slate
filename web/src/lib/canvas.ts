@@ -555,3 +555,50 @@ export function shownBounds(r: Replica, canvas: string, height?: (taskId: string
   const top = Math.round(h / 10);
   return { x: x - side, y: y - top, w: w + 2 * side, h: h + top + Math.round(h / 5) };
 }
+
+/**
+ * Moves a card into a frame, at the first free place in its rows, or out of
+ * every frame when `frameId` is null; its subtasks on the canvas come along.
+ * A frame with no room left grows down by a row. Returns a function that
+ * puts the card, its subtasks and the frame back.
+ */
+export function moveToFrame(r: Replica, canvas: string, taskId: string, frameId: string | null): () => void {
+  const cards = cardsOn(r, canvas);
+  const card = cards.find((c) => c.task.id === taskId);
+  if (!card) return () => {};
+  const frames = framesOn(r, canvas);
+  if ((frameOf(frames, card.rect)?.frame.id ?? null) === frameId) return () => {};
+  const others = cards.filter((c) => c.task.id !== taskId && c.task.parent_id !== taskId).map((c) => c.rect);
+  const size = { w: CARD.w, h: CARD.h };
+  const target = frames.find((f) => f.frame.id === frameId);
+  let at: Rect;
+  let grew: Rect | null = null;
+  if (target) {
+    const f = target.rect;
+    const cols = Math.max(1, Math.floor((f.w - GAP) / (CARD.w + GAP)));
+    const slot = (row: number, col: number) => ({
+      x: f.x + GAP + col * (CARD.w + GAP),
+      y: f.y + FRAME_HEADER + row * (CARD.h + GAP),
+      ...size,
+    });
+    const clear = (c: Rect) => others.every((t) => !near(c, t, GAP / 2));
+    let found: Rect | undefined;
+    for (let row = 0; !found; row++) {
+      for (let col = 0; col < cols && !found; col++) if (clear(slot(row, col))) found = slot(row, col);
+    }
+    at = found!;
+    // No room left in it: the frame grows down to take the card.
+    const bottom = at.y + CARD.h + GAP;
+    if (bottom > f.y + f.h) {
+      grew = f;
+      r.edit('frame', target.frame.id, { rect: rectText({ ...f, h: bottom - f.y }) });
+    }
+  } else {
+    at = freeSpot([...others, ...frames.map((f) => f.rect)], size);
+  }
+  moveCards(r, canvas, [{ id: taskId, x: at.x, y: at.y }]);
+  return () => {
+    moveCards(r, canvas, [{ id: taskId, x: card.rect.x, y: card.rect.y }]);
+    if (grew && target) r.edit('frame', target.frame.id, { rect: rectText(grew) });
+  };
+}
