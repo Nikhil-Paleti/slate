@@ -19,22 +19,22 @@ pub fn routes() -> Router<Engine> {
 
 /// The settings, with null for each one he hasn't set.
 pub fn read(c: &Connection) -> rusqlite::Result<Value> {
-    let evening_at: Option<String> = c
+    let row: Option<(Option<String>, Option<i64>)> = c
         .query_row(
-            "SELECT evening_at FROM settings WHERE id = ?1 AND deleted = 0",
+            "SELECT evening_at, week_start FROM settings WHERE id = ?1 AND deleted = 0",
             [SETTINGS_ID],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
-        .optional()?
-        .flatten();
-    Ok(json!({ "evening_at": evening_at }))
+        .optional()?;
+    let (evening_at, week_start) = row.unwrap_or_default();
+    Ok(json!({ "evening_at": evening_at, "week_start": week_start }))
 }
 
 async fn one(State(engine): State<Engine>) -> ApiResult<Json<Value>> {
     Ok(Json(engine.db.call(|c| Ok(read(c)?)).await?))
 }
 
-/// `PATCH /api/settings {"evening_at": "21:00"}`: sets the fields given,
+/// `PATCH /api/settings {"evening_at": "21:00", "week_start": 0}`: sets the fields given,
 /// all or nothing; null clears one.
 async fn patch(
     State(engine): State<Engine>,
@@ -66,7 +66,7 @@ mod tests {
         let app = TestApp::new().await;
         let (status, s) = app.get("/api/settings").await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(s, json!({"evening_at": null}));
+        assert_eq!(s, json!({"evening_at": null, "week_start": null}));
 
         let (status, s) = app
             .request(
@@ -107,5 +107,22 @@ mod tests {
             )
             .await;
         assert_eq!(s["evening_at"], json!(null));
+
+        let (_, s) = app
+            .request(
+                Method::PATCH,
+                "/api/settings",
+                Some(json!({"week_start": 0})),
+            )
+            .await;
+        assert_eq!(s["week_start"], 0);
+        let (status, _) = app
+            .request(
+                Method::PATCH,
+                "/api/settings",
+                Some(json!({"week_start": 7})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
 }
