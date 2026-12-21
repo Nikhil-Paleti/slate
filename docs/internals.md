@@ -63,8 +63,11 @@ changing the server.
   `interest_id`, so every device names it the same way.
 - **Placements**: where a task sits on a canvas: `canvas_id`, `task_id`
   and `rect`, `"x,y,w,h"` in whole numbers (a `w` or `h` of 0 lets the app
-  choose). One task can sit on several canvases. A task with no placement
-  on a canvas is unplaced there. A placement's id is `place_` and the same
+  choose). One task can sit on several canvases. Every task and note homed
+  on a project or interest belongs on that one's canvas, done ones too: one
+  with no placement there yet gets one at a free spot (a subtask under its
+  parent) when the app opens the canvas, and MCP's `create_task` places it
+  at once. A placement's id is `place_` and the same
   hash as a link's, of `<canvas id>|<task id>`, so one task has one place on
   a canvas.
 - **Frames**: titled areas on a canvas (`canvas_id`), with a `name`, a
