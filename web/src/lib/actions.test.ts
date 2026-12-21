@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   addSubtask,
+  archiveProject,
+  archiveTask,
+  unarchiveProject,
+  unarchiveTask,
   createProject,
   moveCard,
   moveToSpace,
@@ -186,5 +190,39 @@ describe('projects', () => {
     expect(r.projects.get(a)!.status).toBe('active');
     setProjectStatus(r, r.projects.get(b)!, 'paused');
     expect(r.projects.get(b)!.status).toBe('paused');
+  });
+});
+
+describe('archive', () => {
+  it('archives and brings back tasks and projects', () => {
+    const r = replica();
+    archiveTask(r, r.tasks.get('i')!, 5000);
+    expect(r.tasks.get('i')!.archived_at).toBe(5000);
+    unarchiveTask(r, r.tasks.get('i')!);
+    expect(r.tasks.get('i')!.archived_at).toBeNull();
+    r.edit('project', 'proj', { space_id: 'w', name: 'Launch' });
+    archiveProject(r, r.projects.get('proj')!, 6000);
+    expect(r.projects.get('proj')!.archived_at).toBe(6000);
+    unarchiveProject(r, r.projects.get('proj')!);
+    expect(r.projects.get('proj')!.archived_at).toBeNull();
+  });
+
+  it('brings work back when it reopens, not when it moves along', () => {
+    const r = replica();
+    setStatus(r, r.tasks.get('i')!, 'done', 1000);
+    archiveTask(r, r.tasks.get('i')!, 2000);
+    setStatus(r, r.tasks.get('i')!, 'canceled', 3000);
+    expect(r.tasks.get('i')!.archived_at).toBe(2000);
+    setStatus(r, r.tasks.get('i')!, 'backlog', 4000);
+    expect(r.tasks.get('i')!.archived_at).toBeNull();
+
+    archiveTask(r, r.tasks.get('i')!, 5000);
+    setStatus(r, r.tasks.get('i')!, 'todo', 6000);
+    expect(r.tasks.get('i')!.archived_at).toBe(5000);
+
+    r.edit('project', 'proj', { space_id: 'w', name: 'Launch', status: 'done' });
+    archiveProject(r, r.projects.get('proj')!, 7000);
+    setProjectStatus(r, r.projects.get('proj')!, 'active');
+    expect(r.projects.get('proj')!.archived_at).toBeNull();
   });
 });
