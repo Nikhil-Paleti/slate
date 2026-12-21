@@ -2,7 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { Api } from '../lib/api';
-import { CARD, GAP, canvasId, cardsOn, place } from '../lib/canvas';
+import { CARD, LINKED_GAP, canvasId, cardsOn, place } from '../lib/canvas';
 import { linksOf } from '../lib/links';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
@@ -123,7 +123,7 @@ describe('canvas layout', () => {
     const made = [...r.tasks.values()].find((t) => t.title === 'Swizzles')!;
     expect(made).toMatchObject({ kind: 'note', project_id: 'p' });
     const on = cardsOn(r, canvasId('p'));
-    expect(on.find((c) => c.task.id === made.id)?.rect).toMatchObject({ x: CARD.w + GAP, y: 0 });
+    expect(on.find((c) => c.task.id === made.id)?.rect).toMatchObject({ x: CARD.w + LINKED_GAP, y: 0 });
     expect(linksOf(r.links.values(), r.tasks, 'a').map((l) => l.other.id)).toEqual([made.id]);
     expect(ui.selected).toBe(made.id);
 
@@ -169,5 +169,21 @@ describe('canvas layout', () => {
     // Both cards stay on the canvas throughout.
     expect(cardsOn(r, canvasId('p')).length).toBe(2);
     unmount(comp);
+  });
+
+  it('comes back zoomed as it was when drawn again, as when a panel opens beside it', async () => {
+    const { target, comp, screen } = await setup(true);
+    const zoomIn = target.querySelector<HTMLButtonElement>('button[aria-label="Zoom in"]')!;
+    zoomIn.click();
+    flushSync();
+    const shown = [...target.querySelectorAll('button')].find((b) => /%$/.test(b.textContent?.trim() ?? ''))!.textContent!.trim();
+    expect(shown).toBe('125%');
+    unmount(comp);
+    const again = document.createElement('div');
+    document.body.append(again);
+    const next = mount(TaskList, { target: again, props: { screen } });
+    flushSync();
+    expect([...again.querySelectorAll('button')].some((b) => b.textContent?.trim() === shown)).toBe(true);
+    unmount(next);
   });
 });

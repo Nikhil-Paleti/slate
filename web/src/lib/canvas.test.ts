@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CARD,
   GAP,
+  LINKED_GAP,
   canvasId,
   cardsOn,
   freeSpot,
@@ -90,7 +91,7 @@ describe('canvas', () => {
   it('puts a card beside another, or anywhere when that one is not on the canvas', () => {
     const r = replica();
     place(r, home, 'a', { x: 100, y: 50, ...CARD });
-    expect(placeBeside(r, home, 'a', 'b')).toEqual({ x: 100 + CARD.w + GAP, y: 50, ...CARD });
+    expect(placeBeside(r, home, 'a', 'b')).toEqual({ x: 100 + CARD.w + LINKED_GAP, y: 50, ...CARD });
     expect(placeBeside(r, home, 'e', 'c')).not.toBeNull();
     expect(cardsOn(r, 'canvas_p').map((c) => c.task.id).sort()).toEqual(['a', 'b', 'c']);
   });

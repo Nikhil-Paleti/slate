@@ -1,3 +1,12 @@
+<script lang="ts" module>
+  /**
+   * Where each canvas was looked at, for while the app is open: opening a
+   * task's panel beside the canvas draws it again, and it should come back
+   * as it was, not fitted anew to the narrower room.
+   */
+  const views = new Map<string, { x: number; y: number; scale: number }>();
+</script>
+
 <script lang="ts">
   // A project's or an interest's canvas: its tasks and notes as cards on a
   // plane, beside a tray of the ones homed here that aren't on it yet. Drag
@@ -16,6 +25,7 @@
   } from 'mica/canvas';
   import { untrack } from 'svelte';
   import {
+    CARD,
     canvasId,
     cardsOn,
     linksOn,
@@ -42,9 +52,13 @@
   const waiting = $derived(unplacedFor(r, home, new Set(cards.map((c) => c.task.id))));
 
   let surface = $state<ReturnType<typeof CanvasSurface> | null>(null);
-  let x = $state(0);
-  let y = $state(0);
-  let scale = $state(1);
+  const seen = untrack(() => views.get(canvasId(home.id)));
+  let x = $state(seen?.x ?? 0);
+  let y = $state(seen?.y ?? 0);
+  let scale = $state(seen?.scale ?? 1);
+  $effect(() => {
+    views.set(canvas, { x, y, scale });
+  });
   let selected = $state<string[]>([]);
 
   // One card picked is the task the rest of the app acts on (S, P, T, the panel).
@@ -59,7 +73,10 @@
   $effect(() => {
     const picked = ui.selected;
     untrack(() => {
-      if (picked && !selected.includes(picked) && cards.some((c) => c.task.id === picked)) selected = [picked];
+      const card = picked && !selected.includes(picked) ? cards.find((c) => c.task.id === picked) : undefined;
+      if (!card) return;
+      selected = [card.task.id];
+      surface?.reveal({ x: card.rect.x, y: card.rect.y, width: card.rect.w, height: card.rect.h || CARD.h });
     });
   });
 
@@ -187,7 +204,7 @@
       {onconnect}
       {ondropat}
       {canDrop}
-      fitOnMount
+      fitOnMount={!seen}
     >
       {#each lines as l (l.id)}
         <CanvasConnector id={l.id} from={l.from_id!} to={l.to_id!} {...look(l)} />
