@@ -227,7 +227,7 @@ pub fn start(
     if let Some(id) = current {
         return Ok((id, others));
     }
-    let id = uuid::Uuid::now_v7().to_string();
+    let id = w.new_id();
     w.set(Entity::TimeEntry, &id, "task_id", json!(task_id))?;
     w.set(Entity::TimeEntry, &id, "note", json!(note))?;
     w.set(Entity::TimeEntry, &id, "deleted", json!(false))?;
