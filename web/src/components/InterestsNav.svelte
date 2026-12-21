@@ -58,7 +58,7 @@
       {#snippet icon()}<Icon name="compass" />{/snippet}
     </NavItem>
   {/if}
-  <NavItem label="All projects" active={ui.page === 'projects' && !ui.project} onclick={() => ui.showProjects()}>
+  <NavItem label="All projects" active={ui.page === 'projects'} onclick={() => ui.showProjects()}>
     {#snippet icon()}<Icon name="projects" />{/snippet}
   </NavItem>
   {#each interests as interest (interest.id)}
