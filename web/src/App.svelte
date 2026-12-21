@@ -143,7 +143,7 @@
    * notes, leaves those keys alone, so they never move or open a hidden row.
    */
   function onTaskList(): boolean {
-    if (ui.page !== 'tasks' && !(ui.page === 'projects' && ui.project)) return false;
+    if (ui.page !== 'tasks') return false;
     return !(screen.project && ui.pageTab === 'notes' && !onCanvas());
   }
 
@@ -250,7 +250,7 @@
             <UpcomingPage {screen} />
           {:else if ui.page === 'calendar'}
             <CalendarPage {screen} />
-          {:else if ui.page === 'projects' && !ui.project}
+          {:else if ui.page === 'projects'}
             <ProjectsPage {screen} />
           {:else if ui.page === 'habits'}
             <HabitsPage {screen} />

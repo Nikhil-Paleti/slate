@@ -146,6 +146,8 @@ export class Ui {
                ? 'interest'
                : 'tasks';
         if (this.page === 'interest') this.interest = saved.interest ?? null;
+        // Only the tasks page shows a project.
+        if (this.page !== 'tasks') this.project = null;
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
         this.folded = Array.isArray(saved.folded) ? saved.folded.filter((id) => typeof id === 'string') : [];
