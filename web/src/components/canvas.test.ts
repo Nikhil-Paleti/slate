@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
 import { CARD, LINKED_GAP, canvasId, cardsOn, place } from '../lib/canvas';
 import { linksOf } from '../lib/links';
@@ -238,6 +238,27 @@ describe('canvas layout', () => {
     ui.toast!.undo!();
     flushSync();
     expect(text(target.querySelector('.mica-canvas-frame'))).toContain('Reading list');
+    unmount(comp);
+  });
+
+  it('sets the status of a task dragged into a lane, with Undo', async () => {
+    const box = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 2000, height: 1000 }));
+    const { ui, target, comp, r } = await setup();
+    r.edit('frame', 'f', { canvas_id: canvasId('p'), name: 'Shipped', rect: '500,-200,2000,1000', lane: 'done' });
+    flushSync();
+    const lane = target.querySelector<HTMLElement>('.mica-canvas-frame')!;
+    expect(lane.classList.contains('lane')).toBe(true);
+    expect(text(lane)).toContain('Sets Done');
+    const card = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="b"]')!;
+    card.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 300, clientY: 300, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 900, clientY: 300, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 900, clientY: 300, bubbles: true }));
+    flushSync();
+    expect(r.tasks.get('b')!.status).toBe('done');
+    expect(ui.toast?.text).toMatch(/^WRK-.* set to Done$/);
+    ui.toast!.undo!();
+    expect(r.tasks.get('b')!.status).toBe('todo');
+    box.mockRestore();
     unmount(comp);
   });
 });

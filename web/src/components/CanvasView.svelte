@@ -15,6 +15,7 @@
   // note by its handles; Delete removes a selected link or frame, or takes
   // off a card of another home's work. Double-click or Enter opens one.
   // Frames are titled areas: drag one by its header and its cards come along.
+  // A lane is a frame tied to a status: a task moved into it takes that status.
   import { Button, EmptyState, Icon } from 'mica';
   import {
     CanvasConnector,
@@ -43,10 +44,12 @@
     unplace,
     type Home,
   } from '../lib/canvas';
+  import { setStatus } from '../lib/actions';
   import { isTyping, plain } from '../lib/keys';
   import { addLink } from '../lib/links';
   import type { Screen } from '../lib/screen.svelte';
-  import { isNote, type Link, type Task } from '../lib/types';
+  import { isNote, type Link, type Task, type TaskStatus } from '../lib/types';
+  import { STATUS_NAMES } from '../lib/view';
   import CanvasCard from './CanvasCard.svelte';
 
   let { screen, home, name }: { screen: Screen; home: Home; name: string } = $props();
@@ -177,6 +180,20 @@
     };
   }
 
+  /** Tasks moved into a lane take its status, with Undo; notes keep theirs. */
+  function intoLane(lane: TaskStatus, ids: string[]) {
+    const moved = ids
+      .map((id) => r.tasks.get(id))
+      .filter((t): t is Task => !!t && !isNote(t) && t.status !== lane)
+      .map((t) => ({ task: t, was: t.status }));
+    if (!moved.length) return;
+    for (const m of moved) setStatus(r, m.task, lane);
+    const what = moved.length === 1 ? screen.key(moved[0]!.task) : `${moved.length} tasks`;
+    ui.say(`${what} set to ${STATUS_NAMES[lane]}`, () => {
+      for (const m of moved) setStatus(r, r.tasks.get(m.task.id)!, m.was);
+    });
+  }
+
   /** A line drawn from one card to another links them; onto the ground, it starts a new card there. */
   function onconnect(link: CanvasLink) {
     if (!r.tasks.has(link.from)) return;
@@ -223,6 +240,9 @@
           width={f.rect.w}
           height={f.rect.h}
           color={f.frame.color || undefined}
+          lane={!!f.frame.lane}
+          hint={f.frame.lane ? `Sets ${STATUS_NAMES[f.frame.lane]}` : undefined}
+          onadd={f.frame.lane ? (ids) => intoLane(f.frame.lane!, ids) : undefined}
         />
       {/each}
       <!-- A subtask hangs under its parent by a fixed line: drawn from the
