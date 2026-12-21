@@ -7,6 +7,7 @@ import {
   unarchiveTask,
   createProject,
   moveCard,
+  moveNote,
   moveToSpace,
   rename,
   planFor,
@@ -18,7 +19,7 @@ import {
   setStatus,
   toggleLabel,
 } from './actions';
-import { boardColumns, visible } from './view';
+import { boardColumns, notesIn, visible } from './view';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 import { runningEntries } from './time';
@@ -235,5 +236,41 @@ describe('archive', () => {
     archiveProject(r, r.projects.get('proj')!, 7000);
     setProjectStatus(r, r.projects.get('proj')!, 'active');
     expect(r.projects.get('proj')!.archived_at).toBeNull();
+  });
+});
+
+describe('notes', () => {
+  function withNotes() {
+    const r = replica();
+    for (const [id, position, status] of [
+      ['a', 'g', 'todo'],
+      ['b', 'n', 'todo'],
+      ['c', 'u', 'todo'],
+      ['d', 'n', 'done'],
+    ] as const) {
+      r.edit('task', id, { space_id: 'w', project_id: 'proj', kind: 'note', title: id.toUpperCase(), position, status });
+    }
+    const notes = () => notesIn(r.tasks.values(), 'proj');
+    const order = () => ({ open: notes().open.map((t) => t.id), done: notes().done.map((t) => t.id) });
+    return { r, notes, order };
+  }
+
+  it('reorders a note among the others', () => {
+    const { r, notes, order } = withNotes();
+    moveNote(r, notes(), r.tasks.get('c')!, 'open', 0);
+    expect(order().open).toEqual(['c', 'a', 'b']);
+    moveNote(r, notes(), r.tasks.get('c')!, 'open', 2);
+    expect(order().open).toEqual(['a', 'b', 'c']);
+  });
+
+  it('puts a note away in Done and brings one back', () => {
+    const { r, notes, order } = withNotes();
+    moveNote(r, notes(), r.tasks.get('a')!, 'done', 0);
+    expect(order()).toEqual({ open: ['b', 'c'], done: ['a', 'd'] });
+    expect(r.tasks.get('a')!.status).toBe('done');
+    // Dropped on Notes' header, it goes to the end.
+    moveNote(r, notes(), r.tasks.get('d')!, 'open');
+    expect(order()).toEqual({ open: ['b', 'c', 'd'], done: ['a'] });
+    expect(r.tasks.get('d')!.status).toBe('todo');
   });
 });
