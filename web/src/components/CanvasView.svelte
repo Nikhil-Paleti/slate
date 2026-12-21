@@ -1,11 +1,24 @@
 <script lang="ts">
   // A project's or an interest's canvas: its tasks and notes as cards on a
   // plane, beside a tray of the ones homed here that aren't on it yet. Drag
-  // one from the tray to place it. Double-click or Enter opens a card.
+  // a card (or Shift and the arrows) to move it, drag one from the tray to
+  // place it, resize a note by its handles, and Delete takes the selected
+  // cards off the canvas. Double-click or Enter opens one.
   import { Button, EmptyState, Icon, ListGroup, ListRow, StatusIcon } from 'mica';
-  import { CanvasItem, CanvasSurface, type CanvasPoint } from 'mica/canvas';
+  import { CanvasItem, CanvasSurface, type CanvasMove, type CanvasPoint, type CanvasRect } from 'mica/canvas';
   import { untrack } from 'svelte';
-  import { CARD, canvasId, cardsOn, place, unplacedFor, type Home } from '../lib/canvas';
+  import {
+    CARD,
+    canvasId,
+    cardsOn,
+    moveCards,
+    place,
+    resizeCard,
+    unplace,
+    unplacedFor,
+    type Home,
+  } from '../lib/canvas';
+  import { isTyping, plain } from '../lib/keys';
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Task } from '../lib/types';
   import CanvasCard from './CanvasCard.svelte';
@@ -46,6 +59,14 @@
     ui.open = id;
   }
 
+  function onmove(moves: CanvasMove[]) {
+    moveCards(r, canvas, moves);
+  }
+
+  function onresize(id: string, box: CanvasRect) {
+    resizeCard(r, canvas, id, { x: box.x, y: box.y, w: box.width, h: box.height });
+  }
+
   /** A task from the tray, dropped on the canvas: centred where it landed, on the grid. */
   const TRAY_TYPE = 'application/x-slate-task';
   function ondropat(at: CanvasPoint, event: DragEvent) {
@@ -73,10 +94,25 @@
     queueMicrotask(() => surface?.fit());
   }
 
+  /** Delete or Backspace takes the selected cards off the canvas, with Undo. */
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+    if (!selected.length || !plain(e) || isTyping(e) || ui.open) return;
+    if (!(e.target as Element | null)?.closest?.('.canvas')) return;
+    const ids = [...selected];
+    const putBack = unplace(r, canvas, ids);
+    selected = [];
+    ui.toast = {
+      text: ids.length === 1 ? `Took ${screen.key(r.tasks.get(ids[0]!)!)} off the canvas` : `Took ${ids.length} cards off the canvas`,
+      undo: putBack,
+    };
+    e.preventDefault();
+  }
+
   const percent = $derived(`${Math.round(scale * 100)}%`);
 </script>
 
-<div class="canvas">
+<div class="canvas" role="presentation" {onkeydown}>
   <div class="plane">
     <CanvasSurface
       bind:this={surface}
@@ -85,6 +121,8 @@
       bind:y
       bind:scale
       bind:selected
+      {onmove}
+      {onresize}
       {ondropat}
       {canDrop}
       fitOnMount
@@ -97,6 +135,9 @@
           y={card.rect.y}
           width={card.rect.w}
           height={card.rect.h || undefined}
+          resizable={isNote(card.task)}
+          minWidth={160}
+          minHeight={64}
           onopen={open}
         >
           {#snippet children(state)}
