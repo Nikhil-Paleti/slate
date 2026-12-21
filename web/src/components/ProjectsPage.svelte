@@ -242,6 +242,7 @@
     display: flex;
     flex-direction: column;
     overflow-y: auto;
+    padding-bottom: var(--page-end, 0);
   }
 
   .fields {

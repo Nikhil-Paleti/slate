@@ -208,6 +208,7 @@
     display: flex;
     flex-direction: column;
     overflow: auto;
+    padding-bottom: var(--page-end, 0);
   }
 
   .week {

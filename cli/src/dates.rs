@@ -44,8 +44,14 @@ fn weekday_index(d: Date) -> i64 {
     d.weekday().to_sunday_zero_offset().into()
 }
 
+/// "Monday" for 1: a weekday's name, numbered from 0 for Sunday.
+pub fn weekday_name(n: i64) -> Option<String> {
+    let name = WEEKDAYS.get(usize::try_from(n).ok()?)?;
+    Some(format!("{}{}", name[..1].to_ascii_uppercase(), &name[1..]))
+}
+
 /// 0 for Sunday; at least three letters of the name.
-fn weekday(word: &str) -> Option<i64> {
+pub fn weekday(word: &str) -> Option<i64> {
     let w = word.to_ascii_lowercase();
     (w.len() >= 3)
         .then(|| WEEKDAYS.iter().position(|d| d.starts_with(&w)))
