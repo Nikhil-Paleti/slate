@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, canvas, checklist, context, habits, interests, links, projects,
-    read, spaces, time, write,
+    INVALID_PARAMS, batch, budget, bulk, canvas, checklist, context, habits, history, interests,
+    links, projects, read, settings, spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -105,10 +105,24 @@ pub const TOOLS: &[Tool] = &[
         add_checklist), all in one call. Send only what changes; null clears due, project or parent. Mark work \
         finished with status done, dropped with canceled. Moving a task to in_progress starts its \
         timer, and done or canceled stops it. Moving to todo or in_progress needs an estimate, \
-        already on the task or sent in the same call. Returns the task in full as it now is, so no get_task is needed.",
+        already on the task or sent in the same call. archived true archives it (it leaves lists \
+        but stays searchable), false brings it back. Returns the task in full as it now is, so no get_task is needed.",
         schema: write::update_task_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "update_tasks",
+        title: "Update many tasks at once",
+        description: "Makes one change to every task a filter matches, all or nothing: `where` \
+        takes list_tasks' filters, `set` takes update_task's fields (no id), and `expect` is how \
+        many tasks you counted with list_tasks first. If the filter matches another number, \
+        nothing changes and the error says how many it matches. At most 100 tasks. Use it for \
+        things like moving every open task with a label to a project, or closing a project's \
+        backlog when the owner asks. dry_run shows the result without saving.",
+        schema: bulk::update_tasks_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "batch",
@@ -117,7 +131,7 @@ pub const TOOLS: &[Tool] = &[
         update_task, add_checklist_items, update_checklist_item, link_tasks, unlink_tasks, \
         place_on_canvas, remove_from_canvas, create_frame, update_frame, create_project, \
         update_project, create_label, create_habit, check_in, create_interest, \
-        update_interest, each with its own arguments. Name a step with `as` and use @name in \
+        update_interest, start_timer, stop_timer, log_time, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a project then tasks in it, or a task \
         then its subtasks. If a step fails nothing is saved and the error names the step. \
         dry_run checks it all and shows the result without saving. Answers with every item \
@@ -266,7 +280,9 @@ pub const TOOLS: &[Tool] = &[
         description: "Time spent over some days (today by default), in minutes: the total, by \
         space with each space's tasks, and each entry. Days end \
         at 4 AM. Can be limited to one task. When timers ran at the same time, each task \
-        counts in full and clock_minutes gives the hours that passed.",
+        counts in full and clock_minutes gives the hours that passed. your_minutes is the \
+        owner's own time and agent_minutes the time on timers agents started or logged; an \
+        agent's entry names the agent.",
         schema: time::time_report_schema,
         writes: false,
         destructive: false,
@@ -284,8 +300,39 @@ pub const TOOLS: &[Tool] = &[
         name: "update_project",
         title: "Update a project",
         description: "Renames a project or changes its description or status, found by name \
-        or id. Send only what changes.",
+        or id, or archives it (archived true) with everything in it, or brings it back. Send only what changes.",
         schema: projects::update_project_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "search",
+        title: "Search past work",
+        description: "Finds tasks, notes and projects by words in their titles, descriptions, \
+        checklists and time notes, archived ones too (listed last and marked archived). Use it \
+        to find something done long ago, or anything list_tasks' filters don't reach. Filters: \
+        space, project, interest, kind, status, and from/to on when work closed.",
+        schema: history::search_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "review",
+        title: "Review a period",
+        description: "What got done over some days, like a year (from 2026-01-01) or the last \
+        six months: tasks done and projects finished, by interest and then project, with the \
+        time tracked and how many tasks were canceled. Archived work counts.",
+        schema: history::review_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "update_settings",
+        title: "Update settings",
+        description: "Sets the owner's auto-archive delay: done or canceled work is archived \
+        once it has been closed that many days, in every space. null turns it off. get_context \
+        shows the current settings. Change it only when the owner asks.",
+        schema: settings::update_settings_schema,
         writes: true,
         destructive: false,
     },
@@ -553,6 +600,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "get_task" => read::get_task(ctx, args).await,
         "create_task" => write::create_task(ctx, args).await,
         "update_task" => write::update_task(ctx, args).await,
+        "update_tasks" => bulk::update_tasks(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
         "get_canvas" => canvas::get_canvas(ctx, args).await,
@@ -569,6 +617,9 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "time_report" => time::time_report(ctx, args).await,
         "create_project" => projects::create_project(ctx, args).await,
         "update_project" => projects::update_project(ctx, args).await,
+        "update_settings" => settings::update_settings(ctx, args).await,
+        "search" => history::search(ctx, args).await,
+        "review" => history::review(ctx, args).await,
         "create_label" => projects::create_label(ctx, args).await,
         "create_space" => spaces::create_space(ctx, args).await,
         "update_space" => spaces::update_space(ctx, args).await,
@@ -636,6 +687,7 @@ mod tests {
         assert_eq!(
             destructive,
             [
+                "update_tasks",
                 "batch",
                 "update_checklist_item",
                 "remove_from_canvas",

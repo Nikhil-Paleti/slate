@@ -8,7 +8,9 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::tools::ToolError;
+use crate::resolve::{Pick, either, exact, pick};
 
+#[derive(Debug)]
 pub struct Space {
     pub id: String,
     pub key: String,
@@ -19,6 +21,7 @@ pub struct Space {
     pub day_min: Option<i64>,
 }
 
+#[derive(Debug)]
 pub struct Label {
     pub id: String,
     pub name: String,
@@ -26,10 +29,14 @@ pub struct Label {
     pub space_id: Option<String>,
 }
 
+#[derive(Debug)]
 pub struct Project {
     pub id: String,
     pub name: String,
     pub space_id: Option<String>,
+    /// Archived itself or with its interest: still named, left out of
+    /// the overview.
+    pub archived: bool,
 }
 
 /// Every live space, label and project.
@@ -84,15 +91,17 @@ impl Names {
             .collect::<Result<_, _>>()?;
         labels.retain(|l| visible(&l.space_id));
         let mut projects: Vec<Project> = c
-            .prepare_cached(
-                "SELECT id, name, space_id FROM projects WHERE deleted = 0
+            .prepare_cached(&format!(
+                "SELECT id, name, space_id, {} FROM projects WHERE deleted = 0
                  ORDER BY position, created_at",
-            )?
+                crate::archive::project_sql("projects")
+            ))?
             .query_map([], |r| {
                 Ok(Project {
                     id: r.get(0)?,
                     name: r.get(1)?,
                     space_id: r.get(2)?,
+                    archived: r.get(3)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -181,102 +190,115 @@ impl Names {
             .collect()
     }
 
-    /// A space by key ("WRK"), name ("Work") or id, ignoring case.
+    /// A space by key ("WRK"), name ("Work") or id, as
+    /// [`crate::resolve::pick`] reads names.
     pub fn space(&self, given: &str) -> Result<&Space, ToolError> {
         let given = given.trim();
-        self.spaces
-            .iter()
-            .find(|s| s.key.eq_ignore_ascii_case(given) || s.id == given)
-            .or_else(|| {
-                self.spaces
-                    .iter()
-                    .find(|s| s.name.eq_ignore_ascii_case(given))
-            })
-            .ok_or_else(|| {
+        match pick(given, &self.spaces, |s| &s.id, |s| vec![&s.key, &s.name]) {
+            Pick::One(s) => Ok(s),
+            Pick::Many(m) => Err(ToolError(format!(
+                "{given:?} could be {}; give the key",
+                either(m.iter().map(|s| format!("{} ({})", s.key, s.name)))
+            ))),
+            Pick::None => {
                 let known: Vec<String> = self
                     .spaces
                     .iter()
                     .map(|s| format!("{} ({})", s.key, s.name))
                     .collect();
-                ToolError(format!(
+                Err(ToolError(format!(
                     "no space {given:?}; spaces are {}",
                     known.join(", ")
-                ))
-            })
+                )))
+            }
+        }
     }
 
-    /// A label by name or id, ignoring case. With a space, only labels usable
-    /// there (its own and shared ones) count.
-    pub fn label(&self, given: &str, space: Option<&str>) -> Result<&Label, ToolError> {
-        let given = given.trim().trim_start_matches('#');
-        let usable =
-            |l: &&Label| space.is_none() || l.space_id.is_none() || l.space_id.as_deref() == space;
+    /// The labels usable in `space` (its own and shared ones), or all.
+    fn usable_labels(&self, space: Option<&str>) -> Vec<&Label> {
         self.labels
             .iter()
-            .filter(usable)
-            .find(|l| l.id == given)
-            .or_else(|| {
-                self.labels
-                    .iter()
-                    .filter(usable)
-                    .find(|l| l.name.eq_ignore_ascii_case(given))
-            })
-            .ok_or_else(|| {
-                let near = did_you_mean(
-                    given,
-                    self.labels.iter().filter(usable).map(|l| l.name.as_str()),
-                );
-                ToolError(format!(
-                    "no label {given:?}{}{near}; call get_context for the labels, or pass it \
-                     in new_labels to make it",
-                    if space.is_some() {
-                        " in that space"
-                    } else {
-                        ""
-                    }
-                ))
-            })
+            .filter(|l| space.is_none() || l.space_id.is_none() || l.space_id.as_deref() == space)
+            .collect()
     }
 
-    /// A project by name or id, ignoring case; within a space when given.
+    /// A label by name or id, as [`crate::resolve::pick`] reads names. With
+    /// a space, only labels usable there (its own and shared ones) count.
+    pub fn label(&self, given: &str, space: Option<&str>) -> Result<&Label, ToolError> {
+        let given = given.trim().trim_start_matches('#');
+        let usable = self.usable_labels(space);
+        match pick(given, &usable, |l| &l.id, |l| vec![&l.name]) {
+            Pick::One(l) => Ok(l),
+            Pick::Many(m) => Err(ToolError(format!(
+                "{given:?} could be the label {}; give more of the name",
+                either(m.iter().map(|l| &l.name))
+            ))),
+            Pick::None => Err(ToolError(format!(
+                "no label {given:?}{}{}; call get_context for the labels, or pass it \
+                 in new_labels to make it",
+                if space.is_some() {
+                    " in that space"
+                } else {
+                    ""
+                },
+                did_you_mean(given, usable.iter().map(|l| l.name.as_str()))
+            ))),
+        }
+    }
+
+    /// The label called `name` usable in `space`, if one is: the whole
+    /// name, not a start of one.
+    pub fn label_named(&self, name: &str, space: Option<&str>) -> Option<&Label> {
+        let name = name.trim().trim_start_matches('#');
+        match exact(
+            name,
+            &self.usable_labels(space),
+            |l| &l.id,
+            |l| vec![&l.name],
+        ) {
+            Pick::One(l) => Some(*l),
+            Pick::Many(m) => m.first().map(|l| **l),
+            Pick::None => None,
+        }
+    }
+
+    /// The projects in `space`, or all.
+    fn projects_in(&self, space: Option<&str>) -> Vec<&Project> {
+        self.projects
+            .iter()
+            .filter(|p| space.is_none() || p.space_id.as_deref() == space)
+            .collect()
+    }
+
+    /// A project by name or id, as [`crate::resolve::pick`] reads names;
+    /// within a space when given.
     pub fn project(&self, given: &str, space: Option<&str>) -> Result<&Project, ToolError> {
         let given = given.trim();
-        let in_space = |p: &&Project| space.is_none() || p.space_id.as_deref() == space;
-        if let Some(p) = self
-            .projects
-            .iter()
-            .filter(in_space)
-            .find(|p| p.id == given)
-        {
-            return Ok(p);
-        }
-        let matches: Vec<&Project> = self
-            .projects
-            .iter()
-            .filter(in_space)
-            .filter(|p| p.name.eq_ignore_ascii_case(given))
-            .collect();
-        match matches.as_slice() {
-            [one] => Ok(one),
-            [] => Err(ToolError(format!(
+        let in_space = self.projects_in(space);
+        match pick(given, &in_space, |p| &p.id, |p| vec![&p.name]) {
+            Pick::One(p) => Ok(p),
+            Pick::Many(m) => Err(ToolError(format!(
+                "{given:?} could be the project {}; give more of the name, its id or a space",
+                either(m.iter().map(|p| &p.name))
+            ))),
+            Pick::None => Err(ToolError(format!(
                 "no project {given:?}{}{}; call get_context for the projects",
                 if space.is_some() {
                     " in that space"
                 } else {
                     ""
                 },
-                did_you_mean(
-                    given,
-                    self.projects
-                        .iter()
-                        .filter(in_space)
-                        .map(|p| p.name.as_str())
-                )
-            ))),
-            _ => Err(ToolError(format!(
-                "more than one project is called {given:?}; give its id or a space"
+                did_you_mean(given, in_space.iter().map(|p| p.name.as_str()))
             ))),
         }
+    }
+
+    /// Whether `space` has a project called `name`: the whole name.
+    pub fn has_project(&self, name: &str, space: Option<&str>) -> bool {
+        !matches!(
+            exact(name, &self.projects_in(space), |p| &p.id, |p| vec![&p.name]),
+            Pick::None
+        )
     }
 
     /// The spaces, each with its projects and the labels usable in it.
@@ -288,7 +310,7 @@ impl Names {
                 let projects: Vec<Value> = self
                     .projects
                     .iter()
-                    .filter(|p| p.space_id.as_deref() == Some(&s.id))
+                    .filter(|p| p.space_id.as_deref() == Some(&s.id) && !p.archived)
                     .map(|p| {
                         let (done, total, status) =
                             progress.get(&p.id).cloned().unwrap_or_default();
@@ -395,6 +417,9 @@ impl Names {
         if i["kind"] == "note" {
             o.insert("kind".into(), json!("note"));
         }
+        if i["archived"] == true {
+            o.insert("archived".into(), json!(true));
+        }
         if let Some(p) = i["project_id"].as_str() {
             o.insert("project".into(), json!(self.project_name(p).unwrap_or(p)));
         }
@@ -444,7 +469,43 @@ impl Names {
 
 #[cfg(test)]
 mod tests {
-    use super::did_you_mean;
+    use super::*;
+
+    fn names() -> Names {
+        let c = crate::db::Db::open_in_memory().unwrap().into_connection();
+        c.execute_batch(
+            "INSERT INTO spaces (id, key, name, position, created_at, updated_at) VALUES
+                 ('w', 'WRK', 'Work', 'a', 0, 0), ('p', 'PER', 'Personal', 'b', 0, 0);
+             INSERT INTO projects (id, space_id, name, position, created_at, updated_at) VALUES
+                 ('l', 'w', 'Launch', 'a', 0, 0), ('lp', 'w', 'Launch party', 'b', 0, 0),
+                 ('q', 'w', 'Q1 planning', 'c', 0, 0);
+             INSERT INTO labels (id, space_id, name, created_at, updated_at) VALUES
+                 ('lb', 'w', 'bug', 0, 0), ('lk', 'w', 'blocked', 0, 0);",
+        )
+        .unwrap();
+        Names::load(&c, None).unwrap()
+    }
+
+    #[test]
+    fn names_resolve_by_id_whole_name_then_start() {
+        let n = names();
+        assert_eq!(n.space("wo").unwrap().id, "w");
+        assert_eq!(n.space("per").unwrap().id, "p");
+        assert_eq!(n.project("launch", None).unwrap().id, "l");
+        assert_eq!(n.project("q1-planning", None).unwrap().id, "q");
+        assert_eq!(n.project("q1", Some("w")).unwrap().id, "q");
+        let e = n.project("lau", None).unwrap_err().0;
+        assert!(e.contains("\"Launch\" or \"Launch party\""), "{e}");
+        assert!(n.project("launch", Some("p")).is_err());
+        assert_eq!(n.label("#bu", Some("w")).unwrap().id, "lb");
+        let e = n.label("b", Some("w")).unwrap_err().0;
+        assert!(e.contains("\"blocked\" or \"bug\""), "{e}");
+        // Whether a name is taken goes by whole names only.
+        assert!(n.label_named("bu", Some("w")).is_none());
+        assert!(n.label_named("Bug", Some("w")).is_some());
+        assert!(!n.has_project("Laun", Some("w")));
+        assert!(n.has_project("launch party", Some("w")));
+    }
 
     #[test]
     fn suggests_close_names_only() {

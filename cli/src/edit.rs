@@ -313,6 +313,25 @@ pub fn set_status(ctx: &Ctx, keys: &[String], status: &str) -> Done {
     change_each(ctx, keys, &json!({ "status": status }))
 }
 
+/// `slate archive` and `slate unarchive`. Archived tasks leave lists but
+/// stay editable and searchable.
+pub fn archive(ctx: &Ctx, keys: &[String], archive: bool) -> Done {
+    let at = if archive {
+        json!(now_ms())
+    } else {
+        Value::Null
+    };
+    change_each(ctx, keys, &json!({ "archived_at": at }))
+}
+
+/// Now in Unix milliseconds.
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default()
+}
+
 /// `slate start`: in progress, with an estimate if given.
 pub fn start(ctx: &Ctx, keys: &[String], estimate: Option<&str>) -> Done {
     let mut changed = Vec::new();

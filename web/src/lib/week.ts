@@ -42,6 +42,8 @@ export interface Week {
   habits: number;
   interests: number;
   tracked: number;
+  /** The part of `tracked` on entries agents started or logged. */
+  agentTracked: number;
   /** Hours not yet planned; null with no hours set. */
   left: number | null;
   /** Planned past his hours; null with no hours set. */
@@ -155,9 +157,12 @@ export function weekOf(r: Tables, spaceId: string, today: string, now: number): 
   }
 
   let trackedMs = 0;
+  let agentMs = 0;
   for (const e of r.timeentries.values()) {
     if (!isLive(e) || r.tasks.get(e.task_id!)?.space_id !== spaceId) continue;
-    trackedMs += Math.max(0, Math.min(e.ended_at ?? now, to) - Math.max(e.started_at!, from));
+    const ms = Math.max(0, Math.min(e.ended_at ?? now, to) - Math.max(e.started_at!, from));
+    trackedMs += ms;
+    if (e.agent) agentMs += ms;
   }
 
   const total = tasks + habits + interests;
@@ -169,6 +174,7 @@ export function weekOf(r: Tables, spaceId: string, today: string, now: number): 
     habits,
     interests,
     tracked: Math.floor(trackedMs / MINUTE),
+    agentTracked: Math.floor(agentMs / MINUTE),
     left: hours === null ? null : Math.max(0, hours - total),
     over: hours === null ? null : Math.max(0, total - hours),
     factor: f,

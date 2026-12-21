@@ -3,6 +3,7 @@
 // "x,y,w,h". Ids are worked out the same way as the server (src/engine.rs),
 // so a canvas opened, or a card placed, on two devices offline is one row.
 
+import { ownArchived } from './archive';
 import { stableId } from './links';
 import type { Replica } from './replica.svelte';
 import type { Frame, Link, Placement, Task } from './types';
@@ -91,7 +92,10 @@ const byPosition = (a: Task, b: Task) =>
  * stands on its own.
  */
 export function homedOn(r: Replica, home: Home): Task[] {
-  const all = [...r.tasks.values()].filter((t) => !t.deleted && homedIn(home)(t)).sort(byPosition);
+  // Archived work, or work whose parent is, stays off; its home being archived doesn't count here.
+  const all = [...r.tasks.values()]
+    .filter((t) => !t.deleted && !ownArchived(t, r) && homedIn(home)(t))
+    .sort(byPosition);
   const ids = new Set(all.map((t) => t.id));
   const kids = new Map<string, Task[]>();
   for (const t of all) {
@@ -486,7 +490,8 @@ function layOut(
 export function arrange(r: Replica, canvas: string, height?: (taskId: string) => number | undefined): () => void {
   const frames = framesOn(r, canvas);
   const cards = cardsOn(r, canvas);
-  const tallOf = (c: Card) => height?.(c.task.id) || tall(c.rect);
+  // A card is measured at the detail it was drawn at, which can be less than at 100%: keep at least its room.
+  const tallOf = (c: Card) => Math.max(height?.(c.task.id) ?? 0, tall(c.rect));
   const links = linksOn(r, cards);
   const before = new Map<string, { entity: 'placement' | 'frame'; id: string; rect: string | null }>();
   const keep = (entity: 'placement' | 'frame', id: string, rect: string | null) => {

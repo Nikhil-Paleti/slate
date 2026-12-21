@@ -77,6 +77,12 @@ export class Replica {
   private droppedEdits = new Set<string>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private flushing: Promise<void> = Promise.resolve();
+  /**
+   * Outbox writes, in order, on their own chain: an edit is saved at once,
+   * not after a batch of rows still being written. A row write that fails
+   * or stalls doesn't hold the edit back; pushing one twice is harmless.
+   */
+  private outboxWrites: Promise<void> = Promise.resolve();
   /** Set once a write to the device failed; the saved cursor then stays put. */
   private writeFailed = false;
   /**
@@ -159,7 +165,7 @@ export class Replica {
     }
     if (!items.length) return;
     this.outbox = [...this.outbox, ...items];
-    this.flushing = this.flushing.then(() => this.store.putOutbox(items)).catch((e) => this.writeError(e));
+    this.writeOutbox(() => this.store.putOutbox(items));
     this.scheduleFlush();
     this.onLocalEdit?.();
   }
@@ -190,7 +196,7 @@ export class Replica {
     const before = this.table(c.entity).get(c.id) as Row | undefined;
     const hadPrev = before !== undefined;
     const prev = before ? (before as unknown as Record<string, unknown>)[c.field] : undefined;
-    if (!this.apply(c)) return false;
+    if (!this.apply(c, c.agent ?? null)) return false;
     if (
       trackAgents &&
       c.agent &&
@@ -221,7 +227,8 @@ export class Replica {
   }
 
   /** The core write: newest clock per field wins. */
-  private apply(c: Change): boolean {
+  /** `agent` is who made a pulled change: null for him, undefined for this device's own edit. */
+  private apply(c: Change, agent?: string | null): boolean {
     const key = rowKey(c.entity, c.id);
     const clocks = this.hlc.get(key) ?? {};
     const current = clocks[c.field];
@@ -229,11 +236,21 @@ export class Replica {
     this.hlc.set(key, { ...clocks, [c.field]: c.hlc });
 
     const table = this.table(c.entity);
-    const row = { ...(table.get(c.id) ?? blank(c.entity, c.id)) } as Record<string, unknown> & Row;
+    const was = table.get(c.id) as (Row & { task_id?: unknown }) | undefined;
+    const row = { ...(was ?? blank(c.entity, c.id)) } as Record<string, unknown> & Row;
     const ms = msOf(c.hlc);
+    // A time entry belongs to whoever first gave it a task, as on the server.
+    if (c.entity === 'timeentry' && c.field === 'task_id' && agent !== undefined && !was?.task_id) {
+      (row as unknown as TimeEntry).agent = agent;
+    }
     row[c.field] = c.value;
     row.created = row.created ? Math.min(row.created, ms) : ms;
     row.updated = Math.max(row.updated, ms);
+    if ((c.entity === 'task' || c.entity === 'project') && c.field === 'status') {
+      // Closed at the first done or canceled, as the server keeps it.
+      const closing = c.value === 'done' || c.value === 'canceled';
+      row.closed = closing ? ((row.closed as number | null) ?? ms) : null;
+    }
     if (c.entity === 'task') {
       const task = row as unknown as Task;
       if (c.field === 'status') task.completed = c.value === 'done' ? ms : null;
@@ -253,7 +270,7 @@ export class Replica {
     if (!ns.length) return;
     const done = new Set(ns);
     this.outbox = this.outbox.filter((i) => !done.has(i.n));
-    this.flushing = this.flushing.then(() => this.store.dropOutbox(ns)).catch((e) => this.writeError(e));
+    this.writeOutbox(() => this.store.dropOutbox(ns));
   }
 
   /**
@@ -273,6 +290,10 @@ export class Replica {
         }
       })
       .catch((e) => this.writeError(e));
+  }
+
+  private writeOutbox(write: () => Promise<void>): void {
+    this.outboxWrites = this.outboxWrites.then(write).catch((e) => this.writeError(e));
   }
 
   private writeError(e: unknown): void {
@@ -327,7 +348,7 @@ export class Replica {
     }));
     this.settle([...old]);
     this.outbox = [...this.outbox, ...fresh];
-    this.flushing = this.flushing.then(() => this.store.putOutbox(fresh)).catch((e) => this.writeError(e));
+    this.writeOutbox(() => this.store.putOutbox(fresh));
     return fresh;
   }
 
@@ -390,7 +411,7 @@ export class Replica {
         if (edits.length || dropped.length) await this.store.putAgentEdits(edits, dropped);
       })
       .catch((e) => this.writeError(e));
-    await this.flushing;
+    await Promise.all([this.flushing, this.outboxWrites]);
   }
 }
 

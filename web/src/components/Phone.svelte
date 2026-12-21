@@ -20,6 +20,8 @@
   import TaskPanel from './TaskPanel.svelte';
   import ProjectsPage from './ProjectsPage.svelte';
   import SpacesPage from './SpacesPage.svelte';
+  import ArchivePage from './ArchivePage.svelte';
+  import ReviewPage from './ReviewPage.svelte';
   import RunningTimer from './RunningTimer.svelte';
   import TodayPage from './TodayPage.svelte';
 
@@ -52,7 +54,7 @@
     else if (tab === 'tasks' && ui.page !== 'tasks') ui.showView(ui.view);
     else {
       // Today from the Spaces page, which no tab leads to, leaves it.
-      if (ui.page === 'spaces') ui.page = 'tasks';
+      if (ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review') ui.page = 'tasks';
       ui.tab = tab;
     }
   }
@@ -85,6 +87,26 @@
               </Button>
             </div>
             <SpacesPage {screen} />
+          </div>
+        {:else if ui.page === 'archive'}
+          <div class="stack">
+            <div class="back">
+              <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
+                {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
+                Tasks
+              </Button>
+            </div>
+            <ArchivePage {screen} phone />
+          </div>
+        {:else if ui.page === 'review'}
+          <div class="stack">
+            <div class="back">
+              <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
+                {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
+                Tasks
+              </Button>
+            </div>
+            <ReviewPage {screen} phone />
           </div>
         {:else if ui.tab === 'today'}
           <TodayPage {screen} />
@@ -122,7 +144,7 @@
     </div>
   </Panel>
 
-  <TabBar tabs={TABS} value={ui.page === 'spaces' ? undefined : ui.tab} onchange={show} label="Tabs">
+  <TabBar tabs={TABS} value={ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs">
     {#snippet icon(tab)}
       <Icon name={TAB_ICONS[tab.value]} size="lg" />
     {/snippet}

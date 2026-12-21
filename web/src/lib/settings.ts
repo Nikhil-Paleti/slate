@@ -43,3 +43,22 @@ export type WeekDay = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 /** Day names by that number. */
 export const WEEK_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+/** The longest auto-archive delay the server takes, in days (ten years). */
+export const MAX_ARCHIVE_DAYS = 3653;
+
+/** Reads a typed delay in days: a whole number from 1 to the most, blank for none, or undefined if it can't be one. */
+export function archiveDaysOf(text: string): number | null | undefined {
+  const t = text.trim();
+  if (!t) return null;
+  if (!/^\d+$/.test(t)) return undefined;
+  const n = +t;
+  return n >= 1 && n <= MAX_ARCHIVE_DAYS ? n : undefined;
+}
+
+/** Sets or clears how many days after closing work is archived; false for a number the server won't take. */
+export function setArchiveAfter(r: Replica, days: number | null): boolean {
+  if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= MAX_ARCHIVE_DAYS)) return false;
+  if ((settingsOf(r).archive_after_days ?? null) !== days) r.edit('setting', SETTINGS_ID, { archive_after_days: days });
+  return true;
+}
