@@ -65,6 +65,7 @@ fn link_json(r: &Row<'_>, task_id: &str) -> rusqlite::Result<Value> {
             "title": r.get::<_, String>(7)?,
             "status": r.get::<_, String>(8)?,
             "kind": r.get::<_, String>(9)?,
+            "space_id": r.get::<_, Option<String>>(10)?,
         },
     }))
 }
@@ -73,7 +74,8 @@ fn link_json(r: &Row<'_>, task_id: &str) -> rusqlite::Result<Value> {
 /// Links to a deleted task are left out.
 pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
     let mut stmt = c.prepare_cached(
-        "SELECT l.id, l.kind, l.from_id, l.to_id, o.id, s.key, o.number, o.title, o.status, o.kind
+        "SELECT l.id, l.kind, l.from_id, l.to_id, o.id, s.key, o.number, o.title, o.status, o.kind,
+                o.space_id
          FROM links l
          JOIN tasks o ON o.id = CASE WHEN l.from_id = ?1 THEN l.to_id ELSE l.from_id END
          LEFT JOIN spaces s ON s.id = o.space_id
