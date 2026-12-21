@@ -53,6 +53,25 @@ describe('calendar page', () => {
     unmount(comp);
   });
 
+  it('shades a month by tasks per day and opens a picked day in the day view', async () => {
+    const { ui, target, comp, t } = await setup();
+    const month = [...target.querySelectorAll('button, [role="radio"]')].find((b) => text(b).trim() === 'Month') as HTMLElement;
+    month.click();
+    flushSync();
+    expect(ui.calendarView).toBe('month');
+    expect(target.querySelector('.mica-time-grid')).toBeNull();
+    expect(target.querySelector('[aria-label="Back"]')).toBeNull();
+    const name = new Date(`${t}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    expect(text(target.querySelector('.mica-page-header')!)).toContain(name);
+    const today = [...target.querySelectorAll<HTMLElement>('[aria-label]')].find((d) => d.getAttribute('aria-label')?.startsWith('Today, '))!;
+    expect(today.getAttribute('aria-label')).toContain('2 tasks');
+    today.click();
+    flushSync();
+    expect(ui.calendarView).toBe('day');
+    expect([...target.querySelectorAll('.mica-time-grid-item')].map(text).some((b) => b.includes('Standup'))).toBe(true);
+    unmount(comp);
+  });
+
   it('starts the week on the day he picked', async () => {
     const { target, comp, r, t } = await setup();
     const first = () => text(target.querySelector('.mica-time-grid-day')!);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarHabits, calendarTasks, endOf, firstHour, itemId, rangeLabel, slotOf, stepDate, viewDates } from './calendar';
+import { calendarHabits, calendarTasks, endOf, firstHour, itemId, rangeLabel, slotOf, stepDate, taskCounts, viewDates } from './calendar';
 import { blank, type Habit, type Task } from './types';
 
 const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), space_id: 'p', ...f });
@@ -18,6 +18,12 @@ describe('calendar', () => {
     expect(stepDate('day', '2026-12-31', 1)).toBe('2027-01-01');
     expect(stepDate('3day', '2026-12-23', -1)).toBe('2026-12-20');
     expect(stepDate('week', '2026-12-23', 1)).toBe('2026-12-28');
+    // A month: every day of it, and steps land on the first of the next or last.
+    expect(viewDates('month', '2027-02-14')).toHaveLength(28);
+    expect(viewDates('month', '2026-12-23').at(-1)).toBe('2026-12-31');
+    expect(stepDate('month', '2026-12-23', 1)).toBe('2027-01-01');
+    expect(stepDate('month', '2026-01-31', -1)).toBe('2025-12-01');
+    expect(rangeLabel(viewDates('month', '2026-12-23'), 'month')).toBe('December 2026');
     // Weeks that start on Sunday: Dec 23 2026 is a Wednesday.
     expect(viewDates('week', '2026-12-23', 0)[0]).toBe('2026-12-20');
     expect(viewDates('week', '2026-12-20', 0)[0]).toBe('2026-12-20');
@@ -48,6 +54,21 @@ describe('calendar', () => {
       viewDates('week', '2026-12-23'),
     );
     expect(shown.map((i) => i.id)).toEqual(['in', 'due']);
+  });
+
+  it('counts the open tasks on each day of a month', () => {
+    const tasks = [
+      task('a', { do_on: '2026-12-02', do_at: '09:00' }),
+      task('b', { do_on: '2026-12-02' }),
+      task('c', { due: '2026-12-09' }),
+      task('d', { do_on: '2027-01-02' }),
+      task('e', { do_on: '2026-12-02', status: 'done' }),
+    ];
+    const counts = taskCounts(tasks, viewDates('month', '2026-12-15'));
+    expect([...counts]).toEqual([
+      ['2026-12-02', 2],
+      ['2026-12-09', 1],
+    ]);
   });
 
   it('names the range in the header', () => {
