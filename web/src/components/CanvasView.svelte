@@ -224,16 +224,14 @@
       frameIds.length === 1 ? 'a frame' : frameIds.length ? `${frameIds.length} frames` : '',
     ].filter(Boolean);
     const card = cardIds.length === 1 ? screen.key(r.tasks.get(cardIds[0]!)!) : `${cardIds.length} cards`;
-    ui.toast = {
-      text: [cardIds.length ? `Took ${card} off the canvas` : '', removed.length ? `Removed ${removed.join(' and ')}` : '']
-        .filter(Boolean)
-        .join('. '),
-      undo: () => {
-        putBack();
-        framesBack();
-        for (const l of gone) r.edit('link', l.id, { deleted: false });
-      },
-    };
+    const text = [cardIds.length ? `Took ${card} off the canvas` : '', removed.length ? `Removed ${removed.join(' and ')}` : '']
+      .filter(Boolean)
+      .join('. ');
+    ui.say(text, () => {
+      putBack();
+      framesBack();
+      for (const l of gone) r.edit('link', l.id, { deleted: false });
+    });
   }
 
   /** Tasks moved into a lane take its status, with Undo; notes keep theirs. */

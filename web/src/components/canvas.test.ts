@@ -380,4 +380,14 @@ describe('canvas layout', () => {
     expect(text(note)).toContain('Learns a velocity field.');
     unmount(comp);
   });
+
+  it('arranges the canvas from the page header, with Undo', async () => {
+    const { ui, target, comp, r } = await setup(true);
+    const button = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Arrange')!;
+    button.click();
+    flushSync();
+    expect(ui.toast?.text).toBe('Arranged the canvas');
+    expect(cardsOn(r, canvasId('p')).length).toBe(2);
+    unmount(comp);
+  });
 });
