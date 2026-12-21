@@ -4,6 +4,7 @@
   // key and time; title; a note's Markdown and the site it points to; labels
   // and how far its subtasks and checklist are; where it lives and when it's
   // due. Compact: status and title. The overview: its title alone, readable.
+  // A task's card always fits its content; only a note can be given a height.
   import 'mica/prose.css';
   import { Badge, Card, Icon, ProgressCount, StatusIcon } from 'mica';
   import type { CanvasDetail } from 'mica/canvas';
@@ -47,8 +48,20 @@
       return null;
     }
   });
-  /** A note's Markdown, drawn as it is in the task panel; the card shows as much as fits. */
-  const excerpt = $derived(note && task.description.trim() ? renderMarkdown(task.description) : '');
+  /**
+   * A note's Markdown, drawn as it is in the task panel; the card shows as
+   * much as fits. A line that is only a link is left out, since the site
+   * shows under it.
+   */
+  const excerpt = $derived.by(() => {
+    if (!note) return '';
+    const text = task.description
+      .split('\n')
+      .filter((line) => !/^\s*<?https?:\/\/\S+>?\s*$/.test(line))
+      .join('\n')
+      .trim();
+    return text ? renderMarkdown(text) : '';
+  });
 
   /** Marks the note as cut while it doesn't fit, so only then does its end fade. */
   function cut(node: HTMLElement, _html: string) {

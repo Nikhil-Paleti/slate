@@ -6,6 +6,7 @@
   // screens (or its notes behind the Tasks / Notes switch), so they fill the
   // first screen. The week's meter, the last 8 weeks and its description sit
   // below them. Edit opens its settings in a dialog.
+  import { arrange, canvasId } from '../lib/canvas';
   import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, EmptyState, Icon, IconChip, ListColumns, ListGroup, PageHeader, SegmentedControl, Sparkbars, colorShades, iconPath, media, type Option } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
@@ -50,6 +51,11 @@
       false,
     ),
   );
+  /** Tidies the interest's canvas into rows, frame by frame, with Undo. */
+  function tidy() {
+    ui.say('Arranged the canvas', arrange(screen.session.replica, canvasId(interest.id)));
+  }
+
   /** Quick-add, under this interest (or in a project's group, in that project). */
   function newTask() {
     ui.addTo = null;
@@ -78,6 +84,7 @@
     {#snippet actions()}
       <Button size="sm" variant="ghost" onclick={() => (ui.editingInterest = true)}>Edit</Button>
       <SegmentedControl label="Show" size="sm" options={TABS} value={ui.pageTab} onchange={(tab) => (ui.pageTab = tab)} />
+      {#if canvas}<Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>{/if}
       {#if !phone}
         {#if notes}
           <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>

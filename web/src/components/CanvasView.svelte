@@ -53,6 +53,7 @@
     removeFrames,
     resizeCard,
     resizeFrame,
+    sizedNote,
     unplace,
     type Home,
   } from '../lib/canvas';
@@ -225,16 +226,14 @@
       frameIds.length === 1 ? 'a frame' : frameIds.length ? `${frameIds.length} frames` : '',
     ].filter(Boolean);
     const card = cardIds.length === 1 ? screen.key(r.tasks.get(cardIds[0]!)!) : `${cardIds.length} cards`;
-    ui.toast = {
-      text: [cardIds.length ? `Took ${card} off the canvas` : '', removed.length ? `Removed ${removed.join(' and ')}` : '']
-        .filter(Boolean)
-        .join('. '),
-      undo: () => {
-        putBack();
-        framesBack();
-        for (const l of gone) r.edit('link', l.id, { deleted: false });
-      },
-    };
+    const text = [cardIds.length ? `Took ${card} off the canvas` : '', removed.length ? `Removed ${removed.join(' and ')}` : '']
+      .filter(Boolean)
+      .join('. ');
+    ui.say(text, () => {
+      putBack();
+      framesBack();
+      for (const l of gone) r.edit('link', l.id, { deleted: false });
+    });
   }
 
   /** Tasks moved into a lane take its status, with Undo; notes keep theirs. */
@@ -318,7 +317,7 @@
           x={card.rect.x}
           y={card.rect.y}
           width={card.rect.w}
-          height={card.rect.h || undefined}
+          height={isNote(card.task) && sizedNote(card.rect) ? card.rect.h : undefined}
           resizable={isNote(card.task)}
           minWidth={160}
           minHeight={64}
@@ -331,7 +330,7 @@
               detail={state.detail}
               selected={state.selected}
               livesIn={livesIn(card.task)}
-              sized={card.rect.h > 0}
+              sized={isNote(card.task) && sizedNote(card.rect)}
             />
           {/snippet}
         </CanvasItem>
