@@ -20,6 +20,7 @@ mod links;
 mod names;
 mod projects;
 mod read;
+mod settings;
 mod spaces;
 mod time;
 pub mod tools;

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{
     INVALID_PARAMS, batch, budget, canvas, checklist, context, habits, interests, links, projects,
-    read, spaces, time, write,
+    read, settings, spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -105,7 +105,8 @@ pub const TOOLS: &[Tool] = &[
         add_checklist), all in one call. Send only what changes; null clears due, project or parent. Mark work \
         finished with status done, dropped with canceled. Moving a task to in_progress starts its \
         timer, and done or canceled stops it. Moving to todo or in_progress needs an estimate, \
-        already on the task or sent in the same call. Returns the task in full as it now is, so no get_task is needed.",
+        already on the task or sent in the same call. archived true archives it (it leaves lists \
+        but stays searchable), false brings it back. Returns the task in full as it now is, so no get_task is needed.",
         schema: write::update_task_schema,
         writes: true,
         destructive: false,
@@ -284,8 +285,18 @@ pub const TOOLS: &[Tool] = &[
         name: "update_project",
         title: "Update a project",
         description: "Renames a project or changes its description or status, found by name \
-        or id. Send only what changes.",
+        or id, or archives it (archived true) with everything in it, or brings it back. Send only what changes.",
         schema: projects::update_project_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "update_settings",
+        title: "Update settings",
+        description: "Sets the owner's auto-archive delay: done or canceled work is archived \
+        once it has been closed that many days, in every space. null turns it off. get_context \
+        shows the current settings. Change it only when the owner asks.",
+        schema: settings::update_settings_schema,
         writes: true,
         destructive: false,
     },
@@ -569,6 +580,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "time_report" => time::time_report(ctx, args).await,
         "create_project" => projects::create_project(ctx, args).await,
         "update_project" => projects::update_project(ctx, args).await,
+        "update_settings" => settings::update_settings(ctx, args).await,
         "create_label" => projects::create_label(ctx, args).await,
         "create_space" => spaces::create_space(ctx, args).await,
         "update_space" => spaces::update_space(ctx, args).await,

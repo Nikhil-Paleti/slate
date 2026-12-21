@@ -54,6 +54,7 @@ pub fn list_tasks_schema() -> Value {
             "unestimated": { "type": "boolean", "description": "true: only tasks with no estimate; false: only tasks with one." },
             "kind": { "type": "string", "enum": ["task", "note", "all"], "description": "task (default) leaves notes out; note lists only notes; all lists both." },
             "parent": { "type": "string", "description": "A task's short id, for its subtasks; or none for top-level tasks only." },
+            "archived": { "type": "string", "enum": ["exclude", "only", "include"], "description": "exclude (default) leaves archived work out: archived itself, or with its project, parent task or interest. only lists just archived work; include lists both." },
             "sort": { "type": "string", "enum": ["priority", "due", "do_on", "updated", "created", "manual"], "description": "Default priority (urgent first)." },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50." }
         },
@@ -95,6 +96,7 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         unestimated: args["unestimated"].as_bool(),
         inbox: args["inbox"].as_bool(),
         kind: arg("kind").map(str::to_owned),
+        archived: arg("archived").map(str::to_owned),
         sort: arg("sort").map(str::to_owned),
         priority,
         limit: Some(limit + 1),
