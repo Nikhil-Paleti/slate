@@ -395,6 +395,18 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
+  it('lets go of a task picked on the list with Escape, though focus is off the canvas', async () => {
+    const { ui, target, comp } = await setup(true);
+    ui.selected = 'b';
+    flushSync();
+    expect(target.querySelector('.mica-canvas-selection-bar')).not.toBeNull();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    flushSync();
+    expect(text(target.querySelector('.mica-canvas-selection-bar'))).not.toContain('selected');
+    expect(ui.selected).toBeNull();
+    unmount(comp);
+  });
+
   it('fits a task’s card to its content whatever height it was saved with, and leaves a bare link out of a note', async () => {
     const { target, comp, r } = await setup(true);
     r.edit('task', 'a', { description: 'https://arxiv.org/abs/2210.02747\nLearns a velocity field.' });

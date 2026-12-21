@@ -22,6 +22,7 @@ import {
   place,
   placementId,
   rectText,
+  shownBounds,
   removeFrames,
   resizeCard,
   resizeFrame,
@@ -260,5 +261,16 @@ describe('canvas', () => {
     moveToFrame(r, c, 'a', null);
     const a = at().get('a')!;
     expect(frameOf(framesOn(r, c), a)).toBeUndefined();
+  });
+
+  it('bounds what is on a canvas exactly, leaving the room for the bars to mica', () => {
+    const r = replica();
+    const c = canvasId('p');
+    expect(shownBounds(r, c)).toBeNull();
+    place(r, home, 'a', { x: 0, y: 0, w: CARD.w, h: 0 });
+    place(r, home, 'b', { x: 500, y: 300, w: CARD.w, h: 0 });
+    r.edit('frame', 'f', { canvas_id: c, name: 'F', rect: '-100,-50,200,100' });
+    // b is drawn 200 high.
+    expect(shownBounds(r, c, (id) => (id === 'b' ? 200 : undefined))).toEqual({ x: -100, y: -50, w: 500 + CARD.w + 100, h: 550 });
   });
 });
