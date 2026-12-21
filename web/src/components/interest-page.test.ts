@@ -40,6 +40,8 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
   const ui = new Ui(localStorage);
   ui.showSpace('all');
   ui.showInterest('k');
+  // These tests read its lists; it opens on its canvas.
+  ui.pageTab = 'tasks';
   const screen = new Screen(session, ui);
   document.body.replaceChildren();
   const target = document.createElement('div');
@@ -111,6 +113,7 @@ describe('interest page', () => {
     [...groups[1]!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Open the project')!.click();
     expect([ui.page, ui.project]).toEqual(['tasks', 'quiet']);
     ui.showInterest('k');
+    ui.pageTab = 'tasks';
     flushSync();
     expect(groups[2]!.textContent).toContain('Read the CUDA book');
     expect(target.textContent).not.toContain('Old chapter');
@@ -139,9 +142,9 @@ describe('interest page', () => {
     [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New note'))!.click();
     expect([ui.adding, ui.addingNote]).toEqual(['', true]);
 
-    // Another interest opens on its tasks.
+    // Another interest opens on its canvas.
     ui.showInterest('other');
-    expect(ui.pageTab).toBe('tasks');
+    expect(ui.pageTab).toBe('canvas');
     unmount(comp);
   });
 
