@@ -72,7 +72,9 @@
     color: var(--mica-on-surface-variant);
   }
 
+  /* The button's words, not its clear edge, line up with the text above. */
   .set {
     display: flex;
+    margin-left: calc(-1 * var(--mica-space-3));
   }
 </style>
