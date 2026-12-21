@@ -207,7 +207,10 @@ describe('canvas layout', () => {
     expect(frames[0]!.canvas_id).toBe(canvasId('p'));
     const at = cardsOn(r, canvasId('p')).find((c) => c.task.id === 'a')!.rect;
     expect(frames[0]!.rect).toBe(`${at.x - 24},${at.y - 40},${CARD.w + 48},${CARD.h + 64}`);
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog).not.toBeNull();
+    [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cancel')!.click();
+    flushSync();
     // The tool goes back to Select.
     const select = target.querySelector<HTMLButtonElement>('.mica-canvas-toolbar button[aria-label="Select"]')!;
     expect(select.getAttribute('aria-pressed') ?? select.getAttribute('data-state')).toMatch(/true|on/);
@@ -284,6 +287,8 @@ describe('canvas layout', () => {
     card.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 300, clientY: 300, bubbles: true }));
     window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 900, clientY: 300, bubbles: true }));
     window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 900, clientY: 300, bubbles: true }));
+    // The click a browser sends after the drag, which the canvas swallows.
+    card.click();
     flushSync();
     expect(r.tasks.get('b')!.status).toBe('done');
     expect(ui.toast?.text).toMatch(/^WRK-.* set to Done$/);
@@ -319,6 +324,23 @@ describe('canvas layout', () => {
     r.edit('frame', 'f', { canvas_id: canvasId('p'), name: 'Reading', rect: '-40,-60,800,400' });
     flushSync();
     expect(target.querySelector('.mica-canvas-minimap')).not.toBeNull();
+    unmount(comp);
+  });
+
+  it('names the picked card in a bar at the top, with its keys and a Frame button', async () => {
+    const { target, comp, r } = await setup(true);
+    expect(text(target.querySelector('.mica-canvas-selection-bar'))).not.toContain('selected');
+    target.querySelector<HTMLElement>('.mica-canvas-item[data-id="b"]')!.click();
+    flushSync();
+    const bar = target.querySelector('.mica-canvas-selection-bar')!;
+    expect(text(bar)).toContain('Write a GEMM selected');
+    expect(text(bar)).toContain('adds one beside it');
+    [...bar.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Frame')!.click();
+    flushSync();
+    expect(r.frames.size).toBe(1);
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cancel')!.click();
+    flushSync();
     unmount(comp);
   });
 });
