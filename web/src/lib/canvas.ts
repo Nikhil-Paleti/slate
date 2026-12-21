@@ -382,8 +382,12 @@ interface Family {
   kids: Card[];
 }
 
-/** Cards in reading order as families: each subtask goes with its parent when they're together. */
-function families(cards: Card[]): Family[] {
+/**
+ * Cards as families: each subtask goes with its parent when they're
+ * together. In reading order, except that a family linked to one already
+ * laid out comes right after it, so linked cards stay near each other.
+ */
+function families(cards: Card[], links: Link[] = []): Family[] {
   const ids = new Set(cards.map((c) => c.task.id));
   const kids = new Map<string, Card[]>();
   const top: Card[] = [];
@@ -392,7 +396,25 @@ function families(cards: Card[]): Family[] {
     if (p && ids.has(p)) kids.set(p, [...(kids.get(p) ?? []), c]);
     else top.push(c);
   }
-  return top.map((parent) => ({ parent, kids: kids.get(parent.task.id) ?? [] }));
+  const fams = top.map((parent) => ({ parent, kids: kids.get(parent.task.id) ?? [] }));
+  const familyOf = new Map<string, Family>();
+  for (const f of fams) for (const c of [f.parent, ...f.kids]) familyOf.set(c.task.id, f);
+  const near = new Map<Family, Set<Family>>(fams.map((f) => [f, new Set()]));
+  for (const l of links) {
+    const a = familyOf.get(l.from_id ?? '');
+    const b = familyOf.get(l.to_id ?? '');
+    if (a && b && a !== b) near.get(a)!.add(b), near.get(b)!.add(a);
+  }
+  const order: Family[] = [];
+  const seen = new Set<Family>();
+  const visit = (f: Family) => {
+    if (seen.has(f)) return;
+    seen.add(f);
+    order.push(f);
+    for (const g of fams) if (near.get(f)!.has(g)) visit(g);
+  };
+  for (const f of fams) visit(f);
+  return order;
 }
 
 /**
@@ -452,6 +474,7 @@ export function arrange(r: Replica, canvas: string, height?: (taskId: string) =>
   const frames = framesOn(r, canvas);
   const cards = cardsOn(r, canvas);
   const tallOf = (c: Card) => height?.(c.task.id) || tall(c.rect);
+  const links = linksOn(r, cards);
   const before = new Map<string, { entity: 'placement' | 'frame'; id: string; rect: string | null }>();
   const keep = (entity: 'placement' | 'frame', id: string, rect: string | null) => {
     if (!before.has(`${entity}:${id}`)) before.set(`${entity}:${id}`, { entity, id, rect });
@@ -479,7 +502,7 @@ export function arrange(r: Replica, canvas: string, height?: (taskId: string) =>
   let x = start.x;
   let bottom = start.y;
   for (const f of frames) {
-    const fams = families(inFrame.get(f.frame.id)!);
+    const fams = families(inFrame.get(f.frame.id)!, links);
     const columns = Math.min(ARRANGE_COLUMNS - 1, Math.max(1, fams.length));
     const inner = layOut(fams, { x: x + GAP, y: start.y + FRAME_HEADER }, columns * CARD.w + (columns - 1) * ARRANGE_GAP, tallOf);
     place(inner.moves);
@@ -490,8 +513,9 @@ export function arrange(r: Replica, canvas: string, height?: (taskId: string) =>
     bottom = Math.max(bottom, rect.y + rect.h);
   }
   if (loose.length) {
-    const y = frames.length ? bottom + ARRANGE_GAP : start.y;
-    place(layOut(families(loose), { x: start.x, y }, wrap, tallOf).moves);
+    // Twice the room under the frames, for the labels of links that leave them.
+    const y = frames.length ? bottom + 2 * ARRANGE_GAP : start.y;
+    place(layOut(families(loose, links), { x: start.x, y }, wrap, tallOf).moves);
   }
   return () => {
     for (const b of before.values()) r.edit(b.entity, b.id, { rect: b.rect });

@@ -100,10 +100,33 @@
     if (ui.arrangeAsk !== canvas) return;
     untrack(() => {
       ui.arrangeAsk = null;
-      const back = arrange(r, canvas, heightOf);
-      ui.say('Arranged the canvas', back);
-      void tick().then(() => surface?.fit());
+      void arrangeHere();
     });
+  });
+
+  /**
+   * Arranges twice: a card never on screen has no height yet, so the first
+   * pass fits the view to bring every card on screen to be drawn, and the
+   * second lays them out again by the heights they're drawn at.
+   */
+  async function arrangeHere() {
+    const first = arrange(r, canvas, heightOf);
+    await tick();
+    surface?.fit();
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))));
+    const second = arrange(r, canvas, heightOf);
+    await tick();
+    surface?.fit();
+    ui.say('Arranged the canvas', () => {
+      second();
+      first();
+    });
+  }
+
+  // A frame taken away (Cancel on a new one, or another device) leaves the selection.
+  $effect(() => {
+    const kept = selected.filter((id) => !r.frames.get(id)?.deleted);
+    if (kept.length !== selected.length) untrack(() => (selected = kept));
   });
 
   /** The frame whose name, color and lane are being edited. */
@@ -367,7 +390,12 @@
       {/snippet}
     </CanvasSurface>
     {#if editingFrame}
-      <FrameDialog replica={r} frameId={editingFrame} fresh={freshFrame} onclose={() => (editingFrame = null)} />
+      <FrameDialog
+        replica={r}
+        frameId={editingFrame}
+        fresh={freshFrame}
+        onclose={() => (editingFrame = null)}
+      />
     {/if}
     {#if !cards.length}
       <div class="empty">

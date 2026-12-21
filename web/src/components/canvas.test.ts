@@ -214,6 +214,8 @@ describe('canvas layout', () => {
     // Cancel on a frame just drawn takes it back.
     expect(frames[0]!.deleted).toBe(false);
     expect([...r.frames.values()].filter((f) => !f.deleted)).toEqual([]);
+    // and leaves the selection.
+    expect(text(target.querySelector('.mica-canvas-selection-bar'))).not.toContain('selected');
     // The tool goes back to Select.
     const select = target.querySelector<HTMLButtonElement>('.mica-canvas-toolbar button[aria-label="Select"]')!;
     expect(select.getAttribute('aria-pressed') ?? select.getAttribute('data-state')).toMatch(/true|on/);
@@ -405,6 +407,7 @@ describe('canvas layout', () => {
     const button = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Arrange')!;
     button.click();
     flushSync();
+    await new Promise((done) => setTimeout(done, 300));
     expect(ui.toast?.text).toBe('Arranged the canvas');
     expect(cardsOn(r, canvasId('p')).length).toBe(2);
     unmount(comp);

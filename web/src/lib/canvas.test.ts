@@ -199,9 +199,24 @@ describe('canvas', () => {
     // The frame fits what it holds.
     const tall = 200 + ARRANGE_GAP + CARD.h;
     expect(parseRect(r.frames.get('f')!.rect)).toEqual({ x: 0, y: 0, w: 2 * CARD.w + ARRANGE_GAP + 2 * GAP, h: FRAME_HEADER + tall + GAP });
-    expect(at.get('c')).toMatchObject({ x: 0, y: FRAME_HEADER + tall + GAP + ARRANGE_GAP });
+    expect(at.get('c')).toMatchObject({ x: 0, y: FRAME_HEADER + tall + GAP + 2 * ARRANGE_GAP });
     back();
     expect(cardsOn(r, c).map((x) => [x.task.id, x.placement.rect])).toEqual(before);
     expect(r.frames.get('f')!.rect).toBe('0,0,560,200');
+  });
+
+  it('arranges linked cards next to each other', () => {
+    const r = replica();
+    const c = canvasId('p');
+    // Reading order a, b, c; c is linked to a, so it comes right after a.
+    place(r, home, 'a', { x: 0, y: 0, w: CARD.w, h: 0 });
+    place(r, home, 'b', { x: 300, y: 0, w: CARD.w, h: 0 });
+    place(r, home, 'c', { x: 600, y: 0, w: CARD.w, h: 0 });
+    r.edit('link', 'l', { from_id: 'c', to_id: 'a', kind: 'blocks' });
+    arrange(r, c);
+    const at = new Map(cardsOn(r, c).map((x) => [x.task.id, x.rect.x]));
+    expect(at.get('a')).toBe(0);
+    expect(at.get('c')).toBe(CARD.w + ARRANGE_GAP);
+    expect(at.get('b')).toBe(2 * (CARD.w + ARRANGE_GAP));
   });
 });
