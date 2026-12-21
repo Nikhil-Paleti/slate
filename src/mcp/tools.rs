@@ -117,7 +117,7 @@ pub const TOOLS: &[Tool] = &[
         update_task, add_checklist_items, update_checklist_item, link_tasks, unlink_tasks, \
         place_on_canvas, remove_from_canvas, create_frame, update_frame, create_project, \
         update_project, create_label, create_habit, check_in, create_interest, \
-        update_interest, each with its own arguments. Name a step with `as` and use @name in \
+        update_interest, start_timer, stop_timer, log_time, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a project then tasks in it, or a task \
         then its subtasks. If a step fails nothing is saved and the error names the step. \
         dry_run checks it all and shows the result without saving. Answers with every item \
