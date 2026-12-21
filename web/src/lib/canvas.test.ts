@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CARD,
+  GAP,
+  canvasId,
+  cardsOn,
+  freeSpot,
+  moveCards,
+  parseRect,
+  place,
+  placementId,
+  rectText,
+  resizeCard,
+  unplace,
+  unplacedFor,
+} from './canvas';
+import { MemoryStore } from './persist';
+import { Replica } from './replica.svelte';
+
+const home = { kind: 'project', id: 'p' } as const;
+
+function replica() {
+  const r = new Replica(new MemoryStore(), 'web-test0001');
+  r.edit('task', 'a', { space_id: 's', project_id: 'p', title: 'Read the paper', kind: 'note' });
+  r.edit('task', 'b', { space_id: 's', project_id: 'p', title: 'Try it', status: 'todo' });
+  r.edit('task', 'c', { space_id: 's', project_id: 'p', title: 'Shipped', status: 'done' });
+  r.edit('task', 'd', { space_id: 's', project_id: 'p', title: 'A step', parent_id: 'b' });
+  r.edit('task', 'e', { space_id: 's', project_id: 'q', title: 'Elsewhere' });
+  return r;
+}
+
+describe('canvas', () => {
+  it('works out ids the way the server does', () => {
+    expect(canvasId('k')).toBe('canvas_k');
+    // From the server's placement_id (src/engine.rs).
+    expect(placementId('canvas_k', 'a')).toBe('place_70dd0249b2abfc74f7da5af232837f6f');
+  });
+
+  it('reads and writes rects', () => {
+    expect(parseRect('10,-20,300,0')).toEqual({ x: 10, y: -20, w: 300, h: 0 });
+    expect(parseRect('5,6,0,0')).toEqual({ x: 5, y: 6, w: CARD.w, h: 0 });
+    expect(parseRect('1,2,3')).toBeNull();
+    expect(parseRect(null)).toBeNull();
+    expect(rectText({ x: 1.4, y: 2.6, w: 232, h: 0 })).toBe('1,3,232,0');
+  });
+
+  it('lists what waits off the canvas, then places it at free spots and moves it', () => {
+    const r = replica();
+    expect(unplacedFor(r, home, new Set()).map((t) => t.id)).toEqual(['a', 'b']);
+    const first = place(r, home, 'a');
+    expect(first).toEqual({ x: 0, y: 0, w: CARD.w, h: CARD.h });
+    expect(r.canvases.get('canvas_p')).toMatchObject({ project_id: 'p', deleted: false });
+    const second = place(r, home, 'b');
+    expect(second.x).toBe(CARD.w + GAP);
+    const on = cardsOn(r, 'canvas_p');
+    expect(on.map((c) => c.task.id)).toEqual(['a', 'b']);
+    expect(unplacedFor(r, home, new Set(on.map((c) => c.task.id)))).toEqual([]);
+
+    moveCards(r, 'canvas_p', [{ id: 'a', x: 600, y: 40 }]);
+    resizeCard(r, 'canvas_p', 'b', { x: 0, y: 200, w: 320, h: 160 });
+    expect(cardsOn(r, 'canvas_p').map((c) => [c.task.id, rectText(c.rect)])).toEqual([
+      ['a', '600,40,232,96'],
+      ['b', '0,200,320,160'],
+    ]);
+
+    const putBack = unplace(r, 'canvas_p', ['a']);
+    expect(cardsOn(r, 'canvas_p').map((c) => c.task.id)).toEqual(['b']);
+    putBack();
+    expect(cardsOn(r, 'canvas_p').map((c) => c.task.id)).toEqual(['a', 'b']);
+  });
+
+  it('leaves out deleted tasks', () => {
+    const r = replica();
+    place(r, home, 'a');
+    r.edit('task', 'a', { deleted: true });
+    expect(cardsOn(r, 'canvas_p')).toEqual([]);
+  });
+
+  it('finds room beside a card or under what is there', () => {
+    const a = { x: 0, y: 0, w: CARD.w, h: CARD.h };
+    expect(freeSpot([a], CARD, a)).toEqual({ x: CARD.w + GAP, y: 0, ...CARD });
+    const right = { x: CARD.w + GAP, y: 0, ...CARD };
+    expect(freeSpot([a, right], CARD, a)).toEqual({ x: 0, y: CARD.h + GAP, ...CARD });
+    const row = [0, 1, 2, 3].map((i) => ({ x: i * (CARD.w + GAP), y: 0, ...CARD }));
+    expect(freeSpot(row, CARD)).toEqual({ x: 0, y: CARD.h + GAP, ...CARD });
+  });
+});
