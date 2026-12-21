@@ -14,7 +14,6 @@ import {
   projectTimes,
   removeEntry,
   runningEntries,
-  runningEntry,
   spanFromForm,
   spanProblem,
   startTimer,
@@ -50,7 +49,7 @@ describe('time tracking', () => {
   it('runs a timer per task', () => {
     const r = fresh();
     const a = startTimer(r, 'i1', T, ' receipts ');
-    expect(runningEntry(r.timeentries.values())?.id).toBe(a);
+    expect(runningEntries(r.timeentries.values())[0]?.id).toBe(a);
     expect(r.timeentries.get(a)).toMatchObject({ task_id: 'i1', note: 'receipts', ended_at: null });
     // The start is the last field sent, so the entry isn't running before it lands.
     expect(r.outbox.filter((c) => c.id === a).at(-1)?.field).toBe('started_at');
@@ -58,13 +57,13 @@ describe('time tracking', () => {
     expect(startTimer(r, 'i1', T + MIN)).toBe(a);
     const b = startTimer(r, 'i2', T + 30 * MIN);
     expect(r.timeentries.get(a)?.ended_at).toBeNull();
-    expect(runningEntry(r.timeentries.values())?.id).toBe(b);
+    expect(runningEntries(r.timeentries.values())[0]?.id).toBe(b);
 
     expect(stopTask(r, 'i1', T + 40 * MIN).map((e) => e.id)).toEqual([a]);
     expect(stopTask(r, 'i1', T + 41 * MIN)).toEqual([]);
     startTimer(r, 'i1', T + 42 * MIN);
     expect(stopTimer(r, T + 45 * MIN).map((e) => e.task_id).sort()).toEqual(['i1', 'i2']);
-    expect(runningEntry(r.timeentries.values())).toBeNull();
+    expect(runningEntries(r.timeentries.values())).toEqual([]);
     expect(stopTimer(r, T + 50 * MIN)).toEqual([]);
     expect(durationOf(r.timeentries.get(b)!, T + 99 * MIN)).toBe(15 * MIN);
   });
@@ -78,7 +77,7 @@ describe('time tracking', () => {
     r.applyRemote(pulled('phone', 'started_at', T + 5 * MIN, 2), true);
     expect(r.timeentries.get(mine)?.ended_at).toBeNull();
     // Until the server deletes the later one, both show.
-    expect(runningEntry(r.timeentries.values())?.id).toBe('phone');
+    expect(runningEntries(r.timeentries.values())[0]?.id).toBe('phone');
     expect(timed(r)).toEqual(['i1', 'i1']);
     expect(r.agentEdits.size).toBe(0);
   });
@@ -91,7 +90,7 @@ describe('time tracking', () => {
     const id = addEntry(r, 'i1', T, T + 90 * MIN, now, 'forms')!;
     const fields = r.outbox.filter((c) => c.id === id).map((c) => c.field);
     expect(fields.indexOf('ended_at')).toBeLessThan(fields.indexOf('started_at'));
-    expect(runningEntry(r.timeentries.values())).toBeNull();
+    expect(runningEntries(r.timeentries.values())).toEqual([]);
 
     const e = r.timeentries.get(id)!;
     expect(editEntry(r, e, { ended_at: T - MIN }, now)).toBe(false);
