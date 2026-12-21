@@ -6,6 +6,7 @@ import {
   moveToSpace,
   rename,
   planFor,
+  planAt,
   setDoAt,
   setDoOn,
   setProjectStatus,
@@ -48,6 +49,15 @@ describe('actions', () => {
     expect([t().do_on, t().do_at]).toEqual(['2026-12-24', '10:00']);
     expect(setDoAt(r, t(), '10am', '2026-12-21')).toBe(false);
     setDoOn(r, t(), null);
+    expect([t().do_on, t().do_at]).toEqual([null, null]);
+  });
+
+  it('plans a task at a day and time from the calendar, and undoes it', () => {
+    const r = replica();
+    const t = () => r.tasks.get('i')!;
+    const undo = planAt(r, t(), '2026-12-22', '14:30');
+    expect([t().do_on, t().do_at]).toEqual(['2026-12-22', '14:30']);
+    undo();
     expect([t().do_on, t().do_at]).toEqual([null, null]);
   });
 
