@@ -25,7 +25,7 @@ fn task_fields() -> Map<String, Value> {
         "estimate": { "type": ["string", "integer", "null"], "description": "How long it should take: minutes (90) or text like 45m, 2h, 1h30. 1d works once the space's day length is set. null clears it." },
         "estimate_minutes": { "type": ["integer", "null"], "description": "The same as estimate, named as tasks show it: whole minutes. Give one of the two." },
         "do_on": { "type": ["string", "null"], "description": "YYYY-MM-DD: the day to work on it, apart from when it's due. null clears it." },
-        "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day; its estimate is how long. Set do_on too; a time with no day means nothing. null clears it." },
+        "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day; its estimate is how long. Needs a do_on: send one with it unless the task has one. Clearing do_on clears it too. null clears it." },
         "project": { "type": ["string", "null"], "description": "Project name or id in the task's space, or null for none." },
         "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
         "interest": super::interests::link_schema("task or note. A task in a project takes the project's interest and can't have its own; moving a task out of a project keeps the project's. With no project and no interest a task sits in its space's Inbox, and a note needs one of them")
@@ -783,6 +783,18 @@ mod tests {
         assert_eq!(out["do_at"], "14:00");
         let out = tool(&app, "update_task", json!({"id": "WRK-1", "estimate": 45})).await;
         assert_eq!(out["estimate_minutes"], 45);
+        let msg = tool_error(
+            &app,
+            "update_task",
+            json!({"id": "WRK-1", "do_on": null, "do_at": "15:00"}),
+        )
+        .await;
+        assert!(msg.contains("send do_on"), "{msg}");
+        let out = tool(&app, "update_task", json!({"id": "WRK-1", "do_on": null})).await;
+        assert!(
+            out.get("do_at").is_none(),
+            "a time goes with its day: {out}"
+        );
         let out = tool(
             &app,
             "update_task",

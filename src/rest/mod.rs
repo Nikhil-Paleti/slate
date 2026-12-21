@@ -127,6 +127,7 @@ pub fn insert_in(
     if entity == Entity::Task {
         needs_estimate(w.tx(), id)?;
         needs_home(w.tx(), id)?;
+        needs_day(w.tx(), id)?;
     }
     Ok(())
 }
@@ -294,6 +295,14 @@ fn set_in(
         && ["kind", "project_id", "interest_id"]
             .iter()
             .any(|f| body.contains_key(*f));
+    // Clearing a task's day clears its time too: a time is on a day.
+    if entity == Entity::Task
+        && body.get("do_on") == Some(&Value::Null)
+        && !body.contains_key("do_at")
+    {
+        body.insert("do_at".into(), Value::Null);
+    }
+    let planned = entity == Entity::Task && body.contains_key("do_at");
     // A task's project goes first, so the interest that comes with it can
     // be changed by the same write (see engine::follow_project).
     if let Some(project) = body.remove("project_id") {
@@ -307,6 +316,9 @@ fn set_in(
     }
     if home {
         needs_home(w.tx(), id)?;
+    }
+    if planned {
+        needs_day(w.tx(), id)?;
     }
     if let Some((was, to)) = status_change {
         crate::timer::follow_status(w, id, &was, &to, crate::timer::now_ms())?;
@@ -367,6 +379,25 @@ fn needs_estimate(c: &Connection, id: &str) -> anyhow::Result<()> {
              or keep it in backlog",
             key.unwrap_or_else(|| "the task".into())
         ))
+        .into());
+    }
+    Ok(())
+}
+
+/// A time to work on a task is a time on its day (`do_on`), so a task with
+/// a time needs a day.
+fn needs_day(c: &Connection, id: &str) -> anyhow::Result<()> {
+    let timeless: bool = c.query_row(
+        "SELECT do_at IS NOT NULL AND do_on IS NULL FROM tasks WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    if timeless {
+        return Err(ApiError::BadRequest(
+            "do_at is a time on the task's day: send do_on (YYYY-MM-DD) with it, \
+             or give the task a day first"
+                .into(),
+        )
         .into());
     }
     Ok(())

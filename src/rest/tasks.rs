@@ -744,6 +744,43 @@ mod tests {
             )
             .await;
         assert_eq!(t["do_at"], json!(null));
+
+        // A time needs a day: refused alone, and gone with its day.
+        let (status, e) = app
+            .post(
+                "/api/tasks",
+                json!({"space_id": "w", "title": "No day", "do_at": "09:00"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+        assert!(
+            e["error"]["message"].as_str().unwrap().contains("do_on"),
+            "{e}"
+        );
+        let (status, _) = app
+            .request(
+                Method::PATCH,
+                "/api/tasks/late",
+                Some(json!({"do_on": null, "do_at": "09:00"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (_, t) = app
+            .request(
+                Method::PATCH,
+                "/api/tasks/late",
+                Some(json!({"do_on": null})),
+            )
+            .await;
+        assert_eq!((&t["do_on"], &t["do_at"]), (&json!(null), &json!(null)));
+        let (status, _) = app
+            .request(
+                Method::PATCH,
+                "/api/tasks/late",
+                Some(json!({"do_at": "09:00"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
