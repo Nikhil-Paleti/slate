@@ -238,6 +238,7 @@ describe('canvas layout', () => {
     expect(line).not.toBeNull();
     // Only drawn: no button to select it, so Delete never reaches it.
     expect(line.querySelector('[role="button"]')).toBeNull();
+    expect(line.closest('[data-weight]')?.getAttribute('data-weight')).toBe('heavy');
     unmount(comp);
   });
 

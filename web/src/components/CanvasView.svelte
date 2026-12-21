@@ -265,7 +265,7 @@
   function look(l: Link) {
     if (l.kind === 'blocks') return { end: 'arrow' as const, line: 'solid' as const, label: 'blocks', class: 'blocks' };
     if (l.kind === 'source') return { end: 'arrow' as const, line: 'dotted' as const, label: 'led to', class: 'source' };
-    return { end: 'none' as const, line: 'solid' as const, label: 'relates', class: 'relates' };
+    return { end: 'none' as const, line: 'solid' as const, label: 'relates', class: 'relates', color: 'gray' };
   }
 
 </script>
@@ -301,10 +301,10 @@
           onopen={(id) => (editingFrame = id)}
         />
       {/each}
-      <!-- A subtask hangs under its parent by a fixed line: drawn from the
-           subtask's parent, never selected or deleted like a link. -->
+      <!-- A subtask hangs under its parent by a heavier fixed line: drawn
+           from the subtask's parent, never selected or deleted like a link. -->
       {#each family as f (f.child)}
-        <CanvasConnector from={f.parent} to={f.child} fromSide="bottom" toSide="top" end="none" class="parent-line" />
+        <CanvasConnector from={f.parent} to={f.child} fromSide="bottom" toSide="top" end="none" weight="heavy" interactive={false} class="parent-line" />
       {/each}
       {#each lines as l (l.id)}
         <CanvasConnector id={l.id} from={l.from_id!} to={l.to_id!} {...look(l)} />
@@ -375,10 +375,6 @@
     flex: 1;
   }
 
-  /* A relates line is the quiet one, below the arrows and a subtask's line to its parent. */
-  .plane :global(.mica-canvas-connector.relates) {
-    --mica-canvas-line: var(--mica-text-3);
-  }
 
 
   .empty {
