@@ -41,7 +41,7 @@
     <TextField
       label="Name"
       value={name}
-      placeholder="Reading list"
+      placeholder="Frame name"
       autofocus
       oninput={(e: Event & { currentTarget: HTMLInputElement }) => (name = e.currentTarget.value)}
     />
