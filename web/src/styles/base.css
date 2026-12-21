@@ -11,7 +11,7 @@ body {
 }
 
 body {
-  background: var(--mica-surface-container-low);
+  background: var(--mica-frame);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }

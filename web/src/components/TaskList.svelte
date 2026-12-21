@@ -400,7 +400,6 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    background: var(--mica-surface-container);
   }
 
   .about {
