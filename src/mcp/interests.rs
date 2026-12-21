@@ -124,10 +124,10 @@ pub fn link(c: &rusqlite::Connection, limited: bool, arg: &Value) -> Result<Valu
     }
     match arg {
         Value::Null => Ok(Value::Null),
-        Value::String(name) => interests::resolve(c, name.trim())
+        Value::String(name) => interests::resolve(c, name)
             .map_err(|e| ToolError(e.to_string()))?
             .map(Value::from)
-            .ok_or_else(|| ToolError(format!("no interest {name:?}; see list_interests"))),
+            .map_err(ToolError),
         _ => Err(ToolError("interest must be a name or null".into())),
     }
 }
@@ -204,7 +204,7 @@ pub fn create_interest_in(
     let Some(name) = f.get("name").and_then(Value::as_str) else {
         return Err(ToolError("name is required".into()));
     };
-    if interests::resolve(w.tx(), name.trim())?.is_some() {
+    if interests::named(w.tx(), name)?.is_some() {
         return Err(ToolError(format!("an interest {name:?} already exists")));
     }
     let defaults = [
@@ -230,8 +230,7 @@ pub fn update_interest_in(
 ) -> Result<String, ToolError> {
     refuse_limited_names(names)?;
     let which = args["interest"].as_str().unwrap_or_default();
-    let id = interests::resolve(w.tx(), which.trim())?
-        .ok_or_else(|| ToolError(format!("no interest {which:?}; see list_interests")))?;
+    let id = interests::resolve(w.tx(), which)?.map_err(ToolError)?;
     let f = fields(args)?;
     if f.is_empty() {
         return Err(ToolError("nothing to change".into()));
@@ -335,6 +334,49 @@ mod tests {
         );
         let archived = tool(&app, "list_interests", json!({"state": "archived"})).await;
         assert_eq!(archived["interests"][0]["name"], "Bazel");
+    }
+
+    #[tokio::test]
+    async fn interests_by_whole_name_or_a_unique_start() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(&app, "create_interest", json!({"name": "Rust"})).await;
+        tool(&app, "create_interest", json!({"name": "Rust embedded"})).await;
+        tool(&app, "create_interest", json!({"name": "Cooking"})).await;
+        let link = |name: &'static str| {
+            let app = &app;
+            async move {
+                tool(
+                    app,
+                    "create_task",
+                    json!({"space": "PER", "title": format!("For {name}"), "interest": name}),
+                )
+                .await["interest"]
+                    .clone()
+            }
+        };
+        assert_eq!(link("rust").await, "Rust", "the whole name wins");
+        assert_eq!(link("rust-emb").await, "Rust embedded");
+        assert_eq!(link("cook").await, "Cooking");
+        let err = tool_error(
+            &app,
+            "create_task",
+            json!({"space": "PER", "title": "Which one", "interest": "ru"}),
+        )
+        .await;
+        assert!(err.contains("\"Rust\" or \"Rust embedded\""), "{err}");
+        // Two of one name are never picked between.
+        app.post("/api/interests", json!({"id": "dup", "name": "cooking"}))
+            .await;
+        let err = tool_error(
+            &app,
+            "update_interest",
+            json!({"interest": "Cooking", "why": "dinner"}),
+        )
+        .await;
+        assert!(err.contains("could be the interest"), "{err}");
+        let err = tool_error(&app, "create_interest", json!({"name": "rust"})).await;
+        assert!(err.contains("already exists"), "{err}");
     }
 
     #[tokio::test]
