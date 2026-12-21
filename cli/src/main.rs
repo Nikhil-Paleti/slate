@@ -21,6 +21,7 @@ mod projects;
 mod quickadd;
 mod resolve;
 mod review;
+mod save;
 mod search;
 mod settings;
 mod spaces;

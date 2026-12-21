@@ -4,7 +4,6 @@ use clap::Args;
 use serde_json::{Map, Value, json};
 
 use crate::out::{Done, EXIT_FAILED, Fail, table};
-use crate::quickadd;
 use crate::resolve;
 use crate::tasks::get;
 use crate::view::{self, Names};
@@ -164,7 +163,9 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         body.insert("interest_id".into(), crate::interests::flag(ctx, i)?);
     }
 
-    let mut labels = resolve::labels(ctx, Some(&space_id))?;
+    let labels = resolve::labels(ctx, Some(&space_id))?;
+    // -l names no label has yet: made with the change, in one write.
+    let mut new_labels: Vec<String> = Vec::new();
     if !a.label.is_empty() || !a.unlabel.is_empty() {
         let mut ids: Vec<String> = task["labels"]
             .as_array()
@@ -188,12 +189,10 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
                     if name.is_empty() {
                         return Err("a label needs a name".into());
                     }
-                    let made = ctx.api.post(
-                        "/api/labels",
-                        &json!({"space_id": space_id, "name": name, "color": quickadd::label_color(name)}),
-                    )?;
-                    labels.push(made.clone());
-                    id(&made)
+                    if !new_labels.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+                        new_labels.push(name.to_owned());
+                    }
+                    continue;
                 }
             };
             if !ids.contains(&label) {
@@ -237,9 +236,16 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
             "nothing to change; pass a flag like --status done or -p high (see slate edit --help)",
         ));
     }
-    let updated = ctx
-        .api
-        .patch(&format!("/api/tasks/{task_id}"), &Value::Object(body))?;
+    let updated = if new_labels.is_empty() {
+        ctx.api
+            .patch(&format!("/api/tasks/{task_id}"), &Value::Object(body))?
+    } else {
+        let saved =
+            crate::save::with_new_labels(ctx, Some(&task_id), &body, &space_id, &new_labels)?;
+        // The new labels, for showing the row.
+        let labels = resolve::labels(ctx, Some(&space_id))?;
+        return show_row(ctx, "Updated", &saved, &labels, &projects);
+    };
     show_row(ctx, "Updated", &updated, &labels, &projects)
 }
 
