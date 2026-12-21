@@ -331,7 +331,7 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let steps = parse(&args)?;
     let dry_run = args["dry_run"] == true;
     let only = ctx.spaces.clone();
-    let author = ctx.caller.author();
+    let author = ctx.author();
     let key = match &args["key"] {
         Value::Null => None,
         Value::String(k) if !k.trim().is_empty() => Some(format!(
