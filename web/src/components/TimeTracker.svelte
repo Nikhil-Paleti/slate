@@ -1,8 +1,9 @@
 <script lang="ts">
   // A task's time, in its panel: start or stop the timer (starting it
   // stops whatever ran), the entries newest first, time added after the
-  // fact, and an entry fixed or removed in place.
-  import { Button, DateField, EstimateBar, ListRow, Subhead, TextField, TimeField, formatDuration } from 'mica';
+  // fact, and an entry fixed or removed in place. An agent's entries say
+  // which agent, and the total says how much of it was theirs.
+  import { Badge, Button, DateField, EstimateBar, Icon, ListRow, Subhead, TextField, TimeField, formatDuration } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
   import {
     addEntry,
@@ -40,6 +41,8 @@
   });
 
   const own = $derived(entries.reduce((sum, e) => sum + durationOf(e, now), 0));
+  /** The part of it on entries agents started or logged. */
+  const byAgents = $derived(entries.reduce((sum, e) => sum + (e.agent ? durationOf(e, now) : 0), 0));
 
   let all = $state(false);
   const shown = $derived(all ? entries : entries.slice(0, 5));
@@ -122,7 +125,7 @@
     {#snippet actions()}
       {#if own || fromKids}
         <span class="sum">
-          {formatLength(own)}{#if fromKids}<span class="of"> · {formatLength(own + fromKids)} with subtasks</span>{/if}
+          {formatLength(own)}{#if byAgents}<span class="of"> · {formatLength(byAgents)} by agents</span>{/if}{#if fromKids}<span class="of"> · {formatLength(own + fromKids)} with subtasks</span>{/if}
         </span>
       {/if}
     {/snippet}
@@ -180,7 +183,15 @@
           {dayName(e.started_at!)}
           <span class="span">{clock(e.started_at!)}–{e.ended_at === null ? 'now' : clock(e.ended_at)}</span>
           {#snippet description()}{e.note}{/snippet}
-          {#snippet end()}<span class="len" class:running={e.ended_at === null}>{formatLength(durationOf(e, now))}</span>{/snippet}
+          {#snippet end()}
+            {#if e.agent}
+              <Badge variant="soft" color="purple" size="sm">
+                {#snippet icon()}<Icon name="bot" size="sm" />{/snippet}
+                {e.agent}
+              </Badge>
+            {/if}
+            <span class="len" class:running={e.ended_at === null}>{formatLength(durationOf(e, now))}</span>
+          {/snippet}
         </ListRow>
       {/each}
     </ul>

@@ -189,6 +189,12 @@ export interface TimeEntry extends Base {
   /** Unix ms; null while the timer runs. */
   ended_at: number | null;
   note: string;
+  /**
+   * The agent that started or logged it; null or missing when he did.
+   * Not a synced field: the device reads it off the change that gave the
+   * entry its task, as the server does.
+   */
+  agent?: string | null;
 }
 
 /**
