@@ -83,7 +83,11 @@ async fn healthz(State(engine): State<Engine>) -> Response {
 /// content policy (see [`web`]). Everything else may load and run nothing.
 async fn locked_down(req: Request, next: Next) -> Response {
     let path = req.uri().path();
-    let data = path == "/api" || path.starts_with("/api/") || path == "/mcp" || path == "/healthz";
+    let under = |root: &str| {
+        path.strip_prefix(root)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    let data = under("/api") || under("/mcp") || path == "/healthz";
     let mut res = next.run(req).await;
     let h = res.headers_mut();
     if data {

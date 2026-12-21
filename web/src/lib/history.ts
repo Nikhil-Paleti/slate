@@ -3,10 +3,12 @@
 // copy, so it works offline. Every word must appear somewhere, as in ⌘K.
 
 import { closedAt, projectArchived, taskArchived } from './archive';
+import { addDays } from './habits';
 import { matches, taskText } from './palette';
 import type { Replica } from './replica.svelte';
 import { isNote, type Project, type Task } from './types';
 import type { SpaceChoice } from './view';
+import { dayStartMs } from './week';
 
 /** What kind of thing a result is. */
 export type HitKind = 'task' | 'note' | 'project';
@@ -41,13 +43,9 @@ export interface Hit {
 /** Most results a search shows. */
 export const HISTORY_LIMIT = 200;
 
-/** Midnight-free day bounds: from 4 AM on `from` to 4 AM after `to`, local time, as slate's days run. */
+/** From 4 AM on `from` to 4 AM after `to`, as slate's days run. */
 function dayBounds(from: string | null, to: string | null): [number, number] {
-  const at = (day: string, add = 0) => {
-    const [y, m, d] = day.split('-').map(Number);
-    return new Date(y!, m! - 1, d! + add, 4).getTime();
-  };
-  return [from ? at(from) : -Infinity, to ? at(to, 1) : Infinity];
+  return [from ? dayStartMs(from) : -Infinity, to ? dayStartMs(addDays(to, 1)) : Infinity];
 }
 
 /** The line of `text` around its first match of a word of `query`. */

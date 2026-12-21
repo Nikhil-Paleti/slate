@@ -235,7 +235,8 @@ struct ReportQuery {
 
 /// `GET /api/time[?from=DATE][&to=DATE][&task=WRK-12]`: entries that
 /// overlap those days, oldest first, with `in_range_ms` for the part inside
-/// them and `total_ms` for all of it. Days run 4 AM to 4 AM in the server's
+/// them and `total_ms` for all of it, `agent_ms` for the part agents'
+/// entries ran. Days run 4 AM to 4 AM in the server's
 /// time zone, like habits.
 async fn report(
     State(engine): State<Engine>,
@@ -266,10 +267,17 @@ async fn report(
         .call(move |c| Ok(timer::report(c, start, end, task.as_deref(), None)?))
         .await?;
     let clock = timer::clock_ms(&entries, start, end.min(timer::now_ms()));
+    // Time on entries agents started or logged; the rest is the owner's.
+    let agent_ms: i64 = entries
+        .iter()
+        .filter(|e| e["agent"].is_string())
+        .filter_map(|e| e["in_range_ms"].as_i64())
+        .sum();
     Ok(Json(json!({
         "from": from.to_string(),
         "to": to.to_string(),
         "total_ms": total,
+        "agent_ms": agent_ms,
         "clock_ms": clock,
         "entries": entries,
     })))
@@ -285,7 +293,27 @@ mod tests {
     const HOUR: i64 = 3_600_000;
 
     async fn setup() -> TestApp {
-        let app = TestApp::new().await;
+        fill(TestApp::new().await).await
+    }
+
+    /// The same, behind a login proxy that names agents.
+    async fn setup_behind_proxy() -> TestApp {
+        let mut app = TestApp::with_proxy().await;
+        // The owner signed in himself, unless a test names someone else.
+        app.router = app.router.layer(axum::middleware::map_request(
+            |mut req: axum::http::Request<axum::body::Body>| async move {
+                for (k, v) in [("x-auth-user", "Nikhil"), ("x-auth-scope", "read-write")] {
+                    if !req.headers().contains_key(k) {
+                        req.headers_mut().insert(k, v.parse().unwrap());
+                    }
+                }
+                req
+            },
+        ));
+        fill(app).await
+    }
+
+    async fn fill(app: TestApp) -> TestApp {
         app.post(
             "/api/spaces",
             json!({"id": "p", "name": "Personal", "key": "PER"}),
@@ -606,5 +634,46 @@ mod tests {
             .get(&format!("/api/time?from={today}&to={yesterday}"))
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn an_entry_keeps_the_agent_that_made_it() {
+        let app = setup_behind_proxy().await;
+        let headers = [
+            ("x-auth-user", "Nikhil"),
+            ("x-auth-via", "token"),
+            ("x-auth-agent", "Claude"),
+            ("x-auth-scope", "read-write"),
+        ];
+        let now = now_ms();
+        let (status, made) = app
+            .request_with(
+                Method::POST,
+                "/api/tasks/a/time",
+                Some(json!({"started_at": now - HOUR, "ended_at": now - HOUR / 2})),
+                &headers,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        assert_eq!(made["agent"], "Claude");
+        let id = made["id"].as_str().unwrap();
+        // The owner fixing its times leaves it the agent's.
+        let (status, fixed) = app
+            .request(
+                Method::PATCH,
+                &format!("/api/time/{id}"),
+                Some(json!({"started_at": now - 2 * HOUR})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{fixed}");
+        assert_eq!(fixed["agent"], "Claude");
+        let (_, mine) = app
+            .request(
+                Method::POST,
+                "/api/tasks/a/time",
+                Some(json!({"started_at": now - 3 * HOUR, "ended_at": now - 2 * HOUR})),
+            )
+            .await;
+        assert_eq!(mine["agent"], Value::Null);
     }
 }

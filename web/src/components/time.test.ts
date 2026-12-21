@@ -107,6 +107,24 @@ describe('time in the task panel', () => {
     unmount(comp);
   });
 
+  it("marks an agent's time and says how much of the total it is", async () => {
+    const { target, comp, session } = await setup();
+    const end = Date.now() - 5 * HOUR;
+    let t = 5000;
+    for (const [field, value] of Object.entries({ task_id: 'i1', ended_at: end, started_at: end - HOUR / 4 })) {
+      session.replica.applyRemote({ entity: 'timeentry', id: 'e9', field, value, hlc: hlc(t++), seq: t, author: 'Nikhil', agent: 'Claude' }, false);
+    }
+    flushSync();
+    expect(session.replica.timeentries.get('e9')!.agent).toBe('Claude');
+    expect(session.replica.timeentries.get('e1')!.agent).toBeNull();
+    const head = target.querySelector('.time .mica-subhead')!.textContent!;
+    expect(head).toContain('1h 15m');
+    expect(head).toContain('15m by agents');
+    const rows = [...target.querySelectorAll('.time .entry')];
+    expect(rows.filter((r) => r.textContent!.includes('Claude'))).toHaveLength(1);
+    unmount(comp);
+  });
+
   it('starts and stops the timer', async () => {
     const { target, session, comp, entries } = await setup();
     button(target, 'Start timer').click();
