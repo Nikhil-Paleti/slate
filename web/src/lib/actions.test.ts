@@ -149,6 +149,17 @@ describe('the timer follows status', () => {
     expect(running(r)).toBeNull();
   });
 
+  it("stamps the timer by the server-corrected clock, not the device's", () => {
+    const r = replica();
+    r.clock.offset = 3_600_000; // this device is an hour behind
+    const before = Date.now();
+    const board = boardColumns([...r.tasks.values()], 'status');
+    moveCard(r, board.find((c) => c.status === 'in_progress')!, r.tasks.get('i')!, 0);
+    expect(running(r)!.started_at).toBeGreaterThanOrEqual(before + 3_600_000);
+    setStatus(r, r.tasks.get('i')!, 'done');
+    expect([...r.timeentries.values()][0]!.ended_at).toBeGreaterThanOrEqual(before + 3_600_000);
+  });
+
   it('starting another task runs beside the first, and Done stops only its own', () => {
     const r = replica();
     r.edit('task', 'b', { space_id: 'w', title: 'b' });

@@ -59,8 +59,9 @@
   });
 
   function toggle() {
-    const t = Date.now();
-    now = t;
+    now = Date.now();
+    // Stamped by the server-corrected clock, as every other device reads it.
+    const t = replica.clock.now();
     if (running) stopTask(replica, task.id, t);
     else startTimer(replica, task.id, t);
   }

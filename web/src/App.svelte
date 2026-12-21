@@ -183,7 +183,7 @@
     } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
     else if (key === 'm' && target) ui.moving = 'project';
-    else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, Date.now(), e.shiftKey);
+    else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, session.replica.clock.now(), e.shiftKey);
     else if (ui.open && !beside) return; // The panel handles its own keys.
     else if (/^[1-9]$/.test(key)) {
       const n = Number(key) - 1;

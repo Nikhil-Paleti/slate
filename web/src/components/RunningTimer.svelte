@@ -42,7 +42,7 @@
           tag={screen.key(t.task)}
           size={wide ? 'sm' : 'md'}
           onopen={() => (screen.ui.open = t.task.id)}
-          onstop={() => stopTask(screen.session.replica, t.task.id, Date.now())}
+          onstop={() => stopTask(screen.session.replica, t.task.id, screen.session.replica.clock.now())}
         />
         {#if !wide && i === 0 && timers.length > 1}
           <Button
