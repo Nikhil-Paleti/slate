@@ -39,7 +39,8 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
            (SELECT count(*) FROM checkitems k WHERE k.task_id = i.id AND k.deleted = 0),
            (SELECT count(*) FROM checkitems k
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1),
-           {own}, {children}, {running}, i.interest_id, i.estimate, i.do_on, i.kind, i.do_at
+           {own}, {children}, {running}, i.interest_id, i.estimate, i.do_on, i.kind, i.do_at,
+           i.archived_at
     FROM tasks i
     LEFT JOIN spaces s ON s.id = i.space_id
     WHERE i.deleted = 0"
@@ -82,6 +83,7 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "do_on": r.get::<_, Option<String>>(25)?,
         "kind": r.get::<_, String>(26)?,
         "do_at": r.get::<_, Option<String>>(27)?,
+        "archived_at": r.get::<_, Option<i64>>(28)?,
     }))
 }
 
@@ -510,6 +512,26 @@ mod tests {
         ])
         .await;
         app
+    }
+
+    #[tokio::test]
+    async fn tasks_and_projects_can_be_archived_and_brought_back() {
+        let app = setup().await;
+        let at = 1_800_000_000_000_i64;
+        for (path, id) in [("tasks", "a"), ("projects", "launch")] {
+            let uri = format!("/api/{path}/{id}");
+            let (_, before) = app.get(&uri).await;
+            assert_eq!(before["archived_at"], Value::Null, "{path} start live");
+            let (status, archived) = app
+                .request(Method::PATCH, &uri, Some(json!({"archived_at": at})))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{archived}");
+            assert_eq!(archived["archived_at"], at);
+            let (_, back) = app
+                .request(Method::PATCH, &uri, Some(json!({"archived_at": null})))
+                .await;
+            assert_eq!(back["archived_at"], Value::Null);
+        }
     }
 
     #[tokio::test]
