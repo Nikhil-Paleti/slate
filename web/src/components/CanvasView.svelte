@@ -20,13 +20,15 @@
   // make it a lane. The tool bar picks what dragging the ground does (Select
   // or Pan, V or H), draws a new frame (around the picked cards, or in the
   // middle of the view) and zooms. The minimap shows the whole canvas small;
-  // click or drag in it to move the view.
-  import { EmptyState } from 'mica';
+  // click or drag in it to move the view. While cards are picked, a bar at
+  // the top names them, with the keys that act on them and a Frame button.
+  import { Button, EmptyState } from 'mica';
   import {
     CanvasConnector,
     CanvasFrame,
     CanvasItem,
     CanvasMinimap,
+    CanvasSelectionBar,
     CanvasSurface,
     CanvasToolbar,
     type CanvasLink,
@@ -108,6 +110,14 @@
     selected = [id];
     editingFrame = id;
   }
+
+  const HINTS = [
+    { key: 'Enter', label: 'opens it' },
+    { key: 'L', label: 'draws a link' },
+    { key: 'Tab', label: 'adds one beside it' },
+  ];
+  /** Whether any picked item is a card, which a new frame can go around. */
+  const cardPicked = $derived(selected.some((id) => r.tasks.has(id)));
 
   /** Frame draws one and goes back to the tool before it. */
   function ontool(next: string) {
@@ -326,6 +336,13 @@
       {/each}
       {#snippet overlay()}
         <CanvasMinimap />
+        <CanvasSelectionBar hints={HINTS}>
+          {#snippet children()}
+            {#if cardPicked}
+              <Button size="sm" variant="ghost" onclick={newFrame}>Frame</Button>
+            {/if}
+          {/snippet}
+        </CanvasSelectionBar>
         <CanvasToolbar tools={TOOLS} bind:tool {ontool} />
       {/snippet}
     </CanvasSurface>
