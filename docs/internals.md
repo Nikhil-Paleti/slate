@@ -58,6 +58,15 @@ changing the server.
   FNV-1a passes, bases `cbf29ce484222325` and `6c62272e07bb0142`, in hex;
   `relates` puts its two ids in sorted order), so the same link made on two
   devices is one row.
+- **Canvases**: a project's or an interest's plane of tasks and notes. Each
+  has one, with id `canvas_<its id>` and its `project_id` or
+  `interest_id`, so every device names it the same way.
+- **Placements**: where a task sits on a canvas: `canvas_id`, `task_id`
+  and `rect`, `"x,y,w,h"` in whole numbers (a `w` or `h` of 0 lets the app
+  choose). One task can sit on several canvases. A task with no placement
+  on a canvas is unplaced there. A placement's id is `place_` and the same
+  hash as a link's, of `<canvas id>|<task id>`, so one task has one place on
+  a canvas.
 - **Settings**: one row, id `me`, for how slate plans a day. Every field
   is empty until you set it, and slate has no default for any of them.
   `evening_at` (24-hour `HH:MM`): from then on Today offers to move what's
