@@ -119,6 +119,27 @@ pub fn insert_in(
             }
         }
     }
+    // A subtask with no project of its own goes in its parent's.
+    let space = fields
+        .iter()
+        .find_map(|(f, v)| (f == "space_id").then(|| v.as_str()))
+        .flatten()
+        .map(str::to_owned);
+    let space = space.as_deref();
+    let parent = fields
+        .iter()
+        .find_map(|(f, v)| (f == "parent_id").then(|| v.as_str().map(str::to_owned)))
+        .flatten();
+    if entity == Entity::Task
+        && let Some(parent) = parent
+        && !fields
+            .iter()
+            .any(|(f, v)| f == "project_id" && !v.is_null())
+        && let Some(project) = parent_project(w.tx(), &parent, space)?
+    {
+        fields.retain(|(f, _)| f != "project_id");
+        fields.push(("project_id".into(), Value::from(project)));
+    }
     // A task's project goes first, as in [`update_in`].
     let (first, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(f, _)| f == "project_id");
     for (field, value) in first.into_iter().chain(rest) {
@@ -279,6 +300,26 @@ fn set_in(
     if entity == Entity::Task {
         note_status(w.tx(), id, &mut body)?;
     }
+    // A task moved under a parent goes in its parent's project, if it has
+    // one here, unless the write says which project.
+    if entity == Entity::Task
+        && !body.contains_key("project_id")
+        && let Some(Value::String(parent)) = body.get("parent_id")
+    {
+        let (current, space): (Option<String>, Option<String>) = w.tx().query_row(
+            "SELECT project_id, space_id FROM tasks WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let space = match body.get("space_id") {
+            Some(s) => s.as_str().map(str::to_owned),
+            None => space,
+        };
+        let project = parent_project(w.tx(), parent, space.as_deref())?;
+        if project.is_some() && project != current {
+            body.insert("project_id".into(), Value::from(project));
+        }
+    }
     // A task's timer follows its status (see timer::follow_status).
     let status_change = match (entity, body.get("status")) {
         (Entity::Task, Some(Value::String(to))) => {
@@ -342,6 +383,22 @@ fn note_status(c: &Connection, id: &str, body: &mut Fields) -> anyhow::Result<()
         body.insert("status".into(), Value::from("todo"));
     }
     Ok(())
+}
+
+/// The live project of the task `parent`, if it has one in `space`: a
+/// project in another space is no home for a task here.
+fn parent_project(
+    c: &Connection,
+    parent: &str,
+    space: Option<&str>,
+) -> rusqlite::Result<Option<String>> {
+    c.query_row(
+        "SELECT p.id FROM tasks t JOIN projects p ON p.id = t.project_id AND p.deleted = 0
+         WHERE t.id = ?1 AND p.space_id IS ?2",
+        rusqlite::params![parent, space],
+        |r| r.get(0),
+    )
+    .optional()
 }
 
 /// The status a new task starts in when the caller doesn't say: Todo with

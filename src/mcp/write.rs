@@ -513,6 +513,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_subtask_goes_in_its_parents_project() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let kid = tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Repro the bug", "parent": "WRK-1"}),
+        )
+        .await;
+        assert_eq!(kid["project"], "Launch", "{kid}");
+        let loose = tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Read the logs"}),
+        )
+        .await;
+        assert!(loose.get("project").is_none(), "{loose}");
+        let moved = tool(
+            &app,
+            "update_task",
+            json!({"id": loose["id"], "parent": "WRK-1"}),
+        )
+        .await;
+        assert_eq!(moved["project"], "Launch", "{moved}");
+        // A parent in another space brings no project from there.
+        let far = tool(
+            &app,
+            "create_task",
+            json!({"space": "PER", "title": "Far away", "parent": "WRK-1"}),
+        )
+        .await;
+        assert!(far.get("project").is_none(), "{far}");
+    }
+
+    #[tokio::test]
     async fn create_with_checklist_and_new_labels() {
         let app = TestApp::new().await;
         seed(&app).await;
