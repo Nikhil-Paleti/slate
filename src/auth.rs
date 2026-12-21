@@ -281,6 +281,7 @@ impl Caller {
         crate::engine::Author {
             user: self.user.clone(),
             agent: (self.via == "token").then(|| self.token.clone()),
+            mcp: false,
         }
     }
 

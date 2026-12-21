@@ -35,7 +35,7 @@ import {
 const TRACKED: ReadonlySet<Entity> = new Set(['task', 'project']);
 
 /** Fields slate fills in, never shown as an agent's edit. */
-const SERVER_FIELDS = new Set(['number']);
+const SERVER_FIELDS = new Set(['number', 'agent']);
 /** The server refuses stamps further ahead of its clock than this. */
 const MAX_LEAD_MS = 5 * 60 * 1000;
 
@@ -196,7 +196,7 @@ export class Replica {
     const before = this.table(c.entity).get(c.id) as Row | undefined;
     const hadPrev = before !== undefined;
     const prev = before ? (before as unknown as Record<string, unknown>)[c.field] : undefined;
-    if (!this.apply(c, c.agent ?? null)) return false;
+    if (!this.apply(c)) return false;
     if (
       trackAgents &&
       c.agent &&
@@ -227,8 +227,7 @@ export class Replica {
   }
 
   /** The core write: newest clock per field wins. */
-  /** `agent` is who made a pulled change: null for him, undefined for this device's own edit. */
-  private apply(c: Change, agent?: string | null): boolean {
+  private apply(c: Change): boolean {
     const key = rowKey(c.entity, c.id);
     const clocks = this.hlc.get(key) ?? {};
     const current = clocks[c.field];
@@ -236,13 +235,8 @@ export class Replica {
     this.hlc.set(key, { ...clocks, [c.field]: c.hlc });
 
     const table = this.table(c.entity);
-    const was = table.get(c.id) as (Row & { task_id?: unknown }) | undefined;
-    const row = { ...(was ?? blank(c.entity, c.id)) } as Record<string, unknown> & Row;
+    const row = { ...(table.get(c.id) ?? blank(c.entity, c.id)) } as Record<string, unknown> & Row;
     const ms = msOf(c.hlc);
-    // A time entry belongs to whoever first gave it a task, as on the server.
-    if (c.entity === 'timeentry' && c.field === 'task_id' && agent !== undefined && !was?.task_id) {
-      (row as unknown as TimeEntry).agent = agent;
-    }
     row[c.field] = c.value;
     row.created = row.created ? Math.min(row.created, ms) : ms;
     row.updated = Math.max(row.updated, ms);

@@ -10,7 +10,7 @@ const MIN = 60_000;
 const T = Date.UTC(2026, 11, 10, 17, 0);
 
 function entry(started_at: number | null, ended_at: number | null = null): TimeEntry {
-  return { id: 'e', deleted: false, created: 0, updated: 0, task_id: 't', started_at, ended_at, note: '' };
+  return { id: 'e', deleted: false, created: 0, updated: 0, task_id: 't', started_at, ended_at, note: '', agent: null };
 }
 
 describe('the idle nudge', () => {
