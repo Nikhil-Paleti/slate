@@ -5,9 +5,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, post};
 use axum::{Json, Router};
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::{Fields, create, not_found, remove, tasks};
+use super::{Fields, not_found, remove, tasks};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::{ApiError, ApiResult};
@@ -28,7 +28,8 @@ fn task_arg(body: &Fields, name: &str) -> ApiResult<String> {
 }
 
 /// `POST /api/links` with `from` and `to` (ids or WRK-12) and `kind`
-/// (`blocks`, `relates` or `source`). The same link made twice is one link:
+/// (`blocks`, `relates` or `source`). The link's id comes from its two tasks
+/// and kind (see [`links::link_id`]). The same link made twice is one link:
 /// the second answers 200 with the first.
 async fn add(
     State(engine): State<Engine>,
@@ -40,41 +41,21 @@ async fn add(
     let kind = body.get("kind").cloned().ok_or_else(|| {
         ApiError::BadRequest("kind is required: blocks, relates or source".into())
     })?;
-    let found = {
-        let (from, to, kind) = (from.clone(), to.clone(), kind.clone());
-        engine
-            .db
-            .call(move |c| {
-                Ok(links::existing(
-                    c,
-                    &from,
-                    &to,
-                    kind.as_str().unwrap_or_default(),
-                )?)
-            })
-            .await?
-    };
-    let (status, id) = match found {
-        Some(id) => (StatusCode::OK, id),
-        None => {
-            let mut fields = Fields::new();
-            if let Some(id) = body.get("id") {
-                fields.insert("id".into(), id.clone());
-            }
-            fields.insert("from_id".into(), json!(from));
-            fields.insert("to_id".into(), json!(to));
-            fields.insert("kind".into(), kind);
-            let id = create(
-                &engine,
-                caller.author(),
-                Entity::Link,
-                fields,
-                &[("deleted", json!(false))],
-                &[],
-            )
-            .await?;
-            (StatusCode::CREATED, id)
-        }
+    let kind = kind
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| ApiError::BadRequest("kind is blocks, relates or source".into()))?;
+    let (made, id) = engine
+        .write(caller.author(), move |w| {
+            let had = links::existing(w.tx(), &from, &to, &kind)?;
+            let id = links::save_in(w, &from, &to, &kind)?;
+            Ok((had.is_none(), id))
+        })
+        .await?;
+    let status = if made {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
     };
     let link = engine
         .db
@@ -159,6 +140,17 @@ mod tests {
         assert_eq!(status, StatusCode::NO_CONTENT);
         let (_, paint) = app.get("/api/tasks/PER-2").await;
         assert_eq!(paint["links"], json!([]));
+
+        // Made again, it's the same row back.
+        let (status, back) = app
+            .post(
+                "/api/links",
+                json!({"from": "sand", "to": "paint", "kind": "blocks"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(back["id"], link["id"]);
+        assert_eq!(link["id"], crate::links::link_id("sand", "paint", "blocks"));
     }
 
     #[tokio::test]

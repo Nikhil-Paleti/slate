@@ -4,6 +4,40 @@
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Value, json};
 
+use crate::engine::{LocalWriter, stable_id};
+use crate::model::Entity;
+
+/// A link's id, worked out from its two tasks and its kind, so the same
+/// link made on two devices is one row. `relates` has no direction, so its
+/// two tasks go in sorted order.
+pub fn link_id(from: &str, to: &str, kind: &str) -> String {
+    let (a, b) = if kind == "relates" && to < from {
+        (to, from)
+    } else {
+        (from, to)
+    };
+    stable_id("link", &format!("{a}|{b}|{kind}"))
+}
+
+/// Makes a link inside an open write, or brings a removed one back, and
+/// returns its id. A link that's already there is left as it is.
+pub fn save_in(
+    w: &mut LocalWriter<'_>,
+    from: &str,
+    to: &str,
+    kind: &str,
+) -> anyhow::Result<String> {
+    if let Some(id) = existing(w.tx(), from, to, kind)? {
+        return Ok(id);
+    }
+    let id = link_id(from, to, kind);
+    w.set(Entity::Link, &id, "from_id", json!(from))?;
+    w.set(Entity::Link, &id, "to_id", json!(to))?;
+    w.set(Entity::Link, &id, "kind", json!(kind))?;
+    w.set(Entity::Link, &id, "deleted", json!(false))?;
+    Ok(id)
+}
+
 /// What a link means seen from one of its tasks: `blocks` and `blocked_by`,
 /// `relates` both ways, `source_of` and `came_from`.
 pub fn role(kind: &str, outgoing: bool) -> &'static str {
@@ -83,4 +117,20 @@ pub fn existing(
         |r| r.get(0),
     )
     .optional()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::link_id;
+
+    #[test]
+    fn link_ids_are_worked_out_the_same_way_everywhere() {
+        let id = link_id("a", "b", "blocks");
+        assert_eq!(id, link_id("a", "b", "blocks"));
+        assert!(id.starts_with("link_") && id.len() == 37, "{id}");
+        assert!(crate::model::valid_id(&id));
+        assert_ne!(id, link_id("b", "a", "blocks"));
+        assert_ne!(id, link_id("a", "b", "source"));
+        assert_eq!(link_id("a", "b", "relates"), link_id("b", "a", "relates"));
+    }
 }
