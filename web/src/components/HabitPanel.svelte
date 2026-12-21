@@ -192,6 +192,7 @@
       <div class="map" onpointerdowncapture={note} onkeydowncapture={note}>
         <MonthGrid
           label="{habit.name} by day"
+          weekStart={screen.weekStart}
           day={dayState}
           today={screen.day}
           color={habitHue(habit)}
@@ -273,7 +274,7 @@
         showLabel
         value={habit.starts ?? undefined}
         max={screen.day}
-        weekStart={1}
+        weekStart={screen.weekStart}
         onchange={(v) => editHabit(replica, habit, { starts: v ?? null })}
       />
       <p class="hint">{scheduleText(habit)}</p>

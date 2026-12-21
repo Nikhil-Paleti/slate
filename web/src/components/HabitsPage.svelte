@@ -250,6 +250,7 @@
     <DayStrip
       class="strip"
       label="Day"
+      weekStart={screen.weekStart}
       bind:value={picked}
       today={screen.day}
       marks={(d) => stripMarks(replica, screen.habits, d)}
@@ -341,6 +342,7 @@
     display: flex;
     flex-direction: column;
     overflow-y: auto;
+    padding-bottom: var(--page-end, 0);
   }
 
   .add,

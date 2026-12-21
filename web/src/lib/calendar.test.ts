@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { calendarHabits, calendarTasks, endOf, firstHour, itemId, rangeLabel, slotOf, stepDate, viewDates } from './calendar';
-import { blank, type Habit, type Task } from './types';
+import { calendarHabits, calendarTasks, calendarTimes, endOf, firstHour, itemId, rangeLabel, slotOf, stepDate, taskCounts, viewDates } from './calendar';
+import { fromLocalParts } from './time';
+import { blank, type Habit, type Task, type TimeEntry } from './types';
 
 const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), space_id: 'p', ...f });
 
@@ -18,6 +19,17 @@ describe('calendar', () => {
     expect(stepDate('day', '2026-12-31', 1)).toBe('2027-01-01');
     expect(stepDate('3day', '2026-12-23', -1)).toBe('2026-12-20');
     expect(stepDate('week', '2026-12-23', 1)).toBe('2026-12-28');
+    // A month: every day of it, and steps land on the first of the next or last.
+    expect(viewDates('month', '2027-02-14')).toHaveLength(28);
+    expect(viewDates('month', '2026-12-23').at(-1)).toBe('2026-12-31');
+    expect(stepDate('month', '2026-12-23', 1)).toBe('2027-01-01');
+    expect(stepDate('month', '2026-01-31', -1)).toBe('2025-12-01');
+    expect(rangeLabel(viewDates('month', '2026-12-23'), 'month')).toBe('December 2026');
+    // Weeks that start on Sunday: Dec 23 2026 is a Wednesday.
+    expect(viewDates('week', '2026-12-23', 0)[0]).toBe('2026-12-20');
+    expect(viewDates('week', '2026-12-20', 0)[0]).toBe('2026-12-20');
+    expect(viewDates('week', '2026-12-26', 6)[0]).toBe('2026-12-26');
+    expect(stepDate('week', '2026-12-23', 1, 0)).toBe('2026-12-27');
   });
 
   it('places a task at its time for its estimate, all day without a time, or on its due day', () => {
@@ -45,9 +57,57 @@ describe('calendar', () => {
     expect(shown.map((i) => i.id)).toEqual(['in', 'due']);
   });
 
+  it('counts the open tasks on each day of a month', () => {
+    const tasks = [
+      task('a', { do_on: '2026-12-02', do_at: '09:00' }),
+      task('b', { do_on: '2026-12-02' }),
+      task('c', { due: '2026-12-09' }),
+      task('d', { do_on: '2027-01-02' }),
+      task('e', { do_on: '2026-12-02', status: 'done' }),
+    ];
+    const counts = taskCounts(tasks, viewDates('month', '2026-12-15'));
+    expect([...counts]).toEqual([
+      ['2026-12-02', 2],
+      ['2026-12-09', 1],
+    ]);
+  });
+
+  it('lays tracked time on its days, cut at midnight, a running entry up to now', () => {
+    const at = (day: string, clock: string) => fromLocalParts(day, clock);
+    const entry = (id: string, task: string, start: number, end: number | null): TimeEntry => ({
+      ...blank('timeentry', id),
+      task_id: task,
+      started_at: start,
+      ended_at: end,
+    });
+    const tasks = new Map([
+      ['a', task('a', { title: 'Write' })],
+      ['b', task('b', { title: 'Gone', deleted: true })],
+    ]);
+    const items = calendarTimes(
+      [
+        entry('e1', 'a', at('2026-12-21', '09:00'), at('2026-12-21', '10:30')),
+        entry('e2', 'a', at('2026-12-21', '23:30'), at('2026-12-22', '00:45')),
+        entry('e3', 'b', at('2026-12-21', '12:00'), at('2026-12-21', '13:00')),
+        entry('e4', 'a', at('2026-12-22', '14:00'), null),
+        entry('e5', 'a', at('2026-12-28', '09:00'), at('2026-12-28', '10:00')),
+      ],
+      tasks,
+      viewDates('week', '2026-12-23'),
+      at('2026-12-22', '14:20'),
+    );
+    expect(items.map((i) => (i.kind === 'time' ? [itemId(i), i.start, i.minutes, i.running] : null))).toEqual([
+      ['e1@2026-12-21', '09:00', 90, false],
+      ['e2@2026-12-21', '23:30', 30, false],
+      ['e2@2026-12-22', '00:00', 45, false],
+      ['e4@2026-12-22', '14:00', 20, true],
+    ]);
+  });
+
   it('names the range in the header', () => {
     expect(rangeLabel(['2026-12-23'])).toBe('Wednesday, December 23, 2026');
     expect(rangeLabel(viewDates('week', '2026-12-23'))).toBe('Dec 21 – 27, 2026');
+    expect(rangeLabel(['2026-12-23'], 'day', true)).toBe('Wed, Dec 23');
     expect(rangeLabel(viewDates('week', '2026-12-30'))).toBe('Dec 28 – Jan 3, 2027');
   });
 

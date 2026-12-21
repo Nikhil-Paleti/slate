@@ -317,6 +317,7 @@
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
+    padding-bottom: var(--page-end, 0);
   }
 
   .right {
