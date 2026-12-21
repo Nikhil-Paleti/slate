@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, canvas, checklist, context, habits, history, interests, links,
-    projects, read, settings, spaces, time, write,
+    INVALID_PARAMS, batch, budget, bulk, canvas, checklist, context, habits, history, interests,
+    links, projects, read, settings, spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -110,6 +110,19 @@ pub const TOOLS: &[Tool] = &[
         schema: write::update_task_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "update_tasks",
+        title: "Update many tasks at once",
+        description: "Makes one change to every task a filter matches, all or nothing: `where` \
+        takes list_tasks' filters, `set` takes update_task's fields (no id), and `expect` is how \
+        many tasks you counted with list_tasks first. If the filter matches another number, \
+        nothing changes and the error says how many it matches. At most 100 tasks. Use it for \
+        things like moving every open task with a label to a project, or closing a project's \
+        backlog when the owner asks. dry_run shows the result without saving.",
+        schema: bulk::update_tasks_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "batch",
@@ -585,6 +598,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "get_task" => read::get_task(ctx, args).await,
         "create_task" => write::create_task(ctx, args).await,
         "update_task" => write::update_task(ctx, args).await,
+        "update_tasks" => bulk::update_tasks(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
         "get_canvas" => canvas::get_canvas(ctx, args).await,
@@ -671,6 +685,7 @@ mod tests {
         assert_eq!(
             destructive,
             [
+                "update_tasks",
                 "batch",
                 "update_checklist_item",
                 "remove_from_canvas",
