@@ -619,6 +619,23 @@ pub fn apply(
             params![id, sql_value],
         )?;
     }
+    // Reopening archived work brings it back: an open task hidden in the
+    // archive is easy to lose. Old Rust migrations run on a schema without it.
+    let reopened_archived = matches!(entity, Entity::Task | Entity::Project)
+        && field == "status"
+        && is_open(value)
+        && has_column(tx, table, "archived_at")?
+        && tx
+            .query_row(
+                &format!(
+                    "SELECT status IN ('done', 'canceled') AND archived_at IS NOT NULL
+                     FROM {table} WHERE id = ?1"
+                ),
+                [id],
+                |r| r.get::<_, bool>(0),
+            )
+            .optional()?
+            .unwrap_or(false);
     let moved_from: Option<Option<String>> = if entity == Entity::Task && field == "project_id" {
         Some(
             tx.query_row("SELECT project_id FROM tasks WHERE id = ?1", [id], |r| {
@@ -633,6 +650,20 @@ pub fn apply(
         &format!("UPDATE {table} SET {field} = ?1 WHERE id = ?2"),
         params![sql_value, id],
     )?;
+    // Old Rust migrations write through here on a schema without closed_at.
+    if matches!(entity, Entity::Task | Entity::Project)
+        && field == "status"
+        && has_column(tx, table, "closed_at")?
+    {
+        // Closed at the first done or canceled; open work has none.
+        tx.execute(
+            &format!(
+                "UPDATE {table} SET closed_at = CASE WHEN status IN ('done', 'canceled')
+                     THEN coalesce(closed_at, ?1) END WHERE id = ?2"
+            ),
+            params![ms, id],
+        )?;
+    }
     if entity == Entity::Task && field == "status" {
         tx.execute(
             "UPDATE tasks SET completed_at = CASE WHEN status = 'done' THEN ?1 END WHERE id = ?2",
@@ -642,7 +673,39 @@ pub fn apply(
     if let Some(from) = moved_from {
         follow_project(tx, id, from.as_deref(), stamp)?;
     }
+    if reopened_archived {
+        // Stamped at the reopen itself, so an archive made after it, on
+        // another device, still wins.
+        let at = Hlc {
+            ms: stamp.ms,
+            counter: stamp.counter,
+            node: SERVER_NODE.into(),
+        };
+        apply(
+            tx,
+            entity,
+            id,
+            "archived_at",
+            &Value::Null,
+            &at,
+            (Writer::Server, author),
+        )?;
+    }
     Ok(Outcome::Accepted)
+}
+
+/// Whether a status value is an open one, for tasks and projects alike.
+fn is_open(status: &Value) -> bool {
+    status
+        .as_str()
+        .is_some_and(|s| s != "done" && s != "canceled")
+}
+
+/// Whether `table` has `column`: Rust migrations run today's engine on the
+/// schema as it stood when they shipped.
+fn has_column(tx: &Transaction<'_>, table: &str, column: &str) -> rusqlite::Result<bool> {
+    tx.prepare_cached("SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)")?
+        .query_row([table, column], |r| r.get(0))
 }
 
 /// After a task moves into a project it drops its own interest, since it
@@ -1037,6 +1100,167 @@ mod tests {
     fn title(conn: &Connection, id: &str) -> String {
         conn.query_row("SELECT title FROM tasks WHERE id = ?1", [id], |r| r.get(0))
             .unwrap()
+    }
+
+    fn closed_at(conn: &Connection, table: &str, id: &str) -> Option<i64> {
+        conn.query_row(
+            &format!("SELECT closed_at FROM {table} WHERE id = ?1"),
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn closing_work_records_when() {
+        let mut c = conn();
+        for entity in ["task", "project"] {
+            let table = if entity == "task" {
+                "tasks"
+            } else {
+                "projects"
+            };
+            push(
+                &mut c,
+                "mac",
+                &[change(entity, "x", "status", json!("done"), WALL, "mac")],
+            );
+            assert_eq!(
+                closed_at(&c, table, "x"),
+                Some(WALL as i64),
+                "{entity} done"
+            );
+            push(
+                &mut c,
+                "mac",
+                &[change(
+                    entity,
+                    "x",
+                    "status",
+                    json!("canceled"),
+                    WALL + 5,
+                    "mac",
+                )],
+            );
+            assert_eq!(
+                closed_at(&c, table, "x"),
+                Some(WALL as i64),
+                "{entity} keeps when it first closed"
+            );
+            let open = if entity == "task" { "todo" } else { "active" };
+            push(
+                &mut c,
+                "mac",
+                &[change(entity, "x", "status", json!(open), WALL + 9, "mac")],
+            );
+            assert_eq!(closed_at(&c, table, "x"), None, "{entity} reopened");
+        }
+    }
+
+    fn archived_at(conn: &Connection, table: &str, id: &str) -> Option<i64> {
+        conn.query_row(
+            &format!("SELECT archived_at FROM {table} WHERE id = ?1"),
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn reopening_archived_work_brings_it_back() {
+        let mut c = conn();
+        let at = json!(WALL as i64);
+        for (entity, table, open) in [("task", "tasks", "todo"), ("project", "projects", "active")]
+        {
+            push(
+                &mut c,
+                "mac",
+                &[
+                    change(entity, "x", "status", json!("done"), WALL, "mac"),
+                    change(entity, "x", "archived_at", at.clone(), WALL + 1, "mac"),
+                    change(entity, "x", "status", json!("canceled"), WALL + 2, "mac"),
+                ],
+            );
+            assert!(
+                archived_at(&c, table, "x").is_some(),
+                "{entity}: closed to closed stays archived"
+            );
+            push(
+                &mut c,
+                "mac",
+                &[change(entity, "x", "status", json!(open), WALL + 3, "mac")],
+            );
+            assert_eq!(archived_at(&c, table, "x"), None, "{entity}: reopened");
+
+            // Archived while open: moving it along stays archived.
+            push(
+                &mut c,
+                "mac",
+                &[change(
+                    entity,
+                    "x",
+                    "archived_at",
+                    at.clone(),
+                    WALL + 4,
+                    "mac",
+                )],
+            );
+            let next = if entity == "task" {
+                "in_progress"
+            } else {
+                "paused"
+            };
+            push(
+                &mut c,
+                "mac",
+                &[change(entity, "x", "status", json!(next), WALL + 5, "mac")],
+            );
+            assert!(
+                archived_at(&c, table, "x").is_some(),
+                "{entity}: open to open stays archived"
+            );
+        }
+    }
+
+    #[test]
+    fn an_archive_newer_than_the_reopen_wins() {
+        let mut c = conn();
+        push(
+            &mut c,
+            "mac",
+            &[
+                change("task", "x", "status", json!("done"), WALL, "mac"),
+                change(
+                    "task",
+                    "x",
+                    "archived_at",
+                    json!(WALL as i64),
+                    WALL + 10,
+                    "mac",
+                ),
+            ],
+        );
+        // The phone reopened it, offline, before the mac archived it.
+        push(
+            &mut c,
+            "phone",
+            &[change(
+                "task",
+                "x",
+                "status",
+                json!("todo"),
+                WALL + 5,
+                "phone",
+            )],
+        );
+        let status: String = c
+            .query_row("SELECT status FROM tasks WHERE id = 'x'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(status, "todo");
+        assert!(
+            archived_at(&c, "tasks", "x").is_some(),
+            "the archive came after the reopen"
+        );
     }
 
     #[test]

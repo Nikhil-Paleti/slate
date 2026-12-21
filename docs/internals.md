@@ -30,7 +30,12 @@ changing the server.
 - **Archive**: tasks (notes too) and projects have `archived_at`, the
   time they were archived (Unix ms), or null while live. It sits beside
   status, so a done task stays done. Archived work stays editable,
-  searchable and counted; it only drops out of everyday views.
+  searchable and counted; it only drops out of everyday views. Setting
+  archived work back to an open status unarchives it, unless it was
+  archived after that reopen.
+  `closed_at` is when status became `done` or `canceled`, null while
+  open; the server keeps it and devices work it out from the status
+  change's clock.
 - **Labels**: per space or shared.
 - **Habits**: in a space, with a schedule (`{"every":"day"}`,
   `{"days":[1,3,5]}` with Monday = 1, or `{"per_week":3}`), a daily
@@ -84,7 +89,8 @@ changing the server.
   `evening_at` (24-hour `HH:MM`): from then on Today offers to move what's
   left to tomorrow. `week_start` (0 Sunday, 1 Monday, up to 6 Saturday):
   the day the calendar's weeks and the day strips start on; Monday until
-  it's set.
+  it's set. `archive_after_days` (1 to 3653): done or canceled work is
+  archived once it has been closed that long; nothing is until it's set.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running

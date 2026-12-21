@@ -51,6 +51,8 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/026_frames.sql")),
     Migration::Sql(include_str!("../migrations/027_week_start.sql")),
     Migration::Sql(include_str!("../migrations/028_archive.sql")),
+    Migration::Sql(include_str!("../migrations/029_closed_at.sql")),
+    Migration::Sql(include_str!("../migrations/030_archive_after.sql")),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -225,6 +227,48 @@ mod tests {
             .query_row("SELECT count(*) FROM a", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn closed_work_gets_its_closed_at() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..28]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tasks (id, status, completed_at, created_at, updated_at) VALUES
+                 ('done', 'done', 500, 0, 900),
+                 ('gone', 'canceled', NULL, 0, 900),
+                 ('old', 'canceled', NULL, 0, 700),
+                 ('open', 'todo', NULL, 0, 900);
+             INSERT INTO projects (id, status, created_at, updated_at) VALUES
+                 ('shipped', 'done', 0, 800), ('live', 'active', 0, 800);
+             INSERT INTO changes (entity, entity_id, field, value, hlc, client_id) VALUES
+                 ('task', 'gone', 'status', '\"canceled\"', '0000000000000600-00000-mac', 'mac'),
+                 ('project', 'shipped', 'status', '\"done\"', '0000000000000650-00000-mac', 'mac');",
+        )
+        .unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..29]).unwrap();
+        let closed = |table: &str| -> Vec<(String, Option<i64>)> {
+            conn.prepare(&format!("SELECT id, closed_at FROM {table} ORDER BY id"))
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        let row = |id: &str, at: Option<i64>| (id.to_owned(), at);
+        assert_eq!(
+            closed("tasks"),
+            [
+                row("done", Some(500)),
+                row("gone", Some(600)),
+                row("old", Some(700)),
+                row("open", None)
+            ]
+        );
+        assert_eq!(
+            closed("projects"),
+            [row("live", None), row("shipped", Some(650))]
+        );
     }
 
     #[test]
