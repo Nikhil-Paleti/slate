@@ -36,6 +36,26 @@ describe('IdbStore', () => {
     expect(snap.meta.get('cursor')).toBe(12);
   });
 
+  it('opens the copy again when the browser closed it under the tab', async () => {
+    const store = new IdbStore('slate-test-reopen');
+    await store.setMeta('cursor', 3);
+    // What Safari does to a tab left in the background.
+    (await (store as unknown as { db: Promise<{ close(): void }> }).db).close();
+    await Promise.all([
+      store.putOutbox([{ n: 1, entity: 'task', id: 'i1', field: 'title', value: 'a', hlc: 'x' }]),
+      store.putOutbox([{ n: 2, entity: 'task', id: 'i1', field: 'title', value: 'b', hlc: 'y' }]),
+    ]);
+    const snap = await store.load();
+    expect(snap.outbox.map((i) => i.n)).toEqual([1, 2]);
+    expect(snap.meta.get('cursor')).toBe(3);
+  });
+
+  it("doesn't open the copy again after closing it on purpose", async () => {
+    const store = new IdbStore('slate-test-wiped');
+    await store.wipe();
+    await expect(store.setMeta('cursor', 1)).rejects.toMatchObject({ name: 'InvalidStateError' });
+  });
+
   it('clears rows but keeps unsent changes, and wipes everything', async () => {
     const store = new IdbStore('slate-test-2');
     await store.putRows([{ key: 'space/w', entity: 'space', row: blank('space', 'w'), hlc: {} }], []);

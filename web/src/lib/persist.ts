@@ -144,11 +144,17 @@ export class IdbStore implements Store {
   private db: Promise<IDBPDatabase>;
   /** Set by the app before anything opens. */
   events: StoreEvents = {};
+  /** Set once this tab closes the copy on purpose; it isn't opened again. */
+  private closed = false;
 
   constructor(private name = DB_NAME) {
+    this.db = this.open();
+  }
+
+  private open(): Promise<IDBPDatabase> {
     // Arrow functions, so `this.events` is read when the event comes, after
     // the app has set it.
-    this.db = openDB(name, 6, {
+    return openDB(this.name, 6, {
       blocked: () => this.events.blocked?.(),
       blocking: () => void this.letGo(),
       async upgrade(db, oldVersion, _newVersion, tx) {
@@ -168,97 +174,128 @@ export class IdbStore implements Store {
     });
   }
 
+  /**
+   * Runs `op` on the copy. If the browser closed the connection under this
+   * tab (Safari does after a while in the background, and a storage hiccup
+   * can), opens it again and tries once more.
+   */
+  private async run<T>(op: (db: IDBPDatabase) => Promise<T>): Promise<T> {
+    const opened = this.db;
+    try {
+      return await op(await opened);
+    } catch (e) {
+      if (this.closed || !lostConnection(e)) throw e;
+      console.warn('slate: the device copy closed under this tab; opening it again', e);
+      // Two writes failing together open it once.
+      if (this.db === opened) {
+        await opened.then((db) => db.close()).catch(() => {});
+        this.db = this.open();
+      }
+      return op(await this.db);
+    }
+  }
+
   /** Saves what's pending and closes, so a newer tab can open the copy. */
   private async letGo(): Promise<void> {
     const db = await this.db;
     await this.events.beforeClose?.().catch(() => {});
+    this.closed = true;
     db.close();
     this.events.replaced?.();
   }
 
-  async load(): Promise<Snapshot> {
-    const db = await this.db;
-    const tx = db.transaction(['rows', 'outbox', 'agentEdits', 'meta']);
-    const [rows, outbox, agentEdits, keys, values] = await Promise.all([
-      tx.objectStore('rows').getAll(),
-      tx.objectStore('outbox').getAll(),
-      tx.objectStore('agentEdits').getAll(),
-      tx.objectStore('meta').getAllKeys(),
-      tx.objectStore('meta').getAll(),
-    ]);
-    const meta = new Map<string, unknown>(keys.map((k, i) => [String(k), values[i]]));
-    return { rows, outbox, agentEdits, meta };
+  load(): Promise<Snapshot> {
+    return this.run(async (db) => {
+      const tx = db.transaction(['rows', 'outbox', 'agentEdits', 'meta']);
+      const [rows, outbox, agentEdits, keys, values] = await Promise.all([
+        tx.objectStore('rows').getAll(),
+        tx.objectStore('outbox').getAll(),
+        tx.objectStore('agentEdits').getAll(),
+        tx.objectStore('meta').getAllKeys(),
+        tx.objectStore('meta').getAll(),
+      ]);
+      const meta = new Map<string, unknown>(keys.map((k, i) => [String(k), values[i]]));
+      return { rows, outbox, agentEdits, meta };
+    });
   }
 
-  async putRows(rows: RowRecord[], deleted: string[]): Promise<void> {
-    const db = await this.db;
-    const tx = db.transaction('rows', 'readwrite');
-    // Another tab may have saved newer fields of the same row: merge, field
-    // by field, rather than put this tab's whole row over them.
-    for (const r of rows) {
-      const saved = (await tx.store.get(r.key)) as RowRecord | undefined;
-      await tx.store.put(mergeRecord(saved, plain(r)));
-    }
-    for (const k of deleted) await tx.store.delete(k);
-    await tx.done;
-  }
-
-  async putOutbox(items: OutboxItem[]): Promise<void> {
-    const db = await this.db;
-    const tx = db.transaction('outbox', 'readwrite');
-    for (const i of items) tx.store.put(plain(i));
-    await tx.done;
-  }
-
-  async dropOutbox(ns: number[]): Promise<void> {
-    const db = await this.db;
-    const tx = db.transaction('outbox', 'readwrite');
-    for (const n of ns) tx.store.delete(n);
-    await tx.done;
-  }
-
-  async putAgentEdits(edits: AgentEdit[], dropped: string[]): Promise<void> {
-    const db = await this.db;
-    const tx = db.transaction('agentEdits', 'readwrite');
-    for (const e of edits) tx.store.put(plain(e));
-    for (const k of dropped) tx.store.delete(k);
-    await tx.done;
-  }
-
-  async setMeta(key: string, value: unknown): Promise<void> {
-    const db = await this.db;
-    await db.put('meta', plain(value), key);
-  }
-
-  async putCursor(cursor: number, epoch: number): Promise<boolean> {
-    const db = await this.db;
-    const tx = db.transaction('meta', 'readwrite');
-    const now = Number((await tx.store.get('epoch')) ?? 0);
-    if (now !== epoch) {
+  putRows(rows: RowRecord[], deleted: string[]): Promise<void> {
+    return this.run(async (db) => {
+      const tx = db.transaction('rows', 'readwrite');
+      // Another tab may have saved newer fields of the same row: merge, field
+      // by field, rather than put this tab's whole row over them.
+      for (const r of rows) {
+        const saved = (await tx.store.get(r.key)) as RowRecord | undefined;
+        await tx.store.put(mergeRecord(saved, plain(r)));
+      }
+      for (const k of deleted) await tx.store.delete(k);
       await tx.done;
-      return false;
-    }
-    await tx.store.put(cursor, 'cursor');
-    await tx.done;
-    return true;
+    });
   }
 
-  async clearRows(): Promise<number> {
-    const db = await this.db;
-    const tx = db.transaction(['rows', 'agentEdits', 'meta'], 'readwrite');
-    const meta = tx.objectStore('meta');
-    const epoch = Number((await meta.get('epoch')) ?? 0) + 1;
-    await Promise.all([
-      tx.objectStore('rows').clear(),
-      tx.objectStore('agentEdits').clear(),
-      meta.delete('cursor'),
-      meta.put(epoch, 'epoch'),
-      tx.done,
-    ]);
-    return epoch;
+  putOutbox(items: OutboxItem[]): Promise<void> {
+    return this.run(async (db) => {
+      const tx = db.transaction('outbox', 'readwrite');
+      for (const i of items) tx.store.put(plain(i));
+      await tx.done;
+    });
+  }
+
+  dropOutbox(ns: number[]): Promise<void> {
+    return this.run(async (db) => {
+      const tx = db.transaction('outbox', 'readwrite');
+      for (const n of ns) tx.store.delete(n);
+      await tx.done;
+    });
+  }
+
+  putAgentEdits(edits: AgentEdit[], dropped: string[]): Promise<void> {
+    return this.run(async (db) => {
+      const tx = db.transaction('agentEdits', 'readwrite');
+      for (const e of edits) tx.store.put(plain(e));
+      for (const k of dropped) tx.store.delete(k);
+      await tx.done;
+    });
+  }
+
+  setMeta(key: string, value: unknown): Promise<void> {
+    return this.run(async (db) => {
+      await db.put('meta', plain(value), key);
+    });
+  }
+
+  putCursor(cursor: number, epoch: number): Promise<boolean> {
+    return this.run(async (db) => {
+      const tx = db.transaction('meta', 'readwrite');
+      const now = Number((await tx.store.get('epoch')) ?? 0);
+      if (now !== epoch) {
+        await tx.done;
+        return false;
+      }
+      await tx.store.put(cursor, 'cursor');
+      await tx.done;
+      return true;
+    });
+  }
+
+  clearRows(): Promise<number> {
+    return this.run(async (db) => {
+      const tx = db.transaction(['rows', 'agentEdits', 'meta'], 'readwrite');
+      const meta = tx.objectStore('meta');
+      const epoch = Number((await meta.get('epoch')) ?? 0) + 1;
+      await Promise.all([
+        tx.objectStore('rows').clear(),
+        tx.objectStore('agentEdits').clear(),
+        meta.delete('cursor'),
+        meta.put(epoch, 'epoch'),
+        tx.done,
+      ]);
+      return epoch;
+    });
   }
 
   async wipe(): Promise<void> {
+    this.closed = true;
     const db = await this.db;
     db.close();
     await deleteDB(this.name);
@@ -348,6 +385,11 @@ export function mergeRecord(saved: RowRecord | undefined, rec: RowRecord): RowRe
   if (incoming.created) row.created = row.created ? Math.min(row.created, incoming.created) : incoming.created;
   row.updated = Math.max(row.updated ?? 0, incoming.updated ?? 0);
   return { ...rec, row, hlc };
+}
+
+/** The errors IndexedDB gives once a connection has been closed or broken. */
+function lostConnection(e: unknown): boolean {
+  return e instanceof DOMException && (e.name === 'InvalidStateError' || e.name === 'UnknownError');
 }
 
 /** IndexedDB can't store Svelte's state proxies; a plain copy can. */
