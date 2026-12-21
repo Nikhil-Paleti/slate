@@ -110,7 +110,7 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET /api/me` | who is calling: `user`, `via`, `token`, `scope` |
 | `GET/POST /api/spaces`, `GET/PATCH/DELETE /api/spaces/{id}` | |
 | `GET/POST /api/labels`, `GET/PATCH/DELETE /api/labels/{id}` | `?space=` |
-| `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=` |
+| `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=`, `?archived=` |
 | `GET/POST /api/tasks`, `GET/PATCH/DELETE /api/tasks/{id or WRK-12}` | see below |
 | `GET/POST /api/habits`, `GET/PATCH/DELETE /api/habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
 | `GET/POST /api/interests`, `GET/PATCH/DELETE /api/interests/{id}` | `?state=` |
@@ -159,8 +159,14 @@ Task list filters: `space`, `status` (comma separated), `project`, `label`,
 `due_after`, `do_on_before`, `do_on_after` (each a YYYY-MM-DD bound), `q`
 (title words), `interest` (a task in a project counts for the project's
 interest), `inbox=true` (no project and no interest), `kind` (`task`, the
-default, `note` or `all`), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
+default, `note` or `all`), `archived` (`exclude`, the default, `only` or
+`include`), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
 `limit`.
+
+Work is archived when it is itself, or its project, parent task or interest
+is (a project: itself or its interest). Tasks and projects show this as
+`archived`; `archived_at` is only their own. Lists leave archived work out
+unless asked.
 
 ## Sync
 
