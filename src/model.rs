@@ -212,6 +212,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Project, "name") => Text(NAME),
         (Entity::Project, "description") => Text(MARKDOWN),
         (Entity::Project, "status") => Enum(PROJECT_STATUSES),
+        (Entity::Project, "color") => Enum(HABIT_COLORS),
         (Entity::Project, "position") => Text(POSITION),
         (Entity::Project, "interest_id") => OptRef(Entity::Interest),
         (Entity::Project, "archived_at") => OptAt,
