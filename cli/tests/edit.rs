@@ -220,7 +220,7 @@ fn turns_a_task_into_a_note_and_back() {
     let run = s.slate(&["edit", "PER-2", "--note"]);
     assert_eq!(run.code(), 1);
     assert!(
-        run.stderr().contains("needs a project or an area"),
+        run.stderr().contains("needs a topic or an area"),
         "{}",
         run.stderr()
     );

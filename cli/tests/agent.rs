@@ -33,7 +33,7 @@ fn apply_runs_steps_and_context_shows_each_space() {
         .ok();
     assert_eq!(
         out,
-        " 1. create_interest  Rust\n 2. create_project  Kernels\n \
+        " 1. create_area  Rust\n 2. create_topic  Kernels\n \
          3. create_task  WRK-1 Write a matmul kernel\n \
          4. update_task  WRK-1 Write a matmul kernel\n 5. create_task  PER-1 Book a court\n"
     );
