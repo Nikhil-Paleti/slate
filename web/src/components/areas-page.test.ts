@@ -80,6 +80,15 @@ function menu(root: ParentNode, of: string, item: string) {
   flushSync();
 }
 
+/** The Closed group at the foot, unfolded. */
+function unfoldClosed(root: ParentNode): HTMLElement {
+  const group = [...root.querySelectorAll<HTMLElement>('.mica-list-group')].find((g) => words(g.querySelector('.mica-list-group-title')) === 'Closed')!;
+  const toggle = group.querySelector<HTMLButtonElement>('[aria-expanded="false"]');
+  if (toggle && !group.querySelector('.name')) toggle.click();
+  flushSync();
+  return group;
+}
+
 function type(label: string, value: string) {
   const input = field(document, label);
   input.value = value;
@@ -210,13 +219,37 @@ describe('areas page', () => {
     expect(r.interests.get('home')!.state).toBe('archived');
     expect(target.querySelector('[data-area="home"]')).toBeNull();
     expect(topicNames(block(target, 'music'))).toEqual(['Piano']);
-    [...target.querySelectorAll<HTMLButtonElement>('.mica-list-group button')].find((b) => words(b).startsWith('Archived areas'))!.click();
-    flushSync();
+    unfoldClosed(target);
     menu(target, 'Home', 'Reopen');
     expect(r.interests.get('home')!.state).toBe('active');
     expect(topicNames(block(target, 'home'))).toEqual(['Paint the hall', 'Piano']);
     lastToast()!.undo!();
     expect(r.interests.get('home')!.state).toBe('archived');
+  });
+
+  it('lists closed areas and topics together, folded, each with Reopen', async () => {
+    const { target, r, ui } = await setup();
+    // However each came to be closed: by itself, with its area, done or archived.
+    r.edit('project', 'piano', { status: 'done' });
+    r.edit('project', 'paint', { archived_at: new Date(2026, 11, 3, 12).getTime() });
+    r.edit('project', 'glide', { space_id: 'p', name: 'Glide', interest_id: 'old', status: 'active', position: 'x' });
+    flushSync();
+    const rows = () => [...unfoldClosed(target).querySelectorAll<HTMLElement>('.mica-list-row, li')].filter((l) => l.querySelector('.name'));
+    expect(rows().map((l) => words(l.querySelector('.name')))).toEqual(['Skating', 'Piano', 'Paint the hall', 'Glide']);
+    expect(words(rows()[2])).toContain('Closed Dec 3');
+    expect(words(rows()[2])).toContain('In Home');
+    expect(words(rows()[3])).toContain('Closed with Skating');
+    expect(button(rows()[3]!, 'Reopen')).toBeUndefined();
+    button(rows()[1]!, 'Reopen')!.click();
+    flushSync();
+    expect(r.projects.get('piano')!.status).toBe('active');
+    expect(topicNames(block(target, 'music'))).toEqual(['Piano']);
+    // An area brings what closed with it.
+    button(rows()[0]!, 'Reopen')!.click();
+    flushSync();
+    expect(topicNames(block(target, 'old'))).toEqual(['Glide']);
+    rows()[0]!.querySelector<HTMLElement>('button, a')!.click();
+    expect(ui.project).toBe('paint');
   });
 
   it('starts a Someday area, saying what that does to the week', async () => {

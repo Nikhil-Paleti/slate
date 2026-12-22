@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Areas with their topics folded under them, below a heading that opens the
+  // Areas with their open topics folded under them, below a heading that opens the
   // page with all of them. A topic in several areas shows under each, says so
   // when pointed at, and wears its main area's color. Dropped on another
   // area, it moves there from the one it was dragged from. The sidebar's last
@@ -7,6 +7,7 @@
   import { untrack } from 'svelte';
   import { Button, DragHandle, Icon, ListDrag, Menu, NavItem, NavSection, type MenuItem } from 'mica';
   import '../lib/glyphs';
+  import { closedStatus } from '../lib/archive';
   import { topicAreas } from '../lib/areas';
   import { projectHue } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
@@ -24,7 +25,8 @@
       screen.projects.map((p) => [p.id, topicAreas(p, screen.session.replica).filter((a) => a.state !== 'archived')]),
     ),
   );
-  const topicsIn = (area: Interest) => screen.projects.filter((p) => areasOf.get(p.id)!.some((a) => a.id === area.id));
+  const topicsIn = (area: Interest) =>
+    screen.projects.filter((p) => !closedStatus(p.status) && areasOf.get(p.id)!.some((a) => a.id === area.id));
   /** How many topics still need an area; a topic among them has no other row here. */
   const left = $derived(screen.unsortedTopics.length);
   /** The topic showing, highlighted under each of its areas. */

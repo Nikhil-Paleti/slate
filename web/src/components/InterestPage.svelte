@@ -18,6 +18,7 @@
   import InterestDialog from './InterestDialog.svelte';
   import InterestWeek from './InterestWeek.svelte';
   import ArchivedList from './ArchivedList.svelte';
+  import ClosedList from './ClosedList.svelte';
   import NoteList from './NoteList.svelte';
   import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
@@ -40,7 +41,7 @@
   /** The interest's canvas: its own tasks and notes as cards, in place of the lists and the week. */
   const canvas = $derived(ui.pageTab === 'canvas' && !phone);
   const groups = $derived(f ? taskGroups(f) : []);
-  /** Its archived projects and work, folded at the foot of the page. */
+  /** Its closed projects and archived work, folded at the foot of the page. */
   const archived = $derived(screen.archivedOfInterest(interest.id));
   const budget = $derived(budgetIn(interest, screen.space ?? 'all'));
   /** The week in one line: "2h of 4h this week", or "2h this week" with no budget. */
@@ -179,7 +180,8 @@
         <div class="new-topic">
           <Button size="sm" onclick={() => (ui.ask = { kind: 'new-topic', area: interest.id })}>New topic here</Button>
         </div>
-        <ArchivedList {screen} projects={archived.projects} tasks={archived.tasks} />
+        <ClosedList {screen} title="Closed topics" topics={archived.projects} />
+        <ArchivedList {screen} tasks={archived.tasks} />
       </section>
     {/if}
 
