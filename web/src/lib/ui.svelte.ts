@@ -5,9 +5,12 @@ import { toast } from 'mica';
 import { CALENDAR_VIEWS, type CalendarView } from './calendar';
 import type { Home } from './canvas';
 import type { TaskStatus, Priority } from './types';
-import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
+import { VIEW_NAMES, type GroupBy, type SpaceChoice, type SubtaskMode, type ViewName } from './view';
 
 const KEY = 'slate.ui';
+
+/** How the open task changes: a level in or out, or to its neighbor. */
+export type Move = 'in' | 'out' | 'next' | 'previous';
 
 /** A canvas belongs to a project or an interest, so elsewhere 'canvas' shows the list. */
 export type Layout = 'list' | 'board' | 'canvas';
@@ -100,20 +103,41 @@ export class Ui {
   }
   set open(id: string | null) {
     if (id === this.#open) return;
+    this.move(id === null ? 'out' : 'in', id ?? this.#open!, () => this.show(id));
+  }
+  /** Opens or closes with no motion, for a page that isn't a level away: a link the app starts on, a sidebar's page. */
+  show(id: string | null): void {
+    if (id === this.#open) return;
     this.#trail = id !== null && this.#open !== null ? [...this.#trail, this.#open] : [];
     this.#open = id;
   }
-  /** Out of the open task: to the one it was opened from, or closed. */
-  back(): void {
-    const to = this.#trail.at(-1) ?? null;
-    this.#trail = this.#trail.slice(0, -1);
-    this.#open = to;
+  /**
+   * Shows a change of the open task: `in` to `task`, `out` of it, or `next`
+   * and `previous` to it. The app puts its page motion around `change`,
+   * which may then run a frame later.
+   */
+  move: (how: Move, task: string, change: () => void) => void = (_how, _task, change) => change();
+  /**
+   * Out of the open task: to the one it was opened from, or closed. `levels`
+   * goes further back, and `also` is changed in the same move, like the
+   * delete that closes it.
+   */
+  back(also?: () => void, levels = 1): void {
+    if (this.#open === null) return also?.();
+    this.move('out', this.#open, () => {
+      const at = this.#trail.length - levels;
+      this.#open = this.#trail[at] ?? null;
+      this.#trail = this.#trail.slice(0, Math.max(at, 0));
+      also?.();
+    });
   }
-  /** The next or previous task in the list in place of the open one: Back from it goes to the list. */
-  step(id: string): void {
-    this.#trail = [];
-    this.#open = id;
-    this.selected = id;
+  /** The next (`by` 1) or previous (-1) task in the list in place of the open one: Back from it goes to the list. */
+  step(id: string, by: 1 | -1 = 1): void {
+    this.move(by > 0 ? 'next' : 'previous', id, () => {
+      this.#trail = [];
+      this.#open = id;
+      this.selected = id;
+    });
   }
   /** How many tasks deep: 1 for one opened from the page, more from inside another, 0 with none open. */
   get depth(): number {
@@ -122,7 +146,7 @@ export class Ui {
   /** Kept by the app: the open task covers the page, so going to any page puts it away. */
   covered = false;
   #uncover(): void {
-    if (this.covered) this.open = null;
+    if (this.covered) this.show(null);
   }
   /** The habit open in its panel. */
   habit = $state<string | null>(null);
@@ -165,7 +189,8 @@ export class Ui {
       const saved = JSON.parse(storage?.getItem(KEY) ?? 'null') as Partial<Saved> | null;
       if (saved) {
         this.space = saved.space ?? null;
-        this.view = saved.view ?? 'all';
+        // A view this app doesn't have, like one since removed, opens All tasks.
+        this.view = saved.view && Object.hasOwn(VIEW_NAMES, saved.view) ? saved.view : 'all';
         this.project = saved.project ?? null;
         this.viewLayout = saved.layout === 'board' ? 'board' : 'list';
         this.projectLayout = saved.projectLayout ?? 'canvas';

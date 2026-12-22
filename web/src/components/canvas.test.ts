@@ -341,6 +341,33 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
+  it('archives the picked card from the bar, off the canvas until it is brought back to its place', async () => {
+    const { target, comp, r } = await setup(true);
+    const rect = cardsOn(r, canvasId('p')).find((c) => c.task.id === 'b')!.rect;
+    target.querySelector<HTMLElement>('.mica-canvas-item[data-id="b"]')!.click();
+    flushSync();
+    const bar = target.querySelector('.mica-canvas-selection-bar')!;
+    [...bar.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Archive')!.click();
+    flushSync();
+    expect(r.tasks.get('b')!.archived_at).not.toBeNull();
+    expect(target.querySelector('.mica-canvas-item[data-id="b"]')).toBeNull();
+    r.edit('task', 'b', { archived_at: null });
+    flushSync();
+    expect(cardsOn(r, canvasId('p')).find((c) => c.task.id === 'b')!.rect).toEqual(rect);
+    unmount(comp);
+  });
+
+  it('archives the picked cards with E', async () => {
+    const { target, comp, r } = await setup(true);
+    const card = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"]')!;
+    card.click();
+    flushSync();
+    card.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true, cancelable: true }));
+    flushSync();
+    expect(r.tasks.get('a')!.archived_at).not.toBeNull();
+    unmount(comp);
+  });
+
   it('names the picked card in a bar at the top, with its keys and a Frame button', async () => {
     const { target, comp, r } = await setup(true);
     expect(text(target.querySelector('.mica-canvas-selection-bar'))).not.toContain('selected');
@@ -348,7 +375,7 @@ describe('canvas layout', () => {
     flushSync();
     const bar = target.querySelector('.mica-canvas-selection-bar')!;
     expect(text(bar)).toContain('Write a GEMM selected');
-    expect(text(bar)).toContain('adds one beside it');
+    expect(text(bar)).toContain('adds beside');
     [...bar.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Frame')!.click();
     flushSync();
     expect(r.frames.size).toBe(1);
@@ -386,12 +413,12 @@ describe('canvas layout', () => {
     const b = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="b"]')!;
     a.click();
     flushSync();
-    expect(text(target.querySelector('.mica-canvas-selection-bar'))).toContain('opens it');
+    expect(text(target.querySelector('.mica-canvas-selection-bar'))).toContain('opens');
     b.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
     flushSync();
     const bar = text(target.querySelector('.mica-canvas-selection-bar'));
     expect(bar).toContain('2 selected');
-    expect(bar).not.toContain('opens it');
+    expect(bar).not.toContain('opens');
     expect(bar).toContain('Frame');
     unmount(comp);
   });

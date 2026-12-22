@@ -3,7 +3,7 @@
   // opens over the whole page, or (his setting) in the side bar: beside the
   // list on wide screens, over it on narrower ones, as a habit does.
   // Phones get Phone instead.
-  import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, breakpoints } from 'mica';
+  import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, breakpoints, pageTransition } from 'mica';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import ArchivePage from './components/ArchivePage.svelte';
@@ -34,11 +34,12 @@
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
   import { openInOf } from './lib/settings';
-  import { TASK_STATUSES, type TaskStatus, type Priority } from './lib/types';
+  import { TASK_STATUSES, type Task, type TaskStatus, type Priority } from './lib/types';
   import { Activity, IdleNudge } from './lib/idle';
   import { currentChoice, moveTask, projectChoices, spaceChoices, type Place } from './lib/move';
   import { setUpOffline } from './lib/offline';
   import { Levels, type Past } from './lib/past';
+  import { toggleArchive } from './lib/put-away';
   import { toggleTimer } from './lib/time';
   import { showProblems, showReload } from './lib/problems.svelte';
   import { Ui } from './lib/ui.svelte';
@@ -120,8 +121,32 @@
 
   function step(by: 1 | -1) {
     const to = place ? near[place.at - 1 + by] : undefined;
-    if (to) ui.step(to);
+    if (to) ui.step(to, by);
   }
+
+  /** What shows a task on the page: its row, or its card on a board or a canvas. */
+  function shownAs(id: string): HTMLElement | undefined {
+    const at = CSS.escape(id);
+    const el = document.querySelector<HTMLElement>(`[data-task="${at}"], .mica-canvas-item[data-id="${at}"]`);
+    // A card partly off the canvas stays out of it: bringing it into view would move the canvas.
+    const canvas = el?.closest('.mica-canvas-surface');
+    if (!el || !canvas) return el ?? undefined;
+    const [card, all] = [el.getBoundingClientRect(), canvas.getBoundingClientRect()];
+    return card.left >= all.left && card.right <= all.right && card.top >= all.top && card.bottom <= all.bottom ? el : undefined;
+  }
+
+  // A task that takes the whole page moves as Material's pages do: a row
+  // slides in, a card grows into its page, and neighbors slide sideways.
+  // The side bar has mica's own motion.
+  ui.move = (how, id, change) =>
+    untrack(() => {
+      if (!phone.current && openInOf(session.replica) === 'side') return change();
+      const item = () => shownAs(id);
+      const level = ui.depth === (how === 'in' ? 0 : 1);
+      const grows = level && !!item()?.matches('.mica-board-card, .mica-canvas-item');
+      const kind = how === 'in' ? (grows ? 'expand' : 'forward') : how === 'out' ? (grows ? 'collapse' : 'backward') : how;
+      void pageTransition(kind, change, level && how !== 'next' && how !== 'previous' ? { item } : {});
+    });
 
   // Back from a page, the keyboard is where it was: on what opened the
   // task, or on the row of the one he stepped to.
@@ -144,13 +169,17 @@
     from = null;
     // Focus he has already put elsewhere, like the sidebar, stays there.
     if (document.activeElement && document.activeElement !== document.body) return;
-    const row = document.querySelector(`[data-task="${CSS.escape(id)}"]`);
+    // Its row may be gone, as when he archived it: then the next one there, or the one before.
+    const at = near.indexOf(id);
+    const row = [id, ...near.slice(at + 1), ...near.slice(0, Math.max(at, 0)).reverse()]
+      .map((t) => document.querySelector(`[data-task="${CSS.escape(t)}"]`))
+      .find((r) => r !== null);
     const to = el?.isConnected && el !== document.body ? el : (row?.querySelector('.open') ?? row);
-    (to as HTMLElement | null)?.focus({ preventScroll: true });
+    (to as HTMLElement | null | undefined)?.focus({ preventScroll: true });
   });
 
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
-  /** The task S, P, M and T act on: the open one, else the row selected on this page. */
+  /** The task S, P, M, T and E act on: the open one, else the row selected on this page. */
   const target = $derived(openTask ?? (ui.selectedHere ? session.replica.tasks.get(ui.selectedHere) : undefined));
   let picking = $state<'status' | 'priority' | null>(null);
 
@@ -161,7 +190,7 @@
     if (!linked) return;
     const found = screen.findByKey(linked);
     if (found) {
-      ui.open = found.id;
+      ui.show(found.id);
       ui.selected = found.id;
       linked = null;
     } else if (session.sync.syncedAt) {
@@ -170,7 +199,7 @@
       linked = null;
       void session.findTask(key).then((id) => {
         if (id && !ui.open) {
-          ui.open = id;
+          ui.show(id);
           ui.selected = id;
         }
       });
@@ -194,19 +223,18 @@
   function onpopstate() {
     if (linked) return;
     const out = levels.popped(covered ? ui.depth : 0);
-    for (let i = 0; i < out; i++) ui.back();
-    if (out < 0) {
-      // Forward again, to a task he had come back from.
-      const key = keyInPath();
-      const found = key ? screen.findByKey(key) : undefined;
-      if (found) ui.open = found.id;
-    }
-    levels.sync(covered ? ui.depth : 0, path());
+    // Forward again, to a task he had come back from.
+    const key = out < 0 ? keyInPath() : null;
+    const found = key ? screen.findByKey(key) : undefined;
+    // The effect above settles the history once either has changed.
+    if (out > 0) ui.back(undefined, out);
+    else if (found) ui.open = found.id;
+    else levels.sync(covered ? ui.depth : 0, path());
   }
 
   // A deleted task closes its panel.
   $effect(() => {
-    if (ui.open && (!openTask || openTask.deleted)) ui.open = null;
+    if (ui.open && (!openTask || openTask.deleted)) ui.show(null);
   });
 
   // Keep the selected row in view as J and K move it.
@@ -281,6 +309,7 @@
     else if (key === 'p' && target) picking = 'priority';
     else if (key === 'm' && target) ui.moving = 'project';
     else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, session.replica.clock.now(), e.shiftKey);
+    else if (key === 'e' && target) archiveTarget(target);
     else if (ui.open && !beside) return; // The panel or the page handles its own keys.
     else if (/^[1-9]$/.test(key)) {
       const n = Number(key) - 1;
@@ -303,6 +332,17 @@
       ui.open = ui.selected;
     } else return;
     e.preventDefault();
+  }
+
+  /** E archives the open task, or the selected row and moves on to the next one, to go down a list. */
+  function archiveTarget(task: Task) {
+    const rows = ui.open ? [] : showing();
+    const at = rows.indexOf(task.id);
+    const gone = (id: string) => id === task.id || session.replica.tasks.get(id)?.parent_id === task.id;
+    const leaving = task.archived_at == null;
+    toggleArchive(screen, task);
+    if (!leaving || at === -1) return;
+    ui.selected = rows.slice(at).find((id) => !gone(id)) ?? rows.slice(0, at).reverse().find((id) => !gone(id)) ?? null;
   }
 
   /** Shift with an arrow moves the selected card: across columns or up and down its own. */
@@ -342,7 +382,7 @@
       <Panel element="div" padded={false} label="Page" class="page">
         <div class="stage">
           <!-- Still there under an open task, so its scroll place and a canvas's view are kept. -->
-          <div class="main" class:under={covered} inert={covered}>
+          <div class="main" class:under={covered} inert={covered} data-mica-page={covered ? undefined : ''}>
             {#if ui.page === 'today'}
               <TodayPage {screen} week={false} />
             {:else if ui.page === 'upcoming'}
@@ -430,7 +470,7 @@
 {/if}
 
 <!-- On a phone, clear of the tab bar and the running timer above it. -->
-<Toaster offset={phone.current ? 100 + 56 * screen.timers.length : 0} />
+<Toaster />
 
 <style>
   /* slate fills the whole window, like a native app. mica's .mica-frame sets

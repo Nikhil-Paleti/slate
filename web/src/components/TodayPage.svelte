@@ -11,6 +11,7 @@
   import { settingsOf } from '../lib/settings';
   import { dayMarks, dayPlan, isEvening, longDate, nextDay } from '../lib/today';
   import { today } from '../lib/view';
+  import RowArchive from './RowArchive.svelte';
   import TaskRow from './TaskRow.svelte';
   import WeekMeter from './WeekMeter.svelte';
 
@@ -109,7 +110,6 @@
           time={screen.timeOf(task)}
           running={screen.timerOn(task.id) !== null}
           ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
-          mark={screen.markOf(task)}
           showSpace={screen.space === 'all'}
           now={screen.now}
           onselect={() => (ui.selected = task.id)}
@@ -117,7 +117,9 @@
           brief
           day
           at={(section.key === 'today' || section.key === 'day') && task.do_on ? task.do_at : null}
-        />
+        >
+          {#snippet putAway()}<RowArchive {screen} {task} />{/snippet}
+        </TaskRow>
       {/each}
     </ListGroup>
   {:else}
@@ -167,13 +169,6 @@
         {/each}
       </div>
     </section>
-  {/if}
-
-  {#if screen.counts.agents}
-    <Button onclick={() => ui.showView('agents')}>
-      {#snippet icon()}<Icon name="bot" />{/snippet}
-      {screen.counts.agents === 1 ? '1 task' : `${screen.counts.agents} tasks`} changed by agents
-    </Button>
   {/if}
 
   {#if week && weekSpaces.length}

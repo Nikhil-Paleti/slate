@@ -73,7 +73,8 @@ export function cardsOn(r: Replica, canvas: string): Card[] {
     if (p.deleted || p.canvas_id !== canvas || !p.task_id) continue;
     const task = r.tasks.get(p.task_id);
     const rect = parseRect(p.rect);
-    if (!task || task.deleted || !rect) continue;
+    // Archived work is off the canvas, but keeps its place for when it's brought back.
+    if (!task || task.deleted || ownArchived(task, r) || !rect) continue;
     out.push({ task, placement: p, rect });
   }
   return out.sort((a, b) => readingOrder(a.rect, b.rect));

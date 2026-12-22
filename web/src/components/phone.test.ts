@@ -267,6 +267,20 @@ describe('phone', () => {
     unmount(comp);
   });
 
+  it('keeps the details of an open task in a sheet, with status and priority at hand', async () => {
+    const { comp } = await setup('paint');
+    const page = document.querySelector<HTMLElement>('.task-page')!;
+    expect(page.querySelector('.quick #q-status')).not.toBeNull();
+    expect(page.querySelector('.quick #q-priority')).not.toBeNull();
+    expect(document.querySelector('#p-due')).toBeNull();
+    [...page.querySelectorAll<HTMLButtonElement>('.quick button')].find((b) => b.textContent?.trim() === 'Details')!.click();
+    flushSync();
+    const sheet = document.querySelector<HTMLElement>('.mica-sheet')!;
+    expect(sheet.getAttribute('aria-label')).toBe('Details');
+    expect(sheet.querySelector('#p-due')).not.toBeNull();
+    unmount(comp);
+  });
+
   it('puts the back link above the Spaces page, with no tab current', async () => {
     const { ui, target, comp, tab } = await setup();
     ui.showSpaces();

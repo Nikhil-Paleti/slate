@@ -19,6 +19,7 @@
   import InterestWeek from './InterestWeek.svelte';
   import ArchivedList from './ArchivedList.svelte';
   import NoteList from './NoteList.svelte';
+  import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import type { Interest } from '../lib/types';
@@ -188,14 +189,15 @@
             time={screen.timeOf(task)}
             running={screen.timerOn(task.id) !== null}
             ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
-            mark={screen.markOf(task)}
             showSpace={screen.space === 'all'}
             now={screen.now}
             onselect={() => (ui.selected = task.id)}
             onopen={() => ((ui.selected = task.id), (ui.open = task.id))}
             {columns}
             brief={phone}
-          />
+          >
+            {#snippet putAway()}<RowArchive {screen} {task} />{/snippet}
+          </TaskRow>
         {/each}
         {#if g.project && !g.tasks.length}
           <p class="empty">
@@ -236,9 +238,11 @@
     max-width: 420px;
   }
 
+  /* Each part keeps its own width: stretched to the caption, the chart's limit line would run past its last bar. */
   .history {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: var(--mica-space-2);
     margin: 0;
   }

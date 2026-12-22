@@ -8,6 +8,7 @@
   import type { Screen } from '../lib/screen.svelte';
   import { copyTaskLink } from '../lib/share';
   import type { Task } from '../lib/types';
+  import ArchiveButton from './ArchiveButton.svelte';
   import TaskBody from './TaskBody.svelte';
 
   let { screen, task }: { screen: Screen; task: Task } = $props();
@@ -31,8 +32,9 @@
     focusPanel(body);
   });
 
-  function close() {
+  function close(also?: () => void) {
     ui.open = null;
+    also?.();
   }
 
   async function copyLink() {
@@ -59,6 +61,7 @@
     {#if archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}
   {/snippet}
   {#snippet actions()}
+    <ArchiveButton {screen} {task} />
     <Button variant="ghost" size="sm" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</Button>
   {/snippet}
 

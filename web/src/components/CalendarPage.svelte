@@ -88,7 +88,7 @@
    * "not planned", since the sidebar's Inbox count also holds the planned ones. */
   const unplanned = $derived(
     screen.space
-      ? tasksIn(screen.spaceTasks, screen.space, 'inbox', screen.marks, screen.now).filter((i) => !isClosed(i) && !i.do_on)
+      ? tasksIn(screen.spaceTasks, screen.space, 'inbox', screen.now).filter((i) => !isClosed(i) && !i.do_on)
       : [],
   );
   const showInbox = $derived(!month && !phone && ui.calendarInbox);
@@ -276,7 +276,6 @@
                 project={screen.projectOf(task)}
                 progress={screen.progressOf(task)}
                 checklist={screen.checklistProgressOf(task)}
-                mark={screen.markOf(task)}
                 showSpace={screen.space === 'all'}
                 now={screen.now}
                 onselect={() => (ui.selected = task.id)}
