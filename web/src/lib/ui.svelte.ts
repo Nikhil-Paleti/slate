@@ -39,6 +39,8 @@ interface Saved {
   areaViews?: Record<string, AreaView>;
   groupBy: GroupBy;
   page: Page;
+  /** Settings is open over it. */
+  settings?: boolean;
   /** The interest whose page shows. */
   interest?: string | null;
   subtasks: SubtaskMode;
@@ -205,7 +207,15 @@ export class Ui {
   /** The interest's settings are open beside its page. */
   editingInterest = $state(false);
   /** Settings covers the page, which stays as it was behind it. */
-  settings = $state(false);
+  #settings = $state(false);
+  get settings(): boolean {
+    return this.#settings;
+  }
+  set settings(open: boolean) {
+    if (open === this.#settings) return;
+    this.#settings = open;
+    this.save();
+  }
   /** The page showing, for a sidebar to mark; null while Settings covers it. */
   get at(): Page | null {
     return this.settings ? null : this.page;
@@ -256,6 +266,7 @@ export class Ui {
         if (this.page === 'interest') this.interest = saved.interest ?? null;
         // Only the tasks page shows a project.
         if (this.page !== 'tasks') this.project = null;
+        this.#settings = saved.settings === true;
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
         this.unfolded = Array.isArray(saved.unfolded) ? saved.unfolded.filter((id) => typeof id === 'string') : [];
@@ -278,6 +289,7 @@ export class Ui {
       areaViews: this.#areaViews,
       groupBy: this.groupBy,
       page: this.page,
+      settings: this.#settings,
       interest: this.page === 'interest' ? this.interest : null,
       subtasks: this.subtasks,
       panelWidth: this.panelWidth,

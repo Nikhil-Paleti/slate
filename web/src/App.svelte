@@ -213,28 +213,34 @@
 
   /** The open task's address, or the app's. */
   function path(): string {
-    return openTask && openTask.number !== null ? `/t/${screen.key(openTask)}` : '/';
+    return !ui.settings && openTask && openTask.number !== null ? `/t/${screen.key(openTask)}` : '/';
   }
+
+  /** What is open over the page: each task he went into, and Settings. The browser's history has an entry for each. */
+  const depth = $derived((covered ? ui.depth : 0) + (ui.settings ? 1 : 0));
 
   // Keep the address bar on the open task, so a reload or a copied URL comes back to it.
   $effect(() => {
     if (linked) return;
     const to = path();
-    const depth = covered ? ui.depth : 0;
-    untrack(() => levels.sync(depth, to));
+    const want = depth;
+    untrack(() => levels.sync(want, to));
   });
 
   /** The browser's Back or Forward, or a phone's swipe. */
   function onpopstate() {
     if (linked) return;
-    const out = levels.popped(covered ? ui.depth : 0);
+    const out = levels.popped(depth);
     // Forward again, to a task he had come back from.
     const key = out < 0 ? keyInPath() : null;
     const found = key ? screen.findByKey(key) : undefined;
     // The effect above settles the history once either has changed.
-    if (out > 0) ui.back(undefined, out);
-    else if (found) ui.open = found.id;
-    else levels.sync(covered ? ui.depth : 0, path());
+    if (out > 0) {
+      const tasks = ui.settings ? out - 1 : out;
+      ui.settings = false;
+      if (tasks) ui.back(undefined, tasks);
+    } else if (found) ui.open = found.id;
+    else levels.sync(depth, path());
   }
 
   // A deleted task closes its panel.
