@@ -96,6 +96,10 @@ describe('topics', () => {
     expect(held.topics.map((p) => p.id)).toEqual(['beds']);
     expect(held.shared.map((p) => p.id)).toEqual(['shed']);
     expect(held.work.map((t) => t.id)).toEqual(['mow']);
+    expect(held.sharedWork.map((t) => t.id)).toEqual(['both']);
+    addArea(r, 'task', 'mow', 'trips');
+    const now = heldBy(r, r.interests.get('garden')!);
+    expect([now.work, now.sharedWork].map((w) => w.map((t) => t.id))).toEqual([[], ['mow', 'both']]);
   });
 
   it('deletes an area, moving what has no other to the one picked', () => {

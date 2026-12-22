@@ -97,20 +97,20 @@
     ui.showInterest(made.id);
   }
 
-  const held = $derived(area ? heldBy(replica, area) : { topics: [], shared: [], work: [] });
-  const alone = $derived([
-    ...held.topics.map((p) => p.name),
-    ...(held.work.length ? [`${held.work.length} ${held.work.length === 1 ? 'task or note' : 'tasks and notes'} directly in it`] : []),
-  ]);
-  const stays = $derived(
-    held.shared.map(
+  const held = $derived(area ? heldBy(replica, area) : { topics: [], shared: [], sharedWork: [], work: [] });
+  const direct = (work: readonly unknown[]) =>
+    work.length ? [`${work.length} ${work.length === 1 ? 'task or note' : 'tasks and notes'} directly in it`] : [];
+  const alone = $derived([...held.topics.map((p) => p.name), ...direct(held.work)]);
+  const stays = $derived([
+    ...held.shared.map(
       (p) =>
         `${p.name}, in ${topicAreas(p, replica)
           .filter((a) => a.id !== area?.id && a.state !== 'archived')
           .map((a) => a.name)
           .join(' and ')}`,
     ),
-  );
+    ...direct(held.sharedWork),
+  ]);
   const rest = $derived(
     sortedInterests(replica.interests.values()).filter((a) => a.id !== area?.id && a.state !== 'archived'),
   );

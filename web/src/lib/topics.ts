@@ -111,13 +111,15 @@ export interface Held {
   topics: Project[];
   /** Topics that stay in another one. */
   shared: Project[];
+  /** Tasks and notes put right in it that are in another live area too. */
+  sharedWork: Task[];
   /** Tasks and notes put right in it, with no topic and no other live area. */
   work: Task[];
 }
 
 export function heldBy(r: Replica, area: Interest): Held {
   const others = (areas: Interest[]) => areas.filter((a) => a.id !== area.id && a.state !== 'archived');
-  const held: Held = { topics: [], shared: [], work: [] };
+  const held: Held = { topics: [], shared: [], sharedWork: [], work: [] };
   for (const p of r.projects.values()) {
     if (p.deleted) continue;
     const areas = topicAreas(p, r);
@@ -125,7 +127,7 @@ export function heldBy(r: Replica, area: Interest): Held {
   }
   for (const t of r.tasks.values()) {
     if (t.deleted || t.project_id || !ownIn(t, area.id, r)) continue;
-    if (!others(taskAreas(t, r)).length) held.work.push(t);
+    (others(taskAreas(t, r)).length ? held.sharedWork : held.work).push(t);
   }
   return held;
 }

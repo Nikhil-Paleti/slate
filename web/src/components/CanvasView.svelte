@@ -204,14 +204,18 @@
       if (one && ui.selected !== one) ui.selected = one;
     });
   });
+  /** Picks a card and moves the view to it, clear of the bars. */
+  function show(id: string) {
+    const rect = cards.find((c) => c.task.id === id)?.rect;
+    if (!rect) return;
+    selected = [id];
+    surface?.reveal({ x: rect.x, y: rect.y, width: rect.w, height: rect.h || CARD.h });
+  }
   // And a task picked elsewhere, like one just made beside a card, is picked here too.
   $effect(() => {
     const picked = ui.selected;
     untrack(() => {
-      const card = picked && !selected.includes(picked) ? cards.find((c) => c.task.id === picked) : undefined;
-      if (!card) return;
-      selected = [card.task.id];
-      surface?.reveal({ x: card.rect.x, y: card.rect.y, width: card.rect.w, height: card.rect.h || CARD.h });
+      if (picked && !selected.includes(picked)) show(picked);
     });
   });
 
@@ -345,7 +349,7 @@
   /** Puts work a card is linked to here, beside the card, with Undo; the line between them shows. */
   function putHere(besideId: string, task: Task) {
     placeBeside(r, home, besideId, task.id);
-    selected = [task.id];
+    show(task.id);
     ui.say(`Put ${screen.key(task)} on this canvas`, () => void unplace(r, canvas, [task.id]));
   }
 
