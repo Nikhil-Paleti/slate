@@ -209,7 +209,7 @@
   {#if putAway}<span class="extra">{@render putAway()}</span>{/if}
   {#if progress}<span class="extra"><ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" /></span>{/if}
   {#if checklist}<span class="extra"><ChecklistCount progress={checklist} /></span>{/if}
-  <TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" />
+  <span class="tracked"><TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" /></span>
   {#if !child}
     {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
     {#if home}<span class="project">{home}</span>{/if}
@@ -314,7 +314,8 @@
   }
 
   /* Only a name for what a narrow list leaves out. */
-  .extra {
+  .extra,
+  .tracked {
     display: contents;
   }
 
@@ -334,6 +335,12 @@
 
   @container task-list (max-width: 679.98px) {
     .extra {
+      display: none;
+    }
+  }
+
+  @container task-list (max-width: 479.98px) {
+    .tracked {
       display: none;
     }
   }
