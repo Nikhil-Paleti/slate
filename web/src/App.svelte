@@ -33,7 +33,7 @@
   import { Chord, isTyping, moveSelection, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
-  import { openInOf } from './lib/settings';
+  import { openInOf, settingsOf, themeColorOf } from './lib/settings';
   import { TASK_STATUSES, type Task, type TaskStatus, type Priority } from './lib/types';
   import { Activity, IdleNudge } from './lib/idle';
   import { currentChoice, moveTask, projectChoices, spaceChoices, type Place } from './lib/move';
@@ -42,6 +42,7 @@
   import { toggleArchive } from './lib/put-away';
   import { toggleTimer } from './lib/time';
   import { showProblems, showReload } from './lib/problems.svelte';
+  import { showTheme } from './lib/theme';
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
 
@@ -59,6 +60,12 @@
   if (import.meta.env.PROD) void setUpOffline(session.onlineOnly).catch(() => {});
 
   $effect(() => screen.tick());
+
+  // His theme color, once it's here: until then the page keeps the one it started in.
+  const theme = $derived(settingsOf(session.replica).theme_color || session.sync.syncedAt ? themeColorOf(session.replica) : null);
+  $effect.pre(() => {
+    if (theme) showTheme(theme);
+  });
 
   // A timer left running for an hour with nothing happening gets a nudge:
   // checked each minute, and on coming back to the app.
