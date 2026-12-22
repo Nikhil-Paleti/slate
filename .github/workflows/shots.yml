@@ -1,0 +1,103 @@
+# Pictures of the app with made-up data. Only on this branch, which never merges.
+name: Pictures
+on:
+  push:
+    branches: [claude/settings-page-42vz3l-shots]
+permissions:
+  contents: read
+concurrency:
+  group: shots
+  cancel-in-progress: true
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TZ: America/Los_Angeles
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: |
+            built/slate
+            web/dist
+          key: set-1-${{ hashFiles('src/**', 'core/**', 'migrations/**', 'Cargo.lock', 'web/src/**', 'web/package-lock.json', 'web/index.html', 'web/public/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: npm ci && npm run build
+        working-directory: web
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: cargo build && install -D target/debug/slate built/slate
+      - run: npm install --no-save --prefix /tmp/driver playwright-core@1.56.1
+      - run: node shots/take.mjs
+        env:
+          NODE_PATH: /tmp/driver/node_modules
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: out
+          retention-days: 7
+
+  # The web checks of each branch, since a stack's own runs come later.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [page, back, sections, spaces]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: claude/settings-page-42vz3l-${{ matrix.branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - working-directory: web
+        env:
+          NO_COLOR: 1
+        run: |
+          npm ci --no-audit --no-fund >/dev/null
+          out=../checks-${{ matrix.branch }}.txt
+          (git rev-parse --short HEAD; npm run check; echo "check: $?"; npm test; echo "test: $?"; npm run build | tail -3) >"$out" 2>&1 || true
+          cat "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checks-${{ matrix.branch }}
+          path: checks-${{ matrix.branch }}.txt
+
+  # Puts the pictures on a branch of their own, one commit, replaced each time.
+  # Only this job can write, and it runs none of the app's code.
+  store:
+    needs: [shots, checks]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: pictures
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd pictures
+          git init -q -b pictures
+          git config user.name "Nikhil Chowdary Paleti"
+          git config user.email "68870951+Nikhil-Paleti@users.noreply.github.com"
+          git add . && git commit -qm "Pictures of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" pictures:claude/settings-page-42vz3l-pictures
