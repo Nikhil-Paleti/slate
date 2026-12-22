@@ -614,6 +614,12 @@
     margin: 0 var(--side) var(--mica-space-6);
   }
 
+  /* They reach the box's edges, so their words line up with the rest of it. */
+  .page > :global(.details .mica-list-group),
+  .page > :global(.details .entries) {
+    margin-inline: calc(-1 * var(--mica-space-4));
+  }
+
   .title {
     font: var(--mica-type-title-large);
     letter-spacing: var(--mica-tracking-title-large);
