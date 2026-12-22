@@ -641,8 +641,7 @@
       position: sticky;
       top: calc(var(--mica-header-height) + var(--mica-space-2));
       box-sizing: border-box;
-      /* The bar over it is its height and a line. */
-      max-height: calc(100cqh - var(--mica-header-height) - var(--mica-line-width) - var(--mica-space-6));
+      max-height: calc(100cqh - var(--mica-header-height) - var(--mica-space-6));
       overflow-y: auto;
       margin: var(--mica-space-2) var(--mica-space-4) var(--mica-space-4) 0;
     }
