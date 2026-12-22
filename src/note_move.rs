@@ -89,10 +89,7 @@ fn move_one(w: &mut LocalWriter<'_>, note: &Note, position: &str) -> anyhow::Res
             )
             .optional()?
             .unwrap_or_default();
-        let space = crate::interests::space_ids(tx, interest)?
-            .into_iter()
-            .next()
-            .or(first_space(tx)?);
+        let space = interest_space(tx, interest)?.or(first_space(tx)?);
         let Some(space) = space else {
             anyhow::bail!("note {} has no space to go to", note.id);
         };
@@ -140,6 +137,24 @@ fn move_one(w: &mut LocalWriter<'_>, note: &Note, position: &str) -> anyhow::Res
         |r| r.get(0),
     )?;
     Ok(format!("{key} {status:<4} {title:?} (note in {home})"))
+}
+
+/// The first live space the interest's work is in, in the sidebar's order.
+/// It asks the schema as it stood at this migration: an interest per row.
+fn interest_space(tx: &Transaction<'_>, interest: &str) -> rusqlite::Result<Option<String>> {
+    tx.query_row(
+        "SELECT s.id FROM spaces s WHERE s.deleted = 0 AND s.id IN (
+             SELECT t.space_id FROM tasks t
+             LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
+             WHERE t.deleted = 0
+               AND CASE WHEN p.id IS NOT NULL THEN p.interest_id ELSE t.interest_id END = ?1
+             UNION SELECT space_id FROM projects WHERE interest_id = ?1 AND deleted = 0
+             UNION SELECT space_id FROM habits WHERE interest_id = ?1 AND deleted = 0)
+         ORDER BY s.position, s.key LIMIT 1",
+        [interest],
+        |r| r.get(0),
+    )
+    .optional()
 }
 
 /// The first live space in the sidebar's order, if there is one.

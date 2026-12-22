@@ -2,48 +2,47 @@
 //! and the MCP tools. Nothing caps how many are active: his hours do, and
 //! each space's week (src/capacity.rs) shows when a budget goes past them.
 //!
-//! A task belongs to its project's interest when its project has one, and
-//! to its own `interest_id` otherwise. Habits and projects carry their own.
+//! What an area holds, and which one is a task's main area, is in
+//! src/areas.rs. Counts and lists take in everything the area holds; time
+//! goes to a task's main area alone, so no hour counts twice. A habit
+//! carries one interest of its own.
+
+use std::sync::LazyLock;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
+use crate::areas;
 use crate::timer::{LIVE, NOW_MS, duration_sql};
 
-/// The interest a task belongs to, by the rule above, as SQL over a task
-/// `t` and its live project `p` (`LEFT JOIN projects p ON p.id =
-/// t.project_id AND p.deleted = 0`). A task in a project goes by the
-/// project alone, so one with no interest leaves the task with none, even
-/// if the row still holds an interest of its own from before the move.
-macro_rules! task_interest {
-    () => {
-        "CASE WHEN p.id IS NOT NULL THEN p.interest_id ELSE t.interest_id END"
-    };
-}
+/// The live tasks of the interest whose id is `?1`. Notes stay out: they
+/// aren't work, so no count, next step or hour sees them.
+static TASKS: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT t.id, t.space_id, t.status, t.number, t.title, t.position,
+                t.created_at, t.completed_at
+         FROM tasks t WHERE t.deleted = 0 AND t.kind = 'task' AND {}",
+        areas::task_in("t", "?1")
+    )
+});
 
-/// [`task_interest!`] for `format!`.
-pub const TASK_INTEREST: &str = task_interest!();
-
-/// The live tasks of the interest whose id is `?1`, by the rule above.
-/// Notes stay out: they aren't work, so no count, next step or hour sees them.
-const TASKS: &str = concat!(
-    "SELECT t.id, t.space_id, t.status, t.number, t.title, t.position,
-           t.created_at, t.completed_at
-    FROM tasks t LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
-    WHERE t.deleted = 0 AND t.kind = 'task' AND ",
-    task_interest!(),
-    " = ?1"
-);
+/// The tasks of [`TASKS`] whose main area it is: the ones its hours count.
+static TIMED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT t.id FROM tasks t WHERE t.deleted = 0 AND t.kind = 'task' AND {} AND {} = ?1",
+        areas::task_in("t", "?1"),
+        areas::task_main("t")
+    )
+});
 
 /// The spaces of the interest's live tasks and notes: a note alone still
 /// brings its interest into its space.
-const ITEM_SPACES: &str = concat!(
-    "SELECT t.space_id
-    FROM tasks t LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
-    WHERE t.deleted = 0 AND ",
-    task_interest!(),
-    " = ?1"
-);
+static ITEM_SPACES: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT t.space_id FROM tasks t WHERE t.deleted = 0 AND {}",
+        areas::task_in("t", "?1")
+    )
+});
 
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
@@ -54,21 +53,18 @@ fn budget(text: Option<String>) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// The ids of the live spaces an interest reaches through anything linked,
+/// The keys of the live spaces an interest reaches through anything linked,
 /// in the sidebar's order.
-pub fn space_ids(c: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
-    reached(c, id, "id")
-}
-
-/// One column (`id` or `key`) of the spaces an interest reaches.
-fn reached(c: &Connection, id: &str, column: &str) -> rusqlite::Result<Vec<String>> {
+fn reached(c: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
     c.prepare_cached(&format!(
-        "SELECT DISTINCT s.{column}, s.position, s.key FROM spaces s
+        "SELECT s.key FROM spaces s
          WHERE s.deleted = 0 AND s.id IN (
-             {ITEM_SPACES}
-             UNION SELECT space_id FROM projects WHERE interest_id = ?1 AND deleted = 0
+             {items}
+             UNION SELECT p.space_id FROM projects p WHERE p.deleted = 0 AND {topics}
              UNION SELECT space_id FROM habits WHERE interest_id = ?1 AND deleted = 0)
-         ORDER BY s.position, s.key"
+         ORDER BY s.position, s.key",
+        items = *ITEM_SPACES,
+        topics = areas::topic_in("p", "?1"),
     ))?
     .query_map([id], |r| r.get(0))?
     .collect()
@@ -103,7 +99,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     };
 
     // The spaces it reaches, as keys (WRK, PER), through anything linked.
-    let spaces = reached(c, id, "key")?;
+    let spaces = reached(c, id)?;
 
     // The budget by space key, for agents and the CLI: {"WRK": 240}.
     let mut by_key = serde_json::Map::new();
@@ -127,14 +123,18 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
         &format!(
             "SELECT count(*) FILTER (WHERE status NOT IN ('done', 'canceled')),
                     count(*) FILTER (WHERE status = 'done')
-             FROM ({TASKS})"
+             FROM ({})",
+            *TASKS
         ),
         [id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let projects: i64 = c.query_row(
-        "SELECT count(*) FROM projects WHERE interest_id = ?1 AND deleted = 0
-           AND status NOT IN ('done', 'canceled')",
+        &format!(
+            "SELECT count(*) FROM projects p WHERE p.deleted = 0
+               AND p.status NOT IN ('done', 'canceled') AND {}",
+            areas::topic_in("p", "?1")
+        ),
         [id],
         |r| r.get(0),
     )?;
@@ -148,12 +148,13 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     let next = c
         .query_row(
             &format!(
-                "SELECT x.id, s.key, x.number, x.title FROM ({TASKS}) x
+                "SELECT x.id, s.key, x.number, x.title FROM ({tasks}) x
                  LEFT JOIN spaces s ON s.id = x.space_id
                  WHERE x.status NOT IN ('done', 'canceled')
                  ORDER BY CASE x.status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END,
                           x.position, x.created_at
-                 LIMIT 1"
+                 LIMIT 1",
+                tasks = *TASKS
             ),
             [id],
             |r| {
@@ -176,15 +177,16 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
             "SELECT coalesce(sum({d}), 0),
                     coalesce(sum({d}) FILTER (WHERE e.started_at >= {NOW_MS} - ?2), 0),
                     max(e.started_at)
-             FROM timeentries e JOIN ({TASKS}) x ON x.id = e.task_id
+             FROM timeentries e JOIN ({timed}) x ON x.id = e.task_id
              WHERE {LIVE}",
-            d = duration_sql()
+            d = duration_sql(),
+            timed = *TIMED,
         ),
         params![id, WEEK_MS],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let last_done: Option<i64> = c.query_row(
-        &format!("SELECT max(completed_at) FROM ({TASKS})"),
+        &format!("SELECT max(completed_at) FROM ({})", *TASKS),
         [id],
         |r| r.get(0),
     )?;
@@ -195,9 +197,13 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
         |r| r.get(0),
     )?;
 
+    // Its own notes; a topic's are counted on the topic.
     let open_notes: i64 = c.query_row(
-        "SELECT count(*) FROM tasks WHERE interest_id = ?1 AND deleted = 0
-         AND kind = 'note' AND status NOT IN ('done', 'canceled')",
+        &format!(
+            "SELECT count(*) FROM tasks t WHERE t.deleted = 0 AND t.kind = 'note'
+               AND t.status NOT IN ('done', 'canceled') AND {}",
+            areas::task_own("t", "?1")
+        ),
         [id],
         |r| r.get(0),
     )?;
@@ -283,17 +289,13 @@ pub fn named(c: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
     })
 }
 
-/// The name of the interest a task belongs to, by the rule at the top.
-pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Option<String>> {
-    c.query_row(
-        &format!(
-            "SELECT n.name FROM tasks t
-             LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
-             JOIN interests n ON n.id = {TASK_INTEREST} AND n.deleted = 0
-             WHERE t.id = ?1"
-        ),
-        [task_id],
-        |r| r.get(0),
-    )
-    .optional()
+/// The names of the interests a task or note is in, its main area first.
+pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<String>> {
+    c.prepare_cached(&format!(
+        "SELECT n.name FROM tasks t JOIN json_each({}) a JOIN interests n ON n.id = a.value
+         WHERE t.id = ?1 ORDER BY a.key",
+        areas::task_all("t")
+    ))?
+    .query_map([task_id], |r| r.get(0))?
+    .collect()
 }

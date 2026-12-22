@@ -97,8 +97,9 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
         let inbox: i64 = c.query_row(
             &format!(
                 "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'task'
-                   AND project_id IS NULL AND interest_id IS NULL
-                   AND status IN ('backlog', 'todo', 'in_progress'){live}"
+                   AND {loose}
+                   AND status IN ('backlog', 'todo', 'in_progress'){live}",
+                loose = crate::areas::task_loose("tasks")
             ),
             [&s.id],
             |r| r.get(0),
@@ -170,11 +171,11 @@ pub fn project_progress(c: &Connection) -> rusqlite::Result<HashMap<String, (i64
 
 /// Each live project's interest by name, for projects that have one.
 fn project_interests(c: &Connection) -> rusqlite::Result<HashMap<String, String>> {
-    c.prepare_cached(
-        "SELECT p.id, i.name FROM projects p
-         JOIN interests i ON i.id = p.interest_id AND i.deleted = 0
+    c.prepare_cached(&format!(
+        "SELECT p.id, i.name FROM projects p JOIN interests i ON i.id = {}
          WHERE p.deleted = 0",
-    )?
+        crate::areas::topic_main("p")
+    ))?
     .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
     .collect()
 }

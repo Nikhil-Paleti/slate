@@ -56,7 +56,12 @@ changing the server.
   (`project_id`) or one task or note (`task_id`), and is never edited, only
   added or deleted. Its id is `area_` and the same hash as a link's, of
   `<topic or task id>|<area id>`, so the same area added on two devices is
-  one row.
+  one row. A task or note in a topic is in all of the topic's areas, and
+  its own area items add more. Lists, filters and counts take in every area;
+  the **main area** alone gives the color and gets the time, so no hour
+  counts twice. It's the first that isn't archived: the `interest_id` of
+  the topic (or of a task with no topic), then the others in the areas'
+  order.
 - **Check-ins**: one per habit per day, with id `<habit id>_<yyyymmdd>` so
   every device names the same day the same way. `count` (0 is not done)
   and `skipped` (a day off that doesn't break a streak). Never removed;
@@ -169,7 +174,7 @@ Task list filters: `space`, `status` (comma separated), `project`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`,
 `due_after`, `do_on_before`, `do_on_after` (each a YYYY-MM-DD bound), `q`
 (words in the title or description, as search reads them), `interest`
-(a task in a project counts for the project's interest), `inbox=true` (no project and no interest), `kind` (`task`, the
+(its own or its project's, any of them), `inbox=true` (no project and no interest at all), `kind` (`task`, the
 default, `note` or `all`), `archived` (`exclude`, the default, `only` or
 `include`), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
 `limit`.
@@ -191,8 +196,8 @@ out) reviews those days: tasks done and projects finished in them, by
 interest and then project, with the time tracked in them and how many
 tasks were canceled. Archived work counts; notes don't.
 
-Work is archived when it is itself, or its project, parent task or interest
-is (a project: itself or its interest). Tasks and projects show this as
+Work is archived when it is itself, or its project or parent task is, or
+every area it's in is (a project: itself or every area it's in). Tasks and projects show this as
 `archived`; `archived_at` is only their own. Lists leave archived work out
 unless asked.
 

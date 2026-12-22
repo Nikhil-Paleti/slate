@@ -79,13 +79,13 @@ pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Valu
     let names = Names::load(c, None)?;
     c.query_row(
         &format!(
-            "SELECT p.name, p.status, p.space_id, p.description, n.name,
+            "SELECT p.name, p.status, p.space_id, p.description, (SELECT n.name FROM interests n WHERE n.id = {main}),
                     count(i.id) FILTER (WHERE i.status = 'done'),
-                    count(i.id) FILTER (WHERE i.status != 'canceled'), {}
+                    count(i.id) FILTER (WHERE i.status != 'canceled'), {archived}
              FROM projects p LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
-             LEFT JOIN interests n ON n.id = p.interest_id AND n.deleted = 0
              WHERE p.id = ?1 GROUP BY p.id",
-            crate::archive::project_sql("p")
+            main = crate::areas::topic_main("p"),
+            archived = crate::archive::project_sql("p")
         ),
         [id],
         |r| {

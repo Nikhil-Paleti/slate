@@ -178,8 +178,7 @@ fn tasks(
     }
     if let Some(interest) = &q.interest {
         w.add(
-            " AND coalesce((SELECT p.interest_id FROM projects p
-                            WHERE p.id = i.project_id AND p.deleted = 0), i.interest_id) = ?",
+            &format!(" AND {}", crate::areas::task_in("i", "?")),
             Sql::Text(interest.clone()),
         );
     }
@@ -244,7 +243,10 @@ fn projects(
         w.add(" AND p.id = ?", Sql::Text(project.clone()));
     }
     if let Some(interest) = &q.interest {
-        w.add(" AND p.interest_id = ?", Sql::Text(interest.clone()));
+        w.add(
+            &format!(" AND {}", crate::areas::topic_in("p", "?")),
+            Sql::Text(interest.clone()),
+        );
     }
     if !q.status.is_empty() {
         w.any("p.status", &q.status);
