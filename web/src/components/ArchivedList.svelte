@@ -1,10 +1,11 @@
 <script lang="ts">
-  // Archived work at the foot of a page, folded: projects first, then tasks
-  // and notes, newest archived first. A row opens it; Unarchive brings it
-  // back to the page's lists.
+  // Archived work at the foot of a page, folded: closed projects first, then
+  // tasks and notes, newest first. A row opens it; Reopen or Unarchive brings
+  // it back to the page's lists.
   import { Button, Icon, ListGroup, ListRow } from 'mica';
-  import { unarchiveProject, unarchiveTask } from '../lib/actions';
+  import { unarchiveTask } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
+  import { bringTopicBack } from '../lib/topic-menus';
   import { isNote, type Project, type Task } from '../lib/types';
   import { dayLabel } from '../lib/view';
 
@@ -28,8 +29,8 @@
         <span class="title">{p.name}</span>
         {#snippet end()}
           {#if p.archived_at != null}
-            <span class="day">Archived {dayLabel(p.archived_at, screen.now)}</span>
-            <Button variant="ghost" size="sm" onclick={(e: MouseEvent) => (e.stopPropagation(), unarchiveProject(replica, p))}>Unarchive</Button>
+            <span class="day">Closed {dayLabel(p.archived_at, screen.now)}</span>
+            <Button variant="ghost" size="sm" onclick={(e: MouseEvent) => (e.stopPropagation(), bringTopicBack(screen, p))}>Reopen</Button>
           {/if}
         {/snippet}
       </ListRow>
