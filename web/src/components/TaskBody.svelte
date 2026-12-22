@@ -519,7 +519,8 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="body" class:page bind:this={ref} {onkeydown}>
   {#if page}
-    <div class="text">
+    <!-- Focused as the page opens, so Space, Page Down and the arrows scroll it at once. -->
+    <div class="text" role="group" aria-label="{key} {task.title}" tabindex="-1">
       <div class="column">
         {@render words()}
         <Checklist {screen} {task} />
@@ -579,6 +580,7 @@
   .text {
     position: relative;
     flex: none;
+    outline: none;
     padding: var(--mica-space-2) var(--side) var(--mica-space-6);
   }
 
