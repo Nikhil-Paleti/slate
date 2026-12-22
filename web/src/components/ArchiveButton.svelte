@@ -8,7 +8,7 @@
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
 
-  let { screen, task, size = 'sm' }: { screen: Screen; task: Task; size?: 'sm' | 'lg' } = $props();
+  let { screen, task, size = 'sm' }: { screen: Screen; task: Task; size?: 'sm' | 'md' } = $props();
   const archived = $derived(taskArchived(task, screen.session.replica));
 </script>
 
