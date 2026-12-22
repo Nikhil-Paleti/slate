@@ -212,6 +212,7 @@ describe('the open task', () => {
     expect(rows()).toEqual([second]);
     // The row he came from is gone, so focus lands on the next one.
     expect(document.activeElement?.closest<HTMLElement>('[data-task]')?.dataset.task).toBe(second);
+    await toastSettled();
     [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Undo')!.click();
     flushSync();
     expect(session.replica.tasks.get(first)!.archived_at).toBeNull();
