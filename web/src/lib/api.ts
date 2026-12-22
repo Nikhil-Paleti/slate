@@ -33,6 +33,25 @@ export interface PullPage {
   now?: number;
 }
 
+/** What agents changed on a task, as the server keeps it. */
+export interface AgentChanges {
+  /** When the server began keeping them, Unix ms. */
+  since: number;
+  /** Newest first. */
+  changes: {
+    id: number;
+    /** `made` when the agent made the task. */
+    field: string;
+    old: unknown;
+    value: unknown;
+    agent: string;
+    hlc: string;
+    at: number;
+    /** Null while it stands. */
+    settled: 'undone' | 'changed' | null;
+  }[];
+}
+
 export class Api {
   constructor(
     private base = '',
@@ -89,6 +108,10 @@ export class Api {
       if (e instanceof HttpError && e.status === 404) return null;
       throw e;
     }
+  }
+
+  agentChanges(taskId: string): Promise<AgentChanges> {
+    return this.json(`/api/tasks/${encodeURIComponent(taskId)}/agent-changes`);
   }
 
   push(clientId: string, changes: Change[]): Promise<{ results: PushResult[]; now?: number }> {
