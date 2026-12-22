@@ -1,15 +1,14 @@
 // What counts as archived, as on the server: work is archived when it is
-// itself, or its parent task, project or interest is. Rows saved before
+// itself, or its parent task or topic is, or every area it's in is. Rows saved before
 // this app knew of archiving have no archived_at at all: live. Archived work drops
 // out of everyday views but stays editable, searchable and counted.
 
-import type { Interest, Project, Task } from './types';
+import { taskAreas, topicAreas, type AreaRows } from './areas';
+import type { Project, Task } from './types';
 
 /** The rows archive depends on, as the replica keeps them. */
-export interface ArchiveRows {
+export interface ArchiveRows extends AreaRows {
   readonly tasks: ReadonlyMap<string, Task>;
-  readonly projects: ReadonlyMap<string, Project>;
-  readonly interests: ReadonlyMap<string, Interest>;
 }
 
 /** Whether done or canceled: the statuses that close tasks and projects alike. */
@@ -26,10 +25,9 @@ export function closedAt(w: { status: string; closed?: number | null; completed?
   return w.closed ?? w.completed ?? w.updated;
 }
 
-/** Archived itself, or with its interest. */
-export function projectArchived(p: Project, r: ArchiveRows): boolean {
-  if (p.archived_at != null) return true;
-  return !!p.interest_id && r.interests.get(p.interest_id)?.state === 'archived';
+/** Archived itself, or with every area it's in. */
+export function projectArchived(p: Project, r: AreaRows): boolean {
+  return p.archived_at != null || topicAreas(p, r)[0]?.state === 'archived';
 }
 
 /** Archived itself or with its parent: hidden even on its own project's page. */
@@ -39,7 +37,7 @@ export function ownArchived(t: Task, r: ArchiveRows): boolean {
   return !!parent && parent.archived_at != null;
 }
 
-/** Archived by any route: itself, its parent, or its project or interest. */
+/** Archived by any route: itself, its parent, its topic, or every area it's in. */
 export function taskArchived(t: Task, r: ArchiveRows): boolean {
   if (ownArchived(t, r)) return true;
   const homes = [t];
@@ -47,11 +45,9 @@ export function taskArchived(t: Task, r: ArchiveRows): boolean {
   if (parent) homes.push(parent);
   for (const h of homes) {
     const project = h.project_id ? r.projects.get(h.project_id) : undefined;
-    if (project && !project.deleted) {
-      if (projectArchived(project, r)) return true;
-    } else if (h.interest_id && r.interests.get(h.interest_id)?.state === 'archived') {
-      return true;
-    }
+    if (project && !project.deleted && project.archived_at != null) return true;
+    // The main area comes first, and is archived only when they all are.
+    if (taskAreas(h, r)[0]?.state === 'archived') return true;
   }
   return false;
 }

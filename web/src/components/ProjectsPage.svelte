@@ -60,7 +60,7 @@
   const open = $derived(screen.projects.filter((p) => !isClosed(p)));
   const closed = $derived(screen.projects.filter(isClosed));
   /** Open projects by interest; one plain Open group when none has an interest. */
-  const groups = $derived(projectsByInterest(open, replica.interests.values()));
+  const groups = $derived(projectsByInterest(open, replica));
   let hideClosed = $state(true);
 
   /** The project in Edit project, read fresh so each field shows what it saved. */

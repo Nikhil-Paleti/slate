@@ -3,6 +3,7 @@
 // were canceled and which projects finished. Archived work counts like any
 // other; archive only hides. Days run 4 AM to 4 AM, as on the server.
 
+import { taskAreas, topicAreas } from './areas';
 import { closedAt } from './archive';
 import { addDays, habitDay } from './habits';
 import { sortedInterests } from './interests';
@@ -62,7 +63,7 @@ export function review(r: Replica, from: string, to: string, now: number, space:
   };
   const homeOf = (t: Task): [string | null, string | null] => {
     const p = liveProject(t.project_id);
-    return [p ? p.interest_id : t.interest_id, p ? p.id : null];
+    return [taskAreas(t, r)[0]?.id ?? null, p ? p.id : null];
   };
 
   const groups = new Map<string, ProjectReview & { interest: string | null }>();
@@ -95,7 +96,7 @@ export function review(r: Replica, from: string, to: string, now: number, space:
     if (p.deleted || p.status !== 'done' || !inSpace(p.space_id)) continue;
     const at = closedAt(p);
     if (at == null || at < start || at >= end) continue;
-    group(p.interest_id, p.id).finishedAt = at;
+    group(topicAreas(p, r)[0]?.id ?? null, p.id).finishedAt = at;
   }
 
   const byInterest = new Map<string | null, ProjectReview[]>();
