@@ -137,6 +137,8 @@ describe('view', () => {
     expect(groups.map((g) => [g.key, g.name, g.frame, g.count])).toEqual([
       ['f1', 'Reading', 'f1', 1],
       ['f2', 'Untitled frame', 'f2', 1],
+      // An empty frame shows too, so a row can be dragged into it.
+      ['f3', 'Empty', 'f3', 0],
       ['no-frame', 'No frame', null, 2],
     ]);
     // A subtask stays under its parent, whichever frame its own card is in.

@@ -27,10 +27,10 @@ static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "SELECT p.id, p.space_id, p.name, p.description, p.status, p.position,
                 p.created_at, p.updated_at, p.interest_id, p.archived_at,
-                p.closed_at, {archived},
-                count(i.id) FILTER (WHERE i.status != 'canceled'),
-                count(i.id) FILTER (WHERE i.status = 'done'),
-                {}
+                p.closed_at, {archived} AS archived,
+                count(i.id) FILTER (WHERE i.status != 'canceled') AS total,
+                count(i.id) FILTER (WHERE i.status = 'done') AS done,
+                {} AS time_ms
          FROM projects p
          LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
          WHERE p.deleted = 0",
@@ -39,28 +39,29 @@ static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     )
 });
 
+/// A row of [`SELECT`], read by column name.
 fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
-    let total: i64 = r.get(12)?;
-    let done: i64 = r.get(13)?;
+    let total: i64 = r.get("total")?;
+    let done: i64 = r.get("done")?;
     Ok(json!({
-        "id": r.get::<_, String>(0)?,
+        "id": r.get::<_, String>("id")?,
         "space_id": r.get::<_, Option<String>>(1)?,
-        "name": r.get::<_, String>(2)?,
-        "description": r.get::<_, String>(3)?,
-        "status": r.get::<_, String>(4)?,
-        "position": r.get::<_, String>(5)?,
-        "created_at": r.get::<_, i64>(6)?,
-        "updated_at": r.get::<_, i64>(7)?,
+        "name": r.get::<_, String>("name")?,
+        "description": r.get::<_, String>("description")?,
+        "status": r.get::<_, String>("status")?,
+        "position": r.get::<_, String>("position")?,
+        "created_at": r.get::<_, i64>("created_at")?,
+        "updated_at": r.get::<_, i64>("updated_at")?,
         "interest_id": r.get::<_, Option<String>>(8)?,
         "archived_at": r.get::<_, Option<i64>>(9)?,
         "closed_at": r.get::<_, Option<i64>>(10)?,
-        "archived": r.get::<_, bool>(11)?,
+        "archived": r.get::<_, bool>("archived")?,
         "progress": {
             "done": done,
             "total": total,
             "fraction": if total == 0 { 0.0 } else { done as f64 / total as f64 },
         },
-        "time_ms": r.get::<_, i64>(14)?,
+        "time_ms": r.get::<_, i64>("time_ms")?,
     }))
 }
 
@@ -126,7 +127,7 @@ async fn post(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let defaults = [
         ("description", json!("")),
-        ("status", json!("planned")),
+        ("status", json!(crate::defaults::PROJECT_STATUS)),
         ("position", json!("")),
         ("deleted", json!(false)),
     ];
@@ -237,6 +238,56 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(p["status"], "done");
+    }
+
+    #[tokio::test]
+    async fn new_rows_go_at_the_end() {
+        let app = TestApp::new().await;
+        for (id, key) in [("w", "WRK"), ("p", "PER")] {
+            app.post("/api/spaces", json!({"id": id, "name": key, "key": key}))
+                .await;
+        }
+        let pos = |v: &Value| v["position"].as_str().unwrap().to_owned();
+        let (_, a) = app
+            .post("/api/projects", json!({"space_id": "w", "name": "A"}))
+            .await;
+        let (_, b) = app
+            .post("/api/projects", json!({"space_id": "w", "name": "B"}))
+            .await;
+        let (_, other) = app
+            .post("/api/projects", json!({"space_id": "p", "name": "C"}))
+            .await;
+        assert!(!pos(&a).is_empty() && pos(&a) < pos(&b), "{a} {b}");
+        assert_eq!(pos(&other), pos(&a), "each space has its own list");
+        let (_, given) = app
+            .post(
+                "/api/projects",
+                json!({"space_id": "w", "name": "D", "position": "0"}),
+            )
+            .await;
+        assert_eq!(pos(&given), "0", "a position given is kept");
+        let (_, spaces) = app.get("/api/spaces").await;
+        let keys: Vec<&str> = spaces["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["key"].as_str().unwrap())
+            .collect();
+        assert_eq!(keys, ["WRK", "PER"]);
+    }
+
+    #[tokio::test]
+    async fn a_new_project_is_active() {
+        let app = TestApp::new().await;
+        app.post(
+            "/api/spaces",
+            json!({"id": "w", "name": "Work", "key": "WRK"}),
+        )
+        .await;
+        let (_, p) = app
+            .post("/api/projects", json!({"space_id": "w", "name": "Launch"}))
+            .await;
+        assert_eq!(p["status"], "active", "as the web app and CLI make it");
     }
 
     #[tokio::test]

@@ -90,18 +90,8 @@ pub fn parse(text: &str, labels: &[Value], projects: &[Value], today: Date) -> P
     out
 }
 
-const LABEL_COLORS: [&str; 8] = [
-    "#4b4acf", "#e07800", "#0b7f8f", "#c4165a", "#8944ab", "#248a3d", "#007aff", "#d70015",
-];
-
 /// The colour the web app gives a label made from quick-add.
-pub fn label_color(name: &str) -> &'static str {
-    let mut h: u32 = 0;
-    for unit in name.to_lowercase().encode_utf16() {
-        h = h.wrapping_mul(31).wrapping_add(u32::from(unit));
-    }
-    LABEL_COLORS[(h % LABEL_COLORS.len() as u32) as usize]
-}
+pub use slate_core::labels::color as label_color;
 
 #[cfg(test)]
 mod tests {
@@ -154,14 +144,9 @@ mod tests {
 
     #[test]
     fn colours_match_the_web_app() {
-        // Same hash as web/src/lib/quickadd.ts labelColor.
-        assert_eq!(label_color("health"), "#8944ab", "from the web app");
-        assert_eq!(label_color("health"), label_color("Health"));
-        assert!(label_color("x").starts_with('#'));
-        let mut h: u32 = 0;
-        for c in "ab".bytes() {
-            h = h * 31 + u32::from(c);
-        }
-        assert_eq!(label_color("ab"), LABEL_COLORS[(h % 8) as usize]);
+        // Worked out with labelColor in web/src/lib/quickadd.ts.
+        assert_eq!(label_color("health"), "#8e4ec6");
+        assert_eq!(label_color("Health"), "#8e4ec6");
+        assert_eq!(label_color("errand"), "#12a594");
     }
 }

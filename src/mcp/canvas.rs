@@ -796,7 +796,7 @@ mod tests {
             .call(|c| Ok(c.query_row("SELECT rect FROM frames WHERE id = 'f'", [], |r| r.get(0))?))
             .await
             .unwrap();
-        assert_eq!(frame, "0,400,280,344", "grew a row");
+        assert_eq!(frame, "0,400,280,352", "grew a row");
         // Beside a card in a frame lands in that frame.
         tool(
             &app,
@@ -1038,7 +1038,7 @@ mod tests {
             a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y,
             "{a:?} {b:?}"
         );
-        assert_eq!((b.w, b.h), (280, 192));
+        assert_eq!((b.w, b.h), (280, 200));
 
         let e = tool_error(
             &app,

@@ -156,13 +156,14 @@
 
   .over {
     margin: 0;
-    font: var(--mica-type-small);
+    font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
     color: var(--mica-warn-text);
   }
 
   .hint {
     margin: 0;
-    color: var(--mica-text-3);
+    color: var(--mica-on-surface-variant);
     font-size: var(--mica-font-size-sm);
   }
 </style>

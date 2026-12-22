@@ -170,6 +170,8 @@ describe('list screen', () => {
     // Under Notes, not "Open" like work, and the day says what it is.
     expect(target.querySelector('.mica-list-group-title')?.textContent).toContain('Notes');
     expect(target.querySelector('.day')?.textContent).toMatch(/^Edited /);
+    // Notes drag to change their order.
+    expect(target.querySelector('.mica-list-drag [data-drag-id]')?.textContent).toContain('Link to the spec');
     [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New note'))!.click();
     expect([s.ui.adding, s.ui.addingNote]).toEqual(['', true]);
 

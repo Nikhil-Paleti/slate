@@ -102,8 +102,7 @@ fn set_in(w: &mut LocalWriter<'_>, names: &Names, args: &Value) -> Result<Change
     }
     refuse_limited_names(names)?;
     let given = args["interest"].as_str().unwrap_or_default();
-    let id = crate::interests::resolve(w.tx(), given.trim())?
-        .ok_or_else(|| ToolError(format!("no interest {given:?}; see list_interests")))?;
+    let id = crate::interests::resolve(w.tx(), given)?.map_err(ToolError)?;
     let budget = match &args["per_week"] {
         Value::Null if has("per_week") => Value::Null,
         Value::Object(by_key) => {

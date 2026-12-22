@@ -122,10 +122,10 @@
   const habitColumns: ListColumn[] = $derived([
     { id: 'icon', width: '28px' },
     { id: 'name', label: 'Habit', width: 'minmax(160px, 1fr)', main: true },
-    { id: 'history', head: months, width: 'minmax(0, 2fr)' },
+    { id: 'history', head: months, width: 'minmax(0, 2fr)', hideBelow: 680 },
     { id: 'streak', label: 'Streak', width: '104px' },
-    { id: 'rate', label: '30 days', width: '56px', align: 'end' },
-    { id: 'today', label: isToday ? 'Today' : dayWord, width: '72px', align: 'center' },
+    { id: 'rate', label: '30 days', width: '64px', align: 'end', hideBelow: 560 },
+    { id: 'today', label: isToday ? 'Today' : dayWord, width: '80px', align: 'center' },
   ]);
 
   // A tap ticks; holding the ring (or Shift+Enter) skips the day, or takes the skip back.
@@ -146,7 +146,7 @@
 
 {#snippet streakOf(st: Stats | undefined)}
   {#if st?.current}
-    <span class="streak on"><Icon name="flame" size={12} />{streak(st.current, st.unit)}</span>
+    <span class="streak on"><Icon name="flame" size="sm" />{streak(st.current, st.unit)}</span>
   {:else}
     <span class="streak">No streak</span>
   {/if}
@@ -341,6 +341,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    position: relative;
     overflow-y: auto;
     padding-bottom: var(--page-end, 0);
   }
@@ -357,9 +358,10 @@
   }
 
   .label {
-    font: var(--mica-type-label);
+    font: var(--mica-type-label-large);
+    letter-spacing: var(--mica-tracking-label-large);
     font-size: var(--mica-font-size-sm);
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .look {
@@ -389,7 +391,7 @@
 
   .rate {
     font-variant-numeric: tabular-nums;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   /* Room at the end of the page, as Today has, after the help line rather than between it and the habits. */
@@ -410,7 +412,8 @@
 
   .hint {
     padding: var(--mica-space-1) var(--mica-space-5) var(--mica-space-3);
-    font: var(--mica-type-caption);
-    color: var(--mica-text-2);
+    font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
+    color: var(--mica-on-surface-variant);
   }
 </style>

@@ -904,12 +904,21 @@ dependencies = [
  "rust-embed",
  "serde",
  "serde_json",
+ "slate-core",
  "tempfile",
  "tokio",
  "tower",
  "tracing",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "slate-core"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "serde_json",
 ]
 
 [[package]]

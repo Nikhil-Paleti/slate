@@ -93,7 +93,8 @@ async fn one(
 }
 
 /// `POST /api/habits` with `space_id` and `name`; schedule defaults to
-/// every day, target to 1, color and icon to "" (the app chooses).
+/// every day, target to 1, color and icon to "" (the app chooses), and the
+/// start to today, as the web app does.
 async fn post(
     State(engine): State<Engine>,
     caller: Caller,
@@ -110,6 +111,7 @@ async fn post(
         ("color", json!("")),
         ("icon", json!("")),
         ("minutes", Value::Null),
+        ("starts", json!(today.to_string())),
         ("deleted", json!(false)),
     ];
     let id = create(
@@ -207,6 +209,7 @@ mod tests {
         assert_eq!(h["schedule"], json!({"every": "day"}));
         assert_eq!(h["space_key"], "PER");
         assert_eq!(h["stats"]["current"], 0);
+        assert_eq!(h["starts"], "2026-12-07", "a new habit starts today");
         app
     }
 

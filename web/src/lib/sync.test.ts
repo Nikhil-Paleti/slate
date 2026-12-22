@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Api } from './api';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
@@ -8,7 +8,8 @@ import { fakeServer, hlc } from './test/fake-server';
 
 function setup() {
   const server = fakeServer();
-  const replica = new Replica(new MemoryStore(), 'web-test0001');
+  const store = new MemoryStore();
+  const replica = new Replica(store, 'web-test0001');
   const problems: string[] = [];
   let signedOut = 0;
   const sync = new Sync(
@@ -19,7 +20,7 @@ function setup() {
   );
   // Tests run cycles themselves.
   replica.onLocalEdit = null;
-  return { server, replica, sync, problems, signedOut: () => signedOut };
+  return { server, store, replica, sync, problems, signedOut: () => signedOut };
 }
 
 describe('Sync', () => {
@@ -129,6 +130,74 @@ describe('Sync', () => {
     expect(replica.tasks.get('i1')!.due).toBeNull();
     expect(replica.tasks.get('i1')!.title).toBe('renamed');
     expect(problems).toEqual(["slate didn't save a change: due must be a YYYY-MM-DD date or null"]);
+  });
+
+  it('puts back just the refused field, on the device too, without pulling everything again', async () => {
+    const { server, store, replica, sync } = setup();
+    server.add({ entity: 'task', id: 'i1', field: 'due', value: '2026-12-01', hlc: hlc(1000) });
+    await sync.cycle();
+    const clear = vi.spyOn(replica, 'clear');
+    server.reject = (c) => (c.field === 'due' ? 'no' : null);
+    replica.edit('task', 'i1', { due: '2026-12-02' });
+    replica.edit('task', 'i1', { due: '2026-12-03' });
+    replica.edit('task', 'i1', { title: 'kept' });
+    await sync.cycle();
+    await replica.flush();
+
+    expect(clear).not.toHaveBeenCalled();
+    expect(replica.tasks.get('i1')).toMatchObject({ due: '2026-12-01', title: 'kept' });
+    expect(store.rows.get('task/i1')!.row).toMatchObject({ due: '2026-12-01', title: 'kept' });
+    expect(store.rows.get('task/i1')!.hlc.due).toBe(hlc(1000));
+  });
+
+  it('puts back a refused status with its closed and completed times', async () => {
+    const { server, replica, sync } = setup();
+    server.add({ entity: 'task', id: 'i1', field: 'status', value: 'todo', hlc: hlc(1000) });
+    await sync.cycle();
+    server.reject = (c) => (c.field === 'status' ? 'no' : null);
+    replica.edit('task', 'i1', { status: 'done' });
+    expect(replica.tasks.get('i1')!.closed).not.toBeNull();
+    await sync.cycle();
+    expect(replica.tasks.get('i1')).toMatchObject({ status: 'todo', completed: null, closed: null });
+  });
+
+  it('takes away a row made here when the server refuses all of it', async () => {
+    const { server, store, replica, sync } = setup();
+    server.reject = (c) => (c.id === 'new' ? 'no' : null);
+    replica.edit('label', 'new', { name: 'x', color: 'red' });
+    await replica.flush();
+    expect(store.rows.has('label/new')).toBe(true);
+    await sync.cycle();
+    await replica.flush();
+    expect(replica.labels.has('new')).toBe(false);
+    expect(store.rows.has('label/new')).toBe(false);
+  });
+
+  it("goes back to the server's value that came in under a refused edit", async () => {
+    const { server, replica, sync } = setup();
+    server.add({ entity: 'task', id: 'i1', field: 'title', value: 'one', hlc: hlc(1000) });
+    await sync.cycle();
+    replica.edit('task', 'i1', { title: 'mine' });
+    // Another device's edit, older than mine, reaches the server first.
+    server.add({ entity: 'task', id: 'i1', field: 'title', value: 'theirs', hlc: hlc(2000) });
+    replica.applyRemote({ ...server.log.at(-1)!, seq: 99, author: 'Nikhil' }, false);
+    expect(replica.tasks.get('i1')!.title).toBe('mine');
+    server.reject = (c) => (c.field === 'title' ? 'no' : null);
+    await sync.cycle();
+    expect(replica.tasks.get('i1')!.title).toBe('theirs');
+  });
+
+  it('pulls everything again for a refused change an older app saved', async () => {
+    const { server, replica, sync } = setup();
+    server.add({ entity: 'task', id: 'i1', field: 'title', value: 'kept', hlc: hlc(1000) });
+    await sync.cycle();
+    replica.edit('task', 'i1', { title: 'refused' });
+    delete replica.outbox[0]!.prev;
+    const clear = vi.spyOn(replica, 'clear');
+    server.reject = () => 'no';
+    await sync.cycle();
+    expect(clear).toHaveBeenCalled();
+    expect(replica.tasks.get('i1')!.title).toBe('kept');
   });
 
   it("starts over from the server's copy after its data was restored", async () => {

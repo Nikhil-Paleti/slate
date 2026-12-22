@@ -314,6 +314,7 @@ pub fn create_habit_in(
         ("position", json!("")),
         ("color", json!("")),
         ("icon", json!("")),
+        ("starts", json!(crate::habits::server_today().to_string())),
         ("deleted", json!(false)),
     ];
     body.insert("id".into(), json!(w.new_id()));

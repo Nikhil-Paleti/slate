@@ -36,7 +36,7 @@ async function setup() {
   document.body.append(target);
   comp = mount(App, { target, props: { session, ui } });
   flushSync();
-  return { ui };
+  return { ui, session };
 }
 
 /** A key pressed on the page, outside any panel or field. */
@@ -117,5 +117,46 @@ describe('list keys', () => {
     expect(ui.selected).toBe('a');
     press('b');
     expect(ui.layout).toBe('list');
+  });
+});
+
+describe('S, P, M and T', () => {
+  const picker = (title: string) =>
+    [...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes(title));
+
+  it('act on the row selected on the page showing', async () => {
+    const { ui } = await setup();
+    ui.showView('all');
+    ui.selected = 'a';
+    flushSync();
+    press('s');
+    expect(picker('Status')).toBe(true);
+  });
+
+  for (const [page, show] of [
+    ['Habits', (ui: Ui) => ui.showHabits()],
+    ['Interests', (ui: Ui) => ui.showInterests()],
+    ['Calendar', (ui: Ui) => ui.showCalendar()],
+  ] as const) {
+    it(`leave a row selected on another page alone on ${page}`, async () => {
+      const { ui, session } = await setup();
+      ui.showView('all');
+      ui.selected = 'a';
+      show(ui);
+      flushSync();
+      for (const key of ['s', 'p', 'm', 't']) press(key);
+      expect(picker('Status') || picker('Priority') || picker('Move')).toBe(false);
+      expect(ui.moving).toBeNull();
+      expect([...session.replica.timeentries.values()]).toEqual([]);
+    });
+  }
+
+  it('act on the open task on any page', async () => {
+    const { ui } = await setup();
+    ui.showHabits();
+    ui.open = 'a';
+    flushSync();
+    press('p');
+    expect(picker('Priority')).toBe(true);
   });
 });
