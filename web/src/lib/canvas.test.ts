@@ -28,6 +28,9 @@ import {
   resizeFrame,
   unplace,
 } from './canvas';
+import { addArea, removeArea, setAreas } from './areas';
+import { archiveTask, restore, setProject, setStatus } from './actions';
+import { addLink, linksOf } from './links';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 
@@ -272,5 +275,127 @@ describe('canvas', () => {
     r.edit('frame', 'f', { canvas_id: c, name: 'F', rect: '-100,-50,200,100' });
     // b is drawn 200 high.
     expect(shownBounds(r, c, (id) => (id === 'b' ? 200 : undefined))).toEqual({ x: -100, y: -50, w: 500 + CARD.w + 100, h: 550 });
+  });
+});
+
+describe('work in several areas', () => {
+  const area = (id: string) => ({ kind: 'interest', id }) as const;
+  const on = (r: Replica, id: string) => cardsOn(r, canvasId(id)).map((c) => c.task.id).sort();
+  const spot = (r: Replica, home: string, task: string) => cardsOn(r, canvasId(home)).find((c) => c.task.id === task)?.rect;
+
+  function areas() {
+    const r = new Replica(new MemoryStore(), 'web-test0002');
+    for (const [id, position] of [['home', 'a'], ['garden', 'b']]) r.edit('interest', id!, { name: id, state: 'active', position, deleted: false });
+    r.edit('project', 'shed', { space_id: 's', name: 'Shed', interest_id: 'home', status: 'active', position: 'a' });
+    r.edit('task', 'gate', { space_id: 's', interest_id: 'home', title: 'Fix the gate', status: 'todo', position: 'a' });
+    r.edit('task', 'hinge', { space_id: 's', interest_id: 'home', parent_id: 'gate', title: 'Buy a hinge', status: 'todo', position: 'b' });
+    r.edit('task', 'roof', { space_id: 's', project_id: 'shed', title: 'Patch the roof', status: 'todo', position: 'c' });
+    return r;
+  }
+  const openAll = (r: Replica) => ['home', 'garden'].map((id) => placeHomed(r, area(id)));
+
+  it('puts a card on each area’s canvas, where each keeps its own place', () => {
+    const r = areas();
+    addArea(r, 'task', 'gate', 'garden');
+    openAll(r);
+    expect(on(r, 'home')).toEqual(['gate', 'hinge']);
+    expect(on(r, 'garden')).toEqual(['gate']);
+    moveCards(r, 'canvas_garden', [{ id: 'gate', x: 640, y: 320 }]);
+    expect(spot(r, 'garden', 'gate')).toMatchObject({ x: 640, y: 320 });
+    expect(spot(r, 'home', 'gate')).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it('keeps a topic’s work on the topic’s canvas, unless it was put in an area itself', () => {
+    const r = areas();
+    addArea(r, 'project', 'shed', 'garden');
+    openAll(r);
+    expect(on(r, 'home')).not.toContain('roof');
+    expect(on(r, 'garden')).toEqual([]);
+    addArea(r, 'task', 'roof', 'garden');
+    // The topic is in Garden too, so that adds nothing; out of it, his own word counts.
+    expect(placeHomed(r, area('garden'))).toEqual([]);
+    removeArea(r, 'project', 'shed', 'garden');
+    addArea(r, 'task', 'roof', 'garden');
+    expect(placeHomed(r, area('garden'))).toEqual(['roof']);
+    placeHomed(r, { kind: 'project', id: 'shed' });
+    expect(on(r, 'shed')).toEqual(['roof']);
+  });
+
+  it('stands a subtask on its own where its parent isn’t', () => {
+    const r = areas();
+    addArea(r, 'task', 'hinge', 'garden');
+    openAll(r);
+    expect(on(r, 'garden')).toEqual(['hinge']);
+    expect(spot(r, 'garden', 'hinge')).toMatchObject({ x: 0, y: 0 });
+    expect(homedOn(r, area('garden')).map((t) => t.id)).toEqual(['hinge']);
+    // The parent comes later, and both stay where they are from then on.
+    addArea(r, 'task', 'gate', 'garden');
+    expect(placeHomed(r, area('garden'))).toEqual(['gate']);
+    expect(spot(r, 'garden', 'hinge')).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it('takes the card off with the area, keeps its links, and puts it back in its place', () => {
+    const r = areas();
+    r.edit('task', 'seeds', { space_id: 's', interest_id: 'garden', title: 'Order seeds', status: 'todo', position: 'd' });
+    addArea(r, 'task', 'gate', 'garden');
+    openAll(r);
+    moveCards(r, 'canvas_garden', [{ id: 'gate', x: 640, y: 320 }]);
+    addLink(r, 'gate', 'seeds', 'blocks');
+    expect(linksOn(r, cardsOn(r, 'canvas_garden'))).toHaveLength(1);
+    removeArea(r, 'task', 'gate', 'garden');
+    expect(on(r, 'garden')).toEqual(['seeds']);
+    expect(placeHomed(r, area('garden'))).toEqual([]);
+    expect(linksOf(r.links.values(), r.tasks, 'gate')).toHaveLength(1);
+    expect(on(r, 'home')).toContain('gate');
+    addArea(r, 'task', 'gate', 'garden');
+    expect(placeHomed(r, area('garden'))).toEqual(['gate']);
+    expect(spot(r, 'garden', 'gate')).toMatchObject({ x: 640, y: 320 });
+    expect(linksOn(r, cardsOn(r, 'canvas_garden'))).toHaveLength(1);
+    // The main one swapped for another does the same.
+    setAreas(r, 'task', 'gate', ['garden']);
+    expect(on(r, 'home')).not.toContain('gate');
+  });
+
+  it('shows one status on every canvas, whichever lane set it', () => {
+    const r = areas();
+    addArea(r, 'task', 'gate', 'garden');
+    openAll(r);
+    r.edit('frame', 'doing', { canvas_id: 'canvas_home', name: 'Doing', lane: 'in_progress', rect: '-40,-80,600,600', deleted: false });
+    r.edit('frame', 'done', { canvas_id: 'canvas_garden', name: 'Done', lane: 'done', rect: '-40,-80,600,600', deleted: false });
+    // What dropping it into a lane does; the other canvas's lane neither moves the card nor sets it back.
+    const before = spot(r, 'home', 'gate');
+    setStatus(r, r.tasks.get('gate')!, 'done');
+    openAll(r);
+    expect([...cardsOn(r, 'canvas_home'), ...cardsOn(r, 'canvas_garden')].filter((c) => c.task.id === 'gate').map((c) => c.task.status)).toEqual(['done', 'done']);
+    expect(spot(r, 'home', 'gate')).toEqual(before);
+  });
+
+  it('comes off every canvas when archived or deleted, and back on each', () => {
+    const r = areas();
+    addArea(r, 'task', 'gate', 'garden');
+    openAll(r);
+    archiveTask(r, r.tasks.get('gate')!);
+    expect([on(r, 'home').includes('gate'), on(r, 'garden').includes('gate')]).toEqual([false, false]);
+    r.edit('task', 'gate', { archived_at: null, deleted: true });
+    expect(on(r, 'garden')).toEqual([]);
+    restore(r, r.tasks.get('gate')!);
+    openAll(r);
+    expect([on(r, 'home').includes('gate'), on(r, 'garden').includes('gate')]).toEqual([true, true]);
+    // One area archived: the other's canvas goes on as it was.
+    r.edit('interest', 'home', { state: 'archived' });
+    openAll(r);
+    expect(on(r, 'garden')).toEqual(['gate']);
+  });
+
+  it('keeps a card placed by hand where the task went into a topic', () => {
+    const r = areas();
+    openAll(r);
+    setProject(r, r.tasks.get('gate')!, 'shed');
+    placeHomed(r, { kind: 'project', id: 'shed' });
+    expect(on(r, 'shed')).toEqual(['gate', 'roof']);
+    // It lives in the topic now, so its old card is a guest: he can take it off, and it stays off.
+    unplace(r, 'canvas_home', ['gate']);
+    expect(placeHomed(r, area('home'))).toEqual([]);
+    expect(on(r, 'home')).not.toContain('gate');
   });
 });

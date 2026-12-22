@@ -51,6 +51,7 @@
     parentLines,
     moveCards,
     moveFrames,
+    homedIn,
     placeHomed,
     removeFrames,
     resizeCard,
@@ -82,7 +83,7 @@
   // now and whenever more work comes (from here, another device or an agent).
   $effect(() => {
     void r.tasks.size;
-    for (const t of r.tasks.values()) void t.project_id, void t.interest_id, void t.parent_id, void t.deleted;
+    for (const t of r.tasks.values()) void homedIn(r, home, t), void t.parent_id, void t.deleted;
     untrack(() => placeHomed(r, home));
   });
 
@@ -208,14 +209,7 @@
   });
 
   /** The name of the project or interest a task lives in, when that's not this canvas's. */
-  function livesIn(task: Task): string | null {
-    if (home.kind === 'project' ? task.project_id === home.id : task.interest_id === home.id && !task.project_id) {
-      return null;
-    }
-    if (task.project_id) return r.projects.get(task.project_id)?.name ?? null;
-    if (task.interest_id) return r.interests.get(task.interest_id)?.name ?? null;
-    return null;
-  }
+  const livesIn = (task: Task): string | null => (own(task) ? null : (screen.homeOf(task)?.name ?? null));
 
   function open(id: string) {
     ui.selected = id;
@@ -278,7 +272,7 @@
   }
 
   /** Whether a card is this home's own work, which always shows here. */
-  const own = (t: Task) => (home.kind === 'project' ? t.project_id === home.id : t.interest_id === home.id && !t.project_id);
+  const own = (t: Task) => homedIn(r, home, t);
 
   /**
    * Delete or Backspace removes the selected links and frames (their cards
