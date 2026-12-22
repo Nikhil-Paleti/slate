@@ -4,15 +4,14 @@
   // several areas is under each and names the others. Dragging a topic moves
   // it from the area it was dragged from. Topics with no area are counted on
   // top, with a way to the page that sorts them.
-  import { Button, Card, EmptyState, Icon, ListDrag, ListGroup, ListRow, Menu, PageHeader, type ListMove } from 'mica';
+  import { Button, Card, EmptyState, Icon, ListDrag, ListGroup, ListRow, Menu, PageHeader } from 'mica';
   import { keyHint } from '../lib/keyboard.svelte';
   import { topicAreas } from '../lib/areas';
   import { closedStatus } from '../lib/archive';
   import { budgetIn, interestHue } from '../lib/interests';
   import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
-  import { areaMenu } from '../lib/topic-menus';
-  import { moveTopic } from '../lib/topics';
+  import { areaMenu, dropTopic, topicDragId } from '../lib/topic-menus';
   import type { Interest, Project } from '../lib/types';
   import ArchivedList from './ArchivedList.svelte';
   import AreaIcon from './AreaIcon.svelte';
@@ -36,17 +35,11 @@
   const topicsIn = (area: Interest) => open.filter((p) => areasOf.get(p.id)!.includes(area.id));
   const unsorted = $derived(screen.unsortedTopics.length);
 
-  /** A row's id in the drag: the same topic can show under several areas. */
-  const dragId = (area: string, topic: string) => `${area}|${topic}`;
-
-  /** A topic dropped on another area moves there from the one it was dragged from; in its own, it takes that place. */
-  function moved({ id, from = '', to = '', index }: ListMove) {
-    const topic = replica.projects.get(id.slice(id.indexOf('|') + 1));
-    const area = replica.interests.get(to);
-    if (!topic || !area) return;
-    const undo = moveTopic(replica, topic.id, from, to, topicsIn(area), index);
-    if (from !== to) ui.say(`Moved ${topic.name} to ${area.name}`, undo);
-  }
+  /** The topics an area shows, for the place one dropped there takes. */
+  const shownIn = (id = '') => {
+    const area = replica.interests.get(id);
+    return area ? topicsIn(area) : [];
+  };
 
   const taskWords = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
 </script>
@@ -55,7 +48,7 @@
   {#if list.length}
     <ListGroup key={area.id} collapsible={false} aria-label="Topics in {area.name}">
       {#each list as topic (topic.id)}
-        <TopicRow {screen} {topic} {area} dragId={dragId(area.id, topic.id)} />
+        <TopicRow {screen} {topic} {area} dragId={topicDragId(area.id, topic.id)} />
       {/each}
     </ListGroup>
   {/if}
@@ -111,7 +104,7 @@
   </PageHeader>
 
   <div class="body">
-    <ListDrag onmove={moved}>
+    <ListDrag onmove={(move) => dropTopic(screen, move, shownIn(move.to))}>
       {#if unsorted}
         <section class="unsorted">
           <p>{unsorted === 1 ? '1 topic still needs' : `${unsorted} topics still need`} an area.</p>

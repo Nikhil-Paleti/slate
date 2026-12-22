@@ -6,7 +6,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
-import { addArea, removeArea, taskAreas } from '../lib/areas';
+import { addArea, removeArea, taskAreas, topicAreas } from '../lib/areas';
 import { setInterestState } from '../lib/interests';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
@@ -130,6 +130,39 @@ describe('areas in the sidebar', () => {
     ui.showHabits();
     flushSync();
     expect(target.querySelector('[aria-current="page"]')?.textContent).not.toContain('Flash attention');
+    unmount(side);
+  });
+
+  it('moves a topic to the area its row is dropped on, out of the one it came from', async () => {
+    const { screen, ui } = await setup(1);
+    const r = screen.session.replica;
+    setInterestState(r, r.interests.get('pb')!, 'active');
+    addArea(r, 'project', 'flash', 'x0');
+    const target = document.createElement('div');
+    document.body.replaceChildren(target);
+    const side = mount(Sidebar, { target, props: { screen } });
+    ui.unfold('k', true);
+    flushSync();
+    const areas = () => topicAreas(r.projects.get('flash')!, r).map((a) => a.id);
+    const before = areas();
+    expect(before).toEqual(['k', 'x0']);
+
+    // From the keyboard: Space picks it up, an arrow chooses the area, Space drops it.
+    const handle = target.querySelector<HTMLElement>('[aria-label="Move Flash attention to another area"]')!;
+    const press = (key: string) => {
+      handle.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      flushSync();
+    };
+    press(' ');
+    press('ArrowDown');
+    expect(button(target, 'Pickleball')!.classList).toContain('drop');
+    expect(areas()).toEqual(before);
+    press(' ');
+    expect(areas()).toEqual(['pb', 'x0']);
+    expect(lastToast()!.text).toBe('Moved Flash attention to Pickleball');
+    lastToast()!.undo!();
+    flushSync();
+    expect(areas()).toEqual(before);
     unmount(side);
   });
 });
