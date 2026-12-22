@@ -2,14 +2,15 @@
   // Settings: each space's hours and day length, a way to the spaces,
   // when his evening starts (for Today's move-to-tomorrow card), the day
   // his weeks start on (for the calendar and the day strips),
-  // how long after closing work is archived for him, how tasks open,
+  // how long after closing work is archived for him, how tasks open, the view
+  // topics and areas open in,
   // whether this device keeps a copy, the sync state, and sign out. Signing out wipes the device's copy, then goes to the login
   // service's sign-out page; with none set on the server, there's no Sign out.
   import { Button, Dialog, SegmentedControl, Select, Switch, TextField, TimeField, formatDuration } from 'mica';
   import { untrack } from 'svelte';
   import type { Screen } from '../lib/screen.svelte';
-  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, openInOf, setArchiveAfter, setEveningAt, setOpenIn, setWeekStart, settingsOf, weekStartOf } from '../lib/settings';
-  import type { OpenIn } from '../lib/types';
+  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, areaViewOf, openInOf, setArchiveAfter, setAreaView, setEveningAt, setOpenIn, setTopicView, setWeekStart, settingsOf, topicViewOf, weekStartOf } from '../lib/settings';
+  import type { AreaView, OpenIn, TopicView } from '../lib/types';
   import { sinceText } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -22,6 +23,17 @@
   const OPEN_IN: { value: OpenIn; label: string }[] = [
     { value: 'page', label: 'Full page' },
     { value: 'side', label: 'Side bar' },
+  ];
+  const topicView = $derived(topicViewOf(session.replica));
+  const areaView = $derived(areaViewOf(session.replica));
+  const TOPIC_VIEWS: { value: TopicView; label: string }[] = [
+    { value: 'list', label: 'List' },
+    { value: 'board', label: 'Board' },
+    { value: 'canvas', label: 'Canvas' },
+  ];
+  const AREA_VIEWS: { value: AreaView; label: string }[] = [
+    { value: 'tasks', label: 'Tasks' },
+    { value: 'canvas', label: 'Canvas' },
   ];
   const archiveAfter = $derived(settingsOf(session.replica).archive_after_days);
   /** The delay as typed; it saves when the field loses focus or on Enter. */
@@ -125,6 +137,39 @@
             options={OPEN_IN}
             value={openIn}
             onchange={(how) => setOpenIn(session.replica, how)}
+          />
+        </div>
+      </div>
+    </section>
+    <section class="day" aria-label="Areas and topics">
+      <strong>Areas and topics</strong>
+      <div class="space">
+        <div class="text">
+          <span>Open topics in</span>
+          <small class="note">Switch the view on one topic and it keeps that, in this browser. Phones always show the list.</small>
+        </div>
+        <div class="pick">
+          <SegmentedControl
+            size="sm"
+            label="Open topics in"
+            options={TOPIC_VIEWS}
+            value={topicView}
+            onchange={(view) => setTopicView(session.replica, view)}
+          />
+        </div>
+      </div>
+      <div class="space">
+        <div class="text">
+          <span>Open areas in</span>
+          <small class="note">Each area keeps the view you switch it to, the same way.</small>
+        </div>
+        <div class="pick">
+          <SegmentedControl
+            size="sm"
+            label="Open areas in"
+            options={AREA_VIEWS}
+            value={areaView}
+            onchange={(view) => setAreaView(session.replica, view)}
           />
         </div>
       </div>

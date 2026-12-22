@@ -104,6 +104,25 @@ describe('settings', () => {
     unmount(comp);
   });
 
+  it('opens topics and areas on the canvas until he picks another view', async () => {
+    const { session, ui, comp } = await setup();
+    const choice = (label: string, text: string) =>
+      [...document.querySelectorAll<HTMLElement>(`section[aria-label="Areas and topics"] [aria-label="${label}"] [role="radio"]`)].find((b) => b.textContent?.trim() === text)!;
+    expect(choice('Open topics in', 'Canvas').getAttribute('aria-checked')).toBe('true');
+    expect(choice('Open areas in', 'Canvas').getAttribute('aria-checked')).toBe('true');
+    choice('Open topics in', 'List').click();
+    choice('Open areas in', 'Tasks').click();
+    flushSync();
+    expect(settingsOf(session.replica)).toMatchObject({ topic_view: 'list', area_view: 'tasks' });
+    expect(choice('Open topics in', 'List').getAttribute('aria-checked')).toBe('true');
+    // Pages opened from here on follow it.
+    ui.showProject('any');
+    expect(ui.layout).toBe('list');
+    ui.showInterest('any');
+    expect(ui.pageTab).toBe('tasks');
+    unmount(comp);
+  });
+
   it('starts weeks on Monday until he picks another day', async () => {
     const { session, comp } = await setup();
     const trigger = () => document.querySelector<HTMLElement>('section[aria-label="Your day"] [aria-label^="Week starts on"]')!;
