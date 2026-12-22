@@ -388,7 +388,7 @@ describe('settings', () => {
     ui.open = 'a';
     flushSync();
     expect(document.querySelector('.task-panel')).not.toBeNull();
-    ui.settings = true;
+    ui.settings = 'day';
     flushSync();
     expect(document.querySelector('.task-panel')).toBeNull();
     press('Escape');
@@ -399,21 +399,21 @@ describe('settings', () => {
     const { ui, past } = await setup();
     ui.open = 'a';
     flushSync();
-    ui.settings = true;
+    ui.settings = 'day';
     flushSync();
     expect([location.pathname, past.at]).toEqual(['/', 2]);
     past.go(-1);
     flushSync();
-    expect([ui.settings, ui.open, location.pathname]).toEqual([false, 'a', '/t/WRK-41']);
+    expect([ui.settings, ui.open, location.pathname]).toEqual([null, 'a', '/t/WRK-41']);
     past.go(-1);
     flushSync();
     expect([ui.open, location.pathname]).toEqual([null, '/']);
     // Closed from its header or for another page, it leaves nothing to go back through.
-    ui.settings = true;
+    ui.settings = 'day';
     flushSync();
     press('Escape');
     expect(past.at).toBe(0);
-    ui.settings = true;
+    ui.settings = 'day';
     flushSync();
     ui.showToday();
     flushSync();
@@ -421,28 +421,28 @@ describe('settings', () => {
     // Two back at once, out of both.
     ui.open = 'a';
     flushSync();
-    ui.settings = true;
+    ui.settings = 'day';
     flushSync();
     past.go(-2);
     flushSync();
-    expect([ui.settings, ui.open]).toEqual([false, null]);
+    expect([ui.settings, ui.open]).toEqual([null, null]);
   });
 
   it('gives way to any page or task he opens', async () => {
     const { ui } = await setup();
-    ui.settings = true;
+    ui.settings = 'day';
     flushSync();
     ui.showToday();
     flushSync();
     expect([shown(), page()]).toEqual([null, 'today']);
-    ui.settings = true;
+    ui.settings = 'day';
     flushSync();
     ui.open = 'a';
     flushSync();
     expect(shown()).toBeNull();
     expect(document.querySelector('.task-page')).not.toBeNull();
     // The task behind it, too.
-    ui.settings = true;
+    ui.settings = 'day';
     flushSync();
     ui.open = 'a';
     flushSync();
@@ -456,10 +456,10 @@ describe('settings', () => {
     press('j');
     const row = ui.selected;
     expect(row).not.toBeNull();
-    ui.settings = true;
+    ui.settings = 'day';
     flushSync();
     for (const key of ['j', 'e', 's', 'Enter', 'b', '2']) press(key);
-    expect([ui.selected, ui.open, ui.viewLayout, ui.settings]).toEqual([row, null, 'list', true]);
+    expect([ui.selected, ui.open, ui.viewLayout, ui.settings]).toEqual([row, null, 'list', 'day']);
     expect(session.replica.tasks.get(row!)!.archived_at ?? null).toBeNull();
     expect(document.querySelector('.mica-dialog')).toBeNull();
     press('c');

@@ -160,7 +160,7 @@ describe('sidebar', () => {
     expect(week().dataset.spaces).toBe('w');
     expect(week().textContent).toContain('No hours set');
     button(week(), 'Set your hours').click();
-    expect(ui.settings).toBe(true);
+    expect(ui.settings).toBe('spaces');
 
     // 10h in progress and 2h done of it, against 8h: 2h over, never blocked.
     screen.now = new Date(2026, 11, 9, 12);

@@ -147,7 +147,7 @@ describe('phone', () => {
     expect(week.textContent).toContain('No hours set');
     [...week.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Set your hours')!.click();
     flushSync();
-    expect(ui.settings).toBe(true);
+    expect(ui.settings).toBe('spaces');
     const space = [...session.replica.spaces.values()][0]!;
     session.replica.edit('space', space.id, { weekly_min: 2400 });
     flushSync();

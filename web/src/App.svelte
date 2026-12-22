@@ -94,7 +94,7 @@
   /** The open task shows over the whole page: always on a phone, elsewhere unless he picked the side bar. */
   const covered = $derived(!!openTask && !openTask.deleted && (phone.current || openInOf(session.replica) === 'page'));
   /** The page is out of sight and reach, under a task or Settings. */
-  const hidden = $derived(covered || ui.settings);
+  const hidden = $derived(covered || ui.settings !== null);
   $effect.pre(() => {
     ui.covered = covered;
   });
@@ -237,7 +237,7 @@
     // The effect above settles the history once either has changed.
     if (out > 0) {
       const tasks = ui.settings ? out - 1 : out;
-      ui.settings = false;
+      ui.settings = null;
       if (tasks) ui.back(undefined, tasks);
     } else if (found) ui.open = found.id;
     else levels.sync(depth, path());
@@ -285,7 +285,7 @@
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving) return;
     if (ui.palette || ui.adding !== null || ui.hours || ui.newSpace || ui.renameSpace || ui.editingInterest) return;
     if (ui.settings && e.key === 'Escape') {
-      ui.settings = false;
+      ui.settings = null;
       e.preventDefault();
       return;
     }
@@ -425,7 +425,7 @@
             {/if}
           </div>
           {#if covered && openTask}
-            <div class="task" class:under={ui.settings} inert={ui.settings}>
+            <div class="task" class:under={ui.settings} inert={ui.settings !== null}>
               <TaskPage {screen} task={openTask} {place} onstep={step} />
             </div>
           {/if}

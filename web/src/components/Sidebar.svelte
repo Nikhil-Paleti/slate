@@ -81,8 +81,8 @@
       <Button variant="ghost" size="sm" label="Archive" aria-current={ui.at === 'archive' ? 'page' : undefined} onclick={() => ui.showArchive()}>
         {#snippet icon()}<Icon name="archive" filled={ui.at === 'archive'} />{/snippet}
       </Button>
-      <Button variant="ghost" size="sm" label="Settings" aria-current={ui.settings ? 'page' : undefined} onclick={() => (ui.settings = true)}>
-        {#snippet icon()}<Icon name="settings" filled={ui.settings} />{/snippet}
+      <Button variant="ghost" size="sm" label="Settings" aria-current={ui.settings ? 'page' : undefined} onclick={() => (ui.settings = 'spaces')}>
+        {#snippet icon()}<Icon name="settings" filled={ui.settings !== null} />{/snippet}
       </Button>
     </div>
   {/snippet}

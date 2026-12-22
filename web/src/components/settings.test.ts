@@ -11,7 +11,8 @@ import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import Settings from './Settings.svelte';
 
-async function setup({ signOutUrl = 'https://login.example.test/logout' as string | null } = {}) {
+/** Settings as a phone shows it, every section on one page, unless it's told to be a computer's. */
+async function setup({ signOutUrl = 'https://login.example.test/logout' as string | null, phone = true } = {}) {
   const server = fakeServer();
   server.signOutUrl = signOutUrl;
   localStorage.clear();
@@ -25,11 +26,11 @@ async function setup({ signOutUrl = 'https://login.example.test/logout' as strin
   });
   await session.open();
   const ui = new Ui(localStorage);
-  ui.settings = true;
+  ui.settings = 'spaces';
   const screen = new Screen(session, ui);
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(Settings, { target, props: { screen } });
+  const comp = mount(Settings, { target, props: { screen, phone } });
   flushSync();
   // The dialog that asks before signing out is at the end of the body, outside target.
   const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!;
@@ -46,9 +47,9 @@ describe('settings', () => {
     expect(hours.textContent).toContain('40h a week, 8h days');
     button('Set hours').click();
     flushSync();
-    expect([ui.settings, ui.hours]).toEqual([true, id]);
+    expect([ui.settings, ui.hours]).toEqual(['spaces', id]);
     button('Manage spaces').click();
-    expect([ui.settings, ui.page]).toEqual([false, 'spaces']);
+    expect([ui.settings, ui.page]).toEqual([null, 'spaces']);
     unmount(comp);
   });
 
@@ -178,10 +179,32 @@ describe('settings', () => {
     unmount(comp);
   });
 
+  it('has the section names on the left on a computer, and shows the one he picks', async () => {
+    const { session, ui, comp, target } = await setup({ phone: false });
+    session.replica.create('space', { name: 'Home', key: 'HOM', position: 'a' });
+    flushSync();
+    const names = () => [...target.querySelectorAll<HTMLButtonElement>('nav[aria-label="Sections"] button')];
+    const showing = () => [...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
+    expect(names().map((b) => b.textContent!.trim())).toEqual(['Hours', 'Tasks and notes', 'Areas and topics', 'Your day', 'Archive', 'This device']);
+    expect(showing()).toEqual(['Hours']);
+    names()[3]!.click();
+    flushSync();
+    expect([ui.settings, ...showing()]).toEqual(['day', 'Your day']);
+    expect(names().filter((b) => b.getAttribute('aria-current')).map((b) => b.textContent!.trim())).toEqual(['Your day']);
+    unmount(comp);
+  });
+
+  it('shows every section on a phone, with no list of them', async () => {
+    const { comp, target } = await setup();
+    expect(target.querySelector('nav')).toBeNull();
+    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Tasks and notes', 'Areas and topics', 'Your day', 'Archive', 'This device']);
+    unmount(comp);
+  });
+
   it('goes back from the button in its header', async () => {
     const { ui, comp, target } = await setup();
     target.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click();
-    expect(ui.settings).toBe(false);
+    expect(ui.settings).toBeNull();
     unmount(comp);
   });
 });
