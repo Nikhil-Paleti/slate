@@ -1,0 +1,79 @@
+# Pictures of the app with made-up data. Only on this branch, which never merges.
+name: Pictures
+on:
+  push:
+    branches: [claude/project-thread-gtngkj-shots4]
+permissions:
+  contents: read
+concurrency:
+  group: shots-gtngkj
+  cancel-in-progress: true
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TZ: America/Los_Angeles
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            built/slate
+            web/dist
+          key: set-1-${{ hashFiles('src/**', 'core/**', 'migrations/**', 'Cargo.lock', 'web/src/**', 'web/package-lock.json', 'web/index.html', 'web/public/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: npm ci && npm run build
+        working-directory: web
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: cargo build && install -D target/debug/slate built/slate
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            built/slate
+            web/dist
+          key: ${{ steps.built.outputs.cache-primary-key }}
+      - run: npm install --no-save --prefix /tmp/driver playwright-core@1.56.1
+      - run: node shots/take.mjs
+        env:
+          NODE_PATH: /tmp/driver/node_modules
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: out
+          retention-days: 7
+
+  # Puts the pictures on a branch of their own, one commit, replaced each time.
+  # Only this job can write, and it runs none of the app's code.
+  store:
+    needs: [shots]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: pictures
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd pictures
+          git init -q -b pictures
+          git config user.name "Nikhil Chowdary Paleti"
+          git config user.email "68870951+Nikhil-Paleti@users.noreply.github.com"
+          git add . && git commit -qm "Pictures of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" pictures:claude/project-thread-gtngkj-pictures
