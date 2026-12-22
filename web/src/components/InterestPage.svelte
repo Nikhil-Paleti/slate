@@ -3,7 +3,7 @@
   // Interests to go back to the list, then one line with its state and this
   // week's hours against its budget, and its habits. Its open tasks come next,
   // grouped by project, loose ones last, in the task list's columns on wide
-  // screens (or its notes behind the Tasks / Notes switch), so they fill the
+  // screens (or its notes, grouped the same, behind the Tasks / Notes switch), so they fill the
   // first screen. The week's meter, the last 8 weeks and its description sit
   // below them. Its menu edits, archives and deletes it.
   import { canvasId } from '../lib/canvas';
@@ -93,6 +93,12 @@
   </Menu>
 {/snippet}
 
+{#snippet topicActions(p: Project)}
+  {#if others(p)}<span class="also">Also in {others(p)}</span>{/if}
+  <Button variant="ghost" size="sm" label="Open {p.name}" onclick={() => ui.showProject(p.id)}>Open</Button>
+  {@render more(p.name, topicMenu(screen, p))}
+{/snippet}
+
 <main class="interest-page" data-interest={interest.id}>
   <PageHeader
     title={interest.name}
@@ -146,7 +152,14 @@
   <div class="body" class:phone>
     {#if notes}
       <section class="notes" aria-label="Notes">
-        <NoteList {screen} notes={screen.interestNotes} name={interest.name} onnew={newNote} />
+        <NoteList
+          {screen}
+          groups={screen.interestNotes.groups}
+          done={screen.interestNotes.done}
+          name={interest.name}
+          onnew={newNote}
+          {topicActions}
+        />
       </section>
     {:else}
       <section class="tasks" aria-label="Tasks">
@@ -198,12 +211,7 @@
     {#each groups as g (g.project?.id ?? 'loose')}
       <ListGroup title={g.project?.name ?? 'No topic'} count={g.tasks.length} sticky collapsible={false}>
         {#snippet actions()}
-          {#if g.project}
-            {@const p = g.project}
-            {#if others(p)}<span class="also">Also in {others(p)}</span>{/if}
-            <Button variant="ghost" size="sm" label="Open {p.name}" onclick={() => ui.showProject(p.id)}>Open</Button>
-            {@render more(p.name, topicMenu(screen, p))}
-          {/if}
+          {#if g.project}{@render topicActions(g.project)}{/if}
         {/snippet}
         {#each g.tasks as task (task.id)}
           <TaskRow

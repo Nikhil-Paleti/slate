@@ -233,12 +233,13 @@ export class Screen {
     return [...r.tasks.values()].filter((t) => !ownArchived(t, r));
   }
 
-  /** The notes of the interest whose page shows, in the space showing. */
-  readonly interestNotes = $derived.by(() => {
+  /** The notes of the interest whose page shows, its projects' included, in the space showing. */
+  readonly interestNotes = $derived.by<ReturnType<typeof interestNotesIn>>(() => {
     const id = this.ui.page === 'interest' ? this.ui.interest : null;
-    if (!id || !this.space) return { open: [], done: [] };
+    if (!id || !this.space) return { groups: [], done: [] };
     const r = this.session.replica;
-    return interestNotesIn(this.liveOwn(), id, this.space, deletedSpaces(r.spaces.values()), r);
+    const projects = this.interestFacts.get(id)?.projects ?? [];
+    return interestNotesIn(this.liveOwn(), id, projects, this.space, deletedSpaces(r.spaces.values()), r);
   });
 
   /** The task the running timer is on. */

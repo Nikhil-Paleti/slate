@@ -7,7 +7,9 @@ import {
   unarchiveTask,
   createProject,
   moveCard,
+  dropNote,
   moveNote,
+  noteGroupKey,
   moveToSpace,
   rename,
   planFor,
@@ -272,5 +274,25 @@ describe('notes', () => {
     moveNote(r, notes(), r.tasks.get('d')!, 'open');
     expect(order()).toEqual({ open: ['b', 'c', 'd'], done: ['a'] });
     expect(r.tasks.get('d')!.status).toBe('todo');
+  });
+
+  it("drops a note in its own topic's group or in Done, and in no other topic's", () => {
+    const { r, notes, order } = withNotes();
+    r.edit('project', 'proj', { space_id: 'w', name: 'Launch' });
+    r.edit('task', 'own', { space_id: 'w', interest_id: 'home', kind: 'note', title: 'Own', position: 'b', status: 'todo' });
+    const groups = () => [
+      { project: r.projects.get('proj')!, notes: notes().open },
+      { project: null, notes: [r.tasks.get('own')!] },
+    ];
+    const drop = (id: string, to: string, index?: number) => dropNote(r, groups(), notes().done, r.tasks.get(id)!, to, index);
+    expect(drop('c', noteGroupKey('proj'), 0)).toBe(true);
+    expect(order().open).toEqual(['c', 'a', 'b']);
+    expect(drop('c', noteGroupKey(null), 0)).toBe(false);
+    expect(drop('own', noteGroupKey('proj'), 0)).toBe(false);
+    expect(order().open).toEqual(['c', 'a', 'b']);
+    expect(drop('b', 'done')).toBe(true);
+    expect(order()).toEqual({ open: ['c', 'a'], done: ['d', 'b'] });
+    expect(drop('d', noteGroupKey('proj'))).toBe(true);
+    expect(order()).toEqual({ open: ['c', 'a', 'd'], done: ['b'] });
   });
 });

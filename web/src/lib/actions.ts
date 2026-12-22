@@ -233,6 +233,33 @@ export function moveNote(
   if (Object.keys(fields).length) r.edit('task', note.id, fields);
 }
 
+/** The key of a group of open notes in a list, by its project; the done ones are `done`. */
+export const noteGroupKey = (projectId: string | null | undefined) => `open:${projectId ?? ''}`;
+
+/**
+ * Drops a note where a drag let it go: at a place in its own group, or in
+ * Done. A note stays in its project, so another project's group doesn't
+ * take it. False when nothing moved.
+ */
+export function dropNote(
+  r: Replica,
+  groups: readonly { project: Project | null; notes: Task[] }[],
+  done: Task[],
+  note: Task,
+  to: string,
+  index?: number,
+): boolean {
+  if (to === 'done') {
+    moveNote(r, { open: [], done }, note, 'done', index);
+    return true;
+  }
+  const own = groups.some((g) => g.project?.id === note.project_id) ? note.project_id : null;
+  const into = groups.find((g) => noteGroupKey(g.project?.id) === to);
+  if (!into || (into.project?.id ?? null) !== own) return false;
+  moveNote(r, { open: into.notes, done: [] }, note, 'open', index);
+  return true;
+}
+
 /** A new project at the end of its space's list. */
 export function createProject(r: Replica, spaceId: string, name: string, after: Project[]): string | null {
   const n = name.trim();
