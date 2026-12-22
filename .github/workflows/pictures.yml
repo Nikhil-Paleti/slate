@@ -1,0 +1,77 @@
+name: Pictures
+
+# Pictures of the main screens, with made-up data, before and after every
+# pull request that changes the web app. See pictures/README.md.
+
+on:
+  pull_request:
+    paths: ["web/**", "src/web.rs", "pictures/**", ".github/workflows/pictures.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pictures-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+
+jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: after
+          fetch-depth: 2
+          persist-credentials: false
+      # What's checked out is the pull request merged into its base, so the
+      # commit before it is the base.
+      - run: git -C after worktree add ../before HEAD^1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: after/*/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: after -> ../target
+      - name: Build slate, before and after
+        run: |
+          for side in before after; do
+            (cd $side/web && npm ci && npm run build)
+            (cd $side && cargo build && cp ../target/debug/slate slate)
+          done
+      # faketime sets slate's clock, so dates look the same on every run.
+      - name: Get a browser
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qq faketime
+          npm ci && npx playwright install --only-shell chromium
+        working-directory: after/pictures
+      # A screen this pull request adds can't be opened before it.
+      - run: node after/pictures/take.mjs before || true
+      - run: node after/pictures/take.mjs after
+      - run: node after/pictures/compare.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures
+          path: out
+          retention-days: 14
+      # On its own and unzipped, so it opens in the browser.
+      - uses: actions/upload-artifact@v7
+        id: page
+        if: ${{ !cancelled() }}
+        with:
+          path: pictures.html
+          archive: false
+          retention-days: 14
+      - run: echo "[See them side by side]($URL)" >> "$GITHUB_STEP_SUMMARY"
+        if: ${{ !cancelled() }}
+        env:
+          URL: ${{ steps.page.outputs.artifact-url }}
