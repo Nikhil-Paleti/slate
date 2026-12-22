@@ -95,6 +95,9 @@ const area = (id) => ({ page: 'interest', interest: id });
 const inTopic = (id) => ({ page: 'tasks', project: id });
 const unfold = async (page, title) => { await page.locator('.mica-list-group-toggle', { hasText: title }).last().click(); await settle(); };
 
+/** A task's title. The middle of its row can be the Archive button that shows on hover. */
+const row = (page, title) => page.locator('main [data-task]').getByText(title, { exact: true }).first();
+
 const looks = { light: {}, dark: { dark: true }, phone: { phone: true }, 'phone-dark': { phone: true, dark: true } };
 const scenes = [];
 /** One scene, in each of its looks, on fresh data each time. */
@@ -282,9 +285,9 @@ scene('17-search', ['light'], async (look, shoot) => {
 scene('20-inbox', ['light', 'dark', 'phone', 'phone-dark'], async (look, shoot) => {
   const page = await open({ ...look, at: { unfolded: ['home', 'garden'] } });
   if (look.phone) await page.getByLabel('Tabs').first().getByText('Inbox').click();
-  else { await page.keyboard.press('j'); await page.keyboard.press('j'); await page.mouse.move(900, 600); await page.mouse.wheel(0, 160); }
+  else { await page.keyboard.press('j'); await page.keyboard.press('j'); await page.mouse.move(700, 700); await page.mouse.wheel(0, 40); }
   await shoot(page);
-  if (look.phone) return;
+  if (look.phone) return check('the filters have no scroll bar of their own', !(await bars(page)).some((b) => b.includes('filters')));
   await page.getByLabel('Sidebar').first().getByText('Music').hover();
   await shoot(page, 'row-hover');
   await page.locator('main').getByRole('button', { name: /New task/ }).first().hover();
@@ -294,12 +297,12 @@ scene('20-inbox', ['light', 'dark', 'phone', 'phone-dark'], async (look, shoot) 
 const bars = (page) => page.evaluate(() => [...document.querySelectorAll('*')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1 && e.clientHeight > 0 && e.checkVisibility({ visibilityProperty: true })).map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(' ').slice(0, 2).join('.')} ${e.scrollHeight}/${e.clientHeight}`));
 scene('21-task-page', ['light', 'dark'], async (look, shoot) => {
   const page = await open({ ...look });
-  await page.locator('[data-task="gate"]').first().click();
+  await row(page, 'Rehang the garden gate').click();
   await settle(900);
   await shoot(page);
   say(`  scrolls with the gate task open: ${(await bars(page)).join(' | ') || 'none'}`);
   await page.keyboard.press('Escape'); await settle(700);
-  await page.locator('[data-task="tune"]').first().click();
+  await row(page, 'Tune the piano').click();
   await settle(900);
   await shoot(page, 'short');
   say(`  scrolls with a short task open: ${(await bars(page)).join(' | ') || 'none'}`);
@@ -307,7 +310,7 @@ scene('21-task-page', ['light', 'dark'], async (look, shoot) => {
 scene('22-side-bar', ['light', 'dark'], async (look, shoot) => {
   await api('/api/settings', 'PATCH', { open_in: 'side' });
   const page = await open({ ...look });
-  await page.locator('[data-task="gate"]').first().click();
+  await row(page, 'Rehang the garden gate').click();
   await settle(900);
   await shoot(page);
   await page.locator('main').getByRole('button', { name: 'More' }).first().click();
