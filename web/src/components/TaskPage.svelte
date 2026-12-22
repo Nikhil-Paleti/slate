@@ -23,6 +23,7 @@
     task,
     place,
     onstep,
+    phone = false,
   }: {
     screen: Screen;
     task: Task;
@@ -30,6 +31,8 @@
     place: Place | null;
     /** To the next task on the page behind, or the previous one. */
     onstep: (by: 1 | -1) => void;
+    /** On a phone, where the details open over the text from the bottom. */
+    phone?: boolean;
   } = $props();
   const ui = $derived(screen.ui);
   const key = $derived(screen.key(task));
@@ -89,7 +92,7 @@
   </PageHeader>
   <!-- Each task starts at its top, with nothing half typed from the last one. -->
   {#key task.id}
-    <TaskBody {screen} {task} page onclose={() => ui.back()} bind:ref={body} />
+    <TaskBody {screen} {task} page {phone} onclose={() => ui.back()} bind:ref={body} />
   {/key}
 </section>
 

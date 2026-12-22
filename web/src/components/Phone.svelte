@@ -168,7 +168,7 @@
   </TabBar>
 
   {#if open && covered}
-    <div class="cover"><TaskPage {screen} task={open} {place} {onstep} /></div>
+    <div class="cover"><TaskPage {screen} task={open} {place} {onstep} phone /></div>
   {/if}
 </div>
 
