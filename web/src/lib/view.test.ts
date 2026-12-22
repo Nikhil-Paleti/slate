@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentEdit } from './persist';
 import { blank, type Task, type Space } from './types';
 import {
+  agentEditText,
   agentMarks,
   notesIn,
   ago,
@@ -93,6 +94,17 @@ describe('view', () => {
     expect(marks.get('a')!.map((e) => e.field)).toEqual(['due', 'made']);
     // Changes to a task the person made all show.
     expect(agentMarks([edit('status', 5001), edit('priority', 5002)]).get('a')).toHaveLength(2);
+  });
+
+  it('says what an agent did in plain words', () => {
+    const text = (field: string, value: unknown, prev: unknown = null, created = false) =>
+      agentEditText({ key: '', entity: 'task', id: 'a', field, agent: 'claude', value, prev, hadPrev: true, created, at: 1 });
+    expect(text('made', true, undefined, true)).toBe('Made');
+    expect(text('priority', 1, 3)).toBe('Priority raised');
+    expect(text('do_on', '2026-12-24')).toBe('Do on changed');
+    expect(text('estimate', 60)).toBe('Estimate changed');
+    expect(text('archived_at', 5)).toBe('Archived');
+    expect(text('archived_at', null, 5)).toBe('Unarchived');
   });
 
   it('keeps the Inbox to tasks with no project and no interest', () => {
