@@ -1,0 +1,45 @@
+name: Look
+# Throwaway: pictures and measurements of the filter bar, with made-up data.
+# Reads the code and nothing else.
+on:
+  push:
+    branches: [claude/project-thread-pzffhn-look]
+permissions:
+  contents: read
+concurrency:
+  group: look
+  cancel-in-progress: true
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: "*/package-lock.json"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: (cd web && npm ci && npm run build) && cargo build && cp target/debug/slate slate-bin
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -qq faketime
+          npm ci && npx playwright install --only-shell chromium
+        working-directory: pictures
+      - run: node pictures/look.mjs
+      - uses: actions/upload-artifact@v7
+        id: page
+        if: ${{ !cancelled() }}
+        with:
+          path: look.html
+          archive: false
+          retention-days: 14
+      - run: echo "[See the pictures]($URL)" >> "$GITHUB_STEP_SUMMARY"
+        if: ${{ !cancelled() }}
+        env:
+          URL: ${{ steps.page.outputs.artifact-url }}
