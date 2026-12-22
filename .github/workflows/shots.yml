@@ -1,0 +1,49 @@
+# Pictures of the app with made-up data. Only on this branch, which never merges.
+name: Pictures
+on:
+  push:
+    branches: [claude/close-and-default-view-sxxl48-shots]
+permissions:
+  contents: read
+concurrency:
+  group: shots
+  cancel-in-progress: true
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TZ: America/Los_Angeles
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/debug/slate
+            web/dist
+          key: shots-${{ hashFiles('src/**', 'core/**', 'migrations/**', 'Cargo.lock', 'web/src/**', 'web/package-lock.json', 'web/index.html', 'web/public/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: npm ci && npm run build
+        working-directory: web
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: cargo build
+      - run: npm install --no-save --prefix /tmp/driver playwright-core@1.56.1
+      - run: node shots/take.mjs
+        env:
+          NODE_PATH: /tmp/driver/node_modules
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: out
+          retention-days: 7
