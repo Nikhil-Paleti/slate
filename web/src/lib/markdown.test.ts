@@ -4,8 +4,9 @@ import { renderMarkdown as md } from './markdown';
 describe('renderMarkdown', () => {
   it('renders the common pieces', () => {
     expect(md('# Goal\nFind the **batch** size, see `results/sweep.csv`.')).toBe(
-      '<h3>Goal</h3><p>Find the <strong>batch</strong> size, see <code>results/sweep.csv</code>.</p>',
+      '<h1>Goal</h1><p>Find the <strong>batch</strong> size, see <code>results/sweep.csv</code>.</p>',
     );
+    expect(md('## Plan\n### Steps')).toBe('<h2>Plan</h2><h3>Steps</h3>');
     expect(md('- one\n- [x] two\n- [ ] *three*')).toBe(
       '<ul><li>one</li><li class="task"><input type="checkbox" disabled checked> two</li>' +
         '<li class="task"><input type="checkbox" disabled> <em>three</em></li></ul>',
