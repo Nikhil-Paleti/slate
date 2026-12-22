@@ -26,8 +26,9 @@ const looks = {
 /** slate, with its clock starting at NOW. */
 async function start() {
   const db = join(mkdtempSync(join(tmpdir(), 'slate-')), 'slate.db');
-  const args = ['-m', '--exclude-monotonic', '-f', `@${NOW}`, join(dir, 'slate'), '--dev', 'sam', '--db', db, '--addr', '127.0.0.1:7879'];
-  const server = spawn('faketime', args, { env: { ...process.env, TZ: 'UTC', RUST_LOG: 'warn' }, stdio: 'inherit' });
+  const clock = { LD_PRELOAD: '/usr/lib/x86_64-linux-gnu/faketime/libfaketimeMT.so.1', FAKETIME: `@${NOW}`, FAKETIME_DONT_FAKE_MONOTONIC: '1' };
+  const env = { ...process.env, ...clock, TZ: 'UTC', RUST_LOG: 'warn', SLATE_DEV: 'sam', SLATE_DB: db, SLATE_ADDR: '127.0.0.1:7879' };
+  const server = spawn(join(dir, 'slate'), { env, stdio: 'inherit' });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`${url}/healthz`).then((r) => r.ok, () => false)) return server;
     await sleep(100);
@@ -70,13 +71,16 @@ async function take(browser, look, { name, go, then, see }) {
 }
 
 const server = await start();
-await seed(url);
-// The real scroll bars show, as they do in a browser.
-const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
-await Promise.all(
-  Object.keys(looks).map(async (look) => {
-    for (const screen of screens) if (look !== 'phone' || screen.phone !== false) await take(browser, look, screen);
-  }),
-);
-await browser.close();
-server.kill();
+try {
+  await seed(url);
+  // The real scroll bars show, as they do in a browser.
+  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+  await Promise.all(
+    Object.keys(looks).map(async (look) => {
+      for (const screen of screens) if (look !== 'phone' || screen.phone !== false) await take(browser, look, screen);
+    }),
+  );
+  await browser.close();
+} finally {
+  server.kill();
+}
