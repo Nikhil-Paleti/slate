@@ -388,7 +388,7 @@
   ul {
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: 0 var(--mica-space-4);
   }
 
   /* A setting says what it does in full, and where that leaves its control

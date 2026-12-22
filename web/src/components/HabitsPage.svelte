@@ -377,12 +377,18 @@
   }
 
   .habits :global(.strip) {
-    padding: 0 var(--mica-space-3) var(--mica-space-2);
+    padding: 0 var(--mica-space-4) var(--mica-space-2);
+  }
+
+  /* The lists' edges line up with the page's title. */
+  .habits :global(.columns),
+  .habits > :global(.mica-list-group) {
+    margin: 0 var(--mica-space-4);
   }
 
   .rows {
     list-style: none;
-    padding: 0 var(--mica-space-3) var(--mica-space-2);
+    padding: 0 var(--mica-space-4) var(--mica-space-2);
   }
 
   .rows.wide {
@@ -411,7 +417,7 @@
   }
 
   .hint {
-    padding: var(--mica-space-1) var(--mica-space-5) var(--mica-space-3);
+    padding: var(--mica-space-2) var(--mica-space-4) var(--mica-space-3);
     font: var(--mica-type-body-small);
     letter-spacing: var(--mica-tracking-body-small);
     color: var(--mica-on-surface-variant);

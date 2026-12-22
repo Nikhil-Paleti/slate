@@ -139,6 +139,11 @@
     padding: var(--mica-space-4);
   }
 
+  /* The lists' edges line up with the page's title. */
+  .review > :global(.mica-list-group) {
+    margin: 0 var(--mica-space-4);
+  }
+
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
