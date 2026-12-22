@@ -4,6 +4,7 @@
 import { toast } from 'mica';
 import { CALENDAR_VIEWS, type CalendarView } from './calendar';
 import type { Home } from './canvas';
+import { filtering, knownFilters, type Filters } from './filters';
 import type { AreaView, Priority, TaskStatus, TopicView } from './types';
 import { VIEW_NAMES, type GroupBy, type SpaceChoice, type SubtaskMode, type ViewName } from './view';
 
@@ -41,6 +42,8 @@ interface Saved {
   /** The same for interests. */
   areaViews?: Record<string, AreaView>;
   groupBy: GroupBy;
+  /** The filters left on, by the page they're on (see Screen.filters). */
+  filters?: Record<string, Filters>;
   page: Page;
   /** Settings is open over it, on this section. */
   settings?: SettingsSection | null;
@@ -63,6 +66,13 @@ const AREA_VIEWS: readonly AreaView[] = ['tasks', 'canvas'];
 function known<V extends string>(saved: unknown, views: readonly V[]): Record<string, V> {
   if (typeof saved !== 'object' || saved === null) return {};
   return Object.fromEntries(Object.entries(saved).filter(([, v]) => views.includes(v as V))) as Record<string, V>;
+}
+
+/** Each page's saved filters, less any this app doesn't have. */
+function savedFilters(saved: unknown): Record<string, Filters> {
+  if (typeof saved !== 'object' || saved === null) return {};
+  const pages = Object.entries(saved).map(([page, filters]) => [page, knownFilters(filters)] as const);
+  return Object.fromEntries(pages.filter(([, filters]) => filtering(filters)));
 }
 
 /** `views` with `id` on `view`, or following the default again when that's what it is. */
@@ -94,6 +104,16 @@ export class Ui {
     else this.viewLayout = next;
   }
   groupBy = $state<GroupBy>('status');
+  /** The filters he left on, by page: they stay until he clears them, in this browser. */
+  #filters = $state.raw<Record<string, Filters>>({});
+  filtersOn(page: string): Filters {
+    return this.#filters[page] ?? {};
+  }
+  setFilters(page: string, filters: Filters): void {
+    const { [page]: _, ...rest } = this.#filters;
+    this.#filters = filtering(filters) ? { ...rest, [page]: filters } : rest;
+    this.save();
+  }
   /** Subtasks under their parent, or each on its own. */
   subtasks = $state<SubtaskMode>('nested');
   page = $state<Page>('tasks');
@@ -263,6 +283,7 @@ export class Ui {
         this.#topicViews = known(saved.topicViews, TOPIC_VIEWS);
         this.#areaViews = known(saved.areaViews, AREA_VIEWS);
         this.groupBy = saved.groupBy ?? 'status';
+        this.#filters = savedFilters(saved.filters);
         // The topics' own page is part of Areas now. Anything else that isn't a page opens tasks.
         const page = (saved.page as string) === 'projects' ? 'interests' : saved.page;
         this.page = page && PAGES.includes(page) && (page !== 'interest' || saved.interest) ? page : 'tasks';
@@ -291,6 +312,7 @@ export class Ui {
       topicViews: this.#topicViews,
       areaViews: this.#areaViews,
       groupBy: this.groupBy,
+      filters: this.#filters,
       page: this.page,
       settings: this.#settings,
       interest: this.page === 'interest' ? this.interest : null,
