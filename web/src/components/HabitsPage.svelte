@@ -225,7 +225,7 @@
         </IconChip>
         <Select label="Color" showLabel options={COLOR_OPTIONS} bind:value={color} />
       </div>
-      <IconSelect icons={HABIT_ICONS} none="First letter" bind:value={icon} />
+      <IconSelect icons={HABIT_ICONS} none="First letter" letter={name.trim().slice(0, 1).toUpperCase()} bind:value={icon} />
     </form>
     {#snippet footer()}
       <Button onclick={() => (adding = false)}>Cancel</Button>
