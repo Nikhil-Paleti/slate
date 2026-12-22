@@ -3,7 +3,7 @@
 //!
 //! - a task stays in its own space's projects: a project in another space
 //!   comes off it;
-//! - a note lives on a project or an interest: one with neither turns back
+//! - a note lives on a project or in an interest: one with neither turns back
 //!   into a task, so it lands in its space's Inbox;
 //! - a note is no work: it keeps no estimate, day or time.
 //!
@@ -30,7 +30,9 @@ const BROKEN: &[(&str, &str, &str)] = &[
     ),
     (
         "SELECT id FROM tasks WHERE deleted = 0 AND kind = 'note'
-           AND project_id IS NULL AND interest_id IS NULL",
+           AND project_id IS NULL AND interest_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM areaitems a
+                           WHERE a.task_id = tasks.id AND a.deleted = 0)",
         "kind",
         "\"task\"",
     ),

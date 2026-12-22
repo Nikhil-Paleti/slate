@@ -763,7 +763,7 @@ fn has_column(tx: &Transaction<'_>, table: &str, column: &str) -> rusqlite::Resu
 }
 
 /// After a task moves into a project it drops its own interest, since it
-/// takes the project's. After it leaves one it keeps the project's interest
+/// takes the project's. After it leaves one it keeps the project's main interest
 /// as its own, so it stays on that interest's page. These are server
 /// changes stamped at the move itself, so a later change to the task's
 /// interest, from the same push or the same write, still wins. The drop is
@@ -786,7 +786,10 @@ fn follow_project(
         (None, Some(from)) if own.is_none() => {
             let theirs: Option<String> = tx
                 .query_row(
-                    "SELECT interest_id FROM projects WHERE id = ?1 AND deleted = 0",
+                    &format!(
+                        "SELECT {} FROM projects p WHERE p.id = ?1 AND p.deleted = 0",
+                        crate::areas::topic_main("p")
+                    ),
                     [from],
                     |r| r.get(0),
                 )

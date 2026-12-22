@@ -97,7 +97,7 @@ pub fn week(c: &Connection, space_id: &str, today: Date) -> anyhow::Result<Value
            AND (t.status = 'in_progress'
                 OR (t.status IN ('backlog', 'todo') AND t.do_on BETWEEN ?3 AND ?4))",
         dur = timer::duration_sql(),
-        interest = crate::interests::TASK_INTEREST,
+        interest = crate::areas::task_main("t"),
     ))?;
     let rows = stmt.query_map(
         params![space_id, from_ms, start.to_string(), end.to_string()],

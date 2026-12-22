@@ -162,8 +162,7 @@ pub struct ListQuery {
     /// One status or several, comma separated: `todo,in_progress`.
     pub status: Option<String>,
     pub project: Option<String>,
-    /// Tasks of this interest: a task in a project belongs to the
-    /// project's interest, any other to its own.
+    /// Tasks in this interest: their own or their project's.
     pub interest: Option<String>,
     /// `true` for the space's Inbox: tasks with no project and no interest.
     pub inbox: Option<bool>,
@@ -263,19 +262,16 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
     if let Some(interest) = &q.interest {
         arg(
             &mut sql,
-            &format!(
-                " AND (SELECT {} FROM tasks t
-                       LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
-                       WHERE t.id = i.id) = ?",
-                crate::interests::TASK_INTEREST
-            ),
+            &format!(" AND {}", crate::areas::task_in("i", "?")),
             Sql::Text(interest.clone()),
         );
     }
-    match q.inbox {
-        Some(true) => sql.push_str(" AND i.project_id IS NULL AND i.interest_id IS NULL"),
-        Some(false) => sql.push_str(" AND (i.project_id IS NOT NULL OR i.interest_id IS NOT NULL)"),
-        None => {}
+    if let Some(inbox) = q.inbox {
+        sql.push_str(&format!(
+            " AND {} = {}",
+            crate::areas::task_loose("i"),
+            i64::from(inbox)
+        ));
     }
     if let Some(label) = &q.label {
         arg(

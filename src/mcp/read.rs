@@ -261,7 +261,8 @@ pub fn task_view(
     let mut seen = HashMap::new();
     let parent = parent_key(c, names, &mut seen, &task["parent_id"])?;
     let mut out = names.task(&task, parent.as_deref(), true);
-    if let Some(name) = crate::interests::of_task(c, task["id"].as_str().unwrap_or_default())? {
+    let areas = crate::interests::of_task(c, task["id"].as_str().unwrap_or_default())?;
+    if let Some(name) = areas.first() {
         out["interest"] = json!(name);
     }
     let mut stmt = c.prepare_cached(&format!(

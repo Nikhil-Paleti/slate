@@ -8,8 +8,10 @@ use rusqlite::Connection;
 use rusqlite::types::Value as Sql;
 use serde_json::{Value, json};
 
-/// Where a piece of work lives, for grouping: its interest (a task in a
-/// project takes the project's) and its project.
+use crate::areas;
+
+/// Where a piece of work lives, for grouping: its main interest
+/// (src/areas.rs) and its project.
 type Home = (Option<String>, Option<String>);
 
 #[derive(Default)]
@@ -48,13 +50,13 @@ pub fn review(
 
     let mut stmt = c.prepare(&format!(
         "SELECT i.id, s.key, i.number, i.title, i.status, i.closed_at, i.project_id,
-                coalesce(p.interest_id, i.interest_id)
+                {main}
          FROM tasks i
-         LEFT JOIN projects p ON p.id = i.project_id AND p.deleted = 0
          LEFT JOIN spaces s ON s.id = i.space_id
          WHERE i.deleted = 0 AND i.kind = 'task' AND i.status IN ('done', 'canceled')
            AND i.closed_at >= ?1 AND i.closed_at < ?2{scope}
-         ORDER BY i.closed_at, i.id"
+         ORDER BY i.closed_at, i.id",
+        main = areas::task_main("i")
     ))?;
     let mut rows = stmt.query(rusqlite::params_from_iter(&args))?;
     while let Some(r) = rows.next()? {
@@ -77,15 +79,15 @@ pub fn review(
     time_args.push(now.into());
     let now_arg = time_args.len();
     let mut stmt = c.prepare(&format!(
-        "SELECT i.project_id, coalesce(p.interest_id, i.interest_id),
+        "SELECT i.project_id, {main},
                 sum(max(0, min(coalesce(e.ended_at, ?{now_arg}), ?2) - max(e.started_at, ?1)))
          FROM timeentries e
          JOIN tasks i ON i.id = e.task_id AND i.deleted = 0
-         LEFT JOIN projects p ON p.id = i.project_id AND p.deleted = 0
          LEFT JOIN spaces s ON s.id = i.space_id
          WHERE e.deleted = 0 AND e.started_at IS NOT NULL
            AND e.started_at < ?2 AND coalesce(e.ended_at, ?{now_arg}) > ?1{scope}
-         GROUP BY 1, 2"
+         GROUP BY 1, 2",
+        main = areas::task_main("i")
     ))?;
     let mut rows = stmt.query(rusqlite::params_from_iter(&time_args))?;
     while let Some(r) = rows.next()? {
@@ -97,10 +99,11 @@ pub fn review(
 
     // Projects finished in the period, even with nothing else in it.
     let mut stmt = c.prepare(&format!(
-        "SELECT i.id, i.interest_id, i.closed_at FROM projects i
+        "SELECT i.id, {main}, i.closed_at FROM projects i
          LEFT JOIN spaces s ON s.id = i.space_id
          WHERE i.deleted = 0 AND i.status = 'done'
-           AND i.closed_at >= ?1 AND i.closed_at < ?2{scope}"
+           AND i.closed_at >= ?1 AND i.closed_at < ?2{scope}",
+        main = areas::topic_main("i")
     ))?;
     let finished: BTreeMap<String, i64> = stmt
         .query_map(rusqlite::params_from_iter(&args), |r| {

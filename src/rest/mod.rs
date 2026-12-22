@@ -507,8 +507,10 @@ fn needs_day(c: &Connection, id: &str) -> anyhow::Result<()> {
 /// them; the Inbox holds tasks only.
 fn needs_home(c: &Connection, id: &str) -> anyhow::Result<()> {
     let homeless: bool = c.query_row(
-        "SELECT kind = 'note' AND project_id IS NULL AND interest_id IS NULL
-         FROM tasks WHERE id = ?1",
+        &format!(
+            "SELECT kind = 'note' AND {} FROM tasks WHERE id = ?1",
+            crate::areas::task_loose("tasks")
+        ),
         [id],
         |r| r.get(0),
     )?;

@@ -1,8 +1,10 @@
 //! What counts as archived. A task or note is archived when it is itself,
 //! or its project is, or its parent task is (subtasks go with their
-//! parent), or the interest it belongs to is. A project is archived when
-//! it is itself or its interest is. Archived work drops out of everyday
-//! lists but stays editable, searchable and counted.
+//! parent), or every interest it's in is (src/areas.rs). A project is
+//! archived when it is itself or every interest it's in is. Archived work
+//! drops out of everyday lists but stays editable, searchable and counted.
+
+use crate::areas;
 
 /// SQL that is true when the task `t` (a table alias) is archived, by
 /// itself or by its home.
@@ -15,21 +17,18 @@ pub fn task_sql(t: &str) -> String {
                      LEFT JOIN projects atp ON atp.id = at.project_id
                      WHERE at.id = {t}.parent_id
                        AND (at.archived_at IS NOT NULL OR atp.archived_at IS NOT NULL))
-          OR EXISTS (SELECT 1 FROM interests ai
-                     WHERE ai.state = 'archived'
-                       AND ai.id = coalesce((SELECT aip.interest_id FROM projects aip
-                                             WHERE aip.id = {t}.project_id AND aip.deleted = 0),
-                                            {t}.interest_id)))"
+          OR {})",
+        areas::with_archived(&areas::task_main(t))
     )
 }
 
 /// SQL that is true when the project `p` (a table alias) is archived, by
-/// itself or by its interest.
+/// itself or by its interests.
 pub fn project_sql(p: &str) -> String {
     format!(
         "({p}.archived_at IS NOT NULL
-          OR EXISTS (SELECT 1 FROM interests ai
-                     WHERE ai.id = {p}.interest_id AND ai.state = 'archived'))"
+          OR {})",
+        areas::with_archived(&areas::topic_main(p))
     )
 }
 
