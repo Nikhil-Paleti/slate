@@ -382,7 +382,7 @@
   }
 
   .body :global(.mica-subhead) {
-    padding: 0 var(--mica-space-4);
+    padding: 0 var(--mica-space-4) var(--mica-space-1);
   }
 
   ul {
