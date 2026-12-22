@@ -5,7 +5,7 @@ import { toast } from 'mica';
 import { CALENDAR_VIEWS, type CalendarView } from './calendar';
 import type { Home } from './canvas';
 import type { TaskStatus, Priority } from './types';
-import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
+import { VIEW_NAMES, type GroupBy, type SpaceChoice, type SubtaskMode, type ViewName } from './view';
 
 const KEY = 'slate.ui';
 
@@ -189,7 +189,8 @@ export class Ui {
       const saved = JSON.parse(storage?.getItem(KEY) ?? 'null') as Partial<Saved> | null;
       if (saved) {
         this.space = saved.space ?? null;
-        this.view = saved.view ?? 'all';
+        // A view this app doesn't have, like one since removed, opens All tasks.
+        this.view = saved.view && Object.hasOwn(VIEW_NAMES, saved.view) ? saved.view : 'all';
         this.project = saved.project ?? null;
         this.viewLayout = saved.layout === 'board' ? 'board' : 'list';
         this.projectLayout = saved.projectLayout ?? 'canvas';

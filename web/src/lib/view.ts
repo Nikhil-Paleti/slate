@@ -7,7 +7,7 @@ import { isNote, type Task, type TaskStatus, type Priority, type Project, type P
 
 /** A space id, or every space at once. */
 export type SpaceChoice = string | 'all';
-export type ViewName = 'all' | 'inbox' | 'in_progress' | 'due_soon' | 'agents';
+export type ViewName = 'all' | 'inbox' | 'in_progress' | 'due_soon';
 /** Frame groups a project's list by the frames its cards sit in on its canvas. */
 export type GroupBy = 'status' | 'priority' | 'frame';
 
@@ -54,7 +54,6 @@ export const VIEW_NAMES: Record<ViewName, string> = {
   inbox: 'Inbox',
   in_progress: 'In progress',
   due_soon: 'Due soon',
-  agents: 'Changed by agents',
 };
 
 /** Text for a place that holds one line, however it was typed or pasted. */
@@ -172,12 +171,7 @@ export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]>
   return out;
 }
 
-export function inView(
-  i: Task,
-  view: ViewName,
-  marks: ReadonlyMap<string, unknown>,
-  now = new Date(),
-): boolean {
+export function inView(i: Task, view: ViewName, now = new Date()): boolean {
   switch (view) {
     case 'all':
       return true;
@@ -188,8 +182,6 @@ export function inView(
       return i.status === 'in_progress';
     case 'due_soon':
       return !isClosed(i) && i.due !== null && daysBetween(today(now), i.due) <= DUE_SOON_DAYS;
-    case 'agents':
-      return marks.has(i.id);
   }
 }
 
@@ -203,7 +195,6 @@ export function tasksIn(
   tasks: Iterable<Task>,
   space: SpaceChoice,
   view: ViewName,
-  marks: ReadonlyMap<string, unknown>,
   now = new Date(),
   gone: ReadonlySet<string> = new Set(),
 ): Task[] {
@@ -211,7 +202,7 @@ export function tasksIn(
   for (const i of tasks) {
     if (i.deleted || isNote(i) || (space !== 'all' && i.space_id !== space)) continue;
     if (i.space_id && gone.has(i.space_id)) continue;
-    if (inView(i, view, marks, now)) out.push(i);
+    if (inView(i, view, now)) out.push(i);
   }
   return out;
 }

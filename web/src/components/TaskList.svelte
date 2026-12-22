@@ -40,7 +40,7 @@
   import CanvasView from './CanvasView.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
-  const VIEWS: Option<ViewName>[] = (['all', 'inbox', 'in_progress', 'due_soon', 'agents'] as const).map((v) => ({
+  const VIEWS: Option<ViewName>[] = (['all', 'inbox', 'in_progress', 'due_soon'] as const).map((v) => ({
     value: v,
     label: VIEW_NAMES[v],
   }));
@@ -82,7 +82,6 @@
     inbox: 'Nothing in the Inbox: every task here has a project or an interest.',
     in_progress: 'Nothing is in progress right now.',
     due_soon: 'Nothing open is due in the next week.',
-    agents: 'No agent has changed a task here.',
   };
 
   /** Done and canceled start folded; the rest start open. */

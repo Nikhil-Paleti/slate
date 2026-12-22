@@ -14,15 +14,14 @@
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
   const sync = $derived(screen.session.sync);
-  const VIEWS: ViewName[] = ['all', 'inbox', 'in_progress', 'due_soon', 'agents'];
+  const VIEWS: ViewName[] = ['all', 'inbox', 'in_progress', 'due_soon'];
   /** Views whose count is work waiting on the person; the rest show none. */
-  const WAITING: ViewName[] = ['inbox', 'due_soon', 'agents'];
+  const WAITING: ViewName[] = ['inbox', 'due_soon'];
   /** In progress uses the status's own icon; the rest draw from the icon set. */
   const VIEW_ICONS: Record<Exclude<ViewName, 'in_progress'>, IconName> = {
     all: 'list',
     inbox: 'inbox',
     due_soon: 'clock',
-    agents: 'bot',
   };
   /** Habits still to do today. */
   const habitsLeft = $derived(
@@ -100,7 +99,7 @@
           {#if view === 'in_progress'}
             <StatusIcon status="in_progress" label="" />
           {:else}
-            <Icon name={VIEW_ICONS[view]} size="xl" filled={active} class={view === 'agents' && screen.counts.agents > 0 ? 'agents' : ''} />
+            <Icon name={VIEW_ICONS[view]} size="xl" filled={active} />
           {/if}
         {/snippet}
       </NavItem>
@@ -129,11 +128,6 @@
 </Sidebar>
 
 <style>
-  /* The agents view's bot takes the agent colour while it has changes to look at. */
-  :global(.mica-icon.agents) {
-    color: var(--agent);
-  }
-
   .foot {
     display: flex;
     align-items: center;

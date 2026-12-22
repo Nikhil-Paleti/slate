@@ -172,13 +172,6 @@
     </section>
   {/if}
 
-  {#if screen.counts.agents}
-    <Button onclick={() => ui.showView('agents')}>
-      {#snippet icon()}<Icon name="bot" />{/snippet}
-      {screen.counts.agents === 1 ? '1 task' : `${screen.counts.agents} tasks`} changed by agents
-    </Button>
-  {/if}
-
   {#if week && weekSpaces.length}
     <section class="weeks">
       <Subhead title="This week" />
