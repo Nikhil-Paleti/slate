@@ -58,6 +58,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/033_purged_ids.sql")),
     Migration::Sql(include_str!("../migrations/034_open_in.sql")),
     Migration::Sql(include_str!("../migrations/035_area_items.sql")),
+    Migration::Sql(include_str!("../migrations/036_agent_changes.sql")),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -506,6 +507,47 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         migrate(&mut conn).unwrap();
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len());
+    }
+
+    #[test]
+    fn agent_changes_migration_only_adds_its_tables() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..35]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tasks (id, number, space_id, title, created_at, updated_at)
+             VALUES ('a', 1, 'w', 'By claude', 5, 5), ('b', 2, 'w', 'By him', 5, 5);
+             INSERT INTO changes (entity, entity_id, field, value, hlc, client_id, author, agent)
+             VALUES ('task', 'a', 'title', '\"By claude\"', 'h1', 'server', 'me', 'claude'),
+                    ('task', 'b', 'title', '\"By him\"', 'h2', 'mac', 'me', NULL);",
+        )
+        .unwrap();
+        let dump = |conn: &Connection| -> Vec<String> {
+            ["tasks", "changes"]
+                .iter()
+                .flat_map(|t| {
+                    let mut stmt = conn.prepare(&format!("SELECT * FROM {t}")).unwrap();
+                    let n = stmt.column_count();
+                    stmt.query_map([], |r| {
+                        (0..n)
+                            .map(|i| r.get_ref(i).map(|v| format!("{v:?}")))
+                            .collect::<Result<Vec<_>, _>>()
+                            .map(|v| v.join("|"))
+                    })
+                    .unwrap()
+                    .map(Result::unwrap)
+                    .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        let before = dump(&conn);
+        assert_eq!(before.len(), 4);
+        run_migrations(&mut conn, &MIGRATIONS[..36]).unwrap();
+        assert_eq!(dump(&conn), before);
+        // It counts from now on: nothing is made up for the time before.
+        let rows: i64 = conn
+            .query_row("SELECT count(*) FROM agent_changes", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
     }
 
     #[test]
