@@ -527,7 +527,7 @@
         {@render subtasks()}
       </div>
     </div>
-    <Card variant="filled" class="details" role="complementary" aria-label="Details">
+    <Card class="details" role="complementary" aria-label="Details">
       <div class="column">
         {@render details()}
         {@render spent()}
