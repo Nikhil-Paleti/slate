@@ -172,7 +172,7 @@
 
   form {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     gap: var(--mica-space-2);
     padding: var(--mica-space-3) var(--mica-space-4);
   }
