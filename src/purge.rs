@@ -234,6 +234,10 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
          OR task_id IN (SELECT id FROM purge WHERE entity = 'task')",
         [id],
     )?;
+    tx.execute(
+        "DELETE FROM agent_changes WHERE task_id IN (SELECT id FROM purge WHERE entity = 'task')",
+        [],
+    )?;
     tx.execute("DELETE FROM task_counters WHERE space_id = ?1", [id])?;
     drop_from_budgets(&tx, id)?;
     tx.execute("DELETE FROM purge", [])?;
@@ -442,6 +446,18 @@ mod tests {
     #[tokio::test]
     async fn purges_a_deleted_space_and_its_history_and_nothing_else() {
         let app = setup().await;
+        app.engine
+            .db
+            .call(|c| {
+                c.execute_batch(
+                    "INSERT INTO agent_changes (task_id, field, old, agent, hlc, at)
+                     VALUES ('t', 'title', '\"Secret old plan\"', 'claude', 'x', 1),
+                            ('o', 'title', '\"Call mum\"', 'claude', 'x', 1);",
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
         let (status, _) = app.request(Method::DELETE, "/api/spaces/w", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let others = count(
@@ -500,6 +516,7 @@ mod tests {
             "SELECT count(*) FROM areaitems WHERE id IN ('ap', 'at')",
             "SELECT count(*) FROM task_former_ids WHERE space_id = 'w'",
             "SELECT count(*) FROM task_counters WHERE space_id = 'w'",
+            "SELECT count(*) FROM agent_changes WHERE task_id != 'o'",
             "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops', 'ln', 'canvas_launch', 'pl', 'po', 'fr', 'ap', 'at')",
         ] {
             assert_eq!(count(&app, sql).await, 0, "{sql}");
@@ -525,6 +542,7 @@ mod tests {
             .await,
             others
         );
+        assert_eq!(count(&app, "SELECT count(*) FROM agent_changes").await, 1);
         // A full pull no longer mentions Work.
         let (_, pull) = app.get("/api/sync/pull?since=0").await;
         assert!(!pull.to_string().contains("Secret"), "{pull}");

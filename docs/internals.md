@@ -254,3 +254,11 @@ opens a new one, which checks the login again.
 Each pulled change also says who made it: `author` is the person the login proxy
 named, and `agent` the token or app they used (left out when they signed in
 themselves), so a client can mark changes made by agents.
+
+The log keeps only the newest write to each field, so what agents changed
+on tasks and notes is kept apart, in `agent_changes`, from the day the
+server first had that table (`since`). `GET /api/tasks/{id}/agent-changes`
+lists a task's, newest first: `field`, `old` and new `value`, `agent`, `at`,
+and `settled`, null while it stands, `undone` once the owner put the old
+value back, or `changed` once something else was written over it. A task an
+agent made is one entry with the field `made`.
