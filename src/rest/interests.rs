@@ -231,12 +231,7 @@ mod tests {
             json!({"id": "k", "name": "Kernels"}),
         )
         .await;
-        made(
-            &app,
-            "/api/projects",
-            json!({"id": "bare", "space_id": "p", "name": "Bare"}),
-        )
-        .await;
+        app.loose_topic("bare", "p", "Bare").await;
         made(
             &app,
             "/api/tasks",

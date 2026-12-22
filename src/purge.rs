@@ -291,9 +291,10 @@ mod tests {
                 "/api/spaces",
                 json!({"id": "p", "name": "Personal", "key": "PER"}),
             ),
+            ("/api/interests", json!({"id": "home", "name": "Home"})),
             (
                 "/api/projects",
-                json!({"id": "launch", "space_id": "w", "name": "Launch"}),
+                json!({"id": "launch", "space_id": "w", "name": "Launch", "areas": ["home"]}),
             ),
             (
                 "/api/labels",
@@ -538,7 +539,7 @@ mod tests {
             count(
                 &app,
                 "SELECT count(*) FROM changes WHERE entity = 'interest' AND field = 'budget'
-                 AND client_id = 'server'"
+                 AND client_id = 'server' AND entity_id != 'home'"
             )
             .await,
             2

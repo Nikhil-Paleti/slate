@@ -117,6 +117,15 @@ impl Server {
         s
     }
 
+    /// Makes an area: a topic needs one.
+    pub fn area(&self, id: &str, name: &str) {
+        self.api(
+            "POST",
+            "/api/interests",
+            Some(serde_json::json!({"id": id, "name": name})),
+        );
+    }
+
     /// Calls the API directly, as a signed-in token.
     pub fn api(&self, method: &str, path: &str, body: Option<Value>) -> Value {
         let agent: ureq::Agent = ureq::Agent::config_builder()

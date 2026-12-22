@@ -118,6 +118,36 @@ impl TestApp {
         self.request(Method::GET, uri, None).await
     }
 
+    /// A topic in no area, as one from before every topic needed one: the
+    /// API makes none, but sync still takes them.
+    pub async fn loose_topic(&self, id: &str, space: &str, name: &str) {
+        let (id, fields) = (
+            id.to_owned(),
+            [
+                ("space_id", space.to_owned()),
+                ("name", name.to_owned()),
+                ("status", "active".to_owned()),
+            ],
+        );
+        self.engine
+            .write(crate::engine::Author::server(), move |w| {
+                for (field, value) in fields {
+                    w.set(crate::model::Entity::Project, &id, field, value.into())?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// An area to put topics in.
+    pub async fn area(&self, id: &str) {
+        let (status, out) = self
+            .post("/api/interests", serde_json::json!({"id": id, "name": id}))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{out}");
+    }
+
     pub async fn post(&self, uri: &str, body: Value) -> (StatusCode, Value) {
         self.request(Method::POST, uri, Some(body)).await
     }

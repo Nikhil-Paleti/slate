@@ -22,6 +22,7 @@ use axum::Router;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
+use crate::areas;
 use crate::engine::{Author, Engine, LocalWriter};
 use crate::error::{ApiError, ApiResult};
 use crate::model::{self, Entity};
@@ -109,6 +110,19 @@ pub fn insert_in(
         .into());
     }
     let mut fields = fields;
+    let areas = match fields.iter().position(|(f, _)| f == "areas") {
+        Some(at) if holds_areas(entity) => {
+            let given = areas::parse(&fields.remove(at).1)?;
+            one_of(
+                fields
+                    .iter()
+                    .any(|(f, v)| f == "interest_id" && !v.is_null()),
+            )?;
+            fields.retain(|(f, _)| f != "interest_id");
+            Some(given)
+        }
+        _ => None,
+    };
     if entity == Entity::Task {
         let note = fields
             .iter()
@@ -145,6 +159,12 @@ pub fn insert_in(
     let (first, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(f, _)| f == "project_id");
     for (field, value) in first.into_iter().chain(rest) {
         w.set(entity, id, &field, value)?;
+    }
+    if let Some(areas) = areas {
+        areas::set_in(w, entity, id, &areas)?;
+    }
+    if entity == Entity::Project {
+        areas::needs_area(w.tx(), id)?;
     }
     if entity == Entity::Task {
         needs_estimate(w.tx(), id)?;
@@ -340,6 +360,19 @@ fn set_in(
         return Err(not_found(entity).into());
     }
     let mut body = body;
+    let areas = match body.remove("areas") {
+        Some(given) if holds_areas(entity) => {
+            one_of(body.contains_key("interest_id"))?;
+            Some(areas::parse(&given)?)
+        }
+        Some(given) => {
+            body.insert("areas".into(), given);
+            None
+        }
+        None => None,
+    };
+    let topic_area =
+        entity == Entity::Project && (areas.is_some() || body.contains_key("interest_id"));
     if entity == Entity::Task {
         note_status(w.tx(), id, &mut body)?;
     }
@@ -376,9 +409,10 @@ fn set_in(
     let gate =
         entity == Entity::Task && (body.contains_key("status") || body.contains_key("estimate"));
     let home = entity == Entity::Task
-        && ["kind", "project_id", "interest_id"]
-            .iter()
-            .any(|f| body.contains_key(*f));
+        && (areas.is_some()
+            || ["kind", "project_id", "interest_id"]
+                .iter()
+                .any(|f| body.contains_key(*f)));
     // Clearing a task's day clears its time too: a time is on a day.
     if entity == Entity::Task
         && body.get("do_on") == Some(&Value::Null)
@@ -395,6 +429,12 @@ fn set_in(
     for (field, value) in body {
         w.set(entity, id, &field, value)?;
     }
+    if let Some(areas) = areas {
+        areas::set_in(w, entity, id, &areas)?;
+    }
+    if topic_area {
+        areas::needs_area(w.tx(), id)?;
+    }
     if gate {
         needs_estimate(w.tx(), id)?;
     }
@@ -408,6 +448,28 @@ fn set_in(
         crate::timer::follow_status(w, id, &was, &to, crate::timer::now_ms())?;
     }
     Ok(())
+}
+
+/// A column holding JSON text, as JSON.
+fn json_text(r: &rusqlite::Row<'_>, column: &str) -> rusqlite::Result<Value> {
+    let text: String = r.get(column)?;
+    Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+}
+
+/// Topics, tasks and notes can be in several areas, sent as `areas`.
+fn holds_areas(entity: Entity) -> bool {
+    matches!(entity, Entity::Project | Entity::Task)
+}
+
+/// `areas` says every area, the main one included, so `interest_id` beside
+/// it could only disagree.
+fn one_of(both: bool) -> ApiResult<()> {
+    match both {
+        true => Err(ApiError::BadRequest(
+            "send areas or interest_id, not both: areas has the main one first".into(),
+        )),
+        false => Ok(()),
+    }
 }
 
 /// A note has no Backlog or In progress, as in the web app: a write that
@@ -516,7 +578,7 @@ fn needs_home(c: &Connection, id: &str) -> anyhow::Result<()> {
     )?;
     if homeless {
         return Err(ApiError::BadRequest(
-            "a note needs a project or an interest to live on: send one, \
+            "a note needs a project or an area to live on: send one, \
              or keep it a task"
                 .into(),
         )
@@ -590,9 +652,10 @@ mod tests {
                 json!({"id": "s", "name": "Side", "key": "SID"}),
             ),
             ("/api/labels", json!({"id": "l", "name": "bug"})),
+            ("/api/interests", json!({"id": "n", "name": "Errands"})),
             (
                 "/api/projects",
-                json!({"id": "pr", "space_id": "p", "name": "Car"}),
+                json!({"id": "pr", "space_id": "p", "name": "Car", "areas": ["n"]}),
             ),
             (
                 "/api/tasks",

@@ -324,11 +324,7 @@ pub(crate) mod test {
             json!({"id": "errand", "space_id": null, "name": "errand", "color": "#00ff00"}),
         )
         .await;
-        post(
-            "/api/projects",
-            json!({"id": "launch", "space_id": "w", "name": "Launch", "status": "active"}),
-        )
-        .await;
+        app.loose_topic("launch", "w", "Launch").await;
         post("/api/tasks", json!({"id": "a", "space_id": "w", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "project_id": "launch"})).await;
         post("/api/tasks", json!({"id": "b", "space_id": "w", "title": "Write launch post", "status": "done", "project_id": "launch"})).await;
         post("/api/tasks", json!({"id": "c", "space_id": "p", "title": "Buy groceries", "due": "2026-12-07", "labels": ["errand"]})).await;

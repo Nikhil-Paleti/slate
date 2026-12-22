@@ -319,11 +319,7 @@ mod tests {
             json!({"id": "p", "name": "Personal", "key": "PER"}),
         )
         .await;
-        app.post(
-            "/api/projects",
-            json!({"id": "home", "space_id": "p", "name": "Home"}),
-        )
-        .await;
+        app.loose_topic("home", "p", "Home").await;
         for (id, title, parent) in [
             ("a", "Paint", Value::Null),
             ("b", "Sand", json!("a")),

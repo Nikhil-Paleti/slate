@@ -10,10 +10,11 @@ fn seed() -> Server {
         "/api/labels",
         Some(json!({"id": "errand", "space_id": "p", "name": "errand", "color": "#ff0000"})),
     );
+    s.area("around", "Around");
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "home", "space_id": "p", "name": "Home"})),
+        Some(json!({"id": "home", "space_id": "p", "name": "Home", "areas": ["around"]})),
     );
     s.api(
         "POST",
@@ -190,7 +191,7 @@ fn moves_a_task_to_another_space() {
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "launch", "space_id": "w", "name": "Launch"})),
+        Some(json!({"id": "launch", "space_id": "w", "name": "Launch", "areas": ["around"]})),
     );
     let task = s
         .slate(&[
@@ -219,7 +220,7 @@ fn turns_a_task_into_a_note_and_back() {
     let run = s.slate(&["edit", "PER-2", "--note"]);
     assert_eq!(run.code(), 1);
     assert!(
-        run.stderr().contains("needs a project or an interest"),
+        run.stderr().contains("needs a project or an area"),
         "{}",
         run.stderr()
     );

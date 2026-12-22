@@ -6,15 +6,25 @@ use serde_json::json;
 #[test]
 fn projects_with_progress() {
     let s = Server::with_spaces();
+    s.area("around", "Around");
     let made = s
-        .slate(&["project", "add", "Kitchen redo", "-s", "per", "--json"])
+        .slate(&[
+            "project",
+            "add",
+            "Kitchen redo",
+            "-s",
+            "per",
+            "-i",
+            "around",
+            "--json",
+        ])
         .json();
     assert_eq!(made["status"], "active");
     assert_eq!(made["space_id"], "p");
     assert_eq!(made["position"], "i");
     let second = s
         .slate(&[
-            "project", "add", "Taxes", "-s", "per", "--status", "planned", "--json",
+            "project", "add", "Taxes", "-s", "per", "-i", "around", "--status", "planned", "--json",
         ])
         .json();
     assert_eq!(second["position"], "r", "goes after the first");

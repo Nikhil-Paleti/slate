@@ -6,10 +6,11 @@ use serde_json::json;
 #[test]
 fn finds_words_in_tasks_notes_and_projects() {
     let s = Server::with_spaces();
+    s.area("around", "Around");
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "mm", "space_id": "p", "name": "Matmul", "description": "tiling study"})),
+        Some(json!({"id": "mm", "space_id": "p", "name": "Matmul", "description": "tiling study", "areas": ["around"]})),
     );
     for (id, fields) in [
         (

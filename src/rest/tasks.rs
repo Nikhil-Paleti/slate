@@ -23,11 +23,12 @@ pub fn routes() -> Router<Engine> {
 }
 
 pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let (own, children, running, archived) = (
+    let (own, children, running, archived, areas) = (
         crate::timer::own_sql("i.id"),
         crate::timer::children_sql("i.id"),
         crate::timer::running_sql("i.id"),
         crate::archive::task_sql("i"),
+        crate::areas::task_all("i"),
     );
     format!(
         "
@@ -45,7 +46,7 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1) AS checklist_done,
            {own} AS own_ms, {children} AS children_ms, {running} AS running,
            i.interest_id, i.estimate, i.do_on, i.kind, i.do_at,
-           i.archived_at, i.closed_at, {archived} AS archived
+           i.archived_at, i.closed_at, {archived} AS archived, {areas} AS areas
     FROM tasks i
     LEFT JOIN spaces s ON s.id = i.space_id
     WHERE i.deleted = 0"
@@ -93,6 +94,7 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
             "running": r.get::<_, bool>("running")?,
         },
         "interest_id": r.get::<_, Option<String>>("interest_id")?,
+        "areas": super::json_text(r, "areas")?,
         "estimate": r.get::<_, Option<i64>>("estimate")?,
         "do_on": r.get::<_, Option<String>>("do_on")?,
         "kind": r.get::<_, String>("kind")?,
@@ -1171,5 +1173,62 @@ mod tests {
         assert_eq!(after["tasks"].as_array().unwrap().len(), count - gone);
         let (_, only) = app.get("/api/tasks?space=w").await;
         assert_eq!(only["tasks"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_task_or_note_can_be_in_several_areas() {
+        let app = TestApp::new().await;
+        app.post(
+            "/api/spaces",
+            json!({"id": "p", "name": "Personal", "key": "PER"}),
+        )
+        .await;
+        for a in ["a", "b", "c"] {
+            app.area(a).await;
+        }
+        app.post(
+            "/api/projects",
+            json!({"id": "t", "space_id": "p", "name": "T", "areas": ["a", "b"]}),
+        )
+        .await;
+        let (status, i) = app
+            .post(
+                "/api/tasks",
+                json!({"id": "i", "space_id": "p", "title": "Dig", "areas": ["b", "c"]}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{i}");
+        assert_eq!(
+            (&i["areas"], &i["interest_id"]),
+            (&json!(["b", "c"]), &json!("b"))
+        );
+
+        let patch = async |body: Value| {
+            let (status, i) = app.request(Method::PATCH, "/api/tasks/i", Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{i}");
+            i
+        };
+        // In a topic it's in the topic's areas, and keeps the ones added by hand.
+        let i = patch(json!({"project_id": "t"})).await;
+        assert_eq!(i["areas"], json!(["a", "b", "c"]));
+        // The topic's stay whatever is said; only its own change.
+        let i = patch(json!({"areas": ["a"]})).await;
+        assert_eq!(i["areas"], json!(["a", "b"]));
+        let i = patch(json!({"areas": ["c", "a"]})).await;
+        assert_eq!(i["areas"], json!(["a", "b", "c"]));
+        // Out of the topic, it keeps the topic's main area and its own.
+        let i = patch(json!({"project_id": null})).await;
+        assert_eq!(i["areas"], json!(["a", "c"]));
+        let i = patch(json!({"areas": []})).await;
+        assert_eq!(i["areas"], json!([]), "a task can be in none");
+        assert_eq!(ids(&app, "?inbox=true").await, ["i"]);
+
+        // A note lives somewhere, and a second area is enough.
+        patch(json!({"areas": ["a", "b"], "kind": "note"})).await;
+        patch(json!({"interest_id": null})).await;
+        let (status, out) = app
+            .request(Method::PATCH, "/api/tasks/i", Some(json!({"areas": []})))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
     }
 }
