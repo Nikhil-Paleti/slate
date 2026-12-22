@@ -213,6 +213,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_task_in_a_project_goes_by_the_project_alone() {
+        let app = TestApp::new().await;
+        made(
+            &app,
+            "/api/spaces",
+            json!({"id": "p", "name": "Personal", "key": "PER"}),
+        )
+        .await;
+        made(
+            &app,
+            "/api/interests",
+            json!({"id": "k", "name": "Kernels"}),
+        )
+        .await;
+        made(
+            &app,
+            "/api/projects",
+            json!({"id": "bare", "space_id": "p", "name": "Bare"}),
+        )
+        .await;
+        made(
+            &app,
+            "/api/tasks",
+            json!({"id": "t", "space_id": "p", "title": "t", "status": "todo", "estimate": 30}),
+        )
+        .await;
+        // A row from before follow_project kept its own interest when it
+        // lost the race with a newer set: in a project with none.
+        app.engine
+            .write(crate::engine::Author::user("dev"), |w| {
+                w.tx().execute(
+                    "UPDATE tasks SET project_id = 'bare', interest_id = 'k' WHERE id = 't'",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let (_, k) = app.get("/api/interests/k").await;
+        assert_eq!(k["counts"]["open_tasks"], 0, "{k}");
+        let (_, listed) = app.get("/api/tasks?interest=k").await;
+        assert_eq!(listed["tasks"], json!([]));
+        let (_, task) = app.get("/api/tasks/t").await;
+        assert_eq!(task["project_id"], "bare");
+    }
+
+    #[tokio::test]
     async fn any_number_can_be_active() {
         let app = TestApp::new().await;
         for id in ["a", "b", "c", "d", "e"] {
