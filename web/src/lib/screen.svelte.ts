@@ -127,8 +127,6 @@ export class Screen {
       ? tasksIn(
           this.session.replica.tasks.values(),
           this.space,
-          'inbox',
-          this.now,
           deletedSpaces(this.session.replica.spaces.values()),
         )
       : [],
@@ -169,7 +167,7 @@ export class Screen {
     const p = this.project;
     // A project's own page shows its work even while the project is archived.
     if (p) return this.allSpaceTasks.filter((i) => i.project_id === p.id && !ownArchived(i, this.session.replica));
-    return tasksIn(this.spaceTasks, 'all', this.ui.view, this.now, undefined, this.session.replica);
+    return this.spaceTasks;
   });
 
   readonly tasks = $derived.by<Task[]>(() =>
@@ -178,16 +176,14 @@ export class Screen {
 
   /**
    * Why the list is empty, when it is: still loading, no space made yet, nothing added yet,
-   * nothing in this view though there's work elsewhere, or all of it done.
+   * nothing the filters let through though there's work, or all of that done.
    */
   readonly empty = $derived.by<'reload' | 'loading' | 'no-spaces' | 'none' | 'filtered' | 'done' | null>(() => {
     if (this.tasks.length) return null;
     if (!this.session.loaded) return this.session.reload ? 'reload' : 'loading';
     if (!this.spaces.length) return 'no-spaces';
-    if (this.pool.length) return 'filtered';
-    if (this.project || this.ui.view === 'inbox' || !this.spaceTasks.length) return 'none';
-    if (this.spaceTasks.every(isClosed)) return 'done';
-    return 'filtered';
+    if (!this.pool.length) return 'none';
+    return this.pool.every(isClosed) ? 'done' : 'filtered';
   });
 
   /** Parents whose subtasks are folded away in the list. Not saved: every parent opens unfolded. */

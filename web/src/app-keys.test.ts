@@ -62,7 +62,7 @@ afterEach(() => {
 describe('list keys', () => {
   it('J, K and Enter move through and open the tasks on the list', async () => {
     const { ui } = await setup();
-    ui.showView('inbox');
+    ui.showInbox();
     flushSync();
     press('j');
     expect(ui.selected).not.toBeNull();
@@ -127,7 +127,7 @@ describe('list keys', () => {
 describe('E', () => {
   it('archives the selected row and moves on to the next one', async () => {
     const { ui, session } = await setup();
-    ui.showView('inbox');
+    ui.showInbox();
     flushSync();
     press('j');
     const first = ui.selected!;
@@ -153,7 +153,7 @@ describe('E', () => {
 
   it('leaves a row picked on another page alone', async () => {
     const { ui, session } = await setup();
-    ui.showView('inbox');
+    ui.showInbox();
     ui.selected = 'a';
     ui.showHabits();
     flushSync();
@@ -168,7 +168,7 @@ describe('S, P, M and T', () => {
 
   it('act on the row selected on the page showing', async () => {
     const { ui } = await setup();
-    ui.showView('inbox');
+    ui.showInbox();
     ui.selected = 'a';
     flushSync();
     press('s');
@@ -182,7 +182,7 @@ describe('S, P, M and T', () => {
   ] as const) {
     it(`leave a row selected on another page alone on ${page}`, async () => {
       const { ui, session } = await setup();
-      ui.showView('inbox');
+      ui.showInbox();
       ui.selected = 'a';
       show(ui);
       flushSync();

@@ -66,7 +66,7 @@ describe('pages', () => {
     const { ui } = await setup();
     const seen: [string, string | undefined][] = [];
     for (const [name, show] of [
-      ['tasks', () => ui.showView('inbox')],
+      ['tasks', () => ui.showInbox()],
       ['today', () => ui.showToday()],
       ['upcoming', () => ui.showUpcoming()],
       ['calendar', () => ui.showCalendar()],
@@ -102,7 +102,7 @@ describe('pages', () => {
 describe('space keys', () => {
   it('1 to 9 pick a space in order, the next number All, and a higher one nothing', async () => {
     const { ui } = await setup();
-    ui.showView('inbox');
+    ui.showInbox();
     flushSync();
     press('2');
     expect(ui.space).toBe('p');
@@ -173,7 +173,7 @@ describe('the open task', () => {
   it('J and K step through the tasks on the page behind, and focus returns to the last one', async () => {
     const { ui, session, past } = await setup();
     session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
-    ui.showView('inbox');
+    ui.showInbox();
     flushSync();
     const ids = [...document.querySelectorAll<HTMLElement>('.main [data-task]')].map((r) => r.dataset.task!);
     expect(ids).toHaveLength(2);
@@ -199,7 +199,7 @@ describe('the open task', () => {
   it('slides a row in and out, and its neighbor sideways, and leaves the side bar alone', async () => {
     const { ui, session } = await setup();
     session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
-    ui.showView('inbox');
+    ui.showInbox();
     flushSync();
     const kinds: (string | undefined)[] = [];
     const doc = document as unknown as { startViewTransition?: (change: () => Promise<void>) => object };
@@ -231,7 +231,7 @@ describe('the open task', () => {
   it('archives from the button at the top, goes back to the list, and Undo brings it back', async () => {
     const { ui, session } = await setup();
     session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
-    ui.showView('inbox');
+    ui.showInbox();
     flushSync();
     const rows = () => [...document.querySelectorAll<HTMLElement>('.main [data-task]')].map((r) => r.dataset.task!);
     const [first, second] = rows() as [string, string];
@@ -451,7 +451,7 @@ describe('settings', () => {
 
   it('keeps the keys off the page behind it, and C still adds a task', async () => {
     const { ui, session } = await setup();
-    ui.showView('inbox');
+    ui.showInbox();
     flushSync();
     press('j');
     const row = ui.selected;
@@ -470,7 +470,7 @@ describe('settings', () => {
 describe('new-item keys', () => {
   it('N then T, A or H opens what makes one; C opens quick-add', async () => {
     const { ui } = await setup();
-    ui.showView('inbox');
+    ui.showInbox();
     flushSync();
     press('n');
     press('h');

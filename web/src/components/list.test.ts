@@ -118,8 +118,8 @@ describe('list screen', () => {
     flushSync();
     expect(s.ui.layout).toBe('board');
 
-    const more = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'More')!;
-    more.click();
+    const group = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'More')!;
+    group.click();
     flushSync();
     const choice = (text: string) =>
       [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes(text))!;
@@ -225,9 +225,10 @@ describe('list screen', () => {
     unmount(list);
   });
 
-  it('offers to show all tasks when a view is empty', async () => {
+  it('offers to clear the filters when they hide every task', async () => {
     const s = await screen();
-    s.ui.showView('due_soon');
+    s.ui.showInbox();
+    s.filter({ due: ['week'] });
     s.ui.layout = 'list';
     const target = document.createElement('div');
     document.body.append(target);
@@ -235,14 +236,54 @@ describe('list screen', () => {
     flushSync();
 
     expect(target.textContent).toContain('No tasks match');
-    const all = [...target.querySelectorAll<HTMLButtonElement>('.mica-empty-state button')].find((b) => b.textContent?.includes('Show all tasks'))!;
-    all.click();
-    expect(s.ui.view).toBe('inbox');
+    target.querySelector<HTMLButtonElement>('.mica-empty-state button')!.click();
+    flushSync();
+    expect(s.filters).toEqual({});
+    expect(target.textContent).toContain('Fix flaky test');
+    unmount(list);
+  });
+
+  it('filters the Inbox from the bar, and says what is on', async () => {
+    const s = await screen();
+    s.ui.showInbox();
+    s.ui.layout = 'list';
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(TaskList, { target, props: { screen: s } });
+    flushSync();
+    const chip = (kind: string) => target.querySelector<HTMLElement>(`[data-filter="${kind}"]`);
+    const press = (el: HTMLElement) => (el.click(), flushSync());
+    const pick = (name: string) =>
+      press([...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find((m) => m.textContent?.includes(name))!);
+    // No areas, so nothing to filter by there.
+    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['status', 'priority', 'due', 'label']);
+    expect(chip('status')!.textContent?.trim()).toBe('Status');
+
+    press(chip('status')!.querySelector('button')!);
+    pick('Done');
+    expect(s.filters).toEqual({ status: ['done'] });
+    // The menu stays open for a second one.
+    pick('In progress');
+    expect(s.filters).toEqual({ status: ['done', 'in_progress'] });
+    expect(chip('status')!.querySelector('button')!.getAttribute('aria-label')).toBe('Status: In progress, Done');
+    expect(s.tasks.map((t) => t.id)).toEqual(['i2']);
+    const clearAll = () => [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Clear all');
+    expect(clearAll()).toBeUndefined();
+
+    s.filter({ ...s.filters, label: ['perf'] });
+    flushSync();
+    press(target.querySelector<HTMLButtonElement>('[aria-label="Clear Label"]')!);
+    expect(Object.keys(s.filters)).toEqual(['status']);
+    s.filter({ ...s.filters, label: ['perf'] });
+    flushSync();
+    press(clearAll()!);
+    expect(s.filters).toEqual({});
     unmount(list);
   });
 
   it('nests subtasks under their parent, folds them, and can list them separately', async () => {
     const s = await screen();
+    s.ui.showInbox();
     const kid = s.session.replica.create('task', { space_id: 'w', title: 'Write the repro', parent_id: 'i1', status: 'done' });
     s.ui.layout = 'list';
     const target = document.createElement('div');
@@ -264,10 +305,10 @@ describe('list screen', () => {
     flushSync();
     expect(target.querySelector(`[data-task="${kid}"]`)).not.toBeNull();
 
-    const more = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'More')!;
-    more.click();
+    const group = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Group: '))!;
+    group.click();
     flushSync();
-    [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes('separately'))!.click();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes('On their own'))!.click();
     flushSync();
     expect(s.ui.subtasks).toBe('separate');
     const line = target.querySelector<HTMLButtonElement>(`[data-task="${kid}"] .mica-parent-line`)!;

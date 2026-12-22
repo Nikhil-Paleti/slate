@@ -30,7 +30,7 @@
   import { bringTopicBack, topicMenu } from '../lib/topic-menus';
   import type { Task } from '../lib/types';
   import type { Layout } from '../lib/ui.svelte';
-  import { VIEW_NAMES, type ViewName } from '../lib/view';
+  import type { GroupBy } from '../lib/view';
   import Board from './Board.svelte';
   import ArchivedList from './ArchivedList.svelte';
   import NoteList from './NoteList.svelte';
@@ -39,12 +39,10 @@
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import TopicAreas from './TopicAreas.svelte';
   import CanvasView from './CanvasView.svelte';
+  import GroupMenu from './GroupMenu.svelte';
+  import ViewBar from './ViewBar.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
-  const FILTERS: Option<ViewName>[] = (['inbox', 'no_area', 'in_progress', 'due_soon'] as const).map((v) => ({
-    value: v,
-    label: VIEW_NAMES[v],
-  }));
   const TABS: Option<'tasks' | 'notes'>[] = [
     { value: 'tasks', label: 'Tasks' },
     { value: 'notes', label: 'Notes' },
@@ -74,14 +72,6 @@
   /** The layout shown: a saved Canvas is the list on pages with no canvas. */
   const layout = $derived<Layout>(ui.layout === 'canvas' && !canvas ? 'list' : ui.layout);
 
-  /** What an empty view was looking for. */
-  const MISSING: Record<ViewName, string> = {
-    inbox: '',
-    no_area: 'Every task here has a topic or an area.',
-    in_progress: 'Nothing is in progress right now.',
-    due_soon: 'Nothing open is due in the next week.',
-  };
-
   /** Done and canceled start folded; the rest start open. */
   let unfolded = $state<Record<string, boolean>>({});
   const isOpen = (key: string) => unfolded[key] ?? !(key === 'done' || key === 'canceled');
@@ -106,7 +96,17 @@
   /** How rows group here: by frame only on a project's list, else by status in its place. */
   const groupedBy = $derived(ui.groupBy === 'frame' && !(screen.project && layout !== 'board') ? 'status' : ui.groupBy);
 
-  /** View options: how rows group and where subtasks sit, each choice ticked. */
+  function group(by: string) {
+    ui.groupBy = by as GroupBy;
+    ui.save();
+  }
+
+  function show(next: Layout) {
+    ui.layout = next;
+    ui.save();
+  }
+
+  /** View options on a topic: how rows group and where subtasks sit, each choice ticked. */
   const more = $derived<MenuItem[]>([
     {
       label: 'Group by status',
@@ -147,8 +147,7 @@
   ]);
   /** One menu: how the list looks, then what to do with the topic showing. */
   const menu = $derived<MenuItem[]>([
-    ...(canvas || notes ? [] : more),
-    ...(screen.project && !(canvas || notes) ? [{ separator: true as const }] : []),
+    ...(canvas || notes ? [] : [...more, { separator: true as const }]),
     ...(screen.project ? topicMenu(screen, screen.project) : []),
   ]);
 
@@ -245,13 +244,13 @@
           onchange={(tab) => (ui.pageTab = tab)}
         />
       {/if}
-      {#if !phone && !notes}
+      {#if screen.project && !phone && !notes}
         <SegmentedControl
           label="Layout"
           size="sm"
           options={LAYOUTS}
           value={layout}
-          onchange={(next) => ((ui.layout = next), ui.save())}
+          onchange={show}
         />
       {/if}
       {#if canvas}
@@ -262,19 +261,31 @@
       {:else if !phone}
         <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
       {/if}
-      <Menu label={screen.project ? `Actions for ${screen.project.name}` : 'View options'} items={menu} align="end">
-        {#snippet trigger(props)}
-          <Button {...props as object} variant="ghost" size="sm">More</Button>
-        {/snippet}
-      </Menu>
+      {#if screen.project}
+        <Menu label="Actions for {screen.project.name}" items={menu} align="end">
+          {#snippet trigger(props)}
+            <Button {...props as object} variant="ghost" size="sm">More</Button>
+          {/snippet}
+        </Menu>
+      {/if}
     {/snippet}
     {#snippet below()}
       {#if screen.project}
         <TopicAreas {screen} topic={screen.project} />
       {:else}
-        <div class="filters">
-          <SegmentedControl label="Filter" size="sm" options={FILTERS} value={ui.view} onchange={(view) => ui.showView(view)} />
-        </div>
+        <ViewBar {screen} views={phone ? [] : LAYOUTS} view={layout} onview={show} filters={screen.filterKinds}>
+          {#snippet end()}
+            <GroupMenu
+              {screen}
+              groupings={[
+                { value: 'status', label: 'Status' },
+                { value: 'priority', label: 'Priority' },
+              ]}
+              value={groupedBy}
+              onchange={group}
+            />
+          {/snippet}
+        </ViewBar>
       {/if}
     {/snippet}
   </PageHeader>
@@ -367,8 +378,8 @@
             {#snippet action()}<Button variant="primary" onclick={() => (ui.newSpace = true)}>New space</Button>{/snippet}
           </EmptyState>
         {:else if screen.empty === 'filtered'}
-          <EmptyState title="No tasks match" description={MISSING[ui.view]}>
-            {#snippet action()}<Button onclick={() => ui.showView('inbox')}>Show all tasks</Button>{/snippet}
+          <EmptyState title="No tasks match" description="The filters that are on hide every task here.">
+            {#snippet action()}<Button onclick={() => screen.filter({})}>Clear filters</Button>{/snippet}
           </EmptyState>
         {:else if screen.empty === 'done'}
           <EmptyState title="Nothing left to do" description="Every task here is done. Nice work." />
@@ -414,16 +425,6 @@
 </main>
 
 <style>
-  /* A narrow phone scrolls the filters sideways rather than squeeze them. The
-     room above and below holds their taller touch areas, which would make the
-     strip scroll up and down too. */
-  .filters {
-    display: flex;
-    overflow-x: auto;
-    padding-block: var(--mica-space-2);
-    margin-block: calc(-1 * var(--mica-space-2));
-  }
-
   .list {
     flex: 1;
     min-width: 0;

@@ -46,12 +46,10 @@ describe('Screen', () => {
     expect(screen.projectProgress.get('perf')).toEqual({ done: 1, total: 2 });
   });
 
-  it('follows the space, view and topic choices', async () => {
+  it('follows the space and topic choices', async () => {
     const { screen, ui } = await setup();
     ui.showSpace('all');
     expect(screen.order).toEqual(['i1', 'i2', 'i3']);
-    ui.showView('in_progress');
-    expect(screen.order).toEqual(['i1']);
     ui.showSpace('w');
     ui.showProject('perf');
     expect(screen.title).toBe('Perf dashboard');
@@ -99,11 +97,11 @@ describe('Screen', () => {
   it('says why the list is empty', async () => {
     const { screen, ui, session } = await setup();
     expect(screen.empty).toBeNull();
-    ui.showView('due_soon');
+    screen.filter({ due: ['week'] });
     expect(screen.empty).toBe('filtered');
     ui.showSpace('p');
     session.replica.edit('task', 'i3', { status: 'done' });
-    ui.showView('in_progress');
+    screen.filter({ status: ['in_progress'] });
     expect(screen.empty).toBe('done');
     session.replica.edit('project', 'perf', { space_id: 'p' });
     ui.showProject('perf');

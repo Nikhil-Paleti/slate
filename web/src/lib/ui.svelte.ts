@@ -6,7 +6,7 @@ import { CALENDAR_VIEWS, type CalendarView } from './calendar';
 import type { Home } from './canvas';
 import { filtering, knownFilters, type Filters } from './filters';
 import type { AreaView, Priority, TaskStatus, TopicView } from './types';
-import { VIEW_NAMES, type GroupBy, type SpaceChoice, type SubtaskMode, type ViewName } from './view';
+import type { GroupBy, SpaceChoice, SubtaskMode } from './view';
 
 const KEY = 'slate.ui';
 
@@ -34,7 +34,6 @@ export type Ask =
 
 interface Saved {
   space: SpaceChoice | null;
-  view: ViewName;
   project: string | null;
   layout: Layout;
   /** The view of each project he switched away from the default, by its id. */
@@ -84,8 +83,7 @@ function switched<V>(views: Record<string, V>, id: string, view: V, usual: V): R
 export class Ui {
   /** null until the spaces load; then the first space. */
   space = $state<SpaceChoice | null>(null);
-  view = $state<ViewName>('inbox');
-  /** A project picked in the sidebar; replaces the view while set. */
+  /** A project picked in the sidebar; the Inbox shows while there's none. */
   project = $state<string | null>(null);
   /** The Inbox's layout: list or board. */
   viewLayout = $state<Layout>('list');
@@ -161,9 +159,9 @@ export class Ui {
   get selectedHere(): string | null {
     return this.#selectedAt === this.here ? this.#selected : null;
   }
-  /** The page showing, down to its space, view, project, interest and tab. */
+  /** The page showing, down to its space, project, interest and tab. */
   private get here(): string {
-    return [this.page, this.space, this.view, this.project, this.interest, this.pageTab].join('|');
+    return [this.page, this.space, this.project, this.interest, this.pageTab].join('|');
   }
   #open = $state<string | null>(null);
   /** The tasks the open one was reached through (its parent, a task that links to it), the last one last. */
@@ -276,8 +274,6 @@ export class Ui {
       const saved = JSON.parse(storage?.getItem(KEY) ?? 'null') as Partial<Saved> | null;
       if (saved) {
         this.space = saved.space ?? null;
-        // A view this app doesn't have, like the old All tasks, opens the Inbox.
-        this.view = saved.view && Object.hasOwn(VIEW_NAMES, saved.view) ? saved.view : 'inbox';
         this.project = saved.project ?? null;
         this.viewLayout = saved.layout === 'board' ? 'board' : 'list';
         this.#topicViews = known(saved.topicViews, TOPIC_VIEWS);
@@ -306,7 +302,6 @@ export class Ui {
   save(): void {
     const saved: Saved = {
       space: this.space,
-      view: this.view,
       project: this.project,
       layout: this.viewLayout,
       topicViews: this.#topicViews,
@@ -359,9 +354,9 @@ export class Ui {
     this.save();
   }
 
-  showView(view: ViewName): void {
+  /** The Inbox, with the filters it was left with. */
+  showInbox(): void {
     this.#uncover();
-    this.view = view;
     this.project = null;
     this.page = 'tasks';
     this.tab = 'tasks';
