@@ -9,6 +9,9 @@ import type { GroupBy, SpaceChoice, SubtaskMode, ViewName } from './view';
 
 const KEY = 'slate.ui';
 
+/** How the open task changes: a level in or out, or to its neighbor. */
+export type Move = 'in' | 'out' | 'next' | 'previous';
+
 /** A canvas belongs to a project or an interest, so elsewhere 'canvas' shows the list. */
 export type Layout = 'list' | 'board' | 'canvas';
 /** Today, upcoming, the calendar, tasks (a view or one project), the page of project cards, habits, interests, one interest, the list of spaces, the archive, or a review of a period. */
@@ -91,8 +94,60 @@ export class Ui {
   private get here(): string {
     return [this.page, this.space, this.view, this.project, this.interest, this.pageTab].join('|');
   }
-  /** The task open in the panel. */
-  open = $state<string | null>(null);
+  #open = $state<string | null>(null);
+  /** The tasks the open one was reached through (its parent, a task that links to it), the last one last. */
+  #trail = $state<string[]>([]);
+  /** The task open, in the side bar or as a page. Opening one from inside another keeps the way back. */
+  get open(): string | null {
+    return this.#open;
+  }
+  set open(id: string | null) {
+    if (id === this.#open) return;
+    this.move(id === null ? 'out' : 'in', id ?? this.#open!, () => this.show(id));
+  }
+  /** Opens or closes with no motion, for a page that isn't a level away: a link the app starts on, a sidebar's page. */
+  show(id: string | null): void {
+    if (id === this.#open) return;
+    this.#trail = id !== null && this.#open !== null ? [...this.#trail, this.#open] : [];
+    this.#open = id;
+  }
+  /**
+   * Shows a change of the open task: `in` to `task`, `out` of it, or `next`
+   * and `previous` to it. The app puts its page motion around `change`,
+   * which may then run a frame later.
+   */
+  move: (how: Move, task: string, change: () => void) => void = (_how, _task, change) => change();
+  /**
+   * Out of the open task: to the one it was opened from, or closed. `levels`
+   * goes further back, and `also` is changed in the same move, like the
+   * delete that closes it.
+   */
+  back(also?: () => void, levels = 1): void {
+    if (this.#open === null) return also?.();
+    this.move('out', this.#open, () => {
+      const at = this.#trail.length - levels;
+      this.#open = this.#trail[at] ?? null;
+      this.#trail = this.#trail.slice(0, Math.max(at, 0));
+      also?.();
+    });
+  }
+  /** The next (`by` 1) or previous (-1) task in the list in place of the open one: Back from it goes to the list. */
+  step(id: string, by: 1 | -1 = 1): void {
+    this.move(by > 0 ? 'next' : 'previous', id, () => {
+      this.#trail = [];
+      this.#open = id;
+      this.selected = id;
+    });
+  }
+  /** How many tasks deep: 1 for one opened from the page, more from inside another, 0 with none open. */
+  get depth(): number {
+    return this.#open === null ? 0 : this.#trail.length + 1;
+  }
+  /** Kept by the app: the open task covers the page, so going to any page puts it away. */
+  covered = false;
+  #uncover(): void {
+    if (this.covered) this.show(null);
+  }
   /** The habit open in its panel. */
   habit = $state<string | null>(null);
   /** The interest whose page shows. */
@@ -189,6 +244,7 @@ export class Ui {
 
   /** The day's plan (desktop; phones have it as a tab). */
   showToday(): void {
+    this.#uncover();
     this.project = null;
     this.page = 'today';
     this.tab = 'today';
@@ -197,6 +253,7 @@ export class Ui {
 
   /** Everything dated from today on, by day. */
   showUpcoming(): void {
+    this.#uncover();
     this.project = null;
     this.page = 'upcoming';
     this.save();
@@ -204,6 +261,7 @@ export class Ui {
 
   /** Planned and due tasks on an hour grid, a day, three days or a week at a time. */
   showCalendar(): void {
+    this.#uncover();
     this.project = null;
     this.page = 'calendar';
     this.tab = 'calendar';
@@ -211,6 +269,7 @@ export class Ui {
   }
 
   showView(view: ViewName): void {
+    this.#uncover();
     this.view = view;
     this.project = null;
     this.page = 'tasks';
@@ -219,6 +278,7 @@ export class Ui {
   }
 
   showProject(id: string): void {
+    this.#uncover();
     if (this.page !== 'tasks' || this.project !== id) this.pageTab = 'tasks';
     this.project = id;
     this.page = 'tasks';
@@ -233,6 +293,7 @@ export class Ui {
   }
 
   showProjects(): void {
+    this.#uncover();
     this.page = 'projects';
     this.tab = 'interests';
     this.project = null;
@@ -246,6 +307,7 @@ export class Ui {
 
   /** The archive: past work found by its words, archived and live alike. */
   showArchive(): void {
+    this.#uncover();
     this.page = 'archive';
     this.project = null;
     this.save();
@@ -253,6 +315,7 @@ export class Ui {
 
   /** What got done in a period, by interest and project. */
   showReview(): void {
+    this.#uncover();
     this.page = 'review';
     this.project = null;
     this.save();
@@ -260,12 +323,14 @@ export class Ui {
 
   /** The page that lists the spaces, to rename and delete them. */
   showSpaces(): void {
+    this.#uncover();
     this.page = 'spaces';
     this.project = null;
     this.save();
   }
 
   showHabits(): void {
+    this.#uncover();
     this.page = 'habits';
     this.tab = 'habits';
     this.project = null;
@@ -274,6 +339,7 @@ export class Ui {
 
   /** The page of every interest. */
   showInterests(): void {
+    this.#uncover();
     this.page = 'interests';
     this.tab = 'interests';
     this.project = null;
@@ -284,6 +350,7 @@ export class Ui {
 
   /** One interest's own page. */
   showInterest(id: string): void {
+    this.#uncover();
     // An interest's page opens on its canvas, as a project's does.
     if (this.page !== 'interest' || this.interest !== id) {
       this.editingInterest = false;
@@ -306,6 +373,7 @@ export class Ui {
   }
 
   showSpace(space: SpaceChoice): void {
+    this.#uncover();
     this.space = space;
     this.project = null;
     this.save();

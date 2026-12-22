@@ -142,11 +142,11 @@ describe('task panel', () => {
     area.dispatchEvent(new FocusEvent('blur'));
     flushSync();
     expect(session.replica.tasks.get('i1')!.description).toBe('Done by Friday');
-    expect(target.querySelector('.md')?.textContent).toBe('Done by Friday');
+    expect(target.querySelector('.mica-prose')?.textContent).toBe('Done by Friday');
 
-    // The title wraps in a one-row box that grows, so a long one shows whole.
+    // The title wraps in a box that grows with it, so a long one shows whole.
     const title = titleBox(target);
-    expect(title.getAttribute('rows')).toBe('1');
+    expect(title.closest('.mica-text-field-box.grow')).not.toBeNull();
     title.value = 'Profile the full sweep';
     title.dispatchEvent(new Event('change', { bubbles: true }));
     expect(session.replica.tasks.get('i1')!.title).toBe('Profile the full sweep');

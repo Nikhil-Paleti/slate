@@ -5,6 +5,7 @@
   import type { Screen } from '../lib/screen.svelte';
   import { toggleTimer } from '../lib/time';
   import { upcoming } from '../lib/upcoming';
+  import RowArchive from './RowArchive.svelte';
   import TaskRow from './TaskRow.svelte';
 
   let { screen }: { screen: Screen } = $props();
@@ -38,7 +39,9 @@
           brief
           day
           at={task.do_on ? task.do_at : null}
-        />
+        >
+          {#snippet putAway()}<RowArchive {screen} {task} />{/snippet}
+        </TaskRow>
       {/each}
     </ListGroup>
   {:else}

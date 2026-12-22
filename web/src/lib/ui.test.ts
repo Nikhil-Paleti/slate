@@ -50,6 +50,65 @@ describe('Ui.layout', () => {
   });
 });
 
+describe('Ui.open', () => {
+  it('goes back through the tasks it was opened from, then closes', () => {
+    const ui = new Ui(null);
+    ui.open = 'parent';
+    ui.open = 'child';
+    ui.open = 'linked';
+    ui.back();
+    expect(ui.open).toBe('child');
+    ui.back();
+    expect(ui.open).toBe('parent');
+    ui.back();
+    expect(ui.open).toBeNull();
+  });
+
+  it('steps to a neighbour without adding to the way back', () => {
+    const ui = new Ui(null);
+    ui.open = 'a';
+    ui.step('b');
+    expect([ui.open, ui.selected, ui.depth]).toEqual(['b', 'b', 1]);
+    ui.back();
+    expect(ui.open).toBeNull();
+  });
+
+  it('goes back several tasks at once, with what closed it', () => {
+    const ui = new Ui(null);
+    ui.open = 'a';
+    ui.open = 'b';
+    ui.open = 'c';
+    const moves: string[] = [];
+    ui.move = (how, task, change) => (moves.push(`${how} ${task}`), change());
+    let gone = false;
+    ui.back(() => (gone = true), 2);
+    expect([ui.open, ui.depth, gone]).toEqual(['a', 1, true]);
+    ui.step('b', -1);
+    ui.show(null);
+    expect(moves).toEqual(['out c', 'previous b']);
+  });
+
+  it('forgets the way back once closed', () => {
+    const ui = new Ui(null);
+    ui.open = 'parent';
+    ui.open = 'child';
+    ui.open = null;
+    ui.open = 'other';
+    ui.back();
+    expect(ui.open).toBeNull();
+  });
+
+  it('closes on the way to any page only while it covers the page', () => {
+    const ui = new Ui(null);
+    ui.open = 'a';
+    ui.showToday();
+    expect(ui.open).toBe('a');
+    ui.covered = true;
+    ui.showToday();
+    expect(ui.open).toBeNull();
+  });
+});
+
 describe('Ui on reopening', () => {
   it('keeps a project only on the tasks page', () => {
     const store = new Map<string, string>();
