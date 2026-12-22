@@ -179,15 +179,11 @@ describe('phone', () => {
     tab('Areas').click();
     flushSync();
     expect([ui.page, ui.tab]).toEqual(['interests', 'interests']);
-    const navLabels = () => [...target.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
-    expect(navLabels()).toEqual(['All topics', 'Home']);
-    [...target.querySelectorAll<HTMLButtonElement>('.mica-nav-item-item')].find((b) => b.textContent?.includes('All topics'))!.click();
+    expect(target.querySelector('.topic .name')?.textContent).toBe('Home');
+    target.querySelector<HTMLElement>('.topic button, .topic a')!.click();
     flushSync();
-    expect([ui.page, ui.tab]).toEqual(['projects', 'interests']);
-    expect(target.querySelector('.project')?.textContent).toContain('Home');
-    target.querySelector<HTMLButtonElement>('.project .open')!.click();
-    flushSync();
-    expect(ui.tab).toBe('tasks');
+    // A topic is part of Areas, so that tab stays lit.
+    expect(ui.tab).toBe('interests');
     expect(ui.project).toBe('home');
     expect(filters()).toEqual([]);
 
@@ -340,13 +336,11 @@ describe('phone', () => {
     session.replica.edit('project', 'home', { interest_id: id });
     tab('Areas').click();
     flushSync();
-    expect(target.querySelector('.interests .mica-page-header')?.textContent).not.toContain('New area');
-    // Each interest with its projects under it, as in the sidebar.
-    expect([...target.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent)).toEqual(['All topics', 'Kernels', 'Home']);
-    expect(target.querySelector('.mica-nav-item-children')?.textContent).toContain('Home');
-    // The active interests' week heads the list, as on a wide screen.
-    expect(target.querySelector('.interests .this-week')?.textContent).toContain('1 active area');
-    [...target.querySelectorAll<HTMLButtonElement>('.mica-nav-item-item')].find((b) => b.textContent?.includes('Kernels'))!.click();
+    expect(target.querySelector('.areas .mica-page-header')?.textContent).not.toContain('New area');
+    // Each area with its topics under it, as on a wide screen.
+    const block = target.querySelector(`[data-area="${id}"]`)!;
+    expect(block.querySelector('.topic .name')?.textContent).toBe('Home');
+    block.querySelector<HTMLElement>('button, a')!.click();
     flushSync();
     expect([ui.page, ui.interest]).toEqual(['interest', id]);
     expect(target.querySelector('.interest-page h1')?.textContent).toBe('Kernels');

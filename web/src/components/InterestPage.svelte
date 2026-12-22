@@ -5,10 +5,10 @@
   // grouped by project, loose ones last, in the task list's columns on wide
   // screens (or its notes behind the Tasks / Notes switch), so they fill the
   // first screen. The week's meter, the last 8 weeks and its description sit
-  // below them. Edit opens its settings in a dialog.
+  // below them. Its menu edits, archives and deletes it.
   import { canvasId } from '../lib/canvas';
   import { keyHint } from '../lib/keyboard.svelte';
-  import { Badge, Button, EmptyState, Icon, IconChip, ListColumns, ListGroup, PageHeader, SegmentedControl, Sparkbars, colorShades, iconPath, media, type Option } from 'mica';
+  import { Badge, Button, EmptyState, Icon, IconChip, ListColumns, ListGroup, Menu, PageHeader, SegmentedControl, Sparkbars, iconPath, media, type MenuItem, type Option } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
   import { habitHue, scheduleText } from '../lib/habits';
   import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue, taskGroups } from '../lib/interests';
@@ -22,7 +22,10 @@
   import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Interest } from '../lib/types';
+  import { topicAreas } from '../lib/areas';
+  import { areaMenu, topicMenu } from '../lib/topic-menus';
+  import type { Interest, Project } from '../lib/types';
+  import AreaIcon from './AreaIcon.svelte';
 
   let { screen, interest, phone = false }: { screen: Screen; interest: Interest; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
@@ -72,8 +75,23 @@
     ui.newNote();
   }
 
-  const glyph = $derived(interest.icon && iconPath(interest.icon) ? interest.icon : undefined);
+  /** The other areas a topic here is in, by name. */
+  const others = (p: Project) =>
+    topicAreas(p, screen.session.replica)
+      .filter((a) => a.id !== interest.id && a.state !== 'archived')
+      .map((a) => a.name)
+      .join(' and ');
 </script>
+
+{#snippet more(name: string, items: MenuItem[])}
+  <Menu label="Actions for {name}" {items} align="end">
+    {#snippet trigger(props)}
+      <Button {...props as object} variant="ghost" size="sm" label="More for {name}">
+        {#snippet icon()}<Icon name="more" />{/snippet}
+      </Button>
+    {/snippet}
+  </Menu>
+{/snippet}
 
 <main class="interest-page" data-interest={interest.id}>
   <PageHeader
@@ -83,10 +101,9 @@
   >
     {#snippet icon()}
       <!-- The header's icon slot is one line high: the glyph in its hue, as in the sidebar, not a tile that spills under the title. -->
-      <span class="hue" style:color={colorShades(interestHue(interest)).text}><Icon name={glyph ?? 'target'} size="xl" /></span>
+      <AreaIcon area={interest} size="xl" />
     {/snippet}
     {#snippet actions()}
-      <Button size="sm" variant="ghost" onclick={() => (ui.editingInterest = true)}>Edit</Button>
       <SegmentedControl label="Show" size="sm" options={TABS} value={ui.pageTab} onchange={(tab) => (ui.pageTab = tab)} />
       {#if canvas}<Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>{/if}
       {#if !phone}
@@ -96,6 +113,7 @@
           <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>
         {/if}
       {/if}
+      {@render more(interest.name, areaMenu(screen, interest))}
     {/snippet}
     {#snippet below()}
       <p class="summary">
@@ -142,6 +160,9 @@
             {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/snippet}
           </EmptyState>
         {/if}
+        <div class="new-topic">
+          <Button size="sm" onclick={() => (ui.ask = { kind: 'new-topic', area: interest.id })}>New topic here</Button>
+        </div>
         <ArchivedList {screen} projects={archived.projects} tasks={archived.tasks} />
       </section>
     {/if}
@@ -176,6 +197,14 @@
   {#snippet taskGroups()}
     {#each groups as g (g.project?.id ?? 'loose')}
       <ListGroup title={g.project?.name ?? 'No topic'} count={g.tasks.length} sticky collapsible={false}>
+        {#snippet actions()}
+          {#if g.project}
+            {@const p = g.project}
+            {#if others(p)}<span class="also">Also in {others(p)}</span>{/if}
+            <Button variant="ghost" size="sm" aria-label="Open {p.name}" onclick={() => ui.showProject(p.id)}>Open</Button>
+            {@render more(p.name, topicMenu(screen, p))}
+          {/if}
+        {/snippet}
         {#each g.tasks as task (task.id)}
           <TaskRow
             {task}
@@ -202,7 +231,6 @@
         {#if g.project && !g.tasks.length}
           <p class="empty">
             No open tasks.
-            <Button variant="ghost" size="sm" onclick={() => ui.showProject(g.project!.id)}>Open the topic</Button>
           </p>
         {/if}
       </ListGroup>
@@ -212,9 +240,6 @@
 </main>
 
 <style>
-  .hue {
-    display: flex;
-  }
   .interest-page {
     flex: 1;
     min-width: 0;
@@ -265,6 +290,16 @@
     margin: 0;
     padding: var(--mica-space-1) var(--mica-space-4);
     color: var(--mica-on-surface-variant);
+  }
+
+  .also {
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
+  }
+
+  .new-topic {
+    padding: var(--mica-space-3) var(--mica-space-4);
   }
 
   .habits {

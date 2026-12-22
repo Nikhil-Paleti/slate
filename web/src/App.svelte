@@ -12,14 +12,13 @@
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
   import HoursDialog from './components/HoursDialog.svelte';
+  import AreasPage from './components/AreasPage.svelte';
   import InterestPage from './components/InterestPage.svelte';
-  import InterestsPage from './components/InterestsPage.svelte';
   import TaskList from './components/TaskList.svelte';
   import TaskPage from './components/TaskPage.svelte';
   import TaskPanel from './components/TaskPanel.svelte';
   import Phone from './components/Phone.svelte';
   import Picker from './components/Picker.svelte';
-  import ProjectsPage from './components/ProjectsPage.svelte';
   import TodayPage from './components/TodayPage.svelte';
   import CalendarPage from './components/CalendarPage.svelte';
   import UpcomingPage from './components/UpcomingPage.svelte';
@@ -28,6 +27,7 @@
   import Settings from './components/Settings.svelte';
   import SpaceDialog from './components/SpaceDialog.svelte';
   import Sidebar from './components/Sidebar.svelte';
+  import TopicDialogs from './components/TopicDialogs.svelte';
   import { moveCard, setPriority, setStatus } from './lib/actions';
   import { canvasId, cardsOn } from './lib/canvas';
   import { Chord, isTyping, moveSelection, plain } from './lib/keys';
@@ -389,14 +389,12 @@
               <UpcomingPage {screen} />
             {:else if ui.page === 'calendar'}
               <CalendarPage {screen} />
-            {:else if ui.page === 'projects'}
-              <ProjectsPage {screen} />
             {:else if ui.page === 'habits'}
               <HabitsPage {screen} />
             {:else if ui.page === 'interest' && openInterest}
               <InterestPage {screen} interest={openInterest} />
             {:else if ui.page === 'interests' || ui.page === 'interest'}
-              <InterestsPage {screen} />
+              <AreasPage {screen} />
             {:else if ui.page === 'spaces'}
               <SpacesPage {screen} />
             {:else if ui.page === 'archive'}
@@ -467,6 +465,8 @@
   <HoursDialog {screen} spaceId={ui.hours} />
 {:else if ui.newSpace || ui.renameSpace}
   <SpaceDialog {screen} spaceId={ui.renameSpace} />
+{:else if ui.ask}
+  {#key ui.ask}<TopicDialogs {screen} ask={ui.ask} />{/key}
 {/if}
 
 <!-- On a phone, clear of the tab bar and the running timer above it. -->

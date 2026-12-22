@@ -175,7 +175,6 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
     keys: [String(screen.spaces.length + 1)],
     run: () => ui.showSpace('all'),
   });
-  go({ id: 'projects', label: 'Go to Topics', run: () => ui.showProjects() });
   go({ id: 'habits', label: 'Go to Habits', run: () => ui.showHabits() });
   go({ id: 'interests', label: 'Go to Areas', run: () => ui.showInterests() });
   go({ id: 'archive', label: 'Go to Archive', run: () => ui.showArchive() });

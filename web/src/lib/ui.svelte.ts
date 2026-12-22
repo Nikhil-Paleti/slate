@@ -14,10 +14,18 @@ export type Move = 'in' | 'out' | 'next' | 'previous';
 
 /** A canvas belongs to a project or an interest, so elsewhere 'canvas' shows the list. */
 export type Layout = 'list' | 'board' | 'canvas';
-/** Today, upcoming, the calendar, tasks (a view or one project), the page of project cards, habits, interests, one interest, the list of spaces, the archive, or a review of a period. */
-export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces' | 'archive' | 'review';
-/** The phone's tabs. Projects sit under Interests there. */
+/** Today, upcoming, the calendar, tasks (the Inbox or one project), habits, the interests with their projects, one interest, the list of spaces, the archive, or a review of a period. */
+export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'interests' | 'interest' | 'spaces' | 'archive' | 'review';
+const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'interests', 'interest', 'spaces', 'archive', 'review'];
+/** The phone's tabs. A topic's page is under Areas there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
+
+/** A dialog about a topic or an area, open over any page. */
+export type Ask =
+  | { kind: 'new-topic'; area: string | null }
+  | { kind: 'edit-topic' | 'topic-areas' | 'make-area' | 'archive-topic'; id: string }
+  | { kind: 'new-area' }
+  | { kind: 'archive-area' | 'delete-area'; id: string };
 
 interface Saved {
   space: SpaceChoice | null;
@@ -177,10 +185,10 @@ export class Ui {
    * column's +; or a canvas card to link the new one to, put beside it or at `at`.
    */
   addTo = $state<{ status?: TaskStatus; priority?: Priority; beside?: { home: Home; id: string; at?: { x: number; y: number } } } | null>(null);
-  /** A project or habit to create next: its page opens its new-item dialog and clears this. */
-  creating = $state<'project' | 'habit' | 'interest' | null>(null);
-  /** The interest whose page a New project was asked for on, to put the project under it. */
-  creatingIn = $state<string | null>(null);
+  /** A habit to create next: its page opens its new-item dialog and clears this. */
+  creating = $state<'habit' | null>(null);
+  /** The topic or area dialog that is open. */
+  ask = $state<Ask | null>(null);
   /** A canvas asked to arrange itself, by its id; the canvas on screen does it and clears this. */
   arrangeAsk = $state<string | null>(null);
 
@@ -195,12 +203,9 @@ export class Ui {
         this.viewLayout = saved.layout === 'board' ? 'board' : 'list';
         this.projectLayout = saved.projectLayout ?? 'canvas';
         this.groupBy = saved.groupBy ?? 'status';
-        // Anything else, like a page saved under an older name, opens tasks.
-        this.page = saved.page === 'today' || saved.page === 'upcoming' || saved.page === 'calendar' || saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces' || saved.page === 'archive' || saved.page === 'review'
-            ? saved.page
-             : saved.page === 'interest' && saved.interest
-               ? 'interest'
-               : 'tasks';
+        // The topics' own page is part of Areas now. Anything else that isn't a page opens tasks.
+        const page = (saved.page as string) === 'projects' ? 'interests' : saved.page;
+        this.page = page && PAGES.includes(page) && (page !== 'interest' || saved.interest) ? page : 'tasks';
         if (this.page === 'interest') this.interest = saved.interest ?? null;
         // Only the tasks page shows a project.
         if (this.page !== 'tasks') this.project = null;
@@ -283,7 +288,8 @@ export class Ui {
     if (this.page !== 'tasks' || this.project !== id) this.pageTab = 'tasks';
     this.project = id;
     this.page = 'tasks';
-    this.tab = 'tasks';
+    // A topic sits in Areas, so that's the phone's tab for it.
+    this.tab = 'interests';
     this.save();
   }
 
@@ -291,14 +297,6 @@ export class Ui {
   newNote(): void {
     this.addingNote = true;
     this.adding = '';
-  }
-
-  showProjects(): void {
-    this.#uncover();
-    this.page = 'projects';
-    this.tab = 'interests';
-    this.project = null;
-    this.save();
   }
 
   /** A short note in a toast; with `undo`, an Undo button for eight seconds. */
@@ -364,13 +362,14 @@ export class Ui {
     this.save();
   }
 
-  /** New project, habit or interest from anywhere: go to its page and open its new-item dialog. */
+  /** New project, habit or interest from anywhere: opens its new-item dialog, a habit's on its page. */
   create(kind: 'project' | 'habit' | 'interest'): void {
-    this.creatingIn = kind === 'project' && this.page === 'interest' ? this.interest : null;
-    if (kind === 'project') this.showProjects();
-    else if (kind === 'habit') this.showHabits();
-    else this.showInterests();
-    this.creating = kind;
+    if (kind === 'project') this.ask = { kind: 'new-topic', area: this.page === 'interest' ? this.interest : null };
+    else if (kind === 'interest') this.ask = { kind: 'new-area' };
+    else {
+      this.showHabits();
+      this.creating = kind;
+    }
   }
 
   showSpace(space: SpaceChoice): void {

@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { Ui } from './ui.svelte';
 
 describe('Ui.create', () => {
-  it('opens the topics page under the phone Areas tab and asks it for a new topic', () => {
+  it('asks for a new topic over the page showing, in the area it shows', () => {
     const ui = new Ui(null);
     ui.create('project');
-    expect(ui.page).toBe('projects');
-    expect(ui.tab).toBe('interests');
-    expect(ui.creating).toBe('project');
+    expect([ui.page, ui.ask]).toEqual(['tasks', { kind: 'new-topic', area: null }]);
+    ui.showInterest('home');
+    ui.create('project');
+    expect([ui.page, ui.ask]).toEqual(['interest', { kind: 'new-topic', area: 'home' }]);
   });
 
   it('opens the habits page and asks it for a new habit', () => {

@@ -70,7 +70,6 @@ describe('pages', () => {
       ['today', () => ui.showToday()],
       ['upcoming', () => ui.showUpcoming()],
       ['calendar', () => ui.showCalendar()],
-      ['projects', () => ui.showProjects()],
       ['habits', () => ui.showHabits()],
       ['interests', () => ui.showInterests()],
       ['spaces', () => ui.showSpaces()],
@@ -84,9 +83,8 @@ describe('pages', () => {
       ['today', 'today'],
       ['upcoming', 'upcoming'],
       ['calendar', 'calendar'],
-      ['projects', 'projects'],
       ['habits', 'habits'],
-      ['interests', 'interests'],
+      ['interests', 'areas'],
       ['spaces', 'spaces'],
     ]);
   });
@@ -95,7 +93,7 @@ describe('pages', () => {
     const { ui } = await setup();
     ui.showInterest('missing');
     flushSync();
-    expect(page()).toBe('interests');
+    expect(page()).toBe('areas');
   });
 });
 
@@ -342,7 +340,7 @@ describe('the open task', () => {
 });
 
 describe('new-item keys', () => {
-  it('N then T, H or A go to that page to make one; C opens quick-add', async () => {
+  it('N then T, A or H opens what makes one; C opens quick-add', async () => {
     const { ui } = await setup();
     ui.showView('inbox');
     flushSync();
@@ -351,11 +349,14 @@ describe('new-item keys', () => {
     expect(ui.page).toBe('habits');
     press('n');
     press('a');
-    expect(ui.page).toBe('interests');
+    expect(ui.ask?.kind).toBe('new-area');
+    ui.ask = null;
+    flushSync();
     press('n');
     press('t');
-    expect(ui.page).toBe('projects');
-    ui.creating = null;
+    expect((ui.ask as { kind: string } | null)?.kind).toBe('new-topic');
+    ui.ask = null;
+    flushSync();
     press('c');
     expect(ui.adding).toBe('');
   });

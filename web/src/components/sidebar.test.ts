@@ -62,7 +62,7 @@ describe('sidebar', () => {
     ]);
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][2]!.click();
     flushSync();
-    expect([ui.page, ui.creating]).toEqual(['projects', 'project']);
+    expect(ui.ask).toEqual({ kind: 'new-topic', area: null });
     unmount(comp);
   });
 
@@ -136,7 +136,7 @@ describe('sidebar', () => {
     expect(sections).toEqual([
       ['Plan', 'Inbox', 'Today', 'Upcoming', 'Calendar'],
       ['Track', 'Habits', 'Review'],
-      ['Areas', 'All areas', 'All topics'],
+      ['Areas', 'All areas'],
       ['Not sorted yet', 'Home'],
     ]);
     expect(target.querySelector('.week')).toBeNull();
