@@ -10,23 +10,20 @@ describe('IdbStore', () => {
     const row = { ...blank('task', 'i1'), title: 'Buy milk', labels: ['l1'] };
     await store.putRows([{ key: 'task/i1', entity: 'task', row, hlc: { title: 'x' } }], []);
     await store.putOutbox([{ n: 1, entity: 'task', id: 'i1', field: 'title', value: 'Buy milk', hlc: 'x' }]);
-    await store.putAgentEdits(
-      [
-        {
-          key: 'task/i1/title',
-          entity: 'task',
-          id: 'i1',
-          field: 'title',
-          agent: 'claude',
-          value: 'Buy milk',
-          prev: 'Milk',
-          hadPrev: true,
-          created: false,
-          at: 1,
-        },
-      ],
-      [],
-    );
+    await store.putAgentEdits([
+      {
+        key: 'task/i1/title',
+        entity: 'task',
+        id: 'i1',
+        field: 'title',
+        agent: 'claude',
+        value: 'Buy milk',
+        prev: 'Milk',
+        hadPrev: true,
+        created: false,
+        at: 1,
+      },
+    ]);
     await store.setMeta('cursor', 12);
 
     const snap = await store.load();

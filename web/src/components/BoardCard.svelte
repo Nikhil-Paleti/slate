@@ -7,8 +7,8 @@
   import { toggleTimer } from '../lib/time';
   import type { Task } from '../lib/types';
   import { dueLabel } from '../lib/view';
-  import AgentMark from './AgentMark.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
+  import RowArchive from './RowArchive.svelte';
   import TimeBadge from './TimeBadge.svelte';
 
   let {
@@ -26,7 +26,6 @@
   const due = $derived(dueLabel(task, screen.now));
   const progress = $derived(screen.progressOf(task));
   const checklist = $derived(screen.checklistProgressOf(task));
-  const mark = $derived(screen.markOf(task));
   const project = $derived(screen.project ? undefined : screen.projectOf(task));
   const parent = $derived(screen.parentOf(task));
   /** Subtasks to tick in the card, canceled ones left out as in the count. */
@@ -34,7 +33,7 @@
   let unfolded = $state(false);
 
   /** Marks mica's card with data-task, which the app scrolls into view, and lets
-   * hovering it show the timer button. */
+   * hovering it show the timer and archive buttons. */
   function hook(node: HTMLElement) {
     const card = node.closest<HTMLElement>('[data-card]');
     if (!card) return;
@@ -51,7 +50,6 @@
   <StatusIcon status={task.status} />
   <span class="key">{key}</span>
   <span class="end">
-    {#if mark}<AgentMark edit={mark} now={screen.now.getTime()} />{/if}
     <TimerToggle
       reveal
       size="sm"
@@ -59,6 +57,7 @@
       label="Timer for {key}"
       onchange={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
     />
+    <RowArchive {screen} {task} />
   </span>
 </span>
 <span class="title">{task.title || 'Untitled'}</span>

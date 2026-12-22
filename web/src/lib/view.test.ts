@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import type { AgentEdit } from './persist';
 import { blank, type Task, type Space } from './types';
 import {
+  agentEditText,
+  agentMarks,
   notesIn,
   ago,
   sinceText,
@@ -68,11 +71,40 @@ describe('view', () => {
       task('g', { kind: 'note' }),
     ];
     const ids = (xs: Task[]) => xs.map((i) => i.id);
-    expect(ids(tasksIn(all, 'w', 'all', new Map(), NOW))).toEqual(['a', 'c', 'd', 'e']);
-    expect(ids(tasksIn(all, 'all', 'all', new Map(), NOW))).toEqual(['a', 'b', 'c', 'd', 'e']);
-    expect(ids(tasksIn(all, 'w', 'in_progress', new Map(), NOW))).toEqual(['a']);
-    expect(ids(tasksIn(all, 'w', 'due_soon', new Map(), NOW))).toEqual(['c']);
-    expect(ids(tasksIn(all, 'w', 'agents', new Map([['d', 1]]), NOW))).toEqual(['d']);
+    expect(ids(tasksIn(all, 'w', 'all', NOW))).toEqual(['a', 'c', 'd', 'e']);
+    expect(ids(tasksIn(all, 'all', 'all', NOW))).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(ids(tasksIn(all, 'w', 'in_progress', NOW))).toEqual(['a']);
+    expect(ids(tasksIn(all, 'w', 'due_soon', NOW))).toEqual(['c']);
+  });
+
+  it('says once that an agent made a task, and lists what it changed later', () => {
+    const edit = (field: string, at: number, created = false): AgentEdit => ({
+      key: `task/a/${field}`,
+      entity: 'task',
+      id: 'a',
+      field,
+      agent: 'claude',
+      value: 1,
+      prev: undefined,
+      hadPrev: !created,
+      created,
+      at,
+    });
+    const marks = agentMarks([edit('made', 5000, true), edit('status', 5001), edit('priority', 5002), edit('due', 90_000)]);
+    expect(marks.get('a')!.map((e) => e.field)).toEqual(['due', 'made']);
+    // Changes to a task the person made all show.
+    expect(agentMarks([edit('status', 5001), edit('priority', 5002)]).get('a')).toHaveLength(2);
+  });
+
+  it('says what an agent did in plain words', () => {
+    const text = (field: string, value: unknown, prev: unknown = null, created = false) =>
+      agentEditText({ key: '', entity: 'task', id: 'a', field, agent: 'claude', value, prev, hadPrev: true, created, at: 1 });
+    expect(text('made', true, undefined, true)).toBe('Made');
+    expect(text('priority', 1, 3)).toBe('Priority raised');
+    expect(text('do_on', '2026-12-24')).toBe('Do on changed');
+    expect(text('estimate', 60)).toBe('Estimate changed');
+    expect(text('archived_at', 5)).toBe('Archived');
+    expect(text('archived_at', null, 5)).toBe('Unarchived');
   });
 
   it('keeps the Inbox to tasks with no project and no interest', () => {
@@ -84,15 +116,15 @@ describe('view', () => {
       task('e', { kind: 'note' }),
     ];
     const ids = (xs: Task[]) => xs.map((i) => i.id);
-    expect(ids(tasksIn(all, 'w', 'inbox', new Map(), NOW))).toEqual(['a']);
-    expect(ids(tasksIn(all, 'all', 'inbox', new Map(), NOW))).toEqual(['a', 'd']);
+    expect(ids(tasksIn(all, 'w', 'inbox', NOW))).toEqual(['a']);
+    expect(ids(tasksIn(all, 'all', 'inbox', NOW))).toEqual(['a', 'd']);
   });
 
   it("leaves a deleted space's tasks out of the All view", () => {
     const all = [task('a'), task('b', { space_id: 'old' })];
     const spaces: Space[] = [blank('space', 'w'), { ...blank('space', 'old'), deleted: true }];
     const gone = deletedSpaces(spaces);
-    expect(tasksIn(all, 'all', 'all', new Map(), NOW, gone).map((i) => i.id)).toEqual(['a']);
+    expect(tasksIn(all, 'all', 'all', NOW, gone).map((i) => i.id)).toEqual(['a']);
   });
 
   it('groups by status, urgent first, subtasks under their parent', () => {

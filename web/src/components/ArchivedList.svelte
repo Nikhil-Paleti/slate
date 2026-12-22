@@ -35,7 +35,7 @@
       </ListRow>
     {/each}
     {#each shownTasks as task (task.id)}
-      <ListRow muted onclick={() => ((ui.selected = task.id), (ui.open = task.id))}>
+      <ListRow muted data-task={task.id} onclick={() => ((ui.selected = task.id), (ui.open = task.id))}>
         {#snippet leading()}<Icon name={isNote(task) ? 'note' : 'checklist'} size="lg" />{/snippet}
         <span class="title">{#if !isNote(task)}<span class="key mono">{screen.key(task)}</span>{' '}{/if}{task.title || 'Untitled'}</span>
         {#snippet end()}
