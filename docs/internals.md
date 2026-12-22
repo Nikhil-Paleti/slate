@@ -107,7 +107,9 @@ changing the server.
   archived once it has been closed that long; nothing is until it's set.
   The server looks when it starts and every hour, archives as slate (so
   the change shows and can be undone), skips projects with open tasks,
-  and leaves alone anything unarchived after it closed.
+  and leaves alone anything unarchived after it closed. `open_in` (`page`
+  or `side`): how the app opens a task or note, over the whole page or in
+  the bar beside the list; the whole page until it's set.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running
