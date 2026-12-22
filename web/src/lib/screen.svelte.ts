@@ -9,6 +9,7 @@ import { topicClosed, topicClosedAt } from './closing';
 import { taskAreas, topicAreas } from './areas';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
+import { filterOptions, filtering, fits, type FilterKind, type FilterOption, type Filters } from './filters';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import { goneSpaces, interestFacts, interestHue, projectHue, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
@@ -138,12 +139,42 @@ export class Screen {
     this.allSpaceTasks.filter((t) => !taskArchived(t, this.session.replica)),
   );
 
-  readonly tasks = $derived.by<Task[]>(() => {
+  /** The page the filters are on: a project's or an interest's id, or the Inbox of the space showing. */
+  private readonly filterPage = $derived.by(() =>
+    this.ui.project ?? (this.ui.page === 'interest' && this.ui.interest ? this.ui.interest : `inbox ${this.space ?? ''}`),
+  );
+
+  /** What the page showing is narrowed to. */
+  readonly filters = $derived.by<Filters>(() => this.ui.filtersOn(this.filterPage));
+
+  /** Narrows the page showing. A row that goes with it isn't selected any more, so no key acts on it unseen. */
+  filter(filters: Filters): void {
+    this.ui.setFilters(this.filterPage, filters);
+    const selected = this.ui.selected ? this.session.replica.tasks.get(this.ui.selected) : undefined;
+    if (selected && !fits(selected, filters, this.session.replica, this.now)) this.ui.selected = null;
+  }
+
+  /** The filters the page offers. A topic's own page is one topic, in the same areas throughout. */
+  readonly filterKinds = $derived.by<FilterKind[]>(() =>
+    this.project ? ['status', 'priority', 'due', 'label'] : ['status', 'priority', 'due', 'label', 'area'],
+  );
+
+  /** What a filter offers on the page showing, with how many tasks each value would show. */
+  filterOptions(kind: FilterKind): FilterOption[] {
+    return filterOptions(kind, this.pool, this.filters, this.session.replica, this.now);
+  }
+
+  /** The tasks the page showing holds, before its filters. */
+  readonly pool = $derived.by<Task[]>(() => {
     const p = this.project;
     // A project's own page shows its work even while the project is archived.
     if (p) return this.allSpaceTasks.filter((i) => i.project_id === p.id && !ownArchived(i, this.session.replica));
     return tasksIn(this.spaceTasks, 'all', this.ui.view, this.now, undefined, this.session.replica);
   });
+
+  readonly tasks = $derived.by<Task[]>(() =>
+    filtering(this.filters) ? this.pool.filter((t) => fits(t, this.filters, this.session.replica, this.now)) : this.pool,
+  );
 
   /**
    * Why the list is empty, when it is: still loading, no space made yet, nothing added yet,
@@ -153,6 +184,7 @@ export class Screen {
     if (this.tasks.length) return null;
     if (!this.session.loaded) return this.session.reload ? 'reload' : 'loading';
     if (!this.spaces.length) return 'no-spaces';
+    if (this.pool.length) return 'filtered';
     if (this.project || this.ui.view === 'inbox' || !this.spaceTasks.length) return 'none';
     if (this.spaceTasks.every(isClosed)) return 'done';
     return 'filtered';
