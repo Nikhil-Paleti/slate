@@ -1,0 +1,99 @@
+01-garden-notes light
+  PASS shed notes and "Also in Home" show in Garden
+  PASS dragging a note in its group changes the order (roofn,sizes,mix,frost,oldplan -> sizes,roofn,mix,frost,oldplan)
+  PASS another topic's group does not take a note
+01-garden-notes dark
+  PASS shed notes and "Also in Home" show in Garden
+01-garden-notes phone
+  PASS shed notes and "Also in Home" show in Garden
+02-home-notes light
+  PASS shed notes and "Also in Garden" show in Home
+03-topic-menu light
+  PASS closed ones are out of the sidebar
+  PASS menu has Close and no Done or Archive (Group by status, Group by priority, Group by frame, Nest subtasks under parents, Show subtasks separately, Rename, Choose areas, Make it an area, Planned, Active, Paused, Close, Delete)
+03-topic-menu dark
+  PASS closed ones are out of the sidebar
+  PASS menu has Close and no Done or Archive (Group by status, Group by priority, Group by frame, Nest subtasks under parents, Show subtasks separately, Rename, Choose areas, Make it an area, Planned, Active, Paused, Close, Delete)
+04-close-topic light
+  PASS closing the topic showing goes to the Areas page
+  PASS it is closed on the server
+  PASS one Undo opens it again as it was
+04-close-topic phone
+05-close-area light
+05-close-area dark
+06-areas-closed light
+  PASS Skating, Mend the fence and First tricks are listed
+  PASS Reopen is on the screen
+  PASS toast says it reopened
+  PASS reopened on the server
+  PASS one Undo closes it again
+06-areas-closed dark
+  PASS Skating, Mend the fence and First tricks are listed
+  PASS Reopen is on the screen
+06-areas-closed phone
+  PASS Skating, Mend the fence and First tricks are listed
+  PASS Reopen is on the screen
+07-closed-topic light
+  PASS Reopen is on the screen
+  PASS its open task still shows
+07-closed-topic phone
+  PASS Reopen is on the screen
+  PASS its open task still shows
+08-closed-area light
+  PASS Reopen is on the screen
+08-closed-area phone
+  PASS Reopen is on the screen
+09-home-closed-topics light
+11-reopen-with-area light
+  PASS toast names the area too
+  PASS one Undo closes both
+12-quick-add light
+  PASS it says the task reopens it
+  PASS created and reopened
+  PASS one Undo takes the task away and closes the topic
+12-quick-add dark
+  PASS it says the task reopens it
+  PASS created and reopened
+  PASS one Undo takes the task away and closes the topic
+12-quick-add phone
+  PASS it says the task reopens it
+  PASS created and reopened
+  PASS one Undo takes the task away and closes the topic
+15-settings light
+  PASS the choice reaches the server
+15-settings dark
+  PASS the choice reaches the server
+15-settings phone
+  PASS the choice reaches the server
+16-default-view light
+  PASS a topic opens as a list
+  PASS an area opens on tasks
+  PASS another topic is still a list
+  PASS the switched one is still a board
+  PASS and after a reload
+16-default-view phone
+  PASS a phone has no layout switch
+17-search light
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+  PASS search finds it, marked Closed
+20-inbox light
+20-inbox dark
+20-inbox phone
+  PASS the filters have no scroll bar of their own
+20-inbox phone-dark
+  PASS the filters have no scroll bar of their own
+21-task-page light
+  scrolls with the gate task open: div.mica-card.outlined 1394/791
+  scrolls with a short task open: div.mica-card.outlined 1002/791
+21-task-page dark
+  scrolls with the gate task open: div.mica-card.outlined 1394/791
+  scrolls with a short task open: div.mica-card.outlined 1002/791
+22-side-bar light
+22-side-bar dark
+23-board light
+23-board dark
+24-canvas light
+24-canvas dark
+25-areas light
+25-areas dark
