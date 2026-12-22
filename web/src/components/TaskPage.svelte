@@ -35,16 +35,15 @@
   const project = $derived(screen.projectOf(task));
   /** Archived itself or with its parent, project or interest. */
   const archived = $derived(taskArchived(task, screen.session.replica));
-  let root: HTMLElement | undefined = $state();
+  let body: HTMLElement | undefined = $state();
 
-  // Focus comes in with each task, so the screen reader names it and the keys act on it.
+  // Focus comes in with each task, on its text: the screen reader names it and the keys scroll it.
   $effect(() => {
-    void task.id;
-    root?.focus({ preventScroll: true });
+    body?.querySelector<HTMLElement>('.text')?.focus({ preventScroll: true });
   });
 </script>
 
-<section class="task-page" aria-label="{key} {task.title}" tabindex="-1" bind:this={root}>
+<section class="task-page" aria-label="{key} {task.title}">
   <header class="bar">
     <Button variant="ghost" size="lg" label="Back" onclick={() => ui.back()}>
       {#snippet icon()}<Icon name="arrow-left" />{/snippet}
@@ -68,7 +67,7 @@
   <div class="content">
     <!-- Each task starts at its top, with nothing half typed from the last one. -->
     {#key task.id}
-      <TaskBody {screen} {task} page onclose={() => ui.back()} />
+      <TaskBody {screen} {task} page onclose={() => ui.back()} bind:ref={body} />
     {/key}
   </div>
 </section>
@@ -81,7 +80,6 @@
     flex-direction: column;
     /* Keep clear of the notch, status bar and home bar on iPad and iPhone. */
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
-    outline: none;
   }
 
   .bar {

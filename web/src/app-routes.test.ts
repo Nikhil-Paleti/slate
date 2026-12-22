@@ -160,6 +160,8 @@ describe('the open task', () => {
     ui.open = 'k';
     flushSync();
     expect(document.querySelector('.task-page')!.getAttribute('aria-label')).toBe('WRK-42 Read the trace');
+    // Each one takes focus on its text, so the keys scroll it.
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('WRK-42 Read the trace');
     press('Escape');
     expect(ui.open).toBe('a');
     press('Escape');
