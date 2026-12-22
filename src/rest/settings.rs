@@ -17,21 +17,25 @@ pub fn routes() -> Router<Engine> {
     Router::new().route("/api/settings", get(one).patch(patch))
 }
 
+/// The settings row's columns: evening_at, week_start, archive_after_days, open_in.
+type Row = (Option<String>, Option<i64>, Option<i64>, Option<String>);
+
 /// The settings, with null for each one he hasn't set.
 pub fn read(c: &Connection) -> rusqlite::Result<Value> {
-    let row: Option<(Option<String>, Option<i64>, Option<i64>)> = c
+    let row: Option<Row> = c
         .query_row(
-            "SELECT evening_at, week_start, archive_after_days
+            "SELECT evening_at, week_start, archive_after_days, open_in
              FROM settings WHERE id = ?1 AND deleted = 0",
             [SETTINGS_ID],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    let (evening_at, week_start, archive_after_days) = row.unwrap_or_default();
+    let (evening_at, week_start, archive_after_days, open_in) = row.unwrap_or_default();
     Ok(json!({
         "evening_at": evening_at,
         "week_start": week_start,
         "archive_after_days": archive_after_days,
+        "open_in": open_in,
     }))
 }
 
@@ -73,7 +77,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             s,
-            json!({"evening_at": null, "week_start": null, "archive_after_days": null})
+            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null})
         );
 
         let (status, s) = app
@@ -159,5 +163,22 @@ mod tests {
             )
             .await;
         assert_eq!(s["archive_after_days"], json!(null));
+
+        let (_, s) = app
+            .request(
+                Method::PATCH,
+                "/api/settings",
+                Some(json!({"open_in": "side"})),
+            )
+            .await;
+        assert_eq!(s["open_in"], "side");
+        let (status, _) = app
+            .request(
+                Method::PATCH,
+                "/api/settings",
+                Some(json!({"open_in": "popup"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
 }

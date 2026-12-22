@@ -256,13 +256,28 @@ describe('phone', () => {
     unmount(timed.comp);
 
     const { session, comp } = await setup('paint');
-    // The open task is a mica Sheet, drawn at the end of the page.
-    const panel = document.querySelector<HTMLElement>('.task-panel')!;
+    // The open task covers the screen, with the page and the tab bar out of reach under it.
+    const panel = document.querySelector<HTMLElement>('.task-page')!;
+    expect(document.querySelector('.mica-tab-bar')!.closest('[inert]')).not.toBeNull();
     const tick = panel.querySelector<HTMLElement>('[role="checkbox"][aria-label="Buy paint"]')!;
     tick.click();
     flushSync();
     expect(session.replica.checkitems.get('k1')!.done).toBe(true);
     expect(panel.textContent).toContain('1 of 1');
+    unmount(comp);
+  });
+
+  it('keeps the details of an open task in a sheet, with status and priority at hand', async () => {
+    const { comp } = await setup('paint');
+    const page = document.querySelector<HTMLElement>('.task-page')!;
+    expect(page.querySelector('.quick #q-status')).not.toBeNull();
+    expect(page.querySelector('.quick #q-priority')).not.toBeNull();
+    expect(document.querySelector('#p-due')).toBeNull();
+    [...page.querySelectorAll<HTMLButtonElement>('.quick button')].find((b) => b.textContent?.trim() === 'Details')!.click();
+    flushSync();
+    const sheet = document.querySelector<HTMLElement>('.mica-sheet')!;
+    expect(sheet.getAttribute('aria-label')).toBe('Details');
+    expect(sheet.querySelector('#p-due')).not.toBeNull();
     unmount(comp);
   });
 

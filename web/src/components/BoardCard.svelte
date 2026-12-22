@@ -9,6 +9,7 @@
   import { dueLabel } from '../lib/view';
   import AgentMark from './AgentMark.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
+  import RowArchive from './RowArchive.svelte';
   import TimeBadge from './TimeBadge.svelte';
 
   let {
@@ -34,7 +35,7 @@
   let unfolded = $state(false);
 
   /** Marks mica's card with data-task, which the app scrolls into view, and lets
-   * hovering it show the timer button. */
+   * hovering it show the timer and archive buttons. */
   function hook(node: HTMLElement) {
     const card = node.closest<HTMLElement>('[data-card]');
     if (!card) return;
@@ -59,6 +60,7 @@
       label="Timer for {key}"
       onchange={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
     />
+    <RowArchive {screen} {task} />
   </span>
 </span>
 <span class="title">{task.title || 'Untitled'}</span>

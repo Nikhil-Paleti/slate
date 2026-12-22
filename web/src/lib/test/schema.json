@@ -86,6 +86,7 @@
     "archive_after_days": null,
     "deleted": false,
     "evening_at": null,
+    "open_in": null,
     "week_start": null
   },
   "space": {
