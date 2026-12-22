@@ -199,14 +199,14 @@ scene('18-search', ALL, async (look, shoot) => { const page = await open(look); 
 scene('19-dialogs', ['light', 'dark', 'phone'], async (look, shoot) => {
   const page = await open({ ...look, at: { page: 'interests' } }); if (look.phone) await tab(page, 'Areas');
   await button(page, 'More for Garden').first().click(); await shoot(page, 'area-menu');
-  await page.getByRole('menuitem', { name: /Edit/ }).first().click(); await shoot(page, 'area-edit'); await page.keyboard.press('Escape'); await settle();
+  await page.getByRole('menuitem', { name: /Edit/ }).first().click(); await shoot(page, 'area-edit'); await page.locator('#i-icon').click(); await shoot(page, 'area-icons'); await page.keyboard.press('Escape'); await settle(); await page.keyboard.press('Escape'); await settle();
   await page.keyboard.press('Escape'); await settle();
   if (look.phone) { await button(page, 'New').click(); await page.getByRole('menuitem', { name: 'Topic' }).click(); } else await button(page, 'New topic').first().click();
   await shoot(page, 'new-topic');
 });
 scene('20-hours', ['light', 'phone'], async (look, shoot) => { const page = await open(look); await button(page, 'Settings').click(); await button(page, 'Set hours').first().click(); await shoot(page); await page.keyboard.press('Escape'); await settle(); await button(page, 'New space').first().click(); await shoot(page, 'new-space'); });
 scene('21-timer', ['light', 'phone'], async (look, shoot) => { await api('/api/tasks/tape/timer', 'POST', {}).catch((e) => say(`  no timer: ${e.message}`)); const page = await open({ ...look }); if (look.phone) await tab(page, 'Inbox'); await shoot(page); });
-scene('22-widths', ['light'], async (look, shoot) => { for (const width of [820, 1024, 1180]) { const page = await open({ ...look, width, height: 900 }); await shoot(page, String(width)); await facts(page, `inbox at ${width}`); } });
+scene('22-widths', ['light'], async (look, shoot) => { for (const width of [700, 820, 1024, 1180, 1280]) { const page = await open({ ...look, width, height: 900 }); await shoot(page, String(width)); await facts(page, `inbox at ${width}`); } });
 
 let failed = 0;
 for (const { name, which, run } of scenes) {
