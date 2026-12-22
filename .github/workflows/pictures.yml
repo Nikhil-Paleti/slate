@@ -1,0 +1,56 @@
+name: Pictures
+
+# Pictures of the main screens, with made-up data, on every pull request
+# that changes the web app. See pictures/README.md.
+
+on:
+  pull_request:
+    paths: ["web/**", "src/web.rs", "pictures/**", ".github/workflows/pictures.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pictures-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: after
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: after/*/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: after
+      - name: Build slate
+        run: |
+          (cd web && npm ci && npm run build)
+          cargo build
+          cp target/debug/slate slate
+        working-directory: after
+      # faketime sets slate's clock, so dates look the same on every run.
+      - name: Get a browser
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qq faketime
+          npm ci && npx playwright install --only-shell chromium
+        working-directory: after/pictures
+      - run: node after/pictures/take.mjs after
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures
+          path: out
+          retention-days: 14
