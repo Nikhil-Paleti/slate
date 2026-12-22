@@ -513,21 +513,18 @@
     gap: 14px;
   }
 
-  /* The page: one scrolling column until there's room for the details
-     beside the text (Material's expanded width, 840px), then a column each.
-     TaskPage names the container. */
+  /* The page: one column until there's room for the details beside the text
+     (Material's expanded width, 840px), then a column each. The page scrolls
+     as one, and the details stay in view beside it. TaskPage is the container. */
   .body.page {
     --reading: 680px;
     --side: max(var(--mica-space-4), (100% - var(--reading)) / 2);
-    height: 100%;
     padding: 0;
     gap: 0;
-    overflow-y: auto;
   }
 
   .text {
     position: relative;
-    flex: none;
     outline: none;
     padding: var(--mica-space-2) var(--side) var(--mica-space-6);
   }
@@ -540,8 +537,17 @@
 
   .page > :global(.details) {
     position: relative;
-    flex: none;
     margin: 0 var(--side) var(--mica-space-6);
+  }
+
+  .title {
+    font: var(--mica-type-title-large);
+    letter-spacing: var(--mica-tracking-title-large);
+  }
+
+  .page .title {
+    font: var(--mica-type-headline-medium);
+    letter-spacing: var(--mica-tracking-headline-medium);
   }
 
   @container task-page (max-width: 599px) {
@@ -555,17 +561,17 @@
     .body.page {
       display: grid;
       /* Material keeps a supporting pane 360px wide. */
-      grid-template: minmax(0, 1fr) / minmax(0, 1fr) 360px;
-      overflow: hidden;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      align-items: start;
     }
 
-    .text,
     .page > :global(.details) {
+      position: sticky;
+      top: calc(var(--mica-header-height) + var(--mica-space-2));
+      box-sizing: border-box;
+      max-height: calc(100cqh - var(--mica-header-height) - var(--mica-space-6));
       overflow-y: auto;
-    }
-
-    .page > :global(.details) {
-      margin: 0 var(--mica-space-4) var(--mica-space-4) 0;
+      margin: var(--mica-space-2) var(--mica-space-4) var(--mica-space-4) 0;
     }
   }
 
@@ -582,16 +588,6 @@
   /* As tall as the other rows' controls, so labels alone don't pull Due up under them. */
   .props :global(.labels .mica-field-control) {
     min-height: var(--mica-control-md);
-  }
-
-  .title {
-    font: var(--mica-type-title-large);
-    letter-spacing: var(--mica-tracking-title-large);
-  }
-
-  .page .title {
-    font: var(--mica-type-headline-medium);
-    letter-spacing: var(--mica-tracking-headline-medium);
   }
 
   .props :global(.add-label) {
