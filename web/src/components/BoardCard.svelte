@@ -149,6 +149,11 @@
     display: none;
   }
 
+  /* The card has an edge of its own, so its rows go without a fill. */
+  .kids {
+    --mica-list-item-container: transparent;
+  }
+
   .parent,
   .kids {
     display: flex;

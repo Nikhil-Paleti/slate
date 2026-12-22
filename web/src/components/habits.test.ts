@@ -126,7 +126,7 @@ describe('habits page', () => {
     dayButton('Tue').click();
     dayButton('Thu').click();
     const hue = nextHue(session.replica.habits.values());
-    document.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Dumbbell"]')!.click();
+    pick(document.querySelector<HTMLElement>('[role="dialog"] [aria-label^="Icon"]')!, 'Dumbbell');
     flushSync();
     document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
@@ -262,9 +262,10 @@ describe('habit panel', () => {
     const button = (t: string) => [...panelTarget.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === t)!;
     pick(panelTarget.querySelector<HTMLElement>('#h-color')!, 'Pink');
     expect(session.replica.habits.get('read')!.color).toBe('pink');
-    panelTarget.querySelector<HTMLButtonElement>('[aria-label="Book"]')!.click();
-    flushSync();
+    pick(panelTarget.querySelector<HTMLElement>('#h-icon')!, 'Book');
     expect(session.replica.habits.get('read')!.icon).toBe('book');
+    pick(panelTarget.querySelector<HTMLElement>('#h-icon')!, 'First letter');
+    expect(session.replica.habits.get('read')!.icon).toBe('');
     button('Archive').click();
     expect(session.replica.habits.get('read')!.archived).toBe(true);
     button('Delete').click();

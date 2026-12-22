@@ -25,7 +25,6 @@
   import { topicClosed } from '../lib/closing';
   import { canvasId, ensureCanvas, moveToFrame } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
-  import { openInOf } from '../lib/settings';
   import { toggleTimer } from '../lib/time';
   import type { Screen } from '../lib/screen.svelte';
   import { bringTopicBack, topicMenu } from '../lib/topic-menus';
@@ -50,14 +49,11 @@
     { value: 'tasks', label: 'Tasks' },
     { value: 'notes', label: 'Notes' },
   ];
-  /** A task open in the side bar takes width from the header, so its buttons go without their key hints and stay on one line. */
-  const beside = $derived(screen.ui.open !== null && openInOf(screen.session.replica) === 'side');
-  const hint = (key: string) => (beside ? undefined : keyHint(key));
   const LAYOUTS: Option<Layout>[] = $derived([
-    { value: 'list', label: 'List', hint: hint('L') },
-    { value: 'board', label: 'Board', hint: hint('B') },
+    { value: 'list', label: 'List', hint: keyHint('L') },
+    { value: 'board', label: 'Board', hint: keyHint('B') },
     // A canvas is a project's own, so only its page offers one.
-    ...(screen.project ? [{ value: 'canvas' as const, label: 'Canvas', hint: hint('V') }] : []),
+    ...(screen.project ? [{ value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') }] : []),
   ]);
   const ui = $derived(screen.ui);
   /** Wide screens line the list up in columns; narrower ones keep compact rows. */
@@ -260,11 +256,11 @@
       {/if}
       {#if canvas}
         <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
-        {#if !phone}<Button size="sm" shortcut={hint('C')} onclick={newTask}>New task</Button>{/if}
+        {#if !phone}<Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/if}
       {:else if !notes}
-        {#if !phone}<Button size="sm" shortcut={hint('C')} onclick={newTask}>New task</Button>{/if}
+        {#if !phone}<Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/if}
       {:else if !phone}
-        <Button size="sm" shortcut={hint('C')} onclick={newNote}>New note</Button>
+        <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
       {/if}
       <Menu label={screen.project ? `Actions for ${screen.project.name}` : 'View options'} items={menu} align="end">
         {#snippet trigger(props)}
@@ -439,14 +435,18 @@
     max-height: 40%;
     position: relative;
     overflow-y: auto;
+    padding-inline: var(--mica-space-4);
   }
 
   .rows {
+    /* What a row shows goes by the list's width. */
+    container: task-list / inline-size;
     flex: 1;
     position: relative;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding-bottom: var(--page-end, 0);
+    /* The lists' edges line up with the page's title. */
+    padding: 0 var(--mica-space-4) var(--page-end, 0);
   }
 
   .right {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
@@ -71,18 +71,19 @@ describe('list screen', () => {
     unmount(list);
   });
 
-  it('drops the header buttons\' key hints while the side bar is open', async () => {
+  it('shows a header button\'s key in a tooltip, with the side bar open too', async () => {
     const s = await screen();
     setOpenIn(s.session.replica, 'side');
     const target = document.createElement('div');
     document.body.append(target);
     const list = mount(TaskList, { target, props: { screen: s } });
-    flushSync();
-    const caps = () => target.querySelectorAll('.mica-page-header .mica-kbd').length;
-    expect(caps()).toBeGreaterThan(0);
     s.ui.open = 'i1';
     flushSync();
-    expect(caps()).toBe(0);
+    expect(target.querySelectorAll('.mica-page-header .mica-kbd').length).toBe(0);
+    const button = [...target.querySelectorAll('.mica-page-header button')].find((b) => b.textContent?.trim() === 'New task')!;
+    button.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' }));
+    button.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }));
+    await vi.waitFor(() => expect(document.querySelector('.mica-shortcut-tip .mica-kbd')?.textContent).toContain('C'), 2000);
     unmount(list);
   });
 

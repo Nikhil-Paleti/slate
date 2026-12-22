@@ -62,7 +62,7 @@
     <Combobox
       size="sm"
       label="Link a task"
-      placeholder="Link a task or note"
+      placeholder="Task or note"
       class="pick"
       options={others}
       bind:value={pick}

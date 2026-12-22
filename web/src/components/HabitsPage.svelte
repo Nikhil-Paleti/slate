@@ -19,7 +19,6 @@
     Select,
     TextField,
     ToggleButton,
-    ToggleGroup,
     media,
     type ListColumn,
   } from 'mica';
@@ -40,6 +39,7 @@
     tap,
   } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
+  import IconSelect from './IconSelect.svelte';
   import type { Stats } from '../lib/habits';
   import type { Habit, Schedule } from '../lib/types';
 
@@ -67,7 +67,6 @@
   $effect(() => {
     if (adding) color = nextHue(replica.habits.values());
   });
-  const ICON_ITEMS = HABIT_ICONS.map((i) => ({ value: i, label: i[0]!.toUpperCase() + i.slice(1), icon: i }));
   const uid = $props.id();
   const formId = `${uid}-new`;
   let name = $state('');
@@ -206,15 +205,9 @@
     <form id={formId} class="add" onsubmit={add}>
       <TextField label="Habit name" placeholder="Read" bind:value={name} autofocus />
       {#if !spaceId}
-        <div class="field">
-          <label class="label" for="{formId}-space">Space</label>
-          <Select id="{formId}-space" label="Space" options={spaceOptions} value={addTo} onchange={(v) => (chosenSpace = v)} />
-        </div>
+        <Select label="Space" showLabel options={spaceOptions} value={addTo} onchange={(v) => (chosenSpace = v)} />
       {/if}
-      <div class="field">
-        <label class="label" for="{formId}-often">How often</label>
-        <Select id="{formId}-often" label="How often" options={OFTEN_OPTIONS} bind:value={often} />
-      </div>
+      <Select label="How often" showLabel options={OFTEN_OPTIONS} bind:value={often} />
       {#if often === 'days'}
         <div class="field">
           <span class="label" id="{formId}-days">Days</span>
@@ -226,19 +219,13 @@
         </div>
       {/if}
       <TextField label="Times a day" type="number" min="1" max="99" bind:value={target} />
-      <div class="field">
-        <label class="label" for="{formId}-color">Color</label>
-        <div class="look">
-          <IconChip icon={icon || undefined} color={color} size="sm">
-            {#if !icon}{name.trim().slice(0, 1).toUpperCase()}{/if}
-          </IconChip>
-          <Select id="{formId}-color" label="Color" options={COLOR_OPTIONS} bind:value={color} />
-        </div>
+      <div class="look">
+        <IconChip icon={icon || undefined} color={color} size="sm">
+          {#if !icon}{name.trim().slice(0, 1).toUpperCase()}{/if}
+        </IconChip>
+        <Select label="Color" showLabel options={COLOR_OPTIONS} bind:value={color} />
       </div>
-      <div class="field">
-        <span class="label" aria-hidden="true">Icon</span>
-        <ToggleGroup label="Icon" items={ICON_ITEMS} iconOnly size="sm" bind:value={icon} />
-      </div>
+      <IconSelect icons={HABIT_ICONS} none="First letter" letter={name.trim().slice(0, 1).toUpperCase()} bind:value={icon} />
     </form>
     {#snippet footer()}
       <Button onclick={() => (adding = false)}>Cancel</Button>
@@ -377,12 +364,18 @@
   }
 
   .habits :global(.strip) {
-    padding: 0 var(--mica-space-3) var(--mica-space-2);
+    padding: 0 var(--mica-space-4) var(--mica-space-2);
+  }
+
+  /* The lists' edges line up with the page's title. */
+  .habits :global(.columns),
+  .habits > :global(.mica-list-group) {
+    margin: 0 var(--mica-space-4);
   }
 
   .rows {
     list-style: none;
-    padding: 0 var(--mica-space-3) var(--mica-space-2);
+    padding: 0 var(--mica-space-4) var(--mica-space-2);
   }
 
   .rows.wide {
@@ -411,7 +404,7 @@
   }
 
   .hint {
-    padding: var(--mica-space-1) var(--mica-space-5) var(--mica-space-3);
+    padding: var(--mica-space-2) var(--mica-space-4) var(--mica-space-3);
     font: var(--mica-type-body-small);
     letter-spacing: var(--mica-tracking-body-small);
     color: var(--mica-on-surface-variant);
