@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
+import { addArea, removeArea } from '../lib/areas';
 import { CARD, LINKED_GAP, canvasId, cardsOn, place } from '../lib/canvas';
 import { linksOf } from '../lib/links';
 import { MemoryStore } from '../lib/persist';
@@ -9,6 +10,7 @@ import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
+import CanvasView from './CanvasView.svelte';
 import QuickAdd from './QuickAdd.svelte';
 import TaskList from './TaskList.svelte';
 import { lastToast } from '../lib/test/toast';
@@ -104,6 +106,43 @@ describe('canvas layout', () => {
     flushSync();
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('x');
     unmount(comp);
+  });
+
+  it('shows work put in an area besides another as its own there, and a topic’s as a guest', async () => {
+    const { comp, r, screen } = await setup();
+    unmount(comp);
+    for (const [id, position] of [['home', 'a'], ['garden', 'b']]) r.edit('interest', id!, { name: id === 'home' ? 'Home' : 'Garden', state: 'active', position, deleted: false });
+    r.edit('project', 'p', { interest_id: 'garden' });
+    r.edit('task', 'gate', { space_id: 'w', interest_id: 'home', title: 'Fix the gate', status: 'todo' });
+    addArea(r, 'task', 'gate', 'garden');
+    place(r, { kind: 'interest', id: 'garden' }, 'b');
+    const target = document.createElement('div');
+    document.body.append(target);
+    const view = mount(CanvasView, { target, props: { screen, home: { kind: 'interest', id: 'garden' }, name: 'Garden' } });
+    flushSync();
+    const item = (id: string) => target.querySelector<HTMLElement>(`.mica-canvas-item[data-id="${id}"]`);
+    expect(text(item('gate'))).not.toContain('Home');
+    expect(text(item('b'))).toContain('Kernels');
+    // The rest of the topic's work stays on the topic's canvas.
+    expect(item('a')).toBeNull();
+    const drop = (id: string) => {
+      item(id)!.click();
+      flushSync();
+      item(id)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+      flushSync();
+    };
+    drop('gate');
+    expect(item('gate')).not.toBeNull();
+    drop('b');
+    expect(item('b')).toBeNull();
+    // Out of the area, its card goes; put back in, it returns.
+    removeArea(r, 'task', 'gate', 'garden');
+    flushSync();
+    expect(item('gate')).toBeNull();
+    addArea(r, 'task', 'gate', 'garden');
+    flushSync();
+    expect(item('gate')).not.toBeNull();
+    unmount(view);
   });
 
   it('makes a linked note beside a note with Tab, and Undo takes it all back', async () => {

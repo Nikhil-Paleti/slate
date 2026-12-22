@@ -4,6 +4,7 @@
 // so a canvas opened, or a card placed, on two devices offline is one row.
 
 import { ownArchived } from './archive';
+import { ownIn } from './areas';
 import { stableId } from './links';
 import type { Replica } from './replica.svelte';
 import type { Frame, Link, Placement, Task } from './types';
@@ -81,8 +82,14 @@ export function cardsOn(r: Replica, canvas: string): Card[] {
 }
 
 /** Whether a task's home is this project or interest. */
-const homedIn = (home: Home) => (t: Task) =>
-  home.kind === 'project' ? t.project_id === home.id : t.interest_id === home.id && !t.project_id;
+/**
+ * Whether work always shows on this home's canvas: a project's own, or work
+ * put in the interest itself, first or besides another. What's in an
+ * interest only through its project shows on the project's canvas alone,
+ * the same one from every interest (src/canvas.rs has the same rule).
+ */
+export const homedIn = (r: Pick<Replica, 'moreAreas'>, home: Home, t: Task): boolean =>
+  home.kind === 'project' ? t.project_id === home.id : ownIn(t, home.id, r);
 
 const byPosition = (a: Task, b: Task) =>
   a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created;
@@ -95,7 +102,7 @@ const byPosition = (a: Task, b: Task) =>
 export function homedOn(r: Replica, home: Home): Task[] {
   // Archived work, or work whose parent is, stays off; its home being archived doesn't count here.
   const all = [...r.tasks.values()]
-    .filter((t) => !t.deleted && !ownArchived(t, r) && homedIn(home)(t))
+    .filter((t) => !t.deleted && !ownArchived(t, r) && homedIn(r, home, t))
     .sort(byPosition);
   const ids = new Set(all.map((t) => t.id));
   const kids = new Map<string, Task[]>();
