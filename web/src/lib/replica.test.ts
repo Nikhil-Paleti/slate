@@ -118,7 +118,7 @@ describe('Replica', () => {
 
     r.undoAgentEdit(mark.key);
     expect(r.tasks.get('i1')!.priority).toBe(3);
-    expect(r.agentEdits.size).toBe(0);
+    expect(r.agentEdits.get(mark.key)).toMatchObject({ agent: 'claude', settled: 'undone' });
     expect(r.outbox.at(-1)).toMatchObject({ field: 'priority', value: 3 });
   });
 
@@ -128,7 +128,7 @@ describe('Replica', () => {
     r.applyRemote(remote('status', 'todo', 1000, 'n8n', 'i2'), true);
     r.undoAgentEdit('task/i2/title');
     expect(r.tasks.get('i2')!.deleted).toBe(true);
-    expect(r.agentEdits.size).toBe(0);
+    expect([...r.agentEdits.values()].map((e) => e.settled)).toEqual(['undone', 'undone']);
   });
 
   it("doesn't mark the first full pull, server numbers or the person's own changes", () => {
@@ -139,12 +139,29 @@ describe('Replica', () => {
     expect(r.agentEdits.size).toBe(0);
   });
 
-  it('drops the mark when the person edits that field', () => {
+  it('keeps an agent change after the person edits that field, with nothing to undo', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     r.applyRemote(remote('title', 'a', 1000), true);
     r.applyRemote(remote('title', 'b', 2000, 'claude'), true);
     r.edit('task', 'i1', { title: 'c' });
-    expect(r.agentEdits.size).toBe(0);
+    expect(r.agentEdits.get('task/i1/title')).toMatchObject({ agent: 'claude', settled: 'changed' });
+    r.undoAgentEdit('task/i1/title');
+    expect(r.tasks.get('i1')!.title).toBe('c');
+  });
+
+  it("settles an agent change under the person's newer edit from another device", () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    r.applyRemote(remote('title', 'a', 1000), true);
+    r.applyRemote(remote('title', 'b', 2000, 'claude'), true);
+    r.applyRemote(remote('title', 'c', 3000), true);
+    expect(r.agentEdits.get('task/i1/title')?.settled).toBe('changed');
+
+    // The agent changes it again: undo goes back to the person's value.
+    r.applyRemote(remote('title', 'd', 4000, 'claude'), true);
+    expect(r.agentEdits.get('task/i1/title')).toMatchObject({ value: 'd', prev: 'c' });
+    expect(r.agentEdits.get('task/i1/title')?.settled).toBeUndefined();
+    r.undoAgentEdit('task/i1/title');
+    expect(r.tasks.get('i1')!.title).toBe('c');
   });
 
   it('saves to the store and loads back the same state', async () => {
