@@ -64,7 +64,7 @@ async function open({ dark = false, phone = false, at = {}, lists = true, height
   }, ui);
   const page = await context.newPage();
   page.setDefaultTimeout(6000);
-  page.on('pageerror', (e) => say(`  PAGE ERROR ${e.message}`));
+  page.on('pageerror', (e) => say(`  PAGE ERROR ${e.stack ?? e.message}`));
   page.on('console', (m) => m.type() === 'error' && say(`  console: ${m.text().slice(0, 200)}`));
   await page.goto(B);
   await page.getByText(phone && !['archive', 'review'].includes(at.page) ? 'Areas' : 'Inbox').first().waitFor();
@@ -185,7 +185,7 @@ scene('14-archive', ALL, async (look, shoot) => {
   const page = await open({ ...look, at: { page: 'archive' } });
   await shoot(page); await edges(page, 'archive'); await facts(page, 'archive');
   await page.getByLabel('Search past work').fill('fence'); await shoot(page, 'search');
-  if (!look.phone) { await page.getByLabel('Topic', { exact: true }).first().click(); await shoot(page, 'topic-list'); }
+  if (!look.phone) { await page.getByText('Any topic', { exact: true }).first().click(); await shoot(page, 'topic-list'); }
 });
 for (const [i, id] of ['spaces', 'tasks', 'areas', 'day', 'archive', 'device'].entries()) scene(`15-settings-${i + 1}-${id}`, ['light', 'dark'], async (look, shoot) => { const page = await open({ ...look }); await button(page, 'Settings').click(); await page.getByRole('navigation', { name: 'Sections' }).getByRole('button').nth(i).click(); await page.mouse.move(1200, 850); await shoot(page); await edges(page, id); await facts(page, id); });
 scene('16-settings', ['phone', 'phone-dark'], async (look, shoot) => { const page = await open({ ...look }); await button(page, 'Settings').click(); await shoot(page, '1'); await facts(page, 'settings'); for (const [n, y] of [[2, 700], [3, 9999]]) { await page.evaluate((y) => (document.querySelector('main.settings').scrollTop = y), y); await shoot(page, String(n)); } });

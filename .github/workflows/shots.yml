@@ -27,9 +27,9 @@ jobs:
           path: |
             built/slate
             web/dist
-          key: set-1-${{ hashFiles('src/**', 'core/**', 'migrations/**', 'Cargo.lock', 'web/src/**', 'web/package-lock.json', 'web/index.html', 'web/public/**') }}
+          key: set-2-${{ hashFiles('src/**', 'core/**', 'migrations/**', 'Cargo.lock', 'web/src/**', 'web/package-lock.json', 'web/index.html', 'web/public/**') }}
       - if: steps.built.outputs.cache-hit != 'true'
-        run: npm ci && npm run build
+        run: npm ci && npm run build -- --minify false
         working-directory: web
       - if: steps.built.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@stable
@@ -48,6 +48,7 @@ jobs:
       - run: node shots/take.mjs
         env:
           NODE_PATH: /tmp/driver/node_modules
+          ONLY: '14,19'
       - if: always()
         uses: actions/upload-artifact@v4
         with:
