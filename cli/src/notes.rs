@@ -61,17 +61,21 @@ pub struct Owner {
     pub notes: Vec<Value>,
 }
 
-/// The notes on a topic or an area, in their order, done ones too.
+/// The notes on a topic or an area, in their order, done ones too. An
+/// area's come with its topics' notes, each named by its topic, its own last.
 pub fn notes_of(ctx: &Ctx, kind: &str, id: &str) -> Result<Vec<Value>, Fail> {
-    let mut q = "kind=note&sort=manual".to_owned();
-    if kind == "project" {
-        q.push_str(&format!("&project={}", enc(id)));
-    }
+    let q = format!("kind=note&sort=manual&{kind}={}", enc(id));
     let found = ctx.api.get(&format!("/api/tasks?{q}"))?;
     let mut notes = found["tasks"].as_array().cloned().unwrap_or_default();
-    if kind == "interest" {
-        // An area's own notes; a topic's notes are on its topic.
-        notes.retain(|n| n["interest_id"] == id && n["project_id"].is_null());
+    if kind == "interest" && notes.iter().any(|n| n["project_id"].is_string()) {
+        let topics = topics(ctx, None)?;
+        let place = |n: &Value| topics.iter().position(|t| t["id"] == n["project_id"]);
+        for n in &mut notes {
+            if let Some(at) = place(n) {
+                n["topic"] = topics[at]["name"].clone();
+            }
+        }
+        notes.sort_by_key(|n| place(n).unwrap_or(topics.len()));
     }
     Ok(notes)
 }
@@ -145,6 +149,9 @@ pub fn text(st: Style, notes: &[Value]) -> String {
         };
         if let Some(url) = link(note).filter(|u| *u != title) {
             line.push_str(&format!("  {}", st.cyan(url)));
+        }
+        if let Some(topic) = note["topic"].as_str() {
+            line.push_str(&format!("  {}", st.dim(&format!("in {topic}"))));
         }
         let id = note["identifier"].as_str().unwrap_or_default();
         out.push_str(&format!("\n  {:<width$} {line}", st.dim(id)));
