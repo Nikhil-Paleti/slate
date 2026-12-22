@@ -321,7 +321,7 @@ describe('command palette', () => {
     type(input, 'create topic');
     key(input, 'Enter');
     await Promise.resolve();
-    expect([ui.page, ui.creating]).toEqual(['projects', 'project']);
+    expect(ui.ask).toEqual({ kind: 'new-topic', area: null });
     unmount(comp);
   });
 

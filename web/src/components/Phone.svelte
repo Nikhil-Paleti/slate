@@ -14,11 +14,10 @@
   import HabitPanel from './HabitPanel.svelte';
   import CalendarPage from './CalendarPage.svelte';
   import HabitsPage from './HabitsPage.svelte';
+  import AreasPage from './AreasPage.svelte';
   import InterestPage from './InterestPage.svelte';
-  import InterestsPage from './InterestsPage.svelte';
   import TaskList from './TaskList.svelte';
   import TaskPage, { type Place } from './TaskPage.svelte';
-  import ProjectsPage from './ProjectsPage.svelte';
   import SpacesPage from './SpacesPage.svelte';
   import ArchivePage from './ArchivePage.svelte';
   import ReviewPage from './ReviewPage.svelte';
@@ -118,20 +117,12 @@
           <TodayPage {screen} />
         {:else if ui.tab === 'calendar'}
           <CalendarPage {screen} phone />
-        {:else if ui.tab === 'interests' && ui.page === 'projects'}
-          <div class="stack">
-            <div class="back">
-              <Button variant="ghost" size="sm" onclick={() => ui.showInterests()}>
-                {#snippet icon()}<Icon name="compass" />{/snippet}
-                Interests
-              </Button>
-            </div>
-            <ProjectsPage {screen} />
-          </div>
+        {:else if ui.tab === 'interests' && ui.project}
+          <TaskList {screen} phone />
         {:else if ui.tab === 'interests' && ui.page === 'interest' && interest}
           <InterestPage {screen} {interest} phone />
         {:else if ui.tab === 'interests'}
-          <InterestsPage {screen} phone />
+          <AreasPage {screen} phone />
         {:else if ui.tab === 'habits'}
           <HabitsPage {screen} phone />
         {:else}

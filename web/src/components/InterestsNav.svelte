@@ -1,19 +1,20 @@
 <script lang="ts">
   // Areas with their topics folded under them. A topic in several areas
   // shows under each, with a mark that says so, and wears its main area's
-  // color. The sidebar's last section, and on the phone the Areas tab's list.
+  // color. The sidebar's last section.
   import { untrack } from 'svelte';
-  import { Button, Icon, Menu, NavItem, NavSection, colorShades, iconPath, type MenuItem } from 'mica';
+  import { Button, Icon, Menu, NavItem, NavSection, type MenuItem } from 'mica';
   import '../lib/glyphs';
   import { topicAreas } from '../lib/areas';
-  import { interestHue, projectHue } from '../lib/interests';
+  import { projectHue } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
   import type { Interest, Project } from '../lib/types';
+  import AreaIcon from './AreaIcon.svelte';
 
-  let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
+  let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
-  /** Active areas in the space showing. Someday ones are on the Areas page, which the phone's list is part of. */
-  const areas = $derived(screen.spaceInterests.filter((i) => i.state === 'active' || (phone && i.state === 'someday')));
+  /** Active areas in the space showing; the rest are on the Areas page. */
+  const areas = $derived(screen.spaceInterests.filter((i) => i.state === 'active'));
   /** The live areas each topic here is in, the main one first. */
   const areasOf = $derived(
     new Map(
@@ -53,7 +54,7 @@
 {#snippet topicItem(topic: Project, area?: Interest)}
   {#snippet also()}
     {@const text = alsoIn(topic, area!)}
-    <span class="hue" title={text}><Icon name="link" size="lg" label={text} /></span>
+    <span class="also" title={text}><Icon name="link" size="lg" label={text} /></span>
   {/snippet}
   <NavItem
     label={topic.name}
@@ -62,15 +63,9 @@
     end={area && areasOf.get(topic.id)!.length > 1 ? also : undefined}
   >
     {#snippet icon(active)}
-      <span class="hue" style:color={projectHue(screen.session.replica, topic)}><Icon name="projects" size="xl" filled={active} /></span>
+      <Icon name="projects" size="xl" filled={active} color={projectHue(screen.session.replica, topic)} />
     {/snippet}
   </NavItem>
-{/snippet}
-
-{#snippet areaIcon(area: Interest, active: boolean)}
-  <span class="hue" style:color={colorShades(interestHue(area)).text}>
-    <Icon name={area.icon && iconPath(area.icon) ? area.icon : 'target'} size="xl" filled={active} />
-  </span>
 {/snippet}
 
 {#snippet newButton()}
@@ -83,14 +78,9 @@
   </Menu>
 {/snippet}
 
-<NavSection title="Areas" action={phone ? undefined : newButton}>
-  {#if !phone}
-    <NavItem label="All areas" active={ui.page === 'interests' || elsewhere} onclick={() => ui.showInterests()}>
-      {#snippet icon(active)}<Icon name="compass" size="xl" filled={active} />{/snippet}
-    </NavItem>
-  {/if}
-  <NavItem label="All topics" active={ui.page === 'projects'} onclick={() => ui.showProjects()}>
-    {#snippet icon(active)}<Icon name="projects" size="xl" filled={active} />{/snippet}
+<NavSection title="Areas" action={newButton}>
+  <NavItem label="All areas" active={ui.page === 'interests' || elsewhere} onclick={() => ui.showInterests()}>
+    {#snippet icon(active)}<Icon name="compass" size="xl" filled={active} />{/snippet}
   </NavItem>
   {#each areas as area (area.id)}
     {@const topics = topicsIn(area)}
@@ -98,18 +88,17 @@
     {#if topics.length}
       <NavItem
         label={area.name}
-        muted={area.state === 'someday'}
         {...open}
         open={ui.unfolded.includes(area.id)}
         ontoggle={(shown) => ui.unfold(area.id, shown)}
         toggleLabel="Topics in {area.name}"
       >
-        {#snippet icon(active)}{@render areaIcon(area, active)}{/snippet}
+        {#snippet icon(active)}<AreaIcon {area} size="xl" filled={active} />{/snippet}
         {#each topics as topic (topic.id)}{@render topicItem(topic, area)}{/each}
       </NavItem>
     {:else}
-      <NavItem label={area.name} muted={area.state === 'someday'} {...open}>
-        {#snippet icon(active)}{@render areaIcon(area, active)}{/snippet}
+      <NavItem label={area.name} {...open}>
+        {#snippet icon(active)}<AreaIcon {area} size="xl" filled={active} />{/snippet}
       </NavItem>
     {/if}
   {/each}
@@ -121,7 +110,7 @@
 {/if}
 
 <style>
-  .hue {
+  .also {
     display: inline-flex;
   }
 </style>

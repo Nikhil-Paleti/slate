@@ -9,6 +9,7 @@ import { fakeServer, hlc } from '../lib/test/fake-server';
 import { field } from '../lib/test/field';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
+import WithDialogs from '../lib/test/WithDialogs.svelte';
 import InterestPage from './InterestPage.svelte';
 
 const HOUR = 60 * 60 * 1000;
@@ -46,9 +47,10 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
   document.body.replaceChildren();
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(InterestPage, {
+  const comp = mount(WithDialogs, {
     target,
     props: {
+      page: InterestPage,
       screen,
       get interest() {
         return session.replica.interests.get('k')!;
@@ -110,7 +112,7 @@ describe('area page', () => {
     expect(titles).toEqual(['Flash attention', 'Quiet one', 'No topic']);
     expect(groups[0]!.textContent).toContain('Tile the softmax');
     expect(groups[1]!.querySelector('.empty')?.textContent).toContain('No open tasks.');
-    [...groups[1]!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Open the topic')!.click();
+    [...groups[1]!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Open')!.click();
     expect([ui.page, ui.project]).toEqual(['tasks', 'quiet']);
     ui.showInterest('k');
     ui.pageTab = 'tasks';
@@ -161,7 +163,9 @@ describe('area page', () => {
 
   it('edits the area in a dialog and deletes it from there', async () => {
     const { target, session, ui, comp } = await interestPage();
-    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Edit')!.click();
+    target.querySelector<HTMLButtonElement>('button[aria-label="More for Kernels"]')!.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === 'Edit')!.click();
     flushSync();
     expect(ui.editingInterest).toBe(true);
     const dialog = document.querySelector('[role="dialog"]')!;
@@ -176,10 +180,10 @@ describe('area page', () => {
 
     [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete')!.click();
     flushSync();
-    // It asks first, since its budgets go with it.
+    // It asks first, naming what goes along.
     expect(session.replica.interests.get('k')!.deleted).toBe(false);
     const ask = [...document.querySelectorAll('.mica-dialog')].find((d) => d.textContent?.includes('Delete GPU kernels?'))!;
-    expect(ask.textContent).toContain('Its weekly budgets go with it.');
+    expect(ask.textContent).toContain('Flash attention');
     [...ask.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete area')!.click();
     flushSync();
     expect(session.replica.interests.get('k')!.deleted).toBe(true);
@@ -199,6 +203,9 @@ describe('area page', () => {
     expect(k().why).toBe('Write the attention kernel myself');
     const dialog = document.querySelector('[role="dialog"]')!;
     [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Archive')!.click();
+    flushSync();
+    expect(k().state).toBe('active');
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Archive area')!.click();
     flushSync();
     expect(k().state).toBe('archived');
     unmount(comp);
