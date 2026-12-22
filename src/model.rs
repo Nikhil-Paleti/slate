@@ -143,7 +143,7 @@ pub const TASK_KINDS: &[&str] = &["task", "note"];
 /// How two tasks are linked: the first blocks the second, the two relate,
 /// or the first is the source of the second (a note that a task came from).
 pub const LINK_KINDS: &[&str] = &["blocks", "relates", "source"];
-/// A habit's color: one of mica's label hues, or "" to let the app choose.
+/// A habit's color: one of mica's label hues, or "" for none.
 pub const HABIT_COLORS: &[&str] = &[
     "", "gray", "red", "orange", "amber", "green", "teal", "blue", "purple", "pink",
 ];

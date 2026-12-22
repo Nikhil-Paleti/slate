@@ -8,7 +8,6 @@
 // marked a Monday-to-Sunday week at a time. A day runs until 4 AM.
 
 import type { DayLevel } from 'mica';
-import { COLORS } from './color';
 import './glyphs';
 import type { Replica } from './replica.svelte';
 import type { Checkin, Habit, Schedule } from './types';
@@ -200,13 +199,13 @@ export function habitOn(r: Replica, h: Habit, date: string): Stats['today'] {
   return habitStats(r, h, date).today;
 }
 
-/** The day strip's ring for a day: one segment per habit due or done that day, in its hue. */
-export function stripMarks(r: Replica, habits: Habit[], date: string): { color: string; done: boolean }[] {
+/** The day strip's ring for a day: one segment per habit due or done that day. */
+export function stripMarks(r: Replica, habits: Habit[], date: string): { done: boolean }[] {
   return habits
     .filter((h) => !h.starts || date >= h.starts)
     .map((h) => ({ h, t: habitOn(r, h, date) }))
     .filter(({ t }) => t.due || t.done)
-    .map(({ h, t }) => ({ color: habitHue(h), done: t.done }));
+    .map(({ t }) => ({ done: t.done }));
 }
 
 /**
@@ -319,35 +318,8 @@ export function activeHabits(habits: Iterable<Habit>, spaceId: string | null = n
     .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created));
 }
 
-/** The hues a habit can take, in the order new habits get them. */
-export const HABIT_HUES = ['blue', 'orange', 'teal', 'amber', 'purple', 'pink', 'green', 'red'] as const;
-
-/**
- * A habit's hue: its own color, or for one left to the app, a hue worked out
- * from its id, so it never shifts when habits are added or moved.
- */
-export function habitHue(h: Pick<Habit, 'id' | 'color'>): string {
-  if (COLORS.includes(h.color)) return h.color;
-  let n = 0;
-  for (const c of h.id) n = (n * 31 + c.charCodeAt(0)) >>> 0;
-  return HABIT_HUES[n % HABIT_HUES.length]!;
-}
-
 /** Icons the habit screens offer, from mica's set. */
 export const HABIT_ICONS = ['book', 'dumbbell', 'drop', 'pen', 'music', 'moon', 'sun', 'flame', 'star', 'target', 'clock', 'note'] as const;
-
-/** The hue for a new habit: the one fewest live habits use, first in order on a tie. */
-export function nextHue(habits: Iterable<Habit>): string {
-  const used = new Map<string, number>(HABIT_HUES.map((h) => [h, 0]));
-  for (const h of habits) {
-    if (h.deleted || h.archived) continue;
-    const hue = habitHue(h);
-    if (used.has(hue)) used.set(hue, used.get(hue)! + 1);
-  }
-  let best: string = HABIT_HUES[0];
-  for (const hue of HABIT_HUES) if (used.get(hue)! < used.get(best)!) best = hue;
-  return best;
-}
 
 /** The choices for how often a habit is due, as the habit screens offer them. */
 export const OFTEN_OPTIONS: { value: string; label: string }[] = [

@@ -63,7 +63,7 @@ pub fn create_habit_schema() -> Value {
             "color": {
                 "type": "string",
                 "enum": ["blue", "orange", "teal", "amber", "purple", "pink", "green", "red", "gray"],
-                "description": "The habit's color in the app. Leave out to let the app choose."
+                "description": "A color to keep with the habit. The app shows every habit in its theme."
             },
             "icon": {
                 "type": "string",

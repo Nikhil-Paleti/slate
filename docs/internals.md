@@ -56,7 +56,8 @@ is an interest, a topic is a project.
   `archived` to pause one, and how it looks: a `color` from mica's label
   hues (`blue`, `orange`, `teal`, `amber`, `purple`, `pink`, `green`,
   `red`, `gray`) and an `icon` name from mica's icons (`book`). Both
-  default to `""`, which lets the app choose.
+  default to `""`. The web app shows every habit in its theme, whatever its
+  `color`, and one with no icon by its first letter.
 - **Interests**: things you keep coming back to (RL, pickleball), with a
   `name`, a one-line `why`, `notes`, a `state` (`active`, `someday`,
   `archived`), `color` and `icon`. An interest has no space: projects,
