@@ -9,20 +9,21 @@
    * list's width in px), so a panel open beside it keeps the title readable.
    */
   export const TASK_COLUMNS: ListColumn[] = [
-    { id: 'priority', width: '16px' },
-    { id: 'key', label: 'ID', width: '64px' },
-    { id: 'status', width: '16px' },
+    { id: 'priority', width: '20px' },
+    // Beside the open task's panel on a laptop the title needs this room more.
+    { id: 'key', label: 'ID', width: '64px', hideBelow: 560 },
+    { id: 'status', width: '20px' },
     { id: 'title', label: 'Title' },
-    { id: 'mark', width: '16px', hideBelow: 640 },
-    { id: 'timer', width: '22px' },
-    { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1100 },
-    { id: 'project', label: 'Project', width: '120px', hideBelow: 760 },
-    // A 36px bar, a 6px gap and a count up to "12/14".
-    { id: 'subtasks', label: 'Subtasks', width: '80px', hideBelow: 860 },
-    { id: 'checklist', label: 'Checklist', width: '80px', hideBelow: 960 },
+    { id: 'mark', width: '20px', hideBelow: 680 },
+    { id: 'timer', width: '32px' },
+    { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1240 },
+    { id: 'project', label: 'Project', width: '120px', hideBelow: 800 },
+    // A 36px bar, an 8px gap and a count up to "12/14".
+    { id: 'subtasks', label: 'Subtasks', width: '88px', hideBelow: 900 },
+    { id: 'checklist', label: 'Checklist', width: '88px', hideBelow: 1000 },
     // Text only, up to "16h 30m / 12h" in a badge.
-    { id: 'time', label: 'Tracked', width: '112px', hideBelow: 1020 },
-    { id: 'due', label: 'Due', width: '64px', align: 'end' },
+    { id: 'time', label: 'Tracked', width: '112px', hideBelow: 1040 },
+    { id: 'due', label: 'Due', width: '80px', align: 'end' },
   ];
 
   /** Columns that can drop out of a view where no row has anything in them. */
@@ -103,6 +104,7 @@
     at = null,
     day = false,
     ondragstart,
+    dragId,
   }: {
     task: Task;
     key: string;
@@ -145,6 +147,8 @@
     day?: boolean;
     /** Makes a plain row draggable, as onto the calendar; it sets what the drag carries. */
     ondragstart?: (event: DragEvent) => void;
+    /** Lets a ListDrag move the row, into another group or place. */
+    dragId?: string;
   } = $props();
 
   const due = $derived(dueLabel(task, now));
@@ -245,6 +249,7 @@
     toggleLabel="Subtasks of {key}"
     {onparent}
     data-task={task.id}
+    {dragId}
     {selected}
     current={selected}
     muted={isClosed(task)}
@@ -252,6 +257,7 @@
     description={parent ? under : undefined}
   />
 {:else if tree}
+  <!-- TreeRow hands dragId on to its ListRow, though its type leaves it out (mica 0.21.0). -->
   <TreeRow
     class="mica-reveal-scope"
     depth={child ? 1 : 0}
@@ -259,6 +265,7 @@
     toggleLabel="Subtasks of {key}"
     {onparent}
     data-task={task.id}
+    {...{ dragId } as {}}
     {selected}
     current={selected}
     muted={isClosed(task)}
@@ -273,6 +280,7 @@
   <ListRow
     class="mica-reveal-scope"
     data-task={task.id}
+    {dragId}
     {selected}
     current={selected}
     muted={isClosed(task)}
@@ -290,8 +298,9 @@
 <style>
   .key {
     width: 58px;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     font: var(--mica-weight-medium) var(--mica-font-size-xs) / 1 var(--mica-font-mono);
+    letter-spacing: 0;
     white-space: nowrap;
   }
 
@@ -313,13 +322,13 @@
   }
 
   .at {
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
   .due {
-    width: 64px;
+    min-width: 64px;
     text-align: right;
   }
 

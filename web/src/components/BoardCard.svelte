@@ -57,7 +57,7 @@
       size="sm"
       running={screen.timerOn(task.id) !== null}
       label="Timer for {key}"
-      onchange={() => toggleTimer(screen.session.replica, task.id, Date.now())}
+      onchange={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
     />
   </span>
 </span>
@@ -82,7 +82,7 @@
   <span class="foot">
     {#if project}
       <span class="project" title="Project">
-        <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" size="sm" /></span>
+        <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" /></span>
         <span class="name">{project.name}</span>
       </span>
     {/if}
@@ -118,8 +118,9 @@
   }
 
   .key {
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     font: var(--mica-weight-medium) var(--mica-font-size-xs) / 1 var(--mica-font-mono);
+    letter-spacing: 0;
   }
 
   .end {
@@ -130,7 +131,8 @@
   }
 
   .title {
-    font-weight: var(--mica-weight-medium);
+    font: var(--mica-type-title-small);
+    letter-spacing: var(--mica-tracking-title-small);
     overflow-wrap: anywhere;
   }
 
@@ -139,8 +141,9 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    color: var(--mica-text-2);
-    font: var(--mica-type-small);
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
   }
 
   .meta:empty {
@@ -157,8 +160,9 @@
     display: flex;
     align-items: center;
     gap: var(--mica-space-2);
-    color: var(--mica-text-2);
-    font: var(--mica-type-small);
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
   }
 
   .project {

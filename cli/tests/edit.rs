@@ -241,3 +241,19 @@ fn turns_a_task_into_a_note_and_back() {
     let run = s.slate(&["edit", "PER-1", "--note", "--task"]);
     assert_eq!(run.code(), 2);
 }
+
+#[test]
+fn new_labels_come_with_the_change_or_not_at_all() {
+    let s = seed();
+    // The change fails (a note needs a home), so the label isn't made.
+    let run = s.slate(&["edit", "PER-2", "--note", "-l", "typo"]);
+    assert_eq!(run.code(), 1, "{}", run.stderr());
+    let labels = s.api("GET", "/api/labels", None).to_string();
+    assert!(!labels.contains("typo"), "{labels}");
+
+    let run = s.slate(&["edit", "PER-2", "-l", "bills", "-l", "errand"]);
+    let out = run.ok();
+    assert!(out.contains("#bills"), "{out}");
+    assert!(out.contains("#errand"), "{out}");
+    assert_eq!(run.stderr(), "Made the new label #bills\n");
+}

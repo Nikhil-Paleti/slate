@@ -18,13 +18,14 @@ fn task_fields() -> Map<String, Value> {
         "kind": { "type": "string", "enum": ["task", "note"], "description": "task (default): work to do. note: something to keep on a project or an interest, like a course, a link or an idea; it takes no estimate, timer or subtasks, and task lists skip it." },
         "description": { "type": "string", "description": "Markdown." },
         "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "done", "canceled"] },
-        "priority": { "type": "string", "enum": ["none", "urgent", "high", "medium", "low"] },
+        "priority": { "type": "string", "description": "urgent, high, medium, low or none; u, h, m, l or 1-4 also work." },
         "labels": { "type": "array", "items": { "type": "string" }, "description": "Label names. Each must exist in the task's space or be shared." },
         "new_labels": { "type": "array", "items": { "type": "string" }, "description": "Label names to put on the task, made in its space if they don't exist yet. Use only for labels you mean to add; a typo makes a new label." },
         "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null for no due date." },
         "estimate": { "type": ["string", "integer", "null"], "description": "How long it should take: minutes (90) or text like 45m, 2h, 1h30. 1d works once the space's day length is set. null clears it." },
+        "estimate_minutes": { "type": ["integer", "null"], "description": "The same as estimate, named as tasks show it: whole minutes. Give one of the two." },
         "do_on": { "type": ["string", "null"], "description": "YYYY-MM-DD: the day to work on it, apart from when it's due. null clears it." },
-        "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day; its estimate is how long. Set do_on too; a time with no day means nothing. null clears it." },
+        "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day; its estimate is how long. Needs a do_on: send one with it unless the task has one. Clearing do_on clears it too. null clears it." },
         "project": { "type": ["string", "null"], "description": "Project name or id in the task's space, or null for none." },
         "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
         "interest": super::interests::link_schema("task or note. A task in a project takes the project's interest and can't have its own; moving a task out of a project keeps the project's. With no project and no interest a task sits in its space's Inbox, and a note needs one of them")
@@ -141,7 +142,15 @@ fn fields(
     if let Some(at) = args.get("do_at") {
         f.insert("do_at".into(), at.clone());
     }
-    if let Some(est) = args.get("estimate") {
+    let estimate = match (args.get("estimate"), args.get("estimate_minutes")) {
+        (Some(_), Some(_)) => {
+            return Err(ToolError(
+                "give estimate or estimate_minutes, not both".into(),
+            ));
+        }
+        (est, minutes) => est.or(minutes),
+    };
+    if let Some(est) = estimate {
         let minutes = match est {
             Value::Null => Value::Null,
             v => json!(
@@ -219,9 +228,9 @@ fn new_labels(
         if name.is_empty() {
             return Err(ToolError("new_labels can't hold an empty name".into()));
         }
-        let id = match names.label(name, Some(space)) {
-            Ok(l) => l.id.clone(),
-            Err(_) => match ids
+        let id = match names.label_named(name, Some(space)) {
+            Some(l) => l.id.clone(),
+            None => match ids
                 .iter()
                 .position(|(n, _): &(String, String)| n.eq_ignore_ascii_case(name))
             {
@@ -230,7 +239,7 @@ fn new_labels(
                     let mut f = Fields::new();
                     f.insert("name".into(), json!(name));
                     f.insert("space_id".into(), json!(space));
-                    f.insert("color".into(), json!("#8e8e93"));
+                    f.insert("color".into(), json!(crate::defaults::label_color(name)));
                     f.insert("id".into(), json!(w.new_id()));
                     let (id, fields) = rest::prepare(f, &[("deleted", json!(false))], &["name"])?;
                     rest::insert_in(w, Entity::Label, &id, fields)?;
@@ -446,7 +455,7 @@ where
     let only = ctx.spaces.clone();
     Ok(ctx
         .engine
-        .write(ctx.caller.author(), move |w| {
+        .write(ctx.author(), move |w| {
             let names = Names::load(w.tx(), only.as_deref())?;
             step(w, &names).map_err(anyhow::Error::new)
         })
@@ -501,6 +510,41 @@ mod tests {
         .await;
         assert_eq!(plain["id"], "PER-2");
         assert!(plain.get("labels").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_subtask_goes_in_its_parents_project() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let kid = tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Repro the bug", "parent": "WRK-1"}),
+        )
+        .await;
+        assert_eq!(kid["project"], "Launch", "{kid}");
+        let loose = tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Read the logs"}),
+        )
+        .await;
+        assert!(loose.get("project").is_none(), "{loose}");
+        let moved = tool(
+            &app,
+            "update_task",
+            json!({"id": loose["id"], "parent": "WRK-1"}),
+        )
+        .await;
+        assert_eq!(moved["project"], "Launch", "{moved}");
+        // A parent in another space brings no project from there.
+        let far = tool(
+            &app,
+            "create_task",
+            json!({"space": "PER", "title": "Far away", "parent": "WRK-1"}),
+        )
+        .await;
+        assert!(far.get("project").is_none(), "{far}");
     }
 
     #[tokio::test]
@@ -586,6 +630,29 @@ mod tests {
         // A loose task can't become a note until it has a home.
         let msg = tool_error(&app, "update_task", json!({"id": "PER-1", "kind": "note"})).await;
         assert!(msg.contains("needs a project or an interest"), "{msg}");
+        // A note has no Backlog: one made from a backlog task, or asked for
+        // in Backlog, is in Todo.
+        let task = tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Watch the course", "project": "Launch"}),
+        )
+        .await;
+        assert_eq!(task["status"], "backlog");
+        let note = tool(
+            &app,
+            "update_task",
+            json!({"id": task["id"], "kind": "note"}),
+        )
+        .await;
+        assert_eq!(note["status"], "todo", "{note}");
+        let note = tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "A link", "kind": "note", "project": "Launch", "status": "in_progress"}),
+        )
+        .await;
+        assert_eq!(note["status"], "todo", "{note}");
     }
 
     #[tokio::test]
@@ -751,6 +818,45 @@ mod tests {
         assert_eq!(out["do_at"], "14:00");
         let out = tool(&app, "update_task", json!({"id": "WRK-1", "estimate": 45})).await;
         assert_eq!(out["estimate_minutes"], 45);
+        let msg = tool_error(
+            &app,
+            "update_task",
+            json!({"id": "WRK-1", "do_on": null, "do_at": "15:00"}),
+        )
+        .await;
+        assert!(msg.contains("send do_on"), "{msg}");
+        let out = tool(&app, "update_task", json!({"id": "WRK-1", "do_on": null})).await;
+        assert!(
+            out.get("do_at").is_none(),
+            "a time goes with its day: {out}"
+        );
+        for (word, want) in [
+            ("med", "medium"),
+            ("l", "low"),
+            ("4", "low"),
+            ("no", "none"),
+        ] {
+            let out = tool(
+                &app,
+                "update_task",
+                json!({"id": "WRK-1", "priority": word}),
+            )
+            .await;
+            assert_eq!(
+                out.get("priority")
+                    .and_then(Value::as_str)
+                    .unwrap_or("none"),
+                want,
+                "{word}"
+            );
+        }
+        let out = tool(
+            &app,
+            "update_task",
+            json!({"id": "WRK-1", "estimate_minutes": 50}),
+        )
+        .await;
+        assert_eq!(out["estimate_minutes"], 50, "the name tasks show works too");
         let out = tool(
             &app,
             "update_task",

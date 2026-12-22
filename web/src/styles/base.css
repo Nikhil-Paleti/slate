@@ -11,7 +11,7 @@ body {
 }
 
 body {
-  background: var(--mica-bg-subtle);
+  background: var(--mica-frame);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }
@@ -32,4 +32,5 @@ body {
 
 .mono {
   font-family: var(--mica-font-mono);
+  letter-spacing: 0;
 }

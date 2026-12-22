@@ -17,10 +17,12 @@ import {
   placeBeside,
   moveCards,
   moveFrames,
+  moveToFrame,
   parseRect,
   place,
   placementId,
   rectText,
+  shownBounds,
   removeFrames,
   resizeCard,
   resizeFrame,
@@ -233,5 +235,42 @@ describe('canvas', () => {
     expect(at.get('g')!.y).toBe(at.get('h')!.y);
     expect(at.get('g')!.y).toBeGreaterThan(at.get('a')!.y);
     expect(at.get('h')!.x - at.get('g')!.x).toBe(CARD.w + ARRANGE_GAP);
+  });
+
+  it('moves a card into a frame from the list, growing the frame when it is full, with Undo', () => {
+    const r = replica();
+    const c = canvasId('p');
+    place(r, home, 'b', { x: 1000, y: 0, w: CARD.w, h: 0 });
+    place(r, home, 'd', { x: 1000, y: 200, w: CARD.w, h: 0 });
+    place(r, home, 'a', { x: GAP, y: FRAME_HEADER, w: CARD.w, h: 0 });
+    // Room for one row of one card, which a holds.
+    const one = { x: 0, y: 0, w: CARD.w + 2 * GAP, h: FRAME_HEADER + CARD.h + GAP };
+    r.edit('frame', 'f', { canvas_id: c, name: 'Reading', rect: rectText(one) });
+    const back = moveToFrame(r, c, 'b', 'f');
+    const at = () => new Map(cardsOn(r, c).map((x) => [x.task.id, x.rect]));
+    expect(at().get('b')).toMatchObject({ x: GAP, y: FRAME_HEADER + CARD.h + GAP });
+    expect(frameOf(framesOn(r, c), at().get('b')!)?.frame.id).toBe('f');
+    // Its subtask came along, and the frame grew a row to take it.
+    expect(at().get('d')).toMatchObject({ x: GAP, y: FRAME_HEADER + CARD.h + GAP + 200 });
+    expect(parseRect(r.frames.get('f')!.rect)!.h).toBe(FRAME_HEADER + 2 * (CARD.h + GAP));
+    back();
+    expect(at().get('b')).toMatchObject({ x: 1000, y: 0 });
+    expect(at().get('d')).toMatchObject({ x: 1000, y: 200 });
+    expect(r.frames.get('f')!.rect).toBe(rectText(one));
+    // Out of every frame: to a free place clear of them all.
+    moveToFrame(r, c, 'a', null);
+    const a = at().get('a')!;
+    expect(frameOf(framesOn(r, c), a)).toBeUndefined();
+  });
+
+  it('bounds what is on a canvas exactly, leaving the room for the bars to mica', () => {
+    const r = replica();
+    const c = canvasId('p');
+    expect(shownBounds(r, c)).toBeNull();
+    place(r, home, 'a', { x: 0, y: 0, w: CARD.w, h: 0 });
+    place(r, home, 'b', { x: 500, y: 300, w: CARD.w, h: 0 });
+    r.edit('frame', 'f', { canvas_id: c, name: 'F', rect: '-100,-50,200,100' });
+    // b is drawn 200 high.
+    expect(shownBounds(r, c, (id) => (id === 'b' ? 200 : undefined))).toEqual({ x: -100, y: -50, w: 500 + CARD.w + 100, h: 550 });
   });
 });

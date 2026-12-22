@@ -1,10 +1,11 @@
 // Keeps the replica and the server in step: push the outbox, then pull
 // what's new, one cycle at a time. A cycle runs after every local edit,
 // when the change stream says the server moved, when the app comes back to
-// the foreground, and on a backoff timer while offline.
+// the foreground or gets focus, and on a backoff timer while offline.
 
 import { Api, HttpError, SignedOut } from './api';
 import { parse } from './hlc';
+import type { OutboxItem } from './persist';
 import type { Replica } from './replica.svelte';
 import type { Change, LoggedChange } from './types';
 
@@ -18,6 +19,14 @@ const PUSH_BYTES = 1_000_000;
 const MAX_BACKOFF_MS = 60_000;
 /** A device clock this far off the server's is corrected by it. */
 const CLOCK_SLACK_MS = 30_000;
+/**
+ * The server sends an event at least every 20 s, a `ping` when nothing
+ * changed. A stream this long without one is dead (a proxy or a sleeping
+ * laptop cut it without the browser noticing), and opens again.
+ */
+export const STREAM_SILENT_MS = 60_000;
+/** How often the stream's silence is checked. */
+const STREAM_CHECK_MS = 15_000;
 
 /** stopped: this tab let go of the device copy, or couldn't open it, and needs a reload. */
 export type Connection = 'connecting' | 'online' | 'offline' | 'signed-out' | 'stopped';
@@ -31,8 +40,15 @@ export interface SyncHooks {
   synced?(): void;
 }
 
-/** Opens the change stream; returns a function that closes it. */
-export type StreamOpener = (onCursor: (cursor: number) => void, onClosed: () => void) => () => void;
+/**
+ * Opens the change stream; returns a function that closes it. `onPing`
+ * hears the server's keep-alive, so a quiet stream can be told from a dead one.
+ */
+export type StreamOpener = (
+  onCursor: (cursor: number) => void,
+  onClosed: () => void,
+  onPing: () => void,
+) => () => void;
 
 export class Sync {
   connection = $state<Connection>('connecting');
@@ -44,6 +60,9 @@ export class Sync {
   private backoff = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private closeStream: (() => void) | null = null;
+  /** When the stream last sent anything, Unix ms. */
+  private heard = 0;
+  private watchdog: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
   private toldClock = false;
 
@@ -61,22 +80,24 @@ export class Sync {
     await this.cycle();
     this.listen();
     if (typeof window !== 'undefined') {
-      window.addEventListener('online', this.wake);
+      for (const e of WINDOW_WAKES) window.addEventListener(e, this.wake);
       document.addEventListener('visibilitychange', this.wake);
     }
   }
 
   private wake = (): void => {
-    if (document.visibilityState === 'visible') this.request();
+    if (document.visibilityState !== 'visible') return;
+    this.request();
+    // Back from sleep, the watchdog may not have run yet.
+    this.checkStream();
   };
 
   stop(): void {
     this.stopped = true;
-    this.closeStream?.();
-    this.closeStream = null;
+    this.dropStream();
     if (this.retryTimer) clearTimeout(this.retryTimer);
     if (typeof window !== 'undefined') {
-      window.removeEventListener('online', this.wake);
+      for (const e of WINDOW_WAKES) window.removeEventListener(e, this.wake);
       document.removeEventListener('visibilitychange', this.wake);
     }
   }
@@ -130,66 +151,78 @@ export class Sync {
     if (this.again && this.connection === 'online') this.request();
   }
 
-  /** Pushes the outbox. Returns whether the server refused anything. */
+  /**
+   * Pushes the outbox. A refused change's field goes back to what it was
+   * before; returns whether that couldn't be done for some, or a change was
+   * stamped again by the server's clock, and the copy needs pulling again.
+   */
   private async push(): Promise<boolean> {
-    let refused = false;
+    const refused: OutboxItem[] = [];
+    let restamped = false;
     let maxBytes = PUSH_BYTES;
     // Stamped again by the server's time once; refused again means dropped.
-    const restamped = new Set<number>();
-    while (this.replica.outbox.length) {
-      // Changes carry the clock of the tab that made them, and go up under
-      // that tab's name, one tab at a time: other tabs' leftovers included.
-      const nodeOf = (hlc: string) => parse(hlc)?.node ?? this.replica.clientId;
-      const node = nodeOf(this.replica.outbox[0]!.hlc);
-      const mine = this.replica.outbox.filter((i) => nodeOf(i.hlc) === node);
-      const changes = takeBatch(mine, maxBytes);
-      const batch = mine.slice(0, changes.length);
-      let results, now;
-      try {
-        ({ results, now } = await this.api.push(node, changes));
-      } catch (e) {
-        if (e instanceof HttpError && e.status === 413) {
-          // Too big for something on the way: send less at a time.
-          if (changes.length > 1) {
-            maxBytes = Math.floor(maxBytes / 2);
+    const again = new Set<number>();
+    let restored = true;
+    try {
+      while (this.replica.outbox.length) {
+        // Changes carry the clock of the tab that made them, and go up under
+        // that tab's name, one tab at a time: other tabs' leftovers included.
+        const nodeOf = (hlc: string) => parse(hlc)?.node ?? this.replica.clientId;
+        const node = nodeOf(this.replica.outbox[0]!.hlc);
+        const mine = this.replica.outbox.filter((i) => nodeOf(i.hlc) === node);
+        const changes = takeBatch(mine, maxBytes);
+        const batch = mine.slice(0, changes.length);
+        let results, now;
+        try {
+          ({ results, now } = await this.api.push(node, changes));
+        } catch (e) {
+          if (e instanceof HttpError && e.status === 413) {
+            // Too big for something on the way: send less at a time.
+            if (changes.length > 1) {
+              maxBytes = Math.floor(maxBytes / 2);
+              continue;
+            }
+            // One change alone is too big, and always will be: drop it, or it
+            // holds back everything after it, and put back what was there.
+            this.replica.settle(batch.map((i) => i.n));
+            this.hooks.problem("slate didn't save a change: it was too big to save");
+            refused.push(...batch);
             continue;
           }
-          // One change alone is too big, and always will be: drop it, or it
-          // holds back everything after it. The rebuild puts back the
-          // server's value.
-          this.replica.settle(batch.map((i) => i.n));
-          this.hooks.problem("slate didn't save a change: it was too big to save");
-          refused = true;
-          continue;
+          throw e;
         }
-        throw e;
-      }
-      this.heardTime(now);
-      const messages = new Set<string>();
-      const skewed: typeof batch = [];
-      results.forEach((r, i) => {
-        if (r.result !== 'rejected') return;
-        const item = batch[i]!;
-        if (r.code === 'clock_skew' && !restamped.has(item.n)) {
-          skewed.push(item);
-        } else {
-          messages.add(r.message);
+        this.heardTime(now);
+        const messages = new Set<string>();
+        const skewed: typeof batch = [];
+        results.forEach((r, i) => {
+          if (r.result !== 'rejected') return;
+          const item = batch[i]!;
+          if (r.code === 'clock_skew' && !again.has(item.n)) {
+            skewed.push(item);
+          } else {
+            messages.add(r.message);
+            refused.push(item);
+          }
+        });
+        // Accepted and stale are done; refused ones are dropped, and their
+        // fields go back below.
+        this.replica.settle(batch.map((i) => i.n));
+        for (const i of this.replica.requeue(skewed)) again.add(i.n);
+        // Rows keep the stamps from the clock that ran ahead until a rebuild.
+        if (skewed.length) restamped = true;
+        for (const m of messages) this.hooks.problem(`slate didn't save a change: ${m}`);
+        if (skewed.length && !this.toldClock) {
+          this.toldClock = true;
+          this.hooks.problem(
+            "This device's clock is more than 5 minutes ahead, so slate stamped your edits by the server's time. Setting the clock right fixes it.",
+          );
         }
-        refused = true;
-      });
-      // Accepted and stale are done; refused ones are dropped, and the
-      // rebuild below puts the server's values back.
-      this.replica.settle(batch.map((i) => i.n));
-      for (const i of this.replica.requeue(skewed)) restamped.add(i.n);
-      for (const m of messages) this.hooks.problem(`slate didn't save a change: ${m}`);
-      if (skewed.length && !this.toldClock) {
-        this.toldClock = true;
-        this.hooks.problem(
-          "This device's clock is more than 5 minutes ahead, so slate stamped your edits by the server's time. Setting the clock right fixes it.",
-        );
       }
+    } finally {
+      // Refused before a failed request too: put those back now.
+      restored = this.replica.restore(refused);
     }
-    return refused;
+    return !restored || restamped;
   }
 
   /**
@@ -235,8 +268,9 @@ export class Sync {
 
   /**
    * Starts over from the server's copy, keeping what's still in the outbox.
-   * Used after the server refuses a change, so the device drops it, and
-   * after the server's data was restored.
+   * Used after the server's data was restored, after changes were stamped
+   * again by its clock, and after a refused change that can't be put back
+   * by itself.
    */
   private async rebuild(): Promise<void> {
     await this.replica.clear();
@@ -255,8 +289,10 @@ export class Sync {
 
   private listen(): void {
     if (!this.openStream || this.stopped) return;
+    this.heard = Date.now();
     this.closeStream = this.openStream(
       (cursor) => {
+        this.heard = Date.now();
         // Behind means news; ahead of the server means its data was
         // restored, and a cycle finds out.
         if (cursor !== this.replica.cursor) this.request();
@@ -264,17 +300,42 @@ export class Sync {
       () => {
         // The server turned the stream away; a cycle finds out why (often
         // a sign-in), then the stream opens again.
-        this.closeStream = null;
+        this.dropStream();
         this.request();
         setTimeout(() => this.listen(), 5000);
       },
+      () => {
+        this.heard = Date.now();
+      },
     );
+    this.watchdog = setInterval(() => this.checkStream(), STREAM_CHECK_MS);
+  }
+
+  /** Opens the stream again if it has gone quiet for too long. */
+  private checkStream(): void {
+    if (!this.closeStream || this.stopped) return;
+    if (Date.now() - this.heard < STREAM_SILENT_MS) return;
+    this.dropStream();
+    // Whatever the dead stream missed.
+    this.request();
+    this.listen();
+  }
+
+  private dropStream(): void {
+    this.closeStream?.();
+    this.closeStream = null;
+    if (this.watchdog) clearInterval(this.watchdog);
+    this.watchdog = null;
   }
 }
 
+/** Window events after which the app may have missed news. */
+const WINDOW_WAKES = ['online', 'focus', 'pageshow'] as const;
+
 /** The change stream, with the browser's EventSource. */
-const browserStream: StreamOpener = (onCursor, onClosed) => {
+const browserStream: StreamOpener = (onCursor, onClosed, onPing) => {
   const es = new EventSource('/api/sync/stream');
+  es.addEventListener('ping', onPing);
   es.addEventListener('changes', (ev) => {
     try {
       onCursor(Number((JSON.parse((ev as MessageEvent).data) as { cursor: number }).cursor));

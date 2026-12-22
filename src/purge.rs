@@ -1,12 +1,19 @@
 //! Purging a space: removing it and everything in it for good, change log
 //! included, so nothing of it is left to sync or to restore.
 //!
+//! The ids that went are kept in `purged_ids`, so a device that was offline
+//! can't bring them back with its old changes, and interests' budgets drop
+//! the space.
+//!
 //! Only a space that's already deleted can be purged. Deleting it in the web
 //! app (or `slate space rm`) first tells every device to drop it; purging
 //! then removes what the server still keeps. Run it with slate stopped, and
 //! keep a backup of the database until you're sure.
 
 use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::Value;
+
+use crate::model::Entity;
 
 /// How many rows of each kind a purge removes.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -188,6 +195,10 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
          WHERE p.entity = changes.entity AND p.id = changes.entity_id)",
         [],
     )?;
+    tx.execute(
+        "INSERT OR IGNORE INTO purged_ids (entity, id) SELECT entity, id FROM purge",
+        [],
+    )?;
     for (entity, table) in [
         ("checkin", "checkins"),
         ("checkitem", "checkitems"),
@@ -213,12 +224,43 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         [id],
     )?;
     tx.execute("DELETE FROM task_counters WHERE space_id = ?1", [id])?;
+    drop_from_budgets(&tx, id)?;
     tx.execute("DELETE FROM purge", [])?;
     tx.commit()?;
     // The removed rows are gone from the database pages too, not just
     // marked free, so a copy of the file doesn't still hold them.
     c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
     Ok(out)
+}
+
+/// Takes the space out of every interest's budget, as slate's own change,
+/// so devices drop it too.
+fn drop_from_budgets(tx: &rusqlite::Transaction<'_>, space: &str) -> anyhow::Result<()> {
+    let budgets: Vec<(String, String)> = tx
+        .prepare("SELECT id, budget FROM interests WHERE budget IS NOT NULL")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let changed: Vec<(String, Value)> = budgets
+        .into_iter()
+        .filter_map(|(id, text)| {
+            let mut budget: serde_json::Map<String, Value> = serde_json::from_str(&text).ok()?;
+            budget.remove(space)?;
+            let budget = match budget.is_empty() {
+                true => Value::Null,
+                false => Value::Object(budget),
+            };
+            Some((id, budget))
+        })
+        .collect();
+    if changed.is_empty() {
+        return Ok(());
+    }
+    crate::engine::write_in_migration(tx, |w| {
+        for (id, budget) in changed {
+            w.set(Entity::Interest, &id, "budget", budget)?;
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -261,6 +303,14 @@ mod tests {
             (
                 "/api/habits",
                 json!({"id": "h", "space_id": "w", "name": "Standup"}),
+            ),
+            (
+                "/api/interests",
+                json!({"id": "rl", "name": "RL", "budget": {"w": 60, "p": 30}}),
+            ),
+            (
+                "/api/interests",
+                json!({"id": "cu", "name": "CUDA", "budget": {"w": 45}}),
             ),
             ("/api/tasks/t/checklist", json!({"text": "Secret item"})),
             (
@@ -402,6 +452,7 @@ mod tests {
             count(&app, "SELECT count(*) FROM tasks WHERE space_id = 'w'").await,
             2
         );
+        assert_eq!(count(&app, "SELECT count(*) FROM purged_ids").await, 0);
 
         let done = app
             .engine
@@ -454,5 +505,66 @@ mod tests {
         let (_, pull) = app.get("/api/sync/pull?since=0").await;
         assert!(!pull.to_string().contains("Secret"), "{pull}");
         assert!(!pull.to_string().contains("WRK"), "{pull}");
+
+        // Budgets drop Work, and devices hear of it.
+        let (_, rl) = app.get("/api/interests/rl").await;
+        assert_eq!(rl["budget"], json!({"p": 30}), "{rl}");
+        let (_, cu) = app.get("/api/interests/cu").await;
+        assert_eq!(cu["budget"], json!(null), "{cu}");
+        assert_eq!(
+            count(
+                &app,
+                "SELECT count(*) FROM changes WHERE entity = 'interest' AND field = 'budget'
+                 AND client_id = 'server'"
+            )
+            .await,
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn a_device_that_missed_the_purge_cant_bring_it_back() {
+        let app = setup().await;
+        app.request(Method::DELETE, "/api/spaces/w", None).await;
+        app.engine
+            .db
+            .call(|c| super::purge_space(c, "w", false))
+            .await
+            .unwrap();
+        let hlc = crate::testutil::hlc_at(1, "phone");
+        let (status, body) = app
+            .post(
+                "/api/sync/push",
+                json!({"client_id": "phone", "changes": [
+                    {"entity": "task", "id": "t", "field": "title", "value": "Secret plan", "hlc": hlc},
+                    {"entity": "space", "id": "w", "field": "deleted", "value": false, "hlc": hlc},
+                    {"entity": "task", "id": "o", "field": "title", "value": "Call dad", "hlc": hlc},
+                ]}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let codes: Vec<_> = body["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["code"].as_str().unwrap_or("ok"))
+            .collect();
+        assert_eq!(codes, ["purged", "purged", "ok"]);
+        for sql in [
+            "SELECT count(*) FROM tasks WHERE id = 't'",
+            "SELECT count(*) FROM spaces WHERE id = 'w'",
+            "SELECT count(*) FROM changes WHERE entity_id IN ('t', 'w')",
+        ] {
+            assert_eq!(count(&app, sql).await, 0, "{sql}");
+        }
+        // Both of Work's tasks are remembered.
+        assert_eq!(
+            count(
+                &app,
+                "SELECT count(*) FROM purged_ids WHERE entity = 'task'"
+            )
+            .await,
+            2
+        );
     }
 }

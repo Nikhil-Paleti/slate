@@ -113,7 +113,7 @@ pub const PROJECT_STATUSES: &[&str] = &["planned", "active", "paused", "done", "
 /// Active interests are being worked on now; someday ones are parked.
 pub const INTEREST_STATES: &[&str] = &["active", "someday", "archived"];
 /// The longest estimate slate takes, in minutes: a month of days.
-pub const MAX_ESTIMATE: i64 = 60 * 24 * 31;
+pub const MAX_ESTIMATE: i64 = slate_core::duration::MAX_MINUTES;
 /// Minutes in a week: the most any weekly budget can be.
 pub const WEEK_MIN: i64 = 60 * 24 * 7;
 /// Minutes in a day.
@@ -149,8 +149,10 @@ enum Kind {
     Text(usize),
     Key,
     Color,
-    Id,
-    OptId,
+    /// The id of a row of this entity.
+    Ref(Entity),
+    /// The id of a row of this entity, or null.
+    OptRef(Entity),
     Bool,
     Enum(&'static [&'static str]),
     OptEnum(&'static [&'static str]),
@@ -164,6 +166,8 @@ enum Kind {
     Schedule,
     Icon,
     ServerInt,
+    /// Text of at most this many characters that only the server writes.
+    ServerText(usize),
     Time,
     OptTime,
     /// A moment in Unix milliseconds, or null.
@@ -184,19 +188,19 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Space, "position") => Text(POSITION),
         (Entity::Space, "weekly_min") => OptInt(0, WEEK_MIN),
         (Entity::Space, "day_min") => OptInt(1, DAY_MIN),
-        (Entity::Label, "space_id") => OptId,
+        (Entity::Label, "space_id") => OptRef(Entity::Space),
         (Entity::Label, "name") => Text(NAME),
         (Entity::Label, "color") => Color,
-        (Entity::Project, "space_id") => Id,
+        (Entity::Project, "space_id") => Ref(Entity::Space),
         (Entity::Project, "name") => Text(NAME),
         (Entity::Project, "description") => Text(MARKDOWN),
         (Entity::Project, "status") => Enum(PROJECT_STATUSES),
         (Entity::Project, "position") => Text(POSITION),
-        (Entity::Project, "interest_id") => OptId,
+        (Entity::Project, "interest_id") => OptRef(Entity::Interest),
         (Entity::Project, "archived_at") => OptAt,
-        (Entity::Task, "space_id") => Id,
-        (Entity::Task, "project_id") => OptId,
-        (Entity::Task, "parent_id") => OptId,
+        (Entity::Task, "space_id") => Ref(Entity::Space),
+        (Entity::Task, "project_id") => OptRef(Entity::Project),
+        (Entity::Task, "parent_id") => OptRef(Entity::Task),
         (Entity::Task, "title") => Text(500),
         (Entity::Task, "description") => Text(MARKDOWN),
         (Entity::Task, "status") => Enum(TASK_STATUSES),
@@ -205,13 +209,13 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "due") => OptDate,
         (Entity::Task, "position") => Text(POSITION),
         (Entity::Task, "number") => ServerInt,
-        (Entity::Task, "interest_id") => OptId,
+        (Entity::Task, "interest_id") => OptRef(Entity::Interest),
         (Entity::Task, "estimate") => OptInt(1, MAX_ESTIMATE),
         (Entity::Task, "do_on") => OptDate,
         (Entity::Task, "do_at") => OptClock,
         (Entity::Task, "kind") => Enum(TASK_KINDS),
         (Entity::Task, "archived_at") => OptAt,
-        (Entity::Habit, "space_id") => Id,
+        (Entity::Habit, "space_id") => Ref(Entity::Space),
         (Entity::Habit, "name") => Text(NAME),
         (Entity::Habit, "notes") => Text(MARKDOWN),
         (Entity::Habit, "schedule") => Schedule,
@@ -221,20 +225,22 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Habit, "position") => Text(POSITION),
         (Entity::Habit, "color") => Enum(HABIT_COLORS),
         (Entity::Habit, "icon") => Icon,
-        (Entity::Habit, "interest_id") => OptId,
+        (Entity::Habit, "interest_id") => OptRef(Entity::Interest),
         (Entity::Habit, "minutes") => OptInt(1, DAY_MIN),
-        (Entity::Checkin, "habit_id") => Id,
+        (Entity::Checkin, "habit_id") => Ref(Entity::Habit),
         (Entity::Checkin, "date") => Date,
         (Entity::Checkin, "count") => Int(0, 999),
         (Entity::Checkin, "skipped") => Bool,
-        (Entity::CheckItem, "task_id") => Id,
+        (Entity::CheckItem, "task_id") => Ref(Entity::Task),
         (Entity::CheckItem, "text") => Text(500),
         (Entity::CheckItem, "done") => Bool,
         (Entity::CheckItem, "position") => Text(POSITION),
-        (Entity::TimeEntry, "task_id") => Id,
+        (Entity::TimeEntry, "task_id") => Ref(Entity::Task),
         (Entity::TimeEntry, "started_at") => Time,
         (Entity::TimeEntry, "ended_at") => OptTime,
         (Entity::TimeEntry, "note") => Text(500),
+        // The agent whose tool call made the entry; set by the server.
+        (Entity::TimeEntry, "agent") => ServerText(NAME),
         (Entity::Interest, "name") => Text(NAME),
         (Entity::Interest, "why") => Text(500),
         (Entity::Interest, "notes") => Text(MARKDOWN),
@@ -246,21 +252,29 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Setting, "evening_at") => OptClock,
         (Entity::Setting, "week_start") => OptInt(0, 6),
         (Entity::Setting, "archive_after_days") => OptInt(1, MAX_ARCHIVE_DAYS),
-        (Entity::Link, "from_id") => Id,
-        (Entity::Link, "to_id") => Id,
+        (Entity::Link, "from_id") => Ref(Entity::Task),
+        (Entity::Link, "to_id") => Ref(Entity::Task),
         (Entity::Link, "kind") => Enum(LINK_KINDS),
-        (Entity::Canvas, "project_id") => OptId,
-        (Entity::Canvas, "interest_id") => OptId,
-        (Entity::Placement, "canvas_id") => Id,
-        (Entity::Placement, "task_id") => Id,
+        (Entity::Canvas, "project_id") => OptRef(Entity::Project),
+        (Entity::Canvas, "interest_id") => OptRef(Entity::Interest),
+        (Entity::Placement, "canvas_id") => Ref(Entity::Canvas),
+        (Entity::Placement, "task_id") => Ref(Entity::Task),
         (Entity::Placement, "rect") => Rect,
-        (Entity::Frame, "canvas_id") => Id,
+        (Entity::Frame, "canvas_id") => Ref(Entity::Canvas),
         (Entity::Frame, "name") => Text(NAME),
         (Entity::Frame, "color") => Enum(HABIT_COLORS),
         (Entity::Frame, "rect") => Rect,
         (Entity::Frame, "lane") => OptEnum(TASK_STATUSES),
         _ => return None,
     })
+}
+
+/// The entity a field's id points at, for a field that holds one.
+pub fn reference(entity: Entity, field: &str) -> Option<Entity> {
+    match kind(entity, field)? {
+        Kind::Ref(to) | Kind::OptRef(to) => Some(to),
+        _ => None,
+    }
 }
 
 /// Checks one field's value and returns what to store in its column.
@@ -281,6 +295,14 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
             .as_i64()
             .map(Sql::Integer)
             .ok_or_else(|| bad("an integer")),
+        Kind::ServerText(_) if who == Writer::Client => Err(Reject::new(
+            "read_only",
+            format!("{field} is set by the server"),
+        )),
+        Kind::ServerText(max) => match value.as_str() {
+            Some(s) if s.chars().count() <= max => Ok(Sql::Text(s.to_owned())),
+            _ => Err(bad(&format!("a string of at most {max} characters"))),
+        },
         Kind::Text(max) => match value.as_str() {
             Some(s) if s.chars().count() <= max => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad(&format!("a string of at most {max} characters"))),
@@ -293,11 +315,11 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
             Some(s) if valid_color(s) => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad("a #rrggbb color")),
         },
-        Kind::Id => match value.as_str() {
+        Kind::Ref(_) => match value.as_str() {
             Some(s) if valid_id(s) => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad("an id")),
         },
-        Kind::OptId => match value {
+        Kind::OptRef(_) => match value {
             Value::Null => Ok(Sql::Null),
             Value::String(s) if valid_id(s) => Ok(Sql::Text(s.clone())),
             _ => Err(bad("an id or null")),
@@ -488,19 +510,7 @@ pub fn valid_rect(s: &str) -> bool {
 }
 
 pub fn valid_clock(s: &str) -> bool {
-    let b = s.as_bytes();
-    if b.len() != 5
-        || b[2] != b':'
-        || !b
-            .iter()
-            .enumerate()
-            .all(|(i, c)| i == 2 || c.is_ascii_digit())
-    {
-        return false;
-    }
-    let h = (b[0] - b'0') * 10 + (b[1] - b'0');
-    let m = (b[3] - b'0') * 10 + (b[4] - b'0');
-    h < 24 && m < 60
+    slate_core::clock::is_hhmm(s)
 }
 
 /// A real calendar date in YYYY-MM-DD form.
@@ -709,6 +719,22 @@ mod tests {
             code(Entity::Project, "kind", json!("note")),
             "unknown_field"
         );
+    }
+
+    #[test]
+    fn references_name_their_entity() {
+        for (entity, field, to) in [
+            (Entity::Label, "space_id", Entity::Space),
+            (Entity::Task, "parent_id", Entity::Task),
+            (Entity::Task, "interest_id", Entity::Interest),
+            (Entity::Checkin, "habit_id", Entity::Habit),
+            (Entity::Link, "to_id", Entity::Task),
+            (Entity::Placement, "canvas_id", Entity::Canvas),
+        ] {
+            assert_eq!(reference(entity, field), Some(to), "{field}");
+        }
+        assert_eq!(reference(Entity::Task, "title"), None);
+        assert_eq!(reference(Entity::Task, "nope"), None);
     }
 
     #[test]
@@ -1064,6 +1090,94 @@ mod tests {
             "+026-12-06",
         ] {
             assert!(!valid_date(bad), "{bad}");
+        }
+    }
+}
+
+/// Writes what the server syncs (each kind of row, its fields and a fresh
+/// row's defaults) to `web/src/lib/test/schema.json`, which the web app's
+/// tests check `blank()` and `ENTITIES` against. Fails when the committed
+/// file is stale, after writing the new one: commit it.
+#[cfg(test)]
+mod schema_fixture {
+    use super::*;
+    use serde_json::{Map, json};
+
+    /// Every entity. The match fails to compile when one is added.
+    fn all() -> Vec<Entity> {
+        use Entity::*;
+        let all = vec![
+            Space, Label, Interest, Project, Task, Habit, Checkin, CheckItem, TimeEntry, Setting,
+            Link, Canvas, Placement, Frame,
+        ];
+        for e in &all {
+            match e {
+                Space | Label | Interest | Project | Task | Habit | Checkin | CheckItem
+                | TimeEntry | Setting | Link | Canvas | Placement | Frame => {}
+            }
+        }
+        all
+    }
+
+    /// A column's SQL default as the value a client sees.
+    fn default_of(kind: Kind, sql: Option<String>) -> Value {
+        let Some(sql) = sql else { return Value::Null };
+        if sql.eq_ignore_ascii_case("null") {
+            return Value::Null;
+        }
+        let v = match sql.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+            Some(text) => Value::String(text.replace("''", "'")),
+            None => sql
+                .parse::<i64>()
+                .map(Value::from)
+                .unwrap_or_else(|_| panic!("default {sql}")),
+        };
+        match (kind, &v) {
+            (Kind::Bool, Value::Number(n)) => Value::Bool(n.as_i64() != Some(0)),
+            (Kind::Labels | Kind::Schedule | Kind::Budget, Value::String(s)) => {
+                serde_json::from_str(s).unwrap_or(v)
+            }
+            _ => v,
+        }
+    }
+
+    fn schema() -> Value {
+        let conn = crate::db::Db::open_in_memory().unwrap().into_connection();
+        let mut out = Map::new();
+        for e in all() {
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT name, dflt_value FROM pragma_table_info('{}') ORDER BY cid",
+                    e.table()
+                ))
+                .unwrap();
+            let cols = stmt
+                .query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                })
+                .unwrap()
+                .map(Result::unwrap);
+            let mut fields = Map::new();
+            for (name, dflt) in cols {
+                // Columns clients don't sync (times, ids, server bookkeeping).
+                let Some(kind) = kind(e, &name) else { continue };
+                fields.insert(name, default_of(kind, dflt));
+            }
+            assert!(!fields.is_empty(), "{} has no synced fields", e.as_str());
+            out.insert(e.as_str().into(), Value::Object(fields));
+        }
+        json!(out)
+    }
+
+    #[test]
+    fn web_schema_fixture_is_current() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/src/lib/test/schema.json");
+        let fresh = serde_json::to_string_pretty(&schema()).unwrap() + "\n";
+        let saved = std::fs::read_to_string(&path).unwrap_or_default();
+        if saved != fresh {
+            std::fs::write(&path, &fresh).unwrap();
+            panic!("{} was stale and is rewritten: commit it", path.display());
         }
     }
 }

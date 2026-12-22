@@ -10,19 +10,40 @@ use serde_json::{Value, json};
 
 use crate::timer::{LIVE, NOW_MS, duration_sql};
 
+/// The interest a task belongs to, by the rule above, as SQL over a task
+/// `t` and its live project `p` (`LEFT JOIN projects p ON p.id =
+/// t.project_id AND p.deleted = 0`). A task in a project goes by the
+/// project alone, so one with no interest leaves the task with none, even
+/// if the row still holds an interest of its own from before the move.
+macro_rules! task_interest {
+    () => {
+        "CASE WHEN p.id IS NOT NULL THEN p.interest_id ELSE t.interest_id END"
+    };
+}
+
+/// [`task_interest!`] for `format!`.
+pub const TASK_INTEREST: &str = task_interest!();
+
 /// The live tasks of the interest whose id is `?1`, by the rule above.
 /// Notes stay out: they aren't work, so no count, next step or hour sees them.
-const TASKS: &str = "SELECT t.id, t.space_id, t.status, t.number, t.title, t.position,
+const TASKS: &str = concat!(
+    "SELECT t.id, t.space_id, t.status, t.number, t.title, t.position,
            t.created_at, t.completed_at
     FROM tasks t LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
-    WHERE t.deleted = 0 AND t.kind = 'task'
-      AND coalesce(p.interest_id, t.interest_id) = ?1";
+    WHERE t.deleted = 0 AND t.kind = 'task' AND ",
+    task_interest!(),
+    " = ?1"
+);
 
 /// The spaces of the interest's live tasks and notes: a note alone still
 /// brings its interest into its space.
-const ITEM_SPACES: &str = "SELECT t.space_id
+const ITEM_SPACES: &str = concat!(
+    "SELECT t.space_id
     FROM tasks t LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
-    WHERE t.deleted = 0 AND coalesce(p.interest_id, t.interest_id) = ?1";
+    WHERE t.deleted = 0 AND ",
+    task_interest!(),
+    " = ?1"
+);
 
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
@@ -223,24 +244,54 @@ pub fn list(c: &Connection, state: Option<&str>) -> rusqlite::Result<Vec<Value>>
     Ok(out)
 }
 
-/// Finds a live interest by id, or by name ignoring case.
-pub fn resolve(c: &Connection, name_or_id: &str) -> rusqlite::Result<Option<String>> {
-    c.query_row(
-        "SELECT id FROM interests WHERE deleted = 0 AND (id = ?1 OR lower(name) = lower(?1))
-         ORDER BY id = ?1 DESC LIMIT 1",
-        [name_or_id],
-        |r| r.get(0),
-    )
-    .optional()
+/// Every live interest, as (id, name).
+fn names(c: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+    c.prepare_cached("SELECT id, name FROM interests WHERE deleted = 0 ORDER BY position, name")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect()
+}
+
+/// Finds a live interest by id or name, as [`crate::resolve::pick`] reads
+/// names. When none fits, or more than one does, the error says so and
+/// names them.
+pub fn resolve(c: &Connection, given: &str) -> rusqlite::Result<Result<String, String>> {
+    use crate::resolve::{Pick, either, pick};
+    let all = names(c)?;
+    Ok(match pick(given, &all, |i| &i.0, |i| vec![&i.1]) {
+        Pick::One(i) => Ok(i.0.clone()),
+        Pick::None => Err(format!(
+            "no interest {:?}; see list_interests",
+            given.trim()
+        )),
+        Pick::Many(m) => Err(format!(
+            "{:?} could be the interest {}; give more of the name",
+            given.trim(),
+            either(m.iter().map(|i| &i.1))
+        )),
+    })
+}
+
+/// The live interest called `name` (the whole name), if one is: for "is
+/// this name taken?".
+pub fn named(c: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
+    use crate::resolve::{Pick, exact};
+    let all = names(c)?;
+    Ok(match exact(name, &all, |i| &i.0, |i| vec![&i.1]) {
+        Pick::One(i) => Some(i.0.clone()),
+        Pick::Many(m) => m.first().map(|i| i.0.clone()),
+        Pick::None => None,
+    })
 }
 
 /// The name of the interest a task belongs to, by the rule at the top.
 pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Option<String>> {
     c.query_row(
-        "SELECT n.name FROM tasks t
-         LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
-         JOIN interests n ON n.id = coalesce(p.interest_id, t.interest_id) AND n.deleted = 0
-         WHERE t.id = ?1",
+        &format!(
+            "SELECT n.name FROM tasks t
+             LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
+             JOIN interests n ON n.id = {TASK_INTEREST} AND n.deleted = 0
+             WHERE t.id = ?1"
+        ),
         [task_id],
         |r| r.get(0),
     )

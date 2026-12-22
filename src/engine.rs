@@ -306,6 +306,9 @@ pub(crate) fn last_seq(conn: &Connection) -> rusqlite::Result<i64> {
 pub struct Author {
     pub user: String,
     pub agent: Option<String>,
+    /// Through the MCP endpoint: an agent's tool call, not one of his own
+    /// devices or the CLI.
+    pub mcp: bool,
 }
 
 impl Author {
@@ -313,6 +316,7 @@ impl Author {
         Author {
             user: user.into(),
             agent: None,
+            mcp: false,
         }
     }
 
@@ -404,7 +408,7 @@ pub fn apply_remote(
             "this device's clock is more than 5 minutes ahead".into(),
         );
     }
-    // A start or end in the future would win the one-running-timer rule
+    // A start or end in the future would win the one-timer-per-task rule
     // and stretch every report, so devices get the same check as the API.
     if entity == Entity::TimeEntry
         && matches!(change.field.as_str(), "started_at" | "ended_at")
@@ -414,6 +418,21 @@ pub fn apply_remote(
             .is_some_and(|t| t > wall as i64 + crate::timer::SLACK_MS)
     {
         return reject("invalid_time", format!("{} is in the future", change.field));
+    }
+    // A purged row stays gone: a device that missed the purge can't make
+    // it again (src/purge.rs).
+    let purged: bool = tx
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM purged_ids WHERE entity = ?1 AND id = ?2)")?
+        .query_row(params![entity.as_str(), change.id], |r| r.get(0))?;
+    if purged {
+        let what = entity.as_str();
+        return reject(
+            "purged",
+            format!(
+                "{what} {:?} was purged from this server for good",
+                change.id
+            ),
+        );
     }
     clock.observe(&stamp, wall);
     let outcome = apply(
@@ -645,6 +664,21 @@ pub fn apply(
     } else {
         None
     };
+    // An entry made through an agent's tool call names the agent: the
+    // first time it gets a task, from an MCP write by a named agent. His
+    // own devices, the CLI included, leave it unset.
+    let agent_made = entity == Entity::TimeEntry
+        && field == "task_id"
+        && author.mcp
+        && author.agent.is_some()
+        && tx
+            .query_row(
+                "SELECT task_id IS NULL FROM timeentries WHERE id = ?1",
+                [id],
+                |r| r.get::<_, bool>(0),
+            )
+            .optional()?
+            .unwrap_or(false);
     // `field` is a known column name: model::check accepted it.
     tx.execute(
         &format!("UPDATE {table} SET {field} = ?1 WHERE id = ?2"),
@@ -672,6 +706,22 @@ pub fn apply(
     }
     if let Some(from) = moved_from {
         follow_project(tx, id, from.as_deref(), stamp)?;
+    }
+    if agent_made {
+        let at = Hlc {
+            ms: stamp.ms,
+            counter: stamp.counter,
+            node: SERVER_NODE.into(),
+        };
+        apply(
+            tx,
+            Entity::TimeEntry,
+            id,
+            "agent",
+            &Value::String(author.agent.clone().unwrap_or_default()),
+            &at,
+            (Writer::Server, author),
+        )?;
     }
     if reopened_archived {
         // Stamped at the reopen itself, so an archive made after it, on
@@ -712,7 +762,10 @@ fn has_column(tx: &Transaction<'_>, table: &str, column: &str) -> rusqlite::Resu
 /// takes the project's. After it leaves one it keeps the project's interest
 /// as its own, so it stays on that interest's page. These are server
 /// changes stamped at the move itself, so a later change to the task's
-/// interest, from the same push or the same write, still wins.
+/// interest, from the same push or the same write, still wins. The drop is
+/// the exception when the interest was set later than the move (on a device
+/// that hadn't seen it yet): it's stamped just past that set, since a task
+/// in a project can't keep an interest of its own, whatever came first.
 fn follow_project(
     tx: &Transaction<'_>,
     id: &str,
@@ -742,11 +795,25 @@ fn follow_project(
         }
         _ => return Ok(()),
     };
-    let at = Hlc {
+    let mut at = Hlc {
         ms: stamp.ms,
         counter: stamp.counter,
         node: SERVER_NODE.into(),
     };
+    if interest.is_null() {
+        let current: Option<Hlc> = tx
+            .query_row(
+                "SELECT hlc FROM changes
+                 WHERE entity = 'task' AND entity_id = ?1 AND field = 'interest_id'",
+                [id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+            .and_then(|h| h.parse().ok());
+        if let Some(current) = current.filter(|c| *c >= at) {
+            at = current.just_after(SERVER_NODE);
+        }
+    }
     apply(
         tx,
         Entity::Task,
@@ -759,8 +826,8 @@ fn follow_project(
     Ok(())
 }
 
-/// Checks that ids a field points at exist, and that subtasks stay one
-/// level deep. Deleted rows still count as existing, so a device that
+/// Checks that ids a field points at exist, then the entity's own rules
+/// (src/rules). Deleted rows still count as existing, so a device that
 /// hasn't seen a delete yet isn't turned away.
 fn check_references(
     tx: &Transaction<'_>,
@@ -769,264 +836,15 @@ fn check_references(
     field: &str,
     value: &Value,
 ) -> anyhow::Result<Result<(), Reject>> {
-    let exists = |table: &str, ref_id: &str| -> rusqlite::Result<bool> {
-        tx.query_row(
-            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?1)"),
-            [ref_id],
-            |r| r.get(0),
-        )
-    };
-    let missing = |what: &str, ref_id: &str| {
-        Err(Reject::new(
-            "missing_reference",
-            format!("no {what} with id {ref_id:?}; push it first"),
-        ))
-    };
-
-    if entity == Entity::Setting && id != model::SETTINGS_ID {
-        return Ok(Err(Reject::new(
-            "settings_id",
-            format!("settings live in one row, id {:?}", model::SETTINGS_ID),
-        )));
+    if let Err(r) = crate::rules::id(entity, id, field, value) {
+        return Ok(Err(r));
     }
-
-    if entity == Entity::Checkin {
-        if let Some(v) = value.as_str() {
-            if !checkin_id_fits(id, field, v) {
-                return Ok(Err(Reject::new(
-                    "checkin_id",
-                    "a check-in's id is <habit id>_<yyyymmdd>, matching its habit_id and date",
-                )));
-            }
+    if let (Some(to), Some(ref_id)) = (model::reference(entity, field), value.as_str()) {
+        if !crate::rules::exists(tx, to.table(), ref_id)? {
+            return Ok(crate::rules::missing(to.as_str(), ref_id));
         }
     }
-
-    let target = match field {
-        "space_id" => Some(("spaces", "space")),
-        "habit_id" => Some(("habits", "habit")),
-        "task_id" => Some(("tasks", "task")),
-        "project_id" => Some(("projects", "project")),
-        "parent_id" => Some(("tasks", "task")),
-        "interest_id" => Some(("interests", "interest")),
-        "from_id" | "to_id" => Some(("tasks", "task")),
-        "canvas_id" => Some(("canvases", "canvas")),
-        _ => None,
-    };
-    if let (Some((table, what)), Some(ref_id)) = (target, value.as_str()) {
-        if !exists(table, ref_id)? {
-            return Ok(missing(what, ref_id));
-        }
-    }
-
-    // A project or an interest has one canvas, named after it, so devices
-    // that make it apart make the same row.
-    if entity == Entity::Canvas && matches!(field, "project_id" | "interest_id") {
-        if let Some(home) = value.as_str() {
-            if id != canvas_id(home) {
-                return Ok(Err(Reject::new(
-                    "canvas_id",
-                    "a canvas's id is canvas_<its project's or interest's id>",
-                )));
-            }
-        }
-    }
-
-    // A link joins two different tasks.
-    if entity == Entity::Link && matches!(field, "from_id" | "to_id") {
-        let other = if field == "from_id" {
-            "to_id"
-        } else {
-            "from_id"
-        };
-        let other_end: Option<String> = tx
-            .query_row(
-                &format!("SELECT {other} FROM links WHERE id = ?1"),
-                [id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten();
-        if other_end
-            .as_deref()
-            .is_some_and(|o| Some(o) == value.as_str())
-        {
-            return Ok(Err(Reject::new(
-                "self_link",
-                "a link joins two different tasks",
-            )));
-        }
-        // Its id comes from its two tasks, so they're set once: two devices
-        // that make the same link write the same ends, and a link to other
-        // tasks is another link.
-        let this_end: Option<String> = tx
-            .query_row(
-                &format!("SELECT {field} FROM links WHERE id = ?1"),
-                [id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten();
-        if this_end.is_some_and(|e| Some(e.as_str()) != value.as_str()) {
-            return Ok(Err(Reject::new(
-                "link_ends",
-                "a link's tasks are set when it's made; remove it and make another",
-            )));
-        }
-    }
-
-    // A task in a project belongs to its project's interest and can't name
-    // its own (src/interests.rs).
-    if entity == Entity::Task && field == "interest_id" && !value.is_null() {
-        let in_project: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM tasks t JOIN projects p ON p.id = t.project_id
-             WHERE t.id = ?1 AND p.deleted = 0)",
-            [id],
-            |r| r.get(0),
-        )?;
-        if in_project {
-            return Ok(Err(Reject::new(
-                "interest_follows_project",
-                "a task in a project takes its project's interest; change the project's \
-                 interest or move the task out of the project",
-            )));
-        }
-    }
-
-    if entity == Entity::Task && field == "labels" {
-        for label in value
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-        {
-            if !exists("labels", label)? {
-                return Ok(missing("label", label));
-            }
-        }
-    }
-
-    // Agents are scoped by space key, so two live spaces with one key
-    // would let an agent for one see the other.
-    if entity == Entity::Space && matches!(field, "key" | "deleted") {
-        let key: Option<String> = match field {
-            "key" => value.as_str().map(str::to_owned),
-            _ if value == &Value::Bool(false) => tx
-                .query_row("SELECT key FROM spaces WHERE id = ?1", [id], |r| r.get(0))
-                .optional()?
-                .flatten(),
-            _ => None,
-        };
-        if let Some(key) = key {
-            let taken: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM spaces
-                 WHERE upper(key) = upper(?1) AND id <> ?2 AND deleted = 0)",
-                [key.as_str(), id],
-                |r| r.get(0),
-            )?;
-            if taken {
-                return Ok(Err(Reject::new(
-                    "key_taken",
-                    format!("another space already uses the key {key:?}"),
-                )));
-            }
-        }
-    }
-
-    // A space's key is the start of its tasks' ids (GAR-12), so it stays
-    // put once the space has tasks. Remove this check to let keys change;
-    // old ids would then stop finding their tasks.
-    if entity == Entity::Space && field == "key" {
-        if let Some(key) = value.as_str() {
-            let locked: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM spaces s JOIN tasks t ON t.space_id = s.id
-                 WHERE s.id = ?1 AND s.key IS NOT ?2 AND t.deleted = 0)",
-                [id, key],
-                |r| r.get(0),
-            )?;
-            if locked {
-                return Ok(Err(Reject::new(
-                    "key_locked",
-                    "the space has tasks whose ids use its key, so the key can't change",
-                )));
-            }
-        }
-    }
-
-    // A note stands on its own: it is never a subtask and never holds any.
-    let is_note = |task: &str| -> rusqlite::Result<bool> {
-        tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND kind = 'note')",
-            [task],
-            |r| r.get(0),
-        )
-    };
-    let note_subtask = |msg: &str| Ok(Err(Reject::new("note_subtask", msg)));
-    if entity == Entity::Task && field == "kind" && value.as_str() == Some("note") {
-        let (has_parent, has_children): (bool, bool) = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND parent_id IS NOT NULL),
-                    EXISTS (SELECT 1 FROM tasks WHERE parent_id = ?1 AND deleted = 0)",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        if has_parent {
-            return note_subtask("a subtask can't be a note; move it out of its parent first");
-        }
-        if has_children {
-            return note_subtask("a task with subtasks can't be a note");
-        }
-        let timed: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM timeentries
-             WHERE task_id = ?1 AND ended_at IS NULL AND deleted = 0)",
-            [id],
-            |r| r.get(0),
-        )?;
-        if timed {
-            return Ok(Err(Reject::new(
-                "note_timer",
-                "this task's timer is running; stop it before making it a note",
-            )));
-        }
-    }
-
-    // A note isn't work, so it takes no time.
-    if entity == Entity::TimeEntry && field == "task_id" {
-        if let Some(task) = value.as_str() {
-            if is_note(task)? {
-                return Ok(Err(Reject::new("note_timer", "a note takes no timer")));
-            }
-        }
-    }
-
-    if entity == Entity::Task && field == "parent_id" {
-        if let Some(parent) = value.as_str() {
-            if is_note(id)? {
-                return note_subtask("a note can't be a subtask");
-            }
-            if is_note(parent)? {
-                return note_subtask("a note can't hold subtasks");
-            }
-            let depth = |msg: &str| Ok(Err(Reject::new("subtask_depth", msg)));
-            if parent == id {
-                return depth("a task can't be its own parent");
-            }
-            let grandparent: Option<String> =
-                tx.query_row("SELECT parent_id FROM tasks WHERE id = ?1", [parent], |r| {
-                    r.get(0)
-                })?;
-            if grandparent.is_some() {
-                return depth("the parent is itself a subtask; subtasks go one level deep");
-            }
-            let has_children: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM tasks WHERE parent_id = ?1 AND deleted = 0)",
-                [id],
-                |r| r.get(0),
-            )?;
-            if has_children {
-                return depth("this task has subtasks, so it can't become one");
-            }
-        }
-    }
-    Ok(Ok(()))
+    crate::rules::check(tx, entity, id, field, value)
 }
 
 /// The id of a project's or an interest's canvas: `canvas_<its id>`.
@@ -1047,7 +865,7 @@ pub fn checkin_id(habit_id: &str, date: &str) -> String {
 
 /// Whether a check-in's habit_id or date agrees with its id, so every
 /// device names a habit's day the same way and edits to it meet in one row.
-fn checkin_id_fits(id: &str, field: &str, value: &str) -> bool {
+pub(crate) fn checkin_id_fits(id: &str, field: &str, value: &str) -> bool {
     let Some((habit, day)) = id.rsplit_once('_') else {
         return false;
     };
@@ -1403,6 +1221,109 @@ mod tests {
             .collect()
     }
 
+    /// The tasks and projects as devices would see them, without the
+    /// numbers the server hands out in arrival order.
+    fn state(c: &Connection) -> Vec<String> {
+        let mut stmt = c
+            .prepare(
+                "SELECT json_array(id, space_id, project_id, parent_id, title, status, priority,
+                        labels, interest_id, kind, completed_at, deleted)
+                 FROM tasks ORDER BY id",
+            )
+            .unwrap();
+        let mut out: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let mut stmt = c
+            .prepare("SELECT json_array(id, interest_id, status) FROM projects ORDER BY id")
+            .unwrap();
+        out.extend(
+            stmt.query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .map(Result::unwrap),
+        );
+        out
+    }
+
+    #[test]
+    fn the_same_changes_in_any_order_end_the_same() {
+        let base = [
+            change("space", "w", "name", json!("Work"), WALL, "mac"),
+            change("interest", "k", "name", json!("Kernels"), WALL, "mac"),
+            change("interest", "k2", "name", json!("RL"), WALL, "mac"),
+            change("project", "p1", "space_id", json!("w"), WALL, "mac"),
+            change("label", "l1", "name", json!("bug"), WALL, "mac"),
+            change("task", "t1", "space_id", json!("w"), WALL, "mac"),
+            change("task", "t2", "space_id", json!("w"), WALL, "mac"),
+            change("task", "t3", "space_id", json!("w"), WALL, "mac"),
+        ];
+        // Two devices' edits, some to the same fields, some that depend on
+        // each other (a task moved into a project while the other device
+        // gives it an interest of its own).
+        let edits = [
+            change("task", "t1", "project_id", json!("p1"), WALL + 10, "mac"),
+            change("task", "t1", "title", json!("A"), WALL + 11, "mac"),
+            change("task", "t2", "parent_id", json!("t1"), WALL + 12, "mac"),
+            change("task", "t1", "status", json!("done"), WALL + 13, "mac"),
+            change("project", "p1", "interest_id", json!("k"), WALL + 14, "mac"),
+            change("task", "t3", "kind", json!("note"), WALL + 15, "mac"),
+            change("task", "t2", "labels", json!(["l1"]), WALL + 16, "mac"),
+            change("task", "t1", "status", json!("todo"), WALL + 9, "phone"),
+            change("task", "t1", "interest_id", json!("k2"), WALL + 20, "phone"),
+            change("task", "t1", "title", json!("B"), WALL + 21, "phone"),
+            change("task", "t3", "interest_id", json!("k"), WALL + 22, "phone"),
+            change("task", "t2", "priority", json!(2), WALL + 23, "phone"),
+            change(
+                "project",
+                "p1",
+                "status",
+                json!("active"),
+                WALL + 24,
+                "phone",
+            ),
+            change("task", "t3", "title", json!("C"), WALL + 5, "phone"),
+        ];
+        let mut seed: u64 = 7;
+        let mut first: Option<Vec<String>> = None;
+        for round in 0..40 {
+            let mut order: Vec<&Change> = edits.iter().collect();
+            if round > 0 {
+                // Fisher-Yates with a fixed little generator.
+                for i in (1..order.len()).rev() {
+                    seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    order.swap(i, (seed >> 33) as usize % (i + 1));
+                }
+            }
+            let mut c = conn();
+            push(&mut c, "mac", &base);
+            // Each change in its own push, as devices that sync often send them.
+            for ch in order {
+                let client = ch.hlc.parse::<Hlc>().unwrap().node;
+                push(&mut c, &client, std::slice::from_ref(ch));
+            }
+            let now = state(&c);
+            // Every order ends valid: a task in a project has no interest
+            // of its own.
+            let own: i64 = c
+                .query_row(
+                    "SELECT count(*) FROM tasks WHERE project_id IS NOT NULL
+                     AND interest_id IS NOT NULL",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(own, 0, "round {round}: {now:#?}");
+            match &first {
+                None => first = Some(now),
+                Some(want) => assert_eq!(&now, want, "round {round}"),
+            }
+        }
+        let want = first.unwrap();
+        assert!(want[0].contains("\"B\""), "the newest title wins: {want:?}");
+    }
+
     #[test]
     fn references_must_exist() {
         let mut c = conn();
@@ -1621,6 +1542,72 @@ mod tests {
     }
 
     #[test]
+    fn a_move_into_a_project_drops_an_interest_set_after_it() {
+        let mut c = conn();
+        push(
+            &mut c,
+            "mac",
+            &[
+                change("interest", "k", "name", json!("Kernels"), WALL, "mac"),
+                change("project", "p", "name", json!("PPO"), WALL, "mac"),
+                change("task", "t", "title", json!("t"), WALL, "mac"),
+            ],
+        );
+        // The phone gives the task an interest after the mac moved it into
+        // a project, but the phone's push lands first.
+        let out = push(
+            &mut c,
+            "phone",
+            &[change(
+                "task",
+                "t",
+                "interest_id",
+                json!("k"),
+                WALL + 20,
+                "phone",
+            )],
+        );
+        assert_eq!(codes(out), ["ok"]);
+        let out = push(
+            &mut c,
+            "mac",
+            &[change(
+                "task",
+                "t",
+                "project_id",
+                json!("p"),
+                WALL + 10,
+                "mac",
+            )],
+        );
+        assert_eq!(codes(out), ["ok"]);
+        let (project, interest): (Option<String>, Option<String>) = c
+            .query_row(
+                "SELECT project_id, interest_id FROM tasks WHERE id = 't'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(project.as_deref(), Some("p"));
+        assert_eq!(interest, None, "a task in a project keeps no interest");
+        // Devices learn the drop: it sorts after the phone's set.
+        let hlc: String = c
+            .query_row(
+                "SELECT hlc FROM changes WHERE entity = 'task' AND entity_id = 't'
+                 AND field = 'interest_id'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let phone = Hlc {
+            ms: WALL + 20,
+            counter: 0,
+            node: "phone".into(),
+        };
+        assert!(hlc > phone.to_string(), "{hlc}");
+    }
+
+    #[test]
     fn subtasks_go_one_level_deep() {
         let mut c = conn();
         let t = |id: &str| change("task", id, "title", json!(id), WALL, "mac");
@@ -1767,7 +1754,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_an_task_gives_it_the_next_number_in_the_new_space() {
+    fn moving_a_task_gives_it_the_next_number_in_the_new_space() {
         let mut c = conn();
         push(
             &mut c,
@@ -2392,7 +2379,7 @@ mod tests {
     }
 
     #[test]
-    fn deleting_an_task_stops_its_timer() {
+    fn deleting_a_task_stops_its_timer() {
         let mut c = conn();
         let start = |id: &str, task: &str, at: u64| {
             vec![

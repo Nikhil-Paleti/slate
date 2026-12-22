@@ -60,6 +60,23 @@ impl FromStr for Hlc {
     }
 }
 
+impl Hlc {
+    /// The next stamp after this one, made by `node`: it sorts after this
+    /// one whatever the two nodes are called.
+    pub fn just_after(&self, node: &str) -> Hlc {
+        let (ms, counter) = if self.counter >= MAX_COUNTER {
+            (self.ms + 1, 0)
+        } else {
+            (self.ms, self.counter + 1)
+        };
+        Hlc {
+            ms,
+            counter,
+            node: node.to_owned(),
+        }
+    }
+}
+
 /// Node ids are 1-64 chars of ASCII letters, digits, `_` and `-`.
 pub fn valid_node(node: &str) -> bool {
     (1..=64).contains(&node.len())
@@ -199,6 +216,25 @@ mod tests {
         c.observe(&remote, 1000);
         let next = c.tick(1000);
         assert!(next > remote);
+    }
+
+    #[test]
+    fn just_after_sorts_after_any_node() {
+        let a = Hlc {
+            ms: 9,
+            counter: 10,
+            node: "zz".into(),
+        };
+        let b = a.just_after("a");
+        assert!(a < b && a.to_string() < b.to_string());
+        let full = Hlc {
+            ms: 9,
+            counter: MAX_COUNTER,
+            node: "zz".into(),
+        };
+        let next = full.just_after("a");
+        assert_eq!((next.ms, next.counter), (10, 0));
+        assert!(full.to_string() < next.to_string());
     }
 
     #[test]

@@ -108,6 +108,39 @@ pub fn insert_in(
         ))
         .into());
     }
+    let mut fields = fields;
+    if entity == Entity::Task {
+        let note = fields
+            .iter()
+            .any(|(f, v)| f == "kind" && v.as_str() == Some("note"));
+        for (f, v) in &mut fields {
+            if note && f == "status" && matches!(v.as_str(), Some("backlog" | "in_progress")) {
+                *v = Value::from("todo");
+            }
+        }
+    }
+    // A subtask with no project of its own goes in its parent's.
+    let space = fields
+        .iter()
+        .find_map(|(f, v)| (f == "space_id").then(|| v.as_str()))
+        .flatten()
+        .map(str::to_owned);
+    let space = space.as_deref();
+    let parent = fields
+        .iter()
+        .find_map(|(f, v)| (f == "parent_id").then(|| v.as_str().map(str::to_owned)))
+        .flatten();
+    if entity == Entity::Task
+        && let Some(parent) = parent
+        && !fields
+            .iter()
+            .any(|(f, v)| f == "project_id" && !v.is_null())
+        && let Some(project) = parent_project(w.tx(), &parent, space)?
+    {
+        fields.retain(|(f, _)| f != "project_id");
+        fields.push(("project_id".into(), Value::from(project)));
+    }
+    end_position(w.tx(), entity, &mut fields)?;
     // A task's project goes first, as in [`update_in`].
     let (first, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(f, _)| f == "project_id");
     for (field, value) in first.into_iter().chain(rest) {
@@ -116,7 +149,50 @@ pub fn insert_in(
     if entity == Entity::Task {
         needs_estimate(w.tx(), id)?;
         needs_home(w.tx(), id)?;
+        needs_day(w.tx(), id)?;
     }
+    Ok(())
+}
+
+/// A new space, interest, or project or habit in its space, with no
+/// position given (or ""), goes at the end of its list, as the web app puts
+/// it. Tasks keep "" as the web app leaves them.
+fn end_position(
+    c: &Connection,
+    entity: Entity,
+    fields: &mut [(String, Value)],
+) -> rusqlite::Result<()> {
+    let scoped = match entity {
+        Entity::Space | Entity::Interest => false,
+        Entity::Project | Entity::Habit => true,
+        _ => return Ok(()),
+    };
+    let Some(at) = fields
+        .iter()
+        .position(|(f, v)| f == "position" && v.as_str() == Some(""))
+    else {
+        return Ok(());
+    };
+    let space = fields
+        .iter()
+        .find_map(|(f, v)| (f == "space_id").then(|| v.as_str().map(str::to_owned)))
+        .flatten();
+    let table = entity.table();
+    let last: Option<String> = if scoped {
+        c.query_row(
+            &format!("SELECT max(position) FROM {table} WHERE deleted = 0 AND space_id IS ?1"),
+            [&space],
+            |r| r.get(0),
+        )?
+    } else {
+        c.query_row(
+            &format!("SELECT max(position) FROM {table} WHERE deleted = 0"),
+            [],
+            |r| r.get(0),
+        )?
+    };
+    let last = last.unwrap_or_default();
+    fields[at].1 = Value::from(crate::order::after(&last).unwrap_or_else(|| format!("{last}i")));
     Ok(())
 }
 
@@ -263,6 +339,30 @@ fn set_in(
     if !found {
         return Err(not_found(entity).into());
     }
+    let mut body = body;
+    if entity == Entity::Task {
+        note_status(w.tx(), id, &mut body)?;
+    }
+    // A task moved under a parent goes in its parent's project, if it has
+    // one here, unless the write says which project.
+    if entity == Entity::Task
+        && !body.contains_key("project_id")
+        && let Some(Value::String(parent)) = body.get("parent_id")
+    {
+        let (current, space): (Option<String>, Option<String>) = w.tx().query_row(
+            "SELECT project_id, space_id FROM tasks WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let space = match body.get("space_id") {
+            Some(s) => s.as_str().map(str::to_owned),
+            None => space,
+        };
+        let project = parent_project(w.tx(), parent, space.as_deref())?;
+        if project.is_some() && project != current {
+            body.insert("project_id".into(), Value::from(project));
+        }
+    }
     // A task's timer follows its status (see timer::follow_status).
     let status_change = match (entity, body.get("status")) {
         (Entity::Task, Some(Value::String(to))) => {
@@ -279,9 +379,16 @@ fn set_in(
         && ["kind", "project_id", "interest_id"]
             .iter()
             .any(|f| body.contains_key(*f));
+    // Clearing a task's day clears its time too: a time is on a day.
+    if entity == Entity::Task
+        && body.get("do_on") == Some(&Value::Null)
+        && !body.contains_key("do_at")
+    {
+        body.insert("do_at".into(), Value::Null);
+    }
+    let planned = entity == Entity::Task && body.contains_key("do_at");
     // A task's project goes first, so the interest that comes with it can
     // be changed by the same write (see engine::follow_project).
-    let mut body = body;
     if let Some(project) = body.remove("project_id") {
         w.set(entity, id, "project_id", project)?;
     }
@@ -294,10 +401,47 @@ fn set_in(
     if home {
         needs_home(w.tx(), id)?;
     }
+    if planned {
+        needs_day(w.tx(), id)?;
+    }
     if let Some((was, to)) = status_change {
         crate::timer::follow_status(w, id, &was, &to, crate::timer::now_ms())?;
     }
     Ok(())
+}
+
+/// A note has no Backlog or In progress, as in the web app: a write that
+/// makes a task a note moves it to Todo from either.
+fn note_status(c: &Connection, id: &str, body: &mut Fields) -> anyhow::Result<()> {
+    if body.get("kind").and_then(Value::as_str) != Some("note") {
+        return Ok(());
+    }
+    let status = match body.get("status") {
+        Some(s) => s.as_str().map(str::to_owned),
+        None => c
+            .query_row("SELECT status FROM tasks WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?,
+    };
+    if matches!(status.as_deref(), Some("backlog" | "in_progress")) {
+        body.insert("status".into(), Value::from("todo"));
+    }
+    Ok(())
+}
+
+/// The live project of the task `parent`, if it has one in `space`: a
+/// project in another space is no home for a task here.
+fn parent_project(
+    c: &Connection,
+    parent: &str,
+    space: Option<&str>,
+) -> rusqlite::Result<Option<String>> {
+    c.query_row(
+        "SELECT p.id FROM tasks t JOIN projects p ON p.id = t.project_id AND p.deleted = 0
+         WHERE t.id = ?1 AND p.space_id IS ?2",
+        rusqlite::params![parent, space],
+        |r| r.get(0),
+    )
+    .optional()
 }
 
 /// The status a new task starts in when the caller doesn't say: Todo with
@@ -335,6 +479,25 @@ fn needs_estimate(c: &Connection, id: &str) -> anyhow::Result<()> {
              or keep it in backlog",
             key.unwrap_or_else(|| "the task".into())
         ))
+        .into());
+    }
+    Ok(())
+}
+
+/// A time to work on a task is a time on its day (`do_on`), so a task with
+/// a time needs a day.
+fn needs_day(c: &Connection, id: &str) -> anyhow::Result<()> {
+    let timeless: bool = c.query_row(
+        "SELECT do_at IS NOT NULL AND do_on IS NULL FROM tasks WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    if timeless {
+        return Err(ApiError::BadRequest(
+            "do_at is a time on the task's day: send do_on (YYYY-MM-DD) with it, \
+             or give the task a day first"
+                .into(),
+        )
         .into());
     }
     Ok(())

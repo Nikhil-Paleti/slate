@@ -197,3 +197,20 @@ fn add_and_edit_a_time_of_day() {
     assert!(t["do_at"].is_null());
     assert_eq!(s.slate(&["edit", &id, "--at", "later"]).code(), 1);
 }
+
+#[test]
+fn new_labels_come_with_the_task_or_not_at_all() {
+    let s = seed();
+    // The task fails (a note needs a home), so the label isn't made.
+    let run = s.slate(&["add", "-s", "per", "--note", "An idea #typo"]);
+    assert_eq!(run.code(), 1, "{}", run.stderr());
+    let labels = s.api("GET", "/api/labels", None).to_string();
+    assert!(!labels.contains("typo"), "{labels}");
+
+    let run = s.slate(&["add", "-s", "per", "Fix the gate #fence #errand"]);
+    let out = run.ok();
+    assert!(out.contains("#fence"), "{out}");
+    assert_eq!(run.stderr(), "Made the new label #fence\n");
+    // The same title again is made, as with no new labels.
+    s.slate(&["add", "-s", "per", "Fix the gate #gate"]).ok();
+}
