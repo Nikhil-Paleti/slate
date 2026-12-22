@@ -4,12 +4,13 @@ use common::Server;
 use serde_json::json;
 
 #[test]
-fn finds_words_in_tasks_notes_and_projects() {
+fn finds_words_in_tasks_notes_and_topics() {
     let s = Server::with_spaces();
+    s.area("life", "Life");
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "mm", "space_id": "p", "name": "Matmul", "description": "tiling study"})),
+        Some(json!({"id": "mm", "space_id": "p", "name": "Matmul", "description": "tiling study", "areas": ["life"]})),
     );
     for (id, fields) in [
         (
@@ -49,10 +50,10 @@ fn finds_words_in_tasks_notes_and_projects() {
         .slate(&["search", "til", "--archived", "--kind", "task", "--json"])
         .json();
     assert_eq!(only["results"][0]["task"]["title"], "Old sketch");
-    let projects = s
-        .slate(&["search", "tiling", "-k", "project", "--json"])
+    let topics = s
+        .slate(&["search", "tiling", "-k", "topic", "--json"])
         .json();
-    assert_eq!(projects["results"][0]["project"]["name"], "Matmul");
+    assert_eq!(topics["results"][0]["project"]["name"], "Matmul");
     assert_eq!(
         s.slate(&["search", "nothing", "here"]).ok().trim(),
         "Nothing found."

@@ -1,10 +1,10 @@
 //! The quick-add line, read the way the web app reads it:
 //! `Renew car registration !high #errand fri @home` is the title "Renew car
-//! registration", high priority, label errand, due Friday, project Home.
+//! registration", high priority, label errand, due Friday, topic Home.
 //!
 //!   !urgent !high !medium !low !none (or !u !h !m !l, !1 to !4)
 //!   #label     an existing label, or a new one made with the task
-//!   @project   a project in the space; its name without spaces works
+//!   @topic   a topic in the space; its name without spaces works
 //!   due        today, tomorrow, fri, next fri, dec 11, 12/11, 2026-12-11
 //!
 //! Words it doesn't recognise stay in the title, and a date never starts
@@ -23,11 +23,11 @@ pub struct Parsed {
     pub labels: Vec<String>,
     /// # names with no label yet.
     pub new_labels: Vec<String>,
-    pub project: Option<String>,
+    pub topic: Option<String>,
     pub due: Option<Date>,
 }
 
-pub fn parse(text: &str, labels: &[Value], projects: &[Value], today: Date) -> Parsed {
+pub fn parse(text: &str, labels: &[Value], topics: &[Value], today: Date) -> Parsed {
     let words: Vec<&str> = text.split_whitespace().collect();
     let mut out = Parsed::default();
     let mut used = vec![false; words.len()];
@@ -58,16 +58,12 @@ pub fn parse(text: &str, labels: &[Value], projects: &[Value], today: Date) -> P
             used[i] = true;
         } else if w.len() > 1 && w.starts_with('@') {
             let want = squash(&w[1..]);
-            let found = projects
+            let found = topics
                 .iter()
                 .find(|p| squash(&name(p)) == want)
-                .or_else(|| {
-                    projects
-                        .iter()
-                        .find(|p| squash(&name(p)).starts_with(&want))
-                });
+                .or_else(|| topics.iter().find(|p| squash(&name(p)).starts_with(&want)));
             if let Some(p) = found {
-                out.project = Some(id(p));
+                out.topic = Some(id(p));
                 used[i] = true;
             }
         } else if i > 0 {
@@ -102,11 +98,11 @@ mod tests {
 
     fn parse(text: &str) -> Parsed {
         let labels = [json!({"id": "e", "name": "errand"})];
-        let projects = [
+        let topics = [
             json!({"id": "h", "name": "Home"}),
             json!({"id": "q", "name": "Q1 planning"}),
         ];
-        super::parse(text, &labels, &projects, SUN)
+        super::parse(text, &labels, &topics, SUN)
     }
 
     #[test]
@@ -119,7 +115,7 @@ mod tests {
                 priority: Some(2),
                 labels: vec!["e".into()],
                 new_labels: vec![],
-                project: Some("h".into()),
+                topic: Some("h".into()),
                 due: Some(jiff::civil::date(2026, 12, 11)),
             }
         );
@@ -129,14 +125,14 @@ mod tests {
     fn leaves_the_title_alone_where_nothing_matches() {
         let p = parse("Monday standup notes @nowhere !soon");
         assert_eq!(p.title, "Monday standup notes @nowhere !soon");
-        assert_eq!((p.due, p.priority, p.project), (None, None, None));
+        assert_eq!((p.due, p.priority, p.topic), (None, None, None));
     }
 
     #[test]
-    fn projects_without_spaces_and_new_labels() {
+    fn topics_without_spaces_and_new_labels() {
         let p = parse("Draft goals @q1 #planning #Planning !1 next mon");
         assert_eq!(p.title, "Draft goals");
-        assert_eq!(p.project.as_deref(), Some("q"));
+        assert_eq!(p.topic.as_deref(), Some("q"));
         assert_eq!(p.new_labels, ["planning"]);
         assert_eq!(p.priority, Some(1));
         assert_eq!(p.due, Some(jiff::civil::date(2026, 12, 14)));

@@ -7,9 +7,9 @@ MCP server for agents.
 ## Why slate
 
 - **Spaces you make.** Keep home, side projects and anything else apart,
-  each with its own projects, labels and keys like `PER-12`.
-- **More than tasks.** Subtasks, checklists, habits, interests, timers,
-  and notes: links and ideas kept on a project or an interest, made and
+  each with its own topics, labels and keys like `PER-12`.
+- **More than tasks.** Subtasks, checklists, habits, areas, timers,
+  and notes: links and ideas kept on a topic or an area, made and
   edited like tasks but out of your task lists.
 - **Works offline.** Every device keeps its own copy and syncs field by
   field, so edits on two devices both survive.

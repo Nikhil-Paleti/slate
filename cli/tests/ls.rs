@@ -5,6 +5,7 @@ use serde_json::json;
 
 fn seed() -> Server {
     let s = Server::with_spaces();
+    s.area("life", "Life");
     s.api(
         "POST",
         "/api/labels",
@@ -13,7 +14,7 @@ fn seed() -> Server {
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "launch", "space_id": "w", "name": "Launch"})),
+        Some(json!({"id": "launch", "space_id": "w", "name": "Launch", "areas": ["life"]})),
     );
     for (id, fields) in [
         (
@@ -68,14 +69,14 @@ fn filters() {
     );
     assert_eq!(ids(&s, &["-p", "urgent"]), ["WRK-1"]);
     assert_eq!(ids(&s, &["-l", "BUG"]), ["WRK-1"]);
-    assert_eq!(ids(&s, &["--project", "launch"]), ["WRK-1"]);
+    assert_eq!(ids(&s, &["--topic", "launch"]), ["WRK-1"]);
     assert_eq!(ids(&s, &["--due", "today"]), ["PER-1"]);
     assert_eq!(ids(&s, &["--parent", "wrk-1", "-a"]), ["WRK-3"]);
     assert_eq!(ids(&s, &["--top", "-a"]), ["WRK-1", "WRK-2", "PER-1"]);
     assert_eq!(ids(&s, &["-q", "launch"]), ["WRK-2"]);
     assert_eq!(ids(&s, &["-n", "1"]), ["WRK-1"]);
     assert_eq!(ids(&s, &["--unestimated"]), ["PER-1"]);
-    assert_eq!(ids(&s, &["--inbox"]), ["WRK-2", "PER-1"], "no project");
+    assert_eq!(ids(&s, &["--no-area"]), ["WRK-2", "PER-1"], "no topic");
 
     s.slate(&["use", "PER"]).ok();
     assert_eq!(ids(&s, &[]), ["PER-1"], "the default space");
@@ -100,7 +101,7 @@ fn bad_filters_say_why() {
     for (args, msg) in [
         (&["ls", "--status", "later"][..], "unknown status \"later\""),
         (&["ls", "-l", "nope"][..], "no label \"nope\""),
-        (&["ls", "--project", "nope"][..], "no project \"nope\""),
+        (&["ls", "--topic", "nope"][..], "no topic \"nope\""),
         (&["ls", "--due", "someday"][..], "can't read the date"),
         (&["ls", "--parent", "WRK-99"][..], "no task WRK-99"),
     ] {

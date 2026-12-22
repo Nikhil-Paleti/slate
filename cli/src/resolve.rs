@@ -73,10 +73,10 @@ pub fn labels(ctx: &Ctx, space: Option<&str>) -> Result<Vec<Value>, Fail> {
         .unwrap_or_default())
 }
 
-/// Projects in `space`, or all of them.
+/// Topics in `space`, or all of them.
 /// Archived ones too, so they can be named and brought back; lists leave
 /// them out themselves.
-pub fn projects(ctx: &Ctx, space: Option<&str>) -> Result<Vec<Value>, Fail> {
+pub fn topics(ctx: &Ctx, space: Option<&str>) -> Result<Vec<Value>, Fail> {
     let path = match space {
         Some(id) => format!("/api/projects?archived=include&space={}", enc(id)),
         None => "/api/projects?archived=include".into(),
@@ -97,17 +97,17 @@ pub fn label_ids(labels: &[Value], name: &str) -> Vec<String> {
         .collect()
 }
 
-/// Picks a project by name, as quick-add does: the whole name without
+/// Picks a topic by name, as quick-add does: the whole name without
 /// spaces, else the start of one. `None` if nothing matches.
-pub fn find_project<'a>(projects: &'a [Value], name: &str) -> Result<Option<&'a Value>, Fail> {
+pub fn find_topic<'a>(topics: &'a [Value], name: &str) -> Result<Option<&'a Value>, Fail> {
     let want = squash(name.trim_start_matches('@'));
     if want.is_empty() {
         return Ok(None);
     }
     let named = |p: &&Value| p["name"].as_str().map(squash).unwrap_or_default();
-    let exact: Vec<&Value> = projects.iter().filter(|p| named(p) == want).collect();
+    let exact: Vec<&Value> = topics.iter().filter(|p| named(p) == want).collect();
     let found = if exact.is_empty() {
-        projects
+        topics
             .iter()
             .filter(|p| named(p).starts_with(&want))
             .collect()
@@ -127,9 +127,9 @@ pub fn find_project<'a>(projects: &'a [Value], name: &str) -> Result<Option<&'a 
     }
 }
 
-/// Like [`find_project`], but it must exist.
-pub fn pick_project<'a>(projects: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
-    find_project(projects, name)?.ok_or_else(|| Fail::new(format!("no project {name:?}")))
+/// Like [`find_topic`], but it must exist.
+pub fn pick_topic<'a>(topics: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
+    find_topic(topics, name)?.ok_or_else(|| Fail::new(format!("no topic {name:?}")))
 }
 
 /// Percent-encodes a query value.
@@ -165,18 +165,18 @@ mod tests {
     }
 
     #[test]
-    fn projects_by_squashed_name_or_start() {
-        let projects = vec![
+    fn topics_by_squashed_name_or_start() {
+        let topics = vec![
             json!({"id": "h", "name": "Home"}),
             json!({"id": "q", "name": "Q1 planning"}),
             json!({"id": "q2", "name": "Q2 planning"}),
         ];
-        let id = |n: &str| find_project(&projects, n).unwrap().map(|p| p["id"].clone());
+        let id = |n: &str| find_topic(&topics, n).unwrap().map(|p| p["id"].clone());
         assert_eq!(id("@home"), Some(json!("h")));
         assert_eq!(id("q1"), Some(json!("q")));
         assert_eq!(id("Q1-Planning"), Some(json!("q")));
         assert_eq!(id("nowhere"), None);
-        assert!(find_project(&projects, "q").is_err(), "two start with q");
+        assert!(find_topic(&topics, "q").is_err(), "two start with q");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! `slate review`: what got done in a year or a stretch of months, by
-//! interest and project, with the time tracked. Archived work counts.
+//! area and topic, with the time tracked. Archived work counts.
 
 use clap::Args;
 use jiff::civil::Date;
@@ -96,8 +96,8 @@ fn text(st: Style, r: &Value, tasks: bool) -> String {
     if n("projects_finished") > 0 {
         head.push(count(
             n("projects_finished"),
-            "project finished",
-            "projects finished",
+            "topic finished",
+            "topics finished",
         ));
     }
     if n("canceled") > 0 {
@@ -111,7 +111,7 @@ fn text(st: Style, r: &Value, tasks: bool) -> String {
         head.join(", ")
     )];
     for i in r["interests"].as_array().into_iter().flatten() {
-        let name = i["interest"]["name"].as_str().unwrap_or("No interest");
+        let name = i["interest"]["name"].as_str().unwrap_or("No area");
         out.push(String::new());
         out.push(format!(
             "{}  {}",
@@ -126,7 +126,7 @@ fn text(st: Style, r: &Value, tasks: bool) -> String {
             let done = p["done"].as_array().cloned().unwrap_or_default();
             let mut name = p["project"]["name"]
                 .as_str()
-                .unwrap_or("No project")
+                .unwrap_or("No topic")
                 .to_owned();
             if p["project"]["finished_at"].is_i64() {
                 name = format!("{name} {}", st.green("finished"));

@@ -21,8 +21,8 @@ pub fn check(tx: &Transaction<'_>, id: &str, field: &str, value: &Value) -> Chec
         if in_project {
             return Ok(Err(Reject::new(
                 "interest_follows_project",
-                "a task in a project takes its project's interest; change the project's \
-                 interest or move the task out of the project",
+                "a task in a topic takes its main area from the topic; send areas to put it \
+                 in more, or change the topic's areas",
             )));
         }
     }

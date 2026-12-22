@@ -3,6 +3,10 @@
 The data model, the HTTP API and sync, for anyone building a client or
 changing the server.
 
+The app, the command line and the agent tools say area and topic. The
+database, the HTTP API and sync keep the names they started with: an area
+is an interest, a topic is a project.
+
 ## Data
 
 - **Spaces**: the ones you make, each with a name and a key (`GDN`). The

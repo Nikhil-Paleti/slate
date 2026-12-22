@@ -4,23 +4,33 @@ use common::Server;
 use serde_json::json;
 
 #[test]
-fn projects_with_progress() {
+fn topics_with_progress() {
     let s = Server::with_spaces();
+    s.area("life", "Life");
     let made = s
-        .slate(&["project", "add", "Kitchen redo", "-s", "per", "--json"])
+        .slate(&[
+            "topic",
+            "add",
+            "Kitchen redo",
+            "-s",
+            "per",
+            "-a",
+            "life",
+            "--json",
+        ])
         .json();
     assert_eq!(made["status"], "active");
     assert_eq!(made["space_id"], "p");
     assert_eq!(made["position"], "i");
     let second = s
         .slate(&[
-            "project", "add", "Taxes", "-s", "per", "--status", "planned", "--json",
+            "topic", "add", "Taxes", "-s", "per", "--status", "planned", "-a", "life", "--json",
         ])
         .json();
     assert_eq!(second["position"], "r", "goes after the first");
 
-    let run = s.slate(&["project", "add", "taxes", "-s", "per"]);
-    assert_eq!(run.stderr(), "slate: there's already a project \"taxes\"\n");
+    let run = s.slate(&["topic", "add", "taxes", "-s", "per", "-a", "life"]);
+    assert_eq!(run.stderr(), "slate: there's already a topic \"taxes\"\n");
 
     let id = made["id"].as_str().unwrap();
     for (n, status) in [("a", "done"), ("b", "todo"), ("c", "canceled")] {
@@ -30,7 +40,7 @@ fn projects_with_progress() {
             Some(json!({"id": n, "space_id": "p", "title": n, "project_id": id, "status": status, "estimate": 30})),
         );
     }
-    let out = s.slate(&["projects", "-s", "per"]).ok();
+    let out = s.slate(&["topics", "-s", "per"]).ok();
     assert_eq!(
         out,
         "Kitchen redo  active   1/2 █████░░░░░ 50%\nTaxes         planned  no tasks\n"
@@ -40,18 +50,18 @@ fn projects_with_progress() {
 
     let edited = s
         .slate(&[
-            "project", "edit", "kitchen", "--status", "complete", "--name", "Kitchen", "--json",
+            "topic", "edit", "kitchen", "--status", "complete", "--name", "Kitchen", "--json",
         ])
         .json();
     assert_eq!(edited["status"], "done");
     assert_eq!(edited["name"], "Kitchen");
-    let out = s.slate(&["projects", "-s", "per"]).ok();
-    assert!(!out.contains("Kitchen"), "done projects are hidden: {out}");
-    let out = s.slate(&["projects", "-s", "per", "--all"]).ok();
+    let out = s.slate(&["topics", "-s", "per"]).ok();
+    assert!(!out.contains("Kitchen"), "done topics are hidden: {out}");
+    let out = s.slate(&["topics", "-s", "per", "--all"]).ok();
     assert!(out.contains("Kitchen"), "{out}");
 
-    let run = s.slate(&["project", "edit", "nowhere", "--status", "done"]);
-    assert_eq!(run.stderr(), "slate: no project \"nowhere\"\n");
+    let run = s.slate(&["topic", "edit", "nowhere", "--status", "done"]);
+    assert_eq!(run.stderr(), "slate: no topic \"nowhere\"\n");
 }
 
 #[test]

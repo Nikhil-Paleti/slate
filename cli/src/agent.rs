@@ -58,11 +58,11 @@ pub fn context(ctx: &Ctx) -> Done {
             if !habits.is_empty() {
                 lines.push(format!("  habits {}", habits.join(", ")));
             }
-            let interests = names(&s["interests"]);
-            if !interests.is_empty() {
-                lines.push(format!("  into   {interests}"));
+            let areas = names(&s["areas"]);
+            if !areas.is_empty() {
+                lines.push(format!("  areas  {areas}"));
             }
-            let projects: Vec<String> = s["projects"]
+            let topics: Vec<String> = s["topics"]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -76,11 +76,11 @@ pub fn context(ctx: &Ctx) -> Done {
                     )
                 })
                 .collect();
-            if !projects.is_empty() {
-                lines.push(format!("  projects {}", projects.join(", ")));
+            if !topics.is_empty() {
+                lines.push(format!("  topics {}", topics.join(", ")));
             }
         }
-        let loose = names(&out["shared"]["interests"]);
+        let loose = names(&out["shared"]["areas"]);
         if !loose.is_empty() {
             lines.push(String::new());
             lines.push(format!("Not in a space yet: {loose}"));

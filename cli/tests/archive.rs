@@ -5,10 +5,11 @@ use serde_json::{Value, json};
 
 fn seed() -> Server {
     let s = Server::with_spaces();
+    s.area("life", "Life");
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "home", "space_id": "p", "name": "Home"})),
+        Some(json!({"id": "home", "space_id": "p", "name": "Home", "areas": ["life"]})),
     );
     for (id, fields) in [
         ("a", json!({"space_id": "p", "title": "Pay rent"})),
@@ -57,20 +58,20 @@ fn tasks_can_be_archived_and_brought_back() {
 }
 
 #[test]
-fn a_project_takes_its_tasks_along() {
+fn a_topic_takes_its_tasks_along() {
     let s = seed();
-    let out = s.slate(&["project", "archive", "home"]).ok();
-    assert!(out.contains("Archived project Home"), "{out}");
+    let out = s.slate(&["topic", "archive", "home"]).ok();
+    assert!(out.contains("Archived topic Home"), "{out}");
     assert_eq!(titles(&s, &[]), ["Pay rent"]);
-    let projects = s.slate(&["projects", "-s", "all", "--json"]).json();
-    assert_eq!(projects["projects"], json!([]));
-    let projects = s
-        .slate(&["projects", "-s", "all", "--archived", "--json"])
+    let topics = s.slate(&["topics", "-s", "all", "--json"]).json();
+    assert_eq!(topics["projects"], json!([]));
+    let topics = s
+        .slate(&["topics", "-s", "all", "--archived", "--json"])
         .json();
-    assert_eq!(projects["projects"][0]["name"], "Home");
+    assert_eq!(topics["projects"][0]["name"], "Home");
 
     // Still found by name, to bring it back.
-    let out = s.slate(&["project", "unarchive", "home"]).ok();
-    assert!(out.contains("Brought back project Home"), "{out}");
+    let out = s.slate(&["topic", "unarchive", "home"]).ok();
+    assert!(out.contains("Brought back topic Home"), "{out}");
     assert_eq!(titles(&s, &[]).len(), 2);
 }

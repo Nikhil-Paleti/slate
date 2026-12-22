@@ -1,6 +1,6 @@
-//! `slate interests` and `slate interest add|show|start|park|archive|edit|week`.
+//! `slate areas` and `slate area add|show|start|park|archive|edit|week`.
 //!
-//! An interest is something he keeps coming back to (RL, pickleball). Any
+//! An area is a part of life that keeps going (Home, Rust). Any
 //! number can be active; new ones start as someday.
 
 use clap::{Args, Subcommand};
@@ -13,14 +13,14 @@ use crate::{Ctx, order};
 
 #[derive(Debug, Args)]
 pub struct ListArgs {
-    /// Include archived interests.
+    /// Include archived areas.
     #[arg(short, long)]
     all: bool,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Add an interest. It starts as someday unless --active.
+    /// Add an area. It starts as someday unless --active.
     Add {
         /// Its name.
         name: String,
@@ -31,30 +31,30 @@ pub enum Command {
         #[arg(long)]
         active: bool,
     },
-    /// Show one interest: why, spaces, next step, tasks and time.
+    /// Show one area: why, spaces, next step, tasks and time.
     Show {
         /// Its name, or the start of it.
-        interest: String,
+        area: String,
     },
-    /// Make an interest active.
+    /// Make an area active.
     Start {
         /// Its name, or the start of it.
-        interest: String,
+        area: String,
     },
-    /// Park an interest for someday.
+    /// Park an area for someday.
     Park {
         /// Its name, or the start of it.
-        interest: String,
+        area: String,
     },
-    /// Archive an interest you're done with.
+    /// Archive an area you're done with.
     Archive {
         /// Its name, or the start of it.
-        interest: String,
+        area: String,
     },
-    /// Rename an interest or change why it matters.
+    /// Rename an area or change why it matters.
     Edit {
         /// Its name, or the start of it.
-        interest: String,
+        area: String,
         /// New name.
         #[arg(long)]
         name: Option<String>,
@@ -62,16 +62,16 @@ pub enum Command {
         #[arg(short, long)]
         why: Option<String>,
     },
-    /// Time a week for an interest in a space: slate interest budget rl WRK 4h
+    /// Time a week for an area in a space: slate area budget rl WRK 4h
     Budget {
         /// Its name, or the start of it.
-        interest: String,
+        area: String,
         /// The space, like WRK or Personal.
         space: String,
         /// 4h, 90m, or none to take the space off.
         length: String,
     },
-    /// Time on each interest over the last seven days.
+    /// Time on each area over the last seven days.
     Week,
 }
 
@@ -80,14 +80,14 @@ pub fn all(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
     Ok(found["interests"].as_array().cloned().unwrap_or_default())
 }
 
-/// Picks an interest by its whole name without spaces, else the start of
-/// one, as projects are picked.
-pub fn pick<'a>(interests: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
+/// Picks an area by its whole name without spaces, else the start of
+/// one, as topics are picked.
+pub fn pick<'a>(areas: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
     let want = squash(name);
     let named = |i: &&Value| i["name"].as_str().map(squash).unwrap_or_default();
-    let exact: Vec<&Value> = interests.iter().filter(|i| named(i) == want).collect();
+    let exact: Vec<&Value> = areas.iter().filter(|i| named(i) == want).collect();
     let found: Vec<&Value> = if exact.is_empty() && !want.is_empty() {
-        interests
+        areas
             .iter()
             .filter(|i| named(i).starts_with(&want))
             .collect()
@@ -96,7 +96,7 @@ pub fn pick<'a>(interests: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
     };
     match found.as_slice() {
         [one] => Ok(one),
-        [] => Err(Fail::new(format!("no interest {name:?}"))),
+        [] => Err(Fail::new(format!("no area {name:?}"))),
         many => Err(Fail::new(format!(
             "{name:?} could be {}; say more",
             many.iter()
@@ -107,17 +107,98 @@ pub fn pick<'a>(interests: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
     }
 }
 
-/// The `interest_id` for an `--interest` flag: an interest's id, or null
-/// for none, clear, no or -.
-pub fn flag(ctx: &Ctx, name: &str) -> Result<Value, Fail> {
-    if matches!(
+/// Which areas, for `edit`: the whole list, or changes to it.
+#[derive(Debug, Args)]
+pub struct Change {
+    /// Put it in these areas instead; repeat for more, the main one first.
+    #[arg(
+        short = 'a',
+        long = "area",
+        value_name = "AREA",
+        alias = "interest",
+        short_alias = 'i'
+    )]
+    set: Vec<String>,
+
+    /// Put it in one more area; repeat for more.
+    #[arg(long, value_name = "AREA")]
+    add_area: Vec<String>,
+
+    /// Take it out of an area; repeat for more.
+    #[arg(long, value_name = "AREA")]
+    remove_area: Vec<String>,
+}
+
+impl Change {
+    /// The new `areas` for `item`, or `None` when no flag was given.
+    pub fn apply(&self, ctx: &Ctx, item: &Value) -> Result<Option<Value>, Fail> {
+        if self.set.is_empty() && self.add_area.is_empty() && self.remove_area.is_empty() {
+            return Ok(None);
+        }
+        let mut ids = if self.set.is_empty() {
+            strings(&item["areas"])
+        } else {
+            ids(ctx, &self.set)?
+        };
+        for id in self::ids(ctx, &self.add_area)? {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        let gone = self::ids(ctx, &self.remove_area)?;
+        ids.retain(|i| !gone.contains(i));
+        Ok(Some(json!(ids)))
+    }
+
+    /// Says so on stderr when a removed area is still there: the topic of
+    /// `saved` is in it.
+    pub fn note_left(&self, ctx: &Ctx, saved: &Value) -> Result<(), Fail> {
+        let left = strings(&saved["areas"]);
+        for name in &self.remove_area {
+            if left.contains(&ids(ctx, std::slice::from_ref(name))?.concat()) {
+                eprintln!("Still in {name}: its topic is in that area");
+            }
+        }
+        Ok(())
+    }
+}
+
+fn strings(list: &Value) -> Vec<String> {
+    serde_json::from_value(list.clone()).unwrap_or_default()
+}
+
+/// The area ids for some `--area` flags, in order, each once. One of them
+/// can be none, clear, no or - for no area at all.
+pub fn ids(ctx: &Ctx, names: &[String]) -> Result<Vec<String>, Fail> {
+    let mut out: Vec<String> = Vec::new();
+    if names.is_empty() {
+        return Ok(out);
+    }
+    let areas = all(ctx)?;
+    for name in names.iter().filter(|n| !is_none(n)) {
+        let id = pick(&areas, name)?["id"].as_str().unwrap_or_default();
+        if !out.iter().any(|o| o == id) {
+            out.push(id.to_owned());
+        }
+    }
+    Ok(out)
+}
+
+fn is_none(name: &str) -> bool {
+    matches!(
         name.trim().to_ascii_lowercase().as_str(),
         "none" | "clear" | "no" | "-"
-    ) {
+    )
+}
+
+/// The one area a habit's `--area` flag names: its id, or null for none,
+/// clear, no or -.
+pub fn flag(ctx: &Ctx, name: &str) -> Result<Value, Fail> {
+    if is_none(name) {
         return Ok(Value::Null);
     }
-    let interests = all(ctx)?;
-    Ok(pick(&interests, name)?["id"].clone())
+    let areas = all(ctx)?;
+    Ok(pick(&areas, name)?["id"].clone())
 }
 
 fn state_cell(st: Style, s: &str) -> String {
@@ -148,17 +229,17 @@ fn next_cell(i: &Value) -> Option<String> {
 }
 
 pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
-    let mut interests = all(ctx)?;
+    let mut areas = all(ctx)?;
     if !a.all {
-        interests.retain(|i| i["state"] != "archived");
+        areas.retain(|i| i["state"] != "archived");
     }
     let st = ctx.style;
-    let found = json!({ "interests": interests });
+    let found = json!({ "interests": areas });
     ctx.out.show(&found, || {
-        if interests.is_empty() {
-            return "No interests. Add one: slate interest add 'Rust'".into();
+        if areas.is_empty() {
+            return "No areas. Add one: slate area add 'Rust'".into();
         }
-        let rows: Vec<Vec<String>> = interests
+        let rows: Vec<Vec<String>> = areas
             .iter()
             .map(|i| {
                 let week = i["time"]["week_ms"].as_i64().unwrap_or(0);
@@ -183,37 +264,33 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
 pub fn run(ctx: &Ctx, cmd: Command) -> Done {
     match cmd {
         Command::Add { name, why, active } => add(ctx, &name, why, active),
-        Command::Show { interest } => show(ctx, &interest),
-        Command::Start { interest } => set_state(ctx, &interest, "active"),
-        Command::Park { interest } => set_state(ctx, &interest, "someday"),
-        Command::Archive { interest } => set_state(ctx, &interest, "archived"),
-        Command::Edit {
-            interest,
-            name,
-            why,
-        } => edit(ctx, &interest, name, why),
+        Command::Show { area } => show(ctx, &area),
+        Command::Start { area } => set_state(ctx, &area, "active"),
+        Command::Park { area } => set_state(ctx, &area, "someday"),
+        Command::Archive { area } => set_state(ctx, &area, "archived"),
+        Command::Edit { area, name, why } => edit(ctx, &area, name, why),
         Command::Budget {
-            interest,
+            area,
             space,
             length,
-        } => budget(ctx, &interest, &space, &length),
+        } => budget(ctx, &area, &space, &length),
         Command::Week => week(ctx),
     }
 }
 
-fn budget(ctx: &Ctx, interest: &str, space: &str, length: &str) -> Done {
+fn budget(ctx: &Ctx, area: &str, space: &str, length: &str) -> Done {
     let minutes = crate::estimate::length(length)?;
     let spaces = crate::resolve::spaces(ctx)?;
     let space = crate::resolve::pick_space(&spaces, space)?;
     let key = space["key"].as_str().unwrap_or_default().to_owned();
-    let interests = all(ctx)?;
-    let found = pick(&interests, interest)?;
+    let areas = all(ctx)?;
+    let found = pick(&areas, area)?;
     let id = found["id"].as_str().unwrap_or_default().to_owned();
     // set_budget changes this one space's share in a single write, so a
     // change made elsewhere to another space's share in the meantime stays.
     ctx.api.tool(
         "set_budget",
-        &json!({"interest": id, "per_week": {key: minutes}}),
+        &json!({"area": id, "per_week": {key: minutes}}),
     )?;
     let updated = ctx.api.get(&format!("/api/interests/{}", enc(&id)))?;
     let st = ctx.style;
@@ -237,7 +314,7 @@ fn budget(ctx: &Ctx, interest: &str, space: &str, length: &str) -> Done {
 fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
     let name = name.trim();
     if name.is_empty() {
-        return Err("the interest needs a name".into());
+        return Err("the area needs a name".into());
     }
     let existing = all(ctx)?;
     if existing.iter().any(|i| {
@@ -245,7 +322,7 @@ fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
             .as_str()
             .is_some_and(|n| n.eq_ignore_ascii_case(name))
     }) {
-        return Err(Fail::new(format!("there's already an interest {name:?}")));
+        return Err(Fail::new(format!("there's already an area {name:?}")));
     }
     let last = existing
         .iter()
@@ -272,19 +349,19 @@ fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
     Ok(())
 }
 
-fn patch(ctx: &Ctx, interest: &str, body: Map<String, Value>) -> Result<Value, Fail> {
-    let interests = all(ctx)?;
-    let found = pick(&interests, interest)?;
+fn patch(ctx: &Ctx, area: &str, body: Map<String, Value>) -> Result<Value, Fail> {
+    let areas = all(ctx)?;
+    let found = pick(&areas, area)?;
     let id = found["id"].as_str().unwrap_or_default();
     Ok(ctx
         .api
         .patch(&format!("/api/interests/{}", enc(id)), &Value::Object(body))?)
 }
 
-fn set_state(ctx: &Ctx, interest: &str, state: &str) -> Done {
+fn set_state(ctx: &Ctx, area: &str, state: &str) -> Done {
     let mut body = Map::new();
     body.insert("state".into(), json!(state));
-    let updated = patch(ctx, interest, body)?;
+    let updated = patch(ctx, area, body)?;
     let st = ctx.style;
     ctx.out.show(&updated, || {
         format!(
@@ -296,7 +373,7 @@ fn set_state(ctx: &Ctx, interest: &str, state: &str) -> Done {
     Ok(())
 }
 
-fn edit(ctx: &Ctx, interest: &str, name: Option<String>, why: Option<String>) -> Done {
+fn edit(ctx: &Ctx, area: &str, name: Option<String>, why: Option<String>) -> Done {
     let mut body = Map::new();
     if let Some(n) = name {
         if n.trim().is_empty() {
@@ -310,7 +387,7 @@ fn edit(ctx: &Ctx, interest: &str, name: Option<String>, why: Option<String>) ->
     if body.is_empty() {
         return Err("nothing to change; pass --name or --why".into());
     }
-    let updated = patch(ctx, interest, body)?;
+    let updated = patch(ctx, area, body)?;
     let st = ctx.style;
     ctx.out.show(&updated, || {
         format!(
@@ -321,9 +398,9 @@ fn edit(ctx: &Ctx, interest: &str, name: Option<String>, why: Option<String>) ->
     Ok(())
 }
 
-fn show(ctx: &Ctx, interest: &str) -> Done {
-    let interests = all(ctx)?;
-    let mut i = pick(&interests, interest)?.clone();
+fn show(ctx: &Ctx, area: &str) -> Done {
+    let areas = all(ctx)?;
+    let mut i = pick(&areas, area)?.clone();
     let id = i["id"].as_str().unwrap_or_default().to_owned();
     i["note_list"] = json!(crate::notes::notes_of(ctx, "interest", &id)?);
     let i = &i;
@@ -358,7 +435,7 @@ fn show(ctx: &Ctx, interest: &str) -> Done {
                 ),
             ],
         ];
-        for (label, key) in [("Projects", "projects"), ("Habits", "habits")] {
+        for (label, key) in [("Topics", "projects"), ("Habits", "habits")] {
             let n = c[key].as_i64().unwrap_or(0);
             if n > 0 {
                 rows.push(vec![st.dim(label), n.to_string()]);
@@ -386,21 +463,21 @@ fn show(ctx: &Ctx, interest: &str) -> Done {
     Ok(())
 }
 
-/// Time on each active or someday interest with any this week, most first.
+/// Time on each active or someday area with any this week, most first.
 fn week(ctx: &Ctx) -> Done {
-    let mut interests = all(ctx)?;
-    interests.retain(|i| i["state"] != "archived");
+    let mut areas = all(ctx)?;
+    areas.retain(|i| i["state"] != "archived");
     let ms = |i: &Value| i["time"]["week_ms"].as_i64().unwrap_or(0);
-    interests.sort_by_key(|i| std::cmp::Reverse(ms(i)));
-    let total: i64 = interests.iter().map(ms).sum();
-    let most = interests.first().map(ms).unwrap_or(0).max(1);
+    areas.sort_by_key(|i| std::cmp::Reverse(ms(i)));
+    let total: i64 = areas.iter().map(ms).sum();
+    let most = areas.first().map(ms).unwrap_or(0).max(1);
     let st = ctx.style;
-    let found = json!({ "interests": interests, "total_ms": total });
+    let found = json!({ "interests": areas, "total_ms": total });
     ctx.out.show(&found, || {
         if total == 0 {
-            return "No time on interests in the last seven days.".into();
+            return "No time on areas in the last seven days.".into();
         }
-        let mut rows: Vec<Vec<String>> = interests
+        let mut rows: Vec<Vec<String>> = areas
             .iter()
             .filter(|i| ms(i) > 0)
             .map(|i| {

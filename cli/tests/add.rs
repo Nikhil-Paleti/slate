@@ -5,6 +5,7 @@ use serde_json::json;
 
 fn seed() -> Server {
     let s = Server::with_spaces();
+    s.area("life", "Life");
     s.api(
         "POST",
         "/api/labels",
@@ -13,7 +14,7 @@ fn seed() -> Server {
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "home", "space_id": "p", "name": "Home"})),
+        Some(json!({"id": "home", "space_id": "p", "name": "Home", "areas": ["life"]})),
     );
     s
 }
@@ -53,20 +54,8 @@ fn text_output_and_flags() {
     s.slate(&["use", "PER"]).ok();
     let out = s
         .slate(&[
-            "add",
-            "Call",
-            "the",
-            "bank",
-            "-p",
-            "urgent",
-            "-l",
-            "errand",
-            "--project",
-            "home",
-            "--status",
-            "started",
-            "-e",
-            "20m",
+            "add", "Call", "the", "bank", "-p", "urgent", "-l", "errand", "--topic", "home",
+            "--status", "started", "-e", "20m",
         ])
         .ok();
     assert_eq!(
@@ -163,7 +152,7 @@ fn adds_and_lists_notes() {
     let run = s.slate(&["add", "-s", "per", "Loose idea", "--note"]);
     assert_eq!(run.code(), 1);
     assert!(
-        run.stderr().contains("needs a project or an interest"),
+        run.stderr().contains("needs a topic or an area"),
         "{}",
         run.stderr()
     );

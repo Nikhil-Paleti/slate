@@ -6,23 +6,24 @@ use serde_json::json;
 #[test]
 fn notes_from_the_terminal() {
     let s = Server::with_spaces();
+    s.area("life", "Life");
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "launch", "space_id": "p", "name": "Launch"})),
+        Some(json!({"id": "launch", "space_id": "p", "name": "Launch", "areas": ["life"]})),
     );
 
-    let out = s.slate(&["notes", "-p", "launch"]).ok();
+    let out = s.slate(&["notes", "-t", "launch"]).ok();
     assert_eq!(
         out,
-        "Launch\nNo notes yet: slate note add -p \"Launch\" <notes>\n"
+        "Launch\nNo notes yet: slate note add -t \"Launch\" <notes>\n"
     );
 
     let out = s
         .slate(&[
             "note",
             "add",
-            "-p",
+            "-t",
             "laun",
             "Brand kit",
             "--url",
@@ -34,7 +35,7 @@ fn notes_from_the_terminal() {
         "Launch\nNotes 1 open\n  PER-1 ○ Brand kit  https://example.com/kit\n"
     );
     let out = s
-        .slate(&["note", "add", "-p", "Launch", "Press list", " Venue "])
+        .slate(&["note", "add", "-t", "Launch", "Press list", " Venue "])
         .ok();
     assert!(
         out.contains("  PER-2 ○ Press list\n  PER-3 ○ Venue\n"),
@@ -44,7 +45,7 @@ fn notes_from_the_terminal() {
     let run = s.slate(&[
         "note",
         "add",
-        "-p",
+        "-t",
         "Launch",
         "a",
         "b",
@@ -55,7 +56,7 @@ fn notes_from_the_terminal() {
 
     // A note is a task of kind note: the task commands work on it.
     s.slate(&["done", "PER-2"]).ok();
-    let out = s.slate(&["notes", "-p", "launch"]).ok();
+    let out = s.slate(&["notes", "-t", "launch"]).ok();
     assert!(out.contains("Notes 2 open"), "{out}");
     assert!(out.contains("  PER-2 ✓ Press list"), "{out}");
 
@@ -63,13 +64,13 @@ fn notes_from_the_terminal() {
     let ls = s.slate(&["ls", "-s", "PER"]).ok();
     assert!(!ls.contains("Brand kit"), "{ls}");
 
-    // An interest's notes go in the space it's in, or the one named.
-    s.slate(&["interest", "add", "Blender"]).ok();
-    let run = s.slate(&["note", "add", "-i", "blend", "Donut tutorial"]);
+    // An area's notes go in the space it's in, or the one named.
+    s.slate(&["area", "add", "Blender"]).ok();
+    let run = s.slate(&["note", "add", "-a", "blend", "Donut tutorial"]);
     assert!(run.stderr().contains("which space?"), "{}", run.stderr());
-    s.slate(&["note", "add", "-i", "blend", "-s", "PER", "Donut tutorial"])
+    s.slate(&["note", "add", "-a", "blend", "-s", "PER", "Donut tutorial"])
         .ok();
-    let json = s.slate(&["notes", "-i", "Blender", "--json"]).json();
+    let json = s.slate(&["notes", "-a", "Blender", "--json"]).json();
     assert_eq!(json["interest"], "Blender");
     assert_eq!(json["notes"][0]["identifier"], "PER-4");
     assert_eq!(json["notes"][0]["title"], "Donut tutorial");
@@ -78,33 +79,36 @@ fn notes_from_the_terminal() {
 #[test]
 fn show_has_the_notes() {
     let s = Server::with_spaces();
+    s.area("life", "Life");
     s.slate(&[
-        "project",
+        "topic",
         "add",
         "Launch",
         "-s",
         "PER",
+        "-a",
+        "life",
         "-d",
         "Ship the **site**.\n\nThen tell people.",
     ])
     .ok();
-    let out = s.slate(&["project", "show", "launch"]).ok();
+    let out = s.slate(&["topic", "show", "launch"]).ok();
     assert_eq!(
         out,
         "Launch  active  no tasks\n\nShip the **site**.\n\nThen tell people.\n"
     );
-    s.slate(&["note", "add", "-p", "launch", "Brand kit"]).ok();
-    let out = s.slate(&["project", "show", "launch"]).ok();
+    s.slate(&["note", "add", "-t", "launch", "Brand kit"]).ok();
+    let out = s.slate(&["topic", "show", "launch"]).ok();
     assert!(
         out.ends_with("Then tell people.\n\nNotes 1 open\n  PER-1 ○ Brand kit\n"),
         "{out}"
     );
-    let json = s.slate(&["project", "show", "launch", "--json"]).json();
+    let json = s.slate(&["topic", "show", "launch", "--json"]).json();
     assert_eq!(json["note_list"][0]["title"], "Brand kit");
 
     let blender = s
         .slate(&[
-            "interest",
+            "area",
             "add",
             "Blender",
             "--why",
@@ -120,14 +124,14 @@ fn show_has_the_notes() {
     s.slate(&[
         "note",
         "add",
-        "-i",
+        "-a",
         "blender",
         "-s",
         "PER",
         "Donut tutorial",
     ])
     .ok();
-    let out = s.slate(&["interest", "show", "blender"]).ok();
+    let out = s.slate(&["area", "show", "blender"]).ok();
     assert!(
         out.contains("Make short films\n\nStart with the donut.\n\n"),
         "{out}"

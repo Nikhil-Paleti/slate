@@ -2,6 +2,7 @@
 
 mod agent;
 mod api;
+mod areas;
 mod auth;
 mod checklist;
 mod config;
@@ -10,14 +11,12 @@ mod edit;
 mod estimate;
 mod habits;
 mod hours;
-mod interests;
 mod labels;
 mod links;
 mod notes;
 mod order;
 mod out;
 mod pick;
-mod projects;
 mod quickadd;
 mod resolve;
 mod review;
@@ -27,6 +26,7 @@ mod settings;
 mod spaces;
 mod tasks;
 mod time;
+mod topics;
 mod view;
 
 use clap::{Parser, Subcommand};
@@ -61,18 +61,18 @@ enum Command {
     /// Add a task. Quote the line: slate add 'Pay rent !high #home fri'
     ///
     /// The line reads like the web app's quick-add: !high sets the
-    /// priority, #label adds a label (made if new), @project sets the
-    /// project, and today, fri, next mon, dec 24 set the due date. With no
+    /// priority, #label adds a label (made if new), @topic sets the
+    /// topic, and today, fri, next mon, dec 24 set the due date. With no
     /// line, slate asks for one, so no quoting is needed.
     Add(tasks::AddArgs),
     /// List tasks: open ones in the default space, by priority.
     #[command(visible_alias = "list")]
     Ls(tasks::LsArgs),
-    /// Search tasks, notes and projects, archived ones too:
+    /// Search tasks, notes and topics, archived ones too:
     /// slate search 'tiled matmul' --from 2026-01-01
     Search(search::SearchArgs),
-    /// What got done in a year or a stretch of months, by interest and
-    /// project, with the time tracked: slate review 2026, slate review --last 6m
+    /// What got done in a year or a stretch of months, by area and
+    /// topic, with the time tracked: slate review 2026, slate review --last 6m
     Review(review::ReviewArgs),
     /// Show one task: details, description, checklist, links and subtasks.
     Show {
@@ -170,17 +170,18 @@ enum Command {
         #[arg(short, long)]
         kind: Option<String>,
     },
-    /// Show the notes on a project (-p) or an interest (-i): links, ideas
+    /// Show the notes on a topic (-t) or an area (-a): links, ideas
     /// and references that aren't tasks.
     Notes(notes::Whose),
-    /// Add notes to a project or an interest.
+    /// Add notes to a topic or an area.
     #[command(subcommand)]
     Note(notes::Command),
-    /// List projects with their progress.
-    Projects(projects::ListArgs),
-    /// Make or change a project.
-    #[command(subcommand)]
-    Project(projects::Command),
+    /// List topics with their progress.
+    #[command(alias = "projects")]
+    Topics(topics::ListArgs),
+    /// Make or change a topic.
+    #[command(subcommand, alias = "project")]
+    Topic(topics::Command),
     /// List labels.
     Labels(labels::ListArgs),
     /// Make a label.
@@ -191,11 +192,12 @@ enum Command {
     /// Tick, skip, make or look back at a habit.
     #[command(subcommand)]
     Habit(habits::Command),
-    /// Interests: what you keep coming back to, with next steps and time.
-    Interests(interests::ListArgs),
-    /// Add, show, start, park, archive or edit an interest.
-    #[command(subcommand)]
-    Interest(interests::Command),
+    /// Areas: what you keep coming back to, with next steps and time.
+    #[command(alias = "interests")]
+    Areas(areas::ListArgs),
+    /// Add, show, start, park, archive or edit an area.
+    #[command(subcommand, alias = "interest")]
+    Area(areas::Command),
     /// Show the running timers, or start or stop one: slate timer start PER-2
     Timer {
         #[command(subcommand)]
@@ -227,11 +229,11 @@ enum Command {
         shell: clap_complete::Shell,
     },
     /// Each space at a glance: open count, work in progress, today's habits,
-    /// interests, projects and the running timer. With --json, all of it.
+    /// areas, topics and the running timer. With --json, all of it.
     Context,
     /// Run many changes at once, all or nothing, from a JSON file or stdin.
     ///
-    /// Steps are the agent tools (create_task, update_task, create_project,
+    /// Steps are the agent tools (create_task, update_task, create_topic,
     /// ...) with their arguments; "as" names a step for later ones to use as
     /// "@name". Example: slate apply plan.json --dry-run
     Apply(agent::ApplyArgs),
@@ -307,14 +309,14 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Unlink { one, other, kind } => links::unlink(&ctx, &one, &other, kind.as_deref()),
         Command::Notes(w) => notes::list(&ctx, w),
         Command::Note(c) => notes::run(&ctx, c),
-        Command::Projects(a) => projects::list(&ctx, a),
-        Command::Project(c) => projects::run(&ctx, c),
+        Command::Topics(a) => topics::list(&ctx, a),
+        Command::Topic(c) => topics::run(&ctx, c),
         Command::Labels(a) => labels::list(&ctx, a),
         Command::Label(c) => labels::run(&ctx, c),
         Command::Habits(a) => habits::list(&ctx, a),
         Command::Habit(c) => habits::run(&ctx, c),
-        Command::Interests(a) => interests::list(&ctx, a),
-        Command::Interest(c) => interests::run(&ctx, c),
+        Command::Areas(a) => areas::list(&ctx, a),
+        Command::Area(c) => areas::run(&ctx, c),
         Command::Timer { command } => time::run_timer(&ctx, command),
         Command::T {
             task,

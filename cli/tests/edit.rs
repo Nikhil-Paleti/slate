@@ -5,6 +5,7 @@ use serde_json::json;
 
 fn seed() -> Server {
     let s = Server::with_spaces();
+    s.area("life", "Life");
     s.api(
         "POST",
         "/api/labels",
@@ -13,7 +14,7 @@ fn seed() -> Server {
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "home", "space_id": "p", "name": "Home"})),
+        Some(json!({"id": "home", "space_id": "p", "name": "Home", "areas": ["life"]})),
     );
     s.api(
         "POST",
@@ -43,7 +44,7 @@ fn edits_fields() {
             "1h",
             "-p",
             "urgent",
-            "--project",
+            "--topic",
             "home",
             "-l",
             "bills",
@@ -68,13 +69,7 @@ fn edits_fields() {
 
     let task = s
         .slate(&[
-            "edit",
-            "per-1",
-            "--due",
-            "none",
-            "--project",
-            "none",
-            "--json",
+            "edit", "per-1", "--due", "none", "--topic", "none", "--json",
         ])
         .json();
     assert_eq!(task["due"], serde_json::Value::Null);
@@ -190,17 +185,11 @@ fn moves_a_task_to_another_space() {
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "launch", "space_id": "w", "name": "Launch"})),
+        Some(json!({"id": "launch", "space_id": "w", "name": "Launch", "areas": ["life"]})),
     );
     let task = s
         .slate(&[
-            "edit",
-            "PER-1",
-            "--space",
-            "work",
-            "--project",
-            "launch",
-            "--json",
+            "edit", "PER-1", "--space", "work", "--topic", "launch", "--json",
         ])
         .json();
     assert_eq!(task["space_id"], "w");
@@ -215,16 +204,16 @@ fn moves_a_task_to_another_space() {
 #[test]
 fn turns_a_task_into_a_note_and_back() {
     let s = seed();
-    // A note needs a project or an interest to live on.
+    // A note needs a topic or an area to live on.
     let run = s.slate(&["edit", "PER-2", "--note"]);
     assert_eq!(run.code(), 1);
     assert!(
-        run.stderr().contains("needs a project or an interest"),
+        run.stderr().contains("needs a topic or an area"),
         "{}",
         run.stderr()
     );
     let note = s
-        .slate(&["edit", "PER-2", "--note", "--project", "home", "--json"])
+        .slate(&["edit", "PER-2", "--note", "--topic", "home", "--json"])
         .json();
     assert_eq!(note["kind"], "note");
     let open = s.slate(&["ls", "-s", "per", "--json"]).json();
