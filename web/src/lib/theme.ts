@@ -1,7 +1,7 @@
 // Puts the app's theme color on the page: mica's accents.css has the colors,
-// and `data-mica-accent` on <html> names the one to use. The setting itself
+// and `data-mica-accent` on <html> names the one to use. The color itself
 // comes with the rest of his data, a moment after the page starts, so each
-// browser also remembers the color it last showed and starts in that.
+// browser also remembers the one to start in.
 
 import { accents, type Accent } from 'mica';
 
@@ -13,17 +13,21 @@ export function isAccent(name: unknown): name is Accent {
   return (accents as readonly unknown[]).includes(name);
 }
 
-/** The color this browser last showed. */
+/** The color this browser starts in. */
 export function lastTheme(storage: Pick<Storage, 'getItem'> = localStorage): Accent {
   const saved = storage.getItem(KEY);
   return isAccent(saved) ? saved : DEFAULT_THEME;
 }
 
-/** Shows the whole app in a color, and remembers it for the next start. */
-export function showTheme(color: Accent, storage: Pick<Storage, 'setItem'> = localStorage): void {
+/** Shows the whole app in a color. */
+export function showTheme(color: Accent): void {
   document.documentElement.dataset.micaAccent = color;
-  storage.setItem(KEY, color);
   paintBars();
+}
+
+/** Remembers the color this browser starts in next time. */
+export function keepTheme(color: Accent, storage: Pick<Storage, 'setItem'> = localStorage): void {
+  storage.setItem(KEY, color);
 }
 
 /** Gives the browser's own bars the color behind the page, for light and for dark. */
