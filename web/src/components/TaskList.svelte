@@ -379,6 +379,7 @@
         <span><Kbd keys="↵" variant="outline" /> open</span>
         <span><Kbd keys="S" variant="outline" /> status</span>
         <span><Kbd keys="P" variant="outline" /> priority</span>
+        <span><Kbd keys="E" variant="outline" /> archive</span>
         <span>
           {#each screen.spaces as _, n (n)}<Kbd keys={String(n + 1)} variant="outline" />{' '}{/each}<Kbd
             keys={String(screen.spaces.length + 1)}

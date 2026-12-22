@@ -5,6 +5,7 @@
 
 import type { Command, MenuItem } from 'mica';
 import { tap } from './habits';
+import { toggleArchive } from './put-away';
 import { STATE_NAMES, createInterest } from './interests';
 import { hasPointer } from './keyboard.svelte';
 import { stopTask, stopTimer, toggleTimer } from './time';
@@ -154,6 +155,13 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
     out.push(
       { id: 'move-project', label: `Move ${key} to project…`, group: 'Task', keys: ['M'], run: () => (ui.moving = 'project') },
       { id: 'move-space', label: `Move ${key} to space…`, group: 'Task', run: () => (ui.moving = 'space') },
+      {
+        id: 'archive-task',
+        label: `${task.archived_at == null ? 'Archive' : 'Unarchive'} ${key}`,
+        group: 'Task',
+        keys: ['E'],
+        run: () => toggleArchive(screen, task),
+      },
     );
   }
   const go = (c: Omit<Command, 'group'>) => out.push({ ...c, group: 'Go to' });

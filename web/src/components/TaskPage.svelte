@@ -15,6 +15,7 @@
   import { taskArchived } from '../lib/archive';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
+  import ArchiveButton from './ArchiveButton.svelte';
   import TaskBody from './TaskBody.svelte';
 
   let {
@@ -52,8 +53,9 @@
     <span class="id mono">{key}</span>
     {#if project}<span class="where">{project.name}</span>{/if}
     {#if archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}
-    {#if place}
-      <div class="steps">
+    <div class="end">
+      <ArchiveButton {screen} {task} size="lg" />
+      {#if place}
         <span class="at">{place.at} of {place.of}</span>
         <Button variant="ghost" size="lg" label="Previous" title="Previous (K)" disabled={place.at <= 1} onclick={() => onstep(-1)}>
           {#snippet icon()}<Icon name="chevron-left" />{/snippet}
@@ -61,8 +63,8 @@
         <Button variant="ghost" size="lg" label="Next" title="Next (J)" disabled={place.at >= place.of} onclick={() => onstep(1)}>
           {#snippet icon()}<Icon name="chevron-right" />{/snippet}
         </Button>
-      </div>
-    {/if}
+      {/if}
+    </div>
   </header>
   <div class="content">
     <!-- Each task starts at its top, with nothing half typed from the last one. -->
@@ -107,7 +109,7 @@
     text-overflow: ellipsis;
   }
 
-  .steps {
+  .end {
     flex: none;
     display: flex;
     align-items: center;
@@ -115,7 +117,7 @@
   }
 
   .at {
-    padding-right: var(--mica-space-2);
+    padding-inline: var(--mica-space-2);
     font: var(--mica-type-body-medium);
     letter-spacing: var(--mica-tracking-body-medium);
     font-variant-numeric: tabular-nums;

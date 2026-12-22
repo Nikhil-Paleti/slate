@@ -10,6 +10,7 @@ import { Session } from './lib/session.svelte';
 import { setOpenIn } from './lib/settings';
 import { fakePast } from './lib/test/fake-past';
 import { fakeServer } from './lib/test/fake-server';
+import { toastSettled } from './lib/test/toast';
 import { Ui } from './lib/ui.svelte';
 
 let comp: ReturnType<typeof mount> | null = null;
@@ -195,6 +196,50 @@ describe('the open task', () => {
     expect(document.activeElement?.closest<HTMLElement>('[data-task]')?.dataset.task).toBe(second);
   });
 
+  it('archives from the button at the top, goes back to the list, and Undo brings it back', async () => {
+    const { ui, session } = await setup();
+    session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
+    ui.showView('all');
+    flushSync();
+    const rows = () => [...document.querySelectorAll<HTMLElement>('.main [data-task]')].map((r) => r.dataset.task!);
+    const [first, second] = rows() as [string, string];
+    document.querySelector<HTMLElement>(`.main [data-task="${first}"] .open`)!.click();
+    flushSync();
+    document.querySelector<HTMLButtonElement>('.task-page [aria-label="Archive"]')!.click();
+    flushSync();
+    expect(session.replica.tasks.get(first)!.archived_at).not.toBeNull();
+    expect(ui.open).toBeNull();
+    expect(rows()).toEqual([second]);
+    // The row he came from is gone, so focus lands on the next one.
+    expect(document.activeElement?.closest<HTMLElement>('[data-task]')?.dataset.task).toBe(second);
+    await toastSettled();
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Undo')!.click();
+    flushSync();
+    expect(session.replica.tasks.get(first)!.archived_at).toBeNull();
+    await toastSettled();
+  });
+
+  it('offers Unarchive on one archived itself, and nothing on one archived with its parent', async () => {
+    const { ui, session } = await setup();
+    session.replica.edit('task', 'k', { space_id: 'w', title: 'Read the trace', number: 42, parent_id: 'a' });
+    session.replica.edit('task', 'a', { archived_at: 5 });
+    ui.open = 'a';
+    flushSync();
+    const bar = () => document.querySelector('.task-page .bar')!;
+    const unarchive = () => [...bar().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Unarchive');
+    ui.open = 'k';
+    flushSync();
+    expect(unarchive()).toBeUndefined();
+    expect(bar().querySelector('[aria-label="Archive"]')).toBeNull();
+    ui.back();
+    flushSync();
+    unarchive()!.click();
+    flushSync();
+    expect(session.replica.tasks.get('a')!.archived_at).toBeNull();
+    expect(ui.open).toBe('a');
+    await toastSettled();
+  });
+
   it("the browser's Back closes the page, a task at a time, and Forward opens it again", async () => {
     const { ui, session, past } = await setup();
     session.replica.edit('task', 'k', { space_id: 'w', title: 'Read the trace', number: 42, parent_id: 'a' });
@@ -202,7 +247,7 @@ describe('the open task', () => {
     flushSync();
     ui.open = 'k';
     flushSync();
-    expect(document.querySelector('.task-page .steps')).toBeNull();
+    expect(document.querySelector('.task-page [aria-label="Next"]')).toBeNull();
     past.go(-1);
     flushSync();
     expect([ui.open, location.pathname]).toEqual(['a', '/t/WRK-41']);
