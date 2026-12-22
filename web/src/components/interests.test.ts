@@ -6,12 +6,14 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
-import { addArea } from '../lib/areas';
+import { addArea, removeArea, taskAreas } from '../lib/areas';
 import { setInterestState } from '../lib/interests';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
 import { commands } from '../lib/palette';
-import { choose, pick } from '../lib/test/pick';
+import { choose } from '../lib/test/pick';
+import { lastToast } from '../lib/test/toast';
+import WithDialogs from '../lib/test/WithDialogs.svelte';
 import HabitPanel from './HabitPanel.svelte';
 import TaskPanel from './TaskPanel.svelte';
 import Sidebar from './Sidebar.svelte';
@@ -126,41 +128,93 @@ describe('areas in the sidebar', () => {
 });
 
 describe('area pickers', () => {
-  it('puts a loose task under an area, and shows a topic task following its topic', async () => {
-    const { screen, session } = await setup();
+  /** A task's details with the dialogs over it, and what its Area field shows. */
+  async function details(task: string, prep?: (r: Session['replica']) => void) {
+    const { screen, session, ui } = await setup();
+    prep?.(session.replica);
     const target = document.createElement('div');
-    document.body.append(target);
-    const loose = mount(TaskPanel, { target, props: { screen, task: session.replica.tasks.get('t2')! } });
+    document.body.replaceChildren(target);
+    const shown = mount(WithDialogs, {
+      target,
+      props: {
+        page: TaskPanel,
+        screen,
+        get task() {
+          return session.replica.tasks.get(task)!;
+        },
+      },
+    });
     flushSync();
-    const own = document.querySelector<HTMLElement>('#p-interest')!;
-    expect(own.textContent).toContain('Kernels');
-    own.click();
-    flushSync();
-    choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim().startsWith('Pickleball'))!);
-    expect(session.replica.tasks.get('t2')!.interest_id).toBe('pb');
-    pick(document.querySelector<HTMLElement>('#p-interest')!, 'None');
-    expect(session.replica.tasks.get('t2')!.interest_id).toBeNull();
-    unmount(loose);
+    const field = () => document.querySelector<HTMLElement>('.areas')!;
+    const badges = () => [...field().querySelectorAll('.mica-badge')].map((b) => [b.textContent?.trim(), !!b.querySelector('button')]);
+    const dialog = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+    const open = () => {
+      [...field().querySelectorAll<HTMLButtonElement>('button')].find((b) => /Change|Choose/.test(b.textContent ?? ''))!.click();
+      flushSync();
+    };
+    const box = (name: string) => dialog().querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
+    const save = () => {
+      dialog().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      flushSync();
+    };
+    return { r: session.replica, ui, field, badges, dialog, open, box, save, close: () => unmount(shown) };
+  }
 
-    const inProject = mount(TaskPanel, { target, props: { screen, task: session.replica.tasks.get('t1')! } });
+  it('puts a task with no topic in more areas, and takes it out again', async () => {
+    const { r, badges, open, box, save, field, close } = await details('t2');
+    expect(badges()).toEqual([['Kernels', true]]);
+    open();
+    box('Pickleball').click();
     flushSync();
-    const follows = document.querySelector<HTMLButtonElement>('#p-interest')!;
-    expect(follows.textContent).toContain('Kernels');
-    expect(follows.disabled).toBe(true);
-    const why = document.getElementById(follows.getAttribute('aria-describedby')!.split(' ')[0]!)!;
-    expect(why.textContent).toContain('Set by the topic Flash attention');
-    unmount(inProject);
+    save();
+    expect(badges()).toEqual([['Kernels', true], ['Pickleball', true]]);
+    expect(taskAreas(r.tasks.get('t2')!, r).map((a) => a.id)).toEqual(['k', 'pb']);
+    // Out of the main one, the other leads.
+    field().querySelector<HTMLButtonElement>('[aria-label="Take out of Kernels"]')!.click();
+    flushSync();
+    expect(badges()).toEqual([['Pickleball', true]]);
+    expect(r.tasks.get('t2')!.interest_id).toBe('pb');
+    lastToast()!.undo!();
+    flushSync();
+    expect(badges()).toEqual([['Kernels', true], ['Pickleball', true]]);
+    close();
+  });
 
-    // A project with no interest still decides: its tasks get none of their own.
-    session.replica.edit('project', 'flash', { interest_id: null });
+  it('keeps a topic’s areas apart from the ones a task was put in itself', async () => {
+    const { r, badges, field, open, box, save, close } = await details('t1');
+    expect(badges()).toEqual([['Kernels', false]]);
+    expect(field().textContent).toContain('The topic Flash attention brings Kernels');
+    open();
+    // Only the topic takes it out of Kernels.
+    expect(box('Kernels').disabled).toBe(true);
+    box('Pickleball').click();
     flushSync();
-    const none = mount(TaskPanel, { target, props: { screen, task: session.replica.tasks.get('t1')! } });
+    save();
+    expect(badges()).toEqual([['Kernels', false], ['Pickleball', true]]);
+    expect(r.tasks.get('t1')!.interest_id ?? null).toBeNull();
+    // Its topic joins that area too, then leaves: the task stays where he put it.
+    addArea(r, 'project', 'flash', 'pb');
     flushSync();
-    const locked = document.querySelector<HTMLButtonElement>('#p-interest')!;
-    expect(locked.disabled).toBe(true);
-    const lockedWhy = document.getElementById(locked.getAttribute('aria-describedby')!.split(' ')[0]!)!;
-    expect(lockedWhy.textContent).toContain('Set by the topic Flash attention');
-    unmount(none);
+    expect(badges()).toEqual([['Kernels', false], ['Pickleball', false]]);
+    removeArea(r, 'project', 'flash', 'pb');
+    flushSync();
+    expect(badges()).toEqual([['Kernels', false], ['Pickleball', true]]);
+    close();
+  });
+
+  it('keeps a note with no topic in at least one area', async () => {
+    const { r, field, open, box, dialog, close } = await details('n', (r) =>
+      r.edit('task', 'n', { space_id: 'p', interest_id: 'k', title: 'A link', kind: 'note', status: 'todo' }),
+    );
+    field().querySelector<HTMLButtonElement>('[aria-label="Take out of Kernels"]')!.click();
+    flushSync();
+    expect(r.tasks.get('n')!.interest_id).toBe('k');
+    expect(lastToast()!.text).toBe('A note needs a topic or an area');
+    open();
+    box('Kernels').click();
+    flushSync();
+    expect([...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Save')!.disabled).toBe(true);
+    close();
   });
 
   it('puts a habit under an area, leaving archived ones out', async () => {

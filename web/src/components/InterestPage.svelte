@@ -212,7 +212,7 @@
             child={false}
             selected={ui.selected === task.id}
             labels={screen.labelsOf(task)}
-            project={undefined}
+            home={undefined}
             progress={screen.progressOf(task)}
             checklist={screen.checklistProgressOf(task)}
             time={screen.timeOf(task)}

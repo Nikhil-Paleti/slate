@@ -5,7 +5,7 @@
 //
 //   !urgent !high !medium !low !none (or !u !h !m !l, !1 to !4)
 //   #label         an existing label, or a new one made on create
-//   @project       a project in the space; its name without spaces works
+//   @project       a project in the space, or an area; its name without spaces works
 //   due            today, tomorrow, a weekday (mon, friday), "next fri",
 //                  dec 11, 11 dec, 12/11, 2026-12-11
 //   time           10:00, 9:30, 3pm, 9:30pm, "at 3pm": plans it for then.
@@ -16,7 +16,7 @@
 
 import { tidyMarks, type TextMark } from 'mica';
 import type { Replica } from './replica.svelte';
-import type { TaskStatus, TaskKind, Label, Priority, Project, Schedule } from './types';
+import type { TaskStatus, TaskKind, Interest, Label, Priority, Project, Schedule } from './types';
 import { isoDate } from './view';
 
 export type TokenKind = 'priority' | 'label' | 'project' | 'due' | 'at' | 'repeat';
@@ -36,6 +36,8 @@ export interface Parsed {
   /** # names with no label yet; made when the task is created. */
   newLabels: string[];
   project: Project | null;
+  /** An area named with @, when no topic goes by that name. */
+  area: Interest | null;
   due: string | null;
   /** The day to do it, set when a time is given. */
   doOn: string | null;
@@ -182,7 +184,7 @@ const squash = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
 
 export function parseQuickAdd(
   text: string,
-  ctx: { labels: Label[]; projects: Project[]; today: Date; note?: boolean },
+  ctx: { labels: Label[]; projects: Project[]; areas?: Interest[]; today: Date; note?: boolean },
 ): Parsed {
   const words: Word[] = [];
   for (const m of text.matchAll(/\S+/g)) words.push({ text: m[0], start: m.index, end: m.index + m[0].length });
@@ -193,6 +195,7 @@ export function parseQuickAdd(
     labels: [],
     newLabels: [],
     project: null,
+    area: null,
     due: null,
     doOn: null,
     doAt: null,
@@ -234,10 +237,15 @@ export function parseQuickAdd(
     }
     if (w.length > 1 && w.startsWith('@')) {
       const name = squash(w.slice(1));
-      const project =
-        ctx.projects.find((p) => squash(p.name) === name) ?? ctx.projects.find((p) => squash(p.name).startsWith(name));
-      if (project) {
-        out.project = project;
+      const areas = ctx.areas ?? [];
+      const same = (x: { name: string }) => squash(x.name) === name;
+      const starts = (x: { name: string }) => squash(x.name).startsWith(name);
+      // The whole name wins over the start of one, and a topic over an area.
+      const project = ctx.projects.find(same) ?? (areas.some(same) ? undefined : ctx.projects.find(starts));
+      const area = project ? undefined : (areas.find(same) ?? areas.find(starts));
+      if (project || area) {
+        out.project = project ?? null;
+        out.area = area ?? null;
         token('project', i, 1);
       }
       continue;

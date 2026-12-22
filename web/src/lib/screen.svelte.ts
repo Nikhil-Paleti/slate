@@ -2,13 +2,14 @@
 // grouped by what the Ui says is showing. Everything here is $derived, so
 // it reruns only when the rows or the choices it reads change.
 
+import { colorShades, iconPath, type IconName } from 'mica';
 import { SvelteSet } from 'svelte/reactivity';
 import { ownArchived, projectArchived, taskArchived } from './archive';
 import { taskAreas, topicAreas } from './areas';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
-import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
+import { goneSpaces, interestFacts, interestHue, projectHue, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
 import { weekStartOf } from './settings';
@@ -37,6 +38,14 @@ import {
   type SpaceChoice,
 } from './view';
 import { weekOf, type Week } from './week';
+
+/** Where a task sits: a topic, or an area right in. */
+export interface Home {
+  name: string;
+  icon: IconName | (string & {});
+  color: string;
+  topic: boolean;
+}
 
 export class Screen {
   readonly session: Session;
@@ -430,6 +439,20 @@ export class Screen {
   projectOf(i: Task): Project | undefined {
     const p = i.project_id ? this.session.replica.projects.get(i.project_id) : undefined;
     return p && !p.deleted ? p : undefined;
+  }
+
+  /**
+   * Where a task sits, for its row or card: its topic, or with no topic the
+   * main area, saying how many more there are.
+   */
+  homeOf(i: Task): Home | undefined {
+    const r = this.session.replica;
+    const topic = this.projectOf(i);
+    if (topic) return { name: topic.name, icon: 'projects', color: projectHue(r, topic), topic: true };
+    const [main, ...rest] = taskAreas(i, r).filter((a) => a.state !== 'archived');
+    if (!main) return undefined;
+    const icon = main.icon && iconPath(main.icon) ? main.icon : 'target';
+    return { name: rest.length ? `${main.name} +${rest.length}` : main.name, icon, color: colorShades(interestHue(main)).text, topic: false };
   }
 
   /** The newest agent mark on a task. */

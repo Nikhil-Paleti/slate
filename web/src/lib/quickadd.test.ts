@@ -14,6 +14,19 @@ const projects: Project[] = [
 const parse = (t: string, today = SUN) => parseQuickAdd(t, { labels, projects, today });
 
 describe('parseQuickAdd', () => {
+  it('reads @ as a topic first, then an area, the whole name before its start', () => {
+    const area = (id: string, name: string) => ({ ...blank('interest', id), name });
+    const areas = [area('g', 'Garden'), area('a1', 'Home'), area('q2', 'Q1')];
+    const read = (t: string) => {
+      const p = parseQuickAdd(t, { labels, projects, areas, today: SUN });
+      return [p.project?.id ?? null, p.area?.id ?? null];
+    };
+    expect(read('Sow beans @gar')).toEqual([null, 'g']);
+    expect(read('Fix it @home')).toEqual(['h', null]);
+    expect(read('Plan @q1')).toEqual([null, 'q2']);
+    expect(read('Plan @q1p')).toEqual(['q', null]);
+  });
+
   it('reads the example from the design', () => {
     const p = parse('Renew car registration !high #errand fri @home');
     expect(p.title).toBe('Renew car registration');

@@ -18,7 +18,7 @@
     // Beside a docked panel there's no room; the panel has its own.
     { id: 'archive', width: '32px', hideBelow: 680 },
     { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1240 },
-    { id: 'project', label: 'Topic', width: '120px', hideBelow: 800 },
+    { id: 'project', label: 'Topic or area', width: '120px', hideBelow: 800 },
     // A 36px bar, an 8px gap and a count up to "12/14".
     { id: 'subtasks', label: 'Subtasks', width: '88px', hideBelow: 900 },
     { id: 'checklist', label: 'Checklist', width: '88px', hideBelow: 1000 },
@@ -38,7 +38,7 @@
   /**
    * The columns these rows fill: one that would be empty on every row is left
    * out, so the title gets its room. `project` is false where every row's
-   * project already shows (a project page, or groups by project).
+   * topic or area already shows (a topic's page, or groups by topic).
    */
   export function rowColumns(
     screen: Screen,
@@ -47,7 +47,7 @@
   ): ListColumn[] {
     const filled = new Set<string>();
     for (const { task, child } of rows) {
-      if (!child && project && screen.projectOf(task)) filled.add('project');
+      if (!child && project && screen.homeOf(task)) filled.add('project');
       if (!child && screen.labelsOf(task).length) filled.add('labels');
       if (screen.progressOf(task)) filled.add('subtasks');
       if (screen.checklistProgressOf(task)) filled.add('checklist');
@@ -70,7 +70,7 @@
     TreeRow,
   } from 'mica';
   import type { TaskTime } from '../lib/time';
-  import type { Label, Project } from '../lib/types';
+  import type { Label } from '../lib/types';
   import { clockLabel, dueLabel, isClosed, type Progress } from '../lib/view';
   import ChecklistCount from './ChecklistCount.svelte';
   import LabelChips from './LabelChips.svelte';
@@ -82,7 +82,7 @@
     child,
     selected,
     labels,
-    project,
+    home,
     progress,
     checklist,
     time = null,
@@ -111,7 +111,8 @@
     child: boolean;
     selected: boolean;
     labels: Label[];
-    project: Project | undefined;
+    /** Its topic, or its area with no topic. Left out where every row's is the same. */
+    home: string | undefined;
     progress: Progress | null;
     /** Ticked and total checklist items, if the task has a checklist. */
     checklist: Progress | null;
@@ -188,7 +189,7 @@
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
     {#if due}<span class="when" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
     <span class="key">{key}</span>
-    {#if project}<span class="place">{project.name}</span>{/if}
+    {#if home}<span class="place">{home}</span>{/if}
     {#if labels.length}<LabelChips {labels} />{/if}
   </span>
 {/snippet}
@@ -211,7 +212,7 @@
   <TimeBadge {time} {running} estimate={task.estimate} label="Time on {key}" />
   {#if !child}
     {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
-    {#if project}<span class="project">{project.name}</span>{/if}
+    {#if home}<span class="project">{home}</span>{/if}
     <span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
   {/if}
@@ -234,7 +235,7 @@
   {:else if child}
     <!-- Subtasks share their parent's labels, project and due line. -->
   {:else if column.id === 'labels'}{#if labels.length}<LabelChips {labels} />{/if}
-  {:else if column.id === 'project'}{#if project}<span class="project">{project.name}</span>{/if}
+  {:else if column.id === 'project'}{#if home}<span class="project">{home}</span>{/if}
   {:else if column.id === 'due'}<span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
 {/snippet}

@@ -1,7 +1,6 @@
 <script lang="ts">
   // What goes on a board card; mica's Board draws the card around it.
   import { Badge, CardDisclosure, Checkbox, Icon, ListRow, ParentLine, StatusIcon, TimerToggle } from 'mica';
-  import { projectHue } from '../lib/interests';
   import { setStatus } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
   import { toggleTimer } from '../lib/time';
@@ -26,7 +25,8 @@
   const due = $derived(dueLabel(task, screen.now));
   const progress = $derived(screen.progressOf(task));
   const checklist = $derived(screen.checklistProgressOf(task));
-  const project = $derived(screen.project ? undefined : screen.projectOf(task));
+  /** Its topic, or its area with no topic; a topic's own board leaves it out. */
+  const home = $derived(screen.project ? undefined : screen.homeOf(task));
   const parent = $derived(screen.parentOf(task));
   /** Subtasks to tick in the card, canceled ones left out as in the count. */
   const kids = $derived(progress ? screen.childrenOf(task).filter((k) => k.status !== 'canceled') : []);
@@ -76,13 +76,13 @@
     label="Time on {key}"
   />
 </span>
-<!-- Project and due date on a line of their own, the date at the end, so every card reads the same. -->
-{#if project || due}
+<!-- Topic or area and due date on a line of their own, the date at the end, so every card reads the same. -->
+{#if home || due}
   <span class="foot">
-    {#if project}
-      <span class="project" title="Topic">
-        <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" /></span>
-        <span class="name">{project.name}</span>
+    {#if home}
+      <span class="project" title={home.topic ? 'Topic' : 'Area'}>
+        <Icon name={home.icon} color={home.color} />
+        <span class="name">{home.name}</span>
       </span>
     {/if}
     {#if due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
@@ -180,10 +180,6 @@
   .due {
     flex: none;
     margin-left: auto;
-  }
-
-  .hue {
-    display: inline-flex;
   }
 
   .urgent {
