@@ -204,7 +204,11 @@ export interface Setting extends Base {
   week_start: number | null;
   /** Archive done or canceled work after this many days closed; never until set. */
   archive_after_days: number | null;
+  /** How a task or note opens: over the whole page, or in the bar beside the list; the page until set. */
+  open_in: OpenIn | null;
 }
+
+export type OpenIn = 'page' | 'side';
 
 /** How two tasks are linked: the first blocks the second, they relate, or the first led to the second. */
 export type LinkKind = 'blocks' | 'relates' | 'source';
@@ -346,7 +350,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
     timeentry: { ...base, task_id: null, started_at: null, ended_at: null, note: '', agent: null },
-    setting: { ...base, evening_at: null, week_start: null, archive_after_days: null },
+    setting: { ...base, evening_at: null, week_start: null, archive_after_days: null, open_in: null },
     link: { ...base, from_id: null, to_id: null, kind: 'relates' },
     canvas: { ...base, project_id: null, interest_id: null },
     placement: { ...base, canvas_id: null, task_id: null, rect: null },
