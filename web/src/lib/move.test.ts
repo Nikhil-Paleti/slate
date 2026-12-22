@@ -23,17 +23,17 @@ describe('the move pickers', () => {
     expect(spaceChoices(r, r.tasks.get('t')!).map((c) => c.label)).toEqual(['Personal']);
   });
 
-  it('lists no project, open projects here, then other spaces’ projects, starting on the current one', () => {
+  it('lists no topic, open topics here, then other spaces’ topics, starting on the current one', () => {
     const r = replica();
     const t = r.tasks.get('t')!;
     const choices = projectChoices(r, t);
-    expect(choices.map((c) => c.label)).toEqual(['No project', 'Launch', 'Garden · Personal']);
+    expect(choices.map((c) => c.label)).toEqual(['No topic', 'Launch', 'Garden · Personal']);
     expect(currentChoice(choices, t)).toBe(choices[1]!.value);
   });
 });
 
 describe('moveTask', () => {
-  it('moves to a project in the same space and keeps the rest', () => {
+  it('moves to a topic in the same space and keeps the rest', () => {
     const r = replica();
     r.edit('project', 'beta', { space_id: 'w', name: 'Beta', status: 'active', position: 'c' });
     expect(moveTask(r, r.tasks.get('t')!, { space: 'w', project: 'beta' })).toBe('Moved to Beta.');
@@ -41,13 +41,13 @@ describe('moveTask', () => {
     expect([t.space_id, t.project_id, t.labels]).toEqual(['w', 'beta', ['bug', 'any']]);
   });
 
-  it('takes a task out of its project', () => {
+  it('takes a task out of its topic', () => {
     const r = replica();
-    expect(moveTask(r, r.tasks.get('t')!, { space: 'w', project: null })).toBe('Took it out of its project.');
+    expect(moveTask(r, r.tasks.get('t')!, { space: 'w', project: null })).toBe('Took it out of its topic.');
     expect(r.tasks.get('t')!.project_id).toBeNull();
   });
 
-  it('moves to a project in another space with its subtasks, and says which labels came off', () => {
+  it('moves to a topic in another space with its subtasks, and says which labels came off', () => {
     const r = replica();
     expect(moveTask(r, r.tasks.get('t')!, { space: 'p', project: 'garden' })).toBe(
       'Moved to Garden in Personal. Its label from the old space came off.',

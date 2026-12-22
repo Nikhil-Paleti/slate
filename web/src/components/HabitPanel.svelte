@@ -304,7 +304,7 @@
     </section>
     <Select
       id="h-interest"
-      label="Interest"
+      label="Area"
       showLabel
       options={interestOptions(replica.interests.values(), habit.interest_id)}
       value={habit.interest_id}

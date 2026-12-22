@@ -65,7 +65,7 @@
   <div class="stats">
     <Stat label="Tasks done" value={result.done} />
     <Stat label="Time tracked" value={formatLength(result.timeMs)} />
-    <Stat label="Projects finished" value={result.projectsFinished} />
+    <Stat label="Topics finished" value={result.projectsFinished} />
     <Stat label="Canceled" value={result.canceled} />
   </div>
 
@@ -75,7 +75,7 @@
     </EmptyState>
   {:else}
     {#each result.interests as group (group.interest?.id ?? 'none')}
-      <ListGroup title={group.interest?.name ?? 'No interest'} count={group.done}>
+      <ListGroup title={group.interest?.name ?? 'No area'} count={group.done}>
         {#each group.projects as p (p.project?.id ?? 'none')}
           {#if p.project}
             {@const project = p.project}
@@ -92,7 +92,7 @@
           {:else}
             <ListRow>
               {#snippet leading()}<Icon name="inbox" size="lg" />{/snippet}
-              <span class="name">No project</span>
+              <span class="name">No topic</span>
               {#snippet description()}
                 {count(p.done.length, 'task done', 'tasks done')}{#if p.timeMs}{' · '}{formatLength(p.timeMs)}{/if}{#if p.canceled}{' · '}{p.canceled} canceled{/if}
               {/snippet}

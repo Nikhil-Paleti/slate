@@ -47,7 +47,7 @@
     { value: 'calendar', label: 'Calendar' },
     { value: 'tasks', label: 'Tasks' },
     { value: 'habits', label: 'Habits' },
-    { value: 'interests', label: 'Interests' },
+    { value: 'interests', label: 'Areas' },
   ];
   const TAB_ICONS: Record<Tab, IconName> = { today: 'today', calendar: 'calendar-week', tasks: 'list', habits: 'repeat', interests: 'compass' };
   const spaces = $derived(spaceItems(screen.spaces));

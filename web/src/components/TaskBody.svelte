@@ -328,12 +328,12 @@
       {/snippet}
     </Field>
 
-    <Field label="Project" inline id="p-project">
+    <Field label="Topic" inline id="p-project">
       {#snippet children({ id })}
         <Select
           {id}
           size="sm"
-          label="Project"
+          label="Topic"
           searchable={projectOptions.length > 8}
           options={projectOptions}
           value={project?.id ?? null}
@@ -343,16 +343,16 @@
     </Field>
 
     <Field
-      label="Interest"
+      label="Area"
       inline
       id="p-interest"
-      description={fromProject ? `Set by the project ${fromProject.name}` : undefined}
+      description={fromProject ? `Set by the topic ${fromProject.name}` : undefined}
     >
       {#snippet children({ id, describedBy })}
         <Select
           {id}
           size="sm"
-          label="Interest"
+          label="Area"
           aria-describedby={describedBy}
           searchable={interestChoices.length > 8}
           options={interestChoices}

@@ -79,7 +79,7 @@
   <PageHeader
     title={interest.name}
     description={interest.why || undefined}
-    breadcrumb={[{ label: 'Interests', onclick: () => ui.showInterests() }]}
+    breadcrumb={[{ label: 'Areas', onclick: () => ui.showInterests() }]}
   >
     {#snippet icon()}
       <!-- The header's icon slot is one line high: the glyph in its hue, as in the sidebar, not a tile that spills under the title. -->
@@ -138,7 +138,7 @@
           {@render taskGroups()}
         {/if}
         {#if !groups.length}
-          <EmptyState title="No open tasks" description={`Tasks under ${interest.name} or its projects show up here.`}>
+          <EmptyState title="No open tasks" description={`Tasks under ${interest.name} or its topics show up here.`}>
             {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/snippet}
           </EmptyState>
         {/if}
@@ -175,7 +175,7 @@
   {/if}
   {#snippet taskGroups()}
     {#each groups as g (g.project?.id ?? 'loose')}
-      <ListGroup title={g.project?.name ?? 'No project'} count={g.tasks.length} sticky collapsible={false}>
+      <ListGroup title={g.project?.name ?? 'No topic'} count={g.tasks.length} sticky collapsible={false}>
         {#each g.tasks as task (task.id)}
           <TaskRow
             {task}
@@ -202,7 +202,7 @@
         {#if g.project && !g.tasks.length}
           <p class="empty">
             No open tasks.
-            <Button variant="ghost" size="sm" onclick={() => ui.showProject(g.project!.id)}>Open the project</Button>
+            <Button variant="ghost" size="sm" onclick={() => ui.showProject(g.project!.id)}>Open the topic</Button>
           </p>
         {/if}
       </ListGroup>

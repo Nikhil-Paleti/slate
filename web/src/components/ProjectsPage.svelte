@@ -147,7 +147,7 @@
 </script>
 
 {#snippet newButton(variant: 'primary' | 'secondary')}
-  <Button {variant} shortcut={keyHint(CREATE_KEYS.project.join(' '))} onclick={() => startAdding()}>New project</Button>
+  <Button {variant} shortcut={keyHint(CREATE_KEYS.project.join(' '))} onclick={() => startAdding()}>New topic</Button>
 {/snippet}
 
 {#snippet row(project: Project)}
@@ -183,14 +183,14 @@
 {/snippet}
 
 <main class="projects">
-  <PageHeader title="Projects" breadcrumb={[{ label: screen.spaceName }]}>
+  <PageHeader title="Topics" breadcrumb={[{ label: screen.spaceName }]}>
     {#snippet actions()}
       {#if screen.spaces.length}{@render newButton('secondary')}{/if}
     {/snippet}
   </PageHeader>
 
   {#if !screen.projects.length}
-    <EmptyState title="No projects yet" description="A project gathers the tasks for one goal and shows how far along it is.">
+    <EmptyState title="No topics yet" description="A topic gathers the tasks for one goal and shows how far along it is.">
       {#snippet action()}
         {#if screen.spaces.length}{@render newButton('primary')}{/if}
       {/snippet}
@@ -199,7 +199,7 @@
     {#if open.length}
       {#each groups as group (group.interest?.id ?? '')}
         <ListGroup
-          title={group.interest ? group.interest.name : groups.length > 1 ? 'No interest' : 'Open'}
+          title={group.interest ? group.interest.name : groups.length > 1 ? 'No area' : 'Open'}
           count={group.projects.length}
           collapsible={false}
         >
@@ -207,7 +207,7 @@
         </ListGroup>
       {/each}
     {:else}
-      <EmptyState variant="inline" title="Every project here is closed" />
+      <EmptyState variant="inline" title="Every topic here is closed" />
     {/if}
     {#if closed.length}
       <ListGroup title="Closed" count={closed.length} bind:collapsed={hideClosed}>
@@ -220,23 +220,23 @@
 
 <ConfirmDialog
   bind:open={() => archiving !== null, (v) => !v && (archiving = null)}
-  title="Archive {archiving?.name ?? 'project'}?"
+  title="Archive {archiving?.name ?? 'topic'}?"
   description="Its open tasks leave your lists with it. Unarchive brings them all back."
-  confirm="Archive project"
+  confirm="Archive topic"
   onconfirm={() => {
     if (archiving) archive(archiving);
     archiving = null;
   }}
 />
 
-<Dialog bind:open={adding} title="New project" size="sm">
+<Dialog bind:open={adding} title="New topic" size="sm">
   <form id="{uid}-new" class="fields" onsubmit={add}>
-    <TextField label="Project name" bind:value={name} placeholder="Website redesign" autofocus />
+    <TextField label="Topic name" bind:value={name} placeholder="Website redesign" autofocus />
     {#if !spaceId}
       <Select label="Space" options={spaceOptions} value={addTo} onchange={(v) => (chosenSpace = v)} />
     {/if}
     <Select
-      label="Interest"
+      label="Area"
       showLabel
       options={interestOptions(replica.interests.values(), newInterest)}
       value={newInterest}
@@ -245,22 +245,22 @@
   </form>
   {#snippet footer()}
     <Button onclick={() => (adding = false)}>Cancel</Button>
-    <Button variant="primary" type="submit" form="{uid}-new" disabled={!name.trim()}>Create project</Button>
+    <Button variant="primary" type="submit" form="{uid}-new" disabled={!name.trim()}>Create topic</Button>
   {/snippet}
 </Dialog>
 
-<Dialog bind:open={() => editing !== null, (v) => !v && (editingId = null)} title="Edit {editing?.name ?? 'project'}">
+<Dialog bind:open={() => editing !== null, (v) => !v && (editingId = null)} title="Edit {editing?.name ?? 'topic'}">
   {#if editing}
     <form id="{uid}-edit" class="fields edit" onsubmit={doneEditing}>
       <TextField
-        label="Project name"
+        label="Topic name"
         name="name"
         value={editing.name}
         autofocus
         onchange={(e: Event & { currentTarget: HTMLInputElement }) => saveName(e.currentTarget.value)}
       />
       <Select
-        label="Interest"
+        label="Area"
         showLabel
         options={interestOptions(replica.interests.values(), editing.interest_id)}
         value={editing.interest_id}

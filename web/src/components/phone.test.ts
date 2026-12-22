@@ -176,12 +176,12 @@ describe('phone', () => {
     // The picker names the view; the page takes its tab's name, not the view's again.
     expect(target.querySelector('.list h1')?.textContent).toBe('Tasks');
 
-    tab('Interests').click();
+    tab('Areas').click();
     flushSync();
     expect([ui.page, ui.tab]).toEqual(['interests', 'interests']);
     const navLabels = () => [...target.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
-    expect(navLabels()).toEqual(['All projects', 'Home']);
-    [...target.querySelectorAll<HTMLButtonElement>('.mica-nav-item-item')].find((b) => b.textContent?.includes('All projects'))!.click();
+    expect(navLabels()).toEqual(['All topics', 'Home']);
+    [...target.querySelectorAll<HTMLButtonElement>('.mica-nav-item-item')].find((b) => b.textContent?.includes('All topics'))!.click();
     flushSync();
     expect([ui.page, ui.tab]).toEqual(['projects', 'interests']);
     expect(target.querySelector('.project')?.textContent).toContain('Home');
@@ -194,7 +194,7 @@ describe('phone', () => {
     target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
     flushSync();
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((i) => i.querySelector('.mica-menu-label')?.textContent)).toEqual(['Task', 'Note', 'Project', 'Habit', 'Interest']);
+    expect(items.map((i) => i.querySelector('.mica-menu-label')?.textContent)).toEqual(['Task', 'Note', 'Topic', 'Habit', 'Area']);
     items[0]!.click();
     expect(ui.adding).toBe('');
     unmount(comp);
@@ -311,7 +311,7 @@ describe('phone', () => {
     expect(target.querySelector('.timing')!.textContent).toContain('Paint the fence');
     // Just above the tab bar, where a thumb reaches it.
     expect(target.querySelector('.timing')!.previousElementSibling?.classList.contains('body')).toBe(true);
-    tab('Interests').click();
+    tab('Areas').click();
     flushSync();
     expect(target.querySelector('.timing')!.textContent).toContain('PER-2');
     // A second timer: the newest bar shows with a +1 that opens the other, each with its own stop.
@@ -334,18 +334,18 @@ describe('phone', () => {
     vi.unstubAllGlobals();
   });
 
-  it('opens an interest from the Interests tab', async () => {
+  it('opens an area from the Areas tab', async () => {
     const { session, ui, target, comp, tab } = await setup();
     const id = session.replica.create('interest', { name: 'Kernels', state: 'active', deleted: false, position: 'a' });
     session.replica.edit('project', 'home', { interest_id: id });
-    tab('Interests').click();
+    tab('Areas').click();
     flushSync();
-    expect(target.querySelector('.interests .mica-page-header')?.textContent).not.toContain('New interest');
+    expect(target.querySelector('.interests .mica-page-header')?.textContent).not.toContain('New area');
     // Each interest with its projects under it, as in the sidebar.
-    expect([...target.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent)).toEqual(['All projects', 'Kernels', 'Home']);
+    expect([...target.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent)).toEqual(['All topics', 'Kernels', 'Home']);
     expect(target.querySelector('.mica-nav-item-children')?.textContent).toContain('Home');
     // The active interests' week heads the list, as on a wide screen.
-    expect(target.querySelector('.interests .this-week')?.textContent).toContain('1 active interest');
+    expect(target.querySelector('.interests .this-week')?.textContent).toContain('1 active area');
     [...target.querySelectorAll<HTMLButtonElement>('.mica-nav-item-item')].find((b) => b.textContent?.includes('Kernels'))!.click();
     flushSync();
     expect([ui.page, ui.interest]).toEqual(['interest', id]);

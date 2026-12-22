@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Ui } from './ui.svelte';
 
 describe('Ui.create', () => {
-  it('opens the projects page under the phone Interests tab and asks it for a new project', () => {
+  it('opens the topics page under the phone Areas tab and asks it for a new topic', () => {
     const ui = new Ui(null);
     ui.create('project');
     expect(ui.page).toBe('projects');
@@ -33,7 +33,7 @@ describe('Ui.say', () => {
 });
 
 describe('Ui.layout', () => {
-  it('opens project pages on the canvas and keeps the views’ own layout apart', () => {
+  it('opens topic pages on the canvas and keeps the views’ own layout apart', () => {
     const store = new Map<string, string>();
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
     const ui = new Ui(storage);
@@ -110,7 +110,7 @@ describe('Ui.open', () => {
 });
 
 describe('Ui on reopening', () => {
-  it('keeps a project only on the tasks page', () => {
+  it('keeps a topic only on the tasks page', () => {
     const store = new Map<string, string>();
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
     store.set('slate.ui', JSON.stringify({ page: 'projects', project: 'p' }));

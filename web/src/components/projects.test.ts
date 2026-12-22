@@ -14,7 +14,7 @@ import TaskList from './TaskList.svelte';
 import { lastToast } from '../lib/test/toast';
 
 const newProject = (root: ParentNode) =>
-  [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.querySelector('.mica-button-text')?.textContent?.trim() === 'New project')!;
+  [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.querySelector('.mica-button-text')?.textContent?.trim() === 'New topic')!;
 
 async function setup() {
   const server = fakeServer();
@@ -47,7 +47,7 @@ async function setup() {
   return { session, ui, screen, target, comp };
 }
 
-/** Picks a status from a project row's menu. */
+/** Picks a status from a topic row's menu. */
 function setStatus(root: HTMLElement, name: string, status: string) {
   root.querySelector<HTMLButtonElement>(`button[aria-label="More for ${name}"]`)!.click();
   flushSync();
@@ -55,8 +55,8 @@ function setStatus(root: HTMLElement, name: string, status: string) {
   flushSync();
 }
 
-describe('projects page', () => {
-  it('shows each project with its progress and opens it', async () => {
+describe('topics page', () => {
+  it('shows each topic with its progress and opens it', async () => {
     const { target, ui, comp } = await setup();
     const card = target.querySelector('.project')!;
     expect(card.textContent).toContain('Q1 planning');
@@ -71,7 +71,7 @@ describe('projects page', () => {
     unmount(comp);
   });
 
-  it('groups open projects by interest, with No interest last', async () => {
+  it('groups open topics by area, with No area last', async () => {
     const { session, target, comp } = await setup();
     const r = session.replica;
     const titles = () => [...target.querySelectorAll('.mica-list-group-title')].map((t) => t.textContent?.trim());
@@ -83,17 +83,17 @@ describe('projects page', () => {
     r.edit('project', 'cart', { space_id: 'w', name: 'Cartpole', interest_id: 'rl', status: 'active', position: 'b' });
     r.edit('project', 'lost', { space_id: 'w', name: 'Leftover', interest_id: 'old', status: 'active', position: 'c' });
     flushSync();
-    expect(titles()).toEqual(['RL', 'Kernels', 'No interest']);
+    expect(titles()).toEqual(['RL', 'Kernels', 'No area']);
     const names = [...target.querySelectorAll('.project .name')].map((n) => n.textContent);
     expect(names).toEqual(['Cartpole', 'Flash attention', 'Leftover', 'Q1 planning']);
     unmount(comp);
   });
 
-  it('adds a project and changes a status', async () => {
+  it('adds a topic and changes a status', async () => {
     const { target, session, comp } = await setup();
     newProject(target).click();
     flushSync();
-    const input = field(document, 'Project name');
+    const input = field(document, 'Topic name');
     input.value = 'Hiring';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
@@ -112,14 +112,14 @@ describe('projects page', () => {
     unmount(comp);
   });
 
-  it('adds a project from All spaces into the chosen space', async () => {
+  it('adds a topic from All spaces into the chosen space', async () => {
     const { target, session, ui, comp } = await setup();
     ui.showSpace('all');
     ui.showProjects();
     flushSync();
     newProject(target).click();
     flushSync();
-    const input = field(document, 'Project name');
+    const input = field(document, 'Topic name');
     input.value = 'Garden';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
@@ -129,13 +129,13 @@ describe('projects page', () => {
     unmount(comp);
   });
 
-  it('puts a new project under the interest whose page asked for it, or the one picked', async () => {
+  it('puts a new topic under the area whose page asked for it, or the one picked', async () => {
     const { target, session, ui, comp } = await setup();
     const r = session.replica;
     r.edit('interest', 'k', { name: 'Kernels', state: 'active', position: 'a' });
     r.edit('interest', 'rl', { name: 'RL', state: 'active', position: 'b' });
     const add = (name: string) => {
-      const input = field(document, 'Project name');
+      const input = field(document, 'Topic name');
       input.value = name;
       input.dispatchEvent(new Event('input', { bubbles: true }));
       document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
@@ -156,7 +156,7 @@ describe('projects page', () => {
     unmount(comp);
   });
 
-  it('saves Edit project as each field changes, with Done to close', async () => {
+  it('saves Edit topic as each field changes, with Done to close', async () => {
     const { target, session, comp } = await setup();
     session.replica.edit('interest', 'k', { name: 'Kernels', state: 'active', position: 'a' });
     target.querySelector<HTMLButtonElement>('button[aria-label="More for Q1 planning"]')!.click();
@@ -179,7 +179,7 @@ describe('projects page', () => {
     unmount(comp);
   });
 
-  it('edits, deletes and restores a project, and folds closed ones away', async () => {
+  it('edits, deletes and restores a topic, and folds closed ones away', async () => {
     const { target, session, ui, comp } = await setup();
     target.querySelector<HTMLButtonElement>('button[aria-label="More for Q1 planning"]')!.click();
     flushSync();
@@ -210,17 +210,17 @@ describe('projects page', () => {
     unmount(comp);
   });
 
-  it('opens New project when asked from elsewhere, and offers it when empty', async () => {
+  it('opens New topic when asked from elsewhere, and offers it when empty', async () => {
     const { target, session, ui, comp } = await setup();
     ui.create('project');
     flushSync();
     expect(ui.creating).toBeNull();
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('New project');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('New topic');
 
     session.replica.edit('project', 'q1', { deleted: true });
     flushSync();
-    expect(target.textContent).toContain('No projects yet');
-    expect(target.querySelector('.mica-empty-state')!.textContent).toContain('New project');
+    expect(target.textContent).toContain('No topics yet');
+    expect(target.querySelector('.mica-empty-state')!.textContent).toContain('New topic');
     unmount(comp);
   });
 
@@ -232,7 +232,7 @@ describe('projects page', () => {
   });
 });
 
-describe('project page', () => {
+describe('topic page', () => {
   it('shows the description in full, on desktop and phone', async () => {
     for (const phone of [false, true]) {
       const { ui, screen, comp } = await setup();
@@ -254,14 +254,14 @@ describe('project page', () => {
   });
 });
 
-describe('archiving a project', () => {
+describe('archiving a topic', () => {
   it('asks first while it has open tasks, then folds it into Archived', async () => {
     const { target, session, comp } = await setup();
     target.querySelector<HTMLButtonElement>('button[aria-label="More for Q1 planning"]')!.click();
     flushSync();
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === 'Archive')!.click();
     flushSync();
-    const confirm = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Archive project');
+    const confirm = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Archive topic');
     expect(confirm, 'open task Two goes with it, so it asks').toBeTruthy();
     confirm!.click();
     flushSync();

@@ -83,7 +83,7 @@ export function taskText(
 export type { Command };
 
 /** The shortcut for each thing slate creates, as shown in the New menu and the palette. */
-export const CREATE_KEYS = { task: ['C'], note: ['N', 'N'], project: ['N', 'P'], habit: ['N', 'H'], interest: ['N', 'I'] } as const;
+export const CREATE_KEYS = { task: ['C'], note: ['N', 'N'], project: ['N', 'T'], habit: ['N', 'H'], interest: ['N', 'A'] } as const;
 
 /** The global New menu: what slate creates, most common first, with its
  * shortcut on a device with a keyboard. On a touch screen the keys would read
@@ -93,9 +93,9 @@ export function newMenu(ui: Screen['ui']): MenuItem[] {
   return [
     { label: 'Task', keys: keys(CREATE_KEYS.task), onselect: () => (ui.adding = '') },
     { label: 'Note', keys: keys(CREATE_KEYS.note), onselect: () => ui.newNote() },
-    { label: 'Project', keys: keys(CREATE_KEYS.project), onselect: () => ui.create('project') },
+    { label: 'Topic', keys: keys(CREATE_KEYS.project), onselect: () => ui.create('project') },
     { label: 'Habit', keys: keys(CREATE_KEYS.habit), onselect: () => ui.create('habit') },
-    { label: 'Interest', keys: keys(CREATE_KEYS.interest), onselect: () => ui.create('interest') },
+    { label: 'Area', keys: keys(CREATE_KEYS.interest), onselect: () => ui.create('interest') },
   ];
 }
 
@@ -121,11 +121,11 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   const out: Command[] = [
     { id: 'new', label: 'Create task', group: 'Create', keys: [...CREATE_KEYS.task], run: () => newTask('') },
     { id: 'new-note', label: 'Create note', group: 'Create', keys: [...CREATE_KEYS.note], run: () => ui.newNote() },
-    { id: 'new-project', label: 'Create project', group: 'Create', keys: [...CREATE_KEYS.project], run: () => ui.create('project') },
+    { id: 'new-project', label: 'Create topic', group: 'Create', keys: [...CREATE_KEYS.project], run: () => ui.create('project') },
     { id: 'new-habit', label: 'Create habit', group: 'Create', keys: [...CREATE_KEYS.habit], run: () => ui.create('habit') },
     {
       id: 'new-interest',
-      label: 'Create interest',
+      label: 'Create area',
       group: 'Create',
       keys: [...CREATE_KEYS.interest],
       run: () => ui.create('interest'),
@@ -141,7 +141,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
     };
     out.push({
       id: 'new-interest-named',
-      label: `New interest “${name}”`,
+      label: `New area “${name}”`,
       group: 'Create',
       keywords: query,
       hint: 'Starts active',
@@ -153,7 +153,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   if (task) {
     const key = screen.key(task);
     out.push(
-      { id: 'move-project', label: `Move ${key} to project…`, group: 'Task', keys: ['M'], run: () => (ui.moving = 'project') },
+      { id: 'move-project', label: `Move ${key} to topic…`, group: 'Task', keys: ['M'], run: () => (ui.moving = 'project') },
       { id: 'move-space', label: `Move ${key} to space…`, group: 'Task', run: () => (ui.moving = 'space') },
       {
         id: 'archive-task',
@@ -175,20 +175,20 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
     keys: [String(screen.spaces.length + 1)],
     run: () => ui.showSpace('all'),
   });
-  go({ id: 'projects', label: 'Go to Projects', run: () => ui.showProjects() });
+  go({ id: 'projects', label: 'Go to Topics', run: () => ui.showProjects() });
   go({ id: 'habits', label: 'Go to Habits', run: () => ui.showHabits() });
-  go({ id: 'interests', label: 'Go to Interests', run: () => ui.showInterests() });
+  go({ id: 'interests', label: 'Go to Areas', run: () => ui.showInterests() });
   go({ id: 'archive', label: 'Go to Archive', run: () => ui.showArchive() });
   go({ id: 'review', label: 'Go to Review', run: () => ui.showReview() });
   go({ id: 'spaces', label: 'Manage spaces', run: () => ui.showSpaces() });
   for (const i of screen.interests)
     go({
       id: `interest-${i.id}`,
-      label: `Open interest ${i.name}`,
+      label: `Open area ${i.name}`,
       hint: STATE_NAMES[i.state],
       run: () => ui.showInterest(i.id),
     });
-  for (const p of screen.projects) go({ id: `project-${p.id}`, label: `Open project ${p.name}`, run: () => ui.showProject(p.id) });
+  for (const p of screen.projects) go({ id: `project-${p.id}`, label: `Open topic ${p.name}`, run: () => ui.showProject(p.id) });
   for (const h of screen.habits) {
     if (screen.habitStats.get(h.id)?.today.done) continue;
     out.push({

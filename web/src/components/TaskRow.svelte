@@ -18,7 +18,7 @@
     // Beside a docked panel there's no room; the panel has its own.
     { id: 'archive', width: '32px', hideBelow: 680 },
     { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1240 },
-    { id: 'project', label: 'Project', width: '120px', hideBelow: 800 },
+    { id: 'project', label: 'Topic', width: '120px', hideBelow: 800 },
     // A 36px bar, an 8px gap and a count up to "12/14".
     { id: 'subtasks', label: 'Subtasks', width: '88px', hideBelow: 900 },
     { id: 'checklist', label: 'Checklist', width: '88px', hideBelow: 1000 },

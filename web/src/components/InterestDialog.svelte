@@ -51,7 +51,7 @@
   const ICON_ITEMS = ICONS.map((i) => ({ value: i, label: i[0]!.toUpperCase() + i.slice(1), icon: i }));
 </script>
 
-<Dialog bind:open={() => ui.editingInterest, (v) => (ui.editingInterest = v)} title="Edit interest" size="md" class="interest-dialog">
+<Dialog bind:open={() => ui.editingInterest, (v) => (ui.editingInterest = v)} title="Edit area" size="md" class="interest-dialog">
   <div class="body">
     <TextField
       label="Name"
@@ -136,8 +136,8 @@
 <ConfirmDialog
   bind:open={confirming}
   title="Delete {interest.name}?"
-  description="Its weekly budgets go with it. Its projects and tasks stay."
-  confirm="Delete interest"
+  description="Its weekly budgets go with it. Its topics and tasks stay."
+  confirm="Delete area"
   onconfirm={remove}
 />
 

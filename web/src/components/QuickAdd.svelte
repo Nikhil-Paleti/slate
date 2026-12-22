@@ -103,7 +103,7 @@
   const due = $derived(chosenDue !== null ? chosenDue || null : parsed.due);
   /** A note lives on a project's or an interest's page, so it needs one. */
   const homeless = $derived(note && !project && !viewInterest);
-  const projectOptions = $derived([{ value: '', label: 'No project' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]);
+  const projectOptions = $derived([{ value: '', label: 'No topic' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]);
   const nextNumber = $derived.by(() => {
     let n = 0;
     for (const i of replica.tasks.values()) if (i.space_id === spaceId && i.number !== null) n = Math.max(n, i.number);
@@ -269,9 +269,9 @@
           />
         {/if}
         <Combobox
-          label="Project"
+          label="Topic"
           size="sm"
-          placeholder="No project"
+          placeholder="No topic"
           options={projectOptions}
           value={project?.id ?? ''}
           onchange={(v) => (chosenProject = v)}
@@ -282,16 +282,16 @@
     <div class="foot">
       <small class="hint" role={homeless || needsEstimate || estimateBad ? 'note' : undefined}>
         {homeless
-          ? 'A note needs a project: pick one, or add it from an interest’s page'
+          ? 'A note needs a topic: pick one, or add it from an area’s page'
           : estimateBad
             ? 'Write the estimate like 45m, 1h 30m or 2h (up to 31 days)'
             : needsEstimate
               ? `${STATUS_NAMES[status]} needs an estimate, or make it Backlog`
           : note
-            ? '# label · @ project'
+            ? '# label · @ topic'
             : habit
               ? 'Makes a habit on this schedule'
-              : '!high · #label · @project · fri · 3pm · daily'}
+              : '!high · #label · @topic · fri · 3pm · daily'}
       </small>
       <span class="actions">
         <Button onclick={close}>Cancel</Button>

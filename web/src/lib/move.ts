@@ -38,7 +38,7 @@ export function projectChoices(r: Replica, task: Task): Choice[] {
   const here = task.space_id;
   if (!here) return [];
   const spaces = sortedSpaces(r.spaces.values());
-  const out: Choice[] = [{ value: { space: here, project: null }, label: 'No project' }];
+  const out: Choice[] = [{ value: { space: here, project: null }, label: 'No topic' }];
   const of = (s: Space) =>
     visible(r.projects.values(), s.id).filter(
       (p) => (open(p) && !projectArchived(p, r)) || p.id === task.project_id,
@@ -72,7 +72,7 @@ export function moveTask(r: Replica, task: Task, to: Place): string | null {
   if (changesSpace) moveToSpace(r, task, to.space);
   setProject(r, r.tasks.get(task.id) ?? task, to.project);
   const where = project ? (changesSpace ? `${project.name} in ${space.name}` : project.name) : space.name;
-  const lead = !changesSpace && !project ? 'Took it out of its project' : `Moved to ${where}`;
+  const lead = !changesSpace && !project ? 'Took it out of its topic' : `Moved to ${where}`;
   if (!dropped) return `${lead}.`;
   return `${lead}. ${dropped === 1 ? 'Its label' : `Its ${dropped} labels`} from the old space came off.`;
 }

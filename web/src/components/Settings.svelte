@@ -175,7 +175,7 @@
           <span>Archive closed work after</span>
           <small class="note">
             {archiveAfter
-              ? `Done and canceled tasks, notes and projects are archived ${archiveAfter === 1 ? '1 day' : `${archiveAfter} days`} after they close, in every space. Open work never is.`
+              ? `Done and canceled tasks, notes and topics are archived ${archiveAfter === 1 ? '1 day' : `${archiveAfter} days`} after they close, in every space. Open work never is.`
               : 'Not set, so nothing is archived for you. Setting it archives closed work older than that right away.'}
           </small>
         </div>

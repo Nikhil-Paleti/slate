@@ -41,7 +41,7 @@ const button = (root: ParentNode, name: string) =>
   [...root.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === name)!;
 
 describe('sidebar', () => {
-  it('has one New menu that creates a task, a project, a habit or an interest', async () => {
+  it('has one New menu that creates a task, a topic, a habit or an area', async () => {
     const { ui, target, comp } = await setup();
     const buttons = [...target.querySelectorAll('button')].map((b) => b.textContent?.trim());
     expect(buttons.filter((b) => b?.startsWith('New'))).toEqual(['New']);
@@ -55,9 +55,9 @@ describe('sidebar', () => {
     expect(items).toEqual([
       ['Task', ['C']],
       ['Note', ['N', 'N']],
-      ['Project', ['N', 'P']],
+      ['Topic', ['N', 'T']],
       ['Habit', ['N', 'H']],
-      ['Interest', ['N', 'I']],
+      ['Area', ['N', 'A']],
     ]);
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][2]!.click();
     flushSync();

@@ -31,7 +31,7 @@ const q = (over: Partial<HistoryQuery>): HistoryQuery => ({
 const ids = (hits: ReturnType<typeof searchHistory>) => hits.map((h) => h.task?.id ?? h.project!.id);
 
 describe('history search', () => {
-  it('finds tasks, notes and projects by any of their text, archived last', () => {
+  it('finds tasks, notes and topics by any of their text, archived last', () => {
     const r = seed();
     const hits = searchHistory(r, q({ text: 'til' }));
     expect(ids(hits).sort()).toEqual(['a', 'b', 'mm', 'n']);
@@ -41,7 +41,7 @@ describe('history search', () => {
     expect(hits.find((h) => h.task?.id === 'a')!.snippet).toBeNull();
   });
 
-  it('filters by what it shows, kind, project and interest', () => {
+  it('filters by what it shows, kind, topic and area', () => {
     const r = seed();
     expect(ids(searchHistory(r, q({ showing: 'archived' })))).toEqual(['b']);
     expect(ids(searchHistory(r, q({ text: 'til', showing: 'live' }))).sort()).toEqual(['a', 'mm', 'n']);
