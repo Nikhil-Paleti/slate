@@ -1,0 +1,267 @@
+01-inbox light
+  inbox scrolls: div.mica-sidebar-body.svelte-1b5gi3c 880/706 | div.rows.svelte-k6mizj 2032/778
+  inbox edges: {"title":[273],"rows":[],"columns":[273]}
+01-inbox dark
+  inbox scrolls: div.mica-sidebar-body.svelte-1b5gi3c 880/706 | div.rows.svelte-k6mizj 2032/778
+  inbox edges: {"title":[273],"rows":[],"columns":[273]}
+01-inbox phone
+  inbox scrolls: div.rows.svelte-k6mizj 2008/612
+  inbox cut: button.mica-tree-fold "Subtasks of PER-14" 36/24 | button.mica-row-open-text "Rehang the garden gate" 178/108 | button.mica-row-open-text "Draw the shed to scale" 170/108 | button.mica-row-open-text "Order the timber" 123/108 | button.mica-row-open-text "Fix the dripping tap" 145/108 | button.mica-row-open-text "Buy two tins of warm white" 201/108 | button.mica-row-open-text "Renew the car papers" 162/108 | button.mica-row-open-text "Bring in the soil" 116/108 | button.mica-row-open-text "Invite six friends" 122/108 | button.mica-row-open-text "Learn the bridge of song four" 217/172 | button.mica-row-open-text "Find a warmer bulb for the hal" 228/172
+  inbox edges: {"title":[16],"rows":[16],"columns":[]}
+01-inbox phone-dark
+  inbox scrolls: div.rows.svelte-k6mizj 2008/612
+  inbox cut: button.mica-tree-fold "Subtasks of PER-14" 36/24 | button.mica-row-open-text "Rehang the garden gate" 178/108 | button.mica-row-open-text "Draw the shed to scale" 170/108 | button.mica-row-open-text "Order the timber" 123/108 | button.mica-row-open-text "Fix the dripping tap" 145/108 | button.mica-row-open-text "Buy two tins of warm white" 201/108 | button.mica-row-open-text "Renew the car papers" 162/108 | button.mica-row-open-text "Bring in the soil" 116/108 | button.mica-row-open-text "Invite six friends" 122/108 | button.mica-row-open-text "Learn the bridge of song four" 217/172 | button.mica-row-open-text "Find a warmer bulb for the hal" 228/172
+  inbox edges: {"title":[16],"rows":[16],"columns":[]}
+02-board light
+  board scrolls: div.mica-board.svelte-1vrub7z 2596/778
+  board cut: label.mica-checkbox "" 24/16 | button.mica-checkbox-box "Done: Buy a new hinge" 22/12
+02-board dark
+  board scrolls: div.mica-board.svelte-1vrub7z 2596/778
+  board cut: label.mica-checkbox "" 24/16 | button.mica-checkbox-box "Done: Buy a new hinge" 22/12
+03-topic light
+  topic edges: {"title":[402],"rows":[],"columns":[273]}
+  topic scrolls: div.mica-sidebar-body.svelte-1b5gi3c 784/706
+03-topic dark
+  topic edges: {"title":[402],"rows":[],"columns":[273]}
+  topic scrolls: div.mica-sidebar-body.svelte-1b5gi3c 784/706
+03-topic phone
+  topic edges: {"title":[139],"rows":[16],"columns":[]}
+  topic scrolls: none
+  topic cut: button.mica-row-open-text "Draw the shed to scale" 170/108 | button.mica-row-open-text "Order the timber" 123/108
+03-topic phone-dark
+  topic edges: {"title":[139],"rows":[16],"columns":[]}
+  topic scrolls: none
+  topic cut: button.mica-row-open-text "Draw the shed to scale" 170/108 | button.mica-row-open-text "Order the timber" 123/108
+04-area light
+  area edges: {"title":[369],"rows":[],"columns":[273]}
+  area scrolls: main.interest-page.svelte-rfei2n 1158/882
+04-area dark
+  area edges: {"title":[369],"rows":[],"columns":[273]}
+  area scrolls: main.interest-page.svelte-rfei2n 1158/882
+04-area phone
+  area edges: {"title":[109],"rows":[16],"columns":[]}
+  area scrolls: main.interest-page.svelte-rfei2n 1174/716
+  area cut: button.mica-button "More for Garden" 40/32 | button.mica-row-open-text "Draw the shed to scale" 170/124 | button.mica-row-open-text "Rehang the garden gate" 178/124
+04-area phone-dark
+  area edges: {"title":[109],"rows":[16],"columns":[]}
+  area scrolls: main.interest-page.svelte-rfei2n 1174/716
+  area cut: button.mica-button "More for Garden" 40/32 | button.mica-row-open-text "Draw the shed to scale" 170/124 | button.mica-row-open-text "Rehang the garden gate" 178/124
+05-areas light
+  areas scrolls: main.areas.svelte-1lcae9 1540/882
+05-areas dark
+  areas scrolls: main.areas.svelte-1lcae9 1540/882
+05-areas phone
+  areas scrolls: main.areas.svelte-1lcae9 1564/716
+  areas cut: button.mica-button "More for Home" 40/32 | button.mica-button "More for Paint the hallway" 40/32 | button.mica-button "More for Build a tool shed" 40/32 | button.mica-button "More for Living room concert" 40/32 | button.mica-button "More for Garden" 40/32 | button.mica-button "More for Build a tool shed" 40/32 | button.mica-button "More for Raised beds" 40/32 | button.mica-button "More for Music" 40/32 | button.mica-button "More for Ten songs by heart" 40/32 | button.mica-button "More for Living room concert" 40/32 | button.mica-button "More for Sailing" 40/32
+05-areas phone-dark
+  areas scrolls: main.areas.svelte-1lcae9 1564/716
+  areas cut: button.mica-button "More for Home" 40/32 | button.mica-button "More for Paint the hallway" 40/32 | button.mica-button "More for Build a tool shed" 40/32 | button.mica-button "More for Living room concert" 40/32 | button.mica-button "More for Garden" 40/32 | button.mica-button "More for Build a tool shed" 40/32 | button.mica-button "More for Raised beds" 40/32 | button.mica-button "More for Music" 40/32 | button.mica-button "More for Ten songs by heart" 40/32 | button.mica-button "More for Living room concert" 40/32 | button.mica-button "More for Sailing" 40/32
+06-sort light
+  sort scrolls: none
+  sort cut: label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Sort the old photos" 27/14 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Service the bikes" 27/14 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Boxes in the attic" 27/14
+  sort edges: {"title":[337],"rows":[273,968],"columns":[]}
+06-sort dark
+  sort scrolls: none
+  sort cut: label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Sort the old photos" 27/14 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Service the bikes" 27/14 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Boxes in the attic" 27/14
+  sort edges: {"title":[337],"rows":[273,968],"columns":[]}
+06-sort phone
+  sort scrolls: main.sort.svelte-1j1ybd5 1004/716
+  sort cut: label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Sort the old photos" 27/14 | button.mica-button "More for Sort the old photos" 40/32 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Service the bikes" 27/14 | button.mica-button "More for Service the bikes" 40/32 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Boxes in the attic" 27/14 | button.mica-button "More for Boxes in the attic" 40/32
+  sort edges: {"title":[77],"rows":[16],"columns":[]}
+06-sort phone-dark
+  sort scrolls: main.sort.svelte-1j1ybd5 1004/716
+  sort cut: label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Sort the old photos" 27/14 | button.mica-button "More for Sort the old photos" 40/32 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Service the bikes" 27/14 | button.mica-button "More for Service the bikes" 40/32 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Boxes in the attic" 27/14 | button.mica-button "More for Boxes in the attic" 40/32
+  sort edges: {"title":[77],"rows":[16],"columns":[]}
+07-task light
+  gate task scrolls: div.mica-card.outlined 1398/792
+  gate task cut: label.mica-field-label "Title" 30/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Unscrew the old hinge" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Check the post is straight" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Oil the latch" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Paint over the scratches" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-field-label "New checklist item" 130/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Buy a new hinge" 27/14 | label.mica-field-label "New subtask" 88/1 | label.mica-field-label "Other length" 89/1
+  short task scrolls: div.mica-card.outlined 1002/792
+  short task cut: label.mica-field-label "Title" 30/1 | label.mica-field-label "New checklist item" 130/1 | label.mica-field-label "New subtask" 88/1 | label.mica-field-label "Other length" 89/1
+07-task dark
+  gate task scrolls: div.mica-card.outlined 1398/792
+  gate task cut: label.mica-field-label "Title" 30/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Unscrew the old hinge" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Check the post is straight" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Oil the latch" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Paint over the scratches" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-field-label "New checklist item" 130/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Buy a new hinge" 27/14 | label.mica-field-label "New subtask" 88/1 | label.mica-field-label "Other length" 89/1
+  short task scrolls: div.mica-card.outlined 1002/792
+  short task cut: label.mica-field-label "Title" 30/1 | label.mica-field-label "New checklist item" 130/1 | label.mica-field-label "New subtask" 88/1 | label.mica-field-label "Other length" 89/1
+07-task phone
+  gate task scrolls: none
+  gate task cut: button.mica-button "Back" 44/40 | button.mica-button "Archive" 44/40 | label.mica-field-label "Title" 28/1 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Unscrew the old hinge" 27/14 | label.mica-field-label "Item text" 56/1 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Check the post is straight" 27/14 | label.mica-field-label "Item text" 56/1 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Oil the latch" 27/14 | label.mica-field-label "Item text" 56/1 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Paint over the scratches" 27/14 | label.mica-field-label "Item text" 56/1 | label.mica-field-label "New checklist item" 121/1 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Buy a new hinge" 27/14 | label.mica-field-label "New subtask" 83/1
+07-task phone-dark
+  gate task scrolls: none
+  gate task cut: button.mica-button "Back" 44/40 | button.mica-button "Archive" 44/40 | label.mica-field-label "Title" 28/1 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Unscrew the old hinge" 27/14 | label.mica-field-label "Item text" 56/1 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Check the post is straight" 27/14 | label.mica-field-label "Item text" 56/1 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Oil the latch" 27/14 | label.mica-field-label "Item text" 56/1 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Paint over the scratches" 27/14 | label.mica-field-label "Item text" 56/1 | label.mica-field-label "New checklist item" 121/1 | label.mica-checkbox "" 33/18 | button.mica-checkbox-box "Buy a new hinge" 27/14 | label.mica-field-label "New subtask" 83/1
+08-side-bar light
+  side bar scrolls: div.rows.svelte-k6mizj 2032/778 | div.mica-panel-body.svelte-156mai 1834/825
+  side bar cut: label.mica-field-label "Title" 30/1 | label.mica-field-label "Other length" 89/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Unscrew the old hinge" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Check the post is straight" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Oil the latch" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Paint over the scratches" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-field-label "New checklist item" 130/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Buy a new hinge" 27/14 | label.mica-field-label "New subtask" 88/1
+08-side-bar dark
+  side bar scrolls: div.rows.svelte-k6mizj 2032/778 | div.mica-panel-body.svelte-156mai 1834/825
+  side bar cut: label.mica-field-label "Title" 30/1 | label.mica-field-label "Other length" 89/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Unscrew the old hinge" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Check the post is straight" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Oil the latch" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Paint over the scratches" 27/14 | label.mica-field-label "Item text" 62/1 | label.mica-field-label "New checklist item" 130/1 | label.mica-checkbox "" 29/18 | button.mica-checkbox-box "Buy a new hinge" 27/14 | label.mica-field-label "New subtask" 88/1
+09-today light
+  today edges: {"title":[273],"rows":[273],"columns":[]}
+  today scrolls: main.today.svelte-1hn86pm 1374/882
+09-today dark
+  today edges: {"title":[273],"rows":[273],"columns":[]}
+  today scrolls: main.today.svelte-1hn86pm 1374/882
+09-today phone
+  today edges: {"title":[16],"rows":[16],"columns":[]}
+  today scrolls: main.today.svelte-1hn86pm 1507/716
+09-today phone-dark
+  today edges: {"title":[16],"rows":[16],"columns":[]}
+  today scrolls: main.today.svelte-1hn86pm 1507/716
+10-upcoming light
+  upcoming edges: {"title":[273],"rows":[273],"columns":[]}
+10-upcoming dark
+  upcoming edges: {"title":[273],"rows":[273],"columns":[]}
+11-calendar light
+  calendar scrolls: div.mica-time-grid.grid 1265/790 | div.mica-time-grid-all-day.svelte-1gmz6lo 80/72 | div.mica-time-grid-all-day.svelte-1gmz6lo 80/72 | aside.inbox.svelte-jvbu6b 2034/790
+  calendar cut: button.mica-row-open-text "Learn the bridge of song four" 231/191 | button.mica-row-open-text "Find a warmer bulb for the hal" 239/191
+11-calendar dark
+  calendar scrolls: div.mica-time-grid.grid 1265/790 | div.mica-time-grid-all-day.svelte-1gmz6lo 80/72 | div.mica-time-grid-all-day.svelte-1gmz6lo 80/72 | aside.inbox.svelte-jvbu6b 2034/790
+  calendar cut: button.mica-row-open-text "Learn the bridge of song four" 231/191 | button.mica-row-open-text "Find a warmer bulb for the hal" 239/191
+11-calendar phone
+  calendar scrolls: div.mica-time-grid.grid 1265/632 | div.mica-time-grid-all-day.svelte-1gmz6lo 80/72
+11-calendar phone-dark
+  calendar scrolls: div.mica-time-grid.grid 1265/632 | div.mica-time-grid-all-day.svelte-1gmz6lo 80/72
+12-habits light
+  habits edges: {"title":[357],"rows":[],"columns":[273]}
+  habits scrolls: none
+  habit panel scrolls: div.mica-panel-body.svelte-156mai 1212/825
+  habit panel cut: label.mica-field-label "Other length" 89/1
+12-habits dark
+  habits edges: {"title":[357],"rows":[],"columns":[273]}
+  habits scrolls: none
+  habit panel scrolls: div.mica-panel-body.svelte-156mai 1212/825
+  habit panel cut: label.mica-field-label "Other length" 89/1
+12-habits phone
+  habits edges: {"title":[96],"rows":[16],"columns":[]}
+  habits scrolls: none
+  habits cut: button.mica-progress-ring "Practice scales: tick for toda" 46/44 | button.mica-progress-ring "Water the pots: tick for today" 46/44
+  habit panel scrolls: div.mica-panel-body.svelte-156mai 1252/779
+  habit panel cut: button.mica-progress-ring "Practice scales: tick for toda" 46/44 | button.mica-progress-ring "Water the pots: tick for today" 46/44 | button.mica-panel-close "Close" 44/40 | button.mica-progress-ring "Practice scales: tick for toda" 46/44 | label.mica-field-label "Other length" 79/1
+12-habits phone-dark
+  habits edges: {"title":[96],"rows":[16],"columns":[]}
+  habits scrolls: none
+  habits cut: button.mica-progress-ring "Practice scales: tick for toda" 46/44 | button.mica-progress-ring "Water the pots: tick for today" 46/44
+  habit panel scrolls: div.mica-panel-body.svelte-156mai 1252/779
+  habit panel cut: button.mica-progress-ring "Practice scales: tick for toda" 46/44 | button.mica-progress-ring "Water the pots: tick for today" 46/44 | button.mica-panel-close "Close" 44/40 | button.mica-progress-ring "Practice scales: tick for toda" 46/44 | label.mica-field-label "Other length" 79/1
+13-review light
+  review edges: {"title":[273],"rows":[273],"columns":[]}
+  review scrolls: main.review.svelte-185a45l 990/882
+13-review dark
+  review edges: {"title":[273],"rows":[273],"columns":[]}
+  review scrolls: main.review.svelte-185a45l 990/882
+13-review phone
+  review edges: {"title":[16],"rows":[16],"columns":[]}
+  review scrolls: main.review.svelte-185a45l 1080/676
+13-review phone-dark
+  review edges: {"title":[16],"rows":[16],"columns":[]}
+  review scrolls: main.review.svelte-185a45l 1080/676
+14-archive light
+  archive edges: {"title":[273],"rows":[273],"columns":[]}
+  archive scrolls: none
+  archive cut: label.mica-field-label "Search past work" 119/1
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+14-archive dark
+  archive edges: {"title":[273],"rows":[273],"columns":[]}
+  archive scrolls: none
+  archive cut: label.mica-field-label "Search past work" 119/1
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+14-archive phone
+  archive edges: {"title":[16],"rows":[16],"columns":[]}
+  archive scrolls: main.archive.svelte-ds87ix 948/676
+  archive cut: label.mica-field-label "Search past work" 111/1 | button.mica-row-open-text "PER-47 Measure the shed corner" 248/118 | button.mica-row-open-text "PER-46 Pick a paint color" 191/118 | button.mica-row-open-text "PER-22 Look for a ramp nearby" 234/214
+14-archive phone-dark
+  archive edges: {"title":[16],"rows":[16],"columns":[]}
+  archive scrolls: main.archive.svelte-ds87ix 948/676
+  archive cut: label.mica-field-label "Search past work" 111/1 | button.mica-row-open-text "PER-47 Measure the shed corner" 248/118 | button.mica-row-open-text "PER-46 Pick a paint color" 191/118 | button.mica-row-open-text "PER-22 Look for a ramp nearby" 234/214
+15-settings-1-spaces light
+  spaces edges: {"title":[313],"rows":[513],"columns":[]}
+  spaces scrolls: none
+15-settings-1-spaces dark
+  spaces edges: {"title":[313],"rows":[513],"columns":[]}
+  spaces scrolls: none
+15-settings-2-tasks light
+  tasks edges: {"title":[313],"rows":[513],"columns":[]}
+  tasks scrolls: none
+15-settings-2-tasks dark
+  tasks edges: {"title":[313],"rows":[513],"columns":[]}
+  tasks scrolls: none
+15-settings-3-areas light
+  areas edges: {"title":[313],"rows":[513],"columns":[]}
+  areas scrolls: none
+15-settings-3-areas dark
+  areas edges: {"title":[313],"rows":[513],"columns":[]}
+  areas scrolls: none
+15-settings-4-day light
+  day edges: {"title":[313],"rows":[513],"columns":[]}
+  day scrolls: none
+15-settings-4-day dark
+  day edges: {"title":[313],"rows":[513],"columns":[]}
+  day scrolls: none
+15-settings-5-archive light
+  archive edges: {"title":[313],"rows":[513],"columns":[]}
+  archive scrolls: none
+  archive cut: label.mica-field-label "Days before closed work is arc" 247/1
+15-settings-5-archive dark
+  archive edges: {"title":[313],"rows":[513],"columns":[]}
+  archive scrolls: none
+  archive cut: label.mica-field-label "Days before closed work is arc" 247/1
+15-settings-6-device light
+  device edges: {"title":[313],"rows":[513],"columns":[]}
+  device scrolls: none
+  device cut: label.mica-switch "" 56/52 | button.mica-switch-track "Keep a copy on this device" 54/48
+15-settings-6-device dark
+  device edges: {"title":[313],"rows":[513],"columns":[]}
+  device scrolls: none
+  device cut: label.mica-switch "" 56/52 | button.mica-switch-track "Keep a copy on this device" 54/48
+16-settings phone
+  settings scrolls: main.settings.svelte-1u3w06f 1734/844
+  settings cut: button.mica-button "Back" 44/40 | label.mica-field-label "Days before closed work is arc" 229/1 | label.mica-switch "" 56/52 | button.mica-switch-track "Keep a copy on this device" 54/48
+16-settings phone-dark
+  settings scrolls: main.settings.svelte-1u3w06f 1734/844
+  settings cut: button.mica-button "Back" 44/40 | label.mica-field-label "Days before closed work is arc" 229/1 | label.mica-switch "" 56/52 | button.mica-switch-track "Keep a copy on this device" 54/48
+17-quick-add light
+  quick add scrolls: div.rows.svelte-k6mizj 2032/778
+  quick add cut: label.mica-field-label "Title" 30/1 | label.mica-field-label "Notes" 41/1 | label.mica-field-label "Estimate" 61/1
+17-quick-add dark
+  quick add scrolls: div.rows.svelte-k6mizj 2032/778
+  quick add cut: label.mica-field-label "Title" 30/1 | label.mica-field-label "Notes" 41/1 | label.mica-field-label "Estimate" 61/1
+17-quick-add phone
+  quick add scrolls: main.areas.svelte-1lcae9 1564/716
+  quick add cut: button.mica-button "More for Home" 40/32 | button.mica-button "More for Paint the hallway" 40/32 | button.mica-button "More for Build a tool shed" 40/32 | button.mica-button "More for Living room concert" 40/32 | button.mica-button "More for Garden" 40/32 | button.mica-button "More for Build a tool shed" 40/32 | button.mica-button "More for Raised beds" 40/32 | button.mica-button "More for Music" 40/32 | button.mica-button "More for Ten songs by heart" 40/32 | button.mica-button "More for Living room concert" 40/32 | button.mica-button "More for Sailing" 40/32 | label.mica-field-label "Title" 28/1 | label.mica-field-label "Notes" 38/1 | label.mica-field-label "Estimate" 56/1
+17-quick-add phone-dark
+  quick add scrolls: main.areas.svelte-1lcae9 1564/716
+  quick add cut: button.mica-button "More for Home" 40/32 | button.mica-button "More for Paint the hallway" 40/32 | button.mica-button "More for Build a tool shed" 40/32 | button.mica-button "More for Living room concert" 40/32 | button.mica-button "More for Garden" 40/32 | button.mica-button "More for Build a tool shed" 40/32 | button.mica-button "More for Raised beds" 40/32 | button.mica-button "More for Music" 40/32 | button.mica-button "More for Ten songs by heart" 40/32 | button.mica-button "More for Living room concert" 40/32 | button.mica-button "More for Sailing" 40/32 | label.mica-field-label "Title" 28/1 | label.mica-field-label "Notes" 38/1 | label.mica-field-label "Estimate" 56/1
+18-search light
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+  search scrolls: div.rows.svelte-k6mizj 2032/778 | div.mica-command-palette-viewport.svelte-1mkt8gv 528/364
+  search cut: label. "Search or jump" 104/1
+18-search dark
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+  search scrolls: div.rows.svelte-k6mizj 2032/778 | div.mica-command-palette-viewport.svelte-1mkt8gv 528/364
+  search cut: label. "Search or jump" 104/1
+18-search phone
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+  search scrolls: main.today.svelte-1hn86pm 1507/716 | div.mica-command-palette-viewport.svelte-1mkt8gv 528/404
+  search cut: label. "Search or jump" 97/1
+18-search phone-dark
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+  search scrolls: main.today.svelte-1hn86pm 1507/716 | div.mica-command-palette-viewport.svelte-1mkt8gv 528/404
+  search cut: label. "Search or jump" 97/1
+19-dialogs light
+19-dialogs dark
+19-dialogs phone
+20-hours light
+20-hours phone
+21-timer light
+21-timer phone
+22-widths light
+  inbox at 700 scrolls: div.rows.svelte-k6mizj 1984/758
+  inbox at 700 cut: button.mica-row-open-text "Rehang the garden gate" 189/104 | button.mica-row-open-text "Draw the shed to scale" 179/104 | button.mica-row-open-text "Tape the edges" 120/104 | button.mica-row-open-text "Order the timber" 134/104 | button.mica-row-open-text "Fix the dripping tap" 153/104 | button.mica-row-open-text "Buy two tins of warm white" 212/104 | button.mica-row-open-text "Renew the car papers" 171/104 | button.mica-row-open-text "Return the drill" 116/104 | button.mica-row-open-text "Swap the winter tyres" 171/104 | button.mica-row-open-text "Sort the screws" 122/104 | button.mica-row-open-text "Set up drip watering" 160/104 | button.mica-row-open-text "Bring in the soil" 121/104 | button.mica-row-open-text "Invite six friends" 129/104 | button.mica-row-open-text "Learn the bridge of song four" 231/104 | button.mica-row-open-text "Tune the piano" 116/104 | button.mica-row-open-text "Scan the first album" 157/104 | button.mica-row-open-text "Wash the windows" 145/104 | button.mica-row-open-text "Clear the gutter" 126/104 | button.mica-row-open-text "Frame the map" 118/104 | button.mica-row-open-text "Book the boiler check" 171/104 | button.mica-row-open-text "Label the fuse box" 144/104 | button.mica-row-open-text "Fix the desk lamp" 136/104 | button.mica-row-open-text "Sharpen the mower" 154/104 | button.mica-row-open-text "Air the spare room" 147/104 | button.mica-row-open-text "Oil the front door" 138/104 | button.mica-row-open-text "Find a warmer bulb for the hal" 239/104 | button.mica-row-open-text "Replace the back tyre" 171/104 | button.mica-row-open-text "A gift for Sam" 109/104
+  inbox at 820 scrolls: div.rows.svelte-k6mizj 1984/778
+  inbox at 820 cut: button.mica-row-open-text "Rehang the garden gate" 189/107 | button.mica-row-open-text "Draw the shed to scale" 179/135 | button.mica-row-open-text "Fix the dripping tap" 153/121 | button.mica-row-open-text "Buy two tins of warm white" 212/158 | button.mica-row-open-text "Renew the car papers" 171/158 | button.mica-row-open-text "Swap the winter tyres" 171/158 | button.mica-row-open-text "Set up drip watering" 160/158 | button.mica-row-open-text "Learn the bridge of song four" 231/136 | button.mica-row-open-text "Find a warmer bulb for the hal" 239/224
+  inbox at 1024 scrolls: div.rows.svelte-k6mizj 1984/778
+  inbox at 1180 scrolls: div.rows.svelte-k6mizj 1984/778
+  inbox at 1280 scrolls: div.rows.svelte-k6mizj 1984/778
