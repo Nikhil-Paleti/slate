@@ -125,7 +125,7 @@ describe('Replica', () => {
   it('undoes a task an agent made by deleting it', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     r.applyRemote(remote('title', 'From n8n', 1000, 'n8n', 'i2'), true);
-    r.applyRemote(remote('status', 'todo', 1000, 'n8n', 'i2'), true);
+    r.applyRemote(remote('status', 'in_progress', 1000, 'n8n', 'i2'), true);
     r.undoAgentEdit('task/i2/made');
     expect(r.tasks.get('i2')!.deleted).toBe(true);
     expect([...r.agentEdits.values()].map((e) => e.settled)).toEqual(['undone', 'undone']);
