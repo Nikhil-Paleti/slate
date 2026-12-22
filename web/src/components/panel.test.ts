@@ -337,6 +337,19 @@ describe('task panel', () => {
     expect(session.replica.tasks.get('i1')!.priority).toBe(3);
     expect(undos()).toHaveLength(0);
     expect(target.textContent).toMatch(/Priority raised\s*claude ·.*· undone/);
+
+    // What came while this device was offline shows once it's back. The wait lets the undo's own ask pass.
+    await new Promise((done) => setTimeout(done, 700));
+    session.sync.connection = 'offline';
+    flushSync();
+    const list = server.agentChanges.get('i1')!;
+    const due = { ...entry, id: 3, field: 'due', old: null, value: '2027-01-08', hlc: hlc(8000), at: 8000 };
+    server.agentChanges.set('i1', { ...list, changes: [due, ...list.changes] });
+    session.sync.connection = 'online';
+    await vi.waitFor(() => {
+      flushSync();
+      expect(target.textContent).toContain('Due date changed');
+    }, 3000);
     unmount(comp);
   });
 

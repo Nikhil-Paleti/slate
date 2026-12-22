@@ -60,10 +60,12 @@
   const progress = $derived(screen.progressOf(task));
   /** The server's list of what agents changed here, once it has come. */
   let agentList = $state.raw<{ task: string; list: AgentChanges } | null>(null);
+  const offline = $derived(screen.session.sync.connection === 'offline');
   $effect(() => {
-    // Asked for as the task opens, and again shortly after it changes.
+    // Asked for as the task opens, and again shortly after it changes or the server is back.
     const id = task.id;
     void task.updated;
+    void offline;
     let over = false;
     const again = untrack(() => agentList?.task === id);
     const wait = setTimeout(
