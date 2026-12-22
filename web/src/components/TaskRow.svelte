@@ -59,6 +59,7 @@
 </script>
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import {
     ColumnRow,
     ListRow,
@@ -69,7 +70,6 @@
     TimerToggle,
     TreeRow,
   } from 'mica';
-  import type { Snippet } from 'svelte';
   import type { AgentEdit } from '../lib/persist';
   import type { TaskTime } from '../lib/time';
   import type { Label, Project } from '../lib/types';
@@ -91,7 +91,6 @@
     time = null,
     running = false,
     ontimer,
-    putAway,
     mark,
     showSpace,
     now,
@@ -109,6 +108,7 @@
     day = false,
     ondragstart,
     dragId,
+    putAway,
   }: {
     task: Task;
     key: string;
@@ -125,8 +125,6 @@
     running?: boolean;
     /** Starts (true) or stops (false) its timer; draws a play button when given. */
     ontimer?: (start: boolean) => void;
-    /** Its archive button, if it has one. */
-    putAway?: Snippet;
     mark: AgentEdit | undefined;
     /** Shown in All, where the key alone doesn't say which space. */
     showSpace: boolean;
@@ -155,6 +153,8 @@
     ondragstart?: (event: DragEvent) => void;
     /** Lets a ListDrag move the row, into another group or place. */
     dragId?: string;
+    /** Its archive button, if it has one. */
+    putAway?: Snippet;
   } = $props();
 
   const due = $derived(dueLabel(task, now));
