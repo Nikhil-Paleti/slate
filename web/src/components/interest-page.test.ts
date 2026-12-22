@@ -7,6 +7,7 @@ import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { field } from '../lib/test/field';
+import { pick } from '../lib/test/pick';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
 import WithDialogs from '../lib/test/WithDialogs.svelte';
@@ -233,6 +234,19 @@ describe('area page', () => {
     flushSync();
     expect(session.replica.interests.get('k')!.deleted).toBe(true);
     expect([ui.page, ui.editingInterest]).toEqual(['interests', false]);
+    unmount(comp);
+  });
+
+  it('gives an area a color of its own, and takes it back', async () => {
+    const { session, ui, comp } = await interestPage();
+    ui.editingInterest = true;
+    flushSync();
+    const trigger = () => document.querySelector<HTMLElement>('#i-color')!;
+    expect(trigger().textContent).toContain('Theme color');
+    pick(trigger(), 'Teal');
+    expect(session.replica.interests.get('k')!.color).toBe('teal');
+    pick(trigger(), 'Theme color');
+    expect(session.replica.interests.get('k')!.color).toBe('');
     unmount(comp);
   });
 

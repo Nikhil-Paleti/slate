@@ -4,8 +4,9 @@
   // each space, its color and icon, and Close, Reopen or Delete. Everything else
   // about it is on its page.
   import { Button, Dialog, DurationPicker, Select, Subhead, TextField, formatDuration } from 'mica';
-  import { COLOR_OPTIONS, HABIT_ICONS } from '../lib/habits';
-  import { STATE_NAMES, budgetTotal, editInterest, interestHue, setBudget, setInterestState } from '../lib/interests';
+  import { OWN_COLOR_OPTIONS } from '../lib/color';
+  import { HABIT_ICONS } from '../lib/habits';
+  import { STATE_NAMES, budgetTotal, editInterest, setBudget, setInterestState } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
   import { bringAreaBack } from '../lib/topic-menus';
   import { INTEREST_STATES, type Interest, type InterestState } from '../lib/types';
@@ -107,8 +108,8 @@
         id="i-color"
         label="Color"
         showLabel
-        options={COLOR_OPTIONS}
-        value={interestHue(interest)}
+        options={OWN_COLOR_OPTIONS}
+        value={interest.color}
         onchange={(v) => editInterest(replica, interest, { color: v })}
       />
       <IconSelect

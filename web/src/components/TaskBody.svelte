@@ -15,7 +15,6 @@
   import { moveTask } from '../lib/move';
   import { renderMarkdown } from '../lib/markdown';
   import { addedAreas, removeArea, topicAreas } from '../lib/areas';
-  import { interestHue } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
   import { copyTaskLink } from '../lib/share';
   import { isNote, TASK_STATUSES, type Interest, type Task, type TaskKind } from '../lib/types';
@@ -390,10 +389,10 @@
     >
       {#snippet children()}
         {#each theirs as area (area.id)}
-          <Badge size="sm" variant="outline" color={interestHue(area)}>{area.name}</Badge>
+          <Badge size="sm" variant="outline">{area.name}</Badge>
         {/each}
         {#each added as area (area.id)}
-          <Badge size="sm" color={interestHue(area)} removeLabel="Take out of {area.name}" onremove={() => leave(area)}>{area.name}</Badge>
+          <Badge size="sm" variant="outline" removeLabel="Take out of {area.name}" onremove={() => leave(area)}>{area.name}</Badge>
         {/each}
         <Button variant="ghost" size="sm" onclick={() => (ui.ask = { kind: 'task-areas', id: task.id })}>
           {theirs.length || added.length ? 'Change' : 'Choose areas'}

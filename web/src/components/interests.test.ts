@@ -75,9 +75,12 @@ describe('areas in the sidebar', () => {
     // A topic made before every topic had an area is counted, not listed.
     button(target, '1 topic to sort')!.click();
     expect(ui.page).toBe('sort');
-    // A topic wears its main area's color.
-    const hue = (name: string) => button(target, name)!.querySelector('.mica-icon')!.getAttribute('color');
-    expect(hue('Flash attention')).toBe(button(target, 'Kernels')!.querySelector('.mica-icon')!.getAttribute('color'));
+    // An area and its topics are the theme's color in the menu, whatever color the area has.
+    const color = (name: string) => button(target, name)!.querySelector('.mica-icon')!.getAttribute('color');
+    expect([color('Kernels'), color('Flash attention')]).toEqual(['var(--mica-primary)', 'var(--mica-primary)']);
+    screen.session.replica.edit('interest', 'k', { color: 'teal' });
+    flushSync();
+    expect([color('Kernels'), color('Flash attention')]).toEqual(['var(--mica-primary)', 'var(--mica-primary)']);
     button(target, 'Kernels')!.click();
     flushSync();
     expect(ui.interest).toBe('k');
