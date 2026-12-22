@@ -31,5 +31,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--mica-space-1);
+    /* A text button's words sit in from its edge: this lines them up with the title. */
+    margin-left: calc(-1 * var(--mica-space-3));
   }
 </style>

@@ -213,7 +213,14 @@ export function tasksIn(
   r: Added = NONE_ADDED,
 ): Task[] {
   const out: Task[] = [];
+  // A subtask is filed where its parent is.
+  const filed = view === 'no_area' ? new Set<string>() : null;
+  if (filed) {
+    tasks = [...tasks];
+    for (const i of tasks) if (!i.deleted && !inNothing(i, r)) filed.add(i.id);
+  }
   for (const i of tasks) {
+    if (i.parent_id && filed?.has(i.parent_id)) continue;
     if (i.deleted || isNote(i) || (space !== 'all' && i.space_id !== space)) continue;
     if (i.space_id && gone.has(i.space_id)) continue;
     if (inView(i, view, now, r)) out.push(i);

@@ -75,7 +75,6 @@
   <div class="new">
     <TextField
       label={areas.length ? 'Or name a new area' : 'Name an area'}
-      placeholder="Garden"
       bind:value={fresh}
       onkeydown={(e: KeyboardEvent) => {
         if (e.key !== 'Enter' || !fresh.trim()) return;

@@ -84,7 +84,7 @@
     {@render topics(area, list)}
     {#if loose}
       <ul>
-        <ListRow size="sm" onclick={() => ui.showInterest(area.id)}>{taskWords(loose)} right in {area.name}</ListRow>
+        <ListRow size="sm" onclick={() => ui.showInterest(area.id)}>{taskWords(loose)} directly in {area.name}</ListRow>
       </ul>
     {:else if !list.length}
       <p class="none">Nothing here yet</p>

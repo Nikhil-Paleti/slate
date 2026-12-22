@@ -156,7 +156,8 @@ describe('canvas layout', () => {
     addLink(r, 'x', 'b', 'blocks');
     flushSync();
     expect(text(count()).trim()).toBe('1');
-    expect(item('b').getAttribute('aria-label')).toBe('Write a GEMM, 1 link off this canvas');
+    expect(item('b').getAttribute('aria-label')).toBe('Write a GEMM');
+    expect(item('b').getAttribute('aria-description')).toBe('1 link off this canvas');
     expect(item('a').querySelector('.off-links')).toBeNull();
 
     // Pressing it only shows the work: the card isn't picked, dragged or opened.

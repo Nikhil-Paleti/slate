@@ -121,6 +121,9 @@ describe('view', () => {
     // One put in an area by an area item alone isn't loose.
     const r = { moreAreas: new Map([['a', ['k']]]) };
     expect(ids(tasksIn(all, 'all', 'no_area', NOW, undefined, r))).toEqual(['d']);
+    // A subtask is filed where its parent is.
+    const kids = [task('f', { parent_id: 'c' }), task('g', { parent_id: 'a' })];
+    expect(ids(tasksIn([...kids, ...all], 'w', 'no_area', NOW))).toEqual(['g', 'a']);
   });
 
   it("leaves a deleted space's tasks out of the All view", () => {
