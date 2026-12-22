@@ -17,6 +17,9 @@ export type Layout = TopicView;
 /** Today, upcoming, the calendar, tasks (the Inbox or one project), habits, the interests with their projects, one interest, the topics still to sort, the list of spaces, the archive, or a review of a period. */
 export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'interests' | 'interest' | 'sort' | 'spaces' | 'archive' | 'review';
 const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'interests', 'interest', 'sort', 'spaces', 'archive', 'review'];
+/** The sections of Settings, in their order there. */
+export type SettingsSection = 'spaces' | 'tasks' | 'areas' | 'day' | 'archive' | 'device';
+const SETTINGS_SECTIONS: readonly string[] = ['spaces', 'tasks', 'areas', 'day', 'archive', 'device'];
 /** The phone's tabs. A topic's page is under Areas there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
 
@@ -39,8 +42,8 @@ interface Saved {
   areaViews?: Record<string, AreaView>;
   groupBy: GroupBy;
   page: Page;
-  /** Settings is open over it. */
-  settings?: boolean;
+  /** Settings is open over it, on this section. */
+  settings?: SettingsSection | null;
   /** The interest whose page shows. */
   interest?: string | null;
   subtasks: SubtaskMode;
@@ -150,13 +153,13 @@ export class Ui {
     return this.#open;
   }
   set open(id: string | null) {
-    if (id !== null) this.settings = false;
+    if (id !== null) this.settings = null;
     if (id === this.#open) return;
     this.move(id === null ? 'out' : 'in', id ?? this.#open!, () => this.show(id));
   }
   /** Opens or closes with no motion, for a page that isn't a level away: a link the app starts on, a sidebar's page. */
   show(id: string | null): void {
-    if (id !== null) this.settings = false;
+    if (id !== null) this.settings = null;
     if (id === this.#open) return;
     this.#trail = id !== null && this.#open !== null ? [...this.#trail, this.#open] : [];
     this.#open = id;
@@ -197,7 +200,7 @@ export class Ui {
   covered = false;
   /** Any page he goes to shows, whatever covered the last one. */
   #uncover(): void {
-    this.settings = false;
+    this.settings = null;
     if (this.covered) this.show(null);
   }
   /** The habit open in its panel. */
@@ -206,14 +209,14 @@ export class Ui {
   interest = $state<string | null>(null);
   /** The interest's settings are open beside its page. */
   editingInterest = $state(false);
-  /** Settings covers the page, which stays as it was behind it. */
-  #settings = $state(false);
-  get settings(): boolean {
+  /** The section Settings is on while it covers the page, which stays as it was behind it. */
+  #settings = $state<SettingsSection | null>(null);
+  get settings(): SettingsSection | null {
     return this.#settings;
   }
-  set settings(open: boolean) {
-    if (open === this.#settings) return;
-    this.#settings = open;
+  set settings(section: SettingsSection | null) {
+    if (section === this.#settings) return;
+    this.#settings = section;
     this.save();
   }
   /** The page showing, for a sidebar to mark; null while Settings covers it. */
@@ -266,7 +269,7 @@ export class Ui {
         if (this.page === 'interest') this.interest = saved.interest ?? null;
         // Only the tasks page shows a project.
         if (this.page !== 'tasks') this.project = null;
-        this.#settings = saved.settings === true;
+        this.#settings = saved.settings && SETTINGS_SECTIONS.includes(saved.settings) ? saved.settings : null;
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
         this.unfolded = Array.isArray(saved.unfolded) ? saved.unfolded.filter((id) => typeof id === 'string') : [];

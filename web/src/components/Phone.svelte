@@ -35,7 +35,7 @@
   const ui = $derived(screen.ui);
   const covered = $derived(!!open && !open.deleted);
   /** The page and its tabs are out of sight and reach, under a task or Settings. */
-  const hidden = $derived(covered || ui.settings);
+  const hidden = $derived(covered || ui.settings !== null);
   const habit = $derived.by(() => {
     const h = ui.habit ? screen.session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
@@ -79,7 +79,7 @@
             <Icon name="search" />
           {/snippet}
         </Button>
-        <Button variant="ghost" size="lg" label="Settings" onclick={() => (ui.settings = true)}>
+        <Button variant="ghost" size="lg" label="Settings" onclick={() => (ui.settings = 'spaces')}>
           {#snippet icon()}
             <Icon name="settings" />
           {/snippet}
@@ -165,10 +165,10 @@
   </TabBar>
 
   {#if open && covered}
-    <div class={['cover', ui.settings && 'covered']} inert={ui.settings}><TaskPage {screen} task={open} {place} {onstep} phone /></div>
+    <div class={['cover', ui.settings && 'covered']} inert={ui.settings !== null}><TaskPage {screen} task={open} {place} {onstep} phone /></div>
   {/if}
   {#if ui.settings}
-    <div class="cover"><Settings {screen} /></div>
+    <div class="cover"><Settings {screen} phone /></div>
   {/if}
 </div>
 
