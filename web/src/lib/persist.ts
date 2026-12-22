@@ -32,9 +32,9 @@ export interface OutboxItem extends Change {
   prev?: { value: unknown; hlc: string | null };
 }
 
-/** A change an agent made, kept until it's looked at or undone. */
+/** A change an agent made, kept for the task's history. */
 export interface AgentEdit {
-  /** entity/id/field: one per field, the newest. */
+  /** entity/id/field: one per field, the newest. Making the row is entity/id/made. */
   key: string;
   entity: Entity;
   id: string;
@@ -47,6 +47,8 @@ export interface AgentEdit {
   /** Whether the row was new to this device. */
   created: boolean;
   at: number;
+  /** Undone from here, or changed again since by the person: nothing left to undo. Missing while it stands. */
+  settled?: 'undone' | 'changed';
 }
 
 export interface Snapshot {
@@ -61,7 +63,7 @@ export interface Store {
   putRows(rows: RowRecord[], deleted: string[]): Promise<void>;
   putOutbox(items: OutboxItem[]): Promise<void>;
   dropOutbox(ns: number[]): Promise<void>;
-  putAgentEdits(edits: AgentEdit[], dropped: string[]): Promise<void>;
+  putAgentEdits(edits: AgentEdit[]): Promise<void>;
   setMeta(key: string, value: unknown): Promise<void>;
   /**
    * Saves the cursor, unless a tab has rebuilt the copy since `epoch` (the
@@ -263,11 +265,10 @@ export class IdbStore implements Store {
     });
   }
 
-  putAgentEdits(edits: AgentEdit[], dropped: string[]): Promise<void> {
+  putAgentEdits(edits: AgentEdit[]): Promise<void> {
     return this.run(async (db) => {
       const tx = db.transaction('agentEdits', 'readwrite');
       for (const e of edits) tx.store.put(plain(e));
-      for (const k of dropped) tx.store.delete(k);
       await tx.done;
     });
   }
@@ -345,10 +346,9 @@ export class MemoryStore implements Store {
   async dropOutbox(ns: number[]) {
     for (const n of ns) this.outbox.delete(n);
   }
-  async putAgentEdits(edits: AgentEdit[], dropped: string[]) {
+  async putAgentEdits(edits: AgentEdit[]) {
     if (!this.keepsData) return;
     for (const e of edits) this.agentEdits.set(e.key, structuredClone(e));
-    for (const k of dropped) this.agentEdits.delete(k);
   }
   async setMeta(key: string, value: unknown) {
     this.meta.set(key, value);

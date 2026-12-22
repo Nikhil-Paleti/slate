@@ -159,7 +159,10 @@ export function sortedSpaces(spaces: Iterable<Space>): Space[] {
   return [...spaces].filter((s) => !s.deleted).sort((a, b) => cmp(a.position, b.position) || cmp(a.name, b.name));
 }
 
-/** Task ids with an agent mark, newest mark first. */
+/** Fields an agent sets this soon after making a task are part of making it. */
+const MAKING_MS = 1000;
+
+/** Agents' changes by task id, newest first. A task an agent made says so once, not field by field. */
 export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]> {
   const out = new Map<string, AgentEdit[]>();
   for (const e of edits) {
@@ -168,7 +171,11 @@ export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]>
     list.push(e);
     out.set(e.id, list);
   }
-  for (const list of out.values()) list.sort((a, b) => b.at - a.at);
+  for (const [id, list] of out) {
+    const made = list.find((e) => e.created);
+    const shown = made ? list.filter((e) => e.created || Math.abs(e.at - made.at) > MAKING_MS) : list;
+    out.set(id, shown.sort((a, b) => b.at - a.at));
+  }
   return out;
 }
 
@@ -422,6 +429,11 @@ const FIELD_NAMES: Record<string, string> = {
   priority: 'Priority',
   labels: 'Labels',
   due: 'Due date',
+  do_on: 'Do on',
+  do_at: 'Time',
+  estimate: 'Estimate',
+  kind: 'Kind',
+  interest_id: 'Interest',
   project_id: 'Project',
   parent_id: 'Parent',
   space_id: 'Space',
@@ -432,13 +444,19 @@ const FIELD_NAMES: Record<string, string> = {
 
 /** "Priority raised by claude", "Status changed by n8n", "Made by claude". */
 export function describeAgentEdit(e: AgentEdit): string {
-  if (e.created) return `Made by ${e.agent}`;
+  return `${agentEditText(e)} by ${e.agent}`;
+}
+
+/** What an agent did, for a line that names the agent beside it: "Priority raised", "Made". */
+export function agentEditText(e: AgentEdit): string {
+  if (e.created) return 'Made';
   if (e.field === 'priority' && typeof e.prev === 'number' && typeof e.value === 'number') {
     const up = PRIORITY_ORDER.indexOf(e.value as Priority) < PRIORITY_ORDER.indexOf(e.prev as Priority);
-    return `Priority ${up ? 'raised' : 'lowered'} by ${e.agent}`;
+    return `Priority ${up ? 'raised' : 'lowered'}`;
   }
-  if (e.field === 'deleted' && e.value === true) return `Deleted by ${e.agent}`;
-  return `${FIELD_NAMES[e.field] ?? e.field} changed by ${e.agent}`;
+  if (e.field === 'deleted' && e.value === true) return 'Deleted';
+  if (e.field === 'archived_at') return e.value == null ? 'Unarchived' : 'Archived';
+  return `${FIELD_NAMES[e.field] ?? e.field} changed`;
 }
 
 export interface Column {
