@@ -1,6 +1,6 @@
 //! Old names agents may still send. Areas were called interests, topics
 //! projects, and `no_area` asked for the Inbox, before everything was in
-//! the Inbox. A client that remembers the old tools keeps working: a call
+//! the Inbox. A closed topic or area was archived. A client that remembers the old tools keeps working: a call
 //! is put in today's names before anything reads it. Tools are only offered
 //! by today's names.
 
@@ -40,6 +40,12 @@ pub fn args(tool: &str, args: &mut Value) {
         rename(o, "interest", "area", |v| v);
     }
     match tool {
+        "update_topic" => rename(o, "archived", "closed", |v| v),
+        "list_areas" | "create_area" | "update_area"
+            if o.get("state") == Some(&json!("archived")) =>
+        {
+            o.insert("state".into(), json!("closed"));
+        }
         "list_tasks" => rename(o, "inbox", "no_area", |v| v),
         "search" if o.get("kind").is_some_and(|k| k == "project") => {
             o.insert("kind".into(), json!("topic"));
