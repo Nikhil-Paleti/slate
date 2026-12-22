@@ -125,6 +125,13 @@
     white-space: nowrap;
   }
 
+  /* On a phone the project's name needs the room more than the count does. */
+  @media (max-width: 599px) {
+    .at {
+      display: none;
+    }
+  }
+
   /* TaskBody lays itself out by this width, not the window's: the sidebar takes some. */
   .content {
     flex: 1;
