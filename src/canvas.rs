@@ -120,26 +120,46 @@ pub fn home_of(c: &Connection, canvas: &str) -> rusqlite::Result<Option<Home>> {
     .map(Option::flatten)
 }
 
-/// The task's own home, if it has a project or an interest.
-pub fn home_of_task(c: &Connection, task: &str) -> rusqlite::Result<Option<Home>> {
-    c.query_row(
-        "SELECT project_id, interest_id FROM tasks WHERE id = ?1",
-        [task],
-        |r| {
-            Ok(
-                match (
-                    r.get::<_, Option<String>>(0)?,
-                    r.get::<_, Option<String>>(1)?,
-                ) {
-                    (Some(p), _) => Some(Home::Project(p)),
-                    (None, Some(i)) => Some(Home::Interest(i)),
-                    _ => None,
-                },
-            )
-        },
-    )
-    .optional()
-    .map(Option::flatten)
+/// The homes whose canvases a task or note always shows on, its main one
+/// first: its project, or else the interest it's in; then each interest it
+/// was put in besides (its own area items, src/areas.rs). Interests it's in
+/// through its project alone aren't among them: that work shows on the
+/// project's canvas, the same one from every interest.
+pub fn homes_of_task(c: &Connection, task: &str) -> rusqlite::Result<Vec<Home>> {
+    let own = c
+        .query_row(
+            "SELECT project_id, interest_id FROM tasks WHERE id = ?1",
+            [task],
+            |r| {
+                Ok(
+                    match (
+                        r.get::<_, Option<String>>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                    ) {
+                        (Some(p), _) => Some(Home::Project(p)),
+                        (None, Some(i)) => Some(Home::Interest(i)),
+                        _ => None,
+                    },
+                )
+            },
+        )
+        .optional()?
+        .flatten();
+    let more: Vec<Home> = c
+        .prepare_cached(
+            "SELECT i.id FROM areaitems a JOIN interests i ON i.id = a.interest_id
+             WHERE a.task_id = ?1 AND a.deleted = 0 AND i.deleted = 0
+             ORDER BY i.state = 'archived', i.position, i.id",
+        )?
+        .query_map([task], |r| r.get(0).map(Home::Interest))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut homes: Vec<Home> = own.into_iter().collect();
+    for h in more {
+        if !homes.contains(&h) {
+            homes.push(h);
+        }
+    }
+    Ok(homes)
 }
 
 /// Makes the home's canvas if it isn't there yet, or brings it back, and
@@ -483,14 +503,10 @@ pub fn place_in(
     Ok(r)
 }
 
-/// Puts a task on its own project's or interest's canvas, where all the
-/// work homed there sits, if it isn't there yet: a subtask under its parent,
-/// placing the parent first when that's homed there too.
+/// Puts a task on the canvas of each of its homes, where all the work homed
+/// there sits, if it isn't there yet: a subtask under its parent, placing
+/// the parent first when that's homed there too.
 pub fn place_at_home_in(w: &mut LocalWriter<'_>, task: &str) -> anyhow::Result<()> {
-    let Some(home) = home_of_task(w.tx(), task)? else {
-        return Ok(());
-    };
-    let canvas = ensure_in(w, &home)?;
     let parent: Option<String> = w
         .tx()
         .query_row("SELECT parent_id FROM tasks WHERE id = ?1", [task], |r| {
@@ -498,12 +514,17 @@ pub fn place_at_home_in(w: &mut LocalWriter<'_>, task: &str) -> anyhow::Result<(
         })
         .optional()?
         .flatten();
-    if let Some(p) = parent
-        && home_of_task(w.tx(), &p)?.as_ref() == Some(&home)
-    {
-        place_in(w, &canvas, &p, &Spot::default())?;
+    let theirs = match &parent {
+        Some(p) => homes_of_task(w.tx(), p)?,
+        None => Vec::new(),
+    };
+    for home in homes_of_task(w.tx(), task)? {
+        let canvas = ensure_in(w, &home)?;
+        if let Some(p) = parent.as_deref().filter(|_| theirs.contains(&home)) {
+            place_in(w, &canvas, p, &Spot::default())?;
+        }
+        place_in(w, &canvas, task, &Spot::default())?;
     }
-    place_in(w, &canvas, task, &Spot::default())?;
     Ok(())
 }
 
@@ -537,13 +558,13 @@ struct Card {
     kind: String,
     status: String,
     space_id: Option<String>,
-    home: Option<Home>,
+    homes: Vec<Home>,
 }
 
 fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Card>> {
     let mut stmt = c.prepare_cached(
-        "SELECT t.id, s.key, t.number, t.title, t.kind, t.status, t.space_id, t.project_id,
-                t.interest_id, ps.key, p.number,
+        "SELECT t.id, s.key, t.number, t.title, t.kind, t.status, t.space_id, ps.key,
+                p.number,
                 (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
                    AND k.status != 'canceled'),
                 (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
@@ -559,11 +580,9 @@ fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Car
             .query_row([id], |r| {
                 let key: Option<String> = r.get(1)?;
                 let number: Option<i64> = r.get(2)?;
-                let project: Option<String> = r.get(7)?;
-                let interest: Option<String> = r.get(8)?;
-                let pkey: Option<String> = r.get(9)?;
-                let pnumber: Option<i64> = r.get(10)?;
-                let (all, done): (i64, i64) = (r.get(11)?, r.get(12)?);
+                let pkey: Option<String> = r.get(7)?;
+                let pnumber: Option<i64> = r.get(8)?;
+                let (all, done): (i64, i64) = (r.get(9)?, r.get(10)?);
                 Ok(Card {
                     key: key.zip(number).map(|(k, n)| format!("{k}-{n}")),
                     parent: pkey.zip(pnumber).map(|(k, n)| format!("{k}-{n}")),
@@ -572,15 +591,12 @@ fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Car
                     kind: r.get(4)?,
                     status: r.get(5)?,
                     space_id: r.get(6)?,
-                    home: match (project, interest) {
-                        (Some(p), _) => Some(Home::Project(p)),
-                        (None, Some(i)) => Some(Home::Interest(i)),
-                        _ => None,
-                    },
+                    homes: Vec::new(),
                 })
             })
             .optional()?;
-        if let Some(card) = card {
+        if let Some(mut card) = card {
+            card.homes = homes_of_task(c, id)?;
             out.insert(id.clone(), card);
         }
     }
@@ -590,18 +606,14 @@ fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Car
 /// Tasks and notes homed here that aren't on the canvas yet (none, once the
 /// app has opened it), in their order, each subtask right after its parent.
 fn unplaced(c: &Connection, home: &Home, on: &HashSet<String>) -> rusqlite::Result<Vec<String>> {
-    let sql = match home {
-        Home::Project(_) => {
-            "SELECT id, parent_id FROM tasks WHERE project_id = ?1 AND deleted = 0
-             ORDER BY position, created_at"
-        }
-        Home::Interest(_) => {
-            "SELECT id, parent_id FROM tasks WHERE interest_id = ?1 AND project_id IS NULL
-               AND deleted = 0
-             ORDER BY position, created_at"
-        }
+    let here = match home {
+        Home::Project(_) => "t.project_id = ?1".to_owned(),
+        Home::Interest(_) => crate::areas::task_own("t", "?1"),
     };
-    let mut stmt = c.prepare_cached(sql)?;
+    let mut stmt = c.prepare_cached(&format!(
+        "SELECT t.id, t.parent_id FROM tasks t WHERE t.deleted = 0 AND {here}
+         ORDER BY t.position, t.created_at"
+    ))?;
     let rows: Vec<(String, Option<String>)> = stmt
         .query_map([home.id()], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
@@ -692,8 +704,8 @@ pub fn outline(
         if let Some((done, all)) = k.subtasks {
             v["subtasks"] = json!(format!("{done}/{all}"));
         }
-        if let Some(h) = &k.home
-            && h != home
+        if !k.homes.contains(home)
+            && let Some(h) = k.homes.first()
             && let Some(name) = home_name(h)
         {
             v["lives_in"] = json!(name);
@@ -738,7 +750,8 @@ pub fn outline(
                 (l["task"]["identifier"].clone(), json!(cards[task].key))
             };
             let mut v = json!({ "from": from, "kind": l["kind"], "to": to });
-            if !on.contains(other) {
+            // Work waiting for a place shows here too.
+            if !on.contains(other) && !waiting.iter().any(|w| w == other) {
                 v["off_canvas"] = json!(true);
             }
             links.push(v);

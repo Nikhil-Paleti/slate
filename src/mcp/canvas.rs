@@ -87,11 +87,14 @@ fn canvas_for(
         return home(c, names, args);
     }
     let key = task["identifier"].as_str().unwrap_or_default();
-    let own = canvas::home_of_task(c, &id_of(task))?.ok_or_else(|| {
-        ToolError(format!(
-            "{key} sits in its space's Inbox; say whose canvas with project or interest"
-        ))
-    })?;
+    let own = canvas::homes_of_task(c, &id_of(task))?
+        .into_iter()
+        .next()
+        .ok_or_else(|| {
+            ToolError(format!(
+                "{key} sits in its space's Inbox; say whose canvas with project or interest"
+            ))
+        })?;
     let name = home_name(c, names, &own).ok_or_else(|| {
         ToolError(format!(
             "{key}'s interest spans spaces you can't see; say whose canvas with project"
@@ -343,9 +346,9 @@ pub fn place_new_near(
     let n = self::task(w, names, near, "near")?;
     let key = n["identifier"].as_str().unwrap_or_default().to_owned();
     let on = canvas::of_task(w.tx(), &id_of(&n))?;
-    let prefer = |h: Option<Home>| h.map(|h| h.canvas_id()).filter(|c| on.contains(c));
-    let canvas_id = prefer(canvas::home_of_task(w.tx(), task)?)
-        .or(prefer(canvas::home_of_task(w.tx(), &id_of(&n))?))
+    let first = |homes: Vec<Home>| homes.iter().map(Home::canvas_id).find(|c| on.contains(c));
+    let canvas_id = first(canvas::homes_of_task(w.tx(), task)?)
+        .or(first(canvas::homes_of_task(w.tx(), &id_of(&n))?))
         .or_else(|| on.first().cloned())
         .ok_or_else(|| {
             ToolError(format!(
@@ -375,7 +378,7 @@ pub fn remove_from_canvas_in(
 ) -> Result<(Home, String, String), ToolError> {
     let t = task(w, names, &args["task"], "task")?;
     let (home, name) = canvas_for(w.tx(), names, args, &t)?;
-    if canvas::home_of_task(w.tx(), &id_of(&t))?.as_ref() == Some(&home) {
+    if canvas::homes_of_task(w.tx(), &id_of(&t))?.contains(&home) {
         return Err(ToolError(format!(
             "{} lives in {name}, so it always shows on its canvas",
             t["identifier"].as_str().unwrap_or_default()
@@ -938,6 +941,119 @@ mod tests {
         )
         .await;
         assert!(e.contains("isn't on Rust's canvas"), "{e}");
+    }
+
+    /// What an interest's canvas shows: each card's short id.
+    async fn on(app: &TestApp, home: Value) -> Vec<String> {
+        let out = tool(app, "get_canvas", home).await;
+        let frames = out["frames"].as_array().unwrap().iter();
+        let mut keys: Vec<String> = frames
+            .flat_map(|f| f["cards"].as_array().unwrap().iter())
+            .chain(out["cards"].as_array().unwrap().iter())
+            .map(|c| c["task"].as_str().unwrap().to_owned())
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    #[tokio::test]
+    async fn work_put_in_an_area_has_a_card_on_its_canvas() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        for a in ["rust", "gpu", "home"] {
+            app.area(a).await;
+        }
+        let patch = async |at: &str, body: Value| {
+            let (status, out) = app.request(axum::http::Method::PATCH, at, Some(body)).await;
+            assert!(status.is_success(), "{out}");
+        };
+        // Launch is in Rust and GPU. Its tasks show on its own canvas, not theirs.
+        patch("/api/projects/launch", json!({"areas": ["rust", "gpu"]})).await;
+        assert_eq!(
+            on(&app, json!({"project": "Launch"})).await,
+            ["WRK-1", "WRK-2"]
+        );
+        assert!(on(&app, json!({"interest": "rust"})).await.is_empty());
+
+        // One put in Home too, by hand, has a card on both.
+        patch("/api/tasks/a", json!({"areas": ["home"]})).await;
+        assert_eq!(on(&app, json!({"interest": "home"})).await, ["WRK-1"]);
+        // As has one in two areas and no topic; its subtask goes with it
+        // only where it was put itself, and stands on its own there.
+        patch(
+            "/api/tasks/c",
+            json!({"areas": ["rust", "home"], "estimate": 30}),
+        )
+        .await;
+        app.post(
+            "/api/tasks",
+            json!({"id": "k", "space_id": "p", "title": "Milk", "parent_id": "c", "areas": ["gpu", "home"]}),
+        )
+        .await;
+        assert_eq!(on(&app, json!({"interest": "rust"})).await, ["PER-1"]);
+        assert_eq!(on(&app, json!({"interest": "gpu"})).await, ["PER-2"]);
+        assert_eq!(
+            on(&app, json!({"interest": "home"})).await,
+            ["PER-1", "PER-2", "WRK-1"]
+        );
+
+        // A lane on one canvas sets the status; the card on the other stays put.
+        for (home, lane) in [("rust", "todo"), ("home", "in_progress")] {
+            tool(
+                &app,
+                "create_frame",
+                json!({"interest": home, "name": lane, "lane": lane}),
+            )
+            .await;
+        }
+        tool(
+            &app,
+            "place_on_canvas",
+            json!({"task": "PER-1", "interest": "rust", "frame": "todo"}),
+        )
+        .await;
+        tool(
+            &app,
+            "place_on_canvas",
+            json!({"task": "PER-1", "interest": "home", "frame": "in_progress"}),
+        )
+        .await;
+        let out = tool(&app, "get_canvas", json!({"interest": "rust"})).await;
+        assert_eq!(out["frames"][0]["cards"][0]["task"], "PER-1");
+        assert_eq!(out["frames"][0]["cards"][0]["status"], "in_progress");
+
+        // Its own on both, so neither lets it go.
+        for home in ["rust", "home"] {
+            let e = tool_error(
+                &app,
+                "remove_from_canvas",
+                json!({"task": "PER-1", "interest": home}),
+            )
+            .await;
+            assert!(e.contains("always shows on its canvas"), "{e}");
+        }
+        // Out of an area, its card goes and its links stay.
+        tool(
+            &app,
+            "link_tasks",
+            json!({"from": "PER-1", "to": "PER-2", "kind": "blocks"}),
+        )
+        .await;
+        patch("/api/tasks/c", json!({"areas": ["home"]})).await;
+        assert!(on(&app, json!({"interest": "rust"})).await.is_empty());
+        let out = tool(&app, "get_canvas", json!({"interest": "home"})).await;
+        assert_eq!(
+            out["links"],
+            json!([{"from": "PER-1", "kind": "blocks", "to": "PER-2"}])
+        );
+        // An archived or deleted area leaves its card on the others'.
+        patch("/api/interests/gpu", json!({"state": "archived"})).await;
+        app.request(axum::http::Method::DELETE, "/api/interests/rust", None)
+            .await;
+        assert_eq!(
+            on(&app, json!({"interest": "home"})).await,
+            ["PER-1", "PER-2", "WRK-1"]
+        );
     }
 
     #[tokio::test]
