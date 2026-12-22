@@ -286,6 +286,59 @@ describe('task panel', () => {
     unmount(comp);
   });
 
+  it("shows the server's list of agents' changes, on a device that saw none of them", async () => {
+    const server = fakeServer();
+    const add = (field: string, value: unknown, at: number, agent?: string) =>
+      server.add({ entity: 'task', id: 'i1', field, value, hlc: hlc(at) }, 'Nikhil', agent);
+    server.add({ entity: 'space', id: 'w', field: 'key', value: 'WRK', hlc: hlc(1) });
+    add('space_id', 'w', 1);
+    add('title', 'Profile the sweep', 2);
+    add('priority', 1, 5000, 'claude');
+    add('status', 'done', 7000);
+    const entry = { agent: 'claude', settled: null };
+    server.agentChanges.set('i1', {
+      since: 3000,
+      changes: [
+        { ...entry, id: 2, field: 'status', old: 'todo', value: 'in_progress', hlc: hlc(6000), at: 6000, settled: 'changed' },
+        { ...entry, id: 1, field: 'priority', old: 3, value: 1, hlc: hlc(5000), at: 5000 },
+      ],
+    });
+    const session = new Session({
+      storage: localStorage,
+      store: new MemoryStore(),
+      api: new Api('', server.fetch),
+      openStream: null,
+      navigate: () => {},
+    });
+    await session.open();
+    expect(session.replica.agentEdits.size).toBe(0);
+    const screen = new Screen(session, new Ui(localStorage));
+    const comp = mount(TaskPanel, {
+      target: document.body,
+      props: {
+        screen,
+        get task() {
+          return session.replica.tasks.get('i1')!;
+        },
+      },
+    });
+    const target = sheet();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(target.textContent).toContain('Priority raised');
+    });
+    expect(target.textContent).toContain('Status changed');
+    const undos = () => [...target.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Undo');
+    // Only the change that still stands has Undo, and it goes back to the server's old value.
+    expect(undos()).toHaveLength(1);
+    undos()[0]!.click();
+    flushSync();
+    expect(session.replica.tasks.get('i1')!.priority).toBe(3);
+    expect(undos()).toHaveLength(0);
+    expect(target.textContent).toMatch(/Priority raised\s*claude ·.*· undone/);
+    unmount(comp);
+  });
+
   it('closes on Escape, but Escape in a field only leaves the field', async () => {
     const { target, screen, comp } = await setup();
     screen.ui.open = 'i1';

@@ -7,7 +7,10 @@
   // Every property edits in place and syncs as it changes.
   import { Badge, Button, Card, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, RelativeTime, SegmentedControl, Select, Sheet, StatusIcon, TextField, TimeField } from 'mica';
   import 'mica/prose.css';
+  import { untrack } from 'svelte';
   import * as act from '../lib/actions';
+  import { agentHistory } from '../lib/agent-history';
+  import type { AgentChanges } from '../lib/api';
   import { moveTask } from '../lib/move';
   import { renderMarkdown } from '../lib/markdown';
   import { addedAreas, removeArea, topicAreas } from '../lib/areas';
@@ -55,7 +58,29 @@
   const parent = $derived(task.parent_id ? replica.tasks.get(task.parent_id) : undefined);
   const children = $derived(screen.childrenOf(task));
   const progress = $derived(screen.progressOf(task));
-  const marks = $derived(screen.marks.get(task.id) ?? []);
+  /** The server's list of what agents changed here, once it has come. */
+  let agentList = $state.raw<{ task: string; list: AgentChanges } | null>(null);
+  $effect(() => {
+    // Asked for as the task opens, and again shortly after it changes.
+    const id = task.id;
+    void task.updated;
+    let over = false;
+    const again = untrack(() => agentList?.task === id);
+    const wait = setTimeout(
+      async () => {
+        const list = await screen.session.agentChanges(id);
+        if (list && !over) agentList = { task: id, list };
+      },
+      again ? 500 : 0,
+    );
+    return () => {
+      over = true;
+      clearTimeout(wait);
+    };
+  });
+  const marks = $derived(
+    agentHistory(task, agentList?.task === task.id ? agentList.list : null, screen.marks.get(task.id) ?? [], replica),
+  );
   const labels = $derived(screen.labelsFor(task));
   const unusedLabels = $derived(
     labels.filter((l) => !task.labels.includes(l.id)).map((l) => ({ value: l.id, label: l.name })),
@@ -458,7 +483,7 @@
         {#snippet description()}{m.agent} · <RelativeTime value={m.at} />{#if m.settled === 'undone'} · undone{/if}{/snippet}
         {#snippet end()}
           {#if !m.settled}
-            <Button variant="ghost" size="sm" onclick={() => replica.undoAgentEdit(m.key)}>Undo</Button>
+            <Button variant="ghost" size="sm" onclick={() => replica.undoAgentEdit(m)}>Undo</Button>
           {/if}
         {/snippet}
       </ListRow>
