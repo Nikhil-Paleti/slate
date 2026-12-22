@@ -421,7 +421,7 @@ mod tests {
 
     fn plan() -> serde_json::Value {
         json!({"steps": [
-            {"tool": "create_project", "args": {"space": "WRK", "name": "Kernels"}, "as": "k"},
+            {"tool": "create_project", "args": {"space": "WRK", "name": "Kernels", "interest": "CUDA"}, "as": "k"},
             {"tool": "create_task", "as": "matmul",
              "args": {"space": "WRK", "title": "Write a matmul kernel", "project": "@k",
                       "new_labels": ["cuda"], "checklist": ["Naive", "Tiled"]}},
@@ -436,6 +436,7 @@ mod tests {
     async fn runs_steps_with_names_in_one_call() {
         let app = TestApp::new().await;
         seed(&app).await;
+        app.area("CUDA").await;
         let out = tool(&app, "batch", plan()).await;
         let steps = out["steps"].as_array().unwrap();
         assert_eq!(steps.len(), 5);
@@ -462,6 +463,7 @@ mod tests {
     async fn dry_run_saves_nothing() {
         let app = TestApp::new().await;
         seed(&app).await;
+        app.area("CUDA").await;
         let mut args = plan();
         args["dry_run"] = json!(true);
         let out = tool(&app, "batch", args).await;

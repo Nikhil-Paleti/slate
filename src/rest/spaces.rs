@@ -215,8 +215,12 @@ mod tests {
                 json!({"id": "p", "name": "Personal", "key": "PER"}),
             ),
             (
+                "/api/interests",
+                json!({"id": "outside", "name": "Outside"}),
+            ),
+            (
                 "/api/projects",
-                json!({"id": "beds", "space_id": "g", "name": "Beds"}),
+                json!({"id": "beds", "space_id": "g", "name": "Beds", "areas": ["outside"]}),
             ),
             (
                 "/api/labels",

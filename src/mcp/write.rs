@@ -605,7 +605,7 @@ mod tests {
             json!({"space": "WRK", "title": "Rust book", "kind": "note"}),
         )
         .await;
-        assert!(msg.contains("needs a project or an interest"), "{msg}");
+        assert!(msg.contains("needs a project or an area"), "{msg}");
         // A note may share a task's title, and starts open with no estimate.
         let note = tool(
             &app,
@@ -629,7 +629,7 @@ mod tests {
         assert!(msg.contains("task or note"), "{msg}");
         // A loose task can't become a note until it has a home.
         let msg = tool_error(&app, "update_task", json!({"id": "PER-1", "kind": "note"})).await;
-        assert!(msg.contains("needs a project or an interest"), "{msg}");
+        assert!(msg.contains("needs a project or an area"), "{msg}");
         // A note has no Backlog: one made from a backlog task, or asked for
         // in Backlog, is in Todo.
         let task = tool(

@@ -124,7 +124,7 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET /api/me` | who is calling: `user`, `via`, `token`, `scope` |
 | `GET/POST /api/spaces`, `GET/PATCH/DELETE /api/spaces/{id}` | |
 | `GET/POST /api/labels`, `GET/PATCH/DELETE /api/labels/{id}` | `?space=` |
-| `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=`, `?archived=` |
+| `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=`, `?archived=`; a new one needs `areas`, see below |
 | `GET/POST /api/tasks`, `GET/PATCH/DELETE /api/tasks/{id or WRK-12}` | see below |
 | `GET/POST /api/habits`, `GET/PATCH/DELETE /api/habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
 | `GET /api/search?q=` | full-text search; see below |
@@ -160,6 +160,11 @@ its `checklist_items` in order, its `time_entries`, newest first, and
 its `links`, each with its `role` from this task's side (`blocks`,
 `blocked_by`, `relates`, `source_of`, `came_from`) and the `task` at the
 other end.
+Projects, tasks and notes come with `areas`, the ids of every area they're
+in, the main one first, and take the same list in `POST` and `PATCH` (or
+`interest_id`, for the main one alone). A project needs at least one; a
+task can have none. On a task in a project, the project's areas always
+stay, and only the others in the list are its own.
 Projects come with `time_ms`, all the time on their tasks. A running
 timer counts up to now. In `GET /api/time`, each entry's `in_range_ms` is
 the part inside those days and `total_ms` adds them up; a day runs 4 AM to

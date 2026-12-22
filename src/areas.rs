@@ -12,6 +12,13 @@
 //! - An archived area takes along only what's in no other area. Such a
 //!   topic or task has an archived main area, since every one it has is.
 
+use rusqlite::OptionalExtension;
+use serde_json::{Value, json};
+
+use crate::engine::{LocalWriter, area_item_id};
+use crate::error::ApiError;
+use crate::model::Entity;
+
 /// Every area of the topic `p` (a table alias), as rows of (id, rank).
 fn topic_rows(p: &str) -> String {
     format!(
@@ -129,6 +136,134 @@ pub fn task_loose(t: &str) -> String {
 /// [`task_main`].
 pub fn with_archived(main: &str) -> String {
     format!("EXISTS (SELECT 1 FROM interests aa WHERE aa.state = 'archived' AND aa.id = {main})")
+}
+
+/// An `areas` value from the API: area ids, the main one first, each once.
+pub fn parse(value: &Value) -> Result<Vec<String>, ApiError> {
+    let bad =
+        || ApiError::BadRequest("areas must be a list of area ids, the main one first".into());
+    let mut ids: Vec<String> = Vec::new();
+    for v in value.as_array().ok_or_else(bad)? {
+        let id = v.as_str().ok_or_else(bad)?;
+        if !ids.iter().any(|i| i == id) {
+            ids.push(id.to_owned());
+        }
+    }
+    Ok(ids)
+}
+
+/// Puts the topic, task or note `id` in exactly `areas`, the main one
+/// first, inside an open write. A task or note in a topic is in the topic's
+/// areas whatever is said here, so only the others become its own.
+pub fn set_in(
+    w: &mut LocalWriter<'_>,
+    entity: Entity,
+    id: &str,
+    areas: &[String],
+) -> anyhow::Result<()> {
+    for area in areas {
+        let live: bool = w.tx().query_row(
+            "SELECT EXISTS (SELECT 1 FROM interests WHERE id = ?1 AND deleted = 0)",
+            [area],
+            |r| r.get(0),
+        )?;
+        if !live {
+            return Err(ApiError::BadRequest(format!("no area with id {area:?}")).into());
+        }
+    }
+    let end = match entity {
+        Entity::Project => "project_id",
+        _ => "task_id",
+    };
+    let topic: Option<String> = match entity {
+        Entity::Task => w
+            .tx()
+            .query_row(
+                &format!(
+                    "SELECT {} FROM tasks t JOIN projects p ON p.id = t.project_id AND p.deleted = 0
+                     WHERE t.id = ?1",
+                    topic_all("p")
+                ),
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?,
+        _ => None,
+    };
+    let more: Vec<String> = match &topic {
+        Some(theirs) => {
+            let theirs: Vec<String> = serde_json::from_str(theirs)?;
+            areas
+                .iter()
+                .filter(|a| !theirs.contains(a))
+                .cloned()
+                .collect()
+        }
+        None => {
+            let main = areas.first();
+            let now: Option<String> = w.tx().query_row(
+                &format!("SELECT interest_id FROM {} WHERE id = ?1", entity.table()),
+                [id],
+                |r| r.get(0),
+            )?;
+            if now.as_ref() != main {
+                w.set(entity, id, "interest_id", json!(main))?;
+            }
+            areas.iter().skip(1).cloned().collect()
+        }
+    };
+    let had: Vec<(String, String)> = w
+        .tx()
+        .prepare(&format!(
+            "SELECT id, interest_id FROM areaitems
+             WHERE {end} = ?1 AND deleted = 0 AND interest_id IS NOT NULL"
+        ))?
+        .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (item, area) in &had {
+        if !more.contains(area) {
+            w.set(Entity::AreaItem, item, "deleted", json!(true))?;
+        }
+    }
+    for area in more {
+        if had.iter().any(|(_, a)| *a == area) {
+            continue;
+        }
+        let item = area_item_id(id, &area);
+        // One removed before comes back with the ends it had.
+        let made: bool = w.tx().query_row(
+            "SELECT EXISTS (SELECT 1 FROM areaitems WHERE id = ?1 AND interest_id IS NOT NULL)",
+            [&item],
+            |r| r.get(0),
+        )?;
+        if !made {
+            w.set(Entity::AreaItem, &item, "interest_id", json!(area))?;
+            w.set(Entity::AreaItem, &item, end, json!(id))?;
+        }
+        w.set(Entity::AreaItem, &item, "deleted", json!(false))?;
+    }
+    Ok(())
+}
+
+/// A topic can't be without an area. Only the API checks this, not sync, so
+/// a device that was offline is never turned away; such a topic waits to be
+/// sorted in the app.
+pub fn needs_area(c: &rusqlite::Connection, topic: &str) -> anyhow::Result<()> {
+    let has: bool = c.query_row(
+        &format!(
+            "SELECT {} IS NOT NULL FROM projects p WHERE p.id = ?1",
+            topic_main("p")
+        ),
+        [topic],
+        |r| r.get(0),
+    )?;
+    if !has {
+        return Err(ApiError::BadRequest(
+            "a topic (project) needs at least one area: send areas, a list of area ids".into(),
+        )
+        .into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

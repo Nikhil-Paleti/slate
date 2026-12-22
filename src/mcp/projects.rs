@@ -21,7 +21,7 @@ pub fn create_project_schema() -> Value {
             "status": { "type": "string", "enum": PROJECT_STATUS, "description": "Default planned." },
             "interest": super::interests::link_schema("project")
         },
-        "required": ["space", "name"],
+        "required": ["space", "name", "interest"],
         "additionalProperties": false
     })
 }
@@ -317,10 +317,11 @@ mod tests {
     async fn projects() {
         let app = TestApp::new().await;
         seed(&app).await;
+        app.area("Home").await;
         let p = tool(
             &app,
             "create_project",
-            json!({"space": "PER", "name": "Move house", "status": "active"}),
+            json!({"space": "PER", "name": "Move house", "status": "active", "interest": "Home"}),
         )
         .await;
         assert_eq!(p["name"], "Move house");
