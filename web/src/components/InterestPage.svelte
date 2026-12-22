@@ -3,9 +3,9 @@
   // Interests to go back to the list, then one line with its state and this
   // week's hours against its budget, and its habits. Its open tasks come next,
   // grouped by project, loose ones last, in the task list's columns on wide
-  // screens (or its notes behind the Tasks / Notes switch), so they fill the
+  // screens (or its notes, grouped the same, behind the Tasks / Notes switch), so they fill the
   // first screen. The week's meter, the last 8 weeks and its description sit
-  // below them. Its menu edits, archives and deletes it.
+  // below them. Its menu edits, closes and deletes it.
   import { canvasId } from '../lib/canvas';
   import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, EmptyState, Icon, IconChip, ListColumns, ListGroup, Menu, PageHeader, SegmentedControl, Sparkbars, iconPath, media, type MenuItem, type Option } from 'mica';
@@ -18,12 +18,13 @@
   import InterestDialog from './InterestDialog.svelte';
   import InterestWeek from './InterestWeek.svelte';
   import ArchivedList from './ArchivedList.svelte';
+  import ClosedList from './ClosedList.svelte';
   import NoteList from './NoteList.svelte';
   import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import { topicAreas } from '../lib/areas';
-  import { areaMenu, topicMenu } from '../lib/topic-menus';
+  import { areaMenu, bringAreaBack, topicMenu } from '../lib/topic-menus';
   import type { Interest, Project } from '../lib/types';
   import AreaIcon from './AreaIcon.svelte';
 
@@ -40,7 +41,7 @@
   /** The interest's canvas: its own tasks and notes as cards, in place of the lists and the week. */
   const canvas = $derived(ui.pageTab === 'canvas' && !phone);
   const groups = $derived(f ? taskGroups(f) : []);
-  /** Its archived projects and work, folded at the foot of the page. */
+  /** Its closed projects and archived work, folded at the foot of the page. */
   const archived = $derived(screen.archivedOfInterest(interest.id));
   const budget = $derived(budgetIn(interest, screen.space ?? 'all'));
   /** The week in one line: "2h of 4h this week", or "2h this week" with no budget. */
@@ -93,6 +94,12 @@
   </Menu>
 {/snippet}
 
+{#snippet topicActions(p: Project)}
+  {#if others(p)}<span class="also">Also in {others(p)}</span>{/if}
+  <Button variant="ghost" size="sm" label="Open {p.name}" onclick={() => ui.showProject(p.id)}>Open</Button>
+  {@render more(p.name, topicMenu(screen, p))}
+{/snippet}
+
 <main class="interest-page" data-interest={interest.id}>
   <PageHeader
     title={interest.name}
@@ -104,7 +111,10 @@
       <AreaIcon area={interest} size="xl" />
     {/snippet}
     {#snippet actions()}
-      <SegmentedControl label="Show" size="sm" options={TABS} value={ui.pageTab} onchange={(tab) => (ui.pageTab = tab)} />
+      {#if interest.state === 'archived'}
+        <Button size="sm" variant="ghost" onclick={() => bringAreaBack(screen, interest)}>Reopen</Button>
+      {/if}
+      <SegmentedControl label="Show" size="sm" options={TABS} value={phone && !notes ? 'tasks' : ui.pageTab} onchange={(tab) => (phone ? ui.showNotes(tab === 'notes') : (ui.pageTab = tab))} />
       {#if canvas}<Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>{/if}
       {#if !phone}
         {#if notes}
@@ -146,7 +156,14 @@
   <div class="body" class:phone>
     {#if notes}
       <section class="notes" aria-label="Notes">
-        <NoteList {screen} notes={screen.interestNotes} name={interest.name} onnew={newNote} />
+        <NoteList
+          {screen}
+          groups={screen.interestNotes.groups}
+          done={screen.interestNotes.done}
+          name={interest.name}
+          onnew={newNote}
+          {topicActions}
+        />
       </section>
     {:else}
       <section class="tasks" aria-label="Tasks">
@@ -163,7 +180,8 @@
         <div class="new-topic">
           <Button size="sm" onclick={() => (ui.ask = { kind: 'new-topic', area: interest.id })}>New topic here</Button>
         </div>
-        <ArchivedList {screen} projects={archived.projects} tasks={archived.tasks} />
+        <ClosedList {screen} title="Closed topics" topics={archived.projects} here={interest} />
+        <ArchivedList {screen} tasks={archived.tasks} />
       </section>
     {/if}
 
@@ -198,12 +216,7 @@
     {#each groups as g (g.project?.id ?? 'loose')}
       <ListGroup title={g.project?.name ?? 'No topic'} count={g.tasks.length} sticky collapsible={false}>
         {#snippet actions()}
-          {#if g.project}
-            {@const p = g.project}
-            {#if others(p)}<span class="also">Also in {others(p)}</span>{/if}
-            <Button variant="ghost" size="sm" label="Open {p.name}" onclick={() => ui.showProject(p.id)}>Open</Button>
-            {@render more(p.name, topicMenu(screen, p))}
-          {/if}
+          {#if g.project}{@render topicActions(g.project)}{/if}
         {/snippet}
         {#each g.tasks as task (task.id)}
           <TaskRow

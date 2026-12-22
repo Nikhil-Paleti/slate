@@ -11,16 +11,23 @@ use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
 use crate::engine::LocalWriter;
 use crate::interests;
-use crate::model::{Entity, HABIT_COLORS, INTEREST_STATES};
+use crate::model::{Entity, HABIT_COLORS};
 use crate::rest::{self, Fields};
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// An area's states as agents know them. In the data, closed is `archived`.
+const AREA_STATES: &[&str] = &["active", "someday", "closed"];
+
+fn stored_state(state: &str) -> &str {
+    if state == "closed" { "archived" } else { state }
+}
 
 pub fn list_interests_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "state": { "type": "string", "enum": INTEREST_STATES, "description": "Only this state. Default: all but archived." }
+            "state": { "type": "string", "enum": AREA_STATES, "description": "Only this state. Default: all but closed." }
         },
         "additionalProperties": false
     })
@@ -31,7 +38,7 @@ fn fields_schema(required: &[&str], with_interest: bool) -> Value {
         "name": { "type": "string" },
         "why": { "type": "string", "description": "One line on why it matters to the owner." },
         "notes": { "type": "string", "description": "Markdown." },
-        "state": { "type": "string", "enum": INTEREST_STATES, "description": "active (any number; its budget counts in each space's week, which get_context shows), someday (parked) or archived." },
+        "state": { "type": "string", "enum": AREA_STATES, "description": "active (any number; its budget counts in each space's week, which get_context shows), someday (parked) or closed (finished with: it leaves lists with what's in no other open area, all of it as it was when the area is active again)." },
         "color": { "type": "string", "enum": HABIT_COLORS },
         "icon": { "type": "string", "description": "A mica icon name, like cpu or camera." }
     });
@@ -62,7 +69,7 @@ fn short(i: &Value, now: i64) -> Value {
         "id": i["id"],
         "name": i["name"],
         "why": i["why"],
-        "state": i["state"],
+        "state": if i["state"] == "archived" { json!("closed") } else { i["state"].clone() },
         "spaces": i["spaces"],
         "next_step": match (next["identifier"].as_str(), next["title"].as_str()) {
             (Some(id), Some(t)) => json!(format!("{id} {t}")),
@@ -197,7 +204,7 @@ pub fn link(c: &rusqlite::Connection, limited: bool, arg: &Value) -> Result<Valu
 
 /// `list_interests`.
 pub async fn list_interests(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let state = args["state"].as_str().map(str::to_owned);
+    let state = args["state"].as_str().map(|s| stored_state(s).to_owned());
     let rows = ctx
         .engine
         .db
@@ -226,6 +233,9 @@ fn fields(args: &Value) -> Result<Fields, ToolError> {
             }
             _ => return Err(ToolError(format!("{key} must be text"))),
         }
+    }
+    if let Some(Value::String(s)) = f.get_mut("state") {
+        *s = stored_state(s).to_owned();
     }
     if f.get("name").is_some_and(|n| n == "") {
         return Err(ToolError("name can't be empty".into()));
@@ -378,7 +388,7 @@ mod tests {
         tool(
             &app,
             "update_area",
-            json!({"area": "Bazel", "state": "archived"}),
+            json!({"area": "Bazel", "state": "closed"}),
         )
         .await;
 
@@ -393,10 +403,14 @@ mod tests {
         assert_eq!(
             names,
             ["RL", "Rust", "Kernels", "Pickleball"],
-            "archived left out"
+            "closed left out"
         );
-        let archived = tool(&app, "list_areas", json!({"state": "archived"})).await;
-        assert_eq!(archived["areas"][0]["name"], "Bazel");
+        // The old name for closed still works.
+        for state in ["closed", "archived"] {
+            let closed = tool(&app, "list_areas", json!({ "state": state })).await;
+            assert_eq!(closed["areas"][0]["name"], "Bazel");
+            assert_eq!(closed["areas"][0]["state"], "closed");
+        }
     }
 
     #[tokio::test]

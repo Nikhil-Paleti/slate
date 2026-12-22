@@ -10,15 +10,23 @@ use crate::areas;
 /// itself or by its home.
 pub fn task_sql(t: &str) -> String {
     format!(
+        "({} OR {})",
+        task_put_away(t),
+        areas::with_archived(&areas::task_main(t))
+    )
+}
+
+/// The part of [`task_sql`] that isn't about its interests: what an
+/// interest's own page leaves out, archived or not.
+pub fn task_put_away(t: &str) -> String {
+    format!(
         "({t}.archived_at IS NOT NULL
           OR EXISTS (SELECT 1 FROM projects ap
                      WHERE ap.id = {t}.project_id AND ap.archived_at IS NOT NULL)
           OR EXISTS (SELECT 1 FROM tasks at
                      LEFT JOIN projects atp ON atp.id = at.project_id
                      WHERE at.id = {t}.parent_id
-                       AND (at.archived_at IS NOT NULL OR atp.archived_at IS NOT NULL))
-          OR {})",
-        areas::with_archived(&areas::task_main(t))
+                       AND (at.archived_at IS NOT NULL OR atp.archived_at IS NOT NULL)))"
     )
 }
 

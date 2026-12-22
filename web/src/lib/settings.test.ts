@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Replica } from './replica.svelte';
 import { MemoryStore } from './persist';
-import { archiveDaysOf, isClock, openInOf, setArchiveAfter, setEveningAt, setOpenIn, setWeekStart, settingsOf, weekStartOf } from './settings';
+import { archiveDaysOf, areaViewOf, isClock, openInOf, setArchiveAfter, setAreaView, setEveningAt, setOpenIn, setTopicView, setWeekStart, settingsOf, topicViewOf, weekStartOf } from './settings';
 
 function replica(): Replica {
   return new Replica(new MemoryStore(), 'mac');
@@ -65,6 +65,16 @@ describe('settings', () => {
     expect(r.outbox.map((o) => [o.entity, o.id, o.field, o.value])).toEqual([['setting', 'me', 'open_in', 'side']]);
     setOpenIn(r, 'page');
     expect(openInOf(r)).toBe('page');
+  });
+
+  it('open topics and areas on the canvas until he picks a view', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    expect([topicViewOf(r), areaViewOf(r)]).toEqual(['canvas', 'canvas']);
+    setTopicView(r, 'list');
+    setAreaView(r, 'tasks');
+    setAreaView(r, 'tasks');
+    expect([topicViewOf(r), areaViewOf(r)]).toEqual(['list', 'tasks']);
+    expect(r.outbox.map((o) => [o.field, o.value])).toEqual([['topic_view', 'list'], ['area_view', 'tasks']]);
   });
 
   it('keep the auto-archive delay empty until he sets one, within what the server takes', () => {

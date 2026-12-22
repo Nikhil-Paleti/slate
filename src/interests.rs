@@ -12,16 +12,19 @@ use std::sync::LazyLock;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
+use crate::archive::task_put_away;
 use crate::areas;
 use crate::timer::{LIVE, NOW_MS, duration_sql};
 
-/// The live tasks of the interest whose id is `?1`. Notes stay out: they
-/// aren't work, so no count, next step or hour sees them.
+/// The live tasks of the interest whose id is `?1`, and whether each was
+/// archived itself or with its topic or parent. Notes stay out: they aren't
+/// work, so no count of tasks, next step or hour sees them.
 static TASKS: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT t.id, t.space_id, t.status, t.number, t.title, t.position,
-                t.created_at, t.completed_at
+                t.created_at, t.completed_at, {} AS put_away
          FROM tasks t WHERE t.deleted = 0 AND t.kind = 'task' AND {}",
+        task_put_away("t"),
         areas::task_in("t", "?1")
     )
 });
@@ -121,7 +124,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
 
     let (open, done): (i64, i64) = c.query_row(
         &format!(
-            "SELECT count(*) FILTER (WHERE status NOT IN ('done', 'canceled')),
+            "SELECT count(*) FILTER (WHERE status NOT IN ('done', 'canceled') AND NOT put_away),
                     count(*) FILTER (WHERE status = 'done')
              FROM ({})",
             *TASKS
@@ -131,7 +134,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     )?;
     let projects: i64 = c.query_row(
         &format!(
-            "SELECT count(*) FROM projects p WHERE p.deleted = 0
+            "SELECT count(*) FROM projects p WHERE p.deleted = 0 AND p.archived_at IS NULL
                AND p.status NOT IN ('done', 'canceled') AND {}",
             areas::topic_in("p", "?1")
         ),
@@ -150,7 +153,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
             &format!(
                 "SELECT x.id, s.key, x.number, x.title FROM ({tasks}) x
                  LEFT JOIN spaces s ON s.id = x.space_id
-                 WHERE x.status NOT IN ('done', 'canceled')
+                 WHERE x.status NOT IN ('done', 'canceled') AND NOT x.put_away
                  ORDER BY CASE x.status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END,
                           x.position, x.created_at
                  LIMIT 1",
@@ -197,12 +200,13 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
         |r| r.get(0),
     )?;
 
-    // Its own notes; a topic's are counted on the topic.
+    // Its own notes and its topics'.
     let open_notes: i64 = c.query_row(
         &format!(
             "SELECT count(*) FROM tasks t WHERE t.deleted = 0 AND t.kind = 'note'
-               AND t.status NOT IN ('done', 'canceled') AND {}",
-            areas::task_own("t", "?1")
+               AND t.status NOT IN ('done', 'canceled') AND {} AND NOT {}",
+            areas::task_in("t", "?1"),
+            task_put_away("t")
         ),
         [id],
         |r| r.get(0),

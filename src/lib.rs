@@ -7,6 +7,7 @@ pub mod auth;
 pub mod canvas;
 pub mod capacity;
 pub mod checklist;
+pub mod closing;
 pub mod db;
 pub mod defaults;
 pub mod duration;

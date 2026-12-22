@@ -188,6 +188,46 @@ mod tests {
         assert_eq!(rl["next_task"]["identifier"], "WRK-1");
         assert!(rl["last_active_at"].is_i64(), "the done task counts: {rl}");
 
+        // A topic brings its tasks and notes to every area it's in.
+        made(
+            &app,
+            "/api/interests",
+            json!({"id": "papers", "name": "Papers"}),
+        )
+        .await;
+        made(
+            &app,
+            "/api/tasks",
+            json!({"id": "pn", "space_id": "w", "title": "PPO blog post", "project_id": "pr", "status": "todo", "kind": "note"}),
+        )
+        .await;
+        let share = json!({"areas": ["rl", "papers"]});
+        app.request(Method::PATCH, "/api/projects/pr", Some(share))
+            .await;
+        for (area, notes) in [("rl", 2), ("papers", 1)] {
+            let (_, i) = app.get(&format!("/api/interests/{area}")).await;
+            assert_eq!(i["counts"]["open_tasks"], 1, "{i}");
+            assert_eq!(i["counts"]["open_notes"], notes, "{i}");
+            assert_eq!(i["next_task"]["id"], "a");
+            let uri = format!("/api/tasks?kind=note&interest={area}");
+            let (_, found) = app.get(&uri).await;
+            assert_eq!(found["tasks"].as_array().unwrap().len(), notes);
+        }
+
+        // Archived, it takes them out of the open counts and the next step.
+        let away = json!({"archived_at": 1_800_000_000_000_i64});
+        app.request(Method::PATCH, "/api/projects/pr", Some(away))
+            .await;
+        let (_, rl) = app.get("/api/interests/rl").await;
+        assert_eq!(
+            rl["counts"],
+            json!({"open_tasks": 0, "done_tasks": 1, "projects": 0, "habits": 1, "open_notes": 1})
+        );
+        assert_eq!(rl["next_task"], json!(null));
+        let back = json!({"archived_at": null, "areas": ["rl"]});
+        app.request(Method::PATCH, "/api/projects/pr", Some(back))
+            .await;
+
         // A task in a project can't be given another interest.
         made(
             &app,
