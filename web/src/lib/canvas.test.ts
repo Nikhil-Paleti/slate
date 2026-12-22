@@ -13,6 +13,7 @@ import {
   freeSpot,
   homedOn,
   placeHomed,
+  linksOff,
   linksOn,
   placeBeside,
   moveCards,
@@ -275,6 +276,29 @@ describe('canvas', () => {
     r.edit('frame', 'f', { canvas_id: c, name: 'F', rect: '-100,-50,200,100' });
     // b is drawn 200 high.
     expect(shownBounds(r, c, (id) => (id === 'b' ? 200 : undefined))).toEqual({ x: -100, y: -50, w: 500 + CARD.w + 100, h: 550 });
+  });
+});
+
+describe('links off the canvas', () => {
+  it('counts linked work that isn’t here once each, archived too, but nothing deleted', () => {
+    const r = replica();
+    placeHomed(r, home);
+    const off = () => Object.fromEntries([...linksOff(r, cardsOn(r, 'canvas_p'))].map(([id, l]) => [id, l.map((x) => [x.other.id, x.roles])]));
+    addLink(r, 'a', 'b', 'relates');
+    expect(off()).toEqual({});
+    r.edit('task', 'f', { space_id: 's', project_id: 'q', title: 'Also elsewhere' });
+    addLink(r, 'a', 'e', 'blocks');
+    addLink(r, 'e', 'a', 'relates');
+    addLink(r, 'b', 'f', 'blocked_by');
+    addLink(r, 'e', 'f', 'relates');
+    expect(off()).toEqual({ a: [['e', ['blocks', 'relates']]], b: [['f', ['blocked_by']]] });
+    archiveTask(r, r.tasks.get('f')!);
+    expect(off().b).toHaveLength(1);
+    r.edit('task', 'f', { deleted: true });
+    expect(off().b).toBeUndefined();
+    // On the canvas, the line shows in its place.
+    place(r, home, 'e');
+    expect(off()).toEqual({});
   });
 });
 

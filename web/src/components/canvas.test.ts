@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
 import { addArea, removeArea } from '../lib/areas';
 import { CARD, LINKED_GAP, canvasId, cardsOn, place } from '../lib/canvas';
-import { linksOf } from '../lib/links';
+import { addLink, linksOf } from '../lib/links';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
@@ -143,6 +143,57 @@ describe('canvas layout', () => {
     flushSync();
     expect(item('gate')).not.toBeNull();
     unmount(view);
+  });
+
+  it('counts a card’s links to work off the canvas, to open or put here', async () => {
+    const { ui, target, comp, r } = await setup();
+    r.edit('project', 'q', { space_id: 'w', name: 'Other', status: 'active', position: 'b' });
+    r.edit('task', 'x', { space_id: 'w', project_id: 'q', title: 'Order the parts', status: 'todo' });
+    flushSync();
+    const item = (id: string) => target.querySelector<HTMLElement>(`.mica-canvas-item[data-id="${id}"]`)!;
+    const count = () => item('b').querySelector<HTMLButtonElement>('.off-links button');
+    expect(count()).toBeNull();
+    addLink(r, 'x', 'b', 'blocks');
+    flushSync();
+    expect(text(count()).trim()).toBe('1');
+    expect(item('b').getAttribute('aria-label')).toBe('Write a GEMM, 1 link off this canvas');
+    expect(item('a').querySelector('.off-links')).toBeNull();
+
+    // Pressing it only shows the work: the card isn't picked, dragged or opened.
+    const press = () => {
+      const button = count()!;
+      button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      button.click();
+      button.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      flushSync();
+    };
+    press();
+    expect(ui.open).toBeNull();
+    expect(item('b').getAttribute('aria-pressed')).toBe('false');
+    const list = () => document.querySelector<HTMLElement>('.mica-popover')!;
+    expect(text(list())).toContain('Order the parts');
+    expect(text(list()).toLowerCase()).toContain('blocked by');
+
+    [...list().querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b).trim() === 'Put here')!.click();
+    flushSync();
+    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('x');
+    expect(count()).toBeNull();
+    expect(target.querySelectorAll('.mica-canvas-connector').length).toBe(1);
+    lastToast()!.undo!();
+    flushSync();
+    expect(text(count()).trim()).toBe('1');
+
+    // From the keyboard, the bar for the picked card has it.
+    item('b').click();
+    flushSync();
+    const bar = [...target.querySelectorAll<HTMLButtonElement>('.off-links button')].find((b) => text(b).includes('1 link off this canvas'))!;
+    expect(count()!.tabIndex).toBe(-1);
+    expect(bar.tabIndex).toBe(0);
+    bar.click();
+    flushSync();
+    [...list().querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b).includes('Order the parts'))!.click();
+    expect(ui.open).toBe('x');
+    unmount(comp);
   });
 
   it('makes a linked note beside a note with Tab, and Undo takes it all back', async () => {
