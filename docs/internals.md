@@ -122,7 +122,10 @@ is an interest, a topic is a project.
   the change shows and can be undone), skips projects with open tasks,
   and leaves alone anything unarchived after it closed. `open_in` (`page`
   or `side`): how the app opens a task or note, over the whole page or in
-  the bar beside the list; the whole page until it's set.
+  the bar beside the list; the whole page until it's set. `topic_view`
+  (`list`, `board` or `canvas`) and `area_view` (`tasks` or `canvas`): the
+  view a project's and an interest's page open in; the canvas until it's
+  set. One he switches keeps its own view, in that browser.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running

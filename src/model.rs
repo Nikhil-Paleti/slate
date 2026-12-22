@@ -130,6 +130,10 @@ pub const MAX_ARCHIVE_DAYS: i64 = 3653;
 /// How a task or note opens: over the whole page, or in the bar beside the list.
 pub const OPEN_IN: &[&str] = &["page", "side"];
 
+/// The views a project's page and an interest's page can open in.
+pub const TOPIC_VIEWS: &[&str] = &["list", "board", "canvas"];
+pub const AREA_VIEWS: &[&str] = &["tasks", "canvas"];
+
 /// The one settings row's id: settings are his, not per device.
 pub const SETTINGS_ID: &str = "me";
 
@@ -261,6 +265,8 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Setting, "week_start") => OptInt(0, 6),
         (Entity::Setting, "archive_after_days") => OptInt(1, MAX_ARCHIVE_DAYS),
         (Entity::Setting, "open_in") => OptEnum(OPEN_IN),
+        (Entity::Setting, "topic_view") => OptEnum(TOPIC_VIEWS),
+        (Entity::Setting, "area_view") => OptEnum(AREA_VIEWS),
         (Entity::Link, "from_id") => Ref(Entity::Task),
         (Entity::Link, "to_id") => Ref(Entity::Task),
         (Entity::Link, "kind") => Enum(LINK_KINDS),
@@ -680,6 +686,23 @@ mod tests {
                 "invalid_value",
                 "{bad}"
             );
+        }
+    }
+
+    #[test]
+    fn topics_and_areas_open_in_a_view_they_have() {
+        for (field, good, bad) in [
+            ("topic_view", TOPIC_VIEWS, "tasks"),
+            ("area_view", AREA_VIEWS, "board"),
+        ] {
+            for view in good {
+                assert_eq!(
+                    ok(Entity::Setting, field, json!(view)),
+                    Sql::Text((*view).into())
+                );
+            }
+            assert_eq!(ok(Entity::Setting, field, json!(null)), Sql::Null);
+            assert_eq!(code(Entity::Setting, field, json!(bad)), "invalid_value");
         }
     }
 
