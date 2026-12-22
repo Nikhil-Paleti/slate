@@ -101,7 +101,7 @@ describe('list screen', () => {
     unmount(list);
   });
 
-  it('has a page header with the layout, More and New task', async () => {
+  it('switches a topic’s view and grouping from the bar', async () => {
     const s = await screen();
     s.ui.showProject('dash');
     s.ui.addTo = { status: 'todo' };
@@ -118,17 +118,32 @@ describe('list screen', () => {
     flushSync();
     expect(s.ui.layout).toBe('board');
 
-    const group = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'More')!;
+    const group = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Group: Status'))!;
     group.click();
     flushSync();
     const choice = (text: string) =>
       [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes(text))!;
-    expect(choice('Group by status').getAttribute('aria-checked')).toBe('true');
-    expect(choice('Group by priority').getAttribute('aria-checked')).toBe('false');
-    expect(choice('Nest subtasks').getAttribute('aria-checked')).toBe('true');
-    choice('Group by priority').click();
+    expect(choice('Status').getAttribute('aria-checked')).toBe('true');
+    expect(choice('Priority').getAttribute('aria-checked')).toBe('false');
+    expect(choice('Under their parent').getAttribute('aria-checked')).toBe('true');
+    // The board has no frames to group by.
+    expect(choice('Frame')).toBeUndefined();
+    choice('Priority').click();
     flushSync();
     expect(s.ui.groupBy).toBe('priority');
+
+    // Notes are one of the views, from the canvas too.
+    const view = (name: string) => {
+      [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.includes(name))!.click();
+      flushSync();
+    };
+    view('Canvas');
+    view('Notes');
+    expect(s.ui.pageTab).toBe('notes');
+    expect(target.textContent).toContain('No notes yet');
+    expect(target.querySelector('[data-filter]')).toBeNull();
+    view('List');
+    expect([s.ui.pageTab, s.ui.layout]).toEqual(['tasks', 'list']);
 
     const add = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New task'))!;
     add.click();

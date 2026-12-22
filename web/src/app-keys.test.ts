@@ -119,8 +119,17 @@ describe('list keys', () => {
     flushSync();
     press('j');
     expect(ui.selected).toBe('a');
-    press('b');
-    expect(ui.layout).toBe('list');
+  });
+
+  it('leaves a topic’s notes for another of its views with L, B and V', async () => {
+    const { ui } = await setup();
+    ui.showProject('p');
+    for (const [key, layout] of [['b', 'board'], ['v', 'canvas'], ['l', 'list']] as const) {
+      ui.pageTab = 'notes';
+      flushSync();
+      press(key);
+      expect([ui.pageTab, ui.layout]).toEqual(['tasks', layout]);
+    }
   });
 });
 

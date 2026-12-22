@@ -30,12 +30,14 @@
 
 <div class="view-bar" role="group" aria-label="View">
   {#if views.length > 1}<SegmentedControl label="View" size="sm" options={views} value={view} onchange={onview} />{/if}
-  <div class="filters" role="group" aria-label="Filters">
-    <span class="mark"><Icon name="filter" size="lg" /></span>
-    {#each filters as kind (kind)}<FilterMenu {screen} {kind} />{/each}
-    {#if on > 1}<Button size="sm" variant="ghost" onclick={() => screen.filter({})}>Clear all</Button>{/if}
-  </div>
-  {@render end?.()}
+  {#if filters.length}
+    <div class="filters" role="group" aria-label="Filters">
+      <span class="mark"><Icon name="filter" size="lg" /></span>
+      {#each filters as kind (kind)}<FilterMenu {screen} {kind} />{/each}
+      {#if on > 1}<Button size="sm" variant="ghost" onclick={() => screen.filter({})}>Clear all</Button>{/if}
+    </div>
+  {/if}
+  {#if end}<div class="end">{@render end()}</div>{/if}
 </div>
 
 <style>
@@ -53,6 +55,11 @@
     align-items: center;
     gap: var(--mica-space-1) var(--mica-space-2);
     min-width: 0;
+  }
+
+  .end {
+    flex: none;
+    margin-left: auto;
   }
 
   /* As high as the buttons beside it, so it sits on their middle. */

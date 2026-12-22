@@ -52,8 +52,8 @@ describe('canvas layout', () => {
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toEqual(['a', 'b']);
     expect(target.querySelectorAll('.mica-canvas-item').length).toBe(2);
     expect(target.querySelector('.tray')).toBeNull();
-    // The Tasks and Notes switch goes: a canvas holds both.
-    expect(target.querySelector('[aria-label="Show"]')).toBeNull();
+    // Tidying the cards takes the place of grouping rows.
+    expect(target.querySelector('.view-bar')!.textContent).toMatch(/Arrange\s*$/);
     // Work made later lands on it too.
     r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Shipped it', status: 'done' });
     flushSync();
