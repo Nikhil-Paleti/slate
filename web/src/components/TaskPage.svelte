@@ -68,7 +68,7 @@
   });
 </script>
 
-<section class="task-page" aria-label="{key} {task.title}" bind:this={page}>
+<section class="task-page" aria-label="{key} {task.title}" bind:this={page} data-mica-page>
   <PageHeader
     class="bar"
     sticky
@@ -92,7 +92,7 @@
   </PageHeader>
   <!-- Each task starts at its top, with nothing half typed from the last one. -->
   {#key task.id}
-    <TaskBody {screen} {task} page {phone} onclose={() => ui.back()} bind:ref={body} />
+    <TaskBody {screen} {task} page {phone} onclose={(also) => ui.back(also)} bind:ref={body} />
   {/key}
 </section>
 

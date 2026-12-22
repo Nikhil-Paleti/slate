@@ -41,8 +41,8 @@
     page?: boolean;
     /** A page on a phone: the details wait in a sheet at the bottom. */
     phone?: boolean;
-    /** Called once the task is deleted, to put it away. */
-    onclose: () => void;
+    /** Puts it away, making the change in the same move: the delete that closes it. */
+    onclose: (also?: () => void) => void;
     /** The element all of it sits in. */
     ref?: HTMLElement;
   } = $props();
@@ -131,8 +131,7 @@
 
   function remove() {
     const it = task;
-    act.remove(replica, it);
-    onclose();
+    onclose(() => act.remove(replica, it));
     ui.say(`Deleted ${key}`, () => act.restore(replica, it));
   }
 
@@ -497,8 +496,8 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="body" class:page bind:this={ref} {onkeydown}>
   {#if page}
-    <!-- Focused as the page opens, so Space, Page Down and the arrows scroll it at once. -->
-    <div class="text" role="group" aria-label="{key} {task.title}" tabindex="-1">
+    <!-- Focused as the page opens, so Space, Page Down and the arrows scroll it at once: autofocus is where mica's page motion puts focus. -->
+    <div {@attach (el) => el.setAttribute('autofocus', '')} class="text" role="group" aria-label="{key} {task.title}" tabindex="-1">
       <div class="column">
         {@render words()}
         <Checklist {screen} {task} />
