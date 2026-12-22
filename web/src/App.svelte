@@ -29,6 +29,7 @@
   import SpaceDialog from './components/SpaceDialog.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import { moveCard, setPriority, setStatus } from './lib/actions';
+  import { canvasId, cardsOn } from './lib/canvas';
   import { Chord, isTyping, moveSelection, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
@@ -37,6 +38,7 @@
   import { Activity, IdleNudge } from './lib/idle';
   import { currentChoice, moveTask, projectChoices, spaceChoices, type Place } from './lib/move';
   import { setUpOffline } from './lib/offline';
+  import { Levels, type Past } from './lib/past';
   import { toggleTimer } from './lib/time';
   import { showProblems, showReload } from './lib/problems.svelte';
   import { Ui } from './lib/ui.svelte';
@@ -44,9 +46,10 @@
 
   // Tests pass their own session and ui; the app makes its own. Both are
   // fixed for the app's life, so they're read once.
-  const props: { session?: Session; ui?: Ui } = $props();
+  const props: { session?: Session; ui?: Ui; past?: Past } = $props();
   const session = untrack(() => props.session) ?? new Session();
   const ui = untrack(() => props.ui) ?? new Ui();
+  const levels = new Levels(untrack(() => props.past) ?? window.history);
   const screen = new Screen(session, ui);
   void session.open();
   showProblems(session);
@@ -78,28 +81,6 @@
   let docked = $state(false);
 
   const openTask = $derived(ui.open ? session.replica.tasks.get(ui.open) : undefined);
-  /** The open task shows over the whole page: always on a phone, elsewhere unless he picked the side bar. */
-  const covered = $derived(!!openTask && !openTask.deleted && (phone.current || openInOf(session.replica) === 'page'));
-  $effect.pre(() => {
-    ui.covered = covered;
-  });
-
-  // Back from a page, the keyboard is where it was: on what opened the task.
-  let from: { el: Element | null; id: string } | null = null;
-  $effect.pre(() => {
-    if (covered && !from) from = { el: document.activeElement, id: ui.open! };
-  });
-  $effect(() => {
-    if (covered || !from) return;
-    const { el, id } = from;
-    from = null;
-    // Focus he has already put elsewhere, like the sidebar, stays there.
-    if (document.activeElement && document.activeElement !== document.body) return;
-    const row = document.querySelector(`[data-task="${CSS.escape(id)}"]`);
-    const to = el?.isConnected && el !== document.body ? el : (row?.querySelector('.open') ?? row);
-    (to as HTMLElement | null)?.focus({ preventScroll: true });
-  });
-
   const openHabit = $derived.by(() => {
     const h = ui.habit ? session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
@@ -108,13 +89,74 @@
     const i = ui.interest ? session.replica.interests.get(ui.interest) : undefined;
     return i && !i.deleted ? i : undefined;
   });
+  /** The open task shows over the whole page: always on a phone, elsewhere unless he picked the side bar. */
+  const covered = $derived(!!openTask && !openTask.deleted && (phone.current || openInOf(session.replica) === 'page'));
+  $effect.pre(() => {
+    ui.covered = covered;
+  });
+
+  /** The tasks on the page the open one came from, as they were then: next and previous go through them. */
+  let around = $state.raw<string[]>([]);
+  const near = $derived(
+    around.filter((id) => {
+      const t = session.replica.tasks.get(id);
+      return t && !t.deleted;
+    }),
+  );
+  /** Where the open task is among them; null for one that isn't, like a subtask opened from its parent. */
+  const place = $derived.by(() => {
+    const at = covered && ui.depth === 1 ? near.indexOf(ui.open!) : -1;
+    return at === -1 ? null : { at: at + 1, of: near.length };
+  });
+
+  /** The tasks showing on the page, in reading order. */
+  function showing(): string[] {
+    const home = onCanvas() ? screen.project?.id : ui.page === 'interest' && ui.pageTab === 'canvas' ? openInterest?.id : undefined;
+    // A canvas only draws the cards in view, so it's asked for all of them.
+    if (home) return cardsOn(session.replica, canvasId(home)).map((c) => c.task.id);
+    const rows = document.querySelectorAll<HTMLElement>('.page [data-task]');
+    return [...new Set([...rows].map((row) => row.dataset.task!))];
+  }
+
+  function step(by: 1 | -1) {
+    const to = place ? near[place.at - 1 + by] : undefined;
+    if (to) ui.step(to);
+  }
+
+  // Back from a page, the keyboard is where it was: on what opened the
+  // task, or on the row of the one he stepped to.
+  let from: { el: Element | null; first: string; last: string } | null = null;
+  $effect.pre(() => {
+    if (!covered || ui.depth !== 1) return;
+    const id = ui.open!;
+    untrack(() => {
+      if (from) from.last = id;
+      else {
+        from = { el: document.activeElement, first: id, last: id };
+        around = showing();
+      }
+    });
+  });
+  $effect(() => {
+    if (covered || !from) return;
+    const { first, last: id } = from;
+    const el = first === id ? from.el : null;
+    from = null;
+    // Focus he has already put elsewhere, like the sidebar, stays there.
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const row = document.querySelector(`[data-task="${CSS.escape(id)}"]`);
+    const to = el?.isConnected && el !== document.body ? el : (row?.querySelector('.open') ?? row);
+    (to as HTMLElement | null)?.focus({ preventScroll: true });
+  });
+
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
   /** The task S, P, M and T act on: the open one, else the row selected on this page. */
   const target = $derived(openTask ?? (ui.selectedHere ? session.replica.tasks.get(ui.selectedHere) : undefined));
   let picking = $state<'status' | 'priority' | null>(null);
 
   // A link like /t/WRK-41 opens that task once it has synced.
-  let linked = $state(typeof location === 'undefined' ? null : (/^\/t\/([A-Z0-9-]+)$/.exec(location.pathname)?.[1] ?? null));
+  const keyInPath = () => (typeof location === 'undefined' ? null : (/^\/t\/([A-Z0-9-]+)$/.exec(location.pathname)?.[1] ?? null));
+  let linked = $state(keyInPath());
   $effect(() => {
     if (!linked) return;
     const found = screen.findByKey(linked);
@@ -135,12 +177,32 @@
     }
   });
 
+  /** The open task's address, or the app's. */
+  function path(): string {
+    return openTask && openTask.number !== null ? `/t/${screen.key(openTask)}` : '/';
+  }
+
   // Keep the address bar on the open task, so a reload or a copied URL comes back to it.
   $effect(() => {
     if (linked) return;
-    const path = openTask && openTask.number !== null ? `/t/${screen.key(openTask)}` : '/';
-    if (location.pathname !== path) history.replaceState(null, '', path);
+    const to = path();
+    const depth = covered ? ui.depth : 0;
+    untrack(() => levels.sync(depth, to));
   });
+
+  /** The browser's Back or Forward, or a phone's swipe. */
+  function onpopstate() {
+    if (linked) return;
+    const out = levels.popped(covered ? ui.depth : 0);
+    for (let i = 0; i < out; i++) ui.back();
+    if (out < 0) {
+      // Forward again, to a task he had come back from.
+      const key = keyInPath();
+      const found = key ? screen.findByKey(key) : undefined;
+      if (found) ui.open = found.id;
+    }
+    levels.sync(covered ? ui.depth : 0, path());
+  }
 
   // A deleted task closes its panel.
   $effect(() => {
@@ -188,6 +250,11 @@
       e.preventDefault();
       return;
     }
+    if (covered && (e.key === 'j' || e.key === 'k')) {
+      step(e.key === 'j' ? 1 : -1);
+      e.preventDefault();
+      return;
+    }
     // Beside the list, the panel leaves keys pressed outside it
     // to the list: J and K move through tasks and the panel follows.
     const beside = docked && !covered && !phone.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
@@ -228,7 +295,7 @@
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
-      if (ui.open && ui.selected) ui.open = ui.selected;
+      if (ui.open && ui.selected) ui.step(ui.selected);
     } else if (key === 'l' || key === 'b' || (key === 'v' && screen.project)) {
       ui.layout = key === 'l' ? 'list' : key === 'b' ? 'board' : 'canvas';
       ui.save();
@@ -263,11 +330,11 @@
   const PRIORITY_OPTIONS = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
 </script>
 
-<svelte:window {onkeydown} onpointerdowncapture={() => activity.touch(Date.now())} />
+<svelte:window {onkeydown} {onpopstate} onpointerdowncapture={() => activity.touch(Date.now())} />
 <svelte:document {onvisibilitychange} />
 
 {#if phone.current}
-  <Phone {screen} open={openTask} />
+  <Phone {screen} open={openTask} {place} onstep={step} />
 {:else}
   <div class="shell mica-frame">
     <Sidebar {screen} />
@@ -300,7 +367,7 @@
               <TaskList {screen} />
             {/if}
           </div>
-          {#if covered && openTask}<TaskPage {screen} task={openTask} />{/if}
+          {#if covered && openTask}<TaskPage {screen} task={openTask} {place} onstep={step} />{/if}
         </div>
       </Panel>
       {#snippet panel()}

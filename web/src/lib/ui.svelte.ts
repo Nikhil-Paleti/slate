@@ -109,6 +109,16 @@ export class Ui {
     this.#trail = this.#trail.slice(0, -1);
     this.#open = to;
   }
+  /** The next or previous task in the list in place of the open one: Back from it goes to the list. */
+  step(id: string): void {
+    this.#trail = [];
+    this.#open = id;
+    this.selected = id;
+  }
+  /** How many tasks deep: 1 for one opened from the page, more from inside another, 0 with none open. */
+  get depth(): number {
+    return this.#open === null ? 0 : this.#trail.length + 1;
+  }
   /** Kept by the app: the open task covers the page, so going to any page puts it away. */
   covered = false;
   #uncover(): void {

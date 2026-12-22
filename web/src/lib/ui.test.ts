@@ -64,6 +64,15 @@ describe('Ui.open', () => {
     expect(ui.open).toBeNull();
   });
 
+  it('steps to a neighbour without adding to the way back', () => {
+    const ui = new Ui(null);
+    ui.open = 'a';
+    ui.step('b');
+    expect([ui.open, ui.selected, ui.depth]).toEqual(['b', 'b', 1]);
+    ui.back();
+    expect(ui.open).toBeNull();
+  });
+
   it('forgets the way back once closed', () => {
     const ui = new Ui(null);
     ui.open = 'parent';
