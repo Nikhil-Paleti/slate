@@ -128,6 +128,7 @@ scene('02-phone', ['phone', 'phone-dark'], async (look, shoot) => {
   const page = await open(look);
   await gear(page).click();
   await shoot(page, '1-top');
+  check('it opens at the very top', (await settings(page).evaluate((m) => m.scrollTop)) === 0);
   check('every section is there, with no list of names', (await settings(page).locator('section').count()) === 6 && !(await page.getByRole('navigation', { name: 'Sections' }).count()));
   const out = await fits(page);
   check('nothing runs off the side', !out.length, out.join(', '));
@@ -180,7 +181,7 @@ scene('04-back', ['light'], async (look, shoot) => {
   await page.keyboard.type('manage'); await settle(); await page.keyboard.press('Enter'); await settle();
   check('Manage spaces in search opens Spaces and hours', await seen(page.getByRole('heading', { name: 'Spaces and hours' })));
 });
-scene('05-set-your-hours', ['light', 'phone'], async (look, shoot) => {
+scene('05-set-your-hours', ['phone', 'phone-dark'], async (look, shoot) => {
   const page = await open({ ...look, at: { space: 's', page: 'today' } });
   await shoot(page, 'today');
   await button(page, 'Set your hours').click();
