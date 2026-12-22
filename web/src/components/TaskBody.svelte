@@ -8,7 +8,6 @@
   import { Badge, Button, Card, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, RelativeTime, SegmentedControl, Select, StatusIcon, TextField, TimeField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
-  import { taskArchived } from '../lib/archive';
   import { moveTask } from '../lib/move';
   import { renderMarkdown } from '../lib/markdown';
   import { interestOptions, setInterest } from '../lib/interests';
@@ -38,7 +37,7 @@
     task: Task;
     /** Laid out as a page: the text, with the details in a pane beside it. */
     page?: boolean;
-    /** Called once the task is archived or deleted, to put it away. */
+    /** Called once the task is deleted, to put it away. */
     onclose: () => void;
     /** The element all of it sits in. */
     ref?: HTMLElement;
@@ -154,21 +153,6 @@
   function addLabel(id: string) {
     act.toggleLabel(replica, task, id);
     labelPick = undefined;
-  }
-
-  /** Archived itself or with its parent, project or interest. */
-  const archived = $derived(taskArchived(task, replica));
-
-  function archive() {
-    const it = task;
-    act.archiveTask(replica, it);
-    onclose();
-    ui.say(`Archived ${key}`, () => act.unarchiveTask(replica, it));
-  }
-
-  function unarchive() {
-    act.unarchiveTask(replica, task);
-    ui.say(`Brought back ${key}`);
   }
 
   function remove() {
@@ -507,11 +491,6 @@
   <div class="delete">
     <!-- The side bar has this in its header. -->
     {#if page}<Button variant="ghost" size="sm" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</Button>{/if}
-    {#if task.archived_at != null}
-      <Button variant="ghost" size="sm" onclick={unarchive}>Unarchive</Button>
-    {:else if !archived}
-      <Button variant="ghost" size="sm" onclick={archive}>Archive {note ? 'note' : 'task'}</Button>
-    {/if}
     <Button variant="ghost" size="sm" onclick={remove}>Delete {note ? 'note' : 'task'}</Button>
   </div>
 {/snippet}

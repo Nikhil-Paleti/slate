@@ -123,6 +123,42 @@ describe('list keys', () => {
   });
 });
 
+describe('E', () => {
+  it('archives the selected row and moves on to the next one', async () => {
+    const { ui, session } = await setup();
+    ui.showView('all');
+    flushSync();
+    press('j');
+    const first = ui.selected!;
+    press('j');
+    const second = ui.selected!;
+    press('k');
+    press('e');
+    expect(session.replica.tasks.get(first)!.archived_at).not.toBeNull();
+    expect(ui.selected).toBe(second);
+    expect(document.querySelector(`.main [data-task="${first}"]`)).toBeNull();
+  });
+
+  it('archives the open task and closes it', async () => {
+    const { ui, session } = await setup();
+    ui.open = 'a';
+    flushSync();
+    press('e');
+    expect(session.replica.tasks.get('a')!.archived_at).not.toBeNull();
+    expect(ui.open).toBeNull();
+  });
+
+  it('leaves a row picked on another page alone', async () => {
+    const { ui, session } = await setup();
+    ui.showView('all');
+    ui.selected = 'a';
+    ui.showHabits();
+    flushSync();
+    press('e');
+    expect(session.replica.tasks.get('a')!.archived_at ?? null).toBeNull();
+  });
+});
+
 describe('S, P, M and T', () => {
   const picker = (title: string) =>
     [...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes(title));

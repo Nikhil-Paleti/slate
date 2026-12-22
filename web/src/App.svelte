@@ -34,11 +34,12 @@
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
   import { openInOf } from './lib/settings';
-  import { TASK_STATUSES, type TaskStatus, type Priority } from './lib/types';
+  import { TASK_STATUSES, type Task, type TaskStatus, type Priority } from './lib/types';
   import { Activity, IdleNudge } from './lib/idle';
   import { currentChoice, moveTask, projectChoices, spaceChoices, type Place } from './lib/move';
   import { setUpOffline } from './lib/offline';
   import { Levels, type Past } from './lib/past';
+  import { toggleArchive } from './lib/put-away';
   import { toggleTimer } from './lib/time';
   import { showProblems, showReload } from './lib/problems.svelte';
   import { Ui } from './lib/ui.svelte';
@@ -144,13 +145,17 @@
     from = null;
     // Focus he has already put elsewhere, like the sidebar, stays there.
     if (document.activeElement && document.activeElement !== document.body) return;
-    const row = document.querySelector(`[data-task="${CSS.escape(id)}"]`);
+    // Its row may be gone, as when he archived it: then the next one there, or the one before.
+    const at = near.indexOf(id);
+    const row = [id, ...near.slice(at + 1), ...near.slice(0, Math.max(at, 0)).reverse()]
+      .map((t) => document.querySelector(`[data-task="${CSS.escape(t)}"]`))
+      .find((r) => r !== null);
     const to = el?.isConnected && el !== document.body ? el : (row?.querySelector('.open') ?? row);
-    (to as HTMLElement | null)?.focus({ preventScroll: true });
+    (to as HTMLElement | null | undefined)?.focus({ preventScroll: true });
   });
 
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
-  /** The task S, P, M and T act on: the open one, else the row selected on this page. */
+  /** The task S, P, M, T and E act on: the open one, else the row selected on this page. */
   const target = $derived(openTask ?? (ui.selectedHere ? session.replica.tasks.get(ui.selectedHere) : undefined));
   let picking = $state<'status' | 'priority' | null>(null);
 
@@ -281,6 +286,7 @@
     else if (key === 'p' && target) picking = 'priority';
     else if (key === 'm' && target) ui.moving = 'project';
     else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, session.replica.clock.now(), e.shiftKey);
+    else if (key === 'e' && target) archiveTarget(target);
     else if (ui.open && !beside) return; // The panel or the page handles its own keys.
     else if (/^[1-9]$/.test(key)) {
       const n = Number(key) - 1;
@@ -303,6 +309,17 @@
       ui.open = ui.selected;
     } else return;
     e.preventDefault();
+  }
+
+  /** E archives the open task, or the selected row and moves on to the next one, to go down a list. */
+  function archiveTarget(task: Task) {
+    const rows = ui.open ? [] : showing();
+    const at = rows.indexOf(task.id);
+    const gone = (id: string) => id === task.id || session.replica.tasks.get(id)?.parent_id === task.id;
+    const leaving = task.archived_at == null;
+    toggleArchive(screen, task);
+    if (!leaving || at === -1) return;
+    ui.selected = rows.slice(at).find((id) => !gone(id)) ?? rows.slice(0, at).reverse().find((id) => !gone(id)) ?? null;
   }
 
   /** Shift with an arrow moves the selected card: across columns or up and down its own. */
