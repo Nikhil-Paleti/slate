@@ -5,10 +5,11 @@ use serde_json::{Value, json};
 
 fn seed() -> Server {
     let s = Server::with_spaces();
+    s.area("around", "Around");
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "home", "space_id": "p", "name": "Home"})),
+        Some(json!({"id": "home", "space_id": "p", "name": "Home", "areas": ["around"]})),
     );
     for (id, fields) in [
         ("a", json!({"space_id": "p", "title": "Pay rent"})),

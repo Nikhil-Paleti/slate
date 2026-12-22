@@ -10,10 +10,11 @@ fn seed() -> Server {
         "/api/labels",
         Some(json!({"id": "errand", "space_id": "p", "name": "errand", "color": "#ff0000"})),
     );
+    s.area("around", "Around");
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "home", "space_id": "p", "name": "Home"})),
+        Some(json!({"id": "home", "space_id": "p", "name": "Home", "areas": ["around"]})),
     );
     s
 }
@@ -163,7 +164,7 @@ fn adds_and_lists_notes() {
     let run = s.slate(&["add", "-s", "per", "Loose idea", "--note"]);
     assert_eq!(run.code(), 1);
     assert!(
-        run.stderr().contains("needs a project or an interest"),
+        run.stderr().contains("needs a project or an area"),
         "{}",
         run.stderr()
     );
