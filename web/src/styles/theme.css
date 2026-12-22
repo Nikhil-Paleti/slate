@@ -7,16 +7,13 @@
 
 @import 'mica/tokens.css';
 
-:root {
+:root,
+[data-theme] {
   /* slate's own layout */
-  --row-height: 38px;
   --panel-width: 560px;
 
   /* What each thing is coloured with. */
   --agent: var(--mica-label-purple);
-  --status-progress: var(--mica-warn);
-  --status-done: var(--mica-accent);
-  --urgent: var(--mica-danger-text);
-  --overdue: var(--mica-danger-text);
+  --overdue: var(--mica-error);
 }
 

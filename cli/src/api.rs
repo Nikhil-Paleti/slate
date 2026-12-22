@@ -84,6 +84,22 @@ impl Client {
         self.send("DELETE", path, None)
     }
 
+    /// Runs one of the server's agent tools (POST /mcp, tools/call) and
+    /// returns its JSON answer. For changes only a tool makes in one write,
+    /// like one space's share of an interest's budget.
+    pub fn tool(&self, name: &str, args: &Value) -> Result<Value> {
+        let out = self.post(
+            "/mcp",
+            &serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": { "name": name, "arguments": args },
+            }),
+        )?;
+        tool_answer(&out)
+    }
+
     fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
         check_url(&self.url).map_err(Error::Network)?;
         let Some(token) = &self.token else {
@@ -180,6 +196,31 @@ fn answer(url: &str, status: u16, content_type: Option<&str>, text: &str) -> Res
     json.ok_or_else(|| Error::Network(format!("the answer from {url} wasn't valid JSON")))
 }
 
+/// A tool call's answer: the tool's JSON, or its error as an API error.
+fn tool_answer(out: &Value) -> Result<Value> {
+    let failed = |message: String| Error::Api {
+        status: 200,
+        code: "tool_error".into(),
+        message,
+    };
+    if let Some(e) = out.get("error") {
+        return Err(failed(
+            e["message"]
+                .as_str()
+                .unwrap_or("the tool call failed")
+                .into(),
+        ));
+    }
+    let text = out["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    if out["result"]["isError"] == true {
+        return Err(failed(text.into()));
+    }
+    serde_json::from_str(text)
+        .map_err(|_| Error::Network("the tool's answer wasn't valid JSON".into()))
+}
+
 fn error_for(status: u16, json: Option<&Value>) -> Error {
     let field = |k: &str| json.and_then(|j| j["error"][k].as_str()).map(str::to_owned);
     match status {
@@ -201,6 +242,19 @@ fn error_for(status: u16, json: Option<&Value>) -> Error {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn tool_answers() {
+        let ok = json!({"result": {"content": [{"type": "text", "text": "{\"a\": 1}"}], "isError": false}});
+        assert_eq!(tool_answer(&ok).unwrap(), json!({"a": 1}));
+        let bad = json!({"result": {"content": [{"type": "text", "text": "no interest \"x\""}], "isError": true}});
+        assert_eq!(
+            tool_answer(&bad).unwrap_err().to_string(),
+            "no interest \"x\""
+        );
+        let rpc = json!({"error": {"code": -32602, "message": "unknown tool"}});
+        assert_eq!(tool_answer(&rpc).unwrap_err().to_string(), "unknown tool");
+    }
 
     #[test]
     fn errors_read_the_servers_json() {

@@ -339,8 +339,8 @@ export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | 
 const TOKEN_COLORS: Record<TokenKind, string> = {
   priority: 'var(--mica-warn-text)',
   label: 'var(--mica-ok-text)',
-  due: 'var(--mica-accent-text)',
-  at: 'var(--mica-accent-text)',
+  due: 'var(--mica-primary)',
+  at: 'var(--mica-primary)',
   repeat: 'var(--mica-ok-text)',
   project: 'pink',
 };

@@ -7,6 +7,7 @@
   import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, SegmentedControl, Select, SidePanel, StatusIcon, TextField, TimeField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
+  import { taskArchived } from '../lib/archive';
   import { moveTask } from '../lib/move';
   import { renderMarkdown } from '../lib/markdown';
   import { interestOptions, setInterest } from '../lib/interests';
@@ -151,6 +152,21 @@
     labelPick = undefined;
   }
 
+  /** Archived itself or with its parent, project or interest. */
+  const archived = $derived(taskArchived(task, replica));
+
+  function archive() {
+    const it = task;
+    act.archiveTask(replica, it);
+    close();
+    ui.say(`Archived ${key}`, () => act.unarchiveTask(replica, it));
+  }
+
+  function unarchive() {
+    act.unarchiveTask(replica, task);
+    ui.say(`Brought back ${key}`);
+  }
+
   function remove() {
     const it = task;
     act.remove(replica, it);
@@ -187,6 +203,7 @@
     <StatusIcon status={task.status} />
     <span class="id mono">{key}</span>
     {#if project}<span class="where">· {project.name}</span>{/if}
+    {#if archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}
   {/snippet}
   {#snippet actions()}
     <Button variant="ghost" size="sm" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</Button>
@@ -492,7 +509,14 @@
       <ListRow size="sm">Created {new Date(task.created).toLocaleDateString()}</ListRow>
     </ListGroup>
 
-    <div class="delete"><Button variant="ghost" size="sm" onclick={remove}>Delete task</Button></div>
+    <div class="delete">
+      {#if task.archived_at != null}
+        <Button variant="ghost" size="sm" onclick={unarchive}>Unarchive</Button>
+      {:else if !archived}
+        <Button variant="ghost" size="sm" onclick={archive}>Archive {note ? 'note' : 'task'}</Button>
+      {/if}
+      <Button variant="ghost" size="sm" onclick={remove}>Delete {note ? 'note' : 'task'}</Button>
+    </div>
   </div>
 </SidePanel>
 
@@ -507,21 +531,24 @@
   }
 
   .id {
-    font-size: 11.5px;
+    font-size: var(--mica-font-size-xs);
     font-weight: 500;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     white-space: nowrap;
   }
 
   .where {
-    font-size: 12px;
-    color: var(--mica-text-2);
+    font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
+    color: var(--mica-on-surface-variant);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
+  /* Holds the labels only screen readers get, so they scroll with the panel instead of reaching past the window. */
   .body {
+    position: relative;
     padding: var(--mica-space-4) var(--mica-space-5) var(--mica-space-6);
     display: flex;
     flex-direction: column;
@@ -535,12 +562,12 @@
   }
 
   .none {
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   /* As tall as the other rows' controls, so labels alone don't pull Due up under them. */
   .props :global(.labels .mica-field-control) {
-    min-height: var(--mica-control-sm);
+    min-height: var(--mica-control-md);
   }
 
   /* One row to start, not a textarea's usual three; fitTitle grows it. */
@@ -561,6 +588,11 @@
     align-items: flex-start;
   }
 
+  /* The button's words, not its clear edge, line up with the text above. */
+  .description > :global(.mica-button) {
+    margin-left: calc(-1 * var(--mica-space-3));
+  }
+
   .md,
   .description > :global(.md-edit) {
     width: 100%;
@@ -573,6 +605,10 @@
   }
 
   .delete {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mica-space-2);
     align-self: flex-start;
+    margin-left: calc(-1 * var(--mica-space-3));
   }
 </style>

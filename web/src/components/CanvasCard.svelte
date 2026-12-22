@@ -35,6 +35,8 @@
 
   const key = $derived(screen.key(task));
   const note = $derived(isNote(task));
+  /** Done or canceled work stays on the canvas, faded. */
+  const finished = $derived(!note && (task.status === 'done' || task.status === 'canceled'));
   const due = $derived(note ? null : dueLabel(task, screen.now));
   const labels = $derived(screen.labelsOf(task));
   const subtasks = $derived(screen.progressOf(task));
@@ -79,17 +81,18 @@
   }
 </script>
 
-<Card size="sm" {selected} class="canvas-card" data-detail={detail}>
+<Card size="sm" {selected} muted={finished} class="canvas-card" data-detail={detail}>
   {#if detail === 'overview'}
     <span class="title mica-canvas-readable">{task.title || 'Untitled'}</span>
   {:else}
     <span class="top">
-      {#if note}<Icon name="note" size="sm" />{:else}<StatusIcon status={task.status} priority={task.priority} />{/if}
+      {#if note}<Icon name="note" size="lg" />{:else}<StatusIcon status={task.status} priority={task.priority} />{/if}
       {#if detail === 'full'}
         <span class="key">{key}</span>
         {#if !note}
           <span class="end">
             <TimeBadge
+              compact
               time={screen.timeOf(task)}
               running={screen.timerOn(task.id) !== null}
               estimate={task.estimate}
@@ -99,11 +102,11 @@
         {/if}
       {/if}
     </span>
-    <span class="title" class:done={task.status === 'done' && !note}>{task.title || 'Untitled'}</span>
+    <span class="title">{task.title || 'Untitled'}</span>
     {#if detail === 'full'}
       <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
       {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt}>{@html excerpt}</div>{/if}
-      {#if host}<span class="host"><Icon name="link" size="sm" />{host}</span>{/if}
+      {#if host}<span class="host"><Icon name="link" />{host}</span>{/if}
       {#if labels.length || subtasks || checklist}
         <span class="meta">
           {#each labels as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
@@ -146,7 +149,7 @@
   .key {
     font-family: var(--mica-font-mono);
     font-size: var(--mica-font-size-xs);
-    color: var(--mica-text-3);
+    color: var(--mica-on-surface-variant);
   }
 
   /* Long titles end in "…" after a few lines, and in the overview after two. */
@@ -166,17 +169,13 @@
     line-clamp: 2;
   }
 
-  .done {
-    color: var(--mica-text-3);
-  }
-
   /* As much of the note as the card has room for, fading out where it's cut rather than slicing a line. */
   .excerpt {
     flex: 1 1 auto;
     min-height: 1lh;
     max-height: 12lh;
     overflow: hidden;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     font-size: var(--mica-font-size-sm);
   }
 
@@ -214,7 +213,7 @@
     display: flex;
     align-items: center;
     gap: var(--mica-space-1);
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
     font-size: var(--mica-font-size-sm);
     flex: none;
   }
@@ -233,10 +232,10 @@
     gap: var(--mica-space-2);
     margin-top: auto;
     font-size: var(--mica-font-size-xs);
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .urgent {
-    color: var(--mica-danger-text);
+    color: var(--mica-error);
   }
 </style>

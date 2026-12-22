@@ -11,6 +11,7 @@ import { fakeServer, hlc } from '../lib/test/fake-server';
 import { choose, pick } from '../lib/test/pick';
 import { Ui } from '../lib/ui.svelte';
 import TaskPanel from './TaskPanel.svelte';
+import { lastToast } from '../lib/test/toast';
 
 async function setup() {
   const server = fakeServer();
@@ -302,8 +303,8 @@ describe('task panel', () => {
     const { target, session, screen, comp } = await setup();
     [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Delete task')!.click();
     expect(session.replica.tasks.get('i1')!.deleted).toBe(true);
-    expect(screen.ui.toast?.text).toBe('Deleted WRK-41');
-    screen.ui.toast!.undo!();
+    expect(lastToast()?.text).toBe('Deleted WRK-41');
+    lastToast()!.undo!();
     expect(session.replica.tasks.get('i1')!.deleted).toBe(false);
     unmount(comp);
   });

@@ -19,6 +19,6 @@
     flex-direction: column;
     gap: var(--mica-space-3);
     padding: var(--mica-space-3) var(--mica-space-4);
-    border-bottom: 1px solid var(--mica-line);
+    border-bottom: 1px solid var(--mica-outline-variant);
   }
 </style>

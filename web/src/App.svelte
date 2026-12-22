@@ -2,9 +2,11 @@
   // The app window: sidebar on the left, the task list beside it, and the
   // task or habit panel when one is open: beside the list on wide screens,
   // over it on narrower ones. Phones get Phone instead.
-  import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, breakpoints, media } from 'mica';
+  import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, breakpoints } from 'mica';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import ArchivePage from './components/ArchivePage.svelte';
+  import ReviewPage from './components/ReviewPage.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
@@ -69,8 +71,8 @@
 
   /** Phone-sized screens (below mica's sm) get the Today tabs instead of the sidebar window. */
   const phone = new MediaQuery(`(width < ${breakpoints.sm}px)`);
-  /** Wide enough for the panel to sit beside the list (mica's SplitView docks from xl). */
-  const wide = new MediaQuery(media('xl'));
+  /** Whether an open panel sits beside the list rather than over it, as mica's SplitView says. */
+  let docked = $state(false);
 
   const openTask = $derived(ui.open ? session.replica.tasks.get(ui.open) : undefined);
   const openHabit = $derived.by(() => {
@@ -82,8 +84,8 @@
     return i && !i.deleted ? i : undefined;
   });
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
-  /** The task S, P and T act on: the open one, else the selected row. */
-  const target = $derived(openTask ?? selectedTask);
+  /** The task S, P, M and T act on: the open one, else the row selected on this page. */
+  const target = $derived(openTask ?? (ui.selectedHere ? session.replica.tasks.get(ui.selectedHere) : undefined));
   let picking = $state<'status' | 'priority' | null>(null);
 
   // A link like /t/WRK-41 opens that task once it has synced.
@@ -141,7 +143,7 @@
    * notes, leaves those keys alone, so they never move or open a hidden row.
    */
   function onTaskList(): boolean {
-    if (ui.page !== 'tasks' && !(ui.page === 'projects' && ui.project)) return false;
+    if (ui.page !== 'tasks') return false;
     return !(screen.project && ui.pageTab === 'notes' && !onCanvas());
   }
 
@@ -156,9 +158,9 @@
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving) return;
     if (ui.palette || ui.adding !== null || ui.settings || ui.hours || ui.newSpace || ui.renameSpace || ui.editingInterest) return;
-    // Beside the list (wide screens), the panel leaves keys pressed outside it
+    // Beside the list, the panel leaves keys pressed outside it
     // to the list: J and K move through tasks and the panel follows.
-    const beside = wide.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
+    const beside = docked && !phone.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
     const sidePanel = openHabit;
     if (sidePanel && !beside) return;
     if (beside && e.key === 'Escape' && (ui.open || sidePanel)) {
@@ -181,7 +183,7 @@
     } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
     else if (key === 'm' && target) ui.moving = 'project';
-    else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, Date.now(), e.shiftKey);
+    else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, session.replica.clock.now(), e.shiftKey);
     else if (ui.open && !beside) return; // The panel handles its own keys.
     else if (/^[1-9]$/.test(key)) {
       const n = Number(key) - 1;
@@ -239,7 +241,7 @@
 {:else}
   <div class="shell mica-frame">
     <Sidebar {screen} />
-    <SplitView bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
+    <SplitView bind:docked bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
       <Panel element="div" padded={false} label="Page" class="page">
         <div class="main">
           {#if ui.page === 'today'}
@@ -248,7 +250,7 @@
             <UpcomingPage {screen} />
           {:else if ui.page === 'calendar'}
             <CalendarPage {screen} />
-          {:else if ui.page === 'projects' && !ui.project}
+          {:else if ui.page === 'projects'}
             <ProjectsPage {screen} />
           {:else if ui.page === 'habits'}
             <HabitsPage {screen} />
@@ -258,6 +260,10 @@
             <InterestsPage {screen} />
           {:else if ui.page === 'spaces'}
             <SpacesPage {screen} />
+          {:else if ui.page === 'archive'}
+            <ArchivePage {screen} />
+          {:else if ui.page === 'review'}
+            <ReviewPage {screen} />
           {:else}
             <TaskList {screen} />
           {/if}
@@ -306,7 +312,7 @@
     }}
     onclose={() => (ui.moving = null)}
   >
-    {#snippet icon(to: Place)}<Icon name={ui.moving === 'space' ? 'layers' : to.project ? 'projects' : 'minus'} size="sm" />{/snippet}
+    {#snippet icon(to: Place)}<Icon name={ui.moving === 'space' ? 'layers' : to.project ? 'projects' : 'minus'} size="lg" />{/snippet}
   </Picker>
 {/if}
 
@@ -323,7 +329,7 @@
 {/if}
 
 <!-- On a phone, clear of the tab bar and the running timer above it. -->
-<Toaster offset={phone.current ? 72 + 56 * screen.timers.length : 0} />
+<Toaster offset={phone.current ? 100 + 56 * screen.timers.length : 0} />
 
 <style>
   /* slate fills the whole window, like a native app. mica's .mica-frame sets
@@ -333,6 +339,10 @@
     position: fixed;
     inset: 0;
     overflow: hidden;
+    /* Hidden still scrolls when something inside takes focus or is
+       scrolled into view, which shifted the whole app up and left a gray
+       band under it. Clip can't scroll at all. */
+    overflow: clip;
   }
 
   .shell :global(.page) {

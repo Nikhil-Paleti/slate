@@ -29,7 +29,7 @@
           checklist={screen.checklistProgressOf(task)}
           time={screen.timeOf(task)}
           running={screen.timerOn(task.id) !== null}
-          ontimer={() => toggleTimer(screen.session.replica, task.id, Date.now())}
+          ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
           mark={screen.markOf(task)}
           showSpace={screen.space === 'all'}
           now={screen.now}
@@ -52,6 +52,7 @@
   .upcoming {
     flex: 1;
     min-width: 0;
+    position: relative;
     overflow-y: auto;
     display: flex;
     flex-direction: column;

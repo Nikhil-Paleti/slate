@@ -108,7 +108,7 @@
           checklist={screen.checklistProgressOf(task)}
           time={screen.timeOf(task)}
           running={screen.timerOn(task.id) !== null}
-          ontimer={() => toggleTimer(screen.session.replica, task.id, Date.now())}
+          ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
           mark={screen.markOf(task)}
           showSpace={screen.space === 'all'}
           now={screen.now}
@@ -188,6 +188,7 @@
   .today {
     flex: 1;
     min-width: 0;
+    position: relative;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -211,7 +212,7 @@
   /* Centered on the Show all button beside it (the actions row stretches by default). */
   .n {
     align-self: center;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .rings {
@@ -225,16 +226,17 @@
   /* A habit's ring and name; the ring is the control. */
   .hab {
     flex: none;
-    width: 70px;
+    width: 88px;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--mica-space-1);
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .name {
-    font: var(--mica-type-caption);
+    font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;

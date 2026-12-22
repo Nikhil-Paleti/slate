@@ -70,9 +70,12 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
             .map(interest)
             .collect();
         let (in_progress, more) = in_progress(c, &s.id)?;
+        let live = format!(" AND NOT {}", crate::archive::task_sql("tasks"));
         let open: i64 = c.query_row(
-            "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'task'
-               AND status IN ('backlog', 'todo', 'in_progress')",
+            &format!(
+                "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'task'
+                   AND status IN ('backlog', 'todo', 'in_progress'){live}"
+            ),
             [&s.id],
             |r| r.get(0),
         )?;
@@ -92,16 +95,20 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
         }
         o.insert("open_tasks".into(), json!(open));
         let inbox: i64 = c.query_row(
-            "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'task'
-               AND project_id IS NULL AND interest_id IS NULL
-               AND status IN ('backlog', 'todo', 'in_progress')",
+            &format!(
+                "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'task'
+                   AND project_id IS NULL AND interest_id IS NULL
+                   AND status IN ('backlog', 'todo', 'in_progress'){live}"
+            ),
             [&s.id],
             |r| r.get(0),
         )?;
         o.insert("inbox".into(), json!(inbox));
         let open_notes: i64 = c.query_row(
-            "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'note'
-               AND status NOT IN ('done', 'canceled')",
+            &format!(
+                "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'note'
+                   AND status NOT IN ('done', 'canceled'){live}"
+            ),
             [&s.id],
             |r| r.get(0),
         )?;
@@ -174,12 +181,13 @@ fn project_interests(c: &Connection) -> rusqlite::Result<HashMap<String, String>
 
 /// Each project's open notes, for projects that have any.
 fn open_notes(c: &Connection) -> rusqlite::Result<HashMap<String, i64>> {
-    c.prepare_cached(
+    c.prepare_cached(&format!(
         "SELECT project_id, count(*) FROM tasks
          WHERE project_id IS NOT NULL AND deleted = 0 AND kind = 'note'
-           AND status NOT IN ('done', 'canceled')
+           AND status NOT IN ('done', 'canceled') AND NOT {}
          GROUP BY project_id",
-    )?
+        crate::archive::task_sql("tasks")
+    ))?
     .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
     .collect()
 }
@@ -239,13 +247,15 @@ fn interest(i: &Value) -> Value {
 
 /// A space's tasks in progress, most urgent first.
 fn in_progress(c: &Connection, space_id: &str) -> rusqlite::Result<(Vec<Value>, bool)> {
-    let mut stmt = c.prepare_cached(
+    let mut stmt = c.prepare_cached(&format!(
         "SELECT s.key, t.number, t.title, t.priority, t.due FROM tasks t
          JOIN spaces s ON s.id = t.space_id
          WHERE t.space_id = ?1 AND t.deleted = 0 AND t.kind = 'task' AND t.status = 'in_progress'
+           AND NOT {}
          ORDER BY CASE t.priority WHEN 0 THEN 5 ELSE t.priority END, t.position, t.created_at
          LIMIT ?2",
-    )?;
+        crate::archive::task_sql("t")
+    ))?;
     let mut rows: Vec<Value> = stmt
         .query_map(rusqlite::params![space_id, IN_PROGRESS_SHOWN + 1], |r| {
             let key: String = r.get(0)?;

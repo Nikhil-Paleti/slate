@@ -9,7 +9,7 @@ on:
   push:
     tags: ["cli-v*"]
   pull_request:
-    paths: ["cli/**", ".github/workflows/cli-release.yml"]
+    paths: ["cli/**", "core/**", ".github/workflows/cli-release.yml"]
   workflow_dispatch:
 
 # Jobs read the code and nothing more, unless one asks for more below.

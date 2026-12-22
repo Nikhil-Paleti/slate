@@ -40,11 +40,6 @@ export function runningEntries(entries: Iterable<TimeEntry>): TimeEntry[] {
   return [...entries].filter((e) => isLive(e) && e.ended_at === null).sort(newestFirst);
 }
 
-/** The timer started last, if any runs. */
-export function runningEntry(entries: Iterable<TimeEntry>): TimeEntry | null {
-  return runningEntries(entries)[0] ?? null;
-}
-
 /** Own and with-subtask time, for every task that has any. */
 export function taskTimes(
   entries: Iterable<TimeEntry>,

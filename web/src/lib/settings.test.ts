@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Replica } from './replica.svelte';
 import { MemoryStore } from './persist';
-import { isClock, setEveningAt, setWeekStart, settingsOf, weekStartOf } from './settings';
+import { archiveDaysOf, isClock, setArchiveAfter, setEveningAt, setWeekStart, settingsOf, weekStartOf } from './settings';
 
 function replica(): Replica {
   return new Replica(new MemoryStore(), 'mac');
@@ -53,5 +53,18 @@ describe('settings', () => {
     const r = replica();
     for (const bad of [7, -1, 1.5]) expect(setWeekStart(r, bad)).toBe(false);
     expect(r.outbox).toHaveLength(0);
+  });
+
+  it('keep the auto-archive delay empty until he sets one, within what the server takes', () => {
+    const r = replica();
+    expect(settingsOf(r).archive_after_days).toBeNull();
+    expect(setArchiveAfter(r, 90)).toBe(true);
+    expect(r.outbox.map((o) => [o.field, o.value])).toEqual([['archive_after_days', 90]]);
+    for (const bad of [0, -3, 1.5, 3654]) expect(setArchiveAfter(r, bad)).toBe(false);
+    expect(setArchiveAfter(r, null)).toBe(true);
+    expect(settingsOf(r).archive_after_days).toBeNull();
+    expect(archiveDaysOf(' 30 ')).toBe(30);
+    expect(archiveDaysOf('')).toBeNull();
+    for (const bad of ['0', 'abc', '2.5', '9999']) expect(archiveDaysOf(bad)).toBeUndefined();
   });
 });

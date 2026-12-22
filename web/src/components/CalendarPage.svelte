@@ -206,20 +206,20 @@
     {#snippet actions()}
       {#if !month && !phone}
         <ToggleButton size="sm" label="Tracked" bind:pressed={() => ui.calendarTracked, toggleTracked}>
-          {#snippet icon()}<Icon name="timer" size="sm" />{/snippet}
+          {#snippet icon()}<Icon name="timer" />{/snippet}
         </ToggleButton>
         <ToggleButton size="sm" label="Inbox" bind:pressed={() => ui.calendarInbox, toggleInbox}>
-          {#snippet icon()}<Icon name="inbox" size="sm" />{/snippet}
+          {#snippet icon()}<Icon name="inbox" />{/snippet}
         </ToggleButton>
       {/if}
       <SegmentedControl label="View" size="sm" options={phone ? PHONE_VIEWS : VIEWS} value={view} onchange={pick} />
       <Button size="sm" disabled={dates.includes(now)} onclick={() => (anchor = now)}>Today</Button>
       {#if !month}
       <Button variant="ghost" size="sm" label="Back" onclick={() => (anchor = stepDate(view, anchor, -1, screen.weekStart))}>
-        {#snippet icon()}<Icon name="chevron-left" size="sm" />{/snippet}
+        {#snippet icon()}<Icon name="chevron-left" />{/snippet}
       </Button>
       <Button variant="ghost" size="sm" label="Ahead" onclick={() => (anchor = stepDate(view, anchor, 1, screen.weekStart))}>
-        {#snippet icon()}<Icon name="chevron-right" size="sm" />{/snippet}
+        {#snippet icon()}<Icon name="chevron-right" />{/snippet}
       </Button>
       {/if}
     {/snippet}
@@ -306,6 +306,7 @@
   }
 
   .month {
+    position: relative;
     overflow-y: auto;
     padding: var(--mica-space-4) var(--mica-space-6) var(--page-end, var(--mica-space-6));
   }
@@ -326,7 +327,8 @@
   .inbox {
     width: 280px;
     flex: none;
+    position: relative;
     overflow-y: auto;
-    border-left: var(--mica-line-width) solid var(--mica-line);
+    border-left: var(--mica-line-width) solid var(--mica-outline-variant);
   }
 </style>

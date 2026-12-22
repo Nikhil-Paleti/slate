@@ -12,6 +12,7 @@ import { Ui } from '../lib/ui.svelte';
 import { fromLocalParts } from '../lib/time';
 import { today } from '../lib/view';
 import CalendarPage from './CalendarPage.svelte';
+import { lastToast } from '../lib/test/toast';
 
 async function setup() {
   localStorage.clear();
@@ -111,8 +112,8 @@ describe('calendar page', () => {
     expect(r.tasks.get('d')!.do_on).toBe(t);
     expect(r.tasks.get('d')!.do_at).toBeNull();
     expect(text(inbox()!)).not.toContain('Call the bank');
-    expect(ui.toast?.text).toContain('Planned');
-    ui.toast!.undo!();
+    expect(lastToast()?.text).toContain('Planned');
+    lastToast()!.undo!();
     flushSync();
     expect(r.tasks.get('d')!.do_on).toBeNull();
     unmount(comp);
@@ -199,8 +200,8 @@ describe('calendar page', () => {
     expect(r.tasks.get('a')!.do_at).toBe('09:15');
     letGo();
     expect(r.tasks.get('a')!.do_at).toBe('09:30');
-    expect(ui.toast?.text).toContain('9:30 AM');
-    ui.toast!.undo!();
+    expect(lastToast()?.text).toContain('9:30 AM');
+    lastToast()!.undo!();
     flushSync();
     expect(r.tasks.get('a')!.do_at).toBe('09:15');
     find().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, altKey: true, bubbles: true }));

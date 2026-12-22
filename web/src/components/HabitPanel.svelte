@@ -337,14 +337,17 @@
 
 <style>
   .where {
-    font: var(--mica-type-small);
-    color: var(--mica-text-2);
+    font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
+    color: var(--mica-on-surface-variant);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
+  /* Holds the labels only screen readers get, so they scroll with the panel instead of reaching past the window. */
   .body {
+    position: relative;
     padding: var(--mica-space-4) var(--mica-space-5) var(--mica-space-6);
     display: flex;
     flex-direction: column;
@@ -372,7 +375,7 @@
   }
 
   .flame {
-    color: var(--mica-text-3);
+    color: var(--mica-on-surface-variant);
   }
 
   .flame.on {
@@ -380,8 +383,9 @@
   }
 
   .hint {
-    font: var(--mica-type-caption);
-    color: var(--mica-text-2);
+    font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
+    color: var(--mica-on-surface-variant);
   }
 
   .skip {
