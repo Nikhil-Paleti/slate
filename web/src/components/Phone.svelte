@@ -3,7 +3,7 @@
   // bottom (projects open from Interests) with the same New menu as the sidebar, and spaces and search at
   // the top. No board: dragging cards on a phone is fiddly, and the list
   // does the same work. An open task covers the whole screen.
-  import { Button, Icon, Menu, Panel, Switcher, TabBar, type IconName, type Tab as BarTab } from 'mica';
+  import { Button, Icon, Menu, Panel, Switcher, TabBar, keepToastsClear, type IconName, type Tab as BarTab } from 'mica';
   import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
   import { spaceItems, spaceMenuActions } from '../lib/spaces';
@@ -143,7 +143,7 @@
       </div>
 
       {#if screen.timers.length}
-        <div class="timing"><RunningTimer {screen} /></div>
+        <div class="timing" {@attach keepToastsClear}><RunningTimer {screen} /></div>
       {/if}
     </div>
   </Panel>

@@ -161,8 +161,6 @@
 
   /**
    * The row folding or unfolding, passed up through the bound `expanded`.
-   * mica's rows also take `ontoggle`, but since 0.16 its type clashes with
-   * the native toggle event's, so the binding carries it.
    */
   function fold(next: boolean | undefined) {
     if (next !== undefined) ontoggle?.(next);
@@ -265,7 +263,6 @@
     description={parent ? under : undefined}
   />
 {:else if tree}
-  <!-- TreeRow hands dragId on to its ListRow, though its type leaves it out (mica 0.21.0). -->
   <TreeRow
     class="mica-reveal-scope"
     depth={child ? 1 : 0}
@@ -273,7 +270,7 @@
     toggleLabel="Subtasks of {key}"
     {onparent}
     data-task={task.id}
-    {...{ dragId } as {}}
+    {dragId}
     {selected}
     current={selected}
     muted={isClosed(task)}
