@@ -607,7 +607,9 @@
     gap: var(--mica-space-5);
   }
 
+  /* The box has an edge of its own, so its rows go without a fill. */
   .page > :global(.details) {
+    --mica-list-item-container: transparent;
     position: relative;
     margin: 0 var(--side) var(--mica-space-6);
   }
