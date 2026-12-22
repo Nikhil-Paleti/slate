@@ -107,6 +107,18 @@ describe('the theme', () => {
     ]);
   });
 
+  it("is a topic's own color over its area's", async () => {
+    const { ui, session } = await setup();
+    areas(session.replica);
+    session.replica.edit('project', 'beds', { color: 'teal' });
+    ui.showProject('beds');
+    flushSync();
+    expect(shown()).toBe('cyan');
+    ui.showInterest('garden');
+    flushSync();
+    expect(shown()).toBe('red');
+  });
+
   it("starts a computer in the open page's color and a phone in the one from Settings", async () => {
     const wide = await setup();
     areas(wide.session.replica);

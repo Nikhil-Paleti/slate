@@ -4,6 +4,8 @@
 // or in a list. Labels and canvas frames keep the colors he gives them.
 
 import type { Accent } from 'mica';
+import { topicAreas, type AreaRows } from './areas';
+import type { Project } from './types';
 
 /** The theme's color, for what mica draws gray when it's given none. */
 export const THEME = 'var(--mica-primary)';
@@ -37,4 +39,9 @@ export function themeOf(color: string): Accent | undefined {
 /** The color to save for a theme. */
 export function colorOf(theme: Accent): string {
   return THEMES.find(([, t]) => t === theme)![0];
+}
+
+/** The theme a topic puts the app in: its own color's, or its main area's. */
+export function topicTheme(topic: Project, r: AreaRows): Accent | undefined {
+  return themeOf(topic.color) ?? themeOf(topicAreas(topic, r)[0]?.color ?? '');
 }

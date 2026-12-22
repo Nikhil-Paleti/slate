@@ -81,7 +81,7 @@ describe('topic page', () => {
       flushSync();
       return [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim());
     };
-    expect(more()).toEqual(['Rename', 'Choose areas', 'Make it an area', 'Close', 'Delete']);
+    expect(more()).toEqual(['Edit', 'Choose areas', 'Make it an area', 'Close', 'Delete']);
     [...target.querySelectorAll<HTMLElement>('.topic-areas button')].find((b) => b.textContent?.trim() === 'Home')!.click();
     expect([ui.page, ui.interest]).toEqual(['interest', home]);
     unmount(page);

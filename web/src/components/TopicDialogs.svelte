@@ -5,6 +5,7 @@
   import { Button, ConfirmDialog, Dialog, RadioGroup, Select, TextField } from 'mica';
   import { untrack } from 'svelte';
   import { editProject } from '../lib/actions';
+  import { themeOf } from '../lib/color';
   import { addedAreas, setAreas, topicAreas } from '../lib/areas';
   import { closeArea, topicClosed } from '../lib/closing';
   import { createInterest, sortedInterests } from '../lib/interests';
@@ -14,6 +15,7 @@
   import { isNote, type Project } from '../lib/types';
   import type { Ask } from '../lib/ui.svelte';
   import AreaPicker from './AreaPicker.svelte';
+  import OwnColor from './OwnColor.svelte';
 
   let { screen, ask: opened }: { screen: Screen; ask: Ask } = $props();
   // Kept while it closes, when `ui.ask` is already empty.
@@ -58,8 +60,20 @@
     ui.say(`Created ${made} in ${names(picked)}`);
   }
 
+  let color = $state(untrack(() => (ask.kind === 'edit-topic' ? (topic?.color ?? '') : '')));
+  /** What an edited topic shows in with no color of its own. */
+  const noColor = $derived.by(() => {
+    const main = topic && topicAreas(topic, replica)[0];
+    return main && themeOf(main.color)
+      ? `None, so it takes ${main.name}’s. Pick one and the whole app is in it while this topic is open.`
+      : 'None, so it’s in the theme from Settings. Pick one and the whole app is in it while this topic is open.';
+  });
+
   function saveTopic() {
-    if (topic) editProject(replica, topic, name, topic.description);
+    if (topic) {
+      editProject(replica, topic, name, topic.description);
+      if (color !== (topic.color ?? '')) replica.edit('project', topic.id, { color });
+    }
     close();
   }
 
@@ -172,7 +186,7 @@
       {/if}
       <h3>Areas</h3>
       <AreaPicker {screen} value={picked} onchange={(ids) => (picked = ids)} />
-      <p>Pick at least one. With several, the first is the main area: the topic takes its color, and its time counts there.</p>
+      <p>Pick at least one. With several, the first is the main area: the topic takes its color unless it has its own, and its time counts there.</p>
     </div>
     {#snippet footer()}
       <Button onclick={close}>Cancel</Button>
@@ -180,8 +194,11 @@
     {/snippet}
   </Dialog>
 {:else if ask.kind === 'edit-topic' && topic}
-  <Dialog open title="Rename {topic.name}" size="sm" onclose={close} onsubmit={saveTopic}>
-    <TextField label="Topic name" bind:value={name} autofocus />
+  <Dialog open title="Edit {topic.name}" onclose={close} onsubmit={saveTopic}>
+    <div class="fields">
+      <TextField label="Topic name" bind:value={name} autofocus />
+      <OwnColor value={color} none={noColor} onchange={(picked) => (color = picked)} />
+    </div>
     {#snippet footer()}
       <Button onclick={close}>Cancel</Button>
       <Button variant="primary" type="submit" disabled={!name.trim()}>Save</Button>
@@ -191,7 +208,7 @@
   <Dialog open title="Areas for {topic.name}" onclose={close} onsubmit={saveAreas}>
     <div class="fields">
       <AreaPicker {screen} value={picked} onchange={(ids) => (picked = ids)} />
-      <p>Pick at least one. With several, the first is the main area: the topic takes its color, and its time counts there.</p>
+      <p>Pick at least one. With several, the first is the main area: the topic takes its color unless it has its own, and its time counts there.</p>
     </div>
     {#snippet footer()}
       <Button onclick={close}>Cancel</Button>

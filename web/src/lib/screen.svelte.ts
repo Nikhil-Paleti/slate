@@ -9,7 +9,7 @@ import { topicClosed, topicClosedAt } from './closing';
 import { taskAreas, topicAreas } from './areas';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
-import { themeOf } from './color';
+import { themeOf, topicTheme } from './color';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
@@ -121,16 +121,15 @@ export class Screen {
   );
 
   /**
-   * The theme of the area or topic whose page is open, a topic taking its
-   * main area's; a task opened from that page stays in it. Undefined on
-   * every other page, and for one with no color.
+   * The theme of the area or topic whose page is open; a task opened from
+   * that page stays in it. Undefined on every other page, and for one with
+   * no color.
    */
   readonly openTheme = $derived.by<Accent | undefined>(() => {
     const { ui } = this;
     const r = this.session.replica;
-    let area: Interest | undefined;
-    if (ui.at === 'interest' && ui.interest) area = r.interests.get(ui.interest);
-    else if (ui.at === 'tasks' && this.project && !this.project.deleted) area = topicAreas(this.project, r)[0];
+    if (ui.at === 'tasks') return this.project && !this.project.deleted ? topicTheme(this.project, r) : undefined;
+    const area = ui.at === 'interest' && ui.interest ? r.interests.get(ui.interest) : undefined;
     return area && !area.deleted ? themeOf(area.color) : undefined;
   });
 
