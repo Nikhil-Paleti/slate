@@ -218,6 +218,32 @@ describe('area page', () => {
     unmount(comp);
   });
 
+  it('filters its notes by label, and by nothing else', async () => {
+    const { target, ui, screen, comp } = await interestPage((put) => {
+      put('label', 'l', { space_id: 'w', name: 'gpu', color: '#4b4acf' });
+      put('task', 'n1', { space_id: 'p', interest_id: 'k', title: 'CUTLASS docs', kind: 'note', labels: ['l'], number: 5 });
+      put('task', 'n2', { space_id: 'w', project_id: 'flash', title: 'Paper link', kind: 'note', number: 8 });
+    });
+    screen.filter({ status: ['in_progress'] });
+    ui.showAs('notes');
+    flushSync();
+    const shown = () => [...target.querySelectorAll('.notes [data-task]')].map((n) => n.getAttribute('data-task')).sort();
+    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['label']);
+    // The list's status filter waits for the list.
+    expect(shown()).toEqual(['n1', 'n2']);
+    screen.filter({ ...screen.filters, label: ['l'] });
+    flushSync();
+    expect(shown()).toEqual(['n1']);
+    screen.session.replica.edit('task', 'n1', { labels: [] });
+    flushSync();
+    expect(target.textContent).toContain('No notes match');
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Clear filter')!.click();
+    flushSync();
+    expect(shown()).toEqual(['n1', 'n2']);
+    expect(screen.filters).toEqual({ status: ['in_progress'] });
+    unmount(comp);
+  });
+
   it('says which topic a done note is from under its title', async () => {
     const { target, ui, comp } = await interestPage((put) => {
       put('task', 'n1', { space_id: 'w', project_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', number: 9 });

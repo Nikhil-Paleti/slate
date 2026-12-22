@@ -71,7 +71,7 @@ describe('Screen', () => {
     expect(screen.order).toEqual(['i1']);
     ui.showProject('perf');
     expect(screen.order).toEqual(['i1', 'i2']);
-    expect(screen.filterKinds).not.toContain('area');
+    expect(screen.filterKinds('list')).not.toContain('area');
     screen.filter({ priority: ['1'] });
     expect([screen.order, screen.empty]).toEqual([[], 'filtered']);
     screen.filter({});

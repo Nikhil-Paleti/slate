@@ -149,8 +149,7 @@
           {/each}
         </div>
       {/if}
-      <!-- The canvas and the notes take no filters yet. -->
-      <ViewBar {screen} {phone} views={VIEWS} {view} onview={show} filters={canvas || notes ? [] : screen.filterKinds}>
+      <ViewBar {screen} {phone} views={VIEWS} {view} onview={show}>
         {#snippet end()}
           {#if canvas}
             <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>

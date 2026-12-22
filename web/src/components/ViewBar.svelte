@@ -1,4 +1,4 @@
-<script lang="ts" generics="V extends string">
+<script lang="ts">
   // The bar under a page's title, the same on every page that lists tasks:
   // the view at the left, the filters after it, and what the rows are
   // grouped by at the end. On a phone the filters go under the other two and
@@ -7,6 +7,7 @@
   import type { Snippet } from 'svelte';
   import type { FilterKind } from '../lib/filters';
   import type { Screen } from '../lib/screen.svelte';
+  import type { View } from '../lib/ui.svelte';
   import FilterMenu from './FilterMenu.svelte';
 
   let {
@@ -14,20 +15,19 @@
     views,
     view,
     onview,
-    filters,
     phone = false,
     end,
   }: {
     screen: Screen;
     /** The views to switch between; with one, there's no switch. */
-    views: Option<V>[];
-    view: V;
-    onview: (view: V) => void;
-    filters: readonly FilterKind[];
+    views: Option<View>[];
+    view: View;
+    onview: (view: View) => void;
     phone?: boolean;
     /** The Group button, or what takes its place. */
     end?: Snippet;
   } = $props();
+  const filters = $derived(screen.filterKinds(view).filter((kind) => screen.filterOptions(kind, view).length));
   const isOn = (kind: FilterKind) => !!screen.filters[kind]?.length;
   const on = $derived(filters.filter(isOn).length);
   const shown = $derived(phone ? [...filters.filter(isOn), ...filters.filter((kind) => !isOn(kind))] : filters);
@@ -41,10 +41,11 @@
 
 <div class="view-bar" class:phone role="group" aria-label="View">
   {#if views.length > 1}<SegmentedControl label="View" size="sm" options={views} value={view} onchange={onview} />{/if}
+  <!-- Notes with no labels have nothing to filter by. -->
   {#if filters.length}
     <div class="filters" role="group" aria-label="Filters" bind:this={strip}>
       <span class="mark"><Icon name="filter" size="lg" /></span>
-      {#each shown as kind (kind)}<FilterMenu {screen} {kind} {phone} />{/each}
+      {#each shown as kind (kind)}<FilterMenu {screen} {kind} {view} {phone} />{/each}
       {#if on > 1}<Button size="sm" variant="ghost" onclick={() => screen.filter({})}>Clear all</Button>{/if}
     </div>
   {/if}
