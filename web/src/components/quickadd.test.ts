@@ -115,6 +115,48 @@ describe('quick-add', () => {
     unmount(comp);
   });
 
+  it('reopens a closed topic for a task, saying so first, and leaves it closed for a note', async () => {
+    const { session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
+    const r = session.replica;
+    r.edit('project', 'home', { status: 'done', archived_at: 5 });
+    flushSync();
+    const title = titleField();
+    type(title, 'Fix the gate @home');
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Topic or area"]')?.value).toBe('Home');
+    expect(document.querySelector('.hint')?.textContent).toContain('Home is closed: this reopens it');
+    [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent?.trim() === 'Note')!.click();
+    flushSync();
+    expect(document.querySelector('.hint')?.textContent).toContain('stays closed for a note');
+    key(title, 'Enter');
+    expect(r.projects.get('home')!.status).toBe('done');
+    ui.adding = '';
+    unmount(comp);
+
+    const again = mount(QuickAdd, { target: document.body, props: { screen: new Screen(session, ui) } });
+    flushSync();
+    type(titleField(), 'Paint the gate @home');
+    key(titleField(), 'Enter');
+    expect(r.projects.get('home')).toMatchObject({ status: 'active', archived_at: null });
+    expect(lastToast()?.text).toBe('Created “Paint the gate” and reopened Home');
+    lastToast()!.undo!();
+    expect(r.projects.get('home')).toMatchObject({ status: 'done', archived_at: 5 });
+    unmount(again);
+  });
+
+  it('means the open one when a closed one goes by the name too', async () => {
+    const { session, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
+    const r = session.replica;
+    r.edit('project', 'home', { archived_at: 5 });
+    r.edit('project', 'hometown', { space_id: 'p', name: 'Hometown', status: 'active', position: 'z' });
+    flushSync();
+    type(titleField(), 'Book a train @homet');
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Topic or area"]')?.value).toBe('Hometown');
+    type(titleField(), 'Book a train @home');
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Topic or area"]')?.value).toBe('Hometown');
+    expect(document.querySelector('.hint')?.textContent).not.toContain('closed');
+    unmount(comp);
+  });
+
   it('plans the task for a time it reads, showing the day and time before creating it', async () => {
     const { target, session, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
     const title = titleField();

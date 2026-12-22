@@ -90,9 +90,11 @@
   },
   "setting": {
     "archive_after_days": null,
+    "area_view": null,
     "deleted": false,
     "evening_at": null,
     "open_in": null,
+    "topic_view": null,
     "week_start": null
   },
   "space": {

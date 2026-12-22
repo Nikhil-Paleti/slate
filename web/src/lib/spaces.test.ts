@@ -55,6 +55,6 @@ describe('spaceMenuActions', () => {
     make!.onselect();
     expect(ui.newSpace).toBe(true);
     manage!.onselect();
-    expect(ui.page).toBe('spaces');
+    expect(ui.settings).toBe('spaces');
   });
 });

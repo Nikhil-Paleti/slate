@@ -7,6 +7,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
+import { lastToast } from '../lib/test/toast';
 import { Ui } from '../lib/ui.svelte';
 import TaskList from './TaskList.svelte';
 
@@ -80,9 +81,37 @@ describe('topic page', () => {
       flushSync();
       return [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim());
     };
-    expect(more()).toEqual(['Rename', 'Choose areas', 'Make it an area', 'Archive', 'Delete']);
+    expect(more()).toEqual(['Rename', 'Choose areas', 'Make it an area', 'Close', 'Delete']);
     [...target.querySelectorAll<HTMLElement>('.topic-areas button')].find((b) => b.textContent?.trim() === 'Home')!.click();
     expect([ui.page, ui.interest]).toEqual(['interest', home]);
+    unmount(page);
+    target.remove();
+  });
+
+  it('says it is closed, and reopens from the top with Undo', async () => {
+    const { ui, screen } = await setup();
+    const r = screen.session.replica;
+    const home = r.create('interest', { name: 'Home', state: 'archived', deleted: false, position: 'a' });
+    setAreas(r, 'project', 'q1', [home]);
+    r.edit('project', 'q1', { status: 'done', archived_at: 5 });
+    ui.showProject('q1');
+    const target = document.createElement('div');
+    document.body.append(target);
+    const page = mount(TaskList, { target, props: { screen } });
+    flushSync();
+    const reopen = () => [...target.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === 'Reopen');
+    const state = () => [r.projects.get('q1')!.status, r.projects.get('q1')!.archived_at, r.interests.get(home)!.state];
+    expect(target.querySelector('.mica-page-header')!.textContent).toContain('Closed');
+    reopen()!.click();
+    flushSync();
+    // Its one area was closed, so it opens too: the topic would be out of sight without it.
+    expect(state()).toEqual(['active', null, 'active']);
+    expect(lastToast()!.text).toBe(`Reopened ${r.projects.get('q1')!.name} and Home`);
+    expect(reopen()).toBeUndefined();
+    lastToast()!.undo!();
+    flushSync();
+    expect(state()).toEqual(['done', 5, 'archived']);
+    expect(reopen()).toBeDefined();
     unmount(page);
     target.remove();
   });

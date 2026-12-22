@@ -1,12 +1,13 @@
 <script lang="ts">
-  // Edit interest: its name, why it matters, Active, Someday or Archive (with
-  // a warning when its hours would go past a space's week), its hours a week
-  // in each space, its color and icon, and Archive or Delete. Everything else
+  // Edit interest: its name, why it matters, Active or Someday (with a
+  // warning when its hours would go past a space's week), its hours a week in
+  // each space, its color and icon, and Close, Reopen or Delete. Everything else
   // about it is on its page.
   import { Button, Dialog, DurationPicker, Field, Select, Subhead, TextField, ToggleGroup, formatDuration } from 'mica';
   import { COLOR_OPTIONS, HABIT_ICONS } from '../lib/habits';
   import { STATE_NAMES, budgetTotal, editInterest, interestHue, setBudget, setInterestState } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
+  import { bringAreaBack } from '../lib/topic-menus';
   import { INTEREST_STATES, type Interest, type InterestState } from '../lib/types';
   import { overIfActive } from '../lib/week';
 
@@ -29,15 +30,15 @@
       .join(' and '),
   );
 
-  /** Archive and Delete ask first, in a dialog that says what goes along. */
-  function ask(kind: 'archive-area' | 'delete-area') {
+  /** Close and Delete ask first, in a dialog that says what goes along. */
+  function ask(kind: 'close-area' | 'delete-area') {
     ui.editingInterest = false;
     ui.ask = { kind, id: interest.id };
   }
 
   /** Active says what it adds to the weeks while it isn't. */
   const STATE_OPTIONS = $derived(
-    INTEREST_STATES.map((s) => ({
+    INTEREST_STATES.filter((s) => s !== 'archived').map((s) => ({
       value: s,
       label: STATE_NAMES[s],
       hint: s === 'active' && interest.state !== 'active' && budgetTotal(interest) ? `+${formatDuration(budgetTotal(interest))} a week` : undefined,
@@ -69,6 +70,8 @@
       onchange={(e: Event & { currentTarget: HTMLInputElement }) => editInterest(replica, interest, { why: e.currentTarget.value })}
     />
 
+    <!-- A closed one has Reopen below instead. -->
+    {#if interest.state !== 'archived'}
     <section class="group">
       <Select id="i-state" label="State" showLabel options={STATE_OPTIONS} value={interest.state} onchange={setState} />
       {#if overText}
@@ -77,6 +80,7 @@
         </p>
       {/if}
     </section>
+    {/if}
 
     <section class="group">
       <Subhead title="Hours a week" level={3} />
@@ -123,9 +127,9 @@
   </div>
   {#snippet footer()}
     {#if interest.state === 'archived'}
-      <Button size="sm" onclick={() => setState('active')}>Bring back</Button>
+      <Button size="sm" onclick={() => bringAreaBack(screen, interest)}>Reopen</Button>
     {:else}
-      <Button size="sm" onclick={() => ask('archive-area')}>Archive</Button>
+      <Button size="sm" onclick={() => ask('close-area')}>Close area</Button>
     {/if}
     <Button size="sm" variant="danger" onclick={() => ask('delete-area')}>Delete</Button>
     <Button size="sm" variant="primary" onclick={() => (ui.editingInterest = false)}>Done</Button>

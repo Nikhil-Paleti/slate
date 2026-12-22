@@ -59,7 +59,8 @@ slate t PER-12                                # start or stop its timer
 Add `--json` to any command for output scripts can read. `slate --help`
 shows the rest: spaces, areas, topics, labels, checklists, habits,
 notes (`slate notes`, `slate note add`), tasks in no area yet
-(`slate ls --no-area`), the archive (`slate archive PER-12`,
+(`slate ls --no-area`), closing a finished topic (`slate topic close shed`,
+`slate topic reopen shed`), the archive (`slate archive PER-12`,
 `slate ls --archived`), search (`slate search 'tiled matmul'`), reviews
 (`slate review 2026`), time and `slate apply` for many changes at once.
 

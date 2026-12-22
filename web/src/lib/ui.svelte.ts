@@ -4,7 +4,7 @@
 import { toast } from 'mica';
 import { CALENDAR_VIEWS, type CalendarView } from './calendar';
 import type { Home } from './canvas';
-import type { TaskStatus, Priority } from './types';
+import type { AreaView, Priority, TaskStatus, TopicView } from './types';
 import { VIEW_NAMES, type GroupBy, type SpaceChoice, type SubtaskMode, type ViewName } from './view';
 
 const KEY = 'slate.ui';
@@ -13,10 +13,13 @@ const KEY = 'slate.ui';
 export type Move = 'in' | 'out' | 'next' | 'previous';
 
 /** A canvas belongs to a project or an interest, so elsewhere 'canvas' shows the list. */
-export type Layout = 'list' | 'board' | 'canvas';
-/** Today, upcoming, the calendar, tasks (the Inbox or one project), habits, the interests with their projects, one interest, the topics still to sort, the list of spaces, the archive, or a review of a period. */
-export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'interests' | 'interest' | 'sort' | 'spaces' | 'archive' | 'review';
-const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'interests', 'interest', 'sort', 'spaces', 'archive', 'review'];
+export type Layout = TopicView;
+/** Today, upcoming, the calendar, tasks (the Inbox or one project), habits, the interests with their projects, one interest, the topics still to sort, the archive, or a review of a period. */
+export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'interests' | 'interest' | 'sort' | 'archive' | 'review';
+const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'interests', 'interest', 'sort', 'archive', 'review'];
+/** The sections of Settings, in their order there. */
+export type SettingsSection = 'spaces' | 'tasks' | 'areas' | 'day' | 'archive' | 'device';
+const SETTINGS_SECTIONS: readonly string[] = ['spaces', 'tasks', 'areas', 'day', 'archive', 'device'];
 /** The phone's tabs. A topic's page is under Areas there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
 
@@ -24,19 +27,23 @@ export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
 export type Ask =
   | { kind: 'new-topic'; area: string | null }
   | { kind: 'task-areas'; id: string }
-  | { kind: 'edit-topic' | 'topic-areas' | 'make-area' | 'archive-topic'; id: string }
+  | { kind: 'edit-topic' | 'topic-areas' | 'make-area' | 'close-topic'; id: string }
   | { kind: 'new-area' }
-  | { kind: 'archive-area' | 'delete-area'; id: string };
+  | { kind: 'close-area' | 'delete-area'; id: string };
 
 interface Saved {
   space: SpaceChoice | null;
   view: ViewName;
   project: string | null;
   layout: Layout;
-  /** A project page's layout, which starts on the canvas. */
-  projectLayout?: Layout;
+  /** The view of each project he switched away from the default, by its id. */
+  topicViews?: Record<string, TopicView>;
+  /** The same for interests. */
+  areaViews?: Record<string, AreaView>;
   groupBy: GroupBy;
   page: Page;
+  /** Settings is open over it, on this section. */
+  settings?: SettingsSection | null;
   /** The interest whose page shows. */
   interest?: string | null;
   subtasks: SubtaskMode;
@@ -49,6 +56,21 @@ interface Saved {
   calendarTracked?: boolean;
 }
 
+const TOPIC_VIEWS: readonly TopicView[] = ['list', 'board', 'canvas'];
+const AREA_VIEWS: readonly AreaView[] = ['tasks', 'canvas'];
+
+/** The entries of a saved map whose value is a view this app has. */
+function known<V extends string>(saved: unknown, views: readonly V[]): Record<string, V> {
+  if (typeof saved !== 'object' || saved === null) return {};
+  return Object.fromEntries(Object.entries(saved).filter(([, v]) => views.includes(v as V))) as Record<string, V>;
+}
+
+/** `views` with `id` on `view`, or following the default again when that's what it is. */
+function switched<V>(views: Record<string, V>, id: string, view: V, usual: V): Record<string, V> {
+  const { [id]: _, ...rest } = views;
+  return view === usual ? rest : { ...rest, [id]: view };
+}
+
 export class Ui {
   /** null until the spaces load; then the first space. */
   space = $state<SpaceChoice | null>(null);
@@ -57,22 +79,42 @@ export class Ui {
   project = $state<string | null>(null);
   /** The Inbox's layout: list or board. */
   viewLayout = $state<Layout>('list');
-  /** A project page's layout: the canvas unless he picks another. */
-  projectLayout = $state<Layout>('canvas');
+  /** The views projects and interests open in, from his settings: the screen says. */
+  opensIn: () => { topic: TopicView; area: AreaView } = () => ({ topic: 'canvas', area: 'canvas' });
+  /** Projects he switched to another view than the default, in this browser. */
+  #topicViews = $state.raw<Record<string, TopicView>>({});
+  /** The same for interests. */
+  #areaViews = $state.raw<Record<string, AreaView>>({});
   /** The layout showing: a project page's own, or the views' one. */
   get layout(): Layout {
-    return this.project ? this.projectLayout : this.viewLayout;
+    return this.project ? (this.#topicViews[this.project] ?? this.opensIn().topic) : this.viewLayout;
   }
   set layout(next: Layout) {
-    if (this.project) this.projectLayout = next;
+    if (this.project) this.#topicViews = switched(this.#topicViews, this.project, next, this.opensIn().topic);
     else this.viewLayout = next;
   }
   groupBy = $state<GroupBy>('status');
   /** Subtasks under their parent, or each on its own. */
   subtasks = $state<SubtaskMode>('nested');
   page = $state<Page>('tasks');
-  /** A project's or an interest's page shows its tasks or its notes. Each one opens on its tasks. */
-  pageTab = $state<'tasks' | 'notes' | 'canvas'>('tasks');
+  #notes = $state(false);
+  /** What a project's or an interest's page shows: its notes, or its tasks, which an interest can show on its canvas. */
+  get pageTab(): 'tasks' | 'notes' | 'canvas' {
+    if (this.#notes) return 'notes';
+    if (this.page !== 'interest' || !this.interest) return 'tasks';
+    return this.#areaViews[this.interest] ?? this.opensIn().area;
+  }
+  /** An interest remembers whether he left it on its tasks or its canvas. Notes are never what a page opens on. */
+  set pageTab(tab: 'tasks' | 'notes' | 'canvas') {
+    this.#notes = tab === 'notes';
+    if (tab === 'notes' || this.page !== 'interest' || !this.interest) return;
+    this.#areaViews = switched(this.#areaViews, this.interest, tab, this.opensIn().area);
+    this.save();
+  }
+  /** Notes or not, where there's no canvas to choose: leaves the interest's view as it is. */
+  showNotes(on: boolean): void {
+    this.#notes = on;
+  }
   /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
   panelWidth = $state(560);
   /** Interests whose projects show in the sidebar; every one starts folded. */
@@ -111,11 +153,13 @@ export class Ui {
     return this.#open;
   }
   set open(id: string | null) {
+    if (id !== null) this.settings = null;
     if (id === this.#open) return;
     this.move(id === null ? 'out' : 'in', id ?? this.#open!, () => this.show(id));
   }
   /** Opens or closes with no motion, for a page that isn't a level away: a link the app starts on, a sidebar's page. */
   show(id: string | null): void {
+    if (id !== null) this.settings = null;
     if (id === this.#open) return;
     this.#trail = id !== null && this.#open !== null ? [...this.#trail, this.#open] : [];
     this.#open = id;
@@ -154,7 +198,9 @@ export class Ui {
   }
   /** Kept by the app: the open task covers the page, so going to any page puts it away. */
   covered = false;
+  /** Any page he goes to shows, whatever covered the last one. */
   #uncover(): void {
+    this.settings = null;
     if (this.covered) this.show(null);
   }
   /** The habit open in its panel. */
@@ -163,8 +209,20 @@ export class Ui {
   interest = $state<string | null>(null);
   /** The interest's settings are open beside its page. */
   editingInterest = $state(false);
-  /** The settings sheet is open. */
-  settings = $state(false);
+  /** The section Settings is on while it covers the page, which stays as it was behind it. */
+  #settings = $state<SettingsSection | null>(null);
+  get settings(): SettingsSection | null {
+    return this.#settings;
+  }
+  set settings(section: SettingsSection | null) {
+    if (section === this.#settings) return;
+    this.#settings = section;
+    this.save();
+  }
+  /** The page showing, for a sidebar to mark; null while Settings covers it. */
+  get at(): Page | null {
+    return this.settings ? null : this.page;
+  }
   /** The keyboard hints show under the desktop list; ? toggles them. */
   keyHints = $state(false);
   /** The space whose hours are being set, in their dialog. */
@@ -202,7 +260,8 @@ export class Ui {
         this.view = saved.view && Object.hasOwn(VIEW_NAMES, saved.view) ? saved.view : 'inbox';
         this.project = saved.project ?? null;
         this.viewLayout = saved.layout === 'board' ? 'board' : 'list';
-        this.projectLayout = saved.projectLayout ?? 'canvas';
+        this.#topicViews = known(saved.topicViews, TOPIC_VIEWS);
+        this.#areaViews = known(saved.areaViews, AREA_VIEWS);
         this.groupBy = saved.groupBy ?? 'status';
         // The topics' own page is part of Areas now. Anything else that isn't a page opens tasks.
         const page = (saved.page as string) === 'projects' ? 'interests' : saved.page;
@@ -210,6 +269,7 @@ export class Ui {
         if (this.page === 'interest') this.interest = saved.interest ?? null;
         // Only the tasks page shows a project.
         if (this.page !== 'tasks') this.project = null;
+        this.#settings = saved.settings && SETTINGS_SECTIONS.includes(saved.settings) ? saved.settings : null;
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
         this.unfolded = Array.isArray(saved.unfolded) ? saved.unfolded.filter((id) => typeof id === 'string') : [];
@@ -228,9 +288,11 @@ export class Ui {
       view: this.view,
       project: this.project,
       layout: this.viewLayout,
-      projectLayout: this.projectLayout,
+      topicViews: this.#topicViews,
+      areaViews: this.#areaViews,
       groupBy: this.groupBy,
       page: this.page,
+      settings: this.#settings,
       interest: this.page === 'interest' ? this.interest : null,
       subtasks: this.subtasks,
       panelWidth: this.panelWidth,
@@ -286,7 +348,7 @@ export class Ui {
 
   showProject(id: string): void {
     this.#uncover();
-    if (this.page !== 'tasks' || this.project !== id) this.pageTab = 'tasks';
+    if (this.page !== 'tasks' || this.project !== id) this.#notes = false;
     this.project = id;
     this.page = 'tasks';
     // A topic sits in Areas, so that's the phone's tab for it.
@@ -317,14 +379,6 @@ export class Ui {
   showReview(): void {
     this.#uncover();
     this.page = 'review';
-    this.project = null;
-    this.save();
-  }
-
-  /** The page that lists the spaces, to rename and delete them. */
-  showSpaces(): void {
-    this.#uncover();
-    this.page = 'spaces';
     this.project = null;
     this.save();
   }
@@ -361,10 +415,9 @@ export class Ui {
   /** One interest's own page. */
   showInterest(id: string): void {
     this.#uncover();
-    // An interest's page opens on its canvas, as a project's does.
     if (this.page !== 'interest' || this.interest !== id) {
       this.editingInterest = false;
-      this.pageTab = 'canvas';
+      this.#notes = false;
     }
     this.page = 'interest';
     this.tab = 'interests';

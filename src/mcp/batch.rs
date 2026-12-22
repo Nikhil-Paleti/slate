@@ -168,7 +168,7 @@ fn run_step(
     args: &Value,
 ) -> Result<Made, ToolError> {
     Ok(match tool {
-        "create_task" => Made::Task(write::create_task_in(w, names, args)?),
+        "create_task" => Made::Task(write::create_task_in(w, names, args)?.0),
         "update_task" => Made::Task(write::update_task_in(w, names, args)?),
         "add_checklist_items" => Made::Task(checklist::add_checklist_items_in(w, names, args)?.0),
         "update_checklist_item" => {

@@ -179,7 +179,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   go({ id: 'interests', label: 'Go to Areas', run: () => ui.showInterests() });
   go({ id: 'archive', label: 'Go to Archive', run: () => ui.showArchive() });
   go({ id: 'review', label: 'Go to Review', run: () => ui.showReview() });
-  go({ id: 'spaces', label: 'Manage spaces', run: () => ui.showSpaces() });
+  go({ id: 'spaces', label: 'Manage spaces', run: () => (ui.settings = 'spaces') });
   for (const i of screen.interests)
     go({
       id: `interest-${i.id}`,
@@ -187,7 +187,9 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       hint: STATE_NAMES[i.state],
       run: () => ui.showInterest(i.id),
     });
-  for (const p of screen.projects) go({ id: `project-${p.id}`, label: `Open topic ${p.name}`, run: () => ui.showProject(p.id) });
+  const closed = new Set(screen.closedTopics);
+  for (const p of new Set([...screen.projects, ...closed]))
+    go({ id: `project-${p.id}`, label: `Open topic ${p.name}`, hint: closed.has(p) ? 'Closed' : undefined, run: () => ui.showProject(p.id) });
   for (const h of screen.habits) {
     if (screen.habitStats.get(h.id)?.today.done) continue;
     out.push({
@@ -257,6 +259,6 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   });
   for (const s of screen.spaces)
     out.push({ id: `hours-${s.id}`, label: `Set hours for ${s.name}`, group: 'Settings', run: () => (ui.hours = s.id) });
-  out.push({ id: 'settings', label: 'Open settings', group: 'Settings', run: () => (ui.settings = true) });
+  out.push({ id: 'settings', label: 'Open settings', group: 'Settings', run: () => (ui.settings = 'spaces') });
   return out;
 }

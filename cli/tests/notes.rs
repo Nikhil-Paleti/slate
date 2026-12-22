@@ -141,3 +141,27 @@ fn show_has_the_notes() {
         "{out}"
     );
 }
+
+#[test]
+fn an_area_has_its_topics_notes_too() {
+    let s = Server::with_spaces();
+    s.area("home", "Home");
+    s.area("garden", "Garden");
+    s.slate(&[
+        "topic", "add", "Shed", "-s", "PER", "-a", "home", "-a", "garden",
+    ])
+    .ok();
+    s.slate(&["note", "add", "-a", "garden", "-s", "PER", "Seed list"])
+        .ok();
+    s.slate(&["note", "add", "-t", "shed", "Roof plan"]).ok();
+    let out = s.slate(&["notes", "-a", "garden"]).ok();
+    assert_eq!(
+        out,
+        "Garden\nNotes 2 open\n  PER-2 ○ Roof plan  in Shed\n  PER-1 ○ Seed list\n"
+    );
+    let out = s.slate(&["area", "show", "home"]).ok();
+    assert!(
+        out.contains("Notes 1 open\n  PER-2 ○ Roof plan  in Shed\n"),
+        "{out}"
+    );
+}

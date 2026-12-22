@@ -17,25 +17,29 @@ pub fn routes() -> Router<Engine> {
     Router::new().route("/api/settings", get(one).patch(patch))
 }
 
-/// The settings row's columns: evening_at, week_start, archive_after_days, open_in.
-type Row = (Option<String>, Option<i64>, Option<i64>, Option<String>);
-
 /// The settings, with null for each one he hasn't set.
 pub fn read(c: &Connection) -> rusqlite::Result<Value> {
-    let row: Option<Row> = c
+    let row = c
         .query_row(
-            "SELECT evening_at, week_start, archive_after_days, open_in
-             FROM settings WHERE id = ?1 AND deleted = 0",
+            "SELECT * FROM settings WHERE id = ?1 AND deleted = 0",
             [SETTINGS_ID],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| {
+                Ok(json!({
+                    "evening_at": r.get::<_, Option<String>>("evening_at")?,
+                    "week_start": r.get::<_, Option<i64>>("week_start")?,
+                    "archive_after_days": r.get::<_, Option<i64>>("archive_after_days")?,
+                    "open_in": r.get::<_, Option<String>>("open_in")?,
+                    "topic_view": r.get::<_, Option<String>>("topic_view")?,
+                    "area_view": r.get::<_, Option<String>>("area_view")?,
+                }))
+            },
         )
         .optional()?;
-    let (evening_at, week_start, archive_after_days, open_in) = row.unwrap_or_default();
-    Ok(json!({
-        "evening_at": evening_at,
-        "week_start": week_start,
-        "archive_after_days": archive_after_days,
-        "open_in": open_in,
+    Ok(row.unwrap_or_else(|| {
+        json!({
+            "evening_at": null, "week_start": null, "archive_after_days": null,
+            "open_in": null, "topic_view": null, "area_view": null,
+        })
     }))
 }
 
@@ -77,7 +81,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             s,
-            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null})
+            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "area_view": null})
         );
 
         let (status, s) = app
@@ -180,5 +184,15 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let views = json!({"topic_view": "list", "area_view": "tasks"});
+        let (_, s) = app
+            .request(Method::PATCH, "/api/settings", Some(views))
+            .await;
+        assert_eq!(
+            (&s["topic_view"], &s["area_view"]),
+            (&json!("list"), &json!("tasks"))
+        );
+        assert_eq!(s["open_in"], "side", "the rest stay");
     }
 }

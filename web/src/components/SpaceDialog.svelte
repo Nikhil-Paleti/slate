@@ -49,7 +49,10 @@
     } else {
       const id = createSpace(replica, name, key, spaces);
       if (!id) return;
+      // Made in Settings, it leaves him there, to set its hours or make another.
+      const { settings } = screen.ui;
       screen.ui.showSpace(id);
+      screen.ui.settings = settings;
     }
     open = false;
   }
