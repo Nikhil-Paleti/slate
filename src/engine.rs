@@ -121,11 +121,13 @@ impl Engine {
                 let tx = conn.transaction()?;
                 let mut clock = clock.lock().unwrap_or_else(|e| e.into_inner());
                 let wall = hlc::wall_ms();
+                let since = last_seq(&tx)?;
                 let outcomes = changes
                     .iter()
                     .map(|c| apply_remote(&tx, &mut clock, &author, &client_id, c, wall))
                     .collect::<anyhow::Result<Vec<_>>>()?;
                 settle_timers(&tx, &mut clock, wall)?;
+                crate::repair::repair(&tx, &mut clock, wall, since)?;
                 tx.commit()?;
                 Ok((outcomes, last_seq(conn)?))
             })
@@ -166,6 +168,7 @@ impl Engine {
             .db
             .call(move |conn| {
                 let tx = conn.transaction()?;
+                let since = last_seq(&tx)?;
                 let mut clock = clock.lock().unwrap_or_else(|e| e.into_inner());
                 let mut w = LocalWriter {
                     tx: &tx,
@@ -175,6 +178,7 @@ impl Engine {
                 };
                 let out = f(&mut w)?;
                 settle_timers(&tx, &mut clock, hlc::wall_ms())?;
+                crate::repair::repair(&tx, &mut clock, hlc::wall_ms(), since)?;
                 if !commit {
                     // Dropping the transaction rolls it back.
                     return Ok((out, None));
