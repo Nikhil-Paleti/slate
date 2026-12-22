@@ -2,7 +2,7 @@
   // Closed areas and topics at the foot of a page, folded: areas first, then
   // topics, the last one closed on top. A row opens it, still with everything
   // in it. Reopen brings it back; a topic that closed with its area comes
-  // back with the area.
+  // back with the area. On an area's own page a topic names only its others.
   import { Button, Icon, ListGroup, ListRow, Menu, type MenuItem } from 'mica';
   import { topicAreas } from '../lib/areas';
   import { topicClosedAt } from '../lib/closing';
@@ -12,14 +12,21 @@
   import { dayLabel } from '../lib/view';
   import AreaIcon from './AreaIcon.svelte';
 
-  let { screen, title = 'Closed', areas = [], topics }: { screen: Screen; title?: string; areas?: Interest[]; topics: Project[] } = $props();
+  let {
+    screen,
+    title = 'Closed',
+    areas = [],
+    topics,
+    here,
+  }: { screen: Screen; title?: string; areas?: Interest[]; topics: Project[]; here?: Interest } = $props();
   const ui = $derived(screen.ui);
   let collapsed = $state(true);
 
   const count = $derived(areas.length + topics.length);
   const shown = $derived([...topics].sort((a, b) => (topicClosedAt(b) ?? 0) - (topicClosedAt(a) ?? 0)));
-  const names = (p: Project) =>
+  const names = (p: Project, but?: Interest) =>
     topicAreas(p, screen.session.replica)
+      .filter((a) => a.id !== but?.id)
       .map((a) => a.name)
       .join(' and ');
 </script>
@@ -49,12 +56,12 @@
     {/each}
     {#each shown as topic (topic.id)}
       {@const at = topicClosedAt(topic)}
-      {@const homes = names(topic)}
+      {@const homes = names(topic, here)}
       <ListRow muted onclick={() => ui.showProject(topic.id)}>
         {#snippet leading()}<Icon name="projects" size="lg" />{/snippet}
         <span class="name">{topic.name}</span>
         {#snippet description()}
-          {#if at === null}Closed with {homes}{:else}Closed {dayLabel(at, screen.now)}{homes ? ` · In ${homes}` : ''}{/if}
+          {#if at === null}Closed with {names(topic)}{:else}Closed {dayLabel(at, screen.now)}{homes ? ` · ${here ? 'Also in' : 'In'} ${homes}` : ''}{/if}
         {/snippet}
         {#snippet end()}
           {@render actions(topic.name, topicMenu(screen, topic), at === null ? null : () => bringTopicBack(screen, topic))}

@@ -61,6 +61,9 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
   return { session, ui, screen, target, comp };
 }
 
+/** Lets a group finish unfolding: unmounted midway, its animation rejects. */
+const unfolded = () => new Promise((r) => setTimeout(r, 300));
+
 describe('area page', () => {
   it('shows the name, why, state, week against budget and the last 8 weeks', async () => {
     const { target, ui, comp } = await interestPage();
@@ -157,6 +160,38 @@ describe('area page', () => {
     // Another interest opens on its canvas.
     ui.showInterest('other');
     expect(ui.pageTab).toBe('canvas');
+    unmount(comp);
+  });
+
+  it('says which topic a done note is from under its title', async () => {
+    const { target, ui, comp } = await interestPage((put) => {
+      put('task', 'n1', { space_id: 'w', project_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', number: 9 });
+      put('task', 'n2', { space_id: 'w', interest_id: 'k', title: 'Old link', kind: 'note', status: 'done', number: 10 });
+    });
+    ui.pageTab = 'notes';
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('.mica-list-group-toggle')].at(-1)!.click();
+    flushSync();
+    const under = (id: string) => target.querySelector(`[data-task="${id}"] .mica-list-row-description`)?.textContent?.trim();
+    expect(under('n1')).toBe('Flash attention');
+    expect(under('n2')).toBeUndefined();
+    await unfolded();
+    unmount(comp);
+  });
+
+  it('names only the other areas of a topic closed on its page', async () => {
+    const { target, comp } = await interestPage((put) => {
+      put('interest', 'm', { name: 'Music', state: 'active', position: 'b' });
+      put('project', 'own', { space_id: 'w', name: 'Only here', interest_id: 'k', status: 'done', position: 'b' });
+      put('project', 'both', { space_id: 'w', name: 'In two', interest_id: 'k', status: 'done', position: 'c' });
+      put('areaitem', 'both-m', { interest_id: 'm', project_id: 'both' });
+    });
+    const group = [...target.querySelectorAll<HTMLElement>('.mica-list-group')].find((g) => g.textContent?.includes('Closed topics'))!;
+    group.querySelector<HTMLElement>('.mica-list-group-toggle')!.click();
+    flushSync();
+    expect(group.textContent).toContain('Also in Music');
+    expect(group.textContent).not.toContain('Kernels');
+    await unfolded();
     unmount(comp);
   });
 

@@ -45,6 +45,8 @@
 
 {#snippet rows(list: Task[], topics = false)}
   {#each list as task (task.id)}
+    {@const topic = topics ? screen.projectOf(task) : undefined}
+    {#snippet home()}{topic?.name}{/snippet}
     <ListRow
       class="mica-reveal-scope"
       data-task={task.id}
@@ -52,12 +54,12 @@
       selected={ui.selected === task.id}
       muted={isClosed(task)}
       onclick={() => ((ui.selected = task.id), (ui.open = task.id))}
+      description={topic ? home : undefined}
     >
       {#snippet leading()}<Icon name="note" size="lg" />{/snippet}
       <span class="title">{task.title || 'Untitled'}</span>
       {#snippet end()}
-        {@const topic = topics ? screen.projectOf(task) : undefined}
-        <span class="day">{#if topic}{topic.name} · {/if}Edited {dayLabel(task.updated, screen.now)}</span>
+        <span class="day">Edited {dayLabel(task.updated, screen.now)}</span>
         <RowArchive {screen} {task} />
       {/snippet}
     </ListRow>
