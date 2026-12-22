@@ -101,7 +101,7 @@
 
   .new {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     gap: var(--mica-space-2);
   }
 

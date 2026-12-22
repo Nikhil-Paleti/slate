@@ -4,7 +4,7 @@
   // the time tracked on it. Archived work counts like any other. Show tasks
   // lists each project's finished tasks under it. A project opens its page,
   // a task its panel.
-  import { Badge, Button, DateField, EmptyState, Icon, ListGroup, ListRow, PageHeader, SegmentedControl, Stat } from 'mica';
+  import { Badge, Button, DateField, EmptyState, Icon, ListGroup, ListRow, PageHeader, SegmentedControl, Select, Stat } from 'mica';
   import { review, periodDays, reviewToday, type Period } from '../lib/review';
   import type { Screen } from '../lib/screen.svelte';
   import { formatLength } from '../lib/time';
@@ -52,7 +52,12 @@
   <PageHeader title="Review">
     {#snippet below()}
       <div class="period" class:phone>
-        <SegmentedControl label="Period" options={PERIODS} value={period} onchange={choose} />
+        <!-- A phone has no room for five names side by side. -->
+        {#if phone}
+          <Select label="Period" size="sm" options={PERIODS} value={period} onchange={choose} />
+        {:else}
+          <SegmentedControl label="Period" options={PERIODS} value={period} onchange={choose} />
+        {/if}
         {#if period === 'custom'}
           <DateField label="From" placeholder="From" bind:value={from} size="sm" max={to} />
           <DateField label="Until" placeholder="Until" bind:value={to} size="sm" min={from} />
@@ -137,6 +142,11 @@
     grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
     gap: var(--mica-space-4);
     padding: var(--mica-space-4);
+  }
+
+  /* The lists' edges line up with the page's title. */
+  .review > :global(.mica-list-group) {
+    margin: 0 var(--mica-space-4);
   }
 
   .name {

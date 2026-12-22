@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { addArea } from './areas';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
-import { dayStartMs, weekOf } from './week';
+import { dayStartMs, overIfActive, weekOf } from './week';
 
 const MIN = 60_000;
 // A Wednesday: the week runs Monday the 7th to Sunday the 13th.
@@ -68,6 +69,17 @@ describe('a space’s week', () => {
     r.edit('task', 'a', { space_id: 'w', estimate: 60, status: 'in_progress', project_id: 'flash', interest_id: 'j' });
     const w = weekOf(r, 'w', TODAY, NOW);
     expect(w.interests).toBe(240 - 60 + 30);
+  });
+
+  it('says how far an area would put the week past its hours', () => {
+    const r = setup();
+    r.edit('space', 'w', { weekly_min: 120 });
+    r.edit('interest', 'k', { name: 'Kernels', state: 'someday', budget: { w: 240 } });
+    r.edit('interest', 'j', { name: 'Jazz', state: 'active' });
+    r.edit('project', 'flash', { space_id: 'w', name: 'Flash attention', interest_id: 'k' });
+    addArea(r, 'project', 'flash', 'j');
+    r.edit('task', 'a', { space_id: 'w', estimate: 60, status: 'in_progress', project_id: 'flash' });
+    expect(overIfActive(r, r.interests.get('k')!, TODAY, NOW)).toEqual([{ spaceId: 'w', over: 120, hours: 120 }]);
   });
 
   it('takes the factor as the median after five done tasks', () => {
