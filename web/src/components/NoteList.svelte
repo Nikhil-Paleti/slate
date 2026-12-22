@@ -8,7 +8,6 @@
   import { Button, EmptyState, Icon, ListDrag, ListGroup, ListRow, type ListMove } from 'mica';
   import { moveNote } from '../lib/actions';
   import { dayLabel, isClosed } from '../lib/view';
-  import AgentMark from './AgentMark.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
 
@@ -29,7 +28,6 @@
 
 {#snippet rows(list: Task[])}
   {#each list as task (task.id)}
-    {@const mark = screen.markOf(task)}
     <ListRow
       dragId={task.id}
       selected={ui.selected === task.id}
@@ -39,7 +37,6 @@
       {#snippet leading()}<Icon name="note" size="lg" />{/snippet}
       <span class="title">{task.title || 'Untitled'}</span>
       {#snippet end()}
-        {#if mark}<AgentMark edit={mark} now={screen.now.getTime()} />{/if}
         <span class="day">Edited {dayLabel(task.updated, screen.now)}</span>
       {/snippet}
     </ListRow>

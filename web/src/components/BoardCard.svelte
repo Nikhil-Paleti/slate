@@ -7,7 +7,6 @@
   import { toggleTimer } from '../lib/time';
   import type { Task } from '../lib/types';
   import { dueLabel } from '../lib/view';
-  import AgentMark from './AgentMark.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import TimeBadge from './TimeBadge.svelte';
 
@@ -26,7 +25,6 @@
   const due = $derived(dueLabel(task, screen.now));
   const progress = $derived(screen.progressOf(task));
   const checklist = $derived(screen.checklistProgressOf(task));
-  const mark = $derived(screen.markOf(task));
   const project = $derived(screen.project ? undefined : screen.projectOf(task));
   const parent = $derived(screen.parentOf(task));
   /** Subtasks to tick in the card, canceled ones left out as in the count. */
@@ -51,7 +49,6 @@
   <StatusIcon status={task.status} />
   <span class="key">{key}</span>
   <span class="end">
-    {#if mark}<AgentMark edit={mark} now={screen.now.getTime()} />{/if}
     <TimerToggle
       reveal
       size="sm"

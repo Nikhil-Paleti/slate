@@ -276,7 +276,6 @@
                 project={screen.projectOf(task)}
                 progress={screen.progressOf(task)}
                 checklist={screen.checklistProgressOf(task)}
-                mark={screen.markOf(task)}
                 showSpace={screen.space === 'all'}
                 now={screen.now}
                 onselect={() => (ui.selected = task.id)}
