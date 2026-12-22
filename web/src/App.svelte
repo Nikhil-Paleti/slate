@@ -22,7 +22,6 @@
   import TodayPage from './components/TodayPage.svelte';
   import CalendarPage from './components/CalendarPage.svelte';
   import UpcomingPage from './components/UpcomingPage.svelte';
-  import SpacesPage from './components/SpacesPage.svelte';
   import QuickAdd from './components/QuickAdd.svelte';
   import Settings from './components/Settings.svelte';
   import SpaceDialog from './components/SpaceDialog.svelte';
@@ -93,6 +92,8 @@
   });
   /** The open task shows over the whole page: always on a phone, elsewhere unless he picked the side bar. */
   const covered = $derived(!!openTask && !openTask.deleted && (phone.current || openInOf(session.replica) === 'page'));
+  /** The page is out of sight and reach, under a task or Settings. */
+  const hidden = $derived(covered || ui.settings !== null);
   $effect.pre(() => {
     ui.covered = covered;
   });
@@ -180,8 +181,10 @@
   });
 
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
-  /** The task S, P, M, T and E act on: the open one, else the row selected on this page. */
-  const target = $derived(openTask ?? (ui.selectedHere ? session.replica.tasks.get(ui.selectedHere) : undefined));
+  /** The task S, P, M, T and E act on: the open one, else the row selected on this page; none under Settings. */
+  const target = $derived(
+    ui.settings ? undefined : (openTask ?? (ui.selectedHere ? session.replica.tasks.get(ui.selectedHere) : undefined)),
+  );
   let picking = $state<'status' | 'priority' | null>(null);
 
   // A link like /t/WRK-41 opens that task once it has synced.
@@ -209,28 +212,34 @@
 
   /** The open task's address, or the app's. */
   function path(): string {
-    return openTask && openTask.number !== null ? `/t/${screen.key(openTask)}` : '/';
+    return !ui.settings && openTask && openTask.number !== null ? `/t/${screen.key(openTask)}` : '/';
   }
+
+  /** What is open over the page: each task he went into, and Settings. The browser's history has an entry for each. */
+  const depth = $derived((covered ? ui.depth : 0) + (ui.settings ? 1 : 0));
 
   // Keep the address bar on the open task, so a reload or a copied URL comes back to it.
   $effect(() => {
     if (linked) return;
     const to = path();
-    const depth = covered ? ui.depth : 0;
-    untrack(() => levels.sync(depth, to));
+    const want = depth;
+    untrack(() => levels.sync(want, to));
   });
 
   /** The browser's Back or Forward, or a phone's swipe. */
   function onpopstate() {
     if (linked) return;
-    const out = levels.popped(covered ? ui.depth : 0);
+    const out = levels.popped(depth);
     // Forward again, to a task he had come back from.
     const key = out < 0 ? keyInPath() : null;
     const found = key ? screen.findByKey(key) : undefined;
     // The effect above settles the history once either has changed.
-    if (out > 0) ui.back(undefined, out);
-    else if (found) ui.open = found.id;
-    else levels.sync(covered ? ui.depth : 0, path());
+    if (out > 0) {
+      const tasks = ui.settings ? out - 1 : out;
+      ui.settings = null;
+      if (tasks) ui.back(undefined, tasks);
+    } else if (found) ui.open = found.id;
+    else levels.sync(depth, path());
   }
 
   // A deleted task closes its panel.
@@ -273,21 +282,26 @@
       return;
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving) return;
-    if (ui.palette || ui.adding !== null || ui.settings || ui.hours || ui.newSpace || ui.renameSpace || ui.editingInterest) return;
-    if (covered && e.key === 'Escape') {
+    if (ui.palette || ui.adding !== null || ui.hours || ui.newSpace || ui.renameSpace || ui.editingInterest) return;
+    if (ui.settings && e.key === 'Escape') {
+      ui.settings = null;
+      e.preventDefault();
+      return;
+    }
+    if (covered && !ui.settings && e.key === 'Escape') {
       ui.back();
       e.preventDefault();
       return;
     }
-    if (covered && (e.key === 'j' || e.key === 'k')) {
+    if (covered && !ui.settings && (e.key === 'j' || e.key === 'k')) {
       step(e.key === 'j' ? 1 : -1);
       e.preventDefault();
       return;
     }
     // Beside the list, the panel leaves keys pressed outside it
     // to the list: J and K move through tasks and the panel follows.
-    const beside = docked && !covered && !phone.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
-    const sidePanel = covered ? undefined : openHabit;
+    const beside = docked && !hidden && !phone.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
+    const sidePanel = hidden ? undefined : openHabit;
     if (sidePanel && !beside) return;
     if (beside && e.key === 'Escape' && (ui.open || sidePanel)) {
       ui.open = null;
@@ -304,6 +318,7 @@
     if (chord === 'n') ui.newNote();
     else if (chord) ui.create(chord === 't' ? 'project' : chord === 'h' ? 'habit' : 'interest');
     else if (key === 'c' && !e.shiftKey) ui.adding = '';
+    else if (ui.settings) return; // The rest act on the page behind it.
     else if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
       if (!moveSelectedCard(key)) return;
     } else if (key === 's' && target) picking = 'status';
@@ -382,8 +397,8 @@
     <SplitView bind:docked bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
       <Panel element="div" padded={false} label="Page" class="page">
         <div class="stage">
-          <!-- Still there under an open task, so its scroll place and a canvas's view are kept. -->
-          <div class="main" class:under={covered} inert={covered} data-mica-page={covered ? undefined : ''}>
+          <!-- Still there under an open task or Settings, so its scroll place and a canvas's view are kept. -->
+          <div class="main" class:under={hidden} inert={hidden} data-mica-page={hidden ? undefined : ''}>
             {#if ui.page === 'today'}
               <TodayPage {screen} week={false} />
             {:else if ui.page === 'upcoming'}
@@ -398,8 +413,6 @@
               <AreasPage {screen} />
             {:else if ui.page === 'sort'}
               <SortPage {screen} />
-            {:else if ui.page === 'spaces'}
-              <SpacesPage {screen} />
             {:else if ui.page === 'archive'}
               <ArchivePage {screen} />
             {:else if ui.page === 'review'}
@@ -408,13 +421,18 @@
               <TaskList {screen} />
             {/if}
           </div>
-          {#if covered && openTask}<TaskPage {screen} task={openTask} {place} onstep={step} />{/if}
+          {#if covered && openTask}
+            <div class="task" class:under={ui.settings} inert={ui.settings !== null}>
+              <TaskPage {screen} task={openTask} {place} onstep={step} />
+            </div>
+          {/if}
+          {#if ui.settings}<Settings {screen} />{/if}
         </div>
       </Panel>
       {#snippet panel()}
-        {#if openTask && !openTask.deleted && !covered}
+        {#if openTask && !openTask.deleted && !hidden}
           <TaskPanel {screen} task={openTask} />
-        {:else if ui.page === 'habits' && openHabit && !covered}
+        {:else if ui.page === 'habits' && openHabit && !hidden}
           <HabitPanel {screen} habit={openHabit} />
         {/if}
       {/snippet}
@@ -462,8 +480,6 @@
   <CommandPalette {screen} />
 {:else if ui.adding !== null}
   <QuickAdd {screen} />
-{:else if ui.settings}
-  <Settings {screen} />
 {:else if ui.hours}
   <HoursDialog {screen} spaceId={ui.hours} />
 {:else if ui.newSpace || ui.renameSpace}
@@ -501,6 +517,11 @@
   /* Hidden but still laid out, which is what keeps its place. */
   .under {
     visibility: hidden;
+  }
+
+  /* Out of the layout, so the task still fills the stage. */
+  .task {
+    display: contents;
   }
 
   .main {

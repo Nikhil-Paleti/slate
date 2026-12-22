@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Which page the whole app shows, and the keys and links that move between
 // pages: behaviour only, through the app as it's drawn.
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import App from './App.svelte';
 import { Api } from './lib/api';
@@ -73,7 +73,7 @@ describe('pages', () => {
       ['habits', () => ui.showHabits()],
       ['interests', () => ui.showInterests()],
       ['sort', () => ui.showSort()],
-      ['spaces', () => ui.showSpaces()],
+      ['archive', () => ui.showArchive()],
     ] as const) {
       show();
       flushSync();
@@ -87,7 +87,7 @@ describe('pages', () => {
       ['habits', 'habits'],
       ['interests', 'areas'],
       ['sort', 'sort'],
-      ['spaces', 'spaces'],
+      ['archive', 'archive'],
     ]);
   });
 
@@ -338,6 +338,132 @@ describe('the open task', () => {
     session.replica.edit('task', 'a', { deleted: true });
     flushSync();
     expect(ui.open).toBeNull();
+  });
+});
+
+describe('settings', () => {
+  const gear = () => document.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!;
+  const shown = () => document.querySelector<HTMLElement>('main.settings');
+  const marked = () => [...document.querySelectorAll('.mica-sidebar [aria-current="page"]')].map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim());
+
+  it('covers the page it opens from, and Esc goes back to it as it was', async () => {
+    const { ui } = await setup();
+    ui.showCalendar();
+    flushSync();
+    const calendar = document.querySelector('.main > main');
+    gear().focus();
+    gear().click();
+    flushSync();
+    expect(shown()).not.toBeNull();
+    expect(document.activeElement).toBe(shown());
+    expect(document.querySelector('.main')!.hasAttribute('inert')).toBe(true);
+    expect(marked()).toEqual(['Settings']);
+    press('Escape');
+    await tick();
+    expect(shown()).toBeNull();
+    // The same page, not a new one: its scroll place and filters are still there.
+    expect(document.querySelector('.main > main')).toBe(calendar);
+    expect(marked()).toEqual(['Calendar']);
+    expect(document.activeElement).toBe(gear());
+  });
+
+  it('goes back to the task it was opened over', async () => {
+    const { ui } = await setup();
+    ui.open = 'a';
+    flushSync();
+    const task = document.querySelector('.task-page');
+    gear().click();
+    flushSync();
+    expect(document.querySelector('.stage > .task')!.hasAttribute('inert')).toBe(true);
+    shown()!.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click();
+    flushSync();
+    expect(ui.open).toBe('a');
+    expect(document.querySelector('.task-page')).toBe(task);
+    expect(document.querySelector('.stage > .task')!.hasAttribute('inert')).toBe(false);
+  });
+
+  it('puts the side bar away until he goes back', async () => {
+    const { ui, session } = await setup();
+    setOpenIn(session.replica, 'side');
+    ui.open = 'a';
+    flushSync();
+    expect(document.querySelector('.task-panel')).not.toBeNull();
+    ui.settings = 'day';
+    flushSync();
+    expect(document.querySelector('.task-panel')).toBeNull();
+    press('Escape');
+    expect(document.querySelector('.task-panel')).not.toBeNull();
+  });
+
+  it("closes on the browser's Back, to the task or the page under it", async () => {
+    const { ui, past } = await setup();
+    ui.open = 'a';
+    flushSync();
+    ui.settings = 'day';
+    flushSync();
+    expect([location.pathname, past.at]).toEqual(['/', 2]);
+    past.go(-1);
+    flushSync();
+    expect([ui.settings, ui.open, location.pathname]).toEqual([null, 'a', '/t/WRK-41']);
+    past.go(-1);
+    flushSync();
+    expect([ui.open, location.pathname]).toEqual([null, '/']);
+    // Closed from its header or for another page, it leaves nothing to go back through.
+    ui.settings = 'day';
+    flushSync();
+    press('Escape');
+    expect(past.at).toBe(0);
+    ui.settings = 'day';
+    flushSync();
+    ui.showToday();
+    flushSync();
+    expect(past.at).toBe(0);
+    // Two back at once, out of both.
+    ui.open = 'a';
+    flushSync();
+    ui.settings = 'day';
+    flushSync();
+    past.go(-2);
+    flushSync();
+    expect([ui.settings, ui.open]).toEqual([null, null]);
+  });
+
+  it('gives way to any page or task he opens', async () => {
+    const { ui } = await setup();
+    ui.settings = 'day';
+    flushSync();
+    ui.showToday();
+    flushSync();
+    expect([shown(), page()]).toEqual([null, 'today']);
+    ui.settings = 'day';
+    flushSync();
+    ui.open = 'a';
+    flushSync();
+    expect(shown()).toBeNull();
+    expect(document.querySelector('.task-page')).not.toBeNull();
+    // The task behind it, too.
+    ui.settings = 'day';
+    flushSync();
+    ui.open = 'a';
+    flushSync();
+    expect(shown()).toBeNull();
+  });
+
+  it('keeps the keys off the page behind it, and C still adds a task', async () => {
+    const { ui, session } = await setup();
+    ui.showView('inbox');
+    flushSync();
+    press('j');
+    const row = ui.selected;
+    expect(row).not.toBeNull();
+    ui.settings = 'day';
+    flushSync();
+    for (const key of ['j', 'e', 's', 'Enter', 'b', '2']) press(key);
+    expect([ui.selected, ui.open, ui.viewLayout, ui.settings]).toEqual([row, null, 'list', 'day']);
+    expect(session.replica.tasks.get(row!)!.archived_at ?? null).toBeNull();
+    expect(document.querySelector('.mica-dialog')).toBeNull();
+    press('c');
+    expect(ui.adding).toBe('');
   });
 });
 

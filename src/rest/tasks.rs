@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Fields, create, not_found, remove, update};
+use super::{Fields, insert_in, not_found, prepare, remove, update};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::{ApiError, ApiResult};
@@ -435,7 +435,8 @@ async fn agent_changes(
 }
 
 /// `POST /api/tasks` with `space_id` and `title`; everything else is
-/// optional. The new task's short id comes back in `identifier`.
+/// optional. The new task's short id comes back in `identifier`, and the
+/// closed topic or area it opened again, if any, in `reopened`.
 async fn post(
     State(engine): State<Engine>,
     caller: Caller,
@@ -455,16 +456,19 @@ async fn post(
         ("position", json!("")),
         ("deleted", json!(false)),
     ];
-    let id = create(
-        &engine,
-        caller.author(),
-        Entity::Task,
-        body,
-        &defaults,
-        &["space_id", "title"],
-    )
-    .await?;
-    Ok((StatusCode::CREATED, fetch(&engine, id).await?))
+    let (id, fields) = prepare(body, &defaults, &["space_id", "title"])?;
+    let new_id = id.clone();
+    let reopened = engine
+        .write(caller.author(), move |w| {
+            insert_in(w, Entity::Task, &new_id, fields)?;
+            crate::closing::reopen_home_in(w, &new_id)
+        })
+        .await?;
+    let Json(mut task) = fetch(&engine, id).await?;
+    if !reopened.is_empty() {
+        task["reopened"] = json!(reopened);
+    }
+    Ok((StatusCode::CREATED, Json(task)))
 }
 
 /// `PATCH /api/tasks/{id or WRK-12}` with the fields to change.

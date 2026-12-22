@@ -371,6 +371,10 @@ fn set_in(
         }
         None => None,
     };
+    let closed = match entity {
+        Entity::Project => crate::closing::topic_fields(w.tx(), id, &mut body)?,
+        _ => None,
+    };
     let topic_area =
         entity == Entity::Project && (areas.is_some() || body.contains_key("interest_id"));
     if entity == Entity::Task {
@@ -446,6 +450,9 @@ fn set_in(
     }
     if let Some((was, to)) = status_change {
         crate::timer::follow_status(w, id, &was, &to, crate::timer::now_ms())?;
+    }
+    if closed == Some(false) {
+        crate::closing::open_topic_area_in(w, id)?;
     }
     Ok(())
 }

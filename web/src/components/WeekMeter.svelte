@@ -52,7 +52,7 @@
     {#if missing}<p class="missing">{missing}</p>{/if}
     {#if hours === null}
       <div class="set">
-        <Button variant="ghost" size="sm" onclick={() => (screen.ui.settings = true)}>Set your hours</Button>
+        <Button variant="ghost" size="sm" onclick={() => (screen.ui.settings = 'spaces')}>Set your hours</Button>
       </div>
     {/if}
   </div>

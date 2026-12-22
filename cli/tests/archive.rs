@@ -60,18 +60,41 @@ fn tasks_can_be_archived_and_brought_back() {
 #[test]
 fn a_topic_takes_its_tasks_along() {
     let s = seed();
-    let out = s.slate(&["topic", "archive", "home"]).ok();
-    assert!(out.contains("Archived topic Home"), "{out}");
+    let out = s.slate(&["topic", "close", "home"]).ok();
+    assert!(out.contains("Closed topic Home"), "{out}");
     assert_eq!(titles(&s, &[]), ["Pay rent"]);
     let topics = s.slate(&["topics", "-s", "all", "--json"]).json();
     assert_eq!(topics["projects"], json!([]));
     let topics = s
-        .slate(&["topics", "-s", "all", "--archived", "--json"])
+        .slate(&["topics", "-s", "all", "--closed", "--json"])
         .json();
     assert_eq!(topics["projects"][0]["name"], "Home");
+    let all = s.slate(&["topics", "-s", "all", "--all"]).ok();
+    assert!(all.contains("Home  done"), "{all}");
 
     // Still found by name, to bring it back.
-    let out = s.slate(&["topic", "unarchive", "home"]).ok();
-    assert!(out.contains("Brought back topic Home"), "{out}");
+    let out = s.slate(&["topic", "reopen", "home"]).ok();
+    assert!(out.contains("Reopened topic Home"), "{out}");
+    assert_eq!(titles(&s, &[]).len(), 2);
+
+    // The old words, and a new task, which reopens it.
+    s.slate(&["topic", "archive", "home"]).ok();
+    let out = s
+        .slate(&["add", "-s", "PER", "--topic", "home", "Hang the lamp"])
+        .ok();
+    assert!(out.ends_with("Reopened Home\n"), "{out}");
+    assert_eq!(titles(&s, &[]).len(), 3);
+}
+
+#[test]
+fn an_area_closes_with_its_topics_and_reopens() {
+    let s = seed();
+    let out = s.slate(&["area", "close", "life"]).ok();
+    assert_eq!(out, "Life  closed\n");
+    assert_eq!(titles(&s, &[]), ["Pay rent"]);
+    let out = s.slate(&["topics", "-s", "all", "--closed"]).ok();
+    assert!(out.contains("Home  closed"), "{out}");
+    let out = s.slate(&["area", "reopen", "life"]).ok();
+    assert_eq!(out, "Life  active\n");
     assert_eq!(titles(&s, &[]).len(), 2);
 }

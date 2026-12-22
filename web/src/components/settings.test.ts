@@ -11,7 +11,8 @@ import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import Settings from './Settings.svelte';
 
-async function setup({ signOutUrl = 'https://login.example.test/logout' as string | null } = {}) {
+/** Settings as a phone shows it, every section on one page, unless it's told to be a computer's. */
+async function setup({ signOutUrl = 'https://login.example.test/logout' as string | null, phone = true } = {}) {
   const server = fakeServer();
   server.signOutUrl = signOutUrl;
   localStorage.clear();
@@ -25,32 +26,30 @@ async function setup({ signOutUrl = 'https://login.example.test/logout' as strin
   });
   await session.open();
   const ui = new Ui(localStorage);
-  ui.settings = true;
+  ui.settings = 'spaces';
   const screen = new Screen(session, ui);
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(Settings, { target, props: { screen } });
+  const comp = mount(Settings, { target, props: { screen, phone } });
   flushSync();
-  // The dialog renders at the end of the body, outside target.
+  // The dialog that asks before signing out is at the end of the body, outside target.
   const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!;
   return { session, ui, target, comp, went, button };
 }
 
 describe('settings', () => {
-  it("lists each space's hours and opens them, and goes to the spaces", async () => {
+  it("lists each space with its key and hours, and opens them over the page", async () => {
     const { session, ui, comp, button } = await setup();
     const id = session.replica.create('space', { name: 'Home', key: 'HOM', position: 'a', weekly_min: 2400, day_min: 480 });
     flushSync();
-    const hours = document.querySelector<HTMLElement>('section[aria-label="Hours"]')!;
-    expect(hours.textContent).toContain('Home');
-    expect(hours.textContent).toContain('40h a week, 8h days');
-    hours.querySelector<HTMLButtonElement>('.space button')!.click();
+    const spaces = document.querySelector<HTMLElement>('section[aria-label="Spaces and hours"]')!;
+    expect(spaces.querySelector('.name')!.textContent).toBe('Home');
+    expect(spaces.textContent).toContain('HOM · 40h a week, 8h days');
+    button('Set hours').click();
     flushSync();
-    expect([ui.settings, ui.hours]).toEqual([false, id]);
-    ui.settings = true;
-    flushSync();
-    button('Manage spaces').click();
-    expect([ui.settings, ui.page]).toEqual([false, 'spaces']);
+    expect([ui.settings, ui.hours]).toEqual(['spaces', id]);
+    button('New space').click();
+    expect([ui.settings, ui.newSpace]).toEqual(['spaces', true]);
     unmount(comp);
   });
 
@@ -69,7 +68,7 @@ describe('settings', () => {
   });
 
   it('sets how long after closing work is archived, empty until he sets it', async () => {
-    const { session, comp } = await setup();
+    const { session, comp, button } = await setup();
     const section = () => document.querySelector<HTMLElement>('section[aria-label="Archive"]')!;
     expect(section().textContent).toContain('Not set, so nothing is archived for you.');
     const input = section().querySelector<HTMLInputElement>('input')!;
@@ -85,7 +84,7 @@ describe('settings', () => {
     flushSync();
     expect(settingsOf(session.replica).archive_after_days).toBe(90);
     expect(section().textContent).toContain('archived 90 days after they close');
-    section().querySelector<HTMLButtonElement>('button')!.click();
+    button('Clear').click();
     flushSync();
     expect(settingsOf(session.replica).archive_after_days).toBeNull();
     unmount(comp);
@@ -101,6 +100,25 @@ describe('settings', () => {
     expect(settingsOf(session.replica).open_in).toBe('side');
     expect(choice('Side bar').getAttribute('aria-checked')).toBe('true');
     expect(row().textContent).toContain('The side bar keeps the list beside what you open.');
+    unmount(comp);
+  });
+
+  it('opens topics and areas on the canvas until he picks another view', async () => {
+    const { session, ui, comp } = await setup();
+    const choice = (label: string, text: string) =>
+      [...document.querySelectorAll<HTMLElement>(`section[aria-label="Areas and topics"] [aria-label="${label}"] [role="radio"]`)].find((b) => b.textContent?.trim() === text)!;
+    expect(choice('Open topics in', 'Canvas').getAttribute('aria-checked')).toBe('true');
+    expect(choice('Open areas in', 'Canvas').getAttribute('aria-checked')).toBe('true');
+    choice('Open topics in', 'List').click();
+    choice('Open areas in', 'Tasks').click();
+    flushSync();
+    expect(settingsOf(session.replica)).toMatchObject({ topic_view: 'list', area_view: 'tasks' });
+    expect(choice('Open topics in', 'List').getAttribute('aria-checked')).toBe('true');
+    // Pages opened from here on follow it.
+    ui.showProject('any');
+    expect(ui.layout).toBe('list');
+    ui.showInterest('any');
+    expect(ui.pageTab).toBe('tasks');
     unmount(comp);
   });
 
@@ -161,21 +179,31 @@ describe('settings', () => {
     unmount(comp);
   });
 
-  it('closes on Escape', async () => {
-    const { ui, comp, target } = await setup();
-    document.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  it('has the section names on the left on a computer, and shows the one he picks', async () => {
+    const { ui, comp, target } = await setup({ phone: false });
+    const names = () => [...target.querySelectorAll<HTMLButtonElement>('nav[aria-label="Sections"] button')];
+    const showing = () => [...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
+    expect(names().map((b) => b.textContent!.trim())).toEqual(['Spaces and hours', 'Tasks and notes', 'Areas and topics', 'Your day', 'Archive', 'This device']);
+    expect(showing()).toEqual(['Spaces and hours']);
+    expect(target.textContent).toContain('No spaces yet');
+    names()[3]!.click();
     flushSync();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(ui.settings).toBe(false);
+    expect([ui.settings, ...showing()]).toEqual(['day', 'Your day']);
+    expect(names().filter((b) => b.getAttribute('aria-current')).map((b) => b.textContent!.trim())).toEqual(['Your day']);
     unmount(comp);
   });
 
-  it('closes on Done', async () => {
-    const { ui, comp, button } = await setup();
-    button('Done').click();
-    flushSync();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(ui.settings).toBe(false);
+  it('shows every section on a phone, with no list of them', async () => {
+    const { comp, target } = await setup();
+    expect(target.querySelector('nav')).toBeNull();
+    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Spaces and hours', 'Tasks and notes', 'Areas and topics', 'Your day', 'Archive', 'This device']);
+    unmount(comp);
+  });
+
+  it('goes back from the button in its header', async () => {
+    const { ui, comp, target } = await setup();
+    target.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click();
+    expect(ui.settings).toBeNull();
     unmount(comp);
   });
 });
