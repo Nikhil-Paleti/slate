@@ -5,7 +5,7 @@
   // and the rest sits in a pane beside it, or under it where there's no
   // room. The title and description come first either way.
   // Every property edits in place and syncs as it changes.
-  import { Badge, Button, Card, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, RelativeTime, SegmentedControl, Select, StatusIcon, TextField, TimeField } from 'mica';
+  import { Badge, Button, Card, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, RelativeTime, SegmentedControl, Select, Sheet, StatusIcon, TextField, TimeField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { moveTask } from '../lib/move';
@@ -31,6 +31,7 @@
     screen,
     task,
     page = false,
+    phone = false,
     onclose,
     ref = $bindable(),
   }: {
@@ -38,6 +39,8 @@
     task: Task;
     /** Laid out as a page: the text, with the details in a pane beside it. */
     page?: boolean;
+    /** A page on a phone: the details wait in a sheet at the bottom. */
+    phone?: boolean;
     /** Called once the task is deleted, to put it away. */
     onclose: () => void;
     /** The element all of it sits in. */
@@ -88,6 +91,7 @@
   ]);
 
   let editingDescription = $state(false);
+  let detailsOpen = $state(false);
   let draft = $state('');
   let newChild = $state('');
   let copied = $state(false);
@@ -147,6 +151,32 @@
   }
 </script>
 
+{#snippet statusPick(id: string)}
+  <Select
+    {id}
+    size="sm"
+    label="Status"
+    options={statusOptions}
+    value={task.status}
+    onchange={(v) => act.setStatus(replica, task, v)}
+  >
+    {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
+  </Select>
+{/snippet}
+
+{#snippet priorityPick(id: string)}
+  <Select
+    {id}
+    size="sm"
+    label="Priority"
+    options={priorityOptions}
+    value={task.priority}
+    onchange={(v) => act.setPriority(replica, task, v)}
+  >
+    {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
+  </Select>
+{/snippet}
+
 <!-- What it is: its parent, title and description. -->
 {#snippet words()}
   {#if parent}
@@ -171,6 +201,14 @@
       }}
     />
   </div>
+
+  {#if phone}
+    <div class="quick">
+      {@render statusPick('q-status')}
+      {#if !note}{@render priorityPick('q-priority')}{/if}
+      <Button onclick={() => (detailsOpen = true)}>Details</Button>
+    </div>
+  {/if}
 
   <div class="description">
     {#if editingDescription}
@@ -200,32 +238,14 @@
   <div class="props">
     <Field label="Status" inline id="p-status">
       {#snippet children({ id })}
-        <Select
-          {id}
-          size="sm"
-          label="Status"
-          options={statusOptions}
-          value={task.status}
-          onchange={(v) => act.setStatus(replica, task, v)}
-        >
-          {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
-        </Select>
+        {@render statusPick(id)}
       {/snippet}
     </Field>
 
     {#if !note}
     <Field label="Priority" inline id="p-priority">
       {#snippet children({ id })}
-        <Select
-          {id}
-          size="sm"
-          label="Priority"
-          options={priorityOptions}
-          value={task.priority}
-          onchange={(v) => act.setPriority(replica, task, v)}
-        >
-          {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
-        </Select>
+        {@render priorityPick(id)}
       {/snippet}
     </Field>
     {/if}
@@ -464,6 +484,16 @@
   </div>
 {/snippet}
 
+<!-- What sits beside a page's text, or in a phone's sheet. -->
+{#snippet aside()}
+  <div class="column">
+    {@render details()}
+    {@render spent()}
+    {@render history()}
+    {@render putAway()}
+  </div>
+{/snippet}
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="body" class:page bind:this={ref} {onkeydown}>
   {#if page}
@@ -475,14 +505,23 @@
         {@render subtasks()}
       </div>
     </div>
-    <Card class="details" role="complementary" aria-label="Details">
-      <div class="column">
-        {@render details()}
-        {@render spent()}
-        {@render history()}
-        {@render putAway()}
-      </div>
-    </Card>
+    {#if phone}
+      <Sheet
+        bottom
+        bind:open={detailsOpen}
+        title="Details"
+        onkeydown={(e: KeyboardEvent) => {
+          // Only the sheet closes, not the task under it.
+          if (e.key !== 'Escape' || e.defaultPrevented) return;
+          detailsOpen = false;
+          e.preventDefault();
+        }}
+      >
+        {@render aside()}
+      </Sheet>
+    {:else}
+      <Card class="details" role="complementary" aria-label="Details">{@render aside()}</Card>
+    {/if}
   {:else}
     {@render words()}
     {@render details()}
@@ -527,6 +566,12 @@
     position: relative;
     outline: none;
     padding: var(--mica-space-2) var(--side) var(--mica-space-6);
+  }
+
+  .quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mica-space-2);
   }
 
   .column {
