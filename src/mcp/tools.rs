@@ -87,7 +87,8 @@ pub const TOOLS: &[Tool] = &[
         an estimate. Priority defaults to none. Set do_on for the day to work on it. If an open \
         task in the space has nearly the same title it refuses and names that task (pass \
         allow_duplicate to make another anyway). labels and the topic must already \
-        exist (see get_context); new_labels are made in the task's space if missing. A \
+        exist (see get_context); new_labels are made in the task's space if missing. A new task \
+        in a closed topic or area reopens it, and reopened names what it opened. A \
         checklist can come with it in the same call. For a subtask, give the parent's short \
         id. To grow a canvas, give near (a card on it) and the new one sits beside it, \
         linked from it when link names a kind. If any part is wrong nothing is made, and the \
@@ -302,7 +303,7 @@ pub const TOOLS: &[Tool] = &[
         name: "update_topic",
         title: "Update a topic",
         description: "Renames a topic or changes its description, areas or status, found by name \
-        or id, or archives it (archived true) with everything in it, or brings it back. Send only what changes.",
+        or id, or closes it (closed true) with everything in it when it's finished, or reopens it. Send only what changes.",
         schema: projects::update_project_schema,
         writes: true,
         destructive: false,
@@ -411,8 +412,8 @@ pub const TOOLS: &[Tool] = &[
         title: "List areas",
         description: "Lists the owner's areas: the things they keep coming back to (like \
         cooking or a language), each with why it matters, its state (active, someday or \
-        archived), the spaces it reaches, its next step (the first open task), open tasks, \
-        and minutes this week and in all. Archived ones only when asked for.",
+        closed), the spaces it reaches, its next step (the first open task), open tasks, \
+        and minutes this week and in all. Closed ones only when asked for.",
         schema: interests::list_interests_schema,
         writes: false,
         destructive: false,
@@ -430,7 +431,7 @@ pub const TOOLS: &[Tool] = &[
         name: "update_area",
         title: "Update an area",
         description: "Changes an area found by name or id: name, why, notes, color, \
-        icon, or state (active, someday to park it, archived). Send only what changes.",
+        icon, or state (active, someday to park it, closed when it's finished with). Send only what changes.",
         schema: interests::update_interest_schema,
         writes: true,
         destructive: false,

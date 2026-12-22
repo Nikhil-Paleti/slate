@@ -40,6 +40,15 @@ is an interest, a topic is a project.
   `closed_at` is when status became `done` or `canceled`, null while
   open; the server keeps it and devices work it out from the status
   change's clock.
+- **Closed**: a project he's finished with is `done` or `canceled` and
+  archived, and a closed interest is `archived`. What's in one keeps its
+  own status, so reopening brings it back as it was. `PATCH` a project
+  with `closed` (true or false) sets both fields; reopening also makes its
+  main interest active if every one it's in is archived. Projects show
+  `closed`, true for one that's only done or only archived too. A new open
+  task in a closed project or interest reopens it, and the answer names
+  what it opened in `reopened`; a note doesn't, and nor does a task that
+  comes in through sync (the web app does it before it syncs).
 - **Labels**: per space or shared.
 - **Habits**: in a space, with a schedule (`{"every":"day"}`,
   `{"days":[1,3,5]}` with Monday = 1, or `{"per_week":3}`), a daily
@@ -113,7 +122,10 @@ is an interest, a topic is a project.
   the change shows and can be undone), skips projects with open tasks,
   and leaves alone anything unarchived after it closed. `open_in` (`page`
   or `side`): how the app opens a task or note, over the whole page or in
-  the bar beside the list; the whole page until it's set.
+  the bar beside the list; the whole page until it's set. `topic_view`
+  (`list`, `board` or `canvas`) and `area_view` (`tasks` or `canvas`): the
+  view a project's and an interest's page open in; the canvas until it's
+  set. One he switches keeps its own view, in that browser.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running
@@ -180,8 +192,9 @@ the part inside those days and `total_ms` adds them up; a day runs 4 AM to
 4 AM in `SLATE_TIMEZONE`, like habits.
 
 Interests come with the `spaces` they reach (keys), `counts` (`open_tasks`,
-`done_tasks`, `projects`, `habits`, `open_notes`), `next_task` (the first open one, work
-in progress first), `time` (`week_ms` over the last 7 days, `total_ms`)
+`done_tasks`, `projects`, `habits`, `open_notes`; a project in several
+interests counts in each, and nothing archived counts as open),
+`next_task` (the first open one, work in progress first), `time` (`week_ms` over the last 7 days, `total_ms`)
 and `last_active_at`. Tasks, projects and habits show their `interest_id`.
 
 Task list filters: `space`, `status` (comma separated), `project`, `label`,

@@ -22,7 +22,7 @@ export function spaceItems(spaces: readonly Space[]): (SwitcherItem<SpaceChoice>
 export function spaceMenuActions(ui: Ui): SwitcherAction[] {
   return [
     { label: 'New space', icon: 'plus', onselect: () => (ui.newSpace = true) },
-    { label: 'Manage spaces', icon: 'settings', onselect: () => ui.showSpaces() },
+    { label: 'Manage spaces', icon: 'settings', onselect: () => (ui.settings = 'spaces') },
   ];
 }
 

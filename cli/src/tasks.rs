@@ -448,7 +448,12 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     let st = ctx.style;
     ctx.out.show(&task, || {
         let row = view::row(st, &task, &names, today);
-        format!("Added {}", table(&[row]))
+        let mut out = format!("Added {}", table(&[row]));
+        let opened = task["reopened"].as_array().into_iter().flatten();
+        for name in opened.filter_map(Value::as_str) {
+            out.push_str(&format!("\nReopened {}", st.bold(name)));
+        }
+        out
     });
     Ok(())
 }

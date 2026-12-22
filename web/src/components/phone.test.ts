@@ -147,7 +147,7 @@ describe('phone', () => {
     expect(week.textContent).toContain('No hours set');
     [...week.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Set your hours')!.click();
     flushSync();
-    expect(ui.settings).toBe(true);
+    expect(ui.settings).toBe('spaces');
     const space = [...session.replica.spaces.values()][0]!;
     session.replica.edit('space', space.id, { weekly_min: 2400 });
     flushSync();
@@ -281,18 +281,35 @@ describe('phone', () => {
     unmount(comp);
   });
 
-  it('puts the back link above the Spaces page, with no tab current', async () => {
+  it('puts the back link above the Archive, with no tab current', async () => {
     const { ui, target, comp, tab } = await setup();
-    ui.showSpaces();
+    ui.showArchive();
     flushSync();
     const stack = target.querySelector('.stack')!;
     expect(stack.firstElementChild?.classList.contains('back')).toBe(true);
-    expect(stack.querySelector('main.spaces')).not.toBeNull();
+    expect(stack.querySelector('main.archive')).not.toBeNull();
     expect(target.querySelector('.mica-tab-bar-tab[aria-current="page"]')).toBeNull();
     tab('Today').click();
     flushSync();
-    expect(target.querySelector('main.spaces')).toBeNull();
+    expect(target.querySelector('main.archive')).toBeNull();
     expect(target.querySelector('h1')?.textContent).toBe('Today');
+    unmount(comp);
+  });
+
+  it('covers the whole screen with Settings, and Back returns to the tab', async () => {
+    const { target, comp, tab } = await setup();
+    tab('Habits').click();
+    flushSync();
+    target.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click();
+    flushSync();
+    expect(target.querySelector('.cover main.settings')).not.toBeNull();
+    expect(target.querySelector('.phone > .mica-panel')!.hasAttribute('inert')).toBe(true);
+    expect(target.querySelector('.mica-tab-bar')!.hasAttribute('inert')).toBe(true);
+    target.querySelector<HTMLButtonElement>('main.settings [aria-label="Back"]')!.click();
+    flushSync();
+    expect(target.querySelector('main.settings')).toBeNull();
+    expect(target.querySelector('h1')?.textContent).toBe('Habits');
+    expect(target.querySelector('.phone > .mica-panel')!.hasAttribute('inert')).toBe(false);
     unmount(comp);
   });
 

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEdit } from './persist';
-import { blank, type Task, type Space } from './types';
+import { blank, type Project, type Space, type Task } from './types';
 import {
   agentEditText,
   agentMarks,
+  interestNotesIn,
   notesIn,
   ago,
   sinceText,
@@ -283,6 +284,47 @@ describe('topic notes', () => {
     const notes = notesIn(all, 'p');
     expect(notes.open.map((t) => t.id)).toEqual(['a', 'b']);
     expect(notes.done.map((t) => t.id)).toEqual(['d']);
+  });
+});
+
+describe('area notes', () => {
+  const area = (id: string) => ({ ...blank('interest', id), name: id });
+  const topic = (id: string, fields: Partial<Project> = {}) => ({ ...blank('project', id), space_id: 'w', ...fields });
+  const note = (id: string, fields: Partial<Task>) => task(id, { kind: 'note', space_id: 'w', ...fields });
+  // Shed is in Home and Garden; Attic, in Home, is archived.
+  const shed = topic('shed', { interest_id: 'home' });
+  const attic = topic('attic', { interest_id: 'home', archived_at: 5 });
+  const rows = {
+    projects: new Map([shed, attic].map((p) => [p.id, p])),
+    interests: new Map(['home', 'garden'].map((id) => [id, area(id)])),
+    moreAreas: new Map([
+      ['shed', ['garden']],
+      ['both', ['garden']],
+    ]),
+  };
+  const notes = [
+    note('in-shed', { project_id: 'shed' }),
+    note('done-shed', { project_id: 'shed', status: 'done' }),
+    note('own', { interest_id: 'home' }),
+    note('both', { interest_id: 'home' }),
+    note('old', { project_id: 'attic' }),
+    note('elsewhere', { interest_id: 'home', space_id: 'other' }),
+    task('work', { project_id: 'shed', space_id: 'w' }),
+  ];
+  const inArea = (id: string, space = 'w') => {
+    const { groups, done } = interestNotesIn(notes, id, [shed], space, new Set(), rows);
+    return { groups: groups.map((g) => [g.project?.id ?? null, g.notes.map((t) => t.id)]), done: done.map((t) => t.id) };
+  };
+
+  it("brings a shared topic's notes to each of its areas, beside the area's own", () => {
+    expect(inArea('home')).toEqual({ groups: [['shed', ['in-shed']], [null, ['both', 'own']]], done: ['done-shed'] });
+    expect(inArea('garden')).toEqual({ groups: [['shed', ['in-shed']], [null, ['both']]], done: ['done-shed'] });
+  });
+
+  it('keeps to the space showing, and leaves out a deleted one', () => {
+    expect(inArea('home', 'all').groups[1]).toEqual([null, ['both', 'elsewhere', 'own']]);
+    const { groups } = interestNotesIn(notes, 'home', [shed], 'all', new Set(['other']), rows);
+    expect(groups.flatMap((g) => g.notes.map((t) => t.id))).not.toContain('elsewhere');
   });
 });
 

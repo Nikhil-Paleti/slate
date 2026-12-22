@@ -1,4 +1,4 @@
-//! `slate areas` and `slate area add|show|start|park|archive|edit|week`.
+//! `slate areas` and `slate area add|show|start|park|close|edit|week`.
 //!
 //! An area is a part of life that keeps going (Home, Rust). Any
 //! number can be active; new ones start as someday.
@@ -13,7 +13,7 @@ use crate::{Ctx, order};
 
 #[derive(Debug, Args)]
 pub struct ListArgs {
-    /// Include archived areas.
+    /// Closed areas too.
     #[arg(short, long)]
     all: bool,
 }
@@ -36,7 +36,8 @@ pub enum Command {
         /// Its name, or the start of it.
         area: String,
     },
-    /// Make an area active.
+    /// Make an area active, a closed one too.
+    #[command(visible_alias = "reopen")]
     Start {
         /// Its name, or the start of it.
         area: String,
@@ -46,8 +47,10 @@ pub enum Command {
         /// Its name, or the start of it.
         area: String,
     },
-    /// Archive an area you're done with.
-    Archive {
+    /// Close an area you're done with. What's also in another open area
+    /// stays there.
+    #[command(alias = "archive")]
+    Close {
         /// Its name, or the start of it.
         area: String,
     },
@@ -205,6 +208,7 @@ fn state_cell(st: Style, s: &str) -> String {
     match s {
         "active" => st.blue(s),
         "someday" => st.yellow(s),
+        "archived" => st.dim("closed"),
         _ => st.dim(s),
     }
 }
@@ -267,7 +271,7 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
         Command::Show { area } => show(ctx, &area),
         Command::Start { area } => set_state(ctx, &area, "active"),
         Command::Park { area } => set_state(ctx, &area, "someday"),
-        Command::Archive { area } => set_state(ctx, &area, "archived"),
+        Command::Close { area } => set_state(ctx, &area, "archived"),
         Command::Edit { area, name, why } => edit(ctx, &area, name, why),
         Command::Budget {
             area,

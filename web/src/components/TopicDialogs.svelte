@@ -1,16 +1,17 @@
 <script lang="ts">
   // The dialogs about topics and areas, which open over any page: a new
   // topic or area, a topic's name and areas, a topic made an area, and
-  // archiving or deleting with what goes along.
+  // closing or deleting with what goes along.
   import { Button, ConfirmDialog, Dialog, RadioGroup, Select, TextField } from 'mica';
   import { untrack } from 'svelte';
   import { editProject } from '../lib/actions';
   import { addedAreas, setAreas, topicAreas } from '../lib/areas';
-  import { createInterest, setInterestState, sortedInterests } from '../lib/interests';
+  import { closeArea, topicClosed } from '../lib/closing';
+  import { createInterest, sortedInterests } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
-  import { archiveTopic } from '../lib/topic-menus';
+  import { openTasksOf, putTopicAway } from '../lib/topic-menus';
   import { createTopic, deleteArea, heldBy, makeArea } from '../lib/topics';
-  import { isNote } from '../lib/types';
+  import { isNote, type Project } from '../lib/types';
   import type { Ask } from '../lib/ui.svelte';
   import AreaPicker from './AreaPicker.svelte';
 
@@ -100,9 +101,11 @@
   const held = $derived(area ? heldBy(replica, area) : { topics: [], shared: [], sharedWork: [], work: [] });
   const direct = (work: readonly unknown[]) =>
     work.length ? [`${work.length} ${work.length === 1 ? 'task or note' : 'tasks and notes'} directly in it`] : [];
-  const alone = $derived([...held.topics.map((p) => p.name), ...direct(held.work)]);
+  // Closing doesn't touch what's closed already; deleting takes it too.
+  const counts = (p: Project) => ask.kind !== 'close-area' || !topicClosed(p, replica);
+  const alone = $derived([...held.topics.filter(counts).map((p) => p.name), ...direct(held.work)]);
   const stays = $derived([
-    ...held.shared.map(
+    ...held.shared.filter(counts).map(
       (p) =>
         `${p.name}, in ${topicAreas(p, replica)
           .filter((a) => a.id !== area?.id && a.state !== 'archived')
@@ -118,12 +121,26 @@
   let target = $state<string | undefined>();
   const moveTo = $derived(alone.length && what === 'move' ? (target ?? rest[0]?.id ?? null) : null);
 
-  function archiveArea() {
+  /** What closing the topic does, in words. */
+  const closing = $derived.by(() => {
+    if (ask.kind !== 'close-topic' || !topic) return '';
+    const n = openTasksOf(screen, topic).length;
+    const areas = topicAreas(topic, replica)
+      .filter((a) => a.state !== 'archived')
+      .map((a) => a.name);
+    return [
+      n === 1 ? 'Its open task leaves your lists with it.' : `Its ${n} open tasks leave your lists with it.`,
+      ...(areas.length > 1 ? [`It closes in ${areas.slice(0, -1).join(', ')} and ${areas.at(-1)}.`] : []),
+      'Reopen it and everything is back as it was.',
+    ].join(' ');
+  });
+
+  function putAreaAway() {
     if (!area) return;
     const was = area;
-    setInterestState(replica, area, 'archived');
+    const undo = closeArea(replica, area);
     ui.showInterests();
-    ui.say(`Archived ${was.name}`, () => setInterestState(replica, replica.interests.get(was.id)!, was.state));
+    ui.say(`Closed ${was.name}`, undo);
   }
 
   function removeArea() {
@@ -206,14 +223,14 @@
     onconfirm={promote}
     onclose={close}
   />
-{:else if ask.kind === 'archive-topic' && topic}
+{:else if ask.kind === 'close-topic' && topic}
   <ConfirmDialog
     open
     tone="primary"
-    title="Archive {topic.name}?"
-    description="Its open tasks leave your lists with it. Unarchive brings them all back."
-    confirm="Archive topic"
-    onconfirm={() => topic && archiveTopic(screen, topic)}
+    title="Close {topic.name}?"
+    description={closing}
+    confirm="Close topic"
+    onconfirm={() => topic && putTopicAway(screen, topic)}
     onclose={close}
   />
 {:else if ask.kind === 'new-area'}
@@ -228,12 +245,12 @@
       <Button variant="primary" type="submit" disabled={!name.trim()}>Create area</Button>
     {/snippet}
   </Dialog>
-{:else if ask.kind === 'archive-area' && area}
-  <ConfirmDialog open tone="primary" title="Archive {area.name}?" confirm="Archive area" onconfirm={archiveArea} onclose={close}>
+{:else if ask.kind === 'close-area' && area}
+  <ConfirmDialog open tone="primary" title="Close {area.name}?" confirm="Close area" onconfirm={putAreaAway} onclose={close}>
     <div class="fields">
-      {@render list('Goes to the archive with it', alone)}
-      {@render list('Stays in another area', stays)}
-      <p>Bring it back and everything returns to where it was.</p>
+      {@render list('Closes with it', alone)}
+      {@render list('Stays open in another area', stays)}
+      <p>Reopen it and everything is back as it was.</p>
     </div>
   </ConfirmDialog>
 {:else if ask.kind === 'delete-area' && area}

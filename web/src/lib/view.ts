@@ -2,7 +2,7 @@
 // holds, how they group and sort, and the small labels on each row. Plain
 // functions, so they're easy to test and cheap to rerun.
 
-import { inNothing, ownIn, type AreaRows } from './areas';
+import { inNothing, taskAreas, type AreaRows } from './areas';
 import type { AgentEdit } from './persist';
 import { isNote, type Task, type TaskStatus, type Priority, type Project, type ProjectStatus, type Space } from './types';
 
@@ -233,21 +233,38 @@ export function notesIn(tasks: Iterable<Task>, projectId: string): { open: Task[
   return splitNotes(tasks, (t) => t.project_id === projectId);
 }
 
-/** An interest's own notes (not its projects'), in the space showing, open then done. */
+/** One topic's open notes on an area's page; no topic is the ones put right in the area. */
+export interface NoteGroup {
+  project: Project | null;
+  notes: Task[];
+}
+
+/**
+ * Every note in an area, in the space showing: open ones under each of
+ * `projects` (the topics its page lists, in that order) that has any, then
+ * the ones in none of those; and the done ones together. A topic in several
+ * areas brings its notes to each, as it does its tasks.
+ */
 export function interestNotesIn(
   tasks: Iterable<Task>,
   interestId: string,
+  projects: readonly Project[],
   space: SpaceChoice,
-  gone: ReadonlySet<string> = new Set(),
-  r: Added = NONE_ADDED,
-): { open: Task[]; done: Task[] } {
-  return splitNotes(
-    tasks,
-    (t) =>
-      ownIn(t, interestId, r) &&
-      !(t.space_id && gone.has(t.space_id)) &&
-      (space === 'all' || t.space_id === space),
-  );
+  gone: ReadonlySet<string>,
+  r: AreaRows,
+): { groups: NoteGroup[]; done: Task[] } {
+  const shown = new Set(projects.map((p) => p.id));
+  const { open, done } = splitNotes(tasks, (t) => {
+    if ((t.space_id && gone.has(t.space_id)) || (space !== 'all' && t.space_id !== space)) return false;
+    if (t.project_id && shown.has(t.project_id)) return true;
+    // Notes in an archived topic went with it.
+    const topic = t.project_id ? r.projects.get(t.project_id) : undefined;
+    if (topic && !topic.deleted && topic.archived_at != null) return false;
+    return taskAreas(t, r).some((a) => a.id === interestId);
+  });
+  const groups: NoteGroup[] = projects.map((p) => ({ project: p, notes: open.filter((t) => t.project_id === p.id) }));
+  groups.push({ project: null, notes: open.filter((t) => !t.project_id || !shown.has(t.project_id)) });
+  return { groups: groups.filter((g) => g.notes.length), done };
 }
 
 function splitNotes(tasks: Iterable<Task>, mine: (t: Task) => boolean): { open: Task[]; done: Task[] } {

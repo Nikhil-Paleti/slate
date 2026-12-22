@@ -195,7 +195,7 @@ enum Command {
     /// Areas: what you keep coming back to, with next steps and time.
     #[command(alias = "interests")]
     Areas(areas::ListArgs),
-    /// Add, show, start, park, archive or edit an area.
+    /// Add, show, start, park, close or edit an area.
     #[command(subcommand, alias = "interest")]
     Area(areas::Command),
     /// Show the running timers, or start or stop one: slate timer start PER-2
