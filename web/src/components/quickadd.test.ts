@@ -80,7 +80,7 @@ describe('quick-add', () => {
     expect(ui.addTo).toBeNull();
     expect(document.querySelector('.crumb')?.textContent).toContain('Personal');
     expect(document.querySelector('.chips')?.textContent).toContain('In progress');
-    expect(document.querySelector<HTMLInputElement>('input[aria-label="Topic"]')?.value).toBe('Home');
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Topic or area"]')?.value).toBe('Home');
     const title = titleField();
     type(title, 'Fix the gate');
     type(estimateField(), '1h 30m');
@@ -101,7 +101,7 @@ describe('quick-add', () => {
     expect(kinds).toEqual(['priority', 'label', 'label', 'due', 'project']);
     expect(document.querySelector('.chips')?.textContent).toContain('High');
     expect(document.querySelector('.chips')?.textContent).toContain('+ dmv');
-    expect(document.querySelector<HTMLInputElement>('input[aria-label="Topic"]')?.value).toBe('Home');
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Topic or area"]')?.value).toBe('Home');
 
     type(document.querySelector('textarea')!, 'Bring the old card');
     key(title, 'Enter');
@@ -169,16 +169,38 @@ describe('quick-add', () => {
     unmount(comp);
   });
 
-  it('asks for a topic before making a note with no home', async () => {
+  it('puts a task right in an area, named with @ or already showing', async () => {
+    const { session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
+    const r = session.replica;
+    const garden = r.create('interest', { name: 'Garden', state: 'active', deleted: false, position: 'a' });
+    flushSync();
+    const home = () => document.querySelector<HTMLInputElement>('input[aria-label="Topic or area"]')?.value;
+    const made = (title: string) => [...r.tasks.values()].find((i) => i.title === title);
+    type(titleField(), 'Order seeds @garden');
+    expect(home()).toBe('Garden');
+    expect(document.querySelector('.crumb')?.textContent).toContain('in Garden');
+    key(titleField(), 'Enter', { metaKey: true });
+    expect(made('Order seeds')).toMatchObject({ project_id: null, interest_id: garden });
+    ui.showInterest(garden);
+    flushSync();
+    expect(home()).toBe('Garden');
+    // A topic named in the line wins over the area showing.
+    type(titleField(), 'Sharpen the shears @home');
+    key(titleField(), 'Enter', { metaKey: true });
+    expect(made('Sharpen the shears')).toMatchObject({ project_id: 'home', interest_id: null });
+    unmount(comp);
+  });
+
+  it('asks for a topic or an area before making a note with no home', async () => {
     const { session, comp } = await setup(QuickAdd, (ui) => ui.newNote());
     const hint = () => document.querySelector('.hint')?.textContent?.trim();
-    expect(hint()).toBe('A note needs a topic: pick one, or add it from an area’s page');
+    expect(hint()).toBe('A note needs a topic or an area: pick one');
     const title = titleField();
     type(title, 'Paint colours');
     key(title, 'Enter');
     expect([...session.replica.tasks.values()].some((i) => i.title === 'Paint colours')).toBe(false);
     type(title, 'Paint colours @home');
-    expect(hint()).toBe('# label · @ topic');
+    expect(hint()).toBe('# label · @ topic or area');
     key(title, 'Enter');
     expect([...session.replica.tasks.values()].find((i) => i.title === 'Paint colours')).toMatchObject({ kind: 'note', project_id: 'home' });
     unmount(comp);

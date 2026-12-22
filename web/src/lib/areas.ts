@@ -99,8 +99,9 @@ export function setAreas(r: Replica, entity: 'project' | 'task', id: string, are
   const dropped: string[] = [];
   const topic = entity === 'task' ? liveTopic(row as Task, r) : null;
   let extra: string[];
+  let theirs = new Set<string>();
   if (topic) {
-    const theirs = new Set(topicAreas(topic, r).map((a) => a.id));
+    theirs = new Set(topicAreas(topic, r).map((a) => a.id));
     extra = want.filter((a) => !theirs.has(a));
   } else {
     const main = want[0] ?? null;
@@ -111,7 +112,8 @@ export function setAreas(r: Replica, entity: 'project' | 'task', id: string, are
     extra = want.slice(1);
   }
   for (const a of had) {
-    if (extra.includes(a)) continue;
+    // One his hand added and the topic brings too stays, for when the topic leaves it.
+    if (extra.includes(a) || theirs.has(a)) continue;
     r.edit('areaitem', areaItemId(id, a), { deleted: true });
     dropped.push(a);
   }

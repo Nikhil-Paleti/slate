@@ -268,7 +268,7 @@
                 child={false}
                 selected={ui.selected === task.id}
                 labels={screen.labelsOf(task)}
-                project={screen.projectOf(task)}
+                home={screen.homeOf(task)?.name}
                 progress={screen.progressOf(task)}
                 checklist={screen.checklistProgressOf(task)}
                 showSpace={screen.space === 'all'}

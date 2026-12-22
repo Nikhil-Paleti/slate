@@ -5,11 +5,12 @@
   import { Button, ConfirmDialog, Dialog, RadioGroup, Select, TextField } from 'mica';
   import { untrack } from 'svelte';
   import { editProject } from '../lib/actions';
-  import { setAreas, topicAreas } from '../lib/areas';
+  import { addedAreas, setAreas, topicAreas } from '../lib/areas';
   import { createInterest, setInterestState, sortedInterests } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
   import { archiveTopic } from '../lib/topic-menus';
   import { createTopic, deleteArea, heldBy, makeArea } from '../lib/topics';
+  import { isNote } from '../lib/types';
   import type { Ask } from '../lib/ui.svelte';
   import AreaPicker from './AreaPicker.svelte';
 
@@ -21,6 +22,12 @@
   const uid = $props.id();
 
   const topic = $derived('id' in ask ? replica.projects.get(ask.id) : undefined);
+  const task = $derived(ask.kind === 'task-areas' ? replica.tasks.get(ask.id) : undefined);
+  /** The areas a task is in through its topic: shown ticked, and changed on the topic. */
+  const theirs = $derived.by(() => {
+    const p = task ? screen.projectOf(task) : undefined;
+    return p ? topicAreas(p, replica) : [];
+  });
   const area = $derived('id' in ask ? replica.interests.get(ask.id) : undefined);
 
   // What the dialog opened with; it's mounted afresh for each one.
@@ -29,6 +36,7 @@
   let picked = $state<string[]>(
     untrack(() => {
       if (ask.kind === 'new-topic') return ask.area ? [ask.area] : [];
+      if (ask.kind === 'task-areas' && task) return addedAreas(task, replica).map((a) => a.id);
       return ask.kind === 'topic-areas' && topic ? topicAreas(topic, replica).map((a) => a.id) : [];
     }),
   );
@@ -60,6 +68,15 @@
     const undo = replica.withUndo(() => setAreas(replica, 'project', topic.id, ids));
     close();
     ui.say(`${topic.name} is in ${names(ids)}`, undo);
+  }
+
+  function saveTaskAreas() {
+    if (!task) return;
+    const { id, title } = task;
+    const undo = replica.withUndo(() => setAreas(replica, 'task', id, picked));
+    const now = names([...theirs.map((a) => a.id), ...picked]);
+    close();
+    ui.say(now ? `${title || 'Untitled'} is in ${now}` : `${title || 'Untitled'} is in no area`, undo);
   }
 
   function promote() {
@@ -162,6 +179,21 @@
     {#snippet footer()}
       <Button onclick={close}>Cancel</Button>
       <Button variant="primary" type="submit" disabled={!picked.length}>Save</Button>
+    {/snippet}
+  </Dialog>
+{:else if ask.kind === 'task-areas' && task}
+  <Dialog open title="Areas for {task.title || 'Untitled'}" onclose={close} onsubmit={saveTaskAreas}>
+    <div class="fields">
+      <AreaPicker {screen} value={picked} locked={theirs} onchange={(ids) => (picked = ids)} />
+      <p>
+        {theirs.length
+          ? 'It stays in its topic’s areas. Its time counts in the topic’s main area.'
+          : 'With several, the first is the main area, where its time counts.'}
+      </p>
+    </div>
+    {#snippet footer()}
+      <Button onclick={close}>Cancel</Button>
+      <Button variant="primary" type="submit" disabled={isNote(task!) && !screen.projectOf(task!) && !picked.length}>Save</Button>
     {/snippet}
   </Dialog>
 {:else if ask.kind === 'make-area' && topic}

@@ -327,7 +327,7 @@
               child={row.child}
               selected={ui.selected === row.task.id}
               labels={screen.labelsOf(row.task)}
-              project={screen.project ? undefined : screen.projectOf(row.task)}
+              home={screen.project ? undefined : screen.homeOf(row.task)?.name}
               progress={screen.progressOf(row.task)}
               checklist={screen.checklistProgressOf(row.task)}
               time={screen.timeOf(row.task)}

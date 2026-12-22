@@ -20,9 +20,10 @@ const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'hab
 /** The phone's tabs. A topic's page is under Areas there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
 
-/** A dialog about a topic or an area, open over any page. */
+/** A dialog about a topic, an area or a task's areas, open over any page. */
 export type Ask =
   | { kind: 'new-topic'; area: string | null }
+  | { kind: 'task-areas'; id: string }
   | { kind: 'edit-topic' | 'topic-areas' | 'make-area' | 'archive-topic'; id: string }
   | { kind: 'new-area' }
   | { kind: 'archive-area' | 'delete-area'; id: string };
