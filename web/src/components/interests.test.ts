@@ -7,6 +7,8 @@ import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { field } from '../lib/test/field';
+import { addArea } from '../lib/areas';
+import { setInterestState } from '../lib/interests';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
 import { commands } from '../lib/palette';
@@ -178,47 +180,58 @@ describe('areas page', () => {
     document.body.append(target);
     let side = mount(Sidebar, { target, props: { screen } });
     flushSync();
-    const rows = () => [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.includes('Areas and topics'))!;
-    const labels = () => [...rows().querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
-    // All interests and All projects first, then active, then someday (dimmed); archived stays off.
-    // Projects with no interest come last, under their own heading.
-    expect(labels()).toEqual(['All areas', 'All topics', 'Kernels', 'Flash attention', 'Pickleball']);
-    const other = [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.includes('Other topics'))!;
-    expect([...other.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent)).toEqual(['Move house']);
+    const section = (title: string) => [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.trim().startsWith(title));
+    const labels = (title: string) => [...section(title)!.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
+    // Active areas only: someday and archived ones are on the Areas page.
+    // A topic made before every topic had an area waits under a heading of its own.
+    expect(labels('Areas')).toEqual(['All areas', 'All topics', 'Kernels', 'Flash attention']);
+    expect(labels('Not sorted yet')).toEqual(['Move house']);
     expect(button(target, 'Move house')!.closest('.mica-nav-item-children')).toBeNull();
-    // A project wears its interest's color.
+    // A topic wears its main area's color.
     const hue = (name: string) => button(target, name)!.querySelector<HTMLElement>('.hue')!.style.color;
     expect(hue('Flash attention')).toBe(button(target, 'Kernels')!.querySelector<HTMLElement>('.hue')!.style.color);
-    expect(button(target, 'Flash attention')!.closest('.mica-nav-item-children')).not.toBeNull();
-    expect([...target.querySelectorAll('.mica-nav-section')].some((s) => s.textContent?.trim().startsWith('Topics'))).toBe(false);
-    expect(button(target, 'Pickleball')!.closest('.mica-nav-item')!.classList).toContain('someday');
-    expect(button(target, 'Chess')).toBeUndefined();
     button(target, 'Kernels')!.click();
     flushSync();
     expect(ui.interest).toBe('k');
 
-    // Every interest starts open; a fold is kept on this device.
-    const fold = target.querySelector<HTMLButtonElement>('[aria-label="Topics in Kernels"]')!;
-    expect(fold.getAttribute('aria-expanded')).toBe('true');
-    fold.click();
+    // Every area starts folded; one opened stays open on this device.
+    const fold = () => target.querySelector<HTMLButtonElement>('[aria-label="Topics in Kernels"]')!;
+    expect(fold().getAttribute('aria-expanded')).toBe('false');
+    fold().click();
     flushSync();
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(ui.folded).toEqual(['k']);
-    expect(new Ui(localStorage).folded).toEqual(['k']);
+    expect(fold().getAttribute('aria-expanded')).toBe('true');
+    expect(new Ui(localStorage).unfolded).toEqual(['k']);
     unmount(side);
     side = mount(Sidebar, { target, props: { screen } });
     flushSync();
-    expect(target.querySelector('[aria-label="Topics in Kernels"]')!.getAttribute('aria-expanded')).toBe('false');
+    expect(fold().getAttribute('aria-expanded')).toBe('true');
+    fold().click();
+    flushSync();
 
-    // Opening a project from elsewhere highlights its row and opens its interest.
+    // Opening a topic from elsewhere highlights its row and opens its area.
     ui.showProject('flash');
     flushSync();
-    expect(target.querySelector('[aria-label="Topics in Kernels"]')!.getAttribute('aria-expanded')).toBe('true');
+    expect(fold().getAttribute('aria-expanded')).toBe('true');
     expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Flash attention');
-    // He can still fold it shut while the project shows.
-    target.querySelector<HTMLButtonElement>('[aria-label="Topics in Kernels"]')!.click();
+    // He can still fold it away while the topic shows.
+    fold().click();
     flushSync();
-    expect(ui.folded).toEqual(['k']);
+    expect(ui.unfolded).toEqual([]);
+
+    // In a second area it shows under both, each saying so.
+    addArea(screen.session.replica, 'project', 'flash', 'pb');
+    setInterestState(screen.session.replica, screen.session.replica.interests.get('pb')!, 'active');
+    flushSync();
+    expect(labels('Areas')).toEqual(['All areas', 'All topics', 'Kernels', 'Flash attention', 'Pickleball', 'Flash attention']);
+    expect([...section('Areas')!.querySelectorAll('.mica-nav-item-children svg[role="img"]')].map((i) => i.getAttribute('aria-label'))).toEqual([
+      'Also in Pickleball',
+      'Also in Kernels',
+    ]);
+    // A someday area's page has no row of its own, so All areas stands in.
+    setInterestState(screen.session.replica, screen.session.replica.interests.get('pb')!, 'someday');
+    ui.showInterest('pb');
+    flushSync();
+    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('All areas');
     ui.showHabits();
     flushSync();
     expect(target.querySelector('[aria-current="page"]')?.textContent).not.toContain('Flash attention');

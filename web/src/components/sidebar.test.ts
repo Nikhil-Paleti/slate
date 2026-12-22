@@ -8,6 +8,7 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import Sidebar from './Sidebar.svelte';
+import WeekMeter from './WeekMeter.svelte';
 
 async function setup() {
   const server = fakeServer();
@@ -126,8 +127,35 @@ describe('sidebar', () => {
     unmount(comp);
   });
 
+  it('has a short list of places, with Search beside New and Archive beside Settings', async () => {
+    const { ui, target, comp } = await setup();
+    const sections = [...target.querySelectorAll('.mica-nav-section')].map((s) => [
+      s.querySelector('.mica-nav-section-caption span')?.textContent,
+      ...[...s.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent),
+    ]);
+    expect(sections).toEqual([
+      ['Plan', 'Inbox', 'Today', 'Upcoming', 'Calendar'],
+      ['Track', 'Habits', 'Review'],
+      ['Areas', 'All areas', 'All topics'],
+      ['Not sorted yet', 'Home'],
+    ]);
+    expect(target.querySelector('.week')).toBeNull();
+    target.querySelector<HTMLElement>('button[aria-label="Search"]')!.click();
+    expect(ui.palette).toBe(true);
+    const archive = () => target.querySelector<HTMLElement>('button[aria-label="Archive"]')!;
+    archive().click();
+    flushSync();
+    expect(ui.page).toBe('archive');
+    expect(archive().getAttribute('aria-current')).toBe('page');
+    unmount(comp);
+  });
+
   it('shows the week, warns past his hours, and points to Settings where none are set', async () => {
-    const { ui, target, comp, screen } = await setup();
+    const { ui, comp, screen } = await setup();
+    unmount(comp);
+    const target = document.createElement('div');
+    let shown = mount(WeekMeter, { target, props: { screen, spaceIds: ['w'], label: 'Work' } });
+    flushSync();
     const r = screen.session.replica;
     const week = () => target.querySelector<HTMLElement>('.week')!;
     expect(week().dataset.spaces).toBe('w');
@@ -153,20 +181,21 @@ describe('sidebar', () => {
 
     // All adds the spaces up into one meter.
     r.edit('space', 'p', { weekly_min: 120 });
-    ui.showSpace('all');
+    unmount(shown);
+    shown = mount(WeekMeter, { target, props: { screen, spaceIds: ['w', 'p'], label: 'All spaces' } });
     flushSync();
     expect(target.querySelectorAll('.week').length).toBe(1);
     expect(week().dataset.spaces).toBe('w p');
     expect(week().textContent).toContain('All spaces');
     expect(week().textContent).toContain('2h of 10h');
-    unmount(comp);
+    unmount(shown);
   });
 
   it('shows sync as a status dot that announces changes', async () => {
     const { target, comp } = await setup();
     const status = target.querySelector<HTMLElement>('[role="status"]')!;
     expect(status.dataset.state).toBe('ok');
-    expect(status.textContent).toContain('Synced to');
+    expect(status.textContent).toContain('Synced');
     unmount(comp);
   });
 });

@@ -1,14 +1,12 @@
 <script lang="ts">
   import { Button, Icon, Menu, NavItem, NavSection, Sidebar, StatusDot, Switcher, type DotState } from 'mica';
   import '../lib/glyphs';
-  import { MOD } from '../lib/keys';
   import { newMenu } from '../lib/palette';
   import { spaceItems, spaceMenuActions } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
   import type { SpaceChoice } from '../lib/view';
     import InterestsNav from './InterestsNav.svelte';
   import RunningTimer from './RunningTimer.svelte';
-  import WeekMeter from './WeekMeter.svelte';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -19,17 +17,11 @@
   );
   const spaces = $derived(spaceItems(screen.spaces));
   const spaceActions = $derived(spaceMenuActions(ui));
-  /** The spaces whose week shows: the one showing, or all of them added up under All. */
-  const weekSpaces = $derived(
-    screen.space === 'all' ? screen.spaces.map((s) => s.id) : screen.space ? [screen.space] : [],
-  );
-  const host = typeof location === 'undefined' ? 'slate' : location.host;
-
   const syncState = $derived(
     (
       {
         connecting: { state: 'busy', text: 'Connecting…' },
-        online: { state: 'ok', text: `Synced to ${host}` },
+        online: { state: 'ok', text: 'Synced' },
         offline: { state: 'warn', text: 'Offline. Changes are kept here.' },
         'signed-out': { state: 'busy', text: 'Signing you in again…' },
         stopped: { state: 'warn', text: 'Reload to go on' },
@@ -51,24 +43,13 @@
           </Button>
         {/snippet}
       </Menu>
+      <Button variant="ghost" label="Search" onclick={() => (ui.palette = true)}>
+        {#snippet icon()}<Icon name="search" />{/snippet}
+      </Button>
     </div>
   {/snippet}
 
-  <NavSection label="Search">
-    <NavItem label="Search" hint={[MOD, 'K']} onclick={() => (ui.palette = true)}>
-      {#snippet icon()}<Icon name="search" size="xl" />{/snippet}
-    </NavItem>
-  </NavSection>
-
-  {#if weekSpaces.length}
-    <NavSection title="This week">
-      <div class="weeks">
-        <WeekMeter {screen} spaceIds={weekSpaces} label={screen.space === 'all' ? 'All spaces' : screen.spaceName} />
-      </div>
-    </NavSection>
-  {/if}
-
-  <NavSection title="Views">
+  <NavSection title="Plan">
     <NavItem label="Inbox" active={!screen.project && ui.page === 'tasks'} onclick={() => ui.showView('inbox')}>
       {#snippet icon(active)}<Icon name="inbox" size="xl" filled={active} />{/snippet}
     </NavItem>
@@ -81,14 +62,14 @@
     <NavItem label="Calendar" active={ui.page === 'calendar'} onclick={() => ui.showCalendar()}>
       {#snippet icon(active)}<Icon name="calendar-week" size="xl" filled={active} />{/snippet}
     </NavItem>
+  </NavSection>
+
+  <NavSection title="Track">
     <NavItem label="Habits" active={ui.page === 'habits'} count={habitsLeft} onclick={() => ui.showHabits()}>
       {#snippet icon(active)}<Icon name="repeat" size="xl" filled={active} />{/snippet}
     </NavItem>
     <NavItem label="Review" active={ui.page === 'review'} onclick={() => ui.showReview()}>
       {#snippet icon(active)}<Icon name="chart" size="xl" filled={active} />{/snippet}
-    </NavItem>
-    <NavItem label="Archive" active={ui.page === 'archive'} onclick={() => ui.showArchive()}>
-      {#snippet icon(active)}<Icon name="archive" size="xl" filled={active} />{/snippet}
     </NavItem>
   </NavSection>
 
@@ -97,6 +78,9 @@
   {#snippet footer()}
     <div class="foot">
       <StatusDot class="sync" size="sm" live state={syncState.state} label={syncState.text} />
+      <Button variant="ghost" size="sm" label="Archive" aria-current={ui.page === 'archive' ? 'page' : undefined} onclick={() => ui.showArchive()}>
+        {#snippet icon()}<Icon name="archive" filled={ui.page === 'archive'} />{/snippet}
+      </Button>
       <Button variant="ghost" size="sm" label="Settings" onclick={() => (ui.settings = true)}>
         {#snippet icon()}<Icon name="settings" />{/snippet}
       </Button>
@@ -116,15 +100,13 @@
     padding-left: var(--mica-space-4);
   }
 
-  .weeks {
-    display: flex;
-    flex-direction: column;
-    gap: var(--mica-space-3);
-    padding: 0 var(--mica-space-4);
-  }
-
   .new {
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    gap: var(--mica-space-2);
+  }
+
+  .new > :global(:first-child) {
+    flex: 1;
   }
 </style>

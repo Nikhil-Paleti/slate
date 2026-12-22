@@ -45,7 +45,7 @@ describe('list screen', () => {
     flushSync();
 
     const text = target.textContent ?? '';
-    expect(text).toContain('Synced to');
+    expect(text).toContain('Synced');
     expect(text).toContain('Perf dashboard');
     expect(text).toContain('WRK-45');
     expect(text).toContain('Fix flaky test');
