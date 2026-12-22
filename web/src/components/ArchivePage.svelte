@@ -189,7 +189,8 @@
   .hits {
     list-style: none;
     margin: 0;
-    padding: 0;
+    /* The list's edges line up with the page's title. */
+    padding: 0 var(--mica-space-4);
   }
 
   .title {

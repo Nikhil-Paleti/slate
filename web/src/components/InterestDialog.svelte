@@ -3,13 +3,14 @@
   // warning when its hours would go past a space's week), its hours a week in
   // each space, its color and icon, and Close, Reopen or Delete. Everything else
   // about it is on its page.
-  import { Button, Dialog, DurationPicker, Field, Select, Subhead, TextField, ToggleGroup, formatDuration } from 'mica';
+  import { Button, Dialog, DurationPicker, Select, Subhead, TextField, formatDuration } from 'mica';
   import { COLOR_OPTIONS, HABIT_ICONS } from '../lib/habits';
   import { STATE_NAMES, budgetTotal, editInterest, interestHue, setBudget, setInterestState } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
   import { bringAreaBack } from '../lib/topic-menus';
   import { INTEREST_STATES, type Interest, type InterestState } from '../lib/types';
   import { overIfActive } from '../lib/week';
+  import IconSelect from './IconSelect.svelte';
 
   let { screen, interest }: { screen: Screen; interest: Interest } = $props();
   const replica = $derived(screen.session.replica);
@@ -46,7 +47,6 @@
   );
   /** The habit icons, then mica's ones for things he builds and plays. */
   const ICONS = [...HABIT_ICONS, 'cpu', 'server', 'cog', 'package', 'printer', 'camera', 'compass', 'paddle'];
-  const ICON_ITEMS = ICONS.map((i) => ({ value: i, label: i[0]!.toUpperCase() + i.slice(1), icon: i }));
 </script>
 
 <Dialog bind:open={() => ui.editingInterest, (v) => (ui.editingInterest = v)} title="Edit area" size="md" class="interest-dialog">
@@ -111,18 +111,12 @@
         value={interestHue(interest)}
         onchange={(v) => editInterest(replica, interest, { color: v })}
       />
-      <Field label="Icon" mode="group">
-        {#snippet children()}
-          <ToggleGroup
-            label="Icon"
-            items={ICON_ITEMS}
-            iconOnly
-            size="sm"
-            value={interest.icon}
-            onchange={(v) => editInterest(replica, interest, { icon: typeof v === 'string' ? v : '' })}
-          />
-        {/snippet}
-      </Field>
+      <IconSelect
+        id="i-icon"
+        icons={ICONS}
+        value={interest.icon || 'target'}
+        onchange={(icon) => editInterest(replica, interest, { icon })}
+      />
     </section>
   </div>
   {#snippet footer()}

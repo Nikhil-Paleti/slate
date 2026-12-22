@@ -146,6 +146,11 @@
     padding: var(--mica-space-3) var(--mica-space-4) var(--mica-space-6);
   }
 
+  /* A card has an edge of its own, so its rows go without a fill. */
+  .body :global(.area) {
+    --mica-list-item-container: transparent;
+  }
+
   .body :global(.area + .area),
   .body :global(.area + h2),
   .body :global(h2 + .area),

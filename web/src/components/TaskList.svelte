@@ -435,14 +435,18 @@
     max-height: 40%;
     position: relative;
     overflow-y: auto;
+    padding-inline: var(--mica-space-4);
   }
 
   .rows {
+    /* What a row shows goes by the list's width. */
+    container: task-list / inline-size;
     flex: 1;
     position: relative;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding-bottom: var(--page-end, 0);
+    /* The lists' edges line up with the page's title. */
+    padding: 0 var(--mica-space-4) var(--page-end, 0);
   }
 
   .right {

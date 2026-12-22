@@ -79,7 +79,9 @@
     margin: calc(-1 * var(--mica-space-1)) calc(-1 * var(--mica-space-3));
   }
 
+  /* The popover has an edge of its own, so its rows go without a fill. */
   ul {
+    --mica-list-item-container: transparent;
     list-style: none;
     margin: 0;
     padding: 0;

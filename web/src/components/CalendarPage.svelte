@@ -324,5 +324,6 @@
     position: relative;
     overflow-y: auto;
     border-left: var(--mica-line-width) solid var(--mica-outline-variant);
+    padding: 0 var(--mica-space-2);
   }
 </style>

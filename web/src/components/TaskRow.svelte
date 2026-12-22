@@ -206,10 +206,10 @@
     {#if !child && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   {:else}
   {@render timer()}
-  {@render putAway?.()}
-  {#if progress}<ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" />{/if}
-  {#if checklist}<ChecklistCount progress={checklist} />{/if}
-  <TimeBadge {time} {running} estimate={task.estimate} label="Time on {key}" />
+  {#if putAway}<span class="extra">{@render putAway()}</span>{/if}
+  {#if progress}<span class="extra"><ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" /></span>{/if}
+  {#if checklist}<span class="extra"><ChecklistCount progress={checklist} /></span>{/if}
+  <TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" />
   {#if !child}
     {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
     {#if home}<span class="project">{home}</span>{/if}
@@ -311,6 +311,31 @@
     display: flex;
     min-width: 0;
     max-width: 180px;
+  }
+
+  /* Only a name for what a narrow list leaves out. */
+  .extra {
+    display: contents;
+  }
+
+  /* As the columns do: what matters least drops out first as the list, their
+     container, narrows, so the title keeps its room. */
+  @container task-list (max-width: 899.98px) {
+    .labels {
+      display: none;
+    }
+  }
+
+  @container task-list (max-width: 799.98px) {
+    .project {
+      display: none;
+    }
+  }
+
+  @container task-list (max-width: 679.98px) {
+    .extra {
+      display: none;
+    }
   }
 
   .project {

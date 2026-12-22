@@ -607,9 +607,17 @@
     gap: var(--mica-space-5);
   }
 
+  /* The box has an edge of its own, so its rows go without a fill. */
   .page > :global(.details) {
+    --mica-list-item-container: transparent;
     position: relative;
     margin: 0 var(--side) var(--mica-space-6);
+  }
+
+  /* They reach the box's edges, so their words line up with the rest of it. */
+  .page > :global(.details .mica-list-group),
+  .page > :global(.details .entries) {
+    margin-inline: calc(-1 * var(--mica-space-4));
   }
 
   .title {
