@@ -175,7 +175,11 @@ mod tests {
         .await;
 
         let (_, rl) = app.get("/api/interests/rl").await;
-        assert_eq!(rl["spaces"], json!(["PER", "WRK"]));
+        assert_eq!(
+            rl["spaces"],
+            json!(["WRK", "PER"]),
+            "in the order the spaces were made"
+        );
         assert_eq!(
             rl["counts"],
             json!({"open_tasks": 1, "done_tasks": 1, "projects": 1, "habits": 1, "open_notes": 1})
