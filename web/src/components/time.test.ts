@@ -108,6 +108,18 @@ describe('time in the task panel', () => {
     unmount(comp);
   });
 
+  it('says AM or PM once when both ends share it', async () => {
+    const { target, comp, session } = await setup();
+    session.replica.edit('timeentry', 'e1', {
+      started_at: new Date(2026, 0, 5, 14, 30).getTime(),
+      ended_at: new Date(2026, 0, 5, 16, 0).getTime(),
+    });
+    flushSync();
+    const row = target.querySelector('.time .entry')!.textContent!.replace(/\s+/g, ' ');
+    expect(row).toContain('2:30 – 4:00 PM');
+    unmount(comp);
+  });
+
   it("marks an agent's time and says how much of the total it is", async () => {
     const { target, comp, session } = await setup();
     const end = Date.now() - 5 * HOUR;
