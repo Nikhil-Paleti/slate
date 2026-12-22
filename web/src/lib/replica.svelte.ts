@@ -186,6 +186,28 @@ export class Replica {
     return id;
   }
 
+  /**
+   * Runs edits that belong together, and returns a function that puts every
+   * field back, last first; a row they made is deleted.
+   */
+  withUndo(run: () => void): () => void {
+    const had = new Set(this.hlc.keys());
+    const start = this.outbox.length;
+    run();
+    const done = this.outbox.slice(start);
+    return () => {
+      const gone = new Set<string>();
+      for (const { entity, id, field, prev } of done.reverse()) {
+        const key = rowKey(entity, id);
+        if (had.has(key)) this.edit(entity, id, { [field]: prev?.value ?? null } as Partial<Rows[Entity]>);
+        else if (!gone.has(key)) {
+          gone.add(key);
+          this.edit(entity, id, { deleted: true } as Partial<Rows[Entity]>);
+        }
+      }
+    };
+  }
+
   /** Called after a local edit; sync.ts pushes. */
   onLocalEdit: (() => void) | null = null;
 
