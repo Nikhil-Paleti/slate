@@ -69,7 +69,7 @@ fn areas_from_the_terminal() {
     assert_eq!(active, 5);
     s.slate(&["area", "park", "pickle"]).ok();
     s.slate(&["area", "park", "bazel"]).ok();
-    s.slate(&["area", "archive", "kern"]).ok();
+    s.slate(&["area", "close", "kern"]).ok();
     let run = s.slate(&["area", "start", "pickle"]);
     assert_eq!(run.stdout(), "Pickleball  active\n", "{}", run.stderr());
 
@@ -83,7 +83,7 @@ fn areas_from_the_terminal() {
     assert_eq!(
         names,
         ["RL", "Rust", "Pickleball", "Bazel"],
-        "archived hidden"
+        "closed hidden"
     );
     let all = s.slate(&["areas", "--all", "--json"]).json();
     assert_eq!(all["interests"].as_array().unwrap().len(), 5);
