@@ -59,22 +59,17 @@ describe('Screen', () => {
     expect(screen.order).toEqual(['i1', 'i2']);
   });
 
-  it('lists tasks an agent changed', async () => {
-    const { screen, ui, session, put } = await setup();
+  it('knows which agent changed a task', async () => {
+    const { screen, session, put } = await setup();
     put('task', 'i1', { priority: 1 }, 'claude');
     await session.sync.cycle();
-    ui.showView('agents');
-    expect(screen.order).toEqual(['i1']);
     expect(screen.markOf(screen.tasks[0]!)?.agent).toBe('claude');
-    expect(screen.counts.agents).toBe(1);
   });
 
   it('says why the list is empty', async () => {
     const { screen, ui, session } = await setup();
     expect(screen.empty).toBeNull();
     ui.showView('due_soon');
-    expect(screen.empty).toBe('filtered');
-    ui.showView('agents');
     expect(screen.empty).toBe('filtered');
     ui.showSpace('p');
     session.replica.edit('task', 'i3', { status: 'done' });

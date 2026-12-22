@@ -116,8 +116,18 @@
     return new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
   }
 
+  const CLOCK: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+
   function clock(ms: number): string {
-    return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return new Date(ms).toLocaleTimeString([], CLOCK);
+  }
+
+  /** "2:30 – 4:00 PM": AM or PM once where both ends share it, so the row has room for it. */
+  function clockSpan(start: number, end: number | null): string {
+    if (end === null) return `${clock(start)} – now`;
+    // Past midnight, formatRange would write out both dates.
+    if (localParts(start)[0] !== localParts(end)[0]) return `${clock(start)} – ${clock(end)}`;
+    return new Intl.DateTimeFormat([], CLOCK).formatRange(start, end);
   }
 </script>
 
@@ -182,7 +192,7 @@
       {#each shown as e (e.id)}
         <ListRow class="entry" onclick={() => openEdit(e)}>
           {dayName(e.started_at!)}
-          <span class="span">{clock(e.started_at!)}–{e.ended_at === null ? 'now' : clock(e.ended_at)}</span>
+          <span class="span">{clockSpan(e.started_at!, e.ended_at)}</span>
           {#snippet description()}{e.note}{/snippet}
           {#snippet end()}
             {#if e.agent}
@@ -251,6 +261,8 @@
 
   .span {
     margin-left: var(--mica-space-1);
+    font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
   }
 
   .len.running {

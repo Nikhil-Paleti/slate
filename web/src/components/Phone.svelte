@@ -3,7 +3,7 @@
   // bottom (projects open from Interests) with the same New menu as the sidebar, and spaces and search at
   // the top. No board: dragging cards on a phone is fiddly, and the list
   // does the same work. An open task covers the whole screen.
-  import { Button, Icon, Menu, Panel, Switcher, TabBar, type IconName, type Tab as BarTab } from 'mica';
+  import { Button, Icon, Menu, Panel, Switcher, TabBar, keepToastsClear, type IconName, type Tab as BarTab } from 'mica';
   import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
   import { spaceItems, spaceMenuActions } from '../lib/spaces';
@@ -67,7 +67,7 @@
 </script>
 
 <div class="phone mica-frame">
-  <Panel element="div" padded={false} label="Page" class={["page", covered && "under"]} inert={covered}>
+  <Panel element="div" padded={false} label="Page" class={["page", covered && "covered"]} inert={covered} data-mica-page={covered ? undefined : ''}>
     <div class="screen">
       <div class="top">
         <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: screen.session.loaded ? 'No spaces yet' : 'Spaces' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
@@ -143,12 +143,12 @@
       </div>
 
       {#if screen.timers.length}
-        <div class="timing"><RunningTimer {screen} /></div>
+        <div class="timing" {@attach keepToastsClear}><RunningTimer {screen} /></div>
       {/if}
     </div>
   </Panel>
 
-  <TabBar tabs={TABS} value={ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs" class={[covered && "under"]} inert={covered}>
+  <TabBar tabs={TABS} value={ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs" class={[covered && "covered"]} inert={covered}>
     {#snippet icon(tab, selected)}
       <Icon name={TAB_ICONS[tab.value]} size="xl" filled={selected} />
     {/snippet}
@@ -168,7 +168,7 @@
   </TabBar>
 
   {#if open && covered}
-    <div class="cover"><TaskPage {screen} task={open} {place} {onstep} /></div>
+    <div class="cover"><TaskPage {screen} task={open} {place} {onstep} phone /></div>
   {/if}
 </div>
 
@@ -184,8 +184,9 @@
     flex: 1;
   }
 
-  /* Hidden under an open task but still laid out, which keeps the scroll place. */
-  .phone :global(.under) {
+  /* Hidden under an open task but still laid out, which keeps the scroll place.
+     Not called under: mica's page header takes that class once its page scrolls. */
+  .phone :global(.covered) {
     visibility: hidden;
   }
 
@@ -215,8 +216,9 @@
     min-width: 0;
   }
 
+  /* The page fades out over its last stretch above the tab bar, so the timer sits clear of it. */
   .timing {
-    padding: var(--mica-space-2) var(--mica-space-3) 0;
+    padding: var(--mica-space-2) var(--mica-space-3) var(--mica-frame-fade);
   }
 
   /* A back link above its page: the body lays pages out in a row. */
