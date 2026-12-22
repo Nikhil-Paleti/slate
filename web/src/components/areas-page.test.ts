@@ -276,7 +276,7 @@ describe('sort page', () => {
     // Anywhere on the row ticks it too.
     [...target.querySelectorAll<HTMLElement>('.topic')].find((t) => words(t.querySelector('.name')) === 'Shed')!.querySelector<HTMLElement>('.mica-row-open, button:not([aria-label]), a')!.click();
     flushSync();
-    expect(words(target)).toContain('2 ticked');
+    expect(words(target)).toContain('2 of 3 ticked');
     place(target, 'Home').click();
     flushSync();
     expect(rows(target)).toEqual(['Bike']);

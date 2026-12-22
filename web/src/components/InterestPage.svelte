@@ -293,6 +293,7 @@
   }
 
   .also {
+    align-self: center;
     color: var(--mica-on-surface-variant);
     font: var(--mica-type-body-small);
     letter-spacing: var(--mica-tracking-body-small);

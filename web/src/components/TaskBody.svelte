@@ -631,6 +631,11 @@
     min-height: var(--mica-control-md);
   }
 
+  /* On a line of its own, its words start near where the areas do. */
+  .props :global(.areas .mica-button) {
+    margin-left: calc(-1 * var(--mica-space-2));
+  }
+
   .props :global(.add-label) {
     width: 140px;
   }

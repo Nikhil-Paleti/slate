@@ -32,6 +32,7 @@
 
 <span
   class="off-links"
+  class:card
   role="presentation"
   onpointerdown={mine}
   onclick={mine}
@@ -71,6 +72,11 @@
 <style>
   .off-links {
     display: inline-flex;
+  }
+
+  /* On a card, the number lines up with the title and adds no more than its line. */
+  .off-links.card {
+    margin: calc(-1 * var(--mica-space-1)) calc(-1 * var(--mica-space-3));
   }
 
   ul {
