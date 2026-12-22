@@ -6,6 +6,7 @@
   import { addItem, moveItem, removeItem, renameItem, restoreItem, toggleItem } from '../lib/checklist';
   import type { Screen } from '../lib/screen.svelte';
   import type { CheckItem, Task } from '../lib/types';
+  import { oneLine } from '../lib/view';
 
   let { screen, task }: { screen: Screen; task: Task } = $props();
   const replica = $derived(screen.session.replica);
@@ -105,15 +106,17 @@
           <Checkbox shape="round" aria-label={k.text} checked={k.done} onchange={() => toggleItem(replica, k)} />
         {/snippet}
         <TextField
-          size="sm"
+          quiet
+          multiline
+          grow
           label="Item text"
           hideLabel
           value={k.text}
-          onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
-            renameItem(replica, k, e.currentTarget.value);
+          onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => {
+            renameItem(replica, k, oneLine(e.currentTarget.value));
             e.currentTarget.value = replica.checkitems.get(k.id)?.text ?? k.text;
           }}
-          onkeydown={(e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+          onkeydown={(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
             if (e.key === 'Enter') {
               e.preventDefault();
               e.currentTarget.blur();

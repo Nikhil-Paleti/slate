@@ -15,6 +15,7 @@
     <Button
       variant="ghost"
       size="sm"
+      class="mica-reveal"
       label="Archive {screen.key(task)}"
       title="Archive (E)"
       onclick={(e: MouseEvent) => {
@@ -29,17 +30,11 @@
 {/if}
 
 <style>
-  /* mica's timer hides itself this way; its Button can't yet. */
   .put {
     display: inline-flex;
-    opacity: 0;
   }
 
-  :global(.mica-reveal-scope:hover) .put,
-  :global(.mica-reveal-scope:focus-within) .put {
-    opacity: 1;
-  }
-
+  /* mica shows a hidden action at all times on touch, which would crowd every row. */
   @media (hover: none) {
     .put {
       display: none;
