@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { Api } from '../lib/api';
+import { setAreas } from '../lib/areas';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
@@ -53,5 +54,36 @@ describe('topic page', () => {
       unmount(list);
       target.remove();
     }
+  });
+
+  it('sits under its main area, names its areas and has their menu, on the canvas too', async () => {
+    const { ui, screen } = await setup();
+    const r = screen.session.replica;
+    ui.showProject('q1');
+    const target = document.createElement('div');
+    document.body.append(target);
+    const page = mount(TaskList, { target, props: { screen } });
+    flushSync();
+    const crumbs = () => [...target.querySelectorAll('.mica-page-header nav button, .mica-page-header nav a')].map((c) => c.textContent?.trim());
+    const areas = () => target.querySelector('.topic-areas')!.textContent!.replace(/\s+/g, ' ').trim();
+    // Made before every topic had an area: the crumb leads to where it gets one.
+    expect(crumbs()).toEqual(['Areas', 'To sort']);
+    expect(areas()).toBe('Choose an area');
+    const home = r.create('interest', { name: 'Home', state: 'active', deleted: false, position: 'a' });
+    const money = r.create('interest', { name: 'Money', state: 'active', deleted: false, position: 'b' });
+    setAreas(r, 'project', 'q1', [money, home]);
+    flushSync();
+    expect(crumbs()).toEqual(['Areas', 'Money']);
+    expect(areas()).toBe('Money Main Home Change areas');
+    const more = () => {
+      [...target.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === 'More')!.click();
+      flushSync();
+      return [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim());
+    };
+    expect(more()).toEqual(['Rename', 'Choose areas', 'Make it an area', 'Archive', 'Delete']);
+    [...target.querySelectorAll<HTMLElement>('.topic-areas button')].find((b) => b.textContent?.trim() === 'Home')!.click();
+    expect([ui.page, ui.interest]).toEqual(['interest', home]);
+    unmount(page);
+    target.remove();
   });
 });

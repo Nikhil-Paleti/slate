@@ -22,11 +22,13 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { moveCard, setStatus, unarchiveProject } from '../lib/actions';
   import { projectArchived } from '../lib/archive';
+  import { topicAreas } from '../lib/areas';
   import { canvasId, ensureCanvas, moveToFrame } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
   import { openInOf } from '../lib/settings';
   import { toggleTimer } from '../lib/time';
   import type { Screen } from '../lib/screen.svelte';
+  import { topicMenu } from '../lib/topic-menus';
   import type { Task } from '../lib/types';
   import type { Layout } from '../lib/ui.svelte';
   import { VIEW_NAMES, type ViewName } from '../lib/view';
@@ -36,6 +38,7 @@
   import ProjectHeader from './ProjectHeader.svelte';
   import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
+  import TopicAreas from './TopicAreas.svelte';
   import CanvasView from './CanvasView.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
@@ -87,9 +90,23 @@
   let unfolded = $state<Record<string, boolean>>({});
   const isOpen = (key: string) => unfolded[key] ?? !(key === 'done' || key === 'canceled');
 
-  /** The project's space as a crumb; a view stands on its own. */
-  const breadcrumb = $derived(screen.project ? [{ label: screen.spaceName }] : []);
-
+  /** A topic's main area, or the page that sorts it while it has none. */
+  const mainArea = $derived(
+    screen.project
+      ? topicAreas(screen.project, screen.session.replica).find((a) => a.state !== 'archived')
+      : undefined,
+  );
+  /** A topic sits under its main area; a view stands on its own. */
+  const breadcrumb = $derived(
+    screen.project
+      ? [
+          { label: 'Areas', onclick: () => ui.showInterests() },
+          mainArea
+            ? { label: mainArea.name, onclick: () => ui.showInterest(mainArea.id) }
+            : { label: 'To sort', onclick: () => ui.showSort() },
+        ]
+      : [],
+  );
   /** How rows group here: by frame only on a project's list, else by status in its place. */
   const groupedBy = $derived(ui.groupBy === 'frame' && !(screen.project && layout !== 'board') ? 'status' : ui.groupBy);
 
@@ -131,6 +148,12 @@
       checked: ui.subtasks === 'separate',
       onselect: () => ((ui.subtasks = 'separate'), ui.save()),
     },
+  ]);
+  /** One menu: how the list looks, then what to do with the topic showing. */
+  const menu = $derived<MenuItem[]>([
+    ...(canvas || notes ? [] : more),
+    ...(screen.project && !(canvas || notes) ? [{ separator: true as const }] : []),
+    ...(screen.project ? topicMenu(screen, screen.project) : []),
   ]);
 
   /** Tidies the project's canvas into rows, frame by frame, with Undo. */
@@ -248,18 +271,20 @@
         <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
         {#if !phone}<Button size="sm" shortcut={hint('C')} onclick={newTask}>New task</Button>{/if}
       {:else if !notes}
-        <Menu label="View options" items={more} align="end">
-          {#snippet trigger(props)}
-            <Button {...props as object} variant="ghost" size="sm">More</Button>
-          {/snippet}
-        </Menu>
         {#if !phone}<Button size="sm" shortcut={hint('C')} onclick={newTask}>New task</Button>{/if}
       {:else if !phone}
         <Button size="sm" shortcut={hint('C')} onclick={newNote}>New note</Button>
       {/if}
+      <Menu label={screen.project ? `Actions for ${screen.project.name}` : 'View options'} items={menu} align="end">
+        {#snippet trigger(props)}
+          <Button {...props as object} variant="ghost" size="sm">More</Button>
+        {/snippet}
+      </Menu>
     {/snippet}
     {#snippet below()}
-      {#if !screen.project}
+      {#if screen.project}
+        <TopicAreas {screen} topic={screen.project} />
+      {:else}
         <div class="filters">
           <SegmentedControl label="Filter" size="sm" options={FILTERS} value={ui.view} onchange={(view) => ui.showView(view)} />
         </div>
