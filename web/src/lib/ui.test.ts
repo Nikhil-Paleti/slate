@@ -171,3 +171,17 @@ describe('Ui on reopening', () => {
     expect(new Ui(storage).view).toBe('inbox');
   });
 });
+
+describe('Ui.settings', () => {
+  it('is still open after a reload, over the page it was opened from', () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const ui = new Ui(storage);
+    ui.showCalendar();
+    ui.settings = true;
+    const again = new Ui(storage);
+    expect([again.settings, again.page]).toEqual([true, 'calendar']);
+    again.settings = false;
+    expect(new Ui(storage).settings).toBe(false);
+  });
+});

@@ -395,6 +395,39 @@ describe('settings', () => {
     expect(document.querySelector('.task-panel')).not.toBeNull();
   });
 
+  it("closes on the browser's Back, to the task or the page under it", async () => {
+    const { ui, past } = await setup();
+    ui.open = 'a';
+    flushSync();
+    ui.settings = true;
+    flushSync();
+    expect([location.pathname, past.at]).toEqual(['/', 2]);
+    past.go(-1);
+    flushSync();
+    expect([ui.settings, ui.open, location.pathname]).toEqual([false, 'a', '/t/WRK-41']);
+    past.go(-1);
+    flushSync();
+    expect([ui.open, location.pathname]).toEqual([null, '/']);
+    // Closed from its header or for another page, it leaves nothing to go back through.
+    ui.settings = true;
+    flushSync();
+    press('Escape');
+    expect(past.at).toBe(0);
+    ui.settings = true;
+    flushSync();
+    ui.showToday();
+    flushSync();
+    expect(past.at).toBe(0);
+    // Two back at once, out of both.
+    ui.open = 'a';
+    flushSync();
+    ui.settings = true;
+    flushSync();
+    past.go(-2);
+    flushSync();
+    expect([ui.settings, ui.open]).toEqual([false, null]);
+  });
+
   it('gives way to any page or task he opens', async () => {
     const { ui } = await setup();
     ui.settings = true;
