@@ -19,11 +19,11 @@
 // The accuracy factor is the median of tracked time over estimate for the
 // space's last 20 done tasks that have both, and 1 until there are 5.
 
+import type { AreaRows } from './areas';
 import { addDays, DAY_ENDS_HOUR, weekStart } from './habits';
 import { interestIdOf } from './interests';
-import type { Replica } from './replica.svelte';
 import { durationOf, isLive } from './time';
-import { isNote, type Interest, type Schedule, type Task, type TimeEntry } from './types';
+import { isNote, type Habit, type Interest, type Schedule, type Space, type Task, type TimeEntry } from './types';
 
 /** Done tasks the factor looks back over. */
 const FACTOR_TASKS = 20;
@@ -58,7 +58,13 @@ export interface Week {
   habitsWithoutMinutes: number;
 }
 
-type Tables = Pick<Replica, 'spaces' | 'projects' | 'tasks' | 'habits' | 'interests' | 'moreAreas' | 'timeentries'>;
+/** The rows a week is worked out from, as the replica keeps them. */
+interface Tables extends AreaRows {
+  readonly spaces: ReadonlyMap<string, Space>;
+  readonly tasks: ReadonlyMap<string, Task>;
+  readonly habits: ReadonlyMap<string, Habit>;
+  readonly timeentries: ReadonlyMap<string, TimeEntry>;
+}
 
 /** Unix ms when `date`'s day starts on this device: 4 AM, as habit days do. */
 export function dayStartMs(date: string): number {
@@ -198,8 +204,8 @@ export interface Overrun {
 export function overIfActive(r: Tables, i: Interest, today: string, now: number): Overrun[] {
   const interests = new Map(r.interests);
   interests.set(i.id, { ...i, state: 'active' });
-  const { spaces, projects, tasks, habits, timeentries } = r;
-  const tables = { spaces, projects, tasks, habits, timeentries, interests } as unknown as Tables;
+  const { spaces, projects, tasks, habits, timeentries, moreAreas } = r;
+  const tables: Tables = { spaces, projects, tasks, habits, timeentries, moreAreas, interests };
   return Object.keys(i.budget ?? {}).flatMap((spaceId) => {
     const w = weekOf(tables, spaceId, today, now);
     return w.hours !== null && w.over ? [{ spaceId, over: w.over, hours: w.hours }] : [];
