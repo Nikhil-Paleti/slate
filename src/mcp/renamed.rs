@@ -71,6 +71,29 @@ pub fn args(tool: &str, args: &mut Value) {
     }
 }
 
+/// `get_context`'s answer with the old names beside today's, for a CLI that
+/// reads those. Agents get today's alone.
+pub fn context_with_old(mut v: Value) -> Value {
+    let both = |o: &mut Value| {
+        for (now, old) in [
+            ("topics", "projects"),
+            ("areas", "interests"),
+            ("no_area", "inbox"),
+        ] {
+            if let Some(x) = o.get(now).cloned() {
+                o[old] = x;
+            }
+        }
+    };
+    v["spaces"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .for_each(both);
+    both(&mut v["shared"]);
+    v
+}
+
 fn rename(o: &mut Map<String, Value>, from: &str, to: &str, value: impl Fn(Value) -> Value) {
     if let Some(v) = o.remove(from)
         && !o.contains_key(to)
