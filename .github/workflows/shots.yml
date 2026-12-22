@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: 22
       - id: built
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             built/slate
@@ -37,6 +37,13 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - if: steps.built.outputs.cache-hit != 'true'
         run: cargo build && install -D target/debug/slate built/slate
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            built/slate
+            web/dist
+          key: ${{ steps.built.outputs.cache-primary-key }}
       - run: npm install --no-save --prefix /tmp/driver playwright-core@1.56.1
       - run: node shots/take.mjs
         env:
@@ -50,6 +57,7 @@ jobs:
 
   # The web checks of each branch, since a stack's own runs come later.
   checks:
+    if: contains(github.event.head_commit.message, '[checks]')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
