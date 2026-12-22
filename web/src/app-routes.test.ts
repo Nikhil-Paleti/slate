@@ -7,6 +7,7 @@ import App from './App.svelte';
 import { Api } from './lib/api';
 import { MemoryStore } from './lib/persist';
 import { Session } from './lib/session.svelte';
+import { setOpenIn } from './lib/settings';
 import { fakeServer } from './lib/test/fake-server';
 import { Ui } from './lib/ui.svelte';
 
@@ -127,8 +128,58 @@ describe('space keys', () => {
 });
 
 describe('the open task', () => {
-  it('Esc closes the panel beside the list', async () => {
+  it('covers the page until he picks the side bar, and Back closes it', async () => {
     const { ui } = await setup();
+    ui.open = 'a';
+    flushSync();
+    const open = () => document.querySelector<HTMLElement>('.task-page');
+    expect(open()?.getAttribute('aria-label')).toBe('WRK-41 Profile the sweep');
+    expect(document.querySelector('.task-panel')).toBeNull();
+    // The list is still there under it, out of reach.
+    expect(document.querySelector('.main')!.hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('.main [data-task="a"]')).not.toBeNull();
+    expect(open()!.querySelector('[aria-label="Details"] #p-status')).not.toBeNull();
+    open()!.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click();
+    flushSync();
+    expect(ui.open).toBeNull();
+    expect(open()).toBeNull();
+    expect(document.querySelector('.main')!.hasAttribute('inert')).toBe(false);
+  });
+
+  it('Esc goes back a task at a time, and focus returns to the row', async () => {
+    const { ui, session } = await setup();
+    session.replica.edit('task', 'k', { space_id: 'w', title: 'Read the trace', number: 42, parent_id: 'a' });
+    flushSync();
+    const row = document.querySelector<HTMLElement>('.main [data-task="a"] .open')!;
+    row.focus();
+    row.click();
+    flushSync();
+    expect(ui.open).toBe('a');
+    ui.open = 'k';
+    flushSync();
+    expect(document.querySelector('.task-page')!.getAttribute('aria-label')).toBe('WRK-42 Read the trace');
+    // Each one takes focus on its text, so the keys scroll it.
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('WRK-42 Read the trace');
+    press('Escape');
+    expect(ui.open).toBe('a');
+    press('Escape');
+    expect(ui.open).toBeNull();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('gives way to the page he goes to', async () => {
+    const { ui } = await setup();
+    ui.open = 'a';
+    flushSync();
+    ui.showToday();
+    flushSync();
+    expect(ui.open).toBeNull();
+    expect(page()).toBe('today');
+  });
+
+  it('Esc closes the panel beside the list', async () => {
+    const { ui, session } = await setup();
+    setOpenIn(session.replica, 'side');
     ui.open = 'a';
     flushSync();
     expect(document.querySelector('.task-panel')).not.toBeNull();

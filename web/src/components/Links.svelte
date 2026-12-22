@@ -45,9 +45,9 @@
           {#snippet leading()}
             {#if isNote(l.other)}<Icon name="note" size="lg" />{:else}<StatusIcon status={l.other.status} />{/if}
           {/snippet}
-          <span class="role">{ROLE_NAMES[l.role]}</span>
-          <span class="key">{screen.key(l.other)}</span>
           {l.other.title || 'Untitled'}
+          <!-- How it's linked goes under the title, which needs the width. -->
+          {#snippet description()}{ROLE_NAMES[l.role]} <span class="key">{screen.key(l.other)}</span>{/snippet}
           {#snippet end()}
             <Button variant="ghost" size="sm" label="Remove the link to {screen.key(l.other)}" onclick={() => remove(l)}>
               {#snippet icon()}<Icon name="close" />{/snippet}
@@ -94,15 +94,8 @@
     min-width: 0;
   }
 
-  .role {
-    color: var(--mica-on-surface-variant);
-    margin-inline-end: var(--mica-space-1);
-  }
-
   .key {
     font-family: var(--mica-font-mono);
     font-size: var(--mica-font-size-xs);
-    color: var(--mica-on-surface-variant);
-    margin-inline-end: var(--mica-space-2);
   }
 </style>

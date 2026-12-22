@@ -2,7 +2,7 @@
   // The app on an iPhone: Today, Tasks, Habits and Interests tabs at the
   // bottom (projects open from Interests) with the same New menu as the sidebar, and spaces and search at
   // the top. No board: dragging cards on a phone is fiddly, and the list
-  // does the same work.
+  // does the same work. An open task covers the whole screen.
   import { Button, Icon, Menu, Panel, Switcher, TabBar, type IconName, type Tab as BarTab } from 'mica';
   import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
@@ -17,7 +17,7 @@
   import InterestPage from './InterestPage.svelte';
   import InterestsPage from './InterestsPage.svelte';
   import TaskList from './TaskList.svelte';
-  import TaskPanel from './TaskPanel.svelte';
+  import TaskPage from './TaskPage.svelte';
   import ProjectsPage from './ProjectsPage.svelte';
   import SpacesPage from './SpacesPage.svelte';
   import ArchivePage from './ArchivePage.svelte';
@@ -27,6 +27,7 @@
 
   let { screen, open }: { screen: Screen; open: Task | undefined } = $props();
   const ui = $derived(screen.ui);
+  const covered = $derived(!!open && !open.deleted);
   const habit = $derived.by(() => {
     const h = ui.habit ? screen.session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
@@ -61,7 +62,7 @@
 </script>
 
 <div class="phone mica-frame">
-  <Panel element="div" padded={false} label="Page" class="page">
+  <Panel element="div" padded={false} label="Page" class={["page", covered && "under"]} inert={covered}>
     <div class="screen">
       <div class="top">
         <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: screen.session.loaded ? 'No spaces yet' : 'Spaces' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
@@ -131,9 +132,7 @@
         {:else}
           <TaskList {screen} phone />
         {/if}
-        {#if open && !open.deleted}
-          <TaskPanel {screen} task={open} />
-        {:else if habit}
+        {#if habit && !covered}
           <HabitPanel {screen} {habit} />
         {/if}
       </div>
@@ -144,7 +143,7 @@
     </div>
   </Panel>
 
-  <TabBar tabs={TABS} value={ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs">
+  <TabBar tabs={TABS} value={ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs" class={[covered && "under"]} inert={covered}>
     {#snippet icon(tab, selected)}
       <Icon name={TAB_ICONS[tab.value]} size="xl" filled={selected} />
     {/snippet}
@@ -162,6 +161,10 @@
       {/if}
     {/snippet}
   </TabBar>
+
+  {#if open && covered}
+    <div class="cover"><TaskPage {screen} task={open} /></div>
+  {/if}
 </div>
 
 <style>
@@ -174,6 +177,17 @@
 
   .phone :global(.page) {
     flex: 1;
+  }
+
+  /* Hidden under an open task but still laid out, which keeps the scroll place. */
+  .phone :global(.under) {
+    visibility: hidden;
+  }
+
+  .cover {
+    position: absolute;
+    inset: 0;
+    background: var(--mica-panel);
   }
 
   .screen {

@@ -6,6 +6,7 @@
   import { taskArchived } from '../lib/archive';
   import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
+  import { copyTaskLink } from '../lib/share';
   import type { Task } from '../lib/types';
   import TaskBody from './TaskBody.svelte';
 
@@ -35,7 +36,7 @@
   }
 
   async function copyLink() {
-    await navigator.clipboard?.writeText(`${location.origin}/t/${key}`);
+    await copyTaskLink(key);
     copied = true;
     setTimeout(() => (copied = false), 1500);
   }

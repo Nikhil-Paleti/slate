@@ -1,7 +1,8 @@
 <script lang="ts">
-  // The app window: sidebar on the left, the task list beside it, and the
-  // task or habit panel when one is open: beside the list on wide screens,
-  // over it on narrower ones. Phones get Phone instead.
+  // The app window: sidebar on the left and the page beside it. A task
+  // opens over the whole page, or (his setting) in the side bar: beside the
+  // list on wide screens, over it on narrower ones, as a habit does.
+  // Phones get Phone instead.
   import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, breakpoints } from 'mica';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -14,6 +15,7 @@
   import InterestPage from './components/InterestPage.svelte';
   import InterestsPage from './components/InterestsPage.svelte';
   import TaskList from './components/TaskList.svelte';
+  import TaskPage from './components/TaskPage.svelte';
   import TaskPanel from './components/TaskPanel.svelte';
   import Phone from './components/Phone.svelte';
   import Picker from './components/Picker.svelte';
@@ -30,6 +32,7 @@
   import { Chord, isTyping, moveSelection, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
+  import { openInOf } from './lib/settings';
   import { TASK_STATUSES, type TaskStatus, type Priority } from './lib/types';
   import { Activity, IdleNudge } from './lib/idle';
   import { currentChoice, moveTask, projectChoices, spaceChoices, type Place } from './lib/move';
@@ -75,6 +78,28 @@
   let docked = $state(false);
 
   const openTask = $derived(ui.open ? session.replica.tasks.get(ui.open) : undefined);
+  /** The open task shows over the whole page: always on a phone, elsewhere unless he picked the side bar. */
+  const covered = $derived(!!openTask && !openTask.deleted && (phone.current || openInOf(session.replica) === 'page'));
+  $effect.pre(() => {
+    ui.covered = covered;
+  });
+
+  // Back from a page, the keyboard is where it was: on what opened the task.
+  let from: { el: Element | null; id: string } | null = null;
+  $effect.pre(() => {
+    if (covered && !from) from = { el: document.activeElement, id: ui.open! };
+  });
+  $effect(() => {
+    if (covered || !from) return;
+    const { el, id } = from;
+    from = null;
+    // Focus he has already put elsewhere, like the sidebar, stays there.
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const row = document.querySelector(`[data-task="${CSS.escape(id)}"]`);
+    const to = el?.isConnected && el !== document.body ? el : (row?.querySelector('.open') ?? row);
+    (to as HTMLElement | null)?.focus({ preventScroll: true });
+  });
+
   const openHabit = $derived.by(() => {
     const h = ui.habit ? session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
@@ -158,10 +183,15 @@
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving) return;
     if (ui.palette || ui.adding !== null || ui.settings || ui.hours || ui.newSpace || ui.renameSpace || ui.editingInterest) return;
+    if (covered && e.key === 'Escape') {
+      ui.back();
+      e.preventDefault();
+      return;
+    }
     // Beside the list, the panel leaves keys pressed outside it
     // to the list: J and K move through tasks and the panel follows.
-    const beside = docked && !phone.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
-    const sidePanel = openHabit;
+    const beside = docked && !covered && !phone.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
+    const sidePanel = covered ? undefined : openHabit;
     if (sidePanel && !beside) return;
     if (beside && e.key === 'Escape' && (ui.open || sidePanel)) {
       ui.open = null;
@@ -184,7 +214,7 @@
     else if (key === 'p' && target) picking = 'priority';
     else if (key === 'm' && target) ui.moving = 'project';
     else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, session.replica.clock.now(), e.shiftKey);
-    else if (ui.open && !beside) return; // The panel handles its own keys.
+    else if (ui.open && !beside) return; // The panel or the page handles its own keys.
     else if (/^[1-9]$/.test(key)) {
       const n = Number(key) - 1;
       const space = screen.spaces[n];
@@ -243,36 +273,40 @@
     <Sidebar {screen} />
     <SplitView bind:docked bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
       <Panel element="div" padded={false} label="Page" class="page">
-        <div class="main">
-          {#if ui.page === 'today'}
-            <TodayPage {screen} week={false} />
-          {:else if ui.page === 'upcoming'}
-            <UpcomingPage {screen} />
-          {:else if ui.page === 'calendar'}
-            <CalendarPage {screen} />
-          {:else if ui.page === 'projects'}
-            <ProjectsPage {screen} />
-          {:else if ui.page === 'habits'}
-            <HabitsPage {screen} />
-          {:else if ui.page === 'interest' && openInterest}
-            <InterestPage {screen} interest={openInterest} />
-          {:else if ui.page === 'interests' || ui.page === 'interest'}
-            <InterestsPage {screen} />
-          {:else if ui.page === 'spaces'}
-            <SpacesPage {screen} />
-          {:else if ui.page === 'archive'}
-            <ArchivePage {screen} />
-          {:else if ui.page === 'review'}
-            <ReviewPage {screen} />
-          {:else}
-            <TaskList {screen} />
-          {/if}
+        <div class="stage">
+          <!-- Still there under an open task, so its scroll place and a canvas's view are kept. -->
+          <div class="main" class:under={covered} inert={covered}>
+            {#if ui.page === 'today'}
+              <TodayPage {screen} week={false} />
+            {:else if ui.page === 'upcoming'}
+              <UpcomingPage {screen} />
+            {:else if ui.page === 'calendar'}
+              <CalendarPage {screen} />
+            {:else if ui.page === 'projects'}
+              <ProjectsPage {screen} />
+            {:else if ui.page === 'habits'}
+              <HabitsPage {screen} />
+            {:else if ui.page === 'interest' && openInterest}
+              <InterestPage {screen} interest={openInterest} />
+            {:else if ui.page === 'interests' || ui.page === 'interest'}
+              <InterestsPage {screen} />
+            {:else if ui.page === 'spaces'}
+              <SpacesPage {screen} />
+            {:else if ui.page === 'archive'}
+              <ArchivePage {screen} />
+            {:else if ui.page === 'review'}
+              <ReviewPage {screen} />
+            {:else}
+              <TaskList {screen} />
+            {/if}
+          </div>
+          {#if covered && openTask}<TaskPage {screen} task={openTask} />{/if}
         </div>
       </Panel>
       {#snippet panel()}
-        {#if openTask && !openTask.deleted}
+        {#if openTask && !openTask.deleted && !covered}
           <TaskPanel {screen} task={openTask} />
-        {:else if ui.page === 'habits' && openHabit}
+        {:else if ui.page === 'habits' && openHabit && !covered}
           <HabitPanel {screen} habit={openHabit} />
         {/if}
       {/snippet}
@@ -347,6 +381,16 @@
 
   .shell :global(.page) {
     flex: 1;
+  }
+
+  .stage {
+    position: relative;
+    height: 100%;
+  }
+
+  /* Hidden but still laid out, which is what keeps its place. */
+  .under {
+    visibility: hidden;
   }
 
   .main {

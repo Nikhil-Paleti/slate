@@ -91,8 +91,29 @@ export class Ui {
   private get here(): string {
     return [this.page, this.space, this.view, this.project, this.interest, this.pageTab].join('|');
   }
-  /** The task open in the panel. */
-  open = $state<string | null>(null);
+  #open = $state<string | null>(null);
+  /** The tasks the open one was reached through (its parent, a task that links to it), the last one last. */
+  #trail = $state<string[]>([]);
+  /** The task open, in the side bar or as a page. Opening one from inside another keeps the way back. */
+  get open(): string | null {
+    return this.#open;
+  }
+  set open(id: string | null) {
+    if (id === this.#open) return;
+    this.#trail = id !== null && this.#open !== null ? [...this.#trail, this.#open] : [];
+    this.#open = id;
+  }
+  /** Out of the open task: to the one it was opened from, or closed. */
+  back(): void {
+    const to = this.#trail.at(-1) ?? null;
+    this.#trail = this.#trail.slice(0, -1);
+    this.#open = to;
+  }
+  /** Kept by the app: the open task covers the page, so going to any page puts it away. */
+  covered = false;
+  #uncover(): void {
+    if (this.covered) this.open = null;
+  }
   /** The habit open in its panel. */
   habit = $state<string | null>(null);
   /** The interest whose page shows. */
@@ -189,6 +210,7 @@ export class Ui {
 
   /** The day's plan (desktop; phones have it as a tab). */
   showToday(): void {
+    this.#uncover();
     this.project = null;
     this.page = 'today';
     this.tab = 'today';
@@ -197,6 +219,7 @@ export class Ui {
 
   /** Everything dated from today on, by day. */
   showUpcoming(): void {
+    this.#uncover();
     this.project = null;
     this.page = 'upcoming';
     this.save();
@@ -204,6 +227,7 @@ export class Ui {
 
   /** Planned and due tasks on an hour grid, a day, three days or a week at a time. */
   showCalendar(): void {
+    this.#uncover();
     this.project = null;
     this.page = 'calendar';
     this.tab = 'calendar';
@@ -211,6 +235,7 @@ export class Ui {
   }
 
   showView(view: ViewName): void {
+    this.#uncover();
     this.view = view;
     this.project = null;
     this.page = 'tasks';
@@ -219,6 +244,7 @@ export class Ui {
   }
 
   showProject(id: string): void {
+    this.#uncover();
     if (this.page !== 'tasks' || this.project !== id) this.pageTab = 'tasks';
     this.project = id;
     this.page = 'tasks';
@@ -233,6 +259,7 @@ export class Ui {
   }
 
   showProjects(): void {
+    this.#uncover();
     this.page = 'projects';
     this.tab = 'interests';
     this.project = null;
@@ -246,6 +273,7 @@ export class Ui {
 
   /** The archive: past work found by its words, archived and live alike. */
   showArchive(): void {
+    this.#uncover();
     this.page = 'archive';
     this.project = null;
     this.save();
@@ -253,6 +281,7 @@ export class Ui {
 
   /** What got done in a period, by interest and project. */
   showReview(): void {
+    this.#uncover();
     this.page = 'review';
     this.project = null;
     this.save();
@@ -260,12 +289,14 @@ export class Ui {
 
   /** The page that lists the spaces, to rename and delete them. */
   showSpaces(): void {
+    this.#uncover();
     this.page = 'spaces';
     this.project = null;
     this.save();
   }
 
   showHabits(): void {
+    this.#uncover();
     this.page = 'habits';
     this.tab = 'habits';
     this.project = null;
@@ -274,6 +305,7 @@ export class Ui {
 
   /** The page of every interest. */
   showInterests(): void {
+    this.#uncover();
     this.page = 'interests';
     this.tab = 'interests';
     this.project = null;
@@ -284,6 +316,7 @@ export class Ui {
 
   /** One interest's own page. */
   showInterest(id: string): void {
+    this.#uncover();
     // An interest's page opens on its canvas, as a project's does.
     if (this.page !== 'interest' || this.interest !== id) {
       this.editingInterest = false;
@@ -306,6 +339,7 @@ export class Ui {
   }
 
   showSpace(space: SpaceChoice): void {
+    this.#uncover();
     this.space = space;
     this.project = null;
     this.save();
