@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The app on an iPhone: Today, Tasks, Habits and Interests tabs at the
-  // bottom (projects open from Interests) with the same New menu as the sidebar, and spaces and search at
+  // The app on an iPhone: Today, Calendar, Inbox, Habits and Areas tabs at the
+  // bottom (topics open from Areas) with the same New menu as the sidebar, and spaces and search at
   // the top. No board: dragging cards on a phone is fiddly, and the list
   // does the same work. An open task covers the whole screen.
   import { Button, Icon, Menu, Panel, Switcher, TabBar, keepToastsClear, type IconName, type Tab as BarTab } from 'mica';
@@ -45,11 +45,11 @@
   const TABS: BarTab<Tab>[] = [
     { value: 'today', label: 'Today' },
     { value: 'calendar', label: 'Calendar' },
-    { value: 'tasks', label: 'Tasks' },
+    { value: 'tasks', label: 'Inbox' },
     { value: 'habits', label: 'Habits' },
     { value: 'interests', label: 'Areas' },
   ];
-  const TAB_ICONS: Record<Tab, IconName> = { today: 'today', calendar: 'calendar-week', tasks: 'list', habits: 'repeat', interests: 'compass' };
+  const TAB_ICONS: Record<Tab, IconName> = { today: 'today', calendar: 'calendar-week', tasks: 'inbox', habits: 'repeat', interests: 'compass' };
   const spaces = $derived(spaceItems(screen.spaces));
   const spaceActions = $derived(spaceMenuActions(ui));
 
@@ -57,7 +57,7 @@
     if (tab === 'interests') ui.showInterests();
     else if (tab === 'calendar') ui.showCalendar();
     else if (tab === 'habits') ui.showHabits();
-    else if (tab === 'tasks' && ui.page !== 'tasks') ui.showView(ui.view);
+    else if (tab === 'tasks') ui.showView('inbox');
     else {
       // Today from the Spaces page, which no tab leads to, leaves it.
       if (ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review') ui.page = 'tasks';
@@ -89,7 +89,7 @@
             <div class="back">
               <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
                 {#snippet icon()}<Icon name="chevron-left" />{/snippet}
-                Tasks
+                Inbox
               </Button>
             </div>
             <SpacesPage {screen} />
@@ -99,7 +99,7 @@
             <div class="back">
               <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
                 {#snippet icon()}<Icon name="chevron-left" />{/snippet}
-                Tasks
+                Inbox
               </Button>
             </div>
             <ArchivePage {screen} phone />
@@ -109,7 +109,7 @@
             <div class="back">
               <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
                 {#snippet icon()}<Icon name="chevron-left" />{/snippet}
-                Tasks
+                Inbox
               </Button>
             </div>
             <ReviewPage {screen} phone />

@@ -166,15 +166,15 @@ describe('phone', () => {
 
   it('switches tabs, shows the list and never the board, and opens quick-add', async () => {
     const { ui, target, comp, tab } = await setup();
-    tab('Tasks').click();
+    tab('Inbox').click();
     flushSync();
     expect(target.querySelector('.list')).not.toBeNull();
     expect(target.querySelector('.mica-board')).toBeNull();
     expect(target.textContent).toContain('Someday idea');
-    // The five views sit in one picker, which a project page leaves out.
-    expect(target.querySelector('.list .views')?.textContent).toContain('All');
-    // The picker names the view; the page takes its tab's name, not the view's again.
-    expect(target.querySelector('.list h1')?.textContent).toBe('Tasks');
+    // Its filters sit under the title, and a topic's page has none.
+    const filters = () => [...target.querySelectorAll('.list .filters [role="radio"]')].map((f) => f.textContent?.trim());
+    expect(filters()).toEqual(['All', 'No area', 'In progress', 'Due soon']);
+    expect(target.querySelector('.list h1')?.textContent).toBe('Inbox');
 
     tab('Areas').click();
     flushSync();
@@ -189,7 +189,7 @@ describe('phone', () => {
     flushSync();
     expect(ui.tab).toBe('tasks');
     expect(ui.project).toBe('home');
-    expect(target.querySelector('.list .views')).toBeNull();
+    expect(filters()).toEqual([]);
 
     target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
     flushSync();
@@ -200,7 +200,7 @@ describe('phone', () => {
     unmount(comp);
   });
 
-  it('has a Habits tab without the seven-day columns, and back to Tasks', async () => {
+  it('has a Habits tab without the seven-day columns, and back to the Inbox', async () => {
     const { ui, target, comp, tab } = await setup();
     tab('Habits').click();
     flushSync();
@@ -209,7 +209,7 @@ describe('phone', () => {
     expect(target.querySelector('.habits .head')).toBeNull();
     // The New button by the tab bar adds habits, so the header has none.
     expect(target.querySelector('.habits .mica-page-header')?.textContent).not.toContain('New habit');
-    tab('Tasks').click();
+    tab('Inbox').click();
     flushSync();
     expect([ui.page, ui.tab]).toEqual(['tasks', 'tasks']);
     unmount(comp);

@@ -12,7 +12,6 @@
     PageHeader,
     PriorityIcon,
     SegmentedControl,
-    Select,
     SkeletonRows,
     StatusIcon,
     type ListMove,
@@ -40,7 +39,7 @@
   import CanvasView from './CanvasView.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
-  const VIEWS: Option<ViewName>[] = (['all', 'inbox', 'in_progress', 'due_soon'] as const).map((v) => ({
+  const FILTERS: Option<ViewName>[] = (['inbox', 'no_area', 'in_progress', 'due_soon'] as const).map((v) => ({
     value: v,
     label: VIEW_NAMES[v],
   }));
@@ -78,8 +77,8 @@
 
   /** What an empty view was looking for. */
   const MISSING: Record<ViewName, string> = {
-    all: '',
-    inbox: 'Nothing in the Inbox: every task here has a topic or an area.',
+    inbox: '',
+    no_area: 'Every task here has a topic or an area.',
     in_progress: 'Nothing is in progress right now.',
     due_soon: 'Nothing open is due in the next week.',
   };
@@ -219,8 +218,7 @@
 <svelte:window {onkeydown} />
 
 <main class="list">
-  <!-- On a phone the view picker below names the view, so the page takes its tab's name. -->
-  <PageHeader title={phone && !screen.project ? 'Tasks' : screen.title} {breadcrumb}>
+  <PageHeader title={screen.title} {breadcrumb}>
     {#snippet actions()}
       {#if screen.project && projectArchived(screen.project, screen.session.replica)}
         <Badge color="gray" variant="soft">Archived</Badge>
@@ -261,10 +259,10 @@
       {/if}
     {/snippet}
     {#snippet below()}
-      <!-- Five views don't fit side by side on a phone, so they sit in one
-           picker; a project page is no view, so it shows none. -->
-      {#if phone && !screen.project}
-        <Select label="View" size="sm" class="views" options={VIEWS} value={ui.view} onchange={(view) => ui.showView(view)} />
+      {#if !screen.project}
+        <div class="filters">
+          <SegmentedControl label="Filter" size="sm" options={FILTERS} value={ui.view} onchange={(view) => ui.showView(view)} />
+        </div>
       {/if}
     {/snippet}
   </PageHeader>
@@ -352,7 +350,7 @@
           </EmptyState>
         {:else if screen.empty === 'filtered'}
           <EmptyState title="No tasks match" description={MISSING[ui.view]}>
-            {#snippet action()}<Button onclick={() => ui.showView('all')}>Show all tasks</Button>{/snippet}
+            {#snippet action()}<Button onclick={() => ui.showView('inbox')}>Show all tasks</Button>{/snippet}
           </EmptyState>
         {:else if screen.empty === 'done'}
           <EmptyState title="Nothing left to do" description="Every task here is done. Nice work." />
@@ -398,8 +396,10 @@
 </main>
 
 <style>
-  .list :global(.views) {
-    align-self: flex-start;
+  /* A narrow phone scrolls the filters sideways rather than squeeze them. */
+  .filters {
+    display: flex;
+    overflow-x: auto;
   }
 
   .list {

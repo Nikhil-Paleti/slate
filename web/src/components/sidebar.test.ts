@@ -65,7 +65,7 @@ describe('sidebar', () => {
     unmount(comp);
   });
 
-  it('switches space from the switcher at the top and shows no totals, only what waits', async () => {
+  it('switches space from the switcher at the top and shows no totals', async () => {
     const { ui, target, comp } = await setup();
     const switcher = target.querySelector<HTMLElement>('.mica-switcher')!;
     expect(switcher.getAttribute('aria-label')).toBe('Switch space: Work');
@@ -83,7 +83,7 @@ describe('sidebar', () => {
     expect(ui.space).toBe('all');
     pick('Work');
     expect(ui.space).toBe('w');
-    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('All tasks');
+    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Inbox');
     expect(target.querySelector('[aria-current="page"] .count')).toBeNull();
     unmount(comp);
   });
@@ -106,7 +106,7 @@ describe('sidebar', () => {
     unmount(comp);
   });
 
-  it('has an Inbox for the space showing, counting its open loose tasks', async () => {
+  it('has one Inbox, which starts on every task', async () => {
     const { ui, target, comp, screen } = await setup();
     const r = screen.session.replica;
     r.edit('task', 'i2', { space_id: 'w', title: 'Filed', project_id: 'home' });
@@ -114,14 +114,15 @@ describe('sidebar', () => {
     r.edit('task', 'i4', { space_id: 'p', title: 'Call the bank' });
     flushSync();
     const inbox = () => [...target.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.includes('Inbox'))!;
-    expect(inbox().querySelector('.mica-nav-item-count')?.textContent?.trim()).toBe('1');
+    expect(inbox().querySelector('.mica-nav-item-count')).toBeNull();
+    ui.showView('no_area');
+    flushSync();
+    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Inbox');
+    expect(screen.tasks.map((t) => t.id)).toEqual(['i1', 'i3']);
     inbox().click();
     flushSync();
     expect([ui.page, ui.view]).toEqual(['tasks', 'inbox']);
-    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Inbox');
-    ui.showSpace('p');
-    flushSync();
-    expect(inbox().querySelector('.mica-nav-item-count')?.textContent?.trim()).toBe('1');
+    expect(screen.tasks.map((t) => t.id)).toEqual(['i1', 'i2', 'i3']);
     unmount(comp);
   });
 

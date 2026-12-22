@@ -16,7 +16,6 @@ import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } fro
 import { isNote, type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type Space, type TimeEntry } from './types';
 import type { Ui } from './ui.svelte';
 import {
-  VIEW_NAMES,
   agentMarks,
   boardColumns,
   deletedSpaces,
@@ -35,7 +34,6 @@ import {
   type Group,
   type Progress,
   type SpaceChoice,
-  type ViewName,
 } from './view';
 import { weekOf, type Week } from './week';
 
@@ -119,7 +117,7 @@ export class Screen {
       ? tasksIn(
           this.session.replica.tasks.values(),
           this.space,
-          'all',
+          'inbox',
           this.now,
           deletedSpaces(this.session.replica.spaces.values()),
         )
@@ -146,7 +144,7 @@ export class Screen {
     if (this.tasks.length) return null;
     if (!this.session.loaded) return this.session.reload ? 'reload' : 'loading';
     if (!this.spaces.length) return 'no-spaces';
-    if (this.project || this.ui.view === 'all' || !this.spaceTasks.length) return 'none';
+    if (this.project || this.ui.view === 'inbox' || !this.spaceTasks.length) return 'none';
     if (this.spaceTasks.every(isClosed)) return 'done';
     return 'filtered';
   });
@@ -177,18 +175,7 @@ export class Screen {
       : this.groups.flatMap((g) => g.rows.map((r) => r.task.id)),
   );
 
-  readonly title = $derived.by(() => (this.project ? this.project.name : VIEW_NAMES[this.ui.view]));
-
-  /** Sidebar counts: open tasks for All and the Inbox, the rest as they are. */
-  readonly counts = $derived.by<Record<ViewName, number>>(() => {
-    const count = (v: ViewName) => tasksIn(this.spaceTasks, 'all', v, this.now).length;
-    return {
-      all: this.spaceTasks.filter((i) => !isClosed(i)).length,
-      inbox: tasksIn(this.spaceTasks, 'all', 'inbox', this.now, undefined, this.session.replica).filter((i) => !isClosed(i)).length,
-      in_progress: count('in_progress'),
-      due_soon: count('due_soon'),
-    };
-  });
+  readonly title = $derived.by(() => (this.project ? this.project.name : 'Inbox'));
 
   readonly projectProgress = $derived.by<Map<string, Progress>>(() =>
     new Map(this.projects.map((p) => [p.id, projectProgress(p, this.allSpaceTasks)])),

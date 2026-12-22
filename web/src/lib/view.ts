@@ -8,7 +8,8 @@ import { isNote, type Task, type TaskStatus, type Priority, type Project, type P
 
 /** A space id, or every space at once. */
 export type SpaceChoice = string | 'all';
-export type ViewName = 'all' | 'inbox' | 'in_progress' | 'due_soon';
+/** The Inbox holds every task; the others are its filters. */
+export type ViewName = 'inbox' | 'no_area' | 'in_progress' | 'due_soon';
 /** Frame groups a project's list by the frames its cards sit in on its canvas. */
 export type GroupBy = 'status' | 'priority' | 'frame';
 
@@ -50,9 +51,10 @@ export const PROJECT_STATUS_NAMES: Record<ProjectStatus, string> = {
   canceled: 'Canceled',
 };
 
+/** The Inbox's filters, as they show above its list. */
 export const VIEW_NAMES: Record<ViewName, string> = {
-  all: 'All tasks',
-  inbox: 'Inbox',
+  inbox: 'All',
+  no_area: 'No area',
   in_progress: 'In progress',
   due_soon: 'Due soon',
 };
@@ -184,10 +186,10 @@ const NONE_ADDED: Added = { moreAreas: new Map() };
 
 export function inView(i: Task, view: ViewName, now = new Date(), r: Added = NONE_ADDED): boolean {
   switch (view) {
-    case 'all':
-      return true;
     case 'inbox':
-      // Not yet given a home: no project and no interest.
+      return true;
+    case 'no_area':
+      // Not put anywhere yet: no project and no interest.
       return inNothing(i, r);
     case 'in_progress':
       return i.status === 'in_progress';

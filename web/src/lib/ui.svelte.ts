@@ -43,10 +43,10 @@ interface Saved {
 export class Ui {
   /** null until the spaces load; then the first space. */
   space = $state<SpaceChoice | null>(null);
-  view = $state<ViewName>('all');
+  view = $state<ViewName>('inbox');
   /** A project picked in the sidebar; replaces the view while set. */
   project = $state<string | null>(null);
-  /** The layout of views like All tasks: list or board. */
+  /** The Inbox's layout: list or board. */
   viewLayout = $state<Layout>('list');
   /** A project page's layout: the canvas unless he picks another. */
   projectLayout = $state<Layout>('canvas');
@@ -71,7 +71,7 @@ export class Ui {
   tab = $state<Tab>('today');
   /** The Calendar shows a day, three days or a week. */
   calendarView = $state<CalendarView>('week');
-  /** Whether the Calendar shows the Inbox beside the grid, to drag tasks from. */
+  /** Whether the Calendar shows what isn't planned beside the grid, to drag tasks from. */
   calendarInbox = $state(true);
   /** Whether the Calendar lays tracked time over the grid. */
   calendarTracked = $state(false);
@@ -189,8 +189,8 @@ export class Ui {
       const saved = JSON.parse(storage?.getItem(KEY) ?? 'null') as Partial<Saved> | null;
       if (saved) {
         this.space = saved.space ?? null;
-        // A view this app doesn't have, like one since removed, opens All tasks.
-        this.view = saved.view && Object.hasOwn(VIEW_NAMES, saved.view) ? saved.view : 'all';
+        // A view this app doesn't have, like the old All tasks, opens the Inbox.
+        this.view = saved.view && Object.hasOwn(VIEW_NAMES, saved.view) ? saved.view : 'inbox';
         this.project = saved.project ?? null;
         this.viewLayout = saved.layout === 'board' ? 'board' : 'list';
         this.projectLayout = saved.projectLayout ?? 'canvas';
