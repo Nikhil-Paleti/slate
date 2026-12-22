@@ -6,10 +6,11 @@ use serde_json::json;
 #[test]
 fn notes_from_the_terminal() {
     let s = Server::with_spaces();
+    s.area("around", "Around");
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "launch", "space_id": "p", "name": "Launch"})),
+        Some(json!({"id": "launch", "space_id": "p", "name": "Launch", "areas": ["around"]})),
     );
 
     let out = s.slate(&["notes", "-p", "launch"]).ok();
@@ -78,12 +79,15 @@ fn notes_from_the_terminal() {
 #[test]
 fn show_has_the_notes() {
     let s = Server::with_spaces();
+    s.area("around", "Around");
     s.slate(&[
         "project",
         "add",
         "Launch",
         "-s",
         "PER",
+        "-i",
+        "around",
         "-d",
         "Ship the **site**.\n\nThen tell people.",
     ])

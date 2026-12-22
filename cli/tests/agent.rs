@@ -3,7 +3,8 @@ mod common;
 use common::{Server, TOKEN};
 
 const PLAN: &str = r#"[
-  {"tool": "create_project", "args": {"space": "WRK", "name": "Kernels"}, "as": "k"},
+  {"tool": "create_interest", "args": {"name": "Rust", "state": "active"}},
+  {"tool": "create_project", "args": {"space": "WRK", "name": "Kernels", "interest": "Rust"}, "as": "k"},
   {"tool": "create_task", "as": "t",
    "args": {"space": "WRK", "title": "Write a matmul kernel", "project": "@k", "checklist": ["Naive"]}},
   {"tool": "update_task", "args": {"id": "@t", "status": "in_progress", "estimate": "2h"}},
@@ -32,8 +33,9 @@ fn apply_runs_steps_and_context_shows_each_space() {
         .ok();
     assert_eq!(
         out,
-        " 1. create_project  Kernels\n 2. create_task  WRK-1 Write a matmul kernel\n \
-         3. update_task  WRK-1 Write a matmul kernel\n 4. create_task  PER-1 Book a court\n"
+        " 1. create_interest  Rust\n 2. create_project  Kernels\n \
+         3. create_task  WRK-1 Write a matmul kernel\n \
+         4. update_task  WRK-1 Write a matmul kernel\n 5. create_task  PER-1 Book a court\n"
     );
     let again = s
         .slate_with(
@@ -52,7 +54,7 @@ fn apply_runs_steps_and_context_shows_each_space() {
     assert_eq!(
         out,
         "Work (WRK)  1 open\n  timer  WRK-1 Write a matmul kernel (0 min)\n  \
-         doing  WRK-1 Write a matmul kernel\n  projects Kernels 0/1\n\n\
+         doing  WRK-1 Write a matmul kernel\n  into   Rust\n  projects Kernels 0/1\n\n\
          Personal (PER)  1 open\n"
     );
     let json = s.slate(&["context", "--json"]).json();

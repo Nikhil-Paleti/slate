@@ -10,10 +10,11 @@ fn seed() -> Server {
         "/api/labels",
         Some(json!({"id": "bug", "space_id": "w", "name": "bug", "color": "#ff0000"})),
     );
+    s.area("around", "Around");
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "launch", "space_id": "w", "name": "Launch"})),
+        Some(json!({"id": "launch", "space_id": "w", "name": "Launch", "areas": ["around"]})),
     );
     for (id, fields) in [
         (
