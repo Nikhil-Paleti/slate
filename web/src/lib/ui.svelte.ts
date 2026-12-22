@@ -41,7 +41,7 @@ interface Saved {
   /** The view of each project he switched away from the default, by its id. */
   topicViews?: Record<string, TopicView>;
   /** The same for interests. */
-  areaViews?: Record<string, AreaView>;
+  areaViews?: Record<string, AreaShown>;
   groupBy: GroupBy;
   areaGroupBy?: GroupBy;
   /** The filters left on, by the page they're on (see Screen.filters). */
@@ -62,7 +62,9 @@ interface Saved {
 }
 
 const TOPIC_VIEWS: readonly TopicView[] = ['list', 'board', 'canvas'];
-const AREA_VIEWS: readonly AreaView[] = ['tasks', 'canvas'];
+/** An area can be left on a board too, though pages don't open on one by default. */
+type AreaShown = AreaView | 'board';
+const AREA_VIEWS: readonly AreaShown[] = ['tasks', 'board', 'canvas'];
 
 /** The entries of a saved map whose value is a view this app has. */
 function known<V extends string>(saved: unknown, views: readonly V[]): Record<string, V> {
@@ -95,7 +97,7 @@ export class Ui {
   /** Projects he switched to another view than the default, in this browser. */
   #topicViews = $state.raw<Record<string, TopicView>>({});
   /** The same for interests. */
-  #areaViews = $state.raw<Record<string, AreaView>>({});
+  #areaViews = $state.raw<Record<string, AreaShown>>({});
   /** The layout showing: a project page's own, or the views' one. */
   get layout(): Layout {
     return this.project ? (this.#topicViews[this.project] ?? this.opensIn().topic) : this.viewLayout;
@@ -121,14 +123,14 @@ export class Ui {
   subtasks = $state<SubtaskMode>('nested');
   page = $state<Page>('tasks');
   #notes = $state(false);
-  /** What a project's or an interest's page shows: its notes, or its tasks, which an interest can show on its canvas. */
-  get pageTab(): 'tasks' | 'notes' | 'canvas' {
+  /** What a project's or an interest's page shows: its notes, or its tasks, which an interest can show on a board or its canvas. */
+  get pageTab(): AreaShown | 'notes' {
     if (this.#notes) return 'notes';
     if (this.page !== 'interest' || !this.interest) return 'tasks';
     return this.#areaViews[this.interest] ?? this.opensIn().area;
   }
-  /** An interest remembers whether he left it on its tasks or its canvas. Notes are never what a page opens on. */
-  set pageTab(tab: 'tasks' | 'notes' | 'canvas') {
+  /** An interest remembers the view he left it on. Notes are never what a page opens on. */
+  set pageTab(tab: AreaShown | 'notes') {
     this.#notes = tab === 'notes';
     if (tab === 'notes' || this.page !== 'interest' || !this.interest) return;
     this.#areaViews = switched(this.#areaViews, this.interest, tab, this.opensIn().area);
@@ -145,12 +147,12 @@ export class Ui {
   /** The view the bar's switch is on: a page's layout, or a topic's or an area's notes. */
   get view(): View {
     if (this.#notes && (this.project || this.onArea)) return 'notes';
-    if (this.onArea) return this.pageTab === 'canvas' ? 'canvas' : 'list';
+    if (this.onArea) return this.pageTab === 'tasks' ? 'list' : this.pageTab;
     return this.layout === 'canvas' && !this.project ? 'list' : this.layout;
   }
   showAs(view: View): void {
     this.#notes = view === 'notes';
-    if (this.onArea && view !== 'notes') this.pageTab = view === 'canvas' ? 'canvas' : 'tasks';
+    if (this.onArea && view !== 'notes') this.pageTab = view === 'list' ? 'tasks' : view;
     else if (view !== 'notes') this.layout = view;
     this.save();
   }

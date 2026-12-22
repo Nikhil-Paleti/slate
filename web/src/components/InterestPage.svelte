@@ -11,6 +11,7 @@
   import { Badge, Button, EmptyState, Icon, IconChip, Menu, PageHeader, Sparkbars, iconPath, type MenuItem, type Option } from 'mica';
   import { habitHue, scheduleText } from '../lib/habits';
   import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue } from '../lib/interests';
+  import Board from './Board.svelte';
   import CanvasView from './CanvasView.svelte';
   import Description from './Description.svelte';
   import InterestDialog from './InterestDialog.svelte';
@@ -33,10 +34,15 @@
   let { screen, interest, phone = false }: { screen: Screen; interest: Interest; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
   const f = $derived(screen.interestFacts.get(interest.id));
-  // The canvas needs room to drag cards about, so the phone keeps to the lists.
+  // A board and a canvas need room to drag cards about, so the phone keeps to the lists.
   const VIEWS = $derived<Option<View>[]>([
     { value: 'list', label: 'List', hint: phone ? undefined : keyHint('L') },
-    ...(phone ? [] : [{ value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') }]),
+    ...(phone
+      ? []
+      : [
+          { value: 'board' as const, label: 'Board', hint: keyHint('B') },
+          { value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') },
+        ]),
     { value: 'notes', label: 'Notes' },
   ]);
   /** What the bar's switch is on. A phone's tasks are always the list. */
@@ -152,7 +158,7 @@
             <GroupMenu
               {screen}
               groupings={[
-                { value: 'topic', label: 'Topic' },
+                ...(view === 'board' ? [] : [{ value: 'topic', label: 'Topic' }]),
                 { value: 'status', label: 'Status' },
                 { value: 'priority', label: 'Priority' },
               ]}
@@ -168,6 +174,8 @@
     {#key interest.id}
       <CanvasView {screen} home={{ kind: 'interest', id: interest.id }} name={interest.name} />
     {/key}
+  {:else if view === 'board'}
+    <Board {screen} />
   {:else}
   <div class="body" class:phone>
     {#if notes}

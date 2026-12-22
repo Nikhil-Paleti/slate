@@ -321,7 +321,7 @@
     else if (chord) ui.create(chord === 't' ? 'project' : chord === 'h' ? 'habit' : 'interest');
     else if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (ui.settings) return; // The rest act on the page behind it.
-    else if (e.shiftKey && ui.page === 'tasks' && ui.view === 'board' && !ui.open && key.startsWith('Arrow')) {
+    else if (e.shiftKey && hasViews() && ui.view === 'board' && !ui.open && key.startsWith('Arrow')) {
       if (!moveSelectedCard(key)) return;
     } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
@@ -335,7 +335,7 @@
       if (space) ui.showSpace(space.id);
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
-    } else if (hasViews() && (key === 'l' || (key === 'b' && !screen.area) || (key === 'v' && (screen.project || screen.area)))) {
+    } else if (hasViews() && (key === 'l' || key === 'b' || (key === 'v' && (screen.project || screen.area)))) {
       // Notes are one of a page's views, so these leave them for another.
       ui.showAs(key === 'l' ? 'list' : key === 'b' ? 'board' : 'canvas');
     } else if (!onTaskList()) return; // The rest act on the task list.

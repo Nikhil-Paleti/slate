@@ -207,7 +207,7 @@ export class Screen {
 
   /** What the page's rows group by: by frame only on a topic's list, else by status in its place. An area has its own. */
   readonly groupBy = $derived.by<GroupBy>(() => {
-    if (this.area) return this.ui.areaGroupBy;
+    if (this.area) return this.ui.areaGroupBy === 'topic' && this.ui.view === 'board' ? 'status' : this.ui.areaGroupBy;
     return this.ui.groupBy === 'frame' && !(this.project && this.ui.layout !== 'board') ? 'status' : this.ui.groupBy;
   });
 
@@ -238,7 +238,7 @@ export class Screen {
     groupTasks(this.tasks, this.groupBy, this.ui.subtasks, this.folded, this.frameKeys, this.topicsHere),
   );
 
-  readonly columns = $derived.by<Column[]>(() => boardColumns(this.tasks, this.groupBy, this.ui.subtasks));
+  readonly columns = $derived.by<Column[]>(() => boardColumns(this.tasks, this.groupBy, this.ui.subtasks, this.filters.status));
 
   /** Task ids in reading order, for J and K: down the list, or column by column. */
   readonly order = $derived.by<string[]>(() =>
