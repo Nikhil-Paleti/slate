@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Areas with their topics folded under them. A topic in several areas
-  // shows under each, with a mark that says so, and wears its main area's
-  // color. The sidebar's last section.
+  // Areas with their topics folded under them, below a heading that opens the
+  // page with all of them. A topic in several areas shows under each, with a
+  // mark that says so, and wears its main area's color. The sidebar's last
+  // section.
   import { untrack } from 'svelte';
   import { Button, Icon, Menu, NavItem, NavSection, type MenuItem } from 'mica';
   import '../lib/glyphs';
@@ -35,7 +36,7 @@
       if (main && ![main, ...rest].some((a) => ui.unfolded.includes(a.id))) ui.unfold(main.id, true);
     });
   });
-  /** Its area's page isn't in this list, so the row for all of them stands in. */
+  /** Its area's page isn't in this list, so the heading, which opens all of them, stands in. */
   const elsewhere = $derived(ui.page === 'interest' && !areas.some((a) => a.id === ui.interest));
 
   const add: MenuItem[] = [
@@ -78,10 +79,12 @@
   </Menu>
 {/snippet}
 
-<NavSection title="Areas" action={newButton}>
-  <NavItem label="All areas" active={ui.page === 'interests' || elsewhere} onclick={() => ui.showInterests()}>
-    {#snippet icon(active)}<Icon name="compass" size="xl" filled={active} />{/snippet}
-  </NavItem>
+<NavSection
+  title="Areas"
+  active={ui.page === 'interests' || elsewhere}
+  onclick={() => ui.showInterests()}
+  action={newButton}
+>
   {#if left}
     <NavItem
       label="{left} {left === 1 ? 'topic' : 'topics'} to sort"
@@ -112,6 +115,7 @@
     {/if}
   {/each}
 </NavSection>
+
 <style>
   .also {
     display: inline-flex;

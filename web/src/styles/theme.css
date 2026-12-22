@@ -11,6 +11,9 @@
 [data-theme] {
   /* slate's own layout */
   --panel-width: 560px;
+  /* A row in the sidebar, and a heading over a group of them. */
+  --mica-nav-item-height: 48px;
+  --mica-nav-caption-height: 36px;
 
   /* What each thing is coloured with. */
   --agent: var(--mica-label-purple);
