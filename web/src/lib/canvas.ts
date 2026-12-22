@@ -5,7 +5,7 @@
 
 import { ownArchived } from './archive';
 import { ownIn } from './areas';
-import { stableId } from './links';
+import { linksOf, stableId, type Role } from './links';
 import type { Replica } from './replica.svelte';
 import type { Frame, Link, Placement, Task } from './types';
 
@@ -255,6 +255,32 @@ export function linksOn(r: Replica, cards: Card[]): Link[] {
   return [...r.links.values()]
     .filter((l) => !l.deleted && l.from_id && l.to_id && l.from_id !== l.to_id && on.has(l.from_id) && on.has(l.to_id))
     .sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
+}
+
+/** Work a card is linked to that isn't on its canvas, and how: once each, however many links go to it. */
+export interface OffLink {
+  other: Task;
+  roles: Role[];
+}
+
+/** What each card is linked to off this canvas, by the card's task: only cards that have any. Deleted work is left out. */
+export function linksOff(r: Replica, cards: Card[]): Map<string, OffLink[]> {
+  const on = new Set(cards.map((c) => c.task.id));
+  // Only links with one end here, so a big canvas goes over all of them once.
+  const out = [...r.links.values()].filter(
+    (l) => !l.deleted && l.from_id && l.to_id && on.has(l.from_id) !== on.has(l.to_id),
+  );
+  const off = new Map<string, OffLink[]>();
+  for (const id of new Set(out.map((l) => (on.has(l.from_id!) ? l.from_id! : l.to_id!)))) {
+    const each = new Map<string, OffLink>();
+    for (const { other, role } of linksOf(out, r.tasks, id)) {
+      const seen = each.get(other.id);
+      if (!seen) each.set(other.id, { other, roles: [role] });
+      else if (!seen.roles.includes(role)) seen.roles.push(role);
+    }
+    if (each.size) off.set(id, [...each.values()]);
+  }
+  return off;
 }
 
 /** Each subtask on the canvas whose parent is on it too: the fixed lines to draw between them. */

@@ -47,11 +47,13 @@
     frameAround,
     frameAt,
     framesOn,
+    linksOff,
     linksOn,
     parentLines,
     moveCards,
     moveFrames,
     homedIn,
+    placeBeside,
     placeHomed,
     removeFrames,
     resizeCard,
@@ -70,6 +72,7 @@
   import CanvasCard from './CanvasCard.svelte';
   import CanvasHeights from './CanvasHeights.svelte';
   import FrameDialog from './FrameDialog.svelte';
+  import OffCanvasLinks from './OffCanvasLinks.svelte';
 
   let { screen, home, name }: { screen: Screen; home: Home; name: string } = $props();
   const r = $derived(screen.session.replica);
@@ -77,6 +80,8 @@
   const canvas = $derived(canvasId(home.id));
   const cards = $derived(cardsOn(r, canvas));
   const lines = $derived(linksOn(r, cards));
+  /** What each card is linked to that isn't here, for the count on it. */
+  const away = $derived(linksOff(r, cards));
   const family = $derived(parentLines(cards));
   const frames = $derived(framesOn(r, canvas));
   // Everything homed here sits on the canvas: place what has no place yet,
@@ -171,6 +176,8 @@
     { key: 'Tab', label: 'adds beside' },
   ];
   const hints = $derived(selected.length === 1 && r.tasks.has(selected[0]!) ? HINTS : []);
+  /** The one picked card's links to work off this canvas: here too, for the keyboard. */
+  const pickedAway = $derived(selected.length === 1 ? away.get(selected[0]!) : undefined);
   /** Whether any picked item is a card, which a new frame can go around. */
   const cardPicked = $derived(selected.some((id) => r.tasks.has(id)));
 
@@ -329,6 +336,19 @@
     if (id) selected = [id];
   }
 
+  /** Said after a card's name: how many of its links go off this canvas. */
+  const offWords = (id: string) => {
+    const n = away.get(id)?.length;
+    return n ? `, ${n} ${n === 1 ? 'link' : 'links'} off this canvas` : '';
+  };
+
+  /** Puts work a card is linked to here, beside the card, with Undo; the line between them shows. */
+  function putHere(besideId: string, task: Task) {
+    placeBeside(r, home, besideId, task.id);
+    selected = [task.id];
+    ui.say(`Put ${screen.key(task)} on this canvas`, () => void unplace(r, canvas, [task.id]));
+  }
+
   /**
    * How each kind of link looks, each named on its line: blocks is a solid
    * arrow, led to a dotted arrow, and relates a plain, quieter curve.
@@ -386,7 +406,7 @@
       {#each cards as card (card.task.id)}
         <CanvasItem
           id={card.task.id}
-          label={card.task.title || 'Untitled'}
+          label={(card.task.title || 'Untitled') + offWords(card.task.id)}
           x={card.rect.x}
           y={card.rect.y}
           width={card.rect.w}
@@ -404,6 +424,9 @@
               detail={state.detail}
               selected={state.selected}
               livesIn={livesIn(card.task)}
+              away={away.get(card.task.id)}
+              onopen={open}
+              onput={(other) => putHere(card.task.id, other)}
               sized={isNote(card.task) && sizedNote(card.rect)}
             />
           {/snippet}
@@ -413,6 +436,9 @@
         <CanvasMinimap />
         <CanvasSelectionBar {hints}>
           {#snippet children()}
+            {#if pickedAway}
+              <OffCanvasLinks {screen} links={pickedAway} onopen={open} onput={(other) => putHere(selected[0]!, other)} />
+            {/if}
             {#if cardPicked}
               <Button size="sm" variant="ghost" onclick={newFrame}>Frame</Button>
               <Button size="sm" variant="ghost" title="Archive (E)" onclick={archivePicked}>Archive</Button>

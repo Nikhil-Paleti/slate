@@ -1,9 +1,10 @@
 <script lang="ts">
   // A task or note as a card on a canvas, showing less as the canvas zooms
   // out. In full: its status (ringed in its priority's color) or note mark,
-  // key and time; title; a note's Markdown and the site it points to; labels
-  // and how far its subtasks and checklist are; where it lives and when it's
-  // due. Compact: status and title. The overview: its title alone, readable.
+  // key and time; title; a note's Markdown and the site it points to; labels,
+  // how far its subtasks and checklist are, and how many of its links go off
+  // the canvas; where it lives and when it's due. Compact: status and title.
+  // The overview: its title alone, readable.
   // A task's card always fits its content; only a note can be given a height.
   import 'mica/prose.css';
   import { Badge, Card, Icon, ProgressCount, StatusIcon } from 'mica';
@@ -12,6 +13,8 @@
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Task } from '../lib/types';
   import { dueLabel } from '../lib/view';
+  import type { OffLink } from '../lib/canvas';
+  import OffCanvasLinks from './OffCanvasLinks.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import TimeBadge from './TimeBadge.svelte';
 
@@ -21,6 +24,9 @@
     detail,
     selected,
     livesIn,
+    away = [],
+    onopen,
+    onput,
     sized = false,
   }: {
     screen: Screen;
@@ -29,6 +35,10 @@
     selected: boolean;
     /** The task's own project or interest, when that's another one than the canvas's. */
     livesIn: string | null;
+    /** Work it's linked to that isn't on this canvas. */
+    away?: readonly OffLink[];
+    onopen: (id: string) => void;
+    onput: (task: Task) => void;
     /** Given a height (a resized note): its notes fill the card; else a few lines show. */
     sized?: boolean;
   } = $props();
@@ -107,7 +117,7 @@
       <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
       {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt}>{@html excerpt}</div>{/if}
       {#if host}<span class="host"><Icon name="link" />{host}</span>{/if}
-      {#if labels.length || subtasks || checklist}
+      {#if labels.length || subtasks || checklist || away.length}
         <span class="meta">
           {#each labels as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
           {#if subtasks}
@@ -118,6 +128,7 @@
             />
           {/if}
           {#if checklist}<ChecklistCount progress={checklist} />{/if}
+          {#if away.length}<OffCanvasLinks {screen} links={away} {onopen} {onput} card />{/if}
         </span>
       {/if}
       {#if due || livesIn}
