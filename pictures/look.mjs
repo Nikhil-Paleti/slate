@@ -17,6 +17,7 @@ const desk = { viewport: { width: 1440, height: 900 } };
 const looks = {
   light: desk,
   dark: { ...desk, colorScheme: 'dark' },
+  laptop: { viewport: { width: 1280, height: 800 } },
   narrow: { viewport: { width: 900, height: 800 } },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
   'phone-dark': { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' },
@@ -62,14 +63,15 @@ const measure = () => {
   const out = { bar: box(bar), h1: box(document.querySelector('main h1, h1')) };
   for (const [k, el] of Object.entries(parts)) if (shown(el)) out[k] = [...box(el), el.textContent.trim().replace(/\s+/g, ' ')];
   if (set) {
+    out.unseen = [...set.querySelectorAll('.mica-filter-chip')].filter((c) => c.getBoundingClientRect().right > set.getBoundingClientRect().right + 1).length;
     out.set = box(set);
     out.slides = set.scrollWidth - set.clientWidth;
     out.chips = [...set.querySelectorAll('.mica-filter-chip')].map((c) => [...box(c), c.textContent.trim().replace(/\s+/g, ' ')]);
-    out.clearAll = [...set.querySelectorAll('.mica-button')].map(box)[0];
+    out.clearAll = [...bar.querySelectorAll('.filters > .mica-button')].map(box)[0];
     out.cut = [...set.querySelectorAll('.mica-filter-chip-text')].filter((t) => t.scrollWidth > t.clientWidth).map((t) => t.textContent.trim());
   }
   out.pageWide = document.documentElement.scrollWidth - innerWidth;
-  out.wide = [...document.querySelectorAll('main, main *')].filter((el) => shown(el) && el.getBoundingClientRect().right > innerWidth + 1 && !el.closest('.mica-chip-set, .mica-canvas-surface, .mica-board, svg')).slice(0, 5).map((el) => `${el.tagName}.${el.className}`.slice(0, 80));
+  out.wide = [...document.querySelectorAll('main, main *')].filter((el) => shown(el) && el.getBoundingClientRect().right > innerWidth + 1 && !el.closest('.mica-chip-set, .mica-canvas-surface, .mica-board, svg')).slice(0, 5).map((el) => `${el.tagName}.${el.className} in ${el.closest('[class]')?.className} ${el.closest('section')?.getAttribute('aria-label')} "${el.textContent.trim().slice(0, 20)}" clip:${getComputedStyle(el.closest('[role="table"]') ?? el).clipPath}`);
   const first = document.querySelector('main .mica-list-group, main .board, main .mica-canvas-surface, main .mica-empty-state');
   if (first) out.first = box(first);
   const over = document.querySelector('.mica-menu, [role="menu"], .mica-sheet');
