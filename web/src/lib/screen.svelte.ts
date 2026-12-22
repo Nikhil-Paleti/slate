@@ -4,6 +4,7 @@
 
 import { SvelteSet } from 'svelte/reactivity';
 import { ownArchived, projectArchived, taskArchived } from './archive';
+import { taskAreas, topicAreas } from './areas';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
@@ -96,14 +97,14 @@ export class Screen {
     if (!space) return { projects: [], tasks: [] };
     const inSpace = (s: string | null) => space === 'all' || s === space;
     const projects = [...r.projects.values()].filter(
-      (p) => !p.deleted && p.interest_id === id && p.archived_at != null && inSpace(p.space_id),
+      (p) => !p.deleted && p.archived_at != null && inSpace(p.space_id) && topicAreas(p, r).some((a) => a.id === id),
     );
     const tasks = [...r.tasks.values()].filter((t) => {
       if (t.deleted || !inSpace(t.space_id) || !ownArchived(t, r)) return false;
       const project = t.project_id ? r.projects.get(t.project_id) : undefined;
       // Work in an archived project goes with the project's row.
-      if (project && !project.deleted) return project.interest_id === id && project.archived_at == null;
-      return t.interest_id === id;
+      if (project && !project.deleted && project.archived_at != null) return false;
+      return taskAreas(t, r).some((a) => a.id === id);
     });
     return { projects, tasks };
   }
@@ -134,7 +135,7 @@ export class Screen {
     const p = this.project;
     // A project's own page shows its work even while the project is archived.
     if (p) return this.allSpaceTasks.filter((i) => i.project_id === p.id && !ownArchived(i, this.session.replica));
-    return tasksIn(this.spaceTasks, 'all', this.ui.view, this.now);
+    return tasksIn(this.spaceTasks, 'all', this.ui.view, this.now, undefined, this.session.replica);
   });
 
   /**
@@ -183,7 +184,7 @@ export class Screen {
     const count = (v: ViewName) => tasksIn(this.spaceTasks, 'all', v, this.now).length;
     return {
       all: this.spaceTasks.filter((i) => !isClosed(i)).length,
-      inbox: tasksIn(this.spaceTasks, 'all', 'inbox', this.now).filter((i) => !isClosed(i)).length,
+      inbox: tasksIn(this.spaceTasks, 'all', 'inbox', this.now, undefined, this.session.replica).filter((i) => !isClosed(i)).length,
       in_progress: count('in_progress'),
       due_soon: count('due_soon'),
     };
@@ -239,7 +240,8 @@ export class Screen {
   readonly interestNotes = $derived.by(() => {
     const id = this.ui.page === 'interest' ? this.ui.interest : null;
     if (!id || !this.space) return { open: [], done: [] };
-    return interestNotesIn(this.liveOwn(), id, this.space, deletedSpaces(this.session.replica.spaces.values()));
+    const r = this.session.replica;
+    return interestNotesIn(this.liveOwn(), id, this.space, deletedSpaces(r.spaces.values()), r);
   });
 
   /** The task the running timer is on. */
@@ -285,6 +287,8 @@ export class Screen {
     return interestFacts(
       {
         projects: r.projects,
+        interests: r.interests,
+        moreAreas: r.moreAreas,
         tasks: r.tasks.values(),
         archive: r,
         habits: r.habits.values(),

@@ -64,6 +64,8 @@ function facts(r: Replica, space: 'all' | string = 'all') {
   return interestFacts(
     {
       projects: r.projects,
+      interests: r.interests,
+      moreAreas: r.moreAreas,
       tasks: r.tasks.values(),
       habits: r.habits.values(),
       checkins: r.checkins.values(),
@@ -78,10 +80,10 @@ function facts(r: Replica, space: 'all' | string = 'all') {
 describe('interests', () => {
   it('reads a task in a live project under the project, and loose ones under their own', () => {
     const r = setup();
-    expect(interestIdOf(r.tasks.get('t1')!, r.projects)).toBe('k');
-    expect(interestIdOf(r.tasks.get('t3')!, r.projects)).toBe('k');
+    expect(interestIdOf(r.tasks.get('t1')!, r)).toBe('k');
+    expect(interestIdOf(r.tasks.get('t3')!, r)).toBe('k');
     r.projects.set('gemm', { ...r.projects.get('gemm')!, deleted: true });
-    expect(interestIdOf(r.tasks.get('t1')!, r.projects)).toBe('rl');
+    expect(interestIdOf(r.tasks.get('t1')!, r)).toBe('rl');
   });
 
   it('gathers projects, tasks, habits, the next step and the week', () => {

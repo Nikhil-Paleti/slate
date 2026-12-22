@@ -6,6 +6,7 @@
 
 import { colorShades } from 'mica';
 import { ownArchived, type ArchiveRows } from './archive';
+import { taskAreas, topicAreas, type AreaRows } from './areas';
 import { habitHue } from './habits';
 import { between } from './order';
 import type { Replica } from './replica.svelte';
@@ -33,12 +34,12 @@ export function interestHue(i: Pick<Interest, 'id' | 'color'>): string {
 }
 
 /**
- * The color a project wears: its interest's, so it reads as part of it, or
+ * The color a project wears: its main interest's, so it reads as part of it, or
  * its own when it has none. Text strength, for an icon or a name.
  */
 export function projectHue(r: Replica, p: Project): string {
-  const interest = p.interest_id ? r.interests.get(p.interest_id) : undefined;
-  return interest && !interest.deleted ? colorShades(interestHue(interest)).text : projectColor(p.id);
+  const main = topicAreas(p, r)[0];
+  return main ? colorShades(interestHue(main)).text : projectColor(p.id);
 }
 
 /** Live interests: active first, then someday, then archived, each in his order. */
@@ -54,29 +55,27 @@ export function sortedInterests(interests: Iterable<Interest>): Interest[] {
 }
 
 /**
- * Projects under each live interest, in the interests' order, then those
- * with no interest (or one that is gone). Interests with no project here
- * are left out; each group keeps the projects' own order.
+ * Projects under each live interest they're in, in the interests' order,
+ * then those with none. Interests with no project here are left out; each
+ * group keeps the projects' own order.
  */
 export function projectsByInterest(
   projects: readonly Project[],
-  interests: Iterable<Interest>,
+  r: AreaRows,
 ): { interest: Interest | null; projects: Project[] }[] {
-  const live = sortedInterests(interests);
-  const known = new Set(live.map((i) => i.id));
+  const areas = new Map(projects.map((p) => [p.id, topicAreas(p, r).map((i) => i.id)]));
+  const live = sortedInterests(r.interests.values());
   const groups: { interest: Interest | null; projects: Project[] }[] = live
-    .map((interest) => ({ interest, projects: projects.filter((p) => p.interest_id === interest.id) }))
+    .map((interest) => ({ interest, projects: projects.filter((p) => areas.get(p.id)!.includes(interest.id)) }))
     .filter((g) => g.projects.length);
-  const loose = projects.filter((p) => !p.interest_id || !known.has(p.interest_id));
+  const loose = projects.filter((p) => !areas.get(p.id)!.length);
   if (loose.length) groups.push({ interest: null, projects: loose });
   return groups;
 }
 
-/** The interest a task sits under: its live project's, else its own. */
-export function interestIdOf(t: Task, projects: ReadonlyMap<string, Project>): string | null {
-  const p = t.project_id ? projects.get(t.project_id) : undefined;
-  if (p && !p.deleted && p.interest_id) return p.interest_id;
-  return t.interest_id;
+/** The interest a task's time and planned hours count for: its main one. */
+export function interestIdOf(t: Task, r: AreaRows): string | null {
+  return taskAreas(t, r)[0]?.id ?? null;
 }
 
 function inSpace(spaceId: string | null, space: SpaceChoice, gone: ReadonlySet<string>): boolean {
@@ -92,7 +91,7 @@ export interface Facts {
   projects: Project[];
   /** Live tasks under it, its projects' included. */
   tasks: Task[];
-  /** Open tasks with no live project. */
+  /** Open tasks it holds itself: with no live project, or one that isn't under it. */
   loose: Task[];
   habits: Habit[];
   openTasks: number;
@@ -122,8 +121,7 @@ function byPosition<T extends { position: string; created: number }>(a: T, b: T)
   return (a.position < b.position ? -1 : a.position > b.position ? 1 : 0) || a.created - b.created;
 }
 
-export interface Source {
-  projects: ReadonlyMap<string, Project>;
+export interface Source extends AreaRows {
   tasks: Iterable<Task>;
   /** Rows to tell archived work by; archived projects and tasks still count but don't list. */
   archive?: ArchiveRows;
@@ -171,33 +169,40 @@ export function interestFacts(
   };
 
   for (const p of src.projects.values()) {
-    const f = p.interest_id ? out.get(p.interest_id) : undefined;
-    if (!f || p.deleted || p.space_id === null || gone.has(p.space_id)) continue;
-    spaces.get(p.interest_id!)!.add(p.space_id);
-    if (inSpace(p.space_id, space, gone) && p.archived_at == null) f.projects.push(p);
+    if (p.deleted || p.space_id === null || gone.has(p.space_id)) continue;
+    for (const { id } of topicAreas(p, src)) {
+      const f = out.get(id);
+      if (!f) continue;
+      spaces.get(id)!.add(p.space_id);
+      if (inSpace(p.space_id, space, gone) && p.archived_at == null) f.projects.push(p);
+    }
   }
 
+  // Each task's main interest: its time counts there alone.
   const taskInterest = new Map<string, { id: string; space: string | null }>();
   for (const t of src.tasks) {
-    if (t.deleted) continue;
-    const id = interestIdOf(t, src.projects);
-    const f = id ? out.get(id) : undefined;
-    if (!f || t.space_id === null || gone.has(t.space_id)) continue;
-    spaces.get(id!)!.add(t.space_id);
-    // A note brings its interest into its space, but is no work.
-    if (isNote(t)) continue;
-    taskInterest.set(t.id, { id: id!, space: t.space_id });
-    later(f, t.completed);
-    if (!inSpace(t.space_id, space, gone)) continue;
-    // Archived work, or work in an archived project, counts but doesn't list.
+    if (t.deleted || t.space_id === null || gone.has(t.space_id)) continue;
+    const ids = taskAreas(t, src).map((i) => i.id);
+    // A note brings its interests into its space, but is no work.
+    const note = isNote(t);
+    if (!note && ids[0] && out.has(ids[0])) taskInterest.set(t.id, { id: ids[0], space: t.space_id });
     const project = t.project_id ? src.projects.get(t.project_id) : undefined;
-    if (src.archive && (ownArchived(t, src.archive) || (project && project.archived_at != null))) {
-      if (t.status === 'done') f.doneTasks++;
-      continue;
+    for (const id of ids) {
+      const f = out.get(id);
+      if (!f) continue;
+      spaces.get(id)!.add(t.space_id);
+      if (note) continue;
+      later(f, t.completed);
+      if (!inSpace(t.space_id, space, gone)) continue;
+      // Archived work, or work in an archived project, counts but doesn't list.
+      if (src.archive && (ownArchived(t, src.archive) || (project && project.archived_at != null))) {
+        if (t.status === 'done') f.doneTasks++;
+        continue;
+      }
+      f.tasks.push(t);
+      if (open(t)) f.openTasks++;
+      else if (t.status === 'done') f.doneTasks++;
     }
-    f.tasks.push(t);
-    if (open(t)) f.openTasks++;
-    else if (t.status === 'done') f.doneTasks++;
   }
 
   const habitInterest = new Map<string, string>();
@@ -239,15 +244,15 @@ export function interestFacts(
     f.spaces = [...spaces.get(i.id)!];
     f.projects.sort((a, b) => Number(!openProject(a)) - Number(!openProject(b)) || byPosition(a, b));
     f.habits.sort(byPosition);
-    const projectLive = (t: Task) => {
+    const throughProject = (t: Task) => {
       const p = t.project_id ? src.projects.get(t.project_id) : undefined;
-      return !!p && !p.deleted;
+      return !!p && !p.deleted && topicAreas(p, src).some((a) => a.id === i.id);
     };
     const openOnes = f.tasks
       .filter(open)
       .sort((a, b) => (STATUS_RANK[a.status] ?? 3) - (STATUS_RANK[b.status] ?? 3) || byPosition(a, b));
     f.next = openOnes[0] ?? null;
-    f.loose = openOnes.filter((t) => !projectLive(t));
+    f.loose = openOnes.filter((t) => !throughProject(t));
     if (i.state === 'active') {
       const since = f.lastActive ?? i.created;
       const days = Math.floor((now - since) / DAY_MS);
