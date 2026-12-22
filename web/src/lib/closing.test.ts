@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { taskArchived } from './archive';
-import { closeArea, closeTopic, reopenArea, reopenTopic, topicClosed, topicClosedAt } from './closing';
+import { closeArea, closeTopic, reopenArea, reopenHome, reopenTopic, topicClosed, topicClosedAt } from './closing';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 
@@ -86,5 +86,40 @@ describe('closing an area', () => {
     expect(topic(r, 'shed').status).toBe('paused');
     undo();
     expect(area(r, 'home').state).toBe('archived');
+  });
+});
+
+describe('a new task in a closed topic or area', () => {
+  const add = (r: Replica, fields: Record<string, unknown>) => {
+    const id = r.create('task', { space_id: 's', title: 'More', status: 'todo', ...fields });
+    return reopenHome(r, r.tasks.get(id)!);
+  };
+
+  it('reopens the topic, and its main area when all are closed', () => {
+    const r = seed();
+    expect(add(r, { project_id: 'shed' }).names).toEqual([]);
+    closeTopic(r, topic(r, 'shed'));
+    closeArea(r, area(r, 'home'));
+    expect(add(r, { project_id: 'shed' }).names).toEqual(['Shed']);
+    closeArea(r, area(r, 'garden'));
+    const { names, undo } = add(r, { project_id: 'shed' });
+    expect(names).toEqual(['home']);
+    undo();
+    expect(area(r, 'home').state).toBe('archived');
+  });
+
+  it('reopens an area for a task right in it', () => {
+    const r = seed();
+    closeArea(r, area(r, 'garden'));
+    expect(add(r, { interest_id: 'garden' }).names).toEqual(['garden']);
+    expect(area(r, 'garden').state).toBe('active');
+  });
+
+  it('leaves it closed for a note, or for work already done', () => {
+    const r = seed();
+    closeTopic(r, topic(r, 'shed'));
+    expect(add(r, { project_id: 'shed', kind: 'note' }).names).toEqual([]);
+    expect(add(r, { project_id: 'shed', status: 'done' }).names).toEqual([]);
+    expect(topicClosed(topic(r, 'shed'), r)).toBe(true);
   });
 });

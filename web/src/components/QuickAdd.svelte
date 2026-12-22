@@ -4,19 +4,20 @@
   // priority, labels, due date and project under it. Enter creates it;
   // ⌘↵ creates it and keeps the box open for the next one. The Task / Note
   // switch makes a note instead, which keeps no status, priority or due day.
-  // As in the API, a task starts in Todo with an estimate and in Backlog
+  // A closed topic or area can be picked too, after the open ones: a task
+  // reopens it, a note doesn't. As in the API, a task starts in Todo with an estimate and in Backlog
   // without one, and Todo or In progress need an estimate.
   import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, SegmentedControl, StatusIcon, TextField, parseDuration, type Option } from 'mica';
   import { MAX_ESTIMATE, createHabit } from '../lib/actions';
-  import { projectArchived } from '../lib/archive';
+  import { reopenHome, topicClosed } from '../lib/closing';
   import { scheduleText } from '../lib/habits';
   import { untrack } from 'svelte';
   import { canvasId, placeAt, placeBeside, unplace } from '../lib/canvas';
   import { addLink } from '../lib/links';
   import { createTask, dayName, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
   import type { Screen } from '../lib/screen.svelte';
-  import type { TaskKind, TaskStatus, Priority } from '../lib/types';
+  import type { Interest, Priority, Project, TaskKind, TaskStatus } from '../lib/types';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, clockLabel, visible } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -85,11 +86,16 @@
   const labels = $derived(
     [...replica.labels.values()].filter((l) => !l.deleted && (l.space_id === null || l.space_id === spaceId)),
   );
-  const projects = $derived(
-    spaceId ? visible(replica.projects.values(), spaceId).filter((p) => !projectArchived(p, replica)) : [],
-  );
-  const areas = $derived(screen.interests.filter((a) => a.state !== 'archived'));
-  const parsed = $derived(parseQuickAdd(text, { labels, projects, areas, today: screen.now, note }));
+  const projects = $derived(spaceId ? visible(replica.projects.values(), spaceId) : []);
+  const areas = $derived(screen.interests);
+  const openTopics = $derived(projects.filter((p) => !topicClosed(p, replica)));
+  const openAreas = $derived(areas.filter((a) => a.state !== 'archived'));
+  /** An @name means an open topic or area if one goes by it, else a closed one. */
+  const parsed = $derived.by(() => {
+    const read = (projects: Project[], areas: Interest[]) => parseQuickAdd(text, { labels, projects, areas, today: screen.now, note });
+    const open = read(openTopics, openAreas);
+    return open.project || open.area ? open : read(projects, areas);
+  });
   /** A repeat in the line makes a habit instead of a task. */
   const habit = $derived(!note && parsed.repeat !== null);
   /** Todo and In progress count toward the week, so they need an estimate. */
@@ -112,11 +118,17 @@
   const due = $derived(chosenDue !== null ? chosenDue || null : parsed.due);
   /** A note lives on a project's or an interest's page, so it needs one. */
   const homeless = $derived(note && !project && !area);
-  /** Topics, then areas for what fits no topic. */
+  /** The closed topic or area it goes in, by name. */
+  const closedHome = $derived(
+    project && topicClosed(project, replica) ? project.name : area?.state === 'archived' ? area.name : null,
+  );
+  /** Topics, then areas for what fits no topic, then the closed ones. */
   const homes = $derived([
     { value: '', label: 'No topic or area' },
-    ...projects.map((p) => ({ value: p.id, label: p.name })),
-    ...areas.map((a) => ({ value: a.id, label: a.name, hint: 'Area' })),
+    ...openTopics.map((p) => ({ value: p.id, label: p.name })),
+    ...openAreas.map((a) => ({ value: a.id, label: a.name, hint: 'Area' })),
+    ...projects.filter((p) => !openTopics.includes(p)).map((p) => ({ value: p.id, label: p.name, hint: 'Closed' })),
+    ...areas.filter((a) => !openAreas.includes(a)).map((a) => ({ value: a.id, label: a.name, hint: 'Closed area' })),
   ]);
   const nextNumber = $derived.by(() => {
     let n = 0;
@@ -165,7 +177,8 @@
       return;
     }
     const title = parsed.title;
-    const undo: (() => void)[] = [() => replica.edit('task', id, { deleted: true })];
+    const opened = reopenHome(replica, replica.tasks.get(id)!);
+    const undo: (() => void)[] = [() => replica.edit('task', id, { deleted: true }), opened.undo];
     const b = beside;
     if (b) {
       if (b.at) placeAt(replica, b.home, id, b.at);
@@ -175,7 +188,8 @@
       if (link) undo.push(() => replica.edit('link', link, { deleted: true }));
     }
     ui.selected = id;
-    ui.say(note ? `Created note “${title}”` : `Created “${title}”`, () => undo.forEach((f) => f()));
+    const also = opened.names.length ? ` and reopened ${opened.names.join(' and ')}` : '';
+    ui.say(`Created ${note ? 'note ' : ''}“${title}”${also}`, () => undo.forEach((f) => f()));
     if (!again) return close();
     text = '';
     notes = '';
@@ -294,13 +308,17 @@
     </div>
 
     <div class="foot">
-      <small class="hint" role={homeless || needsEstimate || estimateBad ? 'note' : undefined}>
+      <small class="hint" role={homeless || needsEstimate || estimateBad || (closedHome && !habit) ? 'note' : undefined}>
         {homeless
           ? 'A note needs a topic or an area: pick one'
           : estimateBad
             ? 'Write the estimate like 45m, 1h 30m or 2h (up to 31 days)'
             : needsEstimate
               ? `${STATUS_NAMES[status]} needs an estimate, or make it Backlog`
+          : closedHome && !habit
+            ? note
+              ? `${closedHome} is closed, and stays closed for a note`
+              : `${closedHome} is closed: this reopens it`
           : note
             ? '# label · @ topic or area'
             : habit
