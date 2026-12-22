@@ -404,11 +404,13 @@
 
   .about {
     max-height: 40%;
+    position: relative;
     overflow-y: auto;
   }
 
   .rows {
     flex: 1;
+    position: relative;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding-bottom: var(--page-end, 0);

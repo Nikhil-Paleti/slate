@@ -503,76 +503,19 @@ fn report_text(st: Style, r: &Value, from: Date, to: Date, today: Date) -> Strin
     out
 }
 
-/// Reads a length: 90m, 1h, 1h30m, 1h 30m, 1.5h, 1:30 or 45 (minutes).
+/// Reads a length: 90m, 1h, 1h30m, 1h 30m, 1h30, 1.5h, 1:30 or 45
+/// (minutes), as milliseconds, up to a day. Read like estimates
+/// (slate_core), but kept to the millisecond.
 pub fn parse_duration(text: &str) -> Option<i64> {
-    let t = text.trim().to_ascii_lowercase().replace(' ', "");
-    if t.is_empty() {
-        return None;
-    }
-    let minutes: f64 = if let Some((h, m)) = t.split_once(':') {
-        let h: u32 = h.parse().ok()?;
-        let m: u32 = m.parse().ok().filter(|m| *m < 60)?;
-        f64::from(h * 60 + m)
-    } else if let Ok(m) = t.parse::<f64>() {
-        m
-    } else {
-        let mut total = 0.0;
-        let mut num = String::new();
-        let mut seen = false;
-        let mut chars = t.chars().peekable();
-        while let Some(c) = chars.next() {
-            if c.is_ascii_digit() || c == '.' {
-                num.push(c);
-                continue;
-            }
-            let mut unit = String::from(c);
-            while let Some(&n) = chars.peek() {
-                if n.is_ascii_alphabetic() {
-                    unit.push(n);
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-            let n: f64 = num.parse().ok()?;
-            num.clear();
-            total += match unit.as_str() {
-                "h" | "hr" | "hrs" | "hour" | "hours" => n * 60.0,
-                "m" | "min" | "mins" | "minute" | "minutes" => n,
-                _ => return None,
-            };
-            seen = true;
-        }
-        if !num.is_empty() || !seen {
-            return None;
-        }
-        total
-    };
+    let minutes = slate_core::duration::exact(text, None).ok()?;
     let ms = (minutes * 60_000.0).round() as i64;
     (ms > 0 && ms <= 24 * 3_600_000).then_some(ms)
 }
 
 /// Reads a clock time: 9:00, 17:30, 9, 9am, 2:30pm.
 pub fn parse_clock(text: &str) -> Option<Time> {
-    let t = text.trim().to_ascii_lowercase().replace(' ', "");
-    let (t, half) = if let Some(t) = t.strip_suffix("am") {
-        (t, Some(false))
-    } else if let Some(t) = t.strip_suffix("pm") {
-        (t, Some(true))
-    } else {
-        (t.as_str(), None)
-    };
-    let (h, m) = match t.split_once(':') {
-        Some((h, m)) if m.len() == 2 => (h.parse::<i8>().ok()?, m.parse::<i8>().ok()?),
-        None if !t.is_empty() && t.len() <= 2 => (t.parse::<i8>().ok()?, 0),
-        _ => return None,
-    };
-    let h = match half {
-        None if (0..24).contains(&h) => h,
-        Some(pm) if (1..=12).contains(&h) => h % 12 + if pm { 12 } else { 0 },
-        _ => return None,
-    };
-    Time::new(h, m, 0, 0).ok()
+    let (h, m) = slate_core::clock::read_loose(text)?;
+    Time::new(i8::try_from(h).ok()?, i8::try_from(m).ok()?, 0, 0).ok()
 }
 
 fn ms_at(d: Date, t: Time) -> Result<i64, Fail> {
@@ -781,6 +724,7 @@ mod tests {
             ("45", 45),
             ("2 hours", 120),
             ("20 min", 20),
+            ("1h30", 90),
         ] {
             assert_eq!(parse_duration(text), Some(min * M), "{text}");
         }

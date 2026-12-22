@@ -52,6 +52,7 @@
   .upcoming {
     flex: 1;
     min-width: 0;
+    position: relative;
     overflow-y: auto;
     display: flex;
     flex-direction: column;

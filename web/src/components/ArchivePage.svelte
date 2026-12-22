@@ -134,7 +134,7 @@
         <ListRow muted={h.archived} onclick={() => open(h)}>
           {#snippet leading()}<Icon name={ICONS[h.kind]} size="lg" />{/snippet}
           <span class="title">
-            {#if h.kind === 'task' && h.task}<span class="key mono">{screen.key(h.task)}</span> {/if}<Highlight text={h.title} ranges={wordRanges(h.title, text)} />
+            {#if h.kind === 'task' && h.task}<span class="key mono">{screen.key(h.task)}</span>{' '}{/if}<Highlight text={h.title} ranges={wordRanges(h.title, text)} />
           </span>
           {#snippet description()}
             {#if h.snippet}<Highlight text={h.snippet} ranges={wordRanges(h.snippet, text)} />{:else}{when(h)}{/if}
@@ -163,6 +163,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
+    position: relative;
     overflow: auto;
     padding-bottom: var(--page-end, 0);
   }
@@ -172,7 +173,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--mica-space-2);
-    padding: var(--mica-space-2) var(--mica-space-4);
+    padding-bottom: var(--mica-space-1);
   }
 
   .filters :global(.words) {

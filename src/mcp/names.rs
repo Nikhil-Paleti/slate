@@ -375,38 +375,21 @@ pub fn distance(a: &str, b: &str) -> usize {
 }
 
 /// Priority as people say it. 0 means none.
-pub const PRIORITIES: &[&str] = &["none", "urgent", "high", "medium", "low"];
+pub const PRIORITIES: &[&str] = &slate_core::priority::NAMES;
 
 pub fn priority_name(p: i64) -> &'static str {
-    usize::try_from(p)
-        .ok()
-        .and_then(|p| PRIORITIES.get(p))
-        .copied()
-        .unwrap_or("none")
+    slate_core::priority::name(p)
 }
 
 /// Reads a priority as the web app and the CLI do: its name, a short form
 /// (u, h, med or m, l, no) or its number (1 urgent to 4 low, 0 none).
 pub fn priority_number(given: &str) -> Result<i64, ToolError> {
-    let p = match given
-        .trim()
-        .trim_start_matches('!')
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "urgent" | "u" | "1" => 1,
-        "high" | "h" | "2" => 2,
-        "medium" | "med" | "m" | "3" => 3,
-        "low" | "l" | "4" => 4,
-        "none" | "no" | "0" => 0,
-        _ => {
-            return Err(ToolError(format!(
-                "priority must be one of {} (or u, h, m, l, 1-4)",
-                PRIORITIES.join(", ")
-            )));
-        }
-    };
-    Ok(p)
+    slate_core::priority::parse(given).ok_or_else(|| {
+        ToolError(format!(
+            "priority must be one of {} (or u, h, m, l, 1-4)",
+            PRIORITIES.join(", ")
+        ))
+    })
 }
 
 impl Names {

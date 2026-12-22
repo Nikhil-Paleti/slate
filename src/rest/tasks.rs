@@ -263,8 +263,12 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
     if let Some(interest) = &q.interest {
         arg(
             &mut sql,
-            " AND coalesce((SELECT p.interest_id FROM projects p
-                            WHERE p.id = i.project_id AND p.deleted = 0), i.interest_id) = ?",
+            &format!(
+                " AND (SELECT {} FROM tasks t
+                       LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
+                       WHERE t.id = i.id) = ?",
+                crate::interests::TASK_INTEREST
+            ),
             Sql::Text(interest.clone()),
         );
     }

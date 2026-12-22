@@ -87,9 +87,11 @@ async fn post(
     caller: Caller,
     Json(body): Json<Fields>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
+    let color =
+        crate::defaults::label_color(body.get("name").and_then(Value::as_str).unwrap_or(""));
     let defaults = [
         ("space_id", Value::Null),
-        ("color", json!("#8e8e93")),
+        ("color", json!(color)),
         ("deleted", json!(false)),
     ];
     let id = create(
@@ -154,7 +156,10 @@ mod tests {
             .await;
         let (_, urgent) = app.post("/api/labels", json!({"name": "Waiting"})).await;
         assert_eq!(urgent["space_id"], json!(null));
-        assert_eq!(urgent["color"], "#8e8e93");
+        assert_eq!(
+            urgent["color"], "#30a46c",
+            "as the web app colours \"Waiting\""
+        );
 
         let names = |v: &serde_json::Value| -> Vec<String> {
             v["labels"]

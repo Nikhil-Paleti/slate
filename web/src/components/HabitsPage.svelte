@@ -122,9 +122,9 @@
   const habitColumns: ListColumn[] = $derived([
     { id: 'icon', width: '28px' },
     { id: 'name', label: 'Habit', width: 'minmax(160px, 1fr)', main: true },
-    { id: 'history', head: months, width: 'minmax(0, 2fr)' },
+    { id: 'history', head: months, width: 'minmax(0, 2fr)', hideBelow: 680 },
     { id: 'streak', label: 'Streak', width: '104px' },
-    { id: 'rate', label: '30 days', width: '64px', align: 'end' },
+    { id: 'rate', label: '30 days', width: '64px', align: 'end', hideBelow: 560 },
     { id: 'today', label: isToday ? 'Today' : dayWord, width: '80px', align: 'center' },
   ]);
 
@@ -341,6 +341,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    position: relative;
     overflow-y: auto;
     padding-bottom: var(--page-end, 0);
   }

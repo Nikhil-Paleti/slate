@@ -2,7 +2,7 @@
   // The app window: sidebar on the left, the task list beside it, and the
   // task or habit panel when one is open: beside the list on wide screens,
   // over it on narrower ones. Phones get Phone instead.
-  import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, media } from 'mica';
+  import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster } from 'mica';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import ArchivePage from './components/ArchivePage.svelte';
@@ -71,8 +71,8 @@
 
   /** Phone-sized screens get the Today tabs instead of the sidebar window. */
   const phone = new MediaQuery('(max-width: 760px)');
-  /** Wide enough for the panel to sit beside the list (mica's SplitView docks from xl). */
-  const wide = new MediaQuery(media('xl'));
+  /** Whether an open panel sits beside the list rather than over it, as mica's SplitView says. */
+  let docked = $state(false);
 
   const openTask = $derived(ui.open ? session.replica.tasks.get(ui.open) : undefined);
   const openHabit = $derived.by(() => {
@@ -158,9 +158,9 @@
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving) return;
     if (ui.palette || ui.adding !== null || ui.settings || ui.hours || ui.newSpace || ui.renameSpace || ui.editingInterest) return;
-    // Beside the list (wide screens), the panel leaves keys pressed outside it
+    // Beside the list, the panel leaves keys pressed outside it
     // to the list: J and K move through tasks and the panel follows.
-    const beside = wide.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
+    const beside = docked && !phone.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
     const sidePanel = openHabit;
     if (sidePanel && !beside) return;
     if (beside && e.key === 'Escape' && (ui.open || sidePanel)) {
@@ -241,7 +241,7 @@
 {:else}
   <div class="shell mica-frame">
     <Sidebar {screen} />
-    <SplitView bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
+    <SplitView bind:docked bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
       <Panel element="div" padded={false} label="Page" class="page">
         <div class="main">
           {#if ui.page === 'today'}

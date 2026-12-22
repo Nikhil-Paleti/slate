@@ -306,6 +306,7 @@
   }
 
   .month {
+    position: relative;
     overflow-y: auto;
     padding: var(--mica-space-4) var(--mica-space-6) var(--page-end, var(--mica-space-6));
   }
@@ -326,6 +327,7 @@
   .inbox {
     width: 280px;
     flex: none;
+    position: relative;
     overflow-y: auto;
     border-left: var(--mica-line-width) solid var(--mica-outline-variant);
   }

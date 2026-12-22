@@ -547,7 +547,9 @@
     text-overflow: ellipsis;
   }
 
+  /* Holds the labels only screen readers get, so they scroll with the panel instead of reaching past the window. */
   .body {
+    position: relative;
     padding: var(--mica-space-4) var(--mica-space-5) var(--mica-space-6);
     display: flex;
     flex-direction: column;
@@ -587,6 +589,11 @@
     align-items: flex-start;
   }
 
+  /* The button's words, not its clear edge, line up with the text above. */
+  .description > :global(.mica-button) {
+    margin-left: calc(-1 * var(--mica-space-3));
+  }
+
   .md,
   .description > :global(.md-edit) {
     width: 100%;
@@ -603,5 +610,6 @@
     flex-wrap: wrap;
     gap: var(--mica-space-2);
     align-self: flex-start;
+    margin-left: calc(-1 * var(--mica-space-3));
   }
 </style>
