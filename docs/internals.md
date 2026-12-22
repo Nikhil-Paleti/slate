@@ -180,8 +180,9 @@ the part inside those days and `total_ms` adds them up; a day runs 4 AM to
 4 AM in `SLATE_TIMEZONE`, like habits.
 
 Interests come with the `spaces` they reach (keys), `counts` (`open_tasks`,
-`done_tasks`, `projects`, `habits`, `open_notes`), `next_task` (the first open one, work
-in progress first), `time` (`week_ms` over the last 7 days, `total_ms`)
+`done_tasks`, `projects`, `habits`, `open_notes`; a project in several
+interests counts in each, and nothing archived counts as open),
+`next_task` (the first open one, work in progress first), `time` (`week_ms` over the last 7 days, `total_ms`)
 and `last_active_at`. Tasks, projects and habits show their `interest_id`.
 
 Task list filters: `space`, `status` (comma separated), `project`, `label`,

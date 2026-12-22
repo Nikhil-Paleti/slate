@@ -392,6 +392,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_shared_topic_brings_its_tasks_and_notes_to_each_area() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        for area in ["Home", "Garden"] {
+            tool(&app, "create_area", json!({"name": area})).await;
+        }
+        tool(
+            &app,
+            "update_topic",
+            json!({"topic": "Launch", "areas": ["Home", "Garden"]}),
+        )
+        .await;
+        tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Brand kit", "kind": "note", "topic": "Launch"}),
+        )
+        .await;
+        for area in ["Home", "Garden"] {
+            let mut args = json!({"area": area});
+            assert_eq!(ids(&app, args.clone()).await, ["WRK-1"], "{area}");
+            args["kind"] = json!("note");
+            assert_eq!(ids(&app, args).await, ["WRK-3"], "{area}");
+            for (words, id) in [("brand", "WRK-3"), ("login", "WRK-1")] {
+                let found = tool(&app, "search", json!({"query": words, "area": area})).await;
+                assert_eq!(found["results"][0]["id"], id, "{found}");
+            }
+        }
+        let areas = tool(&app, "list_areas", json!({})).await;
+        for a in areas["areas"].as_array().unwrap() {
+            assert_eq!((&a["open_tasks"], &a["open_notes"]), (&json!(1), &json!(1)));
+        }
+    }
+
+    #[tokio::test]
     async fn list_tasks_by_interest_and_inbox() {
         let app = TestApp::new().await;
         seed(&app).await;
