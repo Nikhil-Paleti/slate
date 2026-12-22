@@ -1,41 +1,23 @@
 <script lang="ts">
-  // Archived work at the foot of a page, folded: closed projects first, then
-  // tasks and notes, newest first. A row opens it; Reopen or Unarchive brings
-  // it back to the page's lists.
+  // Archived tasks and notes at the foot of a page, folded, the last one
+  // archived on top. A row opens it; Unarchive brings it back to the page's lists.
   import { Button, Icon, ListGroup, ListRow } from 'mica';
   import { unarchiveTask } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
-  import { bringTopicBack } from '../lib/topic-menus';
-  import { isNote, type Project, type Task } from '../lib/types';
+  import { isNote, type Task } from '../lib/types';
   import { dayLabel } from '../lib/view';
 
-  let { screen, tasks = [], projects = [] }: { screen: Screen; tasks?: Task[]; projects?: Project[] } = $props();
+  let { screen, tasks }: { screen: Screen; tasks: Task[] } = $props();
   const ui = $derived(screen.ui);
   const replica = $derived(screen.session.replica);
   let collapsed = $state(true);
 
-  const newest = <T extends { archived_at: number | null }>(list: T[]) =>
-    [...list].sort((a, b) => (b.archived_at ?? 0) - (a.archived_at ?? 0));
-  const shownProjects = $derived(newest(projects));
-  const shownTasks = $derived(newest(tasks));
-  const count = $derived(projects.length + tasks.length);
+  const shown = $derived([...tasks].sort((a, b) => (b.archived_at ?? 0) - (a.archived_at ?? 0)));
 </script>
 
-{#if count}
-  <ListGroup title="Archived" {count} bind:collapsed>
-    {#each shownProjects as p (p.id)}
-      <ListRow muted onclick={() => ui.showProject(p.id)}>
-        {#snippet leading()}<Icon name="projects" size="lg" />{/snippet}
-        <span class="title">{p.name}</span>
-        {#snippet end()}
-          {#if p.archived_at != null}
-            <span class="day">Closed {dayLabel(p.archived_at, screen.now)}</span>
-            <Button variant="ghost" size="sm" onclick={(e: MouseEvent) => (e.stopPropagation(), bringTopicBack(screen, p))}>Reopen</Button>
-          {/if}
-        {/snippet}
-      </ListRow>
-    {/each}
-    {#each shownTasks as task (task.id)}
+{#if shown.length}
+  <ListGroup title="Archived" count={shown.length} bind:collapsed>
+    {#each shown as task (task.id)}
       <ListRow muted data-task={task.id} onclick={() => ((ui.selected = task.id), (ui.open = task.id))}>
         {#snippet leading()}<Icon name={isNote(task) ? 'note' : 'checklist'} size="lg" />{/snippet}
         <span class="title">{#if !isNote(task)}<span class="key mono">{screen.key(task)}</span>{' '}{/if}{task.title || 'Untitled'}</span>

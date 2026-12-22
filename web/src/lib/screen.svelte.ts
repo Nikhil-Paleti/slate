@@ -5,6 +5,7 @@
 import { colorShades, iconPath, type IconName } from 'mica';
 import { SvelteSet } from 'svelte/reactivity';
 import { ownArchived, projectArchived, taskArchived } from './archive';
+import { topicClosed, topicClosedAt } from './closing';
 import { taskAreas, topicAreas } from './areas';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
@@ -81,12 +82,10 @@ export class Screen {
       : [],
   );
 
-  /** Archived projects in the space showing, for the Projects page's Archived group. */
-  readonly archivedProjects = $derived.by<Project[]>(() =>
+  /** Closed projects in the space showing: archived, done or canceled, or closed with their interests. */
+  readonly closedTopics = $derived.by<Project[]>(() =>
     this.space
-      ? visible(this.session.replica.projects.values(), this.space).filter((p) =>
-          projectArchived(p, this.session.replica),
-        )
+      ? visible(this.session.replica.projects.values(), this.space).filter((p) => topicClosed(p, this.session.replica))
       : [],
   );
 
@@ -98,14 +97,14 @@ export class Screen {
     return [...r.tasks.values()].filter((t) => !t.deleted && t.project_id === p.id && ownArchived(t, r));
   });
 
-  /** An interest's own archived projects, and archived work homed on it, in the space showing. */
+  /** An interest's closed projects, and archived work homed on it, in the space showing. */
   archivedOfInterest(id: string): { projects: Project[]; tasks: Task[] } {
     const r = this.session.replica;
     const space = this.space;
     if (!space) return { projects: [], tasks: [] };
     const inSpace = (s: string | null) => space === 'all' || s === space;
     const projects = [...r.projects.values()].filter(
-      (p) => !p.deleted && p.archived_at != null && inSpace(p.space_id) && topicAreas(p, r).some((a) => a.id === id),
+      (p) => !p.deleted && topicClosedAt(p) !== null && inSpace(p.space_id) && topicAreas(p, r).some((a) => a.id === id),
     );
     const tasks = [...r.tasks.values()].filter((t) => {
       if (t.deleted || !inSpace(t.space_id) || !ownArchived(t, r)) return false;

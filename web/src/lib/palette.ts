@@ -187,7 +187,9 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       hint: STATE_NAMES[i.state],
       run: () => ui.showInterest(i.id),
     });
-  for (const p of screen.projects) go({ id: `project-${p.id}`, label: `Open topic ${p.name}`, run: () => ui.showProject(p.id) });
+  const closed = new Set(screen.closedTopics);
+  for (const p of new Set([...screen.projects, ...closed]))
+    go({ id: `project-${p.id}`, label: `Open topic ${p.name}`, hint: closed.has(p) ? 'Closed' : undefined, run: () => ui.showProject(p.id) });
   for (const h of screen.habits) {
     if (screen.habitStats.get(h.id)?.today.done) continue;
     out.push({

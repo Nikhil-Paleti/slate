@@ -1,6 +1,6 @@
 <script lang="ts">
   // Every area with its topics under it: the active ones, then Someday, then
-  // closed topics and the archive, folded. An area shows its week; a topic in
+  // the closed areas and topics, folded. An area shows its week; a topic in
   // several areas is under each and names the others. Dragging a topic moves
   // it from the area it was dragged from. Topics with no area are counted on
   // top, with a way to the page that sorts them.
@@ -13,8 +13,8 @@
   import type { Screen } from '../lib/screen.svelte';
   import { areaMenu, dropTopic, topicDragId } from '../lib/topic-menus';
   import type { Interest, Project } from '../lib/types';
-  import ArchivedList from './ArchivedList.svelte';
   import AreaIcon from './AreaIcon.svelte';
+  import ClosedList from './ClosedList.svelte';
   import InterestWeek from './InterestWeek.svelte';
   import TopicRow from './TopicRow.svelte';
 
@@ -25,13 +25,10 @@
   const inState = (state: Interest['state']) => screen.spaceInterests.filter((i) => i.state === state);
   const active = $derived(inState('active'));
   const someday = $derived(inState('someday'));
-  const archived = $derived(inState('archived'));
-  let hideClosed = $state(true);
-  let hideArchive = $state(true);
+  const closed = $derived(inState('archived'));
 
   const areasOf = $derived(new Map(screen.projects.map((p) => [p.id, topicAreas(p, replica).map((a) => a.id)])));
   const open = $derived(screen.projects.filter((p) => !closedStatus(p.status)));
-  const closed = $derived(screen.projects.filter((p) => closedStatus(p.status)));
   const topicsIn = (area: Interest) => open.filter((p) => areasOf.get(p.id)!.includes(area.id));
   const unsorted = $derived(screen.unsortedTopics.length);
 
@@ -127,33 +124,7 @@
       {/if}
     </ListDrag>
 
-    <div class="folded">
-      {#if closed.length}
-        <ListGroup title="Closed topics" count={closed.length} bind:collapsed={hideClosed}>
-          {#each closed as topic (topic.id)}<TopicRow {screen} {topic} />{/each}
-        </ListGroup>
-      {/if}
-      {#if archived.length}
-        <ListGroup title="Archived areas" count={archived.length} bind:collapsed={hideArchive}>
-          {#each archived as area (area.id)}
-            <ListRow muted onclick={() => ui.showInterest(area.id)}>
-              {#snippet leading()}<AreaIcon {area} />{/snippet}
-              {area.name}
-              {#snippet end()}
-                <Menu label="Actions for {area.name}" items={areaMenu(screen, area)} align="end">
-                  {#snippet trigger(props)}
-                    <Button {...props as object} variant="ghost" size="sm" label="More for {area.name}">
-                      {#snippet icon()}<Icon name="more" />{/snippet}
-                    </Button>
-                  {/snippet}
-                </Menu>
-              {/snippet}
-            </ListRow>
-          {/each}
-        </ListGroup>
-      {/if}
-      <ArchivedList {screen} projects={screen.archivedProjects} />
-    </div>
+    <ClosedList {screen} areas={closed} topics={screen.closedTopics} />
   </div>
 </main>
 
