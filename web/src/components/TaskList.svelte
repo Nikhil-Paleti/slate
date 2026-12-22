@@ -5,36 +5,27 @@
     Button,
     EmptyState,
     Kbd,
-    ListColumns,
     ListDrag,
-    ListGroup,
     Menu,
     PageHeader,
-    PriorityIcon,
     SkeletonRows,
-    StatusIcon,
     type ListMove,
     type Option,
-    media,
   } from 'mica';
-  import { MediaQuery } from 'svelte/reactivity';
   import { moveCard, setStatus } from '../lib/actions';
   import { topicAreas } from '../lib/areas';
   import { topicClosed } from '../lib/closing';
   import { canvasId, ensureCanvas, moveToFrame } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
-  import { toggleTimer } from '../lib/time';
   import type { Screen } from '../lib/screen.svelte';
   import { bringTopicBack, topicMenu } from '../lib/topic-menus';
-  import type { Task } from '../lib/types';
-  import type { Layout } from '../lib/ui.svelte';
+  import type { View } from '../lib/ui.svelte';
   import type { GroupBy } from '../lib/view';
   import Board from './Board.svelte';
   import ArchivedList from './ArchivedList.svelte';
   import NoteList from './NoteList.svelte';
   import ProjectHeader from './ProjectHeader.svelte';
-  import RowArchive from './RowArchive.svelte';
-  import TaskRow, { rowColumns } from './TaskRow.svelte';
+  import TaskGroups from './TaskGroups.svelte';
   import TopicAreas from './TopicAreas.svelte';
   import CanvasView from './CanvasView.svelte';
   import GroupMenu, { type Grouping } from './GroupMenu.svelte';
@@ -42,36 +33,18 @@
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   /** A topic's page has a canvas and notes too; the phone has no room for a board or a canvas. */
-  const VIEWS: Option<Layout | 'notes'>[] = $derived([
+  const VIEWS: Option<View>[] = $derived([
     { value: 'list', label: 'List', hint: phone ? undefined : keyHint('L') },
     ...(phone ? [] : [{ value: 'board' as const, label: 'Board', hint: keyHint('B') }]),
     ...(screen.project && !phone ? [{ value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') }] : []),
     ...(screen.project ? [{ value: 'notes' as const, label: 'Notes' }] : []),
   ]);
   const ui = $derived(screen.ui);
-  /** Wide screens line the list up in columns; narrower ones keep compact rows. */
-  const wide = new MediaQuery(media('xl'));
-  const columns = $derived(wide.current && !phone);
-  /** The columns this view fills; a project page never shows the Project column. */
-  const shownColumns = $derived(
-    rowColumns(
-      screen,
-      screen.groups.flatMap((g) => g.rows),
-      !screen.project,
-    ),
-  );
-  /** A project page showing its notes in place of its tasks. */
-  const notes = $derived(screen.project !== null && ui.pageTab === 'notes');
-  /** A project's canvas: tasks and notes together. */
-  const canvas = $derived(screen.project !== null && !notes && ui.layout === 'canvas' && !phone);
-  /** The layout shown: a saved Canvas is the list on pages with no canvas. */
-  const layout = $derived<Layout>(ui.layout === 'canvas' && !canvas ? 'list' : ui.layout);
   /** What the bar's switch is on. A phone's tasks are always the list. */
-  const view = $derived(notes ? 'notes' : phone ? 'list' : layout);
-
-  /** Done and canceled start folded; the rest start open. */
-  let unfolded = $state<Record<string, boolean>>({});
-  const isOpen = (key: string) => unfolded[key] ?? !(key === 'done' || key === 'canceled');
+  const view = $derived<View>(phone && ui.view !== 'notes' ? 'list' : ui.view);
+  const notes = $derived(view === 'notes');
+  /** A topic's canvas: tasks and notes together. */
+  const canvas = $derived(view === 'canvas');
 
   /** A topic's main area, or the page that sorts it while it has none. */
   const mainArea = $derived(
@@ -90,27 +63,18 @@
         ]
       : [],
   );
-  /** How rows group here: by frame only on a project's list, else by status in its place. */
-  const groupedBy = $derived(ui.groupBy === 'frame' && !(screen.project && layout !== 'board') ? 'status' : ui.groupBy);
 
-  function group(by: string) {
-    ui.groupBy = by as GroupBy;
-    ui.save();
-  }
-
-  function show(next: Layout | 'notes') {
-    ui.pageTab = next === 'notes' ? 'notes' : 'tasks';
-    // The phone's list leaves the view the topic has on a wide screen alone.
-    if (next === 'notes' || phone) return;
-    ui.layout = next;
-    ui.save();
+  /** The phone's list leaves the view the topic has on a wide screen alone. */
+  function show(next: View) {
+    if (phone) ui.showNotes(next === 'notes');
+    else ui.showAs(next);
   }
 
   /** What this page's rows can group by: a topic's list can follow the frames on its canvas. */
   const groupings = $derived<Grouping[]>([
     { value: 'status', label: 'Status' },
     { value: 'priority', label: 'Priority' },
-    ...(screen.project && layout !== 'board' ? [{ value: 'frame', label: 'Frame' }] : []),
+    ...(screen.project && view !== 'board' ? [{ value: 'frame', label: 'Frame' }] : []),
   ]);
 
   /** Tidies the project's canvas into rows, frame by frame, with Undo. */
@@ -147,31 +111,12 @@
     moveCard(r, { key: group.key, name: group.name, status: group.status, priority: group.priority, tasks: others }, task, index ?? others.length);
   }
 
-  function openTask(id: string) {
-    ui.selected = id;
-    ui.open = id;
-  }
-
-  /** Left on a subtask's row: select its parent and move focus there. */
-  function toParent(task: Task) {
-    if (!task.parent_id) return;
-    ui.selected = task.parent_id;
-    document.querySelector<HTMLElement>(`[data-task="${CSS.escape(task.parent_id)}"] .open`)?.focus();
-  }
-
-  /** ? shows or hides the keyboard hints; Left and Right fold the selected row's subtasks, as they do on a focused row. */
+  /** ? shows or hides the keyboard hints. */
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === '?' && !phone && !e.defaultPrevented && plain(e) && !isTyping(e)) {
-      if (ui.open || ui.palette || ui.adding !== null || ui.settings) return;
-      ui.keyHints = !ui.keyHints;
-      e.preventDefault();
-      return;
-    }
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    if (e.defaultPrevented || e.shiftKey || !plain(e) || isTyping(e)) return;
-    if (layout !== 'list' && !phone) return;
+    if (e.key !== '?' || phone || e.defaultPrevented || !plain(e) || isTyping(e)) return;
     if (ui.open || ui.palette || ui.adding !== null || ui.settings) return;
-    if (screen.foldSelected(e.key)) e.preventDefault();
+    ui.keyHints = !ui.keyHints;
+    e.preventDefault();
   }
 
   /** Quick-add, in the project being looked at, like a board column's +. */
@@ -220,7 +165,7 @@
           {#if canvas}
             <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
           {:else if !notes}
-            <GroupMenu {screen} {groupings} value={groupedBy} onchange={group} />
+            <GroupMenu {screen} {groupings} value={screen.groupBy} onchange={(by) => screen.group(by as GroupBy)} />
           {/if}
         {/snippet}
       </ViewBar>
@@ -242,65 +187,14 @@
         onnew={newNote}
       />
     </div>
-  {:else if layout === 'board' && !phone}
+  {:else if view === 'board'}
     {#if screen.project}<div class="about">{#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}</div>{/if}
     <Board {screen} />
   {:else}
-    {#snippet groups()}
-      {#each screen.groups as group (group.key)}
-        <ListGroup
-          key={group.key}
-          title={group.name}
-          count={group.count}
-          sticky
-          bind:collapsed={() => !isOpen(group.key), (folded) => (unfolded[group.key] = !folded)}
-        >
-          {#snippet icon()}
-            {#if group.status}<StatusIcon status={group.status} label="" />{/if}
-            {#if group.priority !== undefined}<PriorityIcon priority={group.priority} label="" />{/if}
-          {/snippet}
-          {#each group.rows as row (row.task.id)}
-            {@const parent = row.away ? screen.parentOf(row.task) : undefined}
-            <TaskRow
-              dragId={row.task.id}
-              task={row.task}
-              key={screen.key(row.task)}
-              child={row.child}
-              selected={ui.selected === row.task.id}
-              labels={screen.labelsOf(row.task)}
-              home={screen.project ? undefined : screen.homeOf(row.task)?.name}
-              progress={screen.progressOf(row.task)}
-              checklist={screen.checklistProgressOf(row.task)}
-              time={screen.timeOf(row.task)}
-              running={screen.timerOn(row.task.id) !== null}
-              ontimer={() => toggleTimer(screen.session.replica, row.task.id, screen.session.replica.clock.now())}
-              showSpace={screen.space === 'all'}
-              now={screen.now}
-              tree={ui.subtasks === 'nested'}
-              expanded={row.kids ? !screen.folded.has(row.task.id) : undefined}
-              ontoggle={(open) => screen.fold(row.task.id, !open)}
-              onparent={() => toParent(row.task)}
-              parent={parent ? { key: screen.key(parent), title: parent.title || 'Untitled' } : null}
-              onopenparent={() => parent && openTask(parent.id)}
-              onselect={() => (ui.selected = row.task.id)}
-              onopen={() => (ui.open = row.task.id)}
-              brief={phone}
-              {columns}
-            >
-              {#snippet putAway()}<RowArchive {screen} task={row.task} />{/snippet}
-            </TaskRow>
-          {/each}
-        </ListGroup>
-      {/each}
-    {/snippet}
     <div class="rows">
       {#if screen.project}{#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}{/if}
       <ListDrag onmove={moved}>
-        {#if columns && screen.groups.length}
-          <ListColumns columns={shownColumns}>{@render groups()}</ListColumns>
-        {:else}
-          {@render groups()}
-        {/if}
+        <TaskGroups {screen} {phone} home={!screen.project} />
       </ListDrag>
       {#if screen.project}<ArchivedList {screen} tasks={screen.projectArchived} />{/if}
       {#if !screen.groups.length}
@@ -337,11 +231,11 @@
   <!-- Shown on ?, so they don't sit under every list. -->
   {#if !phone && ui.keyHints}
     <footer aria-hidden="true">
-      {#if layout === 'canvas'}
+      {#if canvas}
         <span>Drag a card to move it, or one from the side to place it. Double-click opens it.</span>
         <span class="right"><Kbd keys="⌫" variant="outline" /> removes the selected links</span>
-      {:else if layout === 'board'}
-        <span>Drag a card to change its {ui.groupBy === 'priority' ? 'priority' : 'status'}. Done tasks stay on the list.</span>
+      {:else if view === 'board'}
+        <span>Drag a card to change its {screen.groupBy === 'priority' ? 'priority' : 'status'}. Done tasks stay on the list.</span>
         <span class="right"><Kbd keys="⇧" variant="outline" /> + arrows move a card without the mouse</span>
       {:else}
         <span><Kbd keys="J" variant="outline" /> <Kbd keys="K" variant="outline" /> move</span>

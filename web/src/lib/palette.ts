@@ -249,15 +249,11 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       run: () => toggleTimer(replica, target.id, replica.clock.now(), true),
     });
   }
-  const set = (f: () => void) => () => {
-    f();
-    ui.save();
-  };
   const view = (c: Omit<Command, 'group'>) => out.push({ ...c, group: 'View' });
-  view({ id: 'list', label: 'Show as list', keys: ['L'], run: set(() => (ui.layout = 'list')) });
-  view({ id: 'board', label: 'Show as board', keys: ['B'], run: set(() => (ui.layout = 'board')) });
-  view({ id: 'group-status', label: 'Group by status', run: set(() => (ui.groupBy = 'status')) });
-  view({ id: 'group-priority', label: 'Group by priority', run: set(() => (ui.groupBy = 'priority')) });
+  view({ id: 'list', label: 'Show as list', keys: ['L'], run: () => ui.showAs('list') });
+  view({ id: 'board', label: 'Show as board', keys: ['B'], run: () => ui.showAs('board') });
+  view({ id: 'group-status', label: 'Group by status', run: () => screen.group('status') });
+  view({ id: 'group-priority', label: 'Group by priority', run: () => screen.group('priority') });
   view({
     id: 'key-hints',
     label: ui.keyHints ? 'Hide keyboard hints' : 'Show keyboard hints',
