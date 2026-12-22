@@ -157,7 +157,7 @@
     {#snippet leading()}{@render chip(i, 'sm')}{/snippet}
     <span class="name">{i.name}</span>
     {#snippet description()}
-      {#if i.why}{i.why}{:else}{f?.openTasks ?? 0} open tasks{/if}
+      {#if i.why}{i.why}{:else}{f?.openTasks ?? 0} open {f?.openTasks === 1 ? 'task' : 'tasks'}{/if}
     {/snippet}
     {#snippet end()}
       {@render keys(f)}
@@ -270,6 +270,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    position: relative;
     overflow-y: auto;
     padding-bottom: var(--page-end, 0);
   }

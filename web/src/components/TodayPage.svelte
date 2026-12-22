@@ -188,6 +188,7 @@
   .today {
     flex: 1;
     min-width: 0;
+    position: relative;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -225,7 +226,7 @@
   /* A habit's ring and name; the ring is the control. */
   .hab {
     flex: none;
-    width: 70px;
+    width: 88px;
     display: flex;
     flex-direction: column;
     align-items: center;

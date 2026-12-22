@@ -4,7 +4,7 @@
   // phones). The title and description come first, so a task reads without
   // scrolling; the properties follow. Every property edits in place and
   // syncs as it changes.
-  import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, SegmentedControl, Select, SidePanel, StatusIcon, TextField, TimeField } from 'mica';
+  import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, RelativeTime, SegmentedControl, Select, SidePanel, StatusIcon, TextField, TimeField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { taskArchived } from '../lib/archive';
@@ -18,7 +18,6 @@
     PRIORITY_NAMES,
     PRIORITY_ORDER,
     STATUS_NAMES,
-    sinceText,
     describeAgentEdit,
     isClosed,
     today,
@@ -193,7 +192,6 @@
   bind:open
   label="{key} {task.title}"
   width="var(--panel-width)"
-  fullscreenBelow={760}
   padded={false}
   class="task-panel"
   onclose={() => {
@@ -497,7 +495,7 @@
             </Badge>
           {/snippet}
           {describeAgentEdit(m)}
-          {#snippet description()}agent · {sinceText(m.at, screen.now.getTime())}{/snippet}
+          {#snippet description()}agent · <RelativeTime value={m.at} />{/snippet}
           {#snippet end()}
             <Button variant="ghost" size="sm" onclick={() => replica.dismissAgentEdit(m.key)}>Keep</Button>
             <Button variant="ghost" size="sm" onclick={() => replica.undoAgentEdit(m.key)}>Undo</Button>
@@ -505,7 +503,7 @@
         </ListRow>
       {/each}
       {#if task.updated > task.created}
-        <ListRow size="sm">Last changed {sinceText(task.updated, screen.now.getTime())}</ListRow>
+        <ListRow size="sm">Last changed <RelativeTime value={task.updated} /></ListRow>
       {/if}
       <ListRow size="sm">Created {new Date(task.created).toLocaleDateString()}</ListRow>
     </ListGroup>
@@ -547,7 +545,9 @@
     text-overflow: ellipsis;
   }
 
+  /* Holds the labels only screen readers get, so they scroll with the panel instead of reaching past the window. */
   .body {
+    position: relative;
     padding: var(--mica-space-4) var(--mica-space-5) var(--mica-space-6);
     display: flex;
     flex-direction: column;
@@ -587,6 +587,11 @@
     align-items: flex-start;
   }
 
+  /* The button's words, not its clear edge, line up with the text above. */
+  .description > :global(.mica-button) {
+    margin-left: calc(-1 * var(--mica-space-3));
+  }
+
   .md,
   .description > :global(.md-edit) {
     width: 100%;
@@ -603,5 +608,6 @@
     flex-wrap: wrap;
     gap: var(--mica-space-2);
     align-self: flex-start;
+    margin-left: calc(-1 * var(--mica-space-3));
   }
 </style>

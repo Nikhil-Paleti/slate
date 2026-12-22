@@ -22,7 +22,7 @@
     { id: 'subtasks', label: 'Subtasks', width: '88px', hideBelow: 900 },
     { id: 'checklist', label: 'Checklist', width: '88px', hideBelow: 1000 },
     // Text only, up to "16h 30m / 12h" in a badge.
-    { id: 'time', label: 'Tracked', width: '112px', hideBelow: 1080 },
+    { id: 'time', label: 'Tracked', width: '112px', hideBelow: 1040 },
     { id: 'due', label: 'Due', width: '80px', align: 'end' },
   ];
 

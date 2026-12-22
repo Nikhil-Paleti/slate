@@ -96,7 +96,7 @@
             <Button size="sm" onclick={() => swap(() => (ui.hours = space.id))}>Set hours</Button>
           </div>
         {/each}
-        <div>
+        <div class="link">
           <Button variant="ghost" size="sm" onclick={() => swap(() => ui.showSpaces())}>Manage spaces</Button>
         </div>
       </section>
@@ -157,7 +157,6 @@
             label="Days before closed work is archived"
             hideLabel
             inputmode="numeric"
-            placeholder="Days"
             class="days"
             bind:value={archiveText}
             invalid={archiveBad}
@@ -246,6 +245,11 @@
 
   .evening :global(.days) {
     width: 7rem;
+  }
+
+  /* The button's words, not its clear edge, line up with the text above. */
+  .link {
+    margin-left: calc(-1 * var(--mica-space-3));
   }
 
   .evening {

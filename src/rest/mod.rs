@@ -140,6 +140,7 @@ pub fn insert_in(
         fields.retain(|(f, _)| f != "project_id");
         fields.push(("project_id".into(), Value::from(project)));
     }
+    end_position(w.tx(), entity, &mut fields)?;
     // A task's project goes first, as in [`update_in`].
     let (first, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(f, _)| f == "project_id");
     for (field, value) in first.into_iter().chain(rest) {
@@ -150,6 +151,48 @@ pub fn insert_in(
         needs_home(w.tx(), id)?;
         needs_day(w.tx(), id)?;
     }
+    Ok(())
+}
+
+/// A new space, interest, or project or habit in its space, with no
+/// position given (or ""), goes at the end of its list, as the web app puts
+/// it. Tasks keep "" as the web app leaves them.
+fn end_position(
+    c: &Connection,
+    entity: Entity,
+    fields: &mut [(String, Value)],
+) -> rusqlite::Result<()> {
+    let scoped = match entity {
+        Entity::Space | Entity::Interest => false,
+        Entity::Project | Entity::Habit => true,
+        _ => return Ok(()),
+    };
+    let Some(at) = fields
+        .iter()
+        .position(|(f, v)| f == "position" && v.as_str() == Some(""))
+    else {
+        return Ok(());
+    };
+    let space = fields
+        .iter()
+        .find_map(|(f, v)| (f == "space_id").then(|| v.as_str().map(str::to_owned)))
+        .flatten();
+    let table = entity.table();
+    let last: Option<String> = if scoped {
+        c.query_row(
+            &format!("SELECT max(position) FROM {table} WHERE deleted = 0 AND space_id IS ?1"),
+            [&space],
+            |r| r.get(0),
+        )?
+    } else {
+        c.query_row(
+            &format!("SELECT max(position) FROM {table} WHERE deleted = 0"),
+            [],
+            |r| r.get(0),
+        )?
+    };
+    let last = last.unwrap_or_default();
+    fields[at].1 = Value::from(crate::order::after(&last).unwrap_or_else(|| format!("{last}i")));
     Ok(())
 }
 

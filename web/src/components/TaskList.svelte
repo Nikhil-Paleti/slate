@@ -13,6 +13,7 @@
     PriorityIcon,
     SegmentedControl,
     Select,
+    SkeletonRows,
     StatusIcon,
     type ListMove,
     type MenuItem,
@@ -339,7 +340,7 @@
             {#snippet action()}<Button variant="primary" onclick={() => location.reload()}>Reload</Button>{/snippet}
           </EmptyState>
         {:else if screen.empty === 'loading'}
-          <EmptyState title="Loading your tasks…" />
+          <SkeletonRows count={8} leading="icon" label="Loading your tasks" />
         {:else if screen.empty === 'no-spaces'}
           <EmptyState title="No spaces yet" description="A space keeps one part of your life's tasks together, like Garden or Side projects. Make one to start adding tasks.">
             {#snippet action()}<Button variant="primary" onclick={() => (ui.newSpace = true)}>New space</Button>{/snippet}
@@ -404,11 +405,13 @@
 
   .about {
     max-height: 40%;
+    position: relative;
     overflow-y: auto;
   }
 
   .rows {
     flex: 1;
+    position: relative;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding-bottom: var(--page-end, 0);

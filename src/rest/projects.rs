@@ -127,7 +127,7 @@ async fn post(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let defaults = [
         ("description", json!("")),
-        ("status", json!("planned")),
+        ("status", json!(crate::defaults::PROJECT_STATUS)),
         ("position", json!("")),
         ("deleted", json!(false)),
     ];
@@ -238,6 +238,56 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(p["status"], "done");
+    }
+
+    #[tokio::test]
+    async fn new_rows_go_at_the_end() {
+        let app = TestApp::new().await;
+        for (id, key) in [("w", "WRK"), ("p", "PER")] {
+            app.post("/api/spaces", json!({"id": id, "name": key, "key": key}))
+                .await;
+        }
+        let pos = |v: &Value| v["position"].as_str().unwrap().to_owned();
+        let (_, a) = app
+            .post("/api/projects", json!({"space_id": "w", "name": "A"}))
+            .await;
+        let (_, b) = app
+            .post("/api/projects", json!({"space_id": "w", "name": "B"}))
+            .await;
+        let (_, other) = app
+            .post("/api/projects", json!({"space_id": "p", "name": "C"}))
+            .await;
+        assert!(!pos(&a).is_empty() && pos(&a) < pos(&b), "{a} {b}");
+        assert_eq!(pos(&other), pos(&a), "each space has its own list");
+        let (_, given) = app
+            .post(
+                "/api/projects",
+                json!({"space_id": "w", "name": "D", "position": "0"}),
+            )
+            .await;
+        assert_eq!(pos(&given), "0", "a position given is kept");
+        let (_, spaces) = app.get("/api/spaces").await;
+        let keys: Vec<&str> = spaces["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["key"].as_str().unwrap())
+            .collect();
+        assert_eq!(keys, ["WRK", "PER"]);
+    }
+
+    #[tokio::test]
+    async fn a_new_project_is_active() {
+        let app = TestApp::new().await;
+        app.post(
+            "/api/spaces",
+            json!({"id": "w", "name": "Work", "key": "WRK"}),
+        )
+        .await;
+        let (_, p) = app
+            .post("/api/projects", json!({"space_id": "w", "name": "Launch"}))
+            .await;
+        assert_eq!(p["status"], "active", "as the web app and CLI make it");
     }
 
     #[tokio::test]
