@@ -25,11 +25,11 @@ pub fn set_budget_schema() -> Value {
             "day": { "type": ["string", "integer", "null"], "description": "How long the working day is in the space, so an estimate of 2d means something. A length like 8h; null clears it." },
             "habit": { "type": "string", "description": "A habit's name or id, to set minutes." },
             "minutes": { "type": ["string", "integer", "null"], "description": "How long one session of the habit takes, like 30m or 1h; null clears it." },
-            "interest": { "type": "string", "description": "An interest's name or id, to set per_week." },
+            "area": { "type": "string", "description": "An area's name or id, to set per_week." },
             "per_week": {
                 "type": ["object", "null"],
                 "additionalProperties": { "type": ["string", "integer", "null"] },
-                "description": "Time a week for the interest by space key, like {\"WRK\": \"4h\", \"PER\": \"2h\"}. A null space removes it; null for the whole thing clears every space."
+                "description": "Time a week for the area by space key, like {\"WRK\": \"4h\", \"PER\": \"2h\"}. A null space removes it; null for the whole thing clears every space."
             }
         },
         "additionalProperties": false
@@ -63,13 +63,10 @@ enum Changed {
 
 fn set_in(w: &mut LocalWriter<'_>, names: &Names, args: &Value) -> Result<Changed, ToolError> {
     let has = |k: &str| args.get(k).is_some();
-    let targets = ["space", "habit", "interest"]
-        .iter()
-        .filter(|k| has(k))
-        .count();
+    let targets = ["space", "habit", "area"].iter().filter(|k| has(k)).count();
     if targets != 1 {
         return Err(ToolError(
-            "give one of space (with week or day), habit (with minutes) or interest (with per_week)"
+            "give one of space (with week or day), habit (with minutes) or area (with per_week)"
                 .into(),
         ));
     }
@@ -101,7 +98,7 @@ fn set_in(w: &mut LocalWriter<'_>, names: &Names, args: &Value) -> Result<Change
         return Ok(Changed::Habit(id));
     }
     refuse_limited_names(names)?;
-    let given = args["interest"].as_str().unwrap_or_default();
+    let given = args["area"].as_str().unwrap_or_default();
     let id = crate::interests::resolve(w.tx(), given)?.map_err(ToolError)?;
     let budget = match &args["per_week"] {
         Value::Null if has("per_week") => Value::Null,
@@ -149,7 +146,7 @@ pub async fn set_budget(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                     )
                     .map_err(|e| ToolError(e.to_string())),
                 Changed::Habit(id) => habits::habit_view(c, &id, crate::habits::server_today()),
-                Changed::Interest(id) => interest_view(c, &id).map(|i| json!({ "interest": i })),
+                Changed::Interest(id) => interest_view(c, &id).map(|i| json!({ "area": i })),
             })
         })
         .await?
@@ -208,28 +205,28 @@ mod tests {
         .await;
         assert_eq!(out["habit"]["minutes"], 90);
 
-        tool(&app, "create_interest", json!({"name": "Kernels"})).await;
+        tool(&app, "create_area", json!({"name": "Kernels"})).await;
         let out = tool(
             &app,
             "set_budget",
-            json!({"interest": "kernels", "per_week": {"WRK": "4h", "PER": "1h"}}),
+            json!({"area": "kernels", "per_week": {"WRK": "4h", "PER": "1h"}}),
         )
         .await;
-        assert_eq!(out["interest"]["budget"], json!({"WRK": 240, "PER": 60}));
+        assert_eq!(out["area"]["budget"], json!({"WRK": 240, "PER": 60}));
         let out = tool(
             &app,
             "set_budget",
-            json!({"interest": "kernels", "per_week": {"PER": null}}),
+            json!({"area": "kernels", "per_week": {"PER": null}}),
         )
         .await;
-        assert_eq!(out["interest"]["budget"], json!({"WRK": 240}));
+        assert_eq!(out["area"]["budget"], json!({"WRK": 240}));
         let out = tool(
             &app,
             "set_budget",
-            json!({"interest": "kernels", "per_week": null}),
+            json!({"area": "kernels", "per_week": null}),
         )
         .await;
-        assert_eq!(out["interest"]["budget"], json!({}));
+        assert_eq!(out["area"]["budget"], json!({}));
 
         let e = tool_error(
             &app,

@@ -14,7 +14,7 @@ pub fn update_settings_schema() -> Value {
                 "type": ["integer", "null"],
                 "minimum": 1,
                 "maximum": MAX_ARCHIVE_DAYS,
-                "description": "Archive done or canceled tasks, notes and projects once they've been closed this many days. One setting for every space; null turns it off. Set it only when the owner asks."
+                "description": "Archive done or canceled tasks, notes and topics once they've been closed this many days. One setting for every space; null turns it off. Set it only when the owner asks."
             }
         },
         "required": ["archive_after_days"],

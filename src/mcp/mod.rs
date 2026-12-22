@@ -22,6 +22,7 @@ mod links;
 mod names;
 mod projects;
 mod read;
+mod renamed;
 mod settings;
 mod spaces;
 mod time;
@@ -131,23 +132,24 @@ pub const INVALID_PARAMS: i64 = -32602;
 /// What the server tells a model when it connects.
 const INSTRUCTIONS: &str = "slate is the owner's task tracker. Tasks live in spaces \
 (like Personal, key PER) and have short ids like PER-12; use those ids when you talk \
-about a task. Start with get_context: each space with its projects, labels, habits, \
-interests and work in progress. create_task refuses a near duplicate of an open task and \
+about a task. Start with get_context: each space with its topics, labels, habits, \
+areas and work in progress. create_task refuses a near duplicate of an open task and \
 names it, so you rarely need to search first. For more than one change, use batch: \
 up to 50 steps in one call, all or nothing. Any task can hold a checklist (like a shopping list): add to it with \
 add_checklist_items and tick items with update_checklist_item. A task can be a note (kind: note): \
-something to keep on a project or an interest that isn't a step to do, like a link, an idea or a \
-course. A note needs a project or an interest. Make one with create_task and kind note, find them with list_tasks and kind note, and \
+something to keep on a topic or an area that isn't a step to do, like a link, an idea or a \
+course. A note needs a topic or an area. Make one with create_task and kind note, find them with list_tasks and kind note, and \
 flip one to a task with update_task once it becomes work. Notes take no estimate, timer or \
-subtasks, and task lists and counts skip them. Every task has one home: a project, an interest, \
-or its space's Inbox (list_tasks with inbox true). A task in a project takes the project's \
-interest. Each project and interest has a canvas where tasks and notes sit as cards, grouped in \
+subtasks, and task lists and counts skip them. The Inbox is every \
+task in the space. A task can be in one topic and in any number of areas, or in none \
+(list_tasks with no_area true); a topic is in at least one area, and its tasks are in all of the \
+topic's areas. The first area is the main one: time counts there. Each topic and area has a canvas where tasks and notes sit as cards, grouped in \
 frames and joined by links (link_tasks): get_canvas shows it as an outline, and place_on_canvas \
 puts a card beside a related one or in a frame; you never give positions. The owner tracks time on tasks: \
 start_timer and stop_timer (several can run, one per task), log_time for time after the fact, \
-time_report for where it went; start or log time only when asked. Everything you change is marked as yours in the app, and the owner can undo \
+time_report for where it went; start or log time only when asked. What you change is named as yours in its history, and the owner can undo \
 it. Don't delete or cancel work unless asked to. The owner also keeps habits (list_habits, \
-check_in): tick one only when told it was done. Interests (list_interests) are \
+check_in): tick one only when told it was done. Areas (list_areas) are \
 the things the owner keeps coming back to, like cooking or a language; any number can be active, and each one's \
 budget counts in its spaces' weeks, which get_context shows against the owner's hours.";
 
@@ -454,10 +456,7 @@ pub(crate) mod test {
                 "create_task",
                 json!({"space": "PER", "title": "x", "parent": "WRK-1"}),
             ),
-            (
-                "update_project",
-                json!({"project": "Launch", "status": "done"}),
-            ),
+            ("update_topic", json!({"topic": "Launch", "status": "done"})),
             ("create_label", json!({"name": "shared"})),
             (
                 "batch",
@@ -468,7 +467,7 @@ pub(crate) mod test {
             ),
             (
                 "batch",
-                json!({"steps": [{"tool": "create_interest", "args": {"name": "x"}}]}),
+                json!({"steps": [{"tool": "create_area", "args": {"name": "x"}}]}),
             ),
         ] {
             let r = tool_as(&app, "n8n", name, args.clone()).await;

@@ -278,11 +278,11 @@ impl Names {
         match pick(given, &in_space, |p| &p.id, |p| vec![&p.name]) {
             Pick::One(p) => Ok(p),
             Pick::Many(m) => Err(ToolError(format!(
-                "{given:?} could be the project {}; give more of the name, its id or a space",
+                "{given:?} could be the topic {}; give more of the name, its id or a space",
                 either(m.iter().map(|p| &p.name))
             ))),
             Pick::None => Err(ToolError(format!(
-                "no project {given:?}{}{}; call get_context for the projects",
+                "no topic {given:?}{}{}; call get_context for the topics",
                 if space.is_some() {
                     " in that space"
                 } else {
@@ -325,7 +325,7 @@ impl Names {
                     .map(|l| l.name.as_str())
                     .collect();
                 json!({ "key": s.key, "name": s.name, "week_minutes": s.weekly_min,
-                        "day_minutes": s.day_min, "projects": projects, "labels": labels })
+                        "day_minutes": s.day_min, "topics": projects, "labels": labels })
             })
             .collect();
         let shared: Vec<&str> = self
@@ -419,7 +419,7 @@ impl Names {
             o.insert("archived".into(), json!(true));
         }
         if let Some(p) = i["project_id"].as_str() {
-            o.insert("project".into(), json!(self.project_name(p).unwrap_or(p)));
+            o.insert("topic".into(), json!(self.project_name(p).unwrap_or(p)));
         }
         let labels = ids(&i["labels"]);
         if !labels.is_empty() {

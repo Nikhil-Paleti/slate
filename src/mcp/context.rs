@@ -51,7 +51,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     let active = interests::list(c, Some("active"))?;
     let timers = running(c)?;
     let notes = open_notes(c)?;
-    let project_interest = project_interests(c)?;
+    let topic_areas = topic_areas(c)?;
 
     let mut spaces = Vec::new();
     for (s, mut out) in names
@@ -81,7 +81,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
         )?;
         let o = out.as_object_mut().expect("a space is an object");
         for p in o
-            .get_mut("projects")
+            .get_mut("topics")
             .and_then(Value::as_array_mut)
             .into_iter()
             .flatten()
@@ -89,12 +89,12 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
             if let Some(n) = p["id"].as_str().and_then(|id| notes.get(id)) {
                 p["open_notes"] = json!(n);
             }
-            if let Some(name) = p["id"].as_str().and_then(|id| project_interest.get(id)) {
-                p["interest"] = json!(name);
+            if let Some(areas) = p["id"].as_str().and_then(|id| topic_areas.get(id)) {
+                p["areas"] = json!(areas);
             }
         }
         o.insert("open_tasks".into(), json!(open));
-        let inbox: i64 = c.query_row(
+        let no_area: i64 = c.query_row(
             &format!(
                 "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'task'
                    AND {loose}
@@ -104,7 +104,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
             [&s.id],
             |r| r.get(0),
         )?;
-        o.insert("inbox".into(), json!(inbox));
+        o.insert("no_area".into(), json!(no_area));
         let open_notes: i64 = c.query_row(
             &format!(
                 "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'note'
@@ -121,7 +121,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
             o.insert("in_progress_more".into(), json!(true));
         }
         o.insert("habits".into(), json!(habits));
-        o.insert("interests".into(), json!(interests));
+        o.insert("areas".into(), json!(interests));
         o.insert(
             "this_week".into(),
             week(&crate::capacity::week(c, &s.id, today)?),
@@ -150,7 +150,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     Ok(json!({
         "today": today.to_string(),
         "spaces": spaces,
-        "shared": { "labels": overview["shared_labels"], "interests": loose },
+        "shared": { "labels": overview["shared_labels"], "areas": loose },
         "settings": crate::rest::settings::read(c)?,
     }))
 }
@@ -169,15 +169,23 @@ pub fn project_progress(c: &Connection) -> rusqlite::Result<HashMap<String, (i64
         .collect()
 }
 
-/// Each live project's interest by name, for projects that have one.
-fn project_interests(c: &Connection) -> rusqlite::Result<HashMap<String, String>> {
-    c.prepare_cached(&format!(
-        "SELECT p.id, i.name FROM projects p JOIN interests i ON i.id = {}
-         WHERE p.deleted = 0",
-        crate::areas::topic_main("p")
-    ))?
-    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-    .collect()
+/// Each live topic's areas by name, the main one first.
+fn topic_areas(c: &Connection) -> rusqlite::Result<HashMap<String, Vec<String>>> {
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    let mut stmt = c.prepare_cached(&format!(
+        "SELECT p.id, n.name FROM projects p LEFT JOIN json_each({}) a
+         LEFT JOIN interests n ON n.id = a.value
+         WHERE p.deleted = 0 ORDER BY p.id, a.key",
+        crate::areas::topic_all("p")
+    ))?;
+    let rows = stmt.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+    })?;
+    for row in rows {
+        let (id, area) = row?;
+        out.entry(id).or_default().extend(area);
+    }
+    Ok(out)
 }
 
 /// Each project's open notes, for projects that have any.
@@ -320,20 +328,20 @@ mod tests {
         .await;
         tool(
             &app,
-            "create_interest",
+            "create_area",
             json!({"name": "Kernels", "state": "active"}),
         )
         .await;
         tool(
             &app,
-            "create_interest",
+            "create_area",
             json!({"name": "Pickleball", "state": "active"}),
         )
         .await;
         tool(
             &app,
-            "update_project",
-            json!({"project": "Launch", "interest": "Kernels"}),
+            "update_topic",
+            json!({"topic": "Launch", "areas": ["Kernels"]}),
         )
         .await;
         tool(&app, "start_timer", json!({"id": "WRK-1"})).await;
@@ -342,24 +350,24 @@ mod tests {
         let out = tool(&app, "get_context", json!({})).await;
         let (work, personal) = (&out["spaces"][0], &out["spaces"][1]);
         assert_eq!(work["key"], "WRK");
-        assert_eq!(work["projects"][0]["name"], "Launch");
-        assert_eq!(work["projects"][0]["interest"], "Kernels");
-        assert_eq!(work["inbox"], 0, "WRK-1 is in Launch");
+        assert_eq!(work["topics"][0]["name"], "Launch");
+        assert_eq!(work["topics"][0]["areas"], json!(["Kernels"]));
+        assert_eq!(work["no_area"], 0, "WRK-1 is in Launch");
         assert_eq!(work["labels"], json!(["bug"]));
         assert_eq!(work["open_tasks"], 1);
         assert_eq!(work["in_progress"][0]["id"], "WRK-1");
         assert_eq!(work["in_progress"][0]["priority"], "urgent");
-        assert_eq!(work["interests"][0]["name"], "Kernels");
+        assert_eq!(work["areas"][0]["name"], "Kernels");
         assert_eq!(work["timers"][0]["task"], "WRK-1");
         assert_eq!(work["timers"].as_array().map(Vec::len), Some(1));
         assert_eq!(work["habits"], json!([]));
 
         assert_eq!(personal["key"], "PER");
         assert_eq!(personal["open_tasks"], 1);
-        assert_eq!(personal["inbox"], 1);
+        assert_eq!(personal["no_area"], 1);
         assert_eq!(personal["habits"][0]["name"], "Walk");
         assert_eq!(personal["habits"][0]["today"]["done"], false);
-        assert_eq!(personal["interests"], json!([]));
+        assert_eq!(personal["areas"], json!([]));
         assert_eq!(personal["timers"][0]["task"], "PER-1");
 
         assert_eq!(out["shared"]["labels"], json!(["errand"]));
@@ -367,7 +375,7 @@ mod tests {
             out["settings"],
             json!({"evening_at": null, "week_start": null, "archive_after_days": null})
         );
-        assert_eq!(out["shared"]["interests"][0]["name"], "Pickleball");
+        assert_eq!(out["shared"]["areas"][0]["name"], "Pickleball");
         assert!(out["today"].as_str().is_some());
     }
 

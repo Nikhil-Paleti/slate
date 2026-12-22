@@ -18,8 +18,8 @@ use crate::rest;
 /// The `project` and `interest` arguments that name a canvas.
 pub fn home_props(what: &str) -> Map<String, Value> {
     let props = json!({
-        "project": { "type": "string", "description": format!("Project name or id whose canvas {what}. Give this or interest.") },
-        "interest": { "type": "string", "description": format!("Interest name or id (see list_interests) whose canvas {what}. Give this or project.") }
+        "topic": { "type": "string", "description": format!("Topic name or id whose canvas {what}. Give this or area.") },
+        "area": { "type": "string", "description": format!("Area name or id (see list_areas) whose canvas {what}. Give this or topic.") }
     });
     props.as_object().cloned().unwrap_or_default()
 }
@@ -34,7 +34,7 @@ pub fn get_canvas_schema() -> Value {
 
 fn card_props(what: &str) -> Map<String, Value> {
     let mut props = home_props(&format!(
-        "{what}; leave both out for the task's own project or interest"
+        "{what}; leave both out for the task's own topic or area"
     ));
     props.insert(
         "task".into(),
@@ -83,7 +83,7 @@ fn canvas_for(
     args: &Value,
     task: &Value,
 ) -> Result<(Home, String), ToolError> {
-    if !args["project"].is_null() || !args["interest"].is_null() {
+    if !args["topic"].is_null() || !args["area"].is_null() {
         return home(c, names, args);
     }
     let key = task["identifier"].as_str().unwrap_or_default();
@@ -92,12 +92,12 @@ fn canvas_for(
         .next()
         .ok_or_else(|| {
             ToolError(format!(
-                "{key} sits in its space's Inbox; say whose canvas with project or interest"
+                "{key} sits in its space's Inbox; say whose canvas with topic or area"
             ))
         })?;
     let name = home_name(c, names, &own).ok_or_else(|| {
         ToolError(format!(
-            "{key}'s interest spans spaces you can't see; say whose canvas with project"
+            "{key}'s area spans spaces you can't see; say whose canvas with topic"
         ))
     })?;
     Ok((own, name))
@@ -288,8 +288,8 @@ pub fn create_frame_in(
     }
     let mut on = json!({ "frame": id });
     match &home {
-        Home::Project(p) => on["project"] = json!(p),
-        Home::Interest(i) => on["interest"] = json!(i),
+        Home::Project(p) => on["topic"] = json!(p),
+        Home::Interest(i) => on["area"] = json!(i),
     }
     for t in tasks {
         on["task"] = t;
@@ -421,7 +421,7 @@ pub async fn remove_from_canvas(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 /// The canvas an agent named, and its home's name.
 pub fn home(c: &Connection, names: &Names, args: &Value) -> Result<(Home, String), ToolError> {
-    match (&args["project"], &args["interest"]) {
+    match (&args["topic"], &args["area"]) {
         (Value::String(p), Value::Null) => {
             let p = names.project(p, None)?;
             Ok((Home::Project(p.id.clone()), p.name.clone()))
@@ -433,12 +433,12 @@ pub fn home(c: &Connection, names: &Names, args: &Value) -> Result<(Home, String
             Ok((Home::Interest(id), name))
         }
         (Value::Null, Value::Null) => Err(ToolError(
-            "say whose canvas: give a project or an interest".into(),
+            "say whose canvas: give a topic or an area".into(),
         )),
         (Value::String(_), Value::String(_)) => {
-            Err(ToolError("give a project or an interest, not both".into()))
+            Err(ToolError("give a topic or an area, not both".into()))
         }
-        _ => Err(ToolError("project and interest are names".into())),
+        _ => Err(ToolError("topic and area are names".into())),
     }
 }
 
@@ -474,8 +474,8 @@ pub fn of_task(c: &Connection, names: &Names, task: &str) -> rusqlite::Result<Ve
             continue;
         };
         let mut v = match home {
-            Home::Project(_) => json!({ "project": name }),
-            Home::Interest(_) => json!({ "interest": name }),
+            Home::Project(_) => json!({ "topic": name }),
+            Home::Interest(_) => json!({ "area": name }),
         };
         let frames = canvas::frames(c, &id)?;
         let at = canvas::placed(c, &id)?
@@ -496,8 +496,8 @@ pub fn outline(c: &Connection, names: &Names, home: &Home, name: &str) -> Result
     let named = |h: &Home| home_name(c, names, h);
     let mut out = canvas::outline(c, home, &visible, &named)?;
     let (of, key) = match home {
-        Home::Project(_) => ("project", "project"),
-        Home::Interest(_) => ("interest", "interest"),
+        Home::Project(_) => ("topic", "topic"),
+        Home::Interest(_) => ("area", "area"),
     };
     let o = out.as_object_mut().expect("object");
     o.insert(key.into(), json!(name));
@@ -573,10 +573,15 @@ mod tests {
         tool(
             &app,
             "create_task",
-            json!({"space": "WRK", "title": "Plan the demo", "project": "Launch"}),
+            json!({"space": "WRK", "title": "Plan the demo", "topic": "Launch"}),
         )
         .await;
-        tool(&app, "create_task", json!({"space": "WRK", "title": "Book the room", "project": "Launch", "parent": "WRK-3"})).await;
+        tool(
+            &app,
+            "create_task",
+            json!({"space": "WRK", "title": "Book the room", "topic": "Launch", "parent": "WRK-3"}),
+        )
+        .await;
         let r = rects(&app).await;
         let row = |id: &str| -> Vec<i64> {
             let id = r
@@ -608,8 +613,8 @@ mod tests {
     async fn all_the_work_homed_here_is_on_the_canvas() {
         let app = TestApp::new().await;
         seed(&app).await;
-        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
-        assert_eq!(out["project"], "Launch");
+        let out = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
+        assert_eq!(out["topic"], "Launch");
         assert_eq!(out["frames"], json!([]));
         // Done work too; the app lays out what it hasn't placed yet.
         assert_eq!(
@@ -622,8 +627,8 @@ mod tests {
         assert!(out.get("unplaced").is_none(), "{out}");
 
         let e = tool_error(&app, "get_canvas", json!({})).await;
-        assert!(e.contains("give a project or an interest"), "{e}");
-        let e = tool_error(&app, "get_canvas", json!({"project": "Lanch"})).await;
+        assert!(e.contains("give a topic or an area"), "{e}");
+        let e = tool_error(&app, "get_canvas", json!({"topic": "Lanch"})).await;
         assert!(e.contains("Launch"), "suggests the right one: {e}");
     }
 
@@ -633,7 +638,7 @@ mod tests {
         seed(&app).await;
         task(&app, json!({"id": "a1", "space_id": "w", "title": "Repro on Safari", "project_id": "launch", "parent_id": "a"})).await;
         task(&app, json!({"id": "a2", "space_id": "w", "title": "Patch the cookie", "project_id": "launch", "parent_id": "a"})).await;
-        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        let out = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
         let keys: Vec<&str> = out["cards"]
             .as_array()
             .unwrap()
@@ -647,19 +652,19 @@ mod tests {
         tool(
             &app,
             "place_on_canvas",
-            json!({"task": "WRK-1", "project": "Launch"}),
+            json!({"task": "WRK-1", "topic": "Launch"}),
         )
         .await;
         tool(
             &app,
             "place_on_canvas",
-            json!({"task": "WRK-3", "project": "Launch"}),
+            json!({"task": "WRK-3", "topic": "Launch"}),
         )
         .await;
         tool(
             &app,
             "place_on_canvas",
-            json!({"task": "WRK-4", "project": "Launch"}),
+            json!({"task": "WRK-4", "topic": "Launch"}),
         )
         .await;
         let r = rects(&app).await;
@@ -708,7 +713,7 @@ mod tests {
             json!({"from": "WRK-1", "to": "PER-1", "kind": "blocks"}),
         )
         .await;
-        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        let out = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
         assert_eq!(
             out["frames"],
             json!([{"frame": "f", "name": "Reading", "cards": [
@@ -744,7 +749,7 @@ mod tests {
         }
         // Its own project's canvas by default; the canvas is made on first use.
         let out = tool(&app, "place_on_canvas", json!({"task": "WRK-3"})).await;
-        assert_eq!(out["project"], "Launch");
+        assert_eq!(out["topic"], "Launch");
         assert_eq!(
             out["cards"][0],
             json!({"task": "WRK-3", "title": "Attention", "kind": "note"}),
@@ -785,7 +790,7 @@ mod tests {
             json!({"task": "WRK-3", "frame": "Basics"}),
         )
         .await;
-        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        let out = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
         assert_eq!(
             out["frames"][0]["cards"],
             json!([
@@ -807,7 +812,7 @@ mod tests {
             json!({"task": "WRK-1", "near": "WRK-5"}),
         )
         .await;
-        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        let out = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
         assert_eq!(
             out["frames"][0]["cards"].as_array().unwrap().len(),
             3,
@@ -888,16 +893,16 @@ mod tests {
     async fn a_card_comes_off_another_canvas_but_not_its_own() {
         let app = TestApp::new().await;
         seed(&app).await;
-        tool(&app, "create_interest", json!({"name": "Rust"})).await;
+        tool(&app, "create_area", json!({"name": "Rust"})).await;
         tool(&app, "place_on_canvas", json!({"task": "WRK-1"})).await;
         // The same task on an interest's canvas shows where it lives.
         let out = tool(
             &app,
             "place_on_canvas",
-            json!({"task": "WRK-1", "interest": "Rust"}),
+            json!({"task": "WRK-1", "area": "Rust"}),
         )
         .await;
-        assert_eq!(out["interest"], "Rust");
+        assert_eq!(out["area"], "Rust");
         assert_eq!(out["cards"][0]["lives_in"], "Launch");
         // Its own project's canvas always shows it; the other one can let it go.
         let e = tool_error(&app, "remove_from_canvas", json!({"task": "WRK-1"})).await;
@@ -905,16 +910,16 @@ mod tests {
         let out = tool(
             &app,
             "remove_from_canvas",
-            json!({"task": "WRK-1", "interest": "Rust"}),
+            json!({"task": "WRK-1", "area": "Rust"}),
         )
         .await;
         assert_eq!(out["cards"], json!([]));
-        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        let out = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
         assert_eq!(out["cards"][0]["task"], "WRK-1", "still on its own canvas");
         let e = tool_error(
             &app,
             "remove_from_canvas",
-            json!({"task": "WRK-1", "interest": "Rust"}),
+            json!({"task": "WRK-1", "area": "Rust"}),
         )
         .await;
         assert!(e.contains("isn't on Rust's canvas"), "{e}");
@@ -947,14 +952,14 @@ mod tests {
         // Launch is in Rust and GPU. Its tasks show on its own canvas, not theirs.
         patch("/api/projects/launch", json!({"areas": ["rust", "gpu"]})).await;
         assert_eq!(
-            on(&app, json!({"project": "Launch"})).await,
+            on(&app, json!({"topic": "Launch"})).await,
             ["WRK-1", "WRK-2"]
         );
-        assert!(on(&app, json!({"interest": "rust"})).await.is_empty());
+        assert!(on(&app, json!({"area": "rust"})).await.is_empty());
 
         // One put in Home too, by hand, has a card on both.
         patch("/api/tasks/a", json!({"areas": ["home"]})).await;
-        assert_eq!(on(&app, json!({"interest": "home"})).await, ["WRK-1"]);
+        assert_eq!(on(&app, json!({"area": "home"})).await, ["WRK-1"]);
         // As has one in two areas and no topic; its subtask goes with it
         // only where it was put itself, and stands on its own there.
         patch(
@@ -967,10 +972,10 @@ mod tests {
             json!({"id": "k", "space_id": "p", "title": "Milk", "parent_id": "c", "areas": ["gpu", "home"]}),
         )
         .await;
-        assert_eq!(on(&app, json!({"interest": "rust"})).await, ["PER-1"]);
-        assert_eq!(on(&app, json!({"interest": "gpu"})).await, ["PER-2"]);
+        assert_eq!(on(&app, json!({"area": "rust"})).await, ["PER-1"]);
+        assert_eq!(on(&app, json!({"area": "gpu"})).await, ["PER-2"]);
         assert_eq!(
-            on(&app, json!({"interest": "home"})).await,
+            on(&app, json!({"area": "home"})).await,
             ["PER-1", "PER-2", "WRK-1"]
         );
 
@@ -979,23 +984,23 @@ mod tests {
             tool(
                 &app,
                 "create_frame",
-                json!({"interest": home, "name": lane, "lane": lane}),
+                json!({"area": home, "name": lane, "lane": lane}),
             )
             .await;
         }
         tool(
             &app,
             "place_on_canvas",
-            json!({"task": "PER-1", "interest": "rust", "frame": "todo"}),
+            json!({"task": "PER-1", "area": "rust", "frame": "todo"}),
         )
         .await;
         tool(
             &app,
             "place_on_canvas",
-            json!({"task": "PER-1", "interest": "home", "frame": "in_progress"}),
+            json!({"task": "PER-1", "area": "home", "frame": "in_progress"}),
         )
         .await;
-        let out = tool(&app, "get_canvas", json!({"interest": "rust"})).await;
+        let out = tool(&app, "get_canvas", json!({"area": "rust"})).await;
         assert_eq!(out["frames"][0]["cards"][0]["task"], "PER-1");
         assert_eq!(out["frames"][0]["cards"][0]["status"], "in_progress");
 
@@ -1004,7 +1009,7 @@ mod tests {
             let e = tool_error(
                 &app,
                 "remove_from_canvas",
-                json!({"task": "PER-1", "interest": home}),
+                json!({"task": "PER-1", "area": home}),
             )
             .await;
             assert!(e.contains("always shows on its canvas"), "{e}");
@@ -1017,8 +1022,8 @@ mod tests {
         )
         .await;
         patch("/api/tasks/c", json!({"areas": ["home"]})).await;
-        assert!(on(&app, json!({"interest": "rust"})).await.is_empty());
-        let out = tool(&app, "get_canvas", json!({"interest": "home"})).await;
+        assert!(on(&app, json!({"area": "rust"})).await.is_empty());
+        let out = tool(&app, "get_canvas", json!({"area": "home"})).await;
         assert_eq!(
             out["links"],
             json!([{"from": "PER-1", "kind": "blocks", "to": "PER-2"}])
@@ -1028,7 +1033,7 @@ mod tests {
         app.request(axum::http::Method::DELETE, "/api/interests/rust", None)
             .await;
         assert_eq!(
-            on(&app, json!({"interest": "home"})).await,
+            on(&app, json!({"area": "home"})).await,
             ["PER-1", "PER-2", "WRK-1"]
         );
     }
@@ -1041,15 +1046,15 @@ mod tests {
             &app,
             "batch",
             json!({"steps": [
-                {"tool": "create_task", "args": {"space": "WRK", "title": "Paper notes", "kind": "note", "project": "Launch"}, "as": "p"},
+                {"tool": "create_task", "args": {"space": "WRK", "title": "Paper notes", "kind": "note", "topic": "Launch"}, "as": "p"},
                 {"tool": "place_on_canvas", "args": {"task": "@p"}},
-                {"tool": "create_task", "args": {"space": "WRK", "title": "Try it", "project": "Launch"}, "as": "t"},
+                {"tool": "create_task", "args": {"space": "WRK", "title": "Try it", "topic": "Launch"}, "as": "t"},
                 {"tool": "place_on_canvas", "args": {"task": "@t", "near": "@p"}},
                 {"tool": "link_tasks", "args": {"from": "@p", "to": "@t", "kind": "source"}}
             ]}),
         )
         .await;
-        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        let out = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
         // The two new ones, and the project's own two from before.
         assert_eq!(out["cards"].as_array().unwrap().len(), 4, "{out}");
         assert_eq!(
@@ -1068,28 +1073,26 @@ mod tests {
         ));
         seed(&app).await;
         let r =
-            crate::mcp::test::tool_as(&app, "Claude", "create_interest", json!({"name": "Rust"}))
-                .await;
+            crate::mcp::test::tool_as(&app, "Claude", "create_area", json!({"name": "Rust"})).await;
         assert_eq!(r["isError"], false, "{r}");
         let r = crate::mcp::test::tool_as(
             &app,
             "Claude",
             "place_on_canvas",
-            json!({"task": "PER-1", "interest": "Rust"}),
+            json!({"task": "PER-1", "area": "Rust"}),
         )
         .await;
         assert_eq!(r["isError"], false, "{r}");
         let r = crate::mcp::test::tool_as(&app, "n8n", "place_on_canvas", json!({"task": "WRK-1"}))
             .await;
         assert_eq!(r["isError"], false, "{r}");
-        let r =
-            crate::mcp::test::tool_as(&app, "n8n", "get_canvas", json!({"interest": "Rust"})).await;
+        let r = crate::mcp::test::tool_as(&app, "n8n", "get_canvas", json!({"area": "Rust"})).await;
         assert_eq!(r["isError"], true, "{r}");
         let r = crate::mcp::test::tool_as(
             &app,
             "n8n",
             "place_on_canvas",
-            json!({"task": "PER-1", "project": "Launch"}),
+            json!({"task": "PER-1", "topic": "Launch"}),
         )
         .await;
         assert_eq!(r["isError"], true, "PER-1 is out of sight: {r}");
@@ -1106,7 +1109,7 @@ mod tests {
         let out = tool(
             &app,
             "create_frame",
-            json!({"project": "Launch", "name": "Transformers", "color": "blue", "tasks": ["WRK-3", "WRK-4"]}),
+            json!({"topic": "Launch", "name": "Transformers", "color": "blue", "tasks": ["WRK-3", "WRK-4"]}),
         )
         .await;
         let f = &out["frames"][0];
@@ -1122,7 +1125,7 @@ mod tests {
         let out = tool(
             &app,
             "update_frame",
-            json!({"project": "Launch", "frame": "transformers", "name": "Attention papers", "lane": null}),
+            json!({"topic": "Launch", "frame": "transformers", "name": "Attention papers", "lane": null}),
         )
         .await;
         assert_eq!(out["frames"][0]["name"], "Attention papers");
@@ -1132,7 +1135,7 @@ mod tests {
         let out = tool(
             &app,
             "create_frame",
-            json!({"project": "Launch", "name": "Later"}),
+            json!({"topic": "Launch", "name": "Later"}),
         )
         .await;
         assert_eq!(out["frames"].as_array().unwrap().len(), 2);
@@ -1159,18 +1162,18 @@ mod tests {
         let e = tool_error(
             &app,
             "update_frame",
-            json!({"project": "Launch", "frame": "Later"}),
+            json!({"topic": "Launch", "frame": "Later"}),
         )
         .await;
         assert!(e.contains("nothing to change"), "{e}");
         let e = tool_error(
             &app,
             "update_frame",
-            json!({"project": "Launch", "frame": "Later", "color": "mauve"}),
+            json!({"topic": "Launch", "frame": "Later", "color": "mauve"}),
         )
         .await;
         assert!(e.contains("color is one of"), "{e}");
-        let e = tool_error(&app, "create_frame", json!({"project": "Launch"})).await;
+        let e = tool_error(&app, "create_frame", json!({"topic": "Launch"})).await;
         assert!(e.contains("name"), "{e}");
     }
 
@@ -1182,14 +1185,14 @@ mod tests {
             &app,
             "batch",
             json!({"steps": [
-                {"tool": "create_frame", "args": {"project": "Launch", "name": "Doing", "lane": "in_progress"}, "as": "doing"},
+                {"tool": "create_frame", "args": {"topic": "Launch", "name": "Doing", "lane": "in_progress"}, "as": "doing"},
                 {"tool": "update_task", "args": {"id": "WRK-1", "estimate": "1h"}},
                 {"tool": "place_on_canvas", "args": {"task": "WRK-1", "frame": "@doing"}}
             ]}),
         )
         .await;
         assert!(out.to_string().contains("in_progress"), "{out}");
-        let out = tool(&app, "get_canvas", json!({"project": "Launch"})).await;
+        let out = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
         assert_eq!(out["frames"][0]["lane"], "in_progress");
         assert_eq!(out["frames"][0]["cards"][0]["status"], "in_progress");
     }
@@ -1198,11 +1201,11 @@ mod tests {
     async fn a_new_note_grows_the_canvas_beside_another_and_links_to_it() {
         let app = TestApp::new().await;
         seed(&app).await;
-        tool(&app, "create_interest", json!({"name": "Rust"})).await;
+        tool(&app, "create_area", json!({"name": "Rust"})).await;
         let paper = tool(
             &app,
             "create_task",
-            json!({"space": "PER", "title": "Ownership chapter", "kind": "note", "interest": "Rust"}),
+            json!({"space": "PER", "title": "Ownership chapter", "kind": "note", "areas": ["Rust"]}),
         )
         .await;
         assert_eq!(paper["id"], "PER-2");
@@ -1210,7 +1213,7 @@ mod tests {
         let next = tool(
             &app,
             "create_task",
-            json!({"space": "PER", "title": "Borrowing rules", "kind": "note", "interest": "Rust",
+            json!({"space": "PER", "title": "Borrowing rules", "kind": "note", "areas": ["Rust"],
                    "near": "PER-2", "link": "source"}),
         )
         .await;
@@ -1218,7 +1221,7 @@ mod tests {
             next["links"],
             json!([{"role": "came_from", "task": "PER-2", "title": "Ownership chapter"}])
         );
-        let out = tool(&app, "get_canvas", json!({"interest": "Rust"})).await;
+        let out = tool(&app, "get_canvas", json!({"area": "Rust"})).await;
         assert_eq!(
             out["cards"],
             json!([
@@ -1236,23 +1239,23 @@ mod tests {
         tool(
             &app,
             "create_task",
-            json!({"space": "WRK", "title": "Write a borrow checker post", "project": "Launch", "near": "PER-3"}),
+            json!({"space": "WRK", "title": "Write a borrow checker post", "topic": "Launch", "near": "PER-3"}),
         )
         .await;
-        let out = tool(&app, "get_canvas", json!({"interest": "Rust"})).await;
+        let out = tool(&app, "get_canvas", json!({"area": "Rust"})).await;
         assert_eq!(out["cards"][2]["lives_in"], "Launch", "{out}");
 
         let e = tool_error(
             &app,
             "create_task",
-            json!({"space": "WRK", "title": "Nowhere", "project": "Launch", "near": "WRK-1"}),
+            json!({"space": "WRK", "title": "Nowhere", "topic": "Launch", "near": "WRK-1"}),
         )
         .await;
         assert!(e.contains("isn't on a canvas"), "{e}");
         let e = tool_error(
             &app,
             "create_task",
-            json!({"space": "WRK", "title": "Nowhere", "project": "Launch", "link": "relates"}),
+            json!({"space": "WRK", "title": "Nowhere", "topic": "Launch", "link": "relates"}),
         )
         .await;
         assert!(e.contains("link needs near"), "{e}");
@@ -1265,25 +1268,25 @@ mod tests {
     async fn a_task_shows_the_canvases_it_sits_on() {
         let app = TestApp::new().await;
         seed(&app).await;
-        tool(&app, "create_interest", json!({"name": "Rust"})).await;
+        tool(&app, "create_area", json!({"name": "Rust"})).await;
         let t = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
         assert!(t.get("canvases").is_none(), "{t}");
         tool(
             &app,
             "create_frame",
-            json!({"project": "Launch", "name": "Now", "tasks": ["WRK-1"]}),
+            json!({"topic": "Launch", "name": "Now", "tasks": ["WRK-1"]}),
         )
         .await;
         tool(
             &app,
             "place_on_canvas",
-            json!({"task": "WRK-1", "interest": "Rust"}),
+            json!({"task": "WRK-1", "area": "Rust"}),
         )
         .await;
         let t = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
         assert_eq!(
             t["canvases"],
-            json!([{"project": "Launch", "frame": "Now"}, {"interest": "Rust"}])
+            json!([{"topic": "Launch", "frame": "Now"}, {"area": "Rust"}])
         );
     }
 }

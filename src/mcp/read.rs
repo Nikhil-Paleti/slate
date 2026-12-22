@@ -41,10 +41,10 @@ pub fn list_tasks_schema() -> Value {
                 "description": "open (default: backlog, todo, in_progress), all, or one or more of backlog, todo, in_progress, done, canceled.",
                 "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
             },
-            "query": { "type": "string", "description": "Words that must all appear in the title or description; the start of a word counts, and \"quoted words\" match as a phrase. For checklists, time notes and projects too, use search." },
-            "project": { "type": "string", "description": "Project name or id." },
-            "interest": { "type": "string", "description": "Interest name or id: its tasks, where a task in a project counts for the project's interest." },
-            "inbox": { "type": "boolean", "description": "true: only the Inbox, tasks with no project and no interest." },
+            "query": { "type": "string", "description": "Words that must all appear in the title or description; the start of a word counts, and \"quoted words\" match as a phrase. For checklists, time notes and topics too, use search." },
+            "topic": { "type": "string", "description": "Topic name or id." },
+            "area": { "type": "string", "description": "Area name or id: its tasks, their own or their topics'. A task in several areas shows for each." },
+            "no_area": { "type": "boolean", "description": "true: only tasks in no topic and no area." },
             "label": { "type": "string", "description": "Label name." },
             "priority": { "type": "string", "description": "urgent, high, medium, low or none; u, h, m, l or 1-4 also work." },
             "due_before": { "type": "string", "description": "Only tasks due on or before this date, YYYY-MM-DD." },
@@ -54,7 +54,7 @@ pub fn list_tasks_schema() -> Value {
             "unestimated": { "type": "boolean", "description": "true: only tasks with no estimate; false: only tasks with one." },
             "kind": { "type": "string", "enum": ["task", "note", "all"], "description": "task (default) leaves notes out; note lists only notes; all lists both." },
             "parent": { "type": "string", "description": "A task's short id, for its subtasks; or none for top-level tasks only." },
-            "archived": { "type": "string", "enum": ["exclude", "only", "include"], "description": "exclude (default) leaves archived work out: archived itself, or with its project, parent task or interest. only lists just archived work; include lists both." },
+            "archived": { "type": "string", "enum": ["exclude", "only", "include"], "description": "exclude (default) leaves archived work out: archived itself, or with its topic, parent task or area. only lists just archived work; include lists both." },
             "sort": { "type": "string", "enum": ["priority", "due", "do_on", "updated", "created", "manual"], "description": "Default priority (urgent first)." },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50." }
         },
@@ -98,7 +98,7 @@ impl Filter {
                 due_after: arg("due_after").map(str::to_owned),
                 do_on_after: arg("do_on_after").map(str::to_owned),
                 unestimated: args["unestimated"].as_bool(),
-                inbox: args["inbox"].as_bool(),
+                inbox: args["no_area"].as_bool(),
                 kind: arg("kind").map(str::to_owned),
                 archived: arg("archived").map(str::to_owned),
                 sort: arg("sort").map(str::to_owned),
@@ -106,9 +106,9 @@ impl Filter {
                 ..Default::default()
             },
             space: arg("space").map(str::to_owned),
-            project: arg("project").map(str::to_owned),
+            project: arg("topic").map(str::to_owned),
             label: arg("label").map(str::to_owned),
-            interest: arg("interest").map(str::to_owned),
+            interest: arg("area").map(str::to_owned),
             parent: arg("parent").map(str::to_owned),
         })
     }
@@ -262,9 +262,7 @@ pub fn task_view(
     let parent = parent_key(c, names, &mut seen, &task["parent_id"])?;
     let mut out = names.task(&task, parent.as_deref(), true);
     let areas = crate::interests::of_task(c, task["id"].as_str().unwrap_or_default())?;
-    if let Some(name) = areas.first() {
-        out["interest"] = json!(name);
-    }
+    out["areas"] = json!(areas);
     let mut stmt = c.prepare_cached(&format!(
         "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.number",
         *tasks::SELECT
@@ -327,8 +325,8 @@ mod tests {
         seed(&app).await;
         let out = tool(&app, "list_spaces", json!({})).await;
         assert_eq!(out["spaces"][0]["key"], "WRK");
-        assert_eq!(out["spaces"][0]["projects"][0]["name"], "Launch");
-        assert_eq!(out["spaces"][0]["projects"][0]["total"], 2);
+        assert_eq!(out["spaces"][0]["topics"][0]["name"], "Launch");
+        assert_eq!(out["spaces"][0]["topics"][0]["total"], 2);
         assert_eq!(out["spaces"][0]["labels"], json!(["bug"]));
         assert_eq!(out["spaces"][1]["key"], "PER");
         assert_eq!(out["shared_labels"], json!(["errand"]));
@@ -356,7 +354,7 @@ mod tests {
         );
         assert_eq!(ids(&app, json!({"label": "errand"})).await, ["PER-1"]);
         assert_eq!(
-            ids(&app, json!({"project": "launch", "status": "all"}))
+            ids(&app, json!({"topic": "launch", "status": "all"}))
                 .await
                 .len(),
             2
@@ -388,7 +386,7 @@ mod tests {
         let first = &flat(&out, "tasks")[0];
         assert_eq!(first["priority"], "urgent");
         assert_eq!(first["labels"], json!(["bug"]));
-        assert_eq!(first["project"], "Launch");
+        assert_eq!(first["topic"], "Launch");
         assert_eq!(first["space"], "WRK");
         assert!(first.get("description").is_none(), "lists stay short");
     }
@@ -397,29 +395,29 @@ mod tests {
     async fn list_tasks_by_interest_and_inbox() {
         let app = TestApp::new().await;
         seed(&app).await;
-        assert_eq!(ids(&app, json!({"inbox": true})).await, ["PER-1"]);
-        tool(&app, "create_interest", json!({"name": "Errands"})).await;
-        tool(&app, "create_interest", json!({"name": "Shipping"})).await;
+        assert_eq!(ids(&app, json!({"no_area": true})).await, ["PER-1"]);
+        tool(&app, "create_area", json!({"name": "Errands"})).await;
+        tool(&app, "create_area", json!({"name": "Shipping"})).await;
         tool(
             &app,
             "update_task",
-            json!({"id": "PER-1", "interest": "Errands"}),
+            json!({"id": "PER-1", "areas": ["Errands"]}),
         )
         .await;
         tool(
             &app,
-            "update_project",
-            json!({"project": "Launch", "interest": "Shipping"}),
+            "update_topic",
+            json!({"topic": "Launch", "areas": ["Shipping"]}),
         )
         .await;
         assert_eq!(
-            ids(&app, json!({"inbox": true})).await,
+            ids(&app, json!({"no_area": true})).await,
             Vec::<String>::new()
         );
-        assert_eq!(ids(&app, json!({"interest": "errands"})).await, ["PER-1"]);
-        assert_eq!(ids(&app, json!({"interest": "Shipping"})).await, ["WRK-1"]);
-        let msg = tool_error(&app, "list_tasks", json!({"interest": "Chess"})).await;
-        assert!(msg.contains("no interest \"Chess\""), "{msg}");
+        assert_eq!(ids(&app, json!({"area": "errands"})).await, ["PER-1"]);
+        assert_eq!(ids(&app, json!({"area": "Shipping"})).await, ["WRK-1"]);
+        let msg = tool_error(&app, "list_tasks", json!({"area": "Chess"})).await;
+        assert!(msg.contains("no area \"Chess\""), "{msg}");
     }
 
     #[tokio::test]
