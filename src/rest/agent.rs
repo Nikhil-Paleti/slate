@@ -1,5 +1,6 @@
 //! `/api/context` and `/api/batch`: the agent tools `get_context` and
-//! `batch`, for the CLI and scripts. They answer just as the MCP tools do.
+//! `batch`, for the CLI and scripts. They answer just as the MCP tools do, and
+//! a CLI from before areas and topics had those names keeps working with them.
 //! Agents limited to some spaces never get here (see [`crate::auth`]).
 
 use axum::extract::State;
@@ -11,7 +12,7 @@ use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::{ApiError, ApiResult};
 use crate::mcp::tools::{Ctx, ToolResult};
-use crate::mcp::{batch, context};
+use crate::mcp::{batch, context, renamed};
 
 pub fn routes() -> Router<Engine> {
     Router::new()
@@ -31,14 +32,18 @@ async fn get_context(State(engine): State<Engine>, caller: Caller) -> ApiResult<
         spaces: None,
         mcp: false,
     };
-    answer(context::get_context(&ctx).await)
+    answer(
+        context::get_context(&ctx)
+            .await
+            .map(renamed::context_with_old),
+    )
 }
 
 /// `POST /api/batch`: the body is batch's arguments.
 async fn run_batch(
     State(engine): State<Engine>,
     caller: Caller,
-    Json(body): Json<Value>,
+    Json(mut body): Json<Value>,
 ) -> ApiResult<Json<Value>> {
     let ctx = Ctx {
         engine: &engine,
@@ -46,6 +51,7 @@ async fn run_batch(
         spaces: None,
         mcp: false,
     };
+    renamed::args("batch", &mut body);
     answer(batch::batch(&ctx, body).await)
 }
 
@@ -84,5 +90,30 @@ mod tests {
             out.to_string().contains("step 1 (update_task): no task"),
             "{out}"
         );
+    }
+
+    #[tokio::test]
+    async fn an_older_cli_still_works() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let (status, out) = app
+            .post(
+                "/api/batch",
+                json!({"steps": [
+                    {"tool": "create_interest", "args": {"name": "Rust", "state": "active"}},
+                    {"tool": "create_project", "args": {"space": "PER", "name": "Press", "interest": "Rust"}, "as": "p"},
+                    {"tool": "create_task", "args": {"space": "PER", "title": "Print", "project": "@p"}},
+                    {"tool": "update_task", "args": {"id": "PER-2", "project": null, "interest": "Rust"}},
+                ]}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{out}");
+        let (_, ctx) = app.get("/api/context").await;
+        let personal = &ctx["spaces"][1];
+        assert_eq!(personal["projects"], personal["topics"]);
+        assert_eq!(personal["projects"][0]["name"], "Press");
+        assert_eq!(personal["interests"][0]["name"], "Rust");
+        assert_eq!(personal["inbox"], personal["no_area"]);
+        assert!(ctx["shared"]["interests"].is_array(), "{ctx}");
     }
 }
