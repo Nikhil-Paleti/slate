@@ -292,6 +292,7 @@
         id="h-icon"
         icons={HABIT_ICONS}
         none="First letter"
+        letter={habit.name.slice(0, 1).toUpperCase()}
         value={habit.icon}
         onchange={(icon) => editHabit(replica, habit, { icon })}
       />
