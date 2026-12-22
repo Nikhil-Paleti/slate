@@ -256,8 +256,9 @@ describe('phone', () => {
     unmount(timed.comp);
 
     const { session, comp } = await setup('paint');
-    // The open task is a mica Sheet, drawn at the end of the page.
-    const panel = document.querySelector<HTMLElement>('.task-panel')!;
+    // The open task covers the screen, with the page and the tab bar out of reach under it.
+    const panel = document.querySelector<HTMLElement>('.task-page')!;
+    expect(document.querySelector('.mica-tab-bar')!.closest('[inert]')).not.toBeNull();
     const tick = panel.querySelector<HTMLElement>('[role="checkbox"][aria-label="Buy paint"]')!;
     tick.click();
     flushSync();

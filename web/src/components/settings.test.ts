@@ -91,6 +91,19 @@ describe('settings', () => {
     unmount(comp);
   });
 
+  it('opens tasks and notes as a full page until he picks the side bar', async () => {
+    const { session, comp } = await setup();
+    const row = () => document.querySelector<HTMLElement>('section[aria-label="Tasks and notes"]')!;
+    const choice = (text: string) => [...row().querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent?.trim() === text)!;
+    expect(choice('Full page').getAttribute('aria-checked')).toBe('true');
+    choice('Side bar').click();
+    flushSync();
+    expect(settingsOf(session.replica).open_in).toBe('side');
+    expect(choice('Side bar').getAttribute('aria-checked')).toBe('true');
+    expect(row().textContent).toContain('The side bar keeps the list beside what you open.');
+    unmount(comp);
+  });
+
   it('starts weeks on Monday until he picks another day', async () => {
     const { session, comp } = await setup();
     const trigger = () => document.querySelector<HTMLElement>('section[aria-label="Your day"] [aria-label^="Week starts on"]')!;
