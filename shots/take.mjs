@@ -200,9 +200,8 @@ scene('19-dialogs', ['light', 'dark', 'phone'], async (look, shoot) => {
   const page = await open({ ...look, at: { page: 'interests' } }); if (look.phone) await tab(page, 'Areas');
   await button(page, 'More for Garden').first().click(); await shoot(page, 'area-menu');
   await page.getByRole('menuitem', { name: /Edit/ }).first().click(); await shoot(page, 'area-edit'); await page.locator('#i-icon').click(); await shoot(page, 'area-icons'); await page.keyboard.press('Escape'); await settle(); await page.keyboard.press('Escape'); await settle();
-  await page.keyboard.press('Escape'); await settle();
-  if (look.phone) { await button(page, 'New').click(); await page.getByRole('menuitem', { name: 'Topic' }).click(); } else await button(page, 'New topic').first().click();
-  await shoot(page, 'new-topic');
+  const next = await open({ ...look, at: { page: 'interests' } }); if (look.phone) { await tab(next, 'Areas'); await button(next, 'New').click(); await next.getByRole('menuitem', { name: 'Topic' }).click(); } else await button(next, 'New topic').first().click();
+  await shoot(next, 'new-topic');
 });
 scene('20-hours', ['light', 'phone'], async (look, shoot) => { const page = await open(look); await button(page, 'Settings').click(); await button(page, 'Set hours').first().click(); await shoot(page); await page.keyboard.press('Escape'); await settle(); await button(page, 'New space').first().click(); await shoot(page, 'new-space'); });
 scene('21-timer', ['light', 'phone'], async (look, shoot) => { await api('/api/tasks/tape/timer', 'POST', {}).catch((e) => say(`  no timer: ${e.message}`)); const page = await open({ ...look }); if (look.phone) await tab(page, 'Inbox'); await shoot(page); });
