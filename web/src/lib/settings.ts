@@ -1,10 +1,11 @@
 // His settings for planning a day, kept in one synced row (SETTINGS_ID).
 // Nothing here has a default: a field is null until he sets it, and the
-// feature that needs it asks him to. The week start is the one exception:
-// weeks start on Monday until he picks a day.
+// feature that needs it asks him to. Two are exceptions: weeks start on
+// Monday until he picks a day, and tasks open as a full page until he
+// picks the side bar.
 
 import type { Replica } from './replica.svelte';
-import { SETTINGS_ID, blank, type Setting } from './types';
+import { SETTINGS_ID, blank, type OpenIn, type Setting } from './types';
 
 /** The settings row, or a blank one before he has set anything. */
 export function settingsOf(r: Replica): Setting {
@@ -61,4 +62,14 @@ export function setArchiveAfter(r: Replica, days: number | null): boolean {
   if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= MAX_ARCHIVE_DAYS)) return false;
   if ((settingsOf(r).archive_after_days ?? null) !== days) r.edit('setting', SETTINGS_ID, { archive_after_days: days });
   return true;
+}
+
+/** How a task or note opens: over the whole page until he picks the side bar. */
+export function openInOf(r: Replica): OpenIn {
+  return settingsOf(r).open_in === 'side' ? 'side' : 'page';
+}
+
+/** Sets how a task or note opens. */
+export function setOpenIn(r: Replica, how: OpenIn): void {
+  if ((settingsOf(r).open_in ?? null) !== how) r.edit('setting', SETTINGS_ID, { open_in: how });
 }

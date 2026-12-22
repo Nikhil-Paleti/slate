@@ -7,7 +7,7 @@ fn settings_start_empty_and_are_his_to_set() {
     let s = Server::with_spaces();
     assert_eq!(
         s.slate(&["settings"]).ok(),
-        "evening starts  -\nweek starts     -\narchive         -\n"
+        "evening starts  -\nweek starts     -\narchive         -\ntasks open in   -\n"
     );
     let v = s.slate(&["settings", "--json"]).json();
     assert!(v["evening_at"].is_null(), "no default");
@@ -18,7 +18,7 @@ fn settings_start_empty_and_are_his_to_set() {
     assert_eq!(v["evening_at"], "21:30");
     assert_eq!(
         s.slate(&["settings"]).ok(),
-        "evening starts  21:30\nweek starts     -\narchive         -\n"
+        "evening starts  21:30\nweek starts     -\narchive         -\ntasks open in   -\n"
     );
 
     let run = s.slate(&["settings", "--evening", "9pm"]);
@@ -57,4 +57,15 @@ fn settings_start_empty_and_are_his_to_set() {
         .slate(&["settings", "--archive-after", "none", "--json"])
         .json();
     assert!(v["archive_after_days"].is_null());
+
+    let v = s.slate(&["settings", "--open-in", "side", "--json"]).json();
+    assert_eq!(v["open_in"], "side");
+    assert!(
+        s.slate(&["settings"])
+            .ok()
+            .contains("tasks open in   side bar")
+    );
+    assert_ne!(s.slate(&["settings", "--open-in", "popup"]).code(), 0);
+    let v = s.slate(&["settings", "--open-in", "none", "--json"]).json();
+    assert!(v["open_in"].is_null());
 }
