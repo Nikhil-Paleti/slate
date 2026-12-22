@@ -192,6 +192,7 @@
   }
 
   .today > :global(.strip),
+  .today > :global(.mica-list-group),
   .weeks,
   .habits,
   .today > :global(.mica-button) {

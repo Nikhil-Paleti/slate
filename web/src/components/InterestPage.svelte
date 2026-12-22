@@ -313,7 +313,7 @@
   }
 
   .new-topic {
-    padding: var(--mica-space-3) var(--mica-space-4);
+    padding: var(--mica-space-3) 0;
   }
 
   .habits {

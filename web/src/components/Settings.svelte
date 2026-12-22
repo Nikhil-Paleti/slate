@@ -382,13 +382,13 @@
   }
 
   .body :global(.mica-subhead) {
-    padding: 0 var(--mica-space-4);
+    padding: 0 var(--mica-space-4) var(--mica-space-1);
   }
 
   ul {
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: 0 var(--mica-space-4);
   }
 
   /* A setting says what it does in full, and where that leaves its control
