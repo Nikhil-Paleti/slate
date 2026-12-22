@@ -310,7 +310,6 @@
               time={screen.timeOf(row.task)}
               running={screen.timerOn(row.task.id) !== null}
               ontimer={() => toggleTimer(screen.session.replica, row.task.id, screen.session.replica.clock.now())}
-              mark={screen.markOf(row.task)}
               showSpace={screen.space === 'all'}
               now={screen.now}
               tree={ui.subtasks === 'nested'}
