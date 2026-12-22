@@ -1,11 +1,11 @@
 // His settings for planning a day, kept in one synced row (SETTINGS_ID).
 // Nothing here has a default: a field is null until he sets it, and the
-// feature that needs it asks him to. Two are exceptions: weeks start on
-// Monday until he picks a day, and tasks open as a full page until he
-// picks the side bar.
+// feature that needs it asks him to. Some are exceptions: weeks start on
+// Monday until he picks a day, tasks open as a full page until he picks the
+// side bar, and topics and areas open on their canvas until he picks a view.
 
 import type { Replica } from './replica.svelte';
-import { SETTINGS_ID, blank, type OpenIn, type Setting } from './types';
+import { SETTINGS_ID, blank, type AreaView, type OpenIn, type Setting, type TopicView } from './types';
 
 /** The settings row, or a blank one before he has set anything. */
 export function settingsOf(r: Replica): Setting {
@@ -72,4 +72,24 @@ export function openInOf(r: Replica): OpenIn {
 /** Sets how a task or note opens. */
 export function setOpenIn(r: Replica, how: OpenIn): void {
   if ((settingsOf(r).open_in ?? null) !== how) r.edit('setting', SETTINGS_ID, { open_in: how });
+}
+
+/** The view a topic opens in until he switches it there: the canvas until he picks one. */
+export function topicViewOf(r: Replica): TopicView {
+  return settingsOf(r).topic_view ?? 'canvas';
+}
+
+/** Sets the view topics open in. */
+export function setTopicView(r: Replica, view: TopicView): void {
+  if ((settingsOf(r).topic_view ?? null) !== view) r.edit('setting', SETTINGS_ID, { topic_view: view });
+}
+
+/** The view an area opens in until he switches it there: the canvas until he picks one. */
+export function areaViewOf(r: Replica): AreaView {
+  return settingsOf(r).area_view ?? 'canvas';
+}
+
+/** Sets the view areas open in. */
+export function setAreaView(r: Replica, view: AreaView): void {
+  if ((settingsOf(r).area_view ?? null) !== view) r.edit('setting', SETTINGS_ID, { area_view: view });
 }
