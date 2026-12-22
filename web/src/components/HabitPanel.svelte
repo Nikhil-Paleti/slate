@@ -134,7 +134,6 @@
   bind:open
   label={habit.name}
   width="var(--panel-width)"
-  fullscreenBelow={760}
   padded={false}
   class="habit-panel"
   onclose={() => {
