@@ -322,6 +322,7 @@ describe('task panel', () => {
         },
       },
     });
+    flushSync();
     const target = sheet();
     await vi.waitFor(() => {
       flushSync();
