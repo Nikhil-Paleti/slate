@@ -22,7 +22,6 @@
   import TodayPage from './components/TodayPage.svelte';
   import CalendarPage from './components/CalendarPage.svelte';
   import UpcomingPage from './components/UpcomingPage.svelte';
-  import SpacesPage from './components/SpacesPage.svelte';
   import QuickAdd from './components/QuickAdd.svelte';
   import Settings from './components/Settings.svelte';
   import SpaceDialog from './components/SpaceDialog.svelte';
@@ -414,8 +413,6 @@
               <AreasPage {screen} />
             {:else if ui.page === 'sort'}
               <SortPage {screen} />
-            {:else if ui.page === 'spaces'}
-              <SpacesPage {screen} />
             {:else if ui.page === 'archive'}
               <ArchivePage {screen} />
             {:else if ui.page === 'review'}

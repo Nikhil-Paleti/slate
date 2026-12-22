@@ -19,7 +19,6 @@
   import InterestPage from './InterestPage.svelte';
   import TaskList from './TaskList.svelte';
   import TaskPage, { type Place } from './TaskPage.svelte';
-  import SpacesPage from './SpacesPage.svelte';
   import ArchivePage from './ArchivePage.svelte';
   import ReviewPage from './ReviewPage.svelte';
   import RunningTimer from './RunningTimer.svelte';
@@ -62,8 +61,8 @@
     else if (tab === 'habits') ui.showHabits();
     else if (tab === 'tasks') ui.showView('inbox');
     else {
-      // Today from the Spaces page, which no tab leads to, leaves it.
-      if (ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review') ui.page = 'tasks';
+      // Today from the Archive or Review, which no tab leads to, leaves it.
+      if (ui.page === 'archive' || ui.page === 'review') ui.page = 'tasks';
       ui.tab = tab;
     }
   }
@@ -87,17 +86,7 @@
       </div>
 
       <div class="body">
-        {#if ui.page === 'spaces'}
-          <div class="stack">
-            <div class="back">
-              <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
-                {#snippet icon()}<Icon name="chevron-left" />{/snippet}
-                Inbox
-              </Button>
-            </div>
-            <SpacesPage {screen} />
-          </div>
-        {:else if ui.page === 'archive'}
+        {#if ui.page === 'archive'}
           <div class="stack">
             <div class="back">
               <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
@@ -145,7 +134,7 @@
     </div>
   </Panel>
 
-  <TabBar tabs={TABS} value={ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs" class={[hidden && "covered"]} inert={hidden}>
+  <TabBar tabs={TABS} value={ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs" class={[hidden && "covered"]} inert={hidden}>
     {#snippet icon(tab, selected)}
       <Icon name={TAB_ICONS[tab.value]} size="xl" filled={selected} />
     {/snippet}

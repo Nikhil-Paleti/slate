@@ -14,9 +14,9 @@ export type Move = 'in' | 'out' | 'next' | 'previous';
 
 /** A canvas belongs to a project or an interest, so elsewhere 'canvas' shows the list. */
 export type Layout = TopicView;
-/** Today, upcoming, the calendar, tasks (the Inbox or one project), habits, the interests with their projects, one interest, the topics still to sort, the list of spaces, the archive, or a review of a period. */
-export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'interests' | 'interest' | 'sort' | 'spaces' | 'archive' | 'review';
-const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'interests', 'interest', 'sort', 'spaces', 'archive', 'review'];
+/** Today, upcoming, the calendar, tasks (the Inbox or one project), habits, the interests with their projects, one interest, the topics still to sort, the archive, or a review of a period. */
+export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'interests' | 'interest' | 'sort' | 'archive' | 'review';
+const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'interests', 'interest', 'sort', 'archive', 'review'];
 /** The sections of Settings, in their order there. */
 export type SettingsSection = 'spaces' | 'tasks' | 'areas' | 'day' | 'archive' | 'device';
 const SETTINGS_SECTIONS: readonly string[] = ['spaces', 'tasks', 'areas', 'day', 'archive', 'device'];
@@ -379,14 +379,6 @@ export class Ui {
   showReview(): void {
     this.#uncover();
     this.page = 'review';
-    this.project = null;
-    this.save();
-  }
-
-  /** The page that lists the spaces, to rename and delete them. */
-  showSpaces(): void {
-    this.#uncover();
-    this.page = 'spaces';
     this.project = null;
     this.save();
   }

@@ -281,17 +281,17 @@ describe('phone', () => {
     unmount(comp);
   });
 
-  it('puts the back link above the Spaces page, with no tab current', async () => {
+  it('puts the back link above the Archive, with no tab current', async () => {
     const { ui, target, comp, tab } = await setup();
-    ui.showSpaces();
+    ui.showArchive();
     flushSync();
     const stack = target.querySelector('.stack')!;
     expect(stack.firstElementChild?.classList.contains('back')).toBe(true);
-    expect(stack.querySelector('main.spaces')).not.toBeNull();
+    expect(stack.querySelector('main.archive')).not.toBeNull();
     expect(target.querySelector('.mica-tab-bar-tab[aria-current="page"]')).toBeNull();
     tab('Today').click();
     flushSync();
-    expect(target.querySelector('main.spaces')).toBeNull();
+    expect(target.querySelector('main.archive')).toBeNull();
     expect(target.querySelector('h1')?.textContent).toBe('Today');
     unmount(comp);
   });

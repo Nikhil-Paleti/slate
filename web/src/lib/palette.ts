@@ -179,7 +179,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   go({ id: 'interests', label: 'Go to Areas', run: () => ui.showInterests() });
   go({ id: 'archive', label: 'Go to Archive', run: () => ui.showArchive() });
   go({ id: 'review', label: 'Go to Review', run: () => ui.showReview() });
-  go({ id: 'spaces', label: 'Manage spaces', run: () => ui.showSpaces() });
+  go({ id: 'spaces', label: 'Manage spaces', run: () => (ui.settings = 'spaces') });
   for (const i of screen.interests)
     go({
       id: `interest-${i.id}`,

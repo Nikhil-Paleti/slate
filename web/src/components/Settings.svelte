@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Settings, over the page he was on, which Back returns to: each space's
-  // hours and day length, a way to the spaces, how tasks open, the view
+  // Settings, over the page he was on, which Back returns to: the spaces
+  // with their hours and day length, how tasks open, the view
   // topics and areas open in, when his evening starts (for Today's
   // move-to-tomorrow card), the day his weeks start on (for the calendar and
   // the day strips), how long after closing work is archived for him,
@@ -9,7 +9,7 @@
   // page; with none set on the server, there's no Sign out. On a computer the
   // section names are on the left and one section shows beside them; where
   // there's no room for both, like on a phone, it's one long page.
-  import { Button, Dialog, Icon, ListRow, NavItem, NavSection, PageHeader, SegmentedControl, Select, Subhead, Switch, TextField, TimeField, breakpoints, formatDuration, type IconName } from 'mica';
+  import { Button, Dialog, Icon, ListRow, NavItem, NavSection, PageHeader, SegmentedControl, Select, Subhead, Switch, TextField, TimeField, breakpoints, type IconName } from 'mica';
   import { tick, untrack, type Snippet } from 'svelte';
   import '../lib/glyphs';
   import type { Screen } from '../lib/screen.svelte';
@@ -17,6 +17,7 @@
   import type { AreaView, OpenIn, TopicView } from '../lib/types';
   import type { SettingsSection } from '../lib/ui.svelte';
   import { sinceText } from '../lib/view';
+  import SpacesSettings from './SpacesSettings.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
@@ -24,14 +25,14 @@
   const sync = $derived(session.sync);
   /** Each section's name and icon, in order. */
   const TITLES: Record<SettingsSection, { title: string; icon: IconName }> = {
-    spaces: { title: 'Hours', icon: 'layers' },
+    spaces: { title: 'Spaces and hours', icon: 'layers' },
     tasks: { title: 'Tasks and notes', icon: 'checklist' },
     areas: { title: 'Areas and topics', icon: 'compass' },
     day: { title: 'Your day', icon: 'today' },
     archive: { title: 'Archive', icon: 'archive' },
     device: { title: 'This device', icon: 'cloud' },
   };
-  const sections = $derived((Object.keys(TITLES) as SettingsSection[]).filter((id) => id !== 'spaces' || screen.spaces.length));
+  const sections = Object.keys(TITLES) as SettingsSection[];
   let width = $state(0);
   /** Room for the section names beside a section; the width is 0 until it's measured. */
   const beside = $derived(!phone && (width === 0 || width >= breakpoints.sm));
@@ -116,27 +117,11 @@
     }
   }
 
-  /** One space's hours in a line, like "40h a week, 8h days". */
-  function hoursLine(weekly: number | null | undefined, day: number | null | undefined): string {
-    const parts = [weekly ? `${formatDuration(weekly)} a week` : '', day ? `${formatDuration(day)} days` : ''];
-    return parts.filter(Boolean).join(', ') || 'No hours set';
-  }
-
   async function signOut() {
     busy = true;
     await session.signOut();
   }
 </script>
-
-{#snippet spaces()}
-  {#each screen.spaces as space (space.id)}
-    <ListRow>
-      {space.name}
-      {#snippet description()}{hoursLine(space.weekly_min, space.day_min)}{/snippet}
-      {#snippet end()}<Button size="sm" onclick={() => (ui.hours = space.id)}>Set hours</Button>{/snippet}
-    </ListRow>
-  {/each}
-{/snippet}
 
 {#snippet tasks()}
   <ListRow>
@@ -293,12 +278,14 @@
   {/if}
 {/snippet}
 
-{#snippet manage()}
-  <Button variant="ghost" size="sm" onclick={() => ui.showSpaces()}>Manage spaces</Button>
+{#snippet spaces()}<SpacesSettings {screen} />{/snippet}
+
+{#snippet newSpace()}
+  {#if screen.spaces.length}<Button size="sm" onclick={() => (ui.newSpace = true)}>New space</Button>{/if}
 {/snippet}
 
 {#snippet section(id: SettingsSection, rows: Snippet, actions?: Snippet)}
-  {#if sections.includes(id) && (!beside || ui.settings === id)}
+  {#if !beside || ui.settings === id}
     <section aria-label={TITLES[id].title} data-section={id}>
       <Subhead title={TITLES[id].title} {actions} />
       <ul>{@render rows()}</ul>
@@ -319,7 +306,7 @@
       </NavSection>
     {/if}
     <div class="body" bind:this={body}>
-      {@render section('spaces', spaces, manage)}
+      {@render section('spaces', spaces, newSpace)}
       {@render section('tasks', tasks)}
       {@render section('areas', areas)}
       {@render section('day', day)}
@@ -414,6 +401,11 @@
 
   .body :global(.mica-list-row-main) {
     flex-basis: 13rem;
+  }
+
+  /* A space's button and menu are small enough to stay beside its name. */
+  .body :global(.mica-list-row.space) {
+    flex-wrap: nowrap;
   }
 
   .body :global(.mica-list-row-description) {
