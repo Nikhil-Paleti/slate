@@ -2,13 +2,14 @@
   // Settings: each space's hours and day length, a way to the spaces,
   // when his evening starts (for Today's move-to-tomorrow card), the day
   // his weeks start on (for the calendar and the day strips),
-  // how long after closing work is archived for him,
+  // how long after closing work is archived for him, how tasks open,
   // whether this device keeps a copy, the sync state, and sign out. Signing out wipes the device's copy, then goes to the login
   // service's sign-out page; with none set on the server, there's no Sign out.
-  import { Button, Dialog, Select, Switch, TextField, TimeField, formatDuration } from 'mica';
+  import { Button, Dialog, SegmentedControl, Select, Switch, TextField, TimeField, formatDuration } from 'mica';
   import { untrack } from 'svelte';
   import type { Screen } from '../lib/screen.svelte';
-  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, setArchiveAfter, setEveningAt, setWeekStart, settingsOf, weekStartOf } from '../lib/settings';
+  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, openInOf, setArchiveAfter, setEveningAt, setOpenIn, setWeekStart, settingsOf, weekStartOf } from '../lib/settings';
+  import type { OpenIn } from '../lib/types';
   import { sinceText } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -17,6 +18,11 @@
   const sync = $derived(session.sync);
   const eveningAt = $derived(settingsOf(session.replica).evening_at);
   const weekStart = $derived(weekStartOf(session.replica));
+  const openIn = $derived(openInOf(session.replica));
+  const OPEN_IN: { value: OpenIn; label: string }[] = [
+    { value: 'page', label: 'Full page' },
+    { value: 'side', label: 'Side bar' },
+  ];
   const archiveAfter = $derived(settingsOf(session.replica).archive_after_days);
   /** The delay as typed; it saves when the field loses focus or on Enter. */
   let archiveText = $state(untrack(() => String(settingsOf(screen.session.replica).archive_after_days ?? '')));
@@ -101,6 +107,28 @@
         </div>
       </section>
     {/if}
+    <section class="day" aria-label="Tasks and notes">
+      <strong>Tasks and notes</strong>
+      <div class="space">
+        <div class="text">
+          <span>Open tasks and notes in</span>
+          <small class="note">
+            {openIn === 'page'
+              ? 'A full page has room for long notes, and Back returns to your place.'
+              : 'The side bar keeps the list beside what you open. Phones always use a full page.'}
+          </small>
+        </div>
+        <div class="pick">
+          <SegmentedControl
+            size="sm"
+            label="Open tasks and notes in"
+            options={OPEN_IN}
+            value={openIn}
+            onchange={(how) => setOpenIn(session.replica, how)}
+          />
+        </div>
+      </div>
+    </section>
     <section class="day" aria-label="Your day">
       <strong>Your day</strong>
       <div class="space">

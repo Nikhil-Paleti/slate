@@ -7,7 +7,10 @@ import App from './App.svelte';
 import { Api } from './lib/api';
 import { MemoryStore } from './lib/persist';
 import { Session } from './lib/session.svelte';
+import { setOpenIn } from './lib/settings';
+import { fakePast } from './lib/test/fake-past';
 import { fakeServer } from './lib/test/fake-server';
+import { toastSettled } from './lib/test/toast';
 import { Ui } from './lib/ui.svelte';
 
 let comp: ReturnType<typeof mount> | null = null;
@@ -35,9 +38,10 @@ async function setup(width = 1600, path = '/') {
   const ui = new Ui(localStorage);
   const target = document.createElement('div');
   document.body.append(target);
-  comp = mount(App, { target, props: { session, ui } });
+  const past = fakePast();
+  comp = mount(App, { target, props: { session, ui, past } });
   flushSync();
-  return { ui, session };
+  return { ui, session, past };
 }
 
 function press(key: string, opts: KeyboardEventInit = {}) {
@@ -127,8 +131,181 @@ describe('space keys', () => {
 });
 
 describe('the open task', () => {
-  it('Esc closes the panel beside the list', async () => {
+  it('covers the page until he picks the side bar, and Back closes it', async () => {
     const { ui } = await setup();
+    ui.open = 'a';
+    flushSync();
+    const open = () => document.querySelector<HTMLElement>('.task-page');
+    expect(open()?.getAttribute('aria-label')).toBe('WRK-41 Profile the sweep');
+    expect(document.querySelector('.task-panel')).toBeNull();
+    // The list is still there under it, out of reach.
+    expect(document.querySelector('.main')!.hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('.main [data-task="a"]')).not.toBeNull();
+    expect(open()!.querySelector('[aria-label="Details"] #p-status')).not.toBeNull();
+    open()!.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click();
+    flushSync();
+    expect(ui.open).toBeNull();
+    expect(open()).toBeNull();
+    expect(document.querySelector('.main')!.hasAttribute('inert')).toBe(false);
+  });
+
+  it('Esc goes back a task at a time, and focus returns to the row', async () => {
+    const { ui, session } = await setup();
+    session.replica.edit('task', 'k', { space_id: 'w', title: 'Read the trace', number: 42, parent_id: 'a' });
+    flushSync();
+    const row = document.querySelector<HTMLElement>('.main [data-task="a"] .open')!;
+    row.focus();
+    row.click();
+    flushSync();
+    expect(ui.open).toBe('a');
+    ui.open = 'k';
+    flushSync();
+    expect(document.querySelector('.task-page')!.getAttribute('aria-label')).toBe('WRK-42 Read the trace');
+    // Each one takes focus on its text, so the keys scroll it.
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('WRK-42 Read the trace');
+    press('Escape');
+    expect(ui.open).toBe('a');
+    press('Escape');
+    expect(ui.open).toBeNull();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('J and K step through the tasks on the page behind, and focus returns to the last one', async () => {
+    const { ui, session, past } = await setup();
+    session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
+    ui.showView('all');
+    flushSync();
+    const ids = [...document.querySelectorAll<HTMLElement>('.main [data-task]')].map((r) => r.dataset.task!);
+    expect(ids).toHaveLength(2);
+    const [first, second] = ids as [string, string];
+    document.querySelector<HTMLElement>(`.main [data-task="${first}"] .open`)!.click();
+    flushSync();
+    const bar = () => document.querySelector('.task-page .bar')!;
+    const button = (name: string) => bar().querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
+    expect(bar().textContent).toContain('1 of 2');
+    expect([button('Previous').disabled, button('Next').disabled]).toEqual([true, false]);
+    press('k');
+    expect(ui.open).toBe(first);
+    press('j');
+    expect(ui.open).toBe(second);
+    expect(bar().textContent).toContain('2 of 2');
+    // One Back, however many he stepped through.
+    expect(past.entries).toHaveLength(2);
+    press('Escape');
+    expect(ui.open).toBeNull();
+    expect(document.activeElement?.closest<HTMLElement>('[data-task]')?.dataset.task).toBe(second);
+  });
+
+  it('slides a row in and out, and its neighbor sideways, and leaves the side bar alone', async () => {
+    const { ui, session } = await setup();
+    session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
+    ui.showView('all');
+    flushSync();
+    const kinds: (string | undefined)[] = [];
+    const doc = document as unknown as { startViewTransition?: (change: () => Promise<void>) => object };
+    doc.startViewTransition = (change) => {
+      kinds.push(document.documentElement.dataset.micaTransition);
+      const done = Promise.resolve().then(change);
+      return { ready: done, updateCallbackDone: done, finished: done };
+    };
+    try {
+      const settled = () => new Promise((r) => setTimeout(r, 20));
+      document.querySelector<HTMLElement>('.main [data-task] .open')!.click();
+      await settled();
+      expect(document.querySelector('.task-page')).not.toBeNull();
+      press('j');
+      await settled();
+      press('Escape');
+      await settled();
+      expect(document.querySelector('.task-page')).toBeNull();
+      expect(kinds).toEqual(['forward', 'next', 'backward']);
+      setOpenIn(session.replica, 'side');
+      ui.open = 'a';
+      expect(ui.open).toBe('a');
+      expect(kinds).toHaveLength(3);
+    } finally {
+      delete doc.startViewTransition;
+    }
+  });
+
+  it('archives from the button at the top, goes back to the list, and Undo brings it back', async () => {
+    const { ui, session } = await setup();
+    session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
+    ui.showView('all');
+    flushSync();
+    const rows = () => [...document.querySelectorAll<HTMLElement>('.main [data-task]')].map((r) => r.dataset.task!);
+    const [first, second] = rows() as [string, string];
+    document.querySelector<HTMLElement>(`.main [data-task="${first}"] .open`)!.click();
+    flushSync();
+    document.querySelector<HTMLButtonElement>('.task-page [aria-label="Archive"]')!.click();
+    flushSync();
+    expect(session.replica.tasks.get(first)!.archived_at).not.toBeNull();
+    expect(ui.open).toBeNull();
+    expect(rows()).toEqual([second]);
+    // The row he came from is gone, so focus lands on the next one.
+    expect(document.activeElement?.closest<HTMLElement>('[data-task]')?.dataset.task).toBe(second);
+    await toastSettled();
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Undo')!.click();
+    flushSync();
+    expect(session.replica.tasks.get(first)!.archived_at).toBeNull();
+    await toastSettled();
+  });
+
+  it('offers Unarchive on one archived itself, and nothing on one archived with its parent', async () => {
+    const { ui, session } = await setup();
+    session.replica.edit('task', 'k', { space_id: 'w', title: 'Read the trace', number: 42, parent_id: 'a' });
+    session.replica.edit('task', 'a', { archived_at: 5 });
+    ui.open = 'a';
+    flushSync();
+    const bar = () => document.querySelector('.task-page .bar')!;
+    const unarchive = () => [...bar().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Unarchive');
+    ui.open = 'k';
+    flushSync();
+    expect(unarchive()).toBeUndefined();
+    expect(bar().querySelector('[aria-label="Archive"]')).toBeNull();
+    ui.back();
+    flushSync();
+    unarchive()!.click();
+    flushSync();
+    expect(session.replica.tasks.get('a')!.archived_at).toBeNull();
+    expect(ui.open).toBe('a');
+    await toastSettled();
+  });
+
+  it("the browser's Back closes the page, a task at a time, and Forward opens it again", async () => {
+    const { ui, session, past } = await setup();
+    session.replica.edit('task', 'k', { space_id: 'w', title: 'Read the trace', number: 42, parent_id: 'a' });
+    ui.open = 'a';
+    flushSync();
+    ui.open = 'k';
+    flushSync();
+    expect(document.querySelector('.task-page [aria-label="Next"]')).toBeNull();
+    past.go(-1);
+    flushSync();
+    expect([ui.open, location.pathname]).toEqual(['a', '/t/WRK-41']);
+    past.go(-1);
+    flushSync();
+    expect([ui.open, location.pathname]).toEqual([null, '/']);
+    past.go(1);
+    flushSync();
+    expect([ui.open, location.pathname]).toEqual(['a', '/t/WRK-41']);
+    press('Escape');
+    expect([ui.open, location.pathname, past.at]).toEqual([null, '/', 0]);
+  });
+
+  it('gives way to the page he goes to', async () => {
+    const { ui } = await setup();
+    ui.open = 'a';
+    flushSync();
+    ui.showToday();
+    flushSync();
+    expect(ui.open).toBeNull();
+    expect(page()).toBe('today');
+  });
+
+  it('Esc closes the panel beside the list', async () => {
+    const { ui, session } = await setup();
+    setOpenIn(session.replica, 'side');
     ui.open = 'a';
     flushSync();
     expect(document.querySelector('.task-panel')).not.toBeNull();

@@ -68,8 +68,8 @@ notes (`slate notes`, `slate note add`), tasks in no area yet
 slate is an MCP server at `/mcp`, so Claude and other agents can read and
 change tasks. `/mcp` sits behind the same proxy, which signs the agent in
 (OAuth for Claude's custom connectors, a bearer token for scripts) and
-names it in `SLATE_AGENT_HEADER`. Every change an agent makes is marked
-with its name, and you can undo it in the web app.
+names it in `SLATE_AGENT_HEADER`. A task's history in the web app names
+the agent behind a change, and you can undo it there.
 
 To keep an agent to some spaces, set `SLATE_AGENT_SPACES`, like
 `Claude=PER,HOME;n8n=PER;mac-cli=*`. Once it's set, an agent no entry

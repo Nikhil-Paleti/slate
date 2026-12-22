@@ -14,8 +14,9 @@
     { id: 'key', label: 'ID', width: '64px', hideBelow: 560 },
     { id: 'status', width: '20px' },
     { id: 'title', label: 'Title' },
-    { id: 'mark', width: '20px', hideBelow: 680 },
     { id: 'timer', width: '32px' },
+    // Beside a docked panel there's no room; the panel has its own.
+    { id: 'archive', width: '32px', hideBelow: 680 },
     { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1240 },
     { id: 'project', label: 'Project', width: '120px', hideBelow: 800 },
     // A 36px bar, an 8px gap and a count up to "12/14".
@@ -57,6 +58,7 @@
 </script>
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import {
     ColumnRow,
     ListRow,
@@ -67,11 +69,9 @@
     TimerToggle,
     TreeRow,
   } from 'mica';
-  import type { AgentEdit } from '../lib/persist';
   import type { TaskTime } from '../lib/time';
   import type { Label, Project } from '../lib/types';
   import { clockLabel, dueLabel, isClosed, type Progress } from '../lib/view';
-  import AgentMark from './AgentMark.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import LabelChips from './LabelChips.svelte';
   import TimeBadge from './TimeBadge.svelte';
@@ -88,7 +88,6 @@
     time = null,
     running = false,
     ontimer,
-    mark,
     showSpace,
     now,
     tree = false,
@@ -105,6 +104,7 @@
     day = false,
     ondragstart,
     dragId,
+    putAway,
   }: {
     task: Task;
     key: string;
@@ -121,7 +121,6 @@
     running?: boolean;
     /** Starts (true) or stops (false) its timer; draws a play button when given. */
     ontimer?: (start: boolean) => void;
-    mark: AgentEdit | undefined;
     /** Shown in All, where the key alone doesn't say which space. */
     showSpace: boolean;
     now: Date;
@@ -149,14 +148,14 @@
     ondragstart?: (event: DragEvent) => void;
     /** Lets a ListDrag move the row, into another group or place. */
     dragId?: string;
+    /** Its archive button, if it has one. */
+    putAway?: Snippet;
   } = $props();
 
   const due = $derived(dueLabel(task, now));
 
   /**
    * The row folding or unfolding, passed up through the bound `expanded`.
-   * mica's rows also take `ontoggle`, but since 0.16 its type clashes with
-   * the native toggle event's, so the binding carries it.
    */
   function fold(next: boolean | undefined) {
     if (next !== undefined) ontoggle?.(next);
@@ -205,8 +204,8 @@
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
     {#if !child && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   {:else}
-  {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
   {@render timer()}
+  {@render putAway?.()}
   {#if progress}<ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" />{/if}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
   <TimeBadge {time} {running} estimate={task.estimate} label="Time on {key}" />
@@ -223,8 +222,8 @@
   {:else if column.id === 'key'}<span class="key">{key}</span>
   {:else if column.id === 'status'}<StatusIcon status={task.status} />
   {:else if column.id === 'title'}{task.title || 'Untitled'}
-  {:else if column.id === 'mark'}{#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
   {:else if column.id === 'timer'}{@render timer()}
+  {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'subtasks'}{#if progress}<ProgressCount
         value={progress.done}
         max={progress.total}
@@ -257,7 +256,6 @@
     description={parent ? under : undefined}
   />
 {:else if tree}
-  <!-- TreeRow hands dragId on to its ListRow, though its type leaves it out (mica 0.21.0). -->
   <TreeRow
     class="mica-reveal-scope"
     depth={child ? 1 : 0}
@@ -265,7 +263,7 @@
     toggleLabel="Subtasks of {key}"
     {onparent}
     data-task={task.id}
-    {...{ dragId } as {}}
+    {dragId}
     {selected}
     current={selected}
     muted={isClosed(task)}

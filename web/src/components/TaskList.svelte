@@ -25,6 +25,7 @@
   import { projectArchived } from '../lib/archive';
   import { canvasId, ensureCanvas, moveToFrame } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
+  import { openInOf } from '../lib/settings';
   import { toggleTimer } from '../lib/time';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
@@ -34,11 +35,12 @@
   import ArchivedList from './ArchivedList.svelte';
   import NoteList from './NoteList.svelte';
   import ProjectHeader from './ProjectHeader.svelte';
+  import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import CanvasView from './CanvasView.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
-  const VIEWS: Option<ViewName>[] = (['all', 'inbox', 'in_progress', 'due_soon', 'agents'] as const).map((v) => ({
+  const VIEWS: Option<ViewName>[] = (['all', 'inbox', 'in_progress', 'due_soon'] as const).map((v) => ({
     value: v,
     label: VIEW_NAMES[v],
   }));
@@ -46,11 +48,14 @@
     { value: 'tasks', label: 'Tasks' },
     { value: 'notes', label: 'Notes' },
   ];
+  /** A task open in the side bar takes width from the header, so its buttons go without their key hints and stay on one line. */
+  const beside = $derived(screen.ui.open !== null && openInOf(screen.session.replica) === 'side');
+  const hint = (key: string) => (beside ? undefined : keyHint(key));
   const LAYOUTS: Option<Layout>[] = $derived([
-    { value: 'list', label: 'List', hint: keyHint('L') },
-    { value: 'board', label: 'Board', hint: keyHint('B') },
+    { value: 'list', label: 'List', hint: hint('L') },
+    { value: 'board', label: 'Board', hint: hint('B') },
     // A canvas is a project's own, so only its page offers one.
-    ...(screen.project ? [{ value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') }] : []),
+    ...(screen.project ? [{ value: 'canvas' as const, label: 'Canvas', hint: hint('V') }] : []),
   ]);
   const ui = $derived(screen.ui);
   /** Wide screens line the list up in columns; narrower ones keep compact rows. */
@@ -77,7 +82,6 @@
     inbox: 'Nothing in the Inbox: every task here has a project or an interest.',
     in_progress: 'Nothing is in progress right now.',
     due_soon: 'Nothing open is due in the next week.',
-    agents: 'No agent has changed a task here.',
   };
 
   /** Done and canceled start folded; the rest start open. */
@@ -244,16 +248,16 @@
       {/if}
       {#if canvas}
         <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
-        {#if !phone}<Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/if}
+        {#if !phone}<Button size="sm" shortcut={hint('C')} onclick={newTask}>New task</Button>{/if}
       {:else if !notes}
         <Menu label="View options" items={more} align="end">
           {#snippet trigger(props)}
             <Button {...props as object} variant="ghost" size="sm">More</Button>
           {/snippet}
         </Menu>
-        {#if !phone}<Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/if}
+        {#if !phone}<Button size="sm" shortcut={hint('C')} onclick={newTask}>New task</Button>{/if}
       {:else if !phone}
-        <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
+        <Button size="sm" shortcut={hint('C')} onclick={newNote}>New note</Button>
       {/if}
     {/snippet}
     {#snippet below()}
@@ -306,7 +310,6 @@
               time={screen.timeOf(row.task)}
               running={screen.timerOn(row.task.id) !== null}
               ontimer={() => toggleTimer(screen.session.replica, row.task.id, screen.session.replica.clock.now())}
-              mark={screen.markOf(row.task)}
               showSpace={screen.space === 'all'}
               now={screen.now}
               tree={ui.subtasks === 'nested'}
@@ -319,7 +322,9 @@
               onopen={() => (ui.open = row.task.id)}
               brief={phone}
               {columns}
-            />
+            >
+              {#snippet putAway()}<RowArchive {screen} task={row.task} />{/snippet}
+            </TaskRow>
           {/each}
         </ListGroup>
       {/each}
@@ -379,6 +384,7 @@
         <span><Kbd keys="↵" variant="outline" /> open</span>
         <span><Kbd keys="S" variant="outline" /> status</span>
         <span><Kbd keys="P" variant="outline" /> priority</span>
+        <span><Kbd keys="E" variant="outline" /> archive</span>
         <span>
           {#each screen.spaces as _, n (n)}<Kbd keys={String(n + 1)} variant="outline" />{' '}{/each}<Kbd
             keys={String(screen.spaces.length + 1)}
