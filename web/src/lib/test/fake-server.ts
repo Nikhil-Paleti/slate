@@ -2,6 +2,7 @@
 // sync code runs against real HTTP shapes: per-field newest clock wins,
 // a change log with seqs, pull pages.
 
+import type { AgentChanges } from '../api';
 import type { Change, LoggedChange } from '../types';
 
 export interface FakeServer {
@@ -23,6 +24,8 @@ export interface FakeServer {
   signOutUrl: string | null;
   /** Old short ids of tasks that moved to another space, to their ids. */
   formerIds: Map<string, string>;
+  /** What the server keeps of agents' changes, by task id; none, as an older server, answers 404. */
+  agentChanges: Map<string, AgentChanges>;
   /** How many changes each accepted push carried. */
   pushes: number[];
   /**
@@ -46,6 +49,7 @@ export function fakeServer(): FakeServer {
     requests: [],
     signOutUrl: 'https://login.example.test/logout',
     formerIds: new Map(),
+    agentChanges: new Map(),
     pushes: [],
     add(c, author = 'Nikhil', agent) {
       const key = `${c.entity}/${c.id}/${c.field}`;
@@ -74,6 +78,9 @@ export function fakeServer(): FakeServer {
         const id = server.formerIds.get(decodeURIComponent(task[1] ?? '').toUpperCase());
         if (id) return Response.json({ id });
       }
+      const agents = /^\/api\/tasks\/([^/]+)\/agent-changes$/.exec(url.pathname);
+      const list = agents && server.agentChanges.get(decodeURIComponent(agents[1] ?? ''));
+      if (list) return Response.json(list);
       if (url.pathname === '/api/sync/push') {
         if (server.maxBody !== null && String(init?.body).length > server.maxBody) {
           return Response.json({ error: { message: 'too big' } }, { status: 413 });
