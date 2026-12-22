@@ -19,7 +19,6 @@
     Subhead,
     TextField,
     ToggleButton,
-    ToggleGroup,
     WeekdayBars,
     formatDuration,
     type GridDay,
@@ -43,6 +42,7 @@
   import { interestOptions, setInterest } from '../lib/interests';
   import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
+  import IconSelect from './IconSelect.svelte';
   import type { Habit, Schedule } from '../lib/types';
   import { sessions } from '../lib/week';
 
@@ -127,7 +127,6 @@
 
   const units = (n: number, unit: string) => `${unit}${n === 1 ? '' : 's'}`;
   const icon = $derived(habit.icon && iconPath(habit.icon) ? habit.icon : undefined);
-  const ICON_ITEMS = HABIT_ICONS.map((i) => ({ value: i, label: i[0]!.toUpperCase() + i.slice(1), icon: i }));
 </script>
 
 <SidePanel
@@ -289,18 +288,13 @@
         value={habitHue(habit)}
         onchange={(v) => editHabit(replica, habit, { color: v })}
       />
-      <Field label="Icon" mode="group">
-        {#snippet children()}
-          <ToggleGroup
-            label="Icon"
-            items={ICON_ITEMS}
-            iconOnly
-            size="sm"
-            value={habit.icon}
-            onchange={(v) => editHabit(replica, habit, { icon: typeof v === 'string' ? v : '' })}
-          />
-        {/snippet}
-      </Field>
+      <IconSelect
+        id="h-icon"
+        icons={HABIT_ICONS}
+        none="First letter"
+        value={habit.icon}
+        onchange={(icon) => editHabit(replica, habit, { icon })}
+      />
     </section>
     <Select
       id="h-interest"
