@@ -118,4 +118,9 @@ describe('Ui on reopening', () => {
     store.set('slate.ui', JSON.stringify({ page: 'tasks', project: 'p' }));
     expect(new Ui(storage).project).toBe('p');
   });
+
+  it('opens All tasks when the saved view no longer exists', () => {
+    const storage = { getItem: () => JSON.stringify({ page: 'tasks', view: 'agents' }), setItem: () => {} };
+    expect(new Ui(storage).view).toBe('all');
+  });
 });

@@ -110,7 +110,6 @@
           time={screen.timeOf(task)}
           running={screen.timerOn(task.id) !== null}
           ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
-          mark={screen.markOf(task)}
           showSpace={screen.space === 'all'}
           now={screen.now}
           onselect={() => (ui.selected = task.id)}
@@ -170,13 +169,6 @@
         {/each}
       </div>
     </section>
-  {/if}
-
-  {#if screen.counts.agents}
-    <Button onclick={() => ui.showView('agents')}>
-      {#snippet icon()}<Icon name="bot" />{/snippet}
-      {screen.counts.agents === 1 ? '1 task' : `${screen.counts.agents} tasks`} changed by agents
-    </Button>
   {/if}
 
   {#if week && weekSpaces.length}
