@@ -165,9 +165,9 @@
 
   /** Keys that act on one picked card; with more picked, none of them do. */
   const HINTS = [
-    { key: 'Enter', label: 'opens it' },
-    { key: 'L', label: 'draws a link' },
-    { key: 'Tab', label: 'adds one beside it' },
+    { key: 'Enter', label: 'opens' },
+    { key: 'L', label: 'links' },
+    { key: 'Tab', label: 'adds beside' },
   ];
   const hints = $derived(selected.length === 1 && r.tasks.has(selected[0]!) ? HINTS : []);
   /** Whether any picked item is a card, which a new frame can go around. */
