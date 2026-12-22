@@ -1,0 +1,361 @@
+8f5ce76
+
+> slate-web@0.3.0 check
+> svelte-check --tsconfig ./tsconfig.json --fail-on-warnings
+
+Loading svelte-check in workspace: /home/runner/work/slate/slate/web
+Getting Svelte diagnostics...
+
+svelte-check found 0 errors and 0 warnings
+check: 0
+
+> slate-web@0.3.0 test
+> vitest run --passWithNoTests
+
+
+ RUN  v5.1.2 /home/runner/work/slate/slate/web
+
+ ✓ src/lib/canvas.test.ts (25 tests) 67ms
+ ✓ src/components/quickadd.test.ts (17 tests) 2831ms
+   ✓ command palette (5)
+     ✓ finds tasks in every space and opens one 397ms
+     ✓ marks done with ⌘↵, runs commands, and hands text to quick-add with ⌥↵ 593ms
+ ✓ src/components/canvas.test.ts (25 tests) 3209ms
+   ✓ canvas layout (25)
+     ✓ arranges the canvas from the page header, with Undo 362ms
+ ✓ src/components/phone.test.ts (16 tests) 2930ms
+   ✓ phone (16)
+     ✓ switches tabs, shows the list and never the board, and opens quick-add 374ms
+     ✓ keeps the details of an open task in a sheet, with status and priority at hand 308ms
+stderr | src/components/habits.test.ts > habit panel > edits the schedule and target, archives and deletes
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+
+ ✓ src/components/habits.test.ts (12 tests) 2212ms
+   ✓ habits page (6)
+     ✓ adds a habit on set days 394ms
+   ✓ habit panel (3)
+     ✓ opens from the page with the streak and a month of days 373ms
+     ✓ edits the schedule and target, archives and deletes 402ms
+stderr | src/components/panel.test.ts > task panel > adds a label from the picker and removes it from its badge
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+[svelte] derived_inert
+Reading a derived belonging to a now-destroyed effect may result in stale values
+https://svelte.dev/e/derived_inert
+
+ ✓ src/components/panel.test.ts (16 tests) 5175ms
+   ✓ task panel (16)
+     ✓ shows the task with its description rendered safely 408ms
+     ✓ edits status and adds a subtask 387ms
+     ✓ sets and clears the due date 429ms
+     ✓ shows the server's list of agents' changes, on a device that saw none of them 1377ms
+     ✓ closes on Escape, but Escape in a field only leaves the field 328ms
+ ✓ src/components/areas-page.test.ts (19 tests) 7792ms
+   ✓ areas page (15)
+     ✓ shows each area with its topics, tasks and week 519ms
+     ✓ lists a topic under each of its areas, naming the others 422ms
+     ✓ adds a topic only once it has an area 508ms
+     ✓ starts a new topic from an area’s menu in that area 539ms
+     ✓ renames a topic, changes its status, closes it and reopens it 519ms
+     ✓ deletes a topic, with Undo 476ms
+     ✓ asks before closing a topic with open tasks, saying where it closes 480ms
+     ✓ closes an area, saying what goes along and what stays, and reopens it 560ms
+     ✓ lists closed areas and topics together, folded, each with Reopen 432ms
+     ✓ starts a Someday area, saying what that does to the week 339ms
+     ✓ marks an area’s budget on its week 343ms
+     ✓ deletes an area, moving what only it holds 392ms
+     ✓ makes a topic an area 357ms
+     ✓ adds an area, now or for someday 328ms
+     ✓ offers a first area when there is none 315ms
+   ✓ sort page (3)
+     ✓ is counted on the Areas page, which opens it 345ms
+     ✓ puts the ticked topics in an area, with Undo 356ms
+     ✓ puts them in a new area, and says when all are sorted 305ms
+stderr | src/lib/replica.test.ts > Replica device writes > stops moving the cursor after a failed write, and says so once
+slate: saving to this device failed Error: disk full
+    at FailingStore.putRows (/home/runner/work/slate/slate/web/src/lib/replica.test.ts:237:28)
+    at /home/runner/work/slate/slate/web/src/lib/replica.svelte.ts:568:58
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async Promise.all (index 0)
+    at async Replica.flush (/home/runner/work/slate/slate/web/src/lib/replica.svelte.ts:572:5)
+    at async /home/runner/work/slate/slate/web/src/lib/replica.test.ts:260:5
+
+stderr | src/lib/replica.test.ts > Replica device writes > stops moving the cursor after a failed write, and says so once
+slate: saving to this device failed Error: disk full
+    at FailingStore.putRows (/home/runner/work/slate/slate/web/src/lib/replica.test.ts:237:28)
+    at /home/runner/work/slate/slate/web/src/lib/replica.svelte.ts:568:58
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async Promise.all (index 0)
+    at async Replica.flush (/home/runner/work/slate/slate/web/src/lib/replica.svelte.ts:572:5)
+    at async /home/runner/work/slate/slate/web/src/lib/replica.test.ts:263:5
+    at async file:///home/runner/work/slate/slate/web/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20
+
+stderr | src/lib/replica.test.ts > Replica device writes > doesn't save a tab's cursor over a copy another tab rebuilt
+slate: another tab rebuilt the device copy, so this tab's cursor isn't saved
+
+ ✓ src/lib/replica.test.ts (24 tests) 40ms
+ ✓ src/app-routes.test.ts (23 tests) 7234ms
+   ✓ pages (2)
+     ✓ draws the page the ui names 550ms
+   ✓ the open task (12)
+     ✓ covers the page until he picks the side bar, and Back closes it 326ms
+     ✓ Esc goes back a task at a time, and focus returns to the row 534ms
+     ✓ J and K step through the tasks on the page behind, and focus returns to the last one 363ms
+     ✓ slides a row in and out, and its neighbor sideways, and leaves the side bar alone 602ms
+     ✓ archives from the button at the top, goes back to the list, and Undo brings it back 656ms
+     ✓ offers Unarchive on one archived itself, and nothing on one archived with its parent 594ms
+     ✓ the browser's Back closes the page, a task at a time, and Forward opens it again 390ms
+   ✓ settings (6)
+     ✓ goes back to the task it was opened over 315ms
+     ✓ puts the side bar away until he goes back 329ms
+     ✓ closes on the browser's Back, to the task or the page under it 421ms
+     ✓ gives way to any page or task he opens 375ms
+ ✓ src/lib/view.test.ts (20 tests) 50ms
+ ✓ src/components/list.test.ts (12 tests) 1785ms
+   ✓ list screen (11)
+     ✓ draws the sidebar and the rows 492ms
+     ✓ has a page header with the layout, More and New task 347ms
+ ✓ src/components/interests.test.ts (7 tests) 1774ms
+   ✓ area pickers (4)
+     ✓ puts a task with no topic in more areas, and takes it out again 532ms
+     ✓ keeps a topic’s areas apart from the ones a task was put in itself 397ms
+ ✓ src/components/interest-page.test.ts (14 tests) 3388ms
+   ✓ area page (14)
+     ✓ says which topic a done note is from under its title 469ms
+     ✓ names only the other areas of a topic closed on its page 465ms
+     ✓ edits the area in a dialog and deletes it from there 419ms
+     ✓ edits why it matters, and closes and reopens it from the dialog 465ms
+ ✓ src/lib/sync.test.ts (21 tests) 143ms
+stderr | src/lib/persist.test.ts > IdbStore > opens the copy again when the browser closed it under the tab
+slate: the device copy closed under this tab; opening it again InvalidStateError [DOMException]: An operation was called on an object on which it is not allowed or at a time when it is not allowed. Also occurs if a request is made on a source object that has been deleted or removed. Use TransactionInactiveError or ReadOnlyError when possible, as they are more specific variations of InvalidStateError.
+    at new DOMException (node:internal/per_context/domexception:76:18)
+    at new InvalidStateError (file:///home/runner/work/slate/slate/web/node_modules/fake-indexeddb/build/esm/lib/errors.js:53:5)
+    at FDBDatabase.transaction (file:///home/runner/work/slate/slate/web/node_modules/fake-indexeddb/build/esm/FDBDatabase.js:139:13)
+    at Proxy.<anonymous> (file:///home/runner/work/slate/slate/web/node_modules/idb/build/index.js:121:26)
+    at /home/runner/work/slate/slate/web/src/lib/persist.ts:254:21
+    at IdbStore.run (/home/runner/work/slate/slate/web/src/lib/persist.ts:201:20)
+    at async Promise.all (index 0)
+    at async /home/runner/work/slate/slate/web/src/lib/persist.test.ts:41:5
+    at async file:///home/runner/work/slate/slate/web/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20 {
+  code: 11
+}
+slate: the device copy closed under this tab; opening it again InvalidStateError [DOMException]: An operation was called on an object on which it is not allowed or at a time when it is not allowed. Also occurs if a request is made on a source object that has been deleted or removed. Use TransactionInactiveError or ReadOnlyError when possible, as they are more specific variations of InvalidStateError.
+    at new DOMException (node:internal/per_context/domexception:76:18)
+    at new InvalidStateError (file:///home/runner/work/slate/slate/web/node_modules/fake-indexeddb/build/esm/lib/errors.js:53:5)
+    at FDBDatabase.transaction (file:///home/runner/work/slate/slate/web/node_modules/fake-indexeddb/build/esm/FDBDatabase.js:139:13)
+    at Proxy.<anonymous> (file:///home/runner/work/slate/slate/web/node_modules/idb/build/index.js:121:26)
+    at /home/runner/work/slate/slate/web/src/lib/persist.ts:254:21
+    at IdbStore.run (/home/runner/work/slate/slate/web/src/lib/persist.ts:201:20)
+    at async Promise.all (index 1)
+    at async /home/runner/work/slate/slate/web/src/lib/persist.test.ts:41:5
+    at async file:///home/runner/work/slate/slate/web/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20 {
+  code: 11
+}
+
+ ✓ src/lib/actions.test.ts (19 tests) 39ms
+ ✓ src/lib/persist.test.ts (14 tests) 80ms
+stderr | src/lib/session.test.ts > Session > says to reload when the device copy won't open, and doesn't sync
+slate: opening the device copy failed DOMException [VersionError]: newer
+    at new DOMException (node:internal/per_context/domexception:76:18)
+    at store.load (/home/runner/work/slate/slate/web/src/lib/session.test.ts:224:39)
+    at Session.open (/home/runner/work/slate/slate/web/src/lib/session.svelte.ts:110:50)
+    at /home/runner/work/slate/slate/web/src/lib/session.test.ts:227:19
+    at file:///home/runner/work/slate/slate/web/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35
+    at file:///home/runner/work/slate/slate/web/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26
+    at file:///home/runner/work/slate/slate/web/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///home/runner/work/slate/slate/web/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3397:10)
+    at file:///home/runner/work/slate/slate/web/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3381:20
+
+stderr | src/lib/session.test.ts > Session > says to reload when the device copy won't open, and doesn't sync
+slate: opening the device copy failed Error: disk
+    at store.load (/home/runner/work/slate/slate/web/src/lib/session.test.ts:233:39)
+    at Session.open (/home/runner/work/slate/slate/web/src/lib/session.svelte.ts:110:50)
+    at /home/runner/work/slate/slate/web/src/lib/session.test.ts:235:17
+    at async file:///home/runner/work/slate/slate/web/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20
+
+stderr | src/lib/session.test.ts > Session > says to reload when the device copy opens but can't be read
+slate: opening the device copy failed TypeError: snap.rows is not iterable
+    at Replica.load (/home/runner/work/slate/slate/web/src/lib/replica.svelte.ts:140:28)
+    at Session.open (/home/runner/work/slate/slate/web/src/lib/session.svelte.ts:110:20)
+
+ ✓ src/lib/session.test.ts (15 tests) 437ms
+ ✓ src/components/calendar.test.ts (12 tests) 1337ms
+ ✓ src/components/time.test.ts (6 tests) 2334ms
+   ✓ time in the task panel (6)
+     ✓ shows its time, with subtasks added 477ms
+     ✓ says AM or PM once when both ends share it 337ms
+     ✓ adds time after the fact and refuses a backwards span 769ms
+ ✓ src/components/sidebar.test.ts (7 tests) 839ms
+ ✓ src/components/spaces.test.ts (8 tests) 508ms
+ ✓ src/components/settings.test.ts (11 tests) 1075ms
+ ✓ src/lib/areas.test.ts (9 tests) 19ms
+ ✓ src/lib/quickadd.test.ts (11 tests) 21ms
+ ✓ src/lib/habits.test.ts (15 tests) 59ms
+ ✓ src/lib/topics.test.ts (7 tests) 37ms
+ ✓ src/lib/interests.test.ts (9 tests) 19ms
+ ✓ src/lib/time.test.ts (7 tests) 41ms
+ ✓ src/lib/calendar.test.ts (10 tests) 46ms
+ ✓ src/lib/ui.test.ts (14 tests) 13ms
+ ✓ src/components/board.test.ts (3 tests) 348ms
+ ✓ src/lib/closing.test.ts (9 tests) 22ms
+ ✓ src/components/topic-page.test.ts (3 tests) 697ms
+ ✓ src/lib/week.test.ts (5 tests) 15ms
+ ✓ src/lib/sw.test.ts (3 tests) 34ms
+ ✓ src/lib/screen.test.ts (6 tests) 64ms
+ ✓ src/app-keys.test.ts (17 tests) 4410ms
+   ✓ list keys (9)
+     ✓ J, K and Enter move through and open the tasks on the list 697ms
+     ✓ keeps an open panel on its task when J is pressed on the Calendar 363ms
+   ✓ E (3)
+     ✓ archives the selected row and moves on to the next one 416ms
+     ✓ archives the open task and closes it 568ms
+   ✓ S, P, M and T (5)
+     ✓ act on the open task on any page 331ms
+ ✓ src/lib/settings.test.ts (9 tests) 24ms
+ ✓ src/lib/idle.test.ts (5 tests) 57ms
+ ✓ src/components/checklist.test.ts (5 tests) 1715ms
+   ✓ checklist in the task panel (5)
+     ✓ shows items and progress 540ms
+     ✓ adds, ticks and moves items 319ms
+     ✓ adds one item per pasted line 326ms
+ ✓ src/lib/links.test.ts (4 tests) 79ms
+ ✓ src/lib/today.test.ts (7 tests) 40ms
+ ✓ src/lib/archive.test.ts (4 tests) 17ms
+ ✓ src/lib/agent-history.test.ts (5 tests) 11ms
+ ✓ src/components/timer.test.ts (2 tests) 460ms
+   ✓ the running timer (2)
+     ✓ shows time on rows and the running timer in the sidebar 332ms
+ ✓ src/lib/history.test.ts (4 tests) 17ms
+ ✓ src/lib/move.test.ts (6 tests) 49ms
+ ✓ src/lib/review.test.ts (3 tests) 12ms
+ ✓ src/components/hours.test.ts (2 tests) 184ms
+ ✓ src/components/beside.test.ts (2 tests) 673ms
+   ✓ task panel beside the list (2)
+     ✓ sits beside the list from 1400px, closes from its button, and keeps its width 435ms
+ ✓ src/components/picker.test.ts (4 tests) 362ms
+ ✓ src/components/archive-page.test.ts (1 test) 235ms
+ ✓ src/components/review-page.test.ts (1 test) 143ms
+ ✓ src/components/upcoming.test.ts (2 tests) 150ms
+ ✓ src/lib/sync-stream.test.ts (2 tests) 33ms
+ ✓ src/lib/parsers.test.ts (6 tests) 15ms
+ ✓ src/lib/icons.test.ts (4 tests) 11ms
+ ✓ src/lib/checklist.test.ts (3 tests) 16ms
+ ✓ src/components/habit-panel-touch.test.ts (2 tests) 657ms
+   ✓ habit panel key hint (2)
+     ✓ shows esc beside the close button where there is a keyboard 424ms
+ ✓ src/lib/spaces.test.ts (6 tests) 7ms
+ ✓ src/components/palette-touch.test.ts (1 test) 435ms
+   ✓ palette on a touch screen (1)
+     ✓ leaves out the row of key hints under the results 432ms
+ ✓ src/lib/markdown.test.ts (3 tests) 9ms
+ ✓ src/lib/palette.test.ts (3 tests) 7ms
+ ✓ src/components/time-badge.test.ts (4 tests) 65ms
+ ✓ src/lib/order.test.ts (6 tests) 23ms
+ ✓ src/lib/schema.test.ts (16 tests) 21ms
+ ✓ src/lib/offline.test.ts (3 tests) 6ms
+ ✓ src/lib/past.test.ts (4 tests) 13ms
+ ✓ src/lib/upcoming.test.ts (2 tests) 31ms
+ ✓ src/lib/problems.svelte.test.ts (2 tests) 14ms
+ ✓ src/lib/hlc.test.ts (4 tests) 7ms
+ ✓ src/lib/keys.test.ts (3 tests) 7ms
+ ✓ src/lib/new-menu.test.ts (2 tests) 8ms
+ ✓ src/styles/layers.test.ts (2 tests) 6ms
+ ✓ src/components/label-chips.test.ts (1 test) 35ms
+ ✓ src/components/columns.test.ts (3 tests) 5ms
+ ✓ src/lib/glyphs.test.ts (1 test) 3ms
+
+ Test Files  77 passed (77)
+      Tests  620 passed (620)
+   Start at  22:00:03
+   Duration  55.44s (tests 37%, transform 29%, import 24%, environment 10%)
+
+    Isolate  77 workers spawned · ~347ms startup each (spawn + environment, per file)
+             at least ~8.55s faster with isolate: false — reuses workers across files instead of one per file
+
+test: 0
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[PLUGIN_TIMINGS] JavaScript callbacks ran for 3.9s of the 4.2s build (94%).
+
+  total  %build  calls    avg    max  callback
+   2.5s     60%    377  6.7ms  182ms  plugin vite-plugin-svelte:compile · transform
+      -       -    147      -      -  plugin vite:css · transform
+
+A "-" means calls of that hook overlapped, so their times include other work.
+To see how much CPU time that hook uses, run the build with `node --cpu-prof`.
+
+Learn more at https://rolldown.rs/reference/InputOptions.checks#bundlertimings
+
+dist/assets/index-DKDq31Lc.js                          1,081.07 kB │ gzip: 308.93 kB
+
+✓ built in 4.21s

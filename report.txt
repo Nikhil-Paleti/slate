@@ -1,0 +1,71 @@
+01-computer light
+  PASS Spaces and hours shows alone
+  PASS Tasks and notes shows alone
+  PASS Areas and topics shows alone
+  PASS Your day shows alone
+  PASS Archive shows alone
+  PASS This device shows alone
+  PASS nothing runs off the side
+01-computer dark
+  PASS Spaces and hours shows alone
+  PASS Tasks and notes shows alone
+  PASS Areas and topics shows alone
+  PASS Your day shows alone
+  PASS Archive shows alone
+  PASS This device shows alone
+  PASS nothing runs off the side
+02-phone phone
+  PASS it opens at the very top
+  PASS every section is there, with no list of names
+  PASS nothing runs off the side
+  PASS Back shows Today again
+02-phone phone-dark
+  PASS it opens at the very top
+  PASS every section is there, with no list of names
+  PASS nothing runs off the side
+  PASS Back shows Today again
+03-tablet light
+  PASS nothing runs off the side at 820
+  PASS nothing runs off the side at 1024
+  PASS nothing runs off the side at 1180
+04-back light
+  PASS Back returns to the same place in the list (300 -> 300)
+  PASS Escape goes back
+  PASS the address is not the task while Settings shows
+  PASS the browser's Back returns to the task
+  PASS it still says where the task is in the list
+  PASS and Back again to the list
+  PASS a reload stays on the section
+  PASS the sidebar leaves Settings
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+  console: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw='), o
+  PASS Manage spaces in search opens Spaces and hours
+05-set-your-hours phone
+  PASS it lands on Spaces and hours
+  PASS the hours open over Settings
+05-set-your-hours phone-dark
+  PASS it lands on Spaces and hours
+  PASS the hours open over Settings
+06-spaces light
+  PASS Escape in the dialog leaves Settings open
+  PASS a new space leaves him in Settings
+  PASS one Undo brings it back
+  PASS with none left it says so
+06-spaces dark
+  PASS Escape in the dialog leaves Settings open
+  PASS a new space leaves him in Settings
+  PASS one Undo brings it back
+  PASS with none left it says so
+06-spaces phone
+  PASS Escape in the dialog leaves Settings open
+  PASS a new space leaves him in Settings
+  PASS one Undo brings it back
+  PASS with none left it says so
+07-values light
+  PASS a reload on a section shows it
+  PASS the delay reaches the server
+07-values phone
+  PASS a reload on a section shows it
+  PASS the delay reaches the server
+08-side-bar light
+  PASS Back brings the side bar again
