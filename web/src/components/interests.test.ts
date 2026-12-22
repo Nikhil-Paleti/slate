@@ -6,7 +6,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
-import { addArea, removeArea, taskAreas } from '../lib/areas';
+import { addArea, removeArea, taskAreas, topicAreas } from '../lib/areas';
 import { setInterestState } from '../lib/interests';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
@@ -71,7 +71,7 @@ describe('areas in the sidebar', () => {
     const section = (title: string) => [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.trim().startsWith(title));
     const labels = (title: string) => [...section(title)!.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
     // Active areas only: someday and archived ones are on the Areas page.
-    expect(labels('Areas')).toEqual(['All areas', '1 topic to sort', 'Kernels', 'Flash attention']);
+    expect(labels('Areas')).toEqual(['1 topic to sort', 'Kernels', 'Flash attention']);
     // A topic made before every topic had an area is counted, not listed.
     button(target, '1 topic to sort')!.click();
     expect(ui.page).toBe('sort');
@@ -110,19 +110,59 @@ describe('areas in the sidebar', () => {
     addArea(screen.session.replica, 'project', 'flash', 'pb');
     setInterestState(screen.session.replica, screen.session.replica.interests.get('pb')!, 'active');
     flushSync();
-    expect(labels('Areas')).toEqual(['All areas', '1 topic to sort', 'Kernels', 'Flash attention', 'Pickleball', 'Flash attention']);
+    expect(labels('Areas')).toEqual(['1 topic to sort', 'Kernels', 'Flash attention', 'Pickleball', 'Flash attention']);
     expect([...section('Areas')!.querySelectorAll('.mica-nav-item-children svg[role="img"]')].map((i) => i.getAttribute('aria-label'))).toEqual([
       'Also in Pickleball',
       'Also in Kernels',
     ]);
-    // A someday area's page has no row of its own, so All areas stands in.
+    // A someday area's page has no row of its own, so the heading stands in.
     setInterestState(screen.session.replica, screen.session.replica.interests.get('pb')!, 'someday');
     ui.showInterest('pb');
     flushSync();
-    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('All areas');
+    expect(target.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Areas');
+    // The heading opens the page with every area.
+    ui.showHabits();
+    flushSync();
+    button(target, 'Areas')!.click();
+    flushSync();
+    expect(ui.page).toBe('interests');
+    expect(target.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Areas');
     ui.showHabits();
     flushSync();
     expect(target.querySelector('[aria-current="page"]')?.textContent).not.toContain('Flash attention');
+    unmount(side);
+  });
+
+  it('moves a topic to the area its row is dropped on, out of the one it came from', async () => {
+    const { screen, ui } = await setup(1);
+    const r = screen.session.replica;
+    setInterestState(r, r.interests.get('pb')!, 'active');
+    addArea(r, 'project', 'flash', 'x0');
+    const target = document.createElement('div');
+    document.body.replaceChildren(target);
+    const side = mount(Sidebar, { target, props: { screen } });
+    ui.unfold('k', true);
+    flushSync();
+    const areas = () => topicAreas(r.projects.get('flash')!, r).map((a) => a.id);
+    const before = areas();
+    expect(before).toEqual(['k', 'x0']);
+
+    // From the keyboard: Space picks it up, an arrow chooses the area, Space drops it.
+    const handle = target.querySelector<HTMLElement>('[aria-label="Move Flash attention to another area"]')!;
+    const press = (key: string) => {
+      handle.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      flushSync();
+    };
+    press(' ');
+    press('ArrowDown');
+    expect(button(target, 'Pickleball')!.classList).toContain('drop');
+    expect(areas()).toEqual(before);
+    press(' ');
+    expect(areas()).toEqual(['pb', 'x0']);
+    expect(lastToast()!.text).toBe('Moved Flash attention to Pickleball');
+    lastToast()!.undo!();
+    flushSync();
+    expect(areas()).toEqual(before);
     unmount(side);
   });
 });

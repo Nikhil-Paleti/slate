@@ -336,10 +336,10 @@
     if (id) selected = [id];
   }
 
-  /** Said after a card's name: how many of its links go off this canvas. */
+  /** Said after a card's name and kind: how many of its links go off this canvas. */
   const offWords = (id: string) => {
     const n = away.get(id)?.length;
-    return n ? `, ${n} ${n === 1 ? 'link' : 'links'} off this canvas` : '';
+    return n ? { 'aria-description': `${n} ${n === 1 ? 'link' : 'links'} off this canvas` } : {};
   };
 
   /** Puts work a card is linked to here, beside the card, with Undo; the line between them shows. */
@@ -406,7 +406,8 @@
       {#each cards as card (card.task.id)}
         <CanvasItem
           id={card.task.id}
-          label={(card.task.title || 'Untitled') + offWords(card.task.id)}
+          label={card.task.title || 'Untitled'}
+          {...offWords(card.task.id)}
           x={card.rect.x}
           y={card.rect.y}
           width={card.rect.w}

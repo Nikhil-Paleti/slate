@@ -99,7 +99,7 @@
     <ListDrag onmove={dropped}>
       <div class="split" class:phone>
         <section aria-label="Topics to sort">
-          <ListGroup title={picked.length ? `${picked.length} ticked` : 'To sort'} key="" count={left.length} collapsible={false} sticky>
+          <ListGroup title={picked.length ? `${picked.length} of ${left.length} ticked` : 'To sort'} key="" count={picked.length ? undefined : left.length} collapsible={false} sticky>
             {#snippet actions()}
               {#if picked.length}
                 <Button variant="ghost" size="sm" onclick={() => (ticked = [])}>Clear</Button>
@@ -124,7 +124,7 @@
               addArea();
             }}
           >
-            <TextField label={areas.length ? 'Or name a new area' : 'Name an area'} placeholder="Garden" bind:value={fresh} />
+            <TextField label={areas.length ? 'Or name a new area' : 'Name an area'} bind:value={fresh} />
             <Button type="submit" disabled={!fresh.trim()}>{picked.length ? 'Put there' : 'Add'}</Button>
           </form>
         </section>

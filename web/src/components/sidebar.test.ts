@@ -136,7 +136,7 @@ describe('sidebar', () => {
     expect(sections).toEqual([
       ['Plan', 'Inbox', 'Today', 'Upcoming', 'Calendar'],
       ['Track', 'Habits', 'Review'],
-      ['Areas', 'All areas', '1 topic to sort'],
+      ['Areas', '1 topic to sort'],
     ]);
     expect(target.querySelector('.week')).toBeNull();
     target.querySelector<HTMLElement>('button[aria-label="Search"]')!.click();

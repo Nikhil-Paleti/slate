@@ -1,14 +1,32 @@
 // The menus for a topic and for an area, the same wherever one shows: on the
-// Areas page, on its own page and on the page that sorts topics.
+// Areas page, on its own page and on the page that sorts topics. And what
+// dragging a topic onto an area does, on the Areas page and in the sidebar.
 
-import { formatDuration, type MenuItem } from 'mica';
+import { formatDuration, type ListMove, type MenuItem } from 'mica';
 import { archiveProject, removeProject, restoreProject, setProjectStatus, unarchiveProject } from './actions';
 import { closedStatus } from './archive';
 import { budgetTotal, setInterestState } from './interests';
 import type { Screen } from './screen.svelte';
+import { moveTopic } from './topics';
 import { PROJECT_STATUSES, isNote, type Interest, type Project } from './types';
 import { PROJECT_STATUS_NAMES } from './view';
 import { overIfActive } from './week';
+
+/** A topic's id in a drag: the same one can show under several areas. */
+export const topicDragId = (area: string, topic: string) => `${area}|${topic}`;
+
+/**
+ * A topic dropped on another area moves there from the one it was dragged
+ * from, with Undo; in its own, it takes that place among `shown`.
+ */
+export function dropTopic(screen: Screen, { id, from = '', to = '', index }: ListMove, shown?: readonly Project[]): void {
+  const r = screen.session.replica;
+  const topic = r.projects.get(id.slice(id.indexOf('|') + 1));
+  const area = r.interests.get(to);
+  if (!topic || !area) return;
+  const undo = moveTopic(r, topic.id, from, to, shown, index);
+  if (from !== to) screen.ui.say(`Moved ${topic.name} to ${area.name}`, undo);
+}
 
 /** Archives a topic, leaving its page if it shows, with Undo. */
 export function archiveTopic(screen: Screen, p: Project): void {
