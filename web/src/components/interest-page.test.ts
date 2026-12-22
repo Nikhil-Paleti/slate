@@ -9,6 +9,7 @@ import { fakeServer, hlc } from '../lib/test/fake-server';
 import { field } from '../lib/test/field';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
+import WithDialogs from '../lib/test/WithDialogs.svelte';
 import InterestPage from './InterestPage.svelte';
 
 const HOUR = 60 * 60 * 1000;
@@ -46,9 +47,10 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
   document.body.replaceChildren();
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(InterestPage, {
+  const comp = mount(WithDialogs, {
     target,
     props: {
+      page: InterestPage,
       screen,
       get interest() {
         return session.replica.interests.get('k')!;
@@ -59,7 +61,7 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
   return { session, ui, screen, target, comp };
 }
 
-describe('interest page', () => {
+describe('area page', () => {
   it('shows the name, why, state, week against budget and the last 8 weeks', async () => {
     const { target, ui, comp } = await interestPage();
     expect(target.querySelector('h1')?.textContent).toBe('Kernels');
@@ -78,7 +80,7 @@ describe('interest page', () => {
     const order = [...target.querySelectorAll('.body > *')].map((el) => el.getAttribute('aria-label'));
     expect(order.indexOf('Tasks')).toBeLessThan(order.indexOf('This week'));
 
-    const back = [...target.querySelectorAll<HTMLButtonElement>('nav button')].find((b) => b.textContent?.trim() === 'Interests')!;
+    const back = [...target.querySelectorAll<HTMLButtonElement>('nav button')].find((b) => b.textContent?.trim() === 'Areas')!;
     back.click();
     expect([ui.page, ui.interest]).toEqual(['interests', null]);
     unmount(comp);
@@ -99,7 +101,7 @@ describe('interest page', () => {
     unmount(comp);
   });
 
-  it('lists its open tasks by project, loose ones last, and adds one under it', async () => {
+  it('lists its open tasks by topic, loose ones last, and adds one under it', async () => {
     const { target, ui, comp } = await interestPage((put) => {
       put('project', 'quiet', { space_id: 'w', name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
       put('task', 'done1', { space_id: 'p', interest_id: 'k', title: 'Old chapter', status: 'done', number: 4 });
@@ -107,10 +109,10 @@ describe('interest page', () => {
     });
     const groups = [...target.querySelectorAll('.tasks .mica-list-group')];
     const titles = groups.map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim());
-    expect(titles).toEqual(['Flash attention', 'Quiet one', 'No project']);
+    expect(titles).toEqual(['Flash attention', 'Quiet one', 'No topic']);
     expect(groups[0]!.textContent).toContain('Tile the softmax');
     expect(groups[1]!.querySelector('.empty')?.textContent).toContain('No open tasks.');
-    [...groups[1]!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Open the project')!.click();
+    [...groups[1]!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Open')!.click();
     expect([ui.page, ui.project]).toEqual(['tasks', 'quiet']);
     ui.showInterest('k');
     ui.pageTab = 'tasks';
@@ -126,7 +128,7 @@ describe('interest page', () => {
     unmount(comp);
   });
 
-  it("switches to the interest's own notes and adds one", async () => {
+  it("switches to the area's own notes and adds one", async () => {
     const { target, ui, comp } = await interestPage((put) => {
       put('task', 'n1', { space_id: 'p', interest_id: 'k', title: 'CUTLASS docs', kind: 'note', number: 5 });
       put('task', 'n2', { space_id: 'w', project_id: 'flash', title: 'Paper link', kind: 'note', number: 8 });
@@ -136,7 +138,7 @@ describe('interest page', () => {
     flushSync();
     expect(ui.pageTab).toBe('notes');
     expect(target.textContent).toContain('CUTLASS docs');
-    // A project's notes stay on the project's page.
+    // A project's notes stay on the topic's page.
     expect(target.textContent).not.toContain('Paper link');
     expect(target.textContent).not.toContain('Tile the softmax');
     [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New note'))!.click();
@@ -159,13 +161,15 @@ describe('interest page', () => {
     unmount(comp);
   });
 
-  it('edits the interest in a dialog and deletes it from there', async () => {
+  it('edits the area in a dialog and deletes it from there', async () => {
     const { target, session, ui, comp } = await interestPage();
-    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Edit')!.click();
+    target.querySelector<HTMLButtonElement>('button[aria-label="More for Kernels"]')!.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === 'Edit')!.click();
     flushSync();
     expect(ui.editingInterest).toBe(true);
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain('Edit interest');
+    expect(dialog.textContent).toContain('Edit area');
     expect(dialog.textContent).toContain('Hours a week');
     const name = field(document, 'Name');
     name.value = 'GPU kernels';
@@ -176,11 +180,11 @@ describe('interest page', () => {
 
     [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete')!.click();
     flushSync();
-    // It asks first, since its budgets go with it.
+    // It asks first, naming what goes along.
     expect(session.replica.interests.get('k')!.deleted).toBe(false);
     const ask = [...document.querySelectorAll('.mica-dialog')].find((d) => d.textContent?.includes('Delete GPU kernels?'))!;
-    expect(ask.textContent).toContain('Its weekly budgets go with it.');
-    [...ask.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete interest')!.click();
+    expect(ask.textContent).toContain('Flash attention');
+    [...ask.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete area')!.click();
     flushSync();
     expect(session.replica.interests.get('k')!.deleted).toBe(true);
     expect([ui.page, ui.editingInterest]).toEqual(['interests', false]);
@@ -199,6 +203,9 @@ describe('interest page', () => {
     expect(k().why).toBe('Write the attention kernel myself');
     const dialog = document.querySelector('[role="dialog"]')!;
     [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Archive')!.click();
+    flushSync();
+    expect(k().state).toBe('active');
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Archive area')!.click();
     flushSync();
     expect(k().state).toBe('archived');
     unmount(comp);
@@ -239,14 +246,14 @@ describe('interest page', () => {
     unmount(comp);
   });
 
-  it('stays on the interest after a reload', async () => {
+  it('stays on the area after a reload', async () => {
     const { comp } = await interestPage();
     const again = new Ui(localStorage);
     expect([again.page, again.interest]).toEqual(['interest', 'k']);
     unmount(comp);
   });
 
-  it('shows its canvas with the work homed on the interest itself', async () => {
+  it('shows its canvas with the work homed on the area itself', async () => {
     const { ui, target, comp, session } = await interestPage();
     const show = target.querySelector('[aria-label="Show"]')!;
     expect(show.textContent).toContain('Canvas');

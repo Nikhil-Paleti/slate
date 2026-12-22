@@ -51,9 +51,9 @@
   let estimateText = $state('');
   let priority = $state<Priority | null>(preset?.priority ?? null);
   let chosenSpace = $state<string | null>(null);
-  /** A due date or project picked below the title; '' picks none. Each wins over the text. */
+  /** A due date, or a topic or area, picked below the title; '' picks none. Each wins over the text. */
   let chosenDue = $state<string | null>(null);
-  let chosenProject = $state<string | null>(null);
+  let chosenHome = $state<string | null>(null);
 
   // Adding while looking at a project puts the task in it, in its space.
   const viewProject = $derived.by(() => {
@@ -88,7 +88,8 @@
   const projects = $derived(
     spaceId ? visible(replica.projects.values(), spaceId).filter((p) => !projectArchived(p, replica)) : [],
   );
-  const parsed = $derived(parseQuickAdd(text, { labels, projects, today: screen.now, note }));
+  const areas = $derived(screen.interests.filter((a) => a.state !== 'archived'));
+  const parsed = $derived(parseQuickAdd(text, { labels, projects, areas, today: screen.now, note }));
   /** A repeat in the line makes a habit instead of a task. */
   const habit = $derived(!note && parsed.repeat !== null);
   /** Todo and In progress count toward the week, so they need an estimate. */
@@ -96,14 +97,27 @@
 
   const shownPriority = $derived<Priority>(priority ?? parsed.priority ?? 0);
   const project = $derived(
-    chosenProject !== null
-      ? (projects.find((p) => p.id === chosenProject) ?? null)
-      : (parsed.project ?? (viewProject?.space_id === spaceId ? viewProject : null)),
+    chosenHome !== null
+      ? (projects.find((p) => p.id === chosenHome) ?? null)
+      : (parsed.project ?? (!parsed.area && viewProject?.space_id === spaceId ? viewProject : null)),
+  );
+  /** The area it goes right in, with no topic. */
+  const area = $derived(
+    project
+      ? null
+      : chosenHome !== null
+        ? (areas.find((a) => a.id === chosenHome) ?? null)
+        : (parsed.area ?? viewInterest),
   );
   const due = $derived(chosenDue !== null ? chosenDue || null : parsed.due);
   /** A note lives on a project's or an interest's page, so it needs one. */
-  const homeless = $derived(note && !project && !viewInterest);
-  const projectOptions = $derived([{ value: '', label: 'No project' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]);
+  const homeless = $derived(note && !project && !area);
+  /** Topics, then areas for what fits no topic. */
+  const homes = $derived([
+    { value: '', label: 'No topic or area' },
+    ...projects.map((p) => ({ value: p.id, label: p.name })),
+    ...areas.map((a) => ({ value: a.id, label: a.name, hint: 'Area' })),
+  ]);
   const nextNumber = $derived.by(() => {
     let n = 0;
     for (const i of replica.tasks.values()) if (i.space_id === spaceId && i.number !== null) n = Math.max(n, i.number);
@@ -121,7 +135,7 @@
     const list = screen.spaces;
     if (list.length < 2) return;
     chosenSpace = list[(list.findIndex((s) => s.id === spaceId) + 1) % list.length]!.id;
-    chosenProject = null;
+    chosenHome = null;
   }
 
   function close() {
@@ -142,7 +156,7 @@
         notes,
         projectId: project?.id ?? null,
         kind,
-        interestId: viewInterest?.id ?? null,
+        interestId: area?.id ?? null,
         estimate: note ? null : estimate,
       },
     );
@@ -207,7 +221,7 @@
     <div class="crumb">
       <Button variant="ghost" size="sm" class="space" title="Change space" onclick={nextSpace}>{space?.name ?? 'No space yet'}</Button>
       <span aria-hidden="true">›</span> {note ? 'New note' : habit ? 'New habit' : 'New task'}
-      {#if viewInterest && !project}<span class="interest">in {viewInterest.name}</span>{/if}
+      {#if area}<span class="interest">in {area.name}</span>{/if}
       {#if beside}<span class="linked">linked to {beside.title}</span>{/if}
       {#if space && !habit}<span class="num">{space.key}-{nextNumber}</span>{/if}
     </div>
@@ -269,12 +283,12 @@
           />
         {/if}
         <Combobox
-          label="Project"
+          label="Topic or area"
           size="sm"
-          placeholder="No project"
-          options={projectOptions}
-          value={project?.id ?? ''}
-          onchange={(v) => (chosenProject = v)}
+          placeholder="No topic or area"
+          options={homes}
+          value={project?.id ?? area?.id ?? ''}
+          onchange={(v) => (chosenHome = v)}
         />
       {/if}
     </div>
@@ -282,16 +296,16 @@
     <div class="foot">
       <small class="hint" role={homeless || needsEstimate || estimateBad ? 'note' : undefined}>
         {homeless
-          ? 'A note needs a project: pick one, or add it from an interest’s page'
+          ? 'A note needs a topic or an area: pick one'
           : estimateBad
             ? 'Write the estimate like 45m, 1h 30m or 2h (up to 31 days)'
             : needsEstimate
               ? `${STATUS_NAMES[status]} needs an estimate, or make it Backlog`
           : note
-            ? '# label · @ project'
+            ? '# label · @ topic or area'
             : habit
               ? 'Makes a habit on this schedule'
-              : '!high · #label · @project · fri · 3pm · daily'}
+              : '!high · #label · @topic or @area · fri · 3pm · daily'}
       </small>
       <span class="actions">
         <Button onclick={close}>Cancel</Button>

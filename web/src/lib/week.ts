@@ -58,7 +58,7 @@ export interface Week {
   habitsWithoutMinutes: number;
 }
 
-type Tables = Pick<Replica, 'spaces' | 'projects' | 'tasks' | 'habits' | 'interests' | 'timeentries'>;
+type Tables = Pick<Replica, 'spaces' | 'projects' | 'tasks' | 'habits' | 'interests' | 'moreAreas' | 'timeentries'>;
 
 /** Unix ms when `date`'s day starts on this device: 4 AM, as habit days do. */
 export function dayStartMs(date: string): number {
@@ -133,7 +133,7 @@ export function weekOf(r: Tables, spaceId: string, today: string, now: number): 
       .reduce((a, e) => a + durationOf(e, now), 0);
     const left = Math.max(0, Math.round(t.estimate * f) - Math.floor(before / MINUTE));
     tasks += left;
-    toInterest(interestIdOf(t, r.projects), left);
+    toInterest(interestIdOf(t, r), left);
   }
 
   let habits = 0;

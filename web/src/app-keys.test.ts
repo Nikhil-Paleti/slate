@@ -62,7 +62,7 @@ afterEach(() => {
 describe('list keys', () => {
   it('J, K and Enter move through and open the tasks on the list', async () => {
     const { ui } = await setup();
-    ui.showView('all');
+    ui.showView('inbox');
     flushSync();
     press('j');
     expect(ui.selected).not.toBeNull();
@@ -80,7 +80,7 @@ describe('list keys', () => {
     ['Today', (ui: Ui) => ui.showToday()],
     ['Upcoming', (ui: Ui) => ui.showUpcoming()],
     ['Habits', (ui: Ui) => ui.showHabits()],
-    ['Interests', (ui: Ui) => ui.showInterests()],
+    ['Areas', (ui: Ui) => ui.showInterests()],
     ['Spaces', (ui: Ui) => ui.showSpaces()],
   ] as const) {
     it(`leaves J, K, Enter, L and B alone on ${page}, where no task list shows`, async () => {
@@ -110,7 +110,7 @@ describe('list keys', () => {
     expect(ui.selected).toBe('a');
   });
 
-  it('leaves the hidden tasks alone while a project shows its notes', async () => {
+  it('leaves the hidden tasks alone while a topic shows its notes', async () => {
     const { ui } = await setup();
     ui.showProject('p');
     ui.layout = 'list';
@@ -127,7 +127,7 @@ describe('list keys', () => {
 describe('E', () => {
   it('archives the selected row and moves on to the next one', async () => {
     const { ui, session } = await setup();
-    ui.showView('all');
+    ui.showView('inbox');
     flushSync();
     press('j');
     const first = ui.selected!;
@@ -153,7 +153,7 @@ describe('E', () => {
 
   it('leaves a row picked on another page alone', async () => {
     const { ui, session } = await setup();
-    ui.showView('all');
+    ui.showView('inbox');
     ui.selected = 'a';
     ui.showHabits();
     flushSync();
@@ -168,7 +168,7 @@ describe('S, P, M and T', () => {
 
   it('act on the row selected on the page showing', async () => {
     const { ui } = await setup();
-    ui.showView('all');
+    ui.showView('inbox');
     ui.selected = 'a';
     flushSync();
     press('s');
@@ -177,12 +177,12 @@ describe('S, P, M and T', () => {
 
   for (const [page, show] of [
     ['Habits', (ui: Ui) => ui.showHabits()],
-    ['Interests', (ui: Ui) => ui.showInterests()],
+    ['Areas', (ui: Ui) => ui.showInterests()],
     ['Calendar', (ui: Ui) => ui.showCalendar()],
   ] as const) {
     it(`leave a row selected on another page alone on ${page}`, async () => {
       const { ui, session } = await setup();
-      ui.showView('all');
+      ui.showView('inbox');
       ui.selected = 'a';
       show(ui);
       flushSync();

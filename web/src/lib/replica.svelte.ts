@@ -60,6 +60,8 @@ export class Replica {
   readonly placements = new SvelteMap<string, Placement>();
   readonly frames = new SvelteMap<string, Frame>();
   readonly areaitems = new SvelteMap<string, AreaItem>();
+  /** Areas past the first, by the id of the topic, task or note they were added to: from `areaitems`. */
+  readonly moreAreas = new SvelteMap<string, readonly string[]>();
   readonly agentEdits = new SvelteMap<string, AgentEdit>();
   /** Local changes the server hasn't taken yet. */
   outbox = $state<OutboxItem[]>([]);
@@ -138,7 +140,7 @@ export class Replica {
     for (const rec of snap.rows) {
       if (!known(rec.entity)) continue;
       // A row saved before the app knew a field lacks it: it starts as a blank row's.
-      this.table(rec.entity).set(rec.row.id, { ...blank(rec.entity, rec.row.id), ...rec.row } as never);
+      this.put(rec.entity, rec.row.id, { ...blank(rec.entity, rec.row.id), ...rec.row });
       this.hlc.set(rec.key, rec.hlc);
       for (const h of Object.values(rec.hlc)) this.clock.observe(h, 0);
     }
@@ -182,6 +184,28 @@ export class Replica {
     const id = uuidv7();
     this.edit(entity, id, fields);
     return id;
+  }
+
+  /**
+   * Runs edits that belong together, and returns a function that puts every
+   * field back, last first; a row they made is deleted.
+   */
+  withUndo(run: () => void): () => void {
+    const had = new Set(this.hlc.keys());
+    const start = this.outbox.length;
+    run();
+    const done = this.outbox.slice(start);
+    return () => {
+      const gone = new Set<string>();
+      for (const { entity, id, field, prev } of done.reverse()) {
+        const key = rowKey(entity, id);
+        if (had.has(key)) this.edit(entity, id, { [field]: prev?.value ?? null } as Partial<Rows[Entity]>);
+        else if (!gone.has(key)) {
+          gone.add(key);
+          this.edit(entity, id, { deleted: true } as Partial<Rows[Entity]>);
+        }
+      }
+    };
   }
 
   /** Called after a local edit; sync.ts pushes. */
@@ -252,6 +276,24 @@ export class Replica {
     return true;
   }
 
+  /** Puts a row in its map, or takes it out with null. */
+  private put(entity: Entity, id: string, row: Row | null): void {
+    if (entity === 'areaitem') this.indexArea(this.areaitems.get(id), -1);
+    if (row) this.table(entity).set(id, row as never);
+    else this.table(entity).delete(id);
+    if (entity === 'areaitem') this.indexArea(row as AreaItem | null, 1);
+  }
+
+  /** Adds a live area item to `moreAreas`, or takes it out. */
+  private indexArea(item: AreaItem | null | undefined, by: 1 | -1): void {
+    const owner = item?.project_id ?? item?.task_id;
+    if (!item || item.deleted || !item.interest_id || !owner) return;
+    const rest = (this.moreAreas.get(owner) ?? []).filter((a) => a !== item.interest_id);
+    if (by > 0) rest.push(item.interest_id);
+    if (rest.length) this.moreAreas.set(owner, rest);
+    else this.moreAreas.delete(owner);
+  }
+
   /** The core write: newest clock per field wins. */
   private apply(c: Change): boolean {
     const key = rowKey(c.entity, c.id);
@@ -280,7 +322,7 @@ export class Replica {
         task.number = null;
       }
     }
-    table.set(c.id, row as never);
+    this.put(c.entity, c.id, row);
     this.dirtyRows.add(key);
     this.scheduleFlush();
     return true;
@@ -352,13 +394,13 @@ export class Replica {
       this.undone.set(key, undo);
       if (!Object.keys(clocks).length) {
         // Made here and nothing of it taken: it doesn't exist.
-        table.delete(item.id);
+        this.put(item.entity, item.id, null);
         this.hlc.delete(key);
         this.dirtyRows.delete(key);
         this.undone.delete(key);
         this.deadRows.add(key);
       } else {
-        table.set(item.id, row as never);
+        this.put(item.entity, item.id, row as unknown as Row);
         this.hlc.set(key, clocks);
         this.dirtyRows.add(key);
       }
@@ -410,6 +452,7 @@ export class Replica {
    */
   async clear(): Promise<void> {
     for (const e of ENTITIES) this.table(e).clear();
+    this.moreAreas.clear();
     this.agentEdits.clear();
     this.hlc.clear();
     this.dirtyRows.clear();

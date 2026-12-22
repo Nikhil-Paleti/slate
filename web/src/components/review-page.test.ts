@@ -39,14 +39,14 @@ const button = (target: HTMLElement, text: string) =>
   [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!;
 
 describe('review page', () => {
-  it('shows this year by interest and project, archived work included', async () => {
+  it('shows this year by area and topic, archived work included', async () => {
     const { ui, screen, target } = await setup();
     const comp = mount(ReviewPage, { target, props: { screen } });
     flushSync();
     expect(target.textContent).toContain('Tasks done');
     expect(target.textContent).toContain('Kernels');
     expect(target.textContent).toContain('Matmul');
-    expect(target.textContent).toContain('No interest');
+    expect(target.textContent).toContain('No area');
     expect(target.textContent).not.toContain('Tile it');
 
     button(target, 'Show tasks').click();

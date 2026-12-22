@@ -2,6 +2,7 @@
 // through the replica, so they show at once and sync in the background.
 
 import { closedStatus } from './archive';
+import { inNothing } from './areas';
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
 import { isClock } from './settings';
@@ -57,7 +58,7 @@ export function timeWithStatus(r: Replica, taskId: string, was: TaskStatus, stat
 export function setKind(r: Replica, i: Task, kind: TaskKind): string | null {
   if ((i.kind ?? 'task') === kind) return null;
   if (kind === 'note') {
-    if (!i.project_id && !i.interest_id) return 'A note needs a project or an interest: give it one first.';
+    if (inNothing(i, r)) return 'A note needs a topic or an area: give it one first.';
     if (i.parent_id) return 'A subtask can’t be a note.';
     for (const t of r.tasks.values()) {
       if (t.parent_id === i.id && !t.deleted) return 'A task with subtasks can’t be a note.';

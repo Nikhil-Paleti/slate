@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { Ui } from './ui.svelte';
 
 describe('Ui.create', () => {
-  it('opens the projects page under the phone Interests tab and asks it for a new project', () => {
+  it('asks for a new topic over the page showing, in the area it shows', () => {
     const ui = new Ui(null);
     ui.create('project');
-    expect(ui.page).toBe('projects');
-    expect(ui.tab).toBe('interests');
-    expect(ui.creating).toBe('project');
+    expect([ui.page, ui.ask]).toEqual(['tasks', { kind: 'new-topic', area: null }]);
+    ui.showInterest('home');
+    ui.create('project');
+    expect([ui.page, ui.ask]).toEqual(['interest', { kind: 'new-topic', area: 'home' }]);
   });
 
   it('opens the habits page and asks it for a new habit', () => {
@@ -33,7 +34,7 @@ describe('Ui.say', () => {
 });
 
 describe('Ui.layout', () => {
-  it('opens project pages on the canvas and keeps the views’ own layout apart', () => {
+  it('opens topic pages on the canvas and keeps the views’ own layout apart', () => {
     const store = new Map<string, string>();
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
     const ui = new Ui(storage);
@@ -42,7 +43,7 @@ describe('Ui.layout', () => {
     expect(ui.layout).toBe('canvas');
     ui.layout = 'board';
     ui.save();
-    ui.showView('all');
+    ui.showView('inbox');
     expect(ui.layout).toBe('list');
     const again = new Ui(storage);
     again.showProject('p');
@@ -110,7 +111,7 @@ describe('Ui.open', () => {
 });
 
 describe('Ui on reopening', () => {
-  it('keeps a project only on the tasks page', () => {
+  it('keeps a topic only on the tasks page', () => {
     const store = new Map<string, string>();
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
     store.set('slate.ui', JSON.stringify({ page: 'projects', project: 'p' }));
@@ -119,8 +120,8 @@ describe('Ui on reopening', () => {
     expect(new Ui(storage).project).toBe('p');
   });
 
-  it('opens All tasks when the saved view no longer exists', () => {
-    const storage = { getItem: () => JSON.stringify({ page: 'tasks', view: 'agents' }), setItem: () => {} };
-    expect(new Ui(storage).view).toBe('all');
+  it('opens the Inbox when the saved view no longer exists', () => {
+    const storage = { getItem: () => JSON.stringify({ page: 'tasks', view: 'all' }), setItem: () => {} };
+    expect(new Ui(storage).view).toBe('inbox');
   });
 });

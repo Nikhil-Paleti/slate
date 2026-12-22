@@ -1,112 +1,119 @@
 <script lang="ts">
-  // Interests with their projects nested under them, folding open or shut,
-  // then the projects with no interest under a heading of their own. A
-  // project wears its interest's color. The sidebar's section, and on the
-  // phone the Interests tab's list.
+  // Areas with their topics folded under them, below a heading that opens the
+  // page with all of them. A topic in several areas shows under each, says so
+  // when pointed at, and wears its main area's color. Dropped on another
+  // area, it moves there from the one it was dragged from. The sidebar's last
+  // section.
   import { untrack } from 'svelte';
-  import { Icon, NavItem, NavSection, colorShades, iconPath } from 'mica';
+  import { Button, DragHandle, Icon, ListDrag, Menu, NavItem, NavSection, type MenuItem } from 'mica';
   import '../lib/glyphs';
-  import { interestHue, projectHue } from '../lib/interests';
+  import { topicAreas } from '../lib/areas';
+  import { projectHue } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
+  import { dropTopic, topicDragId } from '../lib/topic-menus';
   import type { Interest, Project } from '../lib/types';
+  import AreaIcon from './AreaIcon.svelte';
 
-  let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
+  let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
-  /** Interests in the space showing, active then someday; archived ones stay off. */
-  const interests = $derived(screen.spaceInterests.filter((i) => i.state !== 'archived'));
-  /** Each interest's projects here, nested under it. */
-  const nested = $derived.by(() => {
-    const shown = new Set(interests.map((i) => i.id));
-    const out = new Map<string, typeof screen.projects>();
-    for (const p of screen.projects) {
-      if (!p.interest_id || !shown.has(p.interest_id)) continue;
-      out.set(p.interest_id, [...(out.get(p.interest_id) ?? []), p]);
-    }
-    return out;
-  });
-  /** Projects not nested under an interest shown here: at the top level, below the interests. */
-  const looseProjects = $derived(screen.projects.filter((p) => !p.interest_id || !nested.has(p.interest_id)));
-  /** The project showing, highlighted; its interest opens so its row is in sight. */
+  /** Active areas in the space showing; the rest are on the Areas page. */
+  const areas = $derived(screen.spaceInterests.filter((i) => i.state === 'active'));
+  /** The live areas each topic here is in, the main one first. */
+  const areasOf = $derived(
+    new Map(
+      screen.projects.map((p) => [p.id, topicAreas(p, screen.session.replica).filter((a) => a.state !== 'archived')]),
+    ),
+  );
+  const topicsIn = (area: Interest) => screen.projects.filter((p) => areasOf.get(p.id)!.some((a) => a.id === area.id));
+  /** How many topics still need an area; a topic among them has no other row here. */
+  const left = $derived(screen.unsortedTopics.length);
+  /** The topic showing, highlighted under each of its areas. */
   const current = $derived(ui.page === 'tasks' ? ui.project : null);
-  // Only when the project showing changes, so he can still fold that interest shut afterwards.
+  // Its main area opens so its row is in sight: only when the topic changes,
+  // so he can still fold it away afterwards.
   $effect(() => {
     const id = current;
     untrack(() => {
-      const interestId = screen.projects.find((p) => p.id === id)?.interest_id;
-      if (interestId && nested.has(interestId) && ui.folded.includes(interestId)) ui.fold(interestId, false);
+      const [main, ...rest] = id ? (areasOf.get(id) ?? []) : [];
+      if (main && ![main, ...rest].some((a) => ui.unfolded.includes(a.id))) ui.unfold(main.id, true);
     });
   });
+  /** Its area's page isn't in this list, so the heading, which opens all of them, stands in. */
+  const elsewhere = $derived(ui.page === 'interest' && !areas.some((a) => a.id === ui.interest));
+
+  const add: MenuItem[] = [
+    { label: 'New topic', onselect: () => ui.create('project') },
+    { label: 'New area', onselect: () => ui.create('interest') },
+  ];
+
+  const alsoIn = (p: Project, area: Interest) =>
+    `Also in ${areasOf
+      .get(p.id)!
+      .filter((a) => a.id !== area.id)
+      .map((a) => a.name)
+      .join(' and ')}`;
 </script>
 
-{#snippet projectItem(project: Project)}
-  <NavItem label={project.name} active={current === project.id} onclick={() => ui.showProject(project.id)}>
+{#snippet topicItem(topic: Project, area: Interest)}
+  <NavItem
+    label={topic.name}
+    active={current === topic.id}
+    onclick={() => ui.showProject(topic.id)}
+    dragId={topicDragId(area.id, topic.id)}
+    title={areasOf.get(topic.id)!.length > 1 ? `${topic.name}. ${alsoIn(topic, area)}` : topic.name}
+  >
     {#snippet icon(active)}
-      <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" size="xl" filled={active} /></span>
+      <Icon name="projects" size="xl" filled={active} color={projectHue(screen.session.replica, topic)} />
     {/snippet}
+    {#snippet handle()}<DragHandle reveal label="Move {topic.name} to another area" />{/snippet}
   </NavItem>
 {/snippet}
 
-{#snippet interestIcon(interest: Interest, active: boolean)}
-  <span class="hue" style:color={colorShades(interestHue(interest)).text}>
-    <Icon name={interest.icon && iconPath(interest.icon) ? interest.icon : 'target'} size="xl" filled={active} />
-  </span>
+{#snippet newButton()}
+  <Menu label="New area or topic" items={add} align="end">
+    {#snippet trigger(props)}
+      <Button {...props as object} variant="ghost" size="sm" label="New area or topic">
+        {#snippet icon()}<Icon name="plus" />{/snippet}
+      </Button>
+    {/snippet}
+  </Menu>
 {/snippet}
 
-<NavSection title="Interests and projects">
-  {#if !phone}
-    <NavItem label="All interests" active={ui.page === 'interests'} onclick={() => ui.showInterests()}>
-      {#snippet icon(active)}<Icon name="compass" size="xl" filled={active} />{/snippet}
-    </NavItem>
-  {/if}
-  <NavItem label="All projects" active={ui.page === 'projects'} onclick={() => ui.showProjects()}>
-    {#snippet icon(active)}<Icon name="projects" size="xl" filled={active} />{/snippet}
-  </NavItem>
-  {#each interests as interest (interest.id)}
-    {@const projects = nested.get(interest.id)}
-    {#if projects}
+<ListDrag reorder={false} onmove={(move) => dropTopic(screen, move)}>
+  <NavSection
+    title="Areas"
+    active={ui.page === 'interests' || elsewhere}
+    onclick={() => ui.showInterests()}
+    action={newButton}
+  >
+    {#if left}
       <NavItem
-        class={interest.state === 'someday' ? 'someday' : undefined}
-        label={interest.name}
-        active={ui.page === 'interest' && ui.interest === interest.id}
-        onclick={() => ui.showInterest(interest.id)}
-        open={!ui.folded.includes(interest.id)}
-        ontoggle={(open) => ui.fold(interest.id, !open)}
-        toggleLabel="Projects in {interest.name}"
+        label="{left} {left === 1 ? 'topic' : 'topics'} to sort"
+        active={ui.page === 'sort'}
+        onclick={() => ui.showSort()}
       >
-        {#snippet icon(active)}{@render interestIcon(interest, active)}{/snippet}
-        {#each projects as project (project.id)}{@render projectItem(project)}{/each}
-      </NavItem>
-    {:else}
-      <NavItem
-        class={interest.state === 'someday' ? 'someday' : undefined}
-        label={interest.name}
-        active={ui.page === 'interest' && ui.interest === interest.id}
-        onclick={() => ui.showInterest(interest.id)}
-      >
-        {#snippet icon(active)}{@render interestIcon(interest, active)}{/snippet}
+        {#snippet icon(active)}<Icon name="projects" size="xl" filled={active} />{/snippet}
       </NavItem>
     {/if}
-  {/each}
-  {#if !interests.length}
-    {#each looseProjects as project (project.id)}{@render projectItem(project)}{/each}
-  {/if}
-</NavSection>
-<!-- Under interests, the projects with none get a heading of their own, so
-     nothing reads as one more interest. -->
-{#if interests.length && looseProjects.length}
-  <NavSection title="Other projects">
-    {#each looseProjects as project (project.id)}{@render projectItem(project)}{/each}
+    {#each areas as area (area.id)}
+      {@const topics = topicsIn(area)}
+      {@const row = { key: area.id, active: ui.page === 'interest' && ui.interest === area.id, onclick: () => ui.showInterest(area.id) }}
+      {#if topics.length}
+        <NavItem
+          label={area.name}
+          {...row}
+          open={ui.unfolded.includes(area.id)}
+          ontoggle={(shown) => ui.unfold(area.id, shown)}
+          toggleLabel="Topics in {area.name}"
+        >
+          {#snippet icon(active)}<AreaIcon {area} size="xl" filled={active} />{/snippet}
+          {#each topics as topic (topic.id)}{@render topicItem(topic, area)}{/each}
+        </NavItem>
+      {:else}
+        <NavItem label={area.name} {...row}>
+          {#snippet icon(active)}<AreaIcon {area} size="xl" filled={active} />{/snippet}
+        </NavItem>
+      {/if}
+    {/each}
   </NavSection>
-{/if}
-
-<style>
-  .hue {
-    display: inline-flex;
-  }
-
-  /* Someday interests sit after the active ones, quieter. */
-  :global(.mica-nav-item.someday > .mica-nav-item-row > .mica-nav-item-item),
-  :global(.mica-nav-item.someday > .mica-nav-item-item) {
-    opacity: 0.6;
-  }
-</style>
+</ListDrag>

@@ -2,12 +2,14 @@
 // holds, how they group and sort, and the small labels on each row. Plain
 // functions, so they're easy to test and cheap to rerun.
 
+import { inNothing, ownIn, type AreaRows } from './areas';
 import type { AgentEdit } from './persist';
 import { isNote, type Task, type TaskStatus, type Priority, type Project, type ProjectStatus, type Space } from './types';
 
 /** A space id, or every space at once. */
 export type SpaceChoice = string | 'all';
-export type ViewName = 'all' | 'inbox' | 'in_progress' | 'due_soon';
+/** The Inbox holds every task; the others are its filters. */
+export type ViewName = 'inbox' | 'no_area' | 'in_progress' | 'due_soon';
 /** Frame groups a project's list by the frames its cards sit in on its canvas. */
 export type GroupBy = 'status' | 'priority' | 'frame';
 
@@ -49,9 +51,10 @@ export const PROJECT_STATUS_NAMES: Record<ProjectStatus, string> = {
   canceled: 'Canceled',
 };
 
+/** The Inbox's filters, as they show above its list. */
 export const VIEW_NAMES: Record<ViewName, string> = {
-  all: 'All tasks',
-  inbox: 'Inbox',
+  inbox: 'All',
+  no_area: 'No area',
   in_progress: 'In progress',
   due_soon: 'Due soon',
 };
@@ -178,13 +181,16 @@ export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]>
   return out;
 }
 
-export function inView(i: Task, view: ViewName, now = new Date()): boolean {
+type Added = Pick<AreaRows, 'moreAreas'>;
+const NONE_ADDED: Added = { moreAreas: new Map() };
+
+export function inView(i: Task, view: ViewName, now = new Date(), r: Added = NONE_ADDED): boolean {
   switch (view) {
-    case 'all':
-      return true;
     case 'inbox':
-      // Not yet given a home: no project and no interest.
-      return i.project_id === null && i.interest_id === null;
+      return true;
+    case 'no_area':
+      // Not put anywhere yet: no project and no interest.
+      return inNothing(i, r);
     case 'in_progress':
       return i.status === 'in_progress';
     case 'due_soon':
@@ -204,12 +210,20 @@ export function tasksIn(
   view: ViewName,
   now = new Date(),
   gone: ReadonlySet<string> = new Set(),
+  r: Added = NONE_ADDED,
 ): Task[] {
   const out: Task[] = [];
+  // A subtask is filed where its parent is.
+  const filed = view === 'no_area' ? new Set<string>() : null;
+  if (filed) {
+    tasks = [...tasks];
+    for (const i of tasks) if (!i.deleted && !inNothing(i, r)) filed.add(i.id);
+  }
   for (const i of tasks) {
+    if (i.parent_id && filed?.has(i.parent_id)) continue;
     if (i.deleted || isNote(i) || (space !== 'all' && i.space_id !== space)) continue;
     if (i.space_id && gone.has(i.space_id)) continue;
-    if (inView(i, view, now)) out.push(i);
+    if (inView(i, view, now, r)) out.push(i);
   }
   return out;
 }
@@ -225,12 +239,12 @@ export function interestNotesIn(
   interestId: string,
   space: SpaceChoice,
   gone: ReadonlySet<string> = new Set(),
+  r: Added = NONE_ADDED,
 ): { open: Task[]; done: Task[] } {
   return splitNotes(
     tasks,
     (t) =>
-      t.interest_id === interestId &&
-      !t.project_id &&
+      ownIn(t, interestId, r) &&
       !(t.space_id && gone.has(t.space_id)) &&
       (space === 'all' || t.space_id === space),
   );
@@ -424,8 +438,8 @@ const FIELD_NAMES: Record<string, string> = {
   do_at: 'Time',
   estimate: 'Estimate',
   kind: 'Kind',
-  interest_id: 'Interest',
-  project_id: 'Project',
+  interest_id: 'Area',
+  project_id: 'Topic',
   parent_id: 'Parent',
   space_id: 'Space',
   position: 'Order',

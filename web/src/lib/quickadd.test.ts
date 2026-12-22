@@ -14,6 +14,19 @@ const projects: Project[] = [
 const parse = (t: string, today = SUN) => parseQuickAdd(t, { labels, projects, today });
 
 describe('parseQuickAdd', () => {
+  it('reads @ as a topic first, then an area, the whole name before its start', () => {
+    const area = (id: string, name: string) => ({ ...blank('interest', id), name });
+    const areas = [area('g', 'Garden'), area('a1', 'Home'), area('q2', 'Q1')];
+    const read = (t: string) => {
+      const p = parseQuickAdd(t, { labels, projects, areas, today: SUN });
+      return [p.project?.id ?? null, p.area?.id ?? null];
+    };
+    expect(read('Sow beans @gar')).toEqual([null, 'g']);
+    expect(read('Fix it @home')).toEqual(['h', null]);
+    expect(read('Plan @q1')).toEqual([null, 'q2']);
+    expect(read('Plan @q1p')).toEqual(['q', null]);
+  });
+
   it('reads the example from the design', () => {
     const p = parse('Renew car registration !high #errand fri @home');
     expect(p.title).toBe('Renew car registration');
@@ -103,7 +116,7 @@ describe('parseQuickAdd', () => {
     expect(p.project).toBeNull();
   });
 
-  it('matches projects without spaces and keeps new labels for later', () => {
+  it('matches topics without spaces and keeps new labels for later', () => {
     const p = parse('Draft goals @q1 #planning #Planning !1');
     expect(p.project?.id).toBe('q');
     expect(p.newLabels).toEqual(['planning']);
@@ -124,7 +137,7 @@ describe('createTask', () => {
     expect(made.color).toMatch(/^#[0-9a-f]{6}$/);
     expect(createTask(r, parse('!high #errand'), { spaceId: 'p', status: 'todo', notes: '' })).toBeNull();
 
-    // On an interest's page: a loose task goes under the interest, one in a project takes the project's.
+    // On an interest's page: a loose task goes under the area, one in a topic takes the topic's.
     const loose = createTask(r, parse('Read the book'), { spaceId: 'p', status: 'todo', notes: '', interestId: 'k' })!;
     expect(r.tasks.get(loose)!.interest_id).toBe('k');
     const inProject = createTask(r, parse('Fix the sink @home'), { spaceId: 'p', status: 'todo', notes: '', interestId: 'k' })!;

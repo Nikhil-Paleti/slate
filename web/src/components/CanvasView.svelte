@@ -47,10 +47,13 @@
     frameAround,
     frameAt,
     framesOn,
+    linksOff,
     linksOn,
     parentLines,
     moveCards,
     moveFrames,
+    homedIn,
+    placeBeside,
     placeHomed,
     removeFrames,
     resizeCard,
@@ -69,6 +72,7 @@
   import CanvasCard from './CanvasCard.svelte';
   import CanvasHeights from './CanvasHeights.svelte';
   import FrameDialog from './FrameDialog.svelte';
+  import OffCanvasLinks from './OffCanvasLinks.svelte';
 
   let { screen, home, name }: { screen: Screen; home: Home; name: string } = $props();
   const r = $derived(screen.session.replica);
@@ -76,13 +80,15 @@
   const canvas = $derived(canvasId(home.id));
   const cards = $derived(cardsOn(r, canvas));
   const lines = $derived(linksOn(r, cards));
+  /** What each card is linked to that isn't here, for the count on it. */
+  const away = $derived(linksOff(r, cards));
   const family = $derived(parentLines(cards));
   const frames = $derived(framesOn(r, canvas));
   // Everything homed here sits on the canvas: place what has no place yet,
   // now and whenever more work comes (from here, another device or an agent).
   $effect(() => {
     void r.tasks.size;
-    for (const t of r.tasks.values()) void t.project_id, void t.interest_id, void t.parent_id, void t.deleted;
+    for (const t of r.tasks.values()) void homedIn(r, home, t), void t.parent_id, void t.deleted;
     untrack(() => placeHomed(r, home));
   });
 
@@ -170,6 +176,8 @@
     { key: 'Tab', label: 'adds beside' },
   ];
   const hints = $derived(selected.length === 1 && r.tasks.has(selected[0]!) ? HINTS : []);
+  /** The one picked card's links to work off this canvas: here too, for the keyboard. */
+  const pickedAway = $derived(selected.length === 1 ? away.get(selected[0]!) : undefined);
   /** Whether any picked item is a card, which a new frame can go around. */
   const cardPicked = $derived(selected.some((id) => r.tasks.has(id)));
 
@@ -196,26 +204,23 @@
       if (one && ui.selected !== one) ui.selected = one;
     });
   });
+  /** Picks a card and moves the view to it, clear of the bars. */
+  function show(id: string) {
+    const rect = cards.find((c) => c.task.id === id)?.rect;
+    if (!rect) return;
+    selected = [id];
+    surface?.reveal({ x: rect.x, y: rect.y, width: rect.w, height: rect.h || CARD.h });
+  }
   // And a task picked elsewhere, like one just made beside a card, is picked here too.
   $effect(() => {
     const picked = ui.selected;
     untrack(() => {
-      const card = picked && !selected.includes(picked) ? cards.find((c) => c.task.id === picked) : undefined;
-      if (!card) return;
-      selected = [card.task.id];
-      surface?.reveal({ x: card.rect.x, y: card.rect.y, width: card.rect.w, height: card.rect.h || CARD.h });
+      if (picked && !selected.includes(picked)) show(picked);
     });
   });
 
   /** The name of the project or interest a task lives in, when that's not this canvas's. */
-  function livesIn(task: Task): string | null {
-    if (home.kind === 'project' ? task.project_id === home.id : task.interest_id === home.id && !task.project_id) {
-      return null;
-    }
-    if (task.project_id) return r.projects.get(task.project_id)?.name ?? null;
-    if (task.interest_id) return r.interests.get(task.interest_id)?.name ?? null;
-    return null;
-  }
+  const livesIn = (task: Task): string | null => (own(task) ? null : (screen.homeOf(task)?.name ?? null));
 
   function open(id: string) {
     ui.selected = id;
@@ -278,7 +283,7 @@
   }
 
   /** Whether a card is this home's own work, which always shows here. */
-  const own = (t: Task) => (home.kind === 'project' ? t.project_id === home.id : t.interest_id === home.id && !t.project_id);
+  const own = (t: Task) => homedIn(r, home, t);
 
   /**
    * Delete or Backspace removes the selected links and frames (their cards
@@ -333,6 +338,19 @@
     if (!r.tasks.has(link.to)) return;
     const id = addLink(r, link.from, link.to, 'relates');
     if (id) selected = [id];
+  }
+
+  /** Said after a card's name and kind: how many of its links go off this canvas. */
+  const offWords = (id: string) => {
+    const n = away.get(id)?.length;
+    return n ? { 'aria-description': `${n} ${n === 1 ? 'link' : 'links'} off this canvas` } : {};
+  };
+
+  /** Puts work a card is linked to here, beside the card, with Undo; the line between them shows. */
+  function putHere(besideId: string, task: Task) {
+    placeBeside(r, home, besideId, task.id);
+    show(task.id);
+    ui.say(`Put ${screen.key(task)} on this canvas`, () => void unplace(r, canvas, [task.id]));
   }
 
   /**
@@ -393,6 +411,7 @@
         <CanvasItem
           id={card.task.id}
           label={card.task.title || 'Untitled'}
+          {...offWords(card.task.id)}
           x={card.rect.x}
           y={card.rect.y}
           width={card.rect.w}
@@ -410,6 +429,9 @@
               detail={state.detail}
               selected={state.selected}
               livesIn={livesIn(card.task)}
+              away={away.get(card.task.id)}
+              onopen={open}
+              onput={(other) => putHere(card.task.id, other)}
               sized={isNote(card.task) && sizedNote(card.rect)}
             />
           {/snippet}
@@ -419,6 +441,9 @@
         <CanvasMinimap />
         <CanvasSelectionBar {hints}>
           {#snippet children()}
+            {#if pickedAway}
+              <OffCanvasLinks {screen} links={pickedAway} onopen={open} onput={(other) => putHere(selected[0]!, other)} />
+            {/if}
             {#if cardPicked}
               <Button size="sm" variant="ghost" onclick={newFrame}>Frame</Button>
               <Button size="sm" variant="ghost" title="Archive (E)" onclick={archivePicked}>Archive</Button>

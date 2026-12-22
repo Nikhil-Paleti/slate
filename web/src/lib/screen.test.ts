@@ -44,10 +44,9 @@ describe('Screen', () => {
     expect(screen.key(screen.tasks[0]!)).toBe('WRK-41');
     expect(screen.progressOf(screen.tasks[0]!)).toEqual({ done: 1, total: 1 });
     expect(screen.projectProgress.get('perf')).toEqual({ done: 1, total: 2 });
-    expect(screen.counts.all).toBe(1);
   });
 
-  it('follows the space, view and project choices', async () => {
+  it('follows the space, view and topic choices', async () => {
     const { screen, ui } = await setup();
     ui.showSpace('all');
     expect(screen.order).toEqual(['i1', 'i2', 'i3']);

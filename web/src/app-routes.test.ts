@@ -66,13 +66,13 @@ describe('pages', () => {
     const { ui } = await setup();
     const seen: [string, string | undefined][] = [];
     for (const [name, show] of [
-      ['tasks', () => ui.showView('all')],
+      ['tasks', () => ui.showView('inbox')],
       ['today', () => ui.showToday()],
       ['upcoming', () => ui.showUpcoming()],
       ['calendar', () => ui.showCalendar()],
-      ['projects', () => ui.showProjects()],
       ['habits', () => ui.showHabits()],
       ['interests', () => ui.showInterests()],
+      ['sort', () => ui.showSort()],
       ['spaces', () => ui.showSpaces()],
     ] as const) {
       show();
@@ -84,25 +84,25 @@ describe('pages', () => {
       ['today', 'today'],
       ['upcoming', 'upcoming'],
       ['calendar', 'calendar'],
-      ['projects', 'projects'],
       ['habits', 'habits'],
-      ['interests', 'interests'],
+      ['interests', 'areas'],
+      ['sort', 'sort'],
       ['spaces', 'spaces'],
     ]);
   });
 
-  it('shows the interests page for an interest that is gone', async () => {
+  it('shows the areas page for an area that is gone', async () => {
     const { ui } = await setup();
     ui.showInterest('missing');
     flushSync();
-    expect(page()).toBe('interests');
+    expect(page()).toBe('areas');
   });
 });
 
 describe('space keys', () => {
   it('1 to 9 pick a space in order, the next number All, and a higher one nothing', async () => {
     const { ui } = await setup();
-    ui.showView('all');
+    ui.showView('inbox');
     flushSync();
     press('2');
     expect(ui.space).toBe('p');
@@ -114,7 +114,7 @@ describe('space keys', () => {
     expect(ui.space).toBe('all');
   });
 
-  it('keep the page and leave a project for its space', async () => {
+  it('keep the page and leave a topic for its space', async () => {
     const { ui, session } = await setup();
     session.replica.edit('project', 'pr', { space_id: 'w', name: 'Sweep', position: 'a' });
     ui.showProject('pr');
@@ -173,7 +173,7 @@ describe('the open task', () => {
   it('J and K step through the tasks on the page behind, and focus returns to the last one', async () => {
     const { ui, session, past } = await setup();
     session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
-    ui.showView('all');
+    ui.showView('inbox');
     flushSync();
     const ids = [...document.querySelectorAll<HTMLElement>('.main [data-task]')].map((r) => r.dataset.task!);
     expect(ids).toHaveLength(2);
@@ -199,7 +199,7 @@ describe('the open task', () => {
   it('slides a row in and out, and its neighbor sideways, and leaves the side bar alone', async () => {
     const { ui, session } = await setup();
     session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
-    ui.showView('all');
+    ui.showView('inbox');
     flushSync();
     const kinds: (string | undefined)[] = [];
     const doc = document as unknown as { startViewTransition?: (change: () => Promise<void>) => object };
@@ -231,7 +231,7 @@ describe('the open task', () => {
   it('archives from the button at the top, goes back to the list, and Undo brings it back', async () => {
     const { ui, session } = await setup();
     session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
-    ui.showView('all');
+    ui.showView('inbox');
     flushSync();
     const rows = () => [...document.querySelectorAll<HTMLElement>('.main [data-task]')].map((r) => r.dataset.task!);
     const [first, second] = rows() as [string, string];
@@ -342,20 +342,23 @@ describe('the open task', () => {
 });
 
 describe('new-item keys', () => {
-  it('N then P, H or I go to that page to make one; C opens quick-add', async () => {
+  it('N then T, A or H opens what makes one; C opens quick-add', async () => {
     const { ui } = await setup();
-    ui.showView('all');
+    ui.showView('inbox');
     flushSync();
     press('n');
     press('h');
     expect(ui.page).toBe('habits');
     press('n');
-    press('i');
-    expect(ui.page).toBe('interests');
+    press('a');
+    expect(ui.ask?.kind).toBe('new-area');
+    ui.ask = null;
+    flushSync();
     press('n');
-    press('p');
-    expect(ui.page).toBe('projects');
-    ui.creating = null;
+    press('t');
+    expect((ui.ask as { kind: string } | null)?.kind).toBe('new-topic');
+    ui.ask = null;
+    flushSync();
     press('c');
     expect(ui.adding).toBe('');
   });

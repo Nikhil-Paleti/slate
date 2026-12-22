@@ -2,20 +2,22 @@
 // grouped by what the Ui says is showing. Everything here is $derived, so
 // it reruns only when the rows or the choices it reads change.
 
+import { colorShades, iconPath, type IconName } from 'mica';
 import { SvelteSet } from 'svelte/reactivity';
 import { ownArchived, projectArchived, taskArchived } from './archive';
+import { taskAreas, topicAreas } from './areas';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
-import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
+import { goneSpaces, interestFacts, interestHue, projectHue, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
 import { weekStartOf } from './settings';
 import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } from './time';
 import { isNote, type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type Space, type TimeEntry } from './types';
+import { unsorted } from './topics';
 import type { Ui } from './ui.svelte';
 import {
-  VIEW_NAMES,
   agentMarks,
   boardColumns,
   deletedSpaces,
@@ -34,9 +36,16 @@ import {
   type Group,
   type Progress,
   type SpaceChoice,
-  type ViewName,
 } from './view';
 import { weekOf, type Week } from './week';
+
+/** Where a task sits: a topic, or an area right in. */
+export interface Home {
+  name: string;
+  icon: IconName | (string & {});
+  color: string;
+  topic: boolean;
+}
 
 export class Screen {
   readonly session: Session;
@@ -96,14 +105,14 @@ export class Screen {
     if (!space) return { projects: [], tasks: [] };
     const inSpace = (s: string | null) => space === 'all' || s === space;
     const projects = [...r.projects.values()].filter(
-      (p) => !p.deleted && p.interest_id === id && p.archived_at != null && inSpace(p.space_id),
+      (p) => !p.deleted && p.archived_at != null && inSpace(p.space_id) && topicAreas(p, r).some((a) => a.id === id),
     );
     const tasks = [...r.tasks.values()].filter((t) => {
       if (t.deleted || !inSpace(t.space_id) || !ownArchived(t, r)) return false;
       const project = t.project_id ? r.projects.get(t.project_id) : undefined;
       // Work in an archived project goes with the project's row.
-      if (project && !project.deleted) return project.interest_id === id && project.archived_at == null;
-      return t.interest_id === id;
+      if (project && !project.deleted && project.archived_at != null) return false;
+      return taskAreas(t, r).some((a) => a.id === id);
     });
     return { projects, tasks };
   }
@@ -118,7 +127,7 @@ export class Screen {
       ? tasksIn(
           this.session.replica.tasks.values(),
           this.space,
-          'all',
+          'inbox',
           this.now,
           deletedSpaces(this.session.replica.spaces.values()),
         )
@@ -134,7 +143,7 @@ export class Screen {
     const p = this.project;
     // A project's own page shows its work even while the project is archived.
     if (p) return this.allSpaceTasks.filter((i) => i.project_id === p.id && !ownArchived(i, this.session.replica));
-    return tasksIn(this.spaceTasks, 'all', this.ui.view, this.now);
+    return tasksIn(this.spaceTasks, 'all', this.ui.view, this.now, undefined, this.session.replica);
   });
 
   /**
@@ -145,7 +154,7 @@ export class Screen {
     if (this.tasks.length) return null;
     if (!this.session.loaded) return this.session.reload ? 'reload' : 'loading';
     if (!this.spaces.length) return 'no-spaces';
-    if (this.project || this.ui.view === 'all' || !this.spaceTasks.length) return 'none';
+    if (this.project || this.ui.view === 'inbox' || !this.spaceTasks.length) return 'none';
     if (this.spaceTasks.every(isClosed)) return 'done';
     return 'filtered';
   });
@@ -176,18 +185,7 @@ export class Screen {
       : this.groups.flatMap((g) => g.rows.map((r) => r.task.id)),
   );
 
-  readonly title = $derived.by(() => (this.project ? this.project.name : VIEW_NAMES[this.ui.view]));
-
-  /** Sidebar counts: open tasks for All and the Inbox, the rest as they are. */
-  readonly counts = $derived.by<Record<ViewName, number>>(() => {
-    const count = (v: ViewName) => tasksIn(this.spaceTasks, 'all', v, this.now).length;
-    return {
-      all: this.spaceTasks.filter((i) => !isClosed(i)).length,
-      inbox: tasksIn(this.spaceTasks, 'all', 'inbox', this.now).filter((i) => !isClosed(i)).length,
-      in_progress: count('in_progress'),
-      due_soon: count('due_soon'),
-    };
-  });
+  readonly title = $derived.by(() => (this.project ? this.project.name : 'Inbox'));
 
   readonly projectProgress = $derived.by<Map<string, Progress>>(() =>
     new Map(this.projects.map((p) => [p.id, projectProgress(p, this.allSpaceTasks)])),
@@ -239,7 +237,8 @@ export class Screen {
   readonly interestNotes = $derived.by(() => {
     const id = this.ui.page === 'interest' ? this.ui.interest : null;
     if (!id || !this.space) return { open: [], done: [] };
-    return interestNotesIn(this.liveOwn(), id, this.space, deletedSpaces(this.session.replica.spaces.values()));
+    const r = this.session.replica;
+    return interestNotesIn(this.liveOwn(), id, this.space, deletedSpaces(r.spaces.values()), r);
   });
 
   /** The task the running timer is on. */
@@ -285,6 +284,8 @@ export class Screen {
     return interestFacts(
       {
         projects: r.projects,
+        interests: r.interests,
+        moreAreas: r.moreAreas,
         tasks: r.tasks.values(),
         archive: r,
         habits: r.habits.values(),
@@ -311,6 +312,9 @@ export class Screen {
       return space === 'all' || !f || !f.spaces.length || (space !== null && f.spaces.includes(space));
     });
   });
+
+  /** Topics made before every topic had an area, in the space showing. */
+  readonly unsortedTopics = $derived(this.projects.filter((p) => unsorted(p, this.session.replica)));
 
   constructor(session: Session, ui: Ui) {
     this.session = session;
@@ -435,6 +439,20 @@ export class Screen {
   projectOf(i: Task): Project | undefined {
     const p = i.project_id ? this.session.replica.projects.get(i.project_id) : undefined;
     return p && !p.deleted ? p : undefined;
+  }
+
+  /**
+   * Where a task sits, for its row or card: its topic, or with no topic the
+   * main area, saying how many more there are.
+   */
+  homeOf(i: Task): Home | undefined {
+    const r = this.session.replica;
+    const topic = this.projectOf(i);
+    if (topic) return { name: topic.name, icon: 'projects', color: projectHue(r, topic), topic: true };
+    const [main, ...rest] = taskAreas(i, r).filter((a) => a.state !== 'archived');
+    if (!main) return undefined;
+    const icon = main.icon && iconPath(main.icon) ? main.icon : 'target';
+    return { name: rest.length ? `${main.name} +${rest.length}` : main.name, icon, color: colorShades(interestHue(main)).text, topic: false };
   }
 
   /** The newest agent mark on a task. */

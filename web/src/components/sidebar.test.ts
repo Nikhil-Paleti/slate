@@ -8,6 +8,7 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import Sidebar from './Sidebar.svelte';
+import WeekMeter from './WeekMeter.svelte';
 
 async function setup() {
   const server = fakeServer();
@@ -41,7 +42,7 @@ const button = (root: ParentNode, name: string) =>
   [...root.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === name)!;
 
 describe('sidebar', () => {
-  it('has one New menu that creates a task, a project, a habit or an interest', async () => {
+  it('has one New menu that creates a task, a topic, a habit or an area', async () => {
     const { ui, target, comp } = await setup();
     const buttons = [...target.querySelectorAll('button')].map((b) => b.textContent?.trim());
     expect(buttons.filter((b) => b?.startsWith('New'))).toEqual(['New']);
@@ -55,17 +56,17 @@ describe('sidebar', () => {
     expect(items).toEqual([
       ['Task', ['C']],
       ['Note', ['N', 'N']],
-      ['Project', ['N', 'P']],
+      ['Topic', ['N', 'T']],
       ['Habit', ['N', 'H']],
-      ['Interest', ['N', 'I']],
+      ['Area', ['N', 'A']],
     ]);
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][2]!.click();
     flushSync();
-    expect([ui.page, ui.creating]).toEqual(['projects', 'project']);
+    expect(ui.ask).toEqual({ kind: 'new-topic', area: null });
     unmount(comp);
   });
 
-  it('switches space from the switcher at the top and shows no totals, only what waits', async () => {
+  it('switches space from the switcher at the top and shows no totals', async () => {
     const { ui, target, comp } = await setup();
     const switcher = target.querySelector<HTMLElement>('.mica-switcher')!;
     expect(switcher.getAttribute('aria-label')).toBe('Switch space: Work');
@@ -83,7 +84,7 @@ describe('sidebar', () => {
     expect(ui.space).toBe('all');
     pick('Work');
     expect(ui.space).toBe('w');
-    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('All tasks');
+    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Inbox');
     expect(target.querySelector('[aria-current="page"] .count')).toBeNull();
     unmount(comp);
   });
@@ -106,7 +107,7 @@ describe('sidebar', () => {
     unmount(comp);
   });
 
-  it('has an Inbox for the space showing, counting its open loose tasks', async () => {
+  it('has one Inbox, which starts on every task', async () => {
     const { ui, target, comp, screen } = await setup();
     const r = screen.session.replica;
     r.edit('task', 'i2', { space_id: 'w', title: 'Filed', project_id: 'home' });
@@ -114,19 +115,46 @@ describe('sidebar', () => {
     r.edit('task', 'i4', { space_id: 'p', title: 'Call the bank' });
     flushSync();
     const inbox = () => [...target.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.includes('Inbox'))!;
-    expect(inbox().querySelector('.mica-nav-item-count')?.textContent?.trim()).toBe('1');
+    expect(inbox().querySelector('.mica-nav-item-count')).toBeNull();
+    ui.showView('no_area');
+    flushSync();
+    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Inbox');
+    expect(screen.tasks.map((t) => t.id)).toEqual(['i1', 'i3']);
     inbox().click();
     flushSync();
     expect([ui.page, ui.view]).toEqual(['tasks', 'inbox']);
-    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Inbox');
-    ui.showSpace('p');
+    expect(screen.tasks.map((t) => t.id)).toEqual(['i1', 'i2', 'i3']);
+    unmount(comp);
+  });
+
+  it('has a short list of places, with Search beside New and Archive beside Settings', async () => {
+    const { ui, target, comp } = await setup();
+    const sections = [...target.querySelectorAll('.mica-nav-section')].map((s) => [
+      s.querySelector('.mica-nav-section-caption span')?.textContent,
+      ...[...s.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent),
+    ]);
+    expect(sections).toEqual([
+      ['Plan', 'Inbox', 'Today', 'Upcoming', 'Calendar'],
+      ['Track', 'Habits', 'Review'],
+      ['Areas', '1 topic to sort'],
+    ]);
+    expect(target.querySelector('.week')).toBeNull();
+    target.querySelector<HTMLElement>('button[aria-label="Search"]')!.click();
+    expect(ui.palette).toBe(true);
+    const archive = () => target.querySelector<HTMLElement>('button[aria-label="Archive"]')!;
+    archive().click();
     flushSync();
-    expect(inbox().querySelector('.mica-nav-item-count')?.textContent?.trim()).toBe('1');
+    expect(ui.page).toBe('archive');
+    expect(archive().getAttribute('aria-current')).toBe('page');
     unmount(comp);
   });
 
   it('shows the week, warns past his hours, and points to Settings where none are set', async () => {
-    const { ui, target, comp, screen } = await setup();
+    const { ui, comp, screen } = await setup();
+    unmount(comp);
+    const target = document.createElement('div');
+    let shown = mount(WeekMeter, { target, props: { screen, spaceIds: ['w'], label: 'Work' } });
+    flushSync();
     const r = screen.session.replica;
     const week = () => target.querySelector<HTMLElement>('.week')!;
     expect(week().dataset.spaces).toBe('w');
@@ -152,20 +180,21 @@ describe('sidebar', () => {
 
     // All adds the spaces up into one meter.
     r.edit('space', 'p', { weekly_min: 120 });
-    ui.showSpace('all');
+    unmount(shown);
+    shown = mount(WeekMeter, { target, props: { screen, spaceIds: ['w', 'p'], label: 'All spaces' } });
     flushSync();
     expect(target.querySelectorAll('.week').length).toBe(1);
     expect(week().dataset.spaces).toBe('w p');
     expect(week().textContent).toContain('All spaces');
     expect(week().textContent).toContain('2h of 10h');
-    unmount(comp);
+    unmount(shown);
   });
 
   it('shows sync as a status dot that announces changes', async () => {
     const { target, comp } = await setup();
     const status = target.querySelector<HTMLElement>('[role="status"]')!;
     expect(status.dataset.state).toBe('ok');
-    expect(status.textContent).toContain('Synced to');
+    expect(status.textContent).toContain('Synced');
     unmount(comp);
   });
 });

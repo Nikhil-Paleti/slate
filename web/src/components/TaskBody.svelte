@@ -10,10 +10,11 @@
   import * as act from '../lib/actions';
   import { moveTask } from '../lib/move';
   import { renderMarkdown } from '../lib/markdown';
-  import { interestOptions, setInterest } from '../lib/interests';
+  import { addedAreas, removeArea, topicAreas } from '../lib/areas';
+  import { interestHue } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
   import { copyTaskLink } from '../lib/share';
-  import { isNote, TASK_STATUSES, type Task, type TaskKind } from '../lib/types';
+  import { isNote, TASK_STATUSES, type Interest, type Task, type TaskKind } from '../lib/types';
   import {
     PRIORITY_NAMES,
     PRIORITY_ORDER,
@@ -81,10 +82,9 @@
   let estimateError = $state('');
   /** Todo and In progress count toward the week only with an estimate: say so, never stop it. */
   const wantsEstimate = $derived(task.estimate === null && (task.status === 'todo' || task.status === 'in_progress'));
-  /** A task in a project takes the project's interest, even none; only a loose task has its own. */
-  const fromProject = $derived(project && !project.deleted ? project : null);
-  const interestId = $derived(fromProject ? fromProject.interest_id : task.interest_id);
-  const interestChoices = $derived(interestOptions(replica.interests.values(), interestId));
+  /** The areas it's in through its topic, which only the topic changes, then the ones added by hand. */
+  const theirs = $derived(project ? topicAreas(project, replica) : []);
+  const added = $derived(addedAreas(task, replica));
   const projectOptions = $derived([
     { value: null as string | null, label: 'None' },
     ...screen.projectsFor(task).map((p) => ({ value: p.id as string | null, label: p.name })),
@@ -122,6 +122,13 @@
   function addChild(e: SubmitEvent) {
     e.preventDefault();
     if (act.addSubtask(replica, task, newChild)) newChild = '';
+  }
+
+  /** Takes it out of an area it was put in by hand; a note keeps somewhere to live. */
+  function leave(area: Interest) {
+    if (note && !project && added.length === 1) return ui.say('A note needs a topic or an area');
+    const id = task.id;
+    ui.say(`Took ${key} out of ${area.name}`, replica.withUndo(() => removeArea(replica, 'task', id, area.id)));
   }
 
   function addLabel(id: string) {
@@ -328,12 +335,12 @@
       {/snippet}
     </Field>
 
-    <Field label="Project" inline id="p-project">
+    <Field label="Topic" inline id="p-project">
       {#snippet children({ id })}
         <Select
           {id}
           size="sm"
-          label="Project"
+          label="Topic"
           searchable={projectOptions.length > 8}
           options={projectOptions}
           value={project?.id ?? null}
@@ -343,23 +350,22 @@
     </Field>
 
     <Field
-      label="Interest"
+      label="Area"
       inline
-      id="p-interest"
-      description={fromProject ? `Set by the project ${fromProject.name}` : undefined}
+      mode="group"
+      class="areas"
+      description={theirs.length ? `The topic ${project!.name} brings ${theirs.map((a) => a.name).join(' and ')}` : undefined}
     >
-      {#snippet children({ id, describedBy })}
-        <Select
-          {id}
-          size="sm"
-          label="Interest"
-          aria-describedby={describedBy}
-          searchable={interestChoices.length > 8}
-          options={interestChoices}
-          value={interestId}
-          disabled={!!fromProject}
-          onchange={(v) => setInterest(replica, 'task', task, v)}
-        />
+      {#snippet children()}
+        {#each theirs as area (area.id)}
+          <Badge size="sm" variant="outline" color={interestHue(area)}>{area.name}</Badge>
+        {/each}
+        {#each added as area (area.id)}
+          <Badge size="sm" color={interestHue(area)} removeLabel="Take out of {area.name}" onremove={() => leave(area)}>{area.name}</Badge>
+        {/each}
+        <Button variant="ghost" size="sm" onclick={() => (ui.ask = { kind: 'task-areas', id: task.id })}>
+          {theirs.length || added.length ? 'Change' : 'Choose areas'}
+        </Button>
       {/snippet}
     </Field>
     <Field label="Kind" inline id="p-kind">
@@ -620,8 +626,14 @@
   }
 
   /* As tall as the other rows' controls, so labels alone don't pull Due up under them. */
-  .props :global(.labels .mica-field-control) {
+  .props :global(.labels .mica-field-control),
+  .props :global(.areas .mica-field-control) {
     min-height: var(--mica-control-md);
+  }
+
+  /* On a line of its own, its words start near where the areas do. */
+  .props :global(.areas .mica-button) {
+    margin-left: calc(-1 * var(--mica-space-2));
   }
 
   .props :global(.add-label) {

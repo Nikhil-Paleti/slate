@@ -4,7 +4,8 @@
 // so a canvas opened, or a card placed, on two devices offline is one row.
 
 import { ownArchived } from './archive';
-import { stableId } from './links';
+import { ownIn } from './areas';
+import { linksOf, stableId, type Role } from './links';
 import type { Replica } from './replica.svelte';
 import type { Frame, Link, Placement, Task } from './types';
 
@@ -81,8 +82,14 @@ export function cardsOn(r: Replica, canvas: string): Card[] {
 }
 
 /** Whether a task's home is this project or interest. */
-const homedIn = (home: Home) => (t: Task) =>
-  home.kind === 'project' ? t.project_id === home.id : t.interest_id === home.id && !t.project_id;
+/**
+ * Whether work always shows on this home's canvas: a project's own, or work
+ * put in the interest itself, first or besides another. What's in an
+ * interest only through its project shows on the project's canvas alone,
+ * the same one from every interest (src/canvas.rs has the same rule).
+ */
+export const homedIn = (r: Pick<Replica, 'moreAreas'>, home: Home, t: Task): boolean =>
+  home.kind === 'project' ? t.project_id === home.id : ownIn(t, home.id, r);
 
 const byPosition = (a: Task, b: Task) =>
   a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created;
@@ -95,7 +102,7 @@ const byPosition = (a: Task, b: Task) =>
 export function homedOn(r: Replica, home: Home): Task[] {
   // Archived work, or work whose parent is, stays off; its home being archived doesn't count here.
   const all = [...r.tasks.values()]
-    .filter((t) => !t.deleted && !ownArchived(t, r) && homedIn(home)(t))
+    .filter((t) => !t.deleted && !ownArchived(t, r) && homedIn(r, home, t))
     .sort(byPosition);
   const ids = new Set(all.map((t) => t.id));
   const kids = new Map<string, Task[]>();
@@ -248,6 +255,32 @@ export function linksOn(r: Replica, cards: Card[]): Link[] {
   return [...r.links.values()]
     .filter((l) => !l.deleted && l.from_id && l.to_id && l.from_id !== l.to_id && on.has(l.from_id) && on.has(l.to_id))
     .sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
+}
+
+/** Work a card is linked to that isn't on its canvas, and how: once each, however many links go to it. */
+export interface OffLink {
+  other: Task;
+  roles: Role[];
+}
+
+/** What each card is linked to off this canvas, by the card's task: only cards that have any. Deleted work is left out. */
+export function linksOff(r: Replica, cards: Card[]): Map<string, OffLink[]> {
+  const on = new Set(cards.map((c) => c.task.id));
+  // Only links with one end here, so a big canvas goes over all of them once.
+  const out = [...r.links.values()].filter(
+    (l) => !l.deleted && l.from_id && l.to_id && on.has(l.from_id) !== on.has(l.to_id),
+  );
+  const off = new Map<string, OffLink[]>();
+  for (const id of new Set(out.map((l) => (on.has(l.from_id!) ? l.from_id! : l.to_id!)))) {
+    const each = new Map<string, OffLink>();
+    for (const { other, role } of linksOf(out, r.tasks, id)) {
+      const seen = each.get(other.id);
+      if (!seen) each.set(other.id, { other, roles: [role] });
+      else if (!seen.roles.includes(role)) seen.roles.push(role);
+    }
+    if (each.size) off.set(id, [...each.values()]);
+  }
+  return off;
 }
 
 /** Each subtask on the canvas whose parent is on it too: the fixed lines to draw between them. */

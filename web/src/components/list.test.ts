@@ -45,7 +45,7 @@ describe('list screen', () => {
     flushSync();
 
     const text = target.textContent ?? '';
-    expect(text).toContain('Synced to');
+    expect(text).toContain('Synced');
     expect(text).toContain('Perf dashboard');
     expect(text).toContain('WRK-45');
     expect(text).toContain('Fix flaky test');
@@ -110,7 +110,7 @@ describe('list screen', () => {
     flushSync();
 
     expect(target.querySelector('h1')?.textContent).toBe('Perf dashboard');
-    expect(target.querySelector('nav[aria-label="Breadcrumb"]')?.textContent).toContain('Work');
+    expect(target.querySelector('nav[aria-label="Breadcrumb"]')?.textContent).toContain('Areas');
 
     const board = [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.includes('Board'))!;
     board.click();
@@ -154,7 +154,7 @@ describe('list screen', () => {
     unmount(list);
   });
 
-  it('shows an empty project as a place to add the first task', async () => {
+  it('shows an empty topic as a place to add the first task', async () => {
     const s = await screen();
     s.session.replica.create('project', { space_id: 'w', name: 'Empty one', status: 'active', position: 'z' });
     const empty = [...s.session.replica.projects.values()].find((p) => p.name === 'Empty one')!;
@@ -175,7 +175,7 @@ describe('list screen', () => {
     unmount(list);
   });
 
-  it("switches a project's page between its tasks and its notes", async () => {
+  it("switches a topic's page between its tasks and its notes", async () => {
     const s = await screen();
     s.session.replica.create('task', { space_id: 'w', title: 'Link to the spec', kind: 'note', project_id: 'dash', position: 'a' });
     s.ui.showProject('dash');
@@ -211,7 +211,7 @@ describe('list screen', () => {
     unmount(list);
   });
 
-  it('says how to make a note when a project has none', async () => {
+  it('says how to make a note when a topic has none', async () => {
     const s = await screen();
     s.ui.showProject('dash');
     s.ui.pageTab = 'notes';
@@ -236,7 +236,7 @@ describe('list screen', () => {
     expect(target.textContent).toContain('No tasks match');
     const all = [...target.querySelectorAll<HTMLButtonElement>('.mica-empty-state button')].find((b) => b.textContent?.includes('Show all tasks'))!;
     all.click();
-    expect(s.ui.view).toBe('all');
+    expect(s.ui.view).toBe('inbox');
     unmount(list);
   });
 

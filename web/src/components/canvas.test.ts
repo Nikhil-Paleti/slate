@@ -2,13 +2,15 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
+import { addArea, removeArea } from '../lib/areas';
 import { CARD, LINKED_GAP, canvasId, cardsOn, place } from '../lib/canvas';
-import { linksOf } from '../lib/links';
+import { addLink, linksOf } from '../lib/links';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
+import CanvasView from './CanvasView.svelte';
 import QuickAdd from './QuickAdd.svelte';
 import TaskList from './TaskList.svelte';
 import { lastToast } from '../lib/test/toast';
@@ -45,7 +47,7 @@ async function setup(withCards = false) {
 const text = (el: Element | null) => el?.textContent ?? '';
 
 describe('canvas layout', () => {
-  it('puts all the project’s work on the canvas as it opens, done work too', async () => {
+  it('puts all the topic’s work on the canvas as it opens, done work too', async () => {
     const { target, comp, r } = await setup();
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toEqual(['a', 'b']);
     expect(target.querySelectorAll('.mica-canvas-item').length).toBe(2);
@@ -82,7 +84,7 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
-  it('keeps its own work on Delete, and takes off another project’s card with Undo', async () => {
+  it('keeps its own work on Delete, and takes off another topic’s card with Undo', async () => {
     const { ui, target, comp, r } = await setup(true);
     r.edit('project', 'q', { space_id: 'w', name: 'Other', status: 'active', position: 'b' });
     r.edit('task', 'x', { space_id: 'w', project_id: 'q', title: 'From elsewhere', status: 'todo' });
@@ -103,6 +105,95 @@ describe('canvas layout', () => {
     lastToast()!.undo!();
     flushSync();
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('x');
+    unmount(comp);
+  });
+
+  it('shows work put in an area besides another as its own there, and a topic’s as a guest', async () => {
+    const { comp, r, screen } = await setup();
+    unmount(comp);
+    for (const [id, position] of [['home', 'a'], ['garden', 'b']]) r.edit('interest', id!, { name: id === 'home' ? 'Home' : 'Garden', state: 'active', position, deleted: false });
+    r.edit('project', 'p', { interest_id: 'garden' });
+    r.edit('task', 'gate', { space_id: 'w', interest_id: 'home', title: 'Fix the gate', status: 'todo' });
+    addArea(r, 'task', 'gate', 'garden');
+    place(r, { kind: 'interest', id: 'garden' }, 'b');
+    const target = document.createElement('div');
+    document.body.append(target);
+    const view = mount(CanvasView, { target, props: { screen, home: { kind: 'interest', id: 'garden' }, name: 'Garden' } });
+    flushSync();
+    const item = (id: string) => target.querySelector<HTMLElement>(`.mica-canvas-item[data-id="${id}"]`);
+    expect(text(item('gate'))).not.toContain('Home');
+    expect(text(item('b'))).toContain('Kernels');
+    // The rest of the topic's work stays on the topic's canvas.
+    expect(item('a')).toBeNull();
+    const drop = (id: string) => {
+      item(id)!.click();
+      flushSync();
+      item(id)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+      flushSync();
+    };
+    drop('gate');
+    expect(item('gate')).not.toBeNull();
+    drop('b');
+    expect(item('b')).toBeNull();
+    // Out of the area, its card goes; put back in, it returns.
+    removeArea(r, 'task', 'gate', 'garden');
+    flushSync();
+    expect(item('gate')).toBeNull();
+    addArea(r, 'task', 'gate', 'garden');
+    flushSync();
+    expect(item('gate')).not.toBeNull();
+    unmount(view);
+  });
+
+  it('counts a card’s links to work off the canvas, to open or put here', async () => {
+    const { ui, target, comp, r } = await setup();
+    r.edit('project', 'q', { space_id: 'w', name: 'Other', status: 'active', position: 'b' });
+    r.edit('task', 'x', { space_id: 'w', project_id: 'q', title: 'Order the parts', status: 'todo' });
+    flushSync();
+    const item = (id: string) => target.querySelector<HTMLElement>(`.mica-canvas-item[data-id="${id}"]`)!;
+    const count = () => item('b').querySelector<HTMLButtonElement>('.off-links button');
+    expect(count()).toBeNull();
+    addLink(r, 'x', 'b', 'blocks');
+    flushSync();
+    expect(text(count()).trim()).toBe('1');
+    expect(item('b').getAttribute('aria-label')).toBe('Write a GEMM');
+    expect(item('b').getAttribute('aria-description')).toBe('1 link off this canvas');
+    expect(item('a').querySelector('.off-links')).toBeNull();
+
+    // Pressing it only shows the work: the card isn't picked, dragged or opened.
+    const press = () => {
+      const button = count()!;
+      button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      button.click();
+      button.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      flushSync();
+    };
+    press();
+    expect(ui.open).toBeNull();
+    expect(item('b').getAttribute('aria-pressed')).toBe('false');
+    const list = () => document.querySelector<HTMLElement>('.mica-popover')!;
+    expect(text(list())).toContain('Order the parts');
+    expect(text(list()).toLowerCase()).toContain('blocked by');
+
+    [...list().querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b).trim() === 'Put here')!.click();
+    flushSync();
+    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('x');
+    expect(count()).toBeNull();
+    expect(target.querySelectorAll('.mica-canvas-connector').length).toBe(1);
+    lastToast()!.undo!();
+    flushSync();
+    expect(text(count()).trim()).toBe('1');
+
+    // From the keyboard, the bar for the picked card has it.
+    item('b').click();
+    flushSync();
+    const bar = [...target.querySelectorAll<HTMLButtonElement>('.off-links button')].find((b) => text(b).includes('1 link off this canvas'))!;
+    expect(count()!.tabIndex).toBe(-1);
+    expect(bar.tabIndex).toBe(0);
+    bar.click();
+    flushSync();
+    [...list().querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b).includes('Order the parts'))!.click();
+    expect(ui.open).toBe('x');
     unmount(comp);
   });
 
@@ -385,7 +476,7 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
-  it('groups the project’s list by the frames on its canvas, with No frame last', async () => {
+  it('groups the topic’s list by the frames on its canvas, with No frame last', async () => {
     const { ui, target, comp, r } = await setup();
     r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Profile it', status: 'todo' });
     flushSync();

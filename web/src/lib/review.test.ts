@@ -32,7 +32,7 @@ function seed(): Replica {
 }
 
 describe('review', () => {
-  it('groups done work by interest then project, with time, cancels and finished projects', () => {
+  it('groups done work by area then topic, with time, cancels and finished topics', () => {
     const r = seed();
     const got = review(r, '2026-01-01', '2026-12-21', at('2026-12-21'));
     expect(got.done).toBe(2);

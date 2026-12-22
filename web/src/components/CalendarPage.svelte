@@ -8,7 +8,7 @@
   // opening one opens it. The grid opens an hour before the day's first block.
   // The month view lists each day's tasks as chips, timed ones first; a chip
   // opens its task, and picking a day (or its "+N") opens it in the day view. Beside the
-  // hour grid, the Inbox's unplanned tasks can be dragged onto a day or a time.
+  // hour grid, tasks with no day can be dragged onto a day or a time.
   // The Tracked switch lays the time he tracked over the grid as outlined
   // blocks, so planned and actual sit side by side; opening one opens its task.
   import {
@@ -46,10 +46,10 @@
   import { habitHue, habitOn } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
-  import { clockLabel, isClosed, tasksIn, today } from '../lib/view';
+  import { clockLabel, compareTasks, isClosed, today } from '../lib/view';
   import TaskRow from './TaskRow.svelte';
 
-  // On a phone it shows a day or three days, with no Inbox to drag from
+  // On a phone it shows a day or three days, with no list to drag from
   // (dragging onto a small grid is fiddly) and no month.
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
@@ -84,16 +84,11 @@
     return (byDay.get(date) ?? []).map((t) => ({ id: t.id, title: t.title || 'Untitled' }));
   }
 
-  /** The Inbox's open tasks with no plan day: what can be dragged onto the grid. Its title says
-   * "not planned", since the sidebar's Inbox count also holds the planned ones. */
-  const unplanned = $derived(
-    screen.space
-      ? tasksIn(screen.spaceTasks, screen.space, 'inbox', screen.now).filter((i) => !isClosed(i) && !i.do_on)
-      : [],
-  );
+  /** Open tasks with no plan day: what can be dragged onto the grid. */
+  const unplanned = $derived(screen.spaceTasks.filter((i) => !isClosed(i) && !i.do_on).sort(compareTasks));
   const showInbox = $derived(!month && !phone && ui.calendarInbox);
 
-  /** What a dragged Inbox row carries: the task's id, under slate's own type. */
+  /** What a dragged row carries: the task's id, under slate's own type. */
   const DRAG_TYPE = 'application/x-slate-task';
 
   function grab(event: DragEvent, id: string) {
@@ -102,7 +97,7 @@
     event.dataTransfer.effectAllowed = 'move';
   }
 
-  /** A task dropped from the Inbox: plan it for that day, at the time if dropped on the hours, with an Undo. */
+  /** A task dropped from the list: plan it for that day, at the time if dropped on the hours, with an Undo. */
   function drop(slot: TimeGridSlot, event: DragEvent) {
     const task = screen.session.replica.tasks.get(event.dataTransfer?.getData(DRAG_TYPE) ?? '');
     if (!task || task.deleted) return;
@@ -208,8 +203,8 @@
         <ToggleButton size="sm" label="Tracked" bind:pressed={() => ui.calendarTracked, toggleTracked}>
           {#snippet icon()}<Icon name="timer" />{/snippet}
         </ToggleButton>
-        <ToggleButton size="sm" label="Inbox" bind:pressed={() => ui.calendarInbox, toggleInbox}>
-          {#snippet icon()}<Icon name="inbox" />{/snippet}
+        <ToggleButton size="sm" label="Not planned" bind:pressed={() => ui.calendarInbox, toggleInbox}>
+          {#snippet icon()}<Icon name="list" />{/snippet}
         </ToggleButton>
       {/if}
       <SegmentedControl label="View" size="sm" options={phone ? PHONE_VIEWS : VIEWS} value={view} onchange={pick} />
@@ -264,8 +259,8 @@
         scrollTo={firstHour(items)}
       />
       {#if showInbox}
-        <aside class="inbox" aria-label="Inbox, not planned">
-          <ListGroup title="Inbox, not planned" count={unplanned.length} collapsible={false}>
+        <aside class="inbox" aria-label="Not planned">
+          <ListGroup title="Not planned" count={unplanned.length} collapsible={false}>
             {#each unplanned as task (task.id)}
               <TaskRow
                 {task}
@@ -273,7 +268,7 @@
                 child={false}
                 selected={ui.selected === task.id}
                 labels={screen.labelsOf(task)}
-                project={screen.projectOf(task)}
+                home={screen.homeOf(task)?.name}
                 progress={screen.progressOf(task)}
                 checklist={screen.checklistProgressOf(task)}
                 showSpace={screen.space === 'all'}
@@ -287,7 +282,7 @@
             {/each}
           </ListGroup>
           {#if !unplanned.length && screen.session.loaded}
-            <EmptyState title="Nothing left to plan" description="Inbox tasks with no plan day show up here, to drag onto the calendar." />
+            <EmptyState title="Nothing left to plan" description="Tasks with no plan day show up here, to drag onto the calendar." />
           {/if}
         </aside>
       {/if}
@@ -310,7 +305,7 @@
     padding: var(--mica-space-4) var(--mica-space-6) var(--page-end, var(--mica-space-6));
   }
 
-  /* The grid and the Inbox share what's left under the header, each scrolling. */
+  /* The grid and the list share what's left under the header, each scrolling. */
   .body {
     flex: 1;
     min-height: 0;

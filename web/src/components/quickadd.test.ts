@@ -70,7 +70,7 @@ function key(el: Element, key: string, mods: KeyboardEventInit = {}) {
 }
 
 describe('quick-add', () => {
-  it("starts in the project being looked at, with a board column's status", async () => {
+  it("starts in the topic being looked at, with a board column's status", async () => {
     const { target, session, ui, comp } = await setup(QuickAdd, (ui) => {
       ui.space = 'all';
       ui.showProject('home');
@@ -80,7 +80,7 @@ describe('quick-add', () => {
     expect(ui.addTo).toBeNull();
     expect(document.querySelector('.crumb')?.textContent).toContain('Personal');
     expect(document.querySelector('.chips')?.textContent).toContain('In progress');
-    expect(document.querySelector<HTMLInputElement>('input[aria-label="Project"]')?.value).toBe('Home');
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Topic or area"]')?.value).toBe('Home');
     const title = titleField();
     type(title, 'Fix the gate');
     type(estimateField(), '1h 30m');
@@ -101,7 +101,7 @@ describe('quick-add', () => {
     expect(kinds).toEqual(['priority', 'label', 'label', 'due', 'project']);
     expect(document.querySelector('.chips')?.textContent).toContain('High');
     expect(document.querySelector('.chips')?.textContent).toContain('+ dmv');
-    expect(document.querySelector<HTMLInputElement>('input[aria-label="Project"]')?.value).toBe('Home');
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Topic or area"]')?.value).toBe('Home');
 
     type(document.querySelector('textarea')!, 'Bring the old card');
     key(title, 'Enter');
@@ -169,22 +169,44 @@ describe('quick-add', () => {
     unmount(comp);
   });
 
-  it('asks for a project before making a note with no home', async () => {
+  it('puts a task right in an area, named with @ or already showing', async () => {
+    const { session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
+    const r = session.replica;
+    const garden = r.create('interest', { name: 'Garden', state: 'active', deleted: false, position: 'a' });
+    flushSync();
+    const home = () => document.querySelector<HTMLInputElement>('input[aria-label="Topic or area"]')?.value;
+    const made = (title: string) => [...r.tasks.values()].find((i) => i.title === title);
+    type(titleField(), 'Order seeds @garden');
+    expect(home()).toBe('Garden');
+    expect(document.querySelector('.crumb')?.textContent).toContain('in Garden');
+    key(titleField(), 'Enter', { metaKey: true });
+    expect(made('Order seeds')).toMatchObject({ project_id: null, interest_id: garden });
+    ui.showInterest(garden);
+    flushSync();
+    expect(home()).toBe('Garden');
+    // A topic named in the line wins over the area showing.
+    type(titleField(), 'Sharpen the shears @home');
+    key(titleField(), 'Enter', { metaKey: true });
+    expect(made('Sharpen the shears')).toMatchObject({ project_id: 'home', interest_id: null });
+    unmount(comp);
+  });
+
+  it('asks for a topic or an area before making a note with no home', async () => {
     const { session, comp } = await setup(QuickAdd, (ui) => ui.newNote());
     const hint = () => document.querySelector('.hint')?.textContent?.trim();
-    expect(hint()).toBe('A note needs a project: pick one, or add it from an interest’s page');
+    expect(hint()).toBe('A note needs a topic or an area: pick one');
     const title = titleField();
     type(title, 'Paint colours');
     key(title, 'Enter');
     expect([...session.replica.tasks.values()].some((i) => i.title === 'Paint colours')).toBe(false);
     type(title, 'Paint colours @home');
-    expect(hint()).toBe('# label · @ project');
+    expect(hint()).toBe('# label · @ topic or area');
     key(title, 'Enter');
     expect([...session.replica.tasks.values()].find((i) => i.title === 'Paint colours')).toMatchObject({ kind: 'note', project_id: 'home' });
     unmount(comp);
   });
 
-  it("starts as a note from a project's notes, and the switch makes it a task", async () => {
+  it("starts as a note from a topic's notes, and the switch makes it a task", async () => {
     const { session, comp } = await setup(QuickAdd, (ui) => {
       ui.showProject('home');
       ui.pageTab = 'notes';
@@ -304,7 +326,7 @@ describe('command palette', () => {
     unmount(comp);
   });
 
-  it('creates a project, habit or interest with the New menu shortcuts', async () => {
+  it('creates a topic, habit or area with the New menu shortcuts', async () => {
     const { target, ui, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
     const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'create');
@@ -312,20 +334,20 @@ describe('command palette', () => {
     expect(rows).toEqual([
       'Create task C',
       'Create note NN',
-      'Create project NP',
+      'Create topic NT',
       'Create habit NH',
-      'Create interest NI',
+      'Create area NA',
       'Create space',
-      'New interest “create” Starts active',
+      'New area “create” Starts active',
     ]);
-    type(input, 'create project');
+    type(input, 'create topic');
     key(input, 'Enter');
     await Promise.resolve();
-    expect([ui.page, ui.creating]).toEqual(['projects', 'project']);
+    expect(ui.ask).toEqual({ kind: 'new-topic', area: null });
     unmount(comp);
   });
 
-  it('moves the selected task to another space or project', async () => {
+  it('moves the selected task to another space or topic', async () => {
     const { ui, comp } = await setup(CommandPalette, (ui) => {
       ui.palette = true;
       ui.selected = 'i2';
@@ -333,7 +355,7 @@ describe('command palette', () => {
     const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'move');
     const rows = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
-    expect(rows.slice(0, 2)).toEqual(['Move PER-3 to project… M', 'Move PER-3 to space…']);
+    expect(rows.slice(0, 2)).toEqual(['Move PER-3 to topic… M', 'Move PER-3 to space…']);
     type(input, 'to space');
     key(input, 'Enter');
     await Promise.resolve();

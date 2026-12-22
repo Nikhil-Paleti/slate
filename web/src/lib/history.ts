@@ -2,6 +2,7 @@
 // their text, archived ones too, with filters. It reads the device's own
 // copy, so it works offline. Every word must appear somewhere, as in ⌘K.
 
+import { taskAreas, topicAreas } from './areas';
 import { closedAt, projectArchived, taskArchived } from './archive';
 import { addDays } from './habits';
 import { matches, taskText } from './palette';
@@ -82,7 +83,7 @@ export function searchHistory(r: Replica, q: HistoryQuery, limit = HISTORY_LIMIT
     for (const p of r.projects.values()) {
       if (p.deleted || !inSpace(p.space_id)) continue;
       if (q.project && p.id !== q.project) continue;
-      if (q.interest && p.interest_id !== q.interest) continue;
+      if (q.interest && !topicAreas(p, r).some((a) => a.id === q.interest)) continue;
       const archived = projectArchived(p, r);
       const at = closedAt(p) ?? p.created;
       if (!keep(archived) || !inRange(at)) continue;
@@ -97,11 +98,7 @@ export function searchHistory(r: Replica, q: HistoryQuery, limit = HISTORY_LIMIT
       const kind: HitKind = isNote(t) ? 'note' : 'task';
       if (q.kind && q.kind !== kind) continue;
       if (q.project && t.project_id !== q.project) continue;
-      if (q.interest) {
-        const p = t.project_id ? r.projects.get(t.project_id) : undefined;
-        const interest = p && !p.deleted ? p.interest_id : t.interest_id;
-        if (interest !== q.interest) continue;
-      }
+      if (q.interest && !taskAreas(t, r).some((a) => a.id === q.interest)) continue;
       const archived = taskArchived(t, r);
       const at = closedAt(t) ?? t.created;
       if (!keep(archived) || !inRange(at)) continue;

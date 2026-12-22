@@ -71,8 +71,8 @@ describe('view', () => {
       task('g', { kind: 'note' }),
     ];
     const ids = (xs: Task[]) => xs.map((i) => i.id);
-    expect(ids(tasksIn(all, 'w', 'all', NOW))).toEqual(['a', 'c', 'd', 'e']);
-    expect(ids(tasksIn(all, 'all', 'all', NOW))).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(ids(tasksIn(all, 'w', 'inbox', NOW))).toEqual(['a', 'c', 'd', 'e']);
+    expect(ids(tasksIn(all, 'all', 'inbox', NOW))).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(ids(tasksIn(all, 'w', 'in_progress', NOW))).toEqual(['a']);
     expect(ids(tasksIn(all, 'w', 'due_soon', NOW))).toEqual(['c']);
   });
@@ -107,7 +107,7 @@ describe('view', () => {
     expect(text('archived_at', null, 5)).toBe('Unarchived');
   });
 
-  it('keeps the Inbox to tasks with no project and no interest', () => {
+  it('filters to tasks with no topic and no area', () => {
     const all = [
       task('a'),
       task('b', { project_id: 'launch' }),
@@ -116,15 +116,21 @@ describe('view', () => {
       task('e', { kind: 'note' }),
     ];
     const ids = (xs: Task[]) => xs.map((i) => i.id);
-    expect(ids(tasksIn(all, 'w', 'inbox', NOW))).toEqual(['a']);
-    expect(ids(tasksIn(all, 'all', 'inbox', NOW))).toEqual(['a', 'd']);
+    expect(ids(tasksIn(all, 'w', 'no_area', NOW))).toEqual(['a']);
+    expect(ids(tasksIn(all, 'all', 'no_area', NOW))).toEqual(['a', 'd']);
+    // One put in an area by an area item alone isn't loose.
+    const r = { moreAreas: new Map([['a', ['k']]]) };
+    expect(ids(tasksIn(all, 'all', 'no_area', NOW, undefined, r))).toEqual(['d']);
+    // A subtask is filed where its parent is.
+    const kids = [task('f', { parent_id: 'c' }), task('g', { parent_id: 'a' })];
+    expect(ids(tasksIn([...kids, ...all], 'w', 'no_area', NOW))).toEqual(['g', 'a']);
   });
 
   it("leaves a deleted space's tasks out of the All view", () => {
     const all = [task('a'), task('b', { space_id: 'old' })];
     const spaces: Space[] = [blank('space', 'w'), { ...blank('space', 'old'), deleted: true }];
     const gone = deletedSpaces(spaces);
-    expect(tasksIn(all, 'all', 'all', NOW, gone).map((i) => i.id)).toEqual(['a']);
+    expect(tasksIn(all, 'all', 'inbox', NOW, gone).map((i) => i.id)).toEqual(['a']);
   });
 
   it('groups by status, urgent first, subtasks under their parent', () => {
@@ -155,7 +161,7 @@ describe('view', () => {
     expect(groups[2]!.rows.map((r) => [r.task.id, r.child, r.away])).toEqual([['orphan', false, true]]);
   });
 
-  it('groups a project’s list by frame, frames in canvas order and the rest under No frame', () => {
+  it('groups a topic’s list by frame, frames in canvas order and the rest under No frame', () => {
     const tasks = [
       task('loose', { status: 'todo' }),
       task('read', { status: 'todo' }),
@@ -264,8 +270,8 @@ describe('view', () => {
   });
 });
 
-describe('project notes', () => {
-  it("lists a project's notes, open then done, in the person's order", () => {
+describe('topic notes', () => {
+  it("lists a topic's notes, open then done, in the person's order", () => {
     const all = [
       task('b', { kind: 'note', project_id: 'p', position: 'b' }),
       task('a', { kind: 'note', project_id: 'p', position: 'a' }),
@@ -280,7 +286,7 @@ describe('project notes', () => {
   });
 });
 
-describe('project cards', () => {
+describe('topic cards', () => {
   it('rounds the percent and reads the first line', () => {
     expect(percent({ done: 1, total: 3 })).toBe(33);
     expect(percent({ done: 0, total: 0 })).toBe(0);

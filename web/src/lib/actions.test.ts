@@ -107,7 +107,7 @@ describe('actions', () => {
     expect(setKind(r, r.tasks.get('i')!, 'note')).toContain('subtasks');
     expect(setKind(r, r.tasks.get(kid)!, 'note')).toContain('subtask');
     r.edit('task', 'b', { space_id: 'w', title: 'Read', status: 'backlog' });
-    expect(setKind(r, r.tasks.get('b')!, 'note')).toBe('A note needs a project or an interest: give it one first.');
+    expect(setKind(r, r.tasks.get('b')!, 'note')).toBe('A note needs a topic or an area: give it one first.');
     expect(r.tasks.get('b')!.kind ?? 'task').toBe('task');
     r.edit('task', 'b', { interest_id: 'k' });
     expect(setKind(r, r.tasks.get('b')!, 'note')).toBeNull();
@@ -193,7 +193,7 @@ describe('the timer follows status', () => {
 });
 
 describe('projects', () => {
-  it('adds a project at the end of its space and sets its status', () => {
+  it('adds a topic at the end of its space and sets its status', () => {
     const r = replica();
     const a = createProject(r, 'w', ' Launch ', [])!;
     const b = createProject(r, 'w', 'Hiring', visible(r.projects.values(), 'w'))!;
@@ -206,7 +206,7 @@ describe('projects', () => {
 });
 
 describe('archive', () => {
-  it('archives and brings back tasks and projects', () => {
+  it('archives and brings back tasks and topics', () => {
     const r = replica();
     archiveTask(r, r.tasks.get('i')!, 5000);
     expect(r.tasks.get('i')!.archived_at).toBe(5000);

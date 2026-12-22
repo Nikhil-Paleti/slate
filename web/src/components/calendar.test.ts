@@ -90,9 +90,9 @@ describe('calendar page', () => {
     unmount(comp);
   });
 
-  it('lists the Inbox beside the grid and plans a task dropped from it, with an Undo', async () => {
+  it('lists tasks with no day beside the grid and plans a task dropped from it, with an Undo', async () => {
     const { ui, target, comp, r, t } = await setup();
-    const inbox = () => target.querySelector('aside[aria-label="Inbox, not planned"]');
+    const inbox = () => target.querySelector('aside[aria-label="Not planned"]');
     expect(text(inbox()!)).toContain('Call the bank');
     expect(text(inbox()!)).not.toContain('Standup');
     const row = inbox()!.querySelector<HTMLElement>('[draggable="true"]')!;
@@ -119,11 +119,11 @@ describe('calendar page', () => {
     unmount(comp);
   });
 
-  it('hides the Inbox when he turns it off, and remembers', async () => {
+  it('hides that list when he turns it off, and remembers', async () => {
     const { ui, target, comp } = await setup();
-    (target.querySelector('button[aria-label="Inbox"]') as HTMLElement).click();
+    (target.querySelector('button[aria-label="Not planned"]') as HTMLElement).click();
     flushSync();
-    expect(target.querySelector('aside[aria-label="Inbox, not planned"]')).toBeNull();
+    expect(target.querySelector('aside[aria-label="Not planned"]')).toBeNull();
     expect(new Ui(localStorage).calendarInbox).toBe(false);
     expect(ui.calendarInbox).toBe(false);
     unmount(comp);

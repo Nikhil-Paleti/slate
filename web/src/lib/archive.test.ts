@@ -30,7 +30,7 @@ describe('archive', () => {
     for (const id of ['a', 'a1', 'b', 'c']) expect(taskArchived(t(r, id), r)).toBe(false);
   });
 
-  it('hides a task with its parent, project or interest', () => {
+  it('hides a task with its parent, topic or area', () => {
     const r = seed();
     pull(r, 'task', 'a', { archived_at: 5 }, 2000);
     expect(taskArchived(t(r, 'a1'), r)).toBe(true);
