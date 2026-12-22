@@ -32,8 +32,8 @@ interface Saved {
   interest?: string | null;
   subtasks: SubtaskMode;
   panelWidth: number;
-  /** Interests folded shut in the sidebar, on this device. */
-  folded?: string[];
+  /** Interests whose projects show in the sidebar, on this device. */
+  unfolded?: string[];
   /** The Calendar's view. */
   calendarView?: CalendarView;
   calendarInbox?: boolean;
@@ -66,8 +66,8 @@ export class Ui {
   pageTab = $state<'tasks' | 'notes' | 'canvas'>('tasks');
   /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
   panelWidth = $state(560);
-  /** Interests folded shut in the sidebar; every one starts open. */
-  folded = $state<string[]>([]);
+  /** Interests whose projects show in the sidebar; every one starts folded. */
+  unfolded = $state<string[]>([]);
   tab = $state<Tab>('today');
   /** The Calendar shows a day, three days or a week. */
   calendarView = $state<CalendarView>('week');
@@ -206,7 +206,7 @@ export class Ui {
         if (this.page !== 'tasks') this.project = null;
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
-        this.folded = Array.isArray(saved.folded) ? saved.folded.filter((id) => typeof id === 'string') : [];
+        this.unfolded = Array.isArray(saved.unfolded) ? saved.unfolded.filter((id) => typeof id === 'string') : [];
         if (saved.calendarView && CALENDAR_VIEWS.includes(saved.calendarView)) this.calendarView = saved.calendarView;
         if (typeof saved.calendarInbox === 'boolean') this.calendarInbox = saved.calendarInbox;
         if (typeof saved.calendarTracked === 'boolean') this.calendarTracked = saved.calendarTracked;
@@ -228,7 +228,7 @@ export class Ui {
       interest: this.page === 'interest' ? this.interest : null,
       subtasks: this.subtasks,
       panelWidth: this.panelWidth,
-      folded: this.folded,
+      unfolded: this.unfolded,
       calendarView: this.calendarView,
       calendarInbox: this.calendarInbox,
       calendarTracked: this.calendarTracked,
@@ -236,10 +236,10 @@ export class Ui {
     this.storage?.setItem(KEY, JSON.stringify(saved));
   }
 
-  /** Fold an interest's projects shut in the sidebar, or open them again. */
-  fold(interestId: string, shut: boolean): void {
-    const rest = this.folded.filter((id) => id !== interestId);
-    this.folded = shut ? [...rest, interestId] : rest;
+  /** Show an interest's projects in the sidebar, or fold them away again. */
+  unfold(interestId: string, open: boolean): void {
+    const rest = this.unfolded.filter((id) => id !== interestId);
+    this.unfolded = open ? [...rest, interestId] : rest;
     this.save();
   }
 
