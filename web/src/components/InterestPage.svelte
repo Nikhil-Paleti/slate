@@ -236,9 +236,11 @@
     max-width: 420px;
   }
 
+  /* Each part keeps its own width: stretched to the caption, the chart's limit line would run past its last bar. */
   .history {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: var(--mica-space-2);
     margin: 0;
   }
