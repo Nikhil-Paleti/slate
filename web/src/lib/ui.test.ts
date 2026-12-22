@@ -184,4 +184,9 @@ describe('Ui.settings', () => {
     again.settings = null;
     expect(new Ui(storage).settings).toBeNull();
   });
+
+  it('opens tasks where the old page of spaces was saved', () => {
+    const storage = { getItem: () => JSON.stringify({ page: 'spaces' }), setItem: () => {} };
+    expect(new Ui(storage).page).toBe('tasks');
+  });
 });

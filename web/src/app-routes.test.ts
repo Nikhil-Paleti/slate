@@ -73,7 +73,7 @@ describe('pages', () => {
       ['habits', () => ui.showHabits()],
       ['interests', () => ui.showInterests()],
       ['sort', () => ui.showSort()],
-      ['spaces', () => ui.showSpaces()],
+      ['archive', () => ui.showArchive()],
     ] as const) {
       show();
       flushSync();
@@ -87,7 +87,7 @@ describe('pages', () => {
       ['habits', 'habits'],
       ['interests', 'areas'],
       ['sort', 'sort'],
-      ['spaces', 'spaces'],
+      ['archive', 'archive'],
     ]);
   });
 

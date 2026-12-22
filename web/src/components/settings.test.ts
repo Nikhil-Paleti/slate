@@ -38,18 +38,18 @@ async function setup({ signOutUrl = 'https://login.example.test/logout' as strin
 }
 
 describe('settings', () => {
-  it("lists each space's hours and opens them over the page, and goes to the spaces", async () => {
+  it("lists each space with its key and hours, and opens them over the page", async () => {
     const { session, ui, comp, button } = await setup();
     const id = session.replica.create('space', { name: 'Home', key: 'HOM', position: 'a', weekly_min: 2400, day_min: 480 });
     flushSync();
-    const hours = document.querySelector<HTMLElement>('section[aria-label="Hours"]')!;
-    expect(hours.textContent).toContain('Home');
-    expect(hours.textContent).toContain('40h a week, 8h days');
+    const spaces = document.querySelector<HTMLElement>('section[aria-label="Spaces and hours"]')!;
+    expect(spaces.querySelector('.name')!.textContent).toBe('Home');
+    expect(spaces.textContent).toContain('HOM · 40h a week, 8h days');
     button('Set hours').click();
     flushSync();
     expect([ui.settings, ui.hours]).toEqual(['spaces', id]);
-    button('Manage spaces').click();
-    expect([ui.settings, ui.page]).toEqual([null, 'spaces']);
+    button('New space').click();
+    expect([ui.settings, ui.newSpace]).toEqual(['spaces', true]);
     unmount(comp);
   });
 
@@ -180,13 +180,12 @@ describe('settings', () => {
   });
 
   it('has the section names on the left on a computer, and shows the one he picks', async () => {
-    const { session, ui, comp, target } = await setup({ phone: false });
-    session.replica.create('space', { name: 'Home', key: 'HOM', position: 'a' });
-    flushSync();
+    const { ui, comp, target } = await setup({ phone: false });
     const names = () => [...target.querySelectorAll<HTMLButtonElement>('nav[aria-label="Sections"] button')];
     const showing = () => [...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
-    expect(names().map((b) => b.textContent!.trim())).toEqual(['Hours', 'Tasks and notes', 'Areas and topics', 'Your day', 'Archive', 'This device']);
-    expect(showing()).toEqual(['Hours']);
+    expect(names().map((b) => b.textContent!.trim())).toEqual(['Spaces and hours', 'Tasks and notes', 'Areas and topics', 'Your day', 'Archive', 'This device']);
+    expect(showing()).toEqual(['Spaces and hours']);
+    expect(target.textContent).toContain('No spaces yet');
     names()[3]!.click();
     flushSync();
     expect([ui.settings, ...showing()]).toEqual(['day', 'Your day']);
@@ -197,7 +196,7 @@ describe('settings', () => {
   it('shows every section on a phone, with no list of them', async () => {
     const { comp, target } = await setup();
     expect(target.querySelector('nav')).toBeNull();
-    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Tasks and notes', 'Areas and topics', 'Your day', 'Archive', 'This device']);
+    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Spaces and hours', 'Tasks and notes', 'Areas and topics', 'Your day', 'Archive', 'This device']);
     unmount(comp);
   });
 

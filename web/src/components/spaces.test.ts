@@ -8,7 +8,7 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import SpaceDialog from './SpaceDialog.svelte';
-import SpacesPage from './SpacesPage.svelte';
+import SpacesSettings from './SpacesSettings.svelte';
 import TaskList from './TaskList.svelte';
 import { lastToast } from '../lib/test/toast';
 
@@ -76,6 +76,19 @@ describe('new space', () => {
     unmount(comp);
   });
 
+  it('leaves him in Settings when it was made there', async () => {
+    const { ui, screen, target } = await setup();
+    ui.settings = 'spaces';
+    ui.newSpace = true;
+    const comp = mount(SpaceDialog, { target, props: { screen } });
+    flushSync();
+    type(fields()[0]!, 'Garden');
+    document.querySelector<HTMLFormElement>('.mica-dialog form')!.requestSubmit();
+    flushSync();
+    expect([ui.settings, screen.spaceName]).toEqual(['spaces', 'Garden']);
+    unmount(comp);
+  });
+
   it('says why it can’t save, and saves nothing', async () => {
     const { ui, screen, session, target } = await setup([['g', 'Garden', 'GAR']]);
     ui.newSpace = true;
@@ -140,17 +153,15 @@ describe('renaming a space', () => {
 });
 
 describe('manage spaces', () => {
-  it('lists each space with its key and opens New space and Rename', async () => {
+  it('lists each space with its key and opens Rename', async () => {
     const { ui, screen, target } = await setup([
       ['g', 'Garden', 'GAR'],
       ['s', 'Side projects', 'SP'],
     ]);
-    const comp = mount(SpacesPage, { target, props: { screen } });
+    const comp = mount(SpacesSettings, { target, props: { screen } });
     flushSync();
     expect([...target.querySelectorAll('.space .name')].map((n) => n.textContent)).toEqual(['Garden', 'Side projects']);
-    expect(target.textContent).toContain('SP');
-    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New space')!.click();
-    expect(ui.newSpace).toBe(true);
+    expect(target.textContent).toContain('SP · No hours set');
     pick(target, 'Side projects', 'Rename');
     expect(ui.renameSpace).toBe('s');
     unmount(comp);
@@ -158,7 +169,7 @@ describe('manage spaces', () => {
 
   it('deletes an empty space at once, with an Undo', async () => {
     const { ui, screen, session, target } = await setup([['g', 'Garden', 'GAR']]);
-    const comp = mount(SpacesPage, { target, props: { screen } });
+    const comp = mount(SpacesSettings, { target, props: { screen } });
     flushSync();
     pick(target, 'Garden', 'Delete');
     expect(session.replica.spaces.get('g')!.deleted).toBe(true);
@@ -180,7 +191,7 @@ describe('manage spaces', () => {
     r.edit('task', gone, { deleted: true });
     const other = r.create('task', { space_id: 's', title: 'Blog', status: 'todo' });
     const project = r.create('project', { space_id: 'g', name: 'Beds', status: 'active', position: 'a' });
-    const comp = mount(SpacesPage, { target, props: { screen } });
+    const comp = mount(SpacesSettings, { target, props: { screen } });
     flushSync();
     pick(target, 'Garden', 'Delete');
     const dialog = document.querySelector('.mica-dialog')!;
