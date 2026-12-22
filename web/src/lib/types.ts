@@ -15,7 +15,8 @@ export type Entity =
   | 'link'
   | 'canvas'
   | 'placement'
-  | 'frame';
+  | 'frame'
+  | 'areaitem';
 export const ENTITIES: readonly Entity[] = [
   'space',
   'label',
@@ -31,6 +32,7 @@ export const ENTITIES: readonly Entity[] = [
   'canvas',
   'placement',
   'frame',
+  'areaitem',
 ];
 
 export const INTEREST_STATES = ['active', 'someday', 'archived'] as const;
@@ -243,6 +245,13 @@ export interface Frame extends Base {
   lane: TaskStatus | null;
 }
 
+/** A further area of a topic (`project_id`), or of a task or note (`task_id`), past the one in its own `interest_id`. */
+export interface AreaItem extends Base {
+  interest_id: string | null;
+  project_id: string | null;
+  task_id: string | null;
+}
+
 /** The one settings row's id, the same on every device. */
 export const SETTINGS_ID = 'me';
 
@@ -261,6 +270,7 @@ export interface Rows {
   canvas: Canvas;
   placement: Placement;
   frame: Frame;
+  areaitem: AreaItem;
 }
 
 export type Row = Rows[Entity];
@@ -355,6 +365,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     canvas: { ...base, project_id: null, interest_id: null },
     placement: { ...base, canvas_id: null, task_id: null, rect: null },
     frame: { ...base, canvas_id: null, name: '', color: '', rect: null, lane: null },
+    areaitem: { ...base, interest_id: null, project_id: null, task_id: null },
   };
   return rows[entity] as Rows[E];
 }

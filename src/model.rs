@@ -23,6 +23,8 @@ pub enum Entity {
     Canvas,
     Placement,
     Frame,
+    /// A further area of a topic, task or note (see src/areas.rs).
+    AreaItem,
 }
 
 impl Entity {
@@ -42,6 +44,7 @@ impl Entity {
             Entity::Canvas => "canvases",
             Entity::Placement => "placements",
             Entity::Frame => "frames",
+            Entity::AreaItem => "areaitems",
         }
     }
 
@@ -61,6 +64,7 @@ impl Entity {
             Entity::Canvas => "canvas",
             Entity::Placement => "placement",
             Entity::Frame => "frame",
+            Entity::AreaItem => "areaitem",
         }
     }
 
@@ -80,6 +84,7 @@ impl Entity {
             "canvas" => Entity::Canvas,
             "placement" => Entity::Placement,
             "frame" => Entity::Frame,
+            "areaitem" => Entity::AreaItem,
             _ => return None,
         })
     }
@@ -269,6 +274,9 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Frame, "color") => Enum(HABIT_COLORS),
         (Entity::Frame, "rect") => Rect,
         (Entity::Frame, "lane") => OptEnum(TASK_STATUSES),
+        (Entity::AreaItem, "project_id") => Ref(Entity::Project),
+        (Entity::AreaItem, "interest_id") => Ref(Entity::Interest),
+        (Entity::AreaItem, "task_id") => Ref(Entity::Task),
         _ => return None,
     })
 }
@@ -1130,12 +1138,12 @@ mod schema_fixture {
         use Entity::*;
         let all = vec![
             Space, Label, Interest, Project, Task, Habit, Checkin, CheckItem, TimeEntry, Setting,
-            Link, Canvas, Placement, Frame,
+            Link, Canvas, Placement, Frame, AreaItem,
         ];
         for e in &all {
             match e {
                 Space | Label | Interest | Project | Task | Habit | Checkin | CheckItem
-                | TimeEntry | Setting | Link | Canvas | Placement | Frame => {}
+                | TimeEntry | Setting | Link | Canvas | Placement | Frame | AreaItem => {}
             }
         }
         all

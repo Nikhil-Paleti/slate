@@ -29,6 +29,7 @@ pub struct Purged {
     pub canvases: usize,
     pub placements: usize,
     pub frames: usize,
+    pub areaitems: usize,
     pub changes: usize,
 }
 
@@ -37,7 +38,8 @@ impl std::fmt::Display for Purged {
         write!(
             f,
             "{} tasks, {} projects, {} labels, {} habits, {} check-ins, {} checklist items, \
-             {} time entries, {} links, {} canvases, {} placements, {} frames, {} change-log rows",
+             {} time entries, {} links, {} canvases, {} placements, {} frames, {} further areas, \
+             {} change-log rows",
             self.tasks,
             self.projects,
             self.labels,
@@ -49,6 +51,7 @@ impl std::fmt::Display for Purged {
             self.canvases,
             self.placements,
             self.frames,
+            self.areaitems,
             self.changes
         )
     }
@@ -149,6 +152,12 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
             "SELECT id FROM frames WHERE canvas_id IN (SELECT id FROM canvases
                 WHERE project_id IN (SELECT id FROM projects WHERE space_id = ?1))",
         ),
+        (
+            "areaitem",
+            "SELECT id FROM areaitems
+             WHERE project_id IN (SELECT id FROM projects WHERE space_id = ?1)
+             OR task_id IN (SELECT id FROM tasks WHERE space_id = ?1)",
+        ),
         ("space", "SELECT id FROM spaces WHERE id = ?1"),
     ];
     for (entity, select) in fill {
@@ -179,6 +188,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         canvases: count("canvas")?,
         placements: count("placement")?,
         frames: count("frame")?,
+        areaitems: count("areaitem")?,
         changes: 0,
     };
     out.changes = tx.query_row(
@@ -206,6 +216,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         ("link", "links"),
         ("placement", "placements"),
         ("frame", "frames"),
+        ("areaitem", "areaitems"),
         ("canvas", "canvases"),
         ("task", "tasks"),
         ("project", "projects"),
@@ -338,6 +349,16 @@ mod tests {
             .write(crate::engine::Author::server(), |w| {
                 w.set(crate::model::Entity::Link, "ln", "from_id", json!("t"))?;
                 w.set(crate::model::Entity::Link, "ln", "to_id", json!("o"))?;
+                // Work's topic and task in one more area each, Personal's too.
+                for (id, end, item) in [
+                    ("ap", "project_id", "launch"),
+                    ("at", "task_id", "t"),
+                    ("ao", "task_id", "o"),
+                ] {
+                    let e = crate::model::Entity::AreaItem;
+                    w.set(e, id, "interest_id", json!("rl"))?;
+                    w.set(e, id, end, json!(item))?;
+                }
                 w.set(
                     crate::model::Entity::Canvas,
                     "canvas_launch",
@@ -447,6 +468,7 @@ mod tests {
             (dry.links, dry.canvases, dry.placements, dry.frames),
             (1, 1, 2, 1)
         );
+        assert_eq!(dry.areaitems, 2);
         assert!(dry.changes > 0);
         assert_eq!(
             count(&app, "SELECT count(*) FROM tasks WHERE space_id = 'w'").await,
@@ -474,9 +496,10 @@ mod tests {
             "SELECT count(*) FROM canvases WHERE id = 'canvas_launch'",
             "SELECT count(*) FROM placements WHERE id IN ('pl', 'po')",
             "SELECT count(*) FROM frames WHERE id = 'fr'",
+            "SELECT count(*) FROM areaitems WHERE id IN ('ap', 'at')",
             "SELECT count(*) FROM task_former_ids WHERE space_id = 'w'",
             "SELECT count(*) FROM task_counters WHERE space_id = 'w'",
-            "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops', 'ln', 'canvas_launch', 'pl', 'po', 'fr')",
+            "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops', 'ln', 'canvas_launch', 'pl', 'po', 'fr', 'ap', 'at')",
         ] {
             assert_eq!(count(&app, sql).await, 0, "{sql}");
         }

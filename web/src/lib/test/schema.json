@@ -1,4 +1,10 @@
 {
+  "areaitem": {
+    "deleted": false,
+    "interest_id": null,
+    "project_id": null,
+    "task_id": null
+  },
   "canvas": {
     "deleted": false,
     "interest_id": null,
