@@ -291,7 +291,7 @@
             ? '# label · @ project'
             : habit
               ? 'Makes a habit on this schedule'
-              : '! priority · # label · @ project · a day for due · a time like 3pm to plan it · daily or every mon to make a habit'}
+              : '!high · #label · @project · fri · 3pm · daily'}
       </small>
       <span class="actions">
         <Button onclick={close}>Cancel</Button>

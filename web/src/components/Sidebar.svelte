@@ -66,7 +66,7 @@
   {/snippet}
 
   <NavSection label="Search">
-    <NavItem label="Search or jump" hint={[MOD, 'K']} onclick={() => (ui.palette = true)}>
+    <NavItem label="Search" hint={[MOD, 'K']} onclick={() => (ui.palette = true)}>
       {#snippet icon()}<Icon name="search" size="xl" />{/snippet}
     </NavItem>
   </NavSection>
