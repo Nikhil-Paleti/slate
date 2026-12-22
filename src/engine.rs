@@ -856,6 +856,12 @@ pub fn canvas_id(home_id: &str) -> String {
     format!("canvas_{home_id}")
 }
 
+/// The id of a further area of the topic, task or note `item`, worked out
+/// like a link's, so the same area added on two devices is one row.
+pub fn area_item_id(item: &str, area: &str) -> String {
+    stable_id("area", &format!("{item}|{area}"))
+}
+
 /// The id of a task's place on a canvas, worked out like a link's, so a
 /// task placed on two devices has one place.
 pub fn placement_id(canvas_id: &str, task_id: &str) -> String {
@@ -2039,6 +2045,89 @@ mod tests {
             ],
         );
         assert_eq!(codes(moved), ["link_ends", "ok"]);
+    }
+
+    #[test]
+    fn an_area_holds_a_topic_or_a_task() {
+        let mut c = conn();
+        let (topic, task) = (area_item_id("t", "a"), area_item_id("i", "a"));
+        assert!(topic.starts_with("area_") && topic.len() == 37, "{topic}");
+        assert_ne!(topic, task);
+        let ok = push(
+            &mut c,
+            "mac",
+            &[
+                change("space", "p", "key", json!("PER"), WALL, "mac"),
+                change("interest", "a", "name", json!("Home"), WALL, "mac"),
+                change("interest", "b", "name", json!("Garden"), WALL, "mac"),
+                change("project", "t", "space_id", json!("p"), WALL, "mac"),
+                change("task", "i", "space_id", json!("p"), WALL, "mac"),
+                change("areaitem", &topic, "interest_id", json!("a"), WALL, "mac"),
+                change("areaitem", &topic, "project_id", json!("t"), WALL, "mac"),
+                change("areaitem", &task, "task_id", json!("i"), WALL, "mac"),
+                change("areaitem", &task, "interest_id", json!("a"), WALL, "mac"),
+            ],
+        );
+        assert!(ok.iter().all(|o| *o == Outcome::Accepted), "{ok:?}");
+        let bad = push(
+            &mut c,
+            "phone",
+            &[
+                change(
+                    "areaitem",
+                    &topic,
+                    "interest_id",
+                    json!("b"),
+                    WALL + 1,
+                    "phone",
+                ),
+                change("areaitem", &topic, "task_id", json!("i"), WALL + 1, "phone"),
+                change(
+                    "areaitem",
+                    &task,
+                    "project_id",
+                    json!("t"),
+                    WALL + 1,
+                    "phone",
+                ),
+                change(
+                    "areaitem",
+                    "x",
+                    "interest_id",
+                    json!("nope"),
+                    WALL + 1,
+                    "phone",
+                ),
+                // The same area added on another device, then removed.
+                change(
+                    "areaitem",
+                    &topic,
+                    "project_id",
+                    json!("t"),
+                    WALL + 2,
+                    "phone",
+                ),
+                change(
+                    "areaitem",
+                    &topic,
+                    "deleted",
+                    json!(true),
+                    WALL + 3,
+                    "phone",
+                ),
+            ],
+        );
+        assert_eq!(
+            codes(bad),
+            [
+                "area_item_ends",
+                "area_item_ends",
+                "area_item_ends",
+                "missing_reference",
+                "ok",
+                "ok"
+            ]
+        );
     }
 
     #[test]

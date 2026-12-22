@@ -10,6 +10,7 @@ import type { AgentEdit, OutboxItem, RowRecord, Snapshot, Store } from './persis
 import {
   ENTITIES,
   blank,
+  type AreaItem,
   type Change,
   type CheckItem,
   type Checkin,
@@ -58,6 +59,7 @@ export class Replica {
   readonly canvases = new SvelteMap<string, Canvas>();
   readonly placements = new SvelteMap<string, Placement>();
   readonly frames = new SvelteMap<string, Frame>();
+  readonly areaitems = new SvelteMap<string, AreaItem>();
   readonly agentEdits = new SvelteMap<string, AgentEdit>();
   /** Local changes the server hasn't taken yet. */
   outbox = $state<OutboxItem[]>([]);
@@ -127,6 +129,7 @@ export class Replica {
       canvas: this.canvases,
       placement: this.placements,
       frame: this.frames,
+      areaitem: this.areaitems,
     };
     return tables[entity] as unknown as SvelteMap<string, Rows[E]>;
   }

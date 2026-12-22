@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::engine::checkin_id_fits;
 use crate::model::{self, Entity, Reject};
 
+mod area_item;
 mod canvas;
 mod link;
 mod space;
@@ -51,6 +52,7 @@ pub fn check(
         Entity::Task => task::check(tx, id, field, value),
         Entity::Space => space::check(tx, id, field, value),
         Entity::TimeEntry => task::time_entry(tx, field, value),
+        Entity::AreaItem => area_item::check(tx, id, field, value),
         _ => Ok(Ok(())),
     }
 }

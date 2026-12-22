@@ -51,6 +51,12 @@ changing the server.
   and personal sides. A task in a project follows its project's interest
   and can't name its own. An interest's own `notes` text is its
   description.
+- **Area items**: more areas for a topic, task or note than the one in its
+  own `interest_id`. Each joins an area (`interest_id`) to one topic
+  (`project_id`) or one task or note (`task_id`), and is never edited, only
+  added or deleted. Its id is `area_` and the same hash as a link's, of
+  `<topic or task id>|<area id>`, so the same area added on two devices is
+  one row.
 - **Check-ins**: one per habit per day, with id `<habit id>_<yyyymmdd>` so
   every device names the same day the same way. `count` (0 is not done)
   and `skipped` (a day off that doesn't break a streak). Never removed;
