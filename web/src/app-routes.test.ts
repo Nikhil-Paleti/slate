@@ -72,6 +72,7 @@ describe('pages', () => {
       ['calendar', () => ui.showCalendar()],
       ['habits', () => ui.showHabits()],
       ['interests', () => ui.showInterests()],
+      ['sort', () => ui.showSort()],
       ['spaces', () => ui.showSpaces()],
     ] as const) {
       show();
@@ -85,6 +86,7 @@ describe('pages', () => {
       ['calendar', 'calendar'],
       ['habits', 'habits'],
       ['interests', 'areas'],
+      ['sort', 'sort'],
       ['spaces', 'spaces'],
     ]);
   });

@@ -2,7 +2,8 @@
   // Every area with its topics under it: the active ones, then Someday, then
   // closed topics and the archive, folded. An area shows its week; a topic in
   // several areas is under each and names the others. Dragging a topic moves
-  // it from the area it was dragged from. Topics with no area come first.
+  // it from the area it was dragged from. Topics with no area are counted on
+  // top, with a way to the page that sorts them.
   import { Button, Card, EmptyState, Icon, ListDrag, ListGroup, ListRow, Menu, PageHeader, type ListMove } from 'mica';
   import { keyHint } from '../lib/keyboard.svelte';
   import { topicAreas } from '../lib/areas';
@@ -33,7 +34,7 @@
   const open = $derived(screen.projects.filter((p) => !closedStatus(p.status)));
   const closed = $derived(screen.projects.filter((p) => closedStatus(p.status)));
   const topicsIn = (area: Interest) => open.filter((p) => areasOf.get(p.id)!.includes(area.id));
-  const unsorted = $derived(open.filter((p) => !areasOf.get(p.id)!.length));
+  const unsorted = $derived(screen.unsortedTopics.length);
 
   /** A row's id in the drag: the same topic can show under several areas. */
   const dragId = (area: string, topic: string) => `${area}|${topic}`;
@@ -43,18 +44,18 @@
     const topic = replica.projects.get(id.slice(id.indexOf('|') + 1));
     const area = replica.interests.get(to);
     if (!topic || !area) return;
-    const undo = moveTopic(replica, topic.id, from || null, to, topicsIn(area), index);
+    const undo = moveTopic(replica, topic.id, from, to, topicsIn(area), index);
     if (from !== to) ui.say(`Moved ${topic.name} to ${area.name}`, undo);
   }
 
   const taskWords = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
 </script>
 
-{#snippet topics(area: Interest | null, list: Project[])}
+{#snippet topics(area: Interest, list: Project[])}
   {#if list.length}
-    <ListGroup key={area?.id ?? ''} collapsible={false} aria-label={area ? `Topics in ${area.name}` : 'Not sorted yet'}>
+    <ListGroup key={area.id} collapsible={false} aria-label="Topics in {area.name}">
       {#each list as topic (topic.id)}
-        <TopicRow {screen} {topic} area={area ?? undefined} dragId={dragId(area?.id ?? '', topic.id)} />
+        <TopicRow {screen} {topic} {area} dragId={dragId(area.id, topic.id)} />
       {/each}
     </ListGroup>
   {/if}
@@ -111,11 +112,10 @@
 
   <div class="body">
     <ListDrag onmove={moved}>
-      {#if unsorted.length}
+      {#if unsorted}
         <section class="unsorted">
-          <h2>Not sorted yet</h2>
-          <p>Every topic needs an area. Choose one from a topic’s menu, or drag it onto an area.</p>
-          {@render topics(null, unsorted)}
+          <p>{unsorted === 1 ? '1 topic still needs' : `${unsorted} topics still need`} an area.</p>
+          <Button onclick={() => ui.showSort()}>Sort them</Button>
         </section>
       {/if}
       {#if active.length}
@@ -209,6 +209,13 @@
   .week {
     max-width: 420px;
     padding: 0 var(--mica-space-4) var(--mica-space-2);
+  }
+
+  .unsorted {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--mica-space-3);
   }
 
   .unsorted p,

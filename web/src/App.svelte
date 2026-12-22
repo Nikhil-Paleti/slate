@@ -27,6 +27,7 @@
   import Settings from './components/Settings.svelte';
   import SpaceDialog from './components/SpaceDialog.svelte';
   import Sidebar from './components/Sidebar.svelte';
+  import SortPage from './components/SortPage.svelte';
   import TopicDialogs from './components/TopicDialogs.svelte';
   import { moveCard, setPriority, setStatus } from './lib/actions';
   import { canvasId, cardsOn } from './lib/canvas';
@@ -395,6 +396,8 @@
               <InterestPage {screen} interest={openInterest} />
             {:else if ui.page === 'interests' || ui.page === 'interest'}
               <AreasPage {screen} />
+            {:else if ui.page === 'sort'}
+              <SortPage {screen} />
             {:else if ui.page === 'spaces'}
               <SpacesPage {screen} />
             {:else if ui.page === 'archive'}

@@ -69,10 +69,10 @@ describe('areas in the sidebar', () => {
     const section = (title: string) => [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.trim().startsWith(title));
     const labels = (title: string) => [...section(title)!.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
     // Active areas only: someday and archived ones are on the Areas page.
-    // A topic made before every topic had an area waits under a heading of its own.
-    expect(labels('Areas')).toEqual(['All areas', 'Kernels', 'Flash attention']);
-    expect(labels('Not sorted yet')).toEqual(['Move house']);
-    expect(button(target, 'Move house')!.closest('.mica-nav-item-children')).toBeNull();
+    expect(labels('Areas')).toEqual(['All areas', '1 topic to sort', 'Kernels', 'Flash attention']);
+    // A topic made before every topic had an area is counted, not listed.
+    button(target, '1 topic to sort')!.click();
+    expect(ui.page).toBe('sort');
     // A topic wears its main area's color.
     const hue = (name: string) => button(target, name)!.querySelector('.mica-icon')!.getAttribute('color');
     expect(hue('Flash attention')).toBe(button(target, 'Kernels')!.querySelector('.mica-icon')!.getAttribute('color'));
@@ -108,7 +108,7 @@ describe('areas in the sidebar', () => {
     addArea(screen.session.replica, 'project', 'flash', 'pb');
     setInterestState(screen.session.replica, screen.session.replica.interests.get('pb')!, 'active');
     flushSync();
-    expect(labels('Areas')).toEqual(['All areas', 'Kernels', 'Flash attention', 'Pickleball', 'Flash attention']);
+    expect(labels('Areas')).toEqual(['All areas', '1 topic to sort', 'Kernels', 'Flash attention', 'Pickleball', 'Flash attention']);
     expect([...section('Areas')!.querySelectorAll('.mica-nav-item-children svg[role="img"]')].map((i) => i.getAttribute('aria-label'))).toEqual([
       'Also in Pickleball',
       'Also in Kernels',
