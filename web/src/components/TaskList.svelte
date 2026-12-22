@@ -299,7 +299,13 @@
   {:else if notes && screen.project}
     <div class="rows">
       {#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}
-      <NoteList {screen} notes={screen.projectNotes} name={screen.project.name} onnew={newNote} />
+      <NoteList
+        {screen}
+        groups={[{ project: null, notes: screen.projectNotes.open }]}
+        done={screen.projectNotes.done}
+        name={screen.project.name}
+        onnew={newNote}
+      />
     </div>
   {:else if layout === 'board' && !phone}
     {#if screen.project}<div class="about">{#key screen.project.id}<ProjectHeader {screen} project={screen.project} />{/key}</div>{/if}

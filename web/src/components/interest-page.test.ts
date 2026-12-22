@@ -128,18 +128,28 @@ describe('area page', () => {
     unmount(comp);
   });
 
-  it("switches to the area's own notes and adds one", async () => {
+  it('shows the notes of the area and of its topics, by topic, and adds one', async () => {
     const { target, ui, comp } = await interestPage((put) => {
+      put('interest', 'papers', { name: 'Papers', state: 'active', position: 'b' });
+      put('project', 'quiet', { space_id: 'w', name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
+      put('project', 'put-away', { space_id: 'w', name: 'Put away', interest_id: 'k', status: 'active', position: 'c', archived_at: 5 });
+      put('areaitem', 'flash-papers', { interest_id: 'papers', project_id: 'flash' });
       put('task', 'n1', { space_id: 'p', interest_id: 'k', title: 'CUTLASS docs', kind: 'note', number: 5 });
       put('task', 'n2', { space_id: 'w', project_id: 'flash', title: 'Paper link', kind: 'note', number: 8 });
+      put('task', 'n3', { space_id: 'w', project_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', number: 9 });
+      put('task', 'n4', { space_id: 'w', project_id: 'put-away', title: 'Gone with it', kind: 'note', number: 10 });
     });
     const tab = (name: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === name)!;
     tab('Notes').click();
     flushSync();
     expect(ui.pageTab).toBe('notes');
     expect(target.textContent).toContain('CUTLASS docs');
-    // A project's notes stay on the topic's page.
-    expect(target.textContent).not.toContain('Paper link');
+    const groups = () => [...target.querySelectorAll('.notes .mica-list-group')];
+    // Only topics with notes show, then the area's own; done ones share a group.
+    expect(groups().map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim())).toEqual(['Flash attention', 'No topic', 'Done']);
+    expect(groups()[0]!.textContent).toContain('Paper link');
+    expect(groups()[0]!.textContent).toContain('Also in Papers');
+    expect(target.textContent).not.toContain('Gone with it');
     expect(target.textContent).not.toContain('Tile the softmax');
     [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New note'))!.click();
     expect([ui.adding, ui.addingNote]).toEqual(['', true]);
