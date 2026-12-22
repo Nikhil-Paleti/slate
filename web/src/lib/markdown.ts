@@ -76,7 +76,7 @@ export function renderMarkdown(src: string): string {
     }
     const h = /^(#{1,3})\s+(.*)$/.exec(line);
     if (h) {
-      const level = h[1]!.length + 2; // # is h3: the panel's title is the page heading.
+      const level = h[1]!.length; // mica's prose gives h1, h2 and h3 each a size of its own.
       out.push(`<h${level}>${inline(h[2]!)}</h${level}>`);
       i++;
       continue;
