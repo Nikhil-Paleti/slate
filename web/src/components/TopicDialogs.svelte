@@ -100,7 +100,7 @@
   const held = $derived(area ? heldBy(replica, area) : { topics: [], shared: [], work: [] });
   const alone = $derived([
     ...held.topics.map((p) => p.name),
-    ...(held.work.length ? [`${held.work.length} ${held.work.length === 1 ? 'task or note' : 'tasks and notes'} right in it`] : []),
+    ...(held.work.length ? [`${held.work.length} ${held.work.length === 1 ? 'task or note' : 'tasks and notes'} directly in it`] : []),
   ]);
   const stays = $derived(
     held.shared.map(
@@ -201,7 +201,7 @@
     open
     tone="primary"
     title="Make {topic.name} an area?"
-    description="Its tasks, notes and canvas move right into the new area, and the topic goes away."
+    description="Its tasks, notes and canvas move into the new area, and the topic goes away."
     confirm="Make it an area"
     onconfirm={promote}
     onclose={close}

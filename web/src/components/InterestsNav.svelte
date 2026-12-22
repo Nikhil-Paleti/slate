@@ -1,7 +1,7 @@
 <script lang="ts">
   // Areas with their topics folded under them, below a heading that opens the
-  // page with all of them. A topic in several areas shows under each, with a
-  // mark that says so, and wears its main area's color. Dropped on another
+  // page with all of them. A topic in several areas shows under each, says so
+  // when pointed at, and wears its main area's color. Dropped on another
   // area, it moves there from the one it was dragged from. The sidebar's last
   // section.
   import { untrack } from 'svelte';
@@ -55,16 +55,12 @@
 </script>
 
 {#snippet topicItem(topic: Project, area: Interest)}
-  {#snippet also()}
-    {@const text = alsoIn(topic, area)}
-    <span class="also" title={text}><Icon name="link" size="lg" label={text} /></span>
-  {/snippet}
   <NavItem
     label={topic.name}
     active={current === topic.id}
     onclick={() => ui.showProject(topic.id)}
     dragId={topicDragId(area.id, topic.id)}
-    end={areasOf.get(topic.id)!.length > 1 ? also : undefined}
+    title={areasOf.get(topic.id)!.length > 1 ? `${topic.name}. ${alsoIn(topic, area)}` : topic.name}
   >
     {#snippet icon(active)}
       <Icon name="projects" size="xl" filled={active} color={projectHue(screen.session.replica, topic)} />
@@ -121,9 +117,3 @@
     {/each}
   </NavSection>
 </ListDrag>
-
-<style>
-  .also {
-    display: inline-flex;
-  }
-</style>
