@@ -14,7 +14,6 @@
     { id: 'key', label: 'ID', width: '64px', hideBelow: 560 },
     { id: 'status', width: '20px' },
     { id: 'title', label: 'Title' },
-    { id: 'mark', width: '20px', hideBelow: 680 },
     { id: 'timer', width: '32px' },
     // Beside a docked panel there's no room; the panel has its own.
     { id: 'archive', width: '32px', hideBelow: 680 },
@@ -70,11 +69,9 @@
     TimerToggle,
     TreeRow,
   } from 'mica';
-  import type { AgentEdit } from '../lib/persist';
   import type { TaskTime } from '../lib/time';
   import type { Label, Project } from '../lib/types';
   import { clockLabel, dueLabel, isClosed, type Progress } from '../lib/view';
-  import AgentMark from './AgentMark.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import LabelChips from './LabelChips.svelte';
   import TimeBadge from './TimeBadge.svelte';
@@ -91,7 +88,6 @@
     time = null,
     running = false,
     ontimer,
-    mark,
     showSpace,
     now,
     tree = false,
@@ -125,7 +121,6 @@
     running?: boolean;
     /** Starts (true) or stops (false) its timer; draws a play button when given. */
     ontimer?: (start: boolean) => void;
-    mark: AgentEdit | undefined;
     /** Shown in All, where the key alone doesn't say which space. */
     showSpace: boolean;
     now: Date;
@@ -209,7 +204,6 @@
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
     {#if !child && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   {:else}
-  {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
   {@render timer()}
   {@render putAway?.()}
   {#if progress}<ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" />{/if}
@@ -228,7 +222,6 @@
   {:else if column.id === 'key'}<span class="key">{key}</span>
   {:else if column.id === 'status'}<StatusIcon status={task.status} />
   {:else if column.id === 'title'}{task.title || 'Untitled'}
-  {:else if column.id === 'mark'}{#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
   {:else if column.id === 'timer'}{@render timer()}
   {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'subtasks'}{#if progress}<ProgressCount
