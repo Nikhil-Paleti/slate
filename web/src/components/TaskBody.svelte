@@ -18,7 +18,7 @@
     PRIORITY_NAMES,
     PRIORITY_ORDER,
     STATUS_NAMES,
-    describeAgentEdit,
+    agentEditText,
     isClosed,
     oneLine,
     today,
@@ -431,12 +431,6 @@
             {/snippet}
             {kid.title}
             {#snippet end()}
-              {#if screen.markOf(kid)}
-                <Badge size="sm" variant="soft" color="var(--agent)">
-                  {#snippet icon()}<Icon name="bot" size="sm" />{/snippet}
-                  {screen.markOf(kid)!.agent}
-                </Badge>
-              {/if}
               <span class="mono">{screen.key(kid)}</span>
             {/snippet}
           </ListRow>
@@ -453,17 +447,13 @@
   <ListGroup title="History" collapsible={false}>
     {#each marks as m (m.key)}
       <ListRow size="sm">
-        {#snippet leading()}
-          <Badge size="sm" variant="soft" color="var(--agent)">
-            {#snippet icon()}<Icon name="bot" size="sm" />{/snippet}
-            {m.agent}
-          </Badge>
-        {/snippet}
-        {describeAgentEdit(m)}
-        {#snippet description()}agent · <RelativeTime value={m.at} />{/snippet}
+        {#snippet leading()}<Icon name="bot" size="lg" />{/snippet}
+        {agentEditText(m)}
+        {#snippet description()}{m.agent} · <RelativeTime value={m.at} />{#if m.settled === 'undone'} · undone{/if}{/snippet}
         {#snippet end()}
-          <Button variant="ghost" size="sm" onclick={() => replica.dismissAgentEdit(m.key)}>Keep</Button>
-          <Button variant="ghost" size="sm" onclick={() => replica.undoAgentEdit(m.key)}>Undo</Button>
+          {#if !m.settled}
+            <Button variant="ghost" size="sm" onclick={() => replica.undoAgentEdit(m.key)}>Undo</Button>
+          {/if}
         {/snippet}
       </ListRow>
     {/each}

@@ -31,7 +31,7 @@ import {
   type TimeEntry,
 } from './types';
 
-/** Agent edits to these are marked and can be undone. */
+/** Agent edits to these are kept and can be undone. */
 const TRACKED: ReadonlySet<Entity> = new Set(['task', 'project']);
 
 /** Fields slate fills in, never shown as an agent's edit. */
@@ -78,7 +78,6 @@ export class Replica {
   /** Per row, fields put back after a refusal, with the refused clocks. */
   private undone = new Map<string, Record<string, string[]>>();
   private dirtyEdits = new Set<string>();
-  private droppedEdits = new Set<string>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private flushing: Promise<void> = Promise.resolve();
   /**
@@ -165,8 +164,8 @@ export class Replica {
       const prev = this.fieldNow(entity, id, field);
       this.apply(change);
       items.push({ ...change, n: this.nextN++, prev });
-      // Editing a field an agent changed settles it: no mark left to undo.
-      this.dismissAgentEdit(`${entity}/${id}/${field}`);
+      // Editing a field an agent changed settles it: history keeps it, with nothing left to undo.
+      this.settleAgentEdit(`${entity}/${id}/${field}`, 'changed');
     }
     if (!items.length) return;
     this.outbox = [...this.outbox, ...items];
@@ -188,7 +187,7 @@ export class Replica {
   /**
    * Applies a change pulled from the server. Returns whether it changed
    * anything. With `trackAgents`, an agent's change is kept as an
-   * AgentEdit so the app can mark it and undo it.
+   * AgentEdit so the task's history can name it and undo it.
    */
   applyRemote(c: LoggedChange, trackAgents: boolean): boolean {
     // A kind of row from a newer server than this app knows: skip it
@@ -199,22 +198,41 @@ export class Replica {
     }
     this.clock.observe(c.hlc);
     const before = this.table(c.entity).get(c.id) as Row | undefined;
-    const hadPrev = before !== undefined;
     const prev = before ? (before as unknown as Record<string, unknown>)[c.field] : undefined;
     if (!this.apply(c)) {
       this.underPending(c);
       return false;
     }
+    const key = `${c.entity}/${c.id}/${c.field}`;
+    // The person's own newer edit, from another device: undoing the agent's would lose it.
+    if (!c.agent) this.settleAgentEdit(key, 'changed');
     if (
       trackAgents &&
       c.agent &&
       TRACKED.has(c.entity) &&
       !SERVER_FIELDS.has(c.field) &&
-      !sameValue(prev, c.value)
+      (before === undefined || !sameValue(prev, c.value))
     ) {
-      const key = `${c.entity}/${c.id}/${c.field}`;
-      const older = this.agentEdits.get(key);
-      this.agentEdits.set(key, {
+      // Making the row has an entry of its own, so a later change to any field can't take its place.
+      if (before === undefined) {
+        this.keepAgentEdit({
+          key: `${c.entity}/${c.id}/made`,
+          entity: c.entity,
+          id: c.id,
+          field: 'made',
+          agent: c.agent,
+          value: true,
+          prev: undefined,
+          hadPrev: false,
+          created: true,
+          at: msOf(c.hlc),
+        });
+        return true;
+      }
+      const last = this.agentEdits.get(key);
+      // One undone or edited over since is done with: undo goes back to the value after it.
+      const older = last?.settled ? undefined : last;
+      this.keepAgentEdit({
         key,
         entity: c.entity,
         id: c.id,
@@ -223,13 +241,10 @@ export class Replica {
         value: c.value,
         // Undo goes back to what the device had before the first agent edit.
         prev: older ? older.prev : prev,
-        hadPrev: older ? older.hadPrev : hadPrev,
-        created: older ? older.created : before === undefined,
+        hadPrev: older ? older.hadPrev : true,
+        created: older?.created ?? false,
         at: msOf(c.hlc),
       });
-      this.dirtyEdits.add(key);
-      this.droppedEdits.delete(key);
-      this.scheduleFlush();
     }
     return true;
   }
@@ -398,7 +413,6 @@ export class Replica {
     this.deadRows.clear();
     this.undone.clear();
     this.dirtyEdits.clear();
-    this.droppedEdits.clear();
     this.cursor = 0;
     this.unknownFrom = null;
     await this.flushing;
@@ -447,23 +461,28 @@ export class Replica {
   /** Puts a field back the way it was before an agent changed it. */
   undoAgentEdit(key: string): void {
     const e = this.agentEdits.get(key);
-    if (!e) return;
+    if (!e || e.settled) return;
     if (e.created) {
       this.edit(e.entity, e.id, { deleted: true });
       for (const k of [...this.agentEdits.keys()]) {
-        if (k.startsWith(`${e.entity}/${e.id}/`)) this.dismissAgentEdit(k);
+        if (k.startsWith(`${e.entity}/${e.id}/`)) this.settleAgentEdit(k, 'undone');
       }
       return;
     }
     if (e.hadPrev) this.edit(e.entity, e.id, { [e.field]: e.prev } as Partial<Rows[Entity]>);
-    this.dismissAgentEdit(key);
+    this.settleAgentEdit(key, 'undone');
   }
 
-  /** Clears an agent mark without changing anything. */
-  dismissAgentEdit(key: string): void {
-    if (!this.agentEdits.delete(key)) return;
-    this.dirtyEdits.delete(key);
-    this.droppedEdits.add(key);
+  /** Notes that an agent's change no longer stands. It stays in the history; undone stays undone. */
+  private settleAgentEdit(key: string, how: NonNullable<AgentEdit['settled']>): void {
+    const e = this.agentEdits.get(key);
+    if (!e || e.settled === 'undone' || e.settled === how) return;
+    this.keepAgentEdit({ ...e, settled: how });
+  }
+
+  private keepAgentEdit(e: AgentEdit): void {
+    this.agentEdits.set(e.key, e);
+    this.dirtyEdits.add(e.key);
     this.scheduleFlush();
   }
 
@@ -490,16 +509,14 @@ export class Replica {
     }
     const dead = [...this.deadRows];
     const edits = [...this.dirtyEdits].flatMap((k) => this.agentEdits.get(k) ?? []);
-    const dropped = [...this.droppedEdits];
     this.dirtyRows.clear();
     this.deadRows.clear();
     this.undone.clear();
     this.dirtyEdits.clear();
-    this.droppedEdits.clear();
     this.flushing = this.flushing
       .then(async () => {
         if (rows.length || dead.length) await this.store.putRows(rows, dead);
-        if (edits.length || dropped.length) await this.store.putAgentEdits(edits, dropped);
+        if (edits.length) await this.store.putAgentEdits(edits);
       })
       .catch((e) => this.writeError(e));
     await Promise.all([this.flushing, this.outboxWrites]);

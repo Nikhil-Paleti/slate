@@ -83,7 +83,7 @@ describe('task panel', () => {
     expect([...body.children].indexOf(body.querySelector('.description')!)).toBeLessThan([...body.children].indexOf(body.querySelector('.props')!));
     expect(body.querySelector('.props label')?.textContent?.trim()).toBe('Status');
     expect(target.textContent).toContain('WRK-41');
-    expect(target.textContent).toContain('Priority raised by claude');
+    expect(target.textContent).toMatch(/Priority raised\s*claude ·/);
     unmount(comp);
   });
 
@@ -272,13 +272,17 @@ describe('task panel', () => {
     unmount(sub);
   });
 
-  it("undoes an agent's change", async () => {
+  it("undoes an agent's change, and history keeps it", async () => {
     const { target, session, comp } = await setup();
     const undo = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Undo')!;
     undo.click();
     flushSync();
     expect(session.replica.tasks.get('i1')!.priority).toBe(3);
-    expect(target.textContent).not.toContain('Priority raised by claude');
+    expect(target.textContent).toContain('Priority raised');
+    expect(target.textContent).toMatch(/claude ·.*· undone/);
+    const buttons = [...target.querySelectorAll('button')].map((b) => b.textContent?.trim());
+    expect(buttons).not.toContain('Undo');
+    expect(buttons).not.toContain('Keep');
     unmount(comp);
   });
 
