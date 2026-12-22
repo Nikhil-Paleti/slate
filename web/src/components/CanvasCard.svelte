@@ -197,7 +197,9 @@
   .excerpt :global(h2),
   .excerpt :global(h3),
   .excerpt :global(h4) {
-    font-size: inherit;
+    font: inherit;
+    font-weight: var(--mica-weight-medium);
+    letter-spacing: inherit;
     margin-block: 0;
   }
 
