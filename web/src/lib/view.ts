@@ -158,7 +158,10 @@ export function sortedSpaces(spaces: Iterable<Space>): Space[] {
   return [...spaces].filter((s) => !s.deleted).sort((a, b) => cmp(a.position, b.position) || cmp(a.name, b.name));
 }
 
-/** Task ids with an agent mark, newest mark first. */
+/** Fields an agent sets this soon after making a task are part of making it. */
+const MAKING_MS = 1000;
+
+/** Agents' changes by task id, newest first. A task an agent made says so once, not field by field. */
 export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]> {
   const out = new Map<string, AgentEdit[]>();
   for (const e of edits) {
@@ -167,7 +170,11 @@ export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]>
     list.push(e);
     out.set(e.id, list);
   }
-  for (const list of out.values()) list.sort((a, b) => b.at - a.at);
+  for (const [id, list] of out) {
+    const made = list.find((e) => e.created);
+    const shown = made ? list.filter((e) => e.created || Math.abs(e.at - made.at) > MAKING_MS) : list;
+    out.set(id, shown.sort((a, b) => b.at - a.at));
+  }
   return out;
 }
 

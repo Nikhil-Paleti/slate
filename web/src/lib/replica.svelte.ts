@@ -198,7 +198,6 @@ export class Replica {
     }
     this.clock.observe(c.hlc);
     const before = this.table(c.entity).get(c.id) as Row | undefined;
-    const hadPrev = before !== undefined;
     const prev = before ? (before as unknown as Record<string, unknown>)[c.field] : undefined;
     if (!this.apply(c)) {
       this.underPending(c);
@@ -212,12 +211,28 @@ export class Replica {
       c.agent &&
       TRACKED.has(c.entity) &&
       !SERVER_FIELDS.has(c.field) &&
-      !sameValue(prev, c.value)
+      (before === undefined || !sameValue(prev, c.value))
     ) {
+      // Making the row has an entry of its own, so a later change to any field can't take its place.
+      if (before === undefined) {
+        this.keepAgentEdit({
+          key: `${c.entity}/${c.id}/made`,
+          entity: c.entity,
+          id: c.id,
+          field: 'made',
+          agent: c.agent,
+          value: true,
+          prev: undefined,
+          hadPrev: false,
+          created: true,
+          at: msOf(c.hlc),
+        });
+        return true;
+      }
       const last = this.agentEdits.get(key);
       // One undone or edited over since is done with: undo goes back to the value after it.
       const older = last?.settled ? undefined : last;
-      this.agentEdits.set(key, {
+      this.keepAgentEdit({
         key,
         entity: c.entity,
         id: c.id,
@@ -226,12 +241,10 @@ export class Replica {
         value: c.value,
         // Undo goes back to what the device had before the first agent edit.
         prev: older ? older.prev : prev,
-        hadPrev: older ? older.hadPrev : hadPrev,
-        created: older ? older.created : before === undefined,
+        hadPrev: older ? older.hadPrev : true,
+        created: older?.created ?? false,
         at: msOf(c.hlc),
       });
-      this.dirtyEdits.add(key);
-      this.scheduleFlush();
     }
     return true;
   }
@@ -464,8 +477,12 @@ export class Replica {
   private settleAgentEdit(key: string, how: NonNullable<AgentEdit['settled']>): void {
     const e = this.agentEdits.get(key);
     if (!e || e.settled === 'undone' || e.settled === how) return;
-    this.agentEdits.set(key, { ...e, settled: how });
-    this.dirtyEdits.add(key);
+    this.keepAgentEdit({ ...e, settled: how });
+  }
+
+  private keepAgentEdit(e: AgentEdit): void {
+    this.agentEdits.set(e.key, e);
+    this.dirtyEdits.add(e.key);
     this.scheduleFlush();
   }
 
