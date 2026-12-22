@@ -45,7 +45,7 @@ async function setup(withCards = false) {
 const text = (el: Element | null) => el?.textContent ?? '';
 
 describe('canvas layout', () => {
-  it('puts all the project’s work on the canvas as it opens, done work too', async () => {
+  it('puts all the topic’s work on the canvas as it opens, done work too', async () => {
     const { target, comp, r } = await setup();
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toEqual(['a', 'b']);
     expect(target.querySelectorAll('.mica-canvas-item').length).toBe(2);
@@ -82,7 +82,7 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
-  it('keeps its own work on Delete, and takes off another project’s card with Undo', async () => {
+  it('keeps its own work on Delete, and takes off another topic’s card with Undo', async () => {
     const { ui, target, comp, r } = await setup(true);
     r.edit('project', 'q', { space_id: 'w', name: 'Other', status: 'active', position: 'b' });
     r.edit('task', 'x', { space_id: 'w', project_id: 'q', title: 'From elsewhere', status: 'todo' });
@@ -385,7 +385,7 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
-  it('groups the project’s list by the frames on its canvas, with No frame last', async () => {
+  it('groups the topic’s list by the frames on its canvas, with No frame last', async () => {
     const { ui, target, comp, r } = await setup();
     r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Profile it', status: 'todo' });
     flushSync();

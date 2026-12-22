@@ -79,7 +79,7 @@
   /** What an empty view was looking for. */
   const MISSING: Record<ViewName, string> = {
     all: '',
-    inbox: 'Nothing in the Inbox: every task here has a project or an interest.',
+    inbox: 'Nothing in the Inbox: every task here has a topic or an area.',
     in_progress: 'Nothing is in progress right now.',
     due_soon: 'Nothing open is due in the next week.',
   };

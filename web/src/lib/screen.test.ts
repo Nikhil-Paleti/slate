@@ -47,7 +47,7 @@ describe('Screen', () => {
     expect(screen.counts.all).toBe(1);
   });
 
-  it('follows the space, view and project choices', async () => {
+  it('follows the space, view and topic choices', async () => {
     const { screen, ui } = await setup();
     ui.showSpace('all');
     expect(screen.order).toEqual(['i1', 'i2', 'i3']);

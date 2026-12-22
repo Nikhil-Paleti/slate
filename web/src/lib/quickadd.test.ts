@@ -103,7 +103,7 @@ describe('parseQuickAdd', () => {
     expect(p.project).toBeNull();
   });
 
-  it('matches projects without spaces and keeps new labels for later', () => {
+  it('matches topics without spaces and keeps new labels for later', () => {
     const p = parse('Draft goals @q1 #planning #Planning !1');
     expect(p.project?.id).toBe('q');
     expect(p.newLabels).toEqual(['planning']);
@@ -124,7 +124,7 @@ describe('createTask', () => {
     expect(made.color).toMatch(/^#[0-9a-f]{6}$/);
     expect(createTask(r, parse('!high #errand'), { spaceId: 'p', status: 'todo', notes: '' })).toBeNull();
 
-    // On an interest's page: a loose task goes under the interest, one in a project takes the project's.
+    // On an interest's page: a loose task goes under the area, one in a topic takes the topic's.
     const loose = createTask(r, parse('Read the book'), { spaceId: 'p', status: 'todo', notes: '', interestId: 'k' })!;
     expect(r.tasks.get(loose)!.interest_id).toBe('k');
     const inProject = createTask(r, parse('Fix the sink @home'), { spaceId: 'p', status: 'todo', notes: '', interestId: 'k' })!;

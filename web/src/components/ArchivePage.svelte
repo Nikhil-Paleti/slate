@@ -43,18 +43,18 @@
     { value: 'any' as const, label: 'Any kind' },
     { value: 'task' as const, label: 'Tasks' },
     { value: 'note' as const, label: 'Notes' },
-    { value: 'project' as const, label: 'Projects' },
+    { value: 'project' as const, label: 'Topics' },
   ];
   const space = $derived(screen.space ?? 'all');
   const projectOptions = $derived([
-    { value: 'any', label: 'Any project' },
+    { value: 'any', label: 'Any topic' },
     ...[...replica.projects.values()]
       .filter((p) => !p.deleted && (space === 'all' || p.space_id === space))
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((p) => ({ value: p.id, label: p.name })),
   ]);
   const interestChoices = $derived([
-    { value: 'any', label: 'Any interest' },
+    { value: 'any', label: 'Any area' },
     ...sortedInterests(replica.interests.values()).map((i) => ({ value: i.id, label: i.name })),
   ]);
 
@@ -105,13 +105,13 @@
   <PageHeader title="Archive">
     {#snippet below()}
       <div class="filters" class:phone>
-        <TextField label="Search past work" hideLabel placeholder="Search tasks, notes and projects" bind:value={text} size="sm" class="words">
+        <TextField label="Search past work" hideLabel placeholder="Search tasks, notes and topics" bind:value={text} size="sm" class="words">
           {#snippet icon()}<Icon name="search" />{/snippet}
         </TextField>
         <SegmentedControl label="Show" options={SHOWING} bind:value={showing} />
         <Select label="Kind" options={KINDS} bind:value={kind} size="sm" />
-        <Select label="Project" options={projectOptions} bind:value={project} size="sm" searchable />
-        <Select label="Interest" options={interestChoices} bind:value={interest} size="sm" searchable />
+        <Select label="Topic" options={projectOptions} bind:value={project} size="sm" searchable />
+        <Select label="Area" options={interestChoices} bind:value={interest} size="sm" searchable />
         <DateField label="Closed from" placeholder="From" bind:value={from} size="sm" max={to} />
         <DateField label="Closed until" placeholder="Until" bind:value={to} size="sm" min={from} />
         {#if filtered}
@@ -124,7 +124,7 @@
   {#if !hits.length}
     <EmptyState
       title={text.trim() ? 'Nothing matches' : showing === 'archived' ? 'Nothing archived yet' : 'Nothing here'}
-      description={text.trim() || filtered ? 'Try other words, or clear the filters.' : 'Archive a task or note from its row, or with E, a project from its menu, or set a delay in Settings to archive closed work for you.'}
+      description={text.trim() || filtered ? 'Try other words, or clear the filters.' : 'Archive a task or note from its row, or with E, a topic from its menu, or set a delay in Settings to archive closed work for you.'}
     >
       {#snippet icon()}<Icon name="archive" size="xl" />{/snippet}
     </EmptyState>

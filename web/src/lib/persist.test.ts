@@ -100,7 +100,7 @@ describe('IdbStore', () => {
     ]);
   });
 
-  it('pulls everything again once it knows interests, keeping rows and unsent changes', async () => {
+  it('pulls everything again once it knows areas, keeping rows and unsent changes', async () => {
     const name = 'slate-test-v2';
     const old = await openDB(name, 2, {
       upgrade(db) {

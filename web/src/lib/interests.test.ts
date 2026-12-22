@@ -78,7 +78,7 @@ function facts(r: Replica, space: 'all' | string = 'all') {
 }
 
 describe('interests', () => {
-  it('reads a task in a live project under the project, and loose ones under their own', () => {
+  it('reads a task in a live topic under the topic, and loose ones under their own', () => {
     const r = setup();
     expect(interestIdOf(r.tasks.get('t1')!, r)).toBe('k');
     expect(interestIdOf(r.tasks.get('t3')!, r)).toBe('k');
@@ -86,7 +86,7 @@ describe('interests', () => {
     expect(interestIdOf(r.tasks.get('t1')!, r)).toBe('rl');
   });
 
-  it('gathers projects, tasks, habits, the next step and the week', () => {
+  it('gathers topics, tasks, habits, the next step and the week', () => {
     const k = facts(setup()).get('k')!;
     expect(k.spaces.sort()).toEqual(['p', 'w']);
     expect(k.projects.map((p) => p.id)).toEqual(['gemm', 'prof']);
@@ -102,7 +102,7 @@ describe('interests', () => {
     expect(k.quietDays).toBeNull();
   });
 
-  it('counts no note as work, though a note brings its interest into its space', () => {
+  it('counts no note as work, though a note brings its area into its space', () => {
     const r = setup();
     r.tasks.set('n1', { ...blank('task', 'n1'), space_id: 'x', interest_id: 'k', kind: 'note', title: 'Paper list' });
     const k = facts(r).get('k')!;
@@ -112,7 +112,7 @@ describe('interests', () => {
     expect(k.next?.id).toBe('t2');
   });
 
-  it('shows one side of an interest in a space', () => {
+  it('shows one side of an area in a space', () => {
     const k = facts(setup(), 'w').get('k')!;
     expect(k.projects.map((p) => p.id)).toEqual(['prof']);
     expect(k.next?.id).toBe('t3');
@@ -121,7 +121,7 @@ describe('interests', () => {
     expect(k.spaces.sort()).toEqual(['p', 'w']);
   });
 
-  it('says when an active interest has been quiet a week', () => {
+  it('says when an active area has been quiet a week', () => {
     const rl = facts(setup()).get('rl')!;
     expect(rl.quietDays).toBe(30);
   });

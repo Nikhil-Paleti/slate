@@ -63,8 +63,8 @@ const button = (root: ParentNode, name: string) =>
     (b) => (b.querySelector('.mica-button-text')?.textContent ?? b.textContent)?.trim() === name,
   );
 
-describe('interests page', () => {
-  it('shows active interests as cards with their week and next step', async () => {
+describe('areas page', () => {
+  it('shows active areas as cards with their week and next step', async () => {
     const { target, ui, comp } = await setup();
     const cards = [...target.querySelectorAll('.interest')];
     expect(cards.map((c) => c.querySelector('.name')!.textContent)).toEqual(['Kernels']);
@@ -74,12 +74,12 @@ describe('interests page', () => {
     expect(card.querySelector('.week .interest-week')!.textContent).toContain('3h');
     expect(card.querySelector('.next')!.textContent).toContain('WRK-7');
     expect(card.querySelector('.next')!.textContent).toContain('Tile the softmax');
-    expect(card.querySelector('.foot')!.textContent).toContain('1 project');
+    expect(card.querySelector('.foot')!.textContent).toContain('1 topic');
     expect([...card.querySelectorAll('.foot .mica-badge')].map((b) => b.textContent?.trim())).toEqual(['WRK', 'PER']);
 
     expect([...target.querySelectorAll('.interest-row .name')].map((n) => n.textContent)).toEqual(['Pickleball']);
     // One meter for all active interests, drawn the same way.
-    expect(target.querySelector('.this-week .interest-week')!.textContent).toContain('1 active interest');
+    expect(target.querySelector('.this-week .interest-week')!.textContent).toContain('1 active area');
     expect(target.querySelector('.this-week')!.textContent).toContain('3h');
 
     card.querySelector<HTMLElement>('button, a')!.click();
@@ -89,7 +89,7 @@ describe('interests page', () => {
     unmount(comp);
   });
 
-  it('marks each interest’s budget on its week meter, and how far over', async () => {
+  it('marks each area’s budget on its week meter, and how far over', async () => {
     const { session, target, comp } = await setup();
     // 3h on Kernels in the last 7 days, against an hour a week in each space.
     session.replica.edit('interest', 'k', { budget: { w: 60, p: 60 } });
@@ -101,7 +101,7 @@ describe('interests page', () => {
     unmount(comp);
   });
 
-  it('starts a Someday interest from its row, the menu saying what that does to the week', async () => {
+  it('starts a Someday area from its row, the menu saying what that does to the week', async () => {
     const { session, target, comp } = await setup();
     session.replica.edit('interest', 'pb', { budget: { w: 120 } });
     flushSync();
@@ -127,7 +127,7 @@ describe('interests page', () => {
     unmount(comp);
   });
 
-  it('shows one space side of an interest', async () => {
+  it('shows one space side of an area', async () => {
     const { target, ui, comp } = await setup();
     ui.showSpace('p');
     flushSync();
@@ -138,11 +138,11 @@ describe('interests page', () => {
     unmount(comp);
   });
 
-  it('starts a new interest now while there is room', async () => {
+  it('starts a new area now while there is room', async () => {
     const { target, session, ui, comp } = await setup();
-    button(target, 'New interest')!.click();
+    button(target, 'New area')!.click();
     flushSync();
-    const input = field(document, 'Interest');
+    const input = field(document, 'Area');
     input.value = 'Rust';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
@@ -155,13 +155,13 @@ describe('interests page', () => {
     unmount(comp);
   });
 
-  it('starts a new interest now however many are active', async () => {
+  it('starts a new area now however many are active', async () => {
     const { target, session, comp } = await setup(3);
-    button(target, 'New interest')!.click();
+    button(target, 'New area')!.click();
     flushSync();
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).not.toContain('of 4');
-    const input = field(document, 'Interest');
+    const input = field(document, 'Area');
     input.value = 'Bazel';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
@@ -171,26 +171,26 @@ describe('interests page', () => {
     unmount(comp);
   });
 
-  it('lists interests in the sidebar with their projects nested and foldable', async () => {
+  it('lists areas in the sidebar with their topics nested and foldable', async () => {
     const { screen, ui, comp } = await setup();
     unmount(comp);
     const target = document.createElement('div');
     document.body.append(target);
     let side = mount(Sidebar, { target, props: { screen } });
     flushSync();
-    const rows = () => [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.includes('Interests and projects'))!;
+    const rows = () => [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.includes('Areas and topics'))!;
     const labels = () => [...rows().querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
     // All interests and All projects first, then active, then someday (dimmed); archived stays off.
     // Projects with no interest come last, under their own heading.
-    expect(labels()).toEqual(['All interests', 'All projects', 'Kernels', 'Flash attention', 'Pickleball']);
-    const other = [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.includes('Other projects'))!;
+    expect(labels()).toEqual(['All areas', 'All topics', 'Kernels', 'Flash attention', 'Pickleball']);
+    const other = [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.includes('Other topics'))!;
     expect([...other.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent)).toEqual(['Move house']);
     expect(button(target, 'Move house')!.closest('.mica-nav-item-children')).toBeNull();
     // A project wears its interest's color.
     const hue = (name: string) => button(target, name)!.querySelector<HTMLElement>('.hue')!.style.color;
     expect(hue('Flash attention')).toBe(button(target, 'Kernels')!.querySelector<HTMLElement>('.hue')!.style.color);
     expect(button(target, 'Flash attention')!.closest('.mica-nav-item-children')).not.toBeNull();
-    expect([...target.querySelectorAll('.mica-nav-section')].some((s) => s.textContent?.trim().startsWith('Projects'))).toBe(false);
+    expect([...target.querySelectorAll('.mica-nav-section')].some((s) => s.textContent?.trim().startsWith('Topics'))).toBe(false);
     expect(button(target, 'Pickleball')!.closest('.mica-nav-item')!.classList).toContain('someday');
     expect(button(target, 'Chess')).toBeUndefined();
     button(target, 'Kernels')!.click();
@@ -198,7 +198,7 @@ describe('interests page', () => {
     expect(ui.interest).toBe('k');
 
     // Every interest starts open; a fold is kept on this device.
-    const fold = target.querySelector<HTMLButtonElement>('[aria-label="Projects in Kernels"]')!;
+    const fold = target.querySelector<HTMLButtonElement>('[aria-label="Topics in Kernels"]')!;
     expect(fold.getAttribute('aria-expanded')).toBe('true');
     fold.click();
     flushSync();
@@ -208,15 +208,15 @@ describe('interests page', () => {
     unmount(side);
     side = mount(Sidebar, { target, props: { screen } });
     flushSync();
-    expect(target.querySelector('[aria-label="Projects in Kernels"]')!.getAttribute('aria-expanded')).toBe('false');
+    expect(target.querySelector('[aria-label="Topics in Kernels"]')!.getAttribute('aria-expanded')).toBe('false');
 
     // Opening a project from elsewhere highlights its row and opens its interest.
     ui.showProject('flash');
     flushSync();
-    expect(target.querySelector('[aria-label="Projects in Kernels"]')!.getAttribute('aria-expanded')).toBe('true');
+    expect(target.querySelector('[aria-label="Topics in Kernels"]')!.getAttribute('aria-expanded')).toBe('true');
     expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Flash attention');
     // He can still fold it shut while the project shows.
-    target.querySelector<HTMLButtonElement>('[aria-label="Projects in Kernels"]')!.click();
+    target.querySelector<HTMLButtonElement>('[aria-label="Topics in Kernels"]')!.click();
     flushSync();
     expect(ui.folded).toEqual(['k']);
     ui.showHabits();
@@ -226,8 +226,8 @@ describe('interests page', () => {
   });
 });
 
-describe('interest pickers', () => {
-  it('puts a loose task under an interest, and shows a project task following its project', async () => {
+describe('area pickers', () => {
+  it('puts a loose task under an area, and shows a topic task following its topic', async () => {
     const { screen, session, comp } = await setup();
     unmount(comp);
     const target = document.createElement('div');
@@ -250,7 +250,7 @@ describe('interest pickers', () => {
     expect(follows.textContent).toContain('Kernels');
     expect(follows.disabled).toBe(true);
     const why = document.getElementById(follows.getAttribute('aria-describedby')!.split(' ')[0]!)!;
-    expect(why.textContent).toContain('Set by the project Flash attention');
+    expect(why.textContent).toContain('Set by the topic Flash attention');
     unmount(inProject);
 
     // A project with no interest still decides: its tasks get none of their own.
@@ -261,11 +261,11 @@ describe('interest pickers', () => {
     const locked = document.querySelector<HTMLButtonElement>('#p-interest')!;
     expect(locked.disabled).toBe(true);
     const lockedWhy = document.getElementById(locked.getAttribute('aria-describedby')!.split(' ')[0]!)!;
-    expect(lockedWhy.textContent).toContain('Set by the project Flash attention');
+    expect(lockedWhy.textContent).toContain('Set by the topic Flash attention');
     unmount(none);
   });
 
-  it('puts a habit under an interest, leaving archived ones out', async () => {
+  it('puts a habit under an area, leaving archived ones out', async () => {
     const { screen, session, comp } = await setup();
     unmount(comp);
     const target = document.createElement('div');
@@ -283,18 +283,18 @@ describe('interest pickers', () => {
   });
 });
 
-describe('interests in the palette', () => {
-  it('jumps to an interest and makes a new one from the query', async () => {
+describe('areas in the palette', () => {
+  it('jumps to an area and makes a new one from the query', async () => {
     const { screen, session, ui, comp } = await setup(3);
     unmount(comp);
     const open = commands(screen, () => {}).find((c) => c.id === 'interest-pb')!;
-    expect([open.label, open.hint]).toEqual(['Open interest Pickleball', 'Someday']);
+    expect([open.label, open.hint]).toEqual(['Open area Pickleball', 'Someday']);
     open.run();
     expect([ui.page, ui.interest]).toEqual(['interest', 'pb']);
 
     expect(commands(screen, () => {}, 'kernels').some((c) => c.id === 'new-interest-named')).toBe(false);
     const make = commands(screen, () => {}, ' Bazel ').find((c) => c.id === 'new-interest-named')!;
-    expect([make.label, make.hint]).toEqual(['New interest “Bazel”', 'Starts active']);
+    expect([make.label, make.hint]).toEqual(['New area “Bazel”', 'Starts active']);
     // Four already active: it starts active anyway, and Shift sends it to Someday.
     expect(make.actions?.map((a) => a.label)).toEqual(['Add to Someday']);
     make.run();

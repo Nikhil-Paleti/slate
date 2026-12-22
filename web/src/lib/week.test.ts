@@ -20,7 +20,7 @@ function time(r: Replica, id: string, task: string, start: number, minutes: numb
 
 // The server's tests (src/capacity.rs), on the device.
 describe('a space’s week', () => {
-  it('adds tasks, habits and interests', () => {
+  it('adds tasks, habits and areas', () => {
     const r = setup();
     let w = weekOf(r, 'w', TODAY, NOW);
     expect(w.start).toBe('2026-12-07');
@@ -59,7 +59,7 @@ describe('a space’s week', () => {
     expect(w.left).toBe(0);
   });
 
-  it('counts a task in a project for the project’s interest, as the server does', () => {
+  it('counts a task in a topic for the topic’s area, as the server does', () => {
     const r = setup();
     r.edit('interest', 'k', { name: 'Kernels', state: 'active', budget: { w: 240 } });
     r.edit('interest', 'j', { name: 'Jazz', state: 'active', budget: { w: 30 } });

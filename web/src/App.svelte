@@ -244,8 +244,8 @@
     document.querySelector(`[data-task="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
 
-  /** N then P makes a project, N then H a habit, N then I an interest. */
-  const newChord = new Chord('n', ['n', 'p', 'h', 'i']);
+  /** N then T makes a topic, N then H a habit, N then A an area. */
+  const newChord = new Chord('n', ['n', 't', 'h', 'a']);
 
   /** Whether a project's canvas shows (an interest page leaves every key to its own page). */
   function onCanvas(): boolean {
@@ -301,7 +301,7 @@
       return;
     }
     if (chord === 'n') ui.newNote();
-    else if (chord) ui.create(chord === 'p' ? 'project' : chord === 'h' ? 'habit' : 'interest');
+    else if (chord) ui.create(chord === 't' ? 'project' : chord === 'h' ? 'habit' : 'interest');
     else if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
       if (!moveSelectedCard(key)) return;
@@ -444,7 +444,7 @@
 {:else if ui.moving && target}
   {@const choices = ui.moving === 'space' ? spaceChoices(session.replica, target) : projectChoices(session.replica, target)}
   <Picker
-    title={ui.moving === 'space' ? `Move ${screen.key(target)} to space` : `Move ${screen.key(target)} to project`}
+    title={ui.moving === 'space' ? `Move ${screen.key(target)} to space` : `Move ${screen.key(target)} to topic`}
     options={choices}
     current={currentChoice(choices, target)}
     onpick={(to: Place) => {

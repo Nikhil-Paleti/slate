@@ -48,7 +48,7 @@ describe('Replica', () => {
     expect(saved.habits.get('h1')).toMatchObject({ name: 'Read', minutes: null, target: 1 });
   });
 
-  it('takes interests and the interest a task sits under', () => {
+  it('takes areas and the area a task sits under', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
       ({ entity, id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as unknown as LoggedChange;

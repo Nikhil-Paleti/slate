@@ -91,7 +91,7 @@ describe('pages', () => {
     ]);
   });
 
-  it('shows the interests page for an interest that is gone', async () => {
+  it('shows the areas page for an area that is gone', async () => {
     const { ui } = await setup();
     ui.showInterest('missing');
     flushSync();
@@ -114,7 +114,7 @@ describe('space keys', () => {
     expect(ui.space).toBe('all');
   });
 
-  it('keep the page and leave a project for its space', async () => {
+  it('keep the page and leave a topic for its space', async () => {
     const { ui, session } = await setup();
     session.replica.edit('project', 'pr', { space_id: 'w', name: 'Sweep', position: 'a' });
     ui.showProject('pr');
@@ -342,7 +342,7 @@ describe('the open task', () => {
 });
 
 describe('new-item keys', () => {
-  it('N then P, H or I go to that page to make one; C opens quick-add', async () => {
+  it('N then T, H or A go to that page to make one; C opens quick-add', async () => {
     const { ui } = await setup();
     ui.showView('all');
     flushSync();
@@ -350,10 +350,10 @@ describe('new-item keys', () => {
     press('h');
     expect(ui.page).toBe('habits');
     press('n');
-    press('i');
+    press('a');
     expect(ui.page).toBe('interests');
     press('n');
-    press('p');
+    press('t');
     expect(ui.page).toBe('projects');
     ui.creating = null;
     press('c');

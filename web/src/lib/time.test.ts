@@ -103,7 +103,7 @@ describe('time tracking', () => {
     expect(entriesOf(r.timeentries.values(), 'i1').map((x) => x.id)).toEqual([id]);
   });
 
-  it('adds subtasks into parents and tasks into projects', () => {
+  it('adds subtasks into parents and tasks into topics', () => {
     const r = fresh();
     const task = (id: string, parent_id: string | null, project_id: string | null, deleted = false) =>
       r.edit('task', id, { parent_id, project_id, deleted });

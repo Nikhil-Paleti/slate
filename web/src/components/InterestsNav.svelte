@@ -52,13 +52,13 @@
   </span>
 {/snippet}
 
-<NavSection title="Interests and projects">
+<NavSection title="Areas and topics">
   {#if !phone}
-    <NavItem label="All interests" active={ui.page === 'interests'} onclick={() => ui.showInterests()}>
+    <NavItem label="All areas" active={ui.page === 'interests'} onclick={() => ui.showInterests()}>
       {#snippet icon(active)}<Icon name="compass" size="xl" filled={active} />{/snippet}
     </NavItem>
   {/if}
-  <NavItem label="All projects" active={ui.page === 'projects'} onclick={() => ui.showProjects()}>
+  <NavItem label="All topics" active={ui.page === 'projects'} onclick={() => ui.showProjects()}>
     {#snippet icon(active)}<Icon name="projects" size="xl" filled={active} />{/snippet}
   </NavItem>
   {#each interests as interest (interest.id)}
@@ -71,7 +71,7 @@
         onclick={() => ui.showInterest(interest.id)}
         open={!ui.folded.includes(interest.id)}
         ontoggle={(open) => ui.fold(interest.id, !open)}
-        toggleLabel="Projects in {interest.name}"
+        toggleLabel="Topics in {interest.name}"
       >
         {#snippet icon(active)}{@render interestIcon(interest, active)}{/snippet}
         {#each projects as project (project.id)}{@render projectItem(project)}{/each}
@@ -94,7 +94,7 @@
 <!-- Under interests, the projects with none get a heading of their own, so
      nothing reads as one more interest. -->
 {#if interests.length && looseProjects.length}
-  <NavSection title="Other projects">
+  <NavSection title="Other topics">
     {#each looseProjects as project (project.id)}{@render projectItem(project)}{/each}
   </NavSection>
 {/if}

@@ -107,7 +107,7 @@ describe('view', () => {
     expect(text('archived_at', null, 5)).toBe('Unarchived');
   });
 
-  it('keeps the Inbox to tasks with no project and no interest', () => {
+  it('keeps the Inbox to tasks with no topic and no area', () => {
     const all = [
       task('a'),
       task('b', { project_id: 'launch' }),
@@ -155,7 +155,7 @@ describe('view', () => {
     expect(groups[2]!.rows.map((r) => [r.task.id, r.child, r.away])).toEqual([['orphan', false, true]]);
   });
 
-  it('groups a project’s list by frame, frames in canvas order and the rest under No frame', () => {
+  it('groups a topic’s list by frame, frames in canvas order and the rest under No frame', () => {
     const tasks = [
       task('loose', { status: 'todo' }),
       task('read', { status: 'todo' }),
@@ -264,8 +264,8 @@ describe('view', () => {
   });
 });
 
-describe('project notes', () => {
-  it("lists a project's notes, open then done, in the person's order", () => {
+describe('topic notes', () => {
+  it("lists a topic's notes, open then done, in the person's order", () => {
     const all = [
       task('b', { kind: 'note', project_id: 'p', position: 'b' }),
       task('a', { kind: 'note', project_id: 'p', position: 'a' }),
@@ -280,7 +280,7 @@ describe('project notes', () => {
   });
 });
 
-describe('project cards', () => {
+describe('topic cards', () => {
   it('rounds the percent and reads the first line', () => {
     expect(percent({ done: 1, total: 3 })).toBe(33);
     expect(percent({ done: 0, total: 0 })).toBe(0);

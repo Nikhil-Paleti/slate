@@ -143,7 +143,7 @@
       </div>
     {/if}
     <div class="foot">
-      <span>{f?.projects.length ?? 0} {f?.projects.length === 1 ? 'project' : 'projects'}</span>
+      <span>{f?.projects.length ?? 0} {f?.projects.length === 1 ? 'topic' : 'topics'}</span>
       {#if f?.habits.length}<span>· {f.habits.length} {f.habits.length === 1 ? 'habit' : 'habits'}</span>{/if}
       {@render keys(f)}
       {#if f?.quietDays}<span class="quiet">Nothing in {f.quietDays} days</span>{/if}
@@ -177,7 +177,7 @@
     <aside class="this-week" aria-labelledby="{uid}-week">
       <h2 id="{uid}-week">This week</h2>
       <InterestWeek
-        label="{active.length} active {active.length === 1 ? 'interest' : 'interests'}"
+        label="{active.length} active {active.length === 1 ? 'area' : 'areas'}"
         value={weekTotal}
         limit={budgetTotalMs || undefined}
       />
@@ -186,10 +186,10 @@
 {/snippet}
 
 <main class="interests">
-  <PageHeader title="Interests" breadcrumb={[{ label: screen.spaceName }]}>
+  <PageHeader title="Areas" breadcrumb={[{ label: screen.spaceName }]}>
     {#snippet actions()}
       <!-- The phone's New button, by the tab bar, already adds one. -->
-      {#if !phone}<Button shortcut={keyHint(CREATE_KEYS.interest.join(' '))} onclick={startAdding}>New interest</Button>{/if}
+      {#if !phone}<Button shortcut={keyHint(CREATE_KEYS.interest.join(' '))} onclick={startAdding}>New area</Button>{/if}
     {/snippet}
   </PageHeader>
 
@@ -197,8 +197,8 @@
     <!-- The phone lists each interest with its projects under it, as the sidebar does. -->
     {#if !screen.spaceInterests.length}
       <EmptyState
-        title="No interests yet"
-        description="An interest is something you keep getting better at, like Rust or pickleball. Its projects, tasks and habits sit under it."
+        title="No areas yet"
+        description="An area is a part of your life you keep coming back to, like a home, a hobby or paperwork. Topics, tasks and habits sit inside it."
       />
     {/if}
     <div class="body">
@@ -215,10 +215,10 @@
     </div>
   {:else if !screen.spaceInterests.length}
     <EmptyState
-      title="No interests yet"
-      description="An interest is something you keep getting better at, like Rust or pickleball. Its projects, tasks and habits sit under it."
+      title="No areas yet"
+      description="An area is a part of your life you keep coming back to, like a home, a hobby or paperwork. Topics, tasks and habits sit inside it."
     >
-      {#snippet action()}<Button variant="primary" onclick={startAdding}>New interest</Button>{/snippet}
+      {#snippet action()}<Button variant="primary" onclick={startAdding}>New area</Button>{/snippet}
     </EmptyState>
   {:else}
     <div class="body">
@@ -252,9 +252,9 @@
   {/if}
 </main>
 
-<Dialog bind:open={adding} title="New interest" size="sm">
+<Dialog bind:open={adding} title="New area" size="sm">
   <form id="{uid}-new" class="fields" {onsubmit}>
-    <TextField label="Interest" bind:value={name} placeholder="Rust" autofocus />
+    <TextField label="Area" bind:value={name} placeholder="Rust" autofocus />
     <TextField label="Why it matters" bind:value={why} placeholder="Write the server's hot paths myself" />
   </form>
   {#snippet footer()}
