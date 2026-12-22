@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  activeCount,
   createInterest,
   budgetIn,
   budgetTotal,
@@ -136,7 +135,7 @@ describe('interests', () => {
     expect(createInterest(r, all(), 'Piano')?.state).toBe('someday');
     setInterestState(r, r.interests.get('rust')!, 'active');
     expect(r.interests.get('rust')!.state).toBe('active');
-    expect(activeCount(all())).toBe(6);
+    expect([...all()].filter((i) => !i.deleted && i.state === 'active').length).toBe(6);
     expect(sortedInterests(all()).at(-1)?.state).toBe('someday');
     expect(createInterest(r, all(), '   ')).toBeNull();
   });

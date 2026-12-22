@@ -1,6 +1,7 @@
 // Edits the screens make to tasks, each a few fields at once. They go
 // through the replica, so they show at once and sync in the background.
 
+import { closedStatus } from './archive';
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
 import { isClock } from './settings';
@@ -8,11 +9,33 @@ import { runningEntries, startTimer, stopTask } from './time';
 import { isNote, type Habit, type Task, type TaskKind, type TaskStatus, type Priority, type Project, type ProjectStatus, type Schedule } from './types';
 import type { Column } from './view';
 
-export function setStatus(r: Replica, i: Task, status: TaskStatus, now = Date.now()): void {
+export function setStatus(r: Replica, i: Task, status: TaskStatus, now = r.clock.now()): void {
   if (i.status === status) return;
   const was = i.status;
-  r.edit('task', i.id, { status });
+  // Reopening archived work brings it back, as the server does.
+  const reopened = closedStatus(was) && !closedStatus(status) && i.archived_at != null;
+  r.edit('task', i.id, reopened ? { status, archived_at: null } : { status });
   timeWithStatus(r, i.id, was, status, now);
+}
+
+/** Archives a task or note: it leaves lists but stays editable and searchable. */
+export function archiveTask(r: Replica, i: Task, now = Date.now()): void {
+  if (i.archived_at == null) r.edit('task', i.id, { archived_at: now });
+}
+
+/** Brings an archived task or note back. */
+export function unarchiveTask(r: Replica, i: Task): void {
+  if (i.archived_at != null) r.edit('task', i.id, { archived_at: null });
+}
+
+/** Archives a project, and with it everything in it. */
+export function archiveProject(r: Replica, p: Project, now = Date.now()): void {
+  if (p.archived_at == null) r.edit('project', p.id, { archived_at: now });
+}
+
+/** Brings an archived project back, with what it took along. */
+export function unarchiveProject(r: Replica, p: Project): void {
+  if (p.archived_at != null) r.edit('project', p.id, { archived_at: null });
 }
 
 /**
@@ -171,7 +194,7 @@ export function restore(r: Replica, i: Task): void {
  * Drops a card into a board column at `index` (counted among the column's
  * other cards): sets the column's status or priority, and the order.
  */
-export function moveCard(r: Replica, col: Column, i: Task, index: number, now = Date.now()): void {
+export function moveCard(r: Replica, col: Column, i: Task, index: number, now = r.clock.now()): void {
   const was = i.status;
   const fields: Partial<Task> = {};
   if (col.status !== undefined && i.status !== col.status) fields.status = col.status;
@@ -184,6 +207,31 @@ export function moveCard(r: Replica, col: Column, i: Task, index: number, now = 
   if (fields.status) timeWithStatus(r, i.id, was, fields.status, now);
 }
 
+/**
+ * Moves a note dragged in a notes list: to `index` among the other notes of
+ * the group it's dropped in, or to that group's end with no index (dropped
+ * on its header). Dropped in Done it's put away; dropped back in Notes it's
+ * open again, as Todo.
+ */
+export function moveNote(
+  r: Replica,
+  notes: { open: Task[]; done: Task[] },
+  note: Task,
+  to: 'open' | 'done',
+  index?: number,
+): void {
+  const fields: Partial<Task> = {};
+  const done = note.status === 'done' || note.status === 'canceled';
+  if (to === 'done' && !done) fields.status = 'done';
+  if (to === 'open' && done) fields.status = 'todo';
+  const list = notes[to].filter((t) => t.id !== note.id);
+  for (const [id, position] of placeAt(list, note.id, index ?? list.length)) {
+    if (id === note.id) fields.position = position;
+    else r.edit('task', id, { position });
+  }
+  if (Object.keys(fields).length) r.edit('task', note.id, fields);
+}
+
 /** A new project at the end of its space's list. */
 export function createProject(r: Replica, spaceId: string, name: string, after: Project[]): string | null {
   const n = name.trim();
@@ -193,7 +241,9 @@ export function createProject(r: Replica, spaceId: string, name: string, after: 
 }
 
 export function setProjectStatus(r: Replica, p: Project, status: ProjectStatus): void {
-  if (p.status !== status) r.edit('project', p.id, { status });
+  if (p.status === status) return;
+  const reopened = closedStatus(p.status) && !closedStatus(status) && p.archived_at != null;
+  r.edit('project', p.id, reopened ? { status, archived_at: null } : { status });
 }
 
 /** Renames and re-describes a project; a blank name keeps the old one. */

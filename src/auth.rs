@@ -281,6 +281,7 @@ impl Caller {
         crate::engine::Author {
             user: self.user.clone(),
             agent: (self.via == "token").then(|| self.token.clone()),
+            mcp: false,
         }
     }
 
@@ -310,6 +311,9 @@ pub async fn identify(State(auth): State<Auth>, mut req: Request, next: Next) ->
         },
     };
     // MCP sends reads as POSTs too; it refuses read-only tokens per tool.
+    // Both checks here name `/mcp` exactly, not everything under it: a
+    // route added below it later gets the write check and stays shut to
+    // limited agents until it's let in on purpose.
     let reads_only = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS)
         || req.uri().path() == "/mcp";
     if !reads_only && !caller.can_write() {

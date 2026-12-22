@@ -103,13 +103,15 @@ export class Session {
 
   /**
    * Loads the device copy, then syncs. Resolves once the copy is on screen,
-   * or with `reload` set if it can't be opened.
+   * or with `reload` set if it can't be opened. Never throws.
    */
   async open(): Promise<void> {
-    let snap;
     try {
-      snap = await this.replica.store.load();
+      this.replica.load(await this.replica.store.load());
     } catch (e) {
+      // Won't open (a newer version holds it, say), or opened but holds
+      // something this app can't read: either way the tab stops here
+      // rather than spin on Loading.
       console.error('slate: opening the device copy failed', e);
       this.reload = e instanceof DOMException && e.name === 'VersionError' ? NEWER_COPY : OPEN_FAILED;
       this.sync.connection = 'stopped';
@@ -117,7 +119,6 @@ export class Session {
     } finally {
       this.problems = this.problems.filter((p) => p !== WAITING_FOR_OLD_TAB);
     }
-    this.replica.load(snap);
     this.loaded = true;
     await Promise.all([this.sync.start(), this.loadConfig()]);
   }

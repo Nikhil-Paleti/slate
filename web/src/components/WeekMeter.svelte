@@ -1,6 +1,7 @@
 <script lang="ts">
   // The week for one space, or for all of them added up: time tracked, the
-  // rest of the plan, and his hours. Over his hours it turns red and says by
+  // rest of the plan, and his hours. Time agents' timers ran shows apart
+  // from his own. Over his hours it turns red and says by
   // how much; it never stops anything. Hours are set in Settings; with none
   // set it says so and offers to open Settings.
   import { Button, CapacityMeter, formatDuration } from 'mica';
@@ -15,6 +16,8 @@
   const weeks = $derived(spaceIds.flatMap((id) => screen.weeks.get(id) ?? []));
   const sum = (pick: (w: (typeof weeks)[number]) => number) => weeks.reduce((n, w) => n + pick(w), 0);
   const tracked = $derived(sum((w) => w.tracked));
+  /** The part of it agents' timers ran. */
+  const agents = $derived(sum((w) => w.agentTracked));
   const planned = $derived(sum((w) => w.planned));
   /** His hours across these spaces; none until at least one has hours. */
   const hours = $derived(weeks.some((w) => w.hours !== null) ? sum((w) => w.hours ?? 0) : null);
@@ -43,6 +46,9 @@
       format={(m) => formatDuration(m)}
       labels={{ unset: 'No hours set' }}
     />
+    {#if agents}
+      <p class="missing split">You {formatDuration(tracked - agents)} · Agents {formatDuration(agents)}</p>
+    {/if}
     {#if missing}<p class="missing">{missing}</p>{/if}
     {#if hours === null}
       <div class="set">
@@ -61,11 +67,14 @@
 
   .missing {
     margin: 0;
-    font: var(--mica-type-small);
-    color: var(--mica-text-3);
+    font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
+    color: var(--mica-on-surface-variant);
   }
 
+  /* The button's words, not its clear edge, line up with the text above. */
   .set {
     display: flex;
+    margin-left: calc(-1 * var(--mica-space-3));
   }
 </style>

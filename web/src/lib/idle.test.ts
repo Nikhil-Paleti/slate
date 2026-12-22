@@ -3,14 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { Activity, IDLE_MS, IdleNudge, idleSince, newestChange } from './idle';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
-import { runningEntries, runningEntry, startTimer, stopTask } from './time';
+import { runningEntries, startTimer, stopTask } from './time';
 import type { TimeEntry } from './types';
 
 const MIN = 60_000;
 const T = Date.UTC(2026, 11, 10, 17, 0);
 
 function entry(started_at: number | null, ended_at: number | null = null): TimeEntry {
-  return { id: 'e', deleted: false, created: 0, updated: 0, task_id: 't', started_at, ended_at, note: '' };
+  return { id: 'e', deleted: false, created: 0, updated: 0, task_id: 't', started_at, ended_at, note: '', agent: null };
 }
 
 describe('the idle nudge', () => {
@@ -62,7 +62,7 @@ describe('the idle nudge', () => {
     expect(shown()).toHaveLength(1);
 
     shown()[0]!.action!.run();
-    expect(runningEntry(r.timeentries.values())).toBeNull();
+    expect(runningEntries(r.timeentries.values())).toEqual([]);
     const ended = [...r.timeentries.values()][0]!;
     expect(ended.ended_at).toBeGreaterThanOrEqual(start);
     expect(ended.ended_at).toBeLessThan(start + MIN);

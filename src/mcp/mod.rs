@@ -11,15 +11,18 @@
 
 pub(crate) mod batch;
 mod budget;
+mod bulk;
 mod canvas;
 mod checklist;
 pub(crate) mod context;
 mod habits;
+mod history;
 pub(crate) mod interests;
 mod links;
 mod names;
 mod projects;
 mod read;
+mod settings;
 mod spaces;
 mod time;
 pub mod tools;

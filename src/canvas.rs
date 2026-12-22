@@ -20,7 +20,7 @@ pub const CARD: (i64, i64) = (232, 128);
 /// The space left between cards.
 pub const GAP: i64 = 24;
 /// Room for a frame's title above its cards.
-pub const FRAME_HEADER: i64 = 40;
+pub const FRAME_HEADER: i64 = 48;
 
 /// A rect on a canvas: x and y of its top left corner, width and height.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

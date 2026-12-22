@@ -2,12 +2,13 @@
   // Settings: each space's hours and day length, a way to the spaces,
   // when his evening starts (for Today's move-to-tomorrow card), the day
   // his weeks start on (for the calendar and the day strips),
+  // how long after closing work is archived for him,
   // whether this device keeps a copy, the sync state, and sign out. Signing out wipes the device's copy, then goes to the login
   // service's sign-out page; with none set on the server, there's no Sign out.
-  import { Button, Dialog, Select, Switch, TimeField, formatDuration } from 'mica';
+  import { Button, Dialog, Select, Switch, TextField, TimeField, formatDuration } from 'mica';
   import { untrack } from 'svelte';
   import type { Screen } from '../lib/screen.svelte';
-  import { WEEK_DAYS, setEveningAt, setWeekStart, settingsOf, weekStartOf } from '../lib/settings';
+  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, setArchiveAfter, setEveningAt, setWeekStart, settingsOf, weekStartOf } from '../lib/settings';
   import { sinceText } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -16,6 +17,18 @@
   const sync = $derived(session.sync);
   const eveningAt = $derived(settingsOf(session.replica).evening_at);
   const weekStart = $derived(weekStartOf(session.replica));
+  const archiveAfter = $derived(settingsOf(session.replica).archive_after_days);
+  /** The delay as typed; it saves when the field loses focus or on Enter. */
+  let archiveText = $state(untrack(() => String(settingsOf(screen.session.replica).archive_after_days ?? '')));
+  let archiveBad = $state(false);
+
+  function saveArchive() {
+    const days = archiveDaysOf(archiveText);
+    archiveBad = days === undefined;
+    if (days === undefined) return;
+    setArchiveAfter(session.replica, days);
+    archiveText = String(days ?? '');
+  }
   const days = WEEK_DAYS.map((label, value) => ({ value, label }));
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
@@ -69,7 +82,7 @@
   }
 </script>
 
-<Dialog bind:open title="Settings" size="sm" onclose={close}>
+<Dialog bind:open title="Settings" size="md" onclose={close}>
   <div class="rows">
     {#if screen.spaces.length}
       <section class="hours" aria-label="Hours">
@@ -83,7 +96,7 @@
             <Button size="sm" onclick={() => swap(() => (ui.hours = space.id))}>Set hours</Button>
           </div>
         {/each}
-        <div>
+        <div class="link">
           <Button variant="ghost" size="sm" onclick={() => swap(() => ui.showSpaces())}>Manage spaces</Button>
         </div>
       </section>
@@ -126,6 +139,40 @@
           />
         </div>
       </div>
+    </section>
+    <section class="day" aria-label="Archive">
+      <strong>Archive</strong>
+      <div class="space">
+        <div class="text">
+          <span>Archive closed work after</span>
+          <small class="note">
+            {archiveAfter
+              ? `Done and canceled tasks, notes and projects are archived ${archiveAfter === 1 ? '1 day' : `${archiveAfter} days`} after they close, in every space. Open work never is.`
+              : 'Not set, so nothing is archived for you. Setting it archives closed work older than that right away.'}
+          </small>
+        </div>
+        <div class="evening">
+          <TextField
+            size="sm"
+            label="Days before closed work is archived"
+            hideLabel
+            inputmode="numeric"
+            class="days"
+            bind:value={archiveText}
+            invalid={archiveBad}
+            onblur={saveArchive}
+            onkeydown={(e: KeyboardEvent) => e.key === 'Enter' && saveArchive()}
+          >
+            {#snippet end()}days{/snippet}
+          </TextField>
+          {#if archiveAfter}
+            <Button variant="ghost" size="sm" onclick={() => ((archiveText = ''), saveArchive())}>Clear</Button>
+          {/if}
+        </div>
+      </div>
+      {#if archiveBad}
+        <small class="note" role="alert">Use a whole number of days from 1 to {MAX_ARCHIVE_DAYS}.</small>
+      {/if}
     </section>
     <Switch
       bind:checked={keep}
@@ -196,6 +243,15 @@
     flex: none;
   }
 
+  .evening :global(.days) {
+    width: 7rem;
+  }
+
+  /* The button's words, not its clear edge, line up with the text above. */
+  .link {
+    margin-left: calc(-1 * var(--mica-space-3));
+  }
+
   .evening {
     display: flex;
     align-items: center;
@@ -217,6 +273,6 @@
 
   .note,
   .warn {
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 </style>

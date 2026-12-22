@@ -10,6 +10,7 @@ import { fakeServer, hlc } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import CommandPalette from './CommandPalette.svelte';
 import QuickAdd from './QuickAdd.svelte';
+import { lastToast } from '../lib/test/toast';
 
 async function setup(component: typeof QuickAdd | typeof CommandPalette, prep?: (ui: Ui) => void) {
   const server = fakeServer();
@@ -108,8 +109,8 @@ describe('quick-add', () => {
     expect(made).toMatchObject({ space_id: 'p', priority: 2, project_id: 'home', description: 'Bring the old card' });
     expect(made.labels).toHaveLength(2);
     expect(ui.adding).toBeNull();
-    expect(ui.toast?.text).toBe('Created “Renew car registration”');
-    ui.toast!.undo!();
+    expect(lastToast()?.text).toBe('Created “Renew car registration”');
+    lastToast()!.undo!();
     expect(session.replica.tasks.get(made.id)!.deleted).toBe(true);
     unmount(comp);
   });
@@ -143,7 +144,7 @@ describe('quick-add', () => {
     const made = [...session.replica.habits.values()].find((h) => h.name === 'Stretch')!;
     expect(made).toMatchObject({ space_id: 'p', schedule: { days: [1, 3] }, target: 1 });
     expect([...session.replica.tasks.values()].some((i) => i.title.startsWith('Stretch'))).toBe(false);
-    expect(ui.toast?.text).toBe('Created habit “Stretch”');
+    expect(lastToast()?.text).toBe('Created habit “Stretch”');
     unmount(comp);
   });
 
@@ -164,7 +165,7 @@ describe('quick-add', () => {
     const made = [...session.replica.tasks.values()].find((i) => i.title.startsWith('Call notes'))!;
     expect(made).toMatchObject({ kind: 'note', title: 'Call notes fri !important', project_id: 'home', priority: 0, due: null, status: 'todo' });
     expect(made.labels).toHaveLength(1);
-    expect(ui.toast?.text).toBe('Created note “Call notes fri !important”');
+    expect(lastToast()?.text).toBe('Created note “Call notes fri !important”');
     unmount(comp);
   });
 

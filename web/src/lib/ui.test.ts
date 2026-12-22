@@ -49,3 +49,14 @@ describe('Ui.layout', () => {
     expect(again.layout).toBe('board');
   });
 });
+
+describe('Ui on reopening', () => {
+  it('keeps a project only on the tasks page', () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    store.set('slate.ui', JSON.stringify({ page: 'projects', project: 'p' }));
+    expect(new Ui(storage).project).toBeNull();
+    store.set('slate.ui', JSON.stringify({ page: 'tasks', project: 'p' }));
+    expect(new Ui(storage).project).toBe('p');
+  });
+});

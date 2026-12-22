@@ -3,6 +3,7 @@
 // "x,y,w,h". Ids are worked out the same way as the server (src/engine.rs),
 // so a canvas opened, or a card placed, on two devices offline is one row.
 
+import { ownArchived } from './archive';
 import { stableId } from './links';
 import type { Replica } from './replica.svelte';
 import type { Frame, Link, Placement, Task } from './types';
@@ -21,7 +22,7 @@ export const sizedNote = (r: Rect) => r.h > 0 && !(r.w === CARD.w && r.h === 96)
 /** The space left between cards. */
 export const GAP = 24;
 /** Room for a frame's header above its cards, as on the server. */
-export const FRAME_HEADER = 40;
+export const FRAME_HEADER = 48;
 
 /** What a canvas belongs to. */
 export interface Home {
@@ -91,7 +92,10 @@ const byPosition = (a: Task, b: Task) =>
  * stands on its own.
  */
 export function homedOn(r: Replica, home: Home): Task[] {
-  const all = [...r.tasks.values()].filter((t) => !t.deleted && homedIn(home)(t)).sort(byPosition);
+  // Archived work, or work whose parent is, stays off; its home being archived doesn't count here.
+  const all = [...r.tasks.values()]
+    .filter((t) => !t.deleted && !ownArchived(t, r) && homedIn(home)(t))
+    .sort(byPosition);
   const ids = new Set(all.map((t) => t.id));
   const kids = new Map<string, Task[]>();
   for (const t of all) {
@@ -486,7 +490,8 @@ function layOut(
 export function arrange(r: Replica, canvas: string, height?: (taskId: string) => number | undefined): () => void {
   const frames = framesOn(r, canvas);
   const cards = cardsOn(r, canvas);
-  const tallOf = (c: Card) => height?.(c.task.id) || tall(c.rect);
+  // A card is measured at the detail it was drawn at, which can be less than at 100%: keep at least its room.
+  const tallOf = (c: Card) => Math.max(height?.(c.task.id) ?? 0, tall(c.rect));
   const links = linksOn(r, cards);
   const before = new Map<string, { entity: 'placement' | 'frame'; id: string; rect: string | null }>();
   const keep = (entity: 'placement' | 'frame', id: string, rect: string | null) => {
@@ -536,10 +541,9 @@ export function arrange(r: Replica, canvas: string, height?: (taskId: string) =>
 }
 
 /**
- * Everything on a canvas as one box, with room around it for what the
- * canvas draws over its edges (the minimap and tool bar at the bottom): a
- * tenth of its size on each side and a fifth more under it. `height` gives a
- * card's height as drawn, where known.
+ * Everything on a canvas as one box. mica's fit keeps it clear of the bars
+ * and minimap drawn over the canvas's edges. `height` gives a card's height
+ * as drawn, where known: a card never on screen counts 0 high to mica.
  */
 export function shownBounds(r: Replica, canvas: string, height?: (taskId: string) => number | undefined): Rect | null {
   const boxes = [
@@ -551,7 +555,52 @@ export function shownBounds(r: Replica, canvas: string, height?: (taskId: string
   const y = Math.min(...boxes.map((b) => b.y));
   const w = Math.max(...boxes.map((b) => b.x + b.w)) - x;
   const h = Math.max(...boxes.map((b) => b.y + b.h)) - y;
-  const side = Math.round(w / 10);
-  const top = Math.round(h / 10);
-  return { x: x - side, y: y - top, w: w + 2 * side, h: h + top + Math.round(h / 5) };
+  return { x, y, w, h };
+}
+
+/**
+ * Moves a card into a frame, at the first free place in its rows, or out of
+ * every frame when `frameId` is null; its subtasks on the canvas come along.
+ * A frame with no room left grows down by a row. Returns a function that
+ * puts the card, its subtasks and the frame back.
+ */
+export function moveToFrame(r: Replica, canvas: string, taskId: string, frameId: string | null): () => void {
+  const cards = cardsOn(r, canvas);
+  const card = cards.find((c) => c.task.id === taskId);
+  if (!card) return () => {};
+  const frames = framesOn(r, canvas);
+  if ((frameOf(frames, card.rect)?.frame.id ?? null) === frameId) return () => {};
+  const others = cards.filter((c) => c.task.id !== taskId && c.task.parent_id !== taskId).map((c) => c.rect);
+  const size = { w: CARD.w, h: CARD.h };
+  const target = frames.find((f) => f.frame.id === frameId);
+  let at: Rect;
+  let grew: Rect | null = null;
+  if (target) {
+    const f = target.rect;
+    const cols = Math.max(1, Math.floor((f.w - GAP) / (CARD.w + GAP)));
+    const slot = (row: number, col: number) => ({
+      x: f.x + GAP + col * (CARD.w + GAP),
+      y: f.y + FRAME_HEADER + row * (CARD.h + GAP),
+      ...size,
+    });
+    const clear = (c: Rect) => others.every((t) => !near(c, t, GAP / 2));
+    let found: Rect | undefined;
+    for (let row = 0; !found; row++) {
+      for (let col = 0; col < cols && !found; col++) if (clear(slot(row, col))) found = slot(row, col);
+    }
+    at = found!;
+    // No room left in it: the frame grows down to take the card.
+    const bottom = at.y + CARD.h + GAP;
+    if (bottom > f.y + f.h) {
+      grew = f;
+      r.edit('frame', target.frame.id, { rect: rectText({ ...f, h: bottom - f.y }) });
+    }
+  } else {
+    at = freeSpot([...others, ...frames.map((f) => f.rect)], size);
+  }
+  moveCards(r, canvas, [{ id: taskId, x: at.x, y: at.y }]);
+  return () => {
+    moveCards(r, canvas, [{ id: taskId, x: card.rect.x, y: card.rect.y }]);
+    if (grew && target) r.edit('frame', target.frame.id, { rect: rectText(grew) });
+  };
 }

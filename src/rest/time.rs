@@ -235,7 +235,8 @@ struct ReportQuery {
 
 /// `GET /api/time[?from=DATE][&to=DATE][&task=WRK-12]`: entries that
 /// overlap those days, oldest first, with `in_range_ms` for the part inside
-/// them and `total_ms` for all of it. Days run 4 AM to 4 AM in the server's
+/// them and `total_ms` for all of it, `agent_ms` for the part agents'
+/// entries ran. Days run 4 AM to 4 AM in the server's
 /// time zone, like habits.
 async fn report(
     State(engine): State<Engine>,
@@ -266,10 +267,17 @@ async fn report(
         .call(move |c| Ok(timer::report(c, start, end, task.as_deref(), None)?))
         .await?;
     let clock = timer::clock_ms(&entries, start, end.min(timer::now_ms()));
+    // Time on entries agents started or logged; the rest is the owner's.
+    let agent_ms: i64 = entries
+        .iter()
+        .filter(|e| e["agent"].is_string())
+        .filter_map(|e| e["in_range_ms"].as_i64())
+        .sum();
     Ok(Json(json!({
         "from": from.to_string(),
         "to": to.to_string(),
         "total_ms": total,
+        "agent_ms": agent_ms,
         "clock_ms": clock,
         "entries": entries,
     })))
@@ -285,7 +293,27 @@ mod tests {
     const HOUR: i64 = 3_600_000;
 
     async fn setup() -> TestApp {
-        let app = TestApp::new().await;
+        fill(TestApp::new().await).await
+    }
+
+    /// The same, behind a login proxy that names agents.
+    async fn setup_behind_proxy() -> TestApp {
+        let mut app = TestApp::with_proxy().await;
+        // The owner signed in himself, unless a test names someone else.
+        app.router = app.router.layer(axum::middleware::map_request(
+            |mut req: axum::http::Request<axum::body::Body>| async move {
+                for (k, v) in [("x-auth-user", "Nikhil"), ("x-auth-scope", "read-write")] {
+                    if !req.headers().contains_key(k) {
+                        req.headers_mut().insert(k, v.parse().unwrap());
+                    }
+                }
+                req
+            },
+        ));
+        fill(app).await
+    }
+
+    async fn fill(app: TestApp) -> TestApp {
         app.post(
             "/api/spaces",
             json!({"id": "p", "name": "Personal", "key": "PER"}),
@@ -606,5 +634,72 @@ mod tests {
             .get(&format!("/api/time?from={today}&to={yesterday}"))
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn only_an_agents_tool_call_marks_an_entry() {
+        let app = setup_behind_proxy().await;
+        let token = |agent: &'static str| {
+            [
+                ("x-auth-user", "Nikhil"),
+                ("x-auth-agent", agent),
+                ("x-auth-scope", "read-write"),
+            ]
+        };
+        let now = now_ms();
+        // His CLI uses a token too, but over REST: his own time.
+        let (status, cli) = app
+            .request_with(
+                Method::POST,
+                "/api/tasks/a/time",
+                Some(json!({"started_at": now - 3 * HOUR, "ended_at": now - 2 * HOUR})),
+                &token("mac-cli"),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{cli}");
+        assert_eq!(cli["agent"], Value::Null);
+        // An agent's tool call over MCP names the agent.
+        let (status, r) = app
+            .request_with(
+                Method::POST,
+                "/mcp",
+                Some(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": {"name": "log_time", "arguments": {"id": "PER-1", "minutes": 20}}})),
+                &token("Claude"),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{r}");
+        let (_, report) = app.get("/api/time").await;
+        let made = report["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["agent"] == "Claude")
+            .cloned()
+            .expect("the agent's entry");
+        // He fixing its times leaves it the agent's.
+        let id = made["id"].as_str().unwrap();
+        let (status, fixed) = app
+            .request(
+                Method::PATCH,
+                &format!("/api/time/{id}"),
+                Some(json!({"note": "reviewed"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{fixed}");
+        assert_eq!(fixed["agent"], "Claude");
+        assert_eq!(report["agent_ms"], 20 * 60_000);
+        // Devices pull it as a field of the entry, and can't write it.
+        let (_, pulled) = app.get("/api/sync/pull?since=0&limit=1000").await;
+        assert!(
+            pulled["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["entity"] == "timeentry"
+                    && c["field"] == "agent"
+                    && c["value"] == "Claude"),
+            "{pulled}"
+        );
     }
 }

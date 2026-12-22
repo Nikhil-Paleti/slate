@@ -23,65 +23,83 @@ pub fn routes() -> Router<Engine> {
 }
 
 pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let (own, children, running) = (
+    let (own, children, running, archived) = (
         crate::timer::own_sql("i.id"),
         crate::timer::children_sql("i.id"),
         crate::timer::running_sql("i.id"),
+        crate::archive::task_sql("i"),
     );
     format!(
         "
-    SELECT i.id, i.number, s.key, i.space_id, i.project_id, i.parent_id, i.title,
-           i.description, i.status, i.priority, i.labels, i.due, i.position,
+    SELECT i.id, i.number, s.key AS space_key, i.space_id, i.project_id, i.parent_id,
+           i.title, i.description, i.status, i.priority, i.labels, i.due, i.position,
            i.completed_at, i.created_at, i.updated_at,
-           (SELECT count(*) FROM tasks c WHERE c.parent_id = i.id AND c.deleted = 0),
+           (SELECT count(*) FROM tasks c WHERE c.parent_id = i.id AND c.deleted = 0)
+             AS subtasks_total,
            (SELECT count(*) FROM tasks c
-             WHERE c.parent_id = i.id AND c.deleted = 0 AND c.status = 'done'),
-           (SELECT count(*) FROM checkitems k WHERE k.task_id = i.id AND k.deleted = 0),
+             WHERE c.parent_id = i.id AND c.deleted = 0 AND c.status = 'done')
+             AS subtasks_done,
+           (SELECT count(*) FROM checkitems k WHERE k.task_id = i.id AND k.deleted = 0)
+             AS checklist_total,
            (SELECT count(*) FROM checkitems k
-             WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1),
-           {own}, {children}, {running}, i.interest_id, i.estimate, i.do_on, i.kind, i.do_at
+             WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1) AS checklist_done,
+           {own} AS own_ms, {children} AS children_ms, {running} AS running,
+           i.interest_id, i.estimate, i.do_on, i.kind, i.do_at,
+           i.archived_at, i.closed_at, {archived} AS archived
     FROM tasks i
     LEFT JOIN spaces s ON s.id = i.space_id
     WHERE i.deleted = 0"
     )
 });
 
+/// A row of [`SELECT`] as the API shows it. Columns are read by name, so
+/// adding one to the query can't shift the others.
 pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
-    let number: Option<i64> = r.get(1)?;
-    let key: Option<String> = r.get(2)?;
-    let labels: String = r.get(10)?;
+    let number: Option<i64> = r.get("number")?;
+    let key: Option<String> = r.get("space_key")?;
+    let labels: String = r.get("labels")?;
+    let own_ms: i64 = r.get("own_ms")?;
     Ok(json!({
-        "id": r.get::<_, String>(0)?,
+        "id": r.get::<_, String>("id")?,
         "number": number,
         "identifier": match (key, number) {
             (Some(k), Some(n)) if !k.is_empty() => Some(format!("{k}-{n}")),
             _ => None,
         },
-        "space_id": r.get::<_, Option<String>>(3)?,
-        "project_id": r.get::<_, Option<String>>(4)?,
-        "parent_id": r.get::<_, Option<String>>(5)?,
-        "title": r.get::<_, String>(6)?,
-        "description": r.get::<_, String>(7)?,
-        "status": r.get::<_, String>(8)?,
-        "priority": r.get::<_, i64>(9)?,
+        "space_id": r.get::<_, Option<String>>("space_id")?,
+        "project_id": r.get::<_, Option<String>>("project_id")?,
+        "parent_id": r.get::<_, Option<String>>("parent_id")?,
+        "title": r.get::<_, String>("title")?,
+        "description": r.get::<_, String>("description")?,
+        "status": r.get::<_, String>("status")?,
+        "priority": r.get::<_, i64>("priority")?,
         "labels": serde_json::from_str::<Value>(&labels).unwrap_or_else(|_| json!([])),
-        "due": r.get::<_, Option<String>>(11)?,
-        "position": r.get::<_, String>(12)?,
-        "completed_at": r.get::<_, Option<i64>>(13)?,
-        "created_at": r.get::<_, i64>(14)?,
-        "updated_at": r.get::<_, i64>(15)?,
-        "subtasks": { "total": r.get::<_, i64>(16)?, "done": r.get::<_, i64>(17)? },
-        "checklist": { "total": r.get::<_, i64>(18)?, "done": r.get::<_, i64>(19)? },
-        "time": {
-            "own_ms": r.get::<_, i64>(20)?,
-            "total_ms": r.get::<_, i64>(20)? + r.get::<_, i64>(21)?,
-            "running": r.get::<_, bool>(22)?,
+        "due": r.get::<_, Option<String>>("due")?,
+        "position": r.get::<_, String>("position")?,
+        "completed_at": r.get::<_, Option<i64>>("completed_at")?,
+        "created_at": r.get::<_, i64>("created_at")?,
+        "updated_at": r.get::<_, i64>("updated_at")?,
+        "subtasks": {
+            "total": r.get::<_, i64>("subtasks_total")?,
+            "done": r.get::<_, i64>("subtasks_done")?,
         },
-        "interest_id": r.get::<_, Option<String>>(23)?,
-        "estimate": r.get::<_, Option<i64>>(24)?,
-        "do_on": r.get::<_, Option<String>>(25)?,
-        "kind": r.get::<_, String>(26)?,
-        "do_at": r.get::<_, Option<String>>(27)?,
+        "checklist": {
+            "total": r.get::<_, i64>("checklist_total")?,
+            "done": r.get::<_, i64>("checklist_done")?,
+        },
+        "time": {
+            "own_ms": own_ms,
+            "total_ms": own_ms + r.get::<_, i64>("children_ms")?,
+            "running": r.get::<_, bool>("running")?,
+        },
+        "interest_id": r.get::<_, Option<String>>("interest_id")?,
+        "estimate": r.get::<_, Option<i64>>("estimate")?,
+        "do_on": r.get::<_, Option<String>>("do_on")?,
+        "kind": r.get::<_, String>("kind")?,
+        "do_at": r.get::<_, Option<String>>("do_at")?,
+        "archived_at": r.get::<_, Option<i64>>("archived_at")?,
+        "closed_at": r.get::<_, Option<i64>>("closed_at")?,
+        "archived": r.get::<_, bool>("archived")?,
     }))
 }
 
@@ -163,11 +181,16 @@ pub struct ListQuery {
     pub do_on_after: Option<String>,
     /// Only tasks with no estimate (`true`) or only with one (`false`).
     pub unestimated: Option<bool>,
-    /// Words that must all appear in the title, case-insensitive.
+    /// Words that must all appear in the title or description, each as a
+    /// word or the start of one; quoted words as a phrase.
     pub q: Option<String>,
     /// `task` (the default: notes stay out), `note` for notes only, or
     /// `all` for both.
     pub kind: Option<String>,
+    /// `exclude` (the default: archived work stays out), `only` or
+    /// `include`. Work is archived when it is, or its project, parent task
+    /// or interest is.
+    pub archived: Option<String>,
     /// `priority` (default: urgent first, no priority last), `manual`
     /// (board position), `updated`, `created` or `due`.
     pub sort: Option<String>,
@@ -197,6 +220,8 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
             )));
         }
     }
+    let show = crate::archive::Show::parse(q.archived.as_deref()).map_err(ApiError::BadRequest)?;
+    sql.push_str(&show.clause(&crate::archive::task_sql("i")));
     if let Some(space) = &q.space {
         arg(&mut sql, " AND i.space_id = ?", Sql::Text(space.clone()));
     }
@@ -306,15 +331,12 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
         Some(false) => sql.push_str(" AND i.estimate IS NOT NULL"),
         None => {}
     }
-    for word in q.q.as_deref().unwrap_or("").split_whitespace() {
-        let escaped = word
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
+    if let Some(fts) = crate::search::fts_query(q.q.as_deref().unwrap_or("")) {
         arg(
             &mut sql,
-            " AND i.title LIKE ? ESCAPE '\\'",
-            Sql::Text(format!("%{escaped}%")),
+            " AND i.id IN (SELECT s.id FROM search JOIN search_ids s ON s.n = search.rowid
+                           WHERE s.kind = 'task' AND search MATCH ?)",
+            Sql::Text(format!("{{title body}} : ({fts})")),
         );
     }
     sql.push_str(match q.sort.as_deref().unwrap_or("priority") {
@@ -517,6 +539,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn tasks_and_projects_can_be_archived_and_brought_back() {
+        let app = setup().await;
+        let at = 1_800_000_000_000_i64;
+        for (path, id) in [("tasks", "a"), ("projects", "launch")] {
+            let uri = format!("/api/{path}/{id}");
+            let (_, before) = app.get(&uri).await;
+            assert_eq!(before["archived_at"], Value::Null, "{path} start live");
+            let (status, archived) = app
+                .request(Method::PATCH, &uri, Some(json!({"archived_at": at})))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{archived}");
+            assert_eq!(archived["archived_at"], at);
+            let (_, back) = app
+                .request(Method::PATCH, &uri, Some(json!({"archived_at": null})))
+                .await;
+            assert_eq!(back["archived_at"], Value::Null);
+        }
+    }
+
+    #[tokio::test]
+    async fn archived_work_stays_out_unless_asked() {
+        let app = setup().await;
+        let at = json!(1_800_000_000_000_i64);
+        seed(&app, &[
+            ("interest", "rl", json!({"name": "RL", "state": "archived"})),
+            ("task", "r", json!({"space_id": "p", "title": "Read Sutton", "interest_id": "rl"})),
+            ("task", "n", json!({"space_id": "w", "title": "Launch notes", "project_id": "launch", "kind": "note"})),
+            ("task", "c", json!({"archived_at": at})),
+        ])
+        .await;
+        assert_eq!(ids(&app, "").await, ["a", "b", "a1"]);
+        assert_eq!(ids(&app, "?archived=only").await, ["c", "r"]);
+        assert_eq!(
+            ids(&app, "?archived=include").await,
+            ["a", "b", "c", "a1", "r"]
+        );
+        let (_, c) = app.get("/api/tasks/c").await;
+        assert_eq!(
+            (c["archived"].clone(), c["archived_at"].clone()),
+            (json!(true), at.clone())
+        );
+
+        // A project takes its tasks, their subtasks and its notes with it.
+        seed(&app, &[("project", "launch", json!({"archived_at": at}))]).await;
+        assert_eq!(ids(&app, "").await, Vec::<String>::new());
+        assert_eq!(
+            ids(&app, "?archived=only&kind=all").await,
+            ["a", "b", "c", "a1", "r", "n"]
+        );
+        let (_, a1) = app.get("/api/tasks/a1").await;
+        assert_eq!(
+            (a1["archived"].clone(), a1["archived_at"].clone()),
+            (json!(true), Value::Null)
+        );
+        let (_, p) = app.get("/api/projects?archived=only").await;
+        assert_eq!(p["projects"][0]["id"], "launch");
+        let (_, p) = app.get("/api/projects").await;
+        assert_eq!(p["projects"], json!([]));
+
+        // Bringing the project back brings what it hid, not what was
+        // archived on its own.
+        seed(&app, &[("project", "launch", json!({"archived_at": null}))]).await;
+        assert_eq!(ids(&app, "").await, ["a", "b", "a1"]);
+
+        // A subtask goes with its parent.
+        seed(&app, &[("task", "a", json!({"archived_at": at}))]).await;
+        assert_eq!(ids(&app, "").await, ["b"]);
+
+        let (status, _) = app.get("/api/tasks?archived=maybe").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = app.get("/api/projects?archived=maybe").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
     async fn lists_skip_notes_unless_asked() {
         let app = setup().await;
         seed(&app, &[(
@@ -556,6 +653,16 @@ mod tests {
         assert_eq!(ids(&app, "?sort=due").await, ["c", "b", "a", "a1"]);
         assert_eq!(ids(&app, "?q=LOGIN%20bug").await, ["a", "a1"]);
         assert_eq!(ids(&app, "?q=100%25").await, Vec::<String>::new());
+        assert_eq!(
+            ids(&app, "?q=log").await,
+            ["a", "a1"],
+            "the start of a word"
+        );
+        assert_eq!(
+            ids(&app, "?q=%22login%20bug%22").await,
+            ["a", "a1"],
+            "a phrase"
+        );
         assert_eq!(ids(&app, "?limit=1").await, ["a"]);
         assert_eq!(ids(&app, "?do_on_before=2026-12-10").await, ["b"]);
         assert_eq!(ids(&app, "?do_on_after=2026-12-09").await, ["b", "c"]);
@@ -641,6 +748,43 @@ mod tests {
             )
             .await;
         assert_eq!(t["do_at"], json!(null));
+
+        // A time needs a day: refused alone, and gone with its day.
+        let (status, e) = app
+            .post(
+                "/api/tasks",
+                json!({"space_id": "w", "title": "No day", "do_at": "09:00"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+        assert!(
+            e["error"]["message"].as_str().unwrap().contains("do_on"),
+            "{e}"
+        );
+        let (status, _) = app
+            .request(
+                Method::PATCH,
+                "/api/tasks/late",
+                Some(json!({"do_on": null, "do_at": "09:00"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (_, t) = app
+            .request(
+                Method::PATCH,
+                "/api/tasks/late",
+                Some(json!({"do_on": null})),
+            )
+            .await;
+        assert_eq!((&t["do_on"], &t["do_at"]), (&json!(null), &json!(null)));
+        let (status, _) = app
+            .request(
+                Method::PATCH,
+                "/api/tasks/late",
+                Some(json!({"do_at": "09:00"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

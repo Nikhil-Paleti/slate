@@ -244,15 +244,43 @@ pub fn list(c: &Connection, state: Option<&str>) -> rusqlite::Result<Vec<Value>>
     Ok(out)
 }
 
-/// Finds a live interest by id, or by name ignoring case.
-pub fn resolve(c: &Connection, name_or_id: &str) -> rusqlite::Result<Option<String>> {
-    c.query_row(
-        "SELECT id FROM interests WHERE deleted = 0 AND (id = ?1 OR lower(name) = lower(?1))
-         ORDER BY id = ?1 DESC LIMIT 1",
-        [name_or_id],
-        |r| r.get(0),
-    )
-    .optional()
+/// Every live interest, as (id, name).
+fn names(c: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+    c.prepare_cached("SELECT id, name FROM interests WHERE deleted = 0 ORDER BY position, name")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect()
+}
+
+/// Finds a live interest by id or name, as [`crate::resolve::pick`] reads
+/// names. When none fits, or more than one does, the error says so and
+/// names them.
+pub fn resolve(c: &Connection, given: &str) -> rusqlite::Result<Result<String, String>> {
+    use crate::resolve::{Pick, either, pick};
+    let all = names(c)?;
+    Ok(match pick(given, &all, |i| &i.0, |i| vec![&i.1]) {
+        Pick::One(i) => Ok(i.0.clone()),
+        Pick::None => Err(format!(
+            "no interest {:?}; see list_interests",
+            given.trim()
+        )),
+        Pick::Many(m) => Err(format!(
+            "{:?} could be the interest {}; give more of the name",
+            given.trim(),
+            either(m.iter().map(|i| &i.1))
+        )),
+    })
+}
+
+/// The live interest called `name` (the whole name), if one is: for "is
+/// this name taken?".
+pub fn named(c: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
+    use crate::resolve::{Pick, exact};
+    let all = names(c)?;
+    Ok(match exact(name, &all, |i| &i.0, |i| vec![&i.1]) {
+        Pick::One(i) => Some(i.0.clone()),
+        Pick::Many(m) => m.first().map(|i| i.0.clone()),
+        Pick::None => None,
+    })
 }
 
 /// The name of the interest a task belongs to, by the rule at the top.

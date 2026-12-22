@@ -1,0 +1,127 @@
+{
+  "canvas": {
+    "deleted": false,
+    "interest_id": null,
+    "project_id": null
+  },
+  "checkin": {
+    "count": 0,
+    "date": null,
+    "deleted": false,
+    "habit_id": null,
+    "skipped": false
+  },
+  "checkitem": {
+    "deleted": false,
+    "done": false,
+    "position": "",
+    "task_id": null,
+    "text": ""
+  },
+  "frame": {
+    "canvas_id": null,
+    "color": "",
+    "deleted": false,
+    "lane": null,
+    "name": "",
+    "rect": null
+  },
+  "habit": {
+    "archived": false,
+    "color": "",
+    "deleted": false,
+    "icon": "",
+    "interest_id": null,
+    "minutes": null,
+    "name": "",
+    "notes": "",
+    "position": "",
+    "schedule": {
+      "every": "day"
+    },
+    "space_id": null,
+    "starts": null,
+    "target": 1
+  },
+  "interest": {
+    "budget": null,
+    "color": "",
+    "deleted": false,
+    "icon": "",
+    "name": "",
+    "notes": "",
+    "position": "",
+    "state": "someday",
+    "why": ""
+  },
+  "label": {
+    "color": "",
+    "deleted": false,
+    "name": "",
+    "space_id": null
+  },
+  "link": {
+    "deleted": false,
+    "from_id": null,
+    "kind": "relates",
+    "to_id": null
+  },
+  "placement": {
+    "canvas_id": null,
+    "deleted": false,
+    "rect": null,
+    "task_id": null
+  },
+  "project": {
+    "archived_at": null,
+    "deleted": false,
+    "description": "",
+    "interest_id": null,
+    "name": "",
+    "position": "",
+    "space_id": null,
+    "status": "planned"
+  },
+  "setting": {
+    "archive_after_days": null,
+    "deleted": false,
+    "evening_at": null,
+    "week_start": null
+  },
+  "space": {
+    "day_min": null,
+    "deleted": false,
+    "key": "",
+    "name": "",
+    "position": "",
+    "weekly_min": null
+  },
+  "task": {
+    "archived_at": null,
+    "deleted": false,
+    "description": "",
+    "do_at": null,
+    "do_on": null,
+    "due": null,
+    "estimate": null,
+    "interest_id": null,
+    "kind": "task",
+    "labels": [],
+    "number": null,
+    "parent_id": null,
+    "position": "",
+    "priority": 0,
+    "project_id": null,
+    "space_id": null,
+    "status": "todo",
+    "title": ""
+  },
+  "timeentry": {
+    "agent": null,
+    "deleted": false,
+    "ended_at": null,
+    "note": "",
+    "started_at": null,
+    "task_id": null
+  }
+}

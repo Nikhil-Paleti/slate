@@ -62,9 +62,18 @@ pub struct LsArgs {
     #[arg(long)]
     top: bool,
 
-    /// Words that must all be in the title.
+    /// Words that must all be in the title or description.
     #[arg(short, long)]
     query: Option<String>,
+
+    /// Only archived tasks (archived themselves, or with their project,
+    /// parent or interest).
+    #[arg(long, conflicts_with = "with_archived")]
+    archived: bool,
+
+    /// Archived tasks too.
+    #[arg(long)]
+    with_archived: bool,
 
     /// priority (default), due, do_on, updated, created or manual (board order).
     #[arg(long)]
@@ -108,6 +117,11 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     let mut q: Vec<(&str, String)> = Vec::new();
     if let Some(id) = &space_id {
         q.push(("space", id.clone()));
+    }
+    if a.archived {
+        q.push(("archived", "only".into()));
+    } else if a.with_archived {
+        q.push(("archived", "include".into()));
     }
     if !a.all {
         let status = if a.status.is_empty() {
@@ -380,15 +394,6 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         do_on = Some(today);
     }
 
-    for name in &parsed.new_labels {
-        let made = ctx.api.post(
-            "/api/labels",
-            &json!({"space_id": space_id, "name": name, "color": quickadd::label_color(name)}),
-        )?;
-        parsed
-            .labels
-            .push(made["id"].as_str().unwrap_or_default().to_owned());
-    }
     let mut body = json!({
         "space_id": space_id,
         "title": parsed.title,
@@ -422,7 +427,12 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
             return Err("a note takes no priority or due day".into());
         }
     }
-    let task = ctx.api.post("/api/tasks", &body)?;
+    let task = if parsed.new_labels.is_empty() {
+        ctx.api.post("/api/tasks", &body)?
+    } else {
+        let body = body.as_object().cloned().unwrap_or_default();
+        crate::save::with_new_labels(ctx, None, &body, &space_id, &parsed.new_labels)?
+    };
 
     let all_labels = resolve::labels(ctx, Some(&space_id))?;
     let names = Names::new(&all_labels, &projects);
