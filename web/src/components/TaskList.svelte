@@ -439,6 +439,8 @@
   }
 
   .rows {
+    /* What a row shows goes by the list's width. */
+    container: task-list / inline-size;
     flex: 1;
     position: relative;
     overflow-y: auto;

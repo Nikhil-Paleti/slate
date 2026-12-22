@@ -33,7 +33,7 @@
     class:running
     aria-label="{label}: {formatDuration(Math.floor(ms / 60_000))} of {formatDuration(estimate)}{running ? ', timer running' : ''}"
   >
-    <Badge size="sm" variant={running ? 'soft' : 'outline'} color={over ? 'danger' : 'green'}>
+    <Badge size="sm" variant={running || over ? 'soft' : 'outline'} color={over ? 'danger' : 'green'}>
       {#snippet icon()}<Icon name="clock" size="sm" />{/snippet}
       {formatDuration(Math.floor(ms / 60_000))} / {formatDuration(estimate)}
     </Badge>

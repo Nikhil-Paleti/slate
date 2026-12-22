@@ -42,6 +42,11 @@ describe('time on a row', () => {
     const { target, comp } = draw({ time: { own: 150 * 60_000, total: 150 * 60_000 }, running: false, estimate: 120, compact: true });
     expect(target.querySelector('.mica-estimate-bar')).toBeNull();
     expect(target.textContent).toContain('2h 30m / 2h');
+    // Only the tinted badge takes a color.
+    expect(target.querySelector('.mica-badge')!.classList).toContain('soft');
     unmount(comp);
+    const under = draw({ time: { own: 90 * 60_000, total: 90 * 60_000 }, running: false, estimate: 120, compact: true });
+    expect(under.target.querySelector('.mica-badge')!.classList).toContain('outline');
+    unmount(under.comp);
   });
 });

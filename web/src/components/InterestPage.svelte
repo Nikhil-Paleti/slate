@@ -263,6 +263,11 @@
     padding-bottom: var(--page-end, 0);
   }
 
+  /* What a row shows goes by the list's width. */
+  .tasks {
+    container: task-list / inline-size;
+  }
+
   .week {
     display: flex;
     flex-wrap: wrap;
