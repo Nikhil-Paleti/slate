@@ -50,25 +50,25 @@
   {/snippet}
 
   <NavSection title="Plan">
-    <NavItem label="Inbox" active={!screen.project && ui.page === 'tasks'} onclick={() => ui.showView('inbox')}>
+    <NavItem label="Inbox" active={!screen.project && ui.at === 'tasks'} onclick={() => ui.showView('inbox')}>
       {#snippet icon(active)}<Icon name="inbox" size="xl" filled={active} />{/snippet}
     </NavItem>
-    <NavItem label="Today" active={ui.page === 'today'} onclick={() => ui.showToday()}>
+    <NavItem label="Today" active={ui.at === 'today'} onclick={() => ui.showToday()}>
       {#snippet icon(active)}<Icon name="today" size="xl" filled={active} />{/snippet}
     </NavItem>
-    <NavItem label="Upcoming" active={ui.page === 'upcoming'} onclick={() => ui.showUpcoming()}>
+    <NavItem label="Upcoming" active={ui.at === 'upcoming'} onclick={() => ui.showUpcoming()}>
       {#snippet icon(active)}<Icon name="calendar" size="xl" filled={active} />{/snippet}
     </NavItem>
-    <NavItem label="Calendar" active={ui.page === 'calendar'} onclick={() => ui.showCalendar()}>
+    <NavItem label="Calendar" active={ui.at === 'calendar'} onclick={() => ui.showCalendar()}>
       {#snippet icon(active)}<Icon name="calendar-week" size="xl" filled={active} />{/snippet}
     </NavItem>
   </NavSection>
 
   <NavSection title="Track">
-    <NavItem label="Habits" active={ui.page === 'habits'} count={habitsLeft} onclick={() => ui.showHabits()}>
+    <NavItem label="Habits" active={ui.at === 'habits'} count={habitsLeft} onclick={() => ui.showHabits()}>
       {#snippet icon(active)}<Icon name="repeat" size="xl" filled={active} />{/snippet}
     </NavItem>
-    <NavItem label="Review" active={ui.page === 'review'} onclick={() => ui.showReview()}>
+    <NavItem label="Review" active={ui.at === 'review'} onclick={() => ui.showReview()}>
       {#snippet icon(active)}<Icon name="chart" size="xl" filled={active} />{/snippet}
     </NavItem>
   </NavSection>
@@ -78,11 +78,11 @@
   {#snippet footer()}
     <div class="foot">
       <StatusDot class="sync" size="sm" live state={syncState.state} label={syncState.text} />
-      <Button variant="ghost" size="sm" label="Archive" aria-current={ui.page === 'archive' ? 'page' : undefined} onclick={() => ui.showArchive()}>
-        {#snippet icon()}<Icon name="archive" filled={ui.page === 'archive'} />{/snippet}
+      <Button variant="ghost" size="sm" label="Archive" aria-current={ui.at === 'archive' ? 'page' : undefined} onclick={() => ui.showArchive()}>
+        {#snippet icon()}<Icon name="archive" filled={ui.at === 'archive'} />{/snippet}
       </Button>
-      <Button variant="ghost" size="sm" label="Settings" onclick={() => (ui.settings = true)}>
-        {#snippet icon()}<Icon name="settings" />{/snippet}
+      <Button variant="ghost" size="sm" label="Settings" aria-current={ui.settings ? 'page' : undefined} onclick={() => (ui.settings = true)}>
+        {#snippet icon()}<Icon name="settings" filled={ui.settings} />{/snippet}
       </Button>
     </div>
   {/snippet}

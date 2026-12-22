@@ -30,7 +30,7 @@
   /** How many topics still need an area; a topic among them has no other row here. */
   const left = $derived(screen.unsortedTopics.length);
   /** The topic showing, highlighted under each of its areas. */
-  const current = $derived(ui.page === 'tasks' ? ui.project : null);
+  const current = $derived(ui.at === 'tasks' ? ui.project : null);
   // Its main area opens so its row is in sight: only when the topic changes,
   // so he can still fold it away afterwards.
   $effect(() => {
@@ -41,7 +41,7 @@
     });
   });
   /** Its area's page isn't in this list, so the heading, which opens all of them, stands in. */
-  const elsewhere = $derived(ui.page === 'interest' && !areas.some((a) => a.id === ui.interest));
+  const elsewhere = $derived(ui.at === 'interest' && !areas.some((a) => a.id === ui.interest));
 
   const add: MenuItem[] = [
     { label: 'New topic', onselect: () => ui.create('project') },
@@ -84,14 +84,14 @@
 <ListDrag reorder={false} onmove={(move) => dropTopic(screen, move)}>
   <NavSection
     title="Areas"
-    active={ui.page === 'interests' || elsewhere}
+    active={ui.at === 'interests' || elsewhere}
     onclick={() => ui.showInterests()}
     action={newButton}
   >
     {#if left}
       <NavItem
         label="{left} {left === 1 ? 'topic' : 'topics'} to sort"
-        active={ui.page === 'sort'}
+        active={ui.at === 'sort'}
         onclick={() => ui.showSort()}
       >
         {#snippet icon(active)}<Icon name="projects" size="xl" filled={active} />{/snippet}
@@ -99,7 +99,7 @@
     {/if}
     {#each areas as area (area.id)}
       {@const topics = topicsIn(area)}
-      {@const row = { key: area.id, active: ui.page === 'interest' && ui.interest === area.id, onclick: () => ui.showInterest(area.id) }}
+      {@const row = { key: area.id, active: ui.at === 'interest' && ui.interest === area.id, onclick: () => ui.showInterest(area.id) }}
       {#if topics.length}
         <NavItem
           label={area.name}

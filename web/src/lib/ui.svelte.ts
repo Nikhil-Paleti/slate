@@ -148,11 +148,13 @@ export class Ui {
     return this.#open;
   }
   set open(id: string | null) {
+    if (id !== null) this.settings = false;
     if (id === this.#open) return;
     this.move(id === null ? 'out' : 'in', id ?? this.#open!, () => this.show(id));
   }
   /** Opens or closes with no motion, for a page that isn't a level away: a link the app starts on, a sidebar's page. */
   show(id: string | null): void {
+    if (id !== null) this.settings = false;
     if (id === this.#open) return;
     this.#trail = id !== null && this.#open !== null ? [...this.#trail, this.#open] : [];
     this.#open = id;
@@ -191,7 +193,9 @@ export class Ui {
   }
   /** Kept by the app: the open task covers the page, so going to any page puts it away. */
   covered = false;
+  /** Any page he goes to shows, whatever covered the last one. */
   #uncover(): void {
+    this.settings = false;
     if (this.covered) this.show(null);
   }
   /** The habit open in its panel. */
@@ -200,8 +204,12 @@ export class Ui {
   interest = $state<string | null>(null);
   /** The interest's settings are open beside its page. */
   editingInterest = $state(false);
-  /** The settings sheet is open. */
+  /** Settings covers the page, which stays as it was behind it. */
   settings = $state(false);
+  /** The page showing, for a sidebar to mark; null while Settings covers it. */
+  get at(): Page | null {
+    return this.settings ? null : this.page;
+  }
   /** The keyboard hints show under the desktop list; ? toggles them. */
   keyHints = $state(false);
   /** The space whose hours are being set, in their dialog. */

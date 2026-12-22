@@ -296,6 +296,23 @@ describe('phone', () => {
     unmount(comp);
   });
 
+  it('covers the whole screen with Settings, and Back returns to the tab', async () => {
+    const { target, comp, tab } = await setup();
+    tab('Habits').click();
+    flushSync();
+    target.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click();
+    flushSync();
+    expect(target.querySelector('.cover main.settings')).not.toBeNull();
+    expect(target.querySelector('.phone > .mica-panel')!.hasAttribute('inert')).toBe(true);
+    expect(target.querySelector('.mica-tab-bar')!.hasAttribute('inert')).toBe(true);
+    target.querySelector<HTMLButtonElement>('main.settings [aria-label="Back"]')!.click();
+    flushSync();
+    expect(target.querySelector('main.settings')).toBeNull();
+    expect(target.querySelector('h1')?.textContent).toBe('Habits');
+    expect(target.querySelector('.phone > .mica-panel')!.hasAttribute('inert')).toBe(false);
+    unmount(comp);
+  });
+
   it('shows the running timer above the tab bar on every tab', async () => {
     // A phone's width, so no min-width media query matches.
     vi.stubGlobal('matchMedia', (query: string) => ({
