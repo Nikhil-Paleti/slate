@@ -5,6 +5,7 @@ import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
+import { setOpenIn } from '../lib/settings';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import TaskList from './TaskList.svelte';
@@ -67,6 +68,35 @@ describe('list screen', () => {
     expect(target.querySelector('[data-task="i1"] .open')!.getAttribute('aria-current')).toBe('true');
 
     unmount(side);
+    unmount(list);
+  });
+
+  it('drops the header buttons\' key hints while the side bar is open', async () => {
+    const s = await screen();
+    setOpenIn(s.session.replica, 'side');
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(TaskList, { target, props: { screen: s } });
+    flushSync();
+    const caps = () => target.querySelectorAll('.mica-page-header .mica-kbd').length;
+    expect(caps()).toBeGreaterThan(0);
+    s.ui.open = 'i1';
+    flushSync();
+    expect(caps()).toBe(0);
+    unmount(list);
+  });
+
+  it('archives from a row without opening it', async () => {
+    const s = await screen();
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(TaskList, { target, props: { screen: s } });
+    flushSync();
+    target.querySelector<HTMLButtonElement>(`[data-task="i1"] [aria-label="Archive ${s.key(s.session.replica.tasks.get('i1')!)}"]`)!.click();
+    flushSync();
+    expect(s.session.replica.tasks.get('i1')!.archived_at).not.toBeNull();
+    expect(s.ui.open).toBeNull();
+    expect(target.querySelector('[data-task="i1"]')).toBeNull();
     unmount(list);
   });
 

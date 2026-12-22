@@ -11,6 +11,7 @@
   import { settingsOf } from '../lib/settings';
   import { dayMarks, dayPlan, isEvening, longDate, nextDay } from '../lib/today';
   import { today } from '../lib/view';
+  import RowArchive from './RowArchive.svelte';
   import TaskRow from './TaskRow.svelte';
   import WeekMeter from './WeekMeter.svelte';
 
@@ -116,7 +117,9 @@
           brief
           day
           at={(section.key === 'today' || section.key === 'day') && task.do_on ? task.do_at : null}
-        />
+        >
+          {#snippet putAway()}<RowArchive {screen} {task} />{/snippet}
+        </TaskRow>
       {/each}
     </ListGroup>
   {:else}

@@ -5,7 +5,10 @@ import App from './App.svelte';
 import { Api } from './lib/api';
 import { MemoryStore } from './lib/persist';
 import { Session } from './lib/session.svelte';
+import { setOpenIn } from './lib/settings';
+import { fakePast } from './lib/test/fake-past';
 import { fakeServer } from './lib/test/fake-server';
+import { toastSettled } from './lib/test/toast';
 import { Ui } from './lib/ui.svelte';
 
 let comp: ReturnType<typeof mount> | null = null;
@@ -34,7 +37,7 @@ async function setup() {
   ui.showSpace('w');
   const target = document.createElement('div');
   document.body.append(target);
-  comp = mount(App, { target, props: { session, ui } });
+  comp = mount(App, { target, props: { session, ui, past: fakePast() } });
   flushSync();
   return { ui, session };
 }
@@ -96,7 +99,8 @@ describe('list keys', () => {
   }
 
   it('keeps an open panel on its task when J is pressed on the Calendar', async () => {
-    const { ui } = await setup();
+    const { ui, session } = await setup();
+    setOpenIn(session.replica, 'side');
     ui.showCalendar();
     ui.selected = 'a';
     ui.open = 'a';
@@ -117,6 +121,44 @@ describe('list keys', () => {
     expect(ui.selected).toBe('a');
     press('b');
     expect(ui.layout).toBe('list');
+  });
+});
+
+describe('E', () => {
+  it('archives the selected row and moves on to the next one', async () => {
+    const { ui, session } = await setup();
+    ui.showView('all');
+    flushSync();
+    press('j');
+    const first = ui.selected!;
+    press('j');
+    const second = ui.selected!;
+    press('k');
+    press('e');
+    expect(session.replica.tasks.get(first)!.archived_at).not.toBeNull();
+    expect(ui.selected).toBe(second);
+    expect(document.querySelector(`.main [data-task="${first}"]`)).toBeNull();
+    await toastSettled();
+  });
+
+  it('archives the open task and closes it', async () => {
+    const { ui, session } = await setup();
+    ui.open = 'a';
+    flushSync();
+    press('e');
+    expect(session.replica.tasks.get('a')!.archived_at).not.toBeNull();
+    expect(ui.open).toBeNull();
+    await toastSettled();
+  });
+
+  it('leaves a row picked on another page alone', async () => {
+    const { ui, session } = await setup();
+    ui.showView('all');
+    ui.selected = 'a';
+    ui.showHabits();
+    flushSync();
+    press('e');
+    expect(session.replica.tasks.get('a')!.archived_at ?? null).toBeNull();
   });
 });
 
