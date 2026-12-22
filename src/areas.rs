@@ -268,7 +268,7 @@ pub fn needs_area(c: &rusqlite::Connection, topic: &str) -> anyhow::Result<()> {
     )?;
     if !has {
         return Err(ApiError::BadRequest(
-            "a topic (project) needs at least one area: send areas, a list of area ids".into(),
+            "a topic needs at least one area: send areas, a list of areas".into(),
         )
         .into());
     }

@@ -19,9 +19,9 @@ pub fn create_project_schema() -> Value {
             "name": { "type": "string" },
             "description": { "type": "string", "description": "Markdown." },
             "status": { "type": "string", "enum": PROJECT_STATUS, "description": "Default planned." },
-            "interest": super::interests::link_schema("project")
+            "areas": super::interests::areas_schema("the areas the topic goes in, one or more. Its color comes from the main one, and its time counts there.")
         },
-        "required": ["space", "name", "interest"],
+        "required": ["space", "name", "areas"],
         "additionalProperties": false
     })
 }
@@ -30,15 +30,17 @@ pub fn update_project_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "project": { "type": "string", "description": "The project's name or id." },
-            "space": { "type": "string", "description": "Space key, only needed if two projects share the name." },
+            "topic": { "type": "string", "description": "The topic's name or id." },
+            "space": { "type": "string", "description": "Space key, only needed if two topics share the name." },
             "name": { "type": "string", "description": "A new name." },
             "description": { "type": "string", "description": "Markdown." },
             "status": { "type": "string", "enum": PROJECT_STATUS },
-            "interest": super::interests::link_schema("project"),
+            "areas": super::interests::areas_schema("every area the topic is in, replacing the ones before. It needs at least one."),
+            "add_areas": { "type": "array", "items": { "type": "string" }, "description": "Area names to put it in as well, keeping the others." },
+            "remove_areas": { "type": "array", "items": { "type": "string" }, "description": "Area names to take it out of." },
             "archived": { "type": "boolean", "description": "true archives it with everything in it: they leave lists and get_context but stay editable, searchable and counted. false brings it back, with what it took along." }
         },
-        "required": ["project"],
+        "required": ["topic"],
         "additionalProperties": false
     })
 }
@@ -79,12 +81,14 @@ pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Valu
     let names = Names::load(c, None)?;
     c.query_row(
         &format!(
-            "SELECT p.name, p.status, p.space_id, p.description, (SELECT n.name FROM interests n WHERE n.id = {main}),
+            "SELECT p.name, p.status, p.space_id, p.description, 
+                    (SELECT json_group_array(n.name ORDER BY a.key) FROM json_each({areas}) a
+                     JOIN interests n ON n.id = a.value),
                     count(i.id) FILTER (WHERE i.status = 'done'),
                     count(i.id) FILTER (WHERE i.status != 'canceled'), {archived}
              FROM projects p LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
              WHERE p.id = ?1 GROUP BY p.id",
-            main = crate::areas::topic_main("p"),
+            areas = crate::areas::topic_all("p"),
             archived = crate::archive::project_sql("p")
         ),
         [id],
@@ -96,7 +100,7 @@ pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Valu
                 "space": space.as_deref().and_then(|s| names.space_key(s)),
                 "status": r.get::<_, String>(1)?,
                 "description": r.get::<_, String>(3)?,
-                "interest": r.get::<_, Option<String>>(4)?,
+                "areas": serde_json::from_str::<Value>(&r.get::<_, String>(4)?).unwrap_or_default(),
                 "done": r.get::<_, i64>(5)?,
                 "total": r.get::<_, i64>(6)?,
             });
@@ -132,14 +136,12 @@ pub fn create_project_in(
     }
     if names.has_project(f["name"].as_str().unwrap_or_default(), Some(&space)) {
         return Err(ToolError(
-            "that space already has a project with this name".into(),
+            "that space already has a topic with this name".into(),
         ));
     }
     f.insert("space_id".into(), json!(space));
-    if let Some(interest) = args.get("interest") {
-        let id = super::interests::link(w.tx(), names.limited, interest)?;
-        f.insert("interest_id".into(), id);
-    }
+    let areas = super::interests::area_ids(w.tx(), names, &args["areas"], "areas")?;
+    f.insert("areas".into(), json!(areas));
     let defaults = [
         ("description", json!("")),
         ("status", json!(crate::defaults::PROJECT_STATUS)),
@@ -163,17 +165,16 @@ pub fn update_project_in(
         None => None,
     };
     let id = names
-        .project(
-            args["project"].as_str().unwrap_or_default(),
-            space.as_deref(),
-        )?
+        .project(args["topic"].as_str().unwrap_or_default(), space.as_deref())?
         .id
         .clone();
     let mut f = text_fields(args)?;
-    if let Some(interest) = args.get("interest") {
-        let id = super::interests::link(w.tx(), names.limited, interest)?;
-        f.insert("interest_id".into(), id);
+    if let Some(areas) = args.get("areas") {
+        let ids = super::interests::area_ids(w.tx(), names, areas, "areas")?;
+        f.insert("areas".into(), json!(ids));
     }
+    let now = rest::projects::read(w.tx(), &id)?.map_or(Value::Null, |p| p["areas"].clone());
+    super::interests::add_and_remove(w.tx(), names, args, &now, &mut f)?;
     if let Some(a) = args.get("archived") {
         let at = match a.as_bool() {
             Some(true) => json!(crate::timer::now_ms()),
@@ -276,23 +277,23 @@ mod tests {
 
         let p = tool(
             &app,
-            "update_project",
-            json!({"project": "Launch", "archived": true}),
+            "update_topic",
+            json!({"topic": "Launch", "archived": true}),
         )
         .await;
         assert_eq!(p["archived"], true);
         let live = tool(&app, "list_tasks", json!({})).await;
-        assert!(ids(&live).is_empty(), "the project took WRK-1 along");
+        assert!(ids(&live).is_empty(), "the topic took WRK-1 along");
         let context = tool(&app, "get_context", json!({})).await;
         let work = &context["spaces"][0];
-        assert_eq!(work["projects"], json!([]), "{work}");
+        assert_eq!(work["topics"], json!([]), "{work}");
         assert_eq!(work["open_tasks"], 0);
 
         // Still named, to bring it back.
         let p = tool(
             &app,
-            "update_project",
-            json!({"project": "Launch", "archived": false}),
+            "update_topic",
+            json!({"topic": "Launch", "archived": false}),
         )
         .await;
         assert!(p.get("archived").is_none());
@@ -320,8 +321,8 @@ mod tests {
         app.area("Home").await;
         let p = tool(
             &app,
-            "create_project",
-            json!({"space": "PER", "name": "Move house", "status": "active", "interest": "Home"}),
+            "create_topic",
+            json!({"space": "PER", "name": "Move house", "status": "active", "areas": ["Home"]}),
         )
         .await;
         assert_eq!(p["name"], "Move house");
@@ -330,7 +331,7 @@ mod tests {
         assert_eq!(p["total"], 0);
         let msg = tool_error(
             &app,
-            "create_project",
+            "create_topic",
             json!({"space": "PER", "name": "move house"}),
         )
         .await;
@@ -338,8 +339,8 @@ mod tests {
 
         let p = tool(
             &app,
-            "update_project",
-            json!({"project": "launch", "status": "done", "description": "Shipped"}),
+            "update_topic",
+            json!({"topic": "launch", "status": "done", "description": "Shipped"}),
         )
         .await;
         assert_eq!(p["status"], "done");
@@ -347,8 +348,8 @@ mod tests {
         assert_eq!(p["total"], 2);
         let msg = tool_error(
             &app,
-            "update_project",
-            json!({"project": "Launch", "status": "over"}),
+            "update_topic",
+            json!({"topic": "Launch", "status": "over"}),
         )
         .await;
         assert!(msg.contains("status must be"), "{msg}");

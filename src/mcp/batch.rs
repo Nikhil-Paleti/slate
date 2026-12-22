@@ -30,13 +30,13 @@ const STEP_TOOLS: &[&str] = &[
     "remove_from_canvas",
     "create_frame",
     "update_frame",
-    "create_project",
-    "update_project",
+    "create_topic",
+    "update_topic",
     "create_label",
     "create_habit",
     "check_in",
-    "create_interest",
-    "update_interest",
+    "create_area",
+    "update_area",
     "start_timer",
     "stop_timer",
     "log_time",
@@ -54,7 +54,7 @@ pub fn batch_schema() -> Value {
                     "type": "object",
                     "properties": {
                         "tool": { "type": "string", "enum": STEP_TOOLS },
-                        "args": { "type": "object", "description": "The tool's own arguments. Any text that is exactly @name stands for what an earlier step named name made: a task's short id, or a project's, habit's, interest's or label's id." },
+                        "args": { "type": "object", "description": "The tool's own arguments. Any text that is exactly @name stands for what an earlier step named name made: a task's short id, or a topic's, habit's, area's or label's id." },
                         "as": { "type": "string", "description": "A name for what this step makes or changes, for later steps to use as @name. Letters, digits, - and _." }
                     },
                     "required": ["tool", "args"],
@@ -62,7 +62,7 @@ pub fn batch_schema() -> Value {
                 }
             },
             "dry_run": { "type": "boolean", "description": "Check every step and show the result, but save nothing. Default false." },
-            "key": { "type": "string", "description": "A retry key, any text unique to this batch. If the call fails on the way back and you send the same batch with the same key, it isn't done twice: the answer is what the first run made. Only batches that make something (a task, project, label, habit, interest, checklist item, note, timer or logged time) can tell they ran." }
+            "key": { "type": "string", "description": "A retry key, any text unique to this batch. If the call fails on the way back and you send the same batch with the same key, it isn't done twice: the answer is what the first run made. Only batches that make something (a task, topic, label, habit, area, checklist item, note, timer or logged time) can tell they ran." }
         },
         "required": ["steps"],
         "additionalProperties": false
@@ -180,16 +180,16 @@ fn run_step(
         "remove_from_canvas" => Made::Task(canvas::remove_from_canvas_in(w, names, args)?.2),
         "create_frame" => Made::Frame(canvas::create_frame_in(w, names, args)?.2),
         "update_frame" => Made::Frame(canvas::update_frame_in(w, names, args)?.2),
-        "create_project" => Made::Project(projects::create_project_in(w, names, args)?),
-        "update_project" => Made::Project(projects::update_project_in(w, names, args)?),
+        "create_topic" => Made::Project(projects::create_project_in(w, names, args)?),
+        "update_topic" => Made::Project(projects::update_project_in(w, names, args)?),
         "create_label" => Made::Label(projects::create_label_in(w, names, args)?),
         "create_habit" => Made::Habit(habits::create_habit_in(w, names, args)?),
         "check_in" => {
             let (id, date) = habits::check_in_in(w, names, args)?;
             Made::CheckIn(id, date)
         }
-        "create_interest" => Made::Interest(interests::create_interest_in(w, names, args)?),
-        "update_interest" => Made::Interest(interests::update_interest_in(w, names, args)?),
+        "create_area" => Made::Interest(interests::create_interest_in(w, names, args)?),
+        "update_area" => Made::Interest(interests::update_interest_in(w, names, args)?),
         "start_timer" => Made::Time(time::start_timer_in(w, names, args)?),
         "stop_timer" => Made::Time(time::stop_timer_in(w, names, args)?),
         "log_time" => Made::Time(time::log_time_in(w, names, args)?),
@@ -246,10 +246,10 @@ fn frame_view(c: &Connection, id: &str) -> rusqlite::Result<Value> {
 const MADE_IN: &[(&str, &str)] = &[
     ("tasks", "task"),
     ("checkitems", "checkitem"),
-    ("projects", "project"),
+    ("projects", "topic"),
     ("labels", "label"),
     ("habits", "habit"),
-    ("interests", "interest"),
+    ("interests", "area"),
     ("frames", "frame"),
     ("timeentries", "timeentry"),
 ];
@@ -284,7 +284,7 @@ fn already_ran(c: &Connection, names: &Names, prefix: &str) -> Result<Option<Val
                     })?;
                 read::task_view(c, names, &task)?
             }
-            "project" => Some(projects::project_view(c, &id)?),
+            "topic" => Some(projects::project_view(c, &id)?),
             "label" => c
                 .query_row(
                     "SELECT l.name, s.key FROM labels l LEFT JOIN spaces s ON s.id = l.space_id
@@ -421,12 +421,12 @@ mod tests {
 
     fn plan() -> serde_json::Value {
         json!({"steps": [
-            {"tool": "create_project", "args": {"space": "WRK", "name": "Kernels", "interest": "CUDA"}, "as": "k"},
+            {"tool": "create_topic", "args": {"space": "WRK", "name": "Kernels", "areas": ["CUDA"]}, "as": "k"},
             {"tool": "create_task", "as": "matmul",
-             "args": {"space": "WRK", "title": "Write a matmul kernel", "project": "@k",
+             "args": {"space": "WRK", "title": "Write a matmul kernel", "topic": "@k",
                       "new_labels": ["cuda"], "checklist": ["Naive", "Tiled"]}},
             {"tool": "create_task",
-             "args": {"space": "WRK", "title": "Benchmark it", "parent": "@matmul", "project": "Kernels"}},
+             "args": {"space": "WRK", "title": "Benchmark it", "parent": "@matmul", "topic": "Kernels"}},
             {"tool": "update_checklist_item", "args": {"id": "@matmul", "item": 1, "done": true}},
             {"tool": "create_task", "args": {"space": "PER", "title": "Book a court"}}
         ]})
@@ -443,7 +443,7 @@ mod tests {
         assert_eq!(steps[0]["item"]["name"], "Kernels");
         assert_eq!(steps[1]["as"], "matmul");
         assert_eq!(steps[1]["item"]["id"], "WRK-3");
-        assert_eq!(steps[1]["item"]["project"], "Kernels");
+        assert_eq!(steps[1]["item"]["topic"], "Kernels");
         assert_eq!(steps[1]["item"]["labels"], json!(["cuda"]));
         // Every item shows as it ended up, after later steps.
         assert_eq!(steps[1]["item"]["checklist"][0]["done"], true);
@@ -470,7 +470,7 @@ mod tests {
         assert_eq!(out["dry_run"], true);
         assert_eq!(out["steps"][1]["item"]["id"], "WRK-3");
         let ctx = tool(&app, "get_context", json!({})).await;
-        assert_eq!(ctx["spaces"][0]["projects"].as_array().unwrap().len(), 1);
+        assert_eq!(ctx["spaces"][0]["topics"].as_array().unwrap().len(), 1);
         assert_eq!(ctx["spaces"][0]["open_tasks"], 1);
         // The real run gets the same short ids.
         let out = tool(&app, "batch", plan()).await;

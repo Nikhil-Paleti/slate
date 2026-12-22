@@ -578,7 +578,7 @@ fn needs_home(c: &Connection, id: &str) -> anyhow::Result<()> {
     )?;
     if homeless {
         return Err(ApiError::BadRequest(
-            "a note needs a project or an area to live on: send one, \
+            "a note needs a topic or an area to live on: send one, \
              or keep it a task"
                 .into(),
         )

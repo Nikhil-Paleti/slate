@@ -13,9 +13,9 @@ pub fn search_schema() -> Value {
         "properties": {
             "query": { "type": "string", "description": "Words that must all match in a title, description, checklist item or time note; the start of a word counts, and \"quoted words\" match as a phrase." },
             "space": { "type": "string", "description": "Space key or name. Leave out for every space." },
-            "project": { "type": "string", "description": "Project name or id: its tasks and notes, and the project itself." },
-            "interest": { "type": "string", "description": "Interest name or id: its work, where a task in a project counts for the project's interest." },
-            "kind": { "type": "string", "enum": ["task", "note", "project"], "description": "Only these. Default: all three." },
+            "topic": { "type": "string", "description": "Topic name or id: its tasks and notes, and the topic itself." },
+            "area": { "type": "string", "description": "Area name or id: its work, its own or its topics'." },
+            "kind": { "type": "string", "enum": ["task", "note", "topic"], "description": "Only these. Default: all three." },
             "status": { "type": "array", "items": { "type": "string" }, "description": "Only these statuses, like [\"done\"]." },
             "from": { "type": "string", "description": "YYYY-MM-DD: only work closed (or made, if still open) on or after this day." },
             "to": { "type": "string", "description": "YYYY-MM-DD: only work closed (or made, if still open) on or before this day." },
@@ -62,7 +62,10 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     };
     let params = SearchQuery {
         q: arg("query"),
-        kind: arg("kind"),
+        kind: arg("kind").map(|k| match k.as_str() {
+            "topic" => "project".to_owned(),
+            _ => k,
+        }),
         status,
         from: arg("from"),
         to: arg("to"),
@@ -70,7 +73,7 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         limit: Some(args["limit"].as_i64().unwrap_or(20).clamp(1, 200)),
         ..Default::default()
     };
-    let (space, project, interest) = (arg("space"), arg("project"), arg("interest"));
+    let (space, project, interest) = (arg("space"), arg("topic"), arg("area"));
     let mut q = crate::rest::search::query(params)?;
     let only = ctx.spaces.clone();
     ctx.engine
@@ -107,7 +110,7 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                     let mut out = if r["kind"] == "project" {
                         let p = &r["project"];
                         let mut v = json!({
-                            "kind": "project",
+                            "kind": "topic",
                             "name": p["name"],
                             "space": p["space_id"].as_str().and_then(|s| names.space_key(s)),
                             "status": p["status"],
@@ -160,7 +163,7 @@ pub async fn review(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             )?;
             out["from"] = from.into();
             out["to"] = to.into();
-            Ok(Ok(out))
+            Ok(Ok(super::renamed::answer(out)))
         })
         .await?
 }
@@ -185,7 +188,7 @@ mod tests {
         let out = tool(&app, "search", json!({"query": "launch"})).await;
         let results = out["results"].as_array().unwrap();
         assert_eq!(results.len(), 2, "{out}");
-        assert_eq!(results[0]["kind"], "project");
+        assert_eq!(results[0]["kind"], "topic");
         assert_eq!(results[1]["id"], "WRK-2");
         assert_eq!(results[1]["archived"], true, "archived, and last");
 
@@ -204,9 +207,6 @@ mod tests {
         let today = crate::habits::server_today().to_string();
         let r = tool(&app, "review", json!({"from": today, "space": "WRK"})).await;
         assert_eq!(r["done"], 1, "{r}");
-        assert_eq!(
-            r["interests"][0]["projects"][0]["project"]["name"],
-            "Launch"
-        );
+        assert_eq!(r["areas"][0]["topics"][0]["topic"]["name"], "Launch");
     }
 }

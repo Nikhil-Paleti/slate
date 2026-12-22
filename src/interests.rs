@@ -265,12 +265,9 @@ pub fn resolve(c: &Connection, given: &str) -> rusqlite::Result<Result<String, S
     let all = names(c)?;
     Ok(match pick(given, &all, |i| &i.0, |i| vec![&i.1]) {
         Pick::One(i) => Ok(i.0.clone()),
-        Pick::None => Err(format!(
-            "no interest {:?}; see list_interests",
-            given.trim()
-        )),
+        Pick::None => Err(format!("no area {:?}; see list_areas", given.trim())),
         Pick::Many(m) => Err(format!(
-            "{:?} could be the interest {}; give more of the name",
+            "{:?} could be the area {}; give more of the name",
             given.trim(),
             either(m.iter().map(|i| &i.1))
         )),

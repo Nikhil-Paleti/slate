@@ -15,7 +15,7 @@ const STATUS: &str = "backlog, todo, in_progress, done or canceled";
 fn task_fields() -> Map<String, Value> {
     let props = json!({
         "title": { "type": "string", "description": "Short and specific, like a commit subject." },
-        "kind": { "type": "string", "enum": ["task", "note"], "description": "task (default): work to do. note: something to keep on a project or an interest, like a course, a link or an idea; it takes no estimate, timer or subtasks, and task lists skip it." },
+        "kind": { "type": "string", "enum": ["task", "note"], "description": "task (default): work to do. note: something to keep on a topic or an area, like a course, a link or an idea; it takes no estimate, timer or subtasks, and task lists skip it." },
         "description": { "type": "string", "description": "Markdown." },
         "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "done", "canceled"] },
         "priority": { "type": "string", "description": "urgent, high, medium, low or none; u, h, m, l or 1-4 also work." },
@@ -26,9 +26,9 @@ fn task_fields() -> Map<String, Value> {
         "estimate_minutes": { "type": ["integer", "null"], "description": "The same as estimate, named as tasks show it: whole minutes. Give one of the two." },
         "do_on": { "type": ["string", "null"], "description": "YYYY-MM-DD: the day to work on it, apart from when it's due. null clears it." },
         "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day; its estimate is how long. Needs a do_on: send one with it unless the task has one. Clearing do_on clears it too. null clears it." },
-        "project": { "type": ["string", "null"], "description": "Project name or id in the task's space, or null for none." },
+        "topic": { "type": ["string", "null"], "description": "Topic name or id in the task's space, or null for none." },
         "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
-        "interest": super::interests::link_schema("task or note. A task in a project takes the project's interest and can't have its own; moving a task out of a project keeps the project's. With no project and no interest a task sits in its space's Inbox, and a note needs one of them")
+        "areas": super::interests::areas_schema("the areas to put this task or note in, replacing the ones it was put in before. null or [] for none. In a topic it's in the topic's areas already, so name only others. A note needs a topic or an area.")
     });
     props.as_object().cloned().unwrap_or_default()
 }
@@ -49,7 +49,7 @@ pub fn create_task_schema() -> Value {
     );
     props.insert(
         "near".into(),
-        json!({ "type": "string", "description": "Short id of a card on a canvas: the new task or note goes on that canvas beside it (and in its frame). Its own project's or interest's canvas comes first if that card is there. Either way, a task in a project or interest also goes on that one's canvas, a subtask under its parent." }),
+        json!({ "type": "string", "description": "Short id of a card on a canvas: the new task or note goes on that canvas beside it (and in its frame). Its own topic's or area's canvas comes first if that card is there. Either way, a task in a topic or area also goes on that one's canvas, a subtask under its parent." }),
     );
     props.insert(
         "link".into(),
@@ -65,10 +65,12 @@ pub fn update_task_schema() -> Value {
         "id".into(),
         json!({ "type": "string", "description": "Short id, e.g. WRK-12." }),
     );
-    props.insert("space".into(), json!({ "type": "string", "description": "Move to this space, with its subtasks. It gets a new short id there (the old one still finds it); its project and the old space's labels come off unless given." }));
+    props.insert("space".into(), json!({ "type": "string", "description": "Move to this space, with its subtasks. It gets a new short id there (the old one still finds it); its topic and the old space's labels come off unless given." }));
     props.insert("archived".into(), json!({ "type": "boolean", "description": "true archives it: it leaves lists, the board and get_context but stays editable, searchable and counted, and its subtasks go with it. false brings it back. Setting an archived task back to an open status brings it back too." }));
     props.insert("add_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to add, keeping the others." }));
     props.insert("remove_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to take off." }));
+    props.insert("add_areas".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Area names to put it in as well, keeping the others." }));
+    props.insert("remove_areas".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Area names to take it out of. One it's in through its topic stays: change the topic's areas for that." }));
     if let Value::Object(more) = super::checklist::task_edit_props() {
         props.extend(more);
     }
@@ -167,7 +169,7 @@ fn fields(
         };
         f.insert("estimate".into(), minutes);
     }
-    if let Some(project) = args.get("project") {
+    if let Some(project) = args.get("topic") {
         let id = match project.as_str() {
             None => Value::Null,
             Some(p) => json!(names.project(p, Some(space))?.id),
@@ -185,9 +187,9 @@ fn fields(
         };
         f.insert("parent_id".into(), id);
     }
-    if let Some(interest) = args.get("interest") {
-        let id = super::interests::link(c, names.limited, interest)?;
-        f.insert("interest_id".into(), id);
+    if let Some(areas) = args.get("areas") {
+        let ids = super::interests::area_ids(c, names, areas, "areas")?;
+        f.insert("areas".into(), json!(ids));
     }
     let label_id = |n: &String| names.label(n, Some(space)).map(|l| l.id.clone());
     let set = names_list(&args["labels"], "labels")?;
@@ -430,6 +432,7 @@ pub fn update_task_in(
     let mut f = fields(w.tx(), names, args, &space, labels.clone())?;
     let made = new_labels(w, names, args, &space)?;
     add_label_ids(&mut f, labels, made);
+    super::interests::add_and_remove(w.tx(), names, args, &task["areas"], &mut f)?;
     if let Some(s) = moved {
         f.insert("space_id".into(), json!(s));
     }
@@ -489,7 +492,7 @@ mod tests {
             &app,
             "create_task",
             json!({"space": "Work", "title": "  Ship the beta ", "priority": "high",
-                   "labels": ["bug"], "project": "launch", "due": "2026-12-24",
+                   "labels": ["bug"], "topic": "launch", "due": "2026-12-24",
                    "parent": "WRK-1"}),
         )
         .await;
@@ -498,7 +501,7 @@ mod tests {
         assert_eq!(new["status"], "backlog", "no estimate, so Backlog");
         assert_eq!(new["priority"], "high");
         assert_eq!(new["labels"], json!(["bug"]));
-        assert_eq!(new["project"], "Launch");
+        assert_eq!(new["topic"], "Launch");
         assert_eq!(new["due"], "2026-12-24");
         assert_eq!(new["parent"], "WRK-1");
 
@@ -522,21 +525,21 @@ mod tests {
             json!({"space": "WRK", "title": "Repro the bug", "parent": "WRK-1"}),
         )
         .await;
-        assert_eq!(kid["project"], "Launch", "{kid}");
+        assert_eq!(kid["topic"], "Launch", "{kid}");
         let loose = tool(
             &app,
             "create_task",
             json!({"space": "WRK", "title": "Read the logs"}),
         )
         .await;
-        assert!(loose.get("project").is_none(), "{loose}");
+        assert!(loose.get("topic").is_none(), "{loose}");
         let moved = tool(
             &app,
             "update_task",
             json!({"id": loose["id"], "parent": "WRK-1"}),
         )
         .await;
-        assert_eq!(moved["project"], "Launch", "{moved}");
+        assert_eq!(moved["topic"], "Launch", "{moved}");
         // A parent in another space brings no project from there.
         let far = tool(
             &app,
@@ -544,7 +547,7 @@ mod tests {
             json!({"space": "PER", "title": "Far away", "parent": "WRK-1"}),
         )
         .await;
-        assert!(far.get("project").is_none(), "{far}");
+        assert!(far.get("topic").is_none(), "{far}");
     }
 
     #[tokio::test]
@@ -605,12 +608,12 @@ mod tests {
             json!({"space": "WRK", "title": "Rust book", "kind": "note"}),
         )
         .await;
-        assert!(msg.contains("needs a project or an area"), "{msg}");
+        assert!(msg.contains("needs a topic or an area"), "{msg}");
         // A note may share a task's title, and starts open with no estimate.
         let note = tool(
             &app,
             "create_task",
-            json!({"space": "WRK", "title": "Fix login bug", "kind": "note", "project": "Launch"}),
+            json!({"space": "WRK", "title": "Fix login bug", "kind": "note", "topic": "Launch"}),
         )
         .await;
         assert_eq!(note["kind"], "note");
@@ -629,13 +632,13 @@ mod tests {
         assert!(msg.contains("task or note"), "{msg}");
         // A loose task can't become a note until it has a home.
         let msg = tool_error(&app, "update_task", json!({"id": "PER-1", "kind": "note"})).await;
-        assert!(msg.contains("needs a project or an area"), "{msg}");
+        assert!(msg.contains("needs a topic or an area"), "{msg}");
         // A note has no Backlog: one made from a backlog task, or asked for
         // in Backlog, is in Todo.
         let task = tool(
             &app,
             "create_task",
-            json!({"space": "WRK", "title": "Watch the course", "project": "Launch"}),
+            json!({"space": "WRK", "title": "Watch the course", "topic": "Launch"}),
         )
         .await;
         assert_eq!(task["status"], "backlog");
@@ -649,7 +652,7 @@ mod tests {
         let note = tool(
             &app,
             "create_task",
-            json!({"space": "WRK", "title": "A link", "kind": "note", "project": "Launch", "status": "in_progress"}),
+            json!({"space": "WRK", "title": "A link", "kind": "note", "topic": "Launch", "status": "in_progress"}),
         )
         .await;
         assert_eq!(note["status"], "todo", "{note}");
@@ -757,7 +760,7 @@ mod tests {
         let msg = tool_error(
             &app,
             "create_task",
-            json!({"space": "WRK", "title": "x", "project": "Lanch"}),
+            json!({"space": "WRK", "title": "x", "topic": "Lanch"}),
         )
         .await;
         assert!(msg.contains("did you mean \"Launch\""), "{msg}");
@@ -775,8 +778,8 @@ mod tests {
                 "no label",
             ),
             (
-                json!({"space": "PER", "title": "x", "project": "Launch"}),
-                "no project",
+                json!({"space": "PER", "title": "x", "topic": "Launch"}),
+                "no topic",
             ),
             (
                 json!({"space": "WRK", "title": "x", "due": "tomorrow"}),
@@ -900,16 +903,16 @@ mod tests {
         .await;
         assert_eq!(out["status"], "in_progress");
         assert_eq!(out["labels"], json!(["bug", "errand"]));
-        assert_eq!(out["project"], "Launch", "untouched");
+        assert_eq!(out["topic"], "Launch", "untouched");
 
         let out = tool(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "remove_labels": ["bug"], "project": null, "due": "2027-01-02"}),
+            json!({"id": "WRK-1", "remove_labels": ["bug"], "topic": null, "due": "2027-01-02"}),
         )
         .await;
         assert_eq!(out["labels"], json!(["errand"]));
-        assert!(out.get("project").is_none());
+        assert!(out.get("topic").is_none());
         assert_eq!(out["due"], "2027-01-02");
 
         let moved = tool(&app, "update_task", json!({"id": "PER-1", "space": "WRK"})).await;

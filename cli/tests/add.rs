@@ -164,7 +164,7 @@ fn adds_and_lists_notes() {
     let run = s.slate(&["add", "-s", "per", "Loose idea", "--note"]);
     assert_eq!(run.code(), 1);
     assert!(
-        run.stderr().contains("needs a project or an area"),
+        run.stderr().contains("needs a topic or an area"),
         "{}",
         run.stderr()
     );
