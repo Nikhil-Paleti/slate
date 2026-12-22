@@ -1,0 +1,185 @@
+// @vitest-environment happy-dom
+// Which page the whole app shows, and the keys and links that move between
+// pages: behaviour only, through the app as it's drawn.
+import { flushSync, mount, unmount } from 'svelte';
+import { afterEach, describe, expect, it } from 'vitest';
+import App from './App.svelte';
+import { Api } from './lib/api';
+import { MemoryStore } from './lib/persist';
+import { Session } from './lib/session.svelte';
+import { fakeServer } from './lib/test/fake-server';
+import { Ui } from './lib/ui.svelte';
+
+let comp: ReturnType<typeof mount> | null = null;
+
+const view = window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } };
+
+/** The whole app, two spaces with a task each, at `width` px (1600: the panel sits beside the list). */
+async function setup(width = 1600, path = '/') {
+  view.happyDOM.setViewport({ width, height: 900 });
+  history.replaceState(null, '', path);
+  localStorage.clear();
+  const session = new Session({
+    storage: localStorage,
+    store: new MemoryStore(),
+    api: new Api('', fakeServer().fetch),
+    openStream: null,
+    navigate: () => {},
+  });
+  await session.open();
+  const r = session.replica;
+  r.edit('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
+  r.edit('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
+  r.edit('task', 'a', { space_id: 'w', title: 'Profile the sweep', number: 41 });
+  r.edit('task', 'b', { space_id: 'p', title: 'Water the plants', number: 7 });
+  const ui = new Ui(localStorage);
+  const target = document.createElement('div');
+  document.body.append(target);
+  comp = mount(App, { target, props: { session, ui } });
+  flushSync();
+  return { ui, session };
+}
+
+function press(key: string, opts: KeyboardEventInit = {}) {
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...opts }));
+  flushSync();
+}
+
+/** The class of the page drawn in the main area. */
+const page = () => document.querySelector('.main > main')?.className.split(' ')[0];
+
+afterEach(() => {
+  if (comp) unmount(comp);
+  comp = null;
+  view.happyDOM.setViewport({ width: 1024, height: 768 });
+  document.body.innerHTML = '';
+  localStorage.clear();
+  history.replaceState(null, '', '/');
+});
+
+describe('pages', () => {
+  it('draws the page the ui names', async () => {
+    const { ui } = await setup();
+    const seen: [string, string | undefined][] = [];
+    for (const [name, show] of [
+      ['tasks', () => ui.showView('all')],
+      ['today', () => ui.showToday()],
+      ['upcoming', () => ui.showUpcoming()],
+      ['calendar', () => ui.showCalendar()],
+      ['projects', () => ui.showProjects()],
+      ['habits', () => ui.showHabits()],
+      ['interests', () => ui.showInterests()],
+      ['spaces', () => ui.showSpaces()],
+    ] as const) {
+      show();
+      flushSync();
+      seen.push([name, page()]);
+    }
+    expect(seen).toEqual([
+      ['tasks', 'list'],
+      ['today', 'today'],
+      ['upcoming', 'upcoming'],
+      ['calendar', 'calendar'],
+      ['projects', 'projects'],
+      ['habits', 'habits'],
+      ['interests', 'interests'],
+      ['spaces', 'spaces'],
+    ]);
+  });
+
+  it('shows the interests page for an interest that is gone', async () => {
+    const { ui } = await setup();
+    ui.showInterest('missing');
+    flushSync();
+    expect(page()).toBe('interests');
+  });
+});
+
+describe('space keys', () => {
+  it('1 to 9 pick a space in order, the next number All, and a higher one nothing', async () => {
+    const { ui } = await setup();
+    ui.showView('all');
+    flushSync();
+    press('2');
+    expect(ui.space).toBe('p');
+    press('1');
+    expect(ui.space).toBe('w');
+    press('3');
+    expect(ui.space).toBe('all');
+    press('4');
+    expect(ui.space).toBe('all');
+  });
+
+  it('keep the page and leave a project for its space', async () => {
+    const { ui, session } = await setup();
+    session.replica.edit('project', 'pr', { space_id: 'w', name: 'Sweep', position: 'a' });
+    ui.showProject('pr');
+    flushSync();
+    press('2');
+    expect(ui.project).toBeNull();
+    expect(ui.page).toBe('tasks');
+    ui.showHabits();
+    flushSync();
+    press('1');
+    expect(ui.space).toBe('w');
+    expect(page()).toBe('habits');
+  });
+});
+
+describe('the open task', () => {
+  it('Esc closes the panel beside the list', async () => {
+    const { ui } = await setup();
+    ui.open = 'a';
+    flushSync();
+    expect(document.querySelector('.task-panel')).not.toBeNull();
+    press('Escape');
+    expect(ui.open).toBeNull();
+    expect(document.querySelector('.task-panel')).toBeNull();
+  });
+
+  it('puts its key in the address bar and takes it out on close', async () => {
+    const { ui } = await setup();
+    ui.open = 'a';
+    flushSync();
+    expect(location.pathname).toBe('/t/WRK-41');
+    ui.open = null;
+    flushSync();
+    expect(location.pathname).toBe('/');
+  });
+
+  it('opens from a /t/ link', async () => {
+    const { ui } = await setup(1600, '/t/PER-7');
+    flushSync();
+    expect(ui.open).toBe('b');
+    expect(ui.selected).toBe('b');
+  });
+
+  it('closes when the task is deleted', async () => {
+    const { ui, session } = await setup();
+    ui.open = 'a';
+    flushSync();
+    session.replica.edit('task', 'a', { deleted: true });
+    flushSync();
+    expect(ui.open).toBeNull();
+  });
+});
+
+describe('new-item keys', () => {
+  it('N then P, H or I go to that page to make one; C opens quick-add', async () => {
+    const { ui } = await setup();
+    ui.showView('all');
+    flushSync();
+    press('n');
+    press('h');
+    expect(ui.page).toBe('habits');
+    press('n');
+    press('i');
+    expect(ui.page).toBe('interests');
+    press('n');
+    press('p');
+    expect(ui.page).toBe('projects');
+    ui.creating = null;
+    press('c');
+    expect(ui.adding).toBe('');
+  });
+});

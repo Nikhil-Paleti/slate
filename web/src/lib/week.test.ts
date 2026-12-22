@@ -97,5 +97,16 @@ describe('a space’s week', () => {
     r.edit('timeentry', 'e4', { task_id: 'a', started_at: NOW - 90 * MIN, ended_at: NOW - 60 * MIN, deleted: true });
     expect(weekOf(r, 'w', TODAY, NOW).tracked).toBe(30 + 20);
     expect(weekOf(r, 'p', TODAY, NOW).tracked).toBe(60);
+    expect(weekOf(r, 'w', TODAY, NOW).agentTracked).toBe(0);
+  });
+
+  it("counts agents' time apart, inside the total", () => {
+    const r = setup();
+    r.edit('task', 'a', { space_id: 'w' });
+    time(r, 'e1', 'a', dayStartMs('2026-12-08'), 60);
+    time(r, 'e2', 'a', dayStartMs('2026-12-09'), 25);
+    r.timeentries.set('e2', { ...r.timeentries.get('e2')!, agent: 'Claude' });
+    const w = weekOf(r, 'w', TODAY, NOW);
+    expect([w.tracked, w.agentTracked]).toEqual([85, 25]);
   });
 });

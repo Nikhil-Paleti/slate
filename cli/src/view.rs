@@ -35,23 +35,7 @@ pub fn status_name(s: &str) -> &str {
 }
 
 /// urgent/high/medium/low/none, their first letters, or 0-4.
-pub fn priority(word: &str) -> Option<i64> {
-    Some(
-        match word
-            .trim()
-            .trim_start_matches('!')
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "urgent" | "u" | "1" => 1,
-            "high" | "h" | "2" => 2,
-            "medium" | "med" | "m" | "3" => 3,
-            "low" | "l" | "4" => 4,
-            "none" | "no" | "0" => 0,
-            _ => return None,
-        },
-    )
-}
+pub use slate_core::priority::parse as priority;
 
 pub fn priority_name(p: i64) -> &'static str {
     match p {

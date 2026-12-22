@@ -6,9 +6,10 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
-import { entriesOf, localParts, runningEntry } from '../lib/time';
+import { entriesOf, localParts, runningEntries } from '../lib/time';
 import { Ui } from '../lib/ui.svelte';
 import TaskPanel from './TaskPanel.svelte';
+import { lastToast } from '../lib/test/toast';
 
 const HOUR = 3_600_000;
 const at = (day: string, clock: string) => new Date(`${day}T${clock}:00`).getTime();
@@ -107,16 +108,37 @@ describe('time in the task panel', () => {
     unmount(comp);
   });
 
+  it("marks an agent's time and says how much of the total it is", async () => {
+    const { target, comp, session } = await setup();
+    const end = Date.now() - 5 * HOUR;
+    let t = 5000;
+    // The server names the agent whose tool call made it.
+    for (const [field, value] of Object.entries({ task_id: 'i1', ended_at: end, started_at: end - HOUR / 4, agent: 'Claude' })) {
+      session.replica.applyRemote({ entity: 'timeentry', id: 'e9', field, value, hlc: hlc(t++), seq: t, author: 'Nikhil', agent: 'Claude' }, true);
+    }
+    flushSync();
+    expect(session.replica.timeentries.get('e9')!.agent).toBe('Claude');
+    expect(session.replica.timeentries.get('e1')!.agent).toBeNull();
+    // Its own field isn't an edit to undo.
+    expect(session.replica.agentEdits.has('timeentry/e9/agent')).toBe(false);
+    const head = target.querySelector('.time .mica-subhead')!.textContent!;
+    expect(head).toContain('1h 15m');
+    expect(head).toContain('1h 15m · 15m by agents');
+    const rows = [...target.querySelectorAll('.time .entry')];
+    expect(rows.filter((r) => r.textContent!.includes('Claude'))).toHaveLength(1);
+    unmount(comp);
+  });
+
   it('starts and stops the timer', async () => {
     const { target, session, comp, entries } = await setup();
     button(target, 'Start timer').click();
     flushSync();
-    const run = runningEntry(session.replica.timeentries.values());
+    const run = runningEntries(session.replica.timeentries.values())[0];
     expect(run?.task_id).toBe('i1');
     expect(button(target, 'Stop').textContent).toMatch(/Stop\s+0:0\d/);
     button(target, 'Stop').click();
     flushSync();
-    expect(runningEntry(session.replica.timeentries.values())).toBeNull();
+    expect(runningEntries(session.replica.timeentries.values())).toEqual([]);
     expect(entries()).toHaveLength(2);
     expect(button(target, 'Start timer')).toBeTruthy();
     unmount(comp);
@@ -159,8 +181,8 @@ describe('time in the task panel', () => {
     button(target, 'Remove').click();
     flushSync();
     expect(entries()).toHaveLength(0);
-    expect(screen.ui.toast?.text).toBe('Removed 1h 00m of time');
-    screen.ui.toast!.undo!();
+    expect(lastToast()?.text).toBe('Removed 1h 00m of time');
+    lastToast()!.undo!();
     flushSync();
     expect(entries()).toHaveLength(1);
     unmount(comp);

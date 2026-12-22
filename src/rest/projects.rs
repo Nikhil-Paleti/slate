@@ -27,10 +27,10 @@ static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "SELECT p.id, p.space_id, p.name, p.description, p.status, p.position,
                 p.created_at, p.updated_at, p.interest_id, p.archived_at,
-                p.closed_at, {archived},
-                count(i.id) FILTER (WHERE i.status != 'canceled'),
-                count(i.id) FILTER (WHERE i.status = 'done'),
-                {}
+                p.closed_at, {archived} AS archived,
+                count(i.id) FILTER (WHERE i.status != 'canceled') AS total,
+                count(i.id) FILTER (WHERE i.status = 'done') AS done,
+                {} AS time_ms
          FROM projects p
          LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
          WHERE p.deleted = 0",
@@ -39,28 +39,29 @@ static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     )
 });
 
+/// A row of [`SELECT`], read by column name.
 fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
-    let total: i64 = r.get(12)?;
-    let done: i64 = r.get(13)?;
+    let total: i64 = r.get("total")?;
+    let done: i64 = r.get("done")?;
     Ok(json!({
-        "id": r.get::<_, String>(0)?,
+        "id": r.get::<_, String>("id")?,
         "space_id": r.get::<_, Option<String>>(1)?,
-        "name": r.get::<_, String>(2)?,
-        "description": r.get::<_, String>(3)?,
-        "status": r.get::<_, String>(4)?,
-        "position": r.get::<_, String>(5)?,
-        "created_at": r.get::<_, i64>(6)?,
-        "updated_at": r.get::<_, i64>(7)?,
+        "name": r.get::<_, String>("name")?,
+        "description": r.get::<_, String>("description")?,
+        "status": r.get::<_, String>("status")?,
+        "position": r.get::<_, String>("position")?,
+        "created_at": r.get::<_, i64>("created_at")?,
+        "updated_at": r.get::<_, i64>("updated_at")?,
         "interest_id": r.get::<_, Option<String>>(8)?,
         "archived_at": r.get::<_, Option<i64>>(9)?,
         "closed_at": r.get::<_, Option<i64>>(10)?,
-        "archived": r.get::<_, bool>(11)?,
+        "archived": r.get::<_, bool>("archived")?,
         "progress": {
             "done": done,
             "total": total,
             "fraction": if total == 0 { 0.0 } else { done as f64 / total as f64 },
         },
-        "time_ms": r.get::<_, i64>(14)?,
+        "time_ms": r.get::<_, i64>("time_ms")?,
     }))
 }
 

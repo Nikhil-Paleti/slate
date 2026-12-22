@@ -89,14 +89,15 @@ pub fn week(c: &Connection, space_id: &str, today: Date) -> anyhow::Result<Value
     let mut tasks_min = 0;
     let mut unestimated = 0;
     let mut stmt = c.prepare_cached(&format!(
-        "SELECT t.estimate, coalesce(p.interest_id, t.interest_id),
+        "SELECT t.estimate, {interest},
                 (SELECT coalesce(sum({dur}), 0) FROM timeentries e
                  WHERE e.task_id = t.id AND {LIVE} AND e.started_at < ?2)
          FROM tasks t LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0
          WHERE t.space_id = ?1 AND t.deleted = 0 AND t.kind = 'task'
            AND (t.status = 'in_progress'
                 OR (t.status IN ('backlog', 'todo') AND t.do_on BETWEEN ?3 AND ?4))",
-        dur = timer::duration_sql()
+        dur = timer::duration_sql(),
+        interest = crate::interests::TASK_INTEREST,
     ))?;
     let rows = stmt.query_map(
         params![space_id, from_ms, start.to_string(), end.to_string()],

@@ -17,6 +17,7 @@
   import Description from './Description.svelte';
   import InterestDialog from './InterestDialog.svelte';
   import InterestWeek from './InterestWeek.svelte';
+  import ArchivedList from './ArchivedList.svelte';
   import NoteList from './NoteList.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import type { Screen } from '../lib/screen.svelte';
@@ -35,6 +36,8 @@
   /** The interest's canvas: its own tasks and notes as cards, in place of the lists and the week. */
   const canvas = $derived(ui.pageTab === 'canvas' && !phone);
   const groups = $derived(f ? taskGroups(f) : []);
+  /** Its archived projects and work, folded at the foot of the page. */
+  const archived = $derived(screen.archivedOfInterest(interest.id));
   const budget = $derived(budgetIn(interest, screen.space ?? 'all'));
   /** The week in one line: "2h of 4h this week", or "2h this week" with no budget. */
   const weekLine = $derived(
@@ -79,7 +82,7 @@
   >
     {#snippet icon()}
       <!-- The header's icon slot is one line high: the glyph in its hue, as in the sidebar, not a tile that spills under the title. -->
-      <span class="hue" style:color={colorShades(interestHue(interest)).text}><Icon name={glyph ?? 'target'} /></span>
+      <span class="hue" style:color={colorShades(interestHue(interest)).text}><Icon name={glyph ?? 'target'} size="xl" /></span>
     {/snippet}
     {#snippet actions()}
       <Button size="sm" variant="ghost" onclick={() => (ui.editingInterest = true)}>Edit</Button>
@@ -105,7 +108,7 @@
             {@const hIcon = h.icon && iconPath(h.icon) ? h.icon : undefined}
             <Button variant="ghost" size="sm" title={scheduleText(h)} onclick={() => (ui.showHabits(), (ui.habit = h.id))}>
               {#snippet icon()}
-                <IconChip icon={hIcon} color={habitHue(h)} size="sm">
+                <IconChip icon={hIcon} color={habitHue(h)} size="xs">
                   {#if !hIcon}{h.name.trim().slice(0, 1).toUpperCase()}{/if}
                 </IconChip>
               {/snippet}
@@ -138,6 +141,7 @@
             {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/snippet}
           </EmptyState>
         {/if}
+        <ArchivedList {screen} projects={archived.projects} tasks={archived.tasks} />
       </section>
     {/if}
 
@@ -183,7 +187,7 @@
             checklist={screen.checklistProgressOf(task)}
             time={screen.timeOf(task)}
             running={screen.timerOn(task.id) !== null}
-            ontimer={() => toggleTimer(screen.session.replica, task.id, Date.now())}
+            ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
             mark={screen.markOf(task)}
             showSpace={screen.space === 'all'}
             now={screen.now}
@@ -214,6 +218,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    position: relative;
     overflow: auto;
     padding-bottom: var(--page-end, 0);
   }
@@ -239,12 +244,14 @@
   }
 
   .history figcaption {
-    font: var(--mica-type-label);
+    font: var(--mica-type-label-large);
+    letter-spacing: var(--mica-tracking-label-large);
   }
 
   .history .quiet {
-    color: var(--mica-text-3);
-    font: var(--mica-type-small);
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
   }
 
   .empty {
@@ -253,7 +260,7 @@
     gap: var(--mica-space-2);
     margin: 0;
     padding: var(--mica-space-1) var(--mica-space-4);
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 
   .habits {
@@ -269,7 +276,7 @@
     align-items: center;
     gap: var(--mica-space-2);
     margin: 0;
-    color: var(--mica-text-muted);
+    color: var(--mica-on-surface-variant);
     font-size: var(--mica-font-size-sm);
   }
 

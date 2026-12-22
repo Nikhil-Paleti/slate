@@ -19,6 +19,7 @@ FROM rust:1-alpine AS server
 RUN apk add --no-cache musl-dev
 WORKDIR /src
 COPY Cargo.toml Cargo.lock build.rs ./
+COPY core/ core/
 COPY src/ src/
 COPY migrations/ migrations/
 COPY --from=web /src/web/dist web/dist

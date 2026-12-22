@@ -137,7 +137,7 @@
     </div>
     {#if f?.next}
       <div class="next">
-        <StatusIcon status={f.next.status} label="" size={14} />
+        <StatusIcon status={f.next.status} label="" />
         <span class="key">{screen.key(f.next)}</span>
         <span class="task">{f.next.title}</span>
       </div>
@@ -157,14 +157,14 @@
     {#snippet leading()}{@render chip(i, 'sm')}{/snippet}
     <span class="name">{i.name}</span>
     {#snippet description()}
-      {#if i.why}{i.why}{:else}{f?.openTasks ?? 0} open tasks{/if}
+      {#if i.why}{i.why}{:else}{f?.openTasks ?? 0} open {f?.openTasks === 1 ? 'task' : 'tasks'}{/if}
     {/snippet}
     {#snippet end()}
       {@render keys(f)}
       <Menu label="Actions for {i.name}" items={menuFor(i)} align="end">
         {#snippet trigger(props)}
           <Button {...props as object} variant="ghost" size="sm" label="More for {i.name}">
-            {#snippet icon()}<Icon name="more" size="sm" />{/snippet}
+            {#snippet icon()}<Icon name="more" />{/snippet}
           </Button>
         {/snippet}
       </Menu>
@@ -270,6 +270,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    position: relative;
     overflow-y: auto;
     padding-bottom: var(--page-end, 0);
   }
@@ -297,9 +298,9 @@
   }
 
   h2 {
-    font-size: var(--mica-font-size-sm);
-    font-weight: 600;
-    color: var(--mica-text-2);
+    font: var(--mica-type-title-small);
+    letter-spacing: var(--mica-tracking-title-small);
+    color: var(--mica-on-surface-variant);
     margin: 0;
   }
 
@@ -328,7 +329,7 @@
   }
 
   .why {
-    color: var(--mica-text-3);
+    color: var(--mica-on-surface-variant);
     font-size: var(--mica-font-size-sm);
     margin-top: 2px;
   }
@@ -349,7 +350,7 @@
   .key {
     flex: none;
     white-space: nowrap;
-    color: var(--mica-text-3);
+    color: var(--mica-on-surface-variant);
     font-family: var(--mica-font-mono);
     font-size: var(--mica-font-size-xs);
   }
@@ -366,7 +367,7 @@
     align-items: center;
     gap: var(--mica-space-1) var(--mica-space-2);
     margin-top: var(--mica-space-3);
-    color: var(--mica-text-3);
+    color: var(--mica-on-surface-variant);
     font-size: var(--mica-font-size-xs);
   }
 
@@ -384,7 +385,7 @@
     gap: var(--mica-space-3);
   }
 
-  @media (max-width: 1100px) {
+  @media (max-width: 1240px) {
     /* Stacked, the lists take the full width (flex-start would shrink them to their content). */
     .body {
       flex-direction: column;

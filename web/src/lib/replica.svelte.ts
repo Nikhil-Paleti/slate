@@ -35,7 +35,7 @@ import {
 const TRACKED: ReadonlySet<Entity> = new Set(['task', 'project']);
 
 /** Fields slate fills in, never shown as an agent's edit. */
-const SERVER_FIELDS = new Set(['number']);
+const SERVER_FIELDS = new Set(['number', 'agent']);
 /** The server refuses stamps further ahead of its clock than this. */
 const MAX_LEAD_MS = 5 * 60 * 1000;
 
@@ -73,10 +73,20 @@ export class Replica {
    */
   private nextN = Date.now() * 1000 + Math.floor(Math.random() * 1000);
   private dirtyRows = new Set<string>();
+  /** Rows to take off the device: made here, and every field refused. */
+  private deadRows = new Set<string>();
+  /** Per row, fields put back after a refusal, with the refused clocks. */
+  private undone = new Map<string, Record<string, string[]>>();
   private dirtyEdits = new Set<string>();
   private droppedEdits = new Set<string>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private flushing: Promise<void> = Promise.resolve();
+  /**
+   * Outbox writes, in order, on their own chain: an edit is saved at once,
+   * not after a batch of rows still being written. A row write that fails
+   * or stalls doesn't hold the edit back; pushing one twice is harmless.
+   */
+  private outboxWrites: Promise<void> = Promise.resolve();
   /** Set once a write to the device failed; the saved cursor then stays put. */
   private writeFailed = false;
   /**
@@ -152,14 +162,15 @@ export class Replica {
     for (const [field, value] of Object.entries(fields)) {
       if (field === 'id' || value === undefined) continue;
       const change: Change = { entity, id, field, value, hlc: this.clock.tick() };
+      const prev = this.fieldNow(entity, id, field);
       this.apply(change);
-      items.push({ ...change, n: this.nextN++ });
+      items.push({ ...change, n: this.nextN++, prev });
       // Editing a field an agent changed settles it: no mark left to undo.
       this.dismissAgentEdit(`${entity}/${id}/${field}`);
     }
     if (!items.length) return;
     this.outbox = [...this.outbox, ...items];
-    this.flushing = this.flushing.then(() => this.store.putOutbox(items)).catch((e) => this.writeError(e));
+    this.writeOutbox(() => this.store.putOutbox(items));
     this.scheduleFlush();
     this.onLocalEdit?.();
   }
@@ -190,7 +201,10 @@ export class Replica {
     const before = this.table(c.entity).get(c.id) as Row | undefined;
     const hadPrev = before !== undefined;
     const prev = before ? (before as unknown as Record<string, unknown>)[c.field] : undefined;
-    if (!this.apply(c)) return false;
+    if (!this.apply(c)) {
+      this.underPending(c);
+      return false;
+    }
     if (
       trackAgents &&
       c.agent &&
@@ -227,6 +241,7 @@ export class Replica {
     const current = clocks[c.field];
     if (current !== undefined && current >= c.hlc) return false;
     this.hlc.set(key, { ...clocks, [c.field]: c.hlc });
+    this.deadRows.delete(key);
 
     const table = this.table(c.entity);
     const row = { ...(table.get(c.id) ?? blank(c.entity, c.id)) } as Record<string, unknown> & Row;
@@ -234,6 +249,11 @@ export class Replica {
     row[c.field] = c.value;
     row.created = row.created ? Math.min(row.created, ms) : ms;
     row.updated = Math.max(row.updated, ms);
+    if ((c.entity === 'task' || c.entity === 'project') && c.field === 'status') {
+      // Closed at the first done or canceled, as the server keeps it.
+      const closing = c.value === 'done' || c.value === 'canceled';
+      row.closed = closing ? ((row.closed as number | null) ?? ms) : null;
+    }
     if (c.entity === 'task') {
       const task = row as unknown as Task;
       if (c.field === 'status') task.completed = c.value === 'done' ? ms : null;
@@ -248,12 +268,93 @@ export class Replica {
     return true;
   }
 
+  /** A field's value and clock on this device now, for an outbox item's `prev`. */
+  private fieldNow(entity: Entity, id: string, field: string): NonNullable<OutboxItem['prev']> {
+    const hlc = this.hlc.get(rowKey(entity, id))?.[field] ?? null;
+    const row = (this.table(entity).get(id) ?? blank(entity, id)) as unknown as Record<string, unknown>;
+    return { value: row[field], hlc };
+  }
+
+  /**
+   * A server change older than a pending local one to the same field: the
+   * local one wins here, but if the server refuses it, this is what the
+   * field goes back to, not what was here before.
+   */
+  private underPending(c: Change): void {
+    const moved: OutboxItem[] = [];
+    const outbox = this.outbox.map((i) => {
+      if (i.entity !== c.entity || i.id !== c.id || i.field !== c.field || !i.prev) return i;
+      if (c.hlc >= i.hlc || (i.prev.hlc !== null && c.hlc <= i.prev.hlc)) return i;
+      const item = { ...i, prev: { value: c.value, hlc: c.hlc } };
+      moved.push(item);
+      return item;
+    });
+    if (!moved.length) return;
+    this.outbox = outbox;
+    this.writeOutbox(() => this.store.putOutbox(moved));
+  }
+
+  /**
+   * Puts back the fields of changes the server refused, each to what it
+   * was before, unless a newer change has set the field since. Returns
+   * false if any can't be put back this way (no `prev`, from an older app;
+   * or a task's move to another space, whose number the server set), and
+   * the whole copy needs pulling again.
+   */
+  restore(refused: OutboxItem[]): boolean {
+    let all = true;
+    // Newest first: two refused edits to one field end on the first's prev.
+    for (const item of [...refused].sort((a, b) => b.n - a.n)) {
+      const key = rowKey(item.entity, item.id);
+      const clocks = { ...this.hlc.get(key) };
+      if (clocks[item.field] !== item.hlc) continue;
+      if (!item.prev || (item.entity === 'task' && item.field === 'space_id')) {
+        all = false;
+        continue;
+      }
+      const table = this.table(item.entity);
+      const row = { ...(table.get(item.id) ?? blank(item.entity, item.id)) } as Record<string, unknown>;
+      const { value, hlc } = item.prev;
+      if (hlc === null) {
+        delete clocks[item.field];
+        row[item.field] = (blank(item.entity, item.id) as unknown as Record<string, unknown>)[item.field];
+      } else {
+        clocks[item.field] = hlc;
+        row[item.field] = value;
+      }
+      if ((item.entity === 'task' || item.entity === 'project') && item.field === 'status') {
+        // As `apply` sets them, from the status put back.
+        const at = hlc === null ? null : msOf(hlc);
+        const closing = row.status === 'done' || row.status === 'canceled';
+        row.closed = closing ? ((row.closed as number | null) ?? at) : null;
+        if (item.entity === 'task') row.completed = row.status === 'done' ? at : null;
+      }
+      const undo = this.undone.get(key) ?? {};
+      undo[item.field] = [...(undo[item.field] ?? []), item.hlc];
+      this.undone.set(key, undo);
+      if (!Object.keys(clocks).length) {
+        // Made here and nothing of it taken: it doesn't exist.
+        table.delete(item.id);
+        this.hlc.delete(key);
+        this.dirtyRows.delete(key);
+        this.undone.delete(key);
+        this.deadRows.add(key);
+      } else {
+        table.set(item.id, row as never);
+        this.hlc.set(key, clocks);
+        this.dirtyRows.add(key);
+      }
+    }
+    this.scheduleFlush();
+    return all;
+  }
+
   /** Takes pushed changes out of the outbox. */
   settle(ns: number[]): void {
     if (!ns.length) return;
     const done = new Set(ns);
     this.outbox = this.outbox.filter((i) => !done.has(i.n));
-    this.flushing = this.flushing.then(() => this.store.dropOutbox(ns)).catch((e) => this.writeError(e));
+    this.writeOutbox(() => this.store.dropOutbox(ns));
   }
 
   /**
@@ -275,6 +376,10 @@ export class Replica {
       .catch((e) => this.writeError(e));
   }
 
+  private writeOutbox(write: () => Promise<void>): void {
+    this.outboxWrites = this.outboxWrites.then(write).catch((e) => this.writeError(e));
+  }
+
   private writeError(e: unknown): void {
     console.error('slate: saving to this device failed', e);
     if (!this.writeFailed) this.onWriteError?.(e);
@@ -290,6 +395,8 @@ export class Replica {
     this.agentEdits.clear();
     this.hlc.clear();
     this.dirtyRows.clear();
+    this.deadRows.clear();
+    this.undone.clear();
     this.dirtyEdits.clear();
     this.droppedEdits.clear();
     this.cursor = 0;
@@ -317,17 +424,18 @@ export class Replica {
     for (const clocks of this.hlc.values()) Object.values(clocks).forEach(trust);
     for (const i of this.outbox) if (!old.has(i.n)) trust(i.hlc);
     this.clock = clock;
-    const fresh = items.map(({ entity, id, field, value }) => ({
+    const fresh = items.map(({ entity, id, field, value, prev }) => ({
       entity,
       id,
       field,
       value,
       hlc: clock.tick(),
       n: this.nextN++,
+      ...(prev ? { prev } : {}),
     }));
     this.settle([...old]);
     this.outbox = [...this.outbox, ...fresh];
-    this.flushing = this.flushing.then(() => this.store.putOutbox(fresh)).catch((e) => this.writeError(e));
+    this.writeOutbox(() => this.store.putOutbox(fresh));
     return fresh;
   }
 
@@ -377,20 +485,24 @@ export class Replica {
     for (const key of this.dirtyRows) {
       const [entity, id] = splitKey(key);
       const row = this.table(entity).get(id);
-      if (row) rows.push({ key, entity, row, hlc: this.hlc.get(key) ?? {} });
+      const undo = this.undone.get(key);
+      if (row) rows.push({ key, entity, row, hlc: this.hlc.get(key) ?? {}, ...(undo ? { undo } : {}) });
     }
+    const dead = [...this.deadRows];
     const edits = [...this.dirtyEdits].flatMap((k) => this.agentEdits.get(k) ?? []);
     const dropped = [...this.droppedEdits];
     this.dirtyRows.clear();
+    this.deadRows.clear();
+    this.undone.clear();
     this.dirtyEdits.clear();
     this.droppedEdits.clear();
     this.flushing = this.flushing
       .then(async () => {
-        if (rows.length) await this.store.putRows(rows, []);
+        if (rows.length || dead.length) await this.store.putRows(rows, dead);
         if (edits.length || dropped.length) await this.store.putAgentEdits(edits, dropped);
       })
       .catch((e) => this.writeError(e));
-    await this.flushing;
+    await Promise.all([this.flushing, this.outboxWrites]);
   }
 }
 

@@ -205,18 +205,17 @@ fn budget(ctx: &Ctx, interest: &str, space: &str, length: &str) -> Done {
     let minutes = crate::estimate::length(length)?;
     let spaces = crate::resolve::spaces(ctx)?;
     let space = crate::resolve::pick_space(&spaces, space)?;
-    let space_id = space["id"].as_str().unwrap_or_default().to_owned();
+    let key = space["key"].as_str().unwrap_or_default().to_owned();
     let interests = all(ctx)?;
     let found = pick(&interests, interest)?;
-    let mut by_space = found["budget"].as_object().cloned().unwrap_or_default();
-    match minutes {
-        Value::Null => by_space.remove(&space_id),
-        m => by_space.insert(space_id, m),
-    };
-    let mut body = Map::new();
-    body.insert("budget".into(), Value::Object(by_space));
-    let name = found["name"].as_str().unwrap_or_default().to_owned();
-    let updated = patch(ctx, &name, body)?;
+    let id = found["id"].as_str().unwrap_or_default().to_owned();
+    // set_budget changes this one space's share in a single write, so a
+    // change made elsewhere to another space's share in the meantime stays.
+    ctx.api.tool(
+        "set_budget",
+        &json!({"interest": id, "per_week": {key: minutes}}),
+    )?;
+    let updated = ctx.api.get(&format!("/api/interests/{}", enc(&id)))?;
     let st = ctx.style;
     ctx.out.show(&updated, || {
         let parts: Vec<String> = updated["budget_by_key"]

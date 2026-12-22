@@ -68,6 +68,29 @@ describe('settings', () => {
     unmount(comp);
   });
 
+  it('sets how long after closing work is archived, empty until he sets it', async () => {
+    const { session, comp } = await setup();
+    const section = () => document.querySelector<HTMLElement>('section[aria-label="Archive"]')!;
+    expect(section().textContent).toContain('Not set, so nothing is archived for you.');
+    const input = section().querySelector<HTMLInputElement>('input')!;
+    input.value = 'soon';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new FocusEvent('blur'));
+    flushSync();
+    expect(section().textContent).toContain('Use a whole number of days');
+    expect(settingsOf(session.replica).archive_after_days).toBeNull();
+    input.value = '90';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new FocusEvent('blur'));
+    flushSync();
+    expect(settingsOf(session.replica).archive_after_days).toBe(90);
+    expect(section().textContent).toContain('archived 90 days after they close');
+    section().querySelector<HTMLButtonElement>('button')!.click();
+    flushSync();
+    expect(settingsOf(session.replica).archive_after_days).toBeNull();
+    unmount(comp);
+  });
+
   it('starts weeks on Monday until he picks another day', async () => {
     const { session, comp } = await setup();
     const trigger = () => document.querySelector<HTMLElement>('section[aria-label="Your day"] [aria-label^="Week starts on"]')!;

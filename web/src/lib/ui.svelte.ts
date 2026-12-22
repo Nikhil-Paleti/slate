@@ -11,9 +11,8 @@ const KEY = 'slate.ui';
 
 /** A canvas belongs to a project or an interest, so elsewhere 'canvas' shows the list. */
 export type Layout = 'list' | 'board' | 'canvas';
-/** Today, upcoming, the calendar, tasks (a view or one project), the page of project cards, habits, interests, one interest, or the list of spaces. */
-export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces';
-/** The iPhone's tabs. It always opens on Today, so this isn't saved. */
+/** Today, upcoming, the calendar, tasks (a view or one project), the page of project cards, habits, interests, one interest, the list of spaces, the archive, or a review of a period. */
+export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'projects' | 'habits' | 'interests' | 'interest' | 'spaces' | 'archive' | 'review';
 /** The phone's tabs. Projects sit under Interests there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
 
@@ -36,11 +35,6 @@ interface Saved {
   calendarView?: CalendarView;
   calendarInbox?: boolean;
   calendarTracked?: boolean;
-}
-
-export interface Toast {
-  text: string;
-  undo?: () => void;
 }
 
 export class Ui {
@@ -78,8 +72,25 @@ export class Ui {
   calendarInbox = $state(true);
   /** Whether the Calendar lays tracked time over the grid. */
   calendarTracked = $state(false);
+  #selected = $state<string | null>(null);
+  /** The page `selected` was picked on, as `here` names it. */
+  #selectedAt = $state('');
   /** The row the keyboard is on. */
-  selected = $state<string | null>(null);
+  get selected(): string | null {
+    return this.#selected;
+  }
+  set selected(id: string | null) {
+    this.#selected = id;
+    this.#selectedAt = this.here;
+  }
+  /** The selected row, if it was picked on the page showing now: S, P, M and T act on it. */
+  get selectedHere(): string | null {
+    return this.#selectedAt === this.here ? this.#selected : null;
+  }
+  /** The page showing, down to its space, view, project, interest and tab. */
+  private get here(): string {
+    return [this.page, this.space, this.view, this.project, this.interest, this.pageTab].join('|');
+  }
   /** The task open in the panel. */
   open = $state<string | null>(null);
   /** The habit open in its panel. */
@@ -115,8 +126,6 @@ export class Ui {
   creating = $state<'project' | 'habit' | 'interest' | null>(null);
   /** The interest whose page a New project was asked for on, to put the project under it. */
   creatingIn = $state<string | null>(null);
-  /** The last note said, like "Deleted WRK-41", with its Undo. mica's Toaster shows it. */
-  toast = $state<Toast | null>(null);
   /** A canvas asked to arrange itself, by its id; the canvas on screen does it and clears this. */
   arrangeAsk = $state<string | null>(null);
 
@@ -131,12 +140,14 @@ export class Ui {
         this.projectLayout = saved.projectLayout ?? 'canvas';
         this.groupBy = saved.groupBy ?? 'status';
         // Anything else, like a page saved under an older name, opens tasks.
-        this.page = saved.page === 'today' || saved.page === 'upcoming' || saved.page === 'calendar' || saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces'
+        this.page = saved.page === 'today' || saved.page === 'upcoming' || saved.page === 'calendar' || saved.page === 'projects' || saved.page === 'habits' || saved.page === 'interests' || saved.page === 'spaces' || saved.page === 'archive' || saved.page === 'review'
             ? saved.page
              : saved.page === 'interest' && saved.interest
                ? 'interest'
                : 'tasks';
         if (this.page === 'interest') this.interest = saved.interest ?? null;
+        // Only the tasks page shows a project.
+        if (this.page !== 'tasks') this.project = null;
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
         this.folded = Array.isArray(saved.folded) ? saved.folded.filter((id) => typeof id === 'string') : [];
@@ -230,8 +241,21 @@ export class Ui {
 
   /** A short note in a toast; with `undo`, an Undo button for eight seconds. */
   say(text: string, undo?: () => void): void {
-    this.toast = undo ? { text, undo } : { text };
     toast(text, undo ? { action: { label: 'Undo', run: undo }, duration: 8000 } : {});
+  }
+
+  /** The archive: past work found by its words, archived and live alike. */
+  showArchive(): void {
+    this.page = 'archive';
+    this.project = null;
+    this.save();
+  }
+
+  /** What got done in a period, by interest and project. */
+  showReview(): void {
+    this.page = 'review';
+    this.project = null;
+    this.save();
   }
 
   /** The page that lists the spaces, to rename and delete them. */

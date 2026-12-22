@@ -108,9 +108,11 @@
   /**
    * Arranges twice: a card never on screen has no height yet, so the first
    * pass fits the view to bring every card on screen to be drawn, and the
-   * second lays them out again by the heights they're drawn at.
+   * second lays them out again by the heights they're drawn at. Undo puts
+   * back the cards and the view as they were.
    */
   async function arrangeHere() {
+    const before = { x, y, scale };
     const first = arrange(r, canvas, heightOf);
     await fitAll();
     await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))));
@@ -119,7 +121,7 @@
     ui.say('Arranged the canvas', () => {
       second();
       first();
-      void fitAll();
+      ({ x, y, scale } = before);
     });
   }
 
@@ -249,6 +251,19 @@
     }
   }
 
+  /**
+   * Escape lets go of the picked cards even when focus isn't on the canvas,
+   * as after picking a task on the list and switching here. mica handles it
+   * when focus is on the canvas.
+   */
+  function letGo(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.defaultPrevented || !plain(e) || isTyping(e)) return;
+    if (ui.open || editingFrame || !selected.length) return;
+    selected = [];
+    ui.selected = null;
+    e.preventDefault();
+  }
+
   /** Whether a card is this home's own work, which always shows here. */
   const own = (t: Task) => (home.kind === 'project' ? t.project_id === home.id : t.interest_id === home.id && !t.project_id);
 
@@ -319,6 +334,8 @@
 
 </script>
 
+<svelte:window onkeydown={letGo} />
+
 <div class="canvas" role="presentation" {onkeydown}>
   <div class="plane" bind:clientWidth={width} bind:clientHeight={height}>
     <CanvasSurface
@@ -368,6 +385,7 @@
           width={card.rect.w}
           height={isNote(card.task) && sizedNote(card.rect) ? card.rect.h : undefined}
           resizable={isNote(card.task)}
+          tint={isNote(card.task) ? 'amber' : undefined}
           minWidth={160}
           minHeight={64}
           onopen={open}

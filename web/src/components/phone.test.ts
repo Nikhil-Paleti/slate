@@ -12,6 +12,7 @@ import { longDate } from '../lib/today';
 import { setEveningAt } from '../lib/settings';
 import { Ui } from '../lib/ui.svelte';
 import Phone from './Phone.svelte';
+import { lastToast } from '../lib/test/toast';
 
 async function setup(open?: string) {
   const server = fakeServer();
@@ -116,8 +117,8 @@ describe('phone', () => {
     flushSync();
     expect(group()).toBeUndefined();
     expect(session.replica.tasks.get('old')!.do_on).not.toBe('2020-01-02');
-    expect(ui.toast?.text).toMatch(/^Moved .* to today$/);
-    ui.toast!.undo!();
+    expect(lastToast()?.text).toMatch(/^Moved .* to today$/);
+    lastToast()!.undo!();
     flushSync();
     expect(session.replica.tasks.get('old')!.do_on).toBe('2020-01-02');
     unmount(comp);

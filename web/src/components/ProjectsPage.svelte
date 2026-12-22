@@ -6,6 +6,7 @@
   import { keyHint } from '../lib/keyboard.svelte';
   import {
     Button,
+    ConfirmDialog,
     Dialog,
     EmptyState,
     Icon,
@@ -17,12 +18,22 @@
     TextField,
     type MenuItem,
   } from 'mica';
-  import { createProject, editProject, removeProject, restoreProject, setProjectStatus } from '../lib/actions';
+  import {
+    archiveProject,
+    createProject,
+    editProject,
+    removeProject,
+    restoreProject,
+    setProjectStatus,
+    unarchiveProject,
+  } from '../lib/actions';
+  import { closedStatus } from '../lib/archive';
   import { interestOptions, projectHue, projectsByInterest, setInterest } from '../lib/interests';
   import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
+  import ArchivedList from './ArchivedList.svelte';
   import { formatLength } from '../lib/time';
-  import { PROJECT_STATUSES, type Project } from '../lib/types';
+  import { PROJECT_STATUSES, isNote, type Project } from '../lib/types';
   import { PROJECT_STATUS_NAMES, firstLine, percent } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -100,6 +111,22 @@
     ui.say(`Deleted ${p.name}`, () => restoreProject(replica, p));
   }
 
+  /** A project to archive that still has open tasks, waiting on Archive project in the dialog. */
+  let archiving = $state<Project | null>(null);
+
+  function archive(p: Project) {
+    archiveProject(replica, p);
+    if (ui.project === p.id) ui.project = null;
+    ui.say(`Archived ${p.name}`, () => unarchiveProject(replica, p));
+  }
+
+  /** Archives at once, or asks first while open tasks would go with it. */
+  function askArchive(p: Project) {
+    const open = screen.allSpaceTasks.some((t) => t.project_id === p.id && !isNote(t) && !closedStatus(t.status));
+    if (open) archiving = p;
+    else archive(p);
+  }
+
   const menuFor = (p: Project): MenuItem[] => [
     { label: 'Edit', onselect: () => startEdit(p) },
     { heading: 'Status' },
@@ -110,6 +137,9 @@
       onselect: () => setProjectStatus(replica, p, s),
     })),
     { separator: true },
+    p.archived_at != null
+      ? { label: 'Unarchive', onselect: () => unarchiveProject(replica, p) }
+      : { label: 'Archive', onselect: () => askArchive(p) },
     { label: 'Delete', danger: true, onselect: () => remove(p) },
   ];
 
@@ -126,7 +156,7 @@
   <ListRow class="project" onclick={() => ui.showProject(project.id)} muted={isClosed(project)}>
     <!-- The project's folder in its hue, as in the sidebar: a 16px ring read as a spinner, and the words say how far along it is. -->
     {#snippet leading()}
-      <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" /></span>
+      <span class="hue" style:color={projectHue(screen.session.replica, project)}><Icon name="projects" size="lg" /></span>
     {/snippet}
     <span class="name">{project.name}</span>
     {#snippet description()}
@@ -144,7 +174,7 @@
       <Menu label="Actions for {project.name}" items={menuFor(project)} align="end">
         {#snippet trigger(props)}
           <Button {...props as object} variant="ghost" size="sm" label="More for {project.name}">
-            {#snippet icon()}<Icon name="more" size="sm" />{/snippet}
+            {#snippet icon()}<Icon name="more" />{/snippet}
           </Button>
         {/snippet}
       </Menu>
@@ -185,7 +215,19 @@
       </ListGroup>
     {/if}
   {/if}
+  <ArchivedList {screen} projects={screen.archivedProjects} />
 </main>
+
+<ConfirmDialog
+  bind:open={() => archiving !== null, (v) => !v && (archiving = null)}
+  title="Archive {archiving?.name ?? 'project'}?"
+  description="Its open tasks leave your lists with it. Unarchive brings them all back."
+  confirm="Archive project"
+  onconfirm={() => {
+    if (archiving) archive(archiving);
+    archiving = null;
+  }}
+/>
 
 <Dialog bind:open={adding} title="New project" size="sm">
   <form id="{uid}-new" class="fields" onsubmit={add}>
@@ -241,6 +283,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    position: relative;
     overflow-y: auto;
     padding-bottom: var(--page-end, 0);
   }

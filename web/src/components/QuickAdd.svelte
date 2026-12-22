@@ -9,6 +9,7 @@
   import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, SegmentedControl, StatusIcon, TextField, parseDuration, type Option } from 'mica';
   import { MAX_ESTIMATE, createHabit } from '../lib/actions';
+  import { projectArchived } from '../lib/archive';
   import { scheduleText } from '../lib/habits';
   import { untrack } from 'svelte';
   import { canvasId, placeAt, placeBeside, unplace } from '../lib/canvas';
@@ -84,7 +85,9 @@
   const labels = $derived(
     [...replica.labels.values()].filter((l) => !l.deleted && (l.space_id === null || l.space_id === spaceId)),
   );
-  const projects = $derived(spaceId ? visible(replica.projects.values(), spaceId) : []);
+  const projects = $derived(
+    spaceId ? visible(replica.projects.values(), spaceId).filter((p) => !projectArchived(p, replica)) : [],
+  );
   const parsed = $derived(parseQuickAdd(text, { labels, projects, today: screen.now, note }));
   /** A repeat in the line makes a habit instead of a task. */
   const habit = $derived(!note && parsed.repeat !== null);
@@ -237,13 +240,13 @@
       {#if habit && parsed.repeat}
         <Badge variant="outline">Habit: {scheduleText({ schedule: parsed.repeat, target: 1 })}</Badge>
       {:else}
-        <SegmentedControl label="Kind" size="sm" options={KINDS} value={kind} onchange={(k) => (kind = k)} />
+        <SegmentedControl label="Kind" options={KINDS} value={kind} onchange={(k) => (kind = k)} />
         {#if !note}
-          <Button size="sm" title="Status" onclick={() => (pickedStatus = nextOf(STATUSES, status))}>
+          <Button title="Status" onclick={() => (pickedStatus = nextOf(STATUSES, status))}>
             {#snippet icon()}<StatusIcon {status} label="" />{/snippet}
             {STATUS_NAMES[status]}
           </Button>
-          <Button size="sm" title="Priority" onclick={() => (priority = nextOf(PRIORITY_ORDER, shownPriority))}>
+          <Button title="Priority" onclick={() => (priority = nextOf(PRIORITY_ORDER, shownPriority))}>
             {#snippet icon()}<PriorityIcon priority={shownPriority} label="" />{/snippet}
             {PRIORITY_NAMES[shownPriority]}
           </Button>
@@ -309,8 +312,14 @@
     display: flex;
     align-items: center;
     gap: var(--mica-space-1);
-    font: var(--mica-type-small);
-    color: var(--mica-text-2);
+    font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
+    color: var(--mica-on-surface-variant);
+  }
+
+  /* The space's name, not its button's clear edge, sits in the line. */
+  .crumb :global(.space) {
+    margin: 0 calc(-1 * var(--mica-space-2)) 0 calc(-1 * var(--mica-space-3));
   }
 
   .num {
@@ -352,6 +361,6 @@
 
   .hint {
     flex: 1 1 16rem;
-    color: var(--mica-text-2);
+    color: var(--mica-on-surface-variant);
   }
 </style>
