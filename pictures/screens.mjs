@@ -21,5 +21,5 @@ export const screens = [
   { name: 'topic-canvas', go: ['Areas', 'Build a tool shed'], then: key('v'), see: 'Order the timber', phone: false },
   { name: 'task', go: ['Inbox', 'Rehang the garden gate'], see: 'Straighten the post' },
   { name: 'habits', go: ['Habits'], see: 'Water the pots' },
-  { name: 'settings', go: [], then: press('Settings'), see: 'Week starts on' },
+  { name: 'settings', go: [], then: press('Settings'), see: 'Set hours' },
 ];
