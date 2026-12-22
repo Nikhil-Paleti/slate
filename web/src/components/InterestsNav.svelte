@@ -1,14 +1,16 @@
 <script lang="ts">
   // Areas with their topics folded under them, below a heading that opens the
   // page with all of them. A topic in several areas shows under each, with a
-  // mark that says so, and wears its main area's color. The sidebar's last
+  // mark that says so, and wears its main area's color. Dropped on another
+  // area, it moves there from the one it was dragged from. The sidebar's last
   // section.
   import { untrack } from 'svelte';
-  import { Button, Icon, Menu, NavItem, NavSection, type MenuItem } from 'mica';
+  import { Button, DragHandle, Icon, ListDrag, Menu, NavItem, NavSection, type MenuItem } from 'mica';
   import '../lib/glyphs';
   import { topicAreas } from '../lib/areas';
   import { projectHue } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
+  import { dropTopic, topicDragId } from '../lib/topic-menus';
   import type { Interest, Project } from '../lib/types';
   import AreaIcon from './AreaIcon.svelte';
 
@@ -52,20 +54,22 @@
       .join(' and ')}`;
 </script>
 
-{#snippet topicItem(topic: Project, area?: Interest)}
+{#snippet topicItem(topic: Project, area: Interest)}
   {#snippet also()}
-    {@const text = alsoIn(topic, area!)}
+    {@const text = alsoIn(topic, area)}
     <span class="also" title={text}><Icon name="link" size="lg" label={text} /></span>
   {/snippet}
   <NavItem
     label={topic.name}
     active={current === topic.id}
     onclick={() => ui.showProject(topic.id)}
-    end={area && areasOf.get(topic.id)!.length > 1 ? also : undefined}
+    dragId={topicDragId(area.id, topic.id)}
+    end={areasOf.get(topic.id)!.length > 1 ? also : undefined}
   >
     {#snippet icon(active)}
       <Icon name="projects" size="xl" filled={active} color={projectHue(screen.session.replica, topic)} />
     {/snippet}
+    {#snippet handle()}<DragHandle reveal label="Move {topic.name} to another area" />{/snippet}
   </NavItem>
 {/snippet}
 
@@ -79,42 +83,44 @@
   </Menu>
 {/snippet}
 
-<NavSection
-  title="Areas"
-  active={ui.page === 'interests' || elsewhere}
-  onclick={() => ui.showInterests()}
-  action={newButton}
->
-  {#if left}
-    <NavItem
-      label="{left} {left === 1 ? 'topic' : 'topics'} to sort"
-      active={ui.page === 'sort'}
-      onclick={() => ui.showSort()}
-    >
-      {#snippet icon(active)}<Icon name="projects" size="xl" filled={active} />{/snippet}
-    </NavItem>
-  {/if}
-  {#each areas as area (area.id)}
-    {@const topics = topicsIn(area)}
-    {@const open = { active: ui.page === 'interest' && ui.interest === area.id, onclick: () => ui.showInterest(area.id) }}
-    {#if topics.length}
+<ListDrag reorder={false} onmove={(move) => dropTopic(screen, move)}>
+  <NavSection
+    title="Areas"
+    active={ui.page === 'interests' || elsewhere}
+    onclick={() => ui.showInterests()}
+    action={newButton}
+  >
+    {#if left}
       <NavItem
-        label={area.name}
-        {...open}
-        open={ui.unfolded.includes(area.id)}
-        ontoggle={(shown) => ui.unfold(area.id, shown)}
-        toggleLabel="Topics in {area.name}"
+        label="{left} {left === 1 ? 'topic' : 'topics'} to sort"
+        active={ui.page === 'sort'}
+        onclick={() => ui.showSort()}
       >
-        {#snippet icon(active)}<AreaIcon {area} size="xl" filled={active} />{/snippet}
-        {#each topics as topic (topic.id)}{@render topicItem(topic, area)}{/each}
-      </NavItem>
-    {:else}
-      <NavItem label={area.name} {...open}>
-        {#snippet icon(active)}<AreaIcon {area} size="xl" filled={active} />{/snippet}
+        {#snippet icon(active)}<Icon name="projects" size="xl" filled={active} />{/snippet}
       </NavItem>
     {/if}
-  {/each}
-</NavSection>
+    {#each areas as area (area.id)}
+      {@const topics = topicsIn(area)}
+      {@const row = { key: area.id, active: ui.page === 'interest' && ui.interest === area.id, onclick: () => ui.showInterest(area.id) }}
+      {#if topics.length}
+        <NavItem
+          label={area.name}
+          {...row}
+          open={ui.unfolded.includes(area.id)}
+          ontoggle={(shown) => ui.unfold(area.id, shown)}
+          toggleLabel="Topics in {area.name}"
+        >
+          {#snippet icon(active)}<AreaIcon {area} size="xl" filled={active} />{/snippet}
+          {#each topics as topic (topic.id)}{@render topicItem(topic, area)}{/each}
+        </NavItem>
+      {:else}
+        <NavItem label={area.name} {...row}>
+          {#snippet icon(active)}<AreaIcon {area} size="xl" filled={active} />{/snippet}
+        </NavItem>
+      {/if}
+    {/each}
+  </NavSection>
+</ListDrag>
 
 <style>
   .also {
