@@ -1,5 +1,6 @@
 // Pictures every screen of the slate built in a checkout, on a fresh
-// database: `node take.mjs <checkout>` writes out/<checkout>/*.png.
+// database: `node take.mjs <checkout>` writes out/<checkout>/*.png,
+// and out/failed/*.png for a screen that didn't open.
 // It fails if slate doesn't start or a screen can't be opened.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -10,7 +11,8 @@ import { chromium } from 'playwright';
 import { screens } from './screens.mjs';
 
 const dir = resolve(process.argv[2]);
-const out = join('out', basename(dir));
+const side = basename(dir);
+const out = join('out', side);
 const url = 'http://127.0.0.1:7879';
 const { NOW, seed } = await import(join(dir, 'pictures/seed.mjs'));
 mkdirSync(out, { recursive: true });
@@ -62,7 +64,7 @@ async function take(browser, look, { name, go, then, see }) {
   } catch (e) {
     process.exitCode = 1;
     console.error(`${name}-${look} could not be opened: ${e.message}`);
-    await page.screenshot({ path: join(out, `${name}-${look}-failed.png`) }).catch(() => {});
+    await page.screenshot({ path: `out/failed/${side}-${name}-${look}.png` }).catch(() => {});
   }
   await context.close();
 }

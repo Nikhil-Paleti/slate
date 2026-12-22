@@ -19,7 +19,7 @@ export const screens = [
   { name: 'topic-list', go: ['Areas', 'Build a tool shed'], then: key('l'), see: 'Order the timber' },
   { name: 'topic-board', go: ['Areas', 'Build a tool shed'], then: key('b'), see: 'Order the timber', phone: false },
   { name: 'topic-canvas', go: ['Areas', 'Build a tool shed'], then: key('v'), see: 'Order the timber', phone: false },
-  { name: 'task', go: ['Inbox', 'Rehang the garden gate'], see: 'Oil the latch' },
+  { name: 'task', go: ['Inbox', 'Rehang the garden gate'], see: 'Straighten the post' },
   { name: 'habits', go: ['Habits'], see: 'Water the pots' },
   { name: 'settings', go: [], then: press('Settings'), see: 'Week starts on' },
 ];
