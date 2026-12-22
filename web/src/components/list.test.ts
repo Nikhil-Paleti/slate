@@ -110,7 +110,7 @@ describe('list screen', () => {
     flushSync();
 
     expect(target.querySelector('h1')?.textContent).toBe('Perf dashboard');
-    expect(target.querySelector('nav[aria-label="Breadcrumb"]')?.textContent).toContain('Work');
+    expect(target.querySelector('nav[aria-label="Breadcrumb"]')?.textContent).toContain('Areas');
 
     const board = [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.includes('Board'))!;
     board.click();
