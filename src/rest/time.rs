@@ -665,7 +665,15 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{r}");
-        let (_, report) = app.get("/api/time").await;
+        // From yesterday: just after 4 AM, when the day turns, some of the
+        // 20 minutes are the day before's.
+        let today = crate::habits::server_today();
+        let (_, report) = app
+            .get(&format!(
+                "/api/time?from={}&to={today}",
+                today.yesterday().unwrap()
+            ))
+            .await;
         let made = report["entries"]
             .as_array()
             .unwrap()
