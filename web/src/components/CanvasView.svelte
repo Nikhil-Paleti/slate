@@ -61,6 +61,7 @@
   } from '../lib/canvas';
   import { setStatus } from '../lib/actions';
   import { isTyping, plain } from '../lib/keys';
+  import { archive } from '../lib/put-away';
   import { addLink } from '../lib/links';
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Link, type Task, type TaskStatus } from '../lib/types';
@@ -172,6 +173,14 @@
   /** Whether any picked item is a card, which a new frame can go around. */
   const cardPicked = $derived(selected.some((id) => r.tasks.has(id)));
 
+  /** Archives the picked cards, one or many: they leave the canvas and keep their places on it. */
+  function archivePicked() {
+    const tasks = selected.map((id) => r.tasks.get(id)).filter((t): t is Task => !!t);
+    selected = [];
+    ui.selected = null;
+    archive(screen, tasks);
+  }
+
   /** Frame draws one and goes back to the tool before it. */
   function ontool(next: string) {
     if (next !== 'frame') return;
@@ -235,7 +244,7 @@
     ui.adding = '';
   }
 
-  /** Tab on a card adds one beside it; V and H press a tool. F, the canvas's own, fits. */
+  /** Tab on a card adds one beside it; E archives the picked ones; V and H press a tool. F, the canvas's own, fits. */
   function onkeydown(e: KeyboardEvent) {
     if (e.defaultPrevented || !plain(e) || isTyping(e) || ui.open || editingFrame) return;
     if (!(e.target as Element | null)?.closest?.('.canvas')) return;
@@ -245,6 +254,10 @@
       e.preventDefault();
       tool = 'select';
     } else if (key === 'h') tool = 'pan';
+    else if (key === 'e' && cardPicked) {
+      e.preventDefault();
+      archivePicked();
+    }
     else if (e.key === 'Tab' && !e.shiftKey && selected.length === 1 && r.tasks.has(selected[0]!)) {
       e.preventDefault();
       besideOne(selected[0]!);
@@ -408,6 +421,7 @@
           {#snippet children()}
             {#if cardPicked}
               <Button size="sm" variant="ghost" onclick={newFrame}>Frame</Button>
+              <Button size="sm" variant="ghost" title="Archive (E)" onclick={archivePicked}>Archive</Button>
             {/if}
           {/snippet}
         </CanvasSelectionBar>

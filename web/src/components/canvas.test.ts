@@ -341,6 +341,33 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
+  it('archives the picked card from the bar, off the canvas until it is brought back to its place', async () => {
+    const { target, comp, r } = await setup(true);
+    const rect = cardsOn(r, canvasId('p')).find((c) => c.task.id === 'b')!.rect;
+    target.querySelector<HTMLElement>('.mica-canvas-item[data-id="b"]')!.click();
+    flushSync();
+    const bar = target.querySelector('.mica-canvas-selection-bar')!;
+    [...bar.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Archive')!.click();
+    flushSync();
+    expect(r.tasks.get('b')!.archived_at).not.toBeNull();
+    expect(target.querySelector('.mica-canvas-item[data-id="b"]')).toBeNull();
+    r.edit('task', 'b', { archived_at: null });
+    flushSync();
+    expect(cardsOn(r, canvasId('p')).find((c) => c.task.id === 'b')!.rect).toEqual(rect);
+    unmount(comp);
+  });
+
+  it('archives the picked cards with E', async () => {
+    const { target, comp, r } = await setup(true);
+    const card = target.querySelector<HTMLElement>('.mica-canvas-item[data-id="a"]')!;
+    card.click();
+    flushSync();
+    card.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true, cancelable: true }));
+    flushSync();
+    expect(r.tasks.get('a')!.archived_at).not.toBeNull();
+    unmount(comp);
+  });
+
   it('names the picked card in a bar at the top, with its keys and a Frame button', async () => {
     const { target, comp, r } = await setup(true);
     expect(text(target.querySelector('.mica-canvas-selection-bar'))).not.toContain('selected');

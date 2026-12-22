@@ -124,7 +124,7 @@
   {#if !hits.length}
     <EmptyState
       title={text.trim() ? 'Nothing matches' : showing === 'archived' ? 'Nothing archived yet' : 'Nothing here'}
-      description={text.trim() || filtered ? 'Try other words, or clear the filters.' : 'Archive a task or note with the button at its top or E, a project from its menu, or set a delay in Settings to archive closed work for you.'}
+      description={text.trim() || filtered ? 'Try other words, or clear the filters.' : 'Archive a task or note from its row, or with E, a project from its menu, or set a delay in Settings to archive closed work for you.'}
     >
       {#snippet icon()}<Icon name="archive" size="xl" />{/snippet}
     </EmptyState>

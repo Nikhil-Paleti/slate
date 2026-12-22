@@ -34,6 +34,7 @@
   import ArchivedList from './ArchivedList.svelte';
   import NoteList from './NoteList.svelte';
   import ProjectHeader from './ProjectHeader.svelte';
+  import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import CanvasView from './CanvasView.svelte';
 
@@ -319,7 +320,9 @@
               onopen={() => (ui.open = row.task.id)}
               brief={phone}
               {columns}
-            />
+            >
+              {#snippet putAway()}<RowArchive {screen} task={row.task} />{/snippet}
+            </TaskRow>
           {/each}
         </ListGroup>
       {/each}
