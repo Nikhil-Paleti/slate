@@ -680,6 +680,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn archived_work_is_off_the_canvas_until_it_is_back() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let cards = async |app: &TestApp| {
+            let out = tool(app, "get_canvas", json!({"project": "Launch"})).await;
+            out["cards"].as_array().unwrap().len()
+        };
+        assert_eq!(cards(&app).await, 2);
+        for (archived_at, left) in [(json!(1_800_000_000_000_i64), 1), (json!(null), 2)] {
+            let (status, out) = app
+                .request_with(
+                    Method::PATCH,
+                    "/api/tasks/WRK-1",
+                    Some(json!({ "archived_at": archived_at })),
+                    &crate::mcp::test::ME,
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{out}");
+            assert_eq!(cards(&app).await, left);
+        }
+    }
+
+    #[tokio::test]
     async fn the_outline_puts_cards_in_their_frames_and_lists_links() {
         let app = TestApp::new().await;
         seed(&app).await;
