@@ -196,6 +196,38 @@ describe('the open task', () => {
     expect(document.activeElement?.closest<HTMLElement>('[data-task]')?.dataset.task).toBe(second);
   });
 
+  it('slides a row in and out, and its neighbor sideways, and leaves the side bar alone', async () => {
+    const { ui, session } = await setup();
+    session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
+    ui.showView('all');
+    flushSync();
+    const kinds: (string | undefined)[] = [];
+    const doc = document as unknown as { startViewTransition?: (change: () => Promise<void>) => object };
+    doc.startViewTransition = (change) => {
+      kinds.push(document.documentElement.dataset.micaTransition);
+      const done = Promise.resolve().then(change);
+      return { ready: done, updateCallbackDone: done, finished: done };
+    };
+    try {
+      const settled = () => new Promise((r) => setTimeout(r, 20));
+      document.querySelector<HTMLElement>('.main [data-task] .open')!.click();
+      await settled();
+      expect(document.querySelector('.task-page')).not.toBeNull();
+      press('j');
+      await settled();
+      press('Escape');
+      await settled();
+      expect(document.querySelector('.task-page')).toBeNull();
+      expect(kinds).toEqual(['forward', 'next', 'backward']);
+      setOpenIn(session.replica, 'side');
+      ui.open = 'a';
+      expect(ui.open).toBe('a');
+      expect(kinds).toHaveLength(3);
+    } finally {
+      delete doc.startViewTransition;
+    }
+  });
+
   it('archives from the button at the top, goes back to the list, and Undo brings it back', async () => {
     const { ui, session } = await setup();
     session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });

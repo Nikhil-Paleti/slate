@@ -73,6 +73,21 @@ describe('Ui.open', () => {
     expect(ui.open).toBeNull();
   });
 
+  it('goes back several tasks at once, with what closed it', () => {
+    const ui = new Ui(null);
+    ui.open = 'a';
+    ui.open = 'b';
+    ui.open = 'c';
+    const moves: string[] = [];
+    ui.move = (how, task, change) => (moves.push(`${how} ${task}`), change());
+    let gone = false;
+    ui.back(() => (gone = true), 2);
+    expect([ui.open, ui.depth, gone]).toEqual(['a', 1, true]);
+    ui.step('b', -1);
+    ui.show(null);
+    expect(moves).toEqual(['out c', 'previous b']);
+  });
+
   it('forgets the way back once closed', () => {
     const ui = new Ui(null);
     ui.open = 'parent';

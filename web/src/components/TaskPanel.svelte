@@ -32,8 +32,9 @@
     focusPanel(body);
   });
 
-  function close() {
+  function close(also?: () => void) {
     ui.open = null;
+    also?.();
   }
 
   async function copyLink() {

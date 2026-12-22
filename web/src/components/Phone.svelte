@@ -67,7 +67,7 @@
 </script>
 
 <div class="phone mica-frame">
-  <Panel element="div" padded={false} label="Page" class={["page", covered && "covered"]} inert={covered}>
+  <Panel element="div" padded={false} label="Page" class={["page", covered && "covered"]} inert={covered} data-mica-page={covered ? undefined : ''}>
     <div class="screen">
       <div class="top">
         <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: screen.session.loaded ? 'No spaces yet' : 'Spaces' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
