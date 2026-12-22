@@ -8,6 +8,7 @@ import { Session } from './lib/session.svelte';
 import { setOpenIn } from './lib/settings';
 import { fakePast } from './lib/test/fake-past';
 import { fakeServer } from './lib/test/fake-server';
+import { toastSettled } from './lib/test/toast';
 import { Ui } from './lib/ui.svelte';
 
 let comp: ReturnType<typeof mount> | null = null;
@@ -137,6 +138,7 @@ describe('E', () => {
     expect(session.replica.tasks.get(first)!.archived_at).not.toBeNull();
     expect(ui.selected).toBe(second);
     expect(document.querySelector(`.main [data-task="${first}"]`)).toBeNull();
+    await toastSettled();
   });
 
   it('archives the open task and closes it', async () => {
@@ -146,6 +148,7 @@ describe('E', () => {
     press('e');
     expect(session.replica.tasks.get('a')!.archived_at).not.toBeNull();
     expect(ui.open).toBeNull();
+    await toastSettled();
   });
 
   it('leaves a row picked on another page alone', async () => {
