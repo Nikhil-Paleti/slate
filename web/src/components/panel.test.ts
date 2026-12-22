@@ -75,7 +75,7 @@ const titleBox = (target: HTMLElement) =>
 describe('task panel', () => {
   it('shows the task with its description rendered safely', async () => {
     const { target, comp } = await setup();
-    expect(target.querySelector('h3')?.textContent).toBe('Goal');
+    expect(target.querySelector('h1')?.textContent).toBe('Goal');
     expect(target.querySelector('.md strong')?.textContent).toBe('one page');
     expect(target.querySelector('.md script')).toBeNull();
     // The description comes before the properties, and Status leads them.

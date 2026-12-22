@@ -245,7 +245,7 @@ describe('project page', () => {
       const list = mount(TaskList, { target, props: { screen, phone } });
       flushSync();
       const about = target.querySelector('.project-header')!;
-      expect(about.querySelector('.mica-prose h3')?.textContent).toBe('Set the goals');
+      expect(about.querySelector('.mica-prose h1')?.textContent).toBe('Set the goals');
       // The old notes list and pinned links are gone; notes are tasks now.
       expect(about.querySelector('.note, .pinned')).toBeNull();
       unmount(list);
