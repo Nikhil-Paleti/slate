@@ -627,6 +627,25 @@ fn unplaced(c: &Connection, home: &Home, on: &HashSet<String>) -> rusqlite::Resu
     Ok(out.into_iter().filter(|id| !on.contains(id)).collect())
 }
 
+/// Those of these tasks that are archived, or whose parent is. Work archived
+/// only with its home stays: a canvas of an archived project shows it all.
+fn put_away<'a>(
+    c: &Connection,
+    tasks: impl Iterator<Item = &'a String>,
+) -> rusqlite::Result<HashSet<String>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT 1 FROM tasks t LEFT JOIN tasks p ON p.id = t.parent_id
+         WHERE t.id = ?1 AND (t.archived_at IS NOT NULL OR p.archived_at IS NOT NULL)",
+    )?;
+    let mut out = HashSet::new();
+    for id in tasks {
+        if stmt.exists([id])? {
+            out.insert(id.clone());
+        }
+    }
+    Ok(out)
+}
+
 /// A canvas as an outline, for agents and the phone: its frames in reading
 /// order with the cards inside each, the cards in no frame, the links
 /// between cards (and to tasks off the canvas), and the open tasks and notes
@@ -640,9 +659,14 @@ pub fn outline(
 ) -> rusqlite::Result<Value> {
     let canvas = home.canvas_id();
     let frames = frames(c, &canvas)?;
-    let placed = placed(c, &canvas)?;
-    let on: HashSet<String> = placed.iter().map(|(t, _)| t.clone()).collect();
-    let waiting = unplaced(c, home, &on)?;
+    let mut placed = placed(c, &canvas)?;
+    let mut on: HashSet<String> = placed.iter().map(|(t, _)| t.clone()).collect();
+    let mut waiting = unplaced(c, home, &on)?;
+    // Archived work is off the canvas, but keeps its place for when it's back.
+    let away = put_away(c, on.iter().chain(&waiting))?;
+    placed.retain(|(t, _)| !away.contains(t));
+    on.retain(|t| !away.contains(t));
+    waiting.retain(|t| !away.contains(t));
     let ids: Vec<String> = placed
         .iter()
         .map(|(t, _)| t.clone())

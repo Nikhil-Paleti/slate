@@ -5,10 +5,9 @@
   // and the rest sits in a pane beside it, or under it where there's no
   // room. The title and description come first either way.
   // Every property edits in place and syncs as it changes.
-  import { Badge, Button, Card, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, RelativeTime, SegmentedControl, Select, StatusIcon, TextField, TimeField } from 'mica';
+  import { Badge, Button, Card, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, RelativeTime, SegmentedControl, Select, Sheet, StatusIcon, TextField, TimeField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
-  import { taskArchived } from '../lib/archive';
   import { moveTask } from '../lib/move';
   import { renderMarkdown } from '../lib/markdown';
   import { interestOptions, setInterest } from '../lib/interests';
@@ -21,6 +20,7 @@
     STATUS_NAMES,
     agentEditText,
     isClosed,
+    oneLine,
     today,
   } from '../lib/view';
   import Checklist from './Checklist.svelte';
@@ -31,6 +31,7 @@
     screen,
     task,
     page = false,
+    phone = false,
     onclose,
     ref = $bindable(),
   }: {
@@ -38,8 +39,10 @@
     task: Task;
     /** Laid out as a page: the text, with the details in a pane beside it. */
     page?: boolean;
-    /** Called once the task is archived or deleted, to put it away. */
-    onclose: () => void;
+    /** A page on a phone: the details wait in a sheet at the bottom. */
+    phone?: boolean;
+    /** Puts it away, making the change in the same move: the delete that closes it. */
+    onclose: (also?: () => void) => void;
     /** The element all of it sits in. */
     ref?: HTMLElement;
   } = $props();
@@ -88,41 +91,11 @@
   ]);
 
   let editingDescription = $state(false);
+  let detailsOpen = $state(false);
   let draft = $state('');
   let newChild = $state('');
   let copied = $state(false);
   let labelPick = $state<string | undefined>();
-  let titleBox: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
-
-  /** A title is one line of text, however it was typed or pasted. */
-  function oneLine(text: string): string {
-    return text.replace(/\s*[\r\n]+\s*/g, ' ');
-  }
-
-  /** The title box as tall as its text, so a long title wraps instead of running out of view. */
-  function fitTitle() {
-    if (!titleBox) return;
-    titleBox.style.height = 'auto';
-    // Not laid out yet (still opening): leave it to the observer below.
-    if (titleBox.scrollHeight) titleBox.style.height = `${titleBox.scrollHeight}px`;
-  }
-  $effect(() => {
-    void task.title;
-    fitTitle();
-  });
-  // Fit again when its width changes: the panel opening, resized, or the phone turned.
-  $effect(() => {
-    const box = titleBox;
-    if (!box || typeof ResizeObserver === 'undefined') return;
-    let width = -1;
-    const watch = new ResizeObserver(([entry]) => {
-      if (!entry || entry.contentRect.width === width) return;
-      width = entry.contentRect.width;
-      fitTitle();
-    });
-    watch.observe(box);
-    return () => watch.disconnect();
-  });
 
   // Another task here (its parent, a subtask) starts with its description read, not edited.
   $effect(() => {
@@ -156,25 +129,9 @@
     labelPick = undefined;
   }
 
-  /** Archived itself or with its parent, project or interest. */
-  const archived = $derived(taskArchived(task, replica));
-
-  function archive() {
-    const it = task;
-    act.archiveTask(replica, it);
-    onclose();
-    ui.say(`Archived ${key}`, () => act.unarchiveTask(replica, it));
-  }
-
-  function unarchive() {
-    act.unarchiveTask(replica, task);
-    ui.say(`Brought back ${key}`);
-  }
-
   function remove() {
     const it = task;
-    act.remove(replica, it);
-    onclose();
+    onclose(() => act.remove(replica, it));
     ui.say(`Deleted ${key}`, () => act.restore(replica, it));
   }
 
@@ -193,31 +150,64 @@
   }
 </script>
 
+{#snippet statusPick(id: string)}
+  <Select
+    {id}
+    size="sm"
+    label="Status"
+    options={statusOptions}
+    value={task.status}
+    onchange={(v) => act.setStatus(replica, task, v)}
+  >
+    {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
+  </Select>
+{/snippet}
+
+{#snippet priorityPick(id: string)}
+  <Select
+    {id}
+    size="sm"
+    label="Priority"
+    options={priorityOptions}
+    value={task.priority}
+    onchange={(v) => act.setPriority(replica, task, v)}
+  >
+    {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
+  </Select>
+{/snippet}
+
 <!-- What it is: its parent, title and description. -->
 {#snippet words()}
   {#if parent}
     <ParentLine tag={screen.key(parent)} title={parent.title} onclick={() => (ui.open = parent.id)} />
   {/if}
 
-  <!-- One row that grows to show the whole title; Enter still finishes it, and a pasted line break becomes a space. -->
-  <TextField
-    size="lg"
-    label="Title"
-    hideLabel
-    multiline
-    rows={1}
-    class="title"
-    bind:ref={titleBox}
-    value={task.title}
-    oninput={() => fitTitle()}
-    onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => act.rename(replica, task, oneLine(e.currentTarget.value))}
-    onkeydown={(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        e.currentTarget.blur();
-      }
-    }}
-  />
+  <!-- Text until he's on it. It grows with a long title; Enter finishes it, and a pasted line break becomes a space. -->
+  <div class="title">
+    <TextField
+      quiet
+      multiline
+      grow
+      label="Title"
+      hideLabel
+      value={task.title}
+      onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => act.rename(replica, task, oneLine(e.currentTarget.value))}
+      onkeydown={(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  </div>
+
+  {#if phone}
+    <div class="quick">
+      {@render statusPick('q-status')}
+      {#if !note}{@render priorityPick('q-priority')}{/if}
+      <Button onclick={() => (detailsOpen = true)}>Details</Button>
+    </div>
+  {/if}
 
   <div class="description">
     {#if editingDescription}
@@ -234,7 +224,7 @@
       />
     {:else if task.description.trim()}
       <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
-      <div class="mica-prose md">{@html html}</div>
+      <div class={["mica-prose md", page && "large"]}>{@html html}</div>
       <Button variant="ghost" size="sm" onclick={editDescription}>Edit description</Button>
     {:else}
       <Button variant="ghost" size="sm" onclick={editDescription}>Add a description…</Button>
@@ -247,32 +237,14 @@
   <div class="props">
     <Field label="Status" inline id="p-status">
       {#snippet children({ id })}
-        <Select
-          {id}
-          size="sm"
-          label="Status"
-          options={statusOptions}
-          value={task.status}
-          onchange={(v) => act.setStatus(replica, task, v)}
-        >
-          {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
-        </Select>
+        {@render statusPick(id)}
       {/snippet}
     </Field>
 
     {#if !note}
     <Field label="Priority" inline id="p-priority">
       {#snippet children({ id })}
-        <Select
-          {id}
-          size="sm"
-          label="Priority"
-          options={priorityOptions}
-          value={task.priority}
-          onchange={(v) => act.setPriority(replica, task, v)}
-        >
-          {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
-        </Select>
+        {@render priorityPick(id)}
       {/snippet}
     </Field>
     {/if}
@@ -497,34 +469,48 @@
   <div class="delete">
     <!-- The side bar has this in its header. -->
     {#if page}<Button variant="ghost" size="sm" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</Button>{/if}
-    {#if task.archived_at != null}
-      <Button variant="ghost" size="sm" onclick={unarchive}>Unarchive</Button>
-    {:else if !archived}
-      <Button variant="ghost" size="sm" onclick={archive}>Archive {note ? 'note' : 'task'}</Button>
-    {/if}
     <Button variant="ghost" size="sm" onclick={remove}>Delete {note ? 'note' : 'task'}</Button>
+  </div>
+{/snippet}
+
+<!-- What sits beside a page's text, or in a phone's sheet. -->
+{#snippet aside()}
+  <div class="column">
+    {@render details()}
+    {@render spent()}
+    {@render history()}
+    {@render putAway()}
   </div>
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="body" class:page bind:this={ref} {onkeydown}>
   {#if page}
-    <!-- Focused as the page opens, so Space, Page Down and the arrows scroll it at once. -->
-    <div class="text" role="group" aria-label="{key} {task.title}" tabindex="-1">
+    <!-- Focused as the page opens, so Space, Page Down and the arrows scroll it at once: autofocus is where mica's page motion puts focus. -->
+    <div {@attach (el) => el.setAttribute('autofocus', '')} class="text" role="group" aria-label="{key} {task.title}" tabindex="-1">
       <div class="column">
         {@render words()}
         <Checklist {screen} {task} />
         {@render subtasks()}
       </div>
     </div>
-    <Card class="details" role="complementary" aria-label="Details">
-      <div class="column">
-        {@render details()}
-        {@render spent()}
-        {@render history()}
-        {@render putAway()}
-      </div>
-    </Card>
+    {#if phone}
+      <Sheet
+        bottom
+        bind:open={detailsOpen}
+        title="Details"
+        onkeydown={(e: KeyboardEvent) => {
+          // Only the sheet closes, not the task under it.
+          if (e.key !== 'Escape' || e.defaultPrevented) return;
+          detailsOpen = false;
+          e.preventDefault();
+        }}
+      >
+        {@render aside()}
+      </Sheet>
+    {:else}
+      <Card class="details" role="complementary" aria-label="Details">{@render aside()}</Card>
+    {/if}
   {:else}
     {@render words()}
     {@render details()}
@@ -555,23 +541,26 @@
     gap: 14px;
   }
 
-  /* The page: one scrolling column until there's room for the details
-     beside the text (Material's expanded width, 840px), then a column each.
-     TaskPage names the container. */
+  /* The page: one column until there's room for the details beside the text
+     (Material's expanded width, 840px), then a column each. The page scrolls
+     as one, and the details stay in view beside it. TaskPage is the container. */
   .body.page {
     --reading: 680px;
     --side: max(var(--mica-space-4), (100% - var(--reading)) / 2);
-    height: 100%;
     padding: 0;
     gap: 0;
-    overflow-y: auto;
   }
 
   .text {
     position: relative;
-    flex: none;
     outline: none;
     padding: var(--mica-space-2) var(--side) var(--mica-space-6);
+  }
+
+  .quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mica-space-2);
   }
 
   .column {
@@ -582,25 +571,41 @@
 
   .page > :global(.details) {
     position: relative;
-    flex: none;
     margin: 0 var(--side) var(--mica-space-6);
+  }
+
+  .title {
+    font: var(--mica-type-title-large);
+    letter-spacing: var(--mica-tracking-title-large);
+  }
+
+  .page .title {
+    font: var(--mica-type-headline-medium);
+    letter-spacing: var(--mica-tracking-headline-medium);
+  }
+
+  @container task-page (max-width: 599px) {
+    .page .title {
+      font: var(--mica-type-headline-small);
+      letter-spacing: var(--mica-tracking-headline-small);
+    }
   }
 
   @container task-page (min-width: 840px) {
     .body.page {
       display: grid;
       /* Material keeps a supporting pane 360px wide. */
-      grid-template: minmax(0, 1fr) / minmax(0, 1fr) 360px;
-      overflow: hidden;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      align-items: start;
     }
 
-    .text,
     .page > :global(.details) {
+      position: sticky;
+      top: calc(var(--mica-header-height) + var(--mica-space-2));
+      box-sizing: border-box;
+      max-height: calc(100cqh - var(--mica-header-height) - var(--mica-space-6));
       overflow-y: auto;
-    }
-
-    .page > :global(.details) {
-      margin: 0 var(--mica-space-4) var(--mica-space-4) 0;
+      margin: var(--mica-space-2) var(--mica-space-4) var(--mica-space-4) 0;
     }
   }
 
@@ -617,13 +622,6 @@
   /* As tall as the other rows' controls, so labels alone don't pull Due up under them. */
   .props :global(.labels .mica-field-control) {
     min-height: var(--mica-control-md);
-  }
-
-  /* One row to start, not a textarea's usual three; fitTitle grows it. */
-  .body :global(.mica-text-field.title textarea) {
-    min-height: 0;
-    resize: none;
-    overflow: hidden;
   }
 
   .props :global(.add-label) {

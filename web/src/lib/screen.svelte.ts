@@ -119,7 +119,6 @@ export class Screen {
           this.session.replica.tasks.values(),
           this.space,
           'all',
-          this.marks,
           this.now,
           deletedSpaces(this.session.replica.spaces.values()),
         )
@@ -135,7 +134,7 @@ export class Screen {
     const p = this.project;
     // A project's own page shows its work even while the project is archived.
     if (p) return this.allSpaceTasks.filter((i) => i.project_id === p.id && !ownArchived(i, this.session.replica));
-    return tasksIn(this.spaceTasks, 'all', this.ui.view, this.marks, this.now);
+    return tasksIn(this.spaceTasks, 'all', this.ui.view, this.now);
   });
 
   /**
@@ -147,7 +146,7 @@ export class Screen {
     if (!this.session.loaded) return this.session.reload ? 'reload' : 'loading';
     if (!this.spaces.length) return 'no-spaces';
     if (this.project || this.ui.view === 'all' || !this.spaceTasks.length) return 'none';
-    if (this.ui.view !== 'agents' && this.spaceTasks.every(isClosed)) return 'done';
+    if (this.spaceTasks.every(isClosed)) return 'done';
     return 'filtered';
   });
 
@@ -181,13 +180,12 @@ export class Screen {
 
   /** Sidebar counts: open tasks for All and the Inbox, the rest as they are. */
   readonly counts = $derived.by<Record<ViewName, number>>(() => {
-    const count = (v: ViewName) => tasksIn(this.spaceTasks, 'all', v, this.marks, this.now).length;
+    const count = (v: ViewName) => tasksIn(this.spaceTasks, 'all', v, this.now).length;
     return {
       all: this.spaceTasks.filter((i) => !isClosed(i)).length,
-      inbox: tasksIn(this.spaceTasks, 'all', 'inbox', this.marks, this.now).filter((i) => !isClosed(i)).length,
+      inbox: tasksIn(this.spaceTasks, 'all', 'inbox', this.now).filter((i) => !isClosed(i)).length,
       in_progress: count('in_progress'),
       due_soon: count('due_soon'),
-      agents: count('agents'),
     };
   });
 

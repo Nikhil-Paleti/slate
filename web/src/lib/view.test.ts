@@ -71,11 +71,10 @@ describe('view', () => {
       task('g', { kind: 'note' }),
     ];
     const ids = (xs: Task[]) => xs.map((i) => i.id);
-    expect(ids(tasksIn(all, 'w', 'all', new Map(), NOW))).toEqual(['a', 'c', 'd', 'e']);
-    expect(ids(tasksIn(all, 'all', 'all', new Map(), NOW))).toEqual(['a', 'b', 'c', 'd', 'e']);
-    expect(ids(tasksIn(all, 'w', 'in_progress', new Map(), NOW))).toEqual(['a']);
-    expect(ids(tasksIn(all, 'w', 'due_soon', new Map(), NOW))).toEqual(['c']);
-    expect(ids(tasksIn(all, 'w', 'agents', new Map([['d', 1]]), NOW))).toEqual(['d']);
+    expect(ids(tasksIn(all, 'w', 'all', NOW))).toEqual(['a', 'c', 'd', 'e']);
+    expect(ids(tasksIn(all, 'all', 'all', NOW))).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(ids(tasksIn(all, 'w', 'in_progress', NOW))).toEqual(['a']);
+    expect(ids(tasksIn(all, 'w', 'due_soon', NOW))).toEqual(['c']);
   });
 
   it('says once that an agent made a task, and lists what it changed later', () => {
@@ -117,15 +116,15 @@ describe('view', () => {
       task('e', { kind: 'note' }),
     ];
     const ids = (xs: Task[]) => xs.map((i) => i.id);
-    expect(ids(tasksIn(all, 'w', 'inbox', new Map(), NOW))).toEqual(['a']);
-    expect(ids(tasksIn(all, 'all', 'inbox', new Map(), NOW))).toEqual(['a', 'd']);
+    expect(ids(tasksIn(all, 'w', 'inbox', NOW))).toEqual(['a']);
+    expect(ids(tasksIn(all, 'all', 'inbox', NOW))).toEqual(['a', 'd']);
   });
 
   it("leaves a deleted space's tasks out of the All view", () => {
     const all = [task('a'), task('b', { space_id: 'old' })];
     const spaces: Space[] = [blank('space', 'w'), { ...blank('space', 'old'), deleted: true }];
     const gone = deletedSpaces(spaces);
-    expect(tasksIn(all, 'all', 'all', new Map(), NOW, gone).map((i) => i.id)).toEqual(['a']);
+    expect(tasksIn(all, 'all', 'all', NOW, gone).map((i) => i.id)).toEqual(['a']);
   });
 
   it('groups by status, urgent first, subtasks under their parent', () => {

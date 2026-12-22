@@ -5,6 +5,7 @@
   import type { Screen } from '../lib/screen.svelte';
   import { toggleTimer } from '../lib/time';
   import { upcoming } from '../lib/upcoming';
+  import RowArchive from './RowArchive.svelte';
   import TaskRow from './TaskRow.svelte';
 
   let { screen }: { screen: Screen } = $props();
@@ -30,7 +31,6 @@
           time={screen.timeOf(task)}
           running={screen.timerOn(task.id) !== null}
           ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
-          mark={screen.markOf(task)}
           showSpace={screen.space === 'all'}
           now={screen.now}
           onselect={() => (ui.selected = task.id)}
@@ -38,7 +38,9 @@
           brief
           day
           at={task.do_on ? task.do_at : null}
-        />
+        >
+          {#snippet putAway()}<RowArchive {screen} {task} />{/snippet}
+        </TaskRow>
       {/each}
     </ListGroup>
   {:else}
