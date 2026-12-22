@@ -10,6 +10,7 @@ import { Session } from './lib/session.svelte';
 import { setOpenIn } from './lib/settings';
 import { fakePast } from './lib/test/fake-past';
 import { fakeServer } from './lib/test/fake-server';
+import { toastSettled } from './lib/test/toast';
 import { Ui } from './lib/ui.svelte';
 
 let comp: ReturnType<typeof mount> | null = null;
@@ -214,6 +215,7 @@ describe('the open task', () => {
     [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Undo')!.click();
     flushSync();
     expect(session.replica.tasks.get(first)!.archived_at).toBeNull();
+    await toastSettled();
   });
 
   it('offers Unarchive on one archived itself, and nothing on one archived with its parent', async () => {
@@ -234,6 +236,7 @@ describe('the open task', () => {
     flushSync();
     expect(session.replica.tasks.get('a')!.archived_at).toBeNull();
     expect(ui.open).toBe('a');
+    await toastSettled();
   });
 
   it("the browser's Back closes the page, a task at a time, and Forward opens it again", async () => {
