@@ -2,7 +2,7 @@
   // The app on an iPhone: Today, Calendar, Inbox, Habits and Areas tabs at the
   // bottom (topics open from Areas) with the same New menu as the sidebar, and spaces and search at
   // the top. No board: dragging cards on a phone is fiddly, and the list
-  // does the same work. An open task covers the whole screen.
+  // does the same work. An open task covers the whole screen, and so does Settings.
   import { Button, Icon, Menu, Panel, Switcher, TabBar, keepToastsClear, type IconName, type Tab as BarTab } from 'mica';
   import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
@@ -23,6 +23,7 @@
   import ArchivePage from './ArchivePage.svelte';
   import ReviewPage from './ReviewPage.svelte';
   import RunningTimer from './RunningTimer.svelte';
+  import Settings from './Settings.svelte';
   import TodayPage from './TodayPage.svelte';
 
   let {
@@ -33,6 +34,8 @@
   }: { screen: Screen; open: Task | undefined; place?: Place | null; onstep?: (by: 1 | -1) => void } = $props();
   const ui = $derived(screen.ui);
   const covered = $derived(!!open && !open.deleted);
+  /** The page and its tabs are out of sight and reach, under a task or Settings. */
+  const hidden = $derived(covered || ui.settings);
   const habit = $derived.by(() => {
     const h = ui.habit ? screen.session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
@@ -67,7 +70,7 @@
 </script>
 
 <div class="phone mica-frame">
-  <Panel element="div" padded={false} label="Page" class={["page", covered && "covered"]} inert={covered} data-mica-page={covered ? undefined : ''}>
+  <Panel element="div" padded={false} label="Page" class={["page", hidden && "covered"]} inert={hidden} data-mica-page={hidden ? undefined : ''}>
     <div class="screen">
       <div class="top">
         <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: screen.session.loaded ? 'No spaces yet' : 'Spaces' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
@@ -142,7 +145,7 @@
     </div>
   </Panel>
 
-  <TabBar tabs={TABS} value={ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs" class={[covered && "covered"]} inert={covered}>
+  <TabBar tabs={TABS} value={ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs" class={[hidden && "covered"]} inert={hidden}>
     {#snippet icon(tab, selected)}
       <Icon name={TAB_ICONS[tab.value]} size="xl" filled={selected} />
     {/snippet}
@@ -162,7 +165,10 @@
   </TabBar>
 
   {#if open && covered}
-    <div class="cover"><TaskPage {screen} task={open} {place} {onstep} phone /></div>
+    <div class={['cover', ui.settings && 'covered']} inert={ui.settings}><TaskPage {screen} task={open} {place} {onstep} phone /></div>
+  {/if}
+  {#if ui.settings}
+    <div class="cover"><Settings {screen} /></div>
   {/if}
 </div>
 
@@ -178,7 +184,7 @@
     flex: 1;
   }
 
-  /* Hidden under an open task but still laid out, which keeps the scroll place.
+  /* Hidden under an open task or Settings but still laid out, which keeps the scroll place.
      Not called under: mica's page header takes that class once its page scrolls. */
   .phone :global(.covered) {
     visibility: hidden;

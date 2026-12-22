@@ -1,13 +1,14 @@
 <script lang="ts">
-  // Settings: each space's hours and day length, a way to the spaces,
-  // when his evening starts (for Today's move-to-tomorrow card), the day
-  // his weeks start on (for the calendar and the day strips),
-  // how long after closing work is archived for him, how tasks open, the view
-  // topics and areas open in,
-  // whether this device keeps a copy, the sync state, and sign out. Signing out wipes the device's copy, then goes to the login
-  // service's sign-out page; with none set on the server, there's no Sign out.
-  import { Button, Dialog, SegmentedControl, Select, Switch, TextField, TimeField, formatDuration } from 'mica';
-  import { untrack } from 'svelte';
+  // Settings, over the page he was on, which Back returns to: each space's
+  // hours and day length, a way to the spaces, how tasks open, the view
+  // topics and areas open in, when his evening starts (for Today's
+  // move-to-tomorrow card), the day his weeks start on (for the calendar and
+  // the day strips), how long after closing work is archived for him,
+  // whether this device keeps a copy, the sync state, and sign out. Signing
+  // out wipes the device's copy, then goes to the login service's sign-out
+  // page; with none set on the server, there's no Sign out.
+  import { Button, Dialog, ListRow, PageHeader, SegmentedControl, Select, Subhead, Switch, TextField, TimeField, formatDuration } from 'mica';
+  import { tick, untrack } from 'svelte';
   import type { Screen } from '../lib/screen.svelte';
   import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, areaViewOf, openInOf, setArchiveAfter, setAreaView, setEveningAt, setOpenIn, setTopicView, setWeekStart, settingsOf, topicViewOf, weekStartOf } from '../lib/settings';
   import type { AreaView, OpenIn, TopicView } from '../lib/types';
@@ -50,7 +51,6 @@
   const days = WEEK_DAYS.map((label, value) => ({ value, label }));
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
-  let open = $state(true);
   let confirming = $state(false);
   let busy = $state(false);
 
@@ -64,9 +64,17 @@
     }[sync.connection],
   );
 
-  function close() {
-    ui.settings = false;
-  }
+  // Focus comes in with the page, so the keys scroll it, and goes back to
+  // what opened it, unless he has put it elsewhere, like the sidebar.
+  let page: HTMLElement | undefined = $state();
+  $effect(() => {
+    const from = document.activeElement as HTMLElement | null;
+    page?.focus({ preventScroll: true });
+    return () =>
+      void tick().then(() => {
+        if (document.activeElement === document.body && from?.isConnected) from.focus({ preventScroll: true });
+      });
+  });
 
   let held = $state(0);
   let keep = $state(untrack(() => !screen.session.onlineOnly));
@@ -88,194 +96,200 @@
     return parts.filter(Boolean).join(', ') || 'No hours set';
   }
 
-  /** Swaps this dialog for one that can't sit on top of it. */
-  function swap(go: () => void) {
-    ui.settings = false;
-    go();
-  }
-
   async function signOut() {
     busy = true;
     await session.signOut();
   }
 </script>
 
-<Dialog bind:open title="Settings" size="md" onclose={close}>
-  <div class="rows">
+<main class="settings" aria-label="Settings" tabindex="-1" bind:this={page}>
+  <PageHeader title="Settings" sticky back={() => (ui.settings = false)} />
+  <div class="body">
     {#if screen.spaces.length}
-      <section class="hours" aria-label="Hours">
-        <strong>Hours</strong>
-        {#each screen.spaces as space (space.id)}
-          <div class="space">
-            <div class="text">
-              <span>{space.name}</span>
-              <small class="note">{hoursLine(space.weekly_min, space.day_min)}</small>
-            </div>
-            <Button size="sm" onclick={() => swap(() => (ui.hours = space.id))}>Set hours</Button>
-          </div>
-        {/each}
-        <div class="link">
-          <Button variant="ghost" size="sm" onclick={() => swap(() => ui.showSpaces())}>Manage spaces</Button>
-        </div>
+      <section aria-label="Hours">
+        <Subhead title="Hours">
+          {#snippet actions()}
+            <Button variant="ghost" size="sm" onclick={() => ui.showSpaces()}>Manage spaces</Button>
+          {/snippet}
+        </Subhead>
+        <ul>
+          {#each screen.spaces as space (space.id)}
+            <ListRow>
+              {space.name}
+              {#snippet description()}{hoursLine(space.weekly_min, space.day_min)}{/snippet}
+              {#snippet end()}<Button size="sm" onclick={() => (ui.hours = space.id)}>Set hours</Button>{/snippet}
+            </ListRow>
+          {/each}
+        </ul>
       </section>
     {/if}
-    <section class="day" aria-label="Tasks and notes">
-      <strong>Tasks and notes</strong>
-      <div class="space">
-        <div class="text">
-          <span>Open tasks and notes in</span>
-          <small class="note">
+    <section aria-label="Tasks and notes">
+      <Subhead title="Tasks and notes" />
+      <ul>
+        <ListRow>
+          Open tasks and notes in
+          {#snippet description()}
             {openIn === 'page'
               ? 'A full page has room for long notes, and Back returns to your place.'
               : 'The side bar keeps the list beside what you open. Phones always use a full page.'}
-          </small>
-        </div>
-        <div class="pick">
-          <SegmentedControl
-            size="sm"
-            label="Open tasks and notes in"
-            options={OPEN_IN}
-            value={openIn}
-            onchange={(how) => setOpenIn(session.replica, how)}
-          />
-        </div>
-      </div>
+          {/snippet}
+          {#snippet end()}
+            <SegmentedControl
+              size="sm"
+              label="Open tasks and notes in"
+              options={OPEN_IN}
+              value={openIn}
+              onchange={(how) => setOpenIn(session.replica, how)}
+            />
+          {/snippet}
+        </ListRow>
+      </ul>
     </section>
-    <section class="day" aria-label="Areas and topics">
-      <strong>Areas and topics</strong>
-      <div class="space">
-        <div class="text">
-          <span>Open topics in</span>
-          <small class="note">A topic you switch keeps its view in this browser. Phones show the list.</small>
-        </div>
-        <div class="pick">
-          <SegmentedControl
-            size="sm"
-            label="Open topics in"
-            options={TOPIC_VIEWS}
-            value={topicView}
-            onchange={(view) => setTopicView(session.replica, view)}
-          />
-        </div>
-      </div>
-      <div class="space">
-        <div class="text">
-          <span>Open areas in</span>
-          <small class="note">An area you switch keeps its view too.</small>
-        </div>
-        <div class="pick">
-          <SegmentedControl
-            size="sm"
-            label="Open areas in"
-            options={AREA_VIEWS}
-            value={areaView}
-            onchange={(view) => setAreaView(session.replica, view)}
-          />
-        </div>
-      </div>
+    <section aria-label="Areas and topics">
+      <Subhead title="Areas and topics" />
+      <ul>
+        <ListRow>
+          Open topics in
+          {#snippet description()}A topic you switch keeps its view in this browser. Phones show the list.{/snippet}
+          {#snippet end()}
+            <SegmentedControl
+              size="sm"
+              label="Open topics in"
+              options={TOPIC_VIEWS}
+              value={topicView}
+              onchange={(view) => setTopicView(session.replica, view)}
+            />
+          {/snippet}
+        </ListRow>
+        <ListRow>
+          Open areas in
+          {#snippet description()}An area you switch keeps its view too.{/snippet}
+          {#snippet end()}
+            <SegmentedControl
+              size="sm"
+              label="Open areas in"
+              options={AREA_VIEWS}
+              value={areaView}
+              onchange={(view) => setAreaView(session.replica, view)}
+            />
+          {/snippet}
+        </ListRow>
+      </ul>
     </section>
-    <section class="day" aria-label="Your day">
-      <strong>Your day</strong>
-      <div class="space">
-        <div class="text">
-          <span>Evening starts</span>
-          <small class="note">
+    <section aria-label="Your day">
+      <Subhead title="Your day" />
+      <ul>
+        <ListRow>
+          Evening starts
+          {#snippet description()}
             {eveningAt
               ? "From then, Today offers to move what's left to tomorrow."
               : "Not set, so Today won't offer to move what's left to tomorrow."}
-          </small>
-        </div>
-        <div class="evening">
-          <TimeField
-            size="sm"
-            label="Evening starts"
-            value={eveningAt ?? undefined}
-            onchange={(v) => setEveningAt(session.replica, v ?? null)}
-          />
-          {#if eveningAt}
-            <Button variant="ghost" size="sm" onclick={() => setEveningAt(session.replica, null)}>Clear</Button>
-          {/if}
-        </div>
-      </div>
-      <div class="space">
-        <div class="text">
-          <span>Week starts on</span>
-          <small class="note">The calendar's week and the day strips start on this day.</small>
-        </div>
-        <div class="pick">
-          <Select
-            size="sm"
-            label="Week starts on"
-            options={days}
-            value={weekStart}
-            onchange={(d) => setWeekStart(session.replica, d)}
-          />
-        </div>
-      </div>
+          {/snippet}
+          {#snippet end()}
+            <TimeField
+              size="sm"
+              label="Evening starts"
+              value={eveningAt ?? undefined}
+              onchange={(v) => setEveningAt(session.replica, v ?? null)}
+            />
+            {#if eveningAt}
+              <Button variant="ghost" size="sm" onclick={() => setEveningAt(session.replica, null)}>Clear</Button>
+            {/if}
+          {/snippet}
+        </ListRow>
+        <ListRow>
+          Week starts on
+          {#snippet description()}The calendar's week and the day strips start on this day.{/snippet}
+          {#snippet end()}
+            <Select
+              size="sm"
+              label="Week starts on"
+              options={days}
+              value={weekStart}
+              onchange={(d) => setWeekStart(session.replica, d)}
+            />
+          {/snippet}
+        </ListRow>
+      </ul>
     </section>
-    <section class="day" aria-label="Archive">
-      <strong>Archive</strong>
-      <div class="space">
-        <div class="text">
-          <span>Archive closed work after</span>
-          <small class="note">
-            {archiveAfter
-              ? `Done and canceled tasks, notes and topics are archived ${archiveAfter === 1 ? '1 day' : `${archiveAfter} days`} after they close, in every space. Open work never is.`
-              : 'Not set, so nothing is archived for you. Setting it archives closed work older than that right away.'}
-          </small>
-        </div>
-        <div class="evening">
-          <TextField
-            size="sm"
-            label="Days before closed work is archived"
-            hideLabel
-            inputmode="numeric"
-            class="days"
-            bind:value={archiveText}
-            invalid={archiveBad}
-            onblur={saveArchive}
-            onkeydown={(e: KeyboardEvent) => e.key === 'Enter' && saveArchive()}
-          >
-            {#snippet end()}days{/snippet}
-          </TextField>
-          {#if archiveAfter}
-            <Button variant="ghost" size="sm" onclick={() => ((archiveText = ''), saveArchive())}>Clear</Button>
-          {/if}
-        </div>
-      </div>
-      {#if archiveBad}
-        <small class="note" role="alert">Use a whole number of days from 1 to {MAX_ARCHIVE_DAYS}.</small>
-      {/if}
+    <section aria-label="Archive">
+      <Subhead title="Archive" />
+      <ul>
+        <ListRow>
+          Archive closed work after
+          {#snippet description()}
+            {#if archiveBad}
+              <span role="alert">Use a whole number of days from 1 to {MAX_ARCHIVE_DAYS}.</span>
+            {:else}
+              {archiveAfter
+                ? `Done and canceled tasks, notes and topics are archived ${archiveAfter === 1 ? '1 day' : `${archiveAfter} days`} after they close, in every space. Open work never is.`
+                : 'Not set, so nothing is archived for you. Setting it archives closed work older than that right away.'}
+            {/if}
+          {/snippet}
+          {#snippet end()}
+            <TextField
+              size="sm"
+              label="Days before closed work is archived"
+              hideLabel
+              inputmode="numeric"
+              class="days"
+              bind:value={archiveText}
+              invalid={archiveBad}
+              onblur={saveArchive}
+              onkeydown={(e: KeyboardEvent) => e.key === 'Enter' && saveArchive()}
+            >
+              {#snippet end()}days{/snippet}
+            </TextField>
+            {#if archiveAfter}
+              <Button variant="ghost" size="sm" onclick={() => ((archiveText = ''), saveArchive())}>Clear</Button>
+            {/if}
+          {/snippet}
+        </ListRow>
+      </ul>
     </section>
-    <Switch
-      bind:checked={keep}
-      disabled={busy}
-      description="Opens instantly and works offline. Off keeps nothing here and loads everything each time. Changing it reloads slate."
-      onchange={() => keepCopy(keep)}
-    >
-      Keep a copy on this device
-    </Switch>
-    {#if held}
-      <p class="note" role="alert">
-        {held === 1 ? '1 change hasn’t' : `${held} changes haven’t`} synced yet, so the copy stays on for now. Try again
-        once you're online.
-      </p>
-    {/if}
-    <div class="text">
-      <strong>Sync</strong>
-      <small class="note" role="status">{status}</small>
-    </div>
-    {#if session.signOutUrl}
-      <div>
-        <Button variant="danger" onclick={() => (confirming = true)}>Sign out</Button>
-      </div>
-    {/if}
+    <section aria-label="This device">
+      <Subhead title="This device" />
+      <ul>
+        <ListRow>
+          Keep a copy on this device
+          {#snippet description()}
+            {#if held}
+              <span role="alert">
+                {held === 1 ? '1 change hasn’t' : `${held} changes haven’t`} synced yet, so the copy stays on for now. Try
+                again once you're online.
+              </span>
+            {:else}
+              Opens instantly and works offline. Off keeps nothing here and loads everything each time. Changing it reloads
+              slate.
+            {/if}
+          {/snippet}
+          {#snippet end()}
+            <Switch
+              aria-label="Keep a copy on this device"
+              bind:checked={keep}
+              disabled={busy}
+              onchange={() => keepCopy(keep)}
+            />
+          {/snippet}
+        </ListRow>
+        <ListRow>
+          Sync
+          {#snippet description()}<span role="status">{status}</span>{/snippet}
+        </ListRow>
+        {#if session.signOutUrl}
+          <ListRow>
+            Sign out
+            {#snippet description()}Wipes slate's copy on this device too.{/snippet}
+            {#snippet end()}
+              <Button variant="danger" size="sm" onclick={() => (confirming = true)}>Sign out</Button>
+            {/snippet}
+          </ListRow>
+        {/if}
+      </ul>
+    </section>
   </div>
-
-  {#snippet footer()}
-    <Button variant="primary" onclick={() => (open = false)}>Done</Button>
-  {/snippet}
-</Dialog>
+</main>
 
 <Dialog bind:open={confirming} alert size="sm" title="Sign out and wipe this device?">
   <p class="warn">
@@ -294,57 +308,58 @@
 </Dialog>
 
 <style>
-  .rows {
+  /* Over the page it was opened from, as a task's page is, and clear of the
+     notch, status bar and home bar on iPad and iPhone. */
+  .settings {
+    position: absolute;
+    inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+    overflow-y: auto;
+    outline: none;
+  }
+
+  .body {
     display: flex;
     flex-direction: column;
-    gap: var(--mica-space-4);
+    gap: var(--mica-space-6);
+    max-width: 760px;
+    padding: var(--mica-space-4) 0 var(--mica-space-8);
   }
 
-  .rows :global(.mica-switch) {
-    width: 100%;
+  .body :global(.mica-subhead) {
+    padding: 0 var(--mica-space-4);
   }
 
-  .hours,
-  .day {
-    display: flex;
-    flex-direction: column;
-    gap: var(--mica-space-2);
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
   }
 
-  /* The day's name in full: the note beside it wraps instead. */
-  .pick {
-    flex: none;
+  /* A setting says what it does in full, and where that leaves its control
+     no room, like on a phone, the control goes under the words. */
+  .body :global(.mica-list-row) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: var(--mica-space-2);
   }
 
-  .evening :global(.days) {
+  .body :global(.mica-list-row-main) {
+    flex-basis: 13rem;
+  }
+
+  .body :global(.mica-list-row-description) {
+    white-space: normal;
+  }
+
+  .body :global(.mica-list-row-end) {
+    margin-left: 0;
+    padding-block: var(--mica-space-2);
+  }
+
+  .body :global(.days) {
     width: 7rem;
   }
 
-  /* The button's words, not its clear edge, line up with the text above. */
-  .link {
-    margin-left: calc(-1 * var(--mica-space-3));
-  }
-
-  .evening {
-    display: flex;
-    align-items: center;
-    gap: var(--mica-space-2);
-  }
-
-  .space {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--mica-space-3);
-  }
-
-  .text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .note,
   .warn {
     color: var(--mica-on-surface-variant);
   }

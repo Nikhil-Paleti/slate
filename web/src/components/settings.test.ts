@@ -31,24 +31,22 @@ async function setup({ signOutUrl = 'https://login.example.test/logout' as strin
   document.body.append(target);
   const comp = mount(Settings, { target, props: { screen } });
   flushSync();
-  // The dialog renders at the end of the body, outside target.
+  // The dialog that asks before signing out is at the end of the body, outside target.
   const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!;
   return { session, ui, target, comp, went, button };
 }
 
 describe('settings', () => {
-  it("lists each space's hours and opens them, and goes to the spaces", async () => {
+  it("lists each space's hours and opens them over the page, and goes to the spaces", async () => {
     const { session, ui, comp, button } = await setup();
     const id = session.replica.create('space', { name: 'Home', key: 'HOM', position: 'a', weekly_min: 2400, day_min: 480 });
     flushSync();
     const hours = document.querySelector<HTMLElement>('section[aria-label="Hours"]')!;
     expect(hours.textContent).toContain('Home');
     expect(hours.textContent).toContain('40h a week, 8h days');
-    hours.querySelector<HTMLButtonElement>('.space button')!.click();
+    button('Set hours').click();
     flushSync();
-    expect([ui.settings, ui.hours]).toEqual([false, id]);
-    ui.settings = true;
-    flushSync();
+    expect([ui.settings, ui.hours]).toEqual([true, id]);
     button('Manage spaces').click();
     expect([ui.settings, ui.page]).toEqual([false, 'spaces']);
     unmount(comp);
@@ -69,7 +67,7 @@ describe('settings', () => {
   });
 
   it('sets how long after closing work is archived, empty until he sets it', async () => {
-    const { session, comp } = await setup();
+    const { session, comp, button } = await setup();
     const section = () => document.querySelector<HTMLElement>('section[aria-label="Archive"]')!;
     expect(section().textContent).toContain('Not set, so nothing is archived for you.');
     const input = section().querySelector<HTMLInputElement>('input')!;
@@ -85,7 +83,7 @@ describe('settings', () => {
     flushSync();
     expect(settingsOf(session.replica).archive_after_days).toBe(90);
     expect(section().textContent).toContain('archived 90 days after they close');
-    section().querySelector<HTMLButtonElement>('button')!.click();
+    button('Clear').click();
     flushSync();
     expect(settingsOf(session.replica).archive_after_days).toBeNull();
     unmount(comp);
@@ -180,20 +178,9 @@ describe('settings', () => {
     unmount(comp);
   });
 
-  it('closes on Escape', async () => {
+  it('goes back from the button in its header', async () => {
     const { ui, comp, target } = await setup();
-    document.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    flushSync();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(ui.settings).toBe(false);
-    unmount(comp);
-  });
-
-  it('closes on Done', async () => {
-    const { ui, comp, button } = await setup();
-    button('Done').click();
-    flushSync();
-    await new Promise((r) => setTimeout(r, 0));
+    target.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click();
     expect(ui.settings).toBe(false);
     unmount(comp);
   });
