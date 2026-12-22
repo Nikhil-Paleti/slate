@@ -20,15 +20,15 @@
     media,
   } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
-  import { moveCard, setStatus, unarchiveProject } from '../lib/actions';
-  import { projectArchived } from '../lib/archive';
+  import { moveCard, setStatus } from '../lib/actions';
   import { topicAreas } from '../lib/areas';
+  import { topicClosed } from '../lib/closing';
   import { canvasId, ensureCanvas, moveToFrame } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
   import { openInOf } from '../lib/settings';
   import { toggleTimer } from '../lib/time';
   import type { Screen } from '../lib/screen.svelte';
-  import { topicMenu } from '../lib/topic-menus';
+  import { bringTopicBack, topicMenu } from '../lib/topic-menus';
   import type { Task } from '../lib/types';
   import type { Layout } from '../lib/ui.svelte';
   import { VIEW_NAMES, type ViewName } from '../lib/view';
@@ -217,14 +217,6 @@
     if (screen.foldSelected(e.key)) e.preventDefault();
   }
 
-  /** Brings back the archived project being looked at. */
-  function unarchiveShown() {
-    const p = screen.project;
-    if (!p) return;
-    unarchiveProject(screen.session.replica, p);
-    ui.say(`Brought back ${p.name}`);
-  }
-
   /** Quick-add, in the project being looked at, like a board column's +. */
   function newTask() {
     ui.addTo = null;
@@ -243,11 +235,10 @@
 <main class="list">
   <PageHeader title={screen.title} {breadcrumb}>
     {#snippet actions()}
-      {#if screen.project && projectArchived(screen.project, screen.session.replica)}
-        <Badge color="gray" variant="soft">Archived</Badge>
-        {#if screen.project.archived_at != null}
-          <Button size="sm" variant="ghost" onclick={unarchiveShown}>Unarchive</Button>
-        {/if}
+      {#if screen.project && topicClosed(screen.project, screen.session.replica)}
+        {@const topic = screen.project}
+        <Badge color="gray" variant="soft">Closed</Badge>
+        <Button size="sm" variant="ghost" onclick={() => bringTopicBack(screen, topic)}>Reopen</Button>
       {/if}
       {#if screen.project && !canvas}
         <SegmentedControl

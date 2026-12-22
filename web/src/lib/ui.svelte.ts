@@ -24,9 +24,9 @@ export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
 export type Ask =
   | { kind: 'new-topic'; area: string | null }
   | { kind: 'task-areas'; id: string }
-  | { kind: 'edit-topic' | 'topic-areas' | 'make-area' | 'archive-topic'; id: string }
+  | { kind: 'edit-topic' | 'topic-areas' | 'make-area' | 'close-topic'; id: string }
   | { kind: 'new-area' }
-  | { kind: 'archive-area' | 'delete-area'; id: string };
+  | { kind: 'close-area' | 'delete-area'; id: string };
 
 interface Saved {
   space: SpaceChoice | null;

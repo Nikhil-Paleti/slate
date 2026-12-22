@@ -151,7 +151,7 @@ describe('areas page', () => {
     expect([...r.projects.values()].find((p) => p.name === 'Guitar')!.interest_id).toBe('music');
   });
 
-  it('renames a topic, changes its status and folds closed ones away', async () => {
+  it('renames a topic, changes its status, closes it and reopens it', async () => {
     const { target, r } = await setup();
     menu(target, 'Piano', 'Rename');
     type('Topic name', 'Piano scales');
@@ -160,10 +160,16 @@ describe('areas page', () => {
     expect(topicNames(block(target, 'music'))).toEqual(['Piano scales']);
     menu(target, 'Piano scales', 'Paused');
     expect(words(block(target, 'music').querySelector('.status'))).toBe('Paused');
-    menu(target, 'Piano scales', 'Done');
+    // Nothing open in this one, so it goes at once.
+    menu(target, 'Piano scales', 'Close');
     expect(topicNames(block(target, 'music'))).toEqual([]);
-    expect(words(target)).toContain('Closed topics');
-    expect(r.projects.get('piano')!.status).toBe('done');
+    const piano = () => r.projects.get('piano')!;
+    expect(piano().status).toBe('done');
+    expect(piano().archived_at).not.toBeNull();
+    lastToast()!.undo!();
+    flushSync();
+    expect([piano().status, piano().archived_at]).toEqual(['paused', null]);
+    expect(topicNames(block(target, 'music'))).toEqual(['Piano scales']);
   });
 
   it('deletes a topic, with Undo', async () => {
@@ -174,17 +180,43 @@ describe('areas page', () => {
     expect(r.projects.get('piano')!.deleted).toBe(false);
   });
 
-  it('asks before archiving a topic with open tasks', async () => {
+  it('asks before closing a topic with open tasks, saying where it closes', async () => {
     const { target, r } = await setup();
-    menu(target, 'Paint the hall', 'Archive');
+    addArea(r, 'project', 'paint', 'music');
+    flushSync();
+    menu(block(target, 'home'), 'Paint the hall', 'Close');
     expect(r.projects.get('paint')!.archived_at ?? null).toBeNull();
-    button(dialog(), 'Archive topic')!.click();
+    expect(words(dialog())).toContain('Its open task leaves your lists with it. It closes in Home and Music.');
+    button(dialog(), 'Close topic')!.click();
     flushSync();
     expect(r.projects.get('paint')!.archived_at).not.toBeNull();
     expect(topicNames(block(target, 'home'))).toEqual([]);
-    // Nothing open in this one, so it goes at once.
-    menu(target, 'Piano', 'Archive');
-    expect(r.projects.get('piano')!.archived_at).not.toBeNull();
+    expect(topicNames(block(target, 'music'))).toEqual(['Piano']);
+    // The task itself is as it was.
+    expect([...r.tasks.values()].filter((t) => t.project_id === 'paint' && t.status === 'todo')).toHaveLength(1);
+  });
+
+  it('closes an area, saying what goes along and what stays, and reopens it', async () => {
+    const { target, r } = await setup();
+    addArea(r, 'project', 'piano', 'home');
+    flushSync();
+    menu(target, 'Home', 'Close');
+    expect(words(dialog())).toContain('Closes with it');
+    expect(words(dialog())).toContain('Paint the hall');
+    expect(words(dialog())).toContain('Stays open in another area');
+    expect(words(dialog())).toContain('Piano, in Music');
+    button(dialog(), 'Close area')!.click();
+    flushSync();
+    expect(r.interests.get('home')!.state).toBe('archived');
+    expect(target.querySelector('[data-area="home"]')).toBeNull();
+    expect(topicNames(block(target, 'music'))).toEqual(['Piano']);
+    [...target.querySelectorAll<HTMLButtonElement>('.mica-list-group button')].find((b) => words(b).startsWith('Archived areas'))!.click();
+    flushSync();
+    menu(target, 'Home', 'Reopen');
+    expect(r.interests.get('home')!.state).toBe('active');
+    expect(topicNames(block(target, 'home'))).toEqual(['Paint the hall', 'Piano']);
+    lastToast()!.undo!();
+    expect(r.interests.get('home')!.state).toBe('archived');
   });
 
   it('starts a Someday area, saying what that does to the week', async () => {

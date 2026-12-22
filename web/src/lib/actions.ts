@@ -29,16 +29,6 @@ export function unarchiveTask(r: Replica, i: Task): void {
   if (i.archived_at != null) r.edit('task', i.id, { archived_at: null });
 }
 
-/** Archives a project, and with it everything in it. */
-export function archiveProject(r: Replica, p: Project, now = Date.now()): void {
-  if (p.archived_at == null) r.edit('project', p.id, { archived_at: now });
-}
-
-/** Brings an archived project back, with what it took along. */
-export function unarchiveProject(r: Replica, p: Project): void {
-  if (p.archived_at != null) r.edit('project', p.id, { archived_at: null });
-}
-
 /**
  * The timer follows a status change: moving a task to In progress starts
  * its timer beside any others, and Done or Canceled stops its timer if it

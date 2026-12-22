@@ -24,7 +24,7 @@ export const QUIET_DAYS = 7;
 export const STATE_NAMES: Record<InterestState, string> = {
   active: 'Active',
   someday: 'Someday',
-  archived: 'Archive',
+  archived: 'Closed',
 };
 
 const STATE_ORDER: Record<InterestState, number> = { active: 0, someday: 1, archived: 2 };

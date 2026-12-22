@@ -201,7 +201,7 @@ describe('area page', () => {
     unmount(comp);
   });
 
-  it('edits why it matters and archives it from the dialog', async () => {
+  it('edits why it matters, and closes and reopens it from the dialog', async () => {
     const { session, ui, comp } = await interestPage();
     ui.editingInterest = true;
     flushSync();
@@ -212,12 +212,20 @@ describe('area page', () => {
     const k = () => session.replica.interests.get('k')!;
     expect(k().why).toBe('Write the attention kernel myself');
     const dialog = document.querySelector('[role="dialog"]')!;
-    [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Archive')!.click();
+    [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Close area')!.click();
     flushSync();
     expect(k().state).toBe('active');
-    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Archive area')!.click();
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Close area')!.click();
     flushSync();
     expect(k().state).toBe('archived');
+    ui.showInterest('k');
+    ui.editingInterest = true;
+    flushSync();
+    const open = document.querySelector('[role="dialog"]')!;
+    expect(open.textContent).not.toContain('State');
+    [...open.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Reopen')!.click();
+    flushSync();
+    expect(k().state).toBe('active');
     unmount(comp);
   });
 

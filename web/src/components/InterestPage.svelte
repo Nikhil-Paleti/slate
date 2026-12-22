@@ -5,7 +5,7 @@
   // grouped by project, loose ones last, in the task list's columns on wide
   // screens (or its notes, grouped the same, behind the Tasks / Notes switch), so they fill the
   // first screen. The week's meter, the last 8 weeks and its description sit
-  // below them. Its menu edits, archives and deletes it.
+  // below them. Its menu edits, closes and deletes it.
   import { canvasId } from '../lib/canvas';
   import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, EmptyState, Icon, IconChip, ListColumns, ListGroup, Menu, PageHeader, SegmentedControl, Sparkbars, iconPath, media, type MenuItem, type Option } from 'mica';
@@ -23,7 +23,7 @@
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import { topicAreas } from '../lib/areas';
-  import { areaMenu, topicMenu } from '../lib/topic-menus';
+  import { areaMenu, bringAreaBack, topicMenu } from '../lib/topic-menus';
   import type { Interest, Project } from '../lib/types';
   import AreaIcon from './AreaIcon.svelte';
 
@@ -110,6 +110,9 @@
       <AreaIcon area={interest} size="xl" />
     {/snippet}
     {#snippet actions()}
+      {#if interest.state === 'archived'}
+        <Button size="sm" variant="ghost" onclick={() => bringAreaBack(screen, interest)}>Reopen</Button>
+      {/if}
       <SegmentedControl label="Show" size="sm" options={TABS} value={ui.pageTab} onchange={(tab) => (ui.pageTab = tab)} />
       {#if canvas}<Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>{/if}
       {#if !phone}
