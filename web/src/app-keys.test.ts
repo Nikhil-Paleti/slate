@@ -5,6 +5,8 @@ import App from './App.svelte';
 import { Api } from './lib/api';
 import { MemoryStore } from './lib/persist';
 import { Session } from './lib/session.svelte';
+import { setOpenIn } from './lib/settings';
+import { fakePast } from './lib/test/fake-past';
 import { fakeServer } from './lib/test/fake-server';
 import { Ui } from './lib/ui.svelte';
 
@@ -34,7 +36,7 @@ async function setup() {
   ui.showSpace('w');
   const target = document.createElement('div');
   document.body.append(target);
-  comp = mount(App, { target, props: { session, ui } });
+  comp = mount(App, { target, props: { session, ui, past: fakePast() } });
   flushSync();
   return { ui, session };
 }
@@ -96,7 +98,8 @@ describe('list keys', () => {
   }
 
   it('keeps an open panel on its task when J is pressed on the Calendar', async () => {
-    const { ui } = await setup();
+    const { ui, session } = await setup();
+    setOpenIn(session.replica, 'side');
     ui.showCalendar();
     ui.selected = 'a';
     ui.open = 'a';

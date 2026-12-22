@@ -31,6 +31,7 @@
   {#each list as task (task.id)}
     {@const mark = screen.markOf(task)}
     <ListRow
+      data-task={task.id}
       dragId={task.id}
       selected={ui.selected === task.id}
       muted={isClosed(task)}

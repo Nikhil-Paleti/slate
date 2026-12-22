@@ -17,7 +17,7 @@
   import InterestPage from './InterestPage.svelte';
   import InterestsPage from './InterestsPage.svelte';
   import TaskList from './TaskList.svelte';
-  import TaskPage from './TaskPage.svelte';
+  import TaskPage, { type Place } from './TaskPage.svelte';
   import ProjectsPage from './ProjectsPage.svelte';
   import SpacesPage from './SpacesPage.svelte';
   import ArchivePage from './ArchivePage.svelte';
@@ -25,7 +25,12 @@
   import RunningTimer from './RunningTimer.svelte';
   import TodayPage from './TodayPage.svelte';
 
-  let { screen, open }: { screen: Screen; open: Task | undefined } = $props();
+  let {
+    screen,
+    open,
+    place = null,
+    onstep = () => {},
+  }: { screen: Screen; open: Task | undefined; place?: Place | null; onstep?: (by: 1 | -1) => void } = $props();
   const ui = $derived(screen.ui);
   const covered = $derived(!!open && !open.deleted);
   const habit = $derived.by(() => {
@@ -163,7 +168,7 @@
   </TabBar>
 
   {#if open && covered}
-    <div class="cover"><TaskPage {screen} task={open} /></div>
+    <div class="cover"><TaskPage {screen} task={open} {place} {onstep} /></div>
   {/if}
 </div>
 
