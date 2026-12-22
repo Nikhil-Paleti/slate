@@ -55,7 +55,7 @@ fn a_week_against_his_hours() {
 }
 
 #[test]
-fn habit_minutes_and_interest_budgets() {
+fn habit_minutes_and_area_budgets() {
     let s = Server::with_spaces();
     s.api(
         "POST",
@@ -66,10 +66,10 @@ fn habit_minutes_and_interest_budgets() {
     assert_eq!(out, "Build a kernel takes 1h30 a session\n");
     assert_eq!(s.api("GET", "/api/habits/h", None)["minutes"], 90);
 
-    s.slate(&["interest", "add", "Kernels", "--active"]).ok();
-    let out = s.slate(&["interest", "budget", "kern", "WRK", "4h"]).ok();
+    s.slate(&["area", "add", "Kernels", "--active"]).ok();
+    let out = s.slate(&["area", "budget", "kern", "WRK", "4h"]).ok();
     assert_eq!(out, "Kernels: 4h WRK a week\n");
-    s.slate(&["interest", "budget", "kern", "per", "1h"]).ok();
-    let out = s.slate(&["interest", "budget", "kern", "WRK", "none"]).ok();
+    s.slate(&["area", "budget", "kern", "per", "1h"]).ok();
+    let out = s.slate(&["area", "budget", "kern", "WRK", "none"]).ok();
     assert_eq!(out, "Kernels: 1h PER a week\n");
 }

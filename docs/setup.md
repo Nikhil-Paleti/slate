@@ -57,11 +57,11 @@ slate t PER-12                                # start or stop its timer
 ```
 
 Add `--json` to any command for output scripts can read. `slate --help`
-shows the rest: spaces, projects, labels, checklists, habits, interests,
-notes (`slate notes`, `slate note add`), the Inbox (`slate ls --inbox`),
-the archive (`slate archive PER-12`, `slate ls --archived`), search
-(`slate search 'tiled matmul'`), reviews (`slate review 2026`), time and
-`slate apply` for many changes at once.
+shows the rest: spaces, areas, topics, labels, checklists, habits,
+notes (`slate notes`, `slate note add`), tasks in no area yet
+(`slate ls --no-area`), the archive (`slate archive PER-12`,
+`slate ls --archived`), search (`slate search 'tiled matmul'`), reviews
+(`slate review 2026`), time and `slate apply` for many changes at once.
 
 ## Agents (MCP)
 

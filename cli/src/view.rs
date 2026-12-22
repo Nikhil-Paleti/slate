@@ -81,31 +81,38 @@ pub fn due_cell(st: Style, due: &str, today: Date, closed: bool) -> String {
     }
 }
 
-/// Names for ids, so rows can show `#bug` and `@Launch`.
+/// Names for ids, so rows can show `#bug` and `@Launch`. Areas are only for
+/// the full view of one task.
 #[derive(Default)]
 pub struct Names {
     pub labels: HashMap<String, String>,
-    pub projects: HashMap<String, String>,
+    pub topics: HashMap<String, String>,
+    pub areas: HashMap<String, String>,
 }
 
 impl Names {
-    pub fn new(labels: &[Value], projects: &[Value]) -> Self {
-        let map = |list: &[Value]| {
-            list.iter()
-                .filter_map(|v| {
-                    Some((v["id"].as_str()?.to_owned(), v["name"].as_str()?.to_owned()))
-                })
-                .collect()
-        };
+    pub fn new(labels: &[Value], topics: &[Value]) -> Self {
         Names {
-            labels: map(labels),
-            projects: map(projects),
+            labels: by_id(labels),
+            topics: by_id(topics),
+            ..Names::default()
         }
+    }
+
+    pub fn with_areas(mut self, areas: &[Value]) -> Self {
+        self.areas = by_id(areas);
+        self
     }
 }
 
+fn by_id(list: &[Value]) -> HashMap<String, String> {
+    list.iter()
+        .filter_map(|v| Some((v["id"].as_str()?.to_owned(), v["name"].as_str()?.to_owned())))
+        .collect()
+}
+
 /// One task as table cells: id, status, priority, then the title with its
-/// labels, project, subtask and checklist counts and due date.
+/// labels, topic, subtask and checklist counts and due date.
 pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     let closed = matches!(i["status"].as_str(), Some("done" | "canceled"));
     let mut title = i["title"].as_str().unwrap_or("").to_owned();
@@ -123,7 +130,7 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
         extra.push(st.magenta(&format!("#{name}")));
     }
     if let Some(p) = i["project_id"].as_str() {
-        let name = names.projects.get(p).map(String::as_str).unwrap_or(p);
+        let name = names.topics.get(p).map(String::as_str).unwrap_or(p);
         extra.push(st.cyan(&format!("@{}", name.replace(' ', ""))));
     }
     let subs = &i["subtasks"];
@@ -186,7 +193,7 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
     if let Some(p) = i["project_id"].as_str() {
         facts.push(st.cyan(&format!(
             "@{}",
-            names.projects.get(p).map(String::as_str).unwrap_or(p)
+            names.topics.get(p).map(String::as_str).unwrap_or(p)
         )));
     }
     let labels: Vec<String> = i["labels"]
@@ -203,6 +210,16 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
         .collect();
     if !labels.is_empty() {
         facts.push(labels.join(" "));
+    }
+    let areas: Vec<&str> = i["areas"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|id| names.areas.get(id).map(String::as_str).unwrap_or(id))
+        .collect();
+    if !areas.is_empty() {
+        facts.push(format!("in {}", areas.join(", ")));
     }
     out.push_str(&facts.join(&st.dim(" · ")));
     out.push('\n');

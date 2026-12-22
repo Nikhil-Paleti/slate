@@ -86,7 +86,7 @@ impl Client {
 
     /// Runs one of the server's agent tools (POST /mcp, tools/call) and
     /// returns its JSON answer. For changes only a tool makes in one write,
-    /// like one space's share of an interest's budget.
+    /// like one space's share of an area's budget.
     pub fn tool(&self, name: &str, args: &Value) -> Result<Value> {
         let out = self.post(
             "/mcp",
@@ -247,11 +247,8 @@ mod tests {
     fn tool_answers() {
         let ok = json!({"result": {"content": [{"type": "text", "text": "{\"a\": 1}"}], "isError": false}});
         assert_eq!(tool_answer(&ok).unwrap(), json!({"a": 1}));
-        let bad = json!({"result": {"content": [{"type": "text", "text": "no interest \"x\""}], "isError": true}});
-        assert_eq!(
-            tool_answer(&bad).unwrap_err().to_string(),
-            "no interest \"x\""
-        );
+        let bad = json!({"result": {"content": [{"type": "text", "text": "no area \"x\""}], "isError": true}});
+        assert_eq!(tool_answer(&bad).unwrap_err().to_string(), "no area \"x\"");
         let rpc = json!({"error": {"code": -32602, "message": "unknown tool"}});
         assert_eq!(tool_answer(&rpc).unwrap_err().to_string(), "unknown tool");
     }

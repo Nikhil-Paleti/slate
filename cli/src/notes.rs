@@ -1,41 +1,43 @@
-//! `slate notes` and `slate note add`: the notes on a project or an
-//! interest, for links, ideas and references that aren't work to do. A note
+//! `slate notes` and `slate note add`: the notes on a topic or an
+//! area, for links, ideas and references that aren't work to do. A note
 //! is a task of kind note, so the task commands work on it by its id:
 //! `slate done PER-55`, `slate edit PER-55 --task`, `slate rm PER-55`.
-//! Name the project with -p (and --space to tell two apart) or the interest
-//! with -i.
+//! Name the topic with -t (and --space to tell two apart) or the area
+//! with -a.
 
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
 use crate::out::{Done, Fail, Style};
-use crate::resolve::{enc, need_space, pick_project, projects};
-use crate::{Ctx, interests};
+use crate::resolve::{enc, need_space, pick_topic, topics};
+use crate::{Ctx, areas};
 
-/// Whose notes: a project or an interest.
+/// Whose notes: a topic or an area.
 #[derive(Debug, Args)]
 pub struct Whose {
-    /// A project's name, or the start of it.
+    /// A topic's name, or the start of it.
     #[arg(
         short,
         long,
-        conflicts_with = "interest",
-        required_unless_present = "interest"
+        alias = "project",
+        short_alias = 'p',
+        conflicts_with = "area",
+        required_unless_present = "area"
     )]
-    project: Option<String>,
-    /// The space the project is in, to tell two apart; for an interest, the
+    topic: Option<String>,
+    /// The space the topic is in, to tell two apart; for an area, the
     /// space a new note goes in.
     #[arg(short, long)]
     space: Option<String>,
-    /// An interest's name, or the start of it.
-    #[arg(short, long)]
-    interest: Option<String>,
+    /// An area's name, or the start of it.
+    #[arg(short, long, alias = "interest", short_alias = 'i')]
+    area: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Add notes, one per argument:
-    /// slate note add -i blender 'Donut tutorial' --url https://…
+    /// slate note add -a blender 'Donut tutorial' --url https://…
     Add {
         #[command(flatten)]
         whose: Whose,
@@ -48,18 +50,18 @@ pub enum Command {
     },
 }
 
-/// A project or interest, found, with its notes.
+/// A topic or area, found, with its notes.
 pub struct Owner {
-    /// "project" or "interest".
+    /// What the API calls it: "project" (a topic) or "interest" (an area).
     pub kind: &'static str,
     pub id: String,
     pub name: String,
-    /// Where a new note goes: the project's space, or the interest's first.
+    /// Where a new note goes: the topic's space, or the area's first.
     pub space_id: Option<String>,
     pub notes: Vec<Value>,
 }
 
-/// The notes on a project or an interest, in their order, done ones too.
+/// The notes on a topic or an area, in their order, done ones too.
 pub fn notes_of(ctx: &Ctx, kind: &str, id: &str) -> Result<Vec<Value>, Fail> {
     let mut q = "kind=note&sort=manual".to_owned();
     if kind == "project" {
@@ -68,30 +70,30 @@ pub fn notes_of(ctx: &Ctx, kind: &str, id: &str) -> Result<Vec<Value>, Fail> {
     let found = ctx.api.get(&format!("/api/tasks?{q}"))?;
     let mut notes = found["tasks"].as_array().cloned().unwrap_or_default();
     if kind == "interest" {
-        // An interest's own notes; a project's notes are on its project.
+        // An area's own notes; a topic's notes are on its topic.
         notes.retain(|n| n["interest_id"] == id && n["project_id"].is_null());
     }
     Ok(notes)
 }
 
-/// Finds the project or interest and reads its notes.
+/// Finds the topic or area and reads its notes.
 pub fn owner(ctx: &Ctx, whose: &Whose) -> Result<Owner, Fail> {
-    let (kind, id) = match (&whose.project, &whose.interest) {
+    let (kind, id) = match (&whose.topic, &whose.area) {
         (Some(name), _) => {
             let space = match &whose.space {
                 Some(s) => Some(need_space(ctx, Some(s))?),
                 None => None,
             };
-            let list = projects(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
-            let p = pick_project(&list, name)?;
+            let list = topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+            let p = pick_topic(&list, name)?;
             ("project", p["id"].as_str().unwrap_or_default().to_owned())
         }
         (None, Some(name)) => {
-            let list = interests::all(ctx)?;
-            let i = interests::pick(&list, name)?;
+            let list = areas::all(ctx)?;
+            let i = areas::pick(&list, name)?;
             ("interest", i["id"].as_str().unwrap_or_default().to_owned())
         }
-        (None, None) => return Err(Fail::new("name a project with -p or an interest with -i")),
+        (None, None) => return Err(Fail::new("name a topic with -t or an area with -a")),
     };
     let found = ctx.api.get(&format!("/api/{kind}s/{}", enc(&id)))?;
     let space_id = match kind {
@@ -158,7 +160,7 @@ pub fn print(ctx: &Ctx, owner: &Owner) {
         if owner.notes.is_empty() {
             format!(
                 "{head}\nNo notes yet: slate note add -{} {:?} <notes>",
-                &owner.kind[..1],
+                if owner.kind == "project" { "t" } else { "a" },
                 owner.name
             )
         } else {
@@ -167,7 +169,7 @@ pub fn print(ctx: &Ctx, owner: &Owner) {
     });
 }
 
-/// `slate notes -p launch`.
+/// `slate notes -t launch`.
 pub fn list(ctx: &Ctx, whose: Whose) -> Done {
     print(ctx, &owner(ctx, &whose)?);
     Ok(())
@@ -186,7 +188,7 @@ pub fn run(ctx: &Ctx, c: Command) -> Done {
             let owner = owner(ctx, &whose)?;
             let Some(space_id) = &owner.space_id else {
                 return Err(Fail::new(
-                    "which space? this interest is in none yet; pass --space PER",
+                    "which space? this area is in none yet; pass --space PER",
                 ));
             };
             for t in texts {

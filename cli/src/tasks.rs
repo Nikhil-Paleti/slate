@@ -34,13 +34,17 @@ pub struct LsArgs {
     #[arg(short, long)]
     label: Option<String>,
 
-    /// Only tasks in this project.
-    #[arg(long, conflicts_with = "inbox")]
-    project: Option<String>,
+    /// Only tasks in this topic.
+    #[arg(long, alias = "project", conflicts_with = "no_area")]
+    topic: Option<String>,
 
-    /// Only the Inbox: tasks with no project and no interest.
-    #[arg(long)]
-    inbox: bool,
+    /// Only tasks in this area.
+    #[arg(long, alias = "interest", conflicts_with = "no_area")]
+    area: Option<String>,
+
+    /// Only tasks with no topic and no area.
+    #[arg(long, alias = "inbox")]
+    no_area: bool,
 
     /// Due on or before this day: today, fri, dec 24, 2026-12-24.
     #[arg(long, value_name = "DAY")]
@@ -66,8 +70,8 @@ pub struct LsArgs {
     #[arg(short, long)]
     query: Option<String>,
 
-    /// Only archived tasks (archived themselves, or with their project,
-    /// parent or interest).
+    /// Only archived tasks (archived themselves, or with their topic,
+    /// parent or area).
     #[arg(long, conflicts_with = "with_archived")]
     archived: bool,
 
@@ -150,7 +154,12 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     if a.unestimated {
         q.push(("unestimated", "true".into()));
     }
-    if a.inbox {
+    if let Some(name) = &a.area {
+        let areas = crate::areas::all(ctx)?;
+        let id = crate::areas::pick(&areas, name)?["id"].as_str();
+        q.push(("interest", id.unwrap_or_default().to_owned()));
+    }
+    if a.no_area {
         q.push(("inbox", "true".into()));
     }
     if let Some(p) = &a.parent {
@@ -169,9 +178,9 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     }
 
     let labels = resolve::labels(ctx, space_id.as_deref())?;
-    let projects = resolve::projects(ctx, space_id.as_deref())?;
-    if let Some(name) = &a.project {
-        let p = resolve::pick_project(&projects, name)?;
+    let topics = resolve::topics(ctx, space_id.as_deref())?;
+    if let Some(name) = &a.topic {
+        let p = resolve::pick_topic(&topics, name)?;
         q.push(("project", p["id"].as_str().unwrap_or_default().to_owned()));
     }
     // A label name can be in more than one space, so filter here.
@@ -206,7 +215,7 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
         found = json!({ "tasks": tasks });
     }
 
-    let names = Names::new(&labels, &projects);
+    let names = Names::new(&labels, &topics);
     let today = dates::today();
     let st = ctx.style;
     ctx.out.show(&found, || {
@@ -227,12 +236,12 @@ pub fn show(ctx: &Ctx, key: &str) -> Done {
     let task = get(ctx, key)?;
     let space = task["space_id"].as_str();
     let labels = resolve::labels(ctx, space)?;
-    let projects = resolve::projects(ctx, space)?;
+    let topics = resolve::topics(ctx, space)?;
     let parent = match task["parent_id"].as_str() {
         Some(p) => get(ctx, p).ok(),
         None => None,
     };
-    let names = Names::new(&labels, &projects);
+    let names = Names::new(&labels, &topics).with_areas(&crate::areas::all(ctx)?);
     let st = ctx.style;
     let today = dates::today();
     ctx.out.show(&task, || {
@@ -243,7 +252,7 @@ pub fn show(ctx: &Ctx, key: &str) -> Done {
 
 #[derive(Debug, Args)]
 pub struct AddArgs {
-    /// The quick-add line: title plus !priority #label @project and a due day.
+    /// The quick-add line: title plus !priority #label @topic and a due day.
     text: Vec<String>,
 
     /// Space key or name. Default: the parent's, else the one from `slate use`.
@@ -275,18 +284,18 @@ pub struct AddArgs {
     #[arg(short, long)]
     label: Vec<String>,
 
-    /// A project in the space.
-    #[arg(long)]
-    project: Option<String>,
+    /// A topic in the space.
+    #[arg(long, alias = "project")]
+    topic: Option<String>,
 
     /// Due day: today, fri, next mon, dec 24, 2026-12-24.
     #[arg(long, value_name = "DAY")]
     due: Option<String>,
 
-    /// An interest it's for (see slate interests). A task in a project
-    /// takes the project's interest and can't have its own.
-    #[arg(short, long)]
-    interest: Option<String>,
+    /// An area it's in (see slate areas); repeat for more, the main one
+    /// first. A task in a topic is in the topic's areas already.
+    #[arg(short, long, alias = "interest", short_alias = 'i')]
+    area: Vec<String>,
 
     /// Make it a subtask of this task (WRK-12).
     #[arg(long, value_name = "TASK")]
@@ -296,7 +305,7 @@ pub struct AddArgs {
     #[arg(short, long)]
     description: Option<String>,
 
-    /// Add a note instead: something to keep on a project or an interest,
+    /// Add a note instead: something to keep on a topic or an area,
     /// like a link or an idea. A note has no priority, due day, estimate,
     /// timer or subtasks, and stays out of task lists.
     #[arg(long, conflicts_with_all = ["estimate", "on", "at", "priority", "due", "parent"])]
@@ -333,10 +342,10 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     };
     let space_id = space["id"].as_str().unwrap_or_default().to_owned();
     let labels = resolve::labels(ctx, Some(&space_id))?;
-    let projects = resolve::projects(ctx, Some(&space_id))?;
+    let topics = resolve::topics(ctx, Some(&space_id))?;
     let today = dates::today();
 
-    let mut parsed = quickadd::parse(&text, &labels, &projects, today);
+    let mut parsed = quickadd::parse(&text, &labels, &topics, today);
     if parsed.title.trim().is_empty() {
         return Err(format!("the {what} needs a title").into());
     }
@@ -347,9 +356,9 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     if let Some(d) = &a.due {
         parsed.due = dates::flag(d, today)?;
     }
-    if let Some(p) = &a.project {
-        parsed.project = Some(
-            resolve::pick_project(&projects, p)?["id"]
+    if let Some(p) = &a.topic {
+        parsed.topic = Some(
+            resolve::pick_topic(&topics, p)?["id"]
                 .as_str()
                 .unwrap_or_default()
                 .to_owned(),
@@ -399,7 +408,7 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         "title": parsed.title,
         "priority": parsed.priority.unwrap_or(0),
         "labels": parsed.labels,
-        "project_id": parsed.project,
+        "project_id": parsed.topic,
         "due": parsed.due.map(|d| d.to_string()),
         "parent_id": parent.as_ref().map(|p| p["id"].clone()),
     });
@@ -418,8 +427,8 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     if let Some(d) = &a.description {
         body["description"] = json!(d);
     }
-    if let Some(i) = &a.interest {
-        body["interest_id"] = crate::interests::flag(ctx, i)?;
+    if !a.area.is_empty() {
+        body["areas"] = json!(crate::areas::ids(ctx, &a.area)?);
     }
     if a.note {
         body["kind"] = json!("note");
@@ -435,7 +444,7 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     };
 
     let all_labels = resolve::labels(ctx, Some(&space_id))?;
-    let names = Names::new(&all_labels, &projects);
+    let names = Names::new(&all_labels, &topics);
     let st = ctx.style;
     ctx.out.show(&task, || {
         let row = view::row(st, &task, &names, today);
@@ -479,8 +488,8 @@ pub fn today(ctx: &Ctx, a: TodayArgs) -> Done {
     let planned: i64 = tasks.iter().filter_map(|t| t["estimate"].as_i64()).sum();
     let unestimated = tasks.iter().filter(|t| t["estimate"].is_null()).count();
     let labels = resolve::labels(ctx, space_id.as_deref())?;
-    let projects = resolve::projects(ctx, space_id.as_deref())?;
-    let names = Names::new(&labels, &projects);
+    let topics = resolve::topics(ctx, space_id.as_deref())?;
+    let names = Names::new(&labels, &topics);
     let st = ctx.style;
     let found = json!({ "tasks": tasks, "estimated_minutes": planned, "unestimated": unestimated });
     ctx.out.show(&found, || {

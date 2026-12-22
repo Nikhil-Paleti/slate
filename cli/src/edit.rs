@@ -44,19 +44,17 @@ pub struct EditArgs {
     at: Option<String>,
 
     /// Move it to another space, with its subtasks. It gets the next id
-    /// there and the old one still finds it; its project and the old
+    /// there and the old one still finds it; its topic and the old
     /// space's labels come off.
     #[arg(short = 's', long)]
     space: Option<String>,
 
-    /// A project in the task's space (the new one with --space), or none.
-    #[arg(long)]
-    project: Option<String>,
+    /// A topic in the task's space (the new one with --space), or none.
+    #[arg(long, alias = "project")]
+    topic: Option<String>,
 
-    /// An interest it's for, or none. A task in a project takes the
-    /// project's interest and can't have its own.
-    #[arg(short, long)]
-    interest: Option<String>,
+    #[command(flatten)]
+    areas: crate::areas::Change,
 
     /// Add a label; repeat for more. Made if it doesn't exist.
     #[arg(short, long)]
@@ -150,17 +148,17 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         body.insert("do_at".into(), json!(at));
     }
 
-    let projects = resolve::projects(ctx, Some(&space_id))?;
-    if let Some(p) = &a.project {
-        let project = if clears(p) {
+    let topics = resolve::topics(ctx, Some(&space_id))?;
+    if let Some(p) = &a.topic {
+        let topic = if clears(p) {
             Value::Null
         } else {
-            json!(id(resolve::pick_project(&projects, p)?))
+            json!(id(resolve::pick_topic(&topics, p)?))
         };
-        body.insert("project_id".into(), project);
+        body.insert("project_id".into(), topic);
     }
-    if let Some(i) = &a.interest {
-        body.insert("interest_id".into(), crate::interests::flag(ctx, i)?);
+    if let Some(areas) = a.areas.apply(ctx, &task)? {
+        body.insert("areas".into(), areas);
     }
 
     let labels = resolve::labels(ctx, Some(&space_id))?;
@@ -230,7 +228,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     if body.is_empty() {
         if a.editor {
             // They opened the editor and changed nothing.
-            return show_row(ctx, "Unchanged", &task, &labels, &projects);
+            return show_row(ctx, "Unchanged", &task, &labels, &topics);
         }
         return Err(Fail::new(
             "nothing to change; pass a flag like --status done or -p high (see slate edit --help)",
@@ -244,13 +242,15 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
             crate::save::with_new_labels(ctx, Some(&task_id), &body, &space_id, &new_labels)?;
         // The new labels, for showing the row.
         let labels = resolve::labels(ctx, Some(&space_id))?;
-        return show_row(ctx, "Updated", &saved, &labels, &projects);
+        a.areas.note_left(ctx, &saved)?;
+        return show_row(ctx, "Updated", &saved, &labels, &topics);
     };
-    show_row(ctx, "Updated", &updated, &labels, &projects)
+    a.areas.note_left(ctx, &updated)?;
+    show_row(ctx, "Updated", &updated, &labels, &topics)
 }
 
-fn show_row(ctx: &Ctx, verb: &str, task: &Value, labels: &[Value], projects: &[Value]) -> Done {
-    let names = Names::new(labels, projects);
+fn show_row(ctx: &Ctx, verb: &str, task: &Value, labels: &[Value], topics: &[Value]) -> Done {
+    let names = Names::new(labels, topics);
     let st = ctx.style;
     let today = dates::today();
     ctx.out.show(task, || {
@@ -394,9 +394,9 @@ fn show_changed(ctx: &Ctx, changed: Vec<Value>) -> Done {
     let found = json!({ "tasks": changed });
     let st = ctx.style;
     let today = dates::today();
-    // Names only matter for labels and projects, which the row shows; one
+    // Names only matter for labels and topics, which the row shows; one
     // lookup across spaces covers every task.
-    let names = Names::new(&resolve::labels(ctx, None)?, &resolve::projects(ctx, None)?);
+    let names = Names::new(&resolve::labels(ctx, None)?, &resolve::topics(ctx, None)?);
     ctx.out.show(&found, || {
         let rows: Vec<Vec<String>> = changed
             .iter()

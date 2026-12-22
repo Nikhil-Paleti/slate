@@ -5,16 +5,16 @@ use serde_json::json;
 
 fn seed() -> Server {
     let s = Server::with_spaces();
+    s.area("life", "Life");
     s.api(
         "POST",
         "/api/labels",
         Some(json!({"id": "errand", "space_id": "p", "name": "errand", "color": "#ff0000"})),
     );
-    s.area("around", "Around");
     s.api(
         "POST",
         "/api/projects",
-        Some(json!({"id": "home", "space_id": "p", "name": "Home", "areas": ["around"]})),
+        Some(json!({"id": "home", "space_id": "p", "name": "Home", "areas": ["life"]})),
     );
     s
 }
@@ -54,20 +54,8 @@ fn text_output_and_flags() {
     s.slate(&["use", "PER"]).ok();
     let out = s
         .slate(&[
-            "add",
-            "Call",
-            "the",
-            "bank",
-            "-p",
-            "urgent",
-            "-l",
-            "errand",
-            "--project",
-            "home",
-            "--status",
-            "started",
-            "-e",
-            "20m",
+            "add", "Call", "the", "bank", "-p", "urgent", "-l", "errand", "--topic", "home",
+            "--status", "started", "-e", "20m",
         ])
         .ok();
     assert_eq!(

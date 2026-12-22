@@ -76,7 +76,7 @@ pub enum Command {
         #[arg(short, long)]
         key: Option<String>,
     },
-    /// Delete a space with its tasks, projects, habits and labels.
+    /// Delete a space with its tasks, topics, habits and labels.
     Rm {
         /// The space's key or name.
         space: String,

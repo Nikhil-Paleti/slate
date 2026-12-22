@@ -1,4 +1,4 @@
-//! `slate projects` and `slate project add|edit|show`.
+//! `slate topics` and `slate topic add|edit|show`.
 
 use clap::{Args, Subcommand};
 use serde_json::{Map, Value, json};
@@ -9,7 +9,7 @@ use crate::{Ctx, order};
 
 const STATUSES: &[&str] = &["planned", "active", "paused", "done", "canceled"];
 
-fn project_status(word: &str) -> Result<&'static str, Fail> {
+fn topic_status(word: &str) -> Result<&'static str, Fail> {
     let w = word.trim().to_ascii_lowercase();
     let w = match w.as_str() {
         "cancelled" => "canceled",
@@ -19,7 +19,7 @@ fn project_status(word: &str) -> Result<&'static str, Fail> {
     };
     STATUSES.iter().find(|s| **s == w).copied().ok_or_else(|| {
         Fail::new(format!(
-            "unknown project status {word:?}; use {}",
+            "unknown topic status {word:?}; use {}",
             STATUSES.join(", ")
         ))
     })
@@ -31,22 +31,22 @@ pub struct ListArgs {
     #[arg(short, long)]
     space: Option<String>,
 
-    /// Include done and canceled projects.
+    /// Include done and canceled topics.
     #[arg(short, long)]
     all: bool,
 
-    /// Only archived projects (archived themselves or with their interest).
+    /// Only archived topics (archived themselves or with their areas).
     #[arg(long, conflicts_with = "with_archived")]
     archived: bool,
 
-    /// Archived projects too.
+    /// Archived topics too.
     #[arg(long)]
     with_archived: bool,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Make a project.
+    /// Make a topic.
     Add {
         /// Its name.
         name: String,
@@ -59,14 +59,15 @@ pub enum Command {
         /// Description, in markdown.
         #[arg(short, long)]
         description: Option<String>,
-        /// An interest it's for (see slate interests).
-        #[arg(short, long)]
-        interest: Option<String>,
+        /// The area it's in (see slate areas); repeat for more, the main
+        /// one first.
+        #[arg(short, long, required = true, alias = "interest", short_alias = 'i')]
+        area: Vec<String>,
     },
-    /// Change a project.
+    /// Change a topic.
     Edit {
         /// Its name, or the start of it.
-        project: String,
+        topic: String,
         /// Look in this space only.
         #[arg(short, long)]
         space: Option<String>,
@@ -79,31 +80,30 @@ pub enum Command {
         /// New description, in markdown.
         #[arg(short, long)]
         description: Option<String>,
-        /// An interest it's for, or none.
-        #[arg(short, long)]
-        interest: Option<String>,
+        #[command(flatten)]
+        areas: crate::areas::Change,
     },
-    /// Archive a project: it and everything in it leave lists, but stay
+    /// Archive a topic: it and everything in it leave lists, but stay
     /// editable and searchable.
     Archive {
         /// Its name, or the start of it.
-        project: String,
+        topic: String,
         /// Look in this space only.
         #[arg(short, long)]
         space: Option<String>,
     },
-    /// Bring an archived project back, with what it took along.
+    /// Bring an archived topic back, with what it took along.
     Unarchive {
         /// Its name, or the start of it.
-        project: String,
+        topic: String,
         /// Look in this space only.
         #[arg(short, long)]
         space: Option<String>,
     },
-    /// Show a project: status, progress, description and notes.
+    /// Show a topic: status, progress, description and notes.
     Show {
         /// Its name, or the start of it.
-        project: String,
+        topic: String,
         /// Look in this space only.
         #[arg(short, long)]
         space: Option<String>,
@@ -136,15 +136,15 @@ fn status_cell(st: Style, s: &str) -> String {
 pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
     let space = resolve::space(ctx, a.space.as_deref())?;
     let space_id = space.as_ref().and_then(|s| s["id"].as_str());
-    let mut projects = resolve::projects(ctx, space_id)?;
+    let mut topics = resolve::topics(ctx, space_id)?;
     let archived = |p: &Value| p["archived"].as_bool() == Some(true);
     if a.archived {
-        projects.retain(archived);
+        topics.retain(archived);
     } else if !a.with_archived {
-        projects.retain(|p| !archived(p));
+        topics.retain(|p| !archived(p));
     }
     if !a.all && !a.archived {
-        projects.retain(|p| !matches!(p["status"].as_str(), Some("done" | "canceled")));
+        topics.retain(|p| !matches!(p["status"].as_str(), Some("done" | "canceled")));
     }
     let keys: Vec<(String, String)> = if space.is_none() {
         resolve::spaces(ctx)?
@@ -160,12 +160,12 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
         Vec::new()
     };
     let st = ctx.style;
-    let found = json!({ "projects": projects });
+    let found = json!({ "projects": topics });
     ctx.out.show(&found, || {
-        if projects.is_empty() {
-            return "No projects.".into();
+        if topics.is_empty() {
+            return "No topics.".into();
         }
-        let rows: Vec<Vec<String>> = projects
+        let rows: Vec<Vec<String>> = topics
             .iter()
             .map(|p| {
                 let mut row = Vec::new();
@@ -195,41 +195,41 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
             space,
             status,
             description,
-            interest,
+            area,
         } => add(
             ctx,
             &name,
             space.as_deref(),
             status.as_deref(),
             description,
-            interest,
+            &area,
         ),
         Command::Edit {
-            project,
+            topic,
             space,
             name,
             status,
             description,
-            interest,
+            areas,
         } => edit(
             ctx,
-            &project,
+            &topic,
             space.as_deref(),
             name,
             status.as_deref(),
             description,
-            interest,
+            &areas,
         ),
-        Command::Show { project, space } => show(ctx, &project, space.as_deref()),
-        Command::Archive { project, space } => archive(ctx, &project, space.as_deref(), true),
-        Command::Unarchive { project, space } => archive(ctx, &project, space.as_deref(), false),
+        Command::Show { topic, space } => show(ctx, &topic, space.as_deref()),
+        Command::Archive { topic, space } => archive(ctx, &topic, space.as_deref(), true),
+        Command::Unarchive { topic, space } => archive(ctx, &topic, space.as_deref(), false),
     }
 }
 
-fn archive(ctx: &Ctx, project: &str, space: Option<&str>, archive: bool) -> Done {
+fn archive(ctx: &Ctx, topic: &str, space: Option<&str>, archive: bool) -> Done {
     let space = resolve::space(ctx, space)?;
-    let projects = resolve::projects(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
-    let found = resolve::pick_project(&projects, project)?;
+    let topics = resolve::topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+    let found = resolve::pick_topic(&topics, topic)?;
     let at = if archive {
         json!(crate::edit::now_ms())
     } else {
@@ -244,20 +244,20 @@ fn archive(ctx: &Ctx, project: &str, space: Option<&str>, archive: bool) -> Done
     ctx.out.show(&updated, || {
         let name = st.bold(updated["name"].as_str().unwrap_or_default());
         if archive {
-            format!("Archived project {name} and what's in it")
+            format!("Archived topic {name} and what's in it")
         } else if updated["archived"].as_bool() == Some(true) {
-            format!("Unarchived project {name}; its interest is still archived")
+            format!("Unarchived topic {name}; its areas are still archived")
         } else {
-            format!("Brought back project {name}")
+            format!("Brought back topic {name}")
         }
     });
     Ok(())
 }
 
-fn show(ctx: &Ctx, project: &str, space: Option<&str>) -> Done {
+fn show(ctx: &Ctx, topic: &str, space: Option<&str>) -> Done {
     let space = resolve::space(ctx, space)?;
-    let projects = resolve::projects(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
-    let found = resolve::pick_project(&projects, project)?;
+    let topics = resolve::topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+    let found = resolve::pick_topic(&topics, topic)?;
     let id = found["id"].as_str().unwrap_or_default();
     let mut p = ctx.api.get(&format!("/api/projects/{}", enc(id)))?;
     let notes = crate::notes::notes_of(ctx, "project", id)?;
@@ -291,21 +291,21 @@ fn add(
     space: Option<&str>,
     status: Option<&str>,
     description: Option<String>,
-    interest: Option<String>,
+    area: &[String],
 ) -> Done {
     let name = name.trim();
     if name.is_empty() {
-        return Err("the project needs a name".into());
+        return Err("the topic needs a name".into());
     }
     let space = resolve::need_space(ctx, space)?;
     let space_id = space["id"].as_str().unwrap_or_default();
-    let existing = resolve::projects(ctx, Some(space_id))?;
+    let existing = resolve::topics(ctx, Some(space_id))?;
     if existing.iter().any(|p| {
         p["name"]
             .as_str()
             .is_some_and(|n| n.eq_ignore_ascii_case(name))
     }) {
-        return Err(Fail::new(format!("there's already a project {name:?}")));
+        return Err(Fail::new(format!("there's already a topic {name:?}")));
     }
     let last = existing
         .iter()
@@ -315,36 +315,33 @@ fn add(
     let mut body = json!({
         "space_id": space_id,
         "name": name,
-        "status": status.map(project_status).transpose()?.unwrap_or("active"),
+        "status": status.map(topic_status).transpose()?.unwrap_or("active"),
         "position": order::after(last).unwrap_or_default(),
+        "areas": crate::areas::ids(ctx, area)?,
     });
     if let Some(d) = description {
         body["description"] = json!(d);
     }
-    if let Some(i) = interest {
-        body["interest_id"] = crate::interests::flag(ctx, &i)?;
-    }
     let made = ctx.api.post("/api/projects", &body)?;
     let st = ctx.style;
     let key = space["key"].as_str().unwrap_or_default();
-    ctx.out.show(&made, || {
-        format!("Added project {} in {key}", st.bold(name))
-    });
+    ctx.out
+        .show(&made, || format!("Added topic {} in {key}", st.bold(name)));
     Ok(())
 }
 
 fn edit(
     ctx: &Ctx,
-    project: &str,
+    topic: &str,
     space: Option<&str>,
     name: Option<String>,
     status: Option<&str>,
     description: Option<String>,
-    interest: Option<String>,
+    areas: &crate::areas::Change,
 ) -> Done {
     let space = resolve::space(ctx, space)?;
-    let projects = resolve::projects(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
-    let found = resolve::pick_project(&projects, project)?;
+    let topics = resolve::topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+    let found = resolve::pick_topic(&topics, topic)?;
     let mut body = Map::new();
     if let Some(n) = name {
         if n.trim().is_empty() {
@@ -353,16 +350,18 @@ fn edit(
         body.insert("name".into(), json!(n.trim()));
     }
     if let Some(s) = status {
-        body.insert("status".into(), json!(project_status(s)?));
+        body.insert("status".into(), json!(topic_status(s)?));
     }
     if let Some(d) = description {
         body.insert("description".into(), json!(d));
     }
-    if let Some(i) = interest {
-        body.insert("interest_id".into(), crate::interests::flag(ctx, &i)?);
+    if let Some(list) = areas.apply(ctx, found)? {
+        body.insert("areas".into(), list);
     }
     if body.is_empty() {
-        return Err("nothing to change; pass --name, --status, -d or -i".into());
+        return Err(
+            "nothing to change; pass --name, --status, -d, -a, --add-area or --remove-area".into(),
+        );
     }
     let id = found["id"].as_str().unwrap_or_default();
     let updated = ctx
@@ -371,7 +370,7 @@ fn edit(
     let st = ctx.style;
     ctx.out.show(&updated, || {
         format!(
-            "Updated project {}  {}",
+            "Updated topic {}  {}",
             st.bold(updated["name"].as_str().unwrap_or_default()),
             status_cell(st, updated["status"].as_str().unwrap_or_default())
         )

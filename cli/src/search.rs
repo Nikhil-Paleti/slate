@@ -1,5 +1,5 @@
 //! `slate search`: words in titles, descriptions, checklists and time
-//! notes, across tasks, notes and projects, archived ones too.
+//! notes, across tasks, notes and topics, archived ones too.
 
 use clap::Args;
 use serde_json::Value;
@@ -19,15 +19,15 @@ pub struct SearchArgs {
     #[arg(short, long)]
     space: Option<String>,
 
-    /// Only in this project.
-    #[arg(long)]
-    project: Option<String>,
+    /// Only in this topic.
+    #[arg(long, alias = "project")]
+    topic: Option<String>,
 
-    /// Only work of this interest.
-    #[arg(short, long)]
-    interest: Option<String>,
+    /// Only work in this area.
+    #[arg(short, long, alias = "interest", short_alias = 'i')]
+    area: Option<String>,
 
-    /// task, note or project. Default: all three.
+    /// task, note or topic. Default: all three.
     #[arg(short, long)]
     kind: Option<String>,
 
@@ -72,18 +72,21 @@ pub fn search(ctx: &Ctx, a: SearchArgs) -> Done {
     if let Some(id) = &space_id {
         q.push(("space", id.clone()));
     }
-    if let Some(name) = &a.project {
-        let projects = resolve::projects(ctx, space_id.as_deref())?;
-        let p = resolve::pick_project(&projects, name)?;
+    if let Some(name) = &a.topic {
+        let topics = resolve::topics(ctx, space_id.as_deref())?;
+        let p = resolve::pick_topic(&topics, name)?;
         q.push(("project", p["id"].as_str().unwrap_or_default().to_owned()));
     }
-    if let Some(name) = &a.interest {
-        let interests = crate::interests::all(ctx)?;
-        let i = crate::interests::pick(&interests, name)?;
+    if let Some(name) = &a.area {
+        let areas = crate::areas::all(ctx)?;
+        let i = crate::areas::pick(&areas, name)?;
         q.push(("interest", i["id"].as_str().unwrap_or_default().to_owned()));
     }
     if let Some(k) = &a.kind {
-        q.push(("kind", k.trim().to_ascii_lowercase()));
+        let k = k.trim().to_ascii_lowercase();
+        // The API calls a topic a project.
+        let k = if k == "topic" { "project".into() } else { k };
+        q.push(("kind", k));
     }
     if !a.status.is_empty() {
         let statuses = a
@@ -140,7 +143,7 @@ fn row(st: crate::out::Style, r: &Value) -> Vec<String> {
         &r["task"]
     };
     let id = match kind {
-        "project" => "project".to_owned(),
+        "project" => "topic".to_owned(),
         _ => item["identifier"].as_str().unwrap_or("").to_owned(),
     };
     let mut title = item[if kind == "project" { "name" } else { "title" }]

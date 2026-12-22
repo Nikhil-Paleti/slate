@@ -3,10 +3,10 @@ mod common;
 use common::{Server, TOKEN};
 
 const PLAN: &str = r#"[
-  {"tool": "create_interest", "args": {"name": "Rust", "state": "active"}},
-  {"tool": "create_project", "args": {"space": "WRK", "name": "Kernels", "interest": "Rust"}, "as": "k"},
+  {"tool": "create_area", "args": {"name": "Rust", "state": "active"}},
+  {"tool": "create_topic", "args": {"space": "WRK", "name": "Kernels", "areas": ["Rust"]}, "as": "k"},
   {"tool": "create_task", "as": "t",
-   "args": {"space": "WRK", "title": "Write a matmul kernel", "project": "@k", "checklist": ["Naive"]}},
+   "args": {"space": "WRK", "title": "Write a matmul kernel", "topic": "@k", "checklist": ["Naive"]}},
   {"tool": "update_task", "args": {"id": "@t", "status": "in_progress", "estimate": "2h"}},
   {"tool": "create_task", "args": {"space": "PER", "title": "Book a court"}}
 ]"#;
@@ -54,7 +54,7 @@ fn apply_runs_steps_and_context_shows_each_space() {
     assert_eq!(
         out,
         "Work (WRK)  1 open\n  timer  WRK-1 Write a matmul kernel (0 min)\n  \
-         doing  WRK-1 Write a matmul kernel\n  into   Rust\n  projects Kernels 0/1\n\n\
+         doing  WRK-1 Write a matmul kernel\n  areas  Rust\n  topics Kernels 0/1\n\n\
          Personal (PER)  1 open\n"
     );
     let json = s.slate(&["context", "--json"]).json();

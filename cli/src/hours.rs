@@ -127,7 +127,7 @@ pub fn week(ctx: &Ctx, a: WeekArgs) -> Done {
                 w["name"].as_str().unwrap_or_default()
             ));
             out.push(format!(
-                "     planned {}  (tasks {}, habits {}, interests {})",
+                "     planned {}  (tasks {}, habits {}, areas {})",
                 len(&w["planned_minutes"]),
                 len(&w["tasks_minutes"]),
                 len(&w["habits_minutes"]),

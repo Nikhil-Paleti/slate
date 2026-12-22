@@ -87,9 +87,9 @@ pub struct AddArgs {
     #[arg(long)]
     icon: Option<String>,
 
-    /// An interest it's for (see slate interests).
-    #[arg(short, long)]
-    interest: Option<String>,
+    /// An area it's for (see slate areas).
+    #[arg(short, long, alias = "interest", short_alias = 'i')]
+    area: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -325,7 +325,7 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
         notes,
         color,
         icon,
-        interest,
+        area,
     } = a;
     let name = name.trim();
     if name.is_empty() {
@@ -383,8 +383,8 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
     if let Some(i) = icon {
         body["icon"] = json!(i);
     }
-    if let Some(i) = interest {
-        body["interest_id"] = crate::interests::flag(ctx, &i)?;
+    if let Some(i) = area {
+        body["interest_id"] = crate::areas::flag(ctx, &i)?;
     }
     let made = ctx.api.post(&format!("/api/habits?today={today}"), &body)?;
     let st = ctx.style;
