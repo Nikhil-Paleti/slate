@@ -216,8 +216,9 @@
     min-width: 0;
   }
 
+  /* The page fades out over its last stretch above the tab bar, so the timer sits clear of it. */
   .timing {
-    padding: var(--mica-space-2) var(--mica-space-3) 0;
+    padding: var(--mica-space-2) var(--mica-space-3) var(--mica-frame-fade);
   }
 
   /* A back link above its page: the body lays pages out in a row. */
