@@ -15,7 +15,7 @@ const say = (line) => (report.push(line), console.log(line));
 
 let server;
 async function start() {
-  server = spawn('target/debug/slate', { env: { ...process.env, SLATE_DEV: 'sam', SLATE_DB: DB, SLATE_ADDR: '127.0.0.1:7879' }, stdio: 'ignore' });
+  server = spawn('built/slate', { env: { ...process.env, SLATE_DEV: 'sam', SLATE_DB: DB, SLATE_ADDR: '127.0.0.1:7879' }, stdio: 'ignore' });
   for (let i = 0; i < 100; i++) {
     try { if ((await fetch(B + '/api/spaces')).ok) return; } catch {}
     await sleep(100);

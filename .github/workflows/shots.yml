@@ -25,9 +25,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            target/debug/slate
+            built/slate
             web/dist
-          key: shots-${{ hashFiles('src/**', 'core/**', 'migrations/**', 'Cargo.lock', 'web/src/**', 'web/package-lock.json', 'web/index.html', 'web/public/**') }}
+          key: shots-2-${{ hashFiles('src/**', 'core/**', 'migrations/**', 'Cargo.lock', 'web/src/**', 'web/package-lock.json', 'web/index.html', 'web/public/**') }}
       - if: steps.built.outputs.cache-hit != 'true'
         run: npm ci && npm run build
         working-directory: web
@@ -36,7 +36,7 @@ jobs:
       - if: steps.built.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
       - if: steps.built.outputs.cache-hit != 'true'
-        run: cargo build
+        run: cargo build && install -D target/debug/slate built/slate
       - run: npm install --no-save --prefix /tmp/driver playwright-core@1.56.1
       - run: node shots/take.mjs
         env:
