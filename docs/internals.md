@@ -40,6 +40,15 @@ is an interest, a topic is a project.
   `closed_at` is when status became `done` or `canceled`, null while
   open; the server keeps it and devices work it out from the status
   change's clock.
+- **Closed**: a project he's finished with is `done` or `canceled` and
+  archived, and a closed interest is `archived`. What's in one keeps its
+  own status, so reopening brings it back as it was. `PATCH` a project
+  with `closed` (true or false) sets both fields; reopening also makes its
+  main interest active if every one it's in is archived. Projects show
+  `closed`, true for one that's only done or only archived too. A new open
+  task in a closed project or interest reopens it, and the answer names
+  what it opened in `reopened`; a note doesn't, and nor does a task that
+  comes in through sync (the web app does it before it syncs).
 - **Labels**: per space or shared.
 - **Habits**: in a space, with a schedule (`{"every":"day"}`,
   `{"days":[1,3,5]}` with Monday = 1, or `{"per_week":3}`), a daily

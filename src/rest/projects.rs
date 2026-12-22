@@ -44,12 +44,15 @@ static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
 fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     let total: i64 = r.get("total")?;
     let done: i64 = r.get("done")?;
+    let status: String = r.get("status")?;
+    let archived: bool = r.get("archived")?;
     Ok(json!({
         "id": r.get::<_, String>("id")?,
         "space_id": r.get::<_, Option<String>>(1)?,
         "name": r.get::<_, String>("name")?,
         "description": r.get::<_, String>("description")?,
-        "status": r.get::<_, String>("status")?,
+        "closed": archived || matches!(status.as_str(), "done" | "canceled"),
+        "status": status,
         "position": r.get::<_, String>("position")?,
         "created_at": r.get::<_, i64>("created_at")?,
         "updated_at": r.get::<_, i64>("updated_at")?,
@@ -57,7 +60,7 @@ fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "areas": super::json_text(r, "areas")?,
         "archived_at": r.get::<_, Option<i64>>(9)?,
         "closed_at": r.get::<_, Option<i64>>(10)?,
-        "archived": r.get::<_, bool>("archived")?,
+        "archived": archived,
         "progress": {
             "done": done,
             "total": total,
