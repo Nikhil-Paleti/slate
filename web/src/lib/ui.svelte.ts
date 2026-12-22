@@ -14,9 +14,9 @@ export type Move = 'in' | 'out' | 'next' | 'previous';
 
 /** A canvas belongs to a project or an interest, so elsewhere 'canvas' shows the list. */
 export type Layout = 'list' | 'board' | 'canvas';
-/** Today, upcoming, the calendar, tasks (the Inbox or one project), habits, the interests with their projects, one interest, the list of spaces, the archive, or a review of a period. */
-export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'interests' | 'interest' | 'spaces' | 'archive' | 'review';
-const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'interests', 'interest', 'spaces', 'archive', 'review'];
+/** Today, upcoming, the calendar, tasks (the Inbox or one project), habits, the interests with their projects, one interest, the topics still to sort, the list of spaces, the archive, or a review of a period. */
+export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'interests' | 'interest' | 'sort' | 'spaces' | 'archive' | 'review';
+const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'interests', 'interest', 'sort', 'spaces', 'archive', 'review'];
 /** The phone's tabs. A topic's page is under Areas there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
 
@@ -344,6 +344,16 @@ export class Ui {
     this.project = null;
     this.interest = null;
     this.editingInterest = false;
+    this.save();
+  }
+
+  /** The page that gives topics with no area one. */
+  showSort(): void {
+    this.#uncover();
+    this.page = 'sort';
+    this.tab = 'interests';
+    this.project = null;
+    this.interest = null;
     this.save();
   }
 

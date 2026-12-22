@@ -201,7 +201,7 @@
           {#if g.project}
             {@const p = g.project}
             {#if others(p)}<span class="also">Also in {others(p)}</span>{/if}
-            <Button variant="ghost" size="sm" aria-label="Open {p.name}" onclick={() => ui.showProject(p.id)}>Open</Button>
+            <Button variant="ghost" size="sm" label="Open {p.name}" onclick={() => ui.showProject(p.id)}>Open</Button>
             {@render more(p.name, topicMenu(screen, p))}
           {/if}
         {/snippet}

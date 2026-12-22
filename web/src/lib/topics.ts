@@ -24,6 +24,13 @@ export function unsorted(p: Project, r: Replica): boolean {
   return !topicAreas(p, r).length;
 }
 
+/** Puts topics that have no area into one. */
+export function putInArea(r: Replica, ids: readonly string[], area: string): () => void {
+  return r.withUndo(() => {
+    for (const id of ids) setAreas(r, 'project', id, [area]);
+  });
+}
+
 /**
  * Moves a topic from one of its areas to another, keeping the rest and which
  * one is main; `index` is its place among the topics shown there, `shown`.

@@ -165,7 +165,7 @@ describe('phone', () => {
   });
 
   it('switches tabs, shows the list and never the board, and opens quick-add', async () => {
-    const { ui, target, comp, tab } = await setup();
+    const { session, ui, target, comp, tab } = await setup();
     tab('Inbox').click();
     flushSync();
     expect(target.querySelector('.list')).not.toBeNull();
@@ -179,6 +179,10 @@ describe('phone', () => {
     tab('Areas').click();
     flushSync();
     expect([ui.page, ui.tab]).toEqual(['interests', 'interests']);
+    expect(target.textContent).toContain('1 topic still needs an area.');
+    const area = session.replica.create('interest', { name: 'Around the house', state: 'active', deleted: false, position: 'a' });
+    session.replica.edit('project', 'home', { interest_id: area });
+    flushSync();
     expect(target.querySelector('.topic .name')?.textContent).toBe('Home');
     target.querySelector<HTMLElement>('.topic button, .topic a')!.click();
     flushSync();

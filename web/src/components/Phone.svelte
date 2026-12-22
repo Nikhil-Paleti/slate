@@ -15,6 +15,7 @@
   import CalendarPage from './CalendarPage.svelte';
   import HabitsPage from './HabitsPage.svelte';
   import AreasPage from './AreasPage.svelte';
+  import SortPage from './SortPage.svelte';
   import InterestPage from './InterestPage.svelte';
   import TaskList from './TaskList.svelte';
   import TaskPage, { type Place } from './TaskPage.svelte';
@@ -121,6 +122,8 @@
           <TaskList {screen} phone />
         {:else if ui.tab === 'interests' && ui.page === 'interest' && interest}
           <InterestPage {screen} {interest} phone />
+        {:else if ui.tab === 'interests' && ui.page === 'sort'}
+          <SortPage {screen} phone />
         {:else if ui.tab === 'interests'}
           <AreasPage {screen} phone />
         {:else if ui.tab === 'habits'}

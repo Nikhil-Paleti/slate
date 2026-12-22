@@ -13,6 +13,7 @@ import WithDialogs from '../lib/test/WithDialogs.svelte';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
 import AreasPage from './AreasPage.svelte';
+import SortPage from './SortPage.svelte';
 
 const HOUR = 60 * 60 * 1000;
 let comp: ReturnType<typeof mount> | undefined;
@@ -24,7 +25,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-async function setup() {
+async function setup(page: typeof AreasPage | typeof SortPage = AreasPage) {
   const server = fakeServer();
   let t = 1000;
   const put = (entity: Entity, id: string, fields: Record<string, unknown>) => {
@@ -60,7 +61,7 @@ async function setup() {
   const screen = new Screen(session, ui);
   const target = document.createElement('div');
   document.body.append(target);
-  comp = mount(WithDialogs, { target, props: { page: AreasPage, screen } });
+  comp = mount(WithDialogs, { target, props: { page, screen } });
   flushSync();
   return { session, r: session.replica, ui, target };
 }
@@ -104,10 +105,10 @@ describe('areas page', () => {
     expect(words(home.querySelector('.nums'))).toBe('50% · 1 of 2 done · 1h 00m tracked');
     expect(words(home.querySelector('.desc'))).toBe('Two coats');
     expect(words(home)).toContain('1 task right in Home');
-    // Someday below, archived folded away, and what has no area on top.
+    // Someday below, archived folded away, and how many have no area on top.
     expect([...target.querySelectorAll<HTMLElement>('[data-area]')].map((e) => e.dataset.area)).toEqual(['home', 'music', 'chess']);
     expect(words(block(target, 'chess'))).toContain('Nothing here yet');
-    expect(topicNames(target.querySelector('.unsorted')!)).toEqual(['Old boxes']);
+    expect(words(target.querySelector('.unsorted p'))).toBe('1 topic still needs an area.');
     expect(words(target)).not.toContain('Skating');
 
     home.querySelector<HTMLElement>('.topic button, .topic a')!.click();
@@ -148,19 +149,6 @@ describe('areas page', () => {
     dialog().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
     expect([...r.projects.values()].find((p) => p.name === 'Guitar')!.interest_id).toBe('music');
-  });
-
-  it('gives an unsorted topic an area from its menu, with Undo', async () => {
-    const { target, r } = await setup();
-    menu(target, 'Old boxes', 'Choose areas');
-    expect(button(dialog(), 'Save')!.disabled).toBe(true);
-    tick('Home');
-    dialog().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
-    flushSync();
-    expect(r.projects.get('loose')!.interest_id).toBe('home');
-    expect(target.querySelector('.unsorted')).toBeNull();
-    lastToast()!.undo!();
-    expect(r.projects.get('loose')!.interest_id).toBeNull();
   });
 
   it('renames a topic, changes its status and folds closed ones away', async () => {
@@ -261,6 +249,56 @@ describe('areas page', () => {
     for (const id of ['home', 'music', 'chess', 'old']) r.edit('interest', id, { deleted: true });
     flushSync();
     expect(words(target.querySelector('.mica-empty-state'))).toContain('New area');
+  });
+});
+
+describe('sort page', () => {
+  const rows = (root: ParentNode) => topicNames(root.querySelector('[aria-label="Topics to sort"]')!);
+  const box = (root: ParentNode, name: string) => root.querySelector<HTMLElement>(`[aria-label="Topics to sort"] [role="checkbox"][aria-label="${name}"], [aria-label="Topics to sort"] input[aria-label="${name}"]`)!;
+  const place = (root: ParentNode, area: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="Put in ${area}"]`)!;
+
+  it('is counted on the Areas page, which opens it', async () => {
+    const { target, ui } = await setup();
+    button(target, 'Sort them')!.click();
+    expect([ui.page, ui.tab]).toEqual(['sort', 'interests']);
+    expect(new Ui(localStorage).page).toBe('sort');
+  });
+
+  it('puts the ticked topics in an area, with Undo', async () => {
+    const { target, r, ui } = await setup(SortPage);
+    r.edit('project', 'shed', { space_id: 'p', name: 'Shed', status: 'active', position: 'd' });
+    r.edit('project', 'bike', { space_id: 'p', name: 'Bike', status: 'active', position: 'e' });
+    flushSync();
+    expect(rows(target)).toEqual(['Old boxes', 'Shed', 'Bike']);
+    expect(place(target, 'Home').disabled).toBe(true);
+    box(target, 'Old boxes').click();
+    flushSync();
+    // Anywhere on the row ticks it too.
+    [...target.querySelectorAll<HTMLElement>('.topic')].find((t) => words(t.querySelector('.name')) === 'Shed')!.querySelector<HTMLElement>('.mica-row-open, button:not([aria-label]), a')!.click();
+    flushSync();
+    expect(words(target)).toContain('2 ticked');
+    place(target, 'Home').click();
+    flushSync();
+    expect(rows(target)).toEqual(['Bike']);
+    expect([r.projects.get('loose')!.interest_id, r.projects.get('shed')!.interest_id]).toEqual(['home', 'home']);
+    expect(lastToast()!.text).toBe('2 topics put in Home');
+    lastToast()!.undo!();
+    flushSync();
+    expect(rows(target)).toEqual(['Old boxes', 'Shed', 'Bike']);
+    button(target, 'Finish later')!.click();
+    expect(ui.page).toBe('interests');
+  });
+
+  it('puts them in a new area, and says when all are sorted', async () => {
+    const { target, r } = await setup(SortPage);
+    box(target, 'Old boxes').click();
+    flushSync();
+    type('Or name a new area', 'Garage');
+    target.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    flushSync();
+    const made = [...r.interests.values()].find((i) => i.name === 'Garage')!;
+    expect(r.projects.get('loose')!.interest_id).toBe(made.id);
+    expect(words(target)).toContain('Every topic has an area');
   });
 });
 

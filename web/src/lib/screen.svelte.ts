@@ -14,6 +14,7 @@ import type { Session } from './session.svelte';
 import { weekStartOf } from './settings';
 import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } from './time';
 import { isNote, type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type Space, type TimeEntry } from './types';
+import { unsorted } from './topics';
 import type { Ui } from './ui.svelte';
 import {
   agentMarks,
@@ -302,6 +303,9 @@ export class Screen {
       return space === 'all' || !f || !f.spaces.length || (space !== null && f.spaces.includes(space));
     });
   });
+
+  /** Topics made before every topic had an area, in the space showing. */
+  readonly unsortedTopics = $derived(this.projects.filter((p) => unsorted(p, this.session.replica)));
 
   constructor(session: Session, ui: Ui) {
     this.session = session;

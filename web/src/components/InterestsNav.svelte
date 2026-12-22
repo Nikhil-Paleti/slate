@@ -22,8 +22,8 @@
     ),
   );
   const topicsIn = (area: Interest) => screen.projects.filter((p) => areasOf.get(p.id)!.some((a) => a.id === area.id));
-  /** Topics made before every topic had an area: they wait to be put in one. */
-  const unsorted = $derived(screen.projects.filter((p) => !areasOf.get(p.id)!.length));
+  /** How many topics still need an area; a topic among them has no other row here. */
+  const left = $derived(screen.unsortedTopics.length);
   /** The topic showing, highlighted under each of its areas. */
   const current = $derived(ui.page === 'tasks' ? ui.project : null);
   // Its main area opens so its row is in sight: only when the topic changes,
@@ -82,6 +82,15 @@
   <NavItem label="All areas" active={ui.page === 'interests' || elsewhere} onclick={() => ui.showInterests()}>
     {#snippet icon(active)}<Icon name="compass" size="xl" filled={active} />{/snippet}
   </NavItem>
+  {#if left}
+    <NavItem
+      label="{left} {left === 1 ? 'topic' : 'topics'} to sort"
+      active={ui.page === 'sort'}
+      onclick={() => ui.showSort()}
+    >
+      {#snippet icon(active)}<Icon name="projects" size="xl" filled={active} />{/snippet}
+    </NavItem>
+  {/if}
   {#each areas as area (area.id)}
     {@const topics = topicsIn(area)}
     {@const open = { active: ui.page === 'interest' && ui.interest === area.id, onclick: () => ui.showInterest(area.id) }}
@@ -103,12 +112,6 @@
     {/if}
   {/each}
 </NavSection>
-{#if unsorted.length}
-  <NavSection title="Not sorted yet">
-    {#each unsorted as topic (topic.id)}{@render topicItem(topic)}{/each}
-  </NavSection>
-{/if}
-
 <style>
   .also {
     display: inline-flex;
