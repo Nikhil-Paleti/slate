@@ -3,12 +3,11 @@
   // the view at the left, the filters after it, and what the rows are
   // grouped by at the end. On a phone the filters go under the other two and
   // slide sideways, the ones that are on first.
-  import { Button, Icon, SegmentedControl, type Option } from 'mica';
+  import { Button, ChipSet, FilterChip, Icon, SegmentedControl, type Option } from 'mica';
   import type { Snippet } from 'svelte';
-  import type { FilterKind } from '../lib/filters';
+  import { FILTER_NAMES, withPicked, type FilterKind } from '../lib/filters';
   import type { Screen } from '../lib/screen.svelte';
   import type { View } from '../lib/ui.svelte';
-  import FilterMenu from './FilterMenu.svelte';
 
   let {
     screen,
@@ -27,13 +26,22 @@
     /** The Group button, or what takes its place. */
     end?: Snippet;
   } = $props();
-  const filters = $derived(screen.filterKinds(view).filter((kind) => screen.filterOptions(kind, view).length));
+  /** Each filter with what it offers and how much each value would show. */
+  const options = $derived(
+    new Map(
+      screen.filterKinds(view).map((kind) => [
+        kind,
+        screen.filterOptions(kind, view).map((o) => ({ value: o.value, label: o.name, hint: String(o.count) })),
+      ]),
+    ),
+  );
+  const filters = $derived([...options.keys()].filter((kind) => options.get(kind)!.length));
   const isOn = (kind: FilterKind) => !!screen.filters[kind]?.length;
   const on = $derived(filters.filter(isOn).length);
   const shown = $derived(phone ? [...filters.filter(isOn), ...filters.filter((kind) => !isOn(kind))] : filters);
 
   /** One just turned on moves to the front, so the strip goes back there to show it. */
-  let strip = $state<HTMLElement>();
+  let strip = $state<HTMLDivElement | null>(null);
   $effect(() => {
     if (phone && on && strip) strip.scrollLeft = 0;
   });
@@ -43,10 +51,20 @@
   {#if views.length > 1}<SegmentedControl label="View" size="sm" options={views} value={view} onchange={onview} />{/if}
   <!-- Notes with no labels have nothing to filter by. -->
   {#if filters.length}
-    <div class="filters" role="group" aria-label="Filters" bind:this={strip}>
-      <span class="mark"><Icon name="filter" size="lg" /></span>
-      {#each shown as kind (kind)}<FilterMenu {screen} {kind} {view} {phone} />{/each}
-      {#if on > 1}<Button size="sm" variant="ghost" onclick={() => screen.filter({})}>Clear all</Button>{/if}
+    <div class="filters">
+      <ChipSet label="Filters" bind:ref={strip}>
+        <span class="mark"><Icon name="filter" size="lg" /></span>
+        {#each shown as kind (kind)}
+          <FilterChip
+            data-filter={kind}
+            label={FILTER_NAMES[kind]}
+            options={options.get(kind)!}
+            value={[...(screen.filters[kind] ?? [])]}
+            onchange={(picked) => screen.filter(withPicked(screen.filters, kind, picked))}
+          />
+        {/each}
+        {#if on > 1}<Button size="sm" variant="ghost" onclick={() => screen.filter({})}>Clear all</Button>{/if}
+      </ChipSet>
     </div>
   {/if}
   {#if end}<div class="end">{@render end()}</div>{/if}
@@ -55,34 +73,24 @@
 <style>
   .view-bar {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--mica-space-4);
     padding-bottom: var(--mica-space-1);
   }
 
   .filters {
-    display: flex;
     flex: 1;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--mica-space-1) var(--mica-space-2);
     min-width: 0;
   }
 
   .phone {
     flex-wrap: wrap;
-    align-items: center;
-    row-gap: 0;
+    row-gap: var(--mica-space-2);
   }
 
-  /* The room above and below holds the buttons' taller touch areas, which
-     would make the strip scroll up and down too. */
   .phone .filters {
     order: 1;
     flex: 1 0 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding-block: var(--mica-space-2);
   }
 
   .end {
@@ -90,11 +98,9 @@
     margin-left: auto;
   }
 
-  /* As high as the buttons beside it, so it sits on their middle. */
   .mark {
     display: grid;
-    place-items: center;
-    height: var(--mica-control-sm);
+    flex: none;
     color: var(--mica-on-surface-variant);
   }
 </style>
