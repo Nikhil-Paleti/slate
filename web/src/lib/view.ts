@@ -57,6 +57,11 @@ export const VIEW_NAMES: Record<ViewName, string> = {
   agents: 'Changed by agents',
 };
 
+/** Text for a place that holds one line, however it was typed or pasted. */
+export function oneLine(text: string): string {
+  return text.replace(/\s*[\r\n]+\s*/g, ' ');
+}
+
 export function isClosed(i: Task): boolean {
   return i.status === 'done' || i.status === 'canceled';
 }

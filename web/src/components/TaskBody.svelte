@@ -20,6 +20,7 @@
     STATUS_NAMES,
     describeAgentEdit,
     isClosed,
+    oneLine,
     today,
   } from '../lib/view';
   import Checklist from './Checklist.svelte';
@@ -91,37 +92,6 @@
   let newChild = $state('');
   let copied = $state(false);
   let labelPick = $state<string | undefined>();
-  let titleBox: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
-
-  /** A title is one line of text, however it was typed or pasted. */
-  function oneLine(text: string): string {
-    return text.replace(/\s*[\r\n]+\s*/g, ' ');
-  }
-
-  /** The title box as tall as its text, so a long title wraps instead of running out of view. */
-  function fitTitle() {
-    if (!titleBox) return;
-    titleBox.style.height = 'auto';
-    // Not laid out yet (still opening): leave it to the observer below.
-    if (titleBox.scrollHeight) titleBox.style.height = `${titleBox.scrollHeight}px`;
-  }
-  $effect(() => {
-    void task.title;
-    fitTitle();
-  });
-  // Fit again when its width changes: the panel opening, resized, or the phone turned.
-  $effect(() => {
-    const box = titleBox;
-    if (!box || typeof ResizeObserver === 'undefined') return;
-    let width = -1;
-    const watch = new ResizeObserver(([entry]) => {
-      if (!entry || entry.contentRect.width === width) return;
-      width = entry.contentRect.width;
-      fitTitle();
-    });
-    watch.observe(box);
-    return () => watch.disconnect();
-  });
 
   // Another task here (its parent, a subtask) starts with its description read, not edited.
   $effect(() => {
@@ -183,25 +153,24 @@
     <ParentLine tag={screen.key(parent)} title={parent.title} onclick={() => (ui.open = parent.id)} />
   {/if}
 
-  <!-- One row that grows to show the whole title; Enter still finishes it, and a pasted line break becomes a space. -->
-  <TextField
-    size="lg"
-    label="Title"
-    hideLabel
-    multiline
-    rows={1}
-    class="title"
-    bind:ref={titleBox}
-    value={task.title}
-    oninput={() => fitTitle()}
-    onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => act.rename(replica, task, oneLine(e.currentTarget.value))}
-    onkeydown={(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        e.currentTarget.blur();
-      }
-    }}
-  />
+  <!-- Text until he's on it. It grows with a long title; Enter finishes it, and a pasted line break becomes a space. -->
+  <div class="title">
+    <TextField
+      quiet
+      multiline
+      grow
+      label="Title"
+      hideLabel
+      value={task.title}
+      onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => act.rename(replica, task, oneLine(e.currentTarget.value))}
+      onkeydown={(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  </div>
 
   <div class="description">
     {#if editingDescription}
@@ -218,7 +187,7 @@
       />
     {:else if task.description.trim()}
       <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
-      <div class="mica-prose md">{@html html}</div>
+      <div class={["mica-prose md", page && "large"]}>{@html html}</div>
       <Button variant="ghost" size="sm" onclick={editDescription}>Edit description</Button>
     {:else}
       <Button variant="ghost" size="sm" onclick={editDescription}>Add a description…</Button>
@@ -575,6 +544,13 @@
     margin: 0 var(--side) var(--mica-space-6);
   }
 
+  @container task-page (max-width: 599px) {
+    .page .title {
+      font: var(--mica-type-headline-small);
+      letter-spacing: var(--mica-tracking-headline-small);
+    }
+  }
+
   @container task-page (min-width: 840px) {
     .body.page {
       display: grid;
@@ -608,11 +584,14 @@
     min-height: var(--mica-control-md);
   }
 
-  /* One row to start, not a textarea's usual three; fitTitle grows it. */
-  .body :global(.mica-text-field.title textarea) {
-    min-height: 0;
-    resize: none;
-    overflow: hidden;
+  .title {
+    font: var(--mica-type-title-large);
+    letter-spacing: var(--mica-tracking-title-large);
+  }
+
+  .page .title {
+    font: var(--mica-type-headline-medium);
+    letter-spacing: var(--mica-tracking-headline-medium);
   }
 
   .props :global(.add-label) {
