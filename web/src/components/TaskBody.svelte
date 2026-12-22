@@ -19,7 +19,7 @@
     PRIORITY_NAMES,
     PRIORITY_ORDER,
     STATUS_NAMES,
-    describeAgentEdit,
+    agentEditText,
     isClosed,
     today,
   } from '../lib/view';
@@ -475,14 +475,9 @@
   <ListGroup title="History" collapsible={false}>
     {#each marks as m (m.key)}
       <ListRow size="sm">
-        {#snippet leading()}
-          <Badge size="sm" variant="soft" color="var(--agent)">
-            {#snippet icon()}<Icon name="bot" size="sm" />{/snippet}
-            {m.agent}
-          </Badge>
-        {/snippet}
-        {describeAgentEdit(m)}
-        {#snippet description()}agent · <RelativeTime value={m.at} />{#if m.settled === 'undone'} · undone{/if}{/snippet}
+        {#snippet leading()}<Icon name="bot" size="lg" />{/snippet}
+        {agentEditText(m)}
+        {#snippet description()}{m.agent} · <RelativeTime value={m.at} />{#if m.settled === 'undone'} · undone{/if}{/snippet}
         {#snippet end()}
           {#if !m.settled}
             <Button variant="ghost" size="sm" onclick={() => replica.undoAgentEdit(m.key)}>Undo</Button>

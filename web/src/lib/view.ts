@@ -424,6 +424,11 @@ const FIELD_NAMES: Record<string, string> = {
   priority: 'Priority',
   labels: 'Labels',
   due: 'Due date',
+  do_on: 'Do on',
+  do_at: 'Time',
+  estimate: 'Estimate',
+  kind: 'Kind',
+  interest_id: 'Interest',
   project_id: 'Project',
   parent_id: 'Parent',
   space_id: 'Space',
@@ -434,13 +439,19 @@ const FIELD_NAMES: Record<string, string> = {
 
 /** "Priority raised by claude", "Status changed by n8n", "Made by claude". */
 export function describeAgentEdit(e: AgentEdit): string {
-  if (e.created) return `Made by ${e.agent}`;
+  return `${agentEditText(e)} by ${e.agent}`;
+}
+
+/** What an agent did, for a line that names the agent beside it: "Priority raised", "Made". */
+export function agentEditText(e: AgentEdit): string {
+  if (e.created) return 'Made';
   if (e.field === 'priority' && typeof e.prev === 'number' && typeof e.value === 'number') {
     const up = PRIORITY_ORDER.indexOf(e.value as Priority) < PRIORITY_ORDER.indexOf(e.prev as Priority);
-    return `Priority ${up ? 'raised' : 'lowered'} by ${e.agent}`;
+    return `Priority ${up ? 'raised' : 'lowered'}`;
   }
-  if (e.field === 'deleted' && e.value === true) return `Deleted by ${e.agent}`;
-  return `${FIELD_NAMES[e.field] ?? e.field} changed by ${e.agent}`;
+  if (e.field === 'deleted' && e.value === true) return 'Deleted';
+  if (e.field === 'archived_at') return e.value == null ? 'Unarchived' : 'Archived';
+  return `${FIELD_NAMES[e.field] ?? e.field} changed`;
 }
 
 export interface Column {
