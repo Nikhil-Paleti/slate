@@ -127,6 +127,9 @@ pub const DAY_MIN: i64 = 60 * 24;
 /// The longest auto-archive delay: ten years of days.
 pub const MAX_ARCHIVE_DAYS: i64 = 3653;
 
+/// How a task or note opens: over the whole page, or in the bar beside the list.
+pub const OPEN_IN: &[&str] = &["page", "side"];
+
 /// The one settings row's id: settings are his, not per device.
 pub const SETTINGS_ID: &str = "me";
 
@@ -257,6 +260,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Setting, "evening_at") => OptClock,
         (Entity::Setting, "week_start") => OptInt(0, 6),
         (Entity::Setting, "archive_after_days") => OptInt(1, MAX_ARCHIVE_DAYS),
+        (Entity::Setting, "open_in") => OptEnum(OPEN_IN),
         (Entity::Link, "from_id") => Ref(Entity::Task),
         (Entity::Link, "to_id") => Ref(Entity::Task),
         (Entity::Link, "kind") => Enum(LINK_KINDS),
@@ -673,6 +677,24 @@ mod tests {
         for bad in [json!(7), json!(-1), json!("monday"), json!(1.5)] {
             assert_eq!(
                 code(Entity::Setting, "week_start", bad.clone()),
+                "invalid_value",
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn tasks_open_as_a_page_or_in_the_side_bar() {
+        for good in ["page", "side"] {
+            assert_eq!(
+                ok(Entity::Setting, "open_in", json!(good)),
+                Sql::Text(good.into())
+            );
+        }
+        assert_eq!(ok(Entity::Setting, "open_in", json!(null)), Sql::Null);
+        for bad in [json!("popup"), json!(""), json!(1)] {
+            assert_eq!(
+                code(Entity::Setting, "open_in", bad.clone()),
                 "invalid_value",
                 "{bad}"
             );

@@ -21,6 +21,10 @@ pub struct SettingsArgs {
     /// 90d, 12w, 6m, 1y, or none to stop. One setting for every space.
     #[arg(long, value_name = "LENGTH")]
     archive_after: Option<String>,
+    /// How a task or note opens in the app: page for the whole page, side
+    /// for the bar beside the list, or none for the app's own choice.
+    #[arg(long, value_name = "HOW", ignore_case = true, value_parser = ["page", "side", "none"])]
+    open_in: Option<String>,
 }
 
 /// Days in `90d`, `12w`, `6m` or `1y`; a month counts 30 days, a year 365.
@@ -47,14 +51,19 @@ fn show(v: &Value) -> String {
         .as_i64()
         .map(|d| format!("{d} days after closing"))
         .unwrap_or_else(|| "-".into());
+    let opens = match v["open_in"].as_str() {
+        Some("page") => "full page",
+        Some("side") => "side bar",
+        _ => "-",
+    };
     format!(
-        "evening starts  {}\nweek starts     {week}\narchive         {archive}",
+        "evening starts  {}\nweek starts     {week}\narchive         {archive}\ntasks open in   {opens}",
         v["evening_at"].as_str().unwrap_or("-")
     )
 }
 
 /// `slate settings [--evening 21:00|none] [--week-start monday|none]
-/// [--archive-after 90d|none]`: shows or sets them.
+/// [--archive-after 90d|none] [--open-in page|side|none]`: shows or sets them.
 pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
     let mut body = Map::new();
     if let Some(e) = &a.evening {
@@ -94,6 +103,13 @@ pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
             }
         };
         body.insert("archive_after_days".into(), v);
+    }
+    if let Some(how) = &a.open_in {
+        let v = match how.to_ascii_lowercase() {
+            h if h == "none" => Value::Null,
+            h => Value::String(h),
+        };
+        body.insert("open_in".into(), v);
     }
     let out = if body.is_empty() {
         ctx.api.get("/api/settings")?
