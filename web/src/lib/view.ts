@@ -8,8 +8,8 @@ import { isNote, type Task, type TaskStatus, type Priority, type Project, type P
 
 /** A space id, or every space at once. */
 export type SpaceChoice = string | 'all';
-/** Frame groups a project's list by the frames its cards sit in on its canvas. */
-export type GroupBy = 'status' | 'priority' | 'frame';
+/** Frame groups a project's list by the frames its cards sit in on its canvas, and topic an area's by its topics. */
+export type GroupBy = 'status' | 'priority' | 'frame' | 'topic';
 
 /** A project's canvas frames in reading order, and the frame each task sits in (null for none). */
 export interface FrameKeys {
@@ -262,6 +262,8 @@ export interface Group {
   priority?: Priority;
   /** The frame its tasks sit in, or null for the ones in none. */
   frame?: string | null;
+  /** The topic its tasks are in, or null for the ones in none. */
+  topic?: Project | null;
   rows: ListRow[];
   /** Tasks in the group, not counting subtasks under a parent. */
   count: number;
@@ -282,6 +284,8 @@ export function groupTasks(
   mode: SubtaskMode = 'nested',
   folded: ReadonlySet<string> = new Set(),
   frames?: FrameKeys,
+  /** An area's topics, in order. One with nothing to do still shows, so it can take a task. */
+  topics?: readonly Project[],
 ): Group[] {
   const ids = new Set(tasks.map((i) => i.id));
   const children = new Map<string, Task[]>();
@@ -317,6 +321,14 @@ export function groupTasks(
       if (!inGroup.length && f.id === null) return [];
       const name = f.id === null ? f.name : f.name || 'Untitled frame';
       return [{ key: f.id ?? 'no-frame', name, frame: f.id, rows: rowsOf(inGroup), count: inGroup.length }];
+    });
+  }
+  if (by === 'topic' && topics) {
+    const known = new Set(topics.map((p) => p.id));
+    return [...topics, null].flatMap((topic) => {
+      const inGroup = top.filter((i) => (i.project_id && known.has(i.project_id) ? i.project_id : null) === (topic?.id ?? null)).sort(compareTasks);
+      if (!inGroup.length && (!topic || topic.status === 'done' || topic.status === 'canceled')) return [];
+      return [{ key: topic?.id ?? 'no-topic', name: topic?.name ?? 'No topic', topic, rows: rowsOf(inGroup), count: inGroup.length }];
     });
   }
   const byStatus = by !== 'priority';

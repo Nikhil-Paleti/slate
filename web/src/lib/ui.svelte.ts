@@ -43,6 +43,7 @@ interface Saved {
   /** The same for interests. */
   areaViews?: Record<string, AreaView>;
   groupBy: GroupBy;
+  areaGroupBy?: GroupBy;
   /** The filters left on, by the page they're on (see Screen.filters). */
   filters?: Record<string, Filters>;
   page: Page;
@@ -104,6 +105,8 @@ export class Ui {
     else this.viewLayout = next;
   }
   groupBy = $state<GroupBy>('status');
+  /** What areas' lists group by: their topics, until he picks another. */
+  areaGroupBy = $state<GroupBy>('topic');
   /** The filters he left on, by page: they stay until he clears them, in this browser. */
   #filters = $state.raw<Record<string, Filters>>({});
   filtersOn(page: string): Filters {
@@ -135,14 +138,20 @@ export class Ui {
   showNotes(on: boolean): void {
     this.#notes = on;
   }
-  /** The view the bar's switch is on: the Inbox's or a topic's layout, or a topic's notes. */
+  /** An area's page is showing. */
+  private get onArea(): boolean {
+    return this.page === 'interest' && this.interest !== null;
+  }
+  /** The view the bar's switch is on: a page's layout, or a topic's or an area's notes. */
   get view(): View {
-    if (this.project && this.#notes) return 'notes';
+    if (this.#notes && (this.project || this.onArea)) return 'notes';
+    if (this.onArea) return this.pageTab === 'canvas' ? 'canvas' : 'list';
     return this.layout === 'canvas' && !this.project ? 'list' : this.layout;
   }
   showAs(view: View): void {
     this.#notes = view === 'notes';
-    if (view !== 'notes') this.layout = view;
+    if (this.onArea && view !== 'notes') this.pageTab = view === 'canvas' ? 'canvas' : 'tasks';
+    else if (view !== 'notes') this.layout = view;
     this.save();
   }
   /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
@@ -291,6 +300,7 @@ export class Ui {
         this.#topicViews = known(saved.topicViews, TOPIC_VIEWS);
         this.#areaViews = known(saved.areaViews, AREA_VIEWS);
         this.groupBy = saved.groupBy ?? 'status';
+        this.areaGroupBy = saved.areaGroupBy ?? 'topic';
         this.#filters = savedFilters(saved.filters);
         // The topics' own page is part of Areas now. Anything else that isn't a page opens tasks.
         const page = (saved.page as string) === 'projects' ? 'interests' : saved.page;
@@ -319,6 +329,7 @@ export class Ui {
       topicViews: this.#topicViews,
       areaViews: this.#areaViews,
       groupBy: this.groupBy,
+      areaGroupBy: this.areaGroupBy,
       filters: this.#filters,
       page: this.page,
       settings: this.#settings,

@@ -122,6 +122,12 @@ export class Screen {
     this.ui.project ? (this.session.replica.projects.get(this.ui.project) ?? null) : null,
   );
 
+  /** The area whose own page shows. */
+  readonly area = $derived.by<Interest | null>(() => {
+    const area = this.ui.page === 'interest' && this.ui.interest ? this.session.replica.interests.get(this.ui.interest) : undefined;
+    return area && !area.deleted ? area : null;
+  });
+
   /** Tasks in the space showing, archived ones too. */
   readonly allSpaceTasks = $derived.by<Task[]>(() =>
     this.space
@@ -149,18 +155,21 @@ export class Screen {
   /** Narrows the page showing. A row that goes with it isn't selected any more, so no key acts on it unseen. */
   filter(filters: Filters): void {
     this.ui.setFilters(this.filterPage, filters);
-    const selected = this.ui.selected ? this.session.replica.tasks.get(this.ui.selected) : undefined;
-    if (selected && !fits(selected, filters, this.session.replica, this.now)) this.ui.selected = null;
+    const on = (tasks: readonly Task[]) => tasks.some((t) => t.id === this.ui.selected);
+    if (on(this.pool) && !on(this.tasks)) this.ui.selected = null;
   }
 
   /** The filters the page offers. A topic's own page is one topic, in the same areas throughout. */
-  readonly filterKinds = $derived.by<FilterKind[]>(() =>
-    this.project ? ['status', 'priority', 'due', 'label'] : ['status', 'priority', 'due', 'label', 'area'],
-  );
+  readonly filterKinds = $derived.by<FilterKind[]>(() => {
+    const kinds: FilterKind[] = ['status', 'priority', 'due', 'label'];
+    if (this.project) return kinds;
+    return [...kinds, this.area ? 'topic' : 'area'];
+  });
 
   /** What a filter offers on the page showing, with how many tasks each value would show. */
   filterOptions(kind: FilterKind): FilterOption[] {
-    return filterOptions(kind, this.pool, this.filters, this.session.replica, this.now);
+    // The statuses count closed work too, since picking one brings it in.
+    return filterOptions(kind, kind === 'status' ? this.pool : this.inSight, this.filters, this.session.replica, this.now);
   }
 
   /** The tasks the page showing holds, before its filters. */
@@ -168,11 +177,17 @@ export class Screen {
     const p = this.project;
     // A project's own page shows its work even while the project is archived.
     if (p) return this.allSpaceTasks.filter((i) => i.project_id === p.id && !ownArchived(i, this.session.replica));
+    if (this.area) return this.interestFacts.get(this.area.id)?.tasks ?? [];
     return this.spaceTasks;
   });
 
+  /** An area's page leaves its closed work out, under its topics, until a status filter is on. */
+  private readonly inSight = $derived.by<Task[]>(() =>
+    this.area && !filtering(this.filters, ['status']) ? this.pool.filter((t) => !isClosed(t)) : this.pool,
+  );
+
   readonly tasks = $derived.by<Task[]>(() =>
-    filtering(this.filters) ? this.pool.filter((t) => fits(t, this.filters, this.session.replica, this.now)) : this.pool,
+    filtering(this.filters) ? this.inSight.filter((t) => fits(t, this.filters, this.session.replica, this.now)) : this.inSight,
   );
 
   /**
@@ -190,13 +205,15 @@ export class Screen {
   /** Parents whose subtasks are folded away in the list. Not saved: every parent opens unfolded. */
   readonly folded = new SvelteSet<string>();
 
-  /** What the page's rows group by: by frame only on a topic's list, else by status in its place. */
-  readonly groupBy = $derived.by<GroupBy>(() =>
-    this.ui.groupBy === 'frame' && !(this.project && this.ui.layout !== 'board') ? 'status' : this.ui.groupBy,
-  );
+  /** What the page's rows group by: by frame only on a topic's list, else by status in its place. An area has its own. */
+  readonly groupBy = $derived.by<GroupBy>(() => {
+    if (this.area) return this.ui.areaGroupBy;
+    return this.ui.groupBy === 'frame' && !(this.project && this.ui.layout !== 'board') ? 'status' : this.ui.groupBy;
+  });
 
   group(by: GroupBy): void {
-    this.ui.groupBy = by;
+    if (this.area) this.ui.areaGroupBy = by;
+    else this.ui.groupBy = by;
     this.ui.save();
   }
 
@@ -210,15 +227,22 @@ export class Screen {
     return { frames: frames.map((f) => ({ id: f.frame.id, name: f.frame.name })), of: (t) => inFrame.get(t.id) ?? null };
   });
 
+  /** On an area's page, its topics to group by. While it's filtered, only the ones with a task that fits. */
+  private readonly topicsHere = $derived.by<Project[] | undefined>(() => {
+    if (!this.area || this.groupBy !== 'topic') return undefined;
+    const topics = this.interestFacts.get(this.area.id)?.projects ?? [];
+    return filtering(this.filters) ? topics.filter((p) => this.tasks.some((t) => t.project_id === p.id)) : topics;
+  });
+
   readonly groups = $derived.by<Group[]>(() =>
-    groupTasks(this.tasks, this.groupBy, this.ui.subtasks, this.folded, this.frameKeys),
+    groupTasks(this.tasks, this.groupBy, this.ui.subtasks, this.folded, this.frameKeys, this.topicsHere),
   );
 
   readonly columns = $derived.by<Column[]>(() => boardColumns(this.tasks, this.groupBy, this.ui.subtasks));
 
   /** Task ids in reading order, for J and K: down the list, or column by column. */
   readonly order = $derived.by<string[]>(() =>
-    this.ui.layout === 'board'
+    this.ui.view === 'board'
       ? this.columns.flatMap((c) => c.tasks.map((i) => i.id))
       : this.groups.flatMap((g) => g.rows.map((r) => r.task.id)),
   );

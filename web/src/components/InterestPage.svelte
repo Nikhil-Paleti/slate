@@ -1,18 +1,16 @@
 <script lang="ts">
   // One interest's own page: its name and why it matters at the top, with
   // Interests to go back to the list, then one line with its state and this
-  // week's hours against its budget, and its habits. Its open tasks come next,
-  // grouped by project, loose ones last, in the task list's columns on wide
-  // screens (or its notes, grouped the same, behind the Tasks / Notes switch), so they fill the
+  // week's hours against its budget, its habits, and the bar with its views,
+  // filters and grouping. Its open tasks come next, grouped by project with
+  // the loose ones last (or its notes, grouped the same), so they fill the
   // first screen. The week's meter, the last 8 weeks and its description sit
   // below them. Its menu edits, closes and deletes it.
   import { canvasId } from '../lib/canvas';
   import { keyHint } from '../lib/keyboard.svelte';
-  import { Badge, Button, EmptyState, Icon, IconChip, ListColumns, ListGroup, Menu, PageHeader, SegmentedControl, Sparkbars, iconPath, media, type MenuItem, type Option } from 'mica';
-  import { MediaQuery } from 'svelte/reactivity';
+  import { Badge, Button, EmptyState, Icon, IconChip, Menu, PageHeader, Sparkbars, iconPath, type MenuItem, type Option } from 'mica';
   import { habitHue, scheduleText } from '../lib/habits';
-  import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue, taskGroups } from '../lib/interests';
-  import { toggleTimer } from '../lib/time';
+  import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue } from '../lib/interests';
   import CanvasView from './CanvasView.svelte';
   import Description from './Description.svelte';
   import InterestDialog from './InterestDialog.svelte';
@@ -20,44 +18,45 @@
   import ArchivedList from './ArchivedList.svelte';
   import ClosedList from './ClosedList.svelte';
   import NoteList from './NoteList.svelte';
-  import RowArchive from './RowArchive.svelte';
-  import TaskRow, { rowColumns } from './TaskRow.svelte';
+  import GroupMenu from './GroupMenu.svelte';
+  import TaskGroups from './TaskGroups.svelte';
+  import ViewBar from './ViewBar.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import { topicAreas } from '../lib/areas';
   import { areaMenu, bringAreaBack, topicMenu } from '../lib/topic-menus';
+  import { filtering } from '../lib/filters';
   import type { Interest, Project } from '../lib/types';
+  import type { View } from '../lib/ui.svelte';
+  import type { GroupBy } from '../lib/view';
   import AreaIcon from './AreaIcon.svelte';
 
   let { screen, interest, phone = false }: { screen: Screen; interest: Interest; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
   const f = $derived(screen.interestFacts.get(interest.id));
   // The canvas needs room to drag cards about, so the phone keeps to the lists.
-  const TABS = $derived<Option<'tasks' | 'notes' | 'canvas'>[]>([
-    { value: 'tasks', label: 'Tasks' },
-    { value: 'notes', label: 'Notes' },
+  const VIEWS = $derived<Option<View>[]>([
+    { value: 'list', label: 'List', hint: phone ? undefined : keyHint('L') },
     ...(phone ? [] : [{ value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') }]),
+    { value: 'notes', label: 'Notes' },
   ]);
-  const notes = $derived(ui.pageTab === 'notes');
+  /** What the bar's switch is on. A phone's tasks are always the list. */
+  const view = $derived<View>(phone && ui.view !== 'notes' ? 'list' : ui.view);
+  const notes = $derived(view === 'notes');
   /** The interest's canvas: its own tasks and notes as cards, in place of the lists and the week. */
-  const canvas = $derived(ui.pageTab === 'canvas' && !phone);
-  const groups = $derived(f ? taskGroups(f) : []);
+  const canvas = $derived(view === 'canvas');
+
+  /** The phone's list leaves the view the area has on a wide screen alone. */
+  function show(next: View) {
+    if (phone) ui.showNotes(next === 'notes');
+    else ui.showAs(next);
+  }
+
   /** Its closed projects and archived work, folded at the foot of the page. */
   const archived = $derived(screen.archivedOfInterest(interest.id));
   const budget = $derived(budgetIn(interest, screen.space ?? 'all'));
   /** The week in one line: "2h of 4h this week", or "2h this week" with no budget. */
   const weekLine = $derived(
     budget ? `${hoursText(f?.weekMs ?? 0)} of ${hoursText(budget)} this week` : `${hoursText(f?.weekMs ?? 0)} this week`,
-  );
-  /** Wide screens line the tasks up in the same columns as the task list. */
-  const wide = new MediaQuery(media('xl'));
-  const columns = $derived(wide.current && !phone);
-  // Grouped by project, so each row's project already shows in its group.
-  const shownColumns = $derived(
-    rowColumns(
-      screen,
-      groups.flatMap((g) => g.tasks.map((task) => ({ task }))),
-      false,
-    ),
   );
   /** Tidies the interest's canvas into rows, frame by frame, with Undo. */
   function tidy() {
@@ -114,8 +113,6 @@
       {#if interest.state === 'archived'}
         <Button size="sm" variant="ghost" onclick={() => bringAreaBack(screen, interest)}>Reopen</Button>
       {/if}
-      <SegmentedControl label="Show" size="sm" options={TABS} value={phone && !notes ? 'tasks' : ui.pageTab} onchange={(tab) => (phone ? ui.showNotes(tab === 'notes') : (ui.pageTab = tab))} />
-      {#if canvas}<Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>{/if}
       {#if !phone}
         {#if notes}
           <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
@@ -146,6 +143,25 @@
           {/each}
         </div>
       {/if}
+      <!-- The canvas and the notes take no filters yet. -->
+      <ViewBar {screen} views={VIEWS} {view} onview={show} filters={canvas || notes ? [] : screen.filterKinds}>
+        {#snippet end()}
+          {#if canvas}
+            <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
+          {:else if !notes}
+            <GroupMenu
+              {screen}
+              groupings={[
+                { value: 'topic', label: 'Topic' },
+                { value: 'status', label: 'Status' },
+                { value: 'priority', label: 'Priority' },
+              ]}
+              value={screen.groupBy}
+              onchange={(by) => screen.group(by as GroupBy)}
+            />
+          {/if}
+        {/snippet}
+      </ViewBar>
     {/snippet}
   </PageHeader>
   {#if canvas}
@@ -167,12 +183,12 @@
       </section>
     {:else}
       <section class="tasks" aria-label="Tasks">
-        {#if columns && groups.length}
-          <ListColumns columns={shownColumns}>{@render taskGroups()}</ListColumns>
-        {:else}
-          {@render taskGroups()}
-        {/if}
-        {#if !groups.length}
+        <TaskGroups {screen} {phone} home={screen.groupBy !== 'topic'} {topicActions} />
+        {#if screen.empty === 'filtered' || (screen.empty === 'done' && filtering(screen.filters))}
+          <EmptyState title="No tasks match" description="The filters that are on hide every task here.">
+            {#snippet action()}<Button onclick={() => screen.filter({})}>Clear filters</Button>{/snippet}
+          </EmptyState>
+        {:else if !screen.groups.length}
           <EmptyState title="No open tasks" description={`Tasks under ${interest.name} or its topics show up here.`}>
             {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/snippet}
           </EmptyState>
@@ -212,43 +228,6 @@
     />
   </div>
   {/if}
-  {#snippet taskGroups()}
-    {#each groups as g (g.project?.id ?? 'loose')}
-      <ListGroup title={g.project?.name ?? 'No topic'} count={g.tasks.length} sticky collapsible={false}>
-        {#snippet actions()}
-          {#if g.project}{@render topicActions(g.project)}{/if}
-        {/snippet}
-        {#each g.tasks as task (task.id)}
-          <TaskRow
-            {task}
-            key={screen.key(task)}
-            child={false}
-            selected={ui.selected === task.id}
-            labels={screen.labelsOf(task)}
-            home={undefined}
-            progress={screen.progressOf(task)}
-            checklist={screen.checklistProgressOf(task)}
-            time={screen.timeOf(task)}
-            running={screen.timerOn(task.id) !== null}
-            ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
-            showSpace={screen.space === 'all'}
-            now={screen.now}
-            onselect={() => (ui.selected = task.id)}
-            onopen={() => ((ui.selected = task.id), (ui.open = task.id))}
-            {columns}
-            brief={phone}
-          >
-            {#snippet putAway()}<RowArchive {screen} {task} />{/snippet}
-          </TaskRow>
-        {/each}
-        {#if g.project && !g.tasks.length}
-          <p class="empty">
-            No open tasks.
-          </p>
-        {/if}
-      </ListGroup>
-    {/each}
-  {/snippet}
   {#if ui.editingInterest}<InterestDialog {screen} {interest} />{/if}
 </main>
 
@@ -299,15 +278,6 @@
     color: var(--mica-on-surface-variant);
     font: var(--mica-type-body-medium);
     letter-spacing: var(--mica-tracking-body-medium);
-  }
-
-  .empty {
-    display: flex;
-    align-items: center;
-    gap: var(--mica-space-2);
-    margin: 0;
-    padding: var(--mica-space-1) var(--mica-space-4);
-    color: var(--mica-on-surface-variant);
   }
 
   .also {

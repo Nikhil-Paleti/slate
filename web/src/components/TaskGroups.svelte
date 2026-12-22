@@ -71,6 +71,9 @@
         {#if group.status}<StatusIcon status={group.status} label="" />{/if}
         {#if group.priority !== undefined}<PriorityIcon priority={group.priority} label="" />{/if}
       {/snippet}
+      {#snippet actions()}
+        {#if group.topic}{@render topicActions?.(group.topic)}{/if}
+      {/snippet}
       {#each group.rows as row (row.task.id)}
         {@const parent = row.away ? screen.parentOf(row.task) : undefined}
         <TaskRow
@@ -102,6 +105,7 @@
           {#snippet putAway()}<RowArchive {screen} task={row.task} />{/snippet}
         </TaskRow>
       {/each}
+      {#if group.topic && !group.count}<p class="empty">No open tasks.</p>{/if}
     </ListGroup>
   {/each}
 {/snippet}
@@ -111,3 +115,11 @@
 {:else}
   {@render groups()}
 {/if}
+
+<style>
+  .empty {
+    margin: 0;
+    padding: var(--mica-space-1) var(--mica-space-4);
+    color: var(--mica-on-surface-variant);
+  }
+</style>

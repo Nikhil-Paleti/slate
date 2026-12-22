@@ -131,6 +131,21 @@ describe('list keys', () => {
       expect([ui.pageTab, ui.layout]).toEqual(['tasks', layout]);
     }
   });
+
+  it('work on an area’s page too', async () => {
+    const { ui, session } = await setup();
+    const area = session.replica.create('interest', { name: 'Home', state: 'active', deleted: false, position: 'a' });
+    session.replica.edit('task', 'a', { interest_id: area, project_id: null });
+    ui.showInterest(area);
+    ui.pageTab = 'notes';
+    flushSync();
+    press('l');
+    expect(ui.view).toBe('list');
+    press('j');
+    expect(ui.selected).toBe('a');
+    press('v');
+    expect(ui.view).toBe('canvas');
+  });
 });
 
 describe('E', () => {

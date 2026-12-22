@@ -110,7 +110,7 @@ describe('settings', () => {
     expect(choice('Open topics in', 'Canvas').getAttribute('aria-checked')).toBe('true');
     expect(choice('Open areas in', 'Canvas').getAttribute('aria-checked')).toBe('true');
     choice('Open topics in', 'List').click();
-    choice('Open areas in', 'Tasks').click();
+    choice('Open areas in', 'List').click();
     flushSync();
     expect(settingsOf(session.replica)).toMatchObject({ topic_view: 'list', area_view: 'tasks' });
     expect(choice('Open topics in', 'List').getAttribute('aria-checked')).toBe('true');
