@@ -34,7 +34,7 @@ export interface OutboxItem extends Change {
 
 /** A change an agent made, kept for the task's history. */
 export interface AgentEdit {
-  /** entity/id/field: one per field, the newest. */
+  /** entity/id/field: one per field, the newest. Making the row is entity/id/made. */
   key: string;
   entity: Entity;
   id: string;

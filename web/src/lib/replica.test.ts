@@ -126,9 +126,17 @@ describe('Replica', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     r.applyRemote(remote('title', 'From n8n', 1000, 'n8n', 'i2'), true);
     r.applyRemote(remote('status', 'todo', 1000, 'n8n', 'i2'), true);
-    r.undoAgentEdit('task/i2/title');
+    r.undoAgentEdit('task/i2/made');
     expect(r.tasks.get('i2')!.deleted).toBe(true);
     expect([...r.agentEdits.values()].map((e) => e.settled)).toEqual(['undone', 'undone']);
+  });
+
+  it('still says an agent made a task after it changes the title again', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    r.applyRemote(remote('title', 'From n8n', 1000, 'n8n', 'i2'), true);
+    r.applyRemote(remote('title', 'Renamed', 9000, 'claude', 'i2'), true);
+    expect(r.agentEdits.get('task/i2/made')).toMatchObject({ agent: 'n8n', created: true, at: 1000 });
+    expect(r.agentEdits.get('task/i2/title')).toMatchObject({ agent: 'claude', created: false, prev: 'From n8n' });
   });
 
   it("doesn't mark the first full pull, server numbers or the person's own changes", () => {
