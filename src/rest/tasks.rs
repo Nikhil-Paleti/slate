@@ -20,6 +20,7 @@ pub fn routes() -> Router<Engine> {
     Router::new()
         .route("/api/tasks", get(list).post(post))
         .route("/api/tasks/{id}", get(one).patch(patch).delete(delete))
+        .route("/api/tasks/{id}/agent-changes", get(agent_changes))
 }
 
 pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -417,6 +418,20 @@ pub(crate) async fn resolve(engine: &Engine, id_or_key: String) -> ApiResult<Str
     found
         .and_then(|i| i["id"].as_str().map(str::to_owned))
         .ok_or_else(|| not_found(Entity::Task))
+}
+
+/// `GET /api/tasks/{id}/agent-changes`: what agents changed on it, newest
+/// first, for its history (see [`crate::agent_log`]).
+async fn agent_changes(
+    State(engine): State<Engine>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let id = resolve(&engine, id).await?;
+    let out = engine
+        .db
+        .call(move |c| Ok(crate::agent_log::read(c, &id)?))
+        .await?;
+    Ok(Json(out))
 }
 
 /// `POST /api/tasks` with `space_id` and `title`; everything else is

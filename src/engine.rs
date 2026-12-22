@@ -580,18 +580,33 @@ pub fn apply(
     };
     let stamp_text = stamp.to_string();
 
-    let current: Option<String> = tx
+    let current: Option<(String, String)> = tx
         .query_row(
-            "SELECT hlc FROM changes WHERE entity = ?1 AND entity_id = ?2 AND field = ?3",
+            "SELECT hlc, value FROM changes WHERE entity = ?1 AND entity_id = ?2 AND field = ?3",
             params![entity.as_str(), id, field],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    if current.is_some_and(|c| c >= stamp_text) {
+    if current.as_ref().is_some_and(|(hlc, _)| *hlc >= stamp_text) {
         return Ok(Outcome::Stale);
     }
     if let Err(r) = check_references(tx, entity, id, field, value)? {
         return Ok(Outcome::Rejected(r));
+    }
+
+    // Old Rust migrations write through here on a schema without the table.
+    if entity == Entity::Task && field != "number" && has_column(tx, "agent_changes", "id")? {
+        let first = !tx
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1)")?
+            .query_row([id], |r| r.get::<_, bool>(0))?;
+        let edit = crate::agent_log::Edit {
+            task: id,
+            field,
+            old: current.map(|(_, value)| value),
+            value: value.to_string(),
+            first,
+        };
+        crate::agent_log::record(tx, edit, stamp, author)?;
     }
 
     // Replace rather than update, so the field gets a fresh seq.
