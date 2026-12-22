@@ -67,7 +67,7 @@
 </script>
 
 <div class="phone mica-frame">
-  <Panel element="div" padded={false} label="Page" class={["page", covered && "under"]} inert={covered} data-mica-page={covered ? undefined : ''}>
+  <Panel element="div" padded={false} label="Page" class={["page", covered && "covered"]} inert={covered} data-mica-page={covered ? undefined : ''}>
     <div class="screen">
       <div class="top">
         <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: screen.session.loaded ? 'No spaces yet' : 'Spaces' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
@@ -148,7 +148,7 @@
     </div>
   </Panel>
 
-  <TabBar tabs={TABS} value={ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs" class={[covered && "under"]} inert={covered}>
+  <TabBar tabs={TABS} value={ui.page === 'spaces' || ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs" class={[covered && "covered"]} inert={covered}>
     {#snippet icon(tab, selected)}
       <Icon name={TAB_ICONS[tab.value]} size="xl" filled={selected} />
     {/snippet}
@@ -184,8 +184,9 @@
     flex: 1;
   }
 
-  /* Hidden under an open task but still laid out, which keeps the scroll place. */
-  .phone :global(.under) {
+  /* Hidden under an open task but still laid out, which keeps the scroll place.
+     Not called under: mica's page header takes that class once its page scrolls. */
+  .phone :global(.covered) {
     visibility: hidden;
   }
 
