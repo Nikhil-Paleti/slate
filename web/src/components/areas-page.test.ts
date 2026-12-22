@@ -104,7 +104,7 @@ describe('areas page', () => {
     // Spaced like the rest of the line, not "done· 1h".
     expect(words(home.querySelector('.nums'))).toBe('50% · 1 of 2 done · 1h 00m tracked');
     expect(words(home.querySelector('.desc'))).toBe('Two coats');
-    expect(words(home)).toContain('1 task right in Home');
+    expect(words(home)).toContain('1 task directly in Home');
     // Someday below, archived folded away, and how many have no area on top.
     expect([...target.querySelectorAll<HTMLElement>('[data-area]')].map((e) => e.dataset.area)).toEqual(['home', 'music', 'chess']);
     expect(words(block(target, 'chess'))).toContain('Nothing here yet');
@@ -211,7 +211,7 @@ describe('areas page', () => {
     const { target, r } = await setup();
     menu(target, 'Home', 'Delete');
     expect(words(dialog())).toContain('Paint the hall');
-    expect(words(dialog())).toContain('1 task or note right in it');
+    expect(words(dialog())).toContain('1 task or note directly in it');
     button(dialog(), 'Delete area')!.click();
     flushSync();
     expect(r.interests.get('home')!.deleted).toBe(true);

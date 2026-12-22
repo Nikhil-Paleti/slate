@@ -111,9 +111,9 @@ describe('areas in the sidebar', () => {
     setInterestState(screen.session.replica, screen.session.replica.interests.get('pb')!, 'active');
     flushSync();
     expect(labels('Areas')).toEqual(['1 topic to sort', 'Kernels', 'Flash attention', 'Pickleball', 'Flash attention']);
-    expect([...section('Areas')!.querySelectorAll('.mica-nav-item-children svg[role="img"]')].map((i) => i.getAttribute('aria-label'))).toEqual([
-      'Also in Pickleball',
-      'Also in Kernels',
+    expect([...section('Areas')!.querySelectorAll('.mica-nav-item-children li')].map((i) => i.getAttribute('title'))).toEqual([
+      'Flash attention. Also in Pickleball',
+      'Flash attention. Also in Kernels',
     ]);
     // A someday area's page has no row of its own, so the heading stands in.
     setInterestState(screen.session.replica, screen.session.replica.interests.get('pb')!, 'someday');
