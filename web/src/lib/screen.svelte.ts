@@ -5,6 +5,7 @@
 import { colorShades, iconPath, type IconName } from 'mica';
 import { SvelteSet } from 'svelte/reactivity';
 import { ownArchived, projectArchived, taskArchived } from './archive';
+import { topicClosed, topicClosedAt } from './closing';
 import { taskAreas, topicAreas } from './areas';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
@@ -12,7 +13,7 @@ import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import { goneSpaces, interestFacts, interestHue, projectHue, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
-import { weekStartOf } from './settings';
+import { weekStartOf, areaViewOf, topicViewOf } from './settings';
 import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } from './time';
 import { isNote, type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type Space, type TimeEntry } from './types';
 import { unsorted } from './topics';
@@ -81,12 +82,10 @@ export class Screen {
       : [],
   );
 
-  /** Archived projects in the space showing, for the Projects page's Archived group. */
-  readonly archivedProjects = $derived.by<Project[]>(() =>
+  /** Closed projects in the space showing: archived, done or canceled, or closed with their interests. */
+  readonly closedTopics = $derived.by<Project[]>(() =>
     this.space
-      ? visible(this.session.replica.projects.values(), this.space).filter((p) =>
-          projectArchived(p, this.session.replica),
-        )
+      ? visible(this.session.replica.projects.values(), this.space).filter((p) => topicClosed(p, this.session.replica))
       : [],
   );
 
@@ -98,14 +97,14 @@ export class Screen {
     return [...r.tasks.values()].filter((t) => !t.deleted && t.project_id === p.id && ownArchived(t, r));
   });
 
-  /** An interest's own archived projects, and archived work homed on it, in the space showing. */
+  /** An interest's closed projects, and archived work homed on it, in the space showing. */
   archivedOfInterest(id: string): { projects: Project[]; tasks: Task[] } {
     const r = this.session.replica;
     const space = this.space;
     if (!space) return { projects: [], tasks: [] };
     const inSpace = (s: string | null) => space === 'all' || s === space;
     const projects = [...r.projects.values()].filter(
-      (p) => !p.deleted && p.archived_at != null && inSpace(p.space_id) && topicAreas(p, r).some((a) => a.id === id),
+      (p) => !p.deleted && topicClosedAt(p) !== null && inSpace(p.space_id) && topicAreas(p, r).some((a) => a.id === id),
     );
     const tasks = [...r.tasks.values()].filter((t) => {
       if (t.deleted || !inSpace(t.space_id) || !ownArchived(t, r)) return false;
@@ -233,12 +232,13 @@ export class Screen {
     return [...r.tasks.values()].filter((t) => !ownArchived(t, r));
   }
 
-  /** The notes of the interest whose page shows, in the space showing. */
-  readonly interestNotes = $derived.by(() => {
+  /** The notes of the interest whose page shows, its projects' included, in the space showing. */
+  readonly interestNotes = $derived.by<ReturnType<typeof interestNotesIn>>(() => {
     const id = this.ui.page === 'interest' ? this.ui.interest : null;
-    if (!id || !this.space) return { open: [], done: [] };
+    if (!id || !this.space) return { groups: [], done: [] };
     const r = this.session.replica;
-    return interestNotesIn(this.liveOwn(), id, this.space, deletedSpaces(r.spaces.values()), r);
+    const projects = this.interestFacts.get(id)?.projects ?? [];
+    return interestNotesIn(this.liveOwn(), id, projects, this.space, deletedSpaces(r.spaces.values()), r);
   });
 
   /** The task the running timer is on. */
@@ -319,6 +319,7 @@ export class Screen {
   constructor(session: Session, ui: Ui) {
     this.session = session;
     this.ui = ui;
+    ui.opensIn = () => ({ topic: topicViewOf(session.replica), area: areaViewOf(session.replica) });
   }
 
   /** Starts the minute tick; returns a stop function. */

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   addSubtask,
-  archiveProject,
   archiveTask,
-  unarchiveProject,
   unarchiveTask,
   createProject,
   moveCard,
+  dropNote,
   moveNote,
+  noteGroupKey,
   moveToSpace,
   rename,
   planFor,
@@ -206,17 +206,12 @@ describe('projects', () => {
 });
 
 describe('archive', () => {
-  it('archives and brings back tasks and topics', () => {
+  it('archives and brings back a task', () => {
     const r = replica();
     archiveTask(r, r.tasks.get('i')!, 5000);
     expect(r.tasks.get('i')!.archived_at).toBe(5000);
     unarchiveTask(r, r.tasks.get('i')!);
     expect(r.tasks.get('i')!.archived_at).toBeNull();
-    r.edit('project', 'proj', { space_id: 'w', name: 'Launch' });
-    archiveProject(r, r.projects.get('proj')!, 6000);
-    expect(r.projects.get('proj')!.archived_at).toBe(6000);
-    unarchiveProject(r, r.projects.get('proj')!);
-    expect(r.projects.get('proj')!.archived_at).toBeNull();
   });
 
   it('brings work back when it reopens, not when it moves along', () => {
@@ -232,8 +227,7 @@ describe('archive', () => {
     setStatus(r, r.tasks.get('i')!, 'todo', 6000);
     expect(r.tasks.get('i')!.archived_at).toBe(5000);
 
-    r.edit('project', 'proj', { space_id: 'w', name: 'Launch', status: 'done' });
-    archiveProject(r, r.projects.get('proj')!, 7000);
+    r.edit('project', 'proj', { space_id: 'w', name: 'Launch', status: 'done', archived_at: 7000 });
     setProjectStatus(r, r.projects.get('proj')!, 'active');
     expect(r.projects.get('proj')!.archived_at).toBeNull();
   });
@@ -272,5 +266,25 @@ describe('notes', () => {
     moveNote(r, notes(), r.tasks.get('d')!, 'open');
     expect(order()).toEqual({ open: ['b', 'c', 'd'], done: ['a'] });
     expect(r.tasks.get('d')!.status).toBe('todo');
+  });
+
+  it("drops a note in its own topic's group or in Done, and in no other topic's", () => {
+    const { r, notes, order } = withNotes();
+    r.edit('project', 'proj', { space_id: 'w', name: 'Launch' });
+    r.edit('task', 'own', { space_id: 'w', interest_id: 'home', kind: 'note', title: 'Own', position: 'b', status: 'todo' });
+    const groups = () => [
+      { project: r.projects.get('proj')!, notes: notes().open },
+      { project: null, notes: [r.tasks.get('own')!] },
+    ];
+    const drop = (id: string, to: string, index?: number) => dropNote(r, groups(), notes().done, r.tasks.get(id)!, to, index);
+    expect(drop('c', noteGroupKey('proj'), 0)).toBe(true);
+    expect(order().open).toEqual(['c', 'a', 'b']);
+    expect(drop('c', noteGroupKey(null), 0)).toBe(false);
+    expect(drop('own', noteGroupKey('proj'), 0)).toBe(false);
+    expect(order().open).toEqual(['c', 'a', 'b']);
+    expect(drop('b', 'done')).toBe(true);
+    expect(order()).toEqual({ open: ['c', 'a'], done: ['d', 'b'] });
+    expect(drop('d', noteGroupKey('proj'))).toBe(true);
+    expect(order()).toEqual({ open: ['c', 'a', 'd'], done: ['b'] });
   });
 });

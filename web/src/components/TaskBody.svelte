@@ -9,6 +9,7 @@
   import 'mica/prose.css';
   import { untrack } from 'svelte';
   import * as act from '../lib/actions';
+  import { reopenHome } from '../lib/closing';
   import { agentHistory } from '../lib/agent-history';
   import type { AgentChanges } from '../lib/api';
   import { moveTask } from '../lib/move';
@@ -148,7 +149,11 @@
 
   function addChild(e: SubmitEvent) {
     e.preventDefault();
-    if (act.addSubtask(replica, task, newChild)) newChild = '';
+    const id = act.addSubtask(replica, task, newChild);
+    if (!id) return;
+    newChild = '';
+    const { names, undo } = reopenHome(replica, replica.tasks.get(id)!);
+    if (names.length) ui.say(`Reopened ${names.join(' and ')}`, undo);
   }
 
   /** Takes it out of an area it was put in by hand; a note keeps somewhere to live. */

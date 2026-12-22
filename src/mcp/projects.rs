@@ -38,7 +38,7 @@ pub fn update_project_schema() -> Value {
             "areas": super::interests::areas_schema("every area the topic is in, replacing the ones before. It needs at least one."),
             "add_areas": { "type": "array", "items": { "type": "string" }, "description": "Area names to put it in as well, keeping the others." },
             "remove_areas": { "type": "array", "items": { "type": "string" }, "description": "Area names to take it out of." },
-            "archived": { "type": "boolean", "description": "true archives it with everything in it: they leave lists and get_context but stay editable, searchable and counted. false brings it back, with what it took along." }
+            "closed": { "type": "boolean", "description": "true closes it, for a topic that's finished: its status becomes done and it leaves lists and get_context with everything in it, which stays as it is, searchable and counted. false reopens it as active, with its main area if every one it's in is closed." }
         },
         "required": ["topic"],
         "additionalProperties": false
@@ -104,8 +104,8 @@ pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Valu
                 "done": r.get::<_, i64>(5)?,
                 "total": r.get::<_, i64>(6)?,
             });
-            if r.get::<_, bool>(7)? {
-                v["archived"] = json!(true);
+            if r.get::<_, bool>(7)? || matches!(v["status"].as_str(), Some("done" | "canceled")) {
+                v["closed"] = json!(true);
             }
             Ok(v)
         },
@@ -175,13 +175,8 @@ pub fn update_project_in(
     }
     let now = rest::projects::read(w.tx(), &id)?.map_or(Value::Null, |p| p["areas"].clone());
     super::interests::add_and_remove(w.tx(), names, args, &now, &mut f)?;
-    if let Some(a) = args.get("archived") {
-        let at = match a.as_bool() {
-            Some(true) => json!(crate::timer::now_ms()),
-            Some(false) => Value::Null,
-            None => return Err(ToolError("archived must be true or false".into())),
-        };
-        f.insert("archived_at".into(), at);
+    if let Some(closed) = args.get("closed") {
+        f.insert("closed".into(), closed.clone());
     }
     if f.is_empty() {
         return Err(ToolError("nothing to change".into()));
@@ -278,10 +273,10 @@ mod tests {
         let p = tool(
             &app,
             "update_topic",
-            json!({"topic": "Launch", "archived": true}),
+            json!({"topic": "Launch", "closed": true}),
         )
         .await;
-        assert_eq!(p["archived"], true);
+        assert_eq!((&p["closed"], &p["status"]), (&json!(true), &json!("done")));
         let live = tool(&app, "list_tasks", json!({})).await;
         assert!(ids(&live).is_empty(), "the topic took WRK-1 along");
         let context = tool(&app, "get_context", json!({})).await;
@@ -293,10 +288,11 @@ mod tests {
         let p = tool(
             &app,
             "update_topic",
-            json!({"topic": "Launch", "archived": false}),
+            json!({"topic": "Launch", "closed": false}),
         )
         .await;
-        assert!(p.get("archived").is_none());
+        assert_eq!(p["status"], "active");
+        assert!(p.get("closed").is_none());
         let t = tool(
             &app,
             "update_task",
@@ -312,6 +308,14 @@ mod tests {
         )
         .await;
         assert!(msg.contains("true or false"), "{msg}");
+
+        // The old name for it, and a new task in a closed one, which opens it.
+        let old = json!({"topic": "Launch", "archived": true});
+        assert_eq!(tool(&app, "update_topic", old).await["closed"], true);
+        let more = json!({"space": "WRK", "title": "Post an update", "topic": "Launch"});
+        let more = tool(&app, "create_task", more).await;
+        assert_eq!(more["reopened"], json!(["Launch"]));
+        assert!(more.get("archived").is_none(), "{more}");
     }
 
     #[tokio::test]

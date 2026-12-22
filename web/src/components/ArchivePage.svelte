@@ -3,13 +3,14 @@
   // what's archived, newest first; typing searches titles, descriptions,
   // checklists and time notes, archived and live alike, with archived work
   // listed last. Filters narrow it by kind, project, interest and when the
-  // work closed. A row opens it; Unarchive brings it back.
+  // work closed. A row opens it; Unarchive, or Reopen on a project, brings it back.
   import { Badge, Button, DateField, EmptyState, Highlight, Icon, ListRow, PageHeader, SegmentedControl, Select, TextField } from 'mica';
-  import { unarchiveProject, unarchiveTask } from '../lib/actions';
+  import { unarchiveTask } from '../lib/actions';
   import { closedAt } from '../lib/archive';
   import { searchHistory, wordRanges, HISTORY_LIMIT, type Hit, type HitKind, type Showing } from '../lib/history';
   import { sortedInterests } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
+  import { bringTopicBack } from '../lib/topic-menus';
   import { dayLabel } from '../lib/view';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
@@ -90,7 +91,7 @@
 
   function unarchive(e: MouseEvent, h: Hit) {
     e.stopPropagation();
-    if (h.project) unarchiveProject(replica, h.project);
+    if (h.project) bringTopicBack(screen, h.project);
     else if (h.task) unarchiveTask(replica, h.task);
   }
 
@@ -124,7 +125,7 @@
   {#if !hits.length}
     <EmptyState
       title={text.trim() ? 'Nothing matches' : showing === 'archived' ? 'Nothing archived yet' : 'Nothing here'}
-      description={text.trim() || filtered ? 'Try other words, or clear the filters.' : 'Archive a task or note from its row, or with E, a topic from its menu, or set a delay in Settings to archive closed work for you.'}
+      description={text.trim() || filtered ? 'Try other words, or clear the filters.' : 'Archive a task or note from its row, or with E, close a topic from its menu, or set a delay in Settings to archive closed work for you.'}
     >
       {#snippet icon()}<Icon name="archive" size="xl" />{/snippet}
     </EmptyState>
@@ -141,9 +142,9 @@
           {/snippet}
           {#snippet end()}
             {#if h.archived}
-              <Badge color="gray" variant="soft">Archived</Badge>
-              {#if (h.task?.archived_at ?? h.project?.archived_at) != null}
-                <Button variant="ghost" size="sm" onclick={(e: MouseEvent) => unarchive(e, h)}>Unarchive</Button>
+              <Badge color="gray" variant="soft">{h.project ? 'Closed' : 'Archived'}</Badge>
+              {#if h.project || h.task?.archived_at != null}
+                <Button variant="ghost" size="sm" onclick={(e: MouseEvent) => unarchive(e, h)}>{h.project ? 'Reopen' : 'Unarchive'}</Button>
               {/if}
             {/if}
           {/snippet}

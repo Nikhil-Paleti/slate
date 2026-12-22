@@ -351,13 +351,14 @@ fn task_defaults() -> [(&'static str, Value); 12] {
     ]
 }
 
-/// Creates a task inside an open write and returns its id. Names resolve
-/// against `names`, which also holds the caller's space limit.
+/// Creates a task inside an open write and returns its id, with the names of
+/// the closed topic or area it opened again. Names resolve against `names`,
+/// which also holds the caller's space limit.
 pub fn create_task_in(
     w: &mut LocalWriter<'_>,
     names: &Names,
     args: &Value,
-) -> Result<String, ToolError> {
+) -> Result<(String, Vec<String>), ToolError> {
     let space = names
         .space(args["space"].as_str().unwrap_or_default())?
         .id
@@ -402,7 +403,8 @@ pub fn create_task_in(
     }
     // Everything homed on a project or interest sits on its canvas.
     crate::canvas::place_at_home_in(w, &id)?;
-    Ok(id)
+    let reopened = crate::closing::reopen_home_in(w, &id)?;
+    Ok((id, reopened))
 }
 
 /// Changes a task inside an open write and returns its id.
@@ -467,8 +469,12 @@ where
 
 /// `create_task`.
 pub async fn create_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let id = in_write(ctx, move |w, names| create_task_in(w, names, &args)).await?;
-    show(ctx, id).await
+    let (id, reopened) = in_write(ctx, move |w, names| create_task_in(w, names, &args)).await?;
+    let mut task = show(ctx, id).await?;
+    if !reopened.is_empty() {
+        task["reopened"] = json!(reopened);
+    }
+    Ok(task)
 }
 
 /// `update_task`.

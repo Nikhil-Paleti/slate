@@ -3,12 +3,13 @@
 // dragging a topic onto an area does, on the Areas page and in the sidebar.
 
 import { formatDuration, type ListMove, type MenuItem } from 'mica';
-import { archiveProject, removeProject, restoreProject, setProjectStatus, unarchiveProject } from './actions';
+import { removeProject, restoreProject, setProjectStatus } from './actions';
 import { closedStatus } from './archive';
+import { OPEN_STATUSES, closeTopic, reopenArea, reopenTopic, topicClosed } from './closing';
 import { budgetTotal, setInterestState } from './interests';
 import type { Screen } from './screen.svelte';
 import { moveTopic } from './topics';
-import { PROJECT_STATUSES, isNote, type Interest, type Project } from './types';
+import { isNote, type Interest, type Project, type Task } from './types';
 import { PROJECT_STATUS_NAMES } from './view';
 import { overIfActive } from './week';
 
@@ -28,39 +29,58 @@ export function dropTopic(screen: Screen, { id, from = '', to = '', index }: Lis
   if (from !== to) screen.ui.say(`Moved ${topic.name} to ${area.name}`, undo);
 }
 
-/** Archives a topic, leaving its page if it shows, with Undo. */
-export function archiveTopic(screen: Screen, p: Project): void {
+/** Closes a topic, leaving its page if it shows, with Undo. */
+export function putTopicAway(screen: Screen, p: Project): void {
   const { ui, session } = screen;
-  archiveProject(session.replica, p);
+  const undo = closeTopic(session.replica, p);
   if (ui.project === p.id) ui.showInterests();
-  ui.say(`Archived ${p.name}`, () => unarchiveProject(session.replica, p));
+  ui.say(`Closed ${p.name}`, undo);
 }
 
-/** Archives at once, or asks first while open tasks would go with it. */
-function askArchive(screen: Screen, p: Project): void {
-  const open = screen.allSpaceTasks.some((t) => t.project_id === p.id && !isNote(t) && !closedStatus(t.status));
-  if (open) screen.ui.ask = { kind: 'archive-topic', id: p.id };
-  else archiveTopic(screen, p);
+/** Reopens a topic, naming the area that had to open with it, with Undo. */
+export function bringTopicBack(screen: Screen, p: Project): void {
+  const { area, undo } = reopenTopic(screen.session.replica, p);
+  screen.ui.say(`Reopened ${p.name}${area ? ` and ${area.name}` : ''}`, undo);
+}
+
+/** Reopens an area, with Undo. */
+export function bringAreaBack(screen: Screen, i: Interest): void {
+  screen.ui.say(`Reopened ${i.name}`, reopenArea(screen.session.replica, i));
+}
+
+/** A topic's open tasks in sight, which closing it takes along. */
+export function openTasksOf(screen: Screen, p: Project): Task[] {
+  return screen.spaceTasks.filter((t) => t.project_id === p.id && !isNote(t) && !closedStatus(t.status));
+}
+
+/** Closes at once, or asks first while open tasks would go with it. */
+function askClose(screen: Screen, p: Project): void {
+  if (openTasksOf(screen, p).length) screen.ui.ask = { kind: 'close-topic', id: p.id };
+  else putTopicAway(screen, p);
 }
 
 export function topicMenu(screen: Screen, p: Project): MenuItem[] {
   const { ui, session } = screen;
   const r = session.replica;
-  return [
-    { label: 'Rename', onselect: () => (ui.ask = { kind: 'edit-topic', id: p.id }) },
-    { label: 'Choose areas', onselect: () => (ui.ask = { kind: 'topic-areas', id: p.id }) },
-    { label: 'Make it an area', onselect: () => (ui.ask = { kind: 'make-area', id: p.id }) },
+  const closed = topicClosed(p, r);
+  const status: MenuItem[] = [
     { heading: 'Status' },
-    ...PROJECT_STATUSES.map((s) => ({
+    ...OPEN_STATUSES.map((s) => ({
       label: PROJECT_STATUS_NAMES[s],
       checked: p.status === s,
       radio: true,
       onselect: () => setProjectStatus(r, p, s),
     })),
+  ];
+  return [
+    { label: 'Rename', onselect: () => (ui.ask = { kind: 'edit-topic', id: p.id }) },
+    { label: 'Choose areas', onselect: () => (ui.ask = { kind: 'topic-areas', id: p.id }) },
+    { label: 'Make it an area', onselect: () => (ui.ask = { kind: 'make-area', id: p.id }) },
+    ...(closed ? [] : status),
     { separator: true },
-    p.archived_at != null
-      ? { label: 'Unarchive', onselect: () => unarchiveProject(r, p) }
-      : { label: 'Archive', onselect: () => askArchive(screen, p) },
+    closed
+      ? { label: 'Reopen', onselect: () => bringTopicBack(screen, p) }
+      : { label: 'Close', onselect: () => askClose(screen, p) },
     {
       label: 'Delete',
       danger: true,
@@ -74,7 +94,7 @@ export function topicMenu(screen: Screen, p: Project): MenuItem[] {
 }
 
 /**
- * What starting an area does to the weeks, muted at the end of Start now: how
+ * What starting an area does to the weeks, muted at the end of Start now and Reopen: how
  * far past his hours it puts them, else the hours it adds. Only a hint.
  */
 function startHint(screen: Screen, i: Interest): string | undefined {
@@ -89,7 +109,7 @@ export function areaMenu(screen: Screen, i: Interest): MenuItem[] {
   const r = session.replica;
   if (i.state === 'archived') {
     return [
-      { label: 'Bring back', onselect: () => setInterestState(r, i, 'active') },
+      { label: 'Reopen', hint: startHint(screen, i), onselect: () => bringAreaBack(screen, i) },
       { label: 'Delete', danger: true, onselect: () => (ui.ask = { kind: 'delete-area', id: i.id }) },
     ];
   }
@@ -106,7 +126,7 @@ export function areaMenu(screen: Screen, i: Interest): MenuItem[] {
       },
     },
     { separator: true },
-    { label: 'Archive', onselect: () => (ui.ask = { kind: 'archive-area', id: i.id }) },
+    { label: 'Close', onselect: () => (ui.ask = { kind: 'close-area', id: i.id }) },
     { label: 'Delete', danger: true, onselect: () => (ui.ask = { kind: 'delete-area', id: i.id }) },
   ];
 }

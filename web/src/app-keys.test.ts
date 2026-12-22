@@ -81,7 +81,7 @@ describe('list keys', () => {
     ['Upcoming', (ui: Ui) => ui.showUpcoming()],
     ['Habits', (ui: Ui) => ui.showHabits()],
     ['Areas', (ui: Ui) => ui.showInterests()],
-    ['Spaces', (ui: Ui) => ui.showSpaces()],
+    ['Archive', (ui: Ui) => ui.showArchive()],
   ] as const) {
     it(`leaves J, K, Enter, L and B alone on ${page}, where no task list shows`, async () => {
       const { ui } = await setup();

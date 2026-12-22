@@ -1,4 +1,4 @@
-//! `slate topics` and `slate topic add|edit|show`.
+//! `slate topics` and `slate topic add|edit|close|reopen|show`.
 
 use clap::{Args, Subcommand};
 use serde_json::{Map, Value, json};
@@ -31,17 +31,13 @@ pub struct ListArgs {
     #[arg(short, long)]
     space: Option<String>,
 
-    /// Include done and canceled topics.
-    #[arg(short, long)]
+    /// Closed topics too.
+    #[arg(short, long, alias = "with-archived", conflicts_with = "closed")]
     all: bool,
 
-    /// Only archived topics (archived themselves or with their areas).
-    #[arg(long, conflicts_with = "with_archived")]
-    archived: bool,
-
-    /// Archived topics too.
-    #[arg(long)]
-    with_archived: bool,
+    /// Only closed topics (closed themselves or with their areas).
+    #[arg(long, alias = "archived")]
+    closed: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -83,17 +79,20 @@ pub enum Command {
         #[command(flatten)]
         areas: crate::areas::Change,
     },
-    /// Archive a topic: it and everything in it leave lists, but stay
-    /// editable and searchable.
-    Archive {
+    /// Close a topic you're done with: it leaves lists with everything in
+    /// it, which stays as it is, editable and searchable.
+    #[command(alias = "archive")]
+    Close {
         /// Its name, or the start of it.
         topic: String,
         /// Look in this space only.
         #[arg(short, long)]
         space: Option<String>,
     },
-    /// Bring an archived topic back, with what it took along.
-    Unarchive {
+    /// Reopen a closed topic, with what it took along. Adding a task to
+    /// one reopens it too.
+    #[command(alias = "unarchive")]
+    Reopen {
         /// Its name, or the start of it.
         topic: String,
         /// Look in this space only.
@@ -133,18 +132,16 @@ fn status_cell(st: Style, s: &str) -> String {
     }
 }
 
+fn closed(topic: &Value) -> bool {
+    topic["closed"].as_bool() == Some(true)
+}
+
 pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
     let space = resolve::space(ctx, a.space.as_deref())?;
     let space_id = space.as_ref().and_then(|s| s["id"].as_str());
     let mut topics = resolve::topics(ctx, space_id)?;
-    let archived = |p: &Value| p["archived"].as_bool() == Some(true);
-    if a.archived {
-        topics.retain(archived);
-    } else if !a.with_archived {
-        topics.retain(|p| !archived(p));
-    }
-    if !a.all && !a.archived {
-        topics.retain(|p| !matches!(p["status"].as_str(), Some("done" | "canceled")));
+    if !a.all {
+        topics.retain(|p| closed(p) == a.closed);
     }
     let keys: Vec<(String, String)> = if space.is_none() {
         resolve::spaces(ctx)?
@@ -178,7 +175,13 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
                     row.push(st.dim(key));
                 }
                 row.push(st.bold(p["name"].as_str().unwrap_or_default()));
-                row.push(status_cell(st, p["status"].as_str().unwrap_or_default()));
+                // One closed with its area, or before closing meant done, is still
+                // open by its status.
+                let status = p["status"].as_str().unwrap_or_default();
+                row.push(match (closed(p), status) {
+                    (true, "planned" | "active" | "paused") => st.dim("closed"),
+                    _ => status_cell(st, status),
+                });
                 row.push(progress(st, &p["progress"]));
                 row
             })
@@ -221,34 +224,27 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
             &areas,
         ),
         Command::Show { topic, space } => show(ctx, &topic, space.as_deref()),
-        Command::Archive { topic, space } => archive(ctx, &topic, space.as_deref(), true),
-        Command::Unarchive { topic, space } => archive(ctx, &topic, space.as_deref(), false),
+        Command::Close { topic, space } => close(ctx, &topic, space.as_deref(), true),
+        Command::Reopen { topic, space } => close(ctx, &topic, space.as_deref(), false),
     }
 }
 
-fn archive(ctx: &Ctx, topic: &str, space: Option<&str>, archive: bool) -> Done {
+fn close(ctx: &Ctx, topic: &str, space: Option<&str>, close: bool) -> Done {
     let space = resolve::space(ctx, space)?;
     let topics = resolve::topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
     let found = resolve::pick_topic(&topics, topic)?;
-    let at = if archive {
-        json!(crate::edit::now_ms())
-    } else {
-        Value::Null
-    };
     let id = found["id"].as_str().unwrap_or_default();
     let updated = ctx.api.patch(
         &format!("/api/projects/{}", enc(id)),
-        &json!({ "archived_at": at }),
+        &json!({ "closed": close }),
     )?;
     let st = ctx.style;
     ctx.out.show(&updated, || {
         let name = st.bold(updated["name"].as_str().unwrap_or_default());
-        if archive {
-            format!("Archived topic {name} and what's in it")
-        } else if updated["archived"].as_bool() == Some(true) {
-            format!("Unarchived topic {name}; its areas are still archived")
+        if close {
+            format!("Closed topic {name} and what's in it")
         } else {
-            format!("Brought back topic {name}")
+            format!("Reopened topic {name}")
         }
     });
     Ok(())

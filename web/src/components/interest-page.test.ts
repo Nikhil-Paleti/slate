@@ -61,6 +61,9 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
   return { session, ui, screen, target, comp };
 }
 
+/** Lets a group finish unfolding: unmounted midway, its animation rejects. */
+const unfolded = () => new Promise((r) => setTimeout(r, 300));
+
 describe('area page', () => {
   it('shows the name, why, state, week against budget and the last 8 weeks', async () => {
     const { target, ui, comp } = await interestPage();
@@ -128,18 +131,28 @@ describe('area page', () => {
     unmount(comp);
   });
 
-  it("switches to the area's own notes and adds one", async () => {
+  it('shows the notes of the area and of its topics, by topic, and adds one', async () => {
     const { target, ui, comp } = await interestPage((put) => {
+      put('interest', 'papers', { name: 'Papers', state: 'active', position: 'b' });
+      put('project', 'quiet', { space_id: 'w', name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
+      put('project', 'put-away', { space_id: 'w', name: 'Put away', interest_id: 'k', status: 'active', position: 'c', archived_at: 5 });
+      put('areaitem', 'flash-papers', { interest_id: 'papers', project_id: 'flash' });
       put('task', 'n1', { space_id: 'p', interest_id: 'k', title: 'CUTLASS docs', kind: 'note', number: 5 });
       put('task', 'n2', { space_id: 'w', project_id: 'flash', title: 'Paper link', kind: 'note', number: 8 });
+      put('task', 'n3', { space_id: 'w', project_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', number: 9 });
+      put('task', 'n4', { space_id: 'w', project_id: 'put-away', title: 'Gone with it', kind: 'note', number: 10 });
     });
     const tab = (name: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === name)!;
     tab('Notes').click();
     flushSync();
     expect(ui.pageTab).toBe('notes');
     expect(target.textContent).toContain('CUTLASS docs');
-    // A project's notes stay on the topic's page.
-    expect(target.textContent).not.toContain('Paper link');
+    const groups = () => [...target.querySelectorAll('.notes .mica-list-group')];
+    // Only topics with notes show, then the area's own; done ones share a group.
+    expect(groups().map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim())).toEqual(['Flash attention', 'No topic', 'Done']);
+    expect(groups()[0]!.textContent).toContain('Paper link');
+    expect(groups()[0]!.textContent).toContain('Also in Papers');
+    expect(target.textContent).not.toContain('Gone with it');
     expect(target.textContent).not.toContain('Tile the softmax');
     [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New note'))!.click();
     expect([ui.adding, ui.addingNote]).toEqual(['', true]);
@@ -147,6 +160,38 @@ describe('area page', () => {
     // Another interest opens on its canvas.
     ui.showInterest('other');
     expect(ui.pageTab).toBe('canvas');
+    unmount(comp);
+  });
+
+  it('says which topic a done note is from under its title', async () => {
+    const { target, ui, comp } = await interestPage((put) => {
+      put('task', 'n1', { space_id: 'w', project_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', number: 9 });
+      put('task', 'n2', { space_id: 'w', interest_id: 'k', title: 'Old link', kind: 'note', status: 'done', number: 10 });
+    });
+    ui.pageTab = 'notes';
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('.mica-list-group-toggle')].at(-1)!.click();
+    flushSync();
+    const under = (id: string) => target.querySelector(`[data-task="${id}"] .mica-list-row-description`)?.textContent?.trim();
+    expect(under('n1')).toBe('Flash attention');
+    expect(under('n2')).toBeUndefined();
+    await unfolded();
+    unmount(comp);
+  });
+
+  it('names only the other areas of a topic closed on its page', async () => {
+    const { target, comp } = await interestPage((put) => {
+      put('interest', 'm', { name: 'Music', state: 'active', position: 'b' });
+      put('project', 'own', { space_id: 'w', name: 'Only here', interest_id: 'k', status: 'done', position: 'b' });
+      put('project', 'both', { space_id: 'w', name: 'In two', interest_id: 'k', status: 'done', position: 'c' });
+      put('areaitem', 'both-m', { interest_id: 'm', project_id: 'both' });
+    });
+    const group = [...target.querySelectorAll<HTMLElement>('.mica-list-group')].find((g) => g.textContent?.includes('Closed topics'))!;
+    group.querySelector<HTMLElement>('.mica-list-group-toggle')!.click();
+    flushSync();
+    expect(group.textContent).toContain('Also in Music');
+    expect(group.textContent).not.toContain('Kernels');
+    await unfolded();
     unmount(comp);
   });
 
@@ -191,7 +236,7 @@ describe('area page', () => {
     unmount(comp);
   });
 
-  it('edits why it matters and archives it from the dialog', async () => {
+  it('edits why it matters, and closes and reopens it from the dialog', async () => {
     const { session, ui, comp } = await interestPage();
     ui.editingInterest = true;
     flushSync();
@@ -202,12 +247,20 @@ describe('area page', () => {
     const k = () => session.replica.interests.get('k')!;
     expect(k().why).toBe('Write the attention kernel myself');
     const dialog = document.querySelector('[role="dialog"]')!;
-    [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Archive')!.click();
+    [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Close area')!.click();
     flushSync();
     expect(k().state).toBe('active');
-    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Archive area')!.click();
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Close area')!.click();
     flushSync();
     expect(k().state).toBe('archived');
+    ui.showInterest('k');
+    ui.editingInterest = true;
+    flushSync();
+    const open = document.querySelector('[role="dialog"]')!;
+    expect(open.textContent).not.toContain('State');
+    [...open.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Reopen')!.click();
+    flushSync();
+    expect(k().state).toBe('active');
     unmount(comp);
   });
 
