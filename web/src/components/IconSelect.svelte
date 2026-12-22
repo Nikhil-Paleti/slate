@@ -9,6 +9,7 @@
     icons,
     value = $bindable(''),
     none,
+    letter,
     onchange,
     id,
   }: {
@@ -18,6 +19,8 @@
     value?: string;
     /** What having none shows instead, "First letter"; leave out where it always has one. */
     none?: string;
+    /** The letter drawn where there's no icon. */
+    letter?: string;
     onchange?: (icon: string) => void;
     id?: string;
   } = $props();
@@ -32,6 +35,13 @@
 
 <Select {id} label="Icon" showLabel {options} bind:value {onchange}>
   {#snippet icon(option: { value: string })}
-    {#if option.value}<Icon name={option.value as ComponentProps<typeof Icon>['name']} size="md" />{/if}
+    {#if option.value}<Icon name={option.value as ComponentProps<typeof Icon>['name']} size="md" />{:else}<span class="letter" aria-hidden="true">{letter || 'A'}</span>{/if}
   {/snippet}
 </Select>
+
+<style>
+  .letter {
+    width: var(--mica-icon-md);
+    text-align: center;
+  }
+</style>
