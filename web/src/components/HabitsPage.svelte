@@ -19,7 +19,6 @@
     Select,
     TextField,
     ToggleButton,
-    ToggleGroup,
     media,
     type ListColumn,
   } from 'mica';
@@ -40,6 +39,7 @@
     tap,
   } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
+  import IconSelect from './IconSelect.svelte';
   import type { Stats } from '../lib/habits';
   import type { Habit, Schedule } from '../lib/types';
 
@@ -67,7 +67,6 @@
   $effect(() => {
     if (adding) color = nextHue(replica.habits.values());
   });
-  const ICON_ITEMS = HABIT_ICONS.map((i) => ({ value: i, label: i[0]!.toUpperCase() + i.slice(1), icon: i }));
   const uid = $props.id();
   const formId = `${uid}-new`;
   let name = $state('');
@@ -226,10 +225,7 @@
         </IconChip>
         <Select label="Color" showLabel options={COLOR_OPTIONS} bind:value={color} />
       </div>
-      <div class="field">
-        <span class="label" aria-hidden="true">Icon</span>
-        <ToggleGroup label="Icon" items={ICON_ITEMS} iconOnly size="sm" bind:value={icon} />
-      </div>
+      <IconSelect icons={HABIT_ICONS} none="First letter" letter={name.trim().slice(0, 1).toUpperCase()} bind:value={icon} />
     </form>
     {#snippet footer()}
       <Button onclick={() => (adding = false)}>Cancel</Button>
