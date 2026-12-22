@@ -249,13 +249,13 @@ mod tests {
         made(
             &app,
             "/api/habits",
-            json!({"id": "h", "space_id": "w", "name": "Kernel", "schedule": {"per_week": 3}, "minutes": 45}),
+            json!({"id": "h", "space_id": "w", "name": "Kernel", "schedule": {"per_week": 3}, "minutes": 45, "starts": "2026-11-01"}),
         )
         .await;
         made(
             &app,
             "/api/habits",
-            json!({"id": "h2", "space_id": "w", "name": "Read"}),
+            json!({"id": "h2", "space_id": "w", "name": "Read", "starts": "2026-11-01"}),
         )
         .await;
         // An interest with 4h here, of which habit h fills 2h15.
