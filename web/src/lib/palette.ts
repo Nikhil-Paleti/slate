@@ -99,7 +99,7 @@ export function newMenu(ui: Screen['ui']): MenuItem[] {
   ];
 }
 
-const VIEWS: ViewName[] = ['all', 'inbox', 'in_progress', 'due_soon'];
+const VIEWS: ViewName[] = ['inbox', 'no_area', 'in_progress', 'due_soon'];
 
 /** The task M and the move commands act on: the open one, else the selected row. */
 export function targetTask(screen: Screen): Task | undefined {
@@ -165,7 +165,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
     );
   }
   const go = (c: Omit<Command, 'group'>) => out.push({ ...c, group: 'Go to' });
-  for (const v of VIEWS) go({ id: `view-${v}`, label: `Go to ${VIEW_NAMES[v]}`, run: () => ui.showView(v) });
+  for (const v of VIEWS) go({ id: `view-${v}`, label: v === 'inbox' ? 'Go to Inbox' : `Go to Inbox: ${VIEW_NAMES[v]}`, run: () => ui.showView(v) });
   screen.spaces.forEach((s, n) =>
     go({ id: `space-${s.id}`, label: `Switch to ${s.name}`, keys: [String(n + 1)], run: () => ui.showSpace(s.id) }),
   );

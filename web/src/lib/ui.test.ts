@@ -42,7 +42,7 @@ describe('Ui.layout', () => {
     expect(ui.layout).toBe('canvas');
     ui.layout = 'board';
     ui.save();
-    ui.showView('all');
+    ui.showView('inbox');
     expect(ui.layout).toBe('list');
     const again = new Ui(storage);
     again.showProject('p');
@@ -119,8 +119,8 @@ describe('Ui on reopening', () => {
     expect(new Ui(storage).project).toBe('p');
   });
 
-  it('opens All tasks when the saved view no longer exists', () => {
-    const storage = { getItem: () => JSON.stringify({ page: 'tasks', view: 'agents' }), setItem: () => {} };
-    expect(new Ui(storage).view).toBe('all');
+  it('opens the Inbox when the saved view no longer exists', () => {
+    const storage = { getItem: () => JSON.stringify({ page: 'tasks', view: 'all' }), setItem: () => {} };
+    expect(new Ui(storage).view).toBe('inbox');
   });
 });

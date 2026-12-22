@@ -71,8 +71,8 @@ describe('view', () => {
       task('g', { kind: 'note' }),
     ];
     const ids = (xs: Task[]) => xs.map((i) => i.id);
-    expect(ids(tasksIn(all, 'w', 'all', NOW))).toEqual(['a', 'c', 'd', 'e']);
-    expect(ids(tasksIn(all, 'all', 'all', NOW))).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(ids(tasksIn(all, 'w', 'inbox', NOW))).toEqual(['a', 'c', 'd', 'e']);
+    expect(ids(tasksIn(all, 'all', 'inbox', NOW))).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(ids(tasksIn(all, 'w', 'in_progress', NOW))).toEqual(['a']);
     expect(ids(tasksIn(all, 'w', 'due_soon', NOW))).toEqual(['c']);
   });
@@ -107,7 +107,7 @@ describe('view', () => {
     expect(text('archived_at', null, 5)).toBe('Unarchived');
   });
 
-  it('keeps the Inbox to tasks with no topic and no area', () => {
+  it('filters to tasks with no topic and no area', () => {
     const all = [
       task('a'),
       task('b', { project_id: 'launch' }),
@@ -116,15 +116,18 @@ describe('view', () => {
       task('e', { kind: 'note' }),
     ];
     const ids = (xs: Task[]) => xs.map((i) => i.id);
-    expect(ids(tasksIn(all, 'w', 'inbox', NOW))).toEqual(['a']);
-    expect(ids(tasksIn(all, 'all', 'inbox', NOW))).toEqual(['a', 'd']);
+    expect(ids(tasksIn(all, 'w', 'no_area', NOW))).toEqual(['a']);
+    expect(ids(tasksIn(all, 'all', 'no_area', NOW))).toEqual(['a', 'd']);
+    // One put in an area by an area item alone isn't loose.
+    const r = { moreAreas: new Map([['a', ['k']]]) };
+    expect(ids(tasksIn(all, 'all', 'no_area', NOW, undefined, r))).toEqual(['d']);
   });
 
   it("leaves a deleted space's tasks out of the All view", () => {
     const all = [task('a'), task('b', { space_id: 'old' })];
     const spaces: Space[] = [blank('space', 'w'), { ...blank('space', 'old'), deleted: true }];
     const gone = deletedSpaces(spaces);
-    expect(tasksIn(all, 'all', 'all', NOW, gone).map((i) => i.id)).toEqual(['a']);
+    expect(tasksIn(all, 'all', 'inbox', NOW, gone).map((i) => i.id)).toEqual(['a']);
   });
 
   it('groups by status, urgent first, subtasks under their parent', () => {

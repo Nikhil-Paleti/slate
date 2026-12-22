@@ -236,7 +236,7 @@ describe('list screen', () => {
     expect(target.textContent).toContain('No tasks match');
     const all = [...target.querySelectorAll<HTMLButtonElement>('.mica-empty-state button')].find((b) => b.textContent?.includes('Show all tasks'))!;
     all.click();
-    expect(s.ui.view).toBe('all');
+    expect(s.ui.view).toBe('inbox');
     unmount(list);
   });
 
