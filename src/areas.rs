@@ -190,6 +190,7 @@ pub fn set_in(
             .optional()?,
         _ => None,
     };
+    let mut dropped: Vec<String> = Vec::new();
     let more: Vec<String> = match &topic {
         Some(theirs) => {
             let theirs: Vec<String> = serde_json::from_str(theirs)?;
@@ -208,6 +209,7 @@ pub fn set_in(
             )?;
             if now.as_ref() != main {
                 w.set(entity, id, "interest_id", json!(main))?;
+                dropped.extend(now);
             }
             areas.iter().skip(1).cloned().collect()
         }
@@ -223,6 +225,7 @@ pub fn set_in(
     for (item, area) in &had {
         if !more.contains(area) {
             w.set(Entity::AreaItem, item, "deleted", json!(true))?;
+            dropped.push(area.clone());
         }
     }
     for area in more {
@@ -241,6 +244,12 @@ pub fn set_in(
             w.set(Entity::AreaItem, &item, end, json!(id))?;
         }
         w.set(Entity::AreaItem, &item, "deleted", json!(false))?;
+    }
+    // Out of an area, a task comes off its canvas; its links stay.
+    if entity == Entity::Task {
+        for area in dropped.iter().filter(|a| !areas.contains(a)) {
+            crate::canvas::unplace_in(w, &crate::engine::canvas_id(area), id)?;
+        }
     }
     Ok(())
 }
