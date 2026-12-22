@@ -2,7 +2,7 @@
 // sync, and makes the two spaces on a brand-new account. Also handles
 // signing out, which always wipes the device's copy first.
 
-import { Api } from './api';
+import { Api, type AgentChanges } from './api';
 import { forgetOffline } from './offline';
 import { IdbStore, MemoryStore, DB_NAME, type Store } from './persist';
 import { Replica } from './replica.svelte';
@@ -145,6 +145,11 @@ export class Session {
     const id = await this.api.taskId(key).catch(() => null);
     const t = id ? this.replica.tasks.get(id) : undefined;
     return t && !t.deleted ? t.id : null;
+  }
+
+  /** The server's list of what agents changed on a task; null offline, or from a server that keeps none. */
+  agentChanges(taskId: string): Promise<AgentChanges | null> {
+    return this.api.agentChanges(taskId).catch(() => null);
   }
 
   get onlineOnly(): boolean {

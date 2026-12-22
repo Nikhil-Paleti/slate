@@ -116,7 +116,7 @@ describe('Replica', () => {
     expect(mark.agent).toBe('claude');
     expect(mark.prev).toBe(3);
 
-    r.undoAgentEdit(mark.key);
+    r.undoAgentEdit(mark);
     expect(r.tasks.get('i1')!.priority).toBe(3);
     expect(r.agentEdits.get(mark.key)).toMatchObject({ agent: 'claude', settled: 'undone' });
     expect(r.outbox.at(-1)).toMatchObject({ field: 'priority', value: 3 });
@@ -126,7 +126,7 @@ describe('Replica', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     r.applyRemote(remote('title', 'From n8n', 1000, 'n8n', 'i2'), true);
     r.applyRemote(remote('status', 'in_progress', 1000, 'n8n', 'i2'), true);
-    r.undoAgentEdit('task/i2/made');
+    r.undoAgentEdit(r.agentEdits.get('task/i2/made')!);
     expect(r.tasks.get('i2')!.deleted).toBe(true);
     expect([...r.agentEdits.values()].map((e) => e.settled)).toEqual(['undone', 'undone']);
   });
@@ -153,7 +153,7 @@ describe('Replica', () => {
     r.applyRemote(remote('title', 'b', 2000, 'claude'), true);
     r.edit('task', 'i1', { title: 'c' });
     expect(r.agentEdits.get('task/i1/title')).toMatchObject({ agent: 'claude', settled: 'changed' });
-    r.undoAgentEdit('task/i1/title');
+    r.undoAgentEdit(r.agentEdits.get('task/i1/title')!);
     expect(r.tasks.get('i1')!.title).toBe('c');
   });
 
@@ -168,7 +168,7 @@ describe('Replica', () => {
     r.applyRemote(remote('title', 'd', 4000, 'claude'), true);
     expect(r.agentEdits.get('task/i1/title')).toMatchObject({ value: 'd', prev: 'c' });
     expect(r.agentEdits.get('task/i1/title')?.settled).toBeUndefined();
-    r.undoAgentEdit('task/i1/title');
+    r.undoAgentEdit(r.agentEdits.get('task/i1/title')!);
     expect(r.tasks.get('i1')!.title).toBe('c');
   });
 

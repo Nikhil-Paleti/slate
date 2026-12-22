@@ -504,10 +504,14 @@ export class Replica {
     for (const c of this.outbox) this.apply(c);
   }
 
+  /** The clock of the write a field holds on this device, if it was ever set. */
+  clockOf(entity: Entity, id: string, field: string): string | undefined {
+    return this.hlc.get(rowKey(entity, id))?.[field];
+  }
+
   /** Puts a field back the way it was before an agent changed it. */
-  undoAgentEdit(key: string): void {
-    const e = this.agentEdits.get(key);
-    if (!e || e.settled) return;
+  undoAgentEdit(e: AgentEdit): void {
+    if (e.settled) return;
     if (e.created) {
       this.edit(e.entity, e.id, { deleted: true });
       for (const k of [...this.agentEdits.keys()]) {
@@ -516,7 +520,7 @@ export class Replica {
       return;
     }
     if (e.hadPrev) this.edit(e.entity, e.id, { [e.field]: e.prev } as Partial<Rows[Entity]>);
-    this.settleAgentEdit(key, 'undone');
+    this.settleAgentEdit(`${e.entity}/${e.id}/${e.field}`, 'undone');
   }
 
   /** Notes that an agent's change no longer stands. It stays in the history; undone stays undone. */
@@ -578,7 +582,7 @@ function splitKey(key: string): [Entity, string] {
   return [key.slice(0, i) as Entity, key.slice(i + 1)];
 }
 
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
