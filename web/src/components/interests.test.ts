@@ -71,7 +71,7 @@ describe('areas in the sidebar', () => {
     const section = (title: string) => [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.trim().startsWith(title));
     const labels = (title: string) => [...section(title)!.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
     // Active areas only: someday and archived ones are on the Areas page.
-    expect(labels('Areas')).toEqual(['All areas', '1 topic to sort', 'Kernels', 'Flash attention']);
+    expect(labels('Areas')).toEqual(['1 topic to sort', 'Kernels', 'Flash attention']);
     // A topic made before every topic had an area is counted, not listed.
     button(target, '1 topic to sort')!.click();
     expect(ui.page).toBe('sort');
@@ -110,16 +110,23 @@ describe('areas in the sidebar', () => {
     addArea(screen.session.replica, 'project', 'flash', 'pb');
     setInterestState(screen.session.replica, screen.session.replica.interests.get('pb')!, 'active');
     flushSync();
-    expect(labels('Areas')).toEqual(['All areas', '1 topic to sort', 'Kernels', 'Flash attention', 'Pickleball', 'Flash attention']);
+    expect(labels('Areas')).toEqual(['1 topic to sort', 'Kernels', 'Flash attention', 'Pickleball', 'Flash attention']);
     expect([...section('Areas')!.querySelectorAll('.mica-nav-item-children svg[role="img"]')].map((i) => i.getAttribute('aria-label'))).toEqual([
       'Also in Pickleball',
       'Also in Kernels',
     ]);
-    // A someday area's page has no row of its own, so All areas stands in.
+    // A someday area's page has no row of its own, so the heading stands in.
     setInterestState(screen.session.replica, screen.session.replica.interests.get('pb')!, 'someday');
     ui.showInterest('pb');
     flushSync();
-    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('All areas');
+    expect(target.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Areas');
+    // The heading opens the page with every area.
+    ui.showHabits();
+    flushSync();
+    button(target, 'Areas')!.click();
+    flushSync();
+    expect(ui.page).toBe('interests');
+    expect(target.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Areas');
     ui.showHabits();
     flushSync();
     expect(target.querySelector('[aria-current="page"]')?.textContent).not.toContain('Flash attention');

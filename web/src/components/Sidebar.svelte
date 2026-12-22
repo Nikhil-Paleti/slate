@@ -5,7 +5,7 @@
   import { spaceItems, spaceMenuActions } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
   import type { SpaceChoice } from '../lib/view';
-    import InterestsNav from './InterestsNav.svelte';
+  import InterestsNav from './InterestsNav.svelte';
   import RunningTimer from './RunningTimer.svelte';
 
   let { screen }: { screen: Screen } = $props();
