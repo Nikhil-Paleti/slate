@@ -146,7 +146,7 @@
       <div class="space">
         <div class="text">
           <span>Open topics in</span>
-          <small class="note">Switch the view on one topic and it keeps that, in this browser. Phones always show the list.</small>
+          <small class="note">A topic you switch keeps its view in this browser. Phones show the list.</small>
         </div>
         <div class="pick">
           <SegmentedControl
@@ -161,7 +161,7 @@
       <div class="space">
         <div class="text">
           <span>Open areas in</span>
-          <small class="note">Each area keeps the view you switch it to, the same way.</small>
+          <small class="note">An area you switch keeps its view too.</small>
         </div>
         <div class="pick">
           <SegmentedControl
