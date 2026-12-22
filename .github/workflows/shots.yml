@@ -54,26 +54,3 @@ jobs:
           name: shots
           path: out
           retention-days: 7
-
-  # Puts the pictures on a branch of their own, one commit, replaced each time.
-  # Only this job can write, and it runs none of the app's code.
-  store:
-    needs: [shots]
-    if: always()
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: pictures
-          merge-multiple: true
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cd pictures
-          git init -q -b pictures
-          git config user.name "Nikhil Chowdary Paleti"
-          git config user.email "68870951+Nikhil-Paleti@users.noreply.github.com"
-          git add . && git commit -qm "Pictures of ${GITHUB_SHA::7}"
-          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" pictures:claude/project-thread-gtngkj-pictures
