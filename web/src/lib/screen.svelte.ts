@@ -13,7 +13,7 @@ import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import { goneSpaces, interestFacts, interestHue, projectHue, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
-import { weekStartOf } from './settings';
+import { weekStartOf, areaViewOf, topicViewOf } from './settings';
 import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } from './time';
 import { isNote, type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type Space, type TimeEntry } from './types';
 import { unsorted } from './topics';
@@ -319,6 +319,7 @@ export class Screen {
   constructor(session: Session, ui: Ui) {
     this.session = session;
     this.ui = ui;
+    ui.opensIn = () => ({ topic: topicViewOf(session.replica), area: areaViewOf(session.replica) });
   }
 
   /** Starts the minute tick; returns a stop function. */

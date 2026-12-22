@@ -33,21 +33,67 @@ describe('Ui.say', () => {
   });
 });
 
-describe('Ui.layout', () => {
-  it('opens topic pages on the canvas and keeps the views’ own layout apart', () => {
+describe('the view a topic or an area opens in', () => {
+  function stored() {
     const store = new Map<string, string>();
-    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    return { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+  }
+  const opens = (topic: 'list' | 'board' | 'canvas', area: 'tasks' | 'canvas') => () => ({ topic, area });
+
+  it('opens topics on the default and remembers a switch for that topic alone', () => {
+    const storage = stored();
     const ui = new Ui(storage);
     expect(ui.layout).toBe('list');
     ui.showProject('p');
     expect(ui.layout).toBe('canvas');
     ui.layout = 'board';
     ui.save();
+    ui.showProject('q');
+    expect(ui.layout).toBe('canvas');
     ui.showView('inbox');
     expect(ui.layout).toBe('list');
+
     const again = new Ui(storage);
+    again.opensIn = opens('list', 'canvas');
+    again.showProject('q');
+    expect(again.layout).toBe('list');
     again.showProject('p');
     expect(again.layout).toBe('board');
+    // Back on the default, it follows the default from then on.
+    again.layout = 'list';
+    again.opensIn = opens('canvas', 'canvas');
+    expect(again.layout).toBe('canvas');
+  });
+
+  it('does the same for areas, and opens none on its notes', () => {
+    const storage = stored();
+    const ui = new Ui(storage);
+    ui.showInterest('home');
+    expect(ui.pageTab).toBe('canvas');
+    ui.pageTab = 'tasks';
+    ui.pageTab = 'notes';
+    ui.showInterest('garden');
+    expect(ui.pageTab).toBe('canvas');
+    ui.showInterest('home');
+    expect(ui.pageTab).toBe('tasks');
+    // A reload stays on the area, in its view.
+    const again = new Ui(storage);
+    expect([again.interest, again.pageTab]).toEqual(['home', 'tasks']);
+    again.opensIn = opens('canvas', 'tasks');
+    again.showInterest('garden');
+    expect(again.pageTab).toBe('tasks');
+    // A topic's tasks and notes are apart from it.
+    again.showProject('p');
+    expect(again.pageTab).toBe('tasks');
+  });
+
+  it('reads only views it has', () => {
+    const storage = stored();
+    storage.setItem('slate.ui', JSON.stringify({ page: 'tasks', project: 'p', projectLayout: 'board', topicViews: { p: 'timeline', q: 'list' }, areaViews: 3 }));
+    const ui = new Ui(storage);
+    expect(ui.layout).toBe('canvas');
+    ui.showProject('q');
+    expect(ui.layout).toBe('list');
   });
 });
 

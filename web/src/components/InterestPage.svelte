@@ -114,7 +114,7 @@
       {#if interest.state === 'archived'}
         <Button size="sm" variant="ghost" onclick={() => bringAreaBack(screen, interest)}>Reopen</Button>
       {/if}
-      <SegmentedControl label="Show" size="sm" options={TABS} value={ui.pageTab} onchange={(tab) => (ui.pageTab = tab)} />
+      <SegmentedControl label="Show" size="sm" options={TABS} value={phone && !notes ? 'tasks' : ui.pageTab} onchange={(tab) => (phone ? ui.showNotes(tab === 'notes') : (ui.pageTab = tab))} />
       {#if canvas}<Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>{/if}
       {#if !phone}
         {#if notes}
