@@ -180,7 +180,7 @@
         <div class="new-topic">
           <Button size="sm" onclick={() => (ui.ask = { kind: 'new-topic', area: interest.id })}>New topic here</Button>
         </div>
-        <ClosedList {screen} title="Closed topics" topics={archived.projects} />
+        <ClosedList {screen} title="Closed topics" topics={archived.projects} here={interest} />
         <ArchivedList {screen} tasks={archived.tasks} />
       </section>
     {/if}

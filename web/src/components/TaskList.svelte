@@ -414,10 +414,14 @@
 </main>
 
 <style>
-  /* A narrow phone scrolls the filters sideways rather than squeeze them. */
+  /* A narrow phone scrolls the filters sideways rather than squeeze them. The
+     room above and below holds their taller touch areas, which would make the
+     strip scroll up and down too. */
   .filters {
     display: flex;
     overflow-x: auto;
+    padding-block: var(--mica-space-2);
+    margin-block: calc(-1 * var(--mica-space-2));
   }
 
   .list {
