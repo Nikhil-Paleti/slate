@@ -89,6 +89,23 @@ describe('area page', () => {
     unmount(comp);
   });
 
+  it('changes its state from the button under the title', async () => {
+    const { target, session, comp } = await interestPage();
+    const state = () => target.querySelector<HTMLButtonElement>('.summary button[aria-label^="State: "]');
+    state()!.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes('Someday'))!.click();
+    flushSync();
+    expect(session.replica.interests.get('k')!.state).toBe('someday');
+    expect(state()!.textContent?.trim()).toBe('Someday');
+    // Closed, it says so there, with Reopen beside it.
+    session.replica.edit('interest', 'k', { state: 'archived' });
+    flushSync();
+    expect(state()).toBeNull();
+    expect(target.querySelector('.summary')!.textContent).toMatch(/Closed\s*Reopen/);
+    unmount(comp);
+  });
+
   it('says nothing was tracked instead of drawing eight empty bars', async () => {
     const { target, session, comp } = await interestPage();
     session.replica.edit('timeentry', 'e1', { deleted: true });

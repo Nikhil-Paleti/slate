@@ -6,7 +6,7 @@ import { formatDuration, type ListMove, type MenuItem } from 'mica';
 import { removeProject, restoreProject, setProjectStatus } from './actions';
 import { closedStatus } from './archive';
 import { OPEN_STATUSES, closeTopic, reopenArea, reopenTopic, topicClosed } from './closing';
-import { budgetTotal, setInterestState } from './interests';
+import { STATE_NAMES, budgetTotal, setInterestState } from './interests';
 import type { Screen } from './screen.svelte';
 import { moveTopic } from './topics';
 import { isNote, type Interest, type Project, type Task } from './types';
@@ -59,28 +59,33 @@ function askClose(screen: Screen, p: Project): void {
   else putTopicAway(screen, p);
 }
 
-export function topicMenu(screen: Screen, p: Project): MenuItem[] {
+/** The states an open topic can be in, the one it's in ticked. */
+export function topicStates(screen: Screen, p: Project): MenuItem[] {
+  return OPEN_STATUSES.map((s) => ({
+    label: PROJECT_STATUS_NAMES[s],
+    checked: p.status === s,
+    radio: true,
+    onselect: () => setProjectStatus(screen.session.replica, p, s),
+  }));
+}
+
+/** `own` is the menu on the topic's own page, whose header has its state, its areas and Reopen already. */
+export function topicMenu(screen: Screen, p: Project, own = false): MenuItem[] {
   const { ui, session } = screen;
   const r = session.replica;
   const closed = topicClosed(p, r);
-  const status: MenuItem[] = [
-    { heading: 'Status' },
-    ...OPEN_STATUSES.map((s) => ({
-      label: PROJECT_STATUS_NAMES[s],
-      checked: p.status === s,
-      radio: true,
-      onselect: () => setProjectStatus(r, p, s),
-    })),
-  ];
+  const end: MenuItem[] = !closed
+    ? [{ label: 'Close', onselect: () => askClose(screen, p) }]
+    : own
+      ? []
+      : [{ label: 'Reopen', onselect: () => bringTopicBack(screen, p) }];
   return [
     { label: 'Rename', onselect: () => (ui.ask = { kind: 'edit-topic', id: p.id }) },
-    { label: 'Choose areas', onselect: () => (ui.ask = { kind: 'topic-areas', id: p.id }) },
+    ...(own ? [] : [{ label: 'Choose areas', onselect: () => (ui.ask = { kind: 'topic-areas', id: p.id }) }]),
     { label: 'Make it an area', onselect: () => (ui.ask = { kind: 'make-area', id: p.id }) },
-    ...(closed ? [] : status),
+    ...(own || closed ? [] : [{ heading: 'Status' }, ...topicStates(screen, p)]),
     { separator: true },
-    closed
-      ? { label: 'Reopen', onselect: () => bringTopicBack(screen, p) }
-      : { label: 'Close', onselect: () => askClose(screen, p) },
+    ...end,
     {
       label: 'Delete',
       danger: true,
@@ -104,20 +109,37 @@ function startHint(screen: Screen, i: Interest): string | undefined {
   return adds ? `+${formatDuration(adds)} a week` : undefined;
 }
 
-export function areaMenu(screen: Screen, i: Interest): MenuItem[] {
+/** The states an open area can be in, the one it's in ticked. */
+export function areaStates(screen: Screen, i: Interest): MenuItem[] {
+  const r = screen.session.replica;
+  return (['active', 'someday'] as const).map((s) => ({
+    label: STATE_NAMES[s],
+    hint: s === 'active' && i.state !== 'active' ? startHint(screen, i) : undefined,
+    checked: i.state === s,
+    radio: true,
+    onselect: () => setInterestState(r, i, s),
+  }));
+}
+
+/** `own` is the menu on the area's own page, whose header has its state and Reopen already. */
+export function areaMenu(screen: Screen, i: Interest, own = false): MenuItem[] {
   const { ui, session } = screen;
   const r = session.replica;
   if (i.state === 'archived') {
     return [
-      { label: 'Reopen', hint: startHint(screen, i), onselect: () => bringAreaBack(screen, i) },
+      ...(own ? [] : [{ label: 'Reopen', hint: startHint(screen, i), onselect: () => bringAreaBack(screen, i) }]),
       { label: 'Delete', danger: true, onselect: () => (ui.ask = { kind: 'delete-area', id: i.id }) },
     ];
   }
   return [
     { label: 'New topic here', onselect: () => (ui.ask = { kind: 'new-topic', area: i.id }) },
-    i.state === 'active'
-      ? { label: 'Move to Someday', onselect: () => setInterestState(r, i, 'someday') }
-      : { label: 'Start now', hint: startHint(screen, i), onselect: () => setInterestState(r, i, 'active') },
+    ...(own
+      ? []
+      : [
+          i.state === 'active'
+            ? { label: 'Move to Someday', onselect: () => setInterestState(r, i, 'someday') }
+            : { label: 'Start now', hint: startHint(screen, i), onselect: () => setInterestState(r, i, 'active') },
+        ]),
     {
       label: 'Edit',
       onselect: () => {

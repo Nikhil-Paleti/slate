@@ -1,9 +1,9 @@
 <script lang="ts">
   import { keyHint } from '../lib/keyboard.svelte';
   import {
-    Badge,
     Button,
     EmptyState,
+    Icon,
     Kbd,
     ListDrag,
     Menu,
@@ -14,11 +14,10 @@
   } from 'mica';
   import { moveCard, setStatus } from '../lib/actions';
   import { topicAreas } from '../lib/areas';
-  import { topicClosed } from '../lib/closing';
   import { canvasId, ensureCanvas, moveToFrame } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
   import type { Screen } from '../lib/screen.svelte';
-  import { bringTopicBack, topicMenu } from '../lib/topic-menus';
+  import { topicMenu } from '../lib/topic-menus';
   import type { View } from '../lib/ui.svelte';
   import type { GroupBy } from '../lib/view';
   import Board from './Board.svelte';
@@ -141,11 +140,6 @@
 <main class="list">
   <PageHeader title={screen.title} {breadcrumb}>
     {#snippet actions()}
-      {#if screen.project && topicClosed(screen.project, screen.session.replica)}
-        {@const topic = screen.project}
-        <Badge color="gray" variant="soft">Closed</Badge>
-        <Button size="sm" variant="ghost" onclick={() => bringTopicBack(screen, topic)}>Reopen</Button>
-      {/if}
       <!-- A phone's Inbox has one view, so its grouping sits by the title instead of on a row alone. -->
       {#if phone && !screen.project}{@render grouping()}{/if}
       {#if !phone}
@@ -156,9 +150,11 @@
         {/if}
       {/if}
       {#if screen.project}
-        <Menu label="Actions for {screen.project.name}" items={topicMenu(screen, screen.project)} align="end">
+        <Menu label="Actions for {screen.project.name}" items={topicMenu(screen, screen.project, true)} align="end">
           {#snippet trigger(props)}
-            <Button {...props as object} variant="ghost" size="sm">More</Button>
+            <Button {...props as object} variant="ghost" size="sm" label="More for {screen.project?.name}">
+              {#snippet icon()}<Icon name="more" />{/snippet}
+            </Button>
           {/snippet}
         </Menu>
       {/if}
