@@ -19,6 +19,7 @@
   import InterestWeek from './InterestWeek.svelte';
   import ArchivedList from './ArchivedList.svelte';
   import NoteList from './NoteList.svelte';
+  import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import type { Interest } from '../lib/types';
@@ -195,7 +196,9 @@
             onopen={() => ((ui.selected = task.id), (ui.open = task.id))}
             {columns}
             brief={phone}
-          />
+          >
+            {#snippet putAway()}<RowArchive {screen} {task} />{/snippet}
+          </TaskRow>
         {/each}
         {#if g.project && !g.tasks.length}
           <p class="empty">

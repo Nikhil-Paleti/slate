@@ -11,6 +11,7 @@
   import AgentMark from './AgentMark.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
+  import RowArchive from './RowArchive.svelte';
 
   let { screen, notes, name, onnew }: { screen: Screen; notes: { open: Task[]; done: Task[] }; name: string; onnew: () => void } =
     $props();
@@ -31,6 +32,7 @@
   {#each list as task (task.id)}
     {@const mark = screen.markOf(task)}
     <ListRow
+      class="mica-reveal-scope"
       data-task={task.id}
       dragId={task.id}
       selected={ui.selected === task.id}
@@ -42,6 +44,7 @@
       {#snippet end()}
         {#if mark}<AgentMark edit={mark} now={screen.now.getTime()} />{/if}
         <span class="day">Edited {dayLabel(task.updated, screen.now)}</span>
+        <RowArchive {screen} {task} />
       {/snippet}
     </ListRow>
   {/each}
@@ -84,5 +87,7 @@
     letter-spacing: var(--mica-tracking-body-small);
     color: var(--mica-on-surface-variant);
     white-space: nowrap;
+    /* Last in the row, so it stays put when Archive shows beside it. */
+    order: 1;
   }
 </style>

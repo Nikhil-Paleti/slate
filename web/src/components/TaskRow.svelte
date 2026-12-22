@@ -16,6 +16,8 @@
     { id: 'title', label: 'Title' },
     { id: 'mark', width: '20px', hideBelow: 680 },
     { id: 'timer', width: '32px' },
+    // Beside a docked panel there's no room; the panel has its own.
+    { id: 'archive', width: '32px', hideBelow: 680 },
     { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1240 },
     { id: 'project', label: 'Project', width: '120px', hideBelow: 800 },
     // A 36px bar, an 8px gap and a count up to "12/14".
@@ -57,6 +59,7 @@
 </script>
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import {
     ColumnRow,
     ListRow,
@@ -105,6 +108,7 @@
     day = false,
     ondragstart,
     dragId,
+    putAway,
   }: {
     task: Task;
     key: string;
@@ -149,6 +153,8 @@
     ondragstart?: (event: DragEvent) => void;
     /** Lets a ListDrag move the row, into another group or place. */
     dragId?: string;
+    /** Its archive button, if it has one. */
+    putAway?: Snippet;
   } = $props();
 
   const due = $derived(dueLabel(task, now));
@@ -207,6 +213,7 @@
   {:else}
   {#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
   {@render timer()}
+  {@render putAway?.()}
   {#if progress}<ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" />{/if}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
   <TimeBadge {time} {running} estimate={task.estimate} label="Time on {key}" />
@@ -225,6 +232,7 @@
   {:else if column.id === 'title'}{task.title || 'Untitled'}
   {:else if column.id === 'mark'}{#if mark}<AgentMark edit={mark} now={now.getTime()} />{/if}
   {:else if column.id === 'timer'}{@render timer()}
+  {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'subtasks'}{#if progress}<ProgressCount
         value={progress.done}
         max={progress.total}

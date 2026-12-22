@@ -70,6 +70,20 @@ describe('list screen', () => {
     unmount(list);
   });
 
+  it('archives from a row without opening it', async () => {
+    const s = await screen();
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(TaskList, { target, props: { screen: s } });
+    flushSync();
+    target.querySelector<HTMLButtonElement>(`[data-task="i1"] [aria-label="Archive ${s.key(s.session.replica.tasks.get('i1')!)}"]`)!.click();
+    flushSync();
+    expect(s.session.replica.tasks.get('i1')!.archived_at).not.toBeNull();
+    expect(s.ui.open).toBeNull();
+    expect(target.querySelector('[data-task="i1"]')).toBeNull();
+    unmount(list);
+  });
+
   it('has a page header with the layout, More and New task', async () => {
     const s = await screen();
     s.ui.showProject('dash');
