@@ -4,7 +4,7 @@
   // phones). The title and description come first, so a task reads without
   // scrolling; the properties follow. Every property edits in place and
   // syncs as it changes.
-  import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, SegmentedControl, Select, SidePanel, StatusIcon, TextField, TimeField } from 'mica';
+  import { Badge, Button, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, RelativeTime, SegmentedControl, Select, SidePanel, StatusIcon, TextField, TimeField } from 'mica';
   import 'mica/prose.css';
   import * as act from '../lib/actions';
   import { taskArchived } from '../lib/archive';
@@ -18,7 +18,6 @@
     PRIORITY_NAMES,
     PRIORITY_ORDER,
     STATUS_NAMES,
-    sinceText,
     describeAgentEdit,
     isClosed,
     today,
@@ -496,7 +495,7 @@
             </Badge>
           {/snippet}
           {describeAgentEdit(m)}
-          {#snippet description()}agent · {sinceText(m.at, screen.now.getTime())}{/snippet}
+          {#snippet description()}agent · <RelativeTime value={m.at} />{/snippet}
           {#snippet end()}
             <Button variant="ghost" size="sm" onclick={() => replica.dismissAgentEdit(m.key)}>Keep</Button>
             <Button variant="ghost" size="sm" onclick={() => replica.undoAgentEdit(m.key)}>Undo</Button>
@@ -504,7 +503,7 @@
         </ListRow>
       {/each}
       {#if task.updated > task.created}
-        <ListRow size="sm">Last changed {sinceText(task.updated, screen.now.getTime())}</ListRow>
+        <ListRow size="sm">Last changed <RelativeTime value={task.updated} /></ListRow>
       {/if}
       <ListRow size="sm">Created {new Date(task.created).toLocaleDateString()}</ListRow>
     </ListGroup>
