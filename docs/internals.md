@@ -126,7 +126,10 @@ is an interest, a topic is a project.
   the bar beside the list; the whole page until it's set. `topic_view`
   (`list`, `board` or `canvas`) and `area_view` (`tasks` or `canvas`): the
   view a project's and an interest's page open in; the canvas until it's
-  set. One he switches keeps its own view, in that browser.
+  set. One he switches keeps its own view, in that browser. `theme_color`
+  (`blue`, `violet`, `magenta`, `red`, `orange`, `yellow`, `green` or
+  `cyan`, mica's accents): the whole app's color, on every device; blue
+  until it's set.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running
