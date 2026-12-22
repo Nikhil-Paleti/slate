@@ -22,7 +22,7 @@ mod links;
 mod names;
 mod projects;
 mod read;
-mod renamed;
+pub(crate) mod renamed;
 mod settings;
 mod spaces;
 mod time;
