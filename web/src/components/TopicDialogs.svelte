@@ -36,6 +36,8 @@
   // What the dialog opened with; it's mounted afresh for each one.
   let name = $state(untrack(() => (ask.kind === 'edit-topic' ? (topic?.name ?? '') : '')));
   let why = $state('');
+  /** A new one's description. */
+  let about = $state('');
   let picked = $state<string[]>(
     untrack(() => {
       if (ask.kind === 'new-topic') return ask.space ? [ask.space] : [];
@@ -103,7 +105,7 @@
   }
 
   function addSpace(active: boolean) {
-    const made = createSpace(replica, replica.spaces.values(), name, why, active);
+    const made = createSpace(replica, replica.spaces.values(), name, why, active, about);
     if (!made) return;
     close();
     ui.showSpace(made.id);
@@ -245,10 +247,11 @@
     onclose={close}
   />
 {:else if ask.kind === 'new-space'}
-  <Dialog open title="New space" size="sm" onclose={close} onsubmit={() => addSpace(true)}>
+  <Dialog open title="New space" onclose={close} onsubmit={() => addSpace(true)}>
     <div class="fields">
       <TextField label="Space name" bind:value={name} placeholder="Health" autofocus />
       <TextField label="Why it matters" bind:value={why} placeholder="Feel good on a Monday" />
+      <TextField multiline label="Description" bind:value={about} placeholder="What it’s for, and links to keep at hand" />
     </div>
     {#snippet footer()}
       <Button onclick={close}>Cancel</Button>

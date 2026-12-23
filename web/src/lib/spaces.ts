@@ -222,6 +222,7 @@ export function createSpace(
   name: string,
   why = '',
   active = false,
+  notes = '',
 ): { id: string; state: SpaceState } | null {
   const n = name.trim();
   if (!n) return null;
@@ -235,6 +236,7 @@ export function createSpace(
   const id = r.create('space', {
     name: n,
     why: why.trim(),
+    ...(notes.trim() && { notes }),
     state,
     deleted: false,
     position: between(last, null) ?? '',

@@ -300,10 +300,11 @@ describe('spaces page', () => {
     button(target, 'New space')!.click();
     flushSync();
     type('Space name', 'Garden');
+    type('Description', '- [Seeds](https://example.com/seeds)');
     button(dialog(), 'Add to Someday')!.click();
     flushSync();
     const made = [...r.spaces.values()].find((i) => i.name === 'Garden')!;
-    expect(made.state).toBe('someday');
+    expect([made.state, made.notes]).toEqual(['someday', '- [Seeds](https://example.com/seeds)']);
     expect(ui.space).toBe(made.id);
   });
 
