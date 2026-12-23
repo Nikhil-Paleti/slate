@@ -51,6 +51,8 @@
   const replica = $derived(screen.session.replica);
   const ui = $derived(screen.ui);
 
+  /** The new card, while this is its page: its title fills in its fields, and a note shows what makes it a task. */
+  const fresh = $derived(screen.newCard?.id === task.id ? screen.newCard : null);
   const topic = $derived(screen.topicOf(task));
   const parent = $derived(task.parent_id ? replica.tasks.get(task.parent_id) : undefined);
   const children = $derived(screen.childrenOf(task));
@@ -61,6 +63,8 @@
   $effect(() => {
     // Asked for as the task opens, and again shortly after it changes or the server is back.
     const id = task.id;
+    // Agents change nothing on a card that isn't made yet.
+    if (!task.created) return;
     void task.updated;
     void offline;
     let over = false;
@@ -94,6 +98,7 @@
   /** Counts picks that didn't take: the list is made again after one, or it would keep the pick and not take it twice. */
   let untaken = $state(0);
   function pickStatus(status: TaskStatus | null) {
+    replica.makeHeld(task.id);
     if (!changeStatus(screen, task, status)) untaken++;
   }
   // The box that asks for a plan gives focus back to the status it was picked on.
@@ -111,14 +116,22 @@
   function setDay(day: string | null) {
     if (day === null && keepsPlan) return ui.say('A task needs a day. To drop the plan, set its status to No status.');
     act.setDoOn(replica, task, day);
+    fresh?.planned();
   }
+
+  /** A new card can go in a closed topic too, after the open ones. */
+  const closedTopics = $derived(fresh ? screen.closedTopics : []);
 
   /** The spaces it's in through its topic, which only the topic changes, then the ones added by hand. */
   const theirs = $derived(topic ? topicSpaces(topic, replica) : []);
   const added = $derived(addedSpaces(task, replica));
   const topicOptions = $derived([
     { value: null as string | null, label: 'None' },
-    ...screen.topicsFor(task).map((p) => ({ value: p.id as string | null, label: p.name })),
+    ...screen
+      .topicsFor(task)
+      .filter((p) => !closedTopics.includes(p))
+      .map((p) => ({ value: p.id as string | null, label: p.name })),
+    ...closedTopics.map((p) => ({ value: p.id as string | null, label: p.name, hint: 'Closed' })),
   ]);
 
   let detailsOpen = $state(false);
@@ -138,6 +151,12 @@
     newChild = '';
     const { names, undo } = reopenHome(replica, replica.tasks.get(id)!);
     if (names.length) ui.say(`Reopened ${names.join(' and ')}`, undo);
+  }
+
+  function chooseSpaces() {
+    // The box looks the card up.
+    replica.makeHeld(task.id);
+    ui.ask = { kind: 'task-spaces', id: task.id };
   }
 
   /** Takes it out of a space it was put in by hand. */
@@ -199,24 +218,51 @@
 
   <!-- Text until he's on it. It grows with a long title; Enter finishes it, and a pasted line break becomes a space. -->
   <div class="title">
-    <TextField
-      quiet
-      multiline
-      grow
-      label="Title"
-      hideLabel
-      value={task.title}
-      onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => act.rename(replica, task, oneLine(e.currentTarget.value))}
-      onkeydown={(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
-        if (e.key === 'Enter') {
+    {#if fresh}
+      <!-- svelte-ignore a11y_autofocus -->
+      <TextField
+        quiet
+        multiline
+        grow
+        autofocus
+        label="Title"
+        hideLabel
+        placeholder="What is it?"
+        autocomplete="off"
+        spellcheck="false"
+        bind:value={() => fresh.title, (text) => fresh.type(text)}
+        highlight={fresh.marks}
+        onblur={() => fresh.settle()}
+        onkeydown={(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
+          // Enter is done with the title, and a habit is all in its title. Escape in an empty one leaves.
+          const done = e.key === 'Enter' && !e.isComposing;
+          if (!done && !(e.key === 'Escape' && !fresh.title)) return;
           e.preventDefault();
-          e.currentTarget.blur();
-        }
-      }}
-    />
+          e.stopPropagation();
+          if (done && fresh.kind !== 'habit') e.currentTarget.blur();
+          else ui.back();
+        }}
+      />
+    {:else}
+      <TextField
+        quiet
+        multiline
+        grow
+        label="Title"
+        hideLabel
+        value={task.title}
+        onchange={(e: Event & { currentTarget: HTMLTextAreaElement }) => act.rename(replica, task, oneLine(e.currentTarget.value))}
+        onkeydown={(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+      />
+    {/if}
   </div>
 
-  {#if phone}
+  {#if phone && fresh?.kind !== 'habit'}
     <div class="quick">
       {@render statusPick('q-status')}
       {#if !note}{@render priorityPick('q-priority')}{/if}
@@ -247,13 +293,15 @@
       {/snippet}
     </Field>
 
-    {#if !note}
+    {#if !note || (fresh && task.priority)}
       <Field label="Priority" inline id="p-priority">
         {#snippet children({ id })}
           {@render priorityPick(id)}
         {/snippet}
       </Field>
+    {/if}
 
+    {#if !note || fresh}
       <Field label="Day" inline id="p-day">
         {#snippet children({ id })}
           <div class="when">
@@ -270,7 +318,10 @@
               size="sm"
               label="At"
               value={task.do_at ?? undefined}
-              onchange={(v) => act.setDoAt(replica, task, v ?? null, today(screen.now))}
+              onchange={(v) => {
+                act.setDoAt(replica, task, v ?? null, today(screen.now));
+                fresh?.planned();
+              }}
             />
           </div>
         {/snippet}
@@ -283,11 +334,16 @@
             placeholder="Add an estimate"
             clearable={!keepsPlan}
             value={task.estimate}
-            onchange={(m) => act.setEstimate(replica, task, m)}
+            onchange={(m) => {
+              act.setEstimate(replica, task, m);
+              fresh?.planned();
+            }}
           />
         {/snippet}
       </Field>
+    {/if}
 
+    {#if !note || (fresh && task.due)}
       <Field label="Due date" inline id="p-due">
         {#snippet children({ id })}
           <DateField
@@ -332,7 +388,7 @@
         {#each added as space (space.id)}
           <Badge size="sm" variant="outline" removeLabel="Take out of {space.name}" onremove={() => leave(space)}>{space.name}</Badge>
         {/each}
-        <Button variant="ghost" size="sm" onclick={() => (ui.ask = { kind: 'task-spaces', id: task.id })}>
+        <Button variant="ghost" size="sm" onclick={chooseSpaces}>
           {theirs.length || added.length ? 'Change' : 'Choose spaces'}
         </Button>
       {/snippet}
@@ -365,7 +421,10 @@
     </Field>
   </div>
 
-  {#if note}
+  {#if fresh}
+    {#if fresh.beside && !fresh.made}<p class="about">It will be linked to {titleOf(fresh.beside)}.</p>{/if}
+    {#if fresh.hint}<p class="about" role="status">{fresh.hint}</p>{/if}
+  {:else if note}
     <p class="about">This card is a note. Give it a status to make it a task, with an estimate and a day.</p>
   {/if}
 {/snippet}
@@ -433,20 +492,24 @@
 <!-- What sits beside a page's text, or in a phone's sheet. -->
 {#snippet aside()}
   <div class="column">
-    {@render details()}
-    {@render spent()}
-    {@render history()}
+    {#if fresh?.kind === 'habit'}
+      <p class="about" role="status">{fresh.hint}</p>
+    {:else}
+      {@render details()}
+      {@render spent()}
+      {#if !fresh}{@render history()}{/if}
+    {/if}
   </div>
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="body" class:page bind:this={ref} {onkeydown}>
   {#if page}
-    <!-- Focused as the page opens, so Space, Page Down and the arrows scroll it at once: autofocus is where mica's page motion puts focus. -->
-    <div {@attach (el) => el.setAttribute('autofocus', '')} class="text" role="group" aria-label={titleOf(task)} tabindex="-1">
+    <!-- Focused as the page opens, unless its title is, so Space, Page Down and the arrows scroll it at once: autofocus is where mica's page motion puts focus. -->
+    <div {@attach fresh ? undefined : (el) => el.setAttribute('autofocus', '')} class="text" role="group" aria-label={titleOf(task)} tabindex="-1">
       <div class="column">
         {@render words()}
-        <Checklist {screen} {task} />
+        {#if fresh?.kind !== 'habit'}<Checklist {screen} {task} />{/if}
         {@render subtasks()}
       </div>
     </div>

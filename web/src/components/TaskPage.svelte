@@ -12,6 +12,7 @@
   // canvas's view are still there on the way back. TaskBody is the task
   // itself. Escape, J and K are the app's, in App.
   import { Badge, Button, Icon, PageHeader, StatusIcon } from 'mica';
+  import { untrack } from 'svelte';
   import { taskArchived } from '../lib/archive';
   import type { Screen } from '../lib/screen.svelte';
   import { titleOf } from '../lib/names';
@@ -37,9 +38,14 @@
     phone?: boolean;
   } = $props();
   const ui = $derived(screen.ui);
+  /** A new card, while it's being written. */
+  const fresh = $derived(screen.newCard?.id === task.id ? screen.newCard : null);
+  /** There's nothing to archive, copy or delete in a new card until something is in it, or in one that will be a habit. */
+  const made = $derived(!fresh || (fresh.made && fresh.kind !== 'habit'));
   /** What it is, where a screen reader or the bar names it. */
-  const kind = $derived(isNote(task) ? 'Note' : 'Task');
-  const topic = $derived(screen.topicOf(task));
+  const kind = $derived(fresh ? `New ${fresh.kind}` : isNote(task) ? 'Note' : 'Task');
+  /** Where it is, beside that: its topic, or for a new card the space it goes right in. */
+  const home = $derived(screen.topicOf(task) ?? (fresh && task.space_id ? screen.session.replica.spaces.get(task.space_id) : undefined));
   /** Archived itself or with its parent, topic or space. */
   const archived = $derived(taskArchived(task, screen.session.replica));
   let body: HTMLElement | undefined = $state();
@@ -63,26 +69,26 @@
     };
   });
 
-  // Focus comes in with each task, on its text: the screen reader names it and the keys scroll it.
+  // Focus comes in with each task, on its text, or a new one's title: the screen reader names it and the keys scroll it.
   $effect(() => {
     void task.id;
     if (page) page.scrollTop = 0;
-    body?.querySelector<HTMLElement>('.text')?.focus({ preventScroll: true });
+    body?.querySelector<HTMLElement>(untrack(() => fresh) ? '.title textarea' : '.text')?.focus({ preventScroll: true });
   });
 </script>
 
-<section class="task-page" aria-label="{kind}: {titleOf(task)}" bind:this={page} data-mica-page>
+<section class="task-page" aria-label={fresh ? kind : `${kind}: ${titleOf(task)}`} bind:this={page} data-mica-page>
   <PageHeader
     class="bar"
     sticky
     back={() => ui.back()}
-    title={named ? titleOf(task) : topic ? `${kind} · ${topic.name}` : kind}
+    title={named ? titleOf(task) : home ? `${kind} · ${home.name}` : kind}
   >
-    {#snippet icon()}{#if task.status}<StatusIcon status={task.status} />{:else}<Icon name="note" size="lg" />{/if}{/snippet}
+    {#snippet icon()}{#if task.status}<StatusIcon status={task.status} />{:else}<Icon name={fresh?.kind === 'habit' ? 'repeat' : 'note'} size="lg" />{/if}{/snippet}
     {#snippet actions()}
       {#if archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}
       <!-- A phone's bar has no room for it beside the title: it's in the menu there. -->
-      {#if !phone}<ArchiveButton {screen} {task} />{/if}
+      {#if !phone && made}<ArchiveButton {screen} {task} />{/if}
       {#if place}
         <span class="at">{place.at} of {place.of}</span>
         <Button variant="ghost" label="Previous" title="Previous (K)" disabled={place.at <= 1} onclick={() => onstep(-1)}>
@@ -92,7 +98,7 @@
           {#snippet icon()}<Icon name="chevron-right" />{/snippet}
         </Button>
       {/if}
-      <CardMenu {screen} {task} size="md" onclose={(also) => ui.back(also)} />
+      {#if made}<CardMenu {screen} {task} size="md" onclose={(also) => ui.back(also)} />{/if}
     {/snippet}
   </PageHeader>
   <!-- Each task starts at its top, with nothing half typed from the last one. -->

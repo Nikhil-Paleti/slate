@@ -29,7 +29,7 @@
     ui.open = task.id;
   }
 
-  /** Opens quick-add with this column's status or priority (and the topic being looked at). */
+  /** Opens a new card with this column's status or priority (and the topic being looked at). */
   function addIn(key: string) {
     const col = columnOf(key);
     ui.addTo = col?.status ? { status: col.status } : col?.priority !== undefined ? { priority: col.priority } : null;

@@ -11,7 +11,6 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import CanvasView from './CanvasView.svelte';
-import QuickAdd from './QuickAdd.svelte';
 import TaskList from './TaskList.svelte';
 import { lastToast } from '../lib/test/toast';
 
@@ -220,8 +219,8 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
-  it('makes a linked note beside a note with Tab, and Undo takes it all back', async () => {
-    const { ui, target, comp, r, screen } = await setup(true);
+  it('asks for a new card beside a note with Tab', async () => {
+    const { ui, target, comp } = await setup(true);
     const item = target.querySelector<HTMLElement>('.mica-canvas-item')!;
     item.click();
     flushSync();
@@ -229,36 +228,6 @@ describe('canvas layout', () => {
     flushSync();
     expect(ui.adding).toBe('');
     expect(ui.addTo?.beside).toEqual({ home: { kind: 'topic', id: 'p' }, id: 'a' });
-
-    const box = document.createElement('div');
-    document.body.append(box);
-    const add = mount(QuickAdd, { target: box, props: { screen } });
-    flushSync();
-    expect(box.ownerDocument.body.textContent).toContain('linked to Read the CUTLASS docs');
-    const label = [...document.querySelectorAll('label')].find((l) => l.textContent?.trim() === 'Title')!;
-    const title = document.getElementById(label.htmlFor) as HTMLInputElement;
-    title.value = 'Swizzles';
-    title.dispatchEvent(new Event('input', { bubbles: true }));
-    flushSync();
-    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-    flushSync();
-
-    const made = [...r.tasks.values()].find((t) => t.title === 'Swizzles')!;
-    expect(made).toMatchObject({ status: null, topic_id: 'p' });
-    const on = cardsOn(r, canvasId('p'));
-    const a = on.find((c) => c.task.id === 'a')!.rect;
-    const mine = on.find((c) => c.task.id === made.id)!.rect;
-    // Beside it, a clear line's length off.
-    expect(Math.abs(mine.x - a.x) >= CARD.w + LINKED_GAP || Math.abs(mine.y - a.y) >= CARD.h + LINKED_GAP).toBe(true);
-    expect(linksOf(r.links.values(), r.tasks, 'a').map((l) => l.other.id)).toEqual([made.id]);
-    expect(ui.selected).toBe(made.id);
-
-    lastToast()!.undo!();
-    flushSync();
-    expect(r.tasks.get(made.id)?.deleted).toBe(true);
-    expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).not.toContain(made.id);
-    expect(linksOf(r.links.values(), r.tasks, 'a')).toEqual([]);
-    unmount(add);
     unmount(comp);
   });
 

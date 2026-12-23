@@ -54,7 +54,7 @@
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     if (e.defaultPrevented || e.shiftKey || !plain(e) || isTyping(e)) return;
-    if (ui.open || ui.palette || ui.adding !== null || ui.settings) return;
+    if (ui.open || ui.palette || ui.settings) return;
     if (screen.foldSelected(e.key)) e.preventDefault();
   }
 </script>

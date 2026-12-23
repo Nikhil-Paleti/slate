@@ -1,6 +1,6 @@
-// Reads the quick-add line: "Renew car registration 45m fri !high @home"
+// Reads a new card's title: "Renew car registration 45m fri !high @home"
 // becomes the title "Renew car registration" with its estimate, day, priority
-// and topic set. Each recognised word becomes a token the box highlights;
+// and topic set. Each recognised word becomes a token the title highlights;
 // anything not recognised stays in the title. The slate command reads a line
 // the same way (cli/src/quickadd.rs).
 //
@@ -20,8 +20,7 @@
 
 import { parseDuration, tidyMarks, type TextMark } from 'mica';
 import { MAX_ESTIMATE } from './actions';
-import type { Replica } from './replica.svelte';
-import type { TaskStatus, Space, Label, Priority, Topic, Schedule } from './types';
+import type { Space, Label, Priority, Topic, Schedule } from './types';
 import { isoDate } from './view';
 
 export type TokenKind = 'priority' | 'label' | 'topic' | 'estimate' | 'day' | 'due' | 'at' | 'repeat';
@@ -323,48 +322,11 @@ export function parseQuickAdd(
 // mica's label hues (--mica-label-*), stored as colours so the CLI and agents see them too.
 const LABEL_COLORS = ['#0090ff', '#f76b15', '#12a594', '#d6409f', '#8e4ec6', '#30a46c', '#ffc53d', '#e5484d'];
 
-/** A colour for a label made from quick-add, steady for the same name. */
+/** A colour for a label made from a title, steady for the same name. */
 export function labelColor(name: string): string {
   let h = 0;
   for (const ch of name.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return LABEL_COLORS[h % LABEL_COLORS.length]!;
-}
-
-export interface NewTask {
-  /** Null makes a note. */
-  status: TaskStatus | null;
-  notes: string;
-  /** The topic it goes in, or else the space: a task in a topic takes the topic's. */
-  topicId?: string | null;
-  spaceId?: string | null;
-}
-
-/**
- * Makes the task or note the quick-add box describes, and any #labels it
- * names that don't exist yet. A note keeps the rest of the line too, for when
- * it becomes a task. Returns the new one's id, or null with no title.
- */
-export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | null {
-  const title = parsed.title.trim();
-  if (!title) return null;
-  const labels = parsed.labels.map((l) => l.id);
-  for (const name of parsed.newLabels) {
-    labels.push(r.create('label', { name, color: labelColor(name) }));
-  }
-  const topicId = opts.topicId ?? null;
-  return r.create('task', {
-    topic_id: topicId,
-    space_id: topicId ? null : (opts.spaceId ?? null),
-    title,
-    description: opts.notes.trim(),
-    status: opts.status,
-    priority: parsed.priority ?? 0,
-    labels,
-    due: parsed.due,
-    do_on: parsed.doOn,
-    do_at: parsed.doOn ? parsed.doAt : null,
-    estimate: parsed.estimate,
-  });
 }
 
 /** The tokens as marks for mica's TextField `highlight`, each with its kind, in the theme's color. */

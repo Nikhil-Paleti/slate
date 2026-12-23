@@ -17,6 +17,7 @@ import { moveSelection } from './keys';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
 import { weekStartOf, spaceViewOf, expandSubtasksOf, topicViewOf } from './settings';
+import type { NewCard } from './new-card.svelte';
 import { needsPlan } from './plan';
 import { readShortId } from './short-id';
 import { dayPlan, plannedMinutes, type Section } from './today';
@@ -54,6 +55,9 @@ export interface Home {
 export class Screen {
   readonly session: Session;
   readonly ui: Ui;
+
+  /** The new card whose page is open. */
+  newCard = $state.raw<NewCard | null>(null);
 
   /** Ticks every minute so "Today" and "2m ago" stay right. */
   now = $state(new Date());

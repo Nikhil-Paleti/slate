@@ -1,8 +1,6 @@
 import { splitMarks } from 'mica';
 import { describe, expect, it } from 'vitest';
-import { MemoryStore } from './persist';
-import { createTask, parseQuickAdd, readClock, tokenMarks } from './quickadd';
-import { Replica } from './replica.svelte';
+import { labelColor, parseQuickAdd, readClock, tokenMarks } from './quickadd';
 import { blank, type Label, type Topic } from './types';
 
 const SUN = new Date(2026, 11, 6); // Sunday, Dec 6, 2026
@@ -139,29 +137,13 @@ describe('parseQuickAdd', () => {
   });
 });
 
-describe('createTask', () => {
-  it('makes new labels, then the task', () => {
-    const r = new Replica(new MemoryStore(), 'web-test0001');
-    const p = parse('Book dentist 45m !h #errand #health tomorrow @home due fri');
-    const id = createTask(r, p, { status: 'todo', notes: ' Call first ', topicId: p.topic?.id })!;
-    const task = r.tasks.get(id)!;
-    expect(task).toMatchObject({ title: 'Book dentist', priority: 2, estimate: 45, do_on: '2026-12-07', due: '2026-12-11', topic_id: 'h', description: 'Call first' });
-    const made = r.labels.get(task.labels[1]!)!;
-    expect(task.labels[0]).toBe('e');
-    expect(made).toMatchObject({ name: 'health' });
-    expect(made.color).toMatch(/^#[0-9a-f]{6}$/);
-    expect(createTask(r, parse('!high #errand'), { status: 'todo', notes: '' })).toBeNull();
+describe('labels and marks', () => {
+  it('gives a new label a color, the same each time', () => {
+    expect(labelColor('health')).toMatch(/^#[0-9a-f]{6}$/);
+    expect(labelColor('Health')).toBe(labelColor('health'));
+  });
 
-    // On a space's page: a loose task goes under the space, one in a topic takes the topic's.
-    const loose = createTask(r, parse('Read the book'), { status: 'todo', notes: '', spaceId: 'k' })!;
-    expect(r.tasks.get(loose)!.space_id).toBe('k');
-    const inTopic = createTask(r, parse('Fix the sink'), { status: 'todo', notes: '', topicId: 'h', spaceId: 'k' })!;
-    expect(r.tasks.get(inTopic)).toMatchObject({ topic_id: 'h', space_id: null });
-
-    // A note keeps the rest of the line, for when it becomes a task.
-    const note = createTask(r, parse('Fix the fence sat !high'), { status: null, notes: '' })!;
-    expect(r.tasks.get(note)).toMatchObject({ status: null, title: 'Fix the fence', do_on: '2026-12-12', priority: 2 });
-
+  it('marks the words it read, each with its kind', () => {
     const text = 'Pay rent !h fri';
     const runs = splitMarks(text, tokenMarks(text, parse(text).tokens)).map((r) => ({ text: r.text, kind: r.mark?.kind ?? null }));
     expect(runs).toEqual([

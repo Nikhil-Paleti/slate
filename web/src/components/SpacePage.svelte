@@ -57,7 +57,7 @@
     ui.arrangeAsk = canvasId(space.id);
   }
 
-  /** Quick-add, under this space (or in a topic's group, in that topic). */
+  /** A new card, under this space (or in a topic's group, in that topic). */
   function newTask() {
     ui.addTo = null;
     ui.adding = '';
