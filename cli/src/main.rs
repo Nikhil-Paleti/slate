@@ -9,6 +9,7 @@ mod config;
 mod dates;
 mod edit;
 mod estimate;
+mod file;
 mod gone;
 mod habits;
 mod history;
@@ -209,6 +210,9 @@ enum Command {
     /// Show a topic's or a space's canvas, or arrange its cards and frames.
     #[command(subcommand)]
     Canvas(canvas::Command),
+    /// Add a picture to a description, or save one.
+    #[command(subcommand, alias = "files")]
+    File(file::Command),
     /// List labels.
     Labels,
     /// Make a label.
@@ -327,6 +331,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Topics(a) => topics::list(&ctx, a),
         Command::Topic(c) => topics::run(&ctx, c),
         Command::Canvas(c) => canvas::run(&ctx, c),
+        Command::File(c) => file::run(&ctx, c),
         Command::Labels => labels::list(&ctx),
         Command::Label(c) => labels::run(&ctx, c),
         Command::Habits(a) => habits::list(&ctx, a),
