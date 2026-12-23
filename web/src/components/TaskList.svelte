@@ -24,11 +24,13 @@
   import Board from './Board.svelte';
   import ArchivedList from './ArchivedList.svelte';
   import TopicHeader from './TopicHeader.svelte';
+  import PlanTip from './PlanTip.svelte';
   import TaskGroups from './TaskGroups.svelte';
   import TopicSpaces from './TopicSpaces.svelte';
   import CanvasView from './CanvasView.svelte';
   import GroupMenu, { type Grouping } from './GroupMenu.svelte';
   import ViewBar from './ViewBar.svelte';
+  import { filtering } from '../lib/filters';
   import { isNote } from '../lib/types';
   import { quoted } from '../lib/names';
 
@@ -62,6 +64,9 @@
         ]
       : [],
   );
+
+  /** In the Inbox, with nothing narrowing it: how many tasks still need a plan. */
+  const unplanned = $derived(screen.topic || filtering(screen.filters) ? 0 : screen.unplanned.length);
 
   /** What this page's rows can group by: a topic's list can follow the frames on its canvas. */
   const groupings = $derived<Grouping[]>([
@@ -171,6 +176,12 @@
   {:else}
     <div class="rows">
       {#if screen.topic}{#key screen.topic.id}<TopicHeader {screen} topic={screen.topic} />{/key}{/if}
+      {#if unplanned}
+        <PlanTip
+          text="{unplanned} {unplanned === 1 ? 'task has' : 'tasks have'} no estimate or day yet."
+          onshow={() => screen.filter({ day: ['unplanned'] })}
+        />
+      {/if}
       <ListDrag onmove={moved}>
         <TaskGroups {screen} {phone} home={!screen.topic} />
       </ListDrag>

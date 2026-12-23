@@ -66,6 +66,11 @@ export function changeStatus(
   return true;
 }
 
+/** Asks for the estimate and the day an open task doesn't have, and leaves its status alone. */
+export function askPlan(task: Task): void {
+  if (task.status) planning.asked = { id: task.id, status: task.status, apply: () => {} };
+}
+
 /** Drops a card into a board's column or a list's group at `index`, among its other cards: its status changes as above. */
 export function dropCard(screen: Screen, col: Column, task: Task, index: number): void {
   const replica = screen.session.replica;

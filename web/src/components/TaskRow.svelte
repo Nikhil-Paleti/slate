@@ -15,10 +15,11 @@
     { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1240 },
     { id: 'topic', label: 'Topic or space', width: '120px', hideBelow: 800 },
     // A 36px bar, an 8px gap and a count up to "12/14".
-    { id: 'subtasks', label: 'Subtasks', width: '88px', hideBelow: 900 },
     { id: 'checklist', label: 'Checklist', width: '88px', hideBelow: 1000 },
     // Text only, up to "16h 30m / 12h" in a badge.
-    { id: 'time', label: 'Tracked', width: '112px', hideBelow: 1040 },
+    { id: 'time', label: 'Time', width: '112px', hideBelow: 720 },
+    // Room for "Tomorrow" and the Plan it button.
+    { id: 'day', label: 'Day', width: '88px' },
     { id: 'due', label: 'Due', width: '80px', align: 'end' },
     // Last, away from where a press opens the task. Beside a docked panel
     // there's no room; the panel has its own.
@@ -26,7 +27,7 @@
   ];
 
   /** Columns that can drop out of a view where no row has anything in them. */
-  export const OPTIONAL_COLUMNS = new Set(['labels', 'topic', 'subtasks', 'checklist', 'time']);
+  export const OPTIONAL_COLUMNS = new Set(['labels', 'topic', 'checklist', 'time', 'day']);
 
   /** TASK_COLUMNS less the optional ones no row in the view fills. */
   export function taskColumns(filled: ReadonlySet<string>): ListColumn[] {
@@ -47,8 +48,8 @@
     for (const { task, child } of rows) {
       if (!child && topic && screen.homeOf(task)) filled.add('topic');
       if (!child && screen.labelsOf(task).length) filled.add('labels');
-      if (screen.progressOf(task)) filled.add('subtasks');
       if (screen.checklistProgressOf(task)) filled.add('checklist');
+      if (!child && !isNote(task)) filled.add('day');
       if (!isNote(task) && (task.estimate !== null || screen.timeOf(task))) filled.add('time');
     }
     return taskColumns(filled);
@@ -58,17 +59,18 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import {
+    Button,
     ColumnRow,
     ListRow,
     ParentLine,
     PriorityIcon,
-    ProgressCount,
     TreeRow,
   } from 'mica';
   import type { TaskTime } from '../lib/time';
   import type { Label } from '../lib/types';
   import { PARENT_WORDS, titleOf } from '../lib/names';
-  import { clockLabel, dueLabel, isClosed, type Progress } from '../lib/view';
+  import { needsPlan } from '../lib/plan';
+  import { clockLabel, dueLabel, isClosed, planLabel, type Progress } from '../lib/view';
   import CardIcon from './CardIcon.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import LabelChips from './LabelChips.svelte';
@@ -85,6 +87,8 @@
     progress,
     checklist,
     time = null,
+    planned = task.do_on,
+    onplan,
     now,
     tree = false,
     expanded,
@@ -117,6 +121,10 @@
     checklist: Progress | null;
     /** Tracked time, with subtasks added. */
     time?: TaskTime | null;
+    /** The day it's planned for: its own, or a subtask's parent's. */
+    planned?: string | null;
+    /** Asks for the estimate and the day of a task that has no plan. */
+    onplan?: () => void;
     now: Date;
     /** A row in a tree of parents and subtasks; `child` rows sit one level in. */
     tree?: boolean;
@@ -149,6 +157,9 @@
   const name = $derived(titleOf(task));
   const note = $derived(isNote(task));
   const due = $derived(note ? null : dueLabel(task, now));
+  const on = $derived(note ? null : planLabel(task, planned, now));
+  /** Beside the title: subtasks done of all, or over the closed ones how many those are. */
+  const count = $derived(progress && (copy ? `${progress.done} done` : `${progress.done}/${progress.total}`));
 
   /**
    * The row folding or unfolding, passed up through the bound `expanded`.
@@ -162,6 +173,24 @@
     onopen();
   }
 </script>
+
+{#snippet title()}
+  {#if count}<span class="title"><span class="name">{name}</span><small title="Subtasks done">{count}</small></span>{:else}{name}{/if}
+{/snippet}
+
+<!-- When he means to do it, or a way to say so. -->
+{#snippet plan()}
+  {#if onplan && needsPlan(task)}
+    <Button
+      variant="ghost"
+      size="sm"
+      onclick={(e: MouseEvent) => {
+        // Not a press on the row, which would open it.
+        e.stopPropagation();
+        onplan();
+      }}>Plan it</Button>
+  {:else if on}<span class:urgent={on.urgent} title={planned ?? undefined}>{on.text}</span>{/if}
+{/snippet}
 
 {#snippet lead()}
   {#if day}
@@ -194,13 +223,13 @@
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
     {#if !child && !copy && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   {:else}
-  {#if progress}<span class="extra"><ProgressCount value={progress.done} max={progress.total} label="Subtasks of {name}" /></span>{/if}
   {#if !copy}
   {#if checklist}<span class="extra"><ChecklistCount progress={checklist} /></span>{/if}
-  {#if !note}<span class="tracked"><TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {name}" /></span>{/if}
+  {#if !note}<span class="tracked"><TimeBadge compact {time} estimate={task.estimate} label="Time on {name}" /></span>{/if}
   {#if !child}
     {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
     {#if home}<span class="topic">{home}</span>{/if}
+    <span class="day">{@render plan()}</span>
     <span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
   {#if putAway}<span class="extra">{@render putAway()}</span>{/if}
@@ -211,22 +240,18 @@
 {#snippet cell(column: ListColumn)}
   {#if column.id === 'priority'}{#if !note}<PriorityIcon priority={task.priority} />{/if}
   {:else if column.id === 'status'}<CardIcon {task} />
-  {:else if column.id === 'title'}{name}
-  {:else if column.id === 'subtasks'}{#if progress}<ProgressCount
-        value={progress.done}
-        max={progress.total}
-        label="Subtasks of {name}"
-      />{/if}
+  {:else if column.id === 'title'}{@render title()}
   {:else if copy}
     <!-- The parent's own row has the rest. -->
   {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}
   {:else if column.id === 'time' && note}<!-- A note takes no time. -->
-  {:else if column.id === 'time'}<TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {name}" />
+  {:else if column.id === 'time'}<TimeBadge compact {time} estimate={task.estimate} label="Time on {name}" />
   {:else if child}
     <!-- Subtasks share their parent's labels, topic and due line. -->
   {:else if column.id === 'labels'}{#if labels.length}<LabelChips {labels} />{/if}
   {:else if column.id === 'topic'}{#if home}<span class="topic">{home}</span>{/if}
+  {:else if column.id === 'day'}{@render plan()}
   {:else if column.id === 'due'}<span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
 {/snippet}
@@ -266,7 +291,7 @@
     end={tail}
     description={parent ? under : undefined}
   >
-    {name}
+    {@render title()}
   </TreeRow>
 {:else}
   <ListRow
@@ -283,7 +308,7 @@
     draggable={ondragstart ? 'true' : undefined}
     {ondragstart}
   >
-    {name}
+    {@render title()}
   </ListRow>
 {/if}
 
@@ -350,6 +375,32 @@
     text-align: right;
   }
 
+  .day {
+    min-width: 64px;
+  }
+
+  /* A long title is cut short before its count is. */
+  .title {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--mica-space-2);
+    max-width: 100%;
+  }
+
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .title small {
+    flex: none;
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
+    font-variant-numeric: tabular-nums;
+  }
+
   /* As tall as a label chip, so a row with labels is no taller than one without. */
   .meta {
     display: flex;
@@ -360,8 +411,7 @@
     min-height: var(--mica-chip-sm);
   }
 
-  .due.urgent,
-  .when.urgent {
+  .urgent {
     color: var(--overdue);
     font-weight: var(--mica-weight-medium);
   }
