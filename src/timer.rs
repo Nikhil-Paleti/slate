@@ -49,35 +49,30 @@ pub fn project_sql(project_col: &str) -> String {
 
 fn select() -> String {
     format!(
-        "SELECT e.id, e.task_id, s.key, i.number, i.title, e.started_at, e.ended_at,
-                e.note, e.created_at, e.updated_at, {}, e.agent
+        "SELECT e.id, e.task_id, i.short_id, i.title, i.space_id, e.started_at, e.ended_at,
+                e.note, e.created_at, e.updated_at, {} AS duration_ms, e.agent
          FROM timeentries e
          LEFT JOIN tasks i ON i.id = e.task_id
-         LEFT JOIN spaces s ON s.id = i.space_id
          WHERE {LIVE}",
         duration_sql()
     )
 }
 
 pub fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
-    let key: Option<String> = r.get(2)?;
-    let number: Option<i64> = r.get(3)?;
     Ok(json!({
-        "id": r.get::<_, String>(0)?,
-        "task_id": r.get::<_, Option<String>>(1)?,
-        "task": match (key, number) {
-            (Some(k), Some(n)) if !k.is_empty() => Some(format!("{k}-{n}")),
-            _ => None,
-        },
-        "task_title": r.get::<_, Option<String>>(4)?,
-        "started_at": r.get::<_, i64>(5)?,
-        "ended_at": r.get::<_, i64>(6)?,
-        "duration_ms": r.get::<_, i64>(10)?,
-        "note": r.get::<_, String>(7)?,
+        "id": r.get::<_, String>("id")?,
+        "task_id": r.get::<_, Option<String>>("task_id")?,
+        "task": r.get::<_, Option<String>>("short_id")?,
+        "space_id": r.get::<_, Option<String>>("space_id")?,
+        "task_title": r.get::<_, Option<String>>("title")?,
+        "started_at": r.get::<_, i64>("started_at")?,
+        "ended_at": r.get::<_, i64>("ended_at")?,
+        "duration_ms": r.get::<_, i64>("duration_ms")?,
+        "note": r.get::<_, String>("note")?,
         // The agent that logged it; null when the owner did.
         "agent": r.get::<_, Option<String>>("agent")?,
-        "created_at": r.get::<_, i64>(8)?,
-        "updated_at": r.get::<_, i64>(9)?,
+        "created_at": r.get::<_, i64>("created_at")?,
+        "updated_at": r.get::<_, i64>("updated_at")?,
     }))
 }
 
@@ -120,12 +115,12 @@ pub fn report(
         where_.push(')');
     }
     let sql = format!(
-        "SELECT e.id, e.task_id, s.key, i.number, i.title, e.started_at, e.ended_at,
-                e.note, e.created_at, e.updated_at, {dur},
-                max(0, min(e.ended_at, ?2) - max(e.started_at, ?1)), e.agent
+        "SELECT e.id, e.task_id, i.short_id, i.title, i.space_id, e.started_at, e.ended_at,
+                e.note, e.created_at, e.updated_at, {dur} AS duration_ms,
+                max(0, min(e.ended_at, ?2) - max(e.started_at, ?1)) AS inside,
+                e.agent
          FROM timeentries e
          LEFT JOIN tasks i ON i.id = e.task_id
-         LEFT JOIN spaces s ON s.id = i.space_id
          WHERE {LIVE}{where_}
          ORDER BY e.started_at, e.id",
         dur = duration_sql()
@@ -135,7 +130,7 @@ pub fn report(
     let rows = stmt
         .query_map(rusqlite::params_from_iter(args), |r| {
             let mut v = to_json(r)?;
-            let inside: i64 = r.get(11)?;
+            let inside: i64 = r.get("inside")?;
             v["in_range_ms"] = json!(inside);
             Ok((v, inside))
         })?

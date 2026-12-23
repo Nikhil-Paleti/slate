@@ -32,19 +32,17 @@ async function setup(page: typeof AreasPage | typeof SortPage = AreasPage) {
     for (const [name, value] of Object.entries(fields)) server.add({ entity, id, field: name, value, hlc: hlc(t++) });
   };
   const now = Date.now();
-  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
   put('interest', 'home', { name: 'Home', why: 'A calm place', state: 'active', position: 'a' });
   put('interest', 'music', { name: 'Music', state: 'active', position: 'b' });
   put('interest', 'chess', { name: 'Chess', state: 'someday', position: 'c' });
   put('interest', 'old', { name: 'Skating', state: 'archived', position: 'd' });
-  put('project', 'paint', { space_id: 'p', name: 'Paint the hall', description: '# Two **coats**', interest_id: 'home', status: 'active', position: 'a' });
-  put('project', 'piano', { space_id: 'p', name: 'Piano', interest_id: 'music', status: 'active', position: 'b' });
-  put('project', 'loose', { space_id: 'p', name: 'Old boxes', status: 'active', position: 'c' });
-  put('task', 'a', { space_id: 'p', project_id: 'paint', title: 'Buy paint', status: 'done', number: 1 });
-  put('task', 'b', { space_id: 'p', project_id: 'paint', title: 'Tape the edges', status: 'todo', number: 2 });
-  put('task', 'c', { space_id: 'p', project_id: 'paint', title: 'Rent a ladder', status: 'canceled', number: 3 });
-  put('task', 'd', { space_id: 'p', interest_id: 'home', title: 'Fix the tap', status: 'todo', number: 4 });
+  put('project', 'paint', { name: 'Paint the hall', description: '# Two **coats**', interest_id: 'home', status: 'active', position: 'a' });
+  put('project', 'piano', { name: 'Piano', interest_id: 'music', status: 'active', position: 'b' });
+  put('project', 'loose', { name: 'Old boxes', status: 'active', position: 'c' });
+  put('task', 'a', { project_id: 'paint', title: 'Buy paint', status: 'done', old_id: 'PER-1' });
+  put('task', 'b', { project_id: 'paint', title: 'Tape the edges', status: 'todo', old_id: 'PER-2' });
+  put('task', 'c', { project_id: 'paint', title: 'Rent a ladder', status: 'canceled', old_id: 'PER-3' });
+  put('task', 'd', { interest_id: 'home', title: 'Fix the tap', status: 'todo', old_id: 'PER-4' });
   put('timeentry', 'e1', { task_id: 'b', started_at: now - 2 * HOUR, ended_at: now - HOUR });
   localStorage.clear();
   const session = new Session({
@@ -57,7 +55,6 @@ async function setup(page: typeof AreasPage | typeof SortPage = AreasPage) {
   await session.open();
   const ui = new Ui(localStorage);
   ui.showInterests();
-  ui.showSpace('p');
   const screen = new Screen(session, ui);
   const target = document.createElement('div');
   document.body.append(target);
@@ -108,7 +105,7 @@ describe('areas page', () => {
     const { target, ui } = await setup();
     const home = block(target, 'home');
     expect(words(home)).toContain('A calm place');
-    expect(words(home.querySelector('.interest-week'))).toContain('1h');
+    expect(words(home.querySelector('.week'))).toBe('1h this week');
     expect(topicNames(home)).toEqual(['Paint the hall']);
     // Spaced like the rest of the line, not "done· 1h".
     expect(words(home.querySelector('.nums'))).toBe('50% · 1 of 2 done · 1h 00m tracked');
@@ -146,7 +143,6 @@ describe('areas page', () => {
     dialog().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
     const made = [...r.projects.values()].find((p) => p.name === 'Plant herbs')!;
-    expect(made.space_id).toBe('p');
     expect(topicAreas(made, r).map((a) => a.id)).toEqual(['music', 'home']);
     expect(ui.project).toBe(made.id);
   });
@@ -244,7 +240,7 @@ describe('areas page', () => {
     // However each came to be closed: by itself, with its area, done or archived.
     r.edit('project', 'piano', { status: 'done' });
     r.edit('project', 'paint', { archived_at: new Date(2026, 11, 3, 12).getTime() });
-    r.edit('project', 'glide', { space_id: 'p', name: 'Glide', interest_id: 'old', status: 'active', position: 'x' });
+    r.edit('project', 'glide', { name: 'Glide', interest_id: 'old', status: 'active', position: 'x' });
     flushSync();
     const rows = () => [...unfoldClosed(target).querySelectorAll<HTMLElement>('.mica-list-row, li')].filter((l) => l.querySelector('.name'));
     expect(rows().map((l) => words(l.querySelector('.name')))).toEqual(['Skating', 'Piano', 'Paint the hall', 'Glide']);
@@ -264,24 +260,14 @@ describe('areas page', () => {
     expect(ui.project).toBe('paint');
   });
 
-  it('starts a Someday area, saying what that does to the week', async () => {
+  it('starts a Someday area', async () => {
     const { target, r } = await setup();
-    r.edit('interest', 'chess', { budget: { p: 120 } });
-    flushSync();
     target.querySelector<HTMLButtonElement>('button[aria-label="More for Chess"]')!.click();
     flushSync();
     const start = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => words(m).startsWith('Start now'))!;
-    expect(words(start().querySelector('.mica-menu-hint'))).toBe('+2h a week');
     start().click();
     flushSync();
     expect(r.interests.get('chess')!.state).toBe('active');
-  });
-
-  it('marks an area’s budget on its week', async () => {
-    const { target, r } = await setup();
-    r.edit('interest', 'home', { budget: { p: 30 } });
-    flushSync();
-    expect(words(block(target, 'home').querySelector('.week'))).toContain('30m over');
   });
 
   it('deletes an area, moving what only it holds', async () => {
@@ -343,8 +329,8 @@ describe('sort page', () => {
 
   it('puts the ticked topics in an area, with Undo', async () => {
     const { target, r, ui } = await setup(SortPage);
-    r.edit('project', 'shed', { space_id: 'p', name: 'Shed', status: 'active', position: 'd' });
-    r.edit('project', 'bike', { space_id: 'p', name: 'Bike', status: 'active', position: 'e' });
+    r.edit('project', 'shed', { name: 'Shed', status: 'active', position: 'd' });
+    r.edit('project', 'bike', { name: 'Bike', status: 'active', position: 'e' });
     flushSync();
     expect(rows(target)).toEqual(['Old boxes', 'Shed', 'Bike']);
     expect(place(target, 'Home').disabled).toBe(true);

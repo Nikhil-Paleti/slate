@@ -18,8 +18,8 @@ fn ends_schema(kind_required: bool) -> Value {
     json!({
         "type": "object",
         "properties": {
-            "from": { "type": "string", "description": "The first task's short id, e.g. PER-9." },
-            "to": { "type": "string", "description": "The second task's short id, e.g. PER-17." },
+            "from": { "type": "string", "description": "The first task's short id, e.g. 7k3m9x2q." },
+            "to": { "type": "string", "description": "The second task's short id, e.g. 7k3m9x2q." },
             "kind": {
                 "type": "string",
                 "enum": LINK_KINDS,
@@ -49,7 +49,7 @@ pub fn shape(names: &Names, links: &[Value]) -> Value {
                 .as_str()
                 .is_some_and(|s| names.space_key(s).is_some())
         })
-        .map(|l| json!({ "role": l["role"], "task": l["task"]["identifier"], "title": l["task"]["title"] }))
+        .map(|l| json!({ "role": l["role"], "task": l["task"]["short_id"], "title": l["task"]["title"] }))
         .collect()
 }
 
@@ -58,7 +58,7 @@ fn ends(w: &LocalWriter<'_>, names: &Names, args: &Value) -> Result<(String, Str
     let find = |field: &str| -> Result<String, ToolError> {
         let given = args[field]
             .as_str()
-            .ok_or_else(|| ToolError(format!("{field} is required, e.g. PER-12")))?;
+            .ok_or_else(|| ToolError(format!("{field} is required, e.g. 7k3m9x2q")))?;
         names
             .find_task(w.tx(), given)?
             .and_then(|t| t["id"].as_str().map(str::to_owned))
@@ -140,48 +140,53 @@ mod tests {
         let out = tool(
             &app,
             "link_tasks",
-            json!({"from": "WRK-1", "to": "PER-1", "kind": "blocks"}),
+            json!({"from": "00000001", "to": "00000003", "kind": "blocks"}),
         )
         .await;
-        assert_eq!(out["id"], "WRK-1");
+        assert_eq!(out["id"], "00000001");
         assert_eq!(
             out["links"],
-            json!([{"role": "blocks", "task": "PER-1", "title": "Buy groceries"}])
+            json!([{"role": "blocks", "task": "00000003", "title": "Buy groceries"}])
         );
         // The same link again is still one link.
         tool(
             &app,
             "link_tasks",
-            json!({"from": "WRK-1", "to": "PER-1", "kind": "blocks"}),
+            json!({"from": "00000001", "to": "00000003", "kind": "blocks"}),
         )
         .await;
-        let out = tool(&app, "get_task", json!({"id": "PER-1"})).await;
+        let out = tool(&app, "get_task", json!({"id": "00000003"})).await;
         assert_eq!(
             out["links"],
-            json!([{"role": "blocked_by", "task": "WRK-1", "title": "Fix login bug"}])
+            json!([{"role": "blocked_by", "task": "00000001", "title": "Fix login bug"}])
         );
 
         let e = tool_error(
             &app,
             "link_tasks",
-            json!({"from": "WRK-1", "to": "WRK-1", "kind": "relates"}),
+            json!({"from": "00000001", "to": "00000001", "kind": "relates"}),
         )
         .await;
         assert!(e.contains("two different tasks"), "{e}");
-        let e = tool_error(&app, "link_tasks", json!({"from": "WRK-1", "to": "PER-1"})).await;
+        let e = tool_error(
+            &app,
+            "link_tasks",
+            json!({"from": "00000001", "to": "00000003"}),
+        )
+        .await;
         assert!(e.contains("kind is required"), "{e}");
 
         let out = tool(
             &app,
             "unlink_tasks",
-            json!({"from": "PER-1", "to": "WRK-1"}),
+            json!({"from": "00000003", "to": "00000001"}),
         )
         .await;
         assert!(out.get("links").is_none(), "{out}");
         let e = tool_error(
             &app,
             "unlink_tasks",
-            json!({"from": "PER-1", "to": "WRK-1"}),
+            json!({"from": "00000003", "to": "00000001"}),
         )
         .await;
         assert!(e.contains("aren't linked"), "{e}");
@@ -196,7 +201,7 @@ mod tests {
             "batch",
             json!({"steps": [
                 {"tool": "create_task", "args": {"space": "PER", "title": "Read the paper"}, "as": "read"},
-                {"tool": "link_tasks", "args": {"from": "@read", "to": "PER-1", "kind": "source"}}
+                {"tool": "link_tasks", "args": {"from": "@read", "to": "00000003", "kind": "source"}}
             ]}),
         )
         .await;
@@ -221,11 +226,11 @@ mod tests {
             &app,
             "Claude",
             "link_tasks",
-            json!({"from": "WRK-1", "to": "PER-1", "kind": "relates"}),
+            json!({"from": "00000001", "to": "00000003", "kind": "relates"}),
         )
         .await;
         assert_eq!(r["isError"], false, "{r}");
-        let r = tool_as(&app, "n8n", "get_task", json!({"id": "PER-1"})).await;
+        let r = tool_as(&app, "n8n", "get_task", json!({"id": "00000003"})).await;
         assert!(
             text(&r).get("links").is_none(),
             "the Work task stays hidden: {r}"
@@ -234,7 +239,7 @@ mod tests {
             &app,
             "n8n",
             "link_tasks",
-            json!({"from": "PER-1", "to": "WRK-1", "kind": "relates"}),
+            json!({"from": "00000003", "to": "00000001", "kind": "relates"}),
         )
         .await;
         assert_eq!(r["isError"], true, "{r}");

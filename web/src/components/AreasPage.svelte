@@ -8,21 +8,20 @@
   import { keyHint } from '../lib/keyboard.svelte';
   import { topicAreas } from '../lib/areas';
   import { closedStatus } from '../lib/archive';
-  import { budgetIn } from '../lib/interests';
+  import { hoursText } from '../lib/interests';
   import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import { areaMenu, dropTopic, topicDragId } from '../lib/topic-menus';
   import type { Interest, Project } from '../lib/types';
   import AreaIcon from './AreaIcon.svelte';
   import ClosedList from './ClosedList.svelte';
-  import InterestWeek from './InterestWeek.svelte';
   import TopicRow from './TopicRow.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
   const replica = $derived(screen.session.replica);
 
-  const inState = (state: Interest['state']) => screen.spaceInterests.filter((i) => i.state === state);
+  const inState = (state: Interest['state']) => screen.interests.filter((i) => i.state === state);
   const active = $derived(inState('active'));
   const someday = $derived(inState('someday'));
   const closed = $derived(inState('archived'));
@@ -55,7 +54,6 @@
   {@const f = screen.interestFacts.get(area.id)}
   {@const list = topicsIn(area)}
   {@const loose = f?.loose.length ?? 0}
-  {@const budget = budgetIn(area, screen.space ?? 'all')}
   <Card element="article" size="sm" class="area" data-area={area.id}>
     <ul>
       <ListRow onclick={() => ui.showInterest(area.id)}>
@@ -75,9 +73,7 @@
         {/snippet}
       </ListRow>
     </ul>
-    {#if f?.weekMs || budget}
-      <div class="week"><InterestWeek size="sm" value={f?.weekMs ?? 0} limit={budget} /></div>
-    {/if}
+    {#if f?.weekMs}<p class="week">{hoursText(f.weekMs)} this week</p>{/if}
     {@render topics(area, list)}
     {#if loose}
       <ul>
@@ -90,10 +86,10 @@
 {/snippet}
 
 <main class="areas">
-  <PageHeader title="Areas" breadcrumb={[{ label: screen.spaceName }]}>
+  <PageHeader title="Areas">
     {#snippet actions()}
       <!-- The phone's New button, by the tab bar, already adds both. -->
-      {#if !phone && screen.spaces.length}
+      {#if !phone}
         <Button shortcut={keyHint(CREATE_KEYS.project.join(' '))} onclick={() => ui.create('project')}>New topic</Button>
         <Button shortcut={keyHint(CREATE_KEYS.interest.join(' '))} onclick={() => ui.create('interest')}>New area</Button>
       {/if}
@@ -176,7 +172,6 @@
   }
 
   .week {
-    max-width: 420px;
     padding: 0 var(--mica-space-4) var(--mica-space-2);
   }
 
@@ -188,6 +183,7 @@
   }
 
   .unsorted p,
+  .week,
   .none {
     margin: 0;
     font: var(--mica-type-body-medium);

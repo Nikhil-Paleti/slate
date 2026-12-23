@@ -17,8 +17,8 @@
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
-  /** Active areas in the space showing; the rest are on the Areas page. */
-  const areas = $derived(screen.spaceInterests.filter((i) => i.state === 'active'));
+  /** Active areas; the rest are on the Areas page. */
+  const areas = $derived(screen.interests.filter((i) => i.state === 'active'));
   /** The live areas each topic here is in, the main one first. */
   const areasOf = $derived(
     new Map(
