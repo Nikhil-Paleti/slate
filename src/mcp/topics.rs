@@ -183,6 +183,8 @@ pub fn update_topic_in(
         f.insert("spaces".into(), json!(ids));
     }
     let now = rest::topics::read(w.tx(), &id)?.map_or(Value::Null, |p| p["spaces"].clone());
+    let had: Vec<String> = serde_json::from_value(now.clone()).unwrap_or_default();
+    super::spaces::keep_unseen(names, &had, &mut f);
     super::spaces::add_and_remove(names, args, &now, &mut f)?;
     if let Some(closed) = args.get("closed") {
         f.insert("closed".into(), closed.clone());

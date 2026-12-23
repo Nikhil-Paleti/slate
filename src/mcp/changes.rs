@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::names::{Names, priority_name};
 use super::tools::{Ctx, ToolError, ToolResult};
-use super::write::{in_write, show};
+use super::write::{in_write, show, stays_in};
 use crate::agent_log;
 use crate::model::Entity;
 use crate::rest::{self, Fields};
@@ -175,6 +175,7 @@ pub async fn undo_change(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         let mut f = Fields::new();
         f.insert(field.into(), change["old"].clone());
         rest::update_in(w, Entity::Task, &id, f)?;
+        stays_in(w, names, &id, Some(&task))?;
         Ok(id)
     })
     .await?;
@@ -194,6 +195,31 @@ mod tests {
         match r["isError"] == true {
             true => Err(text),
             false => Ok(serde_json::from_str(&text).unwrap()),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_limited_agent_puts_nothing_back_out_of_its_sight() {
+        let mut app = TestApp::with_proxy().await;
+        let limits: crate::mcp::AgentSpaces = "n8n=Personal;Claude=*".parse().unwrap();
+        app.router = app.router.layer(axum::Extension(limits));
+        seed(&app).await;
+        // Moved out of Work's topic to Personal. The second was in Personal
+        // too, so undone it would still be in sight.
+        let body = Some(json!({"spaces": ["p"]}));
+        app.request_with(Method::PATCH, "/api/v2/tasks/00000002", body, &ME)
+            .await;
+        for id in ["00000001", "00000002"] {
+            let args = json!({"id": id, "topic": null, "spaces": ["Personal"]});
+            as_agent(&app, "update_task", args).await.unwrap();
+            let r = tool_as(&app, "n8n", "get_task_history", json!({"id": id})).await;
+            let said: Value =
+                serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+            let changes = said["changes"].as_array().unwrap();
+            let moved = changes.iter().find(|c| c["field"] == "topic").unwrap();
+            let args = json!({"id": id, "change": moved["change"]});
+            let r = tool_as(&app, "n8n", "undo_change", args).await;
+            assert_eq!(r["isError"], true, "{id}: {r}");
         }
     }
 
