@@ -274,6 +274,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Setting, "topic_view") => OptEnum(TOPIC_VIEWS),
         (Entity::Setting, "area_view") => OptEnum(AREA_VIEWS),
         (Entity::Setting, "theme_color") => OptEnum(THEME_COLORS),
+        (Entity::Setting, "expand_subtasks") => Bool,
         (Entity::Link, "from_id") => Ref(Entity::Task),
         (Entity::Link, "to_id") => Ref(Entity::Task),
         (Entity::Link, "kind") => Enum(LINK_KINDS),
