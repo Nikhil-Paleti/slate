@@ -7,7 +7,7 @@ import App from './App.svelte';
 import { Api } from './lib/api';
 import { MemoryStore } from './lib/persist';
 import { Session } from './lib/session.svelte';
-import { setOpenIn } from './lib/settings';
+import { setOpenIn, setThemeColor } from './lib/settings';
 import { fakePast } from './lib/test/fake-past';
 import { fakeServer } from './lib/test/fake-server';
 import { toastSettled } from './lib/test/toast';
@@ -59,6 +59,21 @@ afterEach(() => {
   document.body.innerHTML = '';
   localStorage.clear();
   history.replaceState(null, '', '/');
+});
+
+describe('the theme', () => {
+  it('is the one color he picked, on every page, and blue before that', async () => {
+    const { session, ui } = await setup();
+    const shown = () => document.documentElement.dataset.micaAccent;
+    expect(shown()).toBe('blue');
+    setThemeColor(session.replica, 'green');
+    flushSync();
+    expect(shown()).toBe('green');
+    ui.showHabits();
+    flushSync();
+    expect(shown()).toBe('green');
+    expect(localStorage.getItem('slate.themeColor')).toBe('green');
+  });
 });
 
 describe('pages', () => {
