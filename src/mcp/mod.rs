@@ -23,6 +23,8 @@ mod links;
 mod names;
 pub(crate) mod old_space;
 mod order;
+#[cfg(test)]
+mod parity;
 mod read;
 pub(crate) mod renamed;
 mod settings;
