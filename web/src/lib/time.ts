@@ -63,8 +63,8 @@ export function taskTimes(
   return out;
 }
 
-/** Time on each project's live tasks (subtasks carry the project too). */
-export function projectTimes(
+/** Time on each topic's live tasks (subtasks carry the topic too). */
+export function topicTimes(
   entries: Iterable<TimeEntry>,
   tasks: ReadonlyMap<string, Task>,
   now: number,
@@ -73,8 +73,8 @@ export function projectTimes(
   for (const e of entries) {
     if (!isLive(e)) continue;
     const i = tasks.get(e.task_id!);
-    if (!i || i.deleted || !i.project_id) continue;
-    out.set(i.project_id, (out.get(i.project_id) ?? 0) + durationOf(e, now));
+    if (!i || i.deleted || !i.topic_id) continue;
+    out.set(i.topic_id, (out.get(i.topic_id) ?? 0) + durationOf(e, now));
   }
   return out;
 }

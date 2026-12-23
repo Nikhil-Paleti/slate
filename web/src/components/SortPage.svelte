@@ -1,23 +1,23 @@
 <script lang="ts">
-  // Topics made before every topic had an area, to put into one: tick some
-  // and choose an area, or drag one onto it. He can stop and come back.
+  // Topics made before every topic had a space, to put into one: tick some
+  // and choose a space, or drag one onto it. He can stop and come back.
   import { Button, Checkbox, EmptyState, Icon, ListDrag, ListGroup, ListRow, PageHeader, TextField, type ListMove } from 'mica';
-  import { topicAreas } from '../lib/areas';
-  import { createInterest } from '../lib/interests';
+  import { topicSpaces } from '../lib/space-items';
+  import { createSpace } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
-  import { putInArea } from '../lib/topics';
-  import type { Interest } from '../lib/types';
-  import AreaIcon from './AreaIcon.svelte';
+  import { putInSpace } from '../lib/topics';
+  import type { Space } from '../lib/types';
+  import SpaceIcon from './SpaceIcon.svelte';
   import TopicRow from './TopicRow.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
   const replica = $derived(screen.session.replica);
   const left = $derived(screen.unsortedTopics);
-  /** Every area, even one with nothing in it yet. */
-  const areas = $derived(screen.interests.filter((a) => a.state !== 'archived'));
-  const inArea = $derived(
-    new Map(areas.map((a) => [a.id, screen.projects.filter((p) => topicAreas(p, replica).some((x) => x.id === a.id))])),
+  /** Every space, even one with nothing in it yet. */
+  const spaces = $derived(screen.spaces.filter((a) => a.state !== 'archived'));
+  const inSpace = $derived(
+    new Map(spaces.map((a) => [a.id, screen.topics.filter((p) => topicSpaces(p, replica).some((x) => x.id === a.id))])),
   );
 
   let ticked = $state<string[]>([]);
@@ -29,27 +29,27 @@
     ticked = ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id];
   }
 
-  function put(ids: string[], area: { id: string; name: string }, undoAll?: () => void) {
+  function put(ids: string[], space: { id: string; name: string }, undoAll?: () => void) {
     if (!ids.length) return;
-    const one = replica.projects.get(ids[0]!)?.name ?? 'It';
-    const undo = putInArea(replica, ids, area.id);
+    const one = replica.topics.get(ids[0]!)?.name ?? 'It';
+    const undo = putInSpace(replica, ids, space.id);
     ticked = ticked.filter((x) => !ids.includes(x));
-    ui.say(`${ids.length === 1 ? one : `${ids.length} topics`} put in ${area.name}`, undoAll ?? undo);
+    ui.say(`${ids.length === 1 ? one : `${ids.length} topics`} put in ${space.name}`, undoAll ?? undo);
   }
 
-  /** A topic dragged onto an area goes there. */
+  /** A topic dragged onto a space goes there. */
   function dropped({ id, to }: ListMove) {
-    const area = to ? replica.interests.get(to) : undefined;
+    const space = to ? replica.spaces.get(to) : undefined;
     // Dragging one of the ticked ones takes them all along.
-    if (area) put(picked.some((p) => p.id === id) ? picked.map((p) => p.id) : [id], area);
+    if (space) put(picked.some((p) => p.id === id) ? picked.map((p) => p.id) : [id], space);
   }
 
-  /** A new area, holding what's ticked. */
-  function addArea() {
+  /** A new space, holding what's ticked. */
+  function addSpace() {
     const name = fresh.trim();
     if (!name) return;
-    const same = areas.find((a) => a.name.toLowerCase() === name.toLowerCase());
-    const id = same?.id ?? createInterest(replica, replica.interests.values(), name, '', true)?.id;
+    const same = spaces.find((a) => a.name.toLowerCase() === name.toLowerCase());
+    const id = same?.id ?? createSpace(replica, replica.spaces.values(), name, '', true)?.id;
     fresh = '';
     if (id) put(picked.map((p) => p.id), { id, name: same?.name ?? name });
   }
@@ -57,21 +57,21 @@
   const what = $derived(
     !picked.length
       ? phone
-        ? 'Tick topics, then choose an area.'
-        : 'Tick topics and choose an area, or drag a topic onto one.'
-      : `Choose an area for ${picked.length === 1 ? picked[0]!.name : `these ${picked.length}`}.`,
+        ? 'Tick topics, then choose a space.'
+        : 'Tick topics and choose a space, or drag a topic onto one.'
+      : `Choose a space for ${picked.length === 1 ? picked[0]!.name : `these ${picked.length}`}.`,
   );
 </script>
 
-{#snippet target(area: Interest)}
-  <ListGroup title={area.name} key={area.id} count={inArea.get(area.id)!.length} collapsible={false} data-area={area.id}>
-    {#snippet icon()}<AreaIcon {area} />{/snippet}
+{#snippet target(space: Space)}
+  <ListGroup title={space.name} key={space.id} count={inSpace.get(space.id)!.length} collapsible={false} data-space={space.id}>
+    {#snippet icon()}<SpaceIcon {space} />{/snippet}
     {#snippet actions()}
-      <Button size="sm" disabled={!picked.length} label="Put in {area.name}" onclick={() => put(picked.map((p) => p.id), area)}>
+      <Button size="sm" disabled={!picked.length} label="Put in {space.name}" onclick={() => put(picked.map((p) => p.id), space)}>
         Put here
       </Button>
     {/snippet}
-    {#each inArea.get(area.id)! as topic (topic.id)}
+    {#each inSpace.get(space.id)! as topic (topic.id)}
       <ListRow size="sm" muted>
         {#snippet leading()}<Icon name="projects" />{/snippet}
         {topic.name}
@@ -83,17 +83,17 @@
 <main class="sort">
   <PageHeader
     title="Sort your topics"
-    description="Every topic needs at least one area. You can stop and come back."
-    breadcrumb={[{ label: 'Areas', onclick: () => ui.showInterests() }]}
+    description="Every topic needs at least one space. You can stop and come back."
+    breadcrumb={[{ label: 'Spaces', onclick: () => ui.showSpaces() }]}
   >
     {#snippet actions()}
-      {#if left.length}<Button onclick={() => ui.showInterests()}>Finish later</Button>{/if}
+      {#if left.length}<Button onclick={() => ui.showSpaces()}>Finish later</Button>{/if}
     {/snippet}
   </PageHeader>
 
   {#if !left.length}
-    <EmptyState title="Every topic has an area" description="You can put a topic in more areas from its menu.">
-      {#snippet action()}<Button variant="primary" onclick={() => ui.showInterests()}>Open Areas</Button>{/snippet}
+    <EmptyState title="Every topic has a space" description="You can put a topic in more spaces from its menu.">
+      {#snippet action()}<Button variant="primary" onclick={() => ui.showSpaces()}>Open Spaces</Button>{/snippet}
     </EmptyState>
   {:else}
     <ListDrag onmove={dropped}>
@@ -115,16 +115,16 @@
             {/each}
           </ListGroup>
         </section>
-        <section class="areas" aria-label="Areas">
+        <section class="spaces" aria-label="Spaces">
           <p aria-live="polite">{what}</p>
-          {#each areas as area (area.id)}{@render target(area)}{/each}
+          {#each spaces as space (space.id)}{@render target(space)}{/each}
           <form
             onsubmit={(e) => {
               e.preventDefault();
-              addArea();
+              addSpace();
             }}
           >
-            <TextField label={areas.length ? 'Or name a new area' : 'Name an area'} bind:value={fresh} />
+            <TextField label={spaces.length ? 'Or name a new space' : 'Name a space'} bind:value={fresh} />
             <Button type="submit" disabled={!fresh.trim()}>{picked.length ? 'Put there' : 'Add'}</Button>
           </form>
         </section>
@@ -155,8 +155,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* The areas stay in reach while a long list of topics scrolls. */
-  .split:not(.phone) .areas {
+  /* The spaces stay in reach while a long list of topics scrolls. */
+  .split:not(.phone) .spaces {
     position: sticky;
     top: var(--mica-space-3);
     align-self: start;

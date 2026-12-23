@@ -21,6 +21,7 @@ pub mod mcp;
 pub mod model;
 pub mod moves;
 pub mod note_move;
+mod old_spaces;
 pub mod old_writes;
 pub mod order;
 pub mod purge;

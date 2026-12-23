@@ -6,8 +6,8 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
-import { addArea, removeArea, taskAreas, topicAreas } from '../lib/areas';
-import { setInterestState } from '../lib/interests';
+import { addSpace, removeSpace, taskSpaces, topicSpaces } from '../lib/space-items';
+import { setSpaceState } from '../lib/spaces';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
 import { commands } from '../lib/palette';
@@ -27,15 +27,15 @@ async function setup(extraActive = 0) {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   const now = Date.now();
-  put('interest', 'k', { name: 'Kernels', why: 'Write fast GPU code', notes: 'GPU **kernels**', state: 'active', position: 'a' });
-  put('interest', 'pb', { name: 'Pickleball', why: 'Play twice a week', state: 'someday', position: 'b' });
-  put('interest', 'old', { name: 'Chess', state: 'archived', position: 'c' });
-  for (let n = 0; n < extraActive; n++) put('interest', `x${n}`, { name: `Extra ${n}`, state: 'active', position: `d${n}` });
-  put('project', 'flash', { name: 'Flash attention', interest_id: 'k', status: 'active', position: 'a' });
-  put('project', 'move', { name: 'Move house', status: 'active', position: 'b' });
-  put('task', 't1', { project_id: 'flash', title: 'Tile the softmax', status: 'in_progress', old_id: 'WRK-7' });
-  put('task', 't2', { interest_id: 'k', title: 'Read the CUDA book', status: 'todo', old_id: 'PER-3' });
-  put('habit', 'h1', { name: 'Read a paper', interest_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
+  put('space', 'k', { name: 'Kernels', why: 'Write fast GPU code', notes: 'GPU **kernels**', state: 'active', position: 'a' });
+  put('space', 'pb', { name: 'Pickleball', why: 'Play twice a week', state: 'someday', position: 'b' });
+  put('space', 'old', { name: 'Chess', state: 'archived', position: 'c' });
+  for (let n = 0; n < extraActive; n++) put('space', `x${n}`, { name: `Extra ${n}`, state: 'active', position: `d${n}` });
+  put('topic', 'flash', { name: 'Flash attention', space_id: 'k', status: 'active', position: 'a' });
+  put('topic', 'move', { name: 'Move house', status: 'active', position: 'b' });
+  put('task', 't1', { topic_id: 'flash', title: 'Tile the softmax', status: 'in_progress', old_id: 'WRK-7' });
+  put('task', 't2', { space_id: 'k', title: 'Read the CUDA book', status: 'todo', old_id: 'PER-3' });
+  put('habit', 'h1', { name: 'Read a paper', space_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
   put('timeentry', 'e1', { task_id: 't1', started_at: now - 3 * HOUR, ended_at: now - HOUR });
   put('timeentry', 'e2', { task_id: 't2', started_at: now - 2 * HOUR, ended_at: now - HOUR });
   localStorage.clear();
@@ -48,7 +48,7 @@ async function setup(extraActive = 0) {
   });
   await session.open();
   const ui = new Ui(localStorage);
-  ui.showInterests();
+  ui.showSpaces();
   const screen = new Screen(session, ui);
   return { session, ui, screen };
 }
@@ -58,8 +58,8 @@ const button = (root: ParentNode, name: string) =>
     (b) => (b.querySelector('.mica-button-text')?.textContent ?? b.textContent)?.trim() === name,
   );
 
-describe('areas in the sidebar', () => {
-  it('lists areas in the sidebar with their topics nested and foldable', async () => {
+describe('spaces in the sidebar', () => {
+  it('lists spaces in the sidebar with their topics nested and foldable', async () => {
     const { screen, ui } = await setup();
     const target = document.createElement('div');
     document.body.append(target);
@@ -67,22 +67,22 @@ describe('areas in the sidebar', () => {
     flushSync();
     const section = (title: string) => [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.trim().startsWith(title));
     const labels = (title: string) => [...section(title)!.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
-    // Active areas only: someday and archived ones are on the Areas page.
-    expect(labels('Areas')).toEqual(['1 topic to sort', 'Kernels', 'Flash attention']);
-    // A topic made before every topic had an area is counted, not listed.
+    // Active spaces only: someday and archived ones are on the Spaces page.
+    expect(labels('Spaces')).toEqual(['1 topic to sort', 'Kernels', 'Flash attention']);
+    // A topic made before every topic had a space is counted, not listed.
     button(target, '1 topic to sort')!.click();
     expect(ui.page).toBe('sort');
-    // An area and its topics are the theme's color in the menu, whatever color the area has.
+    // A space and its topics are the theme's color in the menu, whatever color the space has.
     const color = (name: string) => button(target, name)!.querySelector('.mica-icon')!.getAttribute('color');
     expect([color('Kernels'), color('Flash attention')]).toEqual(['var(--mica-primary)', 'var(--mica-primary)']);
-    screen.session.replica.edit('interest', 'k', { color: 'teal' });
+    screen.session.replica.edit('space', 'k', { color: 'teal' });
     flushSync();
     expect([color('Kernels'), color('Flash attention')]).toEqual(['var(--mica-primary)', 'var(--mica-primary)']);
     button(target, 'Kernels')!.click();
     flushSync();
-    expect(ui.interest).toBe('k');
+    expect(ui.space).toBe('k');
 
-    // Every area starts folded; one opened stays open on this device.
+    // Every space starts folded; one opened stays open on this device.
     const fold = () => target.querySelector<HTMLButtonElement>('[aria-label="Topics in Kernels"]')!;
     expect(fold().getAttribute('aria-expanded')).toBe('false');
     fold().click();
@@ -96,8 +96,8 @@ describe('areas in the sidebar', () => {
     fold().click();
     flushSync();
 
-    // Opening a topic from elsewhere highlights its row and opens its area.
-    ui.showProject('flash');
+    // Opening a topic from elsewhere highlights its row and opens its space.
+    ui.showTopic('flash');
     flushSync();
     expect(fold().getAttribute('aria-expanded')).toBe('true');
     expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Flash attention');
@@ -106,49 +106,49 @@ describe('areas in the sidebar', () => {
     flushSync();
     expect(ui.unfolded).toEqual([]);
 
-    // In a second area it shows under both, each saying so.
-    addArea(screen.session.replica, 'project', 'flash', 'pb');
-    setInterestState(screen.session.replica, screen.session.replica.interests.get('pb')!, 'active');
+    // In a second space it shows under both, each saying so.
+    addSpace(screen.session.replica, 'topic', 'flash', 'pb');
+    setSpaceState(screen.session.replica, screen.session.replica.spaces.get('pb')!, 'active');
     flushSync();
-    expect(labels('Areas')).toEqual(['1 topic to sort', 'Kernels', 'Flash attention', 'Pickleball', 'Flash attention']);
-    expect([...section('Areas')!.querySelectorAll('.mica-nav-item-children li')].map((i) => i.getAttribute('title'))).toEqual([
+    expect(labels('Spaces')).toEqual(['1 topic to sort', 'Kernels', 'Flash attention', 'Pickleball', 'Flash attention']);
+    expect([...section('Spaces')!.querySelectorAll('.mica-nav-item-children li')].map((i) => i.getAttribute('title'))).toEqual([
       'Flash attention. Also in Pickleball',
       'Flash attention. Also in Kernels',
     ]);
-    // A someday area's page has no row of its own, so the heading stands in.
-    setInterestState(screen.session.replica, screen.session.replica.interests.get('pb')!, 'someday');
-    ui.showInterest('pb');
+    // A someday space's page has no row of its own, so the heading stands in.
+    setSpaceState(screen.session.replica, screen.session.replica.spaces.get('pb')!, 'someday');
+    ui.showSpace('pb');
     flushSync();
-    expect(target.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Areas');
-    // The heading opens the page with every area.
+    expect(target.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Spaces');
+    // The heading opens the page with every space.
     ui.showHabits();
     flushSync();
-    button(target, 'Areas')!.click();
+    button(target, 'Spaces')!.click();
     flushSync();
-    expect(ui.page).toBe('interests');
-    expect(target.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Areas');
+    expect(ui.page).toBe('spaces');
+    expect(target.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Spaces');
     ui.showHabits();
     flushSync();
     expect(target.querySelector('[aria-current="page"]')?.textContent).not.toContain('Flash attention');
     unmount(side);
   });
 
-  it('moves a topic to the area its row is dropped on, out of the one it came from', async () => {
+  it('moves a topic to the space its row is dropped on, out of the one it came from', async () => {
     const { screen, ui } = await setup(1);
     const r = screen.session.replica;
-    setInterestState(r, r.interests.get('pb')!, 'active');
-    addArea(r, 'project', 'flash', 'x0');
+    setSpaceState(r, r.spaces.get('pb')!, 'active');
+    addSpace(r, 'topic', 'flash', 'x0');
     const target = document.createElement('div');
     document.body.replaceChildren(target);
     const side = mount(Sidebar, { target, props: { screen } });
     ui.unfold('k', true);
     flushSync();
-    const areas = () => topicAreas(r.projects.get('flash')!, r).map((a) => a.id);
-    const before = areas();
+    const spaces = () => topicSpaces(r.topics.get('flash')!, r).map((a) => a.id);
+    const before = spaces();
     expect(before).toEqual(['k', 'x0']);
 
-    // From the keyboard: Space picks it up, an arrow chooses the area, Space drops it.
-    const handle = target.querySelector<HTMLElement>('[aria-label="Move Flash attention to another area"]')!;
+    // From the keyboard: Space picks it up, an arrow chooses the space, Space drops it.
+    const handle = target.querySelector<HTMLElement>('[aria-label="Move Flash attention to another space"]')!;
     const press = (key: string) => {
       handle.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
       flushSync();
@@ -156,19 +156,19 @@ describe('areas in the sidebar', () => {
     press(' ');
     press('ArrowDown');
     expect(button(target, 'Pickleball')!.classList).toContain('drop');
-    expect(areas()).toEqual(before);
+    expect(spaces()).toEqual(before);
     press(' ');
-    expect(areas()).toEqual(['pb', 'x0']);
+    expect(spaces()).toEqual(['pb', 'x0']);
     expect(lastToast()!.text).toBe('Moved Flash attention to Pickleball');
     lastToast()!.undo!();
     flushSync();
-    expect(areas()).toEqual(before);
+    expect(spaces()).toEqual(before);
     unmount(side);
   });
 });
 
-describe('area pickers', () => {
-  /** A task's details with the dialogs over it, and what its Area field shows. */
+describe('space pickers', () => {
+  /** A task's details with the dialogs over it, and what its Space field shows. */
   async function details(task: string, prep?: (r: Session['replica']) => void) {
     const { screen, session, ui } = await setup();
     prep?.(session.replica);
@@ -185,7 +185,7 @@ describe('area pickers', () => {
       },
     });
     flushSync();
-    const field = () => document.querySelector<HTMLElement>('.areas')!;
+    const field = () => document.querySelector<HTMLElement>('.spaces')!;
     const badges = () => [...field().querySelectorAll('.mica-badge')].map((b) => [b.textContent?.trim(), !!b.querySelector('button')]);
     const dialog = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
     const open = () => {
@@ -200,7 +200,7 @@ describe('area pickers', () => {
     return { r: session.replica, ui, field, badges, dialog, open, box, save, close: () => unmount(shown) };
   }
 
-  it('puts a task with no topic in more areas, and takes it out again', async () => {
+  it('puts a task with no topic in more spaces, and takes it out again', async () => {
     const { r, badges, open, box, save, field, close } = await details('t2');
     expect(badges()).toEqual([['Kernels', true]]);
     open();
@@ -208,19 +208,19 @@ describe('area pickers', () => {
     flushSync();
     save();
     expect(badges()).toEqual([['Kernels', true], ['Pickleball', true]]);
-    expect(taskAreas(r.tasks.get('t2')!, r).map((a) => a.id)).toEqual(['k', 'pb']);
+    expect(taskSpaces(r.tasks.get('t2')!, r).map((a) => a.id)).toEqual(['k', 'pb']);
     // Out of the main one, the other leads.
     field().querySelector<HTMLButtonElement>('[aria-label="Take out of Kernels"]')!.click();
     flushSync();
     expect(badges()).toEqual([['Pickleball', true]]);
-    expect(r.tasks.get('t2')!.interest_id).toBe('pb');
+    expect(r.tasks.get('t2')!.space_id).toBe('pb');
     lastToast()!.undo!();
     flushSync();
     expect(badges()).toEqual([['Kernels', true], ['Pickleball', true]]);
     close();
   });
 
-  it('keeps a topic’s areas apart from the ones a task was put in itself', async () => {
+  it('keeps a topic’s spaces apart from the ones a task was put in itself', async () => {
     const { r, badges, field, open, box, save, close } = await details('t1');
     expect(badges()).toEqual([['Kernels', false]]);
     expect(field().textContent).toContain('The topic Flash attention brings Kernels');
@@ -231,25 +231,25 @@ describe('area pickers', () => {
     flushSync();
     save();
     expect(badges()).toEqual([['Kernels', false], ['Pickleball', true]]);
-    expect(r.tasks.get('t1')!.interest_id ?? null).toBeNull();
-    // Its topic joins that area too, then leaves: the task stays where he put it.
-    addArea(r, 'project', 'flash', 'pb');
+    expect(r.tasks.get('t1')!.space_id ?? null).toBeNull();
+    // Its topic joins that space too, then leaves: the task stays where he put it.
+    addSpace(r, 'topic', 'flash', 'pb');
     flushSync();
     expect(badges()).toEqual([['Kernels', false], ['Pickleball', false]]);
-    removeArea(r, 'project', 'flash', 'pb');
+    removeSpace(r, 'topic', 'flash', 'pb');
     flushSync();
     expect(badges()).toEqual([['Kernels', false], ['Pickleball', true]]);
     close();
   });
 
-  it('keeps a note with no topic in at least one area', async () => {
+  it('keeps a note with no topic in at least one space', async () => {
     const { r, field, open, box, dialog, close } = await details('n', (r) =>
-      r.edit('task', 'n', { interest_id: 'k', title: 'A link', kind: 'note', status: 'todo' }),
+      r.edit('task', 'n', { space_id: 'k', title: 'A link', status: null }),
     );
     field().querySelector<HTMLButtonElement>('[aria-label="Take out of Kernels"]')!.click();
     flushSync();
-    expect(r.tasks.get('n')!.interest_id).toBe('k');
-    expect(lastToast()!.text).toBe('A note needs a topic or an area');
+    expect(r.tasks.get('n')!.space_id).toBe('k');
+    expect(lastToast()!.text).toBe('A note needs a topic or a space');
     open();
     box('Kernels').click();
     flushSync();
@@ -257,39 +257,39 @@ describe('area pickers', () => {
     close();
   });
 
-  it('puts a habit under an area, leaving archived ones out', async () => {
+  it('puts a habit under a space, leaving archived ones out', async () => {
     const { screen, session } = await setup();
     const target = document.createElement('div');
     document.body.append(target);
     const h = mount(HabitPanel, { target, props: { screen, habit: session.replica.habits.get('h1')! } });
     flushSync();
-    const trigger = document.querySelector<HTMLElement>('#h-interest')!;
+    const trigger = document.querySelector<HTMLElement>('#h-space')!;
     trigger.click();
     flushSync();
     const options = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.trim());
     expect(options.some((o) => o?.startsWith('Chess'))).toBe(false);
     choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'None')!);
-    expect(session.replica.habits.get('h1')!.interest_id).toBeNull();
+    expect(session.replica.habits.get('h1')!.space_id).toBeNull();
     unmount(h);
   });
 });
 
-describe('areas in the palette', () => {
-  it('jumps to an area and makes a new one from the query', async () => {
+describe('spaces in the palette', () => {
+  it('jumps to a space and makes a new one from the query', async () => {
     const { screen, session, ui } = await setup(3);
-    const open = commands(screen, () => {}).find((c) => c.id === 'interest-pb')!;
-    expect([open.label, open.hint]).toEqual(['Open area Pickleball', 'Someday']);
+    const open = commands(screen, () => {}).find((c) => c.id === 'space-pb')!;
+    expect([open.label, open.hint]).toEqual(['Open space Pickleball', 'Someday']);
     open.run();
-    expect([ui.page, ui.interest]).toEqual(['interest', 'pb']);
+    expect([ui.page, ui.space]).toEqual(['space', 'pb']);
 
-    expect(commands(screen, () => {}, 'kernels').some((c) => c.id === 'new-interest-named')).toBe(false);
-    const make = commands(screen, () => {}, ' Bazel ').find((c) => c.id === 'new-interest-named')!;
-    expect([make.label, make.hint]).toEqual(['New area “Bazel”', 'Starts active']);
+    expect(commands(screen, () => {}, 'kernels').some((c) => c.id === 'new-space-named')).toBe(false);
+    const make = commands(screen, () => {}, ' Bazel ').find((c) => c.id === 'new-space-named')!;
+    expect([make.label, make.hint]).toEqual(['New space “Bazel”', 'Starts active']);
     // Four already active: it starts active anyway, and Shift sends it to Someday.
     expect(make.actions?.map((a) => a.label)).toEqual(['Add to Someday']);
     make.run();
-    const bazel = [...session.replica.interests.values()].find((i) => i.name === 'Bazel')!;
+    const bazel = [...session.replica.spaces.values()].find((i) => i.name === 'Bazel')!;
     expect(bazel.state).toBe('active');
-    expect(ui.interest).toBe(bazel.id);
+    expect(ui.space).toBe(bazel.id);
   });
 });

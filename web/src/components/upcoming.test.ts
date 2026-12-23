@@ -34,9 +34,9 @@ describe('upcoming page', () => {
     const { session, target, comp } = await setup();
     const r = session.replica;
     const t = today();
-    r.edit('task', 'a', { title: 'Water the plants', do_on: t });
-    r.edit('task', 'b', { title: 'Standup', do_on: t, do_at: '09:15' });
-    r.edit('task', 'c', { title: 'File taxes', due: '2099-04-15', priority: 1 });
+    r.edit('task', 'a', { title: 'Water the plants', do_on: t, status: 'todo' });
+    r.edit('task', 'b', { title: 'Standup', do_on: t, do_at: '09:15', status: 'todo' });
+    r.edit('task', 'c', { title: 'File taxes', due: '2099-04-15', priority: 1, status: 'todo' });
     flushSync();
     const groups = [...target.querySelectorAll('.mica-list-group')];
     expect(document.querySelector('.mica-page-header')?.classList.contains('lg')).toBe(true);
