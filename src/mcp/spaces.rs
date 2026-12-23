@@ -7,6 +7,7 @@
 
 use serde_json::{Value, json};
 
+use super::delete::{deleted_named, restoring};
 use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
@@ -307,7 +308,8 @@ pub fn remove_space_schema() -> Value {
         "properties": {
             "space": { "type": "string", "description": "The space's whole name, or its id." },
             "move_to": { "type": "string", "description": "The space (name or id) that takes the topics, tasks, notes and habits that are in no other." },
-            "delete_contents": { "type": "boolean", "description": "true deletes the topics, tasks and notes that are in no other space with it; its habits stay, in no space." }
+            "delete_contents": { "type": "boolean", "description": "true deletes the topics, tasks and notes that are in no other space with it; its habits stay, in no space." },
+            "restore": { "type": "boolean", "description": "true brings a deleted one back, by its whole name or id, with its topics, tasks, notes, habits and canvas as they were. What was moved again since stays where it is, and is named in left. Default false." }
         },
         "required": ["space"],
         "additionalProperties": false
@@ -335,11 +337,37 @@ fn some_of(names: &[String], one: &str) -> Option<String> {
     (!names.is_empty()).then(|| format!("{} {one}{s} ({})", names.len(), some.join(", ")))
 }
 
+/// Brings the deleted space back: the space, how much came with it, and
+/// what stayed elsewhere.
+fn restore_space_in(w: &mut LocalWriter<'_>, names: &Names, given: &str) -> ToolResult {
+    let id = deleted_named(w.tx(), names, Entity::Space, given)?
+        .ok_or_else(|| ToolError(format!("no deleted space {given:?}")))?;
+    let name: String = w
+        .tx()
+        .query_row("SELECT name FROM spaces WHERE id = ?1", [&id], |r| r.get(0))?;
+    if spaces::named(w.tx(), &name)?.is_some() {
+        return Err(ToolError(format!(
+            "another space is named {name:?} now; rename that one first with update_space"
+        )));
+    }
+    let done = space_moves::restore_in(w, &id)?;
+    let mut out = space_view(w.tx(), &id)?;
+    out["restored"] = json!({ "topics": done.topics, "tasks": done.tasks, "habits": done.habits });
+    if !done.left.is_empty() {
+        out["left"] = json!(done.left);
+    }
+    Ok(out)
+}
+
 /// `remove_space`.
 pub async fn remove_space(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let restore = restoring(&args)?;
     in_write(ctx, move |w, names| {
         refuse_limited_names(names)?;
         let given = args["space"].as_str().unwrap_or_default();
+        if restore {
+            return restore_space_in(w, names, given.trim());
+        }
         // The start of a name is enough to change a space, not to delete it.
         let whole =
             |a: &&super::names::Space| a.id == given.trim() || squash(&a.name) == squash(given);
@@ -668,6 +696,7 @@ mod tests {
                 "remove_space",
                 json!({"space": "Personal", "delete_contents": true}),
             ),
+            ("remove_space", json!({"space": "Work", "restore": true})),
             ("make_space_from_topic", json!({"topic": "Parser"})),
         ] {
             let r = tool_as(&app, "n8n", name, args.clone()).await;
@@ -782,6 +811,250 @@ mod tests {
         assert_eq!(topics["topics"][0]["spaces"], json!(["Home"]));
         let habits = tool(&app, "list_habits", json!({})).await;
         assert!(habits["habits"][0].get("space").is_none(), "{habits}");
+    }
+
+    /// Everything live that he'd see, without the times rows were written.
+    async fn everything(app: &TestApp) -> Vec<String> {
+        app.engine
+            .db
+            .call(|c| {
+                let mut out = Vec::new();
+                for (table, cols) in [
+                    ("spaces", "id, name, state, removed"),
+                    ("topics", "id, name, space_id, status, position"),
+                    (
+                        "tasks",
+                        "id, title, space_id, topic_id, parent_id, status, position, archived_at",
+                    ),
+                    ("habits", "id, name, space_id"),
+                    ("spaceitems", "id, space_id, topic_id, task_id"),
+                    ("canvases", "id, space_id, topic_id"),
+                    ("placements", "id, canvas_id, task_id, rect"),
+                    ("frames", "id, canvas_id, name, rect"),
+                    ("links", "id, from_id, to_id, kind"),
+                    ("checkitems", "id, task_id, text, done"),
+                    ("timeentries", "id, task_id, started_at, ended_at"),
+                    ("checkins", "id, habit_id, date, count"),
+                ] {
+                    let sql = format!(
+                        "SELECT json_array('{table}', {cols}) FROM {table} WHERE deleted = 0 ORDER BY id"
+                    );
+                    let mut q = c.prepare(&sql)?;
+                    for row in q.query_map([], |r| r.get(0))? {
+                        out.push(row?);
+                    }
+                }
+                Ok(out)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// Fails with only the rows that differ.
+    #[track_caller]
+    fn assert_same(now: &[String], before: &[String]) {
+        let only = |a: &[String], b: &[String]| -> Vec<String> {
+            a.iter().filter(|r| !b.contains(r)).cloned().collect()
+        };
+        assert_eq!((only(now, before), only(before, now)), (vec![], vec![]));
+    }
+
+    /// [`seed_garden`], with work on its canvas, links, a checklist, time, a
+    /// subtask, a check-in, and a topic whose main space is a closed one.
+    async fn full_garden(app: &TestApp) {
+        seed_garden(app).await;
+        let old = json!({"name": "Old house", "state": "active"});
+        tool(app, "create_space", old).await;
+        for topic in [
+            json!({"name": "Fence", "spaces": ["Old house", "Garden", "Home"]}),
+            json!({"name": "Pots", "spaces": ["Garden", "Home"]}),
+        ] {
+            tool(app, "create_topic", topic).await;
+        }
+        let close = json!({"space": "Old house", "state": "closed"});
+        tool(app, "update_space", close).await;
+        // In Beds, and put in Home by hand.
+        let task = json!({"title": "Plan", "topic": "Beds", "spaces": ["Home"]});
+        tool(app, "create_task", task).await;
+        let (dig, mow, both) = (
+            id_of(app, "Dig").await,
+            id_of(app, "Mow").await,
+            id_of(app, "Both").await,
+        );
+        let sub = json!({"title": "Edges", "parent": mow});
+        tool(app, "create_task", sub).await;
+        let frame = json!({"space": "Garden", "name": "Spring", "tasks": [mow, both]});
+        tool(app, "create_frame", frame).await;
+        tool(
+            app,
+            "place_on_canvas",
+            json!({"topic": "Beds", "task": dig}),
+        )
+        .await;
+        let link = json!({"from": mow, "to": dig, "kind": "blocks"});
+        tool(app, "link_tasks", link).await;
+        let items = json!({"id": mow, "items": ["Fuel", "Blade"]});
+        tool(app, "add_checklist_items", items).await;
+        tool(app, "log_time", json!({"id": mow, "minutes": 20})).await;
+        tool(app, "check_in", json!({"habit": "Water", "action": "done"})).await;
+    }
+
+    async fn id_of(app: &TestApp, title: &str) -> String {
+        let args = json!({"query": title, "status": "all", "kind": "all"});
+        let found = tool(app, "list_tasks", args).await;
+        items(&found, "tasks")[0]["id"].as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn a_deleted_space_comes_back_whole() {
+        for gone in [
+            json!({"space": "Garden", "delete_contents": true}),
+            json!({"space": "Garden", "move_to": "Home"}),
+            json!({"space": "Garden", "move_to": "Old house"}),
+        ] {
+            let app = TestApp::new().await;
+            full_garden(&app).await;
+            let before = everything(&app).await;
+            tool(&app, "remove_space", gone.clone()).await;
+            assert_ne!(everything(&app).await, before);
+            let back = json!({"space": "garden", "restore": true});
+            let out = tool(&app, "remove_space", back.clone()).await;
+            assert_eq!(out["name"], "Garden", "{gone}: {out}");
+            assert!(out.get("left").is_none(), "{gone}: {out}");
+            assert_eq!(out["restored"]["topics"], 4, "{gone}: {out}");
+            assert_eq!(out["restored"]["habits"], 1, "{gone}: {out}");
+            assert_same(&everything(&app).await, &before);
+            let msg = tool_error(&app, "remove_space", back).await;
+            assert_eq!(msg, "no deleted space \"garden\"");
+        }
+    }
+
+    #[tokio::test]
+    async fn undoing_a_delete_leaves_what_he_did_since() {
+        let app = TestApp::new().await;
+        full_garden(&app).await;
+        tool(&app, "create_space", json!({"name": "Trips"})).await;
+        let (mow, both, seeds) = (
+            id_of(&app, "Mow").await,
+            id_of(&app, "Both").await,
+            id_of(&app, "Seed list").await,
+        );
+        let gone = json!({"space": "Garden", "move_to": "Home"});
+        tool(&app, "remove_space", gone).await;
+        // Moved on, worked on, deleted.
+        for (name, args) in [
+            ("update_task", json!({"id": mow, "spaces": ["Trips"]})),
+            (
+                "update_task",
+                json!({"id": both, "title": "Both of us", "status": "done"}),
+            ),
+            ("delete_task", json!({"id": seeds})),
+            (
+                "update_topic",
+                json!({"topic": "Beds", "spaces": ["Trips"]}),
+            ),
+            ("place_on_canvas", json!({"space": "Home", "task": both})),
+        ] {
+            tool(&app, name, args).await;
+        }
+        let taken = json!({"name": "Garden"});
+        tool(&app, "create_space", taken).await;
+        let back = json!({"space": "Garden", "restore": true});
+        let msg = tool_error(&app, "remove_space", back.clone()).await;
+        assert!(msg.contains("rename that one first"), "{msg}");
+        let other = json!({"space": "Garden", "name": "Yard"});
+        tool(&app, "update_space", other).await;
+
+        let out = tool(&app, "remove_space", back).await;
+        assert_eq!(out["left"], json!(["Beds", "Mow"]), "{out}");
+        assert_eq!(spaces_of(&app, "Mow").await, json!(["Trips"]));
+        assert_eq!(spaces_of(&app, "Dig").await, json!(["Trips"]), "in Beds");
+        let task = tool(&app, "get_task", json!({"id": both})).await;
+        assert_eq!(task["title"], "Both of us");
+        assert_eq!(task["status"], "done");
+        assert_eq!(task["spaces"], json!(["Garden", "Home"]));
+        assert_eq!(
+            spaces_of(&app, "Seed list").await,
+            Value::Null,
+            "still gone"
+        );
+        tool(&app, "delete_task", json!({"id": seeds, "restore": true})).await;
+        assert_eq!(spaces_of(&app, "Seed list").await, json!(["Garden"]));
+    }
+
+    #[tokio::test]
+    async fn deletes_come_undone_one_after_the_other() {
+        let app = TestApp::new().await;
+        full_garden(&app).await;
+        tool(&app, "create_space", json!({"name": "Trips"})).await;
+        let before = everything(&app).await;
+        for gone in [
+            json!({"space": "Garden", "move_to": "Trips"}),
+            json!({"space": "Trips", "delete_contents": true}),
+        ] {
+            tool(&app, "remove_space", gone).await;
+        }
+        for space in ["Trips", "Garden"] {
+            let back = json!({"space": space, "restore": true});
+            let out = tool(&app, "remove_space", back).await;
+            assert!(out.get("left").is_none(), "{out}");
+        }
+        assert_same(&everything(&app).await, &before);
+    }
+
+    #[tokio::test]
+    async fn work_brought_back_by_itself_doesnt_stop_the_rest() {
+        let app = TestApp::new().await;
+        full_garden(&app).await;
+        let (dig, mow) = (id_of(&app, "Dig").await, id_of(&app, "Mow").await);
+        // A task whose topic is gone sits in the space by itself; the topic
+        // then comes back, and takes it.
+        let topic = json!({"name": "Hedge", "spaces": ["Home"]});
+        tool(&app, "create_topic", topic).await;
+        let task = json!({"title": "Trim", "topic": "Hedge"});
+        tool(&app, "create_task", task).await;
+        tool(&app, "delete_topic", json!({"topic": "Hedge"})).await;
+        let trim = id_of(&app, "Trim").await;
+        let put = json!({"id": trim, "spaces": ["Garden"]});
+        tool(&app, "update_task", put).await;
+        let gone = json!({"space": "Garden", "delete_contents": true});
+        tool(&app, "remove_space", gone).await;
+        for (name, args) in [
+            ("delete_topic", json!({"topic": "Hedge", "restore": true})),
+            ("delete_task", json!({"id": trim, "restore": true})),
+            // Back, and then deleted again on purpose.
+            ("delete_task", json!({"id": mow, "restore": true})),
+            ("delete_task", json!({"id": mow})),
+        ] {
+            tool(&app, name, args).await;
+        }
+        let back = json!({"space": "Garden", "restore": true});
+        tool(&app, "remove_space", back).await;
+        assert_eq!(spaces_of(&app, "Mow").await, Value::Null);
+        assert_eq!(spaces_of(&app, "Dig").await, json!(["Garden"]));
+        let task = tool(&app, "get_task", json!({"id": dig})).await;
+        assert_eq!(task["topic"], "Beds");
+        assert_ne!(spaces_of(&app, "Trim").await, Value::Null);
+    }
+
+    #[tokio::test]
+    async fn the_api_brings_a_space_back_too() {
+        let app = TestApp::new().await;
+        full_garden(&app).await;
+        let before = everything(&app).await;
+        let all = tool(&app, "list_spaces", json!({})).await;
+        let garden = items(&all, "spaces")
+            .into_iter()
+            .find(|s| s["name"] == "Garden")
+            .unwrap();
+        let uri = format!("/api/v2/spaces/{}", garden["id"].as_str().unwrap());
+        let gone = format!("{uri}?delete_contents=true");
+        let (status, out) = app.request_with(Method::DELETE, &gone, None, &ME).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{out}");
+        let body = Some(json!({"deleted": false}));
+        let (status, out) = app.request_with(Method::PATCH, &uri, body, &ME).await;
+        assert_eq!(status, StatusCode::OK, "{out}");
+        assert_same(&everything(&app).await, &before);
     }
 
     #[tokio::test]

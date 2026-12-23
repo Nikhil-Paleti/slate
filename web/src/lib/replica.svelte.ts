@@ -20,6 +20,7 @@ import {
   type Entity,
   type Frame,
   type Habit,
+  type Kept,
   type Space,
   type Task,
   type Label,
@@ -207,6 +208,21 @@ export class Replica {
         }
       }
     };
+  }
+
+  /**
+   * Runs edits that belong together, and returns each field they changed,
+   * with its value before and after. A row they made was deleted before.
+   */
+  changesOf(run: () => void): Kept[] {
+    const had = new Set(this.hlc.keys());
+    const start = this.outbox.length;
+    run();
+    return this.outbox.slice(start).map(({ entity, id, field, value, prev }) => {
+      const made = !had.has(rowKey(entity, id));
+      const was = made ? (field === 'deleted' ? true : null) : (prev?.value ?? null);
+      return [entity, id, field, was, value] as Kept;
+    });
   }
 
   /** Called after a local edit; sync.ts pushes. */
