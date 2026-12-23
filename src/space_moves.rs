@@ -2,15 +2,15 @@
 //! (web/src/lib/topics.ts): a space deleted with somewhere for its work to
 //! go, and a topic made into a space of its own.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::canvas::{self, Home};
-use crate::engine::{LocalWriter, placement_id};
+use crate::engine::{Kept, LocalWriter, canvas_id, placement_id};
 use crate::error::ApiError;
-use crate::model::Entity;
+use crate::model::{Entity, MAX_REMOVED, moves_with_space};
 use crate::rest::{self, Fields};
 use crate::space_items::{self, task_all, task_own, topic_all, topic_in};
 
@@ -111,7 +111,7 @@ fn delete(w: &mut LocalWriter<'_>, entity: Entity, id: &str) -> anyhow::Result<(
 
 /// Deletes a space inside an open write. What's in another space too stays
 /// there. The rest goes to the space `to`, or is deleted with it when that's
-/// None.
+/// None. The space keeps what this changed, for [`restore_in`].
 pub fn remove_in(
     w: &mut LocalWriter<'_>,
     space: &str,
@@ -123,6 +123,7 @@ pub fn remove_in(
         )
         .into());
     }
+    w.keep_changes();
     let mut done = Removed::default();
     let mut gone: HashSet<String> = HashSet::new();
     let own_tasks = tasks(w.tx(), space)?;
@@ -201,7 +202,168 @@ pub fn remove_in(
     for id in habits {
         w.set(Entity::Habit, &id, "space_id", json!(to))?;
     }
+    let changes: Vec<Value> = w
+        .kept_changes()
+        .into_iter()
+        .filter(|k| moves_with_space(k.entity, &k.field))
+        .map(|k| json!([k.entity.as_str(), k.id, k.field, k.was, k.now]))
+        .collect();
+    let kept = match changes.len() {
+        0..=MAX_REMOVED => json!(changes),
+        _ => Value::Null,
+    };
+    w.set(Entity::Space, space, "removed", kept)?;
     delete(w, Entity::Space, space)?;
+    Ok(done)
+}
+
+/// What came back with a space.
+#[derive(Debug, Default, PartialEq)]
+pub struct Restored {
+    pub topics: usize,
+    pub tasks: usize,
+    pub habits: usize,
+    /// Names of what was in it and now lives elsewhere: moved again since the
+    /// delete, so left where it is.
+    pub left: Vec<String>,
+}
+
+/// The topic, task or habit a kept change is about: its own row, or the one a
+/// space item or a place on a canvas belongs to.
+fn owner(c: &Connection, k: &Kept) -> rusqlite::Result<Option<(Entity, String)>> {
+    let of = |sql: &str| -> rusqlite::Result<(Option<String>, Option<String>)> {
+        Ok(c.query_row(sql, [&k.id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?
+            .unwrap_or_default())
+    };
+    let (topic, task) = match k.entity {
+        Entity::SpaceItem => of("SELECT topic_id, task_id FROM spaceitems WHERE id = ?1")?,
+        Entity::Placement => of("SELECT NULL, task_id FROM placements WHERE id = ?1")?,
+        entity => return Ok(Some((entity, k.id.clone()))),
+    };
+    let topic = topic.map(|id| (Entity::Topic, id));
+    Ok(topic.or(task.map(|id| (Entity::Task, id))))
+}
+
+/// Brings a deleted space back inside an open write, with what its delete
+/// moved or deleted, as it was before. A topic, task or habit that was moved,
+/// deleted or brought back since is left as it is; other edits to it stay
+/// either way. The app does the same (`restoreSpace` in
+/// web/src/lib/topics.ts). One deleted before slate kept its changes comes
+/// back with what still points at it.
+pub fn restore_in(w: &mut LocalWriter<'_>, space: &str) -> anyhow::Result<Restored> {
+    let removed: Option<Option<String>> = w
+        .tx()
+        .query_row(
+            "SELECT removed FROM spaces WHERE id = ?1 AND deleted = 1",
+            [space],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(removed) = removed else {
+        return Err(ApiError::BadRequest("that space isn't deleted".into()).into());
+    };
+    let at = w.now(Entity::Space, space, "deleted")?.map(|(_, hlc)| hlc);
+    w.set(Entity::Space, space, "deleted", json!(false))?;
+
+    let mut works: Vec<((Entity, String), Vec<Kept>)> = Vec::new();
+    let mut place: HashMap<(Entity, String), usize> = HashMap::new();
+    let list: Vec<(String, String, String, Value, Value)> =
+        serde_json::from_str(removed.as_deref().unwrap_or("[]"))?;
+    for (entity, id, field, was, now) in list {
+        let Some(entity) = Entity::parse(&entity) else {
+            continue;
+        };
+        let k = Kept {
+            entity,
+            id,
+            field,
+            was,
+            now,
+        };
+        let Some(owner) = owner(w.tx(), &k)? else {
+            continue;
+        };
+        let n = *place.entry(owner.clone()).or_insert(works.len());
+        if n == works.len() {
+            works.push((owner, Vec::new()));
+        }
+        works[n].1.push(k);
+    }
+
+    let mut done = Restored::default();
+    // The last first, so a task is back in no space of its own before it's
+    // back in its topic.
+    for ((entity, id), kept) in works.iter().rev() {
+        let mut same = true;
+        for k in kept {
+            // Work deleted again since, after it was brought back by itself,
+            // was meant to go: the clock tells.
+            let work = matches!(k.entity, Entity::Topic | Entity::Task) && k.field == "deleted";
+            same &= w
+                .now(k.entity, &k.id, &k.field)?
+                .is_some_and(|(value, hlc)| value == k.now && (!work || at.as_ref() >= Some(&hlc)));
+            // Its topic, deleted before the space was, has come back: a task
+            // in one has no space of its own.
+            if k.entity == Entity::Task && k.field == "space_id" && !k.was.is_null() {
+                let in_topic: bool = w.tx().query_row(
+                    "SELECT EXISTS (SELECT 1 FROM tasks t JOIN topics p ON p.id = t.topic_id
+                     WHERE t.id = ?1 AND p.deleted = 0)",
+                    [&k.id],
+                    |r| r.get(0),
+                )?;
+                same &= !in_topic;
+            }
+        }
+        if same {
+            for k in kept.iter().rev() {
+                w.set(k.entity, &k.id, &k.field, k.was.clone())?;
+            }
+            match entity {
+                Entity::Topic => done.topics += 1,
+                Entity::Habit => done.habits += 1,
+                _ => done.tasks += 1,
+            }
+            // It takes its card off the canvas of the space it went to.
+            let went = kept
+                .iter()
+                .find(|k| k.entity == Entity::Task && k.field == "space_id");
+            if let Some(to) = went.and_then(|k| k.now.as_str()) {
+                let own: bool = w.tx().query_row(
+                    &format!(
+                        "SELECT coalesce({}, 0) FROM tasks t WHERE t.id = ?2",
+                        task_own("t", "?1")
+                    ),
+                    [to, id],
+                    |r| r.get(0),
+                )?;
+                if !own {
+                    canvas::unplace_in(w, &canvas_id(to), id)?;
+                }
+            }
+        }
+    }
+    for ((entity, id), _) in &works {
+        let (name, inside) = match entity {
+            Entity::Topic => ("name", topic_in("t", "?1")),
+            Entity::Task => ("title", space_items::task_in("t", "?1")),
+            _ => ("name", "t.space_id = ?1".into()),
+        };
+        let away: Option<String> = w
+            .tx()
+            .query_row(
+                &format!(
+                    "SELECT t.{name} FROM {} t WHERE t.id = ?2 AND t.deleted = 0
+                       AND NOT coalesce({inside}, 0)",
+                    entity.table()
+                ),
+                [space, id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        done.left.extend(away);
+    }
+    w.set(Entity::Space, space, "removed", Value::Null)?;
     Ok(done)
 }
 

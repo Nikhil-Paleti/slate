@@ -53,6 +53,7 @@ space.color | space edit --color
 space.icon | space edit --icon
 space.position | - the app has no way to move one
 space.deleted | space rm
+space.removed | - kept by the delete itself, to undo it
 label.name | label add <name>
 label.color | label add --color
 label.deleted | - the app has no way to delete one

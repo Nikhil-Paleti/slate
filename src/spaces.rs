@@ -39,6 +39,15 @@ static TIMED: LazyLock<String> = LazyLock::new(|| {
 
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
+/// Whether there was such a space and it's deleted.
+pub fn is_deleted(c: &Connection, id: &str) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM spaces WHERE id = ?1 AND deleted = 1)",
+        [id],
+        |r| r.get(0),
+    )
+}
+
 /// One live space, or None.
 pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     let Some(mut out) = c

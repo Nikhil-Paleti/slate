@@ -74,6 +74,7 @@ space.color | update_space.color
 space.icon | update_space.icon
 space.position | - the app has no way to move one
 space.deleted | remove_space
+space.removed | - kept by the delete itself, for remove_space.restore
 spaceitem.topic_id | update_topic.add_spaces
 spaceitem.task_id | update_task.add_spaces
 spaceitem.space_id | update_task.spaces
@@ -116,6 +117,7 @@ Make a subtask | create_task.parent
 Change many cards at once | update_tasks.set
 Bring back a deleted card | delete_task.restore
 Bring back a deleted topic | delete_topic.restore
+Bring back a deleted space | remove_space.restore
 Bring back a deleted habit | delete_habit.restore
 Bring back a deleted time entry | delete_time.restore
 Bring back a removed frame | delete_frame.restore

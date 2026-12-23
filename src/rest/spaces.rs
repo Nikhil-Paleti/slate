@@ -8,7 +8,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Fields, create, not_found, update};
+use super::{Fields, create, not_found, update_in};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::{ApiError, ApiResult};
@@ -76,6 +76,8 @@ async fn post(
     Ok((StatusCode::CREATED, fetch(&engine, id).await?))
 }
 
+/// `PATCH /api/v2/spaces/{id}`. `deleted: false` brings a deleted one back
+/// with its work: see [`space_moves::restore_in`].
 async fn patch(
     State(engine): State<Engine>,
     caller: Caller,
@@ -87,7 +89,15 @@ async fn patch(
             "delete a space with DELETE, which asks where its work goes".into(),
         ));
     }
-    update(&engine, caller.author(), Entity::Space, id.clone(), body).await?;
+    let space = id.clone();
+    engine
+        .write(caller.author(), move |w| {
+            if body.get("deleted") == Some(&json!(false)) && spaces::is_deleted(w.tx(), &space)? {
+                space_moves::restore_in(w, &space)?;
+            }
+            update_in(w, Entity::Space, &space, body)
+        })
+        .await?;
     fetch(&engine, id).await
 }
 

@@ -75,7 +75,12 @@ export interface Space extends Base {
   /** A mica icon name, or '' for a plain dot. */
   icon: string;
   position: string;
+  /** What deleting it changed, to put back; null while it's live. */
+  removed: Kept[] | null;
 }
+
+/** One field a space's delete changed: the row, the field, its value before and after. */
+export type Kept = [entity: Entity, id: string, field: string, was: string | boolean | null, now: string | boolean | null];
 
 export interface Topic extends Base {
   space_id: string | null;
@@ -320,6 +325,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       color: '',
       icon: '',
       position: '',
+      removed: null,
     },
     topic: {
       ...base,

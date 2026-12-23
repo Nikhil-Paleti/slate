@@ -220,6 +220,8 @@ Deleting a space leaves what's in another space too there. Topics, tasks and
 notes in no other go to the space in `move_to`, or are deleted with
 `delete_contents`; with neither, the answer is `422` with `space_in_use`.
 Its habits go along, or stay in no space.
+`PATCH` one with `{"deleted": false}` to undo that: it comes back with all of
+it as it was, but for what was moved again since, which stays where it is.
 Topics come with `time_ms`, all the time on their tasks. In `GET /time`,
 each entry's `in_range_ms` is the part inside those days and `total_ms` adds
 them up; a day runs 4 AM to 4 AM in `SLATE_TIMEZONE`, like habits.

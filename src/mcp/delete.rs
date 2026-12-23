@@ -132,9 +132,9 @@ pub async fn delete_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }
 }
 
-/// The deleted topic or habit with this name or id, if the caller may see
+/// The deleted topic, habit or space with this name or id, if the caller may see
 /// it: the last one deleted, if several had the name.
-fn deleted_named(
+pub(super) fn deleted_named(
     c: &Connection,
     names: &Names,
     entity: Entity,
@@ -142,6 +142,7 @@ fn deleted_named(
 ) -> rusqlite::Result<Option<String>> {
     let spaces = match entity {
         Entity::Topic => crate::space_items::topic_all("p"),
+        Entity::Space => "json_array(p.id)".to_owned(),
         _ => "json_array(p.space_id)".to_owned(),
     };
     let rows: Vec<(String, String)> = c
