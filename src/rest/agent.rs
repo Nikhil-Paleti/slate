@@ -11,8 +11,8 @@ use serde_json::Value;
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::{ApiError, ApiResult};
-use crate::mcp::tools::{Ctx, ToolResult};
-use crate::mcp::{batch, context, renamed};
+use crate::mcp::tools::{Ctx, ToolResult, old_names};
+use crate::mcp::{batch, context};
 
 pub fn routes() -> Router<Engine> {
     Router::new()
@@ -47,7 +47,9 @@ async fn run_batch(
         spaces: None,
         mcp: false,
     };
-    renamed::args("batch", &mut body);
+    if let Err(e) = old_names(&engine, "batch", &mut body).await {
+        return answer(Err(e));
+    }
     answer(batch::batch(&ctx, body).await)
 }
 
