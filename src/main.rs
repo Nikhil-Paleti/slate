@@ -28,6 +28,10 @@ struct Args {
     #[arg(long, env = "SLATE_DB", default_value = "slate.db", global = true)]
     db: PathBuf,
 
+    /// Folder for the pictures he adds; `files` beside the database if unset.
+    #[arg(long, env = "SLATE_FILES", value_name = "DIR")]
+    files: Option<PathBuf>,
+
     #[command(subcommand)]
     command: Option<Command>,
 
@@ -181,8 +185,16 @@ async fn main() -> anyhow::Result<()> {
         .call(|c| Ok(slate::db::schema_version(c)?))
         .await?;
     tracing::info!(version = env!("CARGO_PKG_VERSION"), schema, "slate ready");
+    let dir = args
+        .files
+        .unwrap_or_else(|| args.db.with_file_name("files"));
+    let files = slate::files::Files::in_folder(&dir)
+        .with_context(|| format!("using {} for files", dir.display()))?;
+    tracing::info!(path = %dir.display(), "files ready");
     tokio::spawn(slate::archive::keep_sweeping(engine.clone()));
-    let mut app = slate::app(engine.clone(), auth).layer(axum::Extension(args.agent_spaces));
+    let mut app = slate::app(engine.clone(), auth)
+        .layer(axum::Extension(args.agent_spaces))
+        .layer(axum::Extension(files));
     if let Some(url) = args.sign_out_url {
         tracing::info!(url = url.as_str(), "sign out goes to the login service");
         app = app.layer(axum::Extension(url));

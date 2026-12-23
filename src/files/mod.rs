@@ -15,12 +15,17 @@ use tokio::io::AsyncWriteExt;
 use picture::Picture;
 use store::{Folder, Store};
 
+use crate::engine::{Author, Engine};
+
 /// Where slate keeps files, cheap to clone.
 #[derive(Clone)]
 pub struct Files {
     pub store: Arc<dyn Store>,
     /// Where a file waits while it arrives.
     incoming: PathBuf,
+    /// Held while a file and its record change together, so one can't be
+    /// removed while it's being sent again.
+    changing: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Why a file wasn't taken.
@@ -71,6 +76,7 @@ impl Files {
         Ok(Self {
             store: Arc::new(Folder::open(dir)?),
             incoming,
+            changing: Arc::default(),
         })
     }
 
@@ -109,16 +115,40 @@ impl Files {
         Ok(Incoming { at, size, picture })
     }
 
-    /// Keeps a picture that has arrived under `id`.
-    pub async fn keep(&self, id: &str, file: &Incoming) -> io::Result<()> {
-        self.store.put(id, &file.at.0).await
+    /// Keeps a picture that has arrived under `id`: its bytes, then its
+    /// record. An id that's in use stays as it is; one that was removed
+    /// comes back. Says whether anything was added.
+    pub async fn keep(
+        &self,
+        engine: &Engine,
+        author: Author,
+        id: &str,
+        name: &str,
+        file: Incoming,
+    ) -> anyhow::Result<bool> {
+        let _changing = self.changing.lock().await;
+        let one = id.to_owned();
+        if engine
+            .db
+            .call(move |c| Ok(record::read(c, &one)?))
+            .await?
+            .is_some()
+        {
+            return Ok(false);
+        }
+        self.store.put(id, &file.at.0).await?;
+        let (id, name) = (id.to_owned(), name.to_owned());
+        engine
+            .write(author, move |w| record::save_in(w, &id, &name, &file))
+            .await?;
+        Ok(true)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::PNG;
+    use crate::testutil::{OWNER, PNG, TestApp};
     use futures_util::stream;
 
     fn body(parts: &[&'static [u8]]) -> impl Stream<Item = Result<Bytes, ()>> + Unpin + use<> {
@@ -139,8 +169,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!((got.size, got.picture.mime), (29, "image/png"));
-        files.keep("0198-ab", &got).await.unwrap();
-        drop(got);
+        let engine = TestApp::new().await.engine;
+        let me = || Author::user(OWNER);
+        assert!(
+            files
+                .keep(&engine, me(), "0198-ab", "a", got)
+                .await
+                .unwrap()
+        );
+        let again = files.receive(body(&[PNG]), None).await.unwrap();
+        assert!(
+            !files
+                .keep(&engine, me(), "0198-ab", "b", again)
+                .await
+                .unwrap()
+        );
         assert_eq!(waiting(tmp.path()), 0);
         assert_eq!(std::fs::read(tmp.path().join("ab/0198-ab")).unwrap(), PNG);
     }
