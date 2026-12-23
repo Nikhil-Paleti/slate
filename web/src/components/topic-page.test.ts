@@ -55,6 +55,28 @@ describe('topic page', () => {
     }
   });
 
+  it('hides its description behind an arrow, for this topic alone', async () => {
+    const { ui, screen } = await setup();
+    screen.session.replica.create('topic', { name: 'Q2', description: 'Next', status: 'active', deleted: false, position: 'i' });
+    const other = [...screen.session.replica.topics.values()].find((p) => p.name === 'Q2')!.id;
+    ui.showTopic('q1');
+    const target = document.createElement('div');
+    document.body.append(target);
+    const page = mount(TaskList, { target, props: { screen } });
+    flushSync();
+    target.querySelector<HTMLButtonElement>('button[aria-label="Hide description"]')!.click();
+    flushSync();
+    expect(target.querySelector('.about')).toBeNull();
+    ui.showTopic(other);
+    flushSync();
+    expect(target.querySelector('.about')?.textContent).toContain('Next');
+    ui.showTopic('q1');
+    flushSync();
+    expect(target.querySelector('.about')).toBeNull();
+    unmount(page);
+    target.remove();
+  });
+
   it('sits under its main space, names its spaces and has their menu, on the canvas too', async () => {
     const { ui, screen } = await setup();
     const r = screen.session.replica;

@@ -54,6 +54,8 @@ interface Saved {
   panelWidth: number;
   /** Spaces whose topics show in the sidebar, on this device. */
   unfolded?: string[];
+  /** Spaces and topics whose description is hidden, on this device. */
+  hiddenAbouts?: string[];
   /** The Calendar's view. */
   calendarView?: CalendarView;
   calendarInbox?: boolean;
@@ -170,6 +172,8 @@ export class Ui {
   panelWidth = $state(560);
   /** Spaces whose topics show in the sidebar; every one starts folded. */
   unfolded = $state<string[]>([]);
+  /** Spaces and topics whose description he hid from their page. */
+  hiddenAbouts = $state<string[]>([]);
   tab = $state<Tab>('today');
   /** The Calendar shows a day, three days or a week. */
   calendarView = $state<CalendarView>('week');
@@ -328,6 +332,7 @@ export class Ui {
         this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
         this.unfolded = Array.isArray(saved.unfolded) ? saved.unfolded.filter((id) => typeof id === 'string') : [];
+        this.hiddenAbouts = Array.isArray(saved.hiddenAbouts) ? saved.hiddenAbouts.filter((id) => typeof id === 'string') : [];
         if (saved.calendarView && CALENDAR_VIEWS.includes(saved.calendarView)) this.calendarView = saved.calendarView;
         if (typeof saved.calendarInbox === 'boolean') this.calendarInbox = saved.calendarInbox;
         if (typeof saved.calendarTracked === 'boolean') this.calendarTracked = saved.calendarTracked;
@@ -352,6 +357,7 @@ export class Ui {
       subtasks: this.subtasks,
       panelWidth: this.panelWidth,
       unfolded: this.unfolded,
+      hiddenAbouts: this.hiddenAbouts,
       calendarView: this.calendarView,
       calendarInbox: this.calendarInbox,
       calendarTracked: this.calendarTracked,
@@ -363,6 +369,13 @@ export class Ui {
   unfold(spaceId: string, open: boolean): void {
     const rest = this.unfolded.filter((id) => id !== spaceId);
     this.unfolded = open ? [...rest, spaceId] : rest;
+    this.save();
+  }
+
+  /** Take a space's or a topic's description off its page, or put it back. */
+  hideAbout(id: string, hide: boolean): void {
+    const rest = this.hiddenAbouts.filter((other) => other !== id);
+    this.hiddenAbouts = hide ? [...rest, id] : rest;
     this.save();
   }
 
