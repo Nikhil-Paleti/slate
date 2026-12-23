@@ -211,7 +211,7 @@
 {#snippet theme()}
   <ListRow>
     Theme color
-    {#snippet description()}One color for the whole app, on every device. An area with a color of its own changes it while that area or one of its topics is open.{/snippet}
+    {#snippet description()}One color for the whole app, on every device. An area or a topic with a color of its own changes it while it's open.{/snippet}
     {#snippet end()}
       <AccentPicker
         label="Theme color"
