@@ -58,7 +58,7 @@ fn text_output_and_flags() {
         .ok();
     assert_eq!(
         out,
-        "Added task-001  ◐ In progress  Urgent  Call the bank  #errand @Home ~20m\n"
+        "Added task-001  ◐ In progress  Urgent  Call the bank  #errand @Home ~20m today\n"
     );
     let task = s.api("GET", "/api/v2/tasks/task-001", None);
     assert_eq!(task["description"], "");

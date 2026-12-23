@@ -95,9 +95,9 @@ fn text_rows() {
     let out = s.slate(&["ls"]).ok();
     assert_eq!(
         out,
-        "task-001  ○ Todo         Urgent  Fix login bug  #bug @Launch 1/1 ~45m\n\
-         task-002  ◐ In progress  Medium  Write launch post  ~1h30\n\
-         task-003  ◌ Backlog      ·       Buy groceries  Jan 1 2020\n"
+        "task-001  ○ Todo         Urgent  Fix login bug  #bug @Launch 1/1 ~45m Jan 2 2030\n\
+         task-002  ◐ In progress  Medium  Write launch post  ~1h30 Jan 2 2030\n\
+         task-003  ◌ Backlog      ·       Buy groceries  no plan due Jan 1 2020\n"
     );
     assert_eq!(s.slate(&["ls", "-q", "nothing"]).ok(), "No tasks.\n");
 }
