@@ -8,8 +8,6 @@ import { isNote, type Task, type TaskStatus, type Priority, type Project, type P
 
 /** A space id, or every space at once. */
 export type SpaceChoice = string | 'all';
-/** The Inbox holds every task; the others are its filters. */
-export type ViewName = 'inbox' | 'no_area' | 'in_progress' | 'due_soon';
 /** Frame groups a project's list by the frames its cards sit in on its canvas. */
 export type GroupBy = 'status' | 'priority' | 'frame';
 
@@ -20,9 +18,6 @@ export interface FrameKeys {
 }
 /** Subtasks under their parent (the default), or each on its own like any task. */
 export type SubtaskMode = 'nested' | 'separate';
-
-/** Days ahead that count as due soon. */
-export const DUE_SOON_DAYS = 7;
 
 export const STATUS_ORDER: readonly TaskStatus[] = ['in_progress', 'todo', 'backlog', 'done', 'canceled'];
 export const STATUS_NAMES: Record<TaskStatus, string> = {
@@ -49,14 +44,6 @@ export const PROJECT_STATUS_NAMES: Record<ProjectStatus, string> = {
   paused: 'Paused',
   done: 'Done',
   canceled: 'Canceled',
-};
-
-/** The Inbox's filters, as they show above its list. */
-export const VIEW_NAMES: Record<ViewName, string> = {
-  inbox: 'All',
-  no_area: 'No area',
-  in_progress: 'In progress',
-  due_soon: 'Due soon',
 };
 
 /** Text for a place that holds one line, however it was typed or pasted. */
@@ -181,51 +168,16 @@ export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]>
   return out;
 }
 
-type Added = Pick<AreaRows, 'moreAreas'>;
-const NONE_ADDED: Added = { moreAreas: new Map() };
-
-export function inView(i: Task, view: ViewName, now = new Date(), r: Added = NONE_ADDED): boolean {
-  switch (view) {
-    case 'inbox':
-      return true;
-    case 'no_area':
-      // Not put anywhere yet: no project and no interest.
-      return inNothing(i, r);
-    case 'in_progress':
-      return i.status === 'in_progress';
-    case 'due_soon':
-      return !isClosed(i) && i.due !== null && daysBetween(today(now), i.due) <= DUE_SOON_DAYS;
-  }
-}
-
 /** Ids of deleted spaces, whose tasks stay out of the All view. */
 export function deletedSpaces(spaces: Iterable<Space>): Set<string> {
   return new Set([...spaces].filter((s) => s.deleted).map((s) => s.id));
 }
 
-/** Tasks in a space and view, live only, no notes, and none from a deleted space. */
-export function tasksIn(
-  tasks: Iterable<Task>,
-  space: SpaceChoice,
-  view: ViewName,
-  now = new Date(),
-  gone: ReadonlySet<string> = new Set(),
-  r: Added = NONE_ADDED,
-): Task[] {
-  const out: Task[] = [];
-  // A subtask is filed where its parent is.
-  const filed = view === 'no_area' ? new Set<string>() : null;
-  if (filed) {
-    tasks = [...tasks];
-    for (const i of tasks) if (!i.deleted && !inNothing(i, r)) filed.add(i.id);
-  }
-  for (const i of tasks) {
-    if (i.parent_id && filed?.has(i.parent_id)) continue;
-    if (i.deleted || isNote(i) || (space !== 'all' && i.space_id !== space)) continue;
-    if (i.space_id && gone.has(i.space_id)) continue;
-    if (inView(i, view, now, r)) out.push(i);
-  }
-  return out;
+/** Tasks in a space, live only, no notes, and none from a deleted space. */
+export function tasksIn(tasks: Iterable<Task>, space: SpaceChoice, gone: ReadonlySet<string> = new Set()): Task[] {
+  return [...tasks].filter(
+    (t) => !t.deleted && !isNote(t) && (space === 'all' || t.space_id === space) && !(t.space_id && gone.has(t.space_id)),
+  );
 }
 
 /** A project's live notes, open then done, each in the person's own order. */

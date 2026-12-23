@@ -50,7 +50,7 @@
   {/snippet}
 
   <NavSection title="Plan">
-    <NavItem label="Inbox" active={!screen.project && ui.at === 'tasks'} onclick={() => ui.showView('inbox')}>
+    <NavItem label="Inbox" active={!screen.project && ui.at === 'tasks'} onclick={() => ui.showInbox()}>
       {#snippet icon(active)}<Icon name="inbox" size="xl" filled={active} />{/snippet}
     </NavItem>
     <NavItem label="Today" active={ui.at === 'today'} onclick={() => ui.showToday()}>

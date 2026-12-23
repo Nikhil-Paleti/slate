@@ -336,7 +336,7 @@ describe('palette', () => {
     ]);
     list.find((c) => c.id === 'tick-read')!.run();
     expect(session.replica.checkins.get(`read_${today.replaceAll('-', '')}`)!.count).toBe(1);
-    ui.showView('inbox');
+    ui.showInbox();
     list.find((c) => c.id === 'habits')!.run();
     expect(ui.page).toBe('habits');
   });

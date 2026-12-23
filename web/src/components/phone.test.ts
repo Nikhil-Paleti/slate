@@ -171,9 +171,10 @@ describe('phone', () => {
     expect(target.querySelector('.list')).not.toBeNull();
     expect(target.querySelector('.mica-board')).toBeNull();
     expect(target.textContent).toContain('Someday idea');
-    // Its filters sit under the title, and a topic's page has none.
-    const filters = () => [...target.querySelectorAll('.list .filters [role="radio"]')].map((f) => f.textContent?.trim());
-    expect(filters()).toEqual(['All', 'No area', 'In progress', 'Due soon']);
+    // Its filters sit under the title, with no views to switch between.
+    const filters = () => [...target.querySelectorAll('.list [data-filter]')].map((f) => f.textContent?.trim());
+    expect(filters()).toEqual(['Status', 'Priority', 'Due']);
+    expect(target.querySelector('.list [aria-label="View"] [role="radio"]')).toBeNull();
     expect(target.querySelector('.list h1')?.textContent).toBe('Inbox');
 
     tab('Areas').click();
