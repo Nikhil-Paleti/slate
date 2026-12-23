@@ -12,13 +12,16 @@
 pub(crate) mod batch;
 mod bulk;
 mod canvas;
+mod changes;
 mod checklist;
 pub(crate) mod context;
+mod delete;
 mod habits;
 mod history;
 pub(crate) mod interests;
 mod links;
 mod names;
+mod order;
 mod projects;
 mod read;
 pub(crate) mod renamed;
@@ -130,8 +133,9 @@ pub const INVALID_PARAMS: i64 = -32602;
 
 /// What the server tells a model when it connects.
 const INSTRUCTIONS: &str = "slate is the owner's task tracker. Tasks live in spaces \
-(like Personal, key PER) and have short ids like PER-12; use those ids when you talk \
-about a task. Start with get_context: each space with its topics, labels, habits, \
+(like Personal, key PER). Each has a short id like 7k3m9x2q, random and always 8 characters: use it in \
+your calls, and call a task by its title when you talk to the owner, who doesn't see ids. An id from \
+before, like PER-12, still finds its task. Start with get_context: each space with its topics, labels, habits, \
 areas and work in progress. create_task refuses a near duplicate of an open task and \
 names it, so you rarely need to search first. For more than one change, use batch: \
 up to 50 steps in one call, all or nothing. Any task can hold a checklist (like a shopping list): add to it with \
@@ -441,18 +445,18 @@ pub(crate) mod test {
         let r = tool_as(&app, "n8n", "list_tasks", json!({"status": "all"})).await;
         let tasks = flat(&text(&r), "tasks");
         assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0]["id"], "PER-1");
+        assert_eq!(tasks[0]["id"], "00000003");
         assert_eq!(text(&r)["spaces"].as_array().unwrap().len(), 1, "only PER");
 
         for (name, args) in [
             ("list_tasks", json!({"space": "WRK"})),
-            ("get_task", json!({"id": "WRK-1"})),
-            ("update_task", json!({"id": "WRK-1", "title": "x"})),
-            ("update_task", json!({"id": "PER-1", "space": "WRK"})),
+            ("get_task", json!({"id": "00000001"})),
+            ("update_task", json!({"id": "00000001", "title": "x"})),
+            ("update_task", json!({"id": "00000003", "space": "WRK"})),
             ("create_task", json!({"space": "WRK", "title": "x"})),
             (
                 "create_task",
-                json!({"space": "PER", "title": "x", "parent": "WRK-1"}),
+                json!({"space": "PER", "title": "x", "parent": "00000001"}),
             ),
             ("update_topic", json!({"topic": "Launch", "status": "done"})),
             ("create_label", json!({"name": "shared"})),
@@ -480,7 +484,7 @@ pub(crate) mod test {
             &app,
             "n8n",
             "update_task",
-            json!({"id": "PER-1", "status": "done"}),
+            json!({"id": "00000003", "status": "done"}),
         )
         .await;
         assert_eq!(r["isError"], false, "{r}");

@@ -9,8 +9,8 @@ fn notes_from_the_terminal() {
     s.space("life", "Life");
     s.api(
         "POST",
-        "/api/projects",
-        Some(json!({"id": "launch", "space_id": "p", "name": "Launch", "areas": ["life"]})),
+        "/api/v2/topics",
+        Some(json!({"id": "launch", "name": "Launch", "spaces": ["life"]})),
     );
 
     let out = s.slate(&["notes", "-t", "launch"]).ok();
@@ -32,13 +32,13 @@ fn notes_from_the_terminal() {
         .ok();
     assert_eq!(
         out,
-        "Launch\nNotes 1 open\n  PER-1 ○ Brand kit  https://example.com/kit\n"
+        "Launch\nNotes 1\n  task-001 Brand kit  https://example.com/kit\n"
     );
     let out = s
         .slate(&["note", "add", "-t", "Launch", "Press list", " Venue "])
         .ok();
     assert!(
-        out.contains("  PER-2 ○ Press list\n  PER-3 ○ Venue\n"),
+        out.contains("  task-002 Press list\n  task-003 Venue\n"),
         "{out}"
     );
 
@@ -54,22 +54,23 @@ fn notes_from_the_terminal() {
     ]);
     assert_eq!(run.stderr(), "slate: --url goes with one note at a time\n");
 
-    // A note is a task of kind note: the task commands work on it.
-    s.slate(&["done", "PER-2"]).ok();
+    // A note is a task with no status: the task commands work on it.
+    s.slate(&["archive", "task-002"]).ok();
     let out = s.slate(&["notes", "-t", "launch"]).ok();
-    assert!(out.contains("Notes 2 open"), "{out}");
-    assert!(out.contains("  PER-2 ✓ Press list"), "{out}");
+    assert!(
+        out.contains("Notes 2") && !out.contains("Press list"),
+        "{out}"
+    );
 
-    // Notes aren't tasks.
-    let ls = s.slate(&["ls"]).ok();
+    let ls = s.slate(&["ls", "--tasks"]).ok();
     assert!(!ls.contains("Brand kit"), "{ls}");
 
     s.slate(&["space", "add", "Blender"]).ok();
     s.slate(&["note", "add", "-s", "blend", "Donut tutorial"])
         .ok();
     let json = s.slate(&["notes", "-s", "Blender", "--json"]).json();
-    assert_eq!(json["interest"], "Blender");
-    assert_eq!(json["notes"][0]["identifier"], "PER-4");
+    assert_eq!(json["space"], "Blender");
+    assert_eq!(json["notes"][0]["short_id"], "task-004");
     assert_eq!(json["notes"][0]["title"], "Donut tutorial");
 }
 
@@ -95,7 +96,7 @@ fn show_has_the_notes() {
     s.slate(&["note", "add", "-t", "launch", "Brand kit"]).ok();
     let out = s.slate(&["topic", "show", "launch"]).ok();
     assert!(
-        out.ends_with("Then tell people.\n\nNotes 1 open\n  PER-1 ○ Brand kit\n"),
+        out.ends_with("Then tell people.\n\nNotes 1\n  task-001 Brand kit\n"),
         "{out}"
     );
     let json = s.slate(&["topic", "show", "launch", "--json"]).json();
@@ -113,7 +114,7 @@ fn show_has_the_notes() {
         .json();
     s.api(
         "PATCH",
-        &format!("/api/interests/{}", blender["id"].as_str().unwrap()),
+        &format!("/api/v2/spaces/{}", blender["id"].as_str().unwrap()),
         Some(json!({"notes": "Start with the donut."})),
     );
     s.slate(&["note", "add", "-s", "blender", "Donut tutorial"])
@@ -124,7 +125,7 @@ fn show_has_the_notes() {
         "{out}"
     );
     assert!(
-        out.contains("0m in all\n\nNotes 1 open\n  PER-2 ○ Donut tutorial\n"),
+        out.contains("0m in all\n\nNotes 1\n  task-002 Donut tutorial\n"),
         "{out}"
     );
 }
@@ -141,11 +142,11 @@ fn an_space_has_its_topics_notes_too() {
     let out = s.slate(&["notes", "-s", "garden"]).ok();
     assert_eq!(
         out,
-        "Garden\nNotes 2 open\n  PER-2 ○ Roof plan  in Shed\n  PER-1 ○ Seed list\n"
+        "Garden\nNotes 2\n  task-002 Roof plan  in Shed\n  task-001 Seed list\n"
     );
     let out = s.slate(&["space", "show", "home"]).ok();
     assert!(
-        out.contains("Notes 1 open\n  PER-2 ○ Roof plan  in Shed\n"),
+        out.contains("Notes 1\n  task-002 Roof plan  in Shed\n"),
         "{out}"
     );
 }

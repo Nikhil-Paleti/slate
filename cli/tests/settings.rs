@@ -81,5 +81,5 @@ fn settings_start_empty_and_are_his_to_set() {
         .slate(&["settings", "--topic-view", "none", "--json"])
         .json();
     assert!(v["topic_view"].is_null());
-    assert_eq!(v["area_view"], "tasks");
+    assert_eq!(v["space_view"], "tasks");
 }

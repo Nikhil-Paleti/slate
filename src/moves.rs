@@ -30,6 +30,23 @@ pub fn end_timers(tx: &Transaction<'_>) -> anyhow::Result<Vec<String>> {
     Ok(said)
 }
 
+/// Migration 42: every task gets a random id, and keeps the ones it had.
+pub fn task_ids(tx: &Transaction<'_>) -> anyhow::Result<Vec<String>> {
+    let (tables, log) = include_str!("../migrations/042_task_ids.sql")
+        .split_once("-- short ids --")
+        .expect("the file is in two parts");
+    tx.execute_batch(tables)?;
+    let given = crate::ids::give_all(tx)?;
+    tx.execute_batch(log)?;
+    let old: i64 = tx.query_row("SELECT count(*) FROM old_ids", [], |r| r.get(0))?;
+    Ok(match given {
+        0 => Vec::new(),
+        _ => vec![format!(
+            "{given} tasks and notes got a random id; their {old} old ids still find them"
+        )],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use crate::db::migrate_to;
@@ -93,5 +110,76 @@ mod tests {
             (ended("null").unwrap(), "0000000000002000-00000-mac".into()),
             "the clock it had"
         );
+    }
+
+    /// Every id a task ever had still finds it, a live space's before a
+    /// deleted one's, and a write from a device wins over what the move made.
+    #[test]
+    fn tasks_get_random_ids_and_keep_their_old_ones() {
+        let mut c = Connection::open_in_memory().unwrap();
+        migrate_to(&mut c, 41).unwrap();
+        c.execute_batch(
+            "INSERT INTO spaces (id, name, key, deleted, created_at, updated_at) VALUES
+                 ('gone', 'Old work', 'WRK', 1, 0, 0), ('w', 'Work', 'WRK', 0, 0, 0),
+                 ('p', 'Personal', 'PER', 0, 0, 0);
+             INSERT INTO tasks (id, title, space_id, number, kind, deleted, created_at, updated_at) VALUES
+                 ('old1', 'Gone', 'gone', 1, 'task', 0, 0, 0), ('old2', 'Gone too', 'gone', 2, 'task', 0, 0, 0),
+                 ('w1', 'Plan', 'w', 1, 'task', 0, 0, 0), ('p12', 'Moved', 'p', 12, 'task', 0, 0, 0),
+                 ('note', 'Idea', 'p', 13, 'note', 0, 0, 0), ('del', 'Deleted', 'p', 14, 'task', 1, 0, 0),
+                 ('bare', 'No space yet', NULL, NULL, 'task', 0, 0, 0);
+             INSERT INTO task_former_ids (space_id, number, task_id) VALUES ('w', 5, 'p12');",
+        )
+        .unwrap();
+        let said = migrate_to(&mut c, 42).unwrap();
+        assert_eq!(
+            said,
+            ["7 tasks and notes got a random id; their 6 old ids still find them"]
+        );
+        for (given, task) in [
+            ("WRK-1", Some("w1")),
+            ("wrk-2", Some("old2")),
+            ("WRK-5", Some("p12")),
+            (" per-12 ", Some("p12")),
+            ("PER-13", Some("note")),
+            ("PER-14", Some("del")),
+            ("PER-1", None),
+            ("old1", Some("old1")),
+        ] {
+            assert_eq!(
+                crate::ids::find(&c, given).unwrap().as_deref(),
+                task,
+                "{given}"
+            );
+        }
+        let all = |sql: &str| -> Vec<(String, Option<String>, Option<String>)> {
+            c.prepare(sql)
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        let tasks = all("SELECT id, short_id, old_id FROM tasks ORDER BY id");
+        for (id, short, old) in &tasks {
+            let short = short.as_deref().unwrap();
+            assert_eq!(slate_core::short_id::read(short).as_deref(), Some(short));
+            let want = match id.as_str() {
+                "old2" => Some("WRK-2"),
+                "w1" => Some("WRK-1"),
+                "p12" => Some("PER-12"),
+                "note" => Some("PER-13"),
+                "del" => Some("PER-14"),
+                // Its WRK-1 is the live space's now.
+                _ => None,
+            };
+            assert_eq!(old.as_deref(), want, "{id}");
+        }
+        let logged = all(
+            "SELECT entity_id, max(json_extract(value, '$')) FILTER (WHERE field = 'short_id'),
+                    max(json_extract(value, '$')) FILTER (WHERE field = 'old_id')
+             FROM changes WHERE entity = 'task' AND hlc = '0000000000000000-00000-server'
+             GROUP BY entity_id ORDER BY entity_id",
+        );
+        assert_eq!(logged, tasks, "devices learn both through sync");
     }
 }

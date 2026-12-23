@@ -8,19 +8,16 @@ fn seed() -> Server {
     s.space("life", "Life");
     s.api(
         "POST",
-        "/api/projects",
-        Some(json!({"id": "home", "space_id": "p", "name": "Home", "areas": ["life"]})),
+        "/api/v2/topics",
+        Some(json!({"id": "home", "name": "Home", "spaces": ["life"]})),
     );
     for (id, fields) in [
-        ("a", json!({"space_id": "p", "title": "Pay rent"})),
-        (
-            "b",
-            json!({"space_id": "p", "title": "Paint the hall", "project_id": "home"}),
-        ),
+        ("a", json!({"title": "Pay rent"})),
+        ("b", json!({"title": "Paint the hall", "topic_id": "home"})),
     ] {
         let mut body = fields;
         body["id"] = json!(id);
-        s.api("POST", "/api/tasks", Some(body));
+        s.task(body);
     }
     s
 }
@@ -39,7 +36,7 @@ fn titles(s: &Server, args: &[&str]) -> Vec<String> {
 #[test]
 fn tasks_can_be_archived_and_brought_back() {
     let s = seed();
-    let out = s.slate(&["archive", "PER-1"]).ok();
+    let out = s.slate(&["archive", "task-001"]).ok();
     assert!(out.contains("Pay rent"), "{out}");
     assert_eq!(titles(&s, &[]), ["Paint the hall"]);
     assert_eq!(titles(&s, &["--archived"]), ["Pay rent"]);
@@ -47,7 +44,7 @@ fn tasks_can_be_archived_and_brought_back() {
     let shown = s.slate(&["ls", "--archived"]).ok();
     assert!(shown.contains("archived"), "{shown}");
 
-    let task = s.slate(&["unarchive", "PER-1", "--json"]).json();
+    let task = s.slate(&["unarchive", "task-001", "--json"]).json();
     let task = if task.is_array() {
         task[0].clone()
     } else {
@@ -64,9 +61,9 @@ fn a_topic_takes_its_tasks_along() {
     assert!(out.contains("Closed topic Home"), "{out}");
     assert_eq!(titles(&s, &[]), ["Pay rent"]);
     let topics = s.slate(&["topics", "--json"]).json();
-    assert_eq!(topics["projects"], json!([]));
+    assert_eq!(topics["topics"], json!([]));
     let topics = s.slate(&["topics", "--closed", "--json"]).json();
-    assert_eq!(topics["projects"][0]["name"], "Home");
+    assert_eq!(topics["topics"][0]["name"], "Home");
     let all = s.slate(&["topics", "--all"]).ok();
     assert!(all.contains("Home  done"), "{all}");
 
@@ -77,7 +74,9 @@ fn a_topic_takes_its_tasks_along() {
 
     // The old words, and a new task, which reopens it.
     s.slate(&["topic", "archive", "home"]).ok();
-    let out = s.slate(&["add", "--topic", "home", "Hang the lamp"]).ok();
+    let out = s
+        .slate(&["add", "--topic", "home", "Hang the lamp 20m today"])
+        .ok();
     assert!(out.ends_with("Reopened Home\n"), "{out}");
     assert_eq!(titles(&s, &[]).len(), 3);
 }

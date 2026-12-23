@@ -3,22 +3,23 @@
 use clap::Args;
 use serde_json::{Map, Value, json};
 
-use crate::out::{Done, EXIT_FAILED, Fail, table};
+use crate::out::{Done, Fail, table};
 use crate::resolve;
-use crate::tasks::get;
+use crate::tasks::{get, get_exact};
 use crate::view::{self, Names};
 use crate::{Ctx, dates};
 
 #[derive(Debug, Args)]
 pub struct EditArgs {
-    /// Its short id, like WRK-12.
+    /// Its id, like 7k3m9x2q, or the start of it.
     task: String,
 
     /// New title.
     #[arg(short, long)]
     title: Option<String>,
 
-    /// backlog, todo, in_progress, done or canceled.
+    /// backlog, todo, in_progress, done or canceled, or none to make it a
+    /// note. A note that gets a status needs an estimate and a day (-e, --on).
     #[arg(long)]
     status: Option<String>,
 
@@ -26,19 +27,19 @@ pub struct EditArgs {
     #[arg(short, long)]
     priority: Option<String>,
 
-    /// Due day: today, fri, dec 24, 2026-12-24, or none to clear it.
+    /// The deadline: today, fri, dec 24, 2026-12-24, or none to clear it.
     #[arg(long, value_name = "DAY")]
     due: Option<String>,
 
     /// How long it should take: 45m, 2h, 1h30, or none to clear it.
-    #[arg(long, visible_alias = "est", value_name = "LENGTH")]
+    #[arg(short, long, visible_alias = "est", value_name = "LENGTH")]
     estimate: Option<String>,
 
-    /// The day to work on it: today, fri, dec 24, or none to clear it.
+    /// The day to do it: today, fri, dec 24, or none to clear it.
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
 
-    /// The time to work on it: 10:00, 3pm, or none to clear it. With no
+    /// The time to do it: 10:00, 3pm, or none to clear it. With no
     /// day set, it's today.
     #[arg(long, value_name = "TIME")]
     at: Option<String>,
@@ -58,7 +59,7 @@ pub struct EditArgs {
     #[arg(long, value_name = "LABEL")]
     unlabel: Vec<String>,
 
-    /// Make it a subtask of this task (WRK-12), or none.
+    /// Make it a subtask of this task (7k3m), or none.
     #[arg(long, value_name = "TASK")]
     parent: Option<String>,
 
@@ -67,15 +68,15 @@ pub struct EditArgs {
     description: Option<String>,
 
     /// Edit the description in $VISUAL or $EDITOR.
-    #[arg(short, long)]
+    #[arg(long)]
     editor: bool,
 
-    /// Make it a note: it leaves task lists. A task with
-    /// subtasks or a parent can't be one.
-    #[arg(long, conflicts_with_all = ["task_kind", "estimate", "on", "at", "priority", "due", "parent"])]
+    /// Make it a note, like --status none. Its estimate, day and time stay.
+    /// A task with subtasks or a parent can't be one.
+    #[arg(long, conflicts_with_all = ["task_kind", "status", "parent"])]
     note: bool,
 
-    /// Make a note a task again.
+    /// Make a note a task, like --status todo.
     #[arg(long = "task", id = "task_kind")]
     task_kind: bool,
 }
@@ -86,6 +87,16 @@ fn clears(s: &str) -> bool {
         s.trim().to_ascii_lowercase().as_str(),
         "none" | "clear" | "no" | "-"
     )
+}
+
+/// A `--status`: one of the five, or null for none, which makes a note.
+fn status(s: &str) -> Result<Value, Fail> {
+    if clears(s) || s.trim().eq_ignore_ascii_case("note") {
+        return Ok(Value::Null);
+    }
+    view::status(s)
+        .map(|s| json!(s))
+        .ok_or_else(|| Fail::new(format!("unknown status {s:?}")))
 }
 
 fn id(v: &Value) -> String {
@@ -105,8 +116,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         body.insert("title".into(), json!(t.trim()));
     }
     if let Some(s) = &a.status {
-        let s = view::status(s).ok_or_else(|| Fail::new(format!("unknown status {s:?}")))?;
-        body.insert("status".into(), json!(s));
+        body.insert("status".into(), status(s)?);
     }
     if let Some(p) = &a.priority {
         let p = view::priority(p).ok_or_else(|| Fail::new(format!("unknown priority {p:?}")))?;
@@ -138,10 +148,10 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         } else {
             json!(id(resolve::pick_topic(&topics, p)?))
         };
-        body.insert("project_id".into(), topic);
+        body.insert("topic_id".into(), topic);
     }
     if let Some(spaces) = a.spaces.apply(ctx, &task)? {
-        body.insert("areas".into(), spaces);
+        body.insert("spaces".into(), spaces);
     }
 
     let labels = resolve::labels(ctx)?;
@@ -193,9 +203,9 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     }
 
     if a.note {
-        body.insert("kind".into(), json!("note"));
-    } else if a.task_kind {
-        body.insert("kind".into(), json!("task"));
+        body.insert("status".into(), Value::Null);
+    } else if a.task_kind && a.status.is_none() && task["status"].is_null() {
+        body.insert("status".into(), json!("todo"));
     }
 
     if let Some(d) = &a.description {
@@ -219,7 +229,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     }
     let updated = if new_labels.is_empty() {
         ctx.api
-            .patch(&format!("/api/tasks/{task_id}"), &Value::Object(body))?
+            .patch(&format!("/api/v2/tasks/{task_id}"), &Value::Object(body))?
     } else {
         let saved = crate::save::with_new_labels(ctx, Some(&task_id), &body, &new_labels)?;
         // The new labels, for showing the row.
@@ -320,42 +330,55 @@ pub fn now_ms() -> i64 {
         .unwrap_or_default()
 }
 
-/// `slate start`: in progress, with an estimate if given.
+/// `slate start`: in progress, with an estimate if given, and on today if
+/// it has no day.
 pub fn start(ctx: &Ctx, keys: &[String], estimate: Option<&str>) -> Done {
     let mut changed = Vec::new();
     for key in keys {
         let task = get(ctx, key)?;
         let mut body = json!({ "status": "in_progress" });
+        // Starting it is planning it for today.
+        if task["do_on"].is_null() && task["parent_id"].is_null() {
+            body["do_on"] = json!(dates::today().to_string());
+        }
         if let Some(e) = estimate {
             body["estimate"] = json!(crate::estimate::minutes(e)?);
         }
-        changed.push(ctx.api.patch(&format!("/api/tasks/{}", id(&task)), &body)?);
+        changed.push(
+            ctx.api
+                .patch(&format!("/api/v2/tasks/{}", id(&task)), &body)?,
+        );
     }
     show_changed(ctx, changed)
 }
 
-/// `slate reopen`: back to Todo, or to Backlog when it has no estimate,
-/// since Todo needs one.
+/// `slate reopen`: back to Todo, or to Backlog when it has no plan, since
+/// Todo needs one.
 pub fn reopen(ctx: &Ctx, keys: &[String]) -> Done {
     let mut changed = Vec::new();
     for key in keys {
         let task = get(ctx, key)?;
-        let status = if task["estimate"].is_null() {
+        let status = if task["estimate"].is_null() || task["do_on"].is_null() {
             "backlog"
         } else {
             "todo"
         };
         let body = json!({ "status": status });
-        changed.push(ctx.api.patch(&format!("/api/tasks/{}", id(&task)), &body)?);
+        changed.push(
+            ctx.api
+                .patch(&format!("/api/v2/tasks/{}", id(&task)), &body)?,
+        );
     }
     show_changed(ctx, changed)
 }
 
-/// `slate est WRK-12 1h30`.
+/// `slate est 7k3m 1h30`.
 pub fn estimate(ctx: &Ctx, key: &str, length: &str) -> Done {
     let task = get(ctx, key)?;
     let body = json!({ "estimate": crate::estimate::flag(length)? });
-    let changed = ctx.api.patch(&format!("/api/tasks/{}", id(&task)), &body)?;
+    let changed = ctx
+        .api
+        .patch(&format!("/api/v2/tasks/{}", id(&task)), &body)?;
     show_changed(ctx, vec![changed])
 }
 
@@ -364,7 +387,9 @@ fn change_each(ctx: &Ctx, keys: &[String], body: &Value) -> Done {
     let mut changed = Vec::new();
     for key in keys {
         let task = get(ctx, key)?;
-        let updated = ctx.api.patch(&format!("/api/tasks/{}", id(&task)), body)?;
+        let updated = ctx
+            .api
+            .patch(&format!("/api/v2/tasks/{}", id(&task)), body)?;
         changed.push(updated);
     }
     show_changed(ctx, changed)
@@ -389,7 +414,7 @@ fn show_changed(ctx: &Ctx, changed: Vec<Value>) -> Done {
 
 #[derive(Debug, Args)]
 pub struct RmArgs {
-    /// Short ids, like WRK-12 PER-3.
+    /// Their whole ids, like 7k3m9x2q; the start of one isn't enough here.
     #[arg(required = true)]
     tasks: Vec<String>,
 
@@ -403,46 +428,35 @@ pub fn rm(ctx: &Ctx, a: RmArgs) -> Done {
     let tasks = a
         .tasks
         .iter()
-        .map(|k| get(ctx, k))
+        .map(|k| get_exact(ctx, k))
         .collect::<Result<Vec<_>, _>>()?;
     if !a.yes {
-        use std::io::{BufRead, IsTerminal, Write};
-        if !std::io::stdin().is_terminal() {
-            return Err(Fail::new(
-                "slate rm asks first; pass --yes to delete without asking",
-            ));
-        }
-        for i in &tasks {
-            eprintln!(
-                "  {}  {}",
-                i["identifier"].as_str().unwrap_or_default(),
-                i["title"].as_str().unwrap_or_default()
-            );
-        }
-        let n = tasks.len();
-        eprint!(
-            "Delete {}? This can't be undone from slate. [y/N] ",
-            if n == 1 {
-                "it".to_owned()
-            } else {
-                format!("these {n}")
-            }
-        );
-        let _ = std::io::stderr().flush();
-        let mut answer = String::new();
-        let _ = std::io::stdin().lock().read_line(&mut answer);
-        if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
-            return Err(Fail {
-                code: "cancelled",
-                message: "nothing deleted".into(),
-                exit: EXIT_FAILED,
-            });
-        }
+        let named: Vec<String> = tasks
+            .iter()
+            .map(|i| {
+                format!(
+                    "  {}  {}\n",
+                    i["short_id"].as_str().unwrap_or_default(),
+                    i["title"].as_str().unwrap_or_default()
+                )
+            })
+            .collect();
+        let what = match tasks.len() {
+            1 => "it".to_owned(),
+            n => format!("these {n}"),
+        };
+        crate::out::confirm(
+            "slate rm",
+            &format!(
+                "{}Delete {what}? This can't be undone from slate.",
+                named.concat()
+            ),
+        )?;
     }
     let mut gone = Vec::new();
     for i in &tasks {
-        ctx.api.delete(&format!("/api/tasks/{}", id(i)))?;
-        gone.push(i["identifier"].clone());
+        ctx.api.delete(&format!("/api/v2/tasks/{}", id(i)))?;
+        gone.push(i["short_id"].clone());
     }
     let found = json!({ "deleted": gone });
     ctx.out.show(&found, || {

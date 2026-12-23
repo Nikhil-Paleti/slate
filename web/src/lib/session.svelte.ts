@@ -1,6 +1,5 @@
 // Opens slate on this device: picks where the copy lives, loads it, starts
-// sync, and makes the two spaces on a brand-new account. Also handles
-// signing out, which always wipes the device's copy first.
+// sync. Also handles signing out, which always wipes the device's copy first.
 
 import { Api, type AgentChanges } from './api';
 import { forgetOffline } from './offline';
@@ -138,7 +137,7 @@ export class Session {
 
   /**
    * The task a short id names, asking the server when no task here has it,
-   * as for the old id of a task that moved to another space. Null when
+   * as for an older id it had. Null when
    * neither knows it, or the server can't be reached.
    */
   async findTask(key: string): Promise<string | null> {

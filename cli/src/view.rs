@@ -47,7 +47,11 @@ pub fn priority_name(p: i64) -> &'static str {
     }
 }
 
-fn status_cell(st: Style, s: &str) -> String {
+/// A task's status, or that it's a note.
+fn status_cell(st: Style, s: Option<&str>) -> String {
+    let Some(s) = s else {
+        return st.cyan("▪ Note");
+    };
     let (mark, paint): (&str, fn(&Style, &str) -> String) = match s {
         "backlog" => ("◌", Style::dim),
         "todo" => ("○", |_, s| s.to_owned()),
@@ -111,8 +115,43 @@ fn by_id(list: &[Value]) -> HashMap<String, String> {
         .collect()
 }
 
+/// How long a task should take and the day to do it (red once missed), or
+/// which of the two it lacks. A note and a subtask need neither.
+fn plan_cells(st: Style, i: &Value, today: Date) -> Vec<String> {
+    let status = i["status"].as_str();
+    let closed = matches!(status, Some("done" | "canceled"));
+    let estimate = i["estimate"].as_i64().filter(|_| status.is_some());
+    let day = i["do_on"].as_str().filter(|_| status.is_some());
+    let mut cells = Vec::new();
+    if let Some(m) = estimate {
+        cells.push(st.dim(&format!("~{}", crate::estimate::show(m))));
+    }
+    if let Some(day) = day {
+        let at = i["do_at"].as_str().map(|t| format!(" {t}"));
+        let (text, when) = match day.parse::<Date>() {
+            Ok(d) => dates::short(d, today),
+            Err(_) => (day.to_owned(), When::Later),
+        };
+        let text = text + &at.unwrap_or_default();
+        cells.push(match when {
+            _ if closed => st.dim(&text),
+            When::Overdue => st.red(&text),
+            _ => text,
+        });
+    }
+    if status.is_some() && !closed && i["parent_id"].is_null() {
+        match (estimate, day) {
+            (None, None) => cells.push(st.dim("no plan")),
+            (None, _) => cells.push(st.dim("no estimate")),
+            (_, None) => cells.push(st.dim("no day")),
+            _ => {}
+        }
+    }
+    cells
+}
+
 /// One task as table cells: id, status, priority, then the title with its
-/// labels, topic, subtask and checklist counts and due date.
+/// labels, topic, subtask and checklist counts, plan and deadline.
 pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     let closed = matches!(i["status"].as_str(), Some("done" | "canceled"));
     let mut title = i["title"].as_str().unwrap_or("").to_owned();
@@ -129,7 +168,7 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
         let name = names.labels.get(id).map(String::as_str).unwrap_or(id);
         extra.push(st.magenta(&format!("#{name}")));
     }
-    if let Some(p) = i["project_id"].as_str() {
+    if let Some(p) = i["topic_id"].as_str() {
         let name = names.topics.get(p).map(String::as_str).unwrap_or(p);
         extra.push(st.cyan(&format!("@{}", name.replace(' ', ""))));
     }
@@ -141,11 +180,9 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     if list["total"].as_i64().unwrap_or(0) > 0 {
         extra.push(st.dim(&format!("☑{}/{}", list["done"], list["total"])));
     }
+    extra.extend(plan_cells(st, i, today));
     if let Some(due) = i["due"].as_str() {
-        extra.push(due_cell(st, due, today, closed));
-    }
-    if let Some(m) = i["estimate"].as_i64() {
-        extra.push(st.dim(&format!("~{}", crate::estimate::show(m))));
+        extra.push(format!("due {}", due_cell(st, due, today, closed)));
     }
     if i["archived"].as_bool() == Some(true) {
         extra.push(st.dim("archived"));
@@ -154,8 +191,8 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
         title = format!("{title}  {}", extra.join(" "));
     }
     vec![
-        st.bold(i["identifier"].as_str().unwrap_or("?")),
-        status_cell(st, i["status"].as_str().unwrap_or("")),
+        st.bold(i["short_id"].as_str().unwrap_or("?")),
+        status_cell(st, i["status"].as_str()),
         priority_cell(st, i["priority"].as_i64().unwrap_or(0)),
         title,
     ]
@@ -165,12 +202,23 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
 pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today: Date) -> String {
     let mut out = format!(
         "{}  {}\n",
-        st.bold(i["identifier"].as_str().unwrap_or("?")),
+        st.bold(i["short_id"].as_str().unwrap_or("?")),
         st.bold(i["title"].as_str().unwrap_or(""))
     );
+    let ids: Vec<String> = [
+        i["old_id"].as_str().map(|old| format!("was {old}")),
+        i["link"].as_str().map(str::to_owned),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !ids.is_empty() {
+        out.push_str(&st.dim(&ids.join("  ")));
+        out.push('\n');
+    }
     let closed = matches!(i["status"].as_str(), Some("done" | "canceled"));
     let mut facts = vec![
-        status_cell(st, i["status"].as_str().unwrap_or("")),
+        status_cell(st, i["status"].as_str()),
         priority_name(i["priority"].as_i64().unwrap_or(0)).to_owned(),
     ];
     if let Some(due) = i["due"].as_str() {
@@ -190,7 +238,7 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
         }
         None => {}
     }
-    if let Some(p) = i["project_id"].as_str() {
+    if let Some(p) = i["topic_id"].as_str() {
         facts.push(st.cyan(&format!(
             "@{}",
             names.topics.get(p).map(String::as_str).unwrap_or(p)
@@ -211,7 +259,7 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
     if !labels.is_empty() {
         facts.push(labels.join(" "));
     }
-    let spaces: Vec<&str> = i["areas"]
+    let spaces: Vec<&str> = i["spaces"]
         .as_array()
         .into_iter()
         .flatten()
@@ -226,7 +274,7 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
     if let Some(p) = parent {
         out.push_str(&st.dim(&format!(
             "Subtask of {} {}\n",
-            p["identifier"].as_str().unwrap_or("?"),
+            p["short_id"].as_str().unwrap_or("?"),
             p["title"].as_str().unwrap_or("")
         )));
     }
@@ -296,12 +344,12 @@ mod tests {
         let st = Style { on: false };
         let names = Names::new(&[json!({"id": "e", "name": "errand"})], &[]);
         let i = json!({
-            "identifier": "PER-3", "title": "Renew car registration", "status": "in_progress",
+            "short_id": "PER-3", "title": "Renew car registration", "status": "in_progress",
             "priority": 2, "labels": ["e"], "due": "2026-12-11", "do_on": "2026-12-09", "estimate": 90, "description": "Bring the **form**.\n",
-            "children": [{"identifier": "PER-4", "title": "Find form", "status": "done", "priority": 0, "labels": []}],
+            "children": [{"short_id": "PER-4", "title": "Find form", "status": "done", "priority": 0, "labels": []}],
             "checklist_items": [{"text": "Insurance card", "done": true}, {"text": "Smog check", "done": false}],
         });
-        let parent = json!({"identifier": "PER-1", "title": "Car"});
+        let parent = json!({"short_id": "PER-1", "title": "Car"});
         let today = jiff::civil::date(2026, 12, 6);
         assert_eq!(
             detail(st, &i, Some(&parent), &names, today),
@@ -328,8 +376,9 @@ mod tests {
             &[json!({"id": "h", "name": "Home Stuff"})],
         );
         let i = json!({
-            "identifier": "PER-3", "title": "Renew car registration", "status": "todo",
-            "priority": 2, "labels": ["e"], "project_id": "h", "due": "2026-12-11",
+            "short_id": "PER-3", "title": "Renew car registration", "status": "todo",
+            "priority": 2, "labels": ["e"], "topic_id": "h", "due": "2026-12-11",
+            "estimate": 90, "do_on": "2026-12-07", "do_at": "10:00",
             "subtasks": {"total": 2, "done": 1}, "checklist": {"total": 3, "done": 0},
         });
         let today = jiff::civil::date(2026, 12, 6);
@@ -339,8 +388,18 @@ mod tests {
                 "PER-3",
                 "○ Todo",
                 "High",
-                "Renew car registration  #errand @HomeStuff 1/2 ☑0/3 Fri"
+                "Renew car registration  #errand @HomeStuff 1/2 ☑0/3 ~1h30 tomorrow 10:00 due Fri"
             ]
         );
+        let title = |i: Value| row(st, &i, &names, today)[3].clone();
+        let i = |status: Value| json!({"title": "Paint", "status": status});
+        assert_eq!(title(i(json!("backlog"))), "Paint  no plan");
+        assert_eq!(title(i(json!("done"))), "Paint");
+        assert_eq!(title(i(Value::Null)), "Paint", "a note needs none");
+        let mut half = i(json!("todo"));
+        half["estimate"] = json!(30);
+        assert_eq!(title(half.clone()), "Paint  ~30m no day");
+        half["parent_id"] = json!("a");
+        assert_eq!(title(half), "Paint  ~30m", "nor does a subtask");
     }
 }

@@ -8,14 +8,13 @@ const at = (day: string, hour = 12) => dayStartMs(day) + (hour - 4) * 3_600_000;
 
 function seed(): Replica {
   const r = new Replica(new MemoryStore(), 'web-test0001');
-  r.edit('space', 'p', { key: 'PER', name: 'Personal' });
   r.edit('interest', 'k', { name: 'Kernels', state: 'active' });
-  r.edit('project', 'mm', { space_id: 'p', name: 'Matmul', interest_id: 'k', status: 'done', archived_at: 9 });
-  r.edit('task', 'a', { space_id: 'p', project_id: 'mm', title: 'Tile it', status: 'done' });
-  r.edit('task', 'b', { space_id: 'p', title: 'Taxes', status: 'done' });
-  r.edit('task', 'c', { space_id: 'p', title: 'Dropped', status: 'canceled' });
-  r.edit('task', 'old', { space_id: 'p', title: 'Last year', status: 'done' });
-  r.edit('task', 'n', { space_id: 'p', project_id: 'mm', title: 'A note', kind: 'note', status: 'done' });
+  r.edit('project', 'mm', { name: 'Matmul', interest_id: 'k', status: 'done', archived_at: 9 });
+  r.edit('task', 'a', { project_id: 'mm', title: 'Tile it', status: 'done' });
+  r.edit('task', 'b', { title: 'Taxes', status: 'done' });
+  r.edit('task', 'c', { title: 'Dropped', status: 'canceled' });
+  r.edit('task', 'old', { title: 'Last year', status: 'done' });
+  r.edit('task', 'n', { project_id: 'mm', title: 'A note', kind: 'note', status: 'done' });
   r.edit('timeentry', 'e', { task_id: 'a', started_at: at('2026-03-02', 3), ended_at: at('2026-03-02', 5) });
   // Closed times come from the server; set them as it would.
   const close = (kind: 'task' | 'project', id: string, ms: number) => {

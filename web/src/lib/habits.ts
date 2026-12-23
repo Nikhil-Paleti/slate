@@ -317,9 +317,9 @@ export function scheduleText(h: Pick<Habit, 'schedule' | 'target'>): string {
 }
 
 /** Live, unarchived habits first by position. */
-export function activeHabits(habits: Iterable<Habit>, spaceId: string | null = null): Habit[] {
+export function activeHabits(habits: Iterable<Habit>): Habit[] {
   return [...habits]
-    .filter((h) => !h.deleted && !h.archived && (spaceId === null || h.space_id === spaceId))
+    .filter((h) => !h.deleted && !h.archived)
     .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created));
 }
 

@@ -6,6 +6,7 @@
 use clap::{Args, Subcommand};
 use serde_json::{Map, Value, json};
 
+use crate::habits::valid_icon;
 use crate::out::{Done, Fail, Style, table};
 use crate::resolve::{enc, squash};
 use crate::time::length;
@@ -24,12 +25,14 @@ pub enum Command {
     Add {
         /// Its name.
         name: String,
-        /// One line on why it matters to you.
-        #[arg(short, long)]
-        why: Option<String>,
+        #[command(flatten)]
+        about: About,
         /// Make it active now.
         #[arg(long)]
         active: bool,
+        /// Spaces had keys once; one given is ignored.
+        #[arg(short, long, hide = true)]
+        key: Option<String>,
     },
     /// Show one space: why, next step, tasks and time.
     Show {
@@ -54,17 +57,20 @@ pub enum Command {
         /// Its name, or the start of it.
         space: String,
     },
-    /// Rename a space or change why it matters.
+    /// Change a space: slate space edit home --name House --color teal
     Edit {
         /// Its name, or the start of it.
         space: String,
         /// New name.
         #[arg(long)]
         name: Option<String>,
-        /// One line on why it matters to you.
-        #[arg(short, long)]
-        why: Option<String>,
+        #[command(flatten)]
+        about: About,
     },
+    /// Delete a space (asks first unless --yes). Say where its work goes:
+    /// slate space rm Home --move-to Garden, or --with-everything
+    #[command(visible_alias = "delete")]
+    Rm(RmArgs),
     #[command(hide = true)]
     Budget(crate::gone::Args),
     #[command(hide = true)]
@@ -73,9 +79,58 @@ pub enum Command {
     Week,
 }
 
+/// What `add` and `edit` can say about a space.
+#[derive(Debug, Args)]
+pub struct About {
+    /// One line on why it matters to you.
+    #[arg(short, long)]
+    why: Option<String>,
+    /// Its description, in markdown.
+    #[arg(short = 'd', long, visible_alias = "notes")]
+    description: Option<String>,
+    /// The color it gives the app: blue, orange, teal, amber, purple, pink,
+    /// green, red, gray, or none.
+    #[arg(long, ignore_case = true, hide_possible_values = true, value_parser = [
+        "blue", "orange", "teal", "amber", "purple", "pink", "green", "red", "gray", "none",
+    ])]
+    color: Option<String>,
+    /// Its icon in the app, like book, dumbbell or music, or none.
+    #[arg(long)]
+    icon: Option<String>,
+}
+
+impl About {
+    /// The fields given, as the API takes them.
+    fn fields(self) -> Result<Map<String, Value>, Fail> {
+        let word = |w: String| match w.trim().to_ascii_lowercase() {
+            w if w == "none" => String::new(),
+            w => w,
+        };
+        let mut body = Map::new();
+        if let Some(w) = self.why {
+            body.insert("why".into(), json!(w.trim()));
+        }
+        if let Some(d) = self.description {
+            body.insert("notes".into(), json!(d));
+        }
+        if let Some(c) = self.color {
+            body.insert("color".into(), json!(word(c)));
+        }
+        if let Some(i) = self.icon.map(word) {
+            if !i.is_empty() && !valid_icon(&i) {
+                return Err(Fail::new(format!(
+                    "{i:?} isn't an icon name; use lowercase letters, digits and -, like book"
+                )));
+            }
+            body.insert("icon".into(), json!(i));
+        }
+        Ok(body)
+    }
+}
+
 pub fn all(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
-    let found = ctx.api.get("/api/interests")?;
-    Ok(found["interests"].as_array().cloned().unwrap_or_default())
+    let found = ctx.api.get("/api/v2/spaces")?;
+    Ok(found["spaces"].as_array().cloned().unwrap_or_default())
 }
 
 /// Picks a space by its whole name without spaces, else the start of
@@ -107,6 +162,27 @@ pub fn pick<'a>(spaces: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
     }
 }
 
+#[derive(Debug, Args)]
+pub struct RmArgs {
+    /// Its whole name; the start of it isn't enough here.
+    space: String,
+    /// The space its topics, tasks, notes and habits go to. What's in
+    /// another space too just stays there.
+    #[arg(
+        long,
+        value_name = "SPACE",
+        conflicts_with = "with_everything",
+        required_unless_present = "with_everything"
+    )]
+    move_to: Option<String>,
+    /// Delete the topics, tasks and notes that are only in this space too.
+    #[arg(long)]
+    with_everything: bool,
+    /// Don't ask first.
+    #[arg(short, long)]
+    yes: bool,
+}
+
 /// Which spaces, for `edit`: the whole list, or changes to it.
 #[derive(Debug, Args)]
 pub struct Change {
@@ -136,7 +212,7 @@ impl Change {
             return Ok(None);
         }
         let mut ids = if self.set.is_empty() {
-            strings(&item["areas"])
+            strings(&item["spaces"])
         } else {
             ids(ctx, &self.set)?
         };
@@ -153,7 +229,7 @@ impl Change {
     /// Says so on stderr when a removed space is still there: the topic of
     /// `saved` is in it.
     pub fn note_left(&self, ctx: &Ctx, saved: &Value) -> Result<(), Fail> {
-        let left = strings(&saved["areas"]);
+        let left = strings(&saved["spaces"]);
         for name in &self.remove_space {
             if left.contains(&ids(ctx, std::slice::from_ref(name))?.concat()) {
                 eprintln!("Still in {name}: its topic is in that space");
@@ -213,7 +289,7 @@ fn state_cell(st: Style, s: &str) -> String {
 fn next_cell(i: &Value) -> Option<String> {
     let n = &i["next_task"];
     let title = n["title"].as_str()?;
-    Some(match n["identifier"].as_str() {
+    Some(match n["short_id"].as_str() {
         Some(id) => format!("{id} {title}"),
         None => title.to_owned(),
     })
@@ -225,7 +301,7 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
         spaces.retain(|i| i["state"] != "archived");
     }
     let st = ctx.style;
-    let found = json!({ "interests": spaces });
+    let found = json!({ "spaces": spaces });
     ctx.out.show(&found, || {
         if spaces.is_empty() {
             return "No spaces. Add one: slate space add 'Rust'".into();
@@ -253,19 +329,25 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
 
 pub fn run(ctx: &Ctx, cmd: Command) -> Done {
     match cmd {
-        Command::Add { name, why, active } => add(ctx, &name, why, active),
+        Command::Add {
+            name,
+            about,
+            active,
+            ..
+        } => add(ctx, &name, about, active),
         Command::Show { space } => show(ctx, &space),
         Command::Start { space } => set_state(ctx, &space, "active"),
         Command::Park { space } => set_state(ctx, &space, "someday"),
         Command::Close { space } => set_state(ctx, &space, "archived"),
-        Command::Edit { space, name, why } => edit(ctx, &space, name, why),
+        Command::Edit { space, name, about } => edit(ctx, &space, name, about),
+        Command::Rm(a) => rm(ctx, a),
         Command::Budget(_) => crate::gone::hours(),
         Command::Rename(_) => crate::gone::rename_space(),
         Command::Week => week(ctx),
     }
 }
 
-fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
+fn add(ctx: &Ctx, name: &str, about: About, active: bool) -> Done {
     let name = name.trim();
     if name.is_empty() {
         return Err("the space needs a name".into());
@@ -288,10 +370,10 @@ fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
         "state": if active { "active" } else { "someday" },
         "position": order::after(last).unwrap_or_default(),
     });
-    if let Some(w) = why {
-        body["why"] = json!(w.trim());
+    for (k, v) in about.fields()? {
+        body[k] = v;
     }
-    let made = ctx.api.post("/api/interests", &body)?;
+    let made = ctx.api.post("/api/v2/spaces", &body)?;
     let st = ctx.style;
     ctx.out.show(&made, || {
         format!(
@@ -303,13 +385,53 @@ fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
     Ok(())
 }
 
+/// `slate space rm`. The server moves or deletes what's in it, in one write.
+fn rm(ctx: &Ctx, a: RmArgs) -> Done {
+    let spaces = all(ctx)?;
+    let name = |s: &Value| s["name"].as_str().unwrap_or_default().to_owned();
+    let gone = spaces
+        .iter()
+        .find(|s| s["id"] == a.space.as_str() || squash(&name(s)) == squash(&a.space))
+        .ok_or_else(|| {
+            Fail::new(format!(
+                "no space is named {:?}, in full; slate spaces lists them",
+                a.space
+            ))
+        })?;
+    let to = a.move_to.as_deref().map(|n| pick(&spaces, n)).transpose()?;
+    if to.is_some_and(|t| t["id"] == gone["id"]) {
+        return Err(Fail::new("--move-to needs another space"));
+    }
+    let st = ctx.style;
+    let (args, goes) = match to {
+        Some(to) => (
+            json!({ "space": gone["id"], "move_to": to["id"] }),
+            format!("its work goes to {}", st.bold(&name(to))),
+        ),
+        None => (
+            json!({ "space": gone["id"], "delete_contents": true }),
+            "the work that was only in it goes too".to_owned(),
+        ),
+    };
+    let named = st.bold(&name(gone));
+    if !a.yes {
+        crate::out::confirm(
+            "slate space rm",
+            &format!("Delete the space {named}? {goes}."),
+        )?;
+    }
+    let done = ctx.api.tool("remove_space", &args)?;
+    ctx.out.show(&done, || format!("Deleted {named}: {goes}"));
+    Ok(())
+}
+
 fn patch(ctx: &Ctx, space: &str, body: Map<String, Value>) -> Result<Value, Fail> {
     let spaces = all(ctx)?;
     let found = pick(&spaces, space)?;
     let id = found["id"].as_str().unwrap_or_default();
     Ok(ctx
         .api
-        .patch(&format!("/api/interests/{}", enc(id)), &Value::Object(body))?)
+        .patch(&format!("/api/v2/spaces/{}", enc(id)), &Value::Object(body))?)
 }
 
 fn set_state(ctx: &Ctx, space: &str, state: &str) -> Done {
@@ -327,19 +449,16 @@ fn set_state(ctx: &Ctx, space: &str, state: &str) -> Done {
     Ok(())
 }
 
-fn edit(ctx: &Ctx, space: &str, name: Option<String>, why: Option<String>) -> Done {
-    let mut body = Map::new();
+fn edit(ctx: &Ctx, space: &str, name: Option<String>, about: About) -> Done {
+    let mut body = about.fields()?;
     if let Some(n) = name {
         if n.trim().is_empty() {
             return Err("the name can't be empty".into());
         }
         body.insert("name".into(), json!(n.trim()));
     }
-    if let Some(w) = why {
-        body.insert("why".into(), json!(w.trim()));
-    }
     if body.is_empty() {
-        return Err("nothing to change; pass --name or --why".into());
+        return Err("nothing to change; pass --name, --why, -d, --color or --icon".into());
     }
     let updated = patch(ctx, space, body)?;
     let st = ctx.style;
@@ -356,7 +475,7 @@ fn show(ctx: &Ctx, space: &str) -> Done {
     let spaces = all(ctx)?;
     let mut i = pick(&spaces, space)?.clone();
     let id = i["id"].as_str().unwrap_or_default().to_owned();
-    i["note_list"] = json!(crate::notes::notes_of(ctx, "interest", &id)?);
+    i["note_list"] = json!(crate::notes::notes_of(ctx, "space", &id)?);
     let i = &i;
     let st = ctx.style;
     ctx.out.show(i, || {
@@ -388,7 +507,7 @@ fn show(ctx: &Ctx, space: &str) -> Done {
                 ),
             ],
         ];
-        for (label, key) in [("Topics", "projects"), ("Habits", "habits")] {
+        for (label, key) in [("Topics", "topics"), ("Habits", "habits")] {
             let n = c[key].as_i64().unwrap_or(0);
             if n > 0 {
                 rows.push(vec![st.dim(label), n.to_string()]);
@@ -425,7 +544,7 @@ fn week(ctx: &Ctx) -> Done {
     let total: i64 = spaces.iter().map(ms).sum();
     let most = spaces.first().map(ms).unwrap_or(0).max(1);
     let st = ctx.style;
-    let found = json!({ "interests": spaces, "total_ms": total });
+    let found = json!({ "spaces": spaces, "total_ms": total });
     ctx.out.show(&found, || {
         if total == 0 {
             return "No time on spaces in the last seven days.".into();

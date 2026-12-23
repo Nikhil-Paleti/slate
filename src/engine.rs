@@ -126,6 +126,7 @@ impl Engine {
                     .iter()
                     .map(|c| apply_remote(&tx, &mut clock, &author, &client_id, c, wall))
                     .collect::<anyhow::Result<Vec<_>>>()?;
+                crate::ids::fill_all(&tx, &mut clock, wall)?;
                 crate::repair::repair(&tx, &mut clock, wall, since)?;
                 tx.commit()?;
                 Ok((outcomes, last_seq(conn)?))
@@ -190,30 +191,6 @@ impl Engine {
         }
         Ok(out)
     }
-}
-
-/// Runs `f` with a writer inside a schema migration's transaction, so a
-/// Rust migration step logs its rows as changes that devices pull like any
-/// other. The clock starts past every stored change, as [`Engine::open`]
-/// does, and the changes are slate's own.
-pub fn write_in_migration<T>(
-    tx: &Transaction<'_>,
-    f: impl FnOnce(&mut LocalWriter<'_>) -> anyhow::Result<T>,
-) -> anyhow::Result<T> {
-    let max: Option<String> = tx.query_row("SELECT max(hlc) FROM changes", [], |r| r.get(0))?;
-    let mut clock = Clock::new(SERVER_NODE);
-    if let Some(max) = max {
-        let seen: Hlc = max.parse().context("corrupt hlc in change log")?;
-        clock.observe(&seen, hlc::wall_ms());
-    }
-    let author = Author::server();
-    let mut w = LocalWriter {
-        tx,
-        clock: &mut clock,
-        author: &author,
-        ids: None,
-    };
-    f(&mut w)
 }
 
 /// The start of every id derived from `seed`: a stable 64-bit hash
@@ -322,7 +299,7 @@ impl Author {
         }
     }
 
-    /// slate itself, for values it fills in (task numbers).
+    /// slate itself, for values it fills in (a task's short id).
     pub fn server() -> Self {
         Author::user(SERVER_NODE)
     }
@@ -369,12 +346,16 @@ impl LocalWriter<'_> {
         value: Value,
     ) -> anyhow::Result<()> {
         let wall = hlc::wall_ms();
+        if short_id_taken(self.tx, entity, id, field, &value)? {
+            make_row(self.tx, entity, id, wall as i64)?;
+            return crate::ids::fill(self.tx, self.clock, id, wall);
+        }
         let stamp = self.clock.tick(wall);
         let who = (Writer::Client, self.author);
         match apply(self.tx, entity, id, field, &value, &stamp, who)? {
             Outcome::Rejected(r) => Err(r.into()),
             Outcome::Accepted if entity == Entity::Task => {
-                assign_number(self.tx, self.clock, id, wall)
+                crate::ids::fill(self.tx, self.clock, id, wall)
             }
             _ => Ok(()),
         }
@@ -436,6 +417,11 @@ pub fn apply_remote(
         );
     }
     clock.observe(&stamp, wall);
+    if short_id_taken(tx, entity, &change.id, &change.field, &change.value)? {
+        make_row(tx, entity, &change.id, stamp.ms as i64)?;
+        crate::ids::fill(tx, clock, &change.id, wall)?;
+        return Ok(Outcome::Accepted);
+    }
     let outcome = apply(
         tx,
         entity,
@@ -445,50 +431,38 @@ pub fn apply_remote(
         &stamp,
         (Writer::Client, author),
     )?;
-    if outcome == Outcome::Accepted && entity == Entity::Task {
-        assign_number(tx, clock, &change.id, wall)?;
-    }
     Ok(outcome)
 }
 
-/// Gives a task the next number in its space (for ids like WRK-12), as a
-/// server change so every device learns it. A task gets its number once it
-/// has a space, and a new one when it moves to another space (the move clears
-/// the old number in `apply`). A per-space counter hands numbers out, so one
-/// is never reused in a space, even after a delete or a move.
-fn assign_number(
+/// Whether a change gives a new task a short id another one has. Two devices
+/// can each make the same one while apart: the task whose id got here first
+/// keeps it, and the other gets a new one.
+fn short_id_taken(
     tx: &Transaction<'_>,
-    clock: &mut Clock,
+    entity: Entity,
     id: &str,
-    wall: u64,
-) -> anyhow::Result<()> {
-    let (space, has): (Option<String>, bool) = tx.query_row(
-        "SELECT space_id, number IS NOT NULL FROM tasks WHERE id = ?1",
-        [id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    let Some(space) = space else {
-        return Ok(());
-    };
-    if has {
-        return Ok(());
+    field: &str,
+    value: &Value,
+) -> rusqlite::Result<bool> {
+    match value.as_str() {
+        Some(short) if entity == Entity::Task && field == "short_id" => {
+            Ok(crate::ids::taken(tx, short, id)? && crate::ids::of(tx, id)?.is_none())
+        }
+        _ => Ok(false),
     }
-    let next: i64 = tx.query_row(
-        "INSERT INTO task_counters (space_id, last) VALUES (?1, 1)
-         ON CONFLICT (space_id) DO UPDATE SET last = last + 1
-         RETURNING last",
-        [space],
-        |r| r.get(0),
-    )?;
-    let stamp = clock.tick(wall);
-    apply(
-        tx,
-        Entity::Task,
-        id,
-        "number",
-        &Value::from(next),
-        &stamp,
-        (Writer::Server, &Author::server()),
+}
+
+/// Makes the row a change is for, if it's new.
+fn make_row(tx: &Transaction<'_>, entity: Entity, id: &str, ms: i64) -> rusqlite::Result<()> {
+    tx.execute(
+        &format!(
+            "INSERT INTO {} (id, created_at, updated_at) VALUES (?1, ?2, ?2)
+             ON CONFLICT (id) DO UPDATE SET
+                 created_at = min(created_at, excluded.created_at),
+                 updated_at = max(updated_at, excluded.updated_at)",
+            entity.table()
+        ),
+        params![id, ms],
     )?;
     Ok(())
 }
@@ -523,8 +497,7 @@ pub fn apply(
         return Ok(Outcome::Rejected(r));
     }
 
-    // Old Rust migrations write through here on a schema without the table.
-    if entity == Entity::Task && field != "number" && has_column(tx, "agent_changes", "id")? {
+    if entity == Entity::Task {
         let first = !tx
             .prepare_cached("SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1)")?
             .query_row([id], |r| r.get::<_, bool>(0))?;
@@ -560,38 +533,12 @@ pub fn apply(
 
     let table = entity.table();
     let ms = stamp.ms as i64;
-    tx.execute(
-        &format!(
-            "INSERT INTO {table} (id, created_at, updated_at) VALUES (?1, ?2, ?2)
-             ON CONFLICT (id) DO UPDATE SET
-                 created_at = min(created_at, excluded.created_at),
-                 updated_at = max(updated_at, excluded.updated_at)"
-        ),
-        params![id, ms],
-    )?;
-    // Moving a task to another space drops its old number first, so it
-    // can't clash with UNIQUE (space_id, number), and assign_number then gives
-    // it the next number in the new space. The old number is kept as a
-    // former id, so WRK-3 still finds the task after it becomes PER-20.
-    if entity == Entity::Task && field == "space_id" {
-        tx.execute(
-            "INSERT OR IGNORE INTO task_former_ids (space_id, number, task_id)
-             SELECT space_id, number, id FROM tasks
-             WHERE id = ?1 AND space_id IS NOT ?2
-               AND space_id IS NOT NULL AND number IS NOT NULL",
-            params![id, sql_value],
-        )?;
-        tx.execute(
-            "UPDATE tasks SET number = NULL WHERE id = ?1 AND space_id IS NOT ?2",
-            params![id, sql_value],
-        )?;
-    }
+    make_row(tx, entity, id, ms)?;
     // Reopening archived work brings it back: an open task hidden in the
-    // archive is easy to lose. Old Rust migrations run on a schema without it.
+    // archive is easy to lose.
     let reopened_archived = matches!(entity, Entity::Task | Entity::Project)
         && field == "status"
         && is_open(value)
-        && has_column(tx, table, "archived_at")?
         && tx
             .query_row(
                 &format!(
@@ -632,11 +579,7 @@ pub fn apply(
         &format!("UPDATE {table} SET {field} = ?1 WHERE id = ?2"),
         params![sql_value, id],
     )?;
-    // Old Rust migrations write through here on a schema without closed_at.
-    if matches!(entity, Entity::Task | Entity::Project)
-        && field == "status"
-        && has_column(tx, table, "closed_at")?
-    {
+    if matches!(entity, Entity::Task | Entity::Project) && field == "status" {
         // Closed at the first done or canceled; open work has none.
         tx.execute(
             &format!(
@@ -697,13 +640,6 @@ fn is_open(status: &Value) -> bool {
     status
         .as_str()
         .is_some_and(|s| s != "done" && s != "canceled")
-}
-
-/// Whether `table` has `column`: Rust migrations run today's engine on the
-/// schema as it stood when they shipped.
-fn has_column(tx: &Transaction<'_>, table: &str, column: &str) -> rusqlite::Result<bool> {
-    tx.prepare_cached("SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)")?
-        .query_row([table, column], |r| r.get(0))
 }
 
 /// After a task moves into a project it drops its own interest, since it
@@ -1141,7 +1077,7 @@ mod tests {
                     WALL + MAX_CLOCK_LEAD_MS + 1,
                     "mac",
                 ),
-                change("task", "i1", "number", json!(3), WALL, "mac"),
+                change("task", "i1", "old_id", json!("PER-3"), WALL, "mac"),
                 change("task", "i1", "priority", json!(9), WALL, "mac"),
             ],
         )
@@ -1660,114 +1596,8 @@ mod tests {
         assert_eq!(codes(out), ["ok"], "time it had stays");
     }
 
-    #[test]
-    fn new_tasks_get_numbers_once() {
-        let mut c = conn();
-        push(
-            &mut c,
-            "mac",
-            &[
-                change("space", "w", "key", json!("WRK"), WALL, "mac"),
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("task", "a", "title", json!("a"), WALL, "mac"),
-                change("task", "a", "space_id", json!("w"), WALL, "mac"),
-                change("task", "a", "status", json!("done"), WALL, "mac"),
-                change("task", "b", "space_id", json!("w"), WALL, "mac"),
-                change("task", "c", "space_id", json!("p"), WALL, "mac"),
-            ],
-        );
-        assert_eq!(
-            numbers(&c),
-            [("a", Some(1)), ("b", Some(2)), ("c", Some(1))]
-        );
-        let logged: String = c
-            .query_row(
-                "SELECT client_id FROM changes WHERE entity_id = 'b' AND field = 'number'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(logged, SERVER_NODE, "devices learn the number through sync");
-    }
-
-    #[test]
-    fn tasks_without_a_space_wait_for_a_number() {
-        let mut c = conn();
-        push(
-            &mut c,
-            "mac",
-            &[
-                change("space", "w", "key", json!("WRK"), WALL, "mac"),
-                change("task", "a", "title", json!("a"), WALL, "mac"),
-            ],
-        );
-        assert_eq!(numbers(&c), [("a", None)]);
-        push(
-            &mut c,
-            "mac",
-            &[change("task", "a", "space_id", json!("w"), WALL + 1, "mac")],
-        );
-        assert_eq!(numbers(&c), [("a", Some(1))]);
-    }
-
-    #[test]
-    fn moving_a_task_gives_it_the_next_number_in_the_new_space() {
-        let mut c = conn();
-        push(
-            &mut c,
-            "mac",
-            &[
-                change("space", "w", "key", json!("WRK"), WALL, "mac"),
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("task", "a", "space_id", json!("w"), WALL, "mac"),
-                change("task", "b", "space_id", json!("w"), WALL, "mac"),
-                change("task", "c", "space_id", json!("p"), WALL, "mac"),
-                change("task", "d", "space_id", json!("p"), WALL, "mac"),
-                change("task", "d", "deleted", json!(true), WALL, "mac"),
-            ],
-        );
-        // b is WRK-2 and PER-2 exists (deleted), so a clash would fail here.
-        push(
-            &mut c,
-            "mac",
-            &[change("task", "b", "space_id", json!("p"), WALL + 1, "mac")],
-        );
-        assert_eq!(
-            numbers(&c),
-            [
-                ("a", Some(1)),
-                ("b", Some(3)),
-                ("c", Some(1)),
-                ("d", Some(2))
-            ],
-            "deleted tasks keep their numbers"
-        );
-        let former: Vec<(String, i64, String)> = c
-            .prepare("SELECT space_id, number, task_id FROM task_former_ids")
-            .unwrap()
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        assert_eq!(former, [("w".into(), 2, "b".into())], "WRK-2 is kept");
-        // Setting the same space again keeps the number.
-        push(
-            &mut c,
-            "mac",
-            &[change("task", "b", "space_id", json!("p"), WALL + 2, "mac")],
-        );
-        assert_eq!(numbers(&c)[1], ("b", Some(3)));
-        // A new Work task doesn't reuse WRK-2, which b had before it moved.
-        push(
-            &mut c,
-            "mac",
-            &[change("task", "e", "space_id", json!("w"), WALL + 3, "mac")],
-        );
-        assert_eq!(numbers(&c)[4], ("e", Some(3)));
-    }
-
-    fn numbers(c: &Connection) -> Vec<(&'static str, Option<i64>)> {
-        c.prepare("SELECT id, number FROM tasks ORDER BY id")
+    fn short_ids(c: &Connection) -> Vec<(&'static str, Option<String>)> {
+        c.prepare("SELECT id, short_id FROM tasks ORDER BY id")
             .unwrap()
             .query_map([], |r| {
                 let id: String = r.get(0)?;
@@ -1776,6 +1606,88 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
+    }
+
+    /// A push as the engine runs one: a task without a short id gets one at
+    /// the end.
+    fn push_and_fill(c: &mut Connection, client: &str, changes: &[Change]) -> Vec<Outcome> {
+        let out = push(c, client, changes);
+        let tx = c.transaction().unwrap();
+        crate::ids::fill_all(&tx, &mut Clock::new(SERVER_NODE), WALL).unwrap();
+        tx.commit().unwrap();
+        out
+    }
+
+    #[test]
+    fn a_task_keeps_the_short_id_its_device_made() {
+        let mut c = conn();
+        let short = |id: &str, s: &str, ms| change("task", id, "short_id", json!(s), ms, "mac");
+        let out = push_and_fill(
+            &mut c,
+            "mac",
+            &[
+                change("task", "a", "title", json!("a"), WALL, "mac"),
+                short("a", "7k3m9x2q", WALL),
+                change("task", "b", "title", json!("b"), WALL, "mac"),
+            ],
+        );
+        assert_eq!(codes(out), ["ok", "ok", "ok"]);
+        let made = short_ids(&c)[1].1.clone().unwrap();
+        assert_eq!(short_ids(&c)[0], ("a", Some("7k3m9x2q".into())));
+        let by: String = c
+            .query_row(
+                "SELECT client_id FROM changes WHERE entity_id = 'b' AND field = 'short_id'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(by, SERVER_NODE, "devices learn the id through sync");
+
+        // Once set it stays, whoever made it.
+        let out = push_and_fill(
+            &mut c,
+            "mac",
+            &[
+                short("a", "aaaaaaaa", WALL + 1),
+                short("b", "bbbbbbbb", WALL + 1),
+                short("a", "7k3m9x2q", WALL + 2),
+            ],
+        );
+        assert_eq!(codes(out), ["short_id_set", "short_id_set", "ok"]);
+        assert_eq!(short_ids(&c)[1].1, Some(made));
+    }
+
+    #[test]
+    fn two_devices_with_the_same_short_id_both_keep_their_task() {
+        let mut c = conn();
+        for (task, node) in [("a", "mac"), ("b", "phone")] {
+            let out = push_and_fill(
+                &mut c,
+                node,
+                &[
+                    change("task", task, "short_id", json!("7k3m9x2q"), WALL, node),
+                    change("task", task, "title", json!(task), WALL, node),
+                ],
+            );
+            assert_eq!(codes(out), ["ok", "ok"], "{task}");
+        }
+        let ids = short_ids(&c);
+        assert_eq!(ids[0].1.as_deref(), Some("7k3m9x2q"), "the first keeps it");
+        assert!(ids[1].1.as_deref().is_some_and(|s| s != "7k3m9x2q"));
+        let hlc: String = c
+            .query_row(
+                "SELECT hlc FROM changes WHERE entity_id = 'b' AND field = 'short_id'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let theirs = Hlc {
+            ms: WALL,
+            counter: 0,
+            node: "phone".into(),
+        };
+        assert!(hlc > theirs.to_string(), "newer, so the phone takes it");
+        assert_eq!(title(&c, "b"), "b");
     }
 
     #[tokio::test]

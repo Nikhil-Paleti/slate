@@ -16,6 +16,7 @@ mod notes;
 mod order;
 mod out;
 mod pick;
+mod plan;
 mod quickadd;
 mod resolve;
 mod review;
@@ -25,6 +26,7 @@ mod settings;
 mod spaces;
 mod tasks;
 mod time;
+mod today;
 mod topics;
 mod view;
 
@@ -57,14 +59,17 @@ enum Command {
     Logout,
     /// Show who the saved token signs you in as.
     Whoami,
-    /// Add a task. Quote the line: slate add 'Pay rent !high #home fri'
+    /// Add a task. Quote the line: slate add 'Pay rent 15m fri !high #home'
     ///
-    /// The line reads like the web app's quick-add: !high sets the
-    /// priority, #label adds a label (made if new), @topic sets the
-    /// topic, and today, fri, next mon, dec 24 set the due date. With no
-    /// line, slate asks for one, so no quoting is needed.
+    /// A task needs an estimate and the day to do it; slate asks for what's
+    /// missing at a terminal. The line reads like the web app's quick-add:
+    /// 45m or 1h30 is the estimate, and today, fri, next mon or dec 24 the
+    /// day (due fri is the deadline, 3pm the time). !high sets the priority,
+    /// #label adds a label (made if new) and @name puts it in a topic or a
+    /// space. --note saves a note, which needs none of it. With no line,
+    /// slate asks for one, so no quoting is needed.
     Add(tasks::AddArgs),
-    /// List tasks: open ones, by priority.
+    /// List tasks, open ones by priority, then notes.
     #[command(visible_alias = "list")]
     Ls(tasks::LsArgs),
     /// Search tasks, notes and topics, archived ones too:
@@ -75,90 +80,91 @@ enum Command {
     Review(review::ReviewArgs),
     /// Show one task: details, description, checklist, links and subtasks.
     Show {
-        /// Its short id, like WRK-12.
+        /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
     },
-    /// Change a task: slate edit WRK-12 --status done -p high --due fri
+    /// Change a task: slate edit 7k3m --status done -p high --due fri
     Edit(edit::EditArgs),
     /// Mark tasks done.
     Done {
-        /// Short ids, like WRK-12 PER-3.
+        /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
-    /// Mark tasks in progress. In progress needs an estimate: slate start WRK-12 -e 2h
+    /// Mark tasks in progress. One with no day yet is set for today, and one
+    /// with no estimate needs it: slate start 7k3m -e 2h
     Start {
-        /// Short ids, like WRK-12 PER-3.
+        /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
         tasks: Vec<String>,
         /// Estimate for each of them: 45m, 2h, 1h30.
         #[arg(short, long, value_name = "LENGTH")]
         estimate: Option<String>,
     },
-    /// Set how long tasks should take: slate est WRK-12 1h30
+    /// Set how long tasks should take: slate est 7k3m 1h30
     Est {
-        /// Its short id, like WRK-12.
+        /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
         /// 45m, 2h, 1h30, 1.5h, or none to clear it.
         length: String,
     },
-    /// What's on for today: open tasks set for today or earlier, or due.
+    /// What's planned for today, what's late, and what it adds up to.
     Today,
     /// Your day settings: slate settings --evening 21:00
     Settings(settings::SettingsArgs),
     /// Mark tasks canceled.
     Cancel {
-        /// Short ids, like WRK-12 PER-3.
+        /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
     /// Put tasks back to todo.
     Reopen {
-        /// Short ids, like WRK-12 PER-3.
+        /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
     /// Archive tasks or notes: they leave lists but stay editable and
     /// searchable. Their subtasks go with them.
     Archive {
-        /// Short ids, like WRK-12 PER-3.
+        /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
     /// Bring archived tasks or notes back.
     Unarchive {
-        /// Short ids, like WRK-12 PER-3.
+        /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
     /// Delete tasks (asks first unless --yes).
     #[command(visible_alias = "delete")]
     Rm(edit::RmArgs),
-    /// Show a task's checklist, numbered: slate checklist PER-12
+    /// Show a task's checklist, numbered: slate checklist 7k3m
     Checklist {
-        /// Its short id, like PER-12.
+        /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
     },
     /// Add, tick, change, move or remove checklist items on a task.
     #[command(subcommand)]
     Check(checklist::Command),
-    /// Link two tasks: slate link PER-9 blocks PER-17
+    /// Link two tasks: slate link 7k3m blocks q4vn
     ///
     /// The kind is blocks (the first blocks the second), relates, or source
     /// (the first led to the second, like a note and the task it started).
     Link {
-        /// The first task, like PER-9.
+        /// The first task, like 7k3m.
         from: String,
         /// blocks, relates or source.
         kind: String,
-        /// The second task, like PER-17.
+        /// The second task, like q4vn.
         to: String,
     },
-    /// Remove the links between two tasks: slate unlink PER-9 PER-17
+    /// Remove the links between two tasks: slate unlink 7k3m q4vn
     Unlink {
-        /// One task, like PER-9.
+        /// One task, like 7k3m.
         one: String,
-        /// The other, like PER-17.
+        /// The other, like q4vn.
         other: String,
         /// Only links of this kind: blocks, relates or source.
         #[arg(short, long)]
@@ -274,7 +280,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Done { tasks } => edit::set_status(&ctx, &tasks, "done"),
         Command::Start { tasks, estimate } => edit::start(&ctx, &tasks, estimate.as_deref()),
         Command::Est { task, length } => edit::estimate(&ctx, &task, &length),
-        Command::Today => tasks::today(&ctx),
+        Command::Today => today::today(&ctx),
         Command::Settings(a) => settings::settings(&ctx, a),
         Command::Cancel { tasks } => edit::set_status(&ctx, &tasks, "canceled"),
         Command::Reopen { tasks } => edit::reopen(&ctx, &tasks),

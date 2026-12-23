@@ -22,12 +22,10 @@ async function setup() {
   await session.open();
   session.sync.stop();
   const r = session.replica;
-  r.edit('space', 'p', { key: 'PER', name: 'Personal' });
-  r.edit('task', 'a', { space_id: 'p', title: 'Tile the kernel', status: 'done', archived_at: 5 });
-  r.edit('task', 'b', { space_id: 'p', title: 'Buy tiles', description: 'For the bathroom' });
-  r.edit('task', 'c', { space_id: 'p', title: 'Groceries' });
+  r.edit('task', 'a', { title: 'Tile the kernel', status: 'done', archived_at: 5 });
+  r.edit('task', 'b', { title: 'Buy tiles', description: 'For the bathroom' });
+  r.edit('task', 'c', { title: 'Groceries' });
   const ui = new Ui(localStorage);
-  ui.space = 'p';
   const screen = new Screen(session, ui);
   const target = document.createElement('div');
   document.body.append(target);

@@ -1,4 +1,4 @@
-//! `/api/tasks`. A task is shown with its short id (WRK-12) and can be
+//! `/api/tasks`. A task is shown with its short id (7k3m9x2q) and can be
 //! fetched by it.
 
 use axum::extract::{Path, Query, State};
@@ -32,7 +32,7 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
     );
     format!(
         "
-    SELECT i.id, i.number, s.key AS space_key, i.space_id, i.project_id, i.parent_id,
+    SELECT i.id, i.short_id, i.old_id, i.space_id, i.project_id, i.parent_id,
            i.title, i.description, i.status, i.priority, i.labels, i.due, i.position,
            i.completed_at, i.created_at, i.updated_at,
            (SELECT count(*) FROM tasks c WHERE c.parent_id = i.id AND c.deleted = 0)
@@ -56,17 +56,12 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
 /// A row of [`SELECT`] as the API shows it. Columns are read by name, so
 /// adding one to the query can't shift the others.
 pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
-    let number: Option<i64> = r.get("number")?;
-    let key: Option<String> = r.get("space_key")?;
     let labels: String = r.get("labels")?;
     let own_ms: i64 = r.get("own_ms")?;
     Ok(json!({
         "id": r.get::<_, String>("id")?,
-        "number": number,
-        "identifier": match (key, number) {
-            (Some(k), Some(n)) if !k.is_empty() => Some(format!("{k}-{n}")),
-            _ => None,
-        },
+        "short_id": r.get::<_, Option<String>>("short_id")?,
+        "old_id": r.get::<_, Option<String>>("old_id")?,
         "space_id": r.get::<_, Option<String>>("space_id")?,
         "project_id": r.get::<_, Option<String>>("project_id")?,
         "parent_id": r.get::<_, Option<String>>("parent_id")?,
@@ -104,52 +99,18 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     }))
 }
 
-// Every sort ends on the task number, so ties come back in a stable order.
+// Every sort ends on when the task was made and its id, so ties come back
+// in a stable order.
 
-/// Finds a task by id or by its short id (WRK-12, case-insensitive). A
-/// short id only names a task in a live space: a deleted space's key can
-/// be taken by a new one, whose WRK-1 is a different task. A task that
-/// moved to another space is still found by the id it had before.
-pub(crate) fn read(c: &Connection, id_or_key: &str) -> rusqlite::Result<Option<Value>> {
-    if let Some((key, n)) = parse_identifier(id_or_key) {
-        let found = c
-            .query_row(
-                &format!(
-                    "{} AND i.number = ?1 AND upper(s.key) = ?2 AND s.deleted = 0",
-                    *SELECT
-                ),
-                rusqlite::params![n, key],
-                to_json,
-            )
-            .optional()?;
-        if found.is_some() {
-            return Ok(found);
-        }
-        let moved = c
-            .query_row(
-                &format!(
-                    "{} AND i.id = (SELECT f.task_id FROM task_former_ids f
-                       JOIN spaces fs ON fs.id = f.space_id
-                       WHERE f.number = ?1 AND upper(fs.key) = ?2 AND fs.deleted = 0)",
-                    *SELECT
-                ),
-                rusqlite::params![n, key],
-                to_json,
-            )
-            .optional()?;
-        if moved.is_some() {
-            return Ok(moved);
-        }
-    }
-    c.query_row(&format!("{} AND i.id = ?1", *SELECT), [id_or_key], to_json)
+/// Finds a live task by any of its ids: its row's, its short one or one
+/// from before those (PER-12).
+pub(crate) fn read(c: &Connection, given: &str) -> rusqlite::Result<Option<Value>> {
+    let Some(id) = crate::ids::find(c, given)? else {
+        return Ok(None);
+    };
+    c.prepare_cached(&format!("{} AND i.id = ?1", *SELECT))?
+        .query_row([id], to_json)
         .optional()
-}
-
-fn parse_identifier(s: &str) -> Option<(String, i64)> {
-    let (key, n) = s.rsplit_once('-')?;
-    let n: i64 = n.parse().ok().filter(|n| *n > 0)?;
-    let key = key.to_ascii_uppercase();
-    (1..=5).contains(&key.len()).then_some((key, n))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -337,13 +298,13 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
         );
     }
     sql.push_str(match q.sort.as_deref().unwrap_or("priority") {
-        "priority" => " ORDER BY (i.priority = 0), i.priority, i.position, i.created_at, i.number",
-        "manual" => " ORDER BY i.position, i.created_at, i.number",
-        "updated" => " ORDER BY i.updated_at DESC, i.number",
-        "created" => " ORDER BY i.created_at DESC, i.number DESC",
-        "due" => " ORDER BY (i.due IS NULL), i.due, i.priority = 0, i.priority, i.number",
+        "priority" => " ORDER BY (i.priority = 0), i.priority, i.position, i.created_at, i.rowid",
+        "manual" => " ORDER BY i.position, i.created_at, i.rowid",
+        "updated" => " ORDER BY i.updated_at DESC, i.rowid",
+        "created" => " ORDER BY i.created_at DESC, i.rowid DESC",
+        "due" => " ORDER BY (i.due IS NULL), i.due, i.priority = 0, i.priority, i.created_at, i.rowid",
         "do_on" => {
-            " ORDER BY (i.do_on IS NULL), i.do_on, (i.do_at IS NULL), i.do_at, i.priority = 0, i.priority, i.number"
+            " ORDER BY (i.do_on IS NULL), i.do_on, (i.do_at IS NULL), i.do_at, i.priority = 0, i.priority, i.created_at, i.rowid"
         }
         other => {
             return Err(ApiError::BadRequest(format!(
@@ -372,7 +333,7 @@ async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiRe
     Ok(Json(json!({ "tasks": tasks })))
 }
 
-/// `GET /api/tasks/{id or WRK-12}`, with its subtasks, checklist, time
+/// `GET /api/tasks/{id}`, with its subtasks, checklist, time
 /// entries and links.
 async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let task = engine
@@ -382,7 +343,7 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
                 return Ok(None);
             };
             let mut stmt = c.prepare_cached(&format!(
-                "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.number",
+                "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.rowid",
                 *SELECT
             ))?;
             let children = stmt
@@ -410,7 +371,7 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
         .ok_or_else(|| not_found(Entity::Task))
 }
 
-/// Turns a short id (WRK-12) into the task's id.
+/// Turns a short id (7k3m9x2q) into the task's id.
 pub(crate) async fn resolve(engine: &Engine, id_or_key: String) -> ApiResult<String> {
     let found = engine.db.call(move |c| Ok(read(c, &id_or_key)?)).await?;
     found
@@ -433,7 +394,7 @@ async fn agent_changes(
 }
 
 /// `POST /api/tasks` with `space_id` and `title`; everything else is
-/// optional. The new task's short id comes back in `identifier`, and the
+/// optional. The new task's `short_id` comes back with it, and the
 /// closed topic or area it opened again, if any, in `reopened`.
 async fn post(
     State(engine): State<Engine>,
@@ -469,7 +430,7 @@ async fn post(
     Ok((StatusCode::CREATED, Json(task)))
 }
 
-/// `PATCH /api/tasks/{id or WRK-12}` with the fields to change.
+/// `PATCH /api/tasks/{id}` with the fields to change.
 async fn patch(
     State(engine): State<Engine>,
     caller: Caller,
@@ -481,7 +442,7 @@ async fn patch(
     fetch(&engine, id).await
 }
 
-/// `DELETE /api/tasks/{id or WRK-12}`. Subtasks stay; they just lose
+/// `DELETE /api/tasks/{id}`. Subtasks stay; they just lose
 /// their parent from view.
 async fn delete(
     State(engine): State<Engine>,
@@ -749,7 +710,7 @@ mod tests {
         let (status, e) = app
             .request(
                 Method::PATCH,
-                "/api/tasks/WRK-1",
+                "/api/tasks/00000001",
                 Some(json!({"do_at": "10am"})),
             )
             .await;
@@ -758,7 +719,7 @@ mod tests {
         let (_, t) = app
             .request(
                 Method::PATCH,
-                "/api/tasks/WRK-1",
+                "/api/tasks/00000001",
                 Some(json!({"do_at": null})),
             )
             .await;
@@ -944,14 +905,15 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{new}");
-        assert_eq!(new["identifier"], "PER-3");
+        assert_eq!(new["short_id"], "00000006");
+        assert_eq!(new["old_id"], Value::Null);
         assert_eq!(new["status"], "backlog", "no estimate, so Backlog");
         assert_eq!(new["labels"], json!([]));
 
         let (status, edited) = app
             .request(
                 axum::http::Method::PATCH,
-                "/api/tasks/per-3",
+                "/api/tasks/00000006",
                 Some(json!({"status": "done", "priority": 2})),
             )
             .await;
@@ -960,10 +922,10 @@ mod tests {
         assert!(edited["completed_at"].is_i64());
 
         let (status, _) = app
-            .request(axum::http::Method::DELETE, "/api/tasks/PER-3", None)
+            .request(axum::http::Method::DELETE, "/api/tasks/00000006", None)
             .await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        let (status, _) = app.get("/api/tasks/PER-3").await;
+        let (status, _) = app.get("/api/tasks/00000006").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
@@ -1001,7 +963,7 @@ mod tests {
             .request(
                 axum::http::Method::PATCH,
                 "/api/tasks/b",
-                Some(json!({"number": 99})),
+                Some(json!({"old_id": "PER-9"})),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -1009,40 +971,56 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_moved_task_keeps_its_old_short_id() {
+    async fn every_id_a_task_had_finds_it() {
         let app = setup().await;
-        let (status, moved) = app
+        app.engine
+            .db
+            .call(|c| {
+                c.execute_batch(
+                    "UPDATE tasks SET old_id = 'PER-20' WHERE id = 'a';
+                     INSERT INTO old_ids (old_id, task_id) VALUES ('PER-20', 'a'), ('WRK-3', 'a');",
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        for given in ["00000001", "ooooOOO1", "OOOOOOOL", "PER-20", "wrk-3", "a"] {
+            let (status, t) = app.get(&format!("/api/tasks/{given}")).await;
+            assert_eq!(status, StatusCode::OK, "{given}");
+            assert_eq!(t["id"], "a", "{given}");
+            assert_eq!(t["short_id"], "00000001");
+            assert_eq!(t["old_id"], "PER-20");
+        }
+        // Moving it changes none of them.
+        let (_, moved) = app
             .request(
                 axum::http::Method::PATCH,
-                "/api/tasks/WRK-1",
+                "/api/tasks/PER-20",
                 Some(json!({"space_id": "p"})),
             )
             .await;
-        assert_eq!(status, StatusCode::OK);
-        let now = moved["identifier"].as_str().unwrap().to_owned();
-        assert!(now.starts_with("PER-"), "{now}");
+        assert_eq!(moved["short_id"], "00000001");
+    }
 
-        let (status, old) = app.get("/api/tasks/wrk-1").await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(old["id"], "a");
-        assert_eq!(old["identifier"], now.as_str());
-        let (_, new) = app.get(&format!("/api/tasks/{now}")).await;
-        assert_eq!(new["id"], "a");
-
-        // Moving it back gives it a new Work number; both old ids still work.
-        app.request(
-            axum::http::Method::PATCH,
-            "/api/tasks/a",
-            Some(json!({"space_id": "w"})),
-        )
-        .await;
-        let (_, back) = app.get("/api/tasks/a").await;
-        assert_ne!(back["identifier"], "WRK-1");
-        for old in ["WRK-1", now.as_str()] {
-            let (status, t) = app.get(&format!("/api/tasks/{old}")).await;
-            assert_eq!(status, StatusCode::OK, "{old}");
-            assert_eq!(t["id"], "a", "{old}");
-        }
+    #[tokio::test]
+    async fn a_task_can_come_with_its_short_id() {
+        let app = setup().await;
+        let (status, t) = app
+            .post(
+                "/api/tasks",
+                json!({"space_id": "p", "title": "Call mom", "short_id": "7k3m9x2q"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{t}");
+        assert_eq!(t["short_id"], "7k3m9x2q");
+        let (_, twin) = app
+            .post(
+                "/api/tasks",
+                json!({"space_id": "p", "title": "Call dad", "short_id": "7k3m9x2q"}),
+            )
+            .await;
+        assert_ne!(twin["short_id"], "7k3m9x2q", "one task to an id");
+        assert_eq!(twin["title"], "Call dad");
     }
 
     #[tokio::test]
@@ -1107,7 +1085,6 @@ mod tests {
         );
         let (_, kid) = app.get("/api/tasks/a1").await;
         assert_eq!(kid["space_id"], "p", "the subtask goes too");
-        assert!(kid["identifier"].as_str().unwrap().starts_with("PER-"));
 
         // A project in the new space, given with the move, stays.
         let (_, b) = app
@@ -1124,47 +1101,20 @@ mod tests {
     async fn get_by_id_or_short_id_with_children() {
         let app = setup().await;
         let (_, a) = app.get("/api/tasks/a").await;
-        assert_eq!(a["identifier"], "WRK-1");
+        assert_eq!(a["short_id"], "00000001");
         assert_eq!(a["labels"], json!(["bug"]));
         assert_eq!(a["subtasks"], json!({"total": 1, "done": 1}));
         assert_eq!(a["children"][0]["id"], "a1");
 
-        let (status, by_key) = app.get("/api/tasks/wrk-1").await;
+        let (status, by_key) = app.get("/api/tasks/00000001").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(by_key["id"], "a");
-        let (_, per) = app.get("/api/tasks/PER-1").await;
-        assert_eq!(per["id"], "c", "each space counts from 1");
+        let (_, per) = app.get("/api/tasks/00000003").await;
+        assert_eq!(per["id"], "c");
         let (status, _) = app.get("/api/tasks/PER-9").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _) = app.get("/api/tasks/gone").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
-    }
-
-    #[tokio::test]
-    async fn short_id_skips_deleted_spaces() {
-        let app = setup().await;
-        let (status, _) = app
-            .request(axum::http::Method::DELETE, "/api/spaces/w", None)
-            .await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        seed(
-            &app,
-            &[
-                ("space", "w2", json!({"name": "Work", "key": "WRK"})),
-                ("task", "n", json!({"space_id": "w2", "title": "New work"})),
-            ],
-        )
-        .await;
-
-        let (status, one) = app.get("/api/tasks/WRK-1").await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(one["id"], "n", "the live space's WRK-1");
-        let (status, _) = app.get("/api/tasks/WRK-2").await;
-        assert_eq!(
-            status,
-            StatusCode::NOT_FOUND,
-            "only the deleted space had a WRK-2"
-        );
     }
 
     #[tokio::test]

@@ -34,6 +34,7 @@ const STEP_TOOLS: &[&str] = &[
     "update_topic",
     "create_label",
     "create_habit",
+    "update_habit",
     "check_in",
     "create_area",
     "update_area",
@@ -185,6 +186,7 @@ fn run_step(
         "update_topic" => Made::Project(projects::update_project_in(w, names, args)?),
         "create_label" => Made::Label(projects::create_label_in(w, names, args)?),
         "create_habit" => Made::Habit(habits::create_habit_in(w, names, args)?),
+        "update_habit" => Made::Habit(habits::update_habit_in(w, names, args)?),
         "check_in" => {
             let (id, date) = habits::check_in_in(w, names, args)?;
             Made::CheckIn(id, date)
@@ -200,7 +202,7 @@ fn run_step(
 fn reference(c: &Connection, made: &Made) -> rusqlite::Result<String> {
     let short = |id: &String| -> rusqlite::Result<String> {
         Ok(crate::rest::tasks::read(c, id)?
-            .and_then(|t| t["identifier"].as_str().map(str::to_owned))
+            .and_then(|t| t["short_id"].as_str().map(str::to_owned))
             .unwrap_or_else(|| id.clone()))
     };
     Ok(match made {
@@ -397,7 +399,9 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         });
         if dry_run {
             out["dry_run"] = json!(true);
-            out["note"] = json!("nothing was saved; run it again without dry_run to make it so");
+            out["note"] = json!(
+                "nothing was saved; run it again without dry_run to make it so (new tasks get other ids then)"
+            );
         }
         Ok(out)
     };
@@ -438,20 +442,20 @@ mod tests {
         assert_eq!(steps.len(), 5);
         assert_eq!(steps[0]["item"]["name"], "Kernels");
         assert_eq!(steps[1]["as"], "matmul");
-        assert_eq!(steps[1]["item"]["id"], "WRK-3");
+        assert_eq!(steps[1]["item"]["id"], "00000004");
         assert_eq!(steps[1]["item"]["topic"], "Kernels");
         assert_eq!(steps[1]["item"]["labels"], json!(["cuda"]));
         // Every item shows as it ended up, after later steps.
         assert_eq!(steps[1]["item"]["checklist"][0]["done"], true);
-        assert_eq!(steps[1]["item"]["children"][0]["id"], "WRK-4");
-        assert_eq!(steps[2]["item"]["parent"], "WRK-3");
+        assert_eq!(steps[1]["item"]["children"][0]["id"], "00000005");
+        assert_eq!(steps[2]["item"]["parent"], "00000004");
         assert_eq!(out["tasks_by_space"][0]["key"], "WRK");
         assert_eq!(
             flat(&json!({"spaces": out["tasks_by_space"]}), "tasks").len(),
             3,
-            "WRK-3 counted once"
+            "00000004 counted once"
         );
-        assert_eq!(out["tasks_by_space"][1]["tasks"][0]["id"], "PER-2");
+        assert_eq!(out["tasks_by_space"][1]["tasks"][0]["id"], "00000006");
         assert!(out.get("dry_run").is_none());
     }
 
@@ -464,13 +468,12 @@ mod tests {
         args["dry_run"] = json!(true);
         let out = tool(&app, "batch", args).await;
         assert_eq!(out["dry_run"], true);
-        assert_eq!(out["steps"][1]["item"]["id"], "WRK-3");
+        assert_eq!(out["steps"][1]["item"]["id"], "00000004");
         let ctx = tool(&app, "get_context", json!({})).await;
         assert_eq!(ctx["spaces"][0]["topics"].as_array().unwrap().len(), 1);
         assert_eq!(ctx["spaces"][0]["open_tasks"], 1);
-        // The real run gets the same short ids.
         let out = tool(&app, "batch", plan()).await;
-        assert_eq!(out["steps"][1]["item"]["id"], "WRK-3");
+        assert_eq!(out["steps"][1]["item"]["id"], "00000004");
     }
 
     #[tokio::test]
@@ -504,14 +507,14 @@ mod tests {
         let args = json!({"key": "plan-42", "steps": [
             {"tool": "create_task", "as": "t", "args": {"space": "WRK", "title": "Profile the kernel"}},
             {"tool": "add_checklist_items", "args": {"id": "@t", "items": ["nsight"]}},
-            {"tool": "update_task", "args": {"id": "WRK-1", "status": "in_progress", "estimate": 30}}
+            {"tool": "update_task", "args": {"id": "00000001", "status": "in_progress", "estimate": 30}}
         ]});
         let mut dry = args.clone();
         dry["dry_run"] = json!(true);
         tool(&app, "batch", dry).await;
         let first = tool(&app, "batch", args.clone()).await;
         assert_eq!(
-            first["steps"][0]["item"]["id"], "WRK-3",
+            first["steps"][0]["item"]["id"], "00000004",
             "the dry run didn't use the key up"
         );
 
@@ -522,7 +525,7 @@ mod tests {
             1,
             "the task, once"
         );
-        assert_eq!(again["items"][0]["id"], "WRK-3");
+        assert_eq!(again["items"][0]["id"], "00000004");
         assert_eq!(again["items"][0]["checklist"][0]["text"], "nsight");
         let ctx = tool(&app, "get_context", json!({})).await;
         assert_eq!(ctx["spaces"][0]["open_tasks"], 2);
@@ -532,7 +535,7 @@ mod tests {
         other["key"] = json!("plan-43");
         other["steps"][0]["args"]["title"] = json!("Profile the other kernel");
         let out = tool(&app, "batch", other).await;
-        assert_eq!(out["steps"][0]["item"]["id"], "WRK-4");
+        assert_eq!(out["steps"][0]["item"]["id"], "00000005");
     }
 
     #[tokio::test]
@@ -548,7 +551,7 @@ mod tests {
                 "step 1: \"list_tasks\" can't run in a batch",
             ),
             (
-                json!({"steps": [{"tool": "start_timer", "args": {"id": "WRK-1"}}]}),
+                json!({"steps": [{"tool": "start_timer", "args": {"id": "00000001"}}]}),
                 "step 1: slate has no timers",
             ),
             (
@@ -583,12 +586,12 @@ mod tests {
             json!({"steps": [
                 {"tool": "create_task", "as": "t", "args": {"space": "WRK", "title": "Tune the kernel"}},
                 {"tool": "log_time", "args": {"id": "@t", "minutes": 30, "note": "first pass"}},
-                {"tool": "log_time", "args": {"id": "WRK-1", "minutes": 5}}
+                {"tool": "log_time", "args": {"id": "00000001", "minutes": 5}}
             ]}),
         )
         .await;
         let steps = out["steps"].as_array().unwrap();
-        assert_eq!(steps[1]["item"]["logged"]["task"], "WRK-3");
+        assert_eq!(steps[1]["item"]["logged"]["task"], "00000004");
         assert_eq!(steps[1]["item"]["logged"]["minutes"], 30);
         assert_eq!(
             flat(&json!({"spaces": out["tasks_by_space"]}), "tasks").len(),
@@ -605,13 +608,13 @@ mod tests {
             &app,
             "batch",
             json!({"steps": [
-                {"tool": "log_time", "args": {"id": "WRK-1", "minutes": 5}},
-                {"tool": "log_time", "args": {"id": "WRK-1", "minutes": 0}}
+                {"tool": "log_time", "args": {"id": "00000001", "minutes": 5}},
+                {"tool": "log_time", "args": {"id": "00000001", "minutes": 0}}
             ]}),
         )
         .await;
         assert!(msg.starts_with("step 2 (log_time): minutes must"), "{msg}");
-        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        let task = tool(&app, "get_task", json!({"id": "00000001"})).await;
         assert!(task.get("time").is_none(), "{task}");
     }
 
@@ -620,16 +623,16 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         let args = json!({"key": "log-1", "steps": [
-            {"tool": "log_time", "args": {"id": "WRK-1", "minutes": 45, "ended": "2026-12-01T12:00"}}
+            {"tool": "log_time", "args": {"id": "00000001", "minutes": 45, "ended": "2026-12-01T12:00"}}
         ]});
         tool(&app, "batch", args.clone()).await;
         let again = tool(&app, "batch", args).await;
         assert_eq!(again["already_done"], true);
-        assert_eq!(again["items"][0]["id"], "WRK-1");
+        assert_eq!(again["items"][0]["id"], "00000001");
         let report = tool(
             &app,
             "time_report",
-            json!({"id": "WRK-1", "from": "2026-12-01"}),
+            json!({"id": "00000001", "from": "2026-12-01"}),
         )
         .await;
         assert_eq!(report["total_minutes"], 45);

@@ -8,7 +8,6 @@ import { addDays, dayStartMs } from './habits';
 import { matches, taskText } from './palette';
 import type { Replica } from './replica.svelte';
 import { isNote, type Project, type Task } from './types';
-import type { SpaceChoice } from './view';
 
 /** What kind of thing a result is. */
 export type HitKind = 'task' | 'note' | 'project';
@@ -18,7 +17,6 @@ export type Showing = 'archived' | 'all' | 'live';
 
 export interface HistoryQuery {
   text: string;
-  space: SpaceChoice;
   kind: HitKind | null;
   project: string | null;
   interest: string | null;
@@ -71,8 +69,6 @@ export function snippetOf(text: string, query: string): string | null {
 export function searchHistory(r: Replica, q: HistoryQuery, limit = HISTORY_LIMIT): Hit[] {
   const text = q.text.trim();
   const [from, to] = dayBounds(q.from, q.to);
-  const gone = new Set([...r.spaces.values()].filter((s) => s.deleted).map((s) => s.id));
-  const inSpace = (s: string | null) => !!s && !gone.has(s) && (q.space === 'all' || q.space === s);
   const keep = (archived: boolean) => (q.showing === 'all' ? true : q.showing === 'archived' ? archived : !archived);
   const inRange = (at: number) => at >= from && at < to;
   const more = text ? taskText(r.tasks.values(), r.checkitems.values(), r.timeentries.values()) : new Map<string, string>();
@@ -80,7 +76,7 @@ export function searchHistory(r: Replica, q: HistoryQuery, limit = HISTORY_LIMIT
 
   if (q.kind === null || q.kind === 'project') {
     for (const p of r.projects.values()) {
-      if (p.deleted || !inSpace(p.space_id)) continue;
+      if (p.deleted) continue;
       if (q.project && p.id !== q.project) continue;
       if (q.interest && !topicAreas(p, r).some((a) => a.id === q.interest)) continue;
       const archived = projectArchived(p, r);
@@ -93,7 +89,7 @@ export function searchHistory(r: Replica, q: HistoryQuery, limit = HISTORY_LIMIT
   }
   if (q.kind !== 'project') {
     for (const t of r.tasks.values()) {
-      if (t.deleted || !inSpace(t.space_id)) continue;
+      if (t.deleted) continue;
       const kind: HitKind = isNote(t) ? 'note' : 'task';
       if (q.kind && q.kind !== kind) continue;
       if (q.project && t.project_id !== q.project) continue;

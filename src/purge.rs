@@ -226,15 +226,13 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         )?;
     }
     tx.execute(
-        "DELETE FROM task_former_ids WHERE space_id = ?1
-         OR task_id IN (SELECT id FROM purge WHERE entity = 'task')",
-        [id],
+        "DELETE FROM old_ids WHERE task_id IN (SELECT id FROM purge WHERE entity = 'task')",
+        [],
     )?;
     tx.execute(
         "DELETE FROM agent_changes WHERE task_id IN (SELECT id FROM purge WHERE entity = 'task')",
         [],
     )?;
-    tx.execute("DELETE FROM task_counters WHERE space_id = ?1", [id])?;
     tx.execute("DELETE FROM purge", [])?;
     tx.commit()?;
     // The removed rows are gone from the database pages too, not just
@@ -473,8 +471,7 @@ mod tests {
             "SELECT count(*) FROM placements WHERE id IN ('pl', 'po')",
             "SELECT count(*) FROM frames WHERE id = 'fr'",
             "SELECT count(*) FROM areaitems WHERE id IN ('ap', 'at')",
-            "SELECT count(*) FROM task_former_ids WHERE space_id = 'w'",
-            "SELECT count(*) FROM task_counters WHERE space_id = 'w'",
+            "SELECT count(*) FROM old_ids",
             "SELECT count(*) FROM agent_changes WHERE task_id != 'o'",
             "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops', 'ln', 'canvas_launch', 'pl', 'po', 'fr', 'ap', 'at')",
         ] {

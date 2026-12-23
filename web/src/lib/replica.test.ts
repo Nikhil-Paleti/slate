@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from './persist';
 import { Replica, uuidv7 } from './replica.svelte';
+import { readShortId } from './short-id';
 import { hlc } from './test/fake-server';
 import { isNote, type LoggedChange } from './types';
 
@@ -11,10 +12,10 @@ function remote(field: string, value: unknown, ms: number, agent?: string, id = 
 describe('Replica', () => {
   it('applies a local edit at once and queues it', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
-    const id = r.create('task', { space_id: 's', title: 'Buy milk' });
+    const id = r.create('task', { title: 'Buy milk' });
     expect(r.tasks.get(id)?.title).toBe('Buy milk');
     expect(r.tasks.get(id)?.status).toBe('todo');
-    expect(r.outbox.map((c) => c.field)).toEqual(['space_id', 'title']);
+    expect(r.outbox.map((c) => c.field)).toEqual(['short_id', 'title']);
     expect(r.outbox[0]!.hlc.endsWith('-web-test0001')).toBe(true);
   });
 
@@ -95,12 +96,14 @@ describe('Replica', () => {
     expect(task.updated).toBe(2000);
   });
 
-  it('clears the number when a task moves space', () => {
+  it('gives a new task its short id, and no other row one', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
-    r.applyRemote(remote('space_id', 'w', 1000), false);
-    r.applyRemote(remote('number', 4, 1001), false);
-    r.applyRemote(remote('space_id', 'p', 1002), false);
-    expect(r.tasks.get('i1')!.number).toBeNull();
+    const id = r.create('task', { title: 'Sweep' });
+    const short = r.tasks.get(id)!.short_id;
+    expect(readShortId(short!)).toBe(short);
+    expect(r.outbox.map((c) => c.field)).toEqual(['short_id', 'title']);
+    r.create('project', { name: 'Garage' });
+    expect(r.outbox.map((c) => c.field)).toEqual(['short_id', 'title', 'name']);
   });
 
   it('marks an agent change and undoes it back to the old value', () => {
@@ -138,7 +141,7 @@ describe('Replica', () => {
   it("doesn't mark the first full pull, server numbers or the person's own changes", () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     r.applyRemote(remote('title', 'a', 1000, 'claude'), false);
-    r.applyRemote(remote('number', 9, 1001, 'claude'), true);
+    r.applyRemote(remote('old_id', 'PER-9', 1001, 'claude'), true);
     r.applyRemote(remote('title', 'b', 1002), true);
     expect(r.agentEdits.size).toBe(0);
   });
@@ -173,7 +176,7 @@ describe('Replica', () => {
     const r = new Replica(store, 'web-test0001');
     r.applyRemote(remote('title', 'a', 1000), true);
     r.applyRemote(remote('title', 'b', 2000, 'claude'), true);
-    r.create('task', { space_id: 's', title: 'local' });
+    r.create('task', { title: 'local' });
     r.setCursor(2000);
     await r.flush();
 

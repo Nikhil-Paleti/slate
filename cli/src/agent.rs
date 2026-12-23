@@ -12,15 +12,14 @@ use crate::out::{Done, Fail};
 
 /// `slate context`.
 pub fn context(ctx: &Ctx) -> Done {
-    let out = ctx.api.get("/api/context")?;
+    let out = ctx.api.get("/api/v2/context")?;
     let st = ctx.style;
     ctx.out.show(&out, || {
-        let s = &out["spaces"][0];
-        let list = |k: &str| s[k].as_array().cloned().unwrap_or_default();
+        let list = |k: &str| out[k].as_array().cloned().unwrap_or_default();
         let name = |v: &Value| v["name"].as_str().unwrap_or_default().to_owned();
         let mut lines = vec![st.bold(&format!(
             "{} open",
-            s["open_tasks"].as_i64().unwrap_or_default()
+            out["open_tasks"].as_i64().unwrap_or_default()
         ))];
         for t in list("in_progress") {
             lines.push(format!(
@@ -37,12 +36,7 @@ pub fn context(ctx: &Ctx) -> Done {
                 format!("{} {}", if done { "✓" } else { "○" }, name(h))
             })
             .collect();
-        let shared = out["shared"]["areas"].as_array().cloned();
-        let spaces: Vec<String> = list("areas")
-            .iter()
-            .chain(shared.iter().flatten())
-            .map(name)
-            .collect();
+        let spaces: Vec<String> = list("spaces").iter().map(name).collect();
         let topics: Vec<String> = list("topics")
             .iter()
             .filter(|p| p["status"] != "done" && p["status"] != "canceled")
@@ -101,7 +95,7 @@ pub fn apply(ctx: &Ctx, args: ApplyArgs) -> Done {
     if let Some(k) = args.key {
         body["key"] = json!(k);
     }
-    let out = ctx.api.post("/api/batch", &body)?;
+    let out = ctx.api.post("/api/v2/batch", &body)?;
     let st = ctx.style;
     ctx.out.show(&out, || {
         if out["already_done"] == true {
@@ -115,7 +109,7 @@ pub fn apply(ctx: &Ctx, args: ApplyArgs) -> Done {
                 let item = &s["item"];
                 let what = item["id"]
                     .as_str()
-                    .filter(|id| id.contains('-') && item["title"].is_string())
+                    .filter(|_| item["title"].is_string())
                     .map(|id| format!("{id} {}", item["title"].as_str().unwrap_or_default()))
                     .or_else(|| item["name"].as_str().map(str::to_owned))
                     .or_else(|| item["habit"]["name"].as_str().map(str::to_owned))
