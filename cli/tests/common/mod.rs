@@ -258,7 +258,11 @@ impl Server {
             use std::io::Write;
             let mut sin = child.stdin.take().unwrap();
             if let Some(s) = stdin {
-                sin.write_all(self.real(s).as_bytes()).unwrap();
+                // A command that stops before it reads closes the pipe first.
+                match sin.write_all(self.real(s).as_bytes()) {
+                    Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
+                    wrote => wrote.unwrap(),
+                }
             }
         }
         let mut out = child.wait_with_output().unwrap();
