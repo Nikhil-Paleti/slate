@@ -3,7 +3,7 @@
 use clap::Args;
 use serde_json::{Map, Value, json};
 
-use crate::out::{Done, EXIT_FAILED, Fail, table};
+use crate::out::{Done, Fail, table};
 use crate::resolve;
 use crate::tasks::{get, get_exact};
 use crate::view::{self, Names};
@@ -431,38 +431,27 @@ pub fn rm(ctx: &Ctx, a: RmArgs) -> Done {
         .map(|k| get_exact(ctx, k))
         .collect::<Result<Vec<_>, _>>()?;
     if !a.yes {
-        use std::io::{BufRead, IsTerminal, Write};
-        if !std::io::stdin().is_terminal() {
-            return Err(Fail::new(
-                "slate rm asks first; pass --yes to delete without asking",
-            ));
-        }
-        for i in &tasks {
-            eprintln!(
-                "  {}  {}",
-                i["short_id"].as_str().unwrap_or_default(),
-                i["title"].as_str().unwrap_or_default()
-            );
-        }
-        let n = tasks.len();
-        eprint!(
-            "Delete {}? This can't be undone from slate. [y/N] ",
-            if n == 1 {
-                "it".to_owned()
-            } else {
-                format!("these {n}")
-            }
-        );
-        let _ = std::io::stderr().flush();
-        let mut answer = String::new();
-        let _ = std::io::stdin().lock().read_line(&mut answer);
-        if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
-            return Err(Fail {
-                code: "cancelled",
-                message: "nothing deleted".into(),
-                exit: EXIT_FAILED,
-            });
-        }
+        let named: Vec<String> = tasks
+            .iter()
+            .map(|i| {
+                format!(
+                    "  {}  {}\n",
+                    i["short_id"].as_str().unwrap_or_default(),
+                    i["title"].as_str().unwrap_or_default()
+                )
+            })
+            .collect();
+        let what = match tasks.len() {
+            1 => "it".to_owned(),
+            n => format!("these {n}"),
+        };
+        crate::out::confirm(
+            "slate rm",
+            &format!(
+                "{}Delete {what}? This can't be undone from slate.",
+                named.concat()
+            ),
+        )?;
     }
     let mut gone = Vec::new();
     for i in &tasks {
