@@ -119,7 +119,6 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let only = ctx.spaces.clone();
     let run = move |w: &mut crate::engine::LocalWriter<'_>| -> anyhow::Result<Value> {
         let names = Names::load(w.tx(), only.as_deref())?;
-        w.keep_to(names.only());
         let rows = filter
             .run(w.tx(), &names, MAX_TASKS + 1)
             .map_err(anyhow::Error::new)?;
@@ -156,7 +155,7 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         let names = Names::load(w.tx(), only.as_deref())?;
         let mut tasks = Vec::with_capacity(ids.len());
         for id in &ids {
-            if let Some(t) = names.find_task(w.tx(), id)? {
+            if let Some(t) = crate::rest::tasks::read(w.tx(), id)? {
                 tasks.push(names.task(&t, None, false));
             }
         }

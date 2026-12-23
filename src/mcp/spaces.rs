@@ -131,19 +131,6 @@ pub fn space_ids(names: &Names, arg: &Value, field: &str) -> Result<Vec<String>,
     Ok(ids)
 }
 
-/// Keeps the spaces a limited caller can't see in the `spaces` to write,
-/// which it couldn't name, each where it was in `now`.
-pub fn keep_unseen(names: &Names, now: &[String], f: &mut Fields) {
-    let Some(Value::Array(spaces)) = f.get_mut("spaces") else {
-        return;
-    };
-    for (n, id) in now.iter().enumerate() {
-        if names.limited && names.space_name(id).is_none() {
-            spaces.insert(n.min(spaces.len()), json!(id));
-        }
-    }
-}
-
 /// Works `add_spaces` and `remove_spaces` into the `spaces` to write, starting
 /// from the ones given or else the ones it's in now.
 pub fn add_and_remove(

@@ -154,44 +154,7 @@ impl Names {
 
     /// A task by any of its ids, if the caller may see it.
     pub fn find_task(&self, c: &Connection, given: &str) -> rusqlite::Result<Option<Value>> {
-        let found = crate::rest::tasks::read(c, given.trim())?;
-        let mut found = found.filter(|i| self.sees(&i["spaces"]));
-        if let Some(task) = &mut found {
-            self.count_seen(c, task)?;
-        }
-        Ok(found)
-    }
-
-    /// Takes subtasks the caller can't see, and their time, out of a task's
-    /// counts: one can sit in spaces of its own.
-    pub fn count_seen(&self, c: &Connection, task: &mut Value) -> rusqlite::Result<()> {
-        if !self.limited || task["subtasks"]["total"] == 0 {
-            return Ok(());
-        }
-        let mut stmt = c.prepare_cached(&format!(
-            "SELECT {}, coalesce(k.status = 'done', 0), {} FROM tasks k
-             WHERE k.parent_id = ?1 AND k.deleted = 0",
-            crate::space_items::task_all("k"),
-            crate::timer::own_sql("k.id")
-        ))?;
-        let rows: Vec<(String, i64, i64)> = stmt
-            .query_map([task["id"].as_str()], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })?
-            .collect::<Result<_, _>>()?;
-        for (spaces, done, ms) in rows {
-            if self.sees(&serde_json::from_str(&spaces).unwrap_or_default()) {
-                continue;
-            }
-            for (part, field, less) in [
-                ("subtasks", "total", 1),
-                ("subtasks", "done", done),
-                ("time", "total_ms", ms),
-            ] {
-                task[part][field] = json!(task[part][field].as_i64().unwrap_or(0) - less);
-            }
-        }
-        Ok(())
+        Ok(crate::rest::tasks::read(c, given.trim())?.filter(|i| self.sees(&i["spaces"])))
     }
 
     /// The ids of the spaces the caller is limited to, if it is.
@@ -226,12 +189,6 @@ impl Names {
 
     pub fn topic_name(&self, id: &str) -> Option<&str> {
         self.topic_name.get(id).map(String::as_str)
-    }
-
-    /// A topic's name, or the id of one that's gone; none for one the caller
-    /// can't see.
-    fn topic_or_id<'a>(&'a self, id: &'a str) -> Option<&'a str> {
-        self.topic_name(id).or((!self.limited).then_some(id))
     }
 
     /// A space by name or id, as [`crate::resolve::pick`] reads names.
@@ -382,8 +339,8 @@ impl Names {
         if i["archived"] == true {
             o.insert("archived".into(), json!(true));
         }
-        if let Some(p) = i["topic_id"].as_str().and_then(|p| self.topic_or_id(p)) {
-            o.insert("topic".into(), json!(p));
+        if let Some(p) = i["topic_id"].as_str() {
+            o.insert("topic".into(), json!(self.topic_name(p).unwrap_or(p)));
         }
         let spaces = self.space_names(&i["spaces"]);
         if full || !spaces.is_empty() {

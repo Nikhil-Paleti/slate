@@ -91,13 +91,10 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             if let Err(e) = resolved {
                 return Ok(Err(e));
             }
-            let mut found = match crate::search::run(c, &q) {
+            let found = match crate::search::run(c, &q) {
                 Ok(found) => found,
                 Err(e) => return Ok(Err(ToolError(e))),
             };
-            for r in found.iter_mut().filter(|r| r["kind"] != "topic") {
-                names.count_seen(c, &mut r["task"])?;
-            }
             let results: Vec<Value> = found
                 .iter()
                 .map(|r| {

@@ -95,12 +95,13 @@ fn text_fields(args: &Value) -> Result<Fields, ToolError> {
     Ok(f)
 }
 
-/// A topic as agents see it, with its progress, and only the spaces the
-/// caller may see.
-pub fn topic_view(c: &rusqlite::Connection, names: &Names, id: &str) -> rusqlite::Result<Value> {
+/// A topic as agents see it, with its progress.
+pub fn topic_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Value> {
     c.query_row(
         &format!(
-            "SELECT p.name, p.status, p.description, {spaces},
+            "SELECT p.name, p.status, p.description,
+                    (SELECT json_group_array(n.name ORDER BY a.key) FROM json_each({spaces}) a
+                     JOIN spaces n ON n.id = a.value),
                     count(i.id) FILTER (WHERE i.status = 'done'),
                     count(i.id) FILTER (WHERE i.status != 'canceled'), {archived}, p.color
              FROM topics p LEFT JOIN tasks i ON i.topic_id = p.id AND i.deleted = 0 AND i.status IS NOT NULL
@@ -110,13 +111,12 @@ pub fn topic_view(c: &rusqlite::Connection, names: &Names, id: &str) -> rusqlite
         ),
         [id],
         |r| {
-            let spaces: Value = serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default();
             let mut v = json!({
                 "id": id,
                 "name": r.get::<_, String>(0)?,
                 "status": r.get::<_, String>(1)?,
                 "description": r.get::<_, String>(2)?,
-                "spaces": names.space_names(&spaces),
+                "spaces": serde_json::from_str::<Value>(&r.get::<_, String>(3)?).unwrap_or_default(),
                 "done": r.get::<_, i64>(4)?,
                 "total": r.get::<_, i64>(5)?,
             });
@@ -133,12 +133,7 @@ pub fn topic_view(c: &rusqlite::Connection, names: &Names, id: &str) -> rusqlite
 }
 
 async fn show_topic(ctx: &Ctx<'_>, id: String) -> ToolResult {
-    let only = ctx.spaces.clone();
-    Ok(ctx
-        .engine
-        .db
-        .call(move |c| Ok(topic_view(c, &Names::load(c, only.as_deref())?, &id)?))
-        .await?)
+    Ok(ctx.engine.db.call(move |c| Ok(topic_view(c, &id)?)).await?)
 }
 
 /// `create_topic` inside an open write: the new topic's id.
@@ -151,7 +146,6 @@ pub fn create_topic_in(
     if !f.contains_key("name") {
         return Err(ToolError("name is required".into()));
     }
-    super::files::check_shown(w, names, f.get("description"), &Value::Null)?;
     if names.has_topic(f["name"].as_str().unwrap_or_default()) {
         return Err(ToolError("there's a topic with this name already".into()));
     }
@@ -184,17 +178,11 @@ pub fn update_topic_in(
         .id
         .clone();
     let mut f = text_fields(args)?;
-    if names.limited && f.contains_key("description") {
-        let was = rest::topics::read(w.tx(), &id)?.unwrap_or_default();
-        super::files::check_shown(w, names, f.get("description"), &was["description"])?;
-    }
     if let Some(spaces) = args.get("spaces") {
         let ids = super::spaces::space_ids(names, spaces, "spaces")?;
         f.insert("spaces".into(), json!(ids));
     }
     let now = rest::topics::read(w.tx(), &id)?.map_or(Value::Null, |p| p["spaces"].clone());
-    let had: Vec<String> = serde_json::from_value(now.clone()).unwrap_or_default();
-    super::spaces::keep_unseen(names, &had, &mut f);
     super::spaces::add_and_remove(names, args, &now, &mut f)?;
     if let Some(closed) = args.get("closed") {
         f.insert("closed".into(), closed.clone());
@@ -261,7 +249,7 @@ pub async fn list_topics(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             };
             let mut topics = Vec::new();
             for p in &names.topics {
-                let topic = topic_view(c, &names, &p.id)?;
+                let topic = topic_view(c, &p.id)?;
                 let within = space.as_ref().is_none_or(|a| {
                     topic["spaces"]
                         .as_array()
