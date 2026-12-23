@@ -189,7 +189,7 @@
         e.stopPropagation();
         onplan();
       }}>Plan it</Button>
-  {:else if on}<span class:urgent={on.urgent} title={planned ?? undefined}>{on.text}</span>{/if}
+  {:else if on}<span class:urgent={on.urgent} title={planned ?? undefined}>{at && columns ? clockLabel(at) : on.text}</span>{/if}
 {/snippet}
 
 {#snippet lead()}

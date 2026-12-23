@@ -66,7 +66,7 @@ pub fn update_space_schema() -> Value {
 /// A space as an agent sees it: short, in minutes and days.
 fn short(i: &Value, now: i64) -> Value {
     let next = &i["next_task"];
-    json!({
+    let mut out = json!({
         "id": i["id"],
         "name": i["name"],
         "why": i["why"],
@@ -83,7 +83,13 @@ fn short(i: &Value, now: i64) -> Value {
         "minutes_this_week": i["time"]["week_ms"].as_i64().unwrap_or(0) / 60_000,
         "minutes_total": i["time"]["total_ms"].as_i64().unwrap_or(0) / 60_000,
         "days_since_active": i["last_active_at"].as_i64().map(|t| (now - t).max(0) / DAY_MS),
-    })
+    });
+    for field in ["notes", "color", "icon"] {
+        if i[field].as_str().is_some_and(|v| !v.is_empty()) {
+            out[field] = i[field].clone();
+        }
+    }
+    out
 }
 
 fn now_ms() -> i64 {
@@ -320,6 +326,16 @@ mod tests {
         )
         .await;
         assert_eq!(rl["state"], "active");
+        assert!(rl.get("notes").is_none(), "nothing to say: {rl}");
+        let look =
+            json!({"space": "RL", "notes": "Start with PPO", "color": "teal", "icon": "cpu"});
+        tool(&app, "update_space", look).await;
+        let all = tool(&app, "list_spaces", json!({"state": "active"})).await;
+        let shown = items(&all, "spaces").pop().unwrap();
+        assert_eq!(
+            (&shown["notes"], &shown["color"], &shown["icon"]),
+            (&json!("Start with PPO"), &json!("teal"), &json!("cpu"))
+        );
         assert_eq!(rl["next_step"], "00000001 Fix login bug");
         assert_eq!(rl["open_tasks"], 1);
 

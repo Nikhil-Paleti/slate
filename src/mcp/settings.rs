@@ -4,7 +4,9 @@ use serde_json::{Value, json};
 
 use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
-use crate::model::{Entity, MAX_ARCHIVE_DAYS, OPEN_IN, SETTINGS_ID, THEME_COLORS, TOPIC_VIEWS};
+use crate::model::{
+    Entity, MAX_ARCHIVE_DAYS, OPEN_IN, SETTINGS_ID, SPACE_VIEWS, THEME_COLORS, TOPIC_VIEWS,
+};
 
 /// A choice from `of`, or null for the app's own.
 fn choice(of: &[&str], what: &str) -> Value {
@@ -27,6 +29,8 @@ pub fn update_settings_schema() -> Value {
             "week_start": { "type": ["integer", "null"], "minimum": 0, "maximum": 6, "description": "The day calendar weeks start on: 0 Sunday, 1 Monday, up to 6 Saturday. null is Monday." },
             "open_in": choice(OPEN_IN, "How a task or note opens in the app: page is the whole page, side the bar beside the list. null is the whole page."),
             "topic_view": choice(TOPIC_VIEWS, "The view topics open in. null is the canvas."),
+            "space_view": choice(SPACE_VIEWS, "The view spaces open in. null is the canvas."),
+            "expand_subtasks": { "type": "boolean", "description": "Whether lists and boards show subtasks without opening their task first. false until it's set." },
             "theme_color": choice(THEME_COLORS, "The app's color on every device. null is blue.")
         },
         "additionalProperties": false
@@ -86,12 +90,18 @@ mod tests {
             &app,
             "update_settings",
             json!({"evening_at": "21:00", "week_start": 0, "open_in": "side",
-                   "topic_view": "list", "theme_color": "green"}),
+                   "topic_view": "list", "area_view": "tasks", "expand_subtasks": true,
+                   "theme_color": "green"}),
         )
         .await;
         assert_eq!(
             (&s["evening_at"], &s["week_start"], &s["theme_color"]),
             (&json!("21:00"), &json!(0), &json!("green"))
+        );
+        assert_eq!(
+            (&s["space_view"], &s["expand_subtasks"]),
+            (&json!("tasks"), &json!(true)),
+            "and by the name a space's view had"
         );
         let msg = tool_error(
             &app,

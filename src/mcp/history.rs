@@ -130,16 +130,15 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 /// `review`.
 pub async fn review(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let (start, end, from, to) =
-        crate::rest::review::period(args["from"].as_str(), args["to"].as_str())?;
+    let (days, before) =
+        crate::rest::review::period(args["from"].as_str(), args["to"].as_str(), None)?;
     let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let mut out = crate::review::review(c, start, end, names.only().as_deref())?;
-            out["from"] = from.into();
-            out["to"] = to.into();
+            let today = crate::habits::server_today();
+            let out = crate::review::review(c, &days, &before, today, names.only().as_deref())?;
             Ok(out)
         })
         .await
