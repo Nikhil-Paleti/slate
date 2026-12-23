@@ -306,6 +306,7 @@ describe('list screen', () => {
     const s = await screen();
     s.ui.showInbox();
     const kid = s.session.replica.create('task', { space_id: 'w', title: 'Write the repro', parent_id: 'i1', status: 'todo' });
+    s.ui.groupBy = 'status';
     s.ui.layout = 'list';
     const target = document.createElement('div');
     document.body.append(target);
