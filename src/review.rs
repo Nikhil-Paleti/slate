@@ -47,7 +47,7 @@ pub fn review(
     let mut groups: BTreeMap<Home, Group> = BTreeMap::new();
 
     let mut stmt = c.prepare(&format!(
-        "SELECT i.id, s.key, i.number, i.title, i.status, i.closed_at, i.project_id,
+        "SELECT i.id, i.short_id, i.old_id, i.title, i.status, i.closed_at, i.project_id,
                 {main}
          FROM tasks i
          LEFT JOIN spaces s ON s.id = i.space_id
@@ -64,10 +64,10 @@ pub fn review(
             group.canceled += 1;
             continue;
         }
-        let (key, number): (Option<String>, Option<i64>) = (r.get(1)?, r.get(2)?);
         group.done.push(json!({
             "id": r.get::<_, String>(0)?,
-            "identifier": key.zip(number).map(|(k, n)| format!("{k}-{n}")),
+            "short_id": r.get::<_, Option<String>>(1)?,
+            "old_id": r.get::<_, Option<String>>(2)?,
             "title": r.get::<_, String>(3)?,
             "closed_at": r.get::<_, i64>(5)?,
         }));

@@ -15,7 +15,7 @@ let comp: ReturnType<typeof mount> | null = null;
 
 const view = window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } };
 
-/** The whole app on a 1600px screen (the panel sits beside the list), with three tasks in one space. */
+/** The whole app on a 1600px screen (the panel sits beside the list), with three tasks. */
 async function setup() {
   view.happyDOM.setViewport({ width: 1600, height: 900 });
   localStorage.clear();
@@ -28,13 +28,11 @@ async function setup() {
   });
   await session.open();
   const r = session.replica;
-  r.edit('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  r.edit('project', 'p', { space_id: 'w', name: 'Sweep', position: 'a' });
-  r.edit('task', 'a', { space_id: 'w', title: 'First', number: 1, project_id: 'p', position: 'a' });
-  r.edit('task', 'b', { space_id: 'w', title: 'Second', number: 2, project_id: 'p', position: 'b' });
-  r.edit('task', 'c', { space_id: 'w', title: 'Third', number: 3, project_id: 'p', position: 'c' });
+  r.edit('project', 'p', { name: 'Sweep', position: 'a' });
+  r.edit('task', 'a', { title: 'First', old_id: 'WRK-1', project_id: 'p', position: 'a' });
+  r.edit('task', 'b', { title: 'Second', old_id: 'WRK-2', project_id: 'p', position: 'b' });
+  r.edit('task', 'c', { title: 'Third', old_id: 'WRK-3', project_id: 'p', position: 'c' });
   const ui = new Ui(localStorage);
-  ui.showSpace('w');
   const target = document.createElement('div');
   document.body.append(target);
   comp = mount(App, { target, props: { session, ui, past: fakePast() } });
@@ -212,7 +210,7 @@ describe('S, P, M and T', () => {
       flushSync();
       for (const key of ['s', 'p', 'm', 't']) press(key);
       expect(picker('Status') || picker('Priority') || picker('Move')).toBe(false);
-      expect(ui.moving).toBeNull();
+      expect(ui.moving).toBe(false);
       expect([...session.replica.timeentries.values()]).toEqual([]);
     });
   }

@@ -22,10 +22,9 @@ async function setup() {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   const today = habitDay();
-  put('space', 'p', { name: 'Personal', key: 'PER', position: 'a' });
-  put('habit', 'read', { space_id: 'p', name: 'Read', schedule: { every: 'day' }, target: 1, starts: addDays(today, -3), position: 'a' });
-  put('habit', 'water', { space_id: 'p', name: 'Water', schedule: { every: 'day' }, target: 8, starts: today, position: 'b' });
-  put('habit', 'old', { space_id: 'p', name: 'Old one', archived: true, position: 'c' });
+  put('habit', 'read', { name: 'Read', schedule: { every: 'day' }, target: 1, starts: addDays(today, -3), position: 'a' });
+  put('habit', 'water', { name: 'Water', schedule: { every: 'day' }, target: 8, starts: today, position: 'b' });
+  put('habit', 'old', { name: 'Old one', archived: true, position: 'c' });
   for (const n of [1, 2, 3]) {
     const d = addDays(today, -n);
     put('checkin', `read_${d.replaceAll('-', '')}`, { habit_id: 'read', date: d, count: 1 });
@@ -132,7 +131,7 @@ describe('habits page', () => {
     document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
     const run = [...session.replica.habits.values()].find((h) => h.name === 'Run')!;
-    expect(run).toMatchObject({ space_id: 'p', schedule: { days: [1, 3, 5] }, target: 1, starts: today, color: '', icon: 'dumbbell' });
+    expect(run).toMatchObject({ schedule: { days: [1, 3, 5] }, target: 1, starts: today, color: '', icon: 'dumbbell' });
     expect(run.position > 'b').toBe(true);
     expect(names(target)).toEqual(['Read', 'Water', 'Run']);
     unmount(comp);
@@ -214,28 +213,6 @@ describe('habit panel', () => {
     panelTarget.querySelector<HTMLButtonElement>(`.mica-month-grid [data-date="${today}"]`)!.click();
     flushSync();
     expect(panelTarget.querySelector(`.mica-month-grid [data-date="${today}"]`)!.classList.contains('skipped')).toBe(false);
-    unmount(panel);
-    unmount(comp);
-  });
-
-  it('sets how long each time takes, and says what that is a week', async () => {
-    const { session, panelTarget, panel, comp } = await open();
-    const habit = () => session.replica.habits.get('read')!;
-    expect(habit().minutes).toBeNull();
-    expect(panelTarget.textContent).toContain("Until it's set, the habit isn't counted in the week.");
-    [...panelTarget.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '30m')!.click();
-    flushSync();
-    expect(habit().minutes).toBe(30);
-    // Every day, once a day: seven half hours.
-    expect(panelTarget.textContent).toContain('3h 30m a week, as scheduled.');
-
-    const input = [...panelTarget.querySelectorAll<HTMLInputElement>('input')].find((i) => i.value === '30m')!;
-    input.value = '25h';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    flushSync();
-    expect(habit().minutes).toBe(30);
-    expect(panelTarget.textContent).toContain('One time can take up to a day.');
     unmount(panel);
     unmount(comp);
   });

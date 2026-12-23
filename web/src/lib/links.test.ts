@@ -18,8 +18,8 @@ describe('links', () => {
 
   it('links two tasks from either side, once, and removes the link', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
-    const sand = r.create('task', { space_id: 's', title: 'Sand the doors' });
-    const paint = r.create('task', { space_id: 's', title: 'Paint the doors' });
+    const sand = r.create('task', { title: 'Sand the doors' });
+    const paint = r.create('task', { title: 'Paint the doors' });
     const id = addLink(r, paint, sand, 'blocked_by');
     expect(r.links.get(id!)).toMatchObject({ from_id: sand, to_id: paint, kind: 'blocks' });
     expect(addLink(r, sand, paint, 'blocks')).toBe(id);
@@ -37,8 +37,8 @@ describe('links', () => {
 
   it('leaves out links to deleted tasks', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
-    const a = r.create('task', { space_id: 's', title: 'A' });
-    const b = r.create('task', { space_id: 's', title: 'B' });
+    const a = r.create('task', { title: 'A' });
+    const b = r.create('task', { title: 'B' });
     addLink(r, a, b, 'relates');
     r.edit('task', b, { deleted: true });
     expect(linksOf(r.links.values(), r.tasks, a)).toEqual([]);
@@ -55,8 +55,8 @@ describe('links', () => {
     const mac = device('web-mac00001');
     const phone = device('web-phone001');
     for (const d of [mac, phone]) {
-      d.r.edit('task', 'a', { space_id: 's', title: 'Read' });
-      d.r.edit('task', 'b', { space_id: 's', title: 'Try' });
+      d.r.edit('task', 'a', { title: 'Read' });
+      d.r.edit('task', 'b', { title: 'Try' });
     }
     // Offline, each links them from its own end.
     const one = addLink(mac.r, 'b', 'a', 'relates');

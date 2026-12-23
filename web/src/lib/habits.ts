@@ -39,6 +39,11 @@ export function weekday(date: string): number {
   return ((d.getUTCDay() + 6) % 7) + 1;
 }
 
+/** Unix ms when `date`'s day starts on this device: 4 AM, as habit days do. */
+export function dayStartMs(date: string): number {
+  return new Date(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10), DAY_ENDS_HOUR).getTime();
+}
+
 /** The Monday that starts `date`'s week. */
 export function weekStart(date: string): string {
   return addDays(date, 1 - weekday(date));
@@ -312,9 +317,9 @@ export function scheduleText(h: Pick<Habit, 'schedule' | 'target'>): string {
 }
 
 /** Live, unarchived habits first by position. */
-export function activeHabits(habits: Iterable<Habit>, spaceId: string | null = null): Habit[] {
+export function activeHabits(habits: Iterable<Habit>): Habit[] {
   return [...habits]
-    .filter((h) => !h.deleted && !h.archived && (spaceId === null || h.space_id === spaceId))
+    .filter((h) => !h.deleted && !h.archived)
     .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created));
 }
 

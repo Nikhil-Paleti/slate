@@ -14,11 +14,11 @@ function pull(r: Replica, entity: string, id: string, fields: Record<string, unk
 function seed(): Replica {
   const r = new Replica(new MemoryStore(), 'web-test0001');
   pull(r, 'interest', 'rl', { name: 'RL', state: 'active' });
-  pull(r, 'project', 'ppo', { space_id: 's', name: 'PPO', interest_id: 'rl' });
-  pull(r, 'task', 'a', { space_id: 's', title: 'Tune', project_id: 'ppo' });
-  pull(r, 'task', 'a1', { space_id: 's', title: 'Clip ratio', project_id: 'ppo', parent_id: 'a' });
-  pull(r, 'task', 'b', { space_id: 's', title: 'Read Sutton', interest_id: 'rl' });
-  pull(r, 'task', 'c', { space_id: 's', title: 'Groceries' });
+  pull(r, 'project', 'ppo', { name: 'PPO', interest_id: 'rl' });
+  pull(r, 'task', 'a', { title: 'Tune', project_id: 'ppo' });
+  pull(r, 'task', 'a1', { title: 'Clip ratio', project_id: 'ppo', parent_id: 'a' });
+  pull(r, 'task', 'b', { title: 'Read Sutton', interest_id: 'rl' });
+  pull(r, 'task', 'c', { title: 'Groceries' });
   return r;
 }
 

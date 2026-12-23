@@ -6,10 +6,10 @@ import { Replica } from './replica.svelte';
 import { blank, type Label, type Project } from './types';
 
 const SUN = new Date(2026, 11, 6); // Sunday, Dec 6, 2026
-const labels: Label[] = [{ ...blank('label', 'e'), name: 'errand', space_id: 'p' }];
+const labels: Label[] = [{ ...blank('label', 'e'), name: 'errand' }];
 const projects: Project[] = [
-  { ...blank('project', 'h'), name: 'Home', space_id: 'p' },
-  { ...blank('project', 'q'), name: 'Q1 planning', space_id: 'p' },
+  { ...blank('project', 'h'), name: 'Home' },
+  { ...blank('project', 'q'), name: 'Q1 planning' },
 ];
 const parse = (t: string, today = SUN) => parseQuickAdd(t, { labels, projects, today });
 
@@ -125,22 +125,22 @@ describe('parseQuickAdd', () => {
 });
 
 describe('createTask', () => {
-  it('makes new labels in the space, then the task', () => {
+  it('makes new labels, then the task', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const p = parse('Book dentist !h #errand #health tomorrow @home');
-    const id = createTask(r, p, { spaceId: 'p', status: 'todo', notes: ' Call first ', priority: null })!;
+    const id = createTask(r, p, { status: 'todo', notes: ' Call first ', priority: null })!;
     const task = r.tasks.get(id)!;
     expect(task).toMatchObject({ title: 'Book dentist', priority: 2, due: '2026-12-07', project_id: 'h', description: 'Call first' });
     const made = r.labels.get(task.labels[1]!)!;
     expect(task.labels[0]).toBe('e');
-    expect(made).toMatchObject({ name: 'health', space_id: 'p' });
+    expect(made).toMatchObject({ name: 'health' });
     expect(made.color).toMatch(/^#[0-9a-f]{6}$/);
-    expect(createTask(r, parse('!high #errand'), { spaceId: 'p', status: 'todo', notes: '' })).toBeNull();
+    expect(createTask(r, parse('!high #errand'), { status: 'todo', notes: '' })).toBeNull();
 
     // On an interest's page: a loose task goes under the area, one in a topic takes the topic's.
-    const loose = createTask(r, parse('Read the book'), { spaceId: 'p', status: 'todo', notes: '', interestId: 'k' })!;
+    const loose = createTask(r, parse('Read the book'), { status: 'todo', notes: '', interestId: 'k' })!;
     expect(r.tasks.get(loose)!.interest_id).toBe('k');
-    const inProject = createTask(r, parse('Fix the sink @home'), { spaceId: 'p', status: 'todo', notes: '', interestId: 'k' })!;
+    const inProject = createTask(r, parse('Fix the sink @home'), { status: 'todo', notes: '', interestId: 'k' })!;
     expect(r.tasks.get(inProject)).toMatchObject({ project_id: 'h', interest_id: null });
 
     const text = 'Pay rent !h fri';

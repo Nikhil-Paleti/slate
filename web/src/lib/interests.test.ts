@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   createInterest,
-  budgetIn,
-  budgetTotal,
   editInterest,
   hoursText,
   interestFacts,
   interestIdOf,
-  setBudget,
   setInterestState,
   sortedInterests,
   WEEK_MS,
@@ -21,9 +18,6 @@ const NOW = Date.UTC(2026, 11, 12, 12);
 
 function setup() {
   const r = new Replica(new MemoryStore(), 'web-test0001');
-  const sp = (id: string, key: string) => r.spaces.set(id, { ...blank('space', id), name: key, key });
-  sp('w', 'WRK');
-  sp('p', 'PER');
   const interest = (id: string, name: string, state: Interest['state'], position = id) =>
     r.interests.set(id, { ...blank('interest', id), name, state, position, created: NOW - 30 * 24 * H });
   interest('k', 'Kernels', 'active');
@@ -31,7 +25,6 @@ function setup() {
   interest('rust', 'Rust', 'someday');
   r.projects.set('gemm', {
     ...blank('project', 'gemm'),
-    space_id: 'p',
     interest_id: 'k',
     name: 'CuTe GEMM',
     status: 'active',
@@ -39,7 +32,6 @@ function setup() {
   });
   r.projects.set('prof', {
     ...blank('project', 'prof'),
-    space_id: 'w',
     interest_id: 'k',
     name: 'Profile',
     status: 'done',
@@ -47,11 +39,11 @@ function setup() {
   });
   const task = (id: string, fields: object) => r.tasks.set(id, { ...blank('task', id), ...fields });
   // In a project: follows the project's interest even with its own set.
-  task('t1', { space_id: 'p', project_id: 'gemm', interest_id: 'rl', status: 'todo', position: 'b', title: 'Tile' });
-  task('t2', { space_id: 'p', project_id: 'gemm', status: 'in_progress', position: 'c', title: 'Layouts' });
-  task('t3', { space_id: 'w', interest_id: 'k', status: 'backlog', title: 'Read FA3' });
-  task('t4', { space_id: 'w', interest_id: 'k', status: 'done', completed: NOW - 2 * H, title: 'Old' });
-  r.habits.set('h', { ...blank('habit', 'h'), space_id: 'p', interest_id: 'k', name: 'Read a paper' });
+  task('t1', { project_id: 'gemm', interest_id: 'rl', status: 'todo', position: 'b', title: 'Tile' });
+  task('t2', { project_id: 'gemm', status: 'in_progress', position: 'c', title: 'Layouts' });
+  task('t3', { interest_id: 'k', status: 'backlog', title: 'Read FA3' });
+  task('t4', { interest_id: 'k', status: 'done', completed: NOW - 2 * H, title: 'Old' });
+  r.habits.set('h', { ...blank('habit', 'h'), interest_id: 'k', name: 'Read a paper' });
   const entry = (id: string, task_id: string, start: number, hours: number) =>
     r.timeentries.set(id, { ...blank('timeentry', id), task_id, started_at: start, ended_at: start + hours * H });
   entry('e1', 't2', NOW - 5 * H, 2);
@@ -60,7 +52,7 @@ function setup() {
   return r;
 }
 
-function facts(r: Replica, space: 'all' | string = 'all') {
+function facts(r: Replica) {
   return interestFacts(
     {
       projects: r.projects,
@@ -72,7 +64,6 @@ function facts(r: Replica, space: 'all' | string = 'all') {
       timeentries: r.timeentries.values(),
     },
     sortedInterests(r.interests.values()),
-    space,
     NOW,
   );
 }
@@ -88,7 +79,6 @@ describe('interests', () => {
 
   it('gathers topics, tasks, habits, the next step and the week', () => {
     const k = facts(setup()).get('k')!;
-    expect(k.spaces.sort()).toEqual(['p', 'w']);
     expect(k.projects.map((p) => p.id)).toEqual(['gemm', 'prof']);
     expect(k.openTasks).toBe(3);
     expect(k.doneTasks).toBe(1);
@@ -96,29 +86,18 @@ describe('interests', () => {
     expect(k.loose.map((t) => t.id)).toEqual(['t3']);
     expect(k.habits.map((h) => h.id)).toEqual(['h']);
     expect(k.weekMs).toBe(3 * H);
-    expect(k.weekBySpace.get('p')).toBe(2 * H);
     expect(k.weeks.slice(-2)).toEqual([3 * H, 3 * H]);
     expect(k.totalMs).toBe(6 * H);
     expect(k.quietDays).toBeNull();
   });
 
-  it('counts no note as work, though a note brings its area into its space', () => {
+  it('counts no note as work', () => {
     const r = setup();
-    r.tasks.set('n1', { ...blank('task', 'n1'), space_id: 'x', interest_id: 'k', kind: 'note', title: 'Paper list' });
+    r.tasks.set('n1', { ...blank('task', 'n1'), interest_id: 'k', kind: 'note', title: 'Paper list' });
     const k = facts(r).get('k')!;
-    expect(k.spaces.sort()).toEqual(['p', 'w', 'x']);
     expect(k.openTasks).toBe(3);
     expect(k.loose.map((t) => t.id)).toEqual(['t3']);
     expect(k.next?.id).toBe('t2');
-  });
-
-  it('shows one side of an area in a space', () => {
-    const k = facts(setup(), 'w').get('k')!;
-    expect(k.projects.map((p) => p.id)).toEqual(['prof']);
-    expect(k.next?.id).toBe('t3');
-    expect(k.habits).toEqual([]);
-    expect(k.weekMs).toBe(H);
-    expect(k.spaces.sort()).toEqual(['p', 'w']);
   });
 
   it('says when an active area has been quiet a week', () => {
@@ -148,23 +127,6 @@ describe('interests', () => {
     editInterest(r, r.interests.get('k')!, { name: ' ', why: 'Faster inference ' });
     expect(r.interests.get('k')).toMatchObject({ name: 'Kernels', why: 'Faster inference' });
     expect(r.outbox.length - before).toBe(1);
-  });
-
-  it('keeps a budget per space the way the server does, and clears it to null', () => {
-    const r = new Replica(new MemoryStore(), 'web-test0001');
-    r.edit('interest', 'k', { name: 'Kernels' });
-    const k = () => r.interests.get('k')!;
-    expect(setBudget(r, k(), 'w', 240)).toBe(true);
-    expect(setBudget(r, k(), 'p', 60)).toBe(true);
-    expect(k().budget).toEqual({ w: 240, p: 60 });
-    expect(budgetTotal(k())).toBe(300);
-    expect([budgetIn(k(), 'w'), budgetIn(k(), 'all'), budgetIn(k(), 'x')]).toEqual([240 * 60_000, 300 * 60_000, undefined]);
-    expect(setBudget(r, k(), 'w', 7 * 24 * 60 + 1)).toBe(false);
-    setBudget(r, k(), 'w', 0);
-    expect(k().budget).toEqual({ p: 60 });
-    setBudget(r, k(), 'p', null);
-    expect(k().budget).toBeNull();
-    expect(budgetTotal(k())).toBe(0);
   });
 
   it('writes hours the way the cards do', () => {

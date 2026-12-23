@@ -1,6 +1,5 @@
 //! `/api/interests`: things he keeps coming back to, with their spaces,
-//! next step and time. Any number can be active; each one's budget counts
-//! in its spaces' weeks (`/api/spaces/{id}/week`), which say when he's over.
+//! next step and time. Any number can be active.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -63,7 +62,6 @@ async fn post(
         ("color", json!("")),
         ("icon", json!("")),
         ("position", json!("")),
-        ("budget", Value::Null),
         ("deleted", json!(false)),
     ];
     let id = create(
@@ -185,7 +183,7 @@ mod tests {
             json!({"open_tasks": 1, "done_tasks": 1, "projects": 1, "habits": 1, "open_notes": 1})
         );
         assert_eq!(rl["next_task"]["id"], "a");
-        assert_eq!(rl["next_task"]["identifier"], "WRK-1");
+        assert_eq!(rl["next_task"]["short_id"], "00000001");
         assert!(rl["last_active_at"].is_i64(), "the done task counts: {rl}");
 
         // A topic brings its tasks and notes to every area it's in.

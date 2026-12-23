@@ -97,8 +97,8 @@ export class Api {
 
   /**
    * The id of the task a short id names, as the server knows it, or null.
-   * The server also finds a task by the id it had before it moved to
-   * another space, which this device doesn't keep.
+   * The server also finds a task by every older id it had, which this
+   * device doesn't keep.
    */
   async taskId(key: string): Promise<string | null> {
     try {

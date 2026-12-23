@@ -43,16 +43,13 @@
       return ask.kind === 'topic-areas' && topic ? topicAreas(topic, replica).map((a) => a.id) : [];
     }),
   );
-  /** The space a new topic goes in when every space shows. */
-  let spaceId = $state(untrack(() => (screen.space !== 'all' ? screen.space : null) ?? screen.spaces[0]?.id));
 
   const close = () => (ui.ask = null);
   const names = (ids: readonly string[]) =>
     ids.flatMap((id) => replica.interests.get(id)?.name ?? []).join(' and ');
 
   function addTopic() {
-    if (!spaceId) return;
-    const id = createTopic(replica, spaceId, name, picked);
+    const id = createTopic(replica, name, picked);
     if (!id) return;
     const made = name.trim();
     close();
@@ -181,16 +178,13 @@
   <Dialog open title="New topic" onclose={close} onsubmit={addTopic}>
     <div class="fields">
       <TextField label="Topic name" bind:value={name} placeholder="Paint the hallway" autofocus />
-      {#if screen.space === 'all' && screen.spaces.length > 1}
-        <Select label="Space" showLabel options={screen.spaces.map((s) => ({ value: s.id, label: s.name }))} bind:value={spaceId} />
-      {/if}
       <h3>Areas</h3>
       <AreaPicker {screen} value={picked} onchange={(ids) => (picked = ids)} />
       <p>Pick at least one. With several, the first is the main area: the topic takes its color unless it has its own, and its time counts there.</p>
     </div>
     {#snippet footer()}
       <Button onclick={close}>Cancel</Button>
-      <Button variant="primary" type="submit" disabled={!name.trim() || !picked.length || !spaceId}>Create topic</Button>
+      <Button variant="primary" type="submit" disabled={!name.trim() || !picked.length}>Create topic</Button>
     {/snippet}
   </Dialog>
 {:else if ask.kind === 'edit-topic' && topic}
