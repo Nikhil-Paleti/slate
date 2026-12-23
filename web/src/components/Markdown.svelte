@@ -4,9 +4,11 @@
   import 'mica/prose.css';
   import { tick } from 'svelte';
   import { renderMarkdown, setTick } from '../lib/markdown';
+  import { showPictures, usePictures } from '../lib/show-pictures.svelte';
 
   let { text, onchange, large = false }: { text: string; onchange: (text: string) => void; large?: boolean } = $props();
   const html = $derived(renderMarkdown(text, true));
+  const pictures = usePictures();
 
   async function ontick(e: Event & { currentTarget: HTMLElement }) {
     const box = e.target as HTMLInputElement;
@@ -22,7 +24,7 @@
 </script>
 
 <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
-<div class={['mica-prose md', large && 'large']} onchange={ontick}>{@html html}</div>
+<div class={['mica-prose md', large && 'large']} onchange={ontick} {@attach showPictures(pictures, html)}>{@html html}</div>
 
 <style>
   .md {

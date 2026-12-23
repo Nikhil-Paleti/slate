@@ -11,6 +11,7 @@
   import type { CanvasDetail } from 'mica/canvas';
   import { renderMarkdown } from '../lib/markdown';
   import type { Screen } from '../lib/screen.svelte';
+  import { showPictures, usePictures } from '../lib/show-pictures.svelte';
   import { isNote, type Task } from '../lib/types';
   import { dueLabel } from '../lib/view';
   import type { OffLink } from '../lib/canvas';
@@ -46,6 +47,7 @@
     sized?: boolean;
   } = $props();
 
+  const pictures = usePictures();
   const key = $derived(screen.key(task));
   const note = $derived(isNote(task));
   const due = $derived(note ? null : dueLabel(task, screen.now));
@@ -116,7 +118,7 @@
     <span class="title">{task.title || 'Untitled'}</span>
     {#if detail === 'full'}
       <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
-      {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt}>{@html excerpt}</div>{/if}
+      {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt} {@attach showPictures(pictures, excerpt)}>{@html excerpt}</div>{/if}
       {#if host}<span class="host"><Icon name="link" />{host}</span>{/if}
       {#if labels.length || subtasks || checklist || away.length}
         <span class="meta">
