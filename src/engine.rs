@@ -332,6 +332,11 @@ impl LocalWriter<'_> {
         self.tx
     }
 
+    /// Whether an agent's tool makes this write, not the API.
+    pub fn by_tool(&self) -> bool {
+        self.author.mcp
+    }
+
     /// Sets one field. A rejected value comes back as an error holding the
     /// [`Reject`], and the whole write rolls back.
     pub fn set(

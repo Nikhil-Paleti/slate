@@ -136,7 +136,7 @@ mod tests {
         made(
             &app,
             "/api/v2/tasks",
-            json!({"id": "a", "topic_id": "pr", "title": "Read the paper", "status": "todo", "estimate": 60}),
+            json!({"id": "a", "topic_id": "pr", "title": "Read the paper", "status": "todo", "estimate": 60, "do_on": "2026-12-21"}),
         )
         .await;
         made(
@@ -154,7 +154,7 @@ mod tests {
         made(
             &app,
             "/api/v2/tasks",
-            json!({"id": "c", "title": "Unrelated", "status": "todo", "estimate": 15}),
+            json!({"id": "c", "title": "Unrelated", "status": "todo", "estimate": 15, "do_on": "2026-12-21"}),
         )
         .await;
 
@@ -259,7 +259,7 @@ mod tests {
         made(
             &app,
             "/api/v2/tasks",
-            json!({"id": "t", "title": "t", "status": "todo", "estimate": 30}),
+            json!({"id": "t", "title": "t", "status": "todo", "estimate": 30, "do_on": "2026-12-21"}),
         )
         .await;
         // A row from before follow_topic kept its own space when it
