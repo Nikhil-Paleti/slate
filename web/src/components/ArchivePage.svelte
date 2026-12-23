@@ -2,13 +2,13 @@
   // The archive: past work found by its words, on this device. It opens on
   // what's archived, newest first; typing searches titles, descriptions,
   // checklists and time notes, archived and live alike, with archived work
-  // listed last. Filters narrow it by kind, project, interest and when the
-  // work closed. A row opens it; Unarchive, or Reopen on a project, brings it back.
+  // listed last. Filters narrow it by kind, topic, space and when the
+  // work closed. A row opens it; Unarchive, or Reopen on a topic, brings it back.
   import { Badge, Button, DateField, EmptyState, Highlight, Icon, ListRow, PageHeader, SegmentedControl, Select, TextField } from 'mica';
   import { unarchiveTask } from '../lib/actions';
   import { closedAt } from '../lib/archive';
   import { searchHistory, wordRanges, HISTORY_LIMIT, type Hit, type HitKind, type Showing } from '../lib/history';
-  import { sortedInterests } from '../lib/interests';
+  import { sortedSpaces } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
   import { bringTopicBack } from '../lib/topic-menus';
   import { dayLabel } from '../lib/view';
@@ -20,8 +20,8 @@
   let text = $state('');
   let showing = $state<Showing>('archived');
   let kind = $state<HitKind | 'any'>('any');
-  let project = $state<string>('any');
-  let interest = $state<string>('any');
+  let topic = $state<string>('any');
+  let space = $state<string>('any');
   let from = $state<string | undefined>();
   let to = $state<string | undefined>();
 
@@ -44,45 +44,43 @@
     { value: 'any' as const, label: 'Any kind' },
     { value: 'task' as const, label: 'Tasks' },
     { value: 'note' as const, label: 'Notes' },
-    { value: 'project' as const, label: 'Topics' },
+    { value: 'topic' as const, label: 'Topics' },
   ];
-  const space = $derived(screen.space ?? 'all');
-  const projectOptions = $derived([
+  const topicOptions = $derived([
     { value: 'any', label: 'Any topic' },
-    ...[...replica.projects.values()]
-      .filter((p) => !p.deleted && (space === 'all' || p.space_id === space))
+    ...[...replica.topics.values()]
+      .filter((p) => !p.deleted)
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((p) => ({ value: p.id, label: p.name })),
   ]);
-  const interestChoices = $derived([
-    { value: 'any', label: 'Any area' },
-    ...sortedInterests(replica.interests.values()).map((i) => ({ value: i.id, label: i.name })),
+  const spaceChoices = $derived([
+    { value: 'any', label: 'Any space' },
+    ...sortedSpaces(replica.spaces.values()).map((i) => ({ value: i.id, label: i.name })),
   ]);
 
   const hits = $derived(
     searchHistory(replica, {
       text,
-      space,
       kind: kind === 'any' ? null : kind,
-      project: project === 'any' ? null : project,
-      interest: interest === 'any' ? null : interest,
+      topic: topic === 'any' ? null : topic,
+      space: space === 'any' ? null : space,
       showing,
       from: from ?? null,
       to: to ?? null,
     }),
   );
-  const filtered = $derived(kind !== 'any' || project !== 'any' || interest !== 'any' || !!from || !!to);
+  const filtered = $derived(kind !== 'any' || topic !== 'any' || space !== 'any' || !!from || !!to);
 
   function clear() {
     kind = 'any';
-    project = 'any';
-    interest = 'any';
+    topic = 'any';
+    space = 'any';
     from = undefined;
     to = undefined;
   }
 
   function open(h: Hit) {
-    if (h.project) ui.showProject(h.project.id);
+    if (h.topic) ui.showTopic(h.topic.id);
     else if (h.task) {
       ui.selected = h.task.id;
       ui.open = h.task.id;
@@ -91,13 +89,13 @@
 
   function unarchive(e: MouseEvent, h: Hit) {
     e.stopPropagation();
-    if (h.project) bringTopicBack(screen, h.project);
+    if (h.topic) bringTopicBack(screen, h.topic);
     else if (h.task) unarchiveTask(replica, h.task);
   }
 
-  const ICONS = { task: 'checklist', note: 'note', project: 'projects' } as const;
+  const ICONS = { task: 'checklist', note: 'note', topic: 'projects' } as const;
   const when = (h: Hit) => {
-    const closed = closedAt((h.task ?? h.project)!);
+    const closed = closedAt((h.task ?? h.topic)!);
     return closed != null ? `Closed ${dayLabel(closed, screen.now)}` : `Made ${dayLabel(h.at, screen.now)}`;
   };
 </script>
@@ -111,8 +109,8 @@
         </TextField>
         <SegmentedControl label="Show" options={SHOWING} bind:value={showing} />
         <Select label="Kind" options={KINDS} bind:value={kind} size="sm" />
-        <Select label="Topic" options={projectOptions} bind:value={project} size="sm" searchable />
-        <Select label="Area" options={interestChoices} bind:value={interest} size="sm" searchable />
+        <Select label="Topic" options={topicOptions} bind:value={topic} size="sm" searchable />
+        <Select label="Space" options={spaceChoices} bind:value={space} size="sm" searchable />
         <DateField label="Closed from" placeholder="From" bind:value={from} size="sm" max={to} />
         <DateField label="Closed until" placeholder="Until" bind:value={to} size="sm" min={from} />
         {#if filtered}
@@ -131,20 +129,20 @@
     </EmptyState>
   {:else}
     <ul class="hits">
-      {#each hits as h (h.kind + (h.task?.id ?? h.project?.id))}
+      {#each hits as h (h.kind + (h.task?.id ?? h.topic?.id))}
         <ListRow muted={h.archived} onclick={() => open(h)}>
           {#snippet leading()}<Icon name={ICONS[h.kind]} size="lg" />{/snippet}
           <span class="title">
-            {#if h.kind === 'task' && h.task}<span class="key mono">{screen.key(h.task)}</span>{' '}{/if}<Highlight text={h.title} ranges={wordRanges(h.title, text)} />
+            <Highlight text={h.title} ranges={wordRanges(h.title, text)} />
           </span>
           {#snippet description()}
             {#if h.snippet}<Highlight text={h.snippet} ranges={wordRanges(h.snippet, text)} />{:else}{when(h)}{/if}
           {/snippet}
           {#snippet end()}
             {#if h.archived}
-              <Badge color="gray" variant="soft">{h.project ? 'Closed' : 'Archived'}</Badge>
-              {#if h.project || h.task?.archived_at != null}
-                <Button variant="ghost" size="sm" onclick={(e: MouseEvent) => unarchive(e, h)}>{h.project ? 'Reopen' : 'Unarchive'}</Button>
+              <Badge color="gray" variant="soft">{h.topic ? 'Closed' : 'Archived'}</Badge>
+              {#if h.topic || h.task?.archived_at != null}
+                <Button variant="ghost" size="sm" onclick={(e: MouseEvent) => unarchive(e, h)}>{h.topic ? 'Reopen' : 'Unarchive'}</Button>
               {/if}
             {/if}
           {/snippet}
@@ -197,10 +195,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .key {
-    color: var(--mica-on-surface-variant);
   }
 
   .more {

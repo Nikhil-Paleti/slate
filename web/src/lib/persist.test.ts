@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { openDB } from 'idb';
 import { IdbStore, MemoryStore, mergeRecord, type RowRecord, type Store } from './persist';
+import { oldStores } from './test/old-copy';
 import { blank } from './types';
 
 describe('IdbStore', () => {
@@ -31,6 +32,35 @@ describe('IdbStore', () => {
     expect(snap.outbox).toHaveLength(1);
     expect(snap.agentEdits).toHaveLength(1);
     expect(snap.meta.get('cursor')).toBe(12);
+  });
+
+  it('keeps pictures, through a rebuild but not a wipe', async () => {
+    const store = new IdbStore('slate-test-files');
+    const file = { id: 'f1', blob: new Blob(['abc'], { type: 'image/png' }), name: 'a.png', state: 'waiting' as const, seen_at: 5 };
+    await store.putFile(file);
+    await store.putFile({ ...file, id: 'f2' });
+    await store.putFile({ ...file, state: 'sent' });
+    await store.dropFile('f2');
+    await store.clearRows();
+    const [kept, ...rest] = await new IdbStore('slate-test-files').allFiles();
+    expect(rest).toEqual([]);
+    expect(kept).toMatchObject({ id: 'f1', name: 'a.png', state: 'sent', seen_at: 5 });
+    await store.wipe();
+    expect(await new IdbStore('slate-test-files').allFiles()).toEqual([]);
+  });
+
+  it('says so when there is no room for a picture', async () => {
+    const store = new IdbStore('slate-test-full');
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore) {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+    try {
+      const file = { id: 'f1', blob: new Blob(['abc']), name: '', state: 'sent' as const, seen_at: 5 };
+      await expect(store.putFile(file)).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    } finally {
+      IDBObjectStore.prototype.put = put;
+    }
   });
 
   it('opens the copy again when the browser closed it under the tab', async () => {
@@ -71,14 +101,7 @@ describe('IdbStore', () => {
 
   it('moves a version 1 copy from issues to tasks, keeping unsent changes', async () => {
     const name = 'slate-test-v1';
-    const old = await openDB(name, 1, {
-      upgrade(db) {
-        db.createObjectStore('rows', { keyPath: 'key' });
-        db.createObjectStore('outbox', { keyPath: 'n' });
-        db.createObjectStore('agentEdits', { keyPath: 'key' });
-        db.createObjectStore('meta');
-      },
-    });
+    const old = await openDB(name, 1, { upgrade: oldStores });
     await old.put('rows', { key: 'task/i1', entity: 'task', row: { id: 'i1' }, hlc: {} });
     await old.put('outbox', { n: 1, entity: 'issue', id: 'i1', field: 'title', value: 'Milk', hlc: 'a' });
     await old.put('outbox', { n: 2, entity: 'checkitem', id: 'k1', field: 'issue_id', value: 'i1', hlc: 'b' });
@@ -96,96 +119,53 @@ describe('IdbStore', () => {
     expect(snap.outbox.map((o) => [o.n, o.entity, o.field])).toEqual([
       [1, 'task', 'title'],
       [2, 'checkitem', 'task_id'],
-      [3, 'space', 'name'],
     ]);
   });
 
-  it('pulls everything again once it knows areas, keeping rows and unsent changes', async () => {
-    const name = 'slate-test-v2';
-    const old = await openDB(name, 2, {
-      upgrade(db) {
-        db.createObjectStore('rows', { keyPath: 'key' });
-        db.createObjectStore('outbox', { keyPath: 'n' });
-        db.createObjectStore('agentEdits', { keyPath: 'key' });
-        db.createObjectStore('meta');
-      },
-    });
-    await old.put('rows', { key: 'task/i1', entity: 'task', row: { id: 'i1' }, hlc: {} });
-    await old.put('outbox', { n: 1, entity: 'task', id: 'i1', field: 'title', value: 'Milk', hlc: 'a' });
-    await old.put('meta', 40, 'cursor');
-    old.close();
+  it('pulls everything again from any older version, keeping unsent changes and the device settings', async () => {
+    for (const version of [2, 3, 4, 5, 6]) {
+      const name = `slate-test-v${version}`;
+      const old = await openDB(name, version, { upgrade: oldStores });
+      await old.put('rows', { key: 'task/i1', entity: 'task', row: { id: 'i1', kind: 'task', status: 'todo' }, hlc: {} });
+      await old.put('agentEdits', { key: 'task/i1/title', entity: 'task' });
+      await old.put('outbox', { n: 1, entity: 'task', id: 'i1', field: 'title', value: 'Milk', hlc: 'a', prev: { value: 'Mil', hlc: '0' } });
+      await old.put('meta', 40, 'cursor');
+      await old.put('meta', 2, 'epoch');
+      old.close();
 
-    const snap = await new IdbStore(name).load();
-    expect(snap.rows).toHaveLength(1);
-    expect(snap.outbox).toHaveLength(1);
-    expect(snap.meta.has('cursor')).toBe(false);
+      const snap = await new IdbStore(name).load();
+      expect([snap.rows, snap.agentEdits]).toEqual([[], []]);
+      expect(snap.outbox.map((o) => [o.field, o.value])).toEqual([['title', 'Milk']]);
+      expect([snap.meta.has('cursor'), snap.meta.get('epoch')]).toEqual([false, 2]);
+    }
   });
 
-  it('pulls everything again once it knows notes', async () => {
-    const name = 'slate-test-v3';
-    const old = await openDB(name, 3, {
-      upgrade(db) {
-        db.createObjectStore('rows', { keyPath: 'key' });
-        db.createObjectStore('outbox', { keyPath: 'n' });
-        db.createObjectStore('agentEdits', { keyPath: 'key' });
-        db.createObjectStore('meta');
-      },
-    });
-    await old.put('rows', { key: 'project/p1', entity: 'project', row: { id: 'p1' }, hlc: {} });
-    await old.put('meta', 40, 'cursor');
+  it('has a place for pictures, new or upgraded, which clearing the rows leaves and a wipe takes', async () => {
+    const old = await openDB('slate-test-files-old', 6, { upgrade: oldStores });
     old.close();
-
-    const snap = await new IdbStore(name).load();
-    expect(snap.rows).toHaveLength(1);
-    expect(snap.meta.has('cursor')).toBe(false);
-  });
-
-  it('pulls everything again once it knows settings', async () => {
-    const name = 'slate-test-v4';
-    const old = await openDB(name, 4, {
-      upgrade(db) {
-        db.createObjectStore('rows', { keyPath: 'key' });
-        db.createObjectStore('outbox', { keyPath: 'n' });
-        db.createObjectStore('agentEdits', { keyPath: 'key' });
-        db.createObjectStore('meta');
-      },
-    });
-    await old.put('rows', { key: 'task/t1', entity: 'task', row: { id: 't1' }, hlc: {} });
-    await old.put('meta', 40, 'cursor');
-    old.close();
-
-    const snap = await new IdbStore(name).load();
-    expect(snap.rows).toHaveLength(1);
-    expect(snap.meta.has('cursor')).toBe(false);
-  });
-
-  it('pulls everything again once it knows links and canvases', async () => {
-    const name = 'slate-test-v5';
-    const old = await openDB(name, 5, {
-      upgrade(db) {
-        db.createObjectStore('rows', { keyPath: 'key' });
-        db.createObjectStore('outbox', { keyPath: 'n' });
-        db.createObjectStore('agentEdits', { keyPath: 'key' });
-        db.createObjectStore('meta');
-      },
-    });
-    await old.put('rows', { key: 'task/t1', entity: 'task', row: { id: 't1' }, hlc: {} });
-    await old.put('meta', 40, 'cursor');
-    old.close();
-
-    const snap = await new IdbStore(name).load();
-    expect(snap.rows).toHaveLength(1);
-    expect(snap.meta.has('cursor')).toBe(false);
+    for (const name of ['slate-test-files-old', 'slate-test-files-new']) {
+      const store = new IdbStore(name);
+      await store.load();
+      const files = async () => {
+        const db = await openDB(name);
+        const all = db.objectStoreNames.contains('files') ? await db.getAll('files') : null;
+        db.close();
+        return all;
+      };
+      const db = await openDB(name);
+      await db.put('files', { id: 'f1', name: 'a.png' });
+      db.close();
+      await store.clearRows();
+      expect(await files()).toEqual([{ id: 'f1', name: 'a.png' }]);
+      await store.wipe();
+      expect(await new IdbStore(name).load()).toMatchObject({ rows: [], outbox: [] });
+      expect(await files()).toEqual([]);
+    }
   });
 
   it('waits for a tab on an older version, and lets go for a newer one', async () => {
     // A tab still running the old app, which knows nothing of letting go.
-    const old = await openDB('slate-test-tabs', 5, {
-      upgrade(db) {
-        for (const name of ['rows', 'outbox', 'agentEdits']) db.createObjectStore(name, { keyPath: name === 'outbox' ? 'n' : 'key' });
-        db.createObjectStore('meta');
-      },
-    });
+    const old = await openDB('slate-test-tabs', 5, { upgrade: oldStores });
     const store = new IdbStore('slate-test-tabs');
     const said: string[] = [];
     store.events = {
@@ -200,9 +180,9 @@ describe('IdbStore', () => {
     expect((await loading).rows).toEqual([]);
 
     // Now a newer app opens it in another tab: this one saves, then lets go.
-    const newer = await openDB('slate-test-tabs', 7);
+    const newer = await openDB('slate-test-tabs', 8);
     expect(said).toEqual(['blocked', 'saved', 'let go']);
-    expect(newer.version).toBe(7);
+    expect(newer.version).toBe(8);
     newer.close();
   });
 

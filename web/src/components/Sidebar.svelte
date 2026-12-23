@@ -1,12 +1,9 @@
 <script lang="ts">
-  import { Button, Icon, Menu, NavItem, NavSection, Sidebar, StatusDot, Switcher, type DotState } from 'mica';
+  import { Button, Icon, Menu, NavItem, NavSection, Sidebar, StatusDot, type DotState } from 'mica';
   import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
-  import { spaceItems, spaceMenuActions } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
-  import type { SpaceChoice } from '../lib/view';
-  import InterestsNav from './InterestsNav.svelte';
-  import RunningTimer from './RunningTimer.svelte';
+  import SpacesNav from './SpacesNav.svelte';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -15,8 +12,6 @@
   const habitsLeft = $derived(
     [...screen.habitStats.values()].filter((s) => s.today.due && !s.today.done && !s.today.skipped).length,
   );
-  const spaces = $derived(spaceItems(screen.spaces));
-  const spaceActions = $derived(spaceMenuActions(ui));
   const syncState = $derived(
     (
       {
@@ -32,8 +27,6 @@
 
 <Sidebar label="Sidebar">
   {#snippet header()}
-    <RunningTimer {screen} />
-    <Switcher label="Switch space" heading="Spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: screen.session.loaded ? 'No spaces yet' : 'Spaces' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
     <div class="new">
       <Menu label="New" items={newMenu(ui)}>
         {#snippet trigger(props)}
@@ -50,7 +43,7 @@
   {/snippet}
 
   <NavSection title="Plan">
-    <NavItem label="Inbox" active={!screen.project && ui.at === 'tasks'} onclick={() => ui.showInbox()}>
+    <NavItem label="Inbox" active={!screen.topic && ui.at === 'tasks'} onclick={() => ui.showInbox()}>
       {#snippet icon(active)}<Icon name="inbox" size="xl" filled={active} />{/snippet}
     </NavItem>
     <NavItem label="Today" active={ui.at === 'today'} onclick={() => ui.showToday()}>
@@ -73,7 +66,7 @@
     </NavItem>
   </NavSection>
 
-  <InterestsNav {screen} />
+  <SpacesNav {screen} />
 
   {#snippet footer()}
     <div class="foot">
@@ -81,7 +74,7 @@
       <Button variant="ghost" size="sm" label="Archive" aria-current={ui.at === 'archive' ? 'page' : undefined} onclick={() => ui.showArchive()}>
         {#snippet icon()}<Icon name="archive" filled={ui.at === 'archive'} />{/snippet}
       </Button>
-      <Button variant="ghost" size="sm" label="Settings" aria-current={ui.settings ? 'page' : undefined} onclick={() => (ui.settings = 'spaces')}>
+      <Button variant="ghost" size="sm" label="Settings" aria-current={ui.settings ? 'page' : undefined} onclick={() => (ui.settings = 'tasks')}>
         {#snippet icon()}<Icon name="settings" filled={ui.settings !== null} />{/snippet}
       </Button>
     </div>

@@ -121,13 +121,11 @@ impl Engine {
                 let tx = conn.transaction()?;
                 let mut clock = clock.lock().unwrap_or_else(|e| e.into_inner());
                 let wall = hlc::wall_ms();
-                let since = last_seq(&tx)?;
                 let outcomes = changes
                     .iter()
                     .map(|c| apply_remote(&tx, &mut clock, &author, &client_id, c, wall))
                     .collect::<anyhow::Result<Vec<_>>>()?;
-                settle_timers(&tx, &mut clock, wall)?;
-                crate::repair::repair(&tx, &mut clock, wall, since)?;
+                crate::ids::fill_all(&tx, &mut clock, wall)?;
                 tx.commit()?;
                 Ok((outcomes, last_seq(conn)?))
             })
@@ -168,7 +166,6 @@ impl Engine {
             .db
             .call(move |conn| {
                 let tx = conn.transaction()?;
-                let since = last_seq(&tx)?;
                 let mut clock = clock.lock().unwrap_or_else(|e| e.into_inner());
                 let mut w = LocalWriter {
                     tx: &tx,
@@ -177,8 +174,6 @@ impl Engine {
                     ids: None,
                 };
                 let out = f(&mut w)?;
-                settle_timers(&tx, &mut clock, hlc::wall_ms())?;
-                crate::repair::repair(&tx, &mut clock, hlc::wall_ms(), since)?;
                 if !commit {
                     // Dropping the transaction rolls it back.
                     return Ok((out, None));
@@ -192,30 +187,6 @@ impl Engine {
         }
         Ok(out)
     }
-}
-
-/// Runs `f` with a writer inside a schema migration's transaction, so a
-/// Rust migration step logs its rows as changes that devices pull like any
-/// other. The clock starts past every stored change, as [`Engine::open`]
-/// does, and the changes are slate's own.
-pub fn write_in_migration<T>(
-    tx: &Transaction<'_>,
-    f: impl FnOnce(&mut LocalWriter<'_>) -> anyhow::Result<T>,
-) -> anyhow::Result<T> {
-    let max: Option<String> = tx.query_row("SELECT max(hlc) FROM changes", [], |r| r.get(0))?;
-    let mut clock = Clock::new(SERVER_NODE);
-    if let Some(max) = max {
-        let seen: Hlc = max.parse().context("corrupt hlc in change log")?;
-        clock.observe(&seen, hlc::wall_ms());
-    }
-    let author = Author::server();
-    let mut w = LocalWriter {
-        tx,
-        clock: &mut clock,
-        author: &author,
-        ids: None,
-    };
-    f(&mut w)
 }
 
 /// The start of every id derived from `seed`: a stable 64-bit hash
@@ -324,7 +295,7 @@ impl Author {
         }
     }
 
-    /// slate itself, for values it fills in (task numbers).
+    /// slate itself, for values it fills in (a task's short id).
     pub fn server() -> Self {
         Author::user(SERVER_NODE)
     }
@@ -371,13 +342,34 @@ impl LocalWriter<'_> {
         value: Value,
     ) -> anyhow::Result<()> {
         let wall = hlc::wall_ms();
+        if short_id_taken(self.tx, entity, id, field, &value)? {
+            make_row(self.tx, entity, id, wall as i64)?;
+            return crate::ids::fill(self.tx, self.clock, id, wall);
+        }
         let stamp = self.clock.tick(wall);
         let who = (Writer::Client, self.author);
         match apply(self.tx, entity, id, field, &value, &stamp, who)? {
             Outcome::Rejected(r) => Err(r.into()),
             Outcome::Accepted if entity == Entity::Task => {
-                assign_number(self.tx, self.clock, id, wall)
+                crate::ids::fill(self.tx, self.clock, id, wall)
             }
+            _ => Ok(()),
+        }
+    }
+
+    /// [`LocalWriter::set`] for a field only the server writes, like a
+    /// file's size.
+    pub fn set_server(
+        &mut self,
+        entity: Entity,
+        id: &str,
+        field: &str,
+        value: Value,
+    ) -> anyhow::Result<()> {
+        let stamp = self.clock.tick(hlc::wall_ms());
+        let who = (Writer::Server, self.author);
+        match apply(self.tx, entity, id, field, &value, &stamp, who)? {
+            Outcome::Rejected(r) => Err(r.into()),
             _ => Ok(()),
         }
     }
@@ -396,6 +388,12 @@ pub fn apply_remote(
     let Some(entity) = Entity::parse(&change.entity) else {
         return reject("unknown_entity", format!("no entity {:?}", change.entity));
     };
+    if entity == Entity::File {
+        return reject(
+            "read_only",
+            "a file is sent to /api/v2/files, not through sync".into(),
+        );
+    }
     if !model::valid_id(&change.id) {
         return reject("invalid_id", "ids are 1-64 letters, digits, _ or -".into());
     }
@@ -412,8 +410,7 @@ pub fn apply_remote(
             "this device's clock is more than 5 minutes ahead".into(),
         );
     }
-    // A start or end in the future would win the one-timer-per-task rule
-    // and stretch every report, so devices get the same check as the API.
+    // A start or end in the future would stretch every report, so devices get the same check as the API.
     if entity == Entity::TimeEntry
         && matches!(change.field.as_str(), "started_at" | "ended_at")
         && change
@@ -439,6 +436,11 @@ pub fn apply_remote(
         );
     }
     clock.observe(&stamp, wall);
+    if short_id_taken(tx, entity, &change.id, &change.field, &change.value)? {
+        make_row(tx, entity, &change.id, stamp.ms as i64)?;
+        crate::ids::fill(tx, clock, &change.id, wall)?;
+        return Ok(Outcome::Accepted);
+    }
     let outcome = apply(
         tx,
         entity,
@@ -448,119 +450,39 @@ pub fn apply_remote(
         &stamp,
         (Writer::Client, author),
     )?;
-    if outcome == Outcome::Accepted && entity == Entity::Task {
-        assign_number(tx, clock, &change.id, wall)?;
-    }
     Ok(outcome)
 }
 
-/// Gives a task the next number in its space (for ids like WRK-12), as a
-/// server change so every device learns it. A task gets its number once it
-/// has a space, and a new one when it moves to another space (the move clears
-/// the old number in `apply`). A per-space counter hands numbers out, so one
-/// is never reused in a space, even after a delete or a move.
-fn assign_number(
+/// Whether a change gives a new task a short id another one has. Two devices
+/// can each make the same one while apart: the task whose id got here first
+/// keeps it, and the other gets a new one.
+fn short_id_taken(
     tx: &Transaction<'_>,
-    clock: &mut Clock,
+    entity: Entity,
     id: &str,
-    wall: u64,
-) -> anyhow::Result<()> {
-    let (space, has): (Option<String>, bool) = tx.query_row(
-        "SELECT space_id, number IS NOT NULL FROM tasks WHERE id = ?1",
-        [id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    let Some(space) = space else {
-        return Ok(());
-    };
-    if has {
-        return Ok(());
+    field: &str,
+    value: &Value,
+) -> rusqlite::Result<bool> {
+    match value.as_str() {
+        Some(short) if entity == Entity::Task && field == "short_id" => {
+            Ok(crate::ids::taken(tx, short, id)? && crate::ids::of(tx, id)?.is_none())
+        }
+        _ => Ok(false),
     }
-    let next: i64 = tx.query_row(
-        "INSERT INTO task_counters (space_id, last) VALUES (?1, 1)
-         ON CONFLICT (space_id) DO UPDATE SET last = last + 1
-         RETURNING last",
-        [space],
-        |r| r.get(0),
-    )?;
-    let stamp = clock.tick(wall);
-    apply(
-        tx,
-        Entity::Task,
-        id,
-        "number",
-        &Value::from(next),
-        &stamp,
-        (Writer::Server, &Author::server()),
-    )?;
-    Ok(())
 }
 
-/// Keeps one timer running per task. A timer on a deleted task stops when
-/// the task was deleted, so it can't run on where no one sees it. Two
-/// devices apart can each start one on the same task; once both have
-/// pushed, the one that started first keeps running and the later one is
-/// deleted, so the same stretch isn't counted twice. Timers on different
-/// tasks all keep running. These are server changes, so every device
-/// learns them. Runs at the end of every write, after all of a push's
-/// changes, so an entry added by hand isn't mistaken for a running timer
-/// halfway.
-pub fn settle_timers(tx: &Transaction<'_>, clock: &mut Clock, wall: u64) -> anyhow::Result<()> {
-    let orphans: Vec<(String, i64, Option<String>)> = tx
-        .prepare_cached(
-            "SELECT e.id, e.started_at, d.hlc FROM timeentries e
-             LEFT JOIN tasks i ON i.id = e.task_id
-             LEFT JOIN changes d
-               ON d.entity = 'task' AND d.entity_id = e.task_id AND d.field = 'deleted'
-             WHERE e.ended_at IS NULL AND e.started_at IS NOT NULL AND e.deleted = 0
-               AND e.task_id IS NOT NULL AND (i.id IS NULL OR i.deleted = 1)",
-        )?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        .collect::<Result<_, _>>()?;
-    for (id, started, deleted) in orphans {
-        // When the delete happened, never in the future or before the start.
-        let at = deleted
-            .and_then(|h| h.parse::<Hlc>().ok())
-            .map_or(wall, |h| h.ms.min(wall));
-        let stamp = clock.tick(wall);
-        apply(
-            tx,
-            Entity::TimeEntry,
-            &id,
-            "ended_at",
-            &Value::from((at as i64).max(started)),
-            &stamp,
-            (Writer::Server, &Author::server()),
-        )?;
-    }
-
-    let running: Vec<(String, String)> = tx
-        .prepare_cached(
-            "SELECT id, task_id FROM timeentries
-             WHERE ended_at IS NULL AND started_at IS NOT NULL AND deleted = 0
-               AND task_id IS NOT NULL
-             ORDER BY task_id, started_at, id",
-        )?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
-    for pair in running.windows(2) {
-        let [(_, first), (id, task)] = pair else {
-            continue;
-        };
-        if first != task {
-            continue;
-        }
-        let stamp = clock.tick(wall);
-        apply(
-            tx,
-            Entity::TimeEntry,
-            id,
-            "deleted",
-            &Value::from(true),
-            &stamp,
-            (Writer::Server, &Author::server()),
-        )?;
-    }
+/// Makes the row a change is for, if it's new.
+fn make_row(tx: &Transaction<'_>, entity: Entity, id: &str, ms: i64) -> rusqlite::Result<()> {
+    tx.execute(
+        &format!(
+            "INSERT INTO {} (id, created_at, updated_at) VALUES (?1, ?2, ?2)
+             ON CONFLICT (id) DO UPDATE SET
+                 created_at = min(created_at, excluded.created_at),
+                 updated_at = max(updated_at, excluded.updated_at)",
+            entity.table()
+        ),
+        params![id, ms],
+    )?;
     Ok(())
 }
 
@@ -574,6 +496,14 @@ pub fn apply(
     stamp: &Hlc,
     (who, author): (Writer, &Author),
 ) -> anyhow::Result<Outcome> {
+    let merged = match (entity, field) {
+        (Entity::Task, "labels") => merged_labels(tx, value)?,
+        _ => None,
+    };
+    let value = merged.as_ref().unwrap_or(value);
+    // Stamped just after, as slate's own, so the device takes it back.
+    let after = merged.is_some().then(|| stamp.just_after(SERVER_NODE));
+    let stamp = after.as_ref().unwrap_or(stamp);
     let sql_value = match model::check(entity, field, value, who) {
         Ok(v) => v,
         Err(r) => return Ok(Outcome::Rejected(r)),
@@ -590,12 +520,20 @@ pub fn apply(
     if current.as_ref().is_some_and(|(hlc, _)| *hlc >= stamp_text) {
         return Ok(Outcome::Stale);
     }
+    // A note that gets a status here, not a task on its way in.
+    let was_note = entity == Entity::Task
+        && field == "status"
+        && current.as_ref().is_some_and(|(_, was)| was == "null");
     if let Err(r) = check_references(tx, entity, id, field, value)? {
         return Ok(Outcome::Rejected(r));
     }
 
-    // Old Rust migrations write through here on a schema without the table.
-    if entity == Entity::Task && field != "number" && has_column(tx, "agent_changes", "id")? {
+    if entity == Entity::Task {
+        if who == Writer::Client {
+            let old = current.as_ref().map(|(_, value)| value.as_str());
+            let new = value.to_string();
+            crate::activity::record(tx, id, field, (old, &new), stamp, author)?;
+        }
         let first = !tx
             .prepare_cached("SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1)")?
             .query_row([id], |r| r.get::<_, bool>(0))?;
@@ -631,52 +569,26 @@ pub fn apply(
 
     let table = entity.table();
     let ms = stamp.ms as i64;
-    tx.execute(
-        &format!(
-            "INSERT INTO {table} (id, created_at, updated_at) VALUES (?1, ?2, ?2)
-             ON CONFLICT (id) DO UPDATE SET
-                 created_at = min(created_at, excluded.created_at),
-                 updated_at = max(updated_at, excluded.updated_at)"
-        ),
-        params![id, ms],
-    )?;
-    // Moving a task to another space drops its old number first, so it
-    // can't clash with UNIQUE (space_id, number), and assign_number then gives
-    // it the next number in the new space. The old number is kept as a
-    // former id, so WRK-3 still finds the task after it becomes PER-20.
-    if entity == Entity::Task && field == "space_id" {
-        tx.execute(
-            "INSERT OR IGNORE INTO task_former_ids (space_id, number, task_id)
-             SELECT space_id, number, id FROM tasks
-             WHERE id = ?1 AND space_id IS NOT ?2
-               AND space_id IS NOT NULL AND number IS NOT NULL",
-            params![id, sql_value],
-        )?;
-        tx.execute(
-            "UPDATE tasks SET number = NULL WHERE id = ?1 AND space_id IS NOT ?2",
-            params![id, sql_value],
-        )?;
-    }
-    // Reopening archived work brings it back: an open task hidden in the
-    // archive is easy to lose. Old Rust migrations run on a schema without it.
-    let reopened_archived = matches!(entity, Entity::Task | Entity::Project)
+    make_row(tx, entity, id, ms)?;
+    // Reopening archived work brings it back, and so does making an archived
+    // note a task: an open task hidden in the archive is easy to lose.
+    let reopened_archived = matches!(entity, Entity::Task | Entity::Topic)
         && field == "status"
         && is_open(value)
-        && has_column(tx, table, "archived_at")?
         && tx
             .query_row(
                 &format!(
-                    "SELECT status IN ('done', 'canceled') AND archived_at IS NOT NULL
+                    "SELECT coalesce(status IN ('done', 'canceled'), ?2) AND archived_at IS NOT NULL
                      FROM {table} WHERE id = ?1"
                 ),
-                [id],
+                params![id, was_note],
                 |r| r.get::<_, bool>(0),
             )
             .optional()?
             .unwrap_or(false);
-    let moved_from: Option<Option<String>> = if entity == Entity::Task && field == "project_id" {
+    let moved_from: Option<Option<String>> = if entity == Entity::Task && field == "topic_id" {
         Some(
-            tx.query_row("SELECT project_id FROM tasks WHERE id = ?1", [id], |r| {
+            tx.query_row("SELECT topic_id FROM tasks WHERE id = ?1", [id], |r| {
                 r.get(0)
             })?,
         )
@@ -703,11 +615,22 @@ pub fn apply(
         &format!("UPDATE {table} SET {field} = ?1 WHERE id = ?2"),
         params![sql_value, id],
     )?;
-    // Old Rust migrations write through here on a schema without closed_at.
-    if matches!(entity, Entity::Task | Entity::Project)
-        && field == "status"
-        && has_column(tx, table, "closed_at")?
-    {
+    let part = match entity {
+        Entity::CheckItem => Some("checklist"),
+        Entity::TimeEntry => Some("time"),
+        _ => None,
+    };
+    if let Some(part) = part.filter(|_| who == Writer::Client && field != "position") {
+        let task: Option<String> = tx.query_row(
+            &format!("SELECT task_id FROM {table} WHERE id = ?1"),
+            [id],
+            |r| r.get(0),
+        )?;
+        if let Some(task) = task {
+            crate::activity::record_part(tx, &task, part, stamp, author)?;
+        }
+    }
+    if matches!(entity, Entity::Task | Entity::Topic) && field == "status" {
         // Closed at the first done or canceled; open work has none.
         tx.execute(
             &format!(
@@ -724,7 +647,7 @@ pub fn apply(
         )?;
     }
     if let Some(from) = moved_from {
-        follow_project(tx, id, from.as_deref(), stamp)?;
+        follow_topic(tx, id, from.as_deref(), stamp)?;
     }
     if agent_made {
         let at = Hlc {
@@ -763,47 +686,66 @@ pub fn apply(
     Ok(Outcome::Accepted)
 }
 
-/// Whether a status value is an open one, for tasks and projects alike.
+/// A task's labels with the one that's left in place of any that joined it
+/// at the upgrade (`label_aliases`), or None when there's nothing to
+/// change. A device can still name the old one, from before it.
+fn merged_labels(tx: &Transaction<'_>, labels: &Value) -> rusqlite::Result<Option<Value>> {
+    let Some(given) = labels.as_array().filter(|l| !l.is_empty()) else {
+        return Ok(None);
+    };
+    let mut out: Vec<Value> = Vec::with_capacity(given.len());
+    let mut joined = false;
+    for l in given {
+        let kept: Option<String> = match l.as_str() {
+            Some(id) => tx
+                .prepare_cached("SELECT label_id FROM label_aliases WHERE old_id = ?1")?
+                .query_row([id], |r| r.get(0))
+                .optional()?,
+            None => None,
+        };
+        joined |= kept.is_some();
+        let l = kept.map_or_else(|| l.clone(), Value::from);
+        if !out.contains(&l) {
+            out.push(l);
+        }
+    }
+    Ok(joined.then_some(Value::Array(out)))
+}
+
+/// Whether a status value is an open one, for tasks and topics alike.
 fn is_open(status: &Value) -> bool {
     status
         .as_str()
         .is_some_and(|s| s != "done" && s != "canceled")
 }
 
-/// Whether `table` has `column`: Rust migrations run today's engine on the
-/// schema as it stood when they shipped.
-fn has_column(tx: &Transaction<'_>, table: &str, column: &str) -> rusqlite::Result<bool> {
-    tx.prepare_cached("SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)")?
-        .query_row([table, column], |r| r.get(0))
-}
-
-/// After a task moves into a project it drops its own interest, since it
-/// takes the project's. After it leaves one it keeps the project's main interest
-/// as its own, so it stays on that interest's page. These are server
+/// After a task moves into a topic it drops its own space, since it
+/// takes the topic's. After it leaves one it keeps the topic's main space
+/// as its own, so it stays on that space's page. These are server
 /// changes stamped at the move itself, so a later change to the task's
-/// interest, from the same push or the same write, still wins. The drop is
-/// the exception when the interest was set later than the move (on a device
+/// space, from the same push or the same write, still wins. The drop is
+/// the exception when the space was set later than the move (on a device
 /// that hadn't seen it yet): it's stamped just past that set, since a task
-/// in a project can't keep an interest of its own, whatever came first.
-fn follow_project(
+/// in a topic can't keep a space of its own, whatever came first.
+fn follow_topic(
     tx: &Transaction<'_>,
     id: &str,
     from: Option<&str>,
     stamp: &Hlc,
 ) -> anyhow::Result<()> {
-    let (project, own): (Option<String>, Option<String>) = tx.query_row(
-        "SELECT project_id, interest_id FROM tasks WHERE id = ?1",
+    let (topic, own): (Option<String>, Option<String>) = tx.query_row(
+        "SELECT topic_id, space_id FROM tasks WHERE id = ?1",
         [id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let interest = match (&project, from) {
+    let space = match (&topic, from) {
         (Some(_), _) if own.is_some() => Value::Null,
         (None, Some(from)) if own.is_none() => {
             let theirs: Option<String> = tx
                 .query_row(
                     &format!(
-                        "SELECT {} FROM projects p WHERE p.id = ?1 AND p.deleted = 0",
-                        crate::areas::topic_main("p")
+                        "SELECT {} FROM topics p WHERE p.id = ?1 AND p.deleted = 0",
+                        crate::space_items::topic_main("p")
                     ),
                     [from],
                     |r| r.get(0),
@@ -822,11 +764,11 @@ fn follow_project(
         counter: stamp.counter,
         node: SERVER_NODE.into(),
     };
-    if interest.is_null() {
+    if space.is_null() {
         let current: Option<Hlc> = tx
             .query_row(
                 "SELECT hlc FROM changes
-                 WHERE entity = 'task' AND entity_id = ?1 AND field = 'interest_id'",
+                 WHERE entity = 'task' AND entity_id = ?1 AND field = 'space_id'",
                 [id],
                 |r| r.get::<_, String>(0),
             )
@@ -840,8 +782,8 @@ fn follow_project(
         tx,
         Entity::Task,
         id,
-        "interest_id",
-        &interest,
+        "space_id",
+        &space,
         &at,
         (Writer::Server, &Author::server()),
     )?;
@@ -869,15 +811,15 @@ fn check_references(
     crate::rules::check(tx, entity, id, field, value)
 }
 
-/// The id of a project's or an interest's canvas: `canvas_<its id>`.
+/// The id of a topic's or a space's canvas: `canvas_<its id>`.
 pub fn canvas_id(home_id: &str) -> String {
     format!("canvas_{home_id}")
 }
 
-/// The id of a further area of the topic, task or note `item`, worked out
-/// like a link's, so the same area added on two devices is one row.
-pub fn area_item_id(item: &str, area: &str) -> String {
-    stable_id("area", &format!("{item}|{area}"))
+/// The id of a further space of the topic, task or note `item`, worked out
+/// like a link's, so the same space added on two devices is one row.
+pub fn space_item_id(item: &str, space: &str) -> String {
+    stable_id("area", &format!("{item}|{space}"))
 }
 
 /// The id of a task's place on a canvas, worked out like a link's, so a
@@ -960,12 +902,8 @@ mod tests {
     #[test]
     fn closing_work_records_when() {
         let mut c = conn();
-        for entity in ["task", "project"] {
-            let table = if entity == "task" {
-                "tasks"
-            } else {
-                "projects"
-            };
+        for entity in ["task", "topic"] {
+            let table = if entity == "task" { "tasks" } else { "topics" };
             push(
                 &mut c,
                 "mac",
@@ -1016,8 +954,7 @@ mod tests {
     fn reopening_archived_work_brings_it_back() {
         let mut c = conn();
         let at = json!(WALL as i64);
-        for (entity, table, open) in [("task", "tasks", "todo"), ("project", "projects", "active")]
-        {
+        for (entity, table, open) in [("task", "tasks", "todo"), ("topic", "topics", "active")] {
             push(
                 &mut c,
                 "mac",
@@ -1180,7 +1117,7 @@ mod tests {
             "mac",
             &[
                 change("space", "s1", "name", json!("Work"), WALL, "mac"),
-                change("space", "s1", "key", json!("WRK"), WALL, "mac"),
+                change("space", "s1", "why", json!("Pay"), WALL, "mac"),
                 change("space", "s1", "name", json!("Job"), WALL + 1, "mac"),
             ],
         );
@@ -1191,7 +1128,7 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(order, ["key", "name"]);
+        assert_eq!(order, ["why", "name"]);
     }
 
     #[test]
@@ -1212,7 +1149,7 @@ mod tests {
                     WALL + MAX_CLOCK_LEAD_MS + 1,
                     "mac",
                 ),
-                change("task", "i1", "number", json!(3), WALL, "mac"),
+                change("task", "i1", "old_id", json!("PER-3"), WALL, "mac"),
                 change("task", "i1", "priority", json!(9), WALL, "mac"),
             ],
         )
@@ -1249,13 +1186,13 @@ mod tests {
             .collect()
     }
 
-    /// The tasks and projects as devices would see them, without the
+    /// The tasks and topics as devices would see them, without the
     /// numbers the server hands out in arrival order.
     fn state(c: &Connection) -> Vec<String> {
         let mut stmt = c
             .prepare(
-                "SELECT json_array(id, space_id, project_id, parent_id, title, status, priority,
-                        labels, interest_id, kind, completed_at, deleted)
+                "SELECT json_array(id, topic_id, parent_id, title, status, priority,
+                        labels, space_id, completed_at, deleted)
                  FROM tasks ORDER BY id",
             )
             .unwrap();
@@ -1265,7 +1202,7 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         let mut stmt = c
-            .prepare("SELECT json_array(id, interest_id, status) FROM projects ORDER BY id")
+            .prepare("SELECT json_array(id, space_id, status) FROM topics ORDER BY id")
             .unwrap();
         out.extend(
             stmt.query_map([], |r| r.get::<_, String>(0))
@@ -1278,39 +1215,31 @@ mod tests {
     #[test]
     fn the_same_changes_in_any_order_end_the_same() {
         let base = [
-            change("space", "w", "name", json!("Work"), WALL, "mac"),
-            change("interest", "k", "name", json!("Kernels"), WALL, "mac"),
-            change("interest", "k2", "name", json!("RL"), WALL, "mac"),
-            change("project", "p1", "space_id", json!("w"), WALL, "mac"),
+            change("space", "k", "name", json!("Kernels"), WALL, "mac"),
+            change("space", "k2", "name", json!("RL"), WALL, "mac"),
+            change("topic", "p1", "description", json!(""), WALL, "mac"),
             change("label", "l1", "name", json!("bug"), WALL, "mac"),
-            change("task", "t1", "space_id", json!("w"), WALL, "mac"),
-            change("task", "t2", "space_id", json!("w"), WALL, "mac"),
-            change("task", "t3", "space_id", json!("w"), WALL, "mac"),
+            change("task", "t1", "description", json!(""), WALL, "mac"),
+            change("task", "t2", "description", json!(""), WALL, "mac"),
+            change("task", "t3", "description", json!(""), WALL, "mac"),
         ];
         // Two devices' edits, some to the same fields, some that depend on
-        // each other (a task moved into a project while the other device
-        // gives it an interest of its own).
+        // each other (a task moved into a topic while the other device
+        // gives it a space of its own).
         let edits = [
-            change("task", "t1", "project_id", json!("p1"), WALL + 10, "mac"),
+            change("task", "t1", "topic_id", json!("p1"), WALL + 10, "mac"),
             change("task", "t1", "title", json!("A"), WALL + 11, "mac"),
             change("task", "t2", "parent_id", json!("t1"), WALL + 12, "mac"),
             change("task", "t1", "status", json!("done"), WALL + 13, "mac"),
-            change("project", "p1", "interest_id", json!("k"), WALL + 14, "mac"),
-            change("task", "t3", "kind", json!("note"), WALL + 15, "mac"),
+            change("topic", "p1", "space_id", json!("k"), WALL + 14, "mac"),
+            change("task", "t3", "status", json!(null), WALL + 15, "mac"),
             change("task", "t2", "labels", json!(["l1"]), WALL + 16, "mac"),
             change("task", "t1", "status", json!("todo"), WALL + 9, "phone"),
-            change("task", "t1", "interest_id", json!("k2"), WALL + 20, "phone"),
+            change("task", "t1", "space_id", json!("k2"), WALL + 20, "phone"),
             change("task", "t1", "title", json!("B"), WALL + 21, "phone"),
-            change("task", "t3", "interest_id", json!("k"), WALL + 22, "phone"),
+            change("task", "t3", "space_id", json!("k"), WALL + 22, "phone"),
             change("task", "t2", "priority", json!(2), WALL + 23, "phone"),
-            change(
-                "project",
-                "p1",
-                "status",
-                json!("active"),
-                WALL + 24,
-                "phone",
-            ),
+            change("topic", "p1", "status", json!("active"), WALL + 24, "phone"),
             change("task", "t3", "title", json!("C"), WALL + 5, "phone"),
         ];
         let mut seed: u64 = 7;
@@ -1332,12 +1261,12 @@ mod tests {
                 push(&mut c, &client, std::slice::from_ref(ch));
             }
             let now = state(&c);
-            // Every order ends valid: a task in a project has no interest
+            // Every order ends valid: a task in a topic has no space
             // of its own.
             let own: i64 = c
                 .query_row(
-                    "SELECT count(*) FROM tasks WHERE project_id IS NOT NULL
-                     AND interest_id IS NOT NULL",
+                    "SELECT count(*) FROM tasks WHERE topic_id IS NOT NULL
+                     AND space_id IS NOT NULL",
                     [],
                     |r| r.get(0),
                 )
@@ -1359,20 +1288,18 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("task", "i1", "space_id", json!("s1"), WALL, "mac"),
-                change("space", "s1", "name", json!("Work"), WALL, "mac"),
-                change("task", "i1", "space_id", json!("s1"), WALL + 1, "mac"),
-                change("task", "i1", "project_id", json!("p1"), WALL, "mac"),
+                change("task", "i1", "description", json!(""), WALL, "mac"),
+                change("task", "i1", "description", json!(""), WALL + 1, "mac"),
+                change("task", "i1", "topic_id", json!("p1"), WALL, "mac"),
                 change("task", "i1", "labels", json!(["l1"]), WALL, "mac"),
                 change("label", "l1", "name", json!("bug"), WALL, "mac"),
                 change("task", "i1", "labels", json!(["l1"]), WALL + 1, "mac"),
-                change("task", "i1", "project_id", json!(null), WALL, "mac"),
+                change("task", "i1", "topic_id", json!(null), WALL, "mac"),
             ],
         );
         assert_eq!(
             codes(out),
             [
-                "missing_reference",
                 "ok",
                 "ok",
                 "missing_reference",
@@ -1385,29 +1312,27 @@ mod tests {
     }
 
     #[test]
-    fn interests_hold_projects_tasks_and_habits() {
+    fn spaces_hold_topics_tasks_and_habits() {
         let mut c = conn();
         let out = push(
             &mut c,
             "mac",
             &[
-                change("space", "w", "key", json!("WRK"), WALL, "mac"),
-                change("task", "t", "interest_id", json!("rl"), WALL, "mac"),
-                change("interest", "rl", "name", json!("RL"), WALL, "mac"),
-                change("interest", "rl", "state", json!("active"), WALL, "mac"),
-                change("project", "p", "space_id", json!("w"), WALL, "mac"),
-                change("project", "p", "interest_id", json!("rl"), WALL, "mac"),
-                change("habit", "h", "space_id", json!("w"), WALL, "mac"),
-                change("habit", "h", "interest_id", json!("rl"), WALL, "mac"),
-                change("task", "t", "space_id", json!("w"), WALL, "mac"),
-                change("task", "t", "interest_id", json!("rl"), WALL + 1, "mac"),
-                change("task", "t", "interest_id", json!(null), WALL + 2, "mac"),
+                change("task", "t", "space_id", json!("rl"), WALL, "mac"),
+                change("space", "rl", "name", json!("RL"), WALL, "mac"),
+                change("space", "rl", "state", json!("active"), WALL, "mac"),
+                change("topic", "p", "description", json!(""), WALL, "mac"),
+                change("topic", "p", "space_id", json!("rl"), WALL, "mac"),
+                change("habit", "h", "notes", json!(""), WALL, "mac"),
+                change("habit", "h", "space_id", json!("rl"), WALL, "mac"),
+                change("task", "t", "description", json!(""), WALL, "mac"),
+                change("task", "t", "space_id", json!("rl"), WALL + 1, "mac"),
+                change("task", "t", "space_id", json!(null), WALL + 2, "mac"),
             ],
         );
         assert_eq!(
             codes(out),
             [
-                "ok",
                 "missing_reference",
                 "ok",
                 "ok",
@@ -1421,16 +1346,14 @@ mod tests {
             ]
         );
         let state: String = c
-            .query_row("SELECT state FROM interests WHERE id = 'rl'", [], |r| {
-                r.get(0)
-            })
+            .query_row("SELECT state FROM spaces WHERE id = 'rl'", [], |r| r.get(0))
             .unwrap();
         assert_eq!(state, "active");
         let linked: i64 = c
             .query_row(
-                "SELECT (SELECT count(*) FROM projects WHERE interest_id = 'rl')
-                      + (SELECT count(*) FROM habits WHERE interest_id = 'rl')
-                      + (SELECT count(*) FROM tasks WHERE interest_id = 'rl')",
+                "SELECT (SELECT count(*) FROM topics WHERE space_id = 'rl')
+                      + (SELECT count(*) FROM habits WHERE space_id = 'rl')
+                      + (SELECT count(*) FROM tasks WHERE space_id = 'rl')",
                 [],
                 |r| r.get(0),
             )
@@ -1439,106 +1362,99 @@ mod tests {
     }
 
     #[test]
-    fn a_task_in_a_project_takes_the_projects_interest() {
+    fn a_task_in_a_topic_takes_the_topics_space() {
         let mut c = conn();
         push(
             &mut c,
             "mac",
             &[
-                change("interest", "rl", "name", json!("RL"), WALL, "mac"),
-                change("project", "p", "name", json!("PPO"), WALL, "mac"),
-                change("project", "gone", "deleted", json!(true), WALL, "mac"),
-                change("task", "t", "project_id", json!("p"), WALL, "mac"),
-                change("task", "u", "project_id", json!("gone"), WALL, "mac"),
+                change("space", "rl", "name", json!("RL"), WALL, "mac"),
+                change("topic", "p", "name", json!("PPO"), WALL, "mac"),
+                change("topic", "gone", "deleted", json!(true), WALL, "mac"),
+                change("task", "t", "topic_id", json!("p"), WALL, "mac"),
+                change("task", "u", "topic_id", json!("gone"), WALL, "mac"),
             ],
         );
         let out = push(
             &mut c,
             "mac",
             &[
-                change("task", "t", "interest_id", json!("rl"), WALL + 1, "mac"),
-                change("task", "t", "interest_id", json!(null), WALL + 2, "mac"),
-                change("task", "u", "interest_id", json!("rl"), WALL + 1, "mac"),
-                change("task", "t", "project_id", json!(null), WALL + 3, "mac"),
-                change("task", "t", "interest_id", json!("rl"), WALL + 4, "mac"),
+                change("task", "t", "space_id", json!("rl"), WALL + 1, "mac"),
+                change("task", "t", "space_id", json!(null), WALL + 2, "mac"),
+                change("task", "u", "space_id", json!("rl"), WALL + 1, "mac"),
+                change("task", "t", "topic_id", json!(null), WALL + 3, "mac"),
+                change("task", "t", "space_id", json!("rl"), WALL + 4, "mac"),
             ],
         );
         assert_eq!(
             codes(out),
-            ["interest_follows_project", "ok", "ok", "ok", "ok"],
-            "a deleted project holds nothing, and out of a project it may have one"
+            ["space_follows_topic", "ok", "ok", "ok", "ok"],
+            "a deleted topic holds nothing, and out of a topic it may have one"
         );
     }
 
     #[test]
-    fn moving_a_task_into_or_out_of_a_project_sets_its_interest() {
+    fn moving_a_task_into_or_out_of_a_topic_sets_its_space() {
         let mut c = conn();
         push(
             &mut c,
             "mac",
             &[
-                change("interest", "rl", "name", json!("RL"), WALL, "mac"),
-                change("interest", "k", "name", json!("Kernels"), WALL, "mac"),
-                change("project", "p", "interest_id", json!("rl"), WALL, "mac"),
-                change("project", "bare", "name", json!("Bare"), WALL, "mac"),
-                change("task", "t", "interest_id", json!("k"), WALL, "mac"),
+                change("space", "rl", "name", json!("RL"), WALL, "mac"),
+                change("space", "k", "name", json!("Kernels"), WALL, "mac"),
+                change("topic", "p", "space_id", json!("rl"), WALL, "mac"),
+                change("topic", "bare", "name", json!("Bare"), WALL, "mac"),
+                change("task", "t", "space_id", json!("k"), WALL, "mac"),
                 change("task", "u", "title", json!("u"), WALL, "mac"),
             ],
         );
-        let interest = |c: &Connection, id: &str| -> Option<String> {
-            c.query_row("SELECT interest_id FROM tasks WHERE id = ?1", [id], |r| {
+        let space = |c: &Connection, id: &str| -> Option<String> {
+            c.query_row("SELECT space_id FROM tasks WHERE id = ?1", [id], |r| {
                 r.get(0)
             })
             .unwrap()
         };
-        // Into a project: its own interest goes.
+        // Into a topic: its own space goes.
         push(
             &mut c,
             "mac",
-            &[change(
-                "task",
-                "t",
-                "project_id",
-                json!("p"),
-                WALL + 1,
-                "mac",
-            )],
+            &[change("task", "t", "topic_id", json!("p"), WALL + 1, "mac")],
         );
-        assert_eq!(interest(&c, "t"), None);
-        // Out again: it keeps the project's.
+        assert_eq!(space(&c, "t"), None);
+        // Out again: it keeps the topic's.
         push(
             &mut c,
             "mac",
             &[change(
                 "task",
                 "t",
-                "project_id",
+                "topic_id",
                 json!(null),
                 WALL + 2,
                 "mac",
             )],
         );
-        assert_eq!(interest(&c, "t").as_deref(), Some("rl"));
+        assert_eq!(space(&c, "t").as_deref(), Some("rl"));
         // Out, then given another in the same push: that one wins.
         let out = push(
             &mut c,
             "phone",
             &[
-                change("task", "u", "project_id", json!("p"), WALL + 3, "phone"),
-                change("task", "u", "project_id", json!(null), WALL + 4, "phone"),
-                change("task", "u", "interest_id", json!("k"), WALL + 5, "phone"),
+                change("task", "u", "topic_id", json!("p"), WALL + 3, "phone"),
+                change("task", "u", "topic_id", json!(null), WALL + 4, "phone"),
+                change("task", "u", "space_id", json!("k"), WALL + 5, "phone"),
             ],
         );
         assert_eq!(codes(out), ["ok", "ok", "ok"]);
-        assert_eq!(interest(&c, "u").as_deref(), Some("k"));
-        // A project with no interest leaves it with none.
+        assert_eq!(space(&c, "u").as_deref(), Some("k"));
+        // A topic with no space leaves it with none.
         push(
             &mut c,
             "mac",
             &[change(
                 "task",
                 "t",
-                "project_id",
+                "topic_id",
                 json!("bare"),
                 WALL + 6,
                 "mac",
@@ -1550,18 +1466,18 @@ mod tests {
             &[change(
                 "task",
                 "t",
-                "project_id",
+                "topic_id",
                 json!(null),
                 WALL + 7,
                 "mac",
             )],
         );
-        assert_eq!(interest(&c, "t"), None);
+        assert_eq!(space(&c, "t"), None);
         // Every device hears of it.
         let by_server: i64 = c
             .query_row(
                 "SELECT count(*) FROM changes WHERE entity = 'task' AND entity_id = 't'
-                 AND field = 'interest_id' AND client_id = 'server'",
+                 AND field = 'space_id' AND client_id = 'server'",
                 [],
                 |r| r.get(0),
             )
@@ -1570,26 +1486,26 @@ mod tests {
     }
 
     #[test]
-    fn a_move_into_a_project_drops_an_interest_set_after_it() {
+    fn a_move_into_a_topic_drops_a_space_set_after_it() {
         let mut c = conn();
         push(
             &mut c,
             "mac",
             &[
-                change("interest", "k", "name", json!("Kernels"), WALL, "mac"),
-                change("project", "p", "name", json!("PPO"), WALL, "mac"),
+                change("space", "k", "name", json!("Kernels"), WALL, "mac"),
+                change("topic", "p", "name", json!("PPO"), WALL, "mac"),
                 change("task", "t", "title", json!("t"), WALL, "mac"),
             ],
         );
-        // The phone gives the task an interest after the mac moved it into
-        // a project, but the phone's push lands first.
+        // The phone gives the task a space after the mac moved it into
+        // a topic, but the phone's push lands first.
         let out = push(
             &mut c,
             "phone",
             &[change(
                 "task",
                 "t",
-                "interest_id",
+                "space_id",
                 json!("k"),
                 WALL + 20,
                 "phone",
@@ -1602,27 +1518,27 @@ mod tests {
             &[change(
                 "task",
                 "t",
-                "project_id",
+                "topic_id",
                 json!("p"),
                 WALL + 10,
                 "mac",
             )],
         );
         assert_eq!(codes(out), ["ok"]);
-        let (project, interest): (Option<String>, Option<String>) = c
+        let (topic, space): (Option<String>, Option<String>) = c
             .query_row(
-                "SELECT project_id, interest_id FROM tasks WHERE id = 't'",
+                "SELECT topic_id, space_id FROM tasks WHERE id = 't'",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        assert_eq!(project.as_deref(), Some("p"));
-        assert_eq!(interest, None, "a task in a project keeps no interest");
+        assert_eq!(topic.as_deref(), Some("p"));
+        assert_eq!(space, None, "a task in a topic keeps no space");
         // Devices learn the drop: it sorts after the phone's set.
         let hlc: String = c
             .query_row(
                 "SELECT hlc FROM changes WHERE entity = 'task' AND entity_id = 't'
-                 AND field = 'interest_id'",
+                 AND field = 'space_id'",
                 [],
                 |r| r.get(0),
             )
@@ -1668,19 +1584,19 @@ mod tests {
     fn notes_stay_out_of_subtasks() {
         let mut c = conn();
         let t = |id: &str| change("task", id, "title", json!(id), WALL, "mac");
-        let kind = |id: &str, k: &str| change("task", id, "kind", json!(k), WALL + 1, "mac");
+        let note = |id: &str| change("task", id, "status", json!(null), WALL + 1, "mac");
         let parent = |id: &str, p: &str| change("task", id, "parent_id", json!(p), WALL + 2, "mac");
         push(&mut c, "mac", &[t("n"), t("a"), t("b"), t("c")]);
-        push(&mut c, "mac", &[kind("n", "note"), parent("b", "a")]);
+        push(&mut c, "mac", &[note("n"), parent("b", "a")]);
         let out = push(
             &mut c,
             "mac",
             &[
-                parent("n", "a"),  // a note under a task
-                parent("c", "n"),  // a task under a note
-                kind("b", "note"), // a subtask becoming a note
-                kind("a", "note"), // a parent becoming a note
-                kind("c", "note"), // a plain task becoming a note: fine
+                parent("n", "a"), // a note under a task
+                parent("c", "n"), // a task under a note
+                note("b"),        // a subtask becoming a note
+                note("a"),        // a parent becoming a note
+                note("c"),        // a plain task becoming a note: fine
             ],
         );
         assert_eq!(
@@ -1696,14 +1612,53 @@ mod tests {
     }
 
     #[test]
-    fn notes_take_no_timers() {
+    fn a_task_on_its_way_in_is_no_note_yet() {
+        let mut c = conn();
+        let set = |id: &str, f: &str, v: Value, ms| change("task", id, f, v, ms, "mac");
+        let entry = change("timeentry", "e", "task_id", json!("b"), WALL, "mac");
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                set("a", "title", json!("a"), WALL),
+                // Its status comes last.
+                set("b", "parent_id", json!("a"), WALL),
+                set("b", "archived_at", json!(WALL as i64), WALL),
+                entry,
+                set("b", "status", json!("todo"), WALL),
+                set("a", "status", json!("todo"), WALL),
+            ],
+        );
+        assert!(out.iter().all(|o| *o == Outcome::Accepted), "{out:?}");
+        let archived = |c: &Connection, id: &str| -> bool {
+            let sql = "SELECT archived_at IS NOT NULL FROM tasks WHERE id = ?1";
+            c.query_row(sql, [id], |r| r.get(0)).unwrap()
+        };
+        assert!(archived(&c, "b"), "it came archived");
+        // An archived note that becomes a task comes back.
+        let note = [
+            set("n", "status", json!(null), WALL),
+            set("n", "archived_at", json!(WALL as i64), WALL),
+        ];
+        push(&mut c, "mac", &note);
+        assert!(archived(&c, "n"));
+        push(
+            &mut c,
+            "mac",
+            &[set("n", "status", json!("todo"), WALL + 1)],
+        );
+        assert!(!archived(&c, "n"));
+    }
+
+    #[test]
+    fn notes_take_no_time() {
         let mut c = conn();
         let t = |id: &str| change("task", id, "title", json!(id), WALL, "mac");
         push(&mut c, "mac", &[t("n"), t("a")]);
         push(
             &mut c,
             "mac",
-            &[change("task", "n", "kind", json!("note"), WALL, "mac")],
+            &[change("task", "n", "status", json!(null), WALL, "mac")],
         );
         let entry =
             |id: &str, task: &str| change("timeentry", id, "task_id", json!(task), WALL, "mac");
@@ -1722,123 +1677,17 @@ mod tests {
             "mac",
             &[entry("e1", "n"), entry("e2", "a"), started("e2")],
         );
-        assert_eq!(codes(out), ["note_timer", "ok", "ok"]);
+        assert_eq!(codes(out), ["note_time", "ok", "ok"]);
         let out = push(
             &mut c,
             "mac",
-            &[change("task", "a", "kind", json!("note"), WALL + 1, "mac")],
+            &[change("task", "a", "status", json!(null), WALL + 1, "mac")],
         );
-        assert_eq!(codes(out), ["note_timer"]);
+        assert_eq!(codes(out), ["ok"], "time it had stays");
     }
 
-    #[test]
-    fn new_tasks_get_numbers_once() {
-        let mut c = conn();
-        push(
-            &mut c,
-            "mac",
-            &[
-                change("space", "w", "key", json!("WRK"), WALL, "mac"),
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("task", "a", "title", json!("a"), WALL, "mac"),
-                change("task", "a", "space_id", json!("w"), WALL, "mac"),
-                change("task", "a", "status", json!("done"), WALL, "mac"),
-                change("task", "b", "space_id", json!("w"), WALL, "mac"),
-                change("task", "c", "space_id", json!("p"), WALL, "mac"),
-            ],
-        );
-        assert_eq!(
-            numbers(&c),
-            [("a", Some(1)), ("b", Some(2)), ("c", Some(1))]
-        );
-        let logged: String = c
-            .query_row(
-                "SELECT client_id FROM changes WHERE entity_id = 'b' AND field = 'number'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(logged, SERVER_NODE, "devices learn the number through sync");
-    }
-
-    #[test]
-    fn tasks_without_a_space_wait_for_a_number() {
-        let mut c = conn();
-        push(
-            &mut c,
-            "mac",
-            &[
-                change("space", "w", "key", json!("WRK"), WALL, "mac"),
-                change("task", "a", "title", json!("a"), WALL, "mac"),
-            ],
-        );
-        assert_eq!(numbers(&c), [("a", None)]);
-        push(
-            &mut c,
-            "mac",
-            &[change("task", "a", "space_id", json!("w"), WALL + 1, "mac")],
-        );
-        assert_eq!(numbers(&c), [("a", Some(1))]);
-    }
-
-    #[test]
-    fn moving_a_task_gives_it_the_next_number_in_the_new_space() {
-        let mut c = conn();
-        push(
-            &mut c,
-            "mac",
-            &[
-                change("space", "w", "key", json!("WRK"), WALL, "mac"),
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("task", "a", "space_id", json!("w"), WALL, "mac"),
-                change("task", "b", "space_id", json!("w"), WALL, "mac"),
-                change("task", "c", "space_id", json!("p"), WALL, "mac"),
-                change("task", "d", "space_id", json!("p"), WALL, "mac"),
-                change("task", "d", "deleted", json!(true), WALL, "mac"),
-            ],
-        );
-        // b is WRK-2 and PER-2 exists (deleted), so a clash would fail here.
-        push(
-            &mut c,
-            "mac",
-            &[change("task", "b", "space_id", json!("p"), WALL + 1, "mac")],
-        );
-        assert_eq!(
-            numbers(&c),
-            [
-                ("a", Some(1)),
-                ("b", Some(3)),
-                ("c", Some(1)),
-                ("d", Some(2))
-            ],
-            "deleted tasks keep their numbers"
-        );
-        let former: Vec<(String, i64, String)> = c
-            .prepare("SELECT space_id, number, task_id FROM task_former_ids")
-            .unwrap()
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        assert_eq!(former, [("w".into(), 2, "b".into())], "WRK-2 is kept");
-        // Setting the same space again keeps the number.
-        push(
-            &mut c,
-            "mac",
-            &[change("task", "b", "space_id", json!("p"), WALL + 2, "mac")],
-        );
-        assert_eq!(numbers(&c)[1], ("b", Some(3)));
-        // A new Work task doesn't reuse WRK-2, which b had before it moved.
-        push(
-            &mut c,
-            "mac",
-            &[change("task", "e", "space_id", json!("w"), WALL + 3, "mac")],
-        );
-        assert_eq!(numbers(&c)[4], ("e", Some(3)));
-    }
-
-    fn numbers(c: &Connection) -> Vec<(&'static str, Option<i64>)> {
-        c.prepare("SELECT id, number FROM tasks ORDER BY id")
+    fn short_ids(c: &Connection) -> Vec<(&'static str, Option<String>)> {
+        c.prepare("SELECT id, short_id FROM tasks ORDER BY id")
             .unwrap()
             .query_map([], |r| {
                 let id: String = r.get(0)?;
@@ -1847,6 +1696,126 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
+    }
+
+    /// A push as the engine runs one: a task without a short id gets one at
+    /// the end.
+    fn push_and_fill(c: &mut Connection, client: &str, changes: &[Change]) -> Vec<Outcome> {
+        let out = push(c, client, changes);
+        let tx = c.transaction().unwrap();
+        crate::ids::fill_all(&tx, &mut Clock::new(SERVER_NODE), WALL).unwrap();
+        tx.commit().unwrap();
+        out
+    }
+
+    #[test]
+    fn a_task_keeps_the_short_id_its_device_made() {
+        let mut c = conn();
+        let short = |id: &str, s: &str, ms| change("task", id, "short_id", json!(s), ms, "mac");
+        let out = push_and_fill(
+            &mut c,
+            "mac",
+            &[
+                change("task", "a", "title", json!("a"), WALL, "mac"),
+                short("a", "7k3m9x2q", WALL),
+                change("task", "b", "title", json!("b"), WALL, "mac"),
+            ],
+        );
+        assert_eq!(codes(out), ["ok", "ok", "ok"]);
+        let made = short_ids(&c)[1].1.clone().unwrap();
+        assert_eq!(short_ids(&c)[0], ("a", Some("7k3m9x2q".into())));
+        let by: String = c
+            .query_row(
+                "SELECT client_id FROM changes WHERE entity_id = 'b' AND field = 'short_id'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(by, SERVER_NODE, "devices learn the id through sync");
+
+        // Once set it stays, whoever made it.
+        let out = push_and_fill(
+            &mut c,
+            "mac",
+            &[
+                short("a", "aaaaaaaa", WALL + 1),
+                short("b", "bbbbbbbb", WALL + 1),
+                short("a", "7k3m9x2q", WALL + 2),
+            ],
+        );
+        assert_eq!(codes(out), ["short_id_set", "short_id_set", "ok"]);
+        assert_eq!(short_ids(&c)[1].1, Some(made));
+    }
+
+    #[test]
+    fn a_label_that_joined_another_is_read_as_the_one_left() {
+        let mut c = conn();
+        c.execute_batch(
+            "INSERT INTO labels (id, name, created_at, updated_at) VALUES ('bug', 'bug', 0, 0), ('own', 'own', 0, 0);
+             INSERT INTO label_aliases (old_id, label_id) VALUES ('old', 'bug');",
+        )
+        .unwrap();
+        let labels = |id: &str, l: Value| change("task", id, "labels", l, WALL, "mac");
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                labels("a", json!(["old", "own", "bug"])),
+                labels("b", json!(["own", "bug"])),
+            ],
+        );
+        assert_eq!(codes(out), ["ok", "ok"]);
+        let log: Vec<(String, String)> = c
+            .prepare(
+                "SELECT value, client_id FROM changes WHERE field = 'labels' ORDER BY entity_id",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let want = |v: &str, by: &str| (v.to_owned(), by.to_owned());
+        assert_eq!(
+            log,
+            [
+                want(r#"["bug","own"]"#, SERVER_NODE),
+                want(r#"["own","bug"]"#, "mac")
+            ],
+            "the mac takes slate's back"
+        );
+    }
+
+    #[test]
+    fn two_devices_with_the_same_short_id_both_keep_their_task() {
+        let mut c = conn();
+        for (task, node) in [("a", "mac"), ("b", "phone")] {
+            let out = push_and_fill(
+                &mut c,
+                node,
+                &[
+                    change("task", task, "short_id", json!("7k3m9x2q"), WALL, node),
+                    change("task", task, "title", json!(task), WALL, node),
+                ],
+            );
+            assert_eq!(codes(out), ["ok", "ok"], "{task}");
+        }
+        let ids = short_ids(&c);
+        assert_eq!(ids[0].1.as_deref(), Some("7k3m9x2q"), "the first keeps it");
+        assert!(ids[1].1.as_deref().is_some_and(|s| s != "7k3m9x2q"));
+        let hlc: String = c
+            .query_row(
+                "SELECT hlc FROM changes WHERE entity_id = 'b' AND field = 'short_id'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let theirs = Hlc {
+            ms: WALL,
+            counter: 0,
+            node: "phone".into(),
+        };
+        assert!(hlc > theirs.to_string(), "newer, so the phone takes it");
+        assert_eq!(title(&c, "b"), "b");
     }
 
     #[tokio::test]
@@ -1888,8 +1857,7 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("habit", "h", "space_id", json!("p"), WALL, "mac"),
+                change("habit", "h", "notes", json!(""), WALL, "mac"),
                 change("checkin", "h_20261206", "habit_id", json!("h"), WALL, "mac"),
                 change(
                     "checkin",
@@ -1982,8 +1950,7 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("task", "i", "space_id", json!("p"), WALL, "mac"),
+                change("task", "i", "description", json!(""), WALL, "mac"),
                 change("checkitem", "k", "task_id", json!("i"), WALL, "mac"),
                 change("checkitem", "k", "text", json!("Eggs"), WALL, "mac"),
                 change("checkitem", "k", "done", json!(true), WALL, "mac"),
@@ -2021,10 +1988,9 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("task", "a", "space_id", json!("p"), WALL, "mac"),
-                change("task", "b", "space_id", json!("p"), WALL, "mac"),
-                change("task", "c", "space_id", json!("p"), WALL, "mac"),
+                change("task", "a", "description", json!(""), WALL, "mac"),
+                change("task", "b", "description", json!(""), WALL, "mac"),
+                change("task", "c", "description", json!(""), WALL, "mac"),
                 change("link", "l", "from_id", json!("a"), WALL, "mac"),
                 change("link", "l", "to_id", json!("b"), WALL, "mac"),
                 change("link", "l", "kind", json!("blocks"), WALL, "mac"),
@@ -2066,24 +2032,23 @@ mod tests {
     }
 
     #[test]
-    fn an_area_holds_a_topic_or_a_task() {
+    fn a_space_holds_a_topic_or_a_task() {
         let mut c = conn();
-        let (topic, task) = (area_item_id("t", "a"), area_item_id("i", "a"));
+        let (topic, task) = (space_item_id("t", "a"), space_item_id("i", "a"));
         assert!(topic.starts_with("area_") && topic.len() == 37, "{topic}");
         assert_ne!(topic, task);
         let ok = push(
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("interest", "a", "name", json!("Home"), WALL, "mac"),
-                change("interest", "b", "name", json!("Garden"), WALL, "mac"),
-                change("project", "t", "space_id", json!("p"), WALL, "mac"),
-                change("task", "i", "space_id", json!("p"), WALL, "mac"),
-                change("areaitem", &topic, "interest_id", json!("a"), WALL, "mac"),
-                change("areaitem", &topic, "project_id", json!("t"), WALL, "mac"),
-                change("areaitem", &task, "task_id", json!("i"), WALL, "mac"),
-                change("areaitem", &task, "interest_id", json!("a"), WALL, "mac"),
+                change("space", "a", "name", json!("Home"), WALL, "mac"),
+                change("space", "b", "name", json!("Garden"), WALL, "mac"),
+                change("topic", "t", "description", json!(""), WALL, "mac"),
+                change("task", "i", "description", json!(""), WALL, "mac"),
+                change("spaceitem", &topic, "space_id", json!("a"), WALL, "mac"),
+                change("spaceitem", &topic, "topic_id", json!("t"), WALL, "mac"),
+                change("spaceitem", &task, "task_id", json!("i"), WALL, "mac"),
+                change("spaceitem", &task, "space_id", json!("a"), WALL, "mac"),
             ],
         );
         assert!(ok.iter().all(|o| *o == Outcome::Accepted), "{ok:?}");
@@ -2092,41 +2057,48 @@ mod tests {
             "phone",
             &[
                 change(
-                    "areaitem",
+                    "spaceitem",
                     &topic,
-                    "interest_id",
+                    "space_id",
                     json!("b"),
                     WALL + 1,
                     "phone",
                 ),
-                change("areaitem", &topic, "task_id", json!("i"), WALL + 1, "phone"),
                 change(
-                    "areaitem",
+                    "spaceitem",
+                    &topic,
+                    "task_id",
+                    json!("i"),
+                    WALL + 1,
+                    "phone",
+                ),
+                change(
+                    "spaceitem",
                     &task,
-                    "project_id",
+                    "topic_id",
                     json!("t"),
                     WALL + 1,
                     "phone",
                 ),
                 change(
-                    "areaitem",
+                    "spaceitem",
                     "x",
-                    "interest_id",
+                    "space_id",
                     json!("nope"),
                     WALL + 1,
                     "phone",
                 ),
-                // The same area added on another device, then removed.
+                // The same space added on another device, then removed.
                 change(
-                    "areaitem",
+                    "spaceitem",
                     &topic,
-                    "project_id",
+                    "topic_id",
                     json!("t"),
                     WALL + 2,
                     "phone",
                 ),
                 change(
-                    "areaitem",
+                    "spaceitem",
                     &topic,
                     "deleted",
                     json!(true),
@@ -2138,9 +2110,9 @@ mod tests {
         assert_eq!(
             codes(bad),
             [
-                "area_item_ends",
-                "area_item_ends",
-                "area_item_ends",
+                "space_item_ends",
+                "space_item_ends",
+                "space_item_ends",
                 "missing_reference",
                 "ok",
                 "ok"
@@ -2164,10 +2136,9 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("project", "k", "space_id", json!("p"), WALL, "mac"),
-                change("task", "a", "space_id", json!("p"), WALL, "mac"),
-                change("canvas", "canvas_k", "project_id", json!("k"), WALL, "mac"),
+                change("topic", "k", "description", json!(""), WALL, "mac"),
+                change("task", "a", "description", json!(""), WALL, "mac"),
+                change("canvas", "canvas_k", "topic_id", json!("k"), WALL, "mac"),
                 change(
                     "placement",
                     "x",
@@ -2192,11 +2163,11 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("canvas", "mine", "project_id", json!("k"), WALL + 1, "mac"),
+                change("canvas", "mine", "topic_id", json!("k"), WALL + 1, "mac"),
                 change(
                     "canvas",
                     "canvas_rl",
-                    "interest_id",
+                    "space_id",
                     json!("rl"),
                     WALL + 1,
                     "mac",
@@ -2224,9 +2195,8 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("project", "k", "space_id", json!("p"), WALL, "mac"),
-                change("canvas", "canvas_k", "project_id", json!("k"), WALL, "mac"),
+                change("topic", "k", "description", json!(""), WALL, "mac"),
+                change("canvas", "canvas_k", "topic_id", json!("k"), WALL, "mac"),
                 change("frame", "f", "canvas_id", json!("canvas_k"), WALL, "mac"),
                 change("frame", "f", "name", json!("Done"), WALL, "mac"),
                 change("frame", "f", "lane", json!("done"), WALL, "mac"),
@@ -2258,72 +2228,11 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
                 change("note", "n", "text", json!("Donut tutorial"), WALL, "mac"),
-                change("space", "p", "name", json!("Personal"), WALL, "mac"),
+                change("task", "i", "title", json!("Kept"), WALL, "mac"),
             ],
         );
-        assert_eq!(codes(out), ["ok", "unknown_entity", "ok"]);
-    }
-
-    fn settle(c: &mut Connection) {
-        let tx = c.transaction().unwrap();
-        settle_timers(&tx, &mut Clock::new(SERVER_NODE), WALL).unwrap();
-        tx.commit().unwrap();
-    }
-
-    fn timers(c: &Connection) -> Vec<(String, Option<i64>)> {
-        c.prepare("SELECT id, ended_at FROM timeentries ORDER BY id")
-            .unwrap()
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-    }
-
-    #[test]
-    fn two_live_spaces_cannot_share_a_key() {
-        let mut c = conn();
-        let out = push(
-            &mut c,
-            "mac",
-            &[
-                change("space", "w", "key", json!("WRK"), WALL, "mac"),
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("space", "p", "key", json!("WRK"), WALL + 1, "mac"),
-                change("space", "w", "deleted", json!(true), WALL + 2, "mac"),
-                change("space", "p", "key", json!("WRK"), WALL + 3, "mac"),
-                change("space", "w", "deleted", json!(false), WALL + 4, "mac"),
-            ],
-        );
-        assert_eq!(
-            codes(out),
-            ["ok", "ok", "key_taken", "ok", "ok", "key_taken"],
-            "a deleted space frees its key, and can't come back while it's taken"
-        );
-    }
-
-    #[test]
-    fn a_space_keeps_its_key_once_it_has_tasks() {
-        let mut c = conn();
-        let out = push(
-            &mut c,
-            "mac",
-            &[
-                change("space", "g", "key", json!("GAR"), WALL, "mac"),
-                change("space", "g", "key", json!("GDN"), WALL + 1, "mac"),
-                change("task", "t", "space_id", json!("g"), WALL + 2, "mac"),
-                change("space", "g", "key", json!("YRD"), WALL + 3, "mac"),
-                change("space", "g", "key", json!("GDN"), WALL + 4, "mac"),
-                change("task", "t", "deleted", json!(true), WALL + 5, "mac"),
-                change("space", "g", "key", json!("YRD"), WALL + 6, "mac"),
-            ],
-        );
-        assert_eq!(
-            codes(out),
-            ["ok", "ok", "ok", "key_locked", "ok", "ok", "ok"],
-            "free to change with no tasks, the same key again is fine, and deleting the tasks frees it"
-        );
+        assert_eq!(codes(out), ["unknown_entity", "ok"]);
     }
 
     #[test]
@@ -2368,191 +2277,6 @@ mod tests {
             codes(out),
             ["ok", "ok", "invalid_time", "ok", "invalid_time"]
         );
-    }
-
-    fn live(c: &Connection) -> Vec<(String, Option<i64>)> {
-        c.prepare("SELECT id, ended_at FROM timeentries WHERE deleted = 0 ORDER BY id")
-            .unwrap()
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-    }
-
-    #[test]
-    fn timers_on_different_tasks_all_keep_running() {
-        let mut c = conn();
-        let start = |id: &str, task: &str, at: u64, node: &str| {
-            vec![
-                change("task", task, "title", json!("x"), WALL, node),
-                change("timeentry", id, "task_id", json!(task), at, node),
-                change("timeentry", id, "started_at", json!(at), at, node),
-            ]
-        };
-        push(&mut c, "mac", &start("on_i", "i", WALL, "mac"));
-        push(
-            &mut c,
-            "phone",
-            &start("on_j", "j", WALL - 3_600_000, "phone"),
-        );
-        settle(&mut c);
-        assert_eq!(timers(&c), [("on_i".into(), None), ("on_j".into(), None)]);
-    }
-
-    #[test]
-    fn the_first_timer_on_a_task_keeps_running() {
-        let mut c = conn();
-        let start = |id: &str, at: u64, node: &str| {
-            vec![
-                change("task", "i", "title", json!("x"), WALL, node),
-                change("timeentry", id, "task_id", json!("i"), at, node),
-                change("timeentry", id, "started_at", json!(at), at, node),
-            ]
-        };
-        // The phone started one an hour ago while offline, the Mac one now,
-        // on the same task.
-        push(&mut c, "mac", &start("mac1", WALL, "mac"));
-        push(&mut c, "phone", &start("phone1", WALL - 3_600_000, "phone"));
-        settle(&mut c);
-        assert_eq!(
-            live(&c),
-            [("phone1".into(), None)],
-            "the later one goes, so the hour isn't counted twice"
-        );
-        let by: String = c
-            .query_row(
-                "SELECT client_id FROM changes WHERE entity_id = 'mac1' AND field = 'deleted'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(by, SERVER_NODE, "devices learn it through sync");
-
-        // A deleted or stopped entry doesn't count as running.
-        push(
-            &mut c,
-            "phone",
-            &[change(
-                "timeentry",
-                "phone1",
-                "ended_at",
-                json!(WALL),
-                WALL + 1,
-                "phone",
-            )],
-        );
-        push(&mut c, "mac", &start("mac2", WALL + 10, "mac"));
-        settle(&mut c);
-        assert_eq!(
-            live(&c),
-            [("mac2".into(), None), ("phone1".into(), Some(WALL as i64))]
-        );
-    }
-
-    #[test]
-    fn an_entry_added_by_hand_stops_nothing() {
-        let mut c = conn();
-        push(
-            &mut c,
-            "mac",
-            &[
-                change("task", "i", "title", json!("x"), WALL, "mac"),
-                change("timeentry", "run", "task_id", json!("i"), WALL, "mac"),
-                change("timeentry", "run", "started_at", json!(WALL), WALL, "mac"),
-                // Added later for yesterday: end first, then start.
-                change("timeentry", "old", "task_id", json!("i"), WALL + 1, "mac"),
-                change(
-                    "timeentry",
-                    "old",
-                    "ended_at",
-                    json!(WALL - 80_000_000),
-                    WALL + 1,
-                    "mac",
-                ),
-                change(
-                    "timeentry",
-                    "old",
-                    "started_at",
-                    json!(WALL - 86_400_000),
-                    WALL + 1,
-                    "mac",
-                ),
-            ],
-        );
-        settle(&mut c);
-        assert_eq!(
-            timers(&c),
-            [
-                ("old".into(), Some((WALL - 80_000_000) as i64)),
-                ("run".into(), None)
-            ]
-        );
-    }
-
-    #[test]
-    fn deleting_a_task_stops_its_timer() {
-        let mut c = conn();
-        let start = |id: &str, task: &str, at: u64| {
-            vec![
-                change("task", task, "title", json!("x"), WALL, "mac"),
-                change("timeentry", id, "task_id", json!(task), WALL, "mac"),
-                change("timeentry", id, "started_at", json!(at), WALL, "mac"),
-            ]
-        };
-        // j was timed first, then i, and i was deleted half an hour ago
-        // by a device that had been offline.
-        let mut changes = start("on_j", "j", WALL - 7_200_000);
-        changes.extend(start("on_i", "i", WALL - 3_600_000));
-        changes.push(change(
-            "task",
-            "i",
-            "deleted",
-            json!(true),
-            WALL - 1_800_000,
-            "mac",
-        ));
-        assert!(
-            codes(push(&mut c, "mac", &changes))
-                .iter()
-                .all(|c| *c == "ok")
-        );
-        settle(&mut c);
-        assert_eq!(
-            timers(&c),
-            [
-                ("on_i".into(), Some((WALL - 1_800_000) as i64)),
-                ("on_j".into(), None)
-            ],
-            "the timer on the deleted task stops when it was deleted, so j's keeps running"
-        );
-    }
-
-    #[tokio::test]
-    async fn pushes_and_rest_writes_settle_timers() {
-        let engine = Engine::open(Db::open_in_memory().unwrap()).await.unwrap();
-        let now = hlc::wall_ms();
-        engine
-            .push(
-                Author::user("me"),
-                "mac".into(),
-                vec![
-                    change("task", "i", "title", json!("x"), now, "mac"),
-                    change("timeentry", "a", "task_id", json!("i"), now, "mac"),
-                    change("timeentry", "a", "started_at", json!(now), now, "mac"),
-                ],
-            )
-            .await
-            .unwrap();
-        engine
-            .write(Author::user("me"), move |w| {
-                w.set(Entity::TimeEntry, "b", "task_id", json!("i"))?;
-                w.set(Entity::TimeEntry, "b", "started_at", json!(now as i64 + 5))?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let rows = engine.db.call(|c| Ok(live(c))).await.unwrap();
-        assert_eq!(rows, [("a".into(), None)], "a second timer on i goes");
     }
 
     #[test]

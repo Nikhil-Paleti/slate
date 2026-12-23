@@ -12,91 +12,47 @@ use crate::out::{Done, Fail};
 
 /// `slate context`.
 pub fn context(ctx: &Ctx) -> Done {
-    let out = ctx.api.get("/api/context")?;
+    let out = ctx.api.get("/api/v2/context")?;
     let st = ctx.style;
     ctx.out.show(&out, || {
-        let mut lines = Vec::new();
-        for s in out["spaces"].as_array().into_iter().flatten() {
-            if !lines.is_empty() {
-                lines.push(String::new());
-            }
+        let list = |k: &str| out[k].as_array().cloned().unwrap_or_default();
+        let name = |v: &Value| v["name"].as_str().unwrap_or_default().to_owned();
+        let mut lines = vec![st.bold(&format!(
+            "{} open",
+            out["open_tasks"].as_i64().unwrap_or_default()
+        ))];
+        for t in list("in_progress") {
             lines.push(format!(
-                "{} ({})  {} open",
-                st.bold(s["name"].as_str().unwrap_or_default()),
-                s["key"].as_str().unwrap_or_default(),
-                s["open_tasks"].as_i64().unwrap_or_default()
+                "  doing  {} {}",
+                t["id"].as_str().unwrap_or_default(),
+                t["title"].as_str().unwrap_or_default()
             ));
-            for t in s["timers"].as_array().into_iter().flatten() {
-                lines.push(format!(
-                    "  timer  {} {} ({} min)",
-                    t["task"].as_str().unwrap_or_default(),
-                    t["title"].as_str().unwrap_or_default(),
-                    t["minutes"].as_i64().unwrap_or_default()
-                ));
-            }
-            for t in s["in_progress"].as_array().into_iter().flatten() {
-                lines.push(format!(
-                    "  doing  {} {}",
-                    t["id"].as_str().unwrap_or_default(),
-                    t["title"].as_str().unwrap_or_default()
-                ));
-            }
-            let habits: Vec<String> = s["habits"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|h| h["today"]["due"] == true || h["today"]["done"] == true)
-                .map(|h| {
-                    let mark = if h["today"]["done"] == true {
-                        "✓"
-                    } else {
-                        "○"
-                    };
-                    format!("{mark} {}", h["name"].as_str().unwrap_or_default())
-                })
-                .collect();
-            if !habits.is_empty() {
-                lines.push(format!("  habits {}", habits.join(", ")));
-            }
-            let areas = names(&s["areas"]);
-            if !areas.is_empty() {
-                lines.push(format!("  areas  {areas}"));
-            }
-            let topics: Vec<String> = s["topics"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|p| p["status"] != "done" && p["status"] != "canceled")
-                .map(|p| {
-                    format!(
-                        "{} {}/{}",
-                        p["name"].as_str().unwrap_or_default(),
-                        p["done"].as_i64().unwrap_or_default(),
-                        p["total"].as_i64().unwrap_or_default()
-                    )
-                })
-                .collect();
-            if !topics.is_empty() {
-                lines.push(format!("  topics {}", topics.join(", ")));
-            }
         }
-        let loose = names(&out["shared"]["areas"]);
-        if !loose.is_empty() {
-            lines.push(String::new());
-            lines.push(format!("Not in a space yet: {loose}"));
+        let habits: Vec<String> = list("habits")
+            .iter()
+            .filter(|h| h["today"]["due"] == true || h["today"]["done"] == true)
+            .map(|h| {
+                let done = h["today"]["done"] == true;
+                format!("{} {}", if done { "✓" } else { "○" }, name(h))
+            })
+            .collect();
+        let spaces: Vec<String> = list("spaces").iter().map(name).collect();
+        let topics: Vec<String> = list("topics")
+            .iter()
+            .filter(|p| p["status"] != "done" && p["status"] != "canceled")
+            .map(|p| {
+                let n = |k: &str| p[k].as_i64().unwrap_or_default();
+                format!("{} {}/{}", name(p), n("done"), n("total"))
+            })
+            .collect();
+        for (what, these) in [("habits", habits), ("spaces", spaces), ("topics", topics)] {
+            if !these.is_empty() {
+                lines.push(format!("  {what} {}", these.join(", ")));
+            }
         }
         lines.join("\n")
     });
     Ok(())
-}
-
-fn names(list: &Value) -> String {
-    list.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|i| i["name"].as_str())
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 #[derive(Args, Debug)]
@@ -139,7 +95,7 @@ pub fn apply(ctx: &Ctx, args: ApplyArgs) -> Done {
     if let Some(k) = args.key {
         body["key"] = json!(k);
     }
-    let out = ctx.api.post("/api/batch", &body)?;
+    let out = ctx.api.post("/api/v2/batch", &body)?;
     let st = ctx.style;
     ctx.out.show(&out, || {
         if out["already_done"] == true {
@@ -153,7 +109,7 @@ pub fn apply(ctx: &Ctx, args: ApplyArgs) -> Done {
                 let item = &s["item"];
                 let what = item["id"]
                     .as_str()
-                    .filter(|id| id.contains('-') && item["title"].is_string())
+                    .filter(|_| item["title"].is_string())
                     .map(|id| format!("{id} {}", item["title"].as_str().unwrap_or_default()))
                     .or_else(|| item["name"].as_str().map(str::to_owned))
                     .or_else(|| item["habit"]["name"].as_str().map(str::to_owned))

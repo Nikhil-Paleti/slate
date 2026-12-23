@@ -3,7 +3,7 @@ import { calendarHabits, calendarTasks, calendarTimes, endOf, firstHour, itemId,
 import { fromLocalParts } from './time';
 import { blank, type Habit, type Task, type TimeEntry } from './types';
 
-const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), space_id: 'p', ...f });
+const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), status: 'todo', ...f });
 
 describe('calendar', () => {
   it('shows a day, three days from the anchor, or the Monday-first week holding it', () => {
@@ -50,7 +50,7 @@ describe('calendar', () => {
         task('out', { do_on: '2026-12-28' }),
         task('done', { do_on: '2026-12-21', status: 'done' }),
         task('gone', { do_on: '2026-12-21', deleted: true }),
-        task('note', { do_on: '2026-12-21', kind: 'note' }),
+        task('note', { do_on: '2026-12-21', status: null }),
       ],
       viewDates('week', '2026-12-23'),
     );
@@ -72,7 +72,7 @@ describe('calendar', () => {
     ]);
   });
 
-  it('lays tracked time on its days, cut at midnight, a running entry up to now', () => {
+  it('lays tracked time on its days, cut at midnight', () => {
     const at = (day: string, clock: string) => fromLocalParts(day, clock);
     const entry = (id: string, task: string, start: number, end: number | null): TimeEntry => ({
       ...blank('timeentry', id),
@@ -94,13 +94,11 @@ describe('calendar', () => {
       ],
       tasks,
       viewDates('week', '2026-12-23'),
-      at('2026-12-22', '14:20'),
     );
-    expect(items.map((i) => (i.kind === 'time' ? [itemId(i), i.start, i.minutes, i.running] : null))).toEqual([
-      ['e1@2026-12-21', '09:00', 90, false],
-      ['e2@2026-12-21', '23:30', 30, false],
-      ['e2@2026-12-22', '00:00', 45, false],
-      ['e4@2026-12-22', '14:00', 20, true],
+    expect(items.map((i) => (i.kind === 'time' ? [itemId(i), i.start, i.minutes] : null))).toEqual([
+      ['e1@2026-12-21', '09:00', 90],
+      ['e2@2026-12-21', '23:30', 30],
+      ['e2@2026-12-22', '00:00', 45],
     ]);
   });
 

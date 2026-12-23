@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from './persist';
 import { Replica, uuidv7 } from './replica.svelte';
+import { readShortId } from './short-id';
 import { hlc } from './test/fake-server';
 import { isNote, type LoggedChange } from './types';
 
@@ -11,10 +12,9 @@ function remote(field: string, value: unknown, ms: number, agent?: string, id = 
 describe('Replica', () => {
   it('applies a local edit at once and queues it', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
-    const id = r.create('task', { space_id: 's', title: 'Buy milk' });
+    const id = r.create('task', { title: 'Buy milk' });
     expect(r.tasks.get(id)?.title).toBe('Buy milk');
-    expect(r.tasks.get(id)?.status).toBe('todo');
-    expect(r.outbox.map((c) => c.field)).toEqual(['space_id', 'title']);
+    expect(r.outbox.map((c) => c.field)).toEqual(['short_id', 'title']);
     expect(r.outbox[0]!.hlc.endsWith('-web-test0001')).toBe(true);
   });
 
@@ -29,33 +29,29 @@ describe('Replica', () => {
     expect(r.applyRemote(pulled('reminder', 'x', 'name', 'later', 1002), true)).toBe(false);
   });
 
-  it('takes estimates and time budgets, and fills them in on rows saved before it knew them', async () => {
+  it('takes estimates, and fills in fields on rows saved before it knew them', async () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
       ({ entity, id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as unknown as LoggedChange;
     r.applyRemote(pulled('task', 'i1', 'estimate', 90, 1000), true);
-    r.applyRemote(pulled('space', 's1', 'weekly_min', 2400, 1001), true);
-    r.applyRemote(pulled('interest', 'n1', 'budget', { s1: 240 }, 1002), true);
     expect(r.tasks.get('i1')).toMatchObject({ estimate: 90, do_on: null });
-    expect(r.spaces.get('s1')).toMatchObject({ weekly_min: 2400, day_min: null });
-    expect(r.interests.get('n1')?.budget).toEqual({ s1: 240 });
 
     const store = new MemoryStore();
     const row = { id: 'h1', deleted: false, created: 1, updated: 1, name: 'Read' };
     await store.putRows([{ key: 'habit:h1', entity: 'habit', row, hlc: { name: hlc(1) } } as never], []);
     const saved = new Replica(store, 'web-test0001');
     saved.load(await store.load());
-    expect(saved.habits.get('h1')).toMatchObject({ name: 'Read', minutes: null, target: 1 });
+    expect(saved.habits.get('h1')).toMatchObject({ name: 'Read', notes: '', target: 1 });
   });
 
-  it('takes areas and the area a task sits under', () => {
+  it('takes spaces and the space a task sits under', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
       ({ entity, id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as unknown as LoggedChange;
-    expect(r.applyRemote(pulled('interest', 'n1', 'name', 'Rust', 1000), true)).toBe(true);
-    r.applyRemote(pulled('task', 'i1', 'interest_id', 'n1', 1001), true);
-    expect(r.interests.get('n1')).toMatchObject({ name: 'Rust', state: 'someday', why: '' });
-    expect(r.tasks.get('i1')?.interest_id).toBe('n1');
+    expect(r.applyRemote(pulled('space', 'n1', 'name', 'Rust', 1000), true)).toBe(true);
+    r.applyRemote(pulled('task', 'i1', 'space_id', 'n1', 1001), true);
+    expect(r.spaces.get('n1')).toMatchObject({ name: 'Rust', state: 'someday', why: '' });
+    expect(r.tasks.get('i1')?.space_id).toBe('n1');
   });
 
   it('takes links, canvases, placements and frames', () => {
@@ -63,28 +59,23 @@ describe('Replica', () => {
     const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
       ({ entity, id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as unknown as LoggedChange;
     r.applyRemote(pulled('link', 'l1', 'kind', 'blocks', 1000), true);
-    r.applyRemote(pulled('canvas', 'canvas_p1', 'project_id', 'p1', 1001), true);
+    r.applyRemote(pulled('canvas', 'canvas_p1', 'topic_id', 'p1', 1001), true);
     r.applyRemote(pulled('placement', 'x1', 'rect', '24,52,232,96', 1002), true);
     r.applyRemote(pulled('frame', 'f1', 'lane', 'done', 1003), true);
     expect(r.links.get('l1')).toMatchObject({ kind: 'blocks', from_id: null, to_id: null });
-    expect(r.canvases.get('canvas_p1')).toMatchObject({ project_id: 'p1', interest_id: null });
+    expect(r.canvases.get('canvas_p1')).toMatchObject({ topic_id: 'p1', space_id: null });
     expect(r.placements.get('x1')).toMatchObject({ rect: '24,52,232,96', task_id: null });
     expect(r.frames.get('f1')).toMatchObject({ lane: 'done', name: '', color: '' });
   });
 
-  it('takes a note mark, and reads a task saved before kinds as a task', async () => {
+  it('reads a task with no status as a note, until it gets one', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
-    r.applyRemote(remote('kind', 'note', 1000), true);
-    expect(r.tasks.get('i1')?.kind).toBe('note');
+    r.applyRemote(remote('title', 'A link', 1000), true);
     expect(isNote(r.tasks.get('i1')!)).toBe(true);
-
-    const store = new MemoryStore();
-    const row = { id: 't1', deleted: false, created: 1, updated: 1, title: 'Old' };
-    await store.putRows([{ key: 'task:t1', entity: 'task', row, hlc: { title: hlc(1) } } as never], []);
-    const saved = new Replica(store, 'web-test0001');
-    saved.load(await store.load());
-    expect(saved.tasks.get('t1')?.kind).toBe('task');
-    expect(isNote(saved.tasks.get('t1')!)).toBe(false);
+    r.applyRemote(remote('status', 'done', 1001), true);
+    expect(isNote(r.tasks.get('i1')!)).toBe(false);
+    r.applyRemote(remote('status', null, 1002), true);
+    expect(r.tasks.get('i1')).toMatchObject({ status: null, completed: null, closed: null });
   });
 
   it('keeps the newest change per field, whichever arrives first', () => {
@@ -96,15 +87,20 @@ describe('Replica', () => {
     expect(task.title).toBe('new');
     expect(task.completed).toBe(1500);
     expect(task.created).toBe(1500);
+    // The upgrade's own changes have no time, and don't say when it was made.
+    r.applyRemote(remote('old_id', 'PER-1', 0), true);
+    expect(r.tasks.get('i1')!.created).toBe(1500);
     expect(task.updated).toBe(2000);
   });
 
-  it('clears the number when a task moves space', () => {
+  it('gives a new task its short id, and no other row one', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
-    r.applyRemote(remote('space_id', 'w', 1000), false);
-    r.applyRemote(remote('number', 4, 1001), false);
-    r.applyRemote(remote('space_id', 'p', 1002), false);
-    expect(r.tasks.get('i1')!.number).toBeNull();
+    const id = r.create('task', { title: 'Sweep' });
+    const short = r.tasks.get(id)!.short_id;
+    expect(readShortId(short!)).toBe(short);
+    expect(r.outbox.map((c) => c.field)).toEqual(['short_id', 'title']);
+    r.create('topic', { name: 'Garage' });
+    expect(r.outbox.map((c) => c.field)).toEqual(['short_id', 'title', 'name']);
   });
 
   it('marks an agent change and undoes it back to the old value', () => {
@@ -142,7 +138,7 @@ describe('Replica', () => {
   it("doesn't mark the first full pull, server numbers or the person's own changes", () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     r.applyRemote(remote('title', 'a', 1000, 'claude'), false);
-    r.applyRemote(remote('number', 9, 1001, 'claude'), true);
+    r.applyRemote(remote('old_id', 'PER-9', 1001, 'claude'), true);
     r.applyRemote(remote('title', 'b', 1002), true);
     expect(r.agentEdits.size).toBe(0);
   });
@@ -177,7 +173,7 @@ describe('Replica', () => {
     const r = new Replica(store, 'web-test0001');
     r.applyRemote(remote('title', 'a', 1000), true);
     r.applyRemote(remote('title', 'b', 2000, 'claude'), true);
-    r.create('task', { space_id: 's', title: 'local' });
+    r.create('task', { title: 'local' });
     r.setCursor(2000);
     await r.flush();
 

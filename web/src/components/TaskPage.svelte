@@ -14,8 +14,10 @@
   import { Badge, Button, Icon, PageHeader, StatusIcon } from 'mica';
   import { taskArchived } from '../lib/archive';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Task } from '../lib/types';
+  import { titleOf } from '../lib/names';
+  import { isNote, type Task } from '../lib/types';
   import ArchiveButton from './ArchiveButton.svelte';
+  import CardMenu from './CardMenu.svelte';
   import TaskBody from './TaskBody.svelte';
 
   let {
@@ -35,9 +37,10 @@
     phone?: boolean;
   } = $props();
   const ui = $derived(screen.ui);
-  const key = $derived(screen.key(task));
-  const project = $derived(screen.projectOf(task));
-  /** Archived itself or with its parent, project or interest. */
+  /** What it is, where a screen reader or the bar names it. */
+  const kind = $derived(isNote(task) ? 'Note' : 'Task');
+  const topic = $derived(screen.topicOf(task));
+  /** Archived itself or with its parent, topic or space. */
   const archived = $derived(taskArchived(task, screen.session.replica));
   let body: HTMLElement | undefined = $state();
   let page: HTMLElement | undefined = $state();
@@ -68,17 +71,18 @@
   });
 </script>
 
-<section class="task-page" aria-label="{key} {task.title}" bind:this={page} data-mica-page>
+<section class="task-page" aria-label="{kind}: {titleOf(task)}" bind:this={page} data-mica-page>
   <PageHeader
     class="bar"
     sticky
     back={() => ui.back()}
-    title={named ? task.title : project ? `${key} · ${project.name}` : key}
+    title={named ? titleOf(task) : topic ? `${kind} · ${topic.name}` : kind}
   >
-    {#snippet icon()}<StatusIcon status={task.status} />{/snippet}
+    {#snippet icon()}{#if task.status}<StatusIcon status={task.status} />{:else}<Icon name="note" size="lg" />{/if}{/snippet}
     {#snippet actions()}
       {#if archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}
-      <ArchiveButton {screen} {task} />
+      <!-- A phone's bar has no room for it beside the title: it's in the menu there. -->
+      {#if !phone}<ArchiveButton {screen} {task} />{/if}
       {#if place}
         <span class="at">{place.at} of {place.of}</span>
         <Button variant="ghost" label="Previous" title="Previous (K)" disabled={place.at <= 1} onclick={() => onstep(-1)}>
@@ -88,11 +92,12 @@
           {#snippet icon()}<Icon name="chevron-right" />{/snippet}
         </Button>
       {/if}
+      <CardMenu {screen} {task} size="md" onclose={(also) => ui.back(also)} />
     {/snippet}
   </PageHeader>
   <!-- Each task starts at its top, with nothing half typed from the last one. -->
   {#key task.id}
-    <TaskBody {screen} {task} page {phone} onclose={(also) => ui.back(also)} bind:ref={body} />
+    <TaskBody {screen} {task} page {phone} bind:ref={body} />
   {/key}
 </section>
 
@@ -115,7 +120,7 @@
     white-space: nowrap;
   }
 
-  /* On a phone the project's name needs the room more than the count does. */
+  /* On a phone the topic's name needs the room more than the count does. */
   @media (max-width: 599px) {
     .at {
       display: none;

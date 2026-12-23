@@ -4,36 +4,37 @@
 
 import { iconPath, type Accent, type IconName } from 'mica';
 import { SvelteMap } from 'svelte/reactivity';
-import { ownArchived, projectArchived, taskArchived } from './archive';
+import { ownArchived, topicArchived, taskArchived } from './archive';
 import { topicClosed, topicClosedAt } from './closing';
-import { taskAreas, topicAreas } from './areas';
+import { taskSpaces, topicSpaces } from './space-items';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
 import { themeOf, topicTheme } from './color';
 import { filterOptions, filtering, fits, type FilterKind, type FilterOption, type Filters } from './filters';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
-import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
+import { spaceFacts, sortedSpaces, type Facts } from './spaces';
 import { moveSelection } from './keys';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
-import { weekStartOf, areaViewOf, expandSubtasksOf, topicViewOf } from './settings';
-import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } from './time';
-import { isNote, type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type Space, type TimeEntry } from './types';
+import { weekStartOf, spaceViewOf, expandSubtasksOf, topicViewOf } from './settings';
+import { needsPlan } from './plan';
+import { readShortId } from './short-id';
+import { dayPlan, plannedMinutes, type Section } from './today';
+import { entriesOf, taskTimes, topicTimes, type TaskTime } from './time';
+import { isNote, type CheckItem, type Habit, type Space, type Task, type Label, type Topic, type TimeEntry } from './types';
 import { unsorted } from './topics';
 import type { Ui, View } from './ui.svelte';
 import {
   agentMarks,
   boardColumns,
-  deletedSpaces,
   groupTasks,
   isClosed,
-  interestNotesIn,
-  notesIn,
+  tasksOnly,
+  spaceNotesIn,
   taskKey,
-  tasksIn,
-  projectProgress,
-  sortedSpaces,
+  topicProgress,
   subProgress,
+  today,
   visible,
   type Column,
   type FrameKeys,
@@ -41,11 +42,9 @@ import {
   type ListRow,
   type GroupBy,
   type Progress,
-  type SpaceChoice,
 } from './view';
-import { weekOf, type Week } from './week';
 
-/** Where a task sits: a topic, or an area right in. */
+/** Where a task sits: a topic, or a space right in. */
 export interface Home {
   name: string;
   icon: IconName | (string & {});
@@ -59,109 +58,90 @@ export class Screen {
   /** Ticks every minute so "Today" and "2m ago" stay right. */
   now = $state(new Date());
 
-  readonly spaces = $derived.by(() => sortedSpaces(this.session.replica.spaces.values()));
-
-  /** The space showing: the saved choice if it still exists, else the first. */
-  readonly space = $derived.by<SpaceChoice | null>(() => {
-    const chosen = this.ui.space;
-    if (chosen === 'all') return 'all';
-    if (chosen && this.spaces.some((s) => s.id === chosen)) return chosen;
-    return this.spaces[0]?.id ?? null;
-  });
-
-  readonly spaceName = $derived.by(() =>
-    this.space === 'all' ? 'All' : (this.spaces.find((s) => s.id === this.space)?.name ?? ''),
-  );
-
   readonly marks = $derived.by<Map<string, AgentEdit[]>>(() =>
     agentMarks(this.session.replica.agentEdits.values()),
   );
 
-  /** Live projects in the space showing; archived ones stay out. */
-  readonly projects = $derived.by<Project[]>(() =>
-    this.space
-      ? visible(this.session.replica.projects.values(), this.space).filter(
-          (p) => !projectArchived(p, this.session.replica),
-        )
-      : [],
+  /** Live topics; archived ones stay out. */
+  readonly topics = $derived.by<Topic[]>(() =>
+    visible(this.session.replica.topics.values()).filter((p) => !topicArchived(p, this.session.replica)),
   );
 
-  /** Closed projects in the space showing: archived, done or canceled, or closed with their interests. */
-  readonly closedTopics = $derived.by<Project[]>(() =>
-    this.space
-      ? visible(this.session.replica.projects.values(), this.space).filter((p) => topicClosed(p, this.session.replica))
-      : [],
+  /** Closed topics: archived, done or canceled, or closed with their spaces. */
+  readonly closedTopics = $derived.by<Topic[]>(() =>
+    visible(this.session.replica.topics.values()).filter((p) => topicClosed(p, this.session.replica)),
   );
 
-  /** The open project's tasks and notes archived on their own (or with their parent). */
-  readonly projectArchived = $derived.by<Task[]>(() => {
-    const p = this.project;
+  /** The open topic's tasks and notes archived on their own (or with their parent). */
+  readonly topicArchived = $derived.by<Task[]>(() => {
+    const p = this.topic;
     if (!p) return [];
     const r = this.session.replica;
-    return [...r.tasks.values()].filter((t) => !t.deleted && t.project_id === p.id && ownArchived(t, r));
+    return [...r.tasks.values()].filter((t) => !t.deleted && t.topic_id === p.id && ownArchived(t, r));
   });
 
-  /** An interest's closed projects, and archived work homed on it, in the space showing. */
-  archivedOfInterest(id: string): { projects: Project[]; tasks: Task[] } {
+  /** A space's closed topics, and archived work homed on it. */
+  archivedOfSpace(id: string): { topics: Topic[]; tasks: Task[] } {
     const r = this.session.replica;
-    const space = this.space;
-    if (!space) return { projects: [], tasks: [] };
-    const inSpace = (s: string | null) => space === 'all' || s === space;
-    const projects = [...r.projects.values()].filter(
-      (p) => !p.deleted && topicClosedAt(p) !== null && inSpace(p.space_id) && topicAreas(p, r).some((a) => a.id === id),
+    const topics = [...r.topics.values()].filter(
+      (p) => !p.deleted && topicClosedAt(p) !== null && topicSpaces(p, r).some((a) => a.id === id),
     );
     const tasks = [...r.tasks.values()].filter((t) => {
-      if (t.deleted || !inSpace(t.space_id) || !ownArchived(t, r)) return false;
-      const project = t.project_id ? r.projects.get(t.project_id) : undefined;
-      // Work in an archived project goes with the project's row.
-      if (project && !project.deleted && project.archived_at != null) return false;
-      return taskAreas(t, r).some((a) => a.id === id);
+      if (t.deleted || !ownArchived(t, r)) return false;
+      const topic = t.topic_id ? r.topics.get(t.topic_id) : undefined;
+      // Work in an archived topic goes with the topic's row.
+      if (topic && !topic.deleted && topic.archived_at != null) return false;
+      return taskSpaces(t, r).some((a) => a.id === id);
     });
-    return { projects, tasks };
+    return { topics, tasks };
   }
 
-  readonly project = $derived.by(() =>
-    this.ui.project ? (this.session.replica.projects.get(this.ui.project) ?? null) : null,
+  readonly topic = $derived.by(() =>
+    this.ui.topic ? (this.session.replica.topics.get(this.ui.topic) ?? null) : null,
   );
 
-  /** The area whose own page shows. */
-  readonly area = $derived.by<Interest | null>(() => {
-    const area = this.ui.page === 'interest' && this.ui.interest ? this.session.replica.interests.get(this.ui.interest) : undefined;
-    return area && !area.deleted ? area : null;
+  /** The space whose own page shows. */
+  readonly space = $derived.by<Space | null>(() => {
+    const space = this.ui.page === 'space' && this.ui.space ? this.session.replica.spaces.get(this.ui.space) : undefined;
+    return space && !space.deleted ? space : null;
   });
 
   /**
-   * The theme of the area or topic whose page is open; a task opened from
+   * The theme of the space or topic whose page is open; a task opened from
    * that page stays in it. Undefined on every other page, and for one with
    * no color.
    */
   readonly openTheme = $derived.by<Accent | undefined>(() => {
     const { ui } = this;
     const r = this.session.replica;
-    if (ui.at === 'tasks') return this.project && !this.project.deleted ? topicTheme(this.project, r) : undefined;
-    const area = ui.at === 'interest' && ui.interest ? r.interests.get(ui.interest) : undefined;
-    return area && !area.deleted ? themeOf(area.color) : undefined;
+    if (ui.at === 'tasks') return this.topic && !this.topic.deleted ? topicTheme(this.topic, r) : undefined;
+    const space = ui.at === 'space' && ui.space ? r.spaces.get(ui.space) : undefined;
+    return space && !space.deleted ? themeOf(space.color) : undefined;
   });
 
-  /** Tasks in the space showing, archived ones too. */
-  readonly allSpaceTasks = $derived.by<Task[]>(() =>
-    this.space
-      ? tasksIn(
-          this.session.replica.tasks.values(),
-          this.space,
-          deletedSpaces(this.session.replica.spaces.values()),
-        )
-      : [],
+  /** Every task, archived ones too. */
+  readonly allTasks = $derived.by<Task[]>(() => tasksOnly(this.session.replica.tasks.values()));
+
+  /** Every note, archived ones too. */
+  private readonly allNotes = $derived.by<Task[]>(() => [...this.session.replica.tasks.values()].filter((t) => !t.deleted && isNote(t)));
+
+  /** Live tasks: archived work stays out of everyday views. */
+  readonly liveTasks = $derived.by<Task[]>(() =>
+    this.allTasks.filter((t) => !taskArchived(t, this.session.replica)),
   );
 
-  /** Live tasks, in the space showing: archived work stays out of everyday views. */
-  readonly spaceTasks = $derived.by<Task[]>(() =>
-    this.allSpaceTasks.filter((t) => !taskArchived(t, this.session.replica)),
-  );
+  /** Today's plan: what's late, what's planned, what's due with no day, what's under way and what's next. */
+  readonly todayPlan = $derived.by<Section[]>(() => dayPlan(this.liveTasks, today(this.now), this.now));
 
-  /** The page the filters are on: a project's or an interest's id, or the Inbox of the space showing. */
+  /** The minutes today adds up to, what's late included. */
+  readonly todayMinutes = $derived.by<number>(() => plannedMinutes(this.todayPlan));
+
+  /** Open tasks with no estimate or no day. */
+  readonly unplanned = $derived.by<Task[]>(() => this.liveTasks.filter(needsPlan));
+
+  /** The page the filters are on: a topic's or a space's id, or the Inbox. */
   private readonly filterPage = $derived.by(() =>
-    this.ui.project ?? (this.ui.page === 'interest' && this.ui.interest ? this.ui.interest : `inbox ${this.space ?? ''}`),
+    this.ui.topic ?? (this.ui.page === 'space' && this.ui.space ? this.ui.space : 'inbox'),
   );
 
   /** What the page showing is narrowed to. */
@@ -175,36 +155,33 @@ export class Screen {
   }
 
   /**
-   * The filters the page offers in a view. Notes have only labels. A topic's page is one
-   * topic, in the same areas throughout, and an area's canvas has only its own work.
+   * The filters the page offers in a view. A topic's page is one
+   * topic, in the same spaces throughout, and a space's canvas has only its own work.
    */
   filterKinds(view: View): FilterKind[] {
-    if (view === 'notes') return ['label'];
-    const kinds: FilterKind[] = ['status', 'priority', 'due', 'label'];
-    if (this.project || view === 'canvas') return kinds;
-    return [...kinds, this.area ? 'topic' : 'area'];
+    const kinds: FilterKind[] = ['status', 'priority', 'day', 'due', 'label'];
+    if (this.topic || view === 'canvas') return kinds;
+    return [...kinds, this.space ? 'topic' : 'space'];
   }
 
   /** What a filter offers in a view of the page showing, with how much each value would show. */
   filterOptions(kind: FilterKind, view: View = 'list'): FilterOption[] {
     // The statuses count closed work too, since picking one brings it in.
-    const from = view === 'notes' ? this.pageNotes : view === 'canvas' ? this.carded : kind === 'status' ? this.pool : this.inSight;
-    const filters = view === 'notes' ? this.noteFilters : this.filters;
-    return filterOptions(kind, from, filters, this.session.replica, this.now);
+    const from = view === 'canvas' ? this.carded : kind === 'status' ? this.pool : this.inSight;
+    return filterOptions(kind, from, this.filters, this.session.replica, this.now);
   }
 
   /** What's on the page's canvas. */
   private readonly carded = $derived.by<Task[]>(() => {
-    const home = this.project ?? this.area;
+    const home = this.topic ?? this.space;
     return home ? cardsOn(this.session.replica, canvasId(home.id)).map((c) => c.task) : [];
   });
 
   /** Whether the page showing would list this, but for its filters. A canvas only fades what doesn't fit. */
   hides(id: string): boolean {
-    if ((this.ui.page !== 'tasks' && !this.area) || this.ui.view === 'canvas') return false;
+    if ((this.ui.page !== 'tasks' && !this.space) || this.ui.view === 'canvas') return false;
     const has = (rows: readonly Task[]) => rows.some((t) => t.id === id);
-    if (this.ui.view !== 'notes') return has(this.pool) && !has(this.tasks);
-    return has(this.pageNotes) && !has(this.noted(this.pageNotes));
+    return has(this.pool) && !has(this.tasks);
   }
 
   /** The page's filters, less any a view doesn't offer. */
@@ -219,23 +196,18 @@ export class Screen {
     return new Set(this.carded.filter((t) => !fits(t, filters, this.session.replica, this.now)).map((t) => t.id));
   });
 
-  private readonly noteFilters = $derived.by<Filters>(() => this.filtersIn('notes'));
-  private noted(notes: Task[]): Task[] {
-    return notes.filter((t) => fits(t, this.noteFilters, this.session.replica, this.now));
-  }
-
-  /** The tasks the page showing holds, before its filters. */
+  /** The tasks and notes the page showing holds, before its filters. */
   readonly pool = $derived.by<Task[]>(() => {
-    const p = this.project;
-    // A project's own page shows its work even while the project is archived.
-    if (p) return this.allSpaceTasks.filter((i) => i.project_id === p.id && !ownArchived(i, this.session.replica));
-    if (this.area) return this.interestFacts.get(this.area.id)?.tasks ?? [];
-    return this.spaceTasks;
+    const p = this.topic;
+    // A topic's own page shows its work even while the topic is archived.
+    if (p) return [...this.allTasks, ...this.allNotes].filter((i) => i.topic_id === p.id && !ownArchived(i, this.session.replica));
+    if (this.space) return [...(this.spaceFacts.get(this.space.id)?.tasks ?? []), ...this.allSpaceNotes];
+    return [...this.liveTasks, ...this.allNotes.filter((t) => !taskArchived(t, this.session.replica))];
   });
 
-  /** An area's page leaves its closed work out, under its topics, until a status filter is on. */
+  /** A space's page leaves its closed work out, under its topics, until a status filter is on. */
   private readonly inSight = $derived.by<Task[]>(() =>
-    this.area && !filtering(this.filters, ['status']) ? this.pool.filter((t) => !isClosed(t)) : this.pool,
+    this.space && !filtering(this.filters, ['status']) ? this.pool.filter((t) => !isClosed(t)) : this.pool,
   );
 
   readonly tasks = $derived.by<Task[]>(() =>
@@ -243,13 +215,12 @@ export class Screen {
   );
 
   /**
-   * Why the list is empty, when it is: still loading, no space made yet, nothing added yet,
+   * Why the list is empty, when it is: still loading, nothing added yet,
    * nothing the filters let through though there's work, or all of that done.
    */
-  readonly empty = $derived.by<'reload' | 'loading' | 'no-spaces' | 'none' | 'filtered' | 'done' | null>(() => {
+  readonly empty = $derived.by<'reload' | 'loading' | 'none' | 'filtered' | 'done' | null>(() => {
     if (this.tasks.length) return null;
     if (!this.session.loaded) return this.session.reload ? 'reload' : 'loading';
-    if (!this.spaces.length) return 'no-spaces';
     if (!this.pool.length) return 'none';
     return this.pool.every(isClosed) ? 'done' : 'filtered';
   });
@@ -261,33 +232,33 @@ export class Screen {
   /** Whether a row's subtasks show under it. */
   readonly isOpen = (key: string): boolean => this.opened.get(key) ?? this.expandSubtasks;
 
-  /** What the page's rows group by: by frame only on a topic's list, else by status in its place. An area has its own. */
+  /** What the page's rows group by: by frame only on a topic's list, else by status in its place. A space has its own. */
   readonly groupBy = $derived.by<GroupBy>(() => {
-    if (this.area) return this.ui.areaGroupBy === 'topic' && this.ui.view === 'board' ? 'status' : this.ui.areaGroupBy;
-    return this.ui.groupBy === 'frame' && !(this.project && this.ui.layout !== 'board') ? 'status' : this.ui.groupBy;
+    if (this.space) return this.ui.spaceGroupBy === 'topic' && this.ui.view === 'board' ? 'status' : this.ui.spaceGroupBy;
+    return this.ui.groupBy === 'frame' && !(this.topic && this.ui.layout !== 'board') ? 'status' : this.ui.groupBy;
   });
 
   group(by: GroupBy): void {
-    if (this.area) this.ui.areaGroupBy = by;
+    if (this.space) this.ui.spaceGroupBy = by;
     else this.ui.groupBy = by;
     this.ui.save();
   }
 
-  /** On a project's page, its canvas's frames and the frame each task's card sits in. */
+  /** On a topic's page, its canvas's frames and the frame each task's card sits in. */
   readonly frameKeys = $derived.by<FrameKeys | undefined>(() => {
-    if (!this.project || this.groupBy !== 'frame') return undefined;
+    if (!this.topic || this.groupBy !== 'frame') return undefined;
     const r = this.session.replica;
-    const canvas = canvasId(this.project.id);
+    const canvas = canvasId(this.topic.id);
     const frames = framesOn(r, canvas);
     const inFrame = new Map(cardsOn(r, canvas).map((c) => [c.task.id, frameOf(frames, c.rect)?.frame.id ?? null]));
     return { frames: frames.map((f) => ({ id: f.frame.id, name: f.frame.name })), of: (t) => inFrame.get(t.id) ?? null };
   });
 
-  /** On an area's page, its topics to group by. While it's filtered, only the ones with a task that fits. */
-  private readonly topicsHere = $derived.by<Project[] | undefined>(() => {
-    if (!this.area || this.groupBy !== 'topic') return undefined;
-    const topics = this.interestFacts.get(this.area.id)?.projects ?? [];
-    return filtering(this.filters) ? topics.filter((p) => this.tasks.some((t) => t.project_id === p.id)) : topics;
+  /** On a space's page, its topics to group by. While it's filtered, only the ones with a task that fits. */
+  private readonly topicsHere = $derived.by<Topic[] | undefined>(() => {
+    if (!this.space || this.groupBy !== 'topic') return undefined;
+    const topics = this.spaceFacts.get(this.space.id)?.topics ?? [];
+    return filtering(this.filters) ? topics.filter((p) => this.tasks.some((t) => t.topic_id === p.id)) : topics;
   });
 
   readonly groups = $derived.by<Group[]>(() =>
@@ -324,10 +295,10 @@ export class Screen {
     else this.ui.selected = to;
   }
 
-  readonly title = $derived.by(() => (this.project ? this.project.name : 'Inbox'));
+  readonly title = $derived.by(() => (this.topic ? this.topic.name : 'Inbox'));
 
-  readonly projectProgress = $derived.by<Map<string, Progress>>(() =>
-    new Map(this.projects.map((p) => [p.id, projectProgress(p, this.allSpaceTasks)])),
+  readonly topicProgress = $derived.by<Map<string, Progress>>(() =>
+    new Map(this.topics.map((p) => [p.id, topicProgress(p, this.allTasks)])),
   );
 
   /** Checklist items done out of all, by task id. */
@@ -335,83 +306,26 @@ export class Screen {
     checklistCounts(this.session.replica.checkitems.values()),
   );
 
-  /** Every running timer, the one started last first. */
-  readonly timers = $derived.by<TimeEntry[]>(() => runningEntries(this.session.replica.timeentries.values()));
-
-  /** The timer started last, if any runs. */
-  readonly running = $derived<TimeEntry | null>(this.timers[0] ?? null);
-
-  /** A task's running timer, if it's timed. */
-  timerOn(taskId: string): TimeEntry | null {
-    return this.timers.find((e) => e.task_id === taskId) ?? null;
-  }
-
-  /** Live notes, in the space showing. Task views never show these. */
-  readonly spaceNotes = $derived.by<Task[]>(() => {
-    const gone = deletedSpaces(this.session.replica.spaces.values());
-    const space = this.space;
-    if (!space) return [];
-    return [...this.session.replica.tasks.values()].filter(
-      (t) =>
-        isNote(t) &&
-        !t.deleted &&
-        !taskArchived(t, this.session.replica) &&
-        (space === 'all' || t.space_id === space) &&
-        !(t.space_id && gone.has(t.space_id)),
-    );
-  });
-
-  private readonly allProjectNotes = $derived.by(() =>
-    this.project ? notesIn(this.liveOwn(), this.project.id) : { open: [], done: [] },
-  );
-
-  /** The open project's notes, open then done, that fit the filter on labels. */
-  readonly projectNotes = $derived.by(() => ({
-    open: this.noted(this.allProjectNotes.open),
-    done: this.noted(this.allProjectNotes.done),
-  }));
-
-  /** All the notes of the page showing, before its filter. */
-  readonly pageNotes = $derived.by<Task[]>(() => {
-    const { open, done } = this.allProjectNotes;
-    const area = this.allInterestNotes;
-    return [...open, ...done, ...area.groups.flatMap((g) => g.notes), ...area.done];
-  });
-
   /** Tasks and notes not archived themselves or with their parent. */
   private liveOwn(): Task[] {
     const r = this.session.replica;
     return [...r.tasks.values()].filter((t) => !ownArchived(t, r));
   }
 
-  /** The notes of the interest whose page shows, its projects' included, in the space showing, that fit the filter on labels. */
-  readonly interestNotes = $derived.by<ReturnType<typeof interestNotesIn>>(() => ({
-    groups: this.allInterestNotes.groups.map((g) => ({ ...g, notes: this.noted(g.notes) })).filter((g) => g.notes.length),
-    done: this.noted(this.allInterestNotes.done),
-  }));
-  private readonly allInterestNotes = $derived.by<ReturnType<typeof interestNotesIn>>(() => {
-    const id = this.ui.page === 'interest' ? this.ui.interest : null;
-    if (!id || !this.space) return { groups: [], done: [] };
-    const r = this.session.replica;
-    const projects = this.interestFacts.get(id)?.projects ?? [];
-    return interestNotesIn(this.liveOwn(), id, projects, this.space, deletedSpaces(r.spaces.values()), r);
+  /** The notes of the space whose page shows, its topics' included. */
+  private readonly allSpaceNotes = $derived.by<Task[]>(() => {
+    const id = this.ui.page === 'space' ? this.ui.space : null;
+    return id ? spaceNotesIn(this.liveOwn(), id, this.spaceFacts.get(id)?.topics ?? [], this.session.replica) : [];
   });
 
-  /** The task the running timer is on. */
-  readonly runningTask = $derived.by<Task | null>(() => {
-    const id = this.running?.task_id;
-    const i = id ? this.session.replica.tasks.get(id) : undefined;
-    return i && !i.deleted ? i : null;
-  });
-
-  /** Time by task id, as of the last minute tick. */
+  /** Time by task id. */
   readonly times = $derived.by<Map<string, TaskTime>>(() =>
-    taskTimes(this.session.replica.timeentries.values(), this.session.replica.tasks.values(), this.now.getTime()),
+    taskTimes(this.session.replica.timeentries.values(), this.session.replica.tasks.values()),
   );
 
-  /** Time by project id, as of the last minute tick. */
-  readonly projectTimes = $derived.by<Map<string, number>>(() =>
-    projectTimes(this.session.replica.timeentries.values(), this.session.replica.tasks, this.now.getTime()),
+  /** Time by topic id. */
+  readonly topicTimes = $derived.by<Map<string, number>>(() =>
+    topicTimes(this.session.replica.timeentries.values(), this.session.replica.tasks),
   );
 
   /** The habit day: today until 4 AM tomorrow. */
@@ -419,63 +333,43 @@ export class Screen {
   /** The day his weeks start on, 0 Sunday to 6 Saturday: Monday until he picks one. */
   readonly weekStart = $derived.by(() => weekStartOf(this.session.replica));
 
-  /** Live habits in the space showing, in order. */
-  readonly habits = $derived.by<Habit[]>(() =>
-    this.space
-      ? activeHabits(this.session.replica.habits.values(), this.space === 'all' ? null : this.space)
-      : [],
-  );
+  /** Live habits, in order. */
+  readonly habits = $derived.by<Habit[]>(() => activeHabits(this.session.replica.habits.values()));
 
   /** Each habit's streaks as of today. */
   readonly habitStats = $derived.by<Map<string, Stats>>(
     () => new Map(this.habits.map((h) => [h.id, habitStats(this.session.replica, h, this.day)])),
   );
 
-  /** Live interests: active, then someday, then archived. */
-  readonly interests = $derived.by<Interest[]>(() => sortedInterests(this.session.replica.interests.values()));
+  /** Live spaces: active, then someday, then archived. */
+  readonly spaces = $derived.by<Space[]>(() => sortedSpaces(this.session.replica.spaces.values()));
 
-  /** What each interest holds in the space showing, as of the last minute tick. */
-  readonly interestFacts = $derived.by<Map<string, Facts>>(() => {
+  /** What each space holds, as of the last minute tick. */
+  readonly spaceFacts = $derived.by<Map<string, Facts>>(() => {
     const r = this.session.replica;
-    return interestFacts(
+    return spaceFacts(
       {
-        projects: r.projects,
-        interests: r.interests,
-        moreAreas: r.moreAreas,
+        topics: r.topics,
+        spaces: r.spaces,
+        moreSpaces: r.moreSpaces,
         tasks: r.tasks.values(),
         archive: r,
         habits: r.habits.values(),
         checkins: r.checkins.values(),
         timeentries: r.timeentries.values(),
       },
-      this.interests,
-      this.space ?? 'all',
+      this.spaces,
       this.now.getTime(),
-      goneSpaces(r),
     );
   });
 
-  /** Each space's week against his hours, as of the last minute tick. */
-  readonly weeks = $derived.by<Map<string, Week>>(
-    () => new Map(this.spaces.map((s) => [s.id, weekOf(this.session.replica, s.id, this.day, this.now.getTime())])),
-  );
-
-  /** Interests with something in the space showing, or with nothing in any space yet. */
-  readonly spaceInterests = $derived.by<Interest[]>(() => {
-    const space = this.space;
-    return this.interests.filter((i) => {
-      const f = this.interestFacts.get(i.id);
-      return space === 'all' || !f || !f.spaces.length || (space !== null && f.spaces.includes(space));
-    });
-  });
-
-  /** Topics made before every topic had an area, in the space showing. */
-  readonly unsortedTopics = $derived(this.projects.filter((p) => unsorted(p, this.session.replica)));
+  /** Topics made before every topic had a space. */
+  readonly unsortedTopics = $derived(this.topics.filter((p) => unsorted(p, this.session.replica)));
 
   constructor(session: Session, ui: Ui) {
     this.session = session;
     this.ui = ui;
-    ui.opensIn = () => ({ topic: topicViewOf(session.replica), area: areaViewOf(session.replica) });
+    ui.opensIn = () => ({ topic: topicViewOf(session.replica), space: spaceViewOf(session.replica) });
   }
 
   /** Starts the minute tick; returns a stop function. */
@@ -485,35 +379,26 @@ export class Screen {
   }
 
   key(i: Task): string {
-    return taskKey(i, this.session.replica.spaces as ReadonlyMap<string, Space>);
+    return taskKey(i);
   }
 
-  /** A task by its "WRK-41" name, in any space. */
+  /** A task by its short id, however it's typed, or by the id it had before those. */
   findByKey(key: string): Task | undefined {
-    const m = /^([A-Z][A-Z0-9]{0,4})-(\d+)$/.exec(key);
-    if (!m) return undefined;
-    const space = this.spaces.find((s) => s.key === m[1]);
-    if (!space) return undefined;
-    const n = Number(m[2]);
-    for (const i of this.session.replica.tasks.values()) {
-      if (!i.deleted && i.space_id === space.id && i.number === n) return i;
-    }
-    return undefined;
+    const short = readShortId(key);
+    const old = key.trim().toUpperCase();
+    const tasks = [...this.session.replica.tasks.values()].filter((t) => !t.deleted);
+    return (short ? tasks.find((t) => t.short_id === short) : undefined) ?? tasks.find((t) => t.old_id === old);
   }
 
-  /** Labels that can go on a task: its space's and the shared ones. */
-  labelsFor(i: Task): Label[] {
-    return [...this.session.replica.labels.values()]
-      .filter((l) => !l.deleted && (l.space_id === null || l.space_id === i.space_id))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }
+  /** Every label, by name. */
+  readonly labels = $derived.by<Label[]>(() =>
+    [...this.session.replica.labels.values()].filter((l) => !l.deleted).sort((a, b) => a.name.localeCompare(b.name)),
+  );
 
-  /** Projects a task can move to: live ones, and its own even if archived. */
-  projectsFor(i: Task): Project[] {
+  /** Topics a task can move to: live ones, and its own even if archived. */
+  topicsFor(i: Task): Topic[] {
     const r = this.session.replica;
-    return i.space_id
-      ? visible(r.projects.values(), i.space_id).filter((p) => !projectArchived(p, r) || p.id === i.project_id)
-      : [];
+    return visible(r.topics.values()).filter((p) => !topicArchived(p, r) || p.id === i.topic_id);
   }
 
   /** Live subtasks, in list order. */
@@ -582,29 +467,29 @@ export class Screen {
     return entriesOf(this.session.replica.timeentries.values(), i.id);
   }
 
-  /** Time on a project's tasks, in ms. */
-  projectTimeOf(p: Project): number {
-    return this.projectTimes.get(p.id) ?? 0;
+  /** Time on a topic's tasks, in ms. */
+  topicTimeOf(p: Topic): number {
+    return this.topicTimes.get(p.id) ?? 0;
   }
 
   progressOf(i: Task): Progress | null {
-    return subProgress(i, this.spaceTasks);
+    return subProgress(i, this.liveTasks);
   }
 
-  projectOf(i: Task): Project | undefined {
-    const p = i.project_id ? this.session.replica.projects.get(i.project_id) : undefined;
+  topicOf(i: Task): Topic | undefined {
+    const p = i.topic_id ? this.session.replica.topics.get(i.topic_id) : undefined;
     return p && !p.deleted ? p : undefined;
   }
 
   /**
    * Where a task sits, for its row or card: its topic, or with no topic the
-   * main area, saying how many more there are.
+   * main space, saying how many more there are.
    */
   homeOf(i: Task): Home | undefined {
     const r = this.session.replica;
-    const topic = this.projectOf(i);
+    const topic = this.topicOf(i);
     if (topic) return { name: topic.name, icon: 'projects', topic: true };
-    const [main, ...rest] = taskAreas(i, r).filter((a) => a.state !== 'archived');
+    const [main, ...rest] = taskSpaces(i, r).filter((a) => a.state !== 'archived');
     if (!main) return undefined;
     const icon = main.icon && iconPath(main.icon) ? main.icon : 'target';
     return { name: rest.length ? `${main.name} +${rest.length}` : main.name, icon, topic: false };

@@ -1,8 +1,9 @@
-//! `slate topics` and `slate topic add|edit|close|reopen|show`.
+//! `slate topics` and `slate topic add|edit|close|reopen|rm|restore|show`.
 
 use clap::{Args, Subcommand};
 use serde_json::{Map, Value, json};
 
+use crate::look::{HUES, hue};
 use crate::out::{Done, Fail, Style, table};
 use crate::resolve::{self, enc};
 use crate::{Ctx, order};
@@ -27,17 +28,39 @@ fn topic_status(word: &str) -> Result<&'static str, Fail> {
 
 #[derive(Debug, Args)]
 pub struct ListArgs {
-    /// Space key or name, or `all`. Default: the one from `slate use`, else all.
-    #[arg(short, long)]
-    space: Option<String>,
-
     /// Closed topics too.
     #[arg(short, long, alias = "with-archived", conflicts_with = "closed")]
     all: bool,
 
-    /// Only closed topics (closed themselves or with their areas).
+    /// Only closed topics (closed themselves or with their spaces).
     #[arg(long, alias = "archived")]
     closed: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct EditArgs {
+    /// Its name, or the start of it.
+    topic: String,
+    /// New name.
+    #[arg(long)]
+    name: Option<String>,
+    /// planned, active, paused, done or canceled.
+    #[arg(long)]
+    status: Option<String>,
+    /// New description, in markdown.
+    #[arg(short, long)]
+    description: Option<String>,
+    /// Its own color in the app, or none for its main space's.
+    #[arg(long, ignore_case = true, value_parser = HUES)]
+    color: Option<String>,
+    /// Put it right before this topic in your order.
+    #[arg(long, value_name = "TOPIC", conflicts_with = "after")]
+    before: Option<String>,
+    /// Put it right after this topic.
+    #[arg(long, value_name = "TOPIC")]
+    after: Option<String>,
+    #[command(flatten)]
+    spaces: crate::spaces::Change,
 }
 
 #[derive(Debug, Subcommand)]
@@ -46,48 +69,28 @@ pub enum Command {
     Add {
         /// Its name.
         name: String,
-        /// Space key or name. Default: the one from `slate use`.
-        #[arg(short, long)]
-        space: Option<String>,
         /// planned, active (default), paused, done or canceled.
         #[arg(long)]
         status: Option<String>,
         /// Description, in markdown.
         #[arg(short, long)]
         description: Option<String>,
-        /// The area it's in (see slate areas); repeat for more, the main
+        /// The space it's in (see slate spaces); repeat for more, the main
         /// one first.
-        #[arg(short, long, required = true, alias = "interest", short_alias = 'i')]
-        area: Vec<String>,
+        #[arg(short, long, required = true, aliases = ["area", "interest"], short_aliases = ['a', 'i'])]
+        space: Vec<String>,
+        /// Its own color in the app. Default: its main space's.
+        #[arg(long, ignore_case = true, value_parser = HUES)]
+        color: Option<String>,
     },
     /// Change a topic.
-    Edit {
-        /// Its name, or the start of it.
-        topic: String,
-        /// Look in this space only.
-        #[arg(short, long)]
-        space: Option<String>,
-        /// New name.
-        #[arg(long)]
-        name: Option<String>,
-        /// planned, active, paused, done or canceled.
-        #[arg(long)]
-        status: Option<String>,
-        /// New description, in markdown.
-        #[arg(short, long)]
-        description: Option<String>,
-        #[command(flatten)]
-        areas: crate::areas::Change,
-    },
+    Edit(EditArgs),
     /// Close a topic you're done with: it leaves lists with everything in
     /// it, which stays as it is, editable and searchable.
     #[command(alias = "archive")]
     Close {
         /// Its name, or the start of it.
         topic: String,
-        /// Look in this space only.
-        #[arg(short, long)]
-        space: Option<String>,
     },
     /// Reopen a closed topic, with what it took along. Adding a task to
     /// one reopens it too.
@@ -95,17 +98,28 @@ pub enum Command {
     Reopen {
         /// Its name, or the start of it.
         topic: String,
-        /// Look in this space only.
-        #[arg(short, long)]
-        space: Option<String>,
+    },
+    /// Delete a topic. Its tasks and notes stay, and restore brings it back.
+    #[command(visible_alias = "delete")]
+    Rm {
+        /// Its name, or the start of it.
+        topic: String,
+    },
+    /// Bring a deleted topic back, with its tasks in it.
+    Restore {
+        /// Its whole name.
+        topic: String,
+    },
+    /// Turn a topic into a space: its tasks, notes and canvas move there,
+    /// and the topic goes.
+    MakeSpace {
+        /// Its name, or the start of it.
+        topic: String,
     },
     /// Show a topic: status, progress, description and notes.
     Show {
         /// Its name, or the start of it.
         topic: String,
-        /// Look in this space only.
-        #[arg(short, long)]
-        space: Option<String>,
     },
 }
 
@@ -137,27 +151,12 @@ fn closed(topic: &Value) -> bool {
 }
 
 pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
-    let space = resolve::space(ctx, a.space.as_deref())?;
-    let space_id = space.as_ref().and_then(|s| s["id"].as_str());
-    let mut topics = resolve::topics(ctx, space_id)?;
+    let mut topics = resolve::topics(ctx)?;
     if !a.all {
         topics.retain(|p| closed(p) == a.closed);
     }
-    let keys: Vec<(String, String)> = if space.is_none() {
-        resolve::spaces(ctx)?
-            .iter()
-            .map(|s| {
-                (
-                    s["id"].as_str().unwrap_or_default().to_owned(),
-                    s["key"].as_str().unwrap_or_default().to_owned(),
-                )
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
     let st = ctx.style;
-    let found = json!({ "projects": topics });
+    let found = json!({ "topics": topics });
     ctx.out.show(&found, || {
         if topics.is_empty() {
             return "No topics.".into();
@@ -165,25 +164,18 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
         let rows: Vec<Vec<String>> = topics
             .iter()
             .map(|p| {
-                let mut row = Vec::new();
-                if !keys.is_empty() {
-                    let key = keys
-                        .iter()
-                        .find(|(id, _)| p["space_id"].as_str() == Some(id))
-                        .map(|(_, k)| k.as_str())
-                        .unwrap_or("");
-                    row.push(st.dim(key));
-                }
-                row.push(st.bold(p["name"].as_str().unwrap_or_default()));
-                // One closed with its area, or before closing meant done, is still
+                // One closed with its space, or before closing meant done, is still
                 // open by its status.
                 let status = p["status"].as_str().unwrap_or_default();
-                row.push(match (closed(p), status) {
+                let status = match (closed(p), status) {
                     (true, "planned" | "active" | "paused") => st.dim("closed"),
                     _ => status_cell(st, status),
-                });
-                row.push(progress(st, &p["progress"]));
-                row
+                };
+                vec![
+                    st.bold(p["name"].as_str().unwrap_or_default()),
+                    status,
+                    progress(st, &p["progress"]),
+                ]
             })
             .collect();
         table(&rows)
@@ -195,47 +187,73 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
     match cmd {
         Command::Add {
             name,
-            space,
             status,
             description,
-            area,
+            space,
+            color,
         } => add(
             ctx,
             &name,
-            space.as_deref(),
             status.as_deref(),
             description,
-            &area,
+            &space,
+            color.as_deref(),
         ),
-        Command::Edit {
-            topic,
-            space,
-            name,
-            status,
-            description,
-            areas,
-        } => edit(
-            ctx,
-            &topic,
-            space.as_deref(),
-            name,
-            status.as_deref(),
-            description,
-            &areas,
-        ),
-        Command::Show { topic, space } => show(ctx, &topic, space.as_deref()),
-        Command::Close { topic, space } => close(ctx, &topic, space.as_deref(), true),
-        Command::Reopen { topic, space } => close(ctx, &topic, space.as_deref(), false),
+        Command::Edit(a) => edit(ctx, a),
+        Command::Rm { topic } => rm(ctx, &topic),
+        Command::Restore { topic } => restore(ctx, &topic),
+        Command::Show { topic } => show(ctx, &topic),
+        Command::Close { topic } => close(ctx, &topic, true),
+        Command::Reopen { topic } => close(ctx, &topic, false),
+        Command::MakeSpace { topic } => make_space(ctx, &topic),
     }
 }
 
-fn close(ctx: &Ctx, topic: &str, space: Option<&str>, close: bool) -> Done {
-    let space = resolve::space(ctx, space)?;
-    let topics = resolve::topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+/// `slate topic rm`.
+fn rm(ctx: &Ctx, topic: &str) -> Done {
+    let topics = resolve::topics(ctx)?;
+    let found = resolve::pick_topic(&topics, topic)?;
+    let out = ctx
+        .api
+        .tool("delete_topic", &json!({ "topic": found["id"] }))?;
+    let name = found["name"].as_str().unwrap_or_default();
+    ctx.out.show(&out, || {
+        format!("Deleted topic {name}. slate topic restore {name:?} brings it back.")
+    });
+    Ok(())
+}
+
+/// `slate topic restore`.
+fn restore(ctx: &Ctx, topic: &str) -> Done {
+    let args = json!({ "topic": topic, "restore": true });
+    let back = ctx.api.tool("delete_topic", &args)?;
+    let st = ctx.style;
+    ctx.out.show(&back, || {
+        let name = st.bold(back["name"].as_str().unwrap_or_default());
+        format!("Restored topic {name}")
+    });
+    Ok(())
+}
+
+/// `slate topic make-space`. The server moves it all in one write.
+fn make_space(ctx: &Ctx, topic: &str) -> Done {
+    let topics = resolve::topics(ctx)?;
+    let found = resolve::pick_topic(&topics, topic)?;
+    let made = ctx
+        .api
+        .tool("make_space_from_topic", &json!({ "topic": found["id"] }))?;
+    let name = ctx.style.bold(found["name"].as_str().unwrap_or_default());
+    ctx.out
+        .show(&made, || format!("{name} is a space now, not a topic"));
+    Ok(())
+}
+
+fn close(ctx: &Ctx, topic: &str, close: bool) -> Done {
+    let topics = resolve::topics(ctx)?;
     let found = resolve::pick_topic(&topics, topic)?;
     let id = found["id"].as_str().unwrap_or_default();
     let updated = ctx.api.patch(
-        &format!("/api/projects/{}", enc(id)),
+        &format!("/api/v2/topics/{}", enc(id)),
         &json!({ "closed": close }),
     )?;
     let st = ctx.style;
@@ -250,13 +268,12 @@ fn close(ctx: &Ctx, topic: &str, space: Option<&str>, close: bool) -> Done {
     Ok(())
 }
 
-fn show(ctx: &Ctx, topic: &str, space: Option<&str>) -> Done {
-    let space = resolve::space(ctx, space)?;
-    let topics = resolve::topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+fn show(ctx: &Ctx, topic: &str) -> Done {
+    let topics = resolve::topics(ctx)?;
     let found = resolve::pick_topic(&topics, topic)?;
     let id = found["id"].as_str().unwrap_or_default();
-    let mut p = ctx.api.get(&format!("/api/projects/{}", enc(id)))?;
-    let notes = crate::notes::notes_of(ctx, "project", id)?;
+    let mut p = ctx.api.get(&format!("/api/v2/topics/{}", enc(id)))?;
+    let notes = crate::notes::notes_of(ctx, "topic", id)?;
     p["note_list"] = serde_json::json!(notes);
     let st = ctx.style;
     ctx.out.show(&p, || {
@@ -284,18 +301,16 @@ fn show(ctx: &Ctx, topic: &str, space: Option<&str>) -> Done {
 fn add(
     ctx: &Ctx,
     name: &str,
-    space: Option<&str>,
     status: Option<&str>,
     description: Option<String>,
-    area: &[String],
+    space: &[String],
+    color: Option<&str>,
 ) -> Done {
     let name = name.trim();
     if name.is_empty() {
         return Err("the topic needs a name".into());
     }
-    let space = resolve::need_space(ctx, space)?;
-    let space_id = space["id"].as_str().unwrap_or_default();
-    let existing = resolve::topics(ctx, Some(space_id))?;
+    let existing = resolve::topics(ctx)?;
     if existing.iter().any(|p| {
         p["name"]
             .as_str()
@@ -309,60 +324,74 @@ fn add(
         .max()
         .unwrap_or("");
     let mut body = json!({
-        "space_id": space_id,
         "name": name,
         "status": status.map(topic_status).transpose()?.unwrap_or("active"),
         "position": order::after(last).unwrap_or_default(),
-        "areas": crate::areas::ids(ctx, area)?,
+        "spaces": crate::spaces::ids(ctx, space)?,
     });
     if let Some(d) = description {
         body["description"] = json!(d);
     }
-    let made = ctx.api.post("/api/projects", &body)?;
+    if let Some(c) = color {
+        body["color"] = json!(hue(c));
+    }
+    let made = ctx.api.post("/api/v2/topics", &body)?;
     let st = ctx.style;
-    let key = space["key"].as_str().unwrap_or_default();
     ctx.out
-        .show(&made, || format!("Added topic {} in {key}", st.bold(name)));
+        .show(&made, || format!("Added topic {}", st.bold(name)));
     Ok(())
 }
 
-fn edit(
-    ctx: &Ctx,
-    topic: &str,
-    space: Option<&str>,
-    name: Option<String>,
-    status: Option<&str>,
-    description: Option<String>,
-    areas: &crate::areas::Change,
-) -> Done {
-    let space = resolve::space(ctx, space)?;
-    let topics = resolve::topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
-    let found = resolve::pick_topic(&topics, topic)?;
+fn edit(ctx: &Ctx, a: EditArgs) -> Done {
+    let topics = resolve::topics(ctx)?;
+    let found = resolve::pick_topic(&topics, &a.topic)?;
     let mut body = Map::new();
-    if let Some(n) = name {
+    if let Some(n) = a.name {
         if n.trim().is_empty() {
             return Err("the name can't be empty".into());
         }
         body.insert("name".into(), json!(n.trim()));
     }
-    if let Some(s) = status {
+    if let Some(s) = &a.status {
         body.insert("status".into(), json!(topic_status(s)?));
     }
-    if let Some(d) = description {
+    if let Some(d) = a.description {
         body.insert("description".into(), json!(d));
     }
-    if let Some(list) = areas.apply(ctx, found)? {
-        body.insert("areas".into(), list);
+    if let Some(c) = &a.color {
+        body.insert("color".into(), json!(hue(c)));
     }
-    if body.is_empty() {
+    if let Some(list) = a.spaces.apply(ctx, found)? {
+        body.insert("spaces".into(), list);
+    }
+    // Its place in the order. Only the tool can renumber the others.
+    let mut place = json!({ "topic": found["id"] });
+    let mut moves = false;
+    for (way, given) in [("before", &a.before), ("after", &a.after)] {
+        if let Some(other) = given {
+            place[way] = resolve::pick_topic(&topics, other)?["id"].clone();
+            moves = true;
+        }
+    }
+    if body.is_empty() && !moves {
         return Err(
-            "nothing to change; pass --name, --status, -d, -a, --add-area or --remove-area".into(),
+            "nothing to change; pass --name, --status, --color, --before, --after, -d, -s, \
+             --add-space or --remove-space"
+                .into(),
         );
     }
-    let id = found["id"].as_str().unwrap_or_default();
-    let updated = ctx
-        .api
-        .patch(&format!("/api/projects/{}", enc(id)), &Value::Object(body))?;
+    let path = format!(
+        "/api/v2/topics/{}",
+        enc(found["id"].as_str().unwrap_or_default())
+    );
+    if moves {
+        ctx.api.tool("update_topic", &place)?;
+    }
+    let updated = if body.is_empty() {
+        ctx.api.get(&path)?
+    } else {
+        ctx.api.patch(&path, &Value::Object(body))?
+    };
     let st = ctx.style;
     ctx.out.show(&updated, || {
         format!(

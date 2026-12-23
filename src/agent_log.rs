@@ -11,7 +11,7 @@ use crate::engine::Author;
 use crate::hlc::Hlc;
 
 /// The field of the row that says an agent made the task.
-const MADE: &str = "made";
+pub const MADE: &str = "made";
 
 /// Fields an agent sets this soon after making a task are part of making it.
 const MAKING_MS: i64 = 1000;
@@ -28,11 +28,9 @@ pub struct Edit<'a> {
 }
 
 /// What a field holds on a task that never set it.
-fn unset(field: &str) -> Value {
+pub(crate) fn unset(field: &str) -> Value {
     match field {
         "title" | "description" | "position" => json!(""),
-        "status" => json!("todo"),
-        "kind" => json!("task"),
         "priority" => json!(0),
         "labels" => json!([]),
         "deleted" => json!(false),
@@ -88,11 +86,14 @@ pub fn record(
         )
         .map(|_| ())
     };
+    // The value from before is an undo, whoever puts it back.
+    if let Some((id, before, _)) = &standing
+        && before.as_deref() == Some(value.as_str())
+    {
+        return settle(*id, "undone");
+    }
     let Some(agent) = &author.agent else {
         return match standing {
-            Some((id, before, _)) if before.as_deref() == Some(value.as_str()) => {
-                settle(id, "undone")
-            }
             Some((id, _, _)) => settle(id, "changed"),
             None => Ok(()),
         };
@@ -168,7 +169,7 @@ mod tests {
     }
 
     async fn patch(app: &TestApp, who: &str, body: Value) {
-        send(app, who, Method::PATCH, "/api/tasks/t", body).await;
+        send(app, who, Method::PATCH, "/api/v2/tasks/t", body).await;
     }
 
     async fn history(app: &TestApp, task: &str) -> Value {
@@ -177,7 +178,7 @@ mod tests {
             ("x-auth-agent", "-"),
             ("x-auth-scope", "read-write"),
         ];
-        let uri = format!("/api/tasks/{task}/agent-changes");
+        let uri = format!("/api/v2/tasks/{task}/agent-changes");
         let (status, out) = app.request_with(Method::GET, &uri, None, &headers).await;
         assert_eq!(status, StatusCode::OK, "{out}");
         out
@@ -209,16 +210,16 @@ mod tests {
             &app,
             "-",
             Method::POST,
-            "/api/spaces",
-            json!({"id": "w", "name": "Work", "key": "WRK"}),
+            "/api/v2/spaces",
+            json!({"id": "w", "name": "Work"}),
         )
         .await;
         send(
             &app,
             "-",
             Method::POST,
-            "/api/tasks",
-            json!({"id": "t", "space_id": "w", "title": "Plan", "priority": 3}),
+            "/api/v2/tasks",
+            json!({"id": "t", "title": "Plan", "priority": 3}),
         )
         .await;
         app
@@ -232,7 +233,7 @@ mod tests {
         patch(&app, "claude", json!({"priority": 1})).await;
         assert_eq!(lines(&app, "t").await, ["priority claude 3>1 stands"]);
         // The short id finds it too.
-        assert_eq!(lines(&app, "WRK-1").await.len(), 1);
+        assert_eq!(lines(&app, "00000001").await.len(), 1);
 
         patch(&app, "-", json!({"priority": 3})).await;
         assert_eq!(lines(&app, "t").await, ["priority claude 3>1 undone"]);
@@ -268,12 +269,16 @@ mod tests {
         assert_eq!(lines(&app, "t").await, ["priority claude 3>1 stands"]);
 
         patch(&app, "n8n", json!({"priority": 4})).await;
-        let mut got = lines(&app, "t").await;
-        got.sort();
-        assert_eq!(
-            got,
-            ["priority claude 3>1 changed", "priority n8n 3>4 stands"]
-        );
+        let sorted = async || {
+            let mut got = lines(&app, "t").await;
+            got.sort();
+            got
+        };
+        let was = "priority claude 3>1 changed";
+        assert_eq!(sorted().await, [was, "priority n8n 3>4 stands"]);
+        // An agent putting the value back undoes it, as he would.
+        patch(&app, "claude", json!({"priority": 3})).await;
+        assert_eq!(sorted().await, [was, "priority n8n 3>4 undone"]);
     }
 
     #[tokio::test]
@@ -283,8 +288,8 @@ mod tests {
             &app,
             "claude",
             Method::POST,
-            "/api/tasks",
-            json!({"id": "a", "space_id": "w", "title": "From claude", "priority": 2, "due": "2027-01-05"}),
+            "/api/v2/tasks",
+            json!({"id": "a", "title": "From claude", "priority": 2, "due": "2027-01-05"}),
         )
         .await;
         assert_eq!(lines(&app, "a").await, ["made claude null>null stands"]);
@@ -309,7 +314,7 @@ mod tests {
             &app,
             "-",
             Method::POST,
-            "/api/sync/push",
+            "/api/v2/sync/push",
             push(old, "Old plan"),
         )
         .await;
@@ -323,7 +328,7 @@ mod tests {
             &app,
             "-",
             Method::POST,
-            "/api/sync/push",
+            "/api/v2/sync/push",
             push(hlc_at(5000, "mac"), "Plan"),
         )
         .await;
@@ -342,7 +347,12 @@ mod tests {
         assert!((now - 60_000..=now).contains(&since), "{since} {now}");
         let headers = [("x-auth-user", OWNER), ("x-auth-scope", "read-write")];
         let (status, _) = app
-            .request_with(Method::GET, "/api/tasks/nope/agent-changes", None, &headers)
+            .request_with(
+                Method::GET,
+                "/api/v2/tasks/nope/agent-changes",
+                None,
+                &headers,
+            )
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }

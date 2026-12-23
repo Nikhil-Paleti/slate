@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { dayMarks, dayPlan, isEvening, longDate, nextDay } from './today';
+import { dayMarks, dayPlan, isEvening, longDate, nextDay, plannedMinutes } from './today';
 import { blank, type Task } from './types';
 
 const NOW = new Date(2026, 11, 6, 9);
-const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), space_id: 'p', ...f });
+const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), status: 'todo', ...f });
 const shape = (tasks: Task[], day = '2026-12-06') =>
   dayPlan(tasks, day, NOW).map((s) => [s.key, s.tasks.map((i) => i.id)]);
 
@@ -20,8 +20,7 @@ describe('today', () => {
       task('gone', { due: '2026-12-06', deleted: true }),
     ];
     expect(shape(tasks)).toEqual([
-      ['overdue', ['late']],
-      ['today', ['due']],
+      ['due', ['due', 'late']],
       ['progress', ['doing']],
       ['next', ['later', 'hi']],
     ]);
@@ -33,23 +32,39 @@ describe('today', () => {
       task('late', { do_on: '2026-12-06', do_at: '16:00' }),
       task('early', { do_on: '2026-12-06', do_at: '09:30' }),
       task('due', { due: '2026-12-06' }),
-      // Due today but planned for later: it waits for its day.
+      // Due today but planned for later.
       task('moved', { due: '2026-12-06', do_on: '2026-12-08' }),
     ];
-    expect(shape(tasks)).toEqual([['today', ['early', 'late', 'any', 'due']]]);
+    expect(shape(tasks)).toEqual([
+      ['today', ['early', 'late', 'any']],
+      ['due', ['due', 'moved']],
+    ]);
   });
 
-  it('brings back what was planned for an earlier day and left open', () => {
+  it('calls what was planned for an earlier day late, oldest first, whenever it is due', () => {
     const tasks = [
       task('left', { do_on: '2026-12-04' }),
       task('replanned', { due: '2026-12-01', do_on: '2026-12-06' }),
       task('both', { due: '2026-12-01', do_on: '2026-12-03' }),
     ];
     expect(shape(tasks)).toEqual([
-      ['overdue', ['both']],
-      ['earlier', ['left']],
+      ['late', ['both', 'left']],
       ['today', ['replanned']],
     ]);
+  });
+
+  it('adds up what is late and what is planned, a subtask only without its parent', () => {
+    const tasks = [
+      task('late', { do_on: '2026-12-04', estimate: 30 }),
+      task('main', { do_on: '2026-12-06', estimate: 60 }),
+      task('part', { do_on: '2026-12-06', estimate: 45, parent_id: 'main' }),
+      task('alone', { do_on: '2026-12-06', estimate: 5, parent_id: 'other' }),
+      task('bare', { do_on: '2026-12-06' }),
+      task('due', { due: '2026-12-06', estimate: 90 }),
+      task('doing', { status: 'in_progress', estimate: 90 }),
+    ];
+    expect(plannedMinutes(dayPlan(tasks, '2026-12-06', NOW))).toBe(95);
+    expect(plannedMinutes(dayPlan(tasks, '2026-12-04', new Date(2026, 11, 3, 9)))).toBe(30);
   });
 
   it('shows only what is planned or due on another day', () => {
@@ -59,7 +74,10 @@ describe('today', () => {
       task('elsewhere', { due: '2026-12-09', do_on: '2026-12-10' }),
       task('hi', { priority: 1 }),
     ];
-    expect(shape(tasks, '2026-12-09')).toEqual([['day', ['planned', 'due']]]);
+    expect(shape(tasks, '2026-12-09')).toEqual([
+      ['day', ['planned']],
+      ['due', ['due', 'elsewhere']],
+    ]);
     expect(shape(tasks, '2026-12-11')).toEqual([]);
   });
 

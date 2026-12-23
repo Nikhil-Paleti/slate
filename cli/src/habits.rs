@@ -3,22 +3,19 @@
 //! The server works out streaks; the CLI only says which day it is here
 //! (`?today=`), with the day running until 4 AM like everywhere else.
 
-use clap::{Args, Subcommand, ValueEnum};
+use clap::{Args, Subcommand};
 use jiff::civil::Date;
 use serde_json::{Value, json};
 
+use crate::look::{HUES, hue};
 use crate::out::{Done, Fail, Style, table};
-use crate::resolve::{self, enc, squash};
+use crate::resolve::{enc, squash};
 use crate::{Ctx, dates, order};
 
 const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 #[derive(Debug, Args)]
 pub struct ListArgs {
-    /// Space key or name, or `all`. Default: the one from `slate use`, else all.
-    #[arg(short, long)]
-    space: Option<String>,
-
     /// Show archived habits too.
     #[arg(short, long)]
     all: bool,
@@ -32,9 +29,6 @@ pub struct ListArgs {
 pub struct Which {
     /// Its name, or the start of it.
     habit: String,
-    /// Look in this space only.
-    #[arg(short, long)]
-    space: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -46,28 +40,10 @@ pub struct Day {
     date: Option<String>,
 }
 
-/// A habit's color in the app: one of mica's label hues.
-#[derive(Debug, Clone, Copy, ValueEnum)]
-#[value(rename_all = "lower")]
-pub enum Hue {
-    Blue,
-    Orange,
-    Teal,
-    Amber,
-    Purple,
-    Pink,
-    Green,
-    Red,
-    Gray,
-}
-
 #[derive(Debug, Args)]
 pub struct AddArgs {
     /// Its name.
     name: String,
-    /// Space key or name. Default: the one from `slate use`.
-    #[arg(short, long)]
-    space: Option<String>,
     /// Only on these weekdays: mon,wed,fri. Default: every day.
     #[arg(long, value_delimiter = ',', conflicts_with = "per_week")]
     days: Vec<String>,
@@ -81,21 +57,65 @@ pub struct AddArgs {
     #[arg(short, long)]
     notes: Option<String>,
     /// A color to keep with it. The app shows every habit in its theme.
-    #[arg(long, value_enum)]
-    color: Option<Hue>,
+    #[arg(long, ignore_case = true, value_parser = HUES)]
+    color: Option<String>,
     /// Its icon in the app, like book, dumbbell, drop, pen or music.
     #[arg(long)]
     icon: Option<String>,
 
-    /// An area it's for (see slate areas).
-    #[arg(short, long, alias = "interest", short_alias = 'i')]
-    area: Option<String>,
+    /// A space it's for (see slate spaces).
+    #[arg(short, long, aliases = ["area", "interest"], short_aliases = ['a', 'i'])]
+    space: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct EditArgs {
+    #[command(flatten)]
+    which: Which,
+    /// New name.
+    #[arg(long)]
+    name: Option<String>,
+    /// Only on these weekdays: mon,wed,fri. All seven is every day.
+    #[arg(long, value_delimiter = ',', conflicts_with = "per_week")]
+    days: Vec<String>,
+    /// Any N days a week instead of set days; 7 is every day.
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=7))]
+    per_week: Option<u8>,
+    /// Times a day that count as done.
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=99))]
+    target: Option<u8>,
+    /// New notes, in markdown.
+    #[arg(short, long)]
+    notes: Option<String>,
+    /// The day it counts from: today, dec 3. Days before it don't break
+    /// its streak.
+    #[arg(long, value_name = "DAY")]
+    starts: Option<String>,
+    /// A color to keep with it, or none.
+    #[arg(long, ignore_case = true, value_parser = HUES)]
+    color: Option<String>,
+    /// Its icon in the app, like book or drop, or none.
+    #[arg(long)]
+    icon: Option<String>,
+    /// The space it's for, or none.
+    #[arg(short, long, alias = "area", short_alias = 'a')]
+    space: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Make a habit: slate habit add Run --days mon,wed,fri --color orange
     Add(AddArgs),
+    /// Change a habit: slate habit edit run --days mon,wed,fri
+    Edit(EditArgs),
+    /// Delete a habit with its check-ins; restore brings it back.
+    #[command(visible_alias = "delete")]
+    Rm(Which),
+    /// Bring a deleted habit back, with its check-ins.
+    Restore {
+        /// Its whole name.
+        habit: String,
+    },
     /// Tick a habit for today (or --date). Counted habits go up by one.
     Done {
         #[command(flatten)]
@@ -116,13 +136,8 @@ pub enum Command {
         #[arg(short, long, default_value_t = 12, value_parser = clap::value_parser!(u16).range(1..=53))]
         weeks: u16,
     },
-    /// How long one session takes: slate habit minutes kernel 1h30
-    Minutes {
-        #[command(flatten)]
-        which: Which,
-        /// 30m, 1h, 1h30, or none to clear it.
-        length: String,
-    },
+    #[command(hide = true)]
+    Minutes(crate::gone::Args),
     /// Put a habit away; its history stays.
     Archive(Which),
     /// Bring an archived habit back.
@@ -137,15 +152,12 @@ fn today_or(text: Option<&str>) -> Result<Date, Fail> {
     }
 }
 
-/// Habits in `space` (or every space), archived ones included when asked,
+/// Every habit, archived ones included when asked,
 /// with streaks as of `today`.
-fn habits(ctx: &Ctx, space: Option<&str>, archived: bool, today: Date) -> Result<Vec<Value>, Fail> {
-    let mut path = format!("/api/habits?today={today}");
+fn habits(ctx: &Ctx, archived: bool, today: Date) -> Result<Vec<Value>, Fail> {
+    let mut path = format!("/api/v2/habits?today={today}");
     if archived {
         path.push_str("&archived=all");
-    }
-    if let Some(id) = space {
-        path.push_str(&format!("&space={}", enc(id)));
     }
     Ok(ctx.api.get(&path)?["habits"]
         .as_array()
@@ -170,7 +182,7 @@ fn pick<'a>(habits: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
         [one] => Ok(one),
         [] => Err(Fail::new(format!("no habit {name:?}"))),
         many => Err(Fail::new(format!(
-            "{name:?} could be {}; say more, or pass --space",
+            "{name:?} could be {}; say more",
             many.iter()
                 .filter_map(|h| h["name"].as_str())
                 .collect::<Vec<_>>()
@@ -180,13 +192,7 @@ fn pick<'a>(habits: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
 }
 
 fn find(ctx: &Ctx, w: &Which, today: Date) -> Result<Value, Fail> {
-    let space = resolve::space(ctx, w.space.as_deref())?;
-    let list = habits(
-        ctx,
-        space.as_ref().and_then(|s| s["id"].as_str()),
-        true,
-        today,
-    )?;
+    let list = habits(ctx, true, today)?;
     Ok(pick(&list, &w.habit)?.clone())
 }
 
@@ -258,13 +264,7 @@ fn progress(st: Style, h: &Value) -> String {
 
 pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
     let today = today_or(a.date.as_deref())?;
-    let space = resolve::space(ctx, a.space.as_deref())?;
-    let list = habits(
-        ctx,
-        space.as_ref().and_then(|s| s["id"].as_str()),
-        a.all,
-        today,
-    )?;
+    let list = habits(ctx, a.all, today)?;
     let st = ctx.style;
     let found = json!({ "today": today.to_string(), "habits": list });
     ctx.out.show(&found, || {
@@ -275,9 +275,6 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
             .iter()
             .map(|h| {
                 let mut row = vec![mark(st, &h["stats"]["today"])];
-                if space.is_none() {
-                    row.push(st.dim(h["space_key"].as_str().unwrap_or_default()));
-                }
                 let name = h["name"].as_str().unwrap_or_default();
                 row.push(if h["archived"] == true {
                     st.dim(&format!("{name} (archived)"))
@@ -297,11 +294,14 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
 pub fn run(ctx: &Ctx, cmd: Command) -> Done {
     match cmd {
         Command::Add(a) => add(ctx, a),
+        Command::Edit(a) => edit(ctx, a),
+        Command::Rm(w) => rm(ctx, &w),
+        Command::Restore { habit } => restore(ctx, &habit),
         Command::Done { day, count } => tick(ctx, &day, Tick::Done(count)),
         Command::Skip(day) => tick(ctx, &day, Tick::Skip),
         Command::Undo(day) => tick(ctx, &day, Tick::Undo),
         Command::Log { which, weeks } => log(ctx, &which, weeks),
-        Command::Minutes { which, length } => minutes(ctx, &which, &length),
+        Command::Minutes(_) => crate::gone::hours(),
         Command::Archive(w) => archive(ctx, &w, true),
         Command::Unarchive(w) => archive(ctx, &w, false),
     }
@@ -315,45 +315,135 @@ fn weekday_number(word: &str) -> Result<u8, Fail> {
         .ok_or_else(|| Fail::new(format!("{word:?} isn't a weekday; use mon, tue, … sun")))
 }
 
+/// When a habit is due, from --days or --per-week; `None` with neither.
+fn schedule(days: &[String], per_week: Option<u8>) -> Result<Option<Value>, Fail> {
+    if let Some(n) = per_week {
+        return Ok(Some(match n {
+            7 => json!({ "every": "day" }),
+            n => json!({ "per_week": n }),
+        }));
+    }
+    if days.is_empty() {
+        return Ok(None);
+    }
+    let mut nums = days
+        .iter()
+        .map(|d| weekday_number(d))
+        .collect::<Result<Vec<u8>, Fail>>()?;
+    nums.sort_unstable();
+    nums.dedup();
+    Ok(Some(match nums.len() {
+        7 => json!({ "every": "day" }),
+        _ => json!({ "days": nums }),
+    }))
+}
+
+/// An icon's name as slate keeps it, checked.
+fn icon_name(given: &str) -> Result<String, Fail> {
+    let i = given.trim().to_ascii_lowercase();
+    if !valid_icon(&i) {
+        return Err(Fail::new(format!(
+            "{i:?} isn't an icon name; use lowercase letters, digits and -, like book"
+        )));
+    }
+    Ok(i)
+}
+
+fn edit(ctx: &Ctx, a: EditArgs) -> Done {
+    let today = dates::habit_today();
+    let habit = find(ctx, &a.which, today)?;
+    let id = habit["id"].as_str().unwrap_or_default();
+    let mut body = json!({});
+    if let Some(n) = &a.name {
+        let n = n.trim();
+        if n.is_empty() {
+            return Err("the name can't be empty".into());
+        }
+        body["name"] = json!(n);
+    }
+    if let Some(s) = schedule(&a.days, a.per_week)? {
+        body["schedule"] = s;
+    }
+    if let Some(t) = a.target {
+        body["target"] = json!(t);
+    }
+    if let Some(n) = &a.notes {
+        body["notes"] = json!(n);
+    }
+    if let Some(d) = &a.starts {
+        let day = dates::flag(d, today)?.ok_or_else(|| Fail::new("a habit needs a start day"))?;
+        body["starts"] = json!(day.to_string());
+    }
+    if let Some(c) = &a.color {
+        body["color"] = json!(hue(c));
+    }
+    match a.icon.as_deref() {
+        None => {}
+        Some("none") => body["icon"] = json!(""),
+        Some(i) => body["icon"] = json!(icon_name(i)?),
+    }
+    if let Some(space) = &a.space {
+        body["space_id"] = crate::spaces::flag(ctx, space)?;
+    }
+    if body == json!({}) {
+        return Err("nothing to change; see slate habit edit --help".into());
+    }
+    let updated = ctx
+        .api
+        .patch(&format!("/api/v2/habits/{}?today={today}", enc(id)), &body)?;
+    let st = ctx.style;
+    ctx.out.show(&updated, || {
+        format!(
+            "Updated habit {}  {}",
+            st.bold(updated["name"].as_str().unwrap_or_default()),
+            st.dim(&schedule_text(&updated))
+        )
+    });
+    Ok(())
+}
+
+fn rm(ctx: &Ctx, w: &Which) -> Done {
+    let habit = find(ctx, w, dates::habit_today())?;
+    let out = ctx
+        .api
+        .tool("delete_habit", &json!({ "habit": habit["id"] }))?;
+    let name = habit["name"].as_str().unwrap_or_default();
+    ctx.out.show(&out, || {
+        format!("Deleted habit {name}. slate habit restore {name:?} brings it back.")
+    });
+    Ok(())
+}
+
+fn restore(ctx: &Ctx, habit: &str) -> Done {
+    let args = json!({ "habit": habit, "restore": true });
+    let back = ctx.api.tool("delete_habit", &args)?;
+    let st = ctx.style;
+    ctx.out.show(&back, || {
+        let name = st.bold(back["name"].as_str().unwrap_or_default());
+        format!("Restored habit {name}")
+    });
+    Ok(())
+}
+
 fn add(ctx: &Ctx, a: AddArgs) -> Done {
     let AddArgs {
         name,
-        space,
         days,
         per_week,
         target,
         notes,
         color,
         icon,
-        area,
+        space,
     } = a;
     let name = name.trim();
     if name.is_empty() {
         return Err("the habit needs a name".into());
     }
-    let schedule = match per_week {
-        Some(n) => json!({ "per_week": n }),
-        None if days.is_empty() => json!({ "every": "day" }),
-        None => {
-            let mut nums = days
-                .iter()
-                .map(|d| weekday_number(d))
-                .collect::<Result<Vec<u8>, Fail>>()?;
-            nums.sort_unstable();
-            nums.dedup();
-            json!({ "days": nums })
-        }
-    };
-    let icon = icon.map(|i| i.trim().to_ascii_lowercase());
-    if let Some(i) = icon.as_deref().filter(|i| !valid_icon(i)) {
-        return Err(Fail::new(format!(
-            "{i:?} isn't an icon name; use lowercase letters, digits and -, like book"
-        )));
-    }
-    let space = resolve::need_space(ctx, space.as_deref())?;
-    let space_id = space["id"].as_str().unwrap_or_default();
+    let schedule = schedule(&days, per_week)?.unwrap_or_else(|| json!({ "every": "day" }));
+    let icon = icon.map(|i| icon_name(&i)).transpose()?;
     let today = dates::habit_today();
-    let existing = habits(ctx, Some(space_id), true, today)?;
+    let existing = habits(ctx, true, today)?;
     if existing.iter().any(|h| {
         h["name"]
             .as_str()
@@ -367,7 +457,6 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
         .max()
         .unwrap_or("");
     let mut body = json!({
-        "space_id": space_id,
         "name": name,
         "schedule": schedule,
         "target": target.unwrap_or(1),
@@ -378,20 +467,21 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
         body["notes"] = json!(n);
     }
     if let Some(c) = color {
-        body["color"] = json!(c.to_possible_value().map(|v| v.get_name().to_owned()));
+        body["color"] = json!(hue(&c));
     }
     if let Some(i) = icon {
         body["icon"] = json!(i);
     }
-    if let Some(i) = area {
-        body["interest_id"] = crate::areas::flag(ctx, &i)?;
+    if let Some(i) = space {
+        body["space_id"] = crate::spaces::flag(ctx, &i)?;
     }
-    let made = ctx.api.post(&format!("/api/habits?today={today}"), &body)?;
+    let made = ctx
+        .api
+        .post(&format!("/api/v2/habits?today={today}"), &body)?;
     let st = ctx.style;
-    let key = space["key"].as_str().unwrap_or_default();
     ctx.out.show(&made, || {
         format!(
-            "Added habit {} in {key}  {}",
+            "Added habit {}  {}",
             st.bold(name),
             st.dim(&schedule_text(&made))
         )
@@ -400,7 +490,7 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
 }
 
 /// The server's rule for an icon name, checked here for a plainer error.
-fn valid_icon(s: &str) -> bool {
+pub fn valid_icon(s: &str) -> bool {
     s.len() <= 32
         && s.starts_with(|c: char| c.is_ascii_lowercase())
         && s.bytes()
@@ -422,8 +512,10 @@ fn tick(ctx: &Ctx, d: &Day, how: Tick) -> Done {
     let then = if date == today {
         habit.clone()
     } else {
-        ctx.api
-            .get(&format!("/api/habits/{}?today={date}&history=0", enc(id)))?
+        ctx.api.get(&format!(
+            "/api/v2/habits/{}?today={date}&history=0",
+            enc(id)
+        ))?
     };
     let count = then["stats"]["today"]["count"].as_i64().unwrap_or(0);
     let target = habit["target"].as_i64().unwrap_or(1);
@@ -436,7 +528,7 @@ fn tick(ctx: &Ctx, d: &Day, how: Tick) -> Done {
         Tick::Undo => json!({ "count": 0, "skipped": false }),
     };
     let after = ctx.api.put(
-        &format!("/api/habits/{}/checkins/{date}?today={today}", enc(id)),
+        &format!("/api/v2/habits/{}/checkins/{date}?today={today}", enc(id)),
         &body,
     )?;
     let st = ctx.style;
@@ -460,35 +552,12 @@ fn tick(ctx: &Ctx, d: &Day, how: Tick) -> Done {
     Ok(())
 }
 
-fn minutes(ctx: &Ctx, w: &Which, length: &str) -> Done {
-    let minutes = crate::estimate::length(length)?;
-    if minutes == 0 {
-        return Err("a session takes at least a minute; use none to clear it".into());
-    }
-    let today = dates::habit_today();
-    let habit = find(ctx, w, today)?;
-    let id = habit["id"].as_str().unwrap_or_default();
-    let updated = ctx.api.patch(
-        &format!("/api/habits/{}?today={today}", enc(id)),
-        &json!({ "minutes": minutes }),
-    )?;
-    let st = ctx.style;
-    ctx.out.show(&updated, || {
-        let name = st.bold(updated["name"].as_str().unwrap_or_default());
-        match updated["minutes"].as_i64() {
-            Some(m) => format!("{name} takes {} a session", crate::estimate::show(m)),
-            None => format!("{name} has no length now"),
-        }
-    });
-    Ok(())
-}
-
 fn archive(ctx: &Ctx, w: &Which, archived: bool) -> Done {
     let today = dates::habit_today();
     let habit = find(ctx, w, today)?;
     let id = habit["id"].as_str().unwrap_or_default();
     let updated = ctx.api.patch(
-        &format!("/api/habits/{}?today={today}", enc(id)),
+        &format!("/api/v2/habits/{}?today={today}", enc(id)),
         &json!({ "archived": archived }),
     )?;
     let st = ctx.style;
@@ -527,7 +596,7 @@ fn log(ctx: &Ctx, w: &Which, weeks: u16) -> Done {
     // From the Monday `weeks` weeks back to today.
     let back = i64::from(today.weekday().to_monday_zero_offset()) + 7 * (i64::from(weeks) - 1);
     let full = ctx.api.get(&format!(
-        "/api/habits/{}?today={today}&history={}",
+        "/api/v2/habits/{}?today={today}&history={}",
         enc(id),
         back + 1
     ))?;

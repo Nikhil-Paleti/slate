@@ -1,11 +1,10 @@
-//! `/api/labels`: labels in one space, or shared by all (`space_id` null).
+//! `/api/v2/labels`: the labels.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use rusqlite::{Connection, OptionalExtension, Row};
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Fields, create, not_found, remove, update};
@@ -16,17 +15,16 @@ use crate::model::Entity;
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/labels", get(list).post(post))
-        .route("/api/labels/{id}", get(one).patch(patch).delete(delete))
+        .route("/api/v2/labels", get(list).post(post))
+        .route("/api/v2/labels/{id}", get(one).patch(patch).delete(delete))
 }
 
-const COLUMNS: &str = "id, space_id, name, color, created_at, updated_at";
+const COLUMNS: &str = "id, name, color, created_at, updated_at";
 
 /// A row of [`COLUMNS`], read by column name.
 fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     Ok(json!({
         "id": r.get::<_, String>("id")?,
-        "space_id": r.get::<_, Option<String>>(1)?,
         "name": r.get::<_, String>("name")?,
         "color": r.get::<_, String>("color")?,
         "created_at": r.get::<_, i64>("created_at")?,
@@ -52,24 +50,16 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
         .ok_or_else(|| not_found(Entity::Label))
 }
 
-#[derive(Debug, Deserialize)]
-struct ListQuery {
-    /// Only labels usable in this space: its own plus shared ones.
-    space: Option<String>,
-}
-
-/// `GET /api/labels[?space=ID]`, by name.
-async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
+/// `GET /api/v2/labels`, by name.
+async fn list(State(engine): State<Engine>) -> ApiResult<Json<Value>> {
     let labels = engine
         .db
         .call(move |c| {
             let mut stmt = c.prepare_cached(&format!(
-                "SELECT {COLUMNS} FROM labels
-                 WHERE deleted = 0 AND (?1 IS NULL OR space_id IS NULL OR space_id = ?1)
-                 ORDER BY name COLLATE NOCASE"
+                "SELECT {COLUMNS} FROM labels WHERE deleted = 0 ORDER BY name COLLATE NOCASE"
             ))?;
             let rows = stmt
-                .query_map([q.space], to_json)?
+                .query_map([], to_json)?
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(rows)
         })
@@ -81,7 +71,7 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
     fetch(&engine, id).await
 }
 
-/// `POST /api/labels` with `name`, optional `color` and `space_id`.
+/// `POST /api/v2/labels` with `name` and an optional `color`.
 async fn post(
     State(engine): State<Engine>,
     caller: Caller,
@@ -89,11 +79,7 @@ async fn post(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let color =
         crate::defaults::label_color(body.get("name").and_then(Value::as_str).unwrap_or(""));
-    let defaults = [
-        ("space_id", Value::Null),
-        ("color", json!(color)),
-        ("deleted", json!(false)),
-    ];
+    let defaults = [("color", json!(color)), ("deleted", json!(false))];
     let id = create(
         &engine,
         caller.author(),
@@ -132,30 +118,15 @@ mod tests {
     use serde_json::json;
 
     #[tokio::test]
-    async fn labels_per_space_and_shared() {
+    async fn labels_are_made_listed_and_deleted() {
         let app = TestApp::new().await;
-        app.post(
-            "/api/spaces",
-            json!({"id": "w", "name": "Work", "key": "WRK"}),
-        )
-        .await;
-        app.post(
-            "/api/spaces",
-            json!({"id": "p", "name": "Personal", "key": "PER"}),
-        )
-        .await;
         let (status, bug) = app
-            .post(
-                "/api/labels",
-                json!({"name": "bug", "space_id": "w", "color": "#ff3b30"}),
-            )
+            .post("/api/v2/labels", json!({"name": "bug", "color": "#ff3b30"}))
             .await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(bug["color"], "#ff3b30");
-        app.post("/api/labels", json!({"name": "errand", "space_id": "p"}))
-            .await;
-        let (_, urgent) = app.post("/api/labels", json!({"name": "Waiting"})).await;
-        assert_eq!(urgent["space_id"], json!(null));
+        app.post("/api/v2/labels", json!({"name": "errand"})).await;
+        let (_, urgent) = app.post("/api/v2/labels", json!({"name": "Waiting"})).await;
         assert_eq!(
             urgent["color"], "#30a46c",
             "as the web app colours \"Waiting\""
@@ -169,25 +140,13 @@ mod tests {
                 .map(|l| l["name"].as_str().unwrap().to_owned())
                 .collect()
         };
-        let (_, work) = app.get("/api/labels?space=w").await;
-        assert_eq!(names(&work), ["bug", "Waiting"]);
-        let (_, all) = app.get("/api/labels").await;
+        let (_, all) = app.get("/api/v2/labels").await;
         assert_eq!(names(&all), ["bug", "errand", "Waiting"]);
 
         let id = bug["id"].as_str().unwrap();
-        app.request(Method::DELETE, &format!("/api/labels/{id}"), None)
+        app.request(Method::DELETE, &format!("/api/v2/labels/{id}"), None)
             .await;
-        let (_, work) = app.get("/api/labels?space=w").await;
-        assert_eq!(names(&work), ["Waiting"]);
-    }
-
-    #[tokio::test]
-    async fn label_space_must_exist() {
-        let app = TestApp::new().await;
-        let (status, body) = app
-            .post("/api/labels", json!({"name": "bug", "space_id": "nope"}))
-            .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(body["error"]["code"], "missing_reference");
+        let (_, left) = app.get("/api/v2/labels").await;
+        assert_eq!(names(&left), ["errand", "Waiting"]);
     }
 }

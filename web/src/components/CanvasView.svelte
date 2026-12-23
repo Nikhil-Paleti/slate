@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-  // A project's or an interest's canvas: all of its tasks and notes as
+  // A topic's or a space's canvas: all of its tasks and notes as
   // cards on a plane, done ones too, each subtask under its parent. Work
   // with no place yet gets one as the canvas opens or as it's made. Drag a
   // card (or Shift and the arrows) to move it, with its subtasks; resize a
@@ -63,6 +63,7 @@
     type Home,
   } from '../lib/canvas';
   import { setStatus } from '../lib/actions';
+  import { asksForPlan, changeStatus } from '../lib/planning.svelte';
   import { isTyping, plain } from '../lib/keys';
   import { archive } from '../lib/put-away';
   import { addLink } from '../lib/links';
@@ -73,6 +74,7 @@
   import CanvasHeights from './CanvasHeights.svelte';
   import FrameDialog from './FrameDialog.svelte';
   import OffCanvasLinks from './OffCanvasLinks.svelte';
+  import { quoted } from '../lib/names';
 
   let { screen, home, name }: { screen: Screen; home: Home; name: string } = $props();
   const r = $derived(screen.session.replica);
@@ -219,7 +221,7 @@
     });
   });
 
-  /** The name of the project or interest a task lives in, when that's not this canvas's. */
+  /** The name of the topic or space a task lives in, when that's not this canvas's. */
   const livesIn = (task: Task): string | null => (own(task) ? null : (screen.homeOf(task)?.name ?? null));
 
   function open(id: string) {
@@ -239,13 +241,11 @@
   }
 
   /**
-   * Tab beside a card starts a new one next to it, linked to it, of the same
-   * kind; so does a line drawn out of a card onto the ground, there.
+   * Tab beside a card starts a new one next to it, linked to it; so does a
+   * line drawn out of a card onto the ground, there.
    */
   function besideOne(id: string, at?: CanvasPoint) {
     ui.addTo = { beside: { home, id, at } };
-    const task = r.tasks.get(id);
-    ui.addingNote = !!task && isNote(task);
     ui.adding = '';
   }
 
@@ -306,7 +306,7 @@
       gone.length === 1 ? 'a link' : gone.length ? `${gone.length} links` : '',
       frameIds.length === 1 ? 'a frame' : frameIds.length ? `${frameIds.length} frames` : '',
     ].filter(Boolean);
-    const card = cardIds.length === 1 ? screen.key(r.tasks.get(cardIds[0]!)!) : `${cardIds.length} cards`;
+    const card = cardIds.length === 1 ? quoted(r.tasks.get(cardIds[0]!)!) : `${cardIds.length} cards`;
     const text = [cardIds.length ? `Took ${card} off the canvas` : '', removed.length ? `Removed ${removed.join(' and ')}` : '']
       .filter(Boolean)
       .join('. ');
@@ -317,16 +317,20 @@
     });
   }
 
-  /** Tasks moved into a lane take its status, with Undo; notes keep theirs. */
+  /**
+   * Tasks moved into a lane take its status, with Undo; notes stay notes. One
+   * with no plan asks for it first; among several, those keep the status they had.
+   */
   function intoLane(lane: TaskStatus, ids: string[]) {
-    const moved = ids
-      .map((id) => r.tasks.get(id))
-      .filter((t): t is Task => !!t && !isNote(t) && t.status !== lane)
-      .map((t) => ({ task: t, was: t.status }));
-    if (!moved.length) return;
+    const into = ids.map((id) => r.tasks.get(id)).filter((t): t is Task => !!t && !isNote(t) && t.status !== lane);
+    if (into.length === 1 && asksForPlan(into[0]!, lane)) return void changeStatus(screen, into[0]!, lane);
+    const moved = into.filter((t) => !asksForPlan(t, lane)).map((t) => ({ task: t, was: t.status }));
+    const left = into.length - moved.length;
+    const plan = left ? `${left === 1 ? '1 task needs' : `${left} tasks need`} an estimate and a day first` : '';
+    if (!moved.length) return plan ? ui.say(plan) : undefined;
     for (const m of moved) setStatus(r, m.task, lane);
-    const what = moved.length === 1 ? screen.key(moved[0]!.task) : `${moved.length} tasks`;
-    ui.say(`${what} set to ${STATUS_NAMES[lane]}`, () => {
+    const what = moved.length === 1 ? quoted(moved[0]!.task) : `${moved.length} tasks`;
+    ui.say(`${what} set to ${STATUS_NAMES[lane]}${plan && `. ${plan}`}`, () => {
       for (const m of moved) setStatus(r, r.tasks.get(m.task.id)!, m.was);
     });
   }
@@ -350,7 +354,7 @@
   function putHere(besideId: string, task: Task) {
     placeBeside(r, home, besideId, task.id);
     show(task.id);
-    ui.say(`Put ${screen.key(task)} on this canvas`, () => void unplace(r, canvas, [task.id]));
+    ui.say(`Put ${quoted(task)} on this canvas`, () => void unplace(r, canvas, [task.id]));
   }
 
   /**

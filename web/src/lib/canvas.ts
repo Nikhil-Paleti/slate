@@ -1,10 +1,10 @@
-// Canvases: a project's or an interest's tasks and notes laid out on a
+// Canvases: a topic's or a space's tasks and notes laid out on a
 // plane. A task sits on a canvas through a placement holding its rect,
 // "x,y,w,h". Ids are worked out the same way as the server (src/engine.rs),
 // so a canvas opened, or a card placed, on two devices offline is one row.
 
 import { ownArchived } from './archive';
-import { ownIn } from './areas';
+import { ownIn } from './space-items';
 import { linksOf, stableId, type Role } from './links';
 import type { Replica } from './replica.svelte';
 import type { Frame, Link, Placement, Task } from './types';
@@ -27,7 +27,7 @@ export const FRAME_HEADER = 48;
 
 /** What a canvas belongs to. */
 export interface Home {
-  kind: 'project' | 'interest';
+  kind: 'topic' | 'space';
   id: string;
 }
 
@@ -81,15 +81,15 @@ export function cardsOn(r: Replica, canvas: string): Card[] {
   return out.sort((a, b) => readingOrder(a.rect, b.rect));
 }
 
-/** Whether a task's home is this project or interest. */
+/** Whether a task's home is this topic or space. */
 /**
- * Whether work always shows on this home's canvas: a project's own, or work
- * put in the interest itself, first or besides another. What's in an
- * interest only through its project shows on the project's canvas alone,
- * the same one from every interest (src/canvas.rs has the same rule).
+ * Whether work always shows on this home's canvas: a topic's own, or work
+ * put in the space itself, first or besides another. What's in a
+ * space only through its topic shows on the topic's canvas alone,
+ * the same one from every space (src/canvas.rs has the same rule).
  */
-export const homedIn = (r: Pick<Replica, 'moreAreas'>, home: Home, t: Task): boolean =>
-  home.kind === 'project' ? t.project_id === home.id : ownIn(t, home.id, r);
+export const homedIn = (r: Pick<Replica, 'moreSpaces' | 'topics' | 'spaces'>, home: Home, t: Task): boolean =>
+  home.kind === 'topic' ? t.topic_id === home.id : ownIn(t, home.id, r);
 
 const byPosition = (a: Task, b: Task) =>
   a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created;
@@ -154,7 +154,7 @@ export function placeHomed(r: Replica, home: Home): string[] {
 export function ensureCanvas(r: Replica, home: Home): string {
   const id = canvasId(home.id);
   const row = r.canvases.get(id);
-  if (!row) r.edit('canvas', id, home.kind === 'project' ? { project_id: home.id } : { interest_id: home.id });
+  if (!row) r.edit('canvas', id, home.kind === 'topic' ? { topic_id: home.id } : { space_id: home.id });
   if (!row || row.deleted) r.edit('canvas', id, { deleted: false });
   return id;
 }

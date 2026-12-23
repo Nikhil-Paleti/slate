@@ -22,13 +22,14 @@ fn where_schema() -> Value {
     s
 }
 
-/// update_task's arguments, without the id: what to change.
+/// update_task's arguments for one task alone: which, and where it goes.
+const ONE_TASK: &[&str] = &["id", "before", "after"];
+
+/// update_task's arguments, without [`ONE_TASK`]: what to change.
 fn set_schema() -> Value {
     let mut s = update_task_schema();
-    s["properties"]
-        .as_object_mut()
-        .expect("properties")
-        .remove("id");
+    let props = s["properties"].as_object_mut().expect("properties");
+    props.retain(|k, _| !ONE_TASK.contains(&k.as_str()));
     if let Some(r) = s["required"].as_array_mut() {
         r.retain(|k| k != "id");
     }
@@ -37,9 +38,8 @@ fn set_schema() -> Value {
 
 pub fn update_tasks_schema() -> Value {
     let mut wh = where_schema();
-    wh["description"] = json!(
-        "Which tasks, as list_tasks takes it: open tasks in every space unless it says otherwise."
-    );
+    wh["description"] =
+        json!("Which tasks, as list_tasks takes it: open tasks unless it says otherwise.");
     let mut set = set_schema();
     set["description"] = json!("What to change on each, as update_task takes it (without id).");
     json!({
@@ -61,7 +61,7 @@ fn some_of(rows: &[Value]) -> String {
     let mut ids: Vec<&str> = rows
         .iter()
         .take(5)
-        .filter_map(|r| r["identifier"].as_str())
+        .filter_map(|r| r["short_id"].as_str())
         .collect();
     if rows.len() > 5 {
         ids.push("…");
@@ -96,12 +96,13 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         )));
     }
     let set = match &args["set"] {
-        Value::Object(o) if !o.is_empty() && !o.contains_key("id") => args["set"].clone(),
-        Value::Object(o) if o.contains_key("id") => {
+        Value::Object(o) if ONE_TASK.iter().any(|k| o.contains_key(*k)) => {
             return Err(ToolError(
-                "set changes every task the filter matches, so it takes no id".into(),
+                "set changes every task the filter matches, so it takes no id, before or after"
+                    .into(),
             ));
         }
+        Value::Object(o) if !o.is_empty() => args["set"].clone(),
         _ => {
             return Err(ToolError(
                 "set is what to change, as update_task takes it".into(),
@@ -141,7 +142,7 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         }
         let mut ids = Vec::with_capacity(rows.len());
         for row in &rows {
-            let short = row["identifier"].as_str().unwrap_or_default().to_owned();
+            let short = row["short_id"].as_str().unwrap_or_default().to_owned();
             // Names again each time, so labels new_labels made are found.
             let names = Names::load(w.tx(), only.as_deref())?;
             let mut step = set.clone();
@@ -160,7 +161,7 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         }
         let mut out = json!({
             "updated": ids.len(),
-            "tasks_by_space": names.by_space(tasks, "tasks", None),
+            "tasks": tasks,
         });
         if dry_run {
             out["dry_run"] = json!(true);
@@ -187,7 +188,7 @@ mod tests {
         tool(
             app,
             "create_task",
-            json!({"space": "WRK", "title": title, "labels": ["bug"]}),
+            json!({"title": title, "labels": ["bug"]}),
         )
         .await;
     }
@@ -201,18 +202,13 @@ mod tests {
         let out = tool(
             &app,
             "update_tasks",
-            json!({"where": {"space": "WRK", "label": "bug"}, "expect": 3,
+            json!({"where": {"label": "bug"}, "expect": 3,
                    "set": {"priority": "high", "add_labels": ["errand"]}}),
         )
         .await;
         assert_eq!(out["updated"], 3);
-        let list = tool(
-            &app,
-            "list_tasks",
-            json!({"space": "WRK", "priority": "high"}),
-        )
-        .await;
-        let tasks = list["spaces"][0]["tasks"].as_array().unwrap();
+        let list = tool(&app, "list_tasks", json!({"priority": "high"})).await;
+        let tasks = list["tasks"].as_array().unwrap();
         assert_eq!(tasks.len(), 3);
         assert!(
             tasks
@@ -233,19 +229,19 @@ mod tests {
         )
         .await;
         assert!(
-            msg.starts_with("the filter matches 2 tasks (WRK-1, WRK-3), not 1"),
+            msg.starts_with("the filter matches 2 tasks (00000001, 00000004), not 1"),
             "{msg}"
         );
         assert!(msg.contains("nothing was changed"), "{msg}");
         let list = tool(&app, "list_tasks", json!({"label": "bug"})).await;
-        assert_eq!(list["spaces"][0]["tasks"].as_array().unwrap().len(), 2);
+        assert_eq!(list["tasks"].as_array().unwrap().len(), 2);
     }
 
     #[tokio::test]
     async fn a_failed_task_changes_none() {
         let app = TestApp::new().await;
         seed(&app).await;
-        // WRK-3 has no estimate, so it can't move to todo; WRK-1 can't either.
+        // 00000004 has no estimate, so it can't move to todo; 00000001 can't either.
         add(&app, "Crash on save").await;
         let msg = tool_error(
             &app,
@@ -255,14 +251,7 @@ mod tests {
         .await;
         assert!(msg.contains("nothing was changed"), "{msg}");
         let list = tool(&app, "list_tasks", json!({"priority": "low"})).await;
-        assert!(
-            list["spaces"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|s| s["tasks"].as_array().unwrap().is_empty()),
-            "{list}"
-        );
+        assert_eq!(list["tasks"], json!([]));
     }
 
     #[tokio::test]
@@ -272,18 +261,12 @@ mod tests {
         let out = tool(
             &app,
             "update_tasks",
-            json!({"where": {"space": "PER"}, "expect": 1, "set": {"title": "Buy food"}, "dry_run": true}),
+            json!({"where": {"space": "Personal"}, "expect": 1, "set": {"title": "Buy food"}, "dry_run": true}),
         )
         .await;
         assert_eq!(out["dry_run"], true);
-        let per = out["tasks_by_space"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|s| s["key"] == "PER")
-            .unwrap();
-        assert_eq!(per["tasks"][0]["title"], "Buy food");
-        let task = tool(&app, "get_task", json!({"id": "PER-1"})).await;
+        assert_eq!(out["tasks"][0]["title"], "Buy food");
+        let task = tool(&app, "get_task", json!({"id": "00000003"})).await;
         assert_eq!(task["title"], "Buy groceries");
     }
 
@@ -298,7 +281,7 @@ mod tests {
                 .starts_with("expect is how many")
         );
         assert!(
-            err(json!({"where": {}, "expect": 1, "set": {"id": "WRK-1"}}))
+            err(json!({"where": {}, "expect": 1, "set": {"id": "00000001"}}))
                 .await
                 .contains("takes no id")
         );

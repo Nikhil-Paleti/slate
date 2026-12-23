@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { Ui } from './ui.svelte';
 
 describe('Ui.create', () => {
-  it('asks for a new topic over the page showing, in the area it shows', () => {
+  it('asks for a new topic over the page showing, in the space it shows', () => {
     const ui = new Ui(null);
-    ui.create('project');
-    expect([ui.page, ui.ask]).toEqual(['tasks', { kind: 'new-topic', area: null }]);
-    ui.showInterest('home');
-    ui.create('project');
-    expect([ui.page, ui.ask]).toEqual(['interest', { kind: 'new-topic', area: 'home' }]);
+    ui.create('topic');
+    expect([ui.page, ui.ask]).toEqual(['tasks', { kind: 'new-topic', space: null }]);
+    ui.showSpace('home');
+    ui.create('topic');
+    expect([ui.page, ui.ask]).toEqual(['space', { kind: 'new-topic', space: 'home' }]);
   });
 
   it('opens the habits page and asks it for a new habit', () => {
@@ -33,31 +33,31 @@ describe('Ui.say', () => {
   });
 });
 
-describe('the view a topic or an area opens in', () => {
+describe('the view a topic or a space opens in', () => {
   function stored() {
     const store = new Map<string, string>();
     return { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
   }
-  const opens = (topic: 'list' | 'board' | 'canvas', area: 'tasks' | 'canvas') => () => ({ topic, area });
+  const opens = (topic: 'list' | 'board' | 'canvas', space: 'tasks' | 'canvas') => () => ({ topic, space });
 
   it('opens topics on the default and remembers a switch for that topic alone', () => {
     const storage = stored();
     const ui = new Ui(storage);
     expect(ui.layout).toBe('list');
-    ui.showProject('p');
+    ui.showTopic('p');
     expect(ui.layout).toBe('canvas');
     ui.layout = 'board';
     ui.save();
-    ui.showProject('q');
+    ui.showTopic('q');
     expect(ui.layout).toBe('canvas');
     ui.showInbox();
     expect(ui.layout).toBe('list');
 
     const again = new Ui(storage);
     again.opensIn = opens('list', 'canvas');
-    again.showProject('q');
+    again.showTopic('q');
     expect(again.layout).toBe('list');
-    again.showProject('p');
+    again.showTopic('p');
     expect(again.layout).toBe('board');
     // Back on the default, it follows the default from then on.
     again.layout = 'list';
@@ -65,34 +65,32 @@ describe('the view a topic or an area opens in', () => {
     expect(again.layout).toBe('canvas');
   });
 
-  it('does the same for areas, and opens none on its notes', () => {
+  it('does the same for spaces, and keeps the views of topics apart', () => {
     const storage = stored();
     const ui = new Ui(storage);
-    ui.showInterest('home');
+    ui.showSpace('home');
     expect(ui.pageTab).toBe('canvas');
     ui.pageTab = 'tasks';
-    ui.pageTab = 'notes';
-    ui.showInterest('garden');
+    ui.showSpace('garden');
     expect(ui.pageTab).toBe('canvas');
-    ui.showInterest('home');
+    ui.showSpace('home');
     expect(ui.pageTab).toBe('tasks');
-    // A reload stays on the area, in its view.
+    // A reload stays on the space, in its view.
     const again = new Ui(storage);
-    expect([again.interest, again.pageTab]).toEqual(['home', 'tasks']);
+    expect([again.space, again.pageTab]).toEqual(['home', 'tasks']);
     again.opensIn = opens('canvas', 'tasks');
-    again.showInterest('garden');
+    again.showSpace('garden');
     expect(again.pageTab).toBe('tasks');
-    // A topic's tasks and notes are apart from it.
-    again.showProject('p');
-    expect(again.pageTab).toBe('tasks');
+    again.showTopic('p');
+    expect(again.view).toBe('canvas');
   });
 
   it('reads only views it has', () => {
     const storage = stored();
-    storage.setItem('slate.ui', JSON.stringify({ page: 'tasks', project: 'p', projectLayout: 'board', topicViews: { p: 'timeline', q: 'list' }, areaViews: 3 }));
+    storage.setItem('slate.ui', JSON.stringify({ page: 'tasks', topic: 'p', topicLayout: 'board', topicViews: { p: 'timeline', q: 'list' }, spaceViews: 3 }));
     const ui = new Ui(storage);
     expect(ui.layout).toBe('canvas');
-    ui.showProject('q');
+    ui.showTopic('q');
     expect(ui.layout).toBe('list');
   });
 });
@@ -180,10 +178,36 @@ describe('Ui on reopening', () => {
   it('keeps a topic only on the tasks page', () => {
     const store = new Map<string, string>();
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
-    store.set('slate.ui', JSON.stringify({ page: 'projects', project: 'p' }));
-    expect(new Ui(storage).project).toBeNull();
-    store.set('slate.ui', JSON.stringify({ page: 'tasks', project: 'p' }));
-    expect(new Ui(storage).project).toBe('p');
+    store.set('slate.ui', JSON.stringify({ page: 'calendar', topic: 'p' }));
+    expect(new Ui(storage).topic).toBeNull();
+    store.set('slate.ui', JSON.stringify({ page: 'tasks', topic: 'p' }));
+    expect(new Ui(storage).topic).toBe('p');
+  });
+
+  it('reads what was saved when areas were interests and topics projects', () => {
+    let kept: object = {};
+    const storage = { getItem: () => JSON.stringify(kept), setItem: () => {} };
+    const old = { project: null, interest: null, groupBy: 'priority', subtasks: 'separate', unfolded: ['garden'] };
+    kept = {
+      ...old,
+      page: 'interest',
+      interest: 'garden',
+      areaViews: { garden: 'board' },
+      areaGroupBy: 'due',
+      settings: 'areas',
+      filters: { inbox: { area: ['garden'], status: ['todo'] } },
+    };
+    const ui = new Ui(storage);
+    expect([ui.page, ui.space, ui.pageTab, ui.settings]).toEqual(['space', 'garden', 'board', 'spaces']);
+    expect([ui.groupBy, ui.spaceGroupBy, ui.subtasks, ui.unfolded]).toEqual(['priority', 'due', 'separate', ['garden']]);
+    expect(ui.filtersOn('inbox')).toEqual({ space: ['garden'], status: ['todo'] });
+    kept = { ...old, page: 'tasks', project: 'shed', topicViews: { shed: 'list' } };
+    const topic = new Ui(storage);
+    expect([topic.topic, topic.layout]).toEqual(['shed', 'list']);
+    for (const page of ['interests', 'projects']) {
+      kept = { ...old, page };
+      expect(new Ui(storage).page).toBe('spaces');
+    }
   });
 });
 

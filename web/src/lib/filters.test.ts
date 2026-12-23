@@ -1,23 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { filterOptions, filtering, fits, knownFilters, toggled, withPicked, type FilterRows, type Filters } from './filters';
-import { blank, type Interest, type Label, type Project, type Task } from './types';
+import { blank, type Space, type Label, type Topic, type Task } from './types';
 
 const NOW = new Date(2026, 11, 6, 12, 0); // Sun Dec 6, 2026, local time
 
-const task = (id: string, fields: Partial<Task> = {}): Task => ({ ...blank('task', id), space_id: 'w', title: id, status: 'todo', ...fields });
+const task = (id: string, fields: Partial<Task> = {}): Task => ({ ...blank('task', id), title: id, status: 'todo', ...fields });
 const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map((r) => [r.id, r]));
 
 /** Home and Garden, a shed in both, a bed in Garden alone. */
 function rows(tasks: Task[]): FilterRows {
-  const area = (id: string, name: string): Interest => ({ ...blank('interest', id), name, state: 'active' });
-  const topic = (id: string, name: string, interest_id: string | null): Project => ({ ...blank('project', id), name, interest_id });
+  const space = (id: string, name: string): Space => ({ ...blank('space', id), name, state: 'active' });
+  const topic = (id: string, name: string, space_id: string | null): Topic => ({ ...blank('topic', id), name, space_id });
   const label = (id: string, name: string): Label => ({ ...blank('label', id), name });
   return {
     tasks: byId(tasks),
     labels: byId([label('errand', 'Errand'), label('plan', 'Plan'), { ...label('gone', 'Gone'), deleted: true }]),
-    interests: byId([area('home', 'Home'), area('garden', 'Garden')]),
-    projects: byId([topic('shed', 'Tool shed', 'home'), topic('bed', 'Raised beds', 'garden')]),
-    moreAreas: new Map([['shed', ['garden']]]),
+    spaces: byId([space('home', 'Home'), space('garden', 'Garden')]),
+    topics: byId([topic('shed', 'Tool shed', 'home'), topic('bed', 'Raised beds', 'garden')]),
+    moreSpaces: new Map([['shed', ['garden']]]),
   };
 }
 
@@ -57,23 +57,41 @@ describe('filters', () => {
     expect(shown(tasks, { due: ['late', 'week'] })).toEqual(['late', 'now', 'last']);
   });
 
+  it('reads the day it is planned for, and finds what needs a plan', () => {
+    const plan = { estimate: 30 };
+    const tasks = [
+      task('late', { do_on: '2026-12-01', ...plan }),
+      task('did', { do_on: '2026-12-01', status: 'done', ...plan }),
+      task('now', { do_on: '2026-12-06', ...plan }),
+      task('part', { parent_id: 'now' }),
+      task('soon', { do_on: '2026-12-13' }),
+      task('far', { do_on: '2026-12-14', ...plan }),
+      task('bare'),
+      task('note', { status: null, do_on: '2026-12-06' }),
+    ];
+    expect(shown(tasks, { day: ['late'] })).toEqual(['late']);
+    expect(shown(tasks, { day: ['today'] })).toEqual(['now', 'part']);
+    expect(shown(tasks, { day: ['week'] })).toEqual(['now', 'part', 'soon']);
+    expect(shown(tasks, { day: ['unplanned'] })).toEqual(['soon', 'bare']);
+  });
+
   it('finds work by label, a deleted one counting as none', () => {
     const tasks = [task('a', { labels: ['errand', 'plan'] }), task('b', { labels: ['gone'] }), task('c')];
     expect(shown(tasks, { label: ['plan'] })).toEqual(['a']);
     expect(shown(tasks, { label: ['none'] })).toEqual(['b', 'c']);
   });
 
-  it("finds a shared topic's work in each of its areas", () => {
-    const tasks = [task('shed', { project_id: 'shed' }), task('bed', { project_id: 'bed' }), task('home', { interest_id: 'home' }), task('loose')];
-    expect(shown(tasks, { area: ['home'] })).toEqual(['shed', 'home']);
-    expect(shown(tasks, { area: ['garden'] })).toEqual(['shed', 'bed']);
-    expect(shown(tasks, { area: ['none'] })).toEqual(['loose']);
+  it("finds a shared topic's work in each of its spaces", () => {
+    const tasks = [task('shed', { topic_id: 'shed' }), task('bed', { topic_id: 'bed' }), task('home', { space_id: 'home' }), task('loose')];
+    expect(shown(tasks, { space: ['home'] })).toEqual(['shed', 'home']);
+    expect(shown(tasks, { space: ['garden'] })).toEqual(['shed', 'bed']);
+    expect(shown(tasks, { space: ['none'] })).toEqual(['loose']);
     expect(shown(tasks, { topic: ['bed', 'none'] })).toEqual(['bed', 'home', 'loose']);
   });
 
   it('files a subtask where its parent is', () => {
-    const tasks = [task('gate', { interest_id: 'home' }), task('hinge', { parent_id: 'gate' }), task('odd'), task('end', { parent_id: 'odd' })];
-    expect(shown(tasks, { area: ['none'] })).toEqual(['odd', 'end']);
+    const tasks = [task('gate', { space_id: 'home' }), task('hinge', { parent_id: 'gate' }), task('odd'), task('end', { parent_id: 'odd' })];
+    expect(shown(tasks, { space: ['none'] })).toEqual(['odd', 'end']);
   });
 
   it('puts a value in, takes it out, and drops a kind left empty', () => {
@@ -85,9 +103,9 @@ describe('filters', () => {
 
 describe('filter options', () => {
   const tasks = [
-    task('a', { status: 'todo', priority: 1, labels: ['plan'], project_id: 'shed' }),
+    task('a', { status: 'todo', priority: 1, labels: ['plan'], topic_id: 'shed' }),
     task('b', { status: 'todo', priority: 2 }),
-    task('c', { status: 'in_progress', priority: 1, labels: ['errand', 'gone'], interest_id: 'home' }),
+    task('c', { status: 'in_progress', priority: 1, labels: ['errand', 'gone'], space_id: 'home' }),
   ];
   const options = (kind: Parameters<typeof filterOptions>[0], filters: Filters = {}) =>
     filterOptions(kind, tasks, filters, rows(tasks), NOW).map((o) => `${o.picked ? '*' : ''}${o.name} ${o.count}`);
@@ -97,9 +115,9 @@ describe('filter options', () => {
     expect(options('priority', { status: ['todo'], priority: ['2'] })).toEqual(['Urgent 1', '*High 1', 'Medium 0', 'Low 0', 'No priority 0']);
   });
 
-  it('offers the labels, areas and topics in use, by name', () => {
+  it('offers the labels, spaces and topics in use, by name', () => {
     expect(options('label')).toEqual(['Errand 1', 'Plan 1', 'No label 1']);
-    expect(options('area')).toEqual(['Garden 1', 'Home 2', 'No area 1']);
+    expect(options('space')).toEqual(['Garden 1', 'Home 2', 'No space 1']);
     expect(options('topic')).toEqual(['Tool shed 1', 'No topic 2']);
   });
 

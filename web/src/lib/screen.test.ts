@@ -19,15 +19,13 @@ function memoryStorage() {
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'task' | 'project', id: string, fields: Record<string, unknown>, agent?: string) => {
+  const put = (entity: 'task' | 'topic', id: string, fields: Record<string, unknown>, agent?: string) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) }, 'Nikhil', agent);
   };
-  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
-  put('project', 'perf', { space_id: 'w', name: 'Perf dashboard' });
-  put('task', 'i1', { space_id: 'w', title: 'Profile the sweep', status: 'in_progress', project_id: 'perf', number: 41 });
-  put('task', 'i2', { space_id: 'w', title: 'Run sweep', status: 'done', parent_id: 'i1', project_id: 'perf', number: 42 });
-  put('task', 'i3', { space_id: 'p', title: 'Buy milk', number: 1 });
+  put('topic', 'perf', { name: 'Perf dashboard' });
+  put('task', 'i1', { title: 'Profile the sweep', status: 'in_progress', topic_id: 'perf', old_id: 'WRK-41' });
+  put('task', 'i2', { title: 'Run sweep', status: 'done', parent_id: 'i1', topic_id: 'perf', old_id: 'WRK-42' });
+  put('task', 'i3', { title: 'Buy milk', old_id: 'PER-1', status: 'todo' });
   const storage = memoryStorage();
   const session = new Session({ storage, store: new MemoryStore(), api: new Api('', server.fetch), openStream: null, navigate: () => {} });
   await session.open();
@@ -36,24 +34,20 @@ async function setup() {
 }
 
 describe('Screen', () => {
-  it('shows the first space, grouped, with subtasks under their parent', async () => {
+  it('shows every task, grouped, with subtasks under their parent', async () => {
     const { screen } = await setup();
-    expect(screen.space).toBe('w');
-    expect(screen.spaceName).toBe('Work');
     // The done one is in Done, folded under a copy of its parent.
-    expect(screen.groups.map((g) => g.name)).toEqual(['In progress', 'Done']);
-    expect(screen.order).toEqual(['i1', 'i1:done']);
+    expect(screen.groups.map((g) => g.name)).toEqual(['In progress', 'Todo', 'Done']);
+    expect(screen.order).toEqual(['i1', 'i3', 'i1:done']);
     expect(screen.key(screen.tasks[0]!)).toBe('WRK-41');
     expect(screen.progressOf(screen.tasks[0]!)).toEqual({ done: 1, total: 1 });
-    expect(screen.projectProgress.get('perf')).toEqual({ done: 1, total: 2 });
+    expect(screen.topicProgress.get('perf')).toEqual({ done: 1, total: 2 });
   });
 
-  it('follows the space and topic choices', async () => {
+  it('follows the topic choice', async () => {
     const { screen, ui } = await setup();
-    ui.showSpace('all');
     expect(screen.order).toEqual(['i1', 'i3', 'i1:done']);
-    ui.showSpace('w');
-    ui.showProject('perf');
+    ui.showTopic('perf');
     expect(screen.title).toBe('Perf dashboard');
     expect(screen.order).toEqual(['i1', 'i1:done']);
   });
@@ -64,16 +58,13 @@ describe('Screen', () => {
     expect(screen.order).toEqual(['i1']);
     expect(screen.filterOptions('status').filter((o) => o.count).map((o) => [o.name, o.count, o.picked])).toEqual([
       ['In progress', 1, true],
+      ['Todo', 1, false],
       ['Done', 1, false],
     ]);
-    // Another space's Inbox and a topic's page have theirs.
-    ui.showSpace('p');
-    expect(screen.order).toEqual(['i3']);
-    ui.showSpace('w');
-    expect(screen.order).toEqual(['i1']);
-    ui.showProject('perf');
+    // A topic's page has its own.
+    ui.showTopic('perf');
     expect(screen.order).toEqual(['i1', 'i1:done']);
-    expect(screen.filterKinds('list')).not.toContain('area');
+    expect(screen.filterKinds('list')).not.toContain('space');
     screen.filter({ priority: ['1'] });
     expect([screen.order, screen.empty]).toEqual([[], 'filtered']);
     screen.filter({});
@@ -101,12 +92,10 @@ describe('Screen', () => {
     expect(screen.empty).toBeNull();
     screen.filter({ due: ['week'] });
     expect(screen.empty).toBe('filtered');
-    ui.showSpace('p');
-    session.replica.edit('task', 'i3', { status: 'done' });
-    screen.filter({ status: ['in_progress'] });
+    for (const id of ['i1', 'i3']) session.replica.edit('task', id, { status: 'done' });
     expect(screen.empty).toBe('done');
-    session.replica.edit('project', 'perf', { space_id: 'p' });
-    ui.showProject('perf');
+    session.replica.edit('topic', 'bare', { name: 'Bare' });
+    ui.showTopic('bare');
     expect(screen.empty).toBe('none');
   });
 
@@ -120,17 +109,18 @@ describe('Screen', () => {
     expect([ui.selected, screen.selectedRow]).toEqual(['i1', 'i1:done']);
     expect(screen.foldSelected('ArrowRight')).toBe(false);
     expect(screen.foldSelected('ArrowLeft')).toBe(true);
-    expect(screen.order).toEqual(['i1', 'i1:done']);
+    expect(screen.order).toEqual(['i1', 'i3', 'i1:done']);
     expect(screen.foldSelected('ArrowRight')).toBe(true);
-    expect(screen.order).toEqual(['i1', 'i1:done', 'i2']);
+    expect(screen.order).toEqual(['i1', 'i3', 'i1:done', 'i2']);
 
     ui.subtasks = 'separate';
-    expect(screen.groups.map((g) => g.name)).toEqual(['In progress', 'Done']);
-    expect(screen.parentOf(screen.groups[1]!.rows[0]!.task)?.id).toBe('i1');
+    expect(screen.groups.map((g) => g.name)).toEqual(['In progress', 'Todo', 'Done']);
+    expect(screen.parentOf(screen.groups[2]!.rows[0]!.task)?.id).toBe('i1');
   });
 
   it('starts subtasks folded or not by his setting, and keeps what he opened', async () => {
-    const { screen, session } = await setup();
+    const { screen, session, ui } = await setup();
+    ui.showTopic('perf');
     expect(screen.order).toEqual(['i1', 'i1:done']);
     screen.fold('i1:done', false);
     expect(screen.order).toEqual(['i1', 'i1:done', 'i2']);
@@ -141,6 +131,7 @@ describe('Screen', () => {
 
   it('goes through a task and its copy one at a time', async () => {
     const { screen, ui } = await setup();
+    ui.showTopic('perf');
     screen.fold('i1:done', false);
     const at = () => [ui.selected, screen.selectedRow];
     screen.move(1);

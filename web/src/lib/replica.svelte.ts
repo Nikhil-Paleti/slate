@@ -7,10 +7,12 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { Clock, msOf } from './hlc';
 import type { AgentEdit, OutboxItem, RowRecord, Snapshot, Store } from './persist';
+import { newShortId } from './short-id';
 import {
   ENTITIES,
   blank,
-  type AreaItem,
+  type SpaceItem,
+  type FileInfo,
   type Change,
   type CheckItem,
   type Checkin,
@@ -18,25 +20,24 @@ import {
   type Entity,
   type Frame,
   type Habit,
-  type Interest,
+  type Space,
   type Task,
   type Label,
   type Link,
   type LoggedChange,
   type Placement,
-  type Project,
+  type Topic,
   type Row,
   type Rows,
-  type Space,
   type Setting,
   type TimeEntry,
 } from './types';
 
 /** Agent edits to these are kept and can be undone. */
-const TRACKED: ReadonlySet<Entity> = new Set(['task', 'project']);
+const TRACKED: ReadonlySet<Entity> = new Set(['task', 'topic']);
 
 /** Fields slate fills in, never shown as an agent's edit. */
-const SERVER_FIELDS = new Set(['number', 'agent']);
+const SERVER_FIELDS = new Set(['short_id', 'old_id', 'agent']);
 /** The server refuses stamps further ahead of its clock than this. */
 const MAX_LEAD_MS = 5 * 60 * 1000;
 
@@ -45,10 +46,9 @@ export function rowKey(entity: Entity, id: string): string {
 }
 
 export class Replica {
-  readonly spaces = new SvelteMap<string, Space>();
   readonly labels = new SvelteMap<string, Label>();
-  readonly interests = new SvelteMap<string, Interest>();
-  readonly projects = new SvelteMap<string, Project>();
+  readonly spaces = new SvelteMap<string, Space>();
+  readonly topics = new SvelteMap<string, Topic>();
   readonly tasks = new SvelteMap<string, Task>();
   readonly habits = new SvelteMap<string, Habit>();
   readonly checkins = new SvelteMap<string, Checkin>();
@@ -59,9 +59,10 @@ export class Replica {
   readonly canvases = new SvelteMap<string, Canvas>();
   readonly placements = new SvelteMap<string, Placement>();
   readonly frames = new SvelteMap<string, Frame>();
-  readonly areaitems = new SvelteMap<string, AreaItem>();
-  /** Areas past the first, by the id of the topic, task or note they were added to: from `areaitems`. */
-  readonly moreAreas = new SvelteMap<string, readonly string[]>();
+  readonly spaceitems = new SvelteMap<string, SpaceItem>();
+  readonly files = new SvelteMap<string, FileInfo>();
+  /** Spaces past the first, by the id of the topic, task or note they were added to: from `spaceitems`. */
+  readonly moreSpaces = new SvelteMap<string, readonly string[]>();
   readonly agentEdits = new SvelteMap<string, AgentEdit>();
   /** Local changes the server hasn't taken yet. */
   outbox = $state<OutboxItem[]>([]);
@@ -116,10 +117,9 @@ export class Replica {
 
   table<E extends Entity>(entity: E): SvelteMap<string, Rows[E]> {
     const tables = {
-      space: this.spaces,
       label: this.labels,
-      interest: this.interests,
-      project: this.projects,
+      space: this.spaces,
+      topic: this.topics,
       task: this.tasks,
       habit: this.habits,
       checkin: this.checkins,
@@ -130,7 +130,8 @@ export class Replica {
       canvas: this.canvases,
       placement: this.placements,
       frame: this.frames,
-      areaitem: this.areaitems,
+      spaceitem: this.spaceitems,
+      file: this.files,
     };
     return tables[entity] as unknown as SvelteMap<string, Rows[E]>;
   }
@@ -158,7 +159,7 @@ export class Replica {
 
   /**
    * Sets fields on a row, locally first, and queues them for the server.
-   * Fields go in the order given, so put references (space_id) before
+   * Fields go in the order given, so put references (task_id) before
    * anything that depends on them.
    */
   edit<E extends Entity>(entity: E, id: string, fields: Partial<Rows[E]>): void {
@@ -179,10 +180,10 @@ export class Replica {
     this.onLocalEdit?.();
   }
 
-  /** Makes a new row and returns its id. */
+  /** Makes a new row and returns its id. A task gets its short id with it. */
   create<E extends Entity>(entity: E, fields: Partial<Rows[E]>): string {
     const id = uuidv7();
-    this.edit(entity, id, fields);
+    this.edit(entity, id, entity === 'task' ? { short_id: newShortId(), ...fields } : fields);
     return id;
   }
 
@@ -278,20 +279,20 @@ export class Replica {
 
   /** Puts a row in its map, or takes it out with null. */
   private put(entity: Entity, id: string, row: Row | null): void {
-    if (entity === 'areaitem') this.indexArea(this.areaitems.get(id), -1);
+    if (entity === 'spaceitem') this.indexSpace(this.spaceitems.get(id), -1);
     if (row) this.table(entity).set(id, row as never);
     else this.table(entity).delete(id);
-    if (entity === 'areaitem') this.indexArea(row as AreaItem | null, 1);
+    if (entity === 'spaceitem') this.indexSpace(row as SpaceItem | null, 1);
   }
 
-  /** Adds a live area item to `moreAreas`, or takes it out. */
-  private indexArea(item: AreaItem | null | undefined, by: 1 | -1): void {
-    const owner = item?.project_id ?? item?.task_id;
-    if (!item || item.deleted || !item.interest_id || !owner) return;
-    const rest = (this.moreAreas.get(owner) ?? []).filter((a) => a !== item.interest_id);
-    if (by > 0) rest.push(item.interest_id);
-    if (rest.length) this.moreAreas.set(owner, rest);
-    else this.moreAreas.delete(owner);
+  /** Adds a live space item to `moreSpaces`, or takes it out. */
+  private indexSpace(item: SpaceItem | null | undefined, by: 1 | -1): void {
+    const owner = item?.topic_id ?? item?.task_id;
+    if (!item || item.deleted || !item.space_id || !owner) return;
+    const rest = (this.moreSpaces.get(owner) ?? []).filter((a) => a !== item.space_id);
+    if (by > 0) rest.push(item.space_id);
+    if (rest.length) this.moreSpaces.set(owner, rest);
+    else this.moreSpaces.delete(owner);
   }
 
   /** The core write: newest clock per field wins. */
@@ -307,9 +308,10 @@ export class Replica {
     const row = { ...(table.get(c.id) ?? blank(c.entity, c.id)) } as Record<string, unknown> & Row;
     const ms = msOf(c.hlc);
     row[c.field] = c.value;
-    row.created = row.created ? Math.min(row.created, ms) : ms;
+    // What the upgrade wrote in a field that had no clock has none here either.
+    if (ms) row.created = row.created ? Math.min(row.created, ms) : ms;
     row.updated = Math.max(row.updated, ms);
-    if ((c.entity === 'task' || c.entity === 'project') && c.field === 'status') {
+    if ((c.entity === 'task' || c.entity === 'topic') && c.field === 'status') {
       // Closed at the first done or canceled, as the server keeps it.
       const closing = c.value === 'done' || c.value === 'canceled';
       row.closed = closing ? ((row.closed as number | null) ?? ms) : null;
@@ -317,10 +319,6 @@ export class Replica {
     if (c.entity === 'task') {
       const task = row as unknown as Task;
       if (c.field === 'status') task.completed = c.value === 'done' ? ms : null;
-      // A move to another space gets a new number from the server.
-      if (c.field === 'space_id' && (table.get(c.id) as Task | undefined)?.space_id !== c.value) {
-        task.number = null;
-      }
     }
     this.put(c.entity, c.id, row);
     this.dirtyRows.add(key);
@@ -357,9 +355,8 @@ export class Replica {
   /**
    * Puts back the fields of changes the server refused, each to what it
    * was before, unless a newer change has set the field since. Returns
-   * false if any can't be put back this way (no `prev`, from an older app;
-   * or a task's move to another space, whose number the server set), and
-   * the whole copy needs pulling again.
+   * false if any can't be put back this way (no `prev`, from an older app),
+   * and the whole copy needs pulling again.
    */
   restore(refused: OutboxItem[]): boolean {
     let all = true;
@@ -368,7 +365,7 @@ export class Replica {
       const key = rowKey(item.entity, item.id);
       const clocks = { ...this.hlc.get(key) };
       if (clocks[item.field] !== item.hlc) continue;
-      if (!item.prev || (item.entity === 'task' && item.field === 'space_id')) {
+      if (!item.prev) {
         all = false;
         continue;
       }
@@ -382,7 +379,7 @@ export class Replica {
         clocks[item.field] = hlc;
         row[item.field] = value;
       }
-      if ((item.entity === 'task' || item.entity === 'project') && item.field === 'status') {
+      if ((item.entity === 'task' || item.entity === 'topic') && item.field === 'status') {
         // As `apply` sets them, from the status put back.
         const at = hlc === null ? null : msOf(hlc);
         const closing = row.status === 'done' || row.status === 'canceled';
@@ -452,7 +449,7 @@ export class Replica {
    */
   async clear(): Promise<void> {
     for (const e of ENTITIES) this.table(e).clear();
-    this.moreAreas.clear();
+    this.moreSpaces.clear();
     this.agentEdits.clear();
     this.hlc.clear();
     this.dirtyRows.clear();

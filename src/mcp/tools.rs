@@ -6,9 +6,10 @@
 
 use serde_json::{Value, json};
 
+use super::old_space::OldSpaces;
 use super::{
-    INVALID_PARAMS, batch, budget, bulk, canvas, checklist, context, delete, habits, history,
-    interests, links, projects, read, renamed, settings, spaces, time, write,
+    INVALID_PARAMS, batch, bulk, canvas, changes, checklist, context, delete, files, habits,
+    history, links, read, renamed, settings, spaces, time, today, topics, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -32,25 +33,24 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "get_context",
         title: "Get context",
-        description: "Call this first. Returns each space on its own (like Personal, key PER), \
-        so spaces never mix: its topics (status, done/total \
-        tasks, and the areas each is in), labels, habits with today's state, active areas, tasks in progress, open \
-        task count, open note count and no_area (open tasks in no topic and no area), the timers running on its tasks, and this_week: the owner's hours for the \
-        space (if set), minutes planned and tracked, what's left or over, and the owner's \
-        estimate accuracy factor. Check left_minutes before adding work to a week. `shared` holds labels every \
-        space can use and active areas not yet tied to a space. Other tools take these \
-        keys and names.",
+        description: "Call this first. Returns the active spaces (each with its next step), topics \
+        (status, done/total tasks, and the spaces each is in), labels, habits with today's state, \
+        tasks in progress, and counts: open_tasks, open_notes, no_space (open tasks in no topic \
+        and no space) and needs_plan (open tasks with no estimate or no day). Other tools take these names.",
         schema: context::get_context_schema,
         writes: false,
         destructive: false,
     },
     Tool {
-        name: "list_spaces",
-        title: "List spaces",
-        description: "Lists slate's spaces (like Personal, key PER), each with \
-        its topics (status and done/total tasks) and its labels, plus labels shared by \
-        every space. Call this first: other tools take these keys and names.",
-        schema: read::list_spaces_schema,
+        name: "today",
+        title: "Show today",
+        description: "What today holds, as the owner's Today screen lists it: late (planned for an \
+        earlier day and still open), planned for today in the order of their times, due by now \
+        but not planned, in_progress, and up_next (a few urgent or high ones). minutes_planned is \
+        what late and planned add up to, and needs_plan counts open tasks with no estimate or day. \
+        Each task shows once. day shows another day. Use it for \
+        \"what should I do today\" and before planning more onto a day.",
+        schema: today::today_schema,
         writes: false,
         destructive: false,
     },
@@ -58,9 +58,10 @@ pub const TOOLS: &[Tool] = &[
         name: "list_tasks",
         title: "Find tasks",
         description: "Searches tasks. By default returns open tasks (backlog, todo, in progress) \
-        across every space, most urgent first, 50 at most, grouped by space; `more` says if there were more. \
-        Filter by space, status, title words, topic, area, label, priority, due date or parent, \
-        or ask for no_area (tasks in no topic and no area). \
+        most urgent first, 50 at most; `more` says if there were more. \
+        Filter by status, title words, topic, space, label, priority, due date, planned day or parent, \
+        or ask for no_space (tasks in no topic and no space) or needs_plan (no estimate or no day). \
+        Notes stay out unless kind asks for them, and notes_left_out says how many would fit. \
         Use it to answer \"what's on my plate\" and to check a task doesn't already exist \
         before creating one. Results are short; call get_task for the description.",
         schema: read::list_tasks_schema,
@@ -70,25 +71,46 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "get_task",
         title: "Show a task",
-        description: "Shows one task in full by its short id (e.g. PER-12): description (markdown), \
-        labels, topic, areas (the main one first), due date, parent, subtasks, checklist (numbered from 1), links \
-        to other tasks (blocks, blocked_by, relates, source_of, came_from), and the canvases \
+        description: "Shows one task in full by its short id (e.g. 7k3m9x2q): description (markdown), \
+        labels, topic, spaces (the main one first), due date, parent, subtasks, checklist (numbered from 1), links \
+        to other tasks (blocks, blocked_by, relates, source_of, came_from), its time entries, and the canvases \
         it sits on, with the frame it's in on each.",
         schema: read::get_task_schema,
         writes: false,
         destructive: false,
     },
     Tool {
+        name: "get_task_history",
+        title: "Show what agents changed",
+        description: "What agents changed on a task or note, newest first: the field, the value before and after, \
+        which agent, when, and its state: stands, undone, or changed once something newer was \
+        written over it. The owner's own changes aren't listed.",
+        schema: changes::task_history_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "undo_change",
+        title: "Undo an agent's change",
+        description: "Puts one change from get_task_history back to the value before it, if it still stands. \
+        Use it when the owner wants a change by an agent undone. Returns the task in full.",
+        schema: changes::undo_change_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
         name: "create_task",
         title: "Create a task",
-        description: "Creates a task in a space and returns it in full with its new short id. Only \
-        space and title are needed. Give an estimate (like 45m or 1h30): with one the status \
-        defaults to todo, without one to backlog, and todo or in_progress are refused without \
-        an estimate. Priority defaults to none. Set do_on for the day to work on it. If an open \
-        task in the space has nearly the same title it refuses and names that task (pass \
+        description: "Creates a task and returns it in full with its new short id. A \
+        task needs a title, an estimate (how long it should take, like 45m or 1h30) and do_on \
+        (the day to do it); ask the owner for the last two when you don't know them. Something that \
+        isn't to be done yet is a note: status none, which needs neither. A subtask needs neither \
+        too: it's part of its parent's plan. Put it in a topic or in spaces when you know where it \
+        belongs. Status defaults to todo, priority to none. If an open \
+        task has nearly the same title it refuses and names that task (pass \
         allow_duplicate to make another anyway). labels and the topic must already \
-        exist (see get_context); new_labels are made in the task's space if missing. A new task \
-        in a closed topic or area reopens it, and reopened names what it opened. A \
+        exist (see get_context); new_labels are made if missing. A new task \
+        in a closed topic or space reopens it, and reopened names what it opened. A \
         checklist can come with it in the same call. For a subtask, give the parent's short \
         id. To grow a canvas, give near (a card on it) and the new one sits beside it, \
         linked from it when link names a kind. If any part is wrong nothing is made, and the \
@@ -102,13 +124,13 @@ pub const TOOLS: &[Tool] = &[
         title: "Update a task",
         description: "Changes a task by its short id: title, description, kind (task or note), \
         status, priority, estimate, due date, do_on (the day to work on it) and do_at (its time \
-        that day), topic, areas (replace with areas, or add_areas / remove_areas), parent, labels (replace with labels, or add_labels / \
-        remove_labels; new_labels makes missing ones), space, and its checklist \
-        (checklist_edits, add_checklist), all in one call. Send only what changes; null clears \
-        estimate, due, do_on, do_at, topic, areas or parent. Mark work \
-        finished with status done, dropped with canceled. Moving a task to in_progress starts its \
-        timer, and done or canceled stops it. Moving to todo or in_progress needs an estimate, \
-        already on the task or sent in the same call. archived true archives it (it leaves lists \
+        that day), topic, spaces (replace with spaces, or add_spaces / remove_spaces), parent, labels (replace with labels, or add_labels / \
+        remove_labels; new_labels makes missing ones), and its checklist \
+        (checklist_edits, add_checklist), and its place in the owner's order (before or after another task), all in one call. Send only what changes; null clears \
+        estimate, due, do_on, do_at, topic, spaces or parent. Mark work \
+        finished with status done, dropped with canceled. A task that moves to todo or in_progress, and a note that gets a status, need an \
+        estimate and a do_on day, already there or sent in the same call; an open task that has \
+        both keeps both. Status none makes it a note, and keeps them for later. archived true archives it (it leaves lists \
         but stays searchable), false brings it back. Returns the task in full as it now is, so no get_task is needed.",
         schema: write::update_task_schema,
         writes: true,
@@ -143,12 +165,12 @@ pub const TOOLS: &[Tool] = &[
         description: "Runs up to 50 changes in one call, in order, all or nothing: create_task, \
         update_task, add_checklist_items, update_checklist_item, link_tasks, unlink_tasks, \
         place_on_canvas, remove_from_canvas, create_frame, update_frame, create_topic, \
-        update_topic, create_label, create_habit, check_in, create_area, \
-        update_area, start_timer, stop_timer, log_time, each with its own arguments. Name a step with `as` and use @name in \
+        update_topic, create_label, create_habit, update_habit, check_in, create_space, \
+        update_space, log_time, update_time, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a topic then tasks in it, or a task \
         then its subtasks. If a step fails nothing is saved and the error names the step. \
         dry_run checks it all and shows the result without saving. Answers with every item \
-        in full and the tasks touched, by space.",
+        in full and the tasks touched.",
         schema: batch::batch_schema,
         writes: true,
         destructive: true,
@@ -174,14 +196,14 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "get_canvas",
         title: "Show a canvas",
-        description: "Shows a topic's or an area's canvas as an outline: its frames \
+        description: "Shows a topic's or a space's canvas as an outline: its frames \
         (titled boxes that group cards by theme, or lanes tied to a status) in reading order, \
         each with the cards inside it, then cards in no frame, the links between cards \
         (off_canvas when the other task isn't on this canvas). Every task and note homed on \
-        the topic or area is on its canvas, done ones too, each subtask under its \
+        the topic or space is on its canvas, done ones too, each subtask under its \
         parent. A card is a task or a note, named by its short id; parent names a subtask's \
         parent, subtasks counts a parent's done ones, and lives_in names a card's home when \
-        that's another topic or area. Positions aren't shown and agents never set them.",
+        that's another topic or space. Positions aren't shown and agents never set them.",
         schema: canvas::get_canvas_schema,
         writes: false,
         destructive: false,
@@ -190,10 +212,10 @@ pub const TOOLS: &[Tool] = &[
         name: "place_on_canvas",
         title: "Put a card on a canvas",
         description: "Puts a task or note on a canvas as a card, or moves it there: its own \
-        topic's or area's by default (where it already is), or any topic's or \
-        area's, where it shows that it lives elsewhere. It goes to a free place, or beside the card named in near (and into that \
+        topic's or space's by default (where it already is), or any topic's or \
+        space's, where it shows that it lives elsewhere. It goes to a free place, or beside the card named in near (and into that \
         card's frame), or into the frame named in frame. A card already on the canvas stays \
-        put unless near or frame moves it. Use it to lay out related notes and tasks, like a \
+        put unless near or frame moves it, or out_of_frame takes it out of the one it's in. Use it to lay out related notes and tasks, like a \
         paper's notes beside each other. Returns the canvas outline.",
         schema: canvas::place_on_canvas_schema,
         writes: true,
@@ -202,9 +224,9 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "remove_from_canvas",
         title: "Take a card off a canvas",
-        description: "Takes a task or note of another topic or area off a canvas. The \
+        description: "Takes a task or note of another topic or space off a canvas. The \
         task itself, its links and its places on other canvases stay. Work homed on the \
-        canvas's own topic or area always shows there, so it can't come off. Returns \
+        canvas's own topic or space always shows there, so it can't come off. Returns \
         the canvas outline.",
         schema: canvas::remove_from_canvas_schema,
         writes: true,
@@ -213,7 +235,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "create_frame",
         title: "Draw a frame on a canvas",
-        description: "Draws a frame on a topic's or an area's canvas: a titled, \
+        description: "Draws a frame on a topic's or a space's canvas: a titled, \
         tinted box that groups cards by theme, like a paper's notes or a part of a topic. \
         It goes to a free place, sized for the tasks given, and they go in it (ones already \
         on the canvas move in). A frame with a lane is tied to a status, like a board column. \
@@ -230,6 +252,15 @@ pub const TOOLS: &[Tool] = &[
         schema: canvas::update_frame_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "delete_frame",
+        title: "Remove a frame",
+        description: "Takes a frame off a canvas by name; restore true draws it again. The cards in it stay where \
+        they are, in no frame. Returns the canvas.",
+        schema: delete::delete_frame_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "link_tasks",
@@ -251,72 +282,84 @@ pub const TOOLS: &[Tool] = &[
         destructive: true,
     },
     Tool {
-        name: "get_timer",
-        title: "See the running timers",
-        description: "Shows every running timer: which task, when it started and minutes so far. \
-        Several tasks can be timed at once.",
-        schema: time::no_args_schema,
-        writes: false,
-        destructive: false,
-    },
-    Tool {
-        name: "start_timer",
-        title: "Start a timer",
-        description: "Starts timing work on a task (short id, e.g. PER-12), beside any timers \
-        already running; each task gets its full time. A task already timed keeps its timer. \
-        With switch, stops the others first and says which.",
-        schema: time::start_timer_schema,
-        writes: true,
-        destructive: false,
-    },
-    Tool {
-        name: "stop_timer",
-        title: "Stop timers",
-        description: "Stops one task's timer (id), or every running timer, and says how long \
-        each ran.",
-        schema: time::stop_timer_schema,
-        writes: true,
-        destructive: false,
-    },
-    Tool {
         name: "log_time",
         title: "Log time",
-        description: "Adds time spent on a task after the fact: minutes, ending now or at a \
-        given time (YYYY-MM-DDTHH:MM in the owner's time zone).",
+        description: "Adds time spent on a task after the fact: from started to ended (like 10:00 \
+        to 16:00 today), or minutes with either one, or minutes alone for work that ended just \
+        now. Times are YYYY-MM-DDTHH:MM in the owner's time zone. Returns the entry with its id.",
         schema: time::log_time_schema,
         writes: true,
         destructive: false,
     },
     Tool {
+        name: "update_time",
+        title: "Fix logged time",
+        description: "Changes a time entry that's wrong, by its id from get_task or time_report: when it \
+        started or ended, how many minutes it took, its note, or which task it's on. Send only \
+        what changes.",
+        schema: time::update_time_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "delete_time",
+        title: "Delete or restore logged time",
+        description: "Removes a time entry by its id from get_task or time_report; restore true brings a \
+        removed one back. Only when the owner says it shouldn't be there.",
+        schema: time::delete_time_schema,
+        writes: true,
+        destructive: true,
+    },
+    Tool {
         name: "time_report",
         title: "Where time went",
         description: "Time spent over some days (today by default), in minutes: the total, by \
-        space with each space's tasks, and each entry. Days end \
-        at 4 AM. Can be limited to one task. When timers ran at the same time, each task \
+        space with each one's tasks (a task's time counts in its main space), and each entry. Days end \
+        at 4 AM. Can be limited to one task. When entries overlap, each task \
         counts in full and clock_minutes gives the hours that passed. your_minutes is the \
-        owner's own time and agent_minutes the time on timers agents started or logged; an \
+        owner's own time and agent_minutes the time agents logged; an \
         agent's entry names the agent.",
         schema: time::time_report_schema,
         writes: false,
         destructive: false,
     },
     Tool {
+        name: "list_topics",
+        title: "List topics",
+        description: "Every topic in full, in the owner's order: description, status, spaces, color and \
+        done/total tasks. get_context names the open ones more briefly; use this for their \
+        descriptions, or with closed true for the finished ones.",
+        schema: topics::list_topics_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
         name: "create_topic",
         title: "Create a topic",
-        description: "Creates a topic (a group of tasks with progress) in a space, in one area or more. Status \
+        description: "Creates a topic (a group of tasks with progress) in one space or more. Status \
         is planned, active, paused, done or canceled; default planned.",
-        schema: projects::create_project_schema,
+        schema: topics::create_topic_schema,
         writes: true,
         destructive: false,
     },
     Tool {
         name: "update_topic",
         title: "Update a topic",
-        description: "Renames a topic or changes its description, areas or status, found by name \
+        description: "Renames a topic or changes its description, spaces, color, status or place in the owner's order (before or after another), found by name \
         or id, or closes it (closed true) with everything in it when it's finished, or reopens it. Send only what changes.",
-        schema: projects::update_project_schema,
+        schema: topics::update_topic_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "delete_topic",
+        title: "Delete or restore a topic",
+        description: "Deletes a topic by name; restore true brings a deleted one back. Its tasks and notes stay, in no \
+        topic while it's gone. Only when the owner asks to delete it: a topic that's finished \
+        is closed with update_topic.",
+        schema: delete::delete_topic_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "search",
@@ -324,7 +367,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Finds tasks, notes and topics by words in their titles, descriptions, \
         checklists and time notes, archived ones too (listed last and marked archived). Use it \
         to find something done long ago, or anything list_tasks' filters don't reach. Filters: \
-        space, topic, area, kind, status, and from/to on when work closed.",
+        topic, space, kind, status, and from/to on when work closed.",
         schema: history::search_schema,
         writes: false,
         destructive: false,
@@ -332,9 +375,12 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "review",
         title: "Review a period",
-        description: "What got done over some days, like a year (from 2026-01-01) or the last \
-        six months: tasks done and topics finished, by area and then topic, with the \
-        time tracked and how many tasks were canceled. Archived work counts.",
+        description: "How some days went, the past 7 unless you say, beside the ones before: \
+        tasks done and time spent, by space and then topic; how finished work compared with its \
+        estimates; which plans were kept on their day and what kept slipping; and when the owner \
+        works (hours.busiest, and each hour on a 24-hour clock), apart from what each agent did. \
+        Archived work counts. Updates and plans are only known from changes_since on, so don't \
+        read earlier days as idle.",
         schema: history::review_schema,
         writes: false,
         destructive: false,
@@ -343,10 +389,11 @@ pub const TOOLS: &[Tool] = &[
         name: "update_settings",
         title: "Update settings",
         description: "Changes the owner's settings: when finished work is archived, when the \
-        evening starts, the day weeks start on, how tasks and topics open, whether subtasks \
-        start expanded, and the app's color. Send only what changes; null goes back to the \
-        app's own choice. get_context shows them as they are. Change them only when the owner \
-        asks.",
+        evening starts, the day weeks start on, how tasks, topics and spaces open, whether \
+        subtasks show without opening their task, how large a picture may be and when an unused \
+        one is removed, and the app's color. \
+        Send only what changes; null goes back to the app's own choice. get_context shows them \
+        as they are. Change them only when the owner asks.",
         schema: settings::update_settings_schema,
         writes: true,
         destructive: false,
@@ -354,45 +401,17 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "create_label",
         title: "Create a label",
-        description: "Creates a label in one space, or shared by every space when no space is \
-        given. Only make one when the owner asks or no existing label fits.",
-        schema: projects::create_label_schema,
+        description: "Creates a label. Only make one when the owner asks or no existing label fits.",
+        schema: topics::create_label_schema,
         writes: true,
         destructive: false,
-    },
-    Tool {
-        name: "create_space",
-        title: "Create a space",
-        description: "Makes a new space with a name and a short key (like Garden, GAR). Its \
-        tasks get ids from the key (GAR-1). Only make one when the owner asks.",
-        schema: spaces::create_space_schema,
-        writes: true,
-        destructive: false,
-    },
-    Tool {
-        name: "update_space",
-        title: "Rename a space",
-        description: "Changes a space's name or key. The key can only change while the space \
-        has no tasks, since their ids start with it.",
-        schema: spaces::update_space_schema,
-        writes: true,
-        destructive: false,
-    },
-    Tool {
-        name: "delete_space",
-        title: "Delete a space",
-        description: "Deletes a space with its tasks, topics, habits and labels. Only when \
-        the owner asks for that space by name. Answers with how many tasks went with it.",
-        schema: spaces::delete_space_schema,
-        writes: true,
-        destructive: true,
     },
     Tool {
         name: "list_habits",
         title: "List habits",
         description: "Lists the owner's habits with their streaks and where each stands for a day \
         (default today): whether it's due, done, skipped, and how many times so far for \
-        habits with a daily target, grouped by space. Use it for \"how are my habits \
+        habits with a daily target. Use it for \"how are my habits \
         going\" and to learn the \
         names check_in takes.",
         schema: habits::list_habits_schema,
@@ -412,7 +431,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "create_habit",
         title: "Create a habit",
-        description: "Adds a habit to a space: every day by default, or set weekdays (days), or \
+        description: "Adds a habit: every day by default, or set weekdays (days), or \
         any number of days a week (per_week), with a daily target for things done several times \
         a day. Check list_habits first that it isn't already there.",
         schema: habits::create_habit_schema,
@@ -420,45 +439,92 @@ pub const TOOLS: &[Tool] = &[
         destructive: false,
     },
     Tool {
-        name: "list_areas",
-        title: "List areas",
-        description: "Lists the owner's areas: the things they keep coming back to (like \
-        cooking or a language), each with why it matters, its state (active, someday or \
-        closed), the spaces it reaches, its next step (the first open task), open tasks, \
+        name: "update_habit",
+        title: "Update a habit",
+        description: "Changes a habit, found by name or id: its name, days, daily target, notes, icon, color, \
+        space or the day it counts from, or pauses it (archived true). Send only what changes.",
+        schema: habits::update_habit_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "delete_habit",
+        title: "Delete or restore a habit",
+        description: "Deletes a habit with its check-ins; restore true brings a deleted one back. Only when \
+        the owner asks to delete it: update_habit with archived true pauses one and keeps \
+        its history.",
+        schema: delete::delete_habit_schema,
+        writes: true,
+        destructive: true,
+    },
+    Tool {
+        name: "list_spaces",
+        title: "List spaces",
+        description: "Lists the owner's spaces: the things they keep coming back to (like \
+        cooking or a language), each with why it matters, its notes, color and icon, its state (active, someday or \
+        closed), its next step (the first open task), open tasks, \
         and minutes this week and in all. Closed ones only when asked for.",
-        schema: interests::list_interests_schema,
+        schema: spaces::list_spaces_schema,
         writes: false,
         destructive: false,
     },
     Tool {
-        name: "create_area",
-        title: "Create an area",
-        description: "Adds an area. It starts as someday unless state says active. Check list_areas \
+        name: "create_space",
+        title: "Create a space",
+        description: "Adds a space. It starts as someday unless state says active. Check list_spaces \
         first that it isn't already there.",
-        schema: interests::create_interest_schema,
+        schema: spaces::create_space_schema,
         writes: true,
         destructive: false,
     },
     Tool {
-        name: "update_area",
-        title: "Update an area",
-        description: "Changes an area found by name or id: name, why, notes, color, \
+        name: "update_space",
+        title: "Update a space",
+        description: "Changes a space found by name or id: name, why, notes, color, \
         icon, or state (active, someday to park it, closed when it's finished with). Send only what changes.",
-        schema: interests::update_interest_schema,
+        schema: spaces::update_space_schema,
         writes: true,
         destructive: false,
     },
     Tool {
-        name: "set_budget",
-        title: "Set a time budget",
-        description: "Sets the owner's time budgets, which are theirs to choose: never set \
-        one they didn't give. One target per call: a space's hours a week (week) and day length (day, \
-        which lets estimates use days), a habit's minutes a session, or an area's time a \
-        week per space (per_week, by space key). Lengths are like 40h, 1h30 or 45m; null \
-        clears one. get_context shows what is set.",
-        schema: budget::set_budget_schema,
+        name: "add_file",
+        title: "Add a picture",
+        description: "Keeps a picture in slate and answers with the markdown that shows it in \
+        any description or notes. With task, it also puts it at the end of that task's description.",
+        schema: files::add_file_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "get_file",
+        title: "Look at a picture",
+        description: "Shows a picture from a description or notes, where it's written as \
+        ![words](slate-file:ID), with its name and size.",
+        schema: files::get_file_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "remove_space",
+        title: "Delete a space",
+        description: "Deletes a space. What's in another space too stays there. For the topics, tasks and \
+        notes that are only in this one, say where they go: move_to another space, or \
+        delete_contents true to delete them too. With neither it deletes nothing and says what \
+        would be left with no space. Only when the owner asks to delete it: a space that's \
+        finished with is closed with update_space, which keeps everything.",
+        schema: spaces::remove_space_schema,
+        writes: true,
+        destructive: true,
+    },
+    Tool {
+        name: "make_space_from_topic",
+        title: "Make a topic a space",
+        description: "Turns a topic into a space of its own, for one that has outgrown its space: its tasks, \
+        notes and canvas go right into the new space, and the topic goes. Only when the owner \
+        asks. Returns the space.",
+        schema: spaces::make_space_from_topic_schema,
+        writes: true,
+        destructive: true,
     },
 ];
 
@@ -471,6 +537,8 @@ pub struct Ctx<'a> {
     /// Called over MCP, by an agent; false for the same tools over REST,
     /// from the CLI and scripts.
     pub mcp: bool,
+    /// Where pictures are kept, for the tools that add or show one.
+    pub files: Option<crate::files::Files>,
 }
 
 impl Ctx<'_> {
@@ -503,9 +571,16 @@ impl From<ApiError> for ToolError {
             | ApiError::Forbidden(m)
             | ApiError::NotFound(m)
             | ApiError::Conflict(m) => m,
-            ApiError::Rejected(r) => r.message,
+            // Said to an app, which can ask. An agent has to be told to.
+            ApiError::Rejected(r) if r.code == "needs_plan" => r.message.replace(
+                ", or make it a note with status null",
+                ". Ask the owner if you don't know. If it isn't something to do yet, \
+                 save it as a note: status none",
+            ),
+            ApiError::Refused(_, r) | ApiError::Rejected(r) => r.message,
             ApiError::Unauthorized => "not signed in".into(),
             ApiError::CursorUnknown => "the server's data was restored; try again".into(),
+            ApiError::OldClient(m) => m.into(),
             ApiError::Internal(e) => {
                 tracing::error!(error = format!("{e:#}"), "mcp tool failed");
                 "slate hit an internal error; try again".into()
@@ -531,14 +606,9 @@ impl From<rusqlite::Error> for ToolError {
 
 pub type ToolResult = Result<Value, ToolError>;
 
-/// Tools that still answer but aren't offered any more: `get_context`
-/// replaced `list_spaces`.
-const HIDDEN: &[&str] = &["list_spaces"];
-
 pub fn list() -> Vec<Value> {
     TOOLS
         .iter()
-        .filter(|t| !HIDDEN.contains(&t.name))
         .map(|t| {
             json!({
                 "name": t.name,
@@ -561,9 +631,13 @@ pub async fn call(
     engine: &Engine,
     caller: &Caller,
     spaces: Option<Vec<String>>,
+    files: Option<crate::files::Files>,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
     let name = renamed::tool(params["name"].as_str().unwrap_or_default());
+    if let Some(why) = renamed::gone(name) {
+        return Ok(failed(why));
+    }
     let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
         return Err((INVALID_PARAMS, format!("slate has no tool {name:?}")));
     };
@@ -572,13 +646,16 @@ pub async fn call(
         Value::Object(_) => params["arguments"].clone(),
         _ => return Err((INVALID_PARAMS, "arguments must be an object".into())),
     };
-    renamed::args(tool.name, &mut args);
+    if let Err(why) = old_names(engine, tool.name, &mut args).await {
+        return Ok(failed(&why.0));
+    }
     let unknown = unknown_argument(tool, &args);
     let ctx = Ctx {
         engine,
         caller,
         spaces,
         mcp: true,
+        files,
     };
     let outcome = if let Some(e) = unknown {
         Err(e)
@@ -590,14 +667,28 @@ pub async fn call(
         run(&ctx, tool.name, args).await
     };
     Ok(match outcome {
-        Ok(value) => json!({
-            "content": [{ "type": "text", "text": value.to_string() }],
-            "isError": false,
-        }),
-        Err(ToolError(message)) => json!({
-            "content": [{ "type": "text", "text": message }],
-            "isError": true,
-        }),
+        Ok(mut value) => {
+            // A picture goes beside the words, as one the model can see.
+            let image = value.as_object_mut().and_then(|v| v.remove("image"));
+            let words = json!({ "type": "text", "text": value.to_string() });
+            let content: Vec<Value> = std::iter::once(words).chain(image).collect();
+            json!({ "content": content, "isError": false })
+        }
+        Err(ToolError(message)) => failed(&message),
+    })
+}
+
+/// Puts `args` for `tool` in today's names (see [`renamed`]).
+pub async fn old_names(engine: &Engine, tool: &str, args: &mut Value) -> Result<(), ToolError> {
+    let old = engine.db.call(|c| Ok(OldSpaces::load(c)?)).await?;
+    renamed::args(tool, args, &old).map_err(ToolError)
+}
+
+/// A failed call's answer, with words the model can act on.
+fn failed(message: &str) -> Value {
+    json!({
+        "content": [{ "type": "text", "text": message }],
+        "isError": true,
     })
 }
 
@@ -625,9 +716,11 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
     match name {
         "get_context" => context::get_context(ctx).await,
         "batch" => batch::batch(ctx, args).await,
-        "list_spaces" => read::list_spaces(ctx).await,
+        "today" => today::today(ctx, args).await,
         "list_tasks" => read::list_tasks(ctx, args).await,
         "get_task" => read::get_task(ctx, args).await,
+        "get_task_history" => changes::task_history(ctx, args).await,
+        "undo_change" => changes::undo_change(ctx, args).await,
         "create_task" => write::create_task(ctx, args).await,
         "update_task" => write::update_task(ctx, args).await,
         "delete_task" => delete::delete_task(ctx, args).await,
@@ -639,29 +732,33 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "remove_from_canvas" => canvas::remove_from_canvas(ctx, args).await,
         "create_frame" => canvas::create_frame(ctx, args).await,
         "update_frame" => canvas::update_frame(ctx, args).await,
+        "delete_frame" => delete::delete_frame(ctx, args).await,
         "link_tasks" => links::link_tasks(ctx, args).await,
         "unlink_tasks" => links::unlink_tasks(ctx, args).await,
-        "get_timer" => time::get_timer(ctx).await,
-        "start_timer" => time::start_timer(ctx, args).await,
-        "stop_timer" => time::stop_timer(ctx, args).await,
         "log_time" => time::log_time(ctx, args).await,
+        "update_time" => time::update_time(ctx, args).await,
+        "delete_time" => time::delete_time(ctx, args).await,
         "time_report" => time::time_report(ctx, args).await,
-        "create_topic" => projects::create_project(ctx, args).await,
-        "update_topic" => projects::update_project(ctx, args).await,
+        "list_topics" => topics::list_topics(ctx, args).await,
+        "create_topic" => topics::create_topic(ctx, args).await,
+        "update_topic" => topics::update_topic(ctx, args).await,
+        "delete_topic" => delete::delete_topic(ctx, args).await,
         "update_settings" => settings::update_settings(ctx, args).await,
         "search" => history::search(ctx, args).await,
         "review" => history::review(ctx, args).await,
-        "create_label" => projects::create_label(ctx, args).await,
-        "create_space" => spaces::create_space(ctx, args).await,
-        "update_space" => spaces::update_space(ctx, args).await,
-        "delete_space" => spaces::delete_space(ctx, args).await,
+        "create_label" => topics::create_label(ctx, args).await,
         "list_habits" => habits::list_habits(ctx, args).await,
         "check_in" => habits::check_in(ctx, args).await,
         "create_habit" => habits::create_habit(ctx, args).await,
-        "list_areas" => interests::list_interests(ctx, args).await,
-        "create_area" => interests::create_interest(ctx, args).await,
-        "update_area" => interests::update_interest(ctx, args).await,
-        "set_budget" => budget::set_budget(ctx, args).await,
+        "update_habit" => habits::update_habit(ctx, args).await,
+        "delete_habit" => delete::delete_habit(ctx, args).await,
+        "list_spaces" => spaces::list_spaces(ctx, args).await,
+        "create_space" => spaces::create_space(ctx, args).await,
+        "update_space" => spaces::update_space(ctx, args).await,
+        "add_file" => files::add_file(ctx, args).await,
+        "get_file" => files::get_file(ctx, args).await,
+        "remove_space" => spaces::remove_space(ctx, args).await,
+        "make_space_from_topic" => spaces::make_space_from_topic(ctx, args).await,
         _ => Err(ToolError(format!("{name} isn't built yet"))),
     }
 }
@@ -692,15 +789,15 @@ mod tests {
         let msg = tool_error(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "priority": "low", "titel": "Fix the login bug"}),
+            json!({"id": "00000001", "priority": "low", "titel": "Fix the login bug"}),
         )
         .await;
         assert!(msg.contains("\"titel\""), "{msg}");
         assert!(msg.contains("title") && msg.contains("add_labels"), "{msg}");
-        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        let task = tool(&app, "get_task", json!({"id": "00000001"})).await;
         assert_eq!(task["title"], "Fix login bug", "nothing changed");
         assert_eq!(task["priority"], "urgent", "nothing changed");
-        let msg = tool_error(&app, "get_timer", json!({"id": "WRK-1"})).await;
+        let msg = tool_error(&app, "get_context", json!({"id": "00000001"})).await;
         assert!(msg.ends_with("it takes none"), "{msg}");
     }
 
@@ -723,8 +820,13 @@ mod tests {
                 "batch",
                 "update_checklist_item",
                 "remove_from_canvas",
+                "delete_frame",
                 "unlink_tasks",
-                "delete_space"
+                "delete_time",
+                "delete_topic",
+                "delete_habit",
+                "remove_space",
+                "make_space_from_topic"
             ]
         );
     }

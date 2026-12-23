@@ -17,7 +17,7 @@ let comp: ReturnType<typeof mount> | null = null;
 
 const view = window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } };
 
-/** The whole app, two spaces with a task each, at `width` px (1600: the panel sits beside the list). */
+/** The whole app with two tasks, at `width` px (1600: the panel sits beside the list). */
 async function setup(width = 1600, path = '/') {
   view.happyDOM.setViewport({ width, height: 900 });
   history.replaceState(null, '', path);
@@ -31,10 +31,8 @@ async function setup(width = 1600, path = '/') {
   });
   await session.open();
   const r = session.replica;
-  r.edit('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  r.edit('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
-  r.edit('task', 'a', { space_id: 'w', title: 'Profile the sweep', number: 41 });
-  r.edit('task', 'b', { space_id: 'p', title: 'Water the plants', number: 7 });
+  r.edit('task', 'a', { title: 'Profile the sweep', short_id: '7k3m9x2q', old_id: 'WRK-41', status: 'todo' });
+  r.edit('task', 'b', { title: 'Water the plants', short_id: 'c0ffee11', old_id: 'PER-7', status: 'todo' });
   const ui = new Ui(localStorage);
   const target = document.createElement('div');
   document.body.append(target);
@@ -65,29 +63,29 @@ describe('the theme', () => {
   const shown = () => document.documentElement.dataset.micaAccent;
   const kept = () => localStorage.getItem('slate.themeColor');
   /** Garden, which is red, with the topic Beds in it, and Music, with no color. */
-  const areas = (r: Session['replica']) => {
-    r.edit('interest', 'garden', { name: 'Garden', state: 'active', position: 'a', color: 'red' });
-    r.edit('interest', 'music', { name: 'Music', state: 'active', position: 'b' });
-    r.edit('project', 'beds', { space_id: 'p', name: 'Beds', interest_id: 'garden', status: 'active', position: 'a' });
-    r.edit('task', 'soil', { space_id: 'p', title: 'Bring in the soil', project_id: 'beds', number: 8 });
+  const spaces = (r: Session['replica']) => {
+    r.edit('space', 'garden', { name: 'Garden', state: 'active', position: 'a', color: 'red' });
+    r.edit('space', 'music', { name: 'Music', state: 'active', position: 'b' });
+    r.edit('topic', 'beds', { name: 'Beds', space_id: 'garden', status: 'active', position: 'a' });
+    r.edit('task', 'soil', { title: 'Bring in the soil', topic_id: 'beds', old_id: 'PER-8', status: 'todo' });
   };
 
-  it("is an area's own color while it or a topic in it is open, and the one from Settings everywhere else", async () => {
+  it("is a space's own color while it or a topic in it is open, and the one from Settings everywhere else", async () => {
     const { ui, session } = await setup();
-    areas(session.replica);
+    spaces(session.replica);
     setThemeColor(session.replica, 'green');
     const seen: [string, string | undefined][] = [];
     for (const [name, show] of [
       ['inbox', () => ui.showInbox()],
-      ['area', () => ui.showInterest('garden')],
+      ['space', () => ui.showSpace('garden')],
       ['settings over it', () => (ui.settings = 'theme')],
-      ['area again', () => (ui.settings = null)],
-      ['areas', () => ui.showInterests()],
-      ['topic', () => ui.showProject('beds')],
+      ['space again', () => (ui.settings = null)],
+      ['spaces', () => ui.showSpaces()],
+      ['topic', () => ui.showTopic('beds')],
       ['a task in it', () => (ui.open = 'soil')],
       ['inbox again', () => ui.showInbox()],
       ['the same task from there', () => (ui.open = 'soil')],
-      ['an area with no color', () => ui.showInterest('music')],
+      ['a space with no color', () => ui.showSpace('music')],
     ] as const) {
       show();
       flushSync();
@@ -95,43 +93,43 @@ describe('the theme', () => {
     }
     expect(seen).toEqual([
       ['inbox', 'green'],
-      ['area', 'red'],
+      ['space', 'red'],
       ['settings over it', 'green'],
-      ['area again', 'red'],
-      ['areas', 'green'],
+      ['space again', 'red'],
+      ['spaces', 'green'],
       ['topic', 'red'],
       ['a task in it', 'red'],
       ['inbox again', 'green'],
       ['the same task from there', 'green'],
-      ['an area with no color', 'green'],
+      ['a space with no color', 'green'],
     ]);
   });
 
-  it("is a topic's own color over its area's", async () => {
+  it("is a topic's own color over its space's", async () => {
     const { ui, session } = await setup();
-    areas(session.replica);
-    session.replica.edit('project', 'beds', { color: 'teal' });
-    ui.showProject('beds');
+    spaces(session.replica);
+    session.replica.edit('topic', 'beds', { color: 'teal' });
+    ui.showTopic('beds');
     flushSync();
     expect(shown()).toBe('cyan');
-    ui.showInterest('garden');
+    ui.showSpace('garden');
     flushSync();
     expect(shown()).toBe('red');
   });
 
   it("starts a computer in the open page's color and a phone in the one from Settings", async () => {
     const wide = await setup();
-    areas(wide.session.replica);
-    wide.ui.showInterest('garden');
+    spaces(wide.session.replica);
+    wide.ui.showSpace('garden');
     flushSync();
     expect([shown(), kept()]).toEqual(['red', 'red']);
     unmount(comp!);
     const { ui, session } = await setup(390);
-    areas(session.replica);
-    ui.showInterest('garden');
+    spaces(session.replica);
+    ui.showSpace('garden');
     flushSync();
     expect([shown(), kept()]).toEqual(['red', 'blue']);
-    // Today is a tab over the area's page on a phone.
+    // Today is a tab over the space's page on a phone.
     ui.tab = 'today';
     flushSync();
     expect(shown()).toBe('blue');
@@ -160,7 +158,7 @@ describe('pages', () => {
       ['upcoming', () => ui.showUpcoming()],
       ['calendar', () => ui.showCalendar()],
       ['habits', () => ui.showHabits()],
-      ['interests', () => ui.showInterests()],
+      ['spaces', () => ui.showSpaces()],
       ['sort', () => ui.showSort()],
       ['archive', () => ui.showArchive()],
     ] as const) {
@@ -174,48 +172,17 @@ describe('pages', () => {
       ['upcoming', 'upcoming'],
       ['calendar', 'calendar'],
       ['habits', 'habits'],
-      ['interests', 'areas'],
+      ['spaces', 'spaces'],
       ['sort', 'sort'],
       ['archive', 'archive'],
     ]);
   });
 
-  it('shows the areas page for an area that is gone', async () => {
+  it('shows the spaces page for a space that is gone', async () => {
     const { ui } = await setup();
-    ui.showInterest('missing');
+    ui.showSpace('missing');
     flushSync();
-    expect(page()).toBe('areas');
-  });
-});
-
-describe('space keys', () => {
-  it('1 to 9 pick a space in order, the next number All, and a higher one nothing', async () => {
-    const { ui } = await setup();
-    ui.showInbox();
-    flushSync();
-    press('2');
-    expect(ui.space).toBe('p');
-    press('1');
-    expect(ui.space).toBe('w');
-    press('3');
-    expect(ui.space).toBe('all');
-    press('4');
-    expect(ui.space).toBe('all');
-  });
-
-  it('keep the page and leave a topic for its space', async () => {
-    const { ui, session } = await setup();
-    session.replica.edit('project', 'pr', { space_id: 'w', name: 'Sweep', position: 'a' });
-    ui.showProject('pr');
-    flushSync();
-    press('2');
-    expect(ui.project).toBeNull();
-    expect(ui.page).toBe('tasks');
-    ui.showHabits();
-    flushSync();
-    press('1');
-    expect(ui.space).toBe('w');
-    expect(page()).toBe('habits');
+    expect(page()).toBe('spaces');
   });
 });
 
@@ -225,7 +192,7 @@ describe('the open task', () => {
     ui.open = 'a';
     flushSync();
     const open = () => document.querySelector<HTMLElement>('.task-page');
-    expect(open()?.getAttribute('aria-label')).toBe('WRK-41 Profile the sweep');
+    expect(open()?.getAttribute('aria-label')).toBe('Task: Profile the sweep');
     expect(document.querySelector('.task-panel')).toBeNull();
     // The list is still there under it, out of reach.
     expect(document.querySelector('.main')!.hasAttribute('inert')).toBe(true);
@@ -240,7 +207,7 @@ describe('the open task', () => {
 
   it('Esc goes back a task at a time, and focus returns to the row', async () => {
     const { ui, session } = await setup();
-    session.replica.edit('task', 'k', { space_id: 'w', title: 'Read the trace', number: 42, parent_id: 'a' });
+    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a', status: 'todo' });
     flushSync();
     const row = document.querySelector<HTMLElement>('.main [data-task="a"] .open')!;
     row.focus();
@@ -249,9 +216,9 @@ describe('the open task', () => {
     expect(ui.open).toBe('a');
     ui.open = 'k';
     flushSync();
-    expect(document.querySelector('.task-page')!.getAttribute('aria-label')).toBe('WRK-42 Read the trace');
+    expect(document.querySelector('.task-page')!.getAttribute('aria-label')).toBe('Task: Read the trace');
     // Each one takes focus on its text, so the keys scroll it.
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('WRK-42 Read the trace');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Read the trace');
     press('Escape');
     expect(ui.open).toBe('a');
     press('Escape');
@@ -261,7 +228,6 @@ describe('the open task', () => {
 
   it('J and K step through the tasks on the page behind, and focus returns to the last one', async () => {
     const { ui, session, past } = await setup();
-    session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
     ui.showInbox();
     flushSync();
     const ids = [...document.querySelectorAll<HTMLElement>('.main [data-task]')].map((r) => r.dataset.task!);
@@ -287,7 +253,6 @@ describe('the open task', () => {
 
   it('slides a row in and out, and its neighbor sideways, and leaves the side bar alone', async () => {
     const { ui, session } = await setup();
-    session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
     ui.showInbox();
     flushSync();
     const kinds: (string | undefined)[] = [];
@@ -319,7 +284,6 @@ describe('the open task', () => {
 
   it('archives from the button at the top, goes back to the list, and Undo brings it back', async () => {
     const { ui, session } = await setup();
-    session.replica.edit('task', 'c', { space_id: 'w', title: 'Write it up', number: 43 });
     ui.showInbox();
     flushSync();
     const rows = () => [...document.querySelectorAll<HTMLElement>('.main [data-task]')].map((r) => r.dataset.task!);
@@ -340,9 +304,27 @@ describe('the open task', () => {
     await toastSettled();
   });
 
+  it('opens a note with a note mark in place of a status, as a page and in the side bar', async () => {
+    const { ui, session } = await setup();
+    session.replica.edit('task', 'a', { status: null });
+    const status = (where: string) => document.querySelector(where)!.querySelector('.mica-status-icon');
+    ui.open = 'b';
+    flushSync();
+    expect(status('.task-page .bar')).not.toBeNull();
+    ui.step('a');
+    flushSync();
+    expect(status('.task-page .bar')).toBeNull();
+    ui.open = null;
+    setOpenIn(session.replica, 'side');
+    ui.open = 'a';
+    flushSync();
+    expect(document.querySelector('.task-panel')).not.toBeNull();
+    expect(status('.task-panel')).toBeNull();
+  });
+
   it('offers Unarchive on one archived itself, and nothing on one archived with its parent', async () => {
     const { ui, session } = await setup();
-    session.replica.edit('task', 'k', { space_id: 'w', title: 'Read the trace', number: 42, parent_id: 'a' });
+    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a', status: 'todo' });
     session.replica.edit('task', 'a', { archived_at: 5 });
     ui.open = 'a';
     flushSync();
@@ -364,7 +346,7 @@ describe('the open task', () => {
 
   it("the browser's Back closes the page, a task at a time, and Forward opens it again", async () => {
     const { ui, session, past } = await setup();
-    session.replica.edit('task', 'k', { space_id: 'w', title: 'Read the trace', number: 42, parent_id: 'a' });
+    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a', status: 'todo' });
     ui.open = 'a';
     flushSync();
     ui.open = 'k';
@@ -372,13 +354,13 @@ describe('the open task', () => {
     expect(document.querySelector('.task-page [aria-label="Next"]')).toBeNull();
     past.go(-1);
     flushSync();
-    expect([ui.open, location.pathname]).toEqual(['a', '/t/WRK-41']);
+    expect([ui.open, location.pathname]).toEqual(['a', '/t/7k3m9x2q']);
     past.go(-1);
     flushSync();
     expect([ui.open, location.pathname]).toEqual([null, '/']);
     past.go(1);
     flushSync();
-    expect([ui.open, location.pathname]).toEqual(['a', '/t/WRK-41']);
+    expect([ui.open, location.pathname]).toEqual(['a', '/t/7k3m9x2q']);
     press('Escape');
     expect([ui.open, location.pathname, past.at]).toEqual([null, '/', 0]);
   });
@@ -408,13 +390,19 @@ describe('the open task', () => {
     const { ui } = await setup();
     ui.open = 'a';
     flushSync();
-    expect(location.pathname).toBe('/t/WRK-41');
+    expect(location.pathname).toBe('/t/7k3m9x2q');
     ui.open = null;
     flushSync();
     expect(location.pathname).toBe('/');
   });
 
-  it('opens from a /t/ link', async () => {
+  it('opens from a link with the short id, however it was typed', async () => {
+    const { ui } = await setup(1600, '/t/C0FFEE1I');
+    flushSync();
+    expect(ui.open).toBe('b');
+  });
+
+  it('opens from a /t/ link with an old id', async () => {
     const { ui } = await setup(1600, '/t/PER-7');
     flushSync();
     expect(ui.open).toBe('b');
@@ -494,7 +482,7 @@ describe('settings', () => {
     expect([location.pathname, past.at]).toEqual(['/', 2]);
     past.go(-1);
     flushSync();
-    expect([ui.settings, ui.open, location.pathname]).toEqual([null, 'a', '/t/WRK-41']);
+    expect([ui.settings, ui.open, location.pathname]).toEqual([null, 'a', '/t/7k3m9x2q']);
     past.go(-1);
     flushSync();
     expect([ui.open, location.pathname]).toEqual([null, '/']);
@@ -558,7 +546,7 @@ describe('settings', () => {
 });
 
 describe('new-item keys', () => {
-  it('N then T, A or H opens what makes one; C opens quick-add', async () => {
+  it('N then T, S or H opens what makes one; C opens quick-add', async () => {
     const { ui } = await setup();
     ui.showInbox();
     flushSync();
@@ -566,8 +554,8 @@ describe('new-item keys', () => {
     press('h');
     expect(ui.page).toBe('habits');
     press('n');
-    press('a');
-    expect(ui.ask?.kind).toBe('new-area');
+    press('s');
+    expect(ui.ask?.kind).toBe('new-space');
     ui.ask = null;
     flushSync();
     press('n');

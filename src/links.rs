@@ -68,19 +68,17 @@ pub fn role(kind: &str, outgoing: bool) -> &'static str {
 fn link_json(r: &Row<'_>, task_id: &str) -> rusqlite::Result<Value> {
     let kind: String = r.get(1)?;
     let from: String = r.get(2)?;
-    let key: Option<String> = r.get(5)?;
-    let number: Option<i64> = r.get(6)?;
     Ok(json!({
         "id": r.get::<_, String>(0)?,
         "kind": kind,
         "role": role(&kind, from == task_id),
         "task": {
             "id": r.get::<_, String>(4)?,
-            "identifier": key.zip(number).map(|(k, n)| format!("{k}-{n}")),
+            "short_id": r.get::<_, Option<String>>(5)?,
+            "old_id": r.get::<_, Option<String>>(6)?,
             "title": r.get::<_, String>(7)?,
-            "status": r.get::<_, String>(8)?,
-            "kind": r.get::<_, String>(9)?,
-            "space_id": r.get::<_, Option<String>>(10)?,
+            "status": r.get::<_, Option<String>>(8)?,
+            "spaces": serde_json::from_str::<Value>(&r.get::<_, String>(9)?).unwrap_or_default(),
         },
     }))
 }
@@ -88,15 +86,15 @@ fn link_json(r: &Row<'_>, task_id: &str) -> rusqlite::Result<Value> {
 /// A task's links, oldest first, each with the task at its other end.
 /// Links to a deleted task are left out.
 pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
-    let mut stmt = c.prepare_cached(
-        "SELECT l.id, l.kind, l.from_id, l.to_id, o.id, s.key, o.number, o.title, o.status, o.kind,
-                o.space_id
+    let mut stmt = c.prepare_cached(&format!(
+        "SELECT l.id, l.kind, l.from_id, l.to_id, o.id, o.short_id, o.old_id, o.title, o.status,
+                {}
          FROM links l
          JOIN tasks o ON o.id = CASE WHEN l.from_id = ?1 THEN l.to_id ELSE l.from_id END
-         LEFT JOIN spaces s ON s.id = o.space_id
          WHERE l.deleted = 0 AND o.deleted = 0 AND (l.from_id = ?1 OR l.to_id = ?1)
          ORDER BY l.created_at, l.id",
-    )?;
+        crate::space_items::task_all("o")
+    ))?;
     stmt.query_map([task_id], |r| link_json(r, task_id))?
         .collect()
 }

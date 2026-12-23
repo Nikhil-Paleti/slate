@@ -7,15 +7,16 @@ MCP server for agents.
 ## Why slate
 
 - **Spaces you make.** Keep home, side projects and anything else apart,
-  each with its own topics, labels and keys like `PER-12`.
-- **More than tasks.** Subtasks, checklists, habits, areas, timers,
-  and notes: links and ideas kept on a topic or an area, made and
-  edited like tasks but out of your task lists.
+  each with its own topics and canvas.
+- **Tasks and notes together.** A card with a status is a task, one
+  without is a note. Subtasks, checklists, habits and pictures too.
+- **Plans you can keep.** Each task has an estimate and a day, and Today
+  adds them up.
 - **Works offline.** Every device keeps its own copy and syncs field by
   field, so edits on two devices both survive.
 - **Fast.** List and board views, Cmd-K, and quick-add like
-  `Renew registration !high #errand fri`.
-- **A command line.** `slate add`, `slate ls`, `slate t PER-12`, and
+  `Renew registration 30m fri !high #errand`.
+- **A command line.** `slate add`, `slate ls`, `slate today`, and
   `--json` for scripts.
 - **Agents on your terms.** Claude and other MCP clients can read and
   change tasks in the spaces you allow, and you can undo anything they do.

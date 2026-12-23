@@ -1,7 +1,8 @@
-//! Time tracking tools: start and stop timers, see what runs, log time
-//! after the fact and see where time went. Times are shown in the server's
-//! time zone (`SLATE_TIMEZONE`) as `YYYY-MM-DDTHH:MM`, and lengths in
-//! minutes, so agents never handle Unix milliseconds.
+//! Time tracking tools: log time after the fact, fix or remove what was
+//! logged, and see where it went.
+//! Times are shown in the server's time zone (`SLATE_TIMEZONE`) as
+//! `YYYY-MM-DDTHH:MM`, and lengths in minutes, so agents never handle Unix
+//! milliseconds.
 
 use jiff::Timestamp;
 use jiff::civil::DateTime;
@@ -14,55 +15,68 @@ use super::write::in_write;
 use crate::engine::LocalWriter;
 use crate::habits::{parse_date, server_today, server_zone};
 use crate::model::Entity;
+use crate::rest::Fields;
 use crate::timer;
 
 /// Most entries a report lists one by one.
 const MAX_REPORT_ENTRIES: usize = 200;
 
-/// Longest stretch `log_time` takes: a day.
+/// Longest stretch one entry takes: a day.
 const MAX_MINUTES: i64 = 24 * 60;
 
-pub fn start_timer_schema() -> Value {
+/// When work ran and how long it took, for logging it and for fixing it.
+fn span_props() -> Value {
+    json!({
+        "started": { "type": "string",
+                     "description": "When it started, YYYY-MM-DDTHH:MM in the owner's time zone." },
+        "ended": { "type": "string",
+                   "description": "When it ended, YYYY-MM-DDTHH:MM in the owner's time zone." },
+        "minutes": { "type": "integer", "minimum": 1, "maximum": MAX_MINUTES,
+                     "description": "How long it took, in place of started or ended." },
+        "note": { "type": "string" }
+    })
+}
+
+pub fn log_time_schema() -> Value {
+    let mut props = span_props();
+    props["id"] = json!({ "type": "string", "description": "The task's short id, e.g. 7k3m9x2q." });
+    props["minutes"]["description"] =
+        json!("How long it took, in place of started or ended. Alone, the work ended just now.");
     json!({
         "type": "object",
-        "properties": {
-            "id": { "type": "string", "description": "The task's short id, e.g. PER-12." },
-            "note": { "type": "string", "description": "What the time is for, if worth saying." },
-            "switch": { "type": "boolean",
-                        "description": "Stop the other running timers first. Only when the owner says they're switching." }
-        },
+        "properties": props,
         "required": ["id"],
         "additionalProperties": false
     })
 }
 
-pub fn stop_timer_schema() -> Value {
+/// The schema of the entry the time tools change.
+fn entry_schema() -> Value {
+    json!({ "type": "string", "description": "The entry's id, from get_task or time_report." })
+}
+
+pub fn update_time_schema() -> Value {
+    let mut props = span_props();
+    props["entry"] = entry_schema();
+    props["task"] = json!({ "type": "string", "description": "Move it to this task (short id)." });
+    props["minutes"]["description"] =
+        json!("How long it took. Its start stays and its end moves, unless ended is sent too.");
     json!({
         "type": "object",
-        "properties": {
-            "id": { "type": "string",
-                    "description": "Stop only this task's timer (short id). Every timer if left out." }
-        },
+        "properties": props,
+        "required": ["entry"],
         "additionalProperties": false
     })
 }
 
-pub fn no_args_schema() -> Value {
-    json!({ "type": "object", "properties": {}, "additionalProperties": false })
-}
-
-pub fn log_time_schema() -> Value {
+pub fn delete_time_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "id": { "type": "string", "description": "The task's short id, e.g. PER-12." },
-            "minutes": { "type": "integer", "minimum": 1, "maximum": MAX_MINUTES,
-                         "description": "How long the work took." },
-            "ended": { "type": "string",
-                       "description": "When it ended, YYYY-MM-DDTHH:MM in the owner's time zone. Now if left out." },
-            "note": { "type": "string" }
+            "entry": entry_schema(),
+            "restore": { "type": "boolean", "description": "true brings a deleted one back. Default false." }
         },
-        "required": ["id", "minutes"],
+        "required": ["entry"],
         "additionalProperties": false
     })
 }
@@ -83,7 +97,7 @@ fn minutes(ms: i64) -> i64 {
     (ms + 30_000) / 60_000
 }
 
-fn local(ms: i64) -> Value {
+pub(super) fn local(ms: i64) -> Value {
     match Timestamp::from_millisecond(ms) {
         Ok(t) => json!(
             server_zone()
@@ -98,19 +112,15 @@ fn local(ms: i64) -> Value {
 /// A time entry in the agent's shape.
 fn entry(e: &Value) -> Value {
     let mut out = json!({
+        "entry": e["id"],
         "task": e["task"].as_str().or(e["task_id"].as_str()),
         "title": e["task_title"],
         "started": local(e["started_at"].as_i64().unwrap_or_default()),
         "minutes": minutes(e["duration_ms"].as_i64().unwrap_or_default()),
     });
     let o = out.as_object_mut().expect("object");
-    match e["ended_at"].as_i64() {
-        Some(end) => {
-            o.insert("ended".into(), local(end));
-        }
-        None => {
-            o.insert("running".into(), json!(true));
-        }
+    if let Some(end) = e["ended_at"].as_i64() {
+        o.insert("ended".into(), local(end));
     }
     if e["note"].as_str().is_some_and(|n| !n.is_empty()) {
         o.insert("note".into(), e["note"].clone());
@@ -121,20 +131,28 @@ fn entry(e: &Value) -> Value {
     out
 }
 
-/// Whether the caller may see an entry's task: whether it's in a space the
-/// caller sees, even once deleted, as in `time_report`.
-fn visible(c: &Connection, names: &Names, e: &Value) -> rusqlite::Result<bool> {
-    let id = e["task_id"].as_str().unwrap_or_default();
-    if id.is_empty() {
-        return Ok(true);
+/// Most entries `get_task` lists.
+const MAX_TASK_ENTRIES: usize = 50;
+
+/// Puts a task's own time entries on it, newest first.
+pub fn show_entries(c: &Connection, id: &str, task: &mut Value) -> rusqlite::Result<()> {
+    let entries = timer::entries(c, id)?;
+    if entries.is_empty() {
+        return Ok(());
     }
-    let space: Option<String> = c
-        .query_row("SELECT space_id FROM tasks WHERE id = ?1", [id], |r| {
-            r.get(0)
-        })
-        .optional()?
-        .flatten();
-    Ok(space.is_some_and(|s| names.space_key(&s).is_some()))
+    let list = entries.iter().take(MAX_TASK_ENTRIES).map(|e| {
+        let mut e = entry(e);
+        if let Some(o) = e.as_object_mut() {
+            o.remove("task");
+            o.remove("title");
+        }
+        e
+    });
+    task["time"]["entries"] = list.collect();
+    if entries.len() > MAX_TASK_ENTRIES {
+        task["time"]["more_entries"] = json!(entries.len() - MAX_TASK_ENTRIES);
+    }
+    Ok(())
 }
 
 /// The task an agent named, if it may see it: its id.
@@ -145,150 +163,83 @@ fn task(c: &Connection, names: &Names, given: &str) -> rusqlite::Result<Result<S
     })
 }
 
-/// The running timers the caller may see, the one started last first.
-fn running(c: &Connection, names: &Names) -> rusqlite::Result<Vec<Value>> {
-    let mut out = Vec::new();
-    for e in timer::running_all(c)? {
-        if visible(c, names, &e)? {
-            out.push(e);
-        }
-    }
-    Ok(out)
+/// Time a step logged, and the task it's on.
+pub struct Logged {
+    pub task: String,
+    entry: String,
 }
 
-/// `get_timer`.
-pub async fn get_timer(ctx: &Ctx<'_>) -> ToolResult {
-    let only = ctx.spaces.clone();
-    let found = ctx
-        .engine
-        .db
-        .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
-            Ok(running(c, &names)?)
-        })
-        .await?;
-    let timers: Vec<Value> = found.iter().map(entry).collect();
-    Ok(json!({ "running": timers.first(), "timers": timers }))
-}
-
-/// What a timer step did: the entries it started, stopped or logged, and
-/// the task it was on (none when it stopped every timer).
-#[derive(Default)]
-pub struct TimerStep {
-    pub task: Option<String>,
-    pub started: Vec<String>,
-    pub stopped: Vec<String>,
-    pub logged: Vec<String>,
-}
-
-impl TimerStep {
-    /// Every entry it touched, as `timer_view` shows them.
+impl Logged {
+    /// The entry, in the agent's shape.
     pub fn view(&self, c: &Connection) -> rusqlite::Result<Value> {
-        let read = |ids: &[String]| -> rusqlite::Result<Vec<Value>> {
-            let mut out = Vec::new();
-            for id in ids {
-                if let Some(e) = timer::read(c, id)? {
-                    out.push(entry(&e));
-                }
-            }
-            Ok(out)
-        };
-        let mut out = json!({});
-        if !self.started.is_empty() {
-            out["started"] = json!(read(&self.started)?.first());
-        }
-        if !self.stopped.is_empty() {
-            out["stopped"] = json!(read(&self.stopped)?);
-        }
-        if !self.logged.is_empty() {
-            out["logged"] = json!(read(&self.logged)?.first());
-        }
-        if self.started.is_empty() && self.stopped.is_empty() && self.logged.is_empty() {
-            out["stopped"] = json!([]);
-            out["message"] = json!("no timer was running");
-        }
-        Ok(out)
+        let e = timer::read(c, &self.entry)?;
+        Ok(json!({ "logged": e.as_ref().map(entry) }))
     }
 }
 
-/// `start_timer`'s work inside a write, as `start_timer` and `batch` run it.
-pub fn start_timer_in(
-    w: &mut LocalWriter<'_>,
-    names: &Names,
-    args: &Value,
-) -> Result<TimerStep, ToolError> {
-    let given = args["id"].as_str().unwrap_or_default();
-    let note = match &args["note"] {
-        Value::Null => String::new(),
-        Value::String(n) => n.trim().to_owned(),
-        _ => return Err(ToolError("note must be text".into())),
-    };
-    let switch = match &args["switch"] {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        _ => return Err(ToolError("switch must be true or false".into())),
-    };
-    let id = task(w.tx(), names, given)??;
-    // Switching stops only the timers the caller can see.
-    let others: Vec<String> = if switch {
-        running(w.tx(), names)?
-            .iter()
-            .filter_map(|e| e["task_id"].as_str())
-            .filter(|t| *t != id)
-            .map(str::to_owned)
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let now = timer::now_ms();
-    let mut stopped = Vec::new();
-    for t in &others {
-        stopped.extend(timer::stop_task(w, t, now)?);
+/// A `started` or `ended` argument in Unix ms, if it was sent.
+fn at(args: &Value, field: &str) -> Result<Option<i64>, ToolError> {
+    match &args[field] {
+        Value::Null => Ok(None),
+        Value::String(s) => parse_time(s).map(Some).ok_or_else(|| {
+            ToolError(format!(
+                "{field} must be YYYY-MM-DDTHH:MM in the owner's time zone"
+            ))
+        }),
+        _ => Err(ToolError(format!("{field} must be text"))),
     }
-    let (started, _) = timer::start(w, &id, now, &note, false)?;
-    Ok(TimerStep {
-        task: Some(id),
-        started: vec![started],
-        stopped,
-        ..TimerStep::default()
-    })
 }
 
-/// `stop_timer`'s work inside a write: one task's timer, or every one the
-/// caller can see.
-pub fn stop_timer_in(
-    w: &mut LocalWriter<'_>,
-    names: &Names,
-    args: &Value,
-) -> Result<TimerStep, ToolError> {
-    let (one, tasks) = match &args["id"] {
-        Value::Null => (
-            None,
-            running(w.tx(), names)?
-                .iter()
-                .filter_map(|e| e["task_id"].as_str().map(str::to_owned))
-                .collect(),
+/// The start and end the arguments give, from two of `started`, `ended` and
+/// `minutes`, with `was` for what they leave out.
+fn span(args: &Value, was: (Option<i64>, i64)) -> Result<(i64, i64), ToolError> {
+    let (started, ended) = (at(args, "started")?, at(args, "ended")?);
+    let length = match &args["minutes"] {
+        Value::Null => None,
+        m => Some(
+            m.as_i64()
+                .filter(|m| (1..=MAX_MINUTES).contains(m))
+                .ok_or_else(|| {
+                    ToolError(format!(
+                        "minutes must be a whole number from 1 to {MAX_MINUTES}"
+                    ))
+                })?
+                * 60_000,
         ),
-        Value::String(given) => {
-            let id = task(w.tx(), names, given)??;
-            (Some(id.clone()), vec![id])
-        }
-        _ => {
-            return Err(ToolError(
-                "id must be a task's short id, e.g. PER-12".into(),
-            ));
-        }
     };
-    let now = timer::now_ms();
-    let mut stopped = Vec::new();
-    for t in &tasks {
-        stopped.extend(timer::stop_task(w, t, now)?);
+    let (started, ended) = match (started, ended, length) {
+        (Some(_), Some(_), Some(_)) => {
+            return Err(ToolError("send two of started, ended and minutes".into()));
+        }
+        (Some(s), Some(e), None) => (s, e),
+        (Some(s), None, Some(l)) => (s, s + l),
+        (None, Some(e), Some(l)) => (e - l, e),
+        (None, None, Some(l)) => match was.0 {
+            Some(s) => (s, s + l),
+            None => (was.1 - l, was.1),
+        },
+        (started, ended, None) => match started.or(was.0) {
+            Some(s) if ended.is_some() || was.0.is_some() => (s, ended.unwrap_or(was.1)),
+            _ => {
+                return Err(ToolError(
+                    "say when: started and ended, or minutes with either or alone".into(),
+                ));
+            }
+        },
+    };
+    if ended <= started {
+        return Err(ToolError("ended must be after started".into()));
     }
-    Ok(TimerStep {
-        task: one,
-        stopped,
-        ..TimerStep::default()
-    })
+    if ended - started > MAX_MINUTES * 60_000 {
+        return Err(ToolError(
+            "that's more than a day; log each stretch of work on its own".into(),
+        ));
+    }
+    timer::check_span(started, Some(ended), timer::now_ms()).map_err(|r| {
+        // In the words of the arguments.
+        ToolError(r.message.replace("_at", ""))
+    })?;
+    Ok((started, ended))
 }
 
 /// `log_time`'s work inside a write.
@@ -296,60 +247,88 @@ pub fn log_time_in(
     w: &mut LocalWriter<'_>,
     names: &Names,
     args: &Value,
-) -> Result<TimerStep, ToolError> {
+) -> Result<Logged, ToolError> {
     let given = args["id"].as_str().unwrap_or_default();
-    let Some(mins) = args["minutes"]
-        .as_i64()
-        .filter(|m| (1..=MAX_MINUTES).contains(m))
-    else {
-        return Err(ToolError(format!(
-            "minutes must be a whole number from 1 to {MAX_MINUTES}"
-        )));
-    };
-    let now = timer::now_ms();
-    let ended = match &args["ended"] {
-        Value::Null => now,
-        Value::String(s) => parse_time(s).ok_or_else(|| {
-            ToolError("ended must be YYYY-MM-DDTHH:MM in the owner's time zone".into())
-        })?,
-        _ => return Err(ToolError("ended must be text".into())),
-    };
-    let started = ended - mins * 60_000;
-    timer::check_span(started, Some(ended), now).map_err(|r| ToolError(r.message))?;
+    let (started, ended) = span(args, (None, timer::now_ms()))?;
     let note = args["note"].as_str().unwrap_or_default().trim().to_owned();
     let id = task(w.tx(), names, given)??;
     let key = w.new_id();
-    // The end before the start, so it never looks like a running timer.
     w.set(Entity::TimeEntry, &key, "task_id", json!(id))?;
     w.set(Entity::TimeEntry, &key, "ended_at", json!(ended))?;
     w.set(Entity::TimeEntry, &key, "note", json!(note))?;
     w.set(Entity::TimeEntry, &key, "deleted", json!(false))?;
     w.set(Entity::TimeEntry, &key, "started_at", json!(started))?;
-    Ok(TimerStep {
-        task: Some(id),
-        logged: vec![key],
-        ..TimerStep::default()
+    Ok(Logged {
+        task: id,
+        entry: key,
     })
 }
 
-/// Runs a timer step in a write of its own and answers with what it did.
-async fn timer_tool(
-    ctx: &Ctx<'_>,
-    args: Value,
-    step: fn(&mut LocalWriter<'_>, &Names, &Value) -> Result<TimerStep, ToolError>,
-) -> ToolResult {
-    let done = in_write(ctx, move |w, names| step(w, names, &args)).await?;
-    Ok(ctx.engine.db.call(move |c| Ok(done.view(c)?)).await?)
+/// The entry with this id, `deleted` or not, if it's on a task the caller may see.
+fn find_entry(
+    c: &Connection,
+    names: &Names,
+    args: &Value,
+    deleted: bool,
+) -> Result<Logged, ToolError> {
+    let given = args["entry"].as_str().unwrap_or_default().trim();
+    let on: Option<Option<String>> = c
+        .query_row(
+            "SELECT task_id FROM timeentries WHERE id = ?1 AND deleted = ?2",
+            rusqlite::params![given, deleted],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(Some(on)) = on
+        && names.find_task(c, &on)?.is_some()
+    {
+        return Ok(Logged {
+            task: on,
+            entry: given.to_owned(),
+        });
+    }
+    let what = if deleted { "deleted time" } else { "time" };
+    Err(ToolError(format!(
+        "no {what} entry {given:?}; get_task lists a task's"
+    )))
 }
 
-/// `start_timer`.
-pub async fn start_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    timer_tool(ctx, args, start_timer_in).await
-}
-
-/// `stop_timer`: one task's timer, or every one the caller can see.
-pub async fn stop_timer(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    timer_tool(ctx, args, stop_timer_in).await
+/// `update_time`'s work inside a write.
+pub fn update_time_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<Logged, ToolError> {
+    let mut on = find_entry(w.tx(), names, args, false)?;
+    let mut f = Fields::new();
+    if ["started", "ended", "minutes"]
+        .iter()
+        .any(|k| !args[*k].is_null())
+    {
+        let was = match timer::span(w.tx(), &on.entry)? {
+            Some((s, Some(e))) => (s, e),
+            _ => (None, timer::now_ms()),
+        };
+        let (started, ended) = span(args, was)?;
+        f.insert("started_at".into(), json!(started));
+        f.insert("ended_at".into(), json!(ended));
+    }
+    match &args["note"] {
+        Value::Null => {}
+        Value::String(n) => {
+            f.insert("note".into(), json!(n.trim()));
+        }
+        _ => return Err(ToolError("note must be text".into())),
+    }
+    if let Some(given) = args["task"].as_str() {
+        on.task = task(w.tx(), names, given)??;
+        f.insert("task_id".into(), json!(on.task));
+    }
+    if f.is_empty() {
+        return Err(ToolError("nothing to change".into()));
+    }
+    crate::rest::time::edit_in(w, &on.entry, f)?;
+    Ok(on)
 }
 
 /// Reads `YYYY-MM-DDTHH:MM` in the server's zone, or an RFC 3339 time.
@@ -368,7 +347,29 @@ fn parse_time(s: &str) -> Option<i64> {
 
 /// `log_time`.
 pub async fn log_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    timer_tool(ctx, args, log_time_in).await
+    let done = in_write(ctx, move |w, names| log_time_in(w, names, &args)).await?;
+    Ok(ctx.engine.db.call(move |c| Ok(done.view(c)?)).await?)
+}
+
+/// `update_time`.
+pub async fn update_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let done = in_write(ctx, move |w, names| update_time_in(w, names, &args)).await?;
+    Ok(ctx.engine.db.call(move |c| Ok(done.view(c)?)).await?)
+}
+
+/// `delete_time`: answers with the entry as it was, or as it's back.
+pub async fn delete_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let restore = super::delete::restoring(&args)?;
+    in_write(ctx, move |w, names| {
+        let on = find_entry(w.tx(), names, &args, restore)?;
+        let was = timer::read(w.tx(), &on.entry)?;
+        w.set(Entity::TimeEntry, &on.entry, "deleted", json!(!restore))?;
+        Ok(match restore {
+            true => on.view(w.tx())?,
+            false => json!({ "deleted": was.as_ref().map(entry) }),
+        })
+    })
+    .await
 }
 
 /// `time_report`.
@@ -408,53 +409,63 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                     Err(e) => return Ok(Err(e)),
                 },
             };
-            let spaces = names.space_ids();
+            let only = names.only();
             let (entries, total) =
-                timer::report(c, start, end, task_id.as_deref(), spaces.as_deref())?;
+                timer::report(c, start, end, task_id.as_deref(), only.as_deref())?;
             Ok(Ok((entries, total, names)))
         })
         .await??;
 
-    // Time by task, most first, with the part agents' timers ran.
-    let mut by: Vec<(Value, Value, i64, i64)> = Vec::new();
+    // Time by task, most first, with the part agents logged.
+    struct Row {
+        id: Value,
+        title: Value,
+        space: Value,
+        ms: i64,
+        agents: i64,
+    }
+    let mut by: Vec<Row> = Vec::new();
     for e in &entries {
         let key = e["task"].clone();
         let ms = e["in_range_ms"].as_i64().unwrap_or_default();
         let agents = if e["agent"].is_string() { ms } else { 0 };
-        match by.iter_mut().find(|(k, ..)| *k == key) {
+        match by.iter_mut().find(|r| r.id == key) {
             Some(row) => {
-                row.2 += ms;
-                row.3 += agents;
+                row.ms += ms;
+                row.agents += agents;
             }
-            None => by.push((key, e["task_title"].clone(), ms, agents)),
+            None => by.push(Row {
+                id: key,
+                title: e["task_title"].clone(),
+                space: json!(e["space_id"].as_str().and_then(|a| names.space_name(a))),
+                ms,
+                agents,
+            }),
         }
     }
-    by.sort_by_key(|b| std::cmp::Reverse(b.2));
-    let agent_ms: i64 = by.iter().map(|b| b.3).sum();
+    by.sort_by_key(|r| std::cmp::Reverse(r.ms));
+    let agent_ms: i64 = by.iter().map(|r| r.agents).sum();
     let listed: Vec<Value> = entries.iter().take(MAX_REPORT_ENTRIES).map(entry).collect();
-    // Time by space (Work, Personal), each with its tasks.
-    let tasks: Vec<Value> = by
-        .iter()
-        .map(|(id, title, ms, agents)| {
-            let space = id.as_str().and_then(|i| i.rsplit_once('-')).map(|(k, _)| k);
-            let mut t = json!({ "id": id, "title": title, "minutes": minutes(*ms), "space": space, "ms": ms });
-            if *agents > 0 {
-                t["agent_minutes"] = json!(minutes(*agents));
-            }
-            t
-        })
-        .collect();
-    let mut spaces = names.by_space(tasks, "tasks", None);
-    for s in &mut spaces {
-        let list = s["tasks"].as_array_mut().expect("a list");
-        let ms: i64 = list.iter().filter_map(|t| t["ms"].as_i64()).sum();
-        for t in list.iter_mut() {
-            let t = t.as_object_mut().expect("an object");
-            t.remove("ms");
-            t.remove("space");
+    // Time by space, each with its tasks: a task's counts in its main one.
+    let mut spaces: Vec<(Value, i64, Vec<Value>)> = Vec::new();
+    for r in &by {
+        let mut t = json!({ "id": r.id, "title": r.title, "minutes": minutes(r.ms) });
+        if r.agents > 0 {
+            t["agent_minutes"] = json!(minutes(r.agents));
         }
-        s["minutes"] = json!(minutes(ms));
+        match spaces.iter_mut().find(|(a, ..)| *a == r.space) {
+            Some((_, ms, tasks)) => {
+                *ms += r.ms;
+                tasks.push(t);
+            }
+            None => spaces.push((r.space.clone(), r.ms, vec![t])),
+        }
     }
+    spaces.sort_by_key(|(_, ms, _)| std::cmp::Reverse(*ms));
+    let spaces: Vec<Value> = spaces
+        .into_iter()
+        .map(|(space, ms, tasks)| json!({ "space": space, "minutes": minutes(ms), "tasks": tasks }))
+        .collect();
     let clock = timer::clock_ms(&entries, start, end.min(timer::now_ms()));
     let mut out = json!({
         "from": from.to_string(),
@@ -467,7 +478,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         "days_end": format!("{}:00", crate::habits::DAY_ENDS_HOUR),
     });
     if clock < total {
-        // Timers overlapped: each task got its full time.
+        // Entries overlapped: each task got its full time.
         out["clock_minutes"] = json!(minutes(clock));
     }
     if entries.len() > MAX_REPORT_ENTRIES {
@@ -483,85 +494,15 @@ mod tests {
     use serde_json::{Value, json};
 
     #[tokio::test]
-    async fn start_switch_and_stop() {
+    async fn a_remembered_timer_tool_says_what_to_do() {
         let app = TestApp::new().await;
         seed(&app).await;
-        let none = tool(&app, "get_timer", json!({})).await;
-        assert_eq!(none["running"], Value::Null);
-        assert_eq!(none["timers"], json!([]));
-
-        let out = tool(&app, "start_timer", json!({"id": "wrk-1", "note": "repro"})).await;
-        assert_eq!(out["started"]["task"], "WRK-1");
-        assert_eq!(out["started"]["running"], true);
-        assert_eq!(out["started"]["note"], "repro");
-        assert!(out.get("stopped").is_none());
-
-        // A second runs beside the first.
-        let out = tool(&app, "start_timer", json!({"id": "PER-1"})).await;
-        assert!(out.get("stopped").is_none(), "{out}");
-        let now = tool(&app, "get_timer", json!({})).await;
-        assert_eq!(now["running"]["task"], "PER-1");
-        assert_eq!(now["running"]["title"], "Buy groceries");
-        assert_eq!(now["timers"].as_array().unwrap().len(), 2);
-
-        // Stopping one task leaves the other.
-        let out = tool(&app, "stop_timer", json!({"id": "WRK-1"})).await;
-        assert_eq!(out["stopped"][0]["task"], "WRK-1");
-        assert!(out["stopped"][0]["ended"].is_string());
-        let now = tool(&app, "get_timer", json!({})).await;
-        assert_eq!(now["timers"].as_array().unwrap().len(), 1);
-
-        // Switching stops the others.
-        let out = tool(&app, "start_timer", json!({"id": "WRK-1", "switch": true})).await;
-        assert_eq!(out["stopped"][0]["task"], "PER-1", "{out}");
-
-        tool(&app, "start_timer", json!({"id": "PER-1"})).await;
-        let out = tool(&app, "stop_timer", json!({})).await;
-        assert_eq!(
-            out["stopped"].as_array().unwrap().len(),
-            2,
-            "stops them all"
-        );
-        let out = tool(&app, "stop_timer", json!({})).await;
-        assert_eq!(out["stopped"], json!([]));
-
-        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
-        assert_eq!(task["time"]["running"], false);
-    }
-
-    #[tokio::test]
-    async fn deleting_the_task_stops_its_timer() {
-        let app = TestApp::new().await;
-        seed(&app).await;
-        tool(&app, "start_timer", json!({"id": "WRK-1"})).await;
-        let (status, _) = app
-            .request(axum::http::Method::DELETE, "/api/tasks/a", None)
-            .await;
-        assert!(status.is_success(), "{status}");
-        let now = tool(&app, "get_timer", json!({})).await;
-        assert_eq!(now["running"], Value::Null);
-        let out = tool(&app, "start_timer", json!({"id": "PER-1"})).await;
-        assert!(out.get("stopped").is_none(), "{out}");
-
-        tool(&app, "stop_timer", json!({})).await;
-
-        // A timer left running on a deleted task from before this rule
-        // still shows, and can be stopped.
-        app.engine
-            .db
-            .call(|c| {
-                c.execute(
-                    "UPDATE timeentries SET ended_at = NULL WHERE task_id = 'a'",
-                    [],
-                )?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let now = tool(&app, "get_timer", json!({})).await;
-        assert_eq!(now["running"]["task"], "WRK-1", "{now}");
-        let out = tool(&app, "stop_timer", json!({})).await;
-        assert_eq!(out["stopped"][0]["task"], "WRK-1", "{out}");
+        for name in ["start_timer", "stop_timer", "get_timer"] {
+            let msg = tool_error(&app, name, json!({"id": "00000001"})).await;
+            assert!(msg.contains("log_time"), "{name}: {msg}");
+        }
+        let task = tool(&app, "get_task", json!({"id": "00000001"})).await;
+        assert!(task.get("time").is_none(), "nothing was timed: {task}");
     }
 
     #[tokio::test]
@@ -571,16 +512,15 @@ mod tests {
         let out = tool(
             &app,
             "log_time",
-            json!({"id": "WRK-1", "minutes": 90, "note": "pairing"}),
+            json!({"id": "00000001", "minutes": 90, "note": "pairing"}),
         )
         .await;
         assert_eq!(out["logged"]["minutes"], 90);
         assert_eq!(out["logged"]["note"], "pairing");
-        assert!(out["logged"].get("running").is_none());
-        tool(&app, "log_time", json!({"id": "PER-1", "minutes": 20})).await;
-        tool(&app, "log_time", json!({"id": "WRK-1", "minutes": 10})).await;
+        tool(&app, "log_time", json!({"id": "00000003", "minutes": 20})).await;
+        tool(&app, "log_time", json!({"id": "00000001", "minutes": 10})).await;
 
-        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        let task = tool(&app, "get_task", json!({"id": "00000001"})).await;
         assert_eq!(task["time"]["minutes"], 100);
         // Logged "now" may fall before today's 4 AM, so report on both days.
         let today = crate::habits::server_today();
@@ -592,40 +532,40 @@ mod tests {
         )
         .await;
         assert_eq!(r["total_minutes"], 120);
-        assert_eq!(r["spaces"][0]["key"], "WRK");
+        assert_eq!(r["spaces"][0]["space"], "Work");
         assert_eq!(r["spaces"][0]["minutes"], 100);
         assert_eq!(
             r["spaces"][0]["tasks"][0],
-            json!({"id": "WRK-1", "title": "Fix login bug", "minutes": 100})
+            json!({"id": "00000001", "title": "Fix login bug", "minutes": 100})
         );
-        assert_eq!(r["spaces"][1]["key"], "PER");
+        assert_eq!(r["spaces"][1]["space"], "Personal");
         assert_eq!(r["spaces"][1]["minutes"], 20);
         assert_eq!(r["entries"].as_array().unwrap().len(), 3);
         let r = tool(
             &app,
             "time_report",
-            json!({"from": yesterday.to_string(), "to": today.to_string(), "id": "PER-1"}),
+            json!({"from": yesterday.to_string(), "to": today.to_string(), "id": "00000003"}),
         )
         .await;
         assert_eq!(r["total_minutes"], 20);
 
-        let msg = tool_error(&app, "log_time", json!({"id": "WRK-1", "minutes": 0})).await;
+        let msg = tool_error(&app, "log_time", json!({"id": "00000001", "minutes": 0})).await;
         assert!(msg.contains("minutes"), "{msg}");
         let msg = tool_error(
             &app,
             "log_time",
-            json!({"id": "WRK-1", "minutes": 5, "ended": "2099-01-01T10:00"}),
+            json!({"id": "00000001", "minutes": 5, "ended": "2099-01-01T10:00"}),
         )
         .await;
         assert!(msg.contains("future"), "{msg}");
         let msg = tool_error(
             &app,
             "log_time",
-            json!({"id": "WRK-1", "minutes": 5, "ended": "teatime"}),
+            json!({"id": "00000001", "minutes": 5, "ended": "teatime"}),
         )
         .await;
         assert!(msg.contains("YYYY-MM-DDTHH:MM"), "{msg}");
-        let msg = tool_error(&app, "start_timer", json!({"id": "WRK-9"})).await;
+        let msg = tool_error(&app, "log_time", json!({"id": "WRK-9", "minutes": 5})).await;
         assert!(msg.contains("no task"), "{msg}");
     }
 
@@ -636,7 +576,7 @@ mod tests {
         let out = tool(
             &app,
             "log_time",
-            json!({"id": "PER-1", "minutes": 45, "ended": "2026-12-01T10:00"}),
+            json!({"id": "00000003", "minutes": 45, "ended": "2026-12-01T10:00"}),
         )
         .await;
         assert_eq!(out["logged"]["started"], "2026-12-01T09:15");
@@ -646,10 +586,115 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn logged_from_one_time_to_another_then_fixed_and_removed() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let log = |more: Value| {
+            let mut args = json!({"id": "00000003"});
+            for (k, v) in more.as_object().unwrap() {
+                args[k] = v.clone();
+            }
+            args
+        };
+        let from_to = json!({"started": "2026-12-01T10:00", "ended": "2026-12-01T16:00"});
+        let e = tool(&app, "log_time", log(from_to)).await["logged"].clone();
+        assert_eq!(e["minutes"], 360);
+        let long = json!({"started": "2026-12-02T09:00", "minutes": 30});
+        let other = tool(&app, "log_time", log(long)).await["logged"].clone();
+        assert_eq!(other["ended"], "2026-12-02T09:30");
+        for (args, why) in [
+            (json!({}), "say when"),
+            (json!({"started": "2026-12-01T10:00"}), "say when"),
+            (json!({"ended": "2026-12-01T10:00"}), "say when"),
+            (
+                json!({"started": "2026-12-01T10:00", "ended": "2026-12-01T11:00", "minutes": 5}),
+                "two of",
+            ),
+            (
+                json!({"started": "2026-12-01T10:00", "ended": "2026-12-01T09:00"}),
+                "after started",
+            ),
+            (
+                json!({"started": "2026-12-01T10:00", "ended": "2026-12-03T09:00"}),
+                "more than a day",
+            ),
+            (
+                json!({"started": "2099-12-01T10:00", "minutes": 5}),
+                "started is in the future",
+            ),
+        ] {
+            let msg = tool_error(&app, "log_time", log(args.clone())).await;
+            assert!(msg.contains(why), "{args}: {msg}");
+        }
+
+        // The task lists what's on it, newest first, each with its id.
+        let task = tool(&app, "get_task", json!({"id": "00000003"})).await;
+        assert_eq!(task["time"]["minutes"], 390);
+        assert_eq!(task["time"]["entries"][0]["entry"], other["entry"]);
+        assert_eq!(task["time"]["entries"][1]["entry"], e["entry"]);
+        assert!(task["time"]["entries"][0].get("title").is_none(), "{task}");
+
+        let fix = async |more: Value| {
+            let mut args = log(more);
+            args.as_object_mut().unwrap().remove("id");
+            args["entry"] = e["entry"].clone();
+            tool(&app, "update_time", args).await["logged"].clone()
+        };
+        // Its start stays when only its length or end changes.
+        let fixed = fix(json!({"minutes": 90, "note": "with a break"})).await;
+        assert_eq!(
+            (&fixed["started"], &fixed["ended"], &fixed["note"]),
+            (
+                &json!("2026-12-01T10:00"),
+                &json!("2026-12-01T11:30"),
+                &json!("with a break")
+            )
+        );
+        assert_eq!(
+            fix(json!({"ended": "2026-12-01T12:00"})).await["minutes"],
+            120
+        );
+        assert_eq!(
+            fix(json!({"started": "2026-12-01T11:00"})).await["minutes"],
+            60
+        );
+        let early = fix(json!({"started": "2026-11-30T08:00", "minutes": 15})).await;
+        assert_eq!(early["ended"], "2026-11-30T08:15");
+        assert_eq!(fix(json!({"task": "00000001"})).await["task"], "00000001");
+        let id = &e["entry"];
+        let msg = tool_error(&app, "update_time", json!({ "entry": id })).await;
+        assert!(msg.contains("nothing to change"), "{msg}");
+        let msg = tool_error(&app, "update_time", json!({"entry": "x", "minutes": 5})).await;
+        assert!(msg.contains("no time entry"), "{msg}");
+
+        let gone = tool(&app, "delete_time", json!({ "entry": id })).await;
+        assert_eq!(gone["deleted"]["minutes"], 15);
+        let task = tool(&app, "get_task", json!({"id": "00000001"})).await;
+        assert!(task.get("time").is_none(), "{task}");
+        let msg = tool_error(&app, "delete_time", json!({ "entry": id })).await;
+        assert!(msg.contains("no time entry"), "{msg}");
+        let back = tool(&app, "delete_time", json!({"entry": id, "restore": true})).await;
+        assert_eq!(back["logged"]["minutes"], 15);
+
+        // In a batch, and by what a step made.
+        let out = tool(
+            &app,
+            "batch",
+            json!({"steps": [
+                {"tool": "update_time", "args": {"entry": id, "minutes": 20}, "as": "t"},
+                {"tool": "log_time", "args": {"id": "@t", "started": "2026-12-01T08:00", "minutes": 5}}
+            ]}),
+        )
+        .await;
+        assert_eq!(out["steps"][0]["item"]["logged"]["minutes"], 20);
+        assert_eq!(out["steps"][1]["item"]["logged"]["task"], "00000001");
+    }
+
+    #[tokio::test]
     async fn limited_agents_only_touch_their_spaces() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
-            "n8n=PER;Claude=*"
+            "n8n=Personal;Claude=*"
                 .parse::<crate::mcp::AgentSpaces>()
                 .unwrap(),
         ));
@@ -658,40 +703,9 @@ mod tests {
             serde_json::from_str(r["content"][0]["text"].as_str().unwrap())
                 .unwrap_or_else(|_| r["content"][0]["text"].clone())
         };
-        let r = tool_as(&app, "Claude", "start_timer", json!({"id": "WRK-1"})).await;
-        assert_eq!(r["isError"], false, "{r}");
-        let r = tool_as(&app, "n8n", "get_timer", json!({})).await;
-        assert_eq!(text(&r)["running"], Value::Null, "a Work timer is hidden");
-        let r = tool_as(&app, "n8n", "stop_timer", json!({})).await;
-        assert_eq!(
-            text(&r)["stopped"],
-            json!([]),
-            "it leaves the hidden timer: {r}"
-        );
-        let r = tool_as(
-            &app,
-            "n8n",
-            "start_timer",
-            json!({"id": "PER-1", "switch": true}),
-        )
-        .await;
-        assert_eq!(r["isError"], false, "{r}");
-        assert!(
-            text(&r).get("stopped").is_none(),
-            "switching skips the hidden timer: {r}"
-        );
-        let r = tool_as(&app, "Claude", "get_timer", json!({})).await;
-        assert_eq!(
-            text(&r)["timers"].as_array().unwrap().len(),
-            2,
-            "the Work timer still runs: {r}"
-        );
-        let r = tool_as(&app, "n8n", "stop_timer", json!({"id": "WRK-1"})).await;
-        assert_eq!(r["isError"], true, "{r}");
         for (name, args) in [
-            ("start_timer", json!({"id": "WRK-1"})),
-            ("log_time", json!({"id": "WRK-1", "minutes": 5})),
-            ("time_report", json!({"id": "WRK-1"})),
+            ("log_time", json!({"id": "00000001", "minutes": 5})),
+            ("time_report", json!({"id": "00000001"})),
         ] {
             let r = tool_as(&app, "n8n", name, args.clone()).await;
             assert_eq!(r["isError"], true, "{name} {args}: {r}");
@@ -700,15 +714,24 @@ mod tests {
             &app,
             "Claude",
             "log_time",
-            json!({"id": "WRK-1", "minutes": 30}),
+            json!({"id": "00000001", "minutes": 30}),
         )
         .await;
         assert_eq!(r["isError"], false, "{r}");
+        let entry = text(&r)["logged"]["entry"].clone();
+        for name in ["update_time", "delete_time"] {
+            let mut args = json!({ "entry": entry });
+            if name == "update_time" {
+                args["minutes"] = json!(5);
+            }
+            let r = tool_as(&app, "n8n", name, args).await;
+            assert_eq!(r["isError"], true, "{name}: {r}");
+        }
         let r = tool_as(
             &app,
             "n8n",
             "log_time",
-            json!({"id": "PER-1", "minutes": 5}),
+            json!({"id": "00000003", "minutes": 5}),
         )
         .await;
         assert_eq!(r["isError"], false, "{r}");
@@ -716,9 +739,6 @@ mod tests {
         let args = json!({"from": today.yesterday().unwrap().to_string(), "to": today.to_string()});
         let r = tool_as(&app, "n8n", "time_report", args).await;
         assert_eq!(text(&r)["total_minutes"], 5, "{r}");
-
-        let r = tool_as(&app, "n8n", "get_timer", json!({})).await;
-        assert_eq!(text(&r)["running"]["task"], "PER-1");
     }
 
     #[tokio::test]
@@ -734,8 +754,7 @@ mod tests {
                 serde_json::from_str::<Value>(r["content"][0]["text"].as_str().unwrap()).unwrap()
             }
         };
-        let log =
-            |minutes: i64| json!({"id": "WRK-1", "minutes": minutes, "ended": "2026-12-01T12:00"});
+        let log = |minutes: i64| json!({"id": "00000001", "minutes": minutes, "ended": "2026-12-01T12:00"});
         let mine = run("-", "log_time", log(60)).await;
         assert!(mine["logged"].get("agent").is_none(), "{mine}");
         let r = run("Claude", "log_time", log(20)).await;

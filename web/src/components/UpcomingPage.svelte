@@ -3,14 +3,13 @@
   // with their times.
   import { EmptyState, ListGroup, PageHeader } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
-  import { toggleTimer } from '../lib/time';
   import { upcoming } from '../lib/upcoming';
   import RowArchive from './RowArchive.svelte';
   import TaskRow from './TaskRow.svelte';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
-  const days = $derived(upcoming(screen.spaceTasks, screen.now));
+  const days = $derived(upcoming(screen.liveTasks, screen.now));
 </script>
 
 <main class="upcoming">
@@ -21,7 +20,6 @@
       {#each day.tasks as task (task.id)}
         <TaskRow
           {task}
-          key={screen.key(task)}
           child={false}
           selected={ui.selected === task.id}
           labels={screen.labelsOf(task)}
@@ -29,9 +27,6 @@
           progress={screen.progressOf(task)}
           checklist={screen.checklistProgressOf(task)}
           time={screen.timeOf(task)}
-          running={screen.timerOn(task.id) !== null}
-          ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
-          showSpace={screen.space === 'all'}
           now={screen.now}
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}
@@ -45,7 +40,7 @@
     </ListGroup>
   {:else}
     {#if screen.session.loaded}
-      <EmptyState title="Nothing coming up" description="Give a task a Do on or due day to see it here." />
+      <EmptyState title="Nothing coming up" description="Give a task a day or a due date to see it here." />
     {/if}
   {/each}
 </main>

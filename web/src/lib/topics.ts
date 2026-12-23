@@ -1,38 +1,38 @@
-// What the screens do to topics (projects) and their areas (interests), past
-// a single field: a new topic in its areas, a topic turned into an area, a
-// topic dragged between areas, and an area deleted with somewhere for its
+// What the screens do to topics and their spaces, past
+// a single field: a new topic in its spaces, a topic turned into a space, a
+// topic dragged between spaces, and a space deleted with somewhere for its
 // work to go. Each returns a way back.
 
-import { createProject } from './actions';
-import { ownIn, setAreas, taskAreas, topicAreas } from './areas';
+import { newTopic } from './actions';
+import { liveTopic, ownIn, setSpaces, taskSpaces, topicSpaces } from './space-items';
 import { canvasId, ensureCanvas, framesOn, placementId } from './canvas';
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
-import type { Interest, Project, Task } from './types';
+import type { Space, Topic, Task } from './types';
 
-/** A new topic at the end of its space's list, in these areas, the main one first. Null with no name or no area. */
-export function createTopic(r: Replica, spaceId: string, name: string, areas: readonly string[]): string | null {
-  if (!areas.length) return null;
-  const all = [...r.projects.values()].sort((a, b) => (a.position < b.position ? -1 : 1));
-  const id = createProject(r, spaceId, name, all);
-  if (id) setAreas(r, 'project', id, areas);
+/** A new topic at the end of the list, in these spaces, the main one first. Null with no name or no space. */
+export function createTopic(r: Replica, name: string, spaces: readonly string[]): string | null {
+  if (!spaces.length) return null;
+  const all = [...r.topics.values()].sort((a, b) => (a.position < b.position ? -1 : 1));
+  const id = newTopic(r, name, all);
+  if (id) setSpaces(r, 'topic', id, spaces);
   return id;
 }
 
-/** Whether a topic was made before every topic had an area, or lost its last one. */
-export function unsorted(p: Project, r: Replica): boolean {
-  return !topicAreas(p, r).length;
+/** Whether a topic was made before every topic had a space, or lost its last one. */
+export function unsorted(p: Topic, r: Replica): boolean {
+  return !topicSpaces(p, r).length;
 }
 
-/** Puts topics that have no area into one. */
-export function putInArea(r: Replica, ids: readonly string[], area: string): () => void {
+/** Puts topics that have no space into one. */
+export function putInSpace(r: Replica, ids: readonly string[], space: string): () => void {
   return r.withUndo(() => {
-    for (const id of ids) setAreas(r, 'project', id, [area]);
+    for (const id of ids) setSpaces(r, 'topic', id, [space]);
   });
 }
 
 /**
- * Moves a topic from one of its areas to another, keeping the rest and which
+ * Moves a topic from one of its spaces to another, keeping the rest and which
  * one is main; `index` is its place among the topics shown there, `shown`.
  */
 export function moveTopic(
@@ -40,37 +40,37 @@ export function moveTopic(
   id: string,
   from: string | null,
   to: string,
-  shown: readonly Project[] = [],
+  shown: readonly Topic[] = [],
   index?: number,
 ): () => void {
   return r.withUndo(() => {
-    const p = r.projects.get(id);
+    const p = r.topics.get(id);
     if (!p) return;
-    const now = topicAreas(p, r).map((a) => a.id);
+    const now = topicSpaces(p, r).map((a) => a.id);
     if (from !== to) {
       const next = now.includes(to) ? now.filter((a) => a !== from) : now.map((a) => (a === from ? to : a));
-      setAreas(r, 'project', id, next.includes(to) ? next : [...next, to]);
+      setSpaces(r, 'topic', id, next.includes(to) ? next : [...next, to]);
     }
     if (index === undefined) return;
-    for (const [pid, position] of placeAt(shown, id, index)) r.edit('project', pid, { position });
+    for (const [pid, position] of placeAt(shown, id, index)) r.edit('topic', pid, { position });
   });
 }
 
 /**
- * Turns a topic into an area of its own: its tasks, notes and canvas move
- * right into it, and the topic goes away. Returns the area and a way back.
+ * Turns a topic into a space of its own: its tasks, notes and canvas move
+ * right into it, and the topic goes away. Returns the space and a way back.
  */
-export function makeArea(r: Replica, p: Project): { id: string; undo: () => void } {
+export function makeSpace(r: Replica, p: Topic): { id: string; undo: () => void } {
   let id = '';
   const undo = r.withUndo(() => {
-    const main = topicAreas(p, r)[0];
+    const main = topicSpaces(p, r)[0];
     const last =
-      [...r.interests.values()]
+      [...r.spaces.values()]
         .filter((i) => !i.deleted)
         .map((i) => i.position)
         .sort()
         .at(-1) ?? '';
-    id = r.create('interest', {
+    id = r.create('space', {
       name: p.name,
       why: '',
       notes: p.description,
@@ -80,12 +80,12 @@ export function makeArea(r: Replica, p: Project): { id: string; undo: () => void
       position: between(last, null) ?? '',
     });
     const from = canvasId(p.id);
-    const work = [...r.tasks.values()].filter((t) => t.project_id === p.id && !t.deleted);
+    const work = [...r.tasks.values()].filter((t) => t.topic_id === p.id && !t.deleted);
     const placed = work.map((t) => ({ t, at: r.placements.get(placementId(from, t.id)) }));
     const frames = framesOn(r, from);
-    // Out of the topic first: a task in one can't name an area of its own.
-    for (const t of work) r.edit('task', t.id, { project_id: null, interest_id: id });
-    const to = ensureCanvas(r, { kind: 'interest', id });
+    // Out of the topic first: a task in one can't name a space of its own.
+    for (const t of work) r.edit('task', t.id, { topic_id: null, space_id: id });
+    const to = ensureCanvas(r, { kind: 'space', id });
     for (const { t, at } of placed) {
       if (!at?.rect) continue;
       r.edit('placement', placementId(to, t.id), { canvas_id: to, task_id: t.id, rect: at.rect, deleted: at.deleted });
@@ -100,71 +100,78 @@ export function makeArea(r: Replica, p: Project): { id: string; undo: () => void
         deleted: false,
       });
     }
-    r.edit('project', p.id, { deleted: true });
+    r.edit('topic', p.id, { deleted: true });
   });
   return { id, undo };
 }
 
-/** What an area holds, split by whether it's in another live area too. */
+/** What a space holds, split by whether it's in another live space too. */
 export interface Held {
-  /** Topics in no other live area. */
-  topics: Project[];
+  /** Topics in no other live space. */
+  topics: Topic[];
   /** Topics that stay in another one. */
-  shared: Project[];
-  /** Tasks and notes put right in it that are in another live area too. */
+  shared: Topic[];
+  /** Tasks and notes put right in it that are in another live space too. */
   sharedWork: Task[];
-  /** Tasks and notes put right in it, with no topic and no other live area. */
+  /** Tasks and notes put right in it, with no topic and no other live space. */
   work: Task[];
 }
 
-export function heldBy(r: Replica, area: Interest): Held {
-  const others = (areas: Interest[]) => areas.filter((a) => a.id !== area.id && a.state !== 'archived');
+export function heldBy(r: Replica, space: Space): Held {
+  const others = (spaces: Space[]) => spaces.filter((a) => a.id !== space.id && a.state !== 'archived');
   const held: Held = { topics: [], shared: [], sharedWork: [], work: [] };
-  for (const p of r.projects.values()) {
+  for (const p of r.topics.values()) {
     if (p.deleted) continue;
-    const areas = topicAreas(p, r);
-    if (areas.some((a) => a.id === area.id)) (others(areas).length ? held.shared : held.topics).push(p);
+    const spaces = topicSpaces(p, r);
+    if (spaces.some((a) => a.id === space.id)) (others(spaces).length ? held.shared : held.topics).push(p);
   }
   for (const t of r.tasks.values()) {
-    if (t.deleted || t.project_id || !ownIn(t, area.id, r)) continue;
-    (others(taskAreas(t, r)).length ? held.sharedWork : held.work).push(t);
+    if (t.deleted || liveTopic(t, r) || !ownIn(t, space.id, r)) continue;
+    (others(taskSpaces(t, r)).length ? held.sharedWork : held.work).push(t);
   }
   return held;
 }
 
 /**
- * Deletes an area. What's also in another one stays there. The rest moves to
+ * Deletes a space. What's also in another one stays there. The rest moves to
  * `to`, or is deleted with it when `to` is null. Returns a way back.
  */
-export function deleteArea(r: Replica, area: Interest, to: string | null): () => void {
+export function deleteSpace(r: Replica, space: Space, to: string | null): () => void {
   return r.withUndo(() => {
-    const swap = (entity: 'project' | 'task', id: string, areas: Interest[]) => {
-      const ids = areas.map((a) => a.id);
-      const rest = ids.filter((a) => a !== area.id);
-      setAreas(r, entity, id, rest.length || !to ? rest : [to]);
+    const swap = (entity: 'topic' | 'task', id: string, spaces: Space[]) => {
+      const ids = spaces.map((a) => a.id);
+      const rest = ids.filter((a) => a !== space.id);
+      setSpaces(r, entity, id, rest.length || !to ? rest : [to]);
     };
     const gone = new Set<string>();
-    for (const p of [...r.projects.values()]) {
-      const areas = topicAreas(p, r);
-      if (p.deleted || !areas.some((a) => a.id === area.id)) continue;
-      if (areas.length === 1 && !to) {
+    for (const p of [...r.topics.values()]) {
+      const spaces = topicSpaces(p, r);
+      if (p.deleted || !spaces.some((a) => a.id === space.id)) continue;
+      if (spaces.length === 1 && !to) {
         gone.add(p.id);
-        r.edit('project', p.id, { deleted: true });
-      } else swap('project', p.id, areas);
+        r.edit('topic', p.id, { deleted: true });
+      } else swap('topic', p.id, spaces);
     }
     for (const t of [...r.tasks.values()]) {
       if (t.deleted) continue;
-      if (t.project_id && gone.has(t.project_id)) r.edit('task', t.id, { deleted: true });
-      else if (ownIn(t, area.id, r)) {
-        const areas = taskAreas(t, r);
-        if (areas.length === 1 && !to && !t.project_id) r.edit('task', t.id, { deleted: true });
-        else if (t.project_id) setAreas(r, 'task', t.id, areas.map((a) => a.id).filter((a) => a !== area.id));
-        else swap('task', t.id, areas);
+      if (t.topic_id && gone.has(t.topic_id)) {
+        // One that was put in another space too leaves the topic, and stays there.
+        const rest = (r.moreSpaces.get(t.id) ?? []).filter((id) => id !== space.id && r.spaces.get(id)?.deleted === false);
+        if (rest.length) {
+          r.edit('task', t.id, { topic_id: null });
+          setSpaces(r, 'task', t.id, rest);
+        } else r.edit('task', t.id, { deleted: true });
+      }
+      else if (ownIn(t, space.id, r)) {
+        const spaces = taskSpaces(t, r);
+        if (spaces.length === 1 && !to && !liveTopic(t, r)) r.edit('task', t.id, { deleted: true });
+        else if (liveTopic(t, r)) setSpaces(r, 'task', t.id, spaces.map((a) => a.id).filter((a) => a !== space.id));
+        else swap('task', t.id, spaces);
       }
     }
     for (const h of [...r.habits.values()]) {
-      if (!h.deleted && h.interest_id === area.id) r.edit('habit', h.id, { interest_id: to });
+      if (!h.deleted && h.space_id === space.id) r.edit('habit', h.id, { space_id: to });
     }
-    r.edit('interest', area.id, { deleted: true });
+    r.edit('space', space.id, { deleted: true });
   });
 }

@@ -12,9 +12,8 @@ pub fn search_schema() -> Value {
         "type": "object",
         "properties": {
             "query": { "type": "string", "description": "Words that must all match in a title, description, checklist item or time note; the start of a word counts, and \"quoted words\" match as a phrase." },
-            "space": { "type": "string", "description": "Space key or name. Leave out for every space." },
             "topic": { "type": "string", "description": "Topic name or id: its tasks and notes, and the topic itself." },
-            "area": { "type": "string", "description": "Area name or id: its work, its own or its topics'." },
+            "space": { "type": "string", "description": "Space name or id: its work, its own or its topics'." },
             "kind": { "type": "string", "enum": ["task", "note", "topic"], "description": "Only these. Default: all three." },
             "status": { "type": "array", "items": { "type": "string" }, "description": "Only these statuses, like [\"done\"]." },
             "from": { "type": "string", "description": "YYYY-MM-DD: only work closed (or made, if still open) on or after this day." },
@@ -31,11 +30,10 @@ pub fn review_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "from": { "type": "string", "description": "First day, YYYY-MM-DD, like 2026-01-01 for a year." },
+            "from": { "type": "string", "description": "First day, YYYY-MM-DD, like 2026-01-01 for a year. Default: the 7 days up to `to`." },
             "to": { "type": "string", "description": "Last day, YYYY-MM-DD, included. Default today." },
-            "space": { "type": "string", "description": "Space key or name. Leave out for every space." }
+            "before": { "type": "string", "description": "First day of the stretch to compare with, as long as this one: 2025-01-01 for last year. Default: the days right before." }
         },
-        "required": ["from"],
         "additionalProperties": false
     })
 }
@@ -63,7 +61,7 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let params = SearchQuery {
         q: arg("query"),
         kind: arg("kind").map(|k| match k.as_str() {
-            "topic" => "project".to_owned(),
+            "topic" => "topic".to_owned(),
             _ => k,
         }),
         status,
@@ -73,27 +71,20 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         limit: Some(args["limit"].as_i64().unwrap_or(20).clamp(1, 200)),
         ..Default::default()
     };
-    let (space, project, interest) = (arg("space"), arg("topic"), arg("area"));
+    let (topic, space) = (arg("topic"), arg("space"));
     let mut q = crate::rest::search::query(params)?;
     let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            q.spaces = names.space_ids();
+            q.only = names.only();
             let resolved = (|| -> Result<(), ToolError> {
-                if let Some(s) = &space {
-                    q.space = Some(names.space(s)?.id.clone());
+                if let Some(p) = &topic {
+                    q.topic = Some(names.topic(p)?.id.clone());
                 }
-                if let Some(p) = &project {
-                    q.project = Some(names.project(p, q.space.as_deref())?.id.clone());
-                }
-                if let Some(i) = &interest {
-                    q.interest = Some(
-                        crate::interests::resolve(c, i)
-                            .map_err(|e| ToolError(e.to_string()))?
-                            .map_err(ToolError)?,
-                    );
+                if let Some(i) = &space {
+                    q.space = Some(names.space(i)?.id.clone());
                 }
                 Ok(())
             })();
@@ -107,12 +98,12 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let results: Vec<Value> = found
                 .iter()
                 .map(|r| {
-                    let mut out = if r["kind"] == "project" {
-                        let p = &r["project"];
+                    let mut out = if r["kind"] == "topic" {
+                        let p = &r["topic"];
                         let mut v = json!({
                             "kind": "topic",
                             "name": p["name"],
-                            "space": p["space_id"].as_str().and_then(|s| names.space_key(s)),
+                            "spaces": names.space_names(&p["spaces"]),
                             "status": p["status"],
                         });
                         if p["archived"] == true {
@@ -137,35 +128,92 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .await?
 }
 
-/// `review`.
+/// Days a review covers when its first isn't given.
+const REVIEW_DAYS: i64 = 7;
+
+/// How many slipped tasks a review names, the longest first.
+const MOST_SLIPPED: usize = 10;
+
+/// `review`: the numbers the Review page shows.
 pub async fn review(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let (start, end, from, to) =
-        crate::rest::review::period(args["from"].as_str(), args["to"].as_str())?;
-    let space = args["space"].as_str().map(str::to_owned);
+    let day = |k: &str| args[k].as_str().filter(|s| !s.trim().is_empty());
+    let from = match (day("from"), day("to")) {
+        (Some(from), _) => from.to_owned(),
+        (None, to) => {
+            let to = match to {
+                Some(to) => crate::habits::parse_date(to)
+                    .ok_or_else(|| ToolError("to must be YYYY-MM-DD".into()))?,
+                None => crate::habits::server_today(),
+            };
+            slate_core::dates::add(to, 1 - REVIEW_DAYS).to_string()
+        }
+    };
+    let (days, before) = crate::rest::review::period(Some(&from), day("to"), day("before"))?;
     let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let space = match space.as_deref().map(|s| names.space(s)) {
-                Some(Ok(s)) => Some(s.id.clone()),
-                Some(Err(e)) => return Ok(Err(e)),
-                None => None,
-            };
-            let spaces = names.space_ids();
-            let mut out = crate::review::review(
-                c,
-                start,
-                end,
-                crate::timer::now_ms(),
-                space.as_deref(),
-                spaces.as_deref(),
-            )?;
-            out["from"] = from.into();
-            out["to"] = to.into();
-            Ok(Ok(super::renamed::answer(out)))
+            let today = crate::habits::server_today();
+            let mut out = crate::review::review(c, &days, &before, today, names.only().as_deref())?;
+            name_tasks(&mut out);
+            busy_hours_only(&mut out["hours"]);
+            if let Some(slipped) = out["slipped"].as_array_mut() {
+                let more = slipped.len().saturating_sub(MOST_SLIPPED);
+                slipped.truncate(MOST_SLIPPED);
+                if more > 0 {
+                    out["slipped_more"] = more.into();
+                }
+            }
+            Ok(out)
         })
-        .await?
+        .await
+        .map_err(Into::into)
+}
+
+/// Names each task by its short id alone, as the other tools do.
+fn name_tasks(v: &mut Value) {
+    match v {
+        Value::Array(list) => list.iter_mut().for_each(name_tasks),
+        Value::Object(o) => {
+            if let Some(id) = o.remove("short_id") {
+                if id.is_string() {
+                    o.insert("id".into(), id);
+                }
+                if o.get("old_id").is_some_and(Value::is_null) {
+                    o.remove("old_id");
+                }
+            }
+            o.values_mut().for_each(name_tasks);
+        }
+        _ => {}
+    }
+}
+
+/// Each row's hours by the clock, with only those that had something in
+/// them: `{"21": {"updated": 3}}`.
+fn busy_hours_only(hours: &mut Value) {
+    let first = hours["first_hour"].as_u64().unwrap_or(0);
+    let Some(rows) = hours["rows"].as_array_mut() else {
+        return;
+    };
+    for row in rows {
+        for who in ["you", "agents"] {
+            let mut busy = serde_json::Map::new();
+            for (kind, counts) in row[who].take().as_object().into_iter().flatten() {
+                for (n, count) in (0..).zip(counts.as_array().into_iter().flatten()) {
+                    if count != 0 {
+                        let hour = busy.entry(((first + n) % 24).to_string());
+                        hour.or_insert_with(|| json!({}))[kind] = count.clone();
+                    }
+                }
+            }
+            row[who] = busy.into();
+        }
+    }
+    if let Some(hours) = hours.as_object_mut() {
+        hours.remove("first_hour");
+    }
 }
 
 #[cfg(test)]
@@ -181,7 +229,7 @@ mod tests {
         tool(
             &app,
             "update_task",
-            json!({"id": "WRK-2", "archived": true, "description": "Posted on the blog"}),
+            json!({"id": "00000002", "archived": true, "description": "Posted on the blog"}),
         )
         .await;
 
@@ -189,7 +237,7 @@ mod tests {
         let results = out["results"].as_array().unwrap();
         assert_eq!(results.len(), 2, "{out}");
         assert_eq!(results[0]["kind"], "topic");
-        assert_eq!(results[1]["id"], "WRK-2");
+        assert_eq!(results[1]["id"], "00000002");
         assert_eq!(results[1]["archived"], true, "archived, and last");
 
         let out = tool(&app, "search", json!({"query": "blog"})).await;
@@ -205,8 +253,11 @@ mod tests {
         assert!(msg.contains("word"), "{msg}");
 
         let today = crate::habits::server_today().to_string();
-        let r = tool(&app, "review", json!({"from": today, "space": "WRK"})).await;
+        let r = tool(&app, "review", json!({"from": today})).await;
         assert_eq!(r["done"], 1, "{r}");
-        assert_eq!(r["areas"][0]["topics"][0]["topic"]["name"], "Launch");
+        assert_eq!(r["spaces"][0]["topics"][0]["done"][0]["id"], "00000002");
+        let hour = r["hours"]["rows"][0]["you"].as_object().unwrap();
+        assert!(hour.values().any(|h| h["finished"] == 1), "{r}");
+        assert_eq!(r["spaces"][0]["topics"][0]["topic"]["name"], "Launch");
     }
 }

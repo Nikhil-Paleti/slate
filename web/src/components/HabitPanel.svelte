@@ -5,7 +5,6 @@
     ConfirmDialog,
     Button,
     DateField,
-    DurationPicker,
     Field,
     Icon,
     IconChip,
@@ -20,7 +19,6 @@
     TextField,
     ToggleButton,
     WeekdayBars,
-    formatDuration,
     type GridDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
@@ -38,12 +36,11 @@
     tap,
     weekdayRates,
   } from '../lib/habits';
-  import { interestOptions, setInterest } from '../lib/interests';
+  import { spaceOptions, setSpace } from '../lib/spaces';
   import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
   import IconSelect from './IconSelect.svelte';
   import type { Habit, Schedule } from '../lib/types';
-  import { sessions } from '../lib/week';
 
   let { screen, habit }: { screen: Screen; habit: Habit } = $props();
   const replica = $derived(screen.session.replica);
@@ -52,13 +49,11 @@
 
   const st = $derived(habitStats(replica, habit, screen.day));
   const weekdays = $derived(weekdayRates(replica, habit, screen.day));
-  const space = $derived(screen.spaces.find((s) => s.id === habit.space_id)?.name ?? '');
   const often = $derived('per_week' in habit.schedule ? String(habit.schedule.per_week) : 'days' in habit.schedule ? 'days' : 'day');
   const setDays = $derived('days' in habit.schedule ? habit.schedule.days : []);
   let body: HTMLElement | undefined = $state();
   /** The panel closes itself (Escape, the scrim, its close button); the habit goes once it has gone. */
   let open = $state(true);
-  let minutesError = $state('');
   /** Delete asks first: a habit takes its check-ins with it. */
   let confirming = $state(false);
 
@@ -142,7 +137,7 @@
     <IconChip {icon} color={THEME} size="sm">
       {#if !icon}{habit.name.trim().slice(0, 1).toUpperCase()}{/if}
     </IconChip>
-    <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
+    <span class="where">Habit{habit.archived ? ' · archived' : ''}</span>
   {/snippet}
   {#snippet actions()}
     <!-- Esc closes the panel; a touch screen has no Esc key to press. -->
@@ -231,21 +226,6 @@
           }}
         />
       </div>
-      <DurationPicker
-        label="Each time takes"
-        size="sm"
-        presets={[10, 15, 30, 45, 60, 90]}
-        value={habit.minutes ?? undefined}
-        dayMinutes={0}
-        description={habit.minutes === null
-          ? "Until it's set, the habit isn't counted in the week."
-          : `${formatDuration(sessions(habit.schedule) * habit.target * habit.minutes)} a week, as scheduled.`}
-        error={minutesError || undefined}
-        onchange={(v) => {
-          minutesError = v !== undefined && v > 24 * 60 ? 'One time can take up to a day.' : '';
-          if (!minutesError) editHabit(replica, habit, { minutes: v ?? null });
-        }}
-      />
       {#if often === 'days'}
         <Field label="Days" mode="group">
           {#snippet children()}
@@ -287,12 +267,12 @@
       />
     </section>
     <Select
-      id="h-interest"
-      label="Area"
+      id="h-space"
+      label="Space"
       showLabel
-      options={interestOptions(replica.interests.values(), habit.interest_id)}
-      value={habit.interest_id}
-      onchange={(v) => setInterest(replica, 'habit', habit, v)}
+      options={spaceOptions(replica.spaces.values(), habit.space_id)}
+      value={habit.space_id}
+      onchange={(v) => setSpace(replica, 'habit', habit, v)}
     />
     <TextField
       label="Notes"

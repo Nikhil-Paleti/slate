@@ -10,9 +10,9 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::names::Names;
-use super::time::{self, TimerStep};
+use super::time::{self, Logged};
 use super::tools::{Ctx, TOOLS, ToolError, ToolResult, unknown_argument};
-use super::{canvas, checklist, habits, interests, links, projects, read, write};
+use super::{canvas, checklist, habits, links, read, renamed, spaces, topics, write};
 use crate::engine::{LocalWriter, derived_id, id_prefix};
 
 /// Most steps in one batch.
@@ -34,12 +34,12 @@ const STEP_TOOLS: &[&str] = &[
     "update_topic",
     "create_label",
     "create_habit",
+    "update_habit",
     "check_in",
-    "create_area",
-    "update_area",
-    "start_timer",
-    "stop_timer",
+    "create_space",
+    "update_space",
     "log_time",
+    "update_time",
 ];
 
 pub fn batch_schema() -> Value {
@@ -54,7 +54,7 @@ pub fn batch_schema() -> Value {
                     "type": "object",
                     "properties": {
                         "tool": { "type": "string", "enum": STEP_TOOLS },
-                        "args": { "type": "object", "description": "The tool's own arguments. Any text that is exactly @name stands for what an earlier step named name made: a task's short id, or a topic's, habit's, area's or label's id." },
+                        "args": { "type": "object", "description": "The tool's own arguments. Any text that is exactly @name stands for what an earlier step named name made: a task's short id, or a topic's, habit's, space's or label's id." },
                         "as": { "type": "string", "description": "A name for what this step makes or changes, for later steps to use as @name. Letters, digits, - and _." }
                     },
                     "required": ["tool", "args"],
@@ -62,7 +62,7 @@ pub fn batch_schema() -> Value {
                 }
             },
             "dry_run": { "type": "boolean", "description": "Check every step and show the result, but save nothing. Default false." },
-            "key": { "type": "string", "description": "A retry key, any text unique to this batch. If the call fails on the way back and you send the same batch with the same key, it isn't done twice: the answer is what the first run made. Only batches that make something (a task, topic, label, habit, area, checklist item, note, timer or logged time) can tell they ran." }
+            "key": { "type": "string", "description": "A retry key, any text unique to this batch. If the call fails on the way back and you send the same batch with the same key, it isn't done twice: the answer is what the first run made. Only batches that make something (a task, topic, label, habit, space, checklist item, note or logged time) can tell they ran." }
         },
         "required": ["steps"],
         "additionalProperties": false
@@ -79,13 +79,13 @@ struct Step {
 /// What a step made or changed.
 enum Made {
     Task(String),
-    Project(String),
+    Topic(String),
     Label(Value),
     Habit(String),
     CheckIn(String, Date),
-    Interest(String),
+    Space(String),
     Frame(String),
-    Time(TimerStep),
+    Time(Logged),
 }
 
 fn parse(args: &Value) -> Result<Vec<Step>, ToolError> {
@@ -102,6 +102,9 @@ fn parse(args: &Value) -> Result<Vec<Step>, ToolError> {
     for (i, s) in list.iter().enumerate() {
         let at = |m: String| ToolError(format!("step {}: {m}", i + 1));
         let given = s["tool"].as_str().unwrap_or_default();
+        if let Some(why) = renamed::gone(given) {
+            return Err(at(why.into()));
+        }
         let Some(tool) = STEP_TOOLS.iter().find(|t| **t == given) else {
             return Err(at(format!(
                 "{given:?} can't run in a batch; steps run {}",
@@ -180,19 +183,19 @@ fn run_step(
         "remove_from_canvas" => Made::Task(canvas::remove_from_canvas_in(w, names, args)?.2),
         "create_frame" => Made::Frame(canvas::create_frame_in(w, names, args)?.2),
         "update_frame" => Made::Frame(canvas::update_frame_in(w, names, args)?.2),
-        "create_topic" => Made::Project(projects::create_project_in(w, names, args)?),
-        "update_topic" => Made::Project(projects::update_project_in(w, names, args)?),
-        "create_label" => Made::Label(projects::create_label_in(w, names, args)?),
+        "create_topic" => Made::Topic(topics::create_topic_in(w, names, args)?),
+        "update_topic" => Made::Topic(topics::update_topic_in(w, names, args)?),
+        "create_label" => Made::Label(topics::create_label_in(w, names, args)?),
         "create_habit" => Made::Habit(habits::create_habit_in(w, names, args)?),
+        "update_habit" => Made::Habit(habits::update_habit_in(w, names, args)?),
         "check_in" => {
             let (id, date) = habits::check_in_in(w, names, args)?;
             Made::CheckIn(id, date)
         }
-        "create_area" => Made::Interest(interests::create_interest_in(w, names, args)?),
-        "update_area" => Made::Interest(interests::update_interest_in(w, names, args)?),
-        "start_timer" => Made::Time(time::start_timer_in(w, names, args)?),
-        "stop_timer" => Made::Time(time::stop_timer_in(w, names, args)?),
+        "create_space" => Made::Space(spaces::create_space_in(w, names, args)?),
+        "update_space" => Made::Space(spaces::update_space_in(w, names, args)?),
         "log_time" => Made::Time(time::log_time_in(w, names, args)?),
+        "update_time" => Made::Time(time::update_time_in(w, names, args)?),
         other => return Err(ToolError(format!("{other} can't run in a batch"))),
     })
 }
@@ -201,19 +204,16 @@ fn run_step(
 fn reference(c: &Connection, made: &Made) -> rusqlite::Result<String> {
     let short = |id: &String| -> rusqlite::Result<String> {
         Ok(crate::rest::tasks::read(c, id)?
-            .and_then(|t| t["identifier"].as_str().map(str::to_owned))
+            .and_then(|t| t["short_id"].as_str().map(str::to_owned))
             .unwrap_or_else(|| id.clone()))
     };
     Ok(match made {
         Made::Task(id) => short(id)?,
-        Made::Time(t) => match &t.task {
-            Some(id) => short(id)?,
-            None => String::new(),
-        },
-        Made::Project(id)
+        Made::Time(t) => short(&t.task)?,
+        Made::Topic(id)
         | Made::Habit(id)
         | Made::CheckIn(id, _)
-        | Made::Interest(id)
+        | Made::Space(id)
         | Made::Frame(id) => id.clone(),
         Made::Label(l) => l["name"].as_str().unwrap_or_default().to_owned(),
     })
@@ -225,11 +225,11 @@ fn view(c: &Connection, names: &Names, made: &Made) -> Result<Value, ToolError> 
         Made::Task(id) => {
             read::task_view(c, names, id)?.ok_or_else(|| ToolError("the task is gone".into()))
         }
-        Made::Project(id) => Ok(projects::project_view(c, id)?),
+        Made::Topic(id) => Ok(topics::topic_view(c, id)?),
         Made::Label(l) => Ok(l.clone()),
         Made::Habit(id) => habits::new_habit_view(c, id),
         Made::CheckIn(id, date) => habits::habit_view(c, id, *date),
-        Made::Interest(id) => interests::interest_view(c, id),
+        Made::Space(id) => spaces::space_view(c, id),
         Made::Frame(id) => Ok(frame_view(c, id)?),
         Made::Time(t) => Ok(t.view(c)?),
     }
@@ -246,10 +246,10 @@ fn frame_view(c: &Connection, id: &str) -> rusqlite::Result<Value> {
 const MADE_IN: &[(&str, &str)] = &[
     ("tasks", "task"),
     ("checkitems", "checkitem"),
-    ("projects", "topic"),
+    ("topics", "topic"),
     ("labels", "label"),
     ("habits", "habit"),
-    ("interests", "area"),
+    ("spaces", "space"),
     ("frames", "frame"),
     ("timeentries", "timeentry"),
 ];
@@ -284,14 +284,11 @@ fn already_ran(c: &Connection, names: &Names, prefix: &str) -> Result<Option<Val
                     })?;
                 read::task_view(c, names, &task)?
             }
-            "topic" => Some(projects::project_view(c, &id)?),
+            "topic" => Some(topics::topic_view(c, &id)?),
             "label" => c
-                .query_row(
-                    "SELECT l.name, s.key FROM labels l LEFT JOIN spaces s ON s.id = l.space_id
-                     WHERE l.id = ?1",
-                    [&id],
-                    |r| Ok(json!({ "name": r.get::<_, String>(0)?, "space": r.get::<_, Option<String>>(1)? })),
-                )
+                .query_row("SELECT name FROM labels WHERE id = ?1", [&id], |r| {
+                    Ok(json!({ "name": r.get::<_, String>(0)? }))
+                })
                 .ok(),
             "habit" => habits::new_habit_view(c, &id).ok(),
             "frame" => Some(frame_view(c, &id)?),
@@ -306,7 +303,7 @@ fn already_ran(c: &Connection, names: &Names, prefix: &str) -> Result<Option<Val
                     None => None,
                 }
             }
-            _ => interests::interest_view(c, &id).ok(),
+            _ => spaces::space_view(c, &id).ok(),
         };
         if let Some(item) = item
             && !items
@@ -355,7 +352,7 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         let mut refs: HashMap<String, String> = HashMap::new();
         let mut made = Vec::with_capacity(steps.len());
         for (i, step) in steps.iter().enumerate() {
-            // Names again each step, so a project or label made earlier in
+            // Names again each step, so a topic or label made earlier in
             // the batch can be used by name.
             let names = Names::load(w.tx(), only.as_deref())?;
             let step_args = substitute(&step.args, &refs);
@@ -379,7 +376,7 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let item = view(w.tx(), &names, m).map_err(anyhow::Error::new)?;
             let touched = match m {
                 Made::Task(_) => Some(item.clone()),
-                Made::Time(TimerStep { task: Some(id), .. }) => {
+                Made::Time(Logged { task: id, .. }) => {
                     read::task_view(w.tx(), &names, id).map_err(anyhow::Error::new)?
                 }
                 _ => None,
@@ -387,7 +384,7 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             if let Some(t) = touched
                 && !tasks.iter().any(|x| x["id"] == t["id"])
             {
-                tasks.push(json!({ "id": t["id"], "title": t["title"], "space": t["space"] }));
+                tasks.push(json!({ "id": t["id"], "title": t["title"], "spaces": t["spaces"] }));
             }
             let mut r = json!({ "step": i + 1, "tool": step.tool, "item": item });
             if let Some(n) = &step.name {
@@ -397,11 +394,13 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         }
         let mut out = json!({
             "steps": results,
-            "tasks_by_space": names.by_space(tasks, "tasks", None),
+            "tasks": tasks,
         });
         if dry_run {
             out["dry_run"] = json!(true);
-            out["note"] = json!("nothing was saved; run it again without dry_run to make it so");
+            out["note"] = json!(
+                "nothing was saved; run it again without dry_run to make it so (new tasks get other ids then)"
+            );
         }
         Ok(out)
     };
@@ -415,20 +414,20 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{flat, seed, tool, tool_error};
+    use crate::mcp::test::{items, seed, tool, tool_error};
     use crate::testutil::TestApp;
     use serde_json::json;
 
     fn plan() -> serde_json::Value {
         json!({"steps": [
-            {"tool": "create_topic", "args": {"space": "WRK", "name": "Kernels", "areas": ["CUDA"]}, "as": "k"},
+            {"tool": "create_topic", "args": {"name": "Kernels", "spaces": ["CUDA"]}, "as": "k"},
             {"tool": "create_task", "as": "matmul",
-             "args": {"space": "WRK", "title": "Write a matmul kernel", "topic": "@k",
+             "args": {"title": "Write a matmul kernel", "topic": "@k",
                       "new_labels": ["cuda"], "checklist": ["Naive", "Tiled"]}},
             {"tool": "create_task",
-             "args": {"space": "WRK", "title": "Benchmark it", "parent": "@matmul", "topic": "Kernels"}},
+             "args": {"title": "Benchmark it", "parent": "@matmul", "topic": "Kernels"}},
             {"tool": "update_checklist_item", "args": {"id": "@matmul", "item": 1, "done": true}},
-            {"tool": "create_task", "args": {"space": "PER", "title": "Book a court"}}
+            {"tool": "create_task", "args": {"title": "Book a court"}}
         ]})
     }
 
@@ -436,26 +435,20 @@ mod tests {
     async fn runs_steps_with_names_in_one_call() {
         let app = TestApp::new().await;
         seed(&app).await;
-        app.area("CUDA").await;
+        app.space("CUDA").await;
         let out = tool(&app, "batch", plan()).await;
         let steps = out["steps"].as_array().unwrap();
         assert_eq!(steps.len(), 5);
         assert_eq!(steps[0]["item"]["name"], "Kernels");
         assert_eq!(steps[1]["as"], "matmul");
-        assert_eq!(steps[1]["item"]["id"], "WRK-3");
+        assert_eq!(steps[1]["item"]["id"], "00000004");
         assert_eq!(steps[1]["item"]["topic"], "Kernels");
         assert_eq!(steps[1]["item"]["labels"], json!(["cuda"]));
         // Every item shows as it ended up, after later steps.
         assert_eq!(steps[1]["item"]["checklist"][0]["done"], true);
-        assert_eq!(steps[1]["item"]["children"][0]["id"], "WRK-4");
-        assert_eq!(steps[2]["item"]["parent"], "WRK-3");
-        assert_eq!(out["tasks_by_space"][0]["key"], "WRK");
-        assert_eq!(
-            flat(&json!({"spaces": out["tasks_by_space"]}), "tasks").len(),
-            3,
-            "WRK-3 counted once"
-        );
-        assert_eq!(out["tasks_by_space"][1]["tasks"][0]["id"], "PER-2");
+        assert_eq!(steps[1]["item"]["children"][0]["id"], "00000005");
+        assert_eq!(steps[2]["item"]["parent"], "00000004");
+        assert_eq!(items(&out, "tasks").len(), 3, "00000004 counted once");
         assert!(out.get("dry_run").is_none());
     }
 
@@ -463,18 +456,17 @@ mod tests {
     async fn dry_run_saves_nothing() {
         let app = TestApp::new().await;
         seed(&app).await;
-        app.area("CUDA").await;
+        app.space("CUDA").await;
         let mut args = plan();
         args["dry_run"] = json!(true);
         let out = tool(&app, "batch", args).await;
         assert_eq!(out["dry_run"], true);
-        assert_eq!(out["steps"][1]["item"]["id"], "WRK-3");
+        assert_eq!(out["steps"][1]["item"]["id"], "00000004");
         let ctx = tool(&app, "get_context", json!({})).await;
-        assert_eq!(ctx["spaces"][0]["topics"].as_array().unwrap().len(), 1);
-        assert_eq!(ctx["spaces"][0]["open_tasks"], 1);
-        // The real run gets the same short ids.
+        assert_eq!(ctx["topics"].as_array().unwrap().len(), 1);
+        assert_eq!(ctx["open_tasks"], 2);
         let out = tool(&app, "batch", plan()).await;
-        assert_eq!(out["steps"][1]["item"]["id"], "WRK-3");
+        assert_eq!(out["steps"][1]["item"]["id"], "00000004");
     }
 
     #[tokio::test]
@@ -485,7 +477,7 @@ mod tests {
             &app,
             "batch",
             json!({"steps": [
-                {"tool": "create_task", "args": {"space": "WRK", "title": "One"}, "as": "one"},
+                {"tool": "create_task", "args": {"title": "One"}, "as": "one"},
                 {"tool": "update_task", "args": {"id": "@one", "status": "in_progress", "estimate": "1h"}},
                 {"tool": "update_task", "args": {"id": "@one", "labels": ["bugz"]}}
             ]}),
@@ -498,7 +490,7 @@ mod tests {
         assert!(msg.contains("did you mean \"bug\""), "{msg}");
         assert!(msg.ends_with("nothing was saved"), "{msg}");
         let ctx = tool(&app, "get_context", json!({})).await;
-        assert_eq!(ctx["spaces"][0]["open_tasks"], 1);
+        assert_eq!(ctx["open_tasks"], 2);
     }
 
     #[tokio::test]
@@ -506,16 +498,16 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         let args = json!({"key": "plan-42", "steps": [
-            {"tool": "create_task", "as": "t", "args": {"space": "WRK", "title": "Profile the kernel"}},
+            {"tool": "create_task", "as": "t", "args": {"title": "Profile the kernel"}},
             {"tool": "add_checklist_items", "args": {"id": "@t", "items": ["nsight"]}},
-            {"tool": "update_task", "args": {"id": "WRK-1", "status": "in_progress", "estimate": 30}}
+            {"tool": "update_task", "args": {"id": "00000001", "status": "in_progress", "estimate": 30, "do_on": "2026-12-18"}}
         ]});
         let mut dry = args.clone();
         dry["dry_run"] = json!(true);
         tool(&app, "batch", dry).await;
         let first = tool(&app, "batch", args.clone()).await;
         assert_eq!(
-            first["steps"][0]["item"]["id"], "WRK-3",
+            first["steps"][0]["item"]["id"], "00000004",
             "the dry run didn't use the key up"
         );
 
@@ -523,28 +515,27 @@ mod tests {
         assert_eq!(again["already_done"], true);
         assert_eq!(
             again["items"].as_array().unwrap().len(),
-            2,
-            "the task, once, and the one whose timer it started"
+            1,
+            "the task, once"
         );
-        assert_eq!(again["items"][0]["id"], "WRK-3");
-        assert_eq!(again["items"][1]["id"], "WRK-1");
+        assert_eq!(again["items"][0]["id"], "00000004");
         assert_eq!(again["items"][0]["checklist"][0]["text"], "nsight");
         let ctx = tool(&app, "get_context", json!({})).await;
-        assert_eq!(ctx["spaces"][0]["open_tasks"], 2);
+        assert_eq!(ctx["open_tasks"], 3);
 
         // Another key is another batch.
         let mut other = args.clone();
         other["key"] = json!("plan-43");
         other["steps"][0]["args"]["title"] = json!("Profile the other kernel");
         let out = tool(&app, "batch", other).await;
-        assert_eq!(out["steps"][0]["item"]["id"], "WRK-4");
+        assert_eq!(out["steps"][0]["item"]["id"], "00000005");
     }
 
     #[tokio::test]
     async fn checks_the_steps_before_running() {
         let app = TestApp::new().await;
         seed(&app).await;
-        let step = json!({"tool": "create_task", "args": {"space": "WRK", "title": "x"}});
+        let step = json!({"tool": "create_task", "args": {"title": "x"}});
         let cases = [
             (json!({"steps": []}), "steps is a list"),
             (json!({"steps": vec![step.clone(); 51]}), "at most 50 steps"),
@@ -553,7 +544,11 @@ mod tests {
                 "step 1: \"list_tasks\" can't run in a batch",
             ),
             (
-                json!({"steps": [{"tool": "create_task", "args": {"space": "WRK", "titel": "x"}}]}),
+                json!({"steps": [{"tool": "start_timer", "args": {"id": "00000001"}}]}),
+                "step 1: slate has no timers",
+            ),
+            (
+                json!({"steps": [{"tool": "create_task", "args": {"titel": "x"}}]}),
                 "step 1: create_task has no argument \"titel\"",
             ),
             (
@@ -575,53 +570,41 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn runs_timer_steps() {
+    async fn logs_time_on_what_a_step_made() {
         let app = TestApp::new().await;
         seed(&app).await;
         let out = tool(
             &app,
             "batch",
             json!({"steps": [
-                {"tool": "create_task", "as": "t", "args": {"space": "WRK", "title": "Tune the kernel"}},
+                {"tool": "create_task", "as": "t", "args": {"title": "Tune the kernel"}},
                 {"tool": "log_time", "args": {"id": "@t", "minutes": 30, "note": "first pass"}},
-                {"tool": "start_timer", "args": {"id": "@t"}},
-                {"tool": "start_timer", "args": {"id": "WRK-1"}},
-                {"tool": "stop_timer", "args": {"id": "@t"}}
+                {"tool": "log_time", "args": {"id": "00000001", "minutes": 5}}
             ]}),
         )
         .await;
         let steps = out["steps"].as_array().unwrap();
-        assert_eq!(steps[1]["item"]["logged"]["task"], "WRK-3");
+        assert_eq!(steps[1]["item"]["logged"]["task"], "00000004");
         assert_eq!(steps[1]["item"]["logged"]["minutes"], 30);
-        assert_eq!(steps[2]["item"]["started"]["task"], "WRK-3");
-        assert_eq!(steps[4]["item"]["stopped"][0]["task"], "WRK-3");
-        assert!(steps[4]["item"]["stopped"][0]["ended"].is_string());
-        let timers = tool(&app, "get_timer", json!({})).await;
-        assert_eq!(timers["timers"].as_array().unwrap().len(), 1);
-        assert_eq!(timers["running"]["task"], "WRK-1");
-        assert_eq!(
-            flat(&json!({"spaces": out["tasks_by_space"]}), "tasks").len(),
-            2,
-            "each timed task once"
-        );
+        assert_eq!(items(&out, "tasks").len(), 2, "each task once");
     }
 
     #[tokio::test]
-    async fn a_failed_timer_step_saves_nothing() {
+    async fn a_failed_time_step_saves_nothing() {
         let app = TestApp::new().await;
         seed(&app).await;
         let msg = tool_error(
             &app,
             "batch",
             json!({"steps": [
-                {"tool": "start_timer", "args": {"id": "WRK-1"}},
-                {"tool": "log_time", "args": {"id": "WRK-1", "minutes": 0}}
+                {"tool": "log_time", "args": {"id": "00000001", "minutes": 5}},
+                {"tool": "log_time", "args": {"id": "00000001", "minutes": 0}}
             ]}),
         )
         .await;
         assert!(msg.starts_with("step 2 (log_time): minutes must"), "{msg}");
-        let timers = tool(&app, "get_timer", json!({})).await;
-        assert!(timers["timers"].as_array().unwrap().is_empty());
+        let task = tool(&app, "get_task", json!({"id": "00000001"})).await;
+        assert!(task.get("time").is_none(), "{task}");
     }
 
     #[tokio::test]
@@ -629,16 +612,16 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         let args = json!({"key": "log-1", "steps": [
-            {"tool": "log_time", "args": {"id": "WRK-1", "minutes": 45, "ended": "2026-12-01T12:00"}}
+            {"tool": "log_time", "args": {"id": "00000001", "minutes": 45, "ended": "2026-12-01T12:00"}}
         ]});
         tool(&app, "batch", args.clone()).await;
         let again = tool(&app, "batch", args).await;
         assert_eq!(again["already_done"], true);
-        assert_eq!(again["items"][0]["id"], "WRK-1");
+        assert_eq!(again["items"][0]["id"], "00000001");
         let report = tool(
             &app,
             "time_report",
-            json!({"id": "WRK-1", "from": "2026-12-01"}),
+            json!({"id": "00000001", "from": "2026-12-01"}),
         )
         .await;
         assert_eq!(report["total_minutes"], 45);

@@ -1,0 +1,353 @@
+// @vitest-environment happy-dom
+import { flushSync, mount, unmount } from 'svelte';
+import { describe, expect, it } from 'vitest';
+import { Api } from '../lib/api';
+import { MemoryStore } from '../lib/persist';
+import { Screen } from '../lib/screen.svelte';
+import { Session } from '../lib/session.svelte';
+import { fakeServer, hlc } from '../lib/test/fake-server';
+import { field } from '../lib/test/field';
+import type { Entity } from '../lib/types';
+import { Ui } from '../lib/ui.svelte';
+import WithDialogs from '../lib/test/WithDialogs.svelte';
+import SpacePage from './SpacePage.svelte';
+
+const HOUR = 60 * 60 * 1000;
+
+async function spacePage(prep?: (put: (entity: Entity, id: string, fields: Record<string, unknown>) => void) => void) {
+  const server = fakeServer();
+  let t = 1000;
+  const put = (entity: Entity, id: string, fields: Record<string, unknown>) => {
+    for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
+  };
+  const now = Date.now();
+  put('space', 'k', { name: 'Kernels', why: 'Write fast GPU code', notes: 'GPU **kernels**', state: 'active', position: 'a' });
+  put('topic', 'flash', { name: 'Flash attention', space_id: 'k', status: 'active', position: 'a' });
+  put('task', 't1', { topic_id: 'flash', title: 'Tile the softmax', status: 'in_progress', old_id: 'WRK-7' });
+  put('task', 't2', { space_id: 'k', title: 'Read the CUDA book', status: 'todo', old_id: 'PER-3' });
+  put('timeentry', 'e1', { task_id: 't1', started_at: now - 3 * HOUR, ended_at: now - HOUR });
+  prep?.(put);
+  localStorage.clear();
+  const session = new Session({
+    storage: localStorage,
+    store: new MemoryStore(),
+    api: new Api('', server.fetch),
+    openStream: null,
+    navigate: () => {},
+  });
+  await session.open();
+  const ui = new Ui(localStorage);
+  ui.showSpace('k');
+  // These tests read its lists; it opens on its canvas.
+  ui.pageTab = 'tasks';
+  const screen = new Screen(session, ui);
+  document.body.replaceChildren();
+  const target = document.createElement('div');
+  document.body.append(target);
+  const comp = mount(WithDialogs, {
+    target,
+    props: {
+      page: SpacePage,
+      screen,
+      get space() {
+        return session.replica.spaces.get('k')!;
+      },
+    },
+  });
+  flushSync();
+  return { session, ui, screen, target, comp };
+}
+
+/** Lets a group finish unfolding: unmounted midway, its animation rejects. */
+const unfolded = () => new Promise((r) => setTimeout(r, 300));
+
+describe('space page', () => {
+  it('shows the name, why, state, week and the last 8 weeks', async () => {
+    const { target, ui, comp } = await spacePage();
+    expect(target.querySelector('h1')?.textContent).toBe('Kernels');
+    // A one-line glyph beside the title, not a tile that spills over the why.
+    expect(target.querySelector('.mica-page-header-icon .mica-icon')).not.toBeNull();
+    expect(target.querySelector('.mica-page-header-icon .mica-icon-chip')).toBeNull();
+    expect(target.textContent).toContain('Write fast GPU code');
+    expect(target.textContent).toContain('Active');
+    expect(target.querySelector('.mica-sparkbars [role="table"]')?.getAttribute('aria-label')).toContain('last 8 weeks');
+    expect(target.querySelector('.history figcaption')?.textContent).toBe('Last 8 weeks');
+    // One line up top; the tasks come before the charts and the description.
+    expect(target.querySelector('.summary')?.textContent).toContain('2h logged this week');
+    const order = [...target.querySelectorAll('.body > *')].map((el) => el.getAttribute('aria-label'));
+    expect(order.indexOf('Tasks')).toBeLessThan(order.indexOf('Time'));
+
+    const back = [...target.querySelectorAll<HTMLButtonElement>('nav button')].find((b) => b.textContent?.trim() === 'Spaces')!;
+    back.click();
+    expect([ui.page, ui.space]).toEqual(['spaces', null]);
+    unmount(comp);
+  });
+
+  it('changes its state from the button under the title', async () => {
+    const { target, session, comp } = await spacePage();
+    const state = () => target.querySelector<HTMLButtonElement>('.summary button[aria-label^="State: "]');
+    state()!.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes('Someday'))!.click();
+    flushSync();
+    expect(session.replica.spaces.get('k')!.state).toBe('someday');
+    expect(state()!.textContent?.trim()).toBe('Someday');
+    // Closed, it says so there, with Reopen beside it.
+    session.replica.edit('space', 'k', { state: 'archived' });
+    flushSync();
+    expect(state()).toBeNull();
+    expect(target.querySelector('.summary')!.textContent).toMatch(/Closed\s*Reopen/);
+    unmount(comp);
+  });
+
+  it('says nothing was logged instead of drawing eight empty bars', async () => {
+    const { target, session, comp } = await spacePage();
+    session.replica.edit('timeentry', 'e1', { deleted: true });
+    flushSync();
+    expect(target.querySelector('.history .mica-sparkbars')).toBeNull();
+    expect(target.querySelector('.history')?.textContent).toContain('Nothing logged yet');
+    unmount(comp);
+  });
+
+  it('shows its description', async () => {
+    const { target, comp } = await spacePage();
+    expect(target.querySelector('.body strong')?.textContent).toBe('kernels');
+    unmount(comp);
+  });
+
+  it('lists its open tasks by topic, loose ones last, and adds one under it', async () => {
+    const { target, ui, comp } = await spacePage((put) => {
+      put('topic', 'quiet', { name: 'Quiet one', space_id: 'k', status: 'active', position: 'b' });
+      put('task', 'done1', { space_id: 'k', title: 'Old chapter', status: 'done', old_id: 'PER-4' });
+      put('task', 'n1', { space_id: 'k', title: 'A link', status: null, old_id: 'PER-5' });
+    });
+    const groups = [...target.querySelectorAll('.tasks .mica-list-group')];
+    const titles = groups.map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim());
+    expect(titles).toEqual(['Flash attention', 'Quiet one', 'No topic']);
+    expect(groups[0]!.textContent).toContain('Tile the softmax');
+    expect(groups[1]!.querySelector('.empty')?.textContent).toContain('Nothing open.');
+    [...groups[1]!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Open')!.click();
+    expect([ui.page, ui.topic]).toEqual(['tasks', 'quiet']);
+    ui.showSpace('k');
+    ui.pageTab = 'tasks';
+    flushSync();
+    expect(groups[2]!.textContent).toContain('Read the CUDA book');
+    expect(target.textContent).not.toContain('Old chapter');
+    // Notes come after the tasks.
+    expect([...groups[2]!.querySelectorAll('[data-task]')].map((r) => r.getAttribute('data-task'))).toEqual(['t2', 'n1']);
+
+    target.querySelector<HTMLButtonElement>('[data-task="t2"] .open')!.click();
+    expect(ui.open).toBe('t2');
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New card'))!.click();
+    expect(ui.adding).toBe('');
+    unmount(comp);
+  });
+
+  it('filters its tasks, and brings done ones in when asked', async () => {
+    const { target, screen, comp } = await spacePage((put) => {
+      put('topic', 'quiet', { name: 'Quiet one', space_id: 'k', status: 'active', position: 'b' });
+      put('task', 'done1', { space_id: 'k', title: 'Old chapter', status: 'done', old_id: 'PER-4' });
+    });
+    const titles = () => [...target.querySelectorAll('.tasks .mica-list-group-title')].map((t) => t.textContent?.trim());
+    const count = (name: string) => screen.filterOptions('status').find((o) => o.name === name)?.count;
+    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['status', 'priority', 'day', 'due', 'topic']);
+    expect([count('Todo'), count('Done')]).toEqual([1, 1]);
+    // No priority on any of the three, but the done one isn't on the page.
+    expect(screen.filterOptions('priority').at(-1)!.count).toBe(2);
+
+    screen.filter({ status: ['done'] });
+    flushSync();
+    expect(target.textContent).toContain('Old chapter');
+    expect(target.textContent).not.toContain('Read the CUDA book');
+    // A topic with nothing that fits goes too.
+    expect(titles()).toEqual(['No topic']);
+
+    screen.filter({ topic: ['flash'], priority: ['1'] });
+    flushSync();
+    expect(target.textContent).toContain('No cards match');
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Clear filters')!.click();
+    flushSync();
+    expect(titles()).toEqual(['Flash attention', 'Quiet one', 'No topic']);
+    unmount(comp);
+  });
+
+  it('groups by status or priority too, apart from the other lists', async () => {
+    const { target, ui, screen, comp } = await spacePage();
+    screen.group('status');
+    flushSync();
+    expect([...target.querySelectorAll('.tasks .mica-list-group-title')].map((t) => t.textContent?.trim())).toEqual(['In progress', 'Todo']);
+    // Each row names its topic once the headings don't.
+    expect(target.querySelector('[data-task="t1"]')!.textContent).toContain('Flash attention');
+    expect([ui.groupBy, new Ui(localStorage).spaceGroupBy]).toEqual(['status', 'status']);
+    unmount(comp);
+  });
+
+  it('shows its open tasks on a board, and opens on it again', async () => {
+    const { target, ui, screen, comp } = await spacePage();
+    [...target.querySelectorAll<HTMLButtonElement>('.view-bar [role="radio"]')].find((b) => b.textContent?.includes('Board'))!.click();
+    flushSync();
+    expect(new Ui(localStorage).view).toBe('board');
+    expect(screen.columns.map((c) => [c.name, c.tasks.length])).toEqual([['Notes', 0], ['Backlog', 0], ['Todo', 1], ['In progress', 1]]);
+    expect(target.querySelector('.board [data-task="t1"]')!.textContent).toContain('Flash attention');
+    // It has no topic columns, and the week stays with the list.
+    expect(target.querySelector('.view-bar')!.textContent).toContain('Group: Status');
+    expect(target.querySelector('.week')).toBeNull();
+    ui.showAs('list');
+    flushSync();
+    expect(target.querySelector('.view-bar')!.textContent).toContain('Group: Topic');
+    unmount(comp);
+  });
+
+  it('lists the notes of the space and of its topics after their tasks', async () => {
+    const { target, screen, comp } = await spacePage((put) => {
+      put('space', 'papers', { name: 'Papers', state: 'active', position: 'b' });
+      put('topic', 'put-away', { name: 'Put away', space_id: 'k', status: 'active', position: 'c', archived_at: 5 });
+      put('spaceitem', 'flash-papers', { space_id: 'papers', topic_id: 'flash' });
+      put('label', 'l', { name: 'gpu', color: 'blue' });
+      put('task', 'n1', { space_id: 'k', title: 'CUTLASS docs', status: null, labels: ['l'] });
+      put('task', 'n2', { topic_id: 'flash', title: 'Paper link', status: null });
+      put('task', 'n4', { topic_id: 'put-away', title: 'Gone with it', status: null });
+    });
+    const shown = () => [...target.querySelectorAll('.tasks .mica-list-group')].map((g) => [...g.querySelectorAll('[data-task]')].map((r) => r.getAttribute('data-task')));
+    expect(shown().map((g) => g.at(-1)).filter(Boolean)).toEqual(['n2', 'n1']);
+    expect(target.querySelector('.tasks .mica-list-group')!.textContent).toContain('Also in Papers');
+    expect(target.textContent).not.toContain('Gone with it');
+    // A filter on one kind leaves only the notes, and one on labels takes both.
+    screen.filter({ status: ['none'] });
+    flushSync();
+    expect(shown().flat()).toEqual(['n2', 'n1']);
+    screen.filter({ label: ['l'] });
+    flushSync();
+    expect(shown().flat()).toEqual(['n1']);
+    unmount(comp);
+  });
+
+  it('names only the other spaces of a topic closed on its page', async () => {
+    const { target, comp } = await spacePage((put) => {
+      put('space', 'm', { name: 'Music', state: 'active', position: 'b' });
+      put('topic', 'own', { name: 'Only here', space_id: 'k', status: 'done', position: 'b' });
+      put('topic', 'both', { name: 'In two', space_id: 'k', status: 'done', position: 'c' });
+      put('spaceitem', 'both-m', { space_id: 'm', topic_id: 'both' });
+    });
+    const group = [...target.querySelectorAll<HTMLElement>('.mica-list-group')].find((g) => g.textContent?.includes('Closed topics'))!;
+    group.querySelector<HTMLElement>('.mica-list-group-toggle')!.click();
+    flushSync();
+    expect(group.textContent).toContain('Also in Music');
+    expect(group.textContent).not.toContain('Kernels');
+    await unfolded();
+    unmount(comp);
+  });
+
+  it('lists its habits under the header, each opening its habit', async () => {
+    const { target, ui, comp } = await spacePage((put) => {
+      put('habit', 'h1', { name: 'Read a paper', space_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
+    });
+    const habit = [...target.querySelectorAll<HTMLButtonElement>('.habits button')];
+    expect(habit.map((b) => b.querySelector('.mica-button-text')?.textContent?.trim() ?? b.textContent?.trim())).toEqual(['Read a paper']);
+    habit[0]!.click();
+    expect([ui.page, ui.habit]).toEqual(['habits', 'h1']);
+    unmount(comp);
+  });
+
+  it('edits the space in a dialog and deletes it from there', async () => {
+    const { target, session, ui, comp } = await spacePage();
+    target.querySelector<HTMLButtonElement>('button[aria-label="More for Kernels"]')!.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === 'Edit')!.click();
+    flushSync();
+    expect(ui.editingSpace).toBe(true);
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Edit space');
+    const name = field(document, 'Name');
+    name.value = 'GPU kernels';
+    name.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(session.replica.spaces.get('k')!.name).toBe('GPU kernels');
+    expect(target.querySelector('h1')?.textContent).toBe('GPU kernels');
+
+    [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete')!.click();
+    flushSync();
+    // It asks first, naming what goes along.
+    expect(session.replica.spaces.get('k')!.deleted).toBe(false);
+    const ask = [...document.querySelectorAll('.mica-dialog')].find((d) => d.textContent?.includes('Delete GPU kernels?'))!;
+    expect(ask.textContent).toContain('Flash attention');
+    [...ask.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete space')!.click();
+    flushSync();
+    expect(session.replica.spaces.get('k')!.deleted).toBe(true);
+    expect([ui.page, ui.editingSpace]).toEqual(['spaces', false]);
+    unmount(comp);
+  });
+
+  it('gives a space a color of its own, and takes it back', async () => {
+    const { session, ui, comp } = await spacePage();
+    ui.editingSpace = true;
+    flushSync();
+    const picker = () => document.querySelector<HTMLElement>('.own-color')!;
+    const color = (name: string) => picker().querySelector<HTMLElement>(`[role="radio"][aria-label="${name}"]`)!;
+    const clear = () => [...picker().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Clear color');
+    expect(picker().querySelector('[aria-checked="true"]')).toBeNull();
+    expect(clear()).toBeUndefined();
+    color('Cyan').click();
+    flushSync();
+    expect(session.replica.spaces.get('k')!.color).toBe('teal');
+    expect(color('Cyan').getAttribute('aria-checked')).toBe('true');
+    clear()!.click();
+    flushSync();
+    expect(session.replica.spaces.get('k')!.color).toBe('');
+    expect(picker().querySelector('[aria-checked="true"]')).toBeNull();
+    unmount(comp);
+  });
+
+  it('edits why it matters, and closes and reopens it from the dialog', async () => {
+    const { session, ui, comp } = await spacePage();
+    ui.editingSpace = true;
+    flushSync();
+    const why = field(document, 'Why it matters');
+    why.value = '  Write the attention kernel myself ';
+    why.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    const k = () => session.replica.spaces.get('k')!;
+    expect(k().why).toBe('Write the attention kernel myself');
+    const dialog = document.querySelector('[role="dialog"]')!;
+    [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Close space')!.click();
+    flushSync();
+    expect(k().state).toBe('active');
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Close space')!.click();
+    flushSync();
+    expect(k().state).toBe('archived');
+    ui.showSpace('k');
+    ui.editingSpace = true;
+    flushSync();
+    const open = document.querySelector('[role="dialog"]')!;
+    expect(open.textContent).not.toContain('State');
+    [...open.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Reopen')!.click();
+    flushSync();
+    expect(k().state).toBe('active');
+    unmount(comp);
+  });
+
+  it('stays on the space after a reload', async () => {
+    const { comp } = await spacePage();
+    const again = new Ui(localStorage);
+    expect([again.page, again.space]).toEqual(['space', 'k']);
+    unmount(comp);
+  });
+
+  it('shows its canvas with the work homed on the space itself', async () => {
+    const { ui, target, comp, session } = await spacePage();
+    const show = target.querySelector('.view-bar [aria-label="View"]')!;
+    expect(show.textContent).toContain('Canvas');
+    ui.pageTab = 'canvas';
+    flushSync();
+    expect(target.querySelector('.mica-canvas-surface')).not.toBeNull();
+    // The week and the lists give the canvas their room.
+    expect(target.querySelector('.week')).toBeNull();
+    expect(session.replica.canvases.get('canvas_k')).toMatchObject({ space_id: 'k', topic_id: null });
+    const items = [...target.querySelectorAll('.mica-canvas-item')].map((i) => i.textContent ?? '');
+    expect(items.length).toBe(1);
+    expect(items[0]).toContain('Read the CUDA book');
+    // A task of one of its topics belongs on that topic's canvas.
+    expect(target.textContent).not.toContain('Tile the softmax');
+    unmount(comp);
+  });
+});

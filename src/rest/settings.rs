@@ -1,4 +1,4 @@
-//! `/api/settings`: his settings for planning a day, one row for all his
+//! `/api/v2/settings`: his settings for planning a day, one row for all his
 //! devices. Every field is null until he sets it, or false for a switch;
 //! slate has no defaults.
 
@@ -15,7 +15,7 @@ use crate::error::ApiResult;
 use crate::model::{Entity, SETTINGS_ID};
 
 pub fn routes() -> Router<Engine> {
-    Router::new().route("/api/settings", get(one).patch(patch))
+    Router::new().route("/api/v2/settings", get(one).patch(patch))
 }
 
 /// The settings, with null for each one he hasn't set, and false for a switch.
@@ -31,8 +31,10 @@ pub fn read(c: &Connection) -> rusqlite::Result<Value> {
                     "archive_after_days": r.get::<_, Option<i64>>("archive_after_days")?,
                     "open_in": r.get::<_, Option<String>>("open_in")?,
                     "topic_view": r.get::<_, Option<String>>("topic_view")?,
-                    "area_view": r.get::<_, Option<String>>("area_view")?,
+                    "space_view": r.get::<_, Option<String>>("space_view")?,
                     "theme_color": r.get::<_, Option<String>>("theme_color")?,
+                    "file_max_mb": r.get::<_, Option<i64>>("file_max_mb")?,
+                    "remove_files_after_days": r.get::<_, Option<i64>>("remove_files_after_days")?,
                     "expand_subtasks": r.get::<_, bool>("expand_subtasks")?,
                 }))
             },
@@ -41,8 +43,8 @@ pub fn read(c: &Connection) -> rusqlite::Result<Value> {
     Ok(row.unwrap_or_else(|| {
         json!({
             "evening_at": null, "week_start": null, "archive_after_days": null,
-            "open_in": null, "topic_view": null, "area_view": null, "theme_color": null,
-            "expand_subtasks": false,
+            "open_in": null, "topic_view": null, "space_view": null, "theme_color": null,
+            "file_max_mb": null, "remove_files_after_days": null, "expand_subtasks": false,
         })
     }))
 }
@@ -51,7 +53,7 @@ async fn one(State(engine): State<Engine>) -> ApiResult<Json<Value>> {
     Ok(Json(engine.db.call(|c| Ok(read(c)?)).await?))
 }
 
-/// `PATCH /api/settings {"evening_at": "21:00", "week_start": 0}`: sets the fields given,
+/// `PATCH /api/v2/settings {"evening_at": "21:00", "week_start": 0}`: sets the fields given,
 /// all or nothing; null clears one.
 async fn patch(
     State(engine): State<Engine>,
@@ -81,17 +83,17 @@ mod tests {
     #[tokio::test]
     async fn settings_start_empty_and_keep_what_he_sets() {
         let app = TestApp::new().await;
-        let (status, s) = app.get("/api/settings").await;
+        let (status, s) = app.get("/api/v2/settings").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             s,
-            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "area_view": null, "theme_color": null, "expand_subtasks": false})
+            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "space_view": null, "theme_color": null, "file_max_mb": null, "remove_files_after_days": null, "expand_subtasks": false})
         );
 
         let (status, s) = app
             .request(
                 Method::PATCH,
-                "/api/settings",
+                "/api/v2/settings",
                 Some(json!({"evening_at": "21:30"})),
             )
             .await;
@@ -101,19 +103,19 @@ mod tests {
         let (status, e) = app
             .request(
                 Method::PATCH,
-                "/api/settings",
+                "/api/v2/settings",
                 Some(json!({"evening_at": "9pm"})),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(e["error"]["code"], "invalid_value");
-        let (_, s) = app.get("/api/settings").await;
+        let (_, s) = app.get("/api/v2/settings").await;
         assert_eq!(s["evening_at"], "21:30");
 
         let (_, e) = app
             .request(
                 Method::PATCH,
-                "/api/settings",
+                "/api/v2/settings",
                 Some(json!({"bedtime": "23:00"})),
             )
             .await;
@@ -122,7 +124,7 @@ mod tests {
         let (_, s) = app
             .request(
                 Method::PATCH,
-                "/api/settings",
+                "/api/v2/settings",
                 Some(json!({"evening_at": null})),
             )
             .await;
@@ -131,7 +133,7 @@ mod tests {
         let (_, s) = app
             .request(
                 Method::PATCH,
-                "/api/settings",
+                "/api/v2/settings",
                 Some(json!({"week_start": 0})),
             )
             .await;
@@ -139,7 +141,7 @@ mod tests {
         let (status, _) = app
             .request(
                 Method::PATCH,
-                "/api/settings",
+                "/api/v2/settings",
                 Some(json!({"week_start": 7})),
             )
             .await;
@@ -148,7 +150,7 @@ mod tests {
         let (_, s) = app
             .request(
                 Method::PATCH,
-                "/api/settings",
+                "/api/v2/settings",
                 Some(json!({"archive_after_days": 90})),
             )
             .await;
@@ -157,7 +159,7 @@ mod tests {
             let (status, _) = app
                 .request(
                     Method::PATCH,
-                    "/api/settings",
+                    "/api/v2/settings",
                     Some(json!({ "archive_after_days": bad })),
                 )
                 .await;
@@ -166,7 +168,7 @@ mod tests {
         let (_, s) = app
             .request(
                 Method::PATCH,
-                "/api/settings",
+                "/api/v2/settings",
                 Some(json!({"archive_after_days": null})),
             )
             .await;
@@ -175,7 +177,7 @@ mod tests {
         let (_, s) = app
             .request(
                 Method::PATCH,
-                "/api/settings",
+                "/api/v2/settings",
                 Some(json!({"open_in": "side"})),
             )
             .await;
@@ -183,37 +185,37 @@ mod tests {
         let (status, _) = app
             .request(
                 Method::PATCH,
-                "/api/settings",
+                "/api/v2/settings",
                 Some(json!({"open_in": "popup"})),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
-        let views = json!({"topic_view": "list", "area_view": "tasks"});
+        let views = json!({"topic_view": "list", "space_view": "tasks"});
         let (_, s) = app
-            .request(Method::PATCH, "/api/settings", Some(views))
+            .request(Method::PATCH, "/api/v2/settings", Some(views))
             .await;
         assert_eq!(
-            (&s["topic_view"], &s["area_view"]),
+            (&s["topic_view"], &s["space_view"]),
             (&json!("list"), &json!("tasks"))
         );
         assert_eq!(s["open_in"], "side", "the rest stay");
 
         let theme = json!({"theme_color": "green"});
         let (_, s) = app
-            .request(Method::PATCH, "/api/settings", Some(theme))
+            .request(Method::PATCH, "/api/v2/settings", Some(theme))
             .await;
         assert_eq!(s["theme_color"], "green");
 
         let open = json!({"expand_subtasks": true});
         let (_, s) = app
-            .request(Method::PATCH, "/api/settings", Some(open))
+            .request(Method::PATCH, "/api/v2/settings", Some(open))
             .await;
         assert_eq!(s["expand_subtasks"], true);
         let (status, _) = app
             .request(
                 Method::PATCH,
-                "/api/settings",
+                "/api/v2/settings",
                 Some(json!({"expand_subtasks": "yes"})),
             )
             .await;

@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Settings, over the page he was on, which Back returns to: the spaces
-  // with their hours and day length, how tasks open and whether their subtasks show, the view
-  // topics and areas open in, when his evening starts (for Today's
+  // Settings, over the page he was on, which Back returns to: how tasks
+  // open and whether their subtasks show, the view
+  // topics and spaces open in, when his evening starts (for Today's
   // move-to-tomorrow card), the day his weeks start on (for the calendar and
   // the day strips), the app's color, how long after closing work is archived for him,
   // whether this device keeps a copy, the sync state, and sign out. Signing
@@ -12,12 +12,12 @@
   import { AccentPicker, Button, Dialog, Icon, ListRow, NavItem, NavSection, PageHeader, SegmentedControl, Select, Subhead, Switch, TextField, TimeField, breakpoints, type IconName } from 'mica';
   import { tick, untrack, type Snippet } from 'svelte';
   import '../lib/glyphs';
+  import NumberSetting from './NumberSetting.svelte';
   import type { Screen } from '../lib/screen.svelte';
-  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, areaViewOf, expandSubtasksOf, openInOf, setArchiveAfter, setAreaView, setEveningAt, setExpandSubtasks, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
-  import type { AreaView, OpenIn, TopicView } from '../lib/types';
+  import { MAX_ARCHIVE_DAYS, MAX_FILE_MB, WEEK_DAYS, spaceViewOf, expandSubtasksOf, openInOf, setArchiveAfter, setSpaceView, setEveningAt, setExpandSubtasks, setFileMaxMb, setRemoveFilesAfter, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
+  import type { SpaceView, OpenIn, TopicView } from '../lib/types';
   import type { SettingsSection } from '../lib/ui.svelte';
   import { sinceText } from '../lib/view';
-  import SpacesSettings from './SpacesSettings.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
@@ -25,12 +25,12 @@
   const sync = $derived(session.sync);
   /** Each section's name and icon, in order. */
   const TITLES: Record<SettingsSection, { title: string; icon: IconName }> = {
-    spaces: { title: 'Spaces and hours', icon: 'layers' },
-    tasks: { title: 'Tasks and notes', icon: 'checklist' },
-    areas: { title: 'Areas and topics', icon: 'compass' },
+    tasks: { title: 'Cards', icon: 'checklist' },
+    spaces: { title: 'Spaces and topics', icon: 'compass' },
     day: { title: 'Your day', icon: 'today' },
     theme: { title: 'Theme', icon: 'sun' },
     archive: { title: 'Archive', icon: 'archive' },
+    pictures: { title: 'Pictures', icon: 'camera' },
     device: { title: 'This device', icon: 'cloud' },
   };
   const sections = Object.keys(TITLES) as SettingsSection[];
@@ -45,28 +45,20 @@
     { value: 'side', label: 'Side bar' },
   ];
   const topicView = $derived(topicViewOf(session.replica));
-  const areaView = $derived(areaViewOf(session.replica));
+  const spaceView = $derived(spaceViewOf(session.replica));
   const TOPIC_VIEWS: { value: TopicView; label: string }[] = [
     { value: 'list', label: 'List' },
     { value: 'board', label: 'Board' },
     { value: 'canvas', label: 'Canvas' },
   ];
-  const AREA_VIEWS: { value: AreaView; label: string }[] = [
+  const SPACE_VIEWS: { value: SpaceView; label: string }[] = [
     { value: 'tasks', label: 'List' },
     { value: 'canvas', label: 'Canvas' },
   ];
   const archiveAfter = $derived(settingsOf(session.replica).archive_after_days);
-  /** The delay as typed; it saves when the field loses focus or on Enter. */
-  let archiveText = $state(untrack(() => String(settingsOf(screen.session.replica).archive_after_days ?? '')));
-  let archiveBad = $state(false);
-
-  function saveArchive() {
-    const days = archiveDaysOf(archiveText);
-    archiveBad = days === undefined;
-    if (days === undefined) return;
-    setArchiveAfter(session.replica, days);
-    archiveText = String(days ?? '');
-  }
+  const maxMb = $derived(settingsOf(session.replica).file_max_mb);
+  const removeAfter = $derived(settingsOf(session.replica).remove_files_after_days);
+  const dayWords = (n: number) => (n === 1 ? '1 day' : `${n} days`);
   const days = WEEK_DAYS.map((label, value) => ({ value, label }));
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
@@ -126,7 +118,7 @@
 
 {#snippet tasks()}
   <ListRow>
-    Open tasks and notes in
+    Open cards in
     {#snippet description()}
       {openIn === 'page'
         ? 'A full page has room for long notes, and Back returns to your place.'
@@ -135,7 +127,7 @@
     {#snippet end()}
       <SegmentedControl
         size="sm"
-        label="Open tasks and notes in"
+        label="Open cards in"
         options={OPEN_IN}
         value={openIn}
         onchange={(how) => setOpenIn(session.replica, how)}
@@ -154,7 +146,7 @@
   </ListRow>
 {/snippet}
 
-{#snippet areas()}
+{#snippet spaces()}
   <ListRow>
     Open topics in
     {#snippet description()}A topic you switch keeps its view in this browser. Phones show the list.{/snippet}
@@ -169,15 +161,15 @@
     {/snippet}
   </ListRow>
   <ListRow>
-    Open areas in
-    {#snippet description()}An area you switch keeps its view too.{/snippet}
+    Open spaces in
+    {#snippet description()}A space you switch keeps its view too.{/snippet}
     {#snippet end()}
       <SegmentedControl
         size="sm"
-        label="Open areas in"
-        options={AREA_VIEWS}
-        value={areaView}
-        onchange={(view) => setAreaView(session.replica, view)}
+        label="Open spaces in"
+        options={SPACE_VIEWS}
+        value={spaceView}
+        onchange={(view) => setSpaceView(session.replica, view)}
       />
     {/snippet}
   </ListRow>
@@ -221,7 +213,7 @@
 {#snippet theme()}
   <ListRow>
     Theme color
-    {#snippet description()}One color for the whole app, on every device. An area or a topic with a color of its own changes it while it's open.{/snippet}
+    {#snippet description()}One color for the whole app, on every device. A space or a topic with a color of its own changes it while it's open.{/snippet}
     {#snippet end()}
       <AccentPicker
         label="Theme color"
@@ -234,36 +226,40 @@
 {/snippet}
 
 {#snippet archive()}
-  <ListRow>
-    Archive closed work after
-    {#snippet description()}
-      {#if archiveBad}
-        <span role="alert">Use a whole number of days from 1 to {MAX_ARCHIVE_DAYS}.</span>
-      {:else}
-        {archiveAfter
-          ? `Done and canceled tasks, notes and topics are archived ${archiveAfter === 1 ? '1 day' : `${archiveAfter} days`} after they close, in every space. Open work never is.`
-          : 'Not set, so nothing is archived for you. Setting it archives closed work older than that right away.'}
-      {/if}
-    {/snippet}
-    {#snippet end()}
-      <TextField
-        size="sm"
-        label="Days before closed work is archived"
-        hideLabel
-        inputmode="numeric"
-        class="days"
-        bind:value={archiveText}
-        invalid={archiveBad}
-        onblur={saveArchive}
-        onkeydown={(e: KeyboardEvent) => e.key === 'Enter' && saveArchive()}
-      >
-        {#snippet end()}days{/snippet}
-      </TextField>
-      {#if archiveAfter}
-        <Button variant="ghost" size="sm" onclick={() => ((archiveText = ''), saveArchive())}>Clear</Button>
-      {/if}
-    {/snippet}
-  </ListRow>
+  <NumberSetting
+    title="Archive closed work after"
+    description={archiveAfter
+      ? `Done and canceled tasks and closed topics are archived ${dayWords(archiveAfter)} after they close. Open work and notes never are.`
+      : 'Not set, so nothing is archived for you. Setting it archives closed work older than that right away.'}
+    label="Days before closed work is archived"
+    unit="days"
+    max={MAX_ARCHIVE_DAYS}
+    value={archiveAfter}
+    onset={(days) => setArchiveAfter(session.replica, days)}
+  />
+{/snippet}
+
+{#snippet pictures()}
+  <NumberSetting
+    title="Largest picture"
+    description={maxMb ? `A picture over ${maxMb} MB isn't added.` : 'Not set, so a picture can be any size.'}
+    label="Largest picture, in MB"
+    unit="MB"
+    max={MAX_FILE_MB}
+    value={maxMb}
+    onset={(mb) => setFileMaxMb(session.replica, mb)}
+  />
+  <NumberSetting
+    title="Remove unused pictures after"
+    description={removeAfter
+      ? `A picture no card, topic or space shows is removed for good after ${dayWords(removeAfter)}.`
+      : 'Not set, so every picture is kept.'}
+    label="Days before an unused picture is removed"
+    unit="days"
+    max={MAX_ARCHIVE_DAYS}
+    value={removeAfter}
+    onset={(days) => setRemoveFilesAfter(session.replica, days)}
+  />
 {/snippet}
 
 {#snippet device()}
@@ -304,12 +300,6 @@
   {/if}
 {/snippet}
 
-{#snippet spaces()}<SpacesSettings {screen} />{/snippet}
-
-{#snippet newSpace()}
-  {#if screen.spaces.length}<Button size="sm" onclick={() => (ui.newSpace = true)}>New space</Button>{/if}
-{/snippet}
-
 {#snippet section(id: SettingsSection, rows: Snippet, actions?: Snippet)}
   {#if !beside || ui.settings === id}
     <section aria-label={TITLES[id].title} data-section={id}>
@@ -332,12 +322,12 @@
       </NavSection>
     {/if}
     <div class="body" bind:this={body}>
-      {@render section('spaces', spaces, newSpace)}
       {@render section('tasks', tasks)}
-      {@render section('areas', areas)}
+      {@render section('spaces', spaces)}
       {@render section('day', day)}
       {@render section('theme', theme)}
       {@render section('archive', archive)}
+      {@render section('pictures', pictures)}
       {@render section('device', device)}
     </div>
   </div>
@@ -430,11 +420,6 @@
     flex-basis: 13rem;
   }
 
-  /* A space's button and menu are small enough to stay beside its name. */
-  .body :global(.mica-list-row.space) {
-    flex-wrap: nowrap;
-  }
-
   .body :global(.mica-list-row-description) {
     white-space: normal;
   }
@@ -446,7 +431,7 @@
     padding-block: var(--mica-space-2);
   }
 
-  .body :global(.days) {
+  .body :global(.number) {
     width: 7rem;
   }
 

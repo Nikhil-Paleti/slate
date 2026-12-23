@@ -5,47 +5,25 @@ use serde_json::json;
 
 #[test]
 fn make_and_tick_habits() {
-    let s = Server::with_spaces();
-    let read = s
-        .slate(&["habit", "add", "Read", "-s", "per", "--json"])
-        .json();
+    let s = Server::new();
+    let read = s.slate(&["habit", "add", "Read", "--json"]).json();
     assert_eq!(read["schedule"], json!({"every": "day"}));
     assert_eq!(read["target"], 1);
-    assert_eq!(read["space_id"], "p");
+    assert!(read["space_id"].is_null(), "it needs no space");
     let today = s.slate(&["habits", "--json"]).json()["today"]
         .as_str()
         .unwrap()
         .to_owned();
     assert_eq!(read["starts"], today.as_str());
 
-    let out = s
-        .slate(&["habit", "add", "Water", "-s", "per", "--target", "8"])
-        .ok();
-    assert_eq!(out, "Added habit Water in PER  every day, 8× a day\n");
+    let out = s.slate(&["habit", "add", "Water", "--target", "8"]).ok();
+    assert_eq!(out, "Added habit Water  every day, 8× a day\n");
     let run = s
-        .slate(&[
-            "habit",
-            "add",
-            "Run",
-            "-s",
-            "per",
-            "--days",
-            "fri,mon,WED",
-            "--json",
-        ])
+        .slate(&["habit", "add", "Run", "--days", "fri,mon,WED", "--json"])
         .json();
     assert_eq!(run["schedule"], json!({"days": [1, 3, 5]}));
     let gym = s
-        .slate(&[
-            "habit",
-            "add",
-            "Gym",
-            "-s",
-            "per",
-            "--per-week",
-            "3",
-            "--json",
-        ])
+        .slate(&["habit", "add", "Gym", "--per-week", "3", "--json"])
         .json();
     assert_eq!(gym["schedule"], json!({"per_week": 3}));
     assert_eq!(
@@ -54,19 +32,19 @@ fn make_and_tick_habits() {
     );
     let piano = s
         .slate(&[
-            "habit", "add", "Piano", "-s", "per", "--color", "pink", "--icon", "Music", "--json",
+            "habit", "add", "Piano", "--color", "pink", "--icon", "Music", "--json",
         ])
         .json();
     assert_eq!(piano["color"], "pink");
     assert_eq!(piano["icon"], "music");
-    let r = s.slate(&["habit", "add", "Swim", "-s", "per", "--icon", "a b"]);
+    let r = s.slate(&["habit", "add", "Swim", "--icon", "a b"]);
     assert_eq!(
         r.stderr(),
         "slate: \"a b\" isn't an icon name; use lowercase letters, digits and -, like book\n"
     );
-    let r = s.slate(&["habit", "add", "read", "-s", "per"]);
+    let r = s.slate(&["habit", "add", "read"]);
     assert_eq!(r.stderr(), "slate: there's already a habit \"read\"\n");
-    let r = s.slate(&["habit", "add", "Swim", "-s", "per", "--days", "funday"]);
+    let r = s.slate(&["habit", "add", "Swim", "--days", "funday"]);
     assert_eq!(
         r.stderr(),
         "slate: \"funday\" isn't a weekday; use mon, tue, … sun\n"
@@ -93,7 +71,7 @@ fn make_and_tick_habits() {
         .json();
     assert_eq!(full["habit"]["stats"]["today"]["done"], true);
 
-    let out = s.slate(&["habits", "-s", "per"]).ok();
+    let out = s.slate(&["habits"]).ok();
     let line = |name: &str| {
         out.lines()
             .find(|l| l.contains(name))
@@ -103,8 +81,6 @@ fn make_and_tick_habits() {
     assert_eq!(line("Read"), "✓  Read   1 day");
     assert_eq!(line("Water"), "✓  Water  1 day      8/8");
     assert!(line("Gym").ends_with("0/3 this week"), "{out}");
-    let all = s.slate(&["habits", "-s", "all"]).ok();
-    assert!(all.contains("PER  Read"), "{all}");
 
     assert_eq!(
         s.slate(&["habit", "skip", "gym"]).ok(),
@@ -118,23 +94,19 @@ fn make_and_tick_habits() {
     let r = s.slate(&["habit", "done", "read", "--date", "tomorrow"]);
     assert_eq!(r.stderr(), "slate: \"tomorrow\" hasn't come yet\n");
     let r = s.slate(&["habit", "done", "r"]);
-    assert_eq!(
-        r.stderr(),
-        "slate: \"r\" could be Read or Run; say more, or pass --space\n"
-    );
+    assert_eq!(r.stderr(), "slate: \"r\" could be Read or Run; say more\n");
     let r = s.slate(&["habit", "done", "swim"]);
     assert_eq!(r.stderr(), "slate: no habit \"swim\"\n");
 }
 
 #[test]
 fn back_days_streaks_and_log() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.api(
         "POST",
-        "/api/habits",
-        Some(json!({"id": "read", "space_id": "p", "name": "Read", "starts": "2026-01-01"})),
+        "/api/v2/habits",
+        Some(json!({"id": "read", "name": "Read", "starts": "2026-01-01"})),
     );
-    s.slate(&["use", "per"]).ok();
     let y = s
         .slate(&["habit", "done", "read", "--date", "yesterday", "--json"])
         .json();
@@ -163,4 +135,63 @@ fn back_days_streaks_and_log() {
         "Brought back Read\n"
     );
     assert!(s.slate(&["habits"]).ok().contains("✓  Read"));
+}
+
+#[test]
+fn change_delete_and_restore_a_habit() {
+    let s = Server::new();
+    s.space("music", "Music");
+    s.slate(&["habit", "add", "Piano"]).ok();
+    let out = s
+        .slate(&[
+            "habit",
+            "edit",
+            "pia",
+            "--name",
+            "Piano practice",
+            "--days",
+            "fri,mon",
+            "--target",
+            "2",
+        ])
+        .ok();
+    assert_eq!(out, "Updated habit Piano practice  mon fri, 2× a day\n");
+    let edit = |args: &[&str]| {
+        s.slate(&[&["habit", "edit", "piano", "--json"], args].concat())
+            .json()
+    };
+    let h = edit(&[
+        "-n",
+        "Scales",
+        "--starts",
+        "2026-12-01",
+        "--color",
+        "pink",
+        "--icon",
+        "music",
+        "-s",
+        "music",
+        "--per-week",
+        "7",
+    ]);
+    assert_eq!(h["schedule"], json!({"every": "day"}));
+    assert_eq!(
+        (&h["notes"], &h["starts"]),
+        (&json!("Scales"), &json!("2026-12-01"))
+    );
+    assert_eq!((&h["color"], &h["icon"]), (&json!("pink"), &json!("music")));
+    assert_eq!(h["space_id"], "music");
+    let h = edit(&["--color", "none", "--icon", "none", "-s", "none"]);
+    assert_eq!((&h["color"], &h["icon"]), (&json!(""), &json!("")));
+    assert_eq!(h["space_id"], json!(null));
+    let run = s.slate(&["habit", "edit", "piano"]);
+    assert!(run.stderr().contains("nothing to change"));
+
+    s.slate(&["habit", "done", "piano"]).ok();
+    let out = s.slate(&["habit", "rm", "piano"]).ok();
+    assert!(out.starts_with("Deleted habit Piano practice."), "{out}");
+    assert!(s.slate(&["habits"]).ok().starts_with("No habits"));
+    s.slate(&["habit", "restore", "piano practice"]).ok();
+    let list = s.slate(&["habits", "--json"]).json();
+    assert_eq!(list["habits"][0]["stats"]["today"]["count"], 1, "{list}");
 }

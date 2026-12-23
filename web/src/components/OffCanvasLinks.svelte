@@ -2,12 +2,13 @@
   // How many of a card's links go to work that isn't on this canvas. Pressing
   // it shows that work: open one, or put it here beside the card. On the card
   // it takes only its own press, so the rest of the card still picks and drags.
-  import { Button, Icon, ListRow, Popover, StatusIcon } from 'mica';
+  import { Button, Icon, ListRow, Popover } from 'mica';
   import type { OffLink } from '../lib/canvas';
   import { ROLE_NAMES } from '../lib/links';
   import type { Screen } from '../lib/screen.svelte';
+  import CardIcon from './CardIcon.svelte';
   import { taskArchived } from '../lib/archive';
-  import { isNote, type Task } from '../lib/types';
+  import type { Task } from '../lib/types';
 
   let {
     screen,
@@ -51,10 +52,10 @@
         {#each links as { other, roles } (other.id)}
           <ListRow size="sm" onclick={() => (close(), onopen(other.id))}>
             {#snippet leading()}
-              {#if isNote(other)}<Icon name="note" size="lg" />{:else}<StatusIcon status={other.status} />{/if}
+              <CardIcon task={other} />
             {/snippet}
             {other.title || 'Untitled'}
-            {#snippet description()}{roles.map((x) => ROLE_NAMES[x]).join(', ')} {screen.key(other)}{/snippet}
+            {#snippet description()}{roles.map((x) => ROLE_NAMES[x]).join(', ')}{/snippet}
             {#snippet end()}
               {#if !taskArchived(other, screen.session.replica)}
                 <Button size="sm" variant="ghost" label="Put {other.title || 'Untitled'} on this canvas" onclick={() => (close(), onput(other))}>

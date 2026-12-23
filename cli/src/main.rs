@@ -2,21 +2,27 @@
 
 mod agent;
 mod api;
-mod areas;
 mod auth;
+mod canvas;
 mod checklist;
 mod config;
 mod dates;
 mod edit;
 mod estimate;
+mod file;
+mod gone;
 mod habits;
-mod hours;
+mod history;
 mod labels;
 mod links;
+mod look;
 mod notes;
 mod order;
 mod out;
+#[cfg(test)]
+mod parity;
 mod pick;
+mod plan;
 mod quickadd;
 mod resolve;
 mod review;
@@ -26,6 +32,7 @@ mod settings;
 mod spaces;
 mod tasks;
 mod time;
+mod today;
 mod topics;
 mod view;
 
@@ -58,128 +65,143 @@ enum Command {
     Logout,
     /// Show who the saved token signs you in as.
     Whoami,
-    /// Add a task. Quote the line: slate add 'Pay rent !high #home fri'
+    /// Add a task. Quote the line: slate add 'Pay rent 15m fri !high #home'
     ///
-    /// The line reads like the web app's quick-add: !high sets the
-    /// priority, #label adds a label (made if new), @topic sets the
-    /// topic, and today, fri, next mon, dec 24 set the due date. With no
-    /// line, slate asks for one, so no quoting is needed.
+    /// A task needs an estimate and the day to do it; slate asks for what's
+    /// missing at a terminal. The line reads like the web app's quick-add:
+    /// 45m or 1h30 is the estimate, and today, fri, next mon or dec 24 the
+    /// day (due fri is the deadline, 3pm the time). !high sets the priority,
+    /// #label adds a label (made if new) and @name puts it in a topic or a
+    /// space. --note saves a note, which needs none of it. With no line,
+    /// slate asks for one, so no quoting is needed.
     Add(tasks::AddArgs),
-    /// List tasks: open ones in the default space, by priority.
+    /// List tasks, open ones by priority, then notes.
     #[command(visible_alias = "list")]
     Ls(tasks::LsArgs),
     /// Search tasks, notes and topics, archived ones too:
     /// slate search 'tiled matmul' --from 2026-01-01
     Search(search::SearchArgs),
-    /// What got done in a year or a stretch of months, by area and
-    /// topic, with the time tracked: slate review 2026, slate review --last 6m
+    /// How the past week went: tasks done, time logged, estimates, plans
+    /// and when you're busiest. Any other stretch works too:
+    /// slate review 2026, slate review --last 6m, slate review --from mon
     Review(review::ReviewArgs),
     /// Show one task: details, description, checklist, links and subtasks.
     Show {
-        /// Its short id, like WRK-12.
+        /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
     },
-    /// Change a task: slate edit WRK-12 --status done -p high --due fri
+    /// Show what agents changed on a task, numbered, newest first.
+    History {
+        /// Its id, like 7k3m9x2q, or the start of it.
+        task: String,
+    },
+    /// Put back one change an agent made: slate undo 7k3m 3
+    Undo {
+        /// Its id, like 7k3m9x2q, or the start of it.
+        task: String,
+        /// The change's number in slate history.
+        change: i64,
+    },
+    /// Put a task before or after another in your order:
+    /// slate move 7k3m --before q4vn
+    Move(edit::MoveArgs),
+    /// Change a task: slate edit 7k3m --status done -p high --due fri
     Edit(edit::EditArgs),
-    /// Mark tasks done; stops a timer running on one.
+    /// Mark tasks done.
     Done {
-        /// Short ids, like WRK-12 PER-3.
+        /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
-    /// Mark tasks in progress, which starts a timer on each.
-    /// In progress needs an estimate: slate start WRK-12 -e 2h
+    /// Mark tasks in progress. One with no day yet is set for today, and one
+    /// with no estimate needs it: slate start 7k3m -e 2h
     Start {
-        /// Short ids, like WRK-12 PER-3.
+        /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
         tasks: Vec<String>,
         /// Estimate for each of them: 45m, 2h, 1h30.
         #[arg(short, long, value_name = "LENGTH")]
         estimate: Option<String>,
     },
-    /// Set how long tasks should take: slate est WRK-12 1h30
+    /// Set how long tasks should take: slate est 7k3m 1h30
     Est {
-        /// Its short id, like WRK-12.
+        /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
         /// 45m, 2h, 1h30, 1.5h, or none to clear it.
         length: String,
     },
-    /// What's on for today: open tasks set for today or earlier, or due.
-    Today(tasks::TodayArgs),
-    /// Your hours for each space: slate hours WRK --week 40h --day 8h
-    Hours(hours::HoursArgs),
-    /// This week against your hours: planned, tracked, left or over.
-    Week(hours::WeekArgs),
-    /// Your day settings: slate settings --evening 21:00
+    /// What's planned for today, what's late, and what it adds up to.
+    Today,
+    /// See or change your settings: slate settings --evening 21:00
     Settings(settings::SettingsArgs),
-    /// Mark tasks canceled; stops a timer running on one.
+    /// Mark tasks canceled.
     Cancel {
-        /// Short ids, like WRK-12 PER-3.
+        /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
     /// Put tasks back to todo.
     Reopen {
-        /// Short ids, like WRK-12 PER-3.
+        /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
     /// Archive tasks or notes: they leave lists but stay editable and
     /// searchable. Their subtasks go with them.
     Archive {
-        /// Short ids, like WRK-12 PER-3.
+        /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
     /// Bring archived tasks or notes back.
     Unarchive {
-        /// Short ids, like WRK-12 PER-3.
+        /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
     /// Delete tasks (asks first unless --yes).
     #[command(visible_alias = "delete")]
     Rm(edit::RmArgs),
-    /// Bring deleted tasks back: slate restore WRK-12
+    /// Bring deleted tasks back: slate restore 7k3m9x2q
     Restore {
-        /// The short ids they had, like WRK-12 PER-3.
+        /// The whole ids they had, like 7k3m9x2q.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
-    /// Show a task's checklist, numbered: slate checklist PER-12
+    /// Show a task's checklist, numbered: slate checklist 7k3m
     Checklist {
-        /// Its short id, like PER-12.
+        /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
     },
     /// Add, tick, change, move or remove checklist items on a task.
     #[command(subcommand)]
     Check(checklist::Command),
-    /// Link two tasks: slate link PER-9 blocks PER-17
+    /// Link two tasks: slate link 7k3m blocks q4vn
     ///
     /// The kind is blocks (the first blocks the second), relates, or source
     /// (the first led to the second, like a note and the task it started).
     Link {
-        /// The first task, like PER-9.
+        /// The first task, like 7k3m.
         from: String,
         /// blocks, relates or source.
         kind: String,
-        /// The second task, like PER-17.
+        /// The second task, like q4vn.
         to: String,
     },
-    /// Remove the links between two tasks: slate unlink PER-9 PER-17
+    /// Remove the links between two tasks: slate unlink 7k3m q4vn
     Unlink {
-        /// One task, like PER-9.
+        /// One task, like 7k3m.
         one: String,
-        /// The other, like PER-17.
+        /// The other, like q4vn.
         other: String,
         /// Only links of this kind: blocks, relates or source.
         #[arg(short, long)]
         kind: Option<String>,
     },
-    /// Show the notes on a topic (-t) or an area (-a): links, ideas
+    /// Show the notes on a topic (-t) or a space (-s): links, ideas
     /// and references that aren't tasks.
     Notes(notes::Whose),
-    /// Add notes to a topic or an area.
+    /// Add notes to a topic or a space.
     #[command(subcommand)]
     Note(notes::Command),
     /// List topics with their progress.
@@ -188,39 +210,28 @@ enum Command {
     /// Make or change a topic.
     #[command(subcommand, alias = "project")]
     Topic(topics::Command),
+    /// Show a topic's or a space's canvas, or arrange its cards and frames.
+    #[command(subcommand)]
+    Canvas(canvas::Command),
+    /// Add a picture to a description, or save one.
+    #[command(subcommand, alias = "files")]
+    File(file::Command),
     /// List labels.
-    Labels(labels::ListArgs),
+    Labels,
     /// Make a label.
     #[command(subcommand)]
     Label(labels::Command),
     /// Today's habits: ✓ done, ○ still to do, – skipped, · not today.
     Habits(habits::ListArgs),
-    /// Tick, skip, make or look back at a habit.
+    /// Tick, skip, make, change, delete or look back at a habit.
     #[command(subcommand)]
     Habit(habits::Command),
-    /// Areas: what you keep coming back to, with next steps and time.
-    #[command(alias = "interests")]
-    Areas(areas::ListArgs),
-    /// Add, show, start, park, close or edit an area.
-    #[command(subcommand, alias = "interest")]
-    Area(areas::Command),
-    /// Show the running timers, or start or stop one: slate timer start PER-2
-    Timer {
-        #[command(subcommand)]
-        command: Option<time::TimerCommand>,
-    },
-    /// Start or stop a timer in one go: slate t PER-2 starts one beside the
-    /// others (or stops PER-2's when it runs), and a bare slate t stops all.
-    T {
-        /// Its short id, like PER-12.
-        task: Option<String>,
-        /// What the time is for.
-        #[arg(short, long, requires = "task")]
-        message: Option<String>,
-        /// Stop the other timers and time only this task.
-        #[arg(short, long, requires = "task")]
-        switch: bool,
-    },
+    /// Spaces: what you keep coming back to, with next steps and time.
+    #[command(aliases = ["areas", "interests"])]
+    Spaces(spaces::ListArgs),
+    /// Add, show, change, start, park, close or delete a space.
+    #[command(subcommand, aliases = ["area", "interest"])]
+    Space(spaces::Command),
     /// List, add, fix or remove time spent on tasks.
     #[command(subcommand)]
     Time(time::Command),
@@ -234,8 +245,16 @@ enum Command {
         /// bash, zsh, fish, powershell or elvish.
         shell: clap_complete::Shell,
     },
-    /// Each space at a glance: open count, work in progress, today's habits,
-    /// areas, topics and the running timer. With --json, all of it.
+    #[command(hide = true)]
+    Timer(gone::Args),
+    #[command(hide = true)]
+    T(gone::Args),
+    #[command(hide = true)]
+    Hours(gone::Args),
+    #[command(hide = true)]
+    Week(gone::Args),
+    /// Everything at a glance: open count, work in progress, today's habits,
+    /// spaces and topics. With --json, all of it.
     Context,
     /// Run many changes at once, all or nothing, from a JSON file or stdin.
     ///
@@ -243,16 +262,8 @@ enum Command {
     /// ...) with their arguments; "as" names a step for later ones to use as
     /// "@name". Example: slate apply plan.json --dry-run
     Apply(agent::ApplyArgs),
-    /// List spaces (* marks the default).
-    Spaces,
-    /// Make, rename or delete a space.
-    #[command(subcommand)]
-    Space(spaces::Command),
-    /// Set the space commands use when --space is left off.
-    Use {
-        /// A space's key or name: WRK, personal.
-        space: String,
-    },
+    #[command(hide = true)]
+    Use(gone::Args),
 }
 
 /// Everything a command needs: settings, the server and how to print.
@@ -288,6 +299,9 @@ fn run(cli: Cli, out: Out) -> Done {
     }
     let mut ctx = Ctx::new(out)?;
     match cli.command {
+        Command::Timer(_) | Command::T(_) => gone::timers(),
+        Command::Hours(_) | Command::Week(_) => gone::hours(),
+        Command::Use(_) => gone::default_space(),
         Command::Login(args) => auth::login(&mut ctx, args),
         Command::Logout => auth::logout(&ctx),
         Command::Whoami => auth::whoami(&ctx),
@@ -296,14 +310,15 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Search(a) => search::search(&ctx, a),
         Command::Review(a) => review::review(&ctx, a),
         Command::Show { task } => tasks::show(&ctx, &task),
+        Command::History { task } => history::show(&ctx, &task),
+        Command::Undo { task, change } => history::undo(&ctx, &task, change),
+        Command::Move(a) => edit::place(&ctx, a),
         Command::Edit(a) => edit::edit(&ctx, a),
         Command::Done { tasks } => edit::set_status(&ctx, &tasks, "done"),
         Command::Start { tasks, estimate } => edit::start(&ctx, &tasks, estimate.as_deref()),
         Command::Est { task, length } => edit::estimate(&ctx, &task, &length),
-        Command::Today(a) => tasks::today(&ctx, a),
-        Command::Hours(a) => hours::hours(&ctx, a),
+        Command::Today => today::today(&ctx),
         Command::Settings(a) => settings::settings(&ctx, a),
-        Command::Week(a) => hours::week(&ctx, a),
         Command::Cancel { tasks } => edit::set_status(&ctx, &tasks, "canceled"),
         Command::Reopen { tasks } => edit::reopen(&ctx, &tasks),
         Command::Archive { tasks } => edit::archive(&ctx, &tasks, true),
@@ -318,31 +333,26 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Note(c) => notes::run(&ctx, c),
         Command::Topics(a) => topics::list(&ctx, a),
         Command::Topic(c) => topics::run(&ctx, c),
-        Command::Labels(a) => labels::list(&ctx, a),
+        Command::Canvas(c) => canvas::run(&ctx, c),
+        Command::File(c) => file::run(&ctx, c),
+        Command::Labels => labels::list(&ctx),
         Command::Label(c) => labels::run(&ctx, c),
         Command::Habits(a) => habits::list(&ctx, a),
         Command::Habit(c) => habits::run(&ctx, c),
-        Command::Areas(a) => areas::list(&ctx, a),
-        Command::Area(c) => areas::run(&ctx, c),
-        Command::Timer { command } => time::run_timer(&ctx, command),
-        Command::T {
-            task,
-            message,
-            switch,
-        } => time::toggle(&ctx, task, message, switch),
+        Command::Spaces(a) => spaces::list(&ctx, a),
+        Command::Space(c) => spaces::run(&ctx, c),
         Command::Time(c) => time::run(&ctx, c),
         Command::Completions { .. } => unreachable!("handled above"),
         Command::Context => agent::context(&ctx),
         Command::Apply(a) => agent::apply(&ctx, a),
-        Command::Spaces => spaces::list(&ctx),
-        Command::Space(c) => spaces::run(&ctx, c),
-        Command::Use { space } => spaces::use_space(&ctx, &space),
     }
 }
 
 fn main() {
     let cli = Cli::parse();
-    let out = Out { json: cli.json };
+    let out = Out {
+        json: cli.json || gone::wants_json(&cli.command),
+    };
     if let Err(f) = run(cli, out) {
         out.fail(&f);
         std::process::exit(f.exit);

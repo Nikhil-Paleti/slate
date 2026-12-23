@@ -11,40 +11,40 @@
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
-  import HoursDialog from './components/HoursDialog.svelte';
-  import AreasPage from './components/AreasPage.svelte';
-  import InterestPage from './components/InterestPage.svelte';
+  import SpacesPage from './components/SpacesPage.svelte';
+  import SpacePage from './components/SpacePage.svelte';
   import TaskList from './components/TaskList.svelte';
   import TaskPage from './components/TaskPage.svelte';
   import TaskPanel from './components/TaskPanel.svelte';
   import Phone from './components/Phone.svelte';
   import Picker from './components/Picker.svelte';
+  import PlanBox from './components/PlanBox.svelte';
   import TodayPage from './components/TodayPage.svelte';
   import CalendarPage from './components/CalendarPage.svelte';
   import UpcomingPage from './components/UpcomingPage.svelte';
   import QuickAdd from './components/QuickAdd.svelte';
   import Settings from './components/Settings.svelte';
-  import SpaceDialog from './components/SpaceDialog.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import SortPage from './components/SortPage.svelte';
   import TopicDialogs from './components/TopicDialogs.svelte';
-  import { moveCard, setPriority, setStatus } from './lib/actions';
+  import { setPriority } from './lib/actions';
+  import { changeStatus, dropCard, planning } from './lib/planning.svelte';
   import { canvasId, cardsOn } from './lib/canvas';
   import { Chord, isTyping, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
   import { openInOf, settingsOf, themeColorOf } from './lib/settings';
-  import { TASK_STATUSES, type Task, type TaskStatus, type Priority } from './lib/types';
-  import { Activity, IdleNudge } from './lib/idle';
-  import { currentChoice, moveTask, projectChoices, spaceChoices, type Place } from './lib/move';
+  import { TASK_STATUSES, isNote, type Task, type TaskStatus, type Priority } from './lib/types';
+  import { moveTask, topicChoices } from './lib/move';
   import { setUpOffline } from './lib/offline';
   import { Levels, type Past } from './lib/past';
   import { toggleArchive } from './lib/put-away';
-  import { toggleTimer } from './lib/time';
   import { showProblems, showReload } from './lib/problems.svelte';
+  import { providePictures } from './lib/show-pictures.svelte';
   import { keepTheme, showTheme } from './lib/theme';
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
+  import { quoted } from './lib/names';
 
   // Tests pass their own session and ui; the app makes its own. Both are
   // fixed for the app's life, so they're read once.
@@ -53,6 +53,7 @@
   const ui = untrack(() => props.ui) ?? new Ui();
   const levels = new Levels(untrack(() => props.past) ?? window.history);
   const screen = new Screen(session, ui);
+  providePictures(session.pictures);
   void session.open();
   showProblems(session);
   showReload(session);
@@ -61,22 +62,6 @@
 
   $effect(() => screen.tick());
 
-  // A timer left running for an hour with nothing happening gets a nudge:
-  // checked each minute, and on coming back to the app.
-  const activity = new Activity(localStorage);
-  const idle = new IdleNudge(session.replica, activity, (id) => {
-    const task = session.replica.tasks.get(id);
-    return task ? screen.key(task) : 'that task';
-  });
-  $effect(() => {
-    void screen.now;
-    void screen.timers;
-    untrack(() => idle.check(Date.now()));
-  });
-  function onvisibilitychange() {
-    if (document.visibilityState === 'visible') idle.check(Date.now());
-  }
-
   /** Phone-sized screens (below mica's sm) get the Today tabs instead of the sidebar window. */
   const phone = new MediaQuery(`(width < ${breakpoints.sm}px)`);
 
@@ -84,8 +69,8 @@
   const usual = $derived(
     settingsOf(session.replica).theme_color || session.sync.syncedAt || session.sync.connection === 'offline' ? themeColorOf(session.replica) : null,
   );
-  /** The whole app is in the color of the area or topic that's open. A phone's other tabs leave that page behind. */
-  const theme = $derived((phone.current && ui.tab !== 'interests' ? undefined : screen.openTheme) ?? usual);
+  /** The whole app is in the color of the space or topic that's open. A phone's other tabs leave that page behind. */
+  const theme = $derived((phone.current && ui.tab !== 'spaces' ? undefined : screen.openTheme) ?? usual);
   // Before the page changes, so its first frame is in the new color.
   $effect.pre(() => {
     if (theme) showTheme(theme);
@@ -104,8 +89,8 @@
     const h = ui.habit ? session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
   });
-  const openInterest = $derived.by(() => {
-    const i = ui.interest ? session.replica.interests.get(ui.interest) : undefined;
+  const openSpace = $derived.by(() => {
+    const i = ui.space ? session.replica.spaces.get(ui.space) : undefined;
     return i && !i.deleted ? i : undefined;
   });
   /** The open task shows over the whole page: always on a phone, elsewhere unless he picked the side bar. */
@@ -132,7 +117,7 @@
 
   /** The tasks showing on the page, in reading order. */
   function showing(): string[] {
-    const home = onCanvas() ? (screen.project ?? screen.area)?.id : undefined;
+    const home = onCanvas() ? (screen.topic ?? screen.space)?.id : undefined;
     // A canvas only draws the cards in view, so it's asked for all of them.
     if (home) return cardsOn(session.replica, canvasId(home)).map((c) => c.task.id);
     const rows = document.querySelectorAll<HTMLElement>('.page [data-task]');
@@ -199,14 +184,14 @@
   });
 
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
-  /** The task S, P, M, T and E act on: the open one, else the row selected on this page; none under Settings. */
+  /** The task S, P, M and E act on: the open one, else the row selected on this page; none under Settings. */
   const target = $derived(
     ui.settings ? undefined : (openTask ?? (ui.selectedHere ? session.replica.tasks.get(ui.selectedHere) : undefined)),
   );
   let picking = $state<'status' | 'priority' | null>(null);
 
-  // A link like /t/WRK-41 opens that task once it has synced.
-  const keyInPath = () => (typeof location === 'undefined' ? null : (/^\/t\/([A-Z0-9-]+)$/.exec(location.pathname)?.[1] ?? null));
+  // A link like /t/7k3m9x2q, or an older /t/WRK-41, opens that task once it has synced.
+  const keyInPath = () => (typeof location === 'undefined' ? null : (/^\/t\/([A-Za-z0-9-]+)$/.exec(location.pathname)?.[1] ?? null));
   let linked = $state(keyInPath());
   $effect(() => {
     if (!linked) return;
@@ -216,7 +201,7 @@
       ui.selected = found.id;
       linked = null;
     } else if (session.sync.syncedAt) {
-      // Not a task here: maybe the old id of one that moved to another space.
+      // Not a task here: maybe an older id of one.
       const key = linked;
       linked = null;
       void session.findTask(key).then((id) => {
@@ -230,7 +215,7 @@
 
   /** The open task's address, or the app's. */
   function path(): string {
-    return !ui.settings && openTask && openTask.number !== null ? `/t/${screen.key(openTask)}` : '/';
+    return !ui.settings && openTask?.short_id ? `/t/${openTask.short_id}` : '/';
   }
 
   /** What is open over the page: each task he went into, and Settings. The browser's history has an entry for each. */
@@ -274,28 +259,18 @@
     (el ?? document.querySelector(`[data-task="${CSS.escape(id)}"]`))?.scrollIntoView({ block: 'nearest' });
   });
 
-  /** N then T makes a topic, N then H a habit, N then A an area. */
-  const newChord = new Chord('n', ['n', 't', 'h', 'a']);
+  /** N then T makes a topic, N then S a space, N then H a habit. */
+  const newChord = new Chord('n', ['t', 's', 'h']);
 
-  /** Whether the page has views to switch: the Inbox, a topic or an area. */
-  const hasViews = () => ui.page === 'tasks' || screen.area !== null;
+  /** Whether the page has views to switch: the Inbox, a topic or a space. */
+  const hasViews = () => ui.page === 'tasks' || screen.space !== null;
 
-  /** Whether a topic's or an area's canvas shows. */
+  /** Whether a topic's or a space's canvas shows. */
   function onCanvas(): boolean {
     return hasViews() && ui.view === 'canvas';
   }
 
-  /**
-   * Whether the page shows the tasks that J, K and Enter act on, as a list, a
-   * board or a canvas. Every other page, and the notes, leaves those keys
-   * alone, so they never move or open a hidden row.
-   */
-  function onTaskList(): boolean {
-    return hasViews() && ui.view !== 'notes';
-  }
-
   function onkeydown(e: KeyboardEvent) {
-    activity.touch(Date.now());
     // ⌘K (Ctrl+K off the Mac) works from anywhere, even while typing.
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
@@ -303,8 +278,8 @@
       ui.palette = !ui.palette;
       return;
     }
-    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving) return;
-    if (ui.palette || ui.adding !== null || ui.hours || ui.newSpace || ui.renameSpace || ui.editingInterest) return;
+    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving || planning.asked) return;
+    if (ui.palette || ui.adding !== null || ui.editingSpace) return;
     if (ui.settings && e.key === 'Escape') {
       ui.settings = null;
       e.preventDefault();
@@ -337,28 +312,19 @@
       e.preventDefault();
       return;
     }
-    if (chord === 'n') ui.newNote();
-    else if (chord) ui.create(chord === 't' ? 'project' : chord === 'h' ? 'habit' : 'interest');
+    if (chord) ui.create(chord === 't' ? 'topic' : chord === 'h' ? 'habit' : 'space');
     else if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (ui.settings) return; // The rest act on the page behind it.
     else if (e.shiftKey && hasViews() && ui.view === 'board' && !ui.open && key.startsWith('Arrow')) {
       if (!moveSelectedCard(key)) return;
     } else if (key === 's' && target) picking = 'status';
-    else if (key === 'p' && target) picking = 'priority';
-    else if (key === 'm' && target) ui.moving = 'project';
-    else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, session.replica.clock.now(), e.shiftKey);
+    else if (key === 'p' && target && !isNote(target)) picking = 'priority';
+    else if (key === 'm' && target) ui.moving = true;
     else if (key === 'e' && target) archiveTarget(target);
     else if (ui.open && !beside) return; // The panel or the page handles its own keys.
-    else if (/^[1-9]$/.test(key)) {
-      const n = Number(key) - 1;
-      const space = screen.spaces[n];
-      if (space) ui.showSpace(space.id);
-      else if (n === screen.spaces.length) ui.showSpace('all');
-      else return;
-    } else if (hasViews() && (key === 'l' || key === 'b' || (key === 'v' && (screen.project || screen.area)))) {
-      // Notes are one of a page's views, so these leave them for another.
+    else if (hasViews() && (key === 'l' || key === 'b' || (key === 'v' && (screen.topic || screen.space)))) {
       ui.showAs(key === 'l' ? 'list' : key === 'b' ? 'board' : 'canvas');
-    } else if (!onTaskList()) return; // The rest act on the task list.
+    } else if (!hasViews()) return; // The rest act on what's listed, never on a hidden row.
     // The canvas moves and opens its own cards with the arrows and Enter.
     else if (onCanvas() && (key.startsWith('Arrow') || key === 'Enter' || key === 'j' || key === 'k')) return;
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
@@ -394,21 +360,24 @@
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       const next = cols[c + (key === 'ArrowLeft' ? -1 : 1)];
       if (!next) return true;
-      moveCard(session.replica, next, task, Math.min(at, next.tasks.length));
+      dropCard(screen, next, task, Math.min(at, next.tasks.length));
     } else if (key === 'ArrowUp' || key === 'ArrowDown') {
       const to = at + (key === 'ArrowUp' ? -1 : 1);
       if (to < 0 || to >= col.tasks.length) return true;
-      moveCard(session.replica, col, task, to);
+      dropCard(screen, col, task, to);
     } else return false;
     return true;
   }
 
-  const STATUS_OPTIONS = TASK_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));
+  /** No status makes it a note, which a subtask can't be. */
+  const statusOptions = $derived([
+    ...TASK_STATUSES.map((s) => ({ value: s as TaskStatus | null, label: STATUS_NAMES[s] })),
+    ...(target?.parent_id ? [] : [{ value: null, label: 'No status' }]),
+  ]);
   const PRIORITY_OPTIONS = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
 </script>
 
-<svelte:window {onkeydown} {onpopstate} onpointerdowncapture={() => activity.touch(Date.now())} />
-<svelte:document {onvisibilitychange} />
+<svelte:window {onkeydown} {onpopstate} />
 
 {#if phone.current}
   <Phone {screen} open={openTask} {place} onstep={step} />
@@ -421,17 +390,17 @@
           <!-- Still there under an open task or Settings, so its scroll place and a canvas's view are kept. -->
           <div class="main" class:under={hidden} inert={hidden} data-mica-page={hidden ? undefined : ''}>
             {#if ui.page === 'today'}
-              <TodayPage {screen} week={false} />
+              <TodayPage {screen} />
             {:else if ui.page === 'upcoming'}
               <UpcomingPage {screen} />
             {:else if ui.page === 'calendar'}
               <CalendarPage {screen} />
             {:else if ui.page === 'habits'}
               <HabitsPage {screen} />
-            {:else if ui.page === 'interest' && openInterest}
-              <InterestPage {screen} interest={openInterest} />
-            {:else if ui.page === 'interests' || ui.page === 'interest'}
-              <AreasPage {screen} />
+            {:else if ui.page === 'space' && openSpace}
+              <SpacePage {screen} space={openSpace} />
+            {:else if ui.page === 'spaces' || ui.page === 'space'}
+              <SpacesPage {screen} />
             {:else if ui.page === 'sort'}
               <SortPage {screen} />
             {:else if ui.page === 'archive'}
@@ -464,12 +433,12 @@
 {#if picking === 'status' && target}
   <Picker
     title="Status"
-    options={STATUS_OPTIONS}
+    options={statusOptions}
     current={target.status}
-    onpick={(s: TaskStatus) => setStatus(session.replica, target, s)}
+    onpick={(s: TaskStatus | null) => void changeStatus(screen, target, s)}
     onclose={() => (picking = null)}
   >
-    {#snippet icon(s: TaskStatus)}<StatusIcon status={s} />{/snippet}
+    {#snippet icon(s: TaskStatus | null)}{#if s}<StatusIcon status={s} />{:else}<Icon name="note" size="lg" />{/if}{/snippet}
   </Picker>
 {:else if picking === 'priority' && target}
   <Picker
@@ -482,18 +451,17 @@
     {#snippet icon(p: Priority)}<PriorityIcon priority={p} />{/snippet}
   </Picker>
 {:else if ui.moving && target}
-  {@const choices = ui.moving === 'space' ? spaceChoices(session.replica, target) : projectChoices(session.replica, target)}
   <Picker
-    title={ui.moving === 'space' ? `Move ${screen.key(target)} to space` : `Move ${screen.key(target)} to topic`}
-    options={choices}
-    current={currentChoice(choices, target)}
-    onpick={(to: Place) => {
+    title="Move {quoted(target)} to topic"
+    options={topicChoices(session.replica, target)}
+    current={target.topic_id}
+    onpick={(to: string | null) => {
       const note = moveTask(session.replica, target, to);
       if (note) ui.say(note);
     }}
-    onclose={() => (ui.moving = null)}
+    onclose={() => (ui.moving = false)}
   >
-    {#snippet icon(to: Place)}<Icon name={ui.moving === 'space' ? 'layers' : to.project ? 'projects' : 'minus'} size="lg" />{/snippet}
+    {#snippet icon(to: string | null)}<Icon name={to ? 'projects' : 'minus'} size="lg" />{/snippet}
   </Picker>
 {/if}
 
@@ -501,15 +469,16 @@
   <CommandPalette {screen} />
 {:else if ui.adding !== null}
   <QuickAdd {screen} />
-{:else if ui.hours}
-  <HoursDialog {screen} spaceId={ui.hours} />
-{:else if ui.newSpace || ui.renameSpace}
-  <SpaceDialog {screen} spaceId={ui.renameSpace} />
 {:else if ui.ask}
   {#key ui.ask}<TopicDialogs {screen} ask={ui.ask} />{/key}
 {/if}
 
-<!-- On a phone, clear of the tab bar and the running timer above it. -->
+<!-- The open card asks for its own. -->
+{#if planning.asked && planning.asked.id !== ui.open}
+  {#key planning.asked}<PlanBox {screen} asked={planning.asked} />{/key}
+{/if}
+
+<!-- On a phone, clear of the tab bar. -->
 <Toaster />
 
 <style>

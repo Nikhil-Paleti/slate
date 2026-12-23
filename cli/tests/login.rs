@@ -185,3 +185,19 @@ fn keep_token_only_changes_the_server() {
     assert_eq!(saved["url"], s.url.as_str());
     assert_eq!(saved["token"], TOKEN);
 }
+
+#[test]
+fn a_server_from_before_says_so() {
+    let s = Server::older();
+    let run = s.slate_with(
+        &["login", "--with-token", "--url", &s.url],
+        &[],
+        Some(TOKEN),
+    );
+    assert_eq!(run.code(), 1);
+    assert_eq!(
+        run.stderr(),
+        "slate: this slate server is older than this command: update the server first\n"
+    );
+    assert!(!common::exists(&s.config_file()));
+}

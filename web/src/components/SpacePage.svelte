@@ -1,0 +1,283 @@
+<script lang="ts">
+  // One space's own page: its name and why it matters at the top, with
+  // Spaces to go back to the list, then one line with its state and this
+  // week's hours, its habits, and the bar with its views,
+  // filters and grouping. Its open tasks and its notes come next, grouped by
+  // topic with the loose ones last, so they fill the first screen. The last 8 weeks and its description sit
+  // below them. Its menu edits, closes and deletes it.
+  import { canvasId } from '../lib/canvas';
+  import { keyHint } from '../lib/keyboard.svelte';
+  import { Button, EmptyState, Icon, IconChip, Menu, PageHeader, Sparkbars, iconPath, type MenuItem, type Option } from 'mica';
+  import { THEME } from '../lib/color';
+  import { scheduleText } from '../lib/habits';
+  import { STATE_NAMES, editSpace, hoursText } from '../lib/spaces';
+  import Board from './Board.svelte';
+  import CanvasView from './CanvasView.svelte';
+  import Description from './Description.svelte';
+  import SpaceDialog from './SpaceDialog.svelte';
+  import ArchivedList from './ArchivedList.svelte';
+  import ClosedList from './ClosedList.svelte';
+  import GroupMenu from './GroupMenu.svelte';
+  import StateMenu from './StateMenu.svelte';
+  import TaskGroups from './TaskGroups.svelte';
+  import ViewBar from './ViewBar.svelte';
+  import type { Screen } from '../lib/screen.svelte';
+  import { topicSpaces } from '../lib/space-items';
+  import { spaceMenu, spaceStates, bringSpaceBack, topicMenu } from '../lib/topic-menus';
+  import { filtering } from '../lib/filters';
+  import type { Space, Topic } from '../lib/types';
+  import type { View } from '../lib/ui.svelte';
+  import type { GroupBy } from '../lib/view';
+  import SpaceIcon from './SpaceIcon.svelte';
+
+  let { screen, space, phone = false }: { screen: Screen; space: Space; phone?: boolean } = $props();
+  const ui = $derived(screen.ui);
+  const f = $derived(screen.spaceFacts.get(space.id));
+  // A board and a canvas need room to drag cards about, so the phone keeps to the lists.
+  const VIEWS = $derived<Option<View>[]>([
+    { value: 'list', label: 'List', hint: phone ? undefined : keyHint('L') },
+    ...(phone
+      ? []
+      : [
+          { value: 'board' as const, label: 'Board', hint: keyHint('B') },
+          { value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') },
+        ]),
+  ]);
+  /** What the bar's switch is on. A phone always shows the list. */
+  const view = $derived<View>(phone ? 'list' : ui.view);
+  /** The space's canvas: its own tasks and notes as cards, in place of the lists and the week. */
+  const canvas = $derived(view === 'canvas');
+
+  /** Its closed topics and archived work, folded at the foot of the page. */
+  const archived = $derived(screen.archivedOfSpace(space.id));
+  const weekLine = $derived(`${hoursText(f?.weekMs ?? 0)} logged this week`);
+  /** Tidies the space's canvas into rows, frame by frame, with Undo. */
+  function tidy() {
+    ui.arrangeAsk = canvasId(space.id);
+  }
+
+  /** Quick-add, under this space (or in a topic's group, in that topic). */
+  function newTask() {
+    ui.addTo = null;
+    ui.adding = '';
+  }
+
+  /** The other spaces a topic here is in, by name. */
+  const others = (p: Topic) =>
+    topicSpaces(p, screen.session.replica)
+      .filter((a) => a.id !== space.id && a.state !== 'archived')
+      .map((a) => a.name)
+      .join(' and ');
+</script>
+
+{#snippet more(name: string, items: MenuItem[])}
+  <Menu label="Actions for {name}" {items} align="end">
+    {#snippet trigger(props)}
+      <Button {...props as object} variant="ghost" size="sm" label="More for {name}">
+        {#snippet icon()}<Icon name="more" />{/snippet}
+      </Button>
+    {/snippet}
+  </Menu>
+{/snippet}
+
+{#snippet topicActions(p: Topic)}
+  {#if others(p)}<span class="also">Also in {others(p)}</span>{/if}
+  <Button variant="ghost" size="sm" label="Open {p.name}" onclick={() => ui.showTopic(p.id)}>Open</Button>
+  {@render more(p.name, topicMenu(screen, p))}
+{/snippet}
+
+<main class="space-page" data-space={space.id}>
+  <PageHeader
+    title={space.name}
+    description={space.why || undefined}
+    breadcrumb={[{ label: 'Spaces', onclick: () => ui.showSpaces() }]}
+  >
+    {#snippet icon()}
+      <!-- The header's icon slot is one line high: the glyph alone, as in the sidebar, not a tile that spills under the title. -->
+      <SpaceIcon space={space} size="xl" />
+    {/snippet}
+    {#snippet actions()}
+      {#if !phone}
+        <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New card</Button>
+      {/if}
+      {@render more(space.name, spaceMenu(screen, space, true))}
+    {/snippet}
+    {#snippet below()}
+      <div class="summary">
+        <StateMenu
+          state={STATE_NAMES[space.state]}
+          items={spaceStates(screen, space)}
+          onreopen={space.state === 'archived' ? () => bringSpaceBack(screen, space) : undefined}
+        />
+        <span>{weekLine}</span>
+        {#if f?.quietDays}<span class="quiet">Nothing in {f.quietDays} days</span>{/if}
+      </div>
+      {#if f?.habits.length}
+        <div class="habits" aria-label="Habits">
+          {#each f.habits as h (h.id)}
+            {@const hIcon = h.icon && iconPath(h.icon) ? h.icon : undefined}
+            <Button variant="ghost" size="sm" title={scheduleText(h)} onclick={() => (ui.showHabits(), (ui.habit = h.id))}>
+              {#snippet icon()}
+                <IconChip icon={hIcon} color={THEME} size="xs">
+                  {#if !hIcon}{h.name.trim().slice(0, 1).toUpperCase()}{/if}
+                </IconChip>
+              {/snippet}
+              {h.name}
+            </Button>
+          {/each}
+        </div>
+      {/if}
+      <ViewBar {screen} {phone} views={VIEWS} {view} onview={(next) => ui.showAs(next)}>
+        {#snippet end()}
+          {#if canvas}
+            <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
+          {:else}
+            <GroupMenu
+              {screen}
+              groupings={[
+                ...(view === 'board' ? [] : [{ value: 'topic', label: 'Topic' }]),
+                { value: 'status', label: 'Status' },
+                { value: 'priority', label: 'Priority' },
+              ]}
+              value={screen.groupBy}
+              onchange={(by) => screen.group(by as GroupBy)}
+            />
+          {/if}
+        {/snippet}
+      </ViewBar>
+    {/snippet}
+  </PageHeader>
+  {#if canvas}
+    {#key space.id}
+      <CanvasView {screen} home={{ kind: 'space', id: space.id }} name={space.name} />
+    {/key}
+  {:else if view === 'board'}
+    <Board {screen} />
+  {:else}
+  <div class="body" class:phone>
+    <section class="tasks" aria-label="Cards">
+      <TaskGroups {screen} {phone} home={screen.groupBy !== 'topic'} {topicActions} />
+      {#if screen.empty === 'filtered' || (screen.empty === 'done' && filtering(screen.filters))}
+        <EmptyState title="No cards match" description="The filters that are on hide every card here.">
+          {#snippet action()}<Button onclick={() => screen.filter({})}>Clear filters</Button>{/snippet}
+        </EmptyState>
+      {:else if !screen.groups.length}
+        <EmptyState title="No cards yet" description={`Cards in ${space.name} or its topics show up here.`}>
+          {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New card</Button>{/snippet}
+        </EmptyState>
+      {/if}
+      <div class="new-topic">
+        <Button size="sm" onclick={() => (ui.ask = { kind: 'new-topic', space: space.id })}>New topic here</Button>
+      </div>
+      <ClosedList {screen} title="Closed topics" topics={archived.topics} here={space} />
+      <ArchivedList {screen} tasks={archived.tasks} />
+    </section>
+
+    <section class="week" aria-label="Time">
+      <figure class="history">
+        <figcaption>Last 8 weeks</figcaption>
+        {#if f?.weeks.some((ms) => ms > 0)}
+          <Sparkbars
+            values={f.weeks}
+            label="Hours on {space.name}, last 8 weeks"
+            format={hoursText}
+            height={28}
+            barWidth={10}
+          />
+        {:else}
+          <span class="quiet">Nothing logged yet</span>
+        {/if}
+      </figure>
+    </section>
+    <Description
+      text={space.notes}
+      placeholder="What it is, in Markdown"
+      onsave={(notes) => editSpace(screen.session.replica, space, { notes })}
+    />
+  </div>
+  {/if}
+  {#if ui.editingSpace}<SpaceDialog {screen} {space} />{/if}
+</main>
+
+<style>
+  .space-page {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: auto;
+    padding-bottom: var(--page-end, 0);
+  }
+
+  /* What a row shows goes by the list's width. */
+  .tasks {
+    container: task-list / inline-size;
+  }
+
+  .week {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--mica-space-4) var(--mica-space-8);
+  }
+
+  .history {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--mica-space-2);
+    margin: 0;
+  }
+
+  .history figcaption {
+    font: var(--mica-type-label-large);
+    letter-spacing: var(--mica-tracking-label-large);
+  }
+
+  .history .quiet {
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
+  }
+
+  .also {
+    align-self: center;
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
+  }
+
+  .new-topic {
+    padding: var(--mica-space-3) 0;
+  }
+
+  .habits {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mica-space-1);
+    margin-top: var(--mica-space-2);
+  }
+
+  .summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--mica-space-2);
+    /* The state's words sit in from its button's edge: this lines them up with the title. */
+    margin-left: calc(-1 * var(--mica-space-3));
+    color: var(--mica-on-surface-variant);
+    font-size: var(--mica-font-size-sm);
+  }
+
+  .quiet {
+    color: var(--mica-warn-text);
+  }
+
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mica-space-4);
+    padding: var(--mica-space-3) var(--mica-space-4) var(--mica-space-6);
+  }
+</style>

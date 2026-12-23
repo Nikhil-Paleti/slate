@@ -3,6 +3,7 @@
 // ended or revoked) the answer is a 401 or a redirect to its sign-in page,
 // and the app treats both as signed out.
 
+import type { Asked, Review } from './look-back';
 import type { Change, LoggedChange } from './types';
 
 export class SignedOut extends Error {
@@ -97,12 +98,12 @@ export class Api {
 
   /**
    * The id of the task a short id names, as the server knows it, or null.
-   * The server also finds a task by the id it had before it moved to
-   * another space, which this device doesn't keep.
+   * The server also finds a task by every older id it had, which this
+   * device doesn't keep.
    */
   async taskId(key: string): Promise<string | null> {
     try {
-      const t = await this.json<{ id?: unknown }>(`/api/tasks/${encodeURIComponent(key)}`);
+      const t = await this.json<{ id?: unknown }>(`/api/v2/tasks/${encodeURIComponent(key)}`);
       return typeof t.id === 'string' ? t.id : null;
     } catch (e) {
       if (e instanceof HttpError && e.status === 404) return null;
@@ -111,17 +112,22 @@ export class Api {
   }
 
   agentChanges(taskId: string): Promise<AgentChanges> {
-    return this.json(`/api/tasks/${encodeURIComponent(taskId)}/agent-changes`);
+    return this.json(`/api/v2/tasks/${encodeURIComponent(taskId)}/agent-changes`);
+  }
+
+  /** What was done in those days, beside the ones before. */
+  review({ from, to, before }: Asked): Promise<Review> {
+    return this.json(`/api/v2/review?from=${from}&to=${to}&before=${before}`);
   }
 
   push(clientId: string, changes: Change[]): Promise<{ results: PushResult[]; now?: number }> {
-    return this.json('/api/sync/push', {
+    return this.json('/api/v2/sync/push', {
       method: 'POST',
       body: JSON.stringify({ client_id: clientId, changes }),
     });
   }
 
   pull(since: number): Promise<PullPage> {
-    return this.json(`/api/sync/pull?since=${since}`);
+    return this.json(`/api/v2/sync/pull?since=${since}`);
   }
 }

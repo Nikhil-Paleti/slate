@@ -23,6 +23,9 @@ pub const OWNER: &str = "Nikhil";
 /// The proxy secret test servers expect.
 pub const PROXY_SECRET: &str = "test-secret-0123456789abcdef0123456789abcdef";
 
+/// The start of a PNG, 3 by 2: all that slate reads of one.
+pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x03\0\0\0\x02\x08\x06\0\0\0";
+
 pub struct TestApp {
     pub router: Router,
     pub engine: Engine,
@@ -91,6 +94,15 @@ impl TestApp {
         body: Option<Value>,
         headers: &[(&str, &str)],
     ) -> (StatusCode, Value) {
+        let unplanned = unplanned(&method, uri, body.as_ref());
+        let body = body.map(|mut b| {
+            if unplanned {
+                b["estimate"] = 30.into();
+                b["do_on"] = "2026-12-09".into();
+                b["status"] = "backlog".into();
+            }
+            b
+        });
         let mut req = Request::builder().method(method).uri(uri);
         for (k, v) in headers {
             req = req.header(*k, *v);
@@ -105,12 +117,15 @@ impl TestApp {
         let res = self.router.clone().oneshot(req).await.unwrap();
         let status = res.status();
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
-        let value = if bytes.is_empty() {
+        let mut value = if bytes.is_empty() {
             Value::Null
         } else {
             serde_json::from_slice(&bytes)
                 .unwrap_or(Value::String(String::from_utf8_lossy(&bytes).into()))
         };
+        if unplanned && status == StatusCode::CREATED {
+            self.drop_plan(&mut value).await;
+        }
         (status, value)
     }
 
@@ -118,21 +133,17 @@ impl TestApp {
         self.request(Method::GET, uri, None).await
     }
 
-    /// A topic in no area, as one from before every topic needed one: the
+    /// A topic in no space, as one from before every topic needed one: the
     /// API makes none, but sync still takes them.
-    pub async fn loose_topic(&self, id: &str, space: &str, name: &str) {
+    pub async fn loose_topic(&self, id: &str, name: &str) {
         let (id, fields) = (
             id.to_owned(),
-            [
-                ("space_id", space.to_owned()),
-                ("name", name.to_owned()),
-                ("status", "active".to_owned()),
-            ],
+            [("name", name.to_owned()), ("status", "active".to_owned())],
         );
         self.engine
             .write(crate::engine::Author::server(), move |w| {
                 for (field, value) in fields {
-                    w.set(crate::model::Entity::Project, &id, field, value.into())?;
+                    w.set(crate::model::Entity::Topic, &id, field, value.into())?;
                 }
                 Ok(())
             })
@@ -140,10 +151,10 @@ impl TestApp {
             .unwrap();
     }
 
-    /// An area to put topics in.
-    pub async fn area(&self, id: &str) {
+    /// A space to put topics in.
+    pub async fn space(&self, id: &str) {
         let (status, out) = self
-            .post("/api/interests", serde_json::json!({"id": id, "name": id}))
+            .post("/api/v2/spaces", serde_json::json!({"id": id, "name": id}))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{out}");
     }
@@ -151,6 +162,39 @@ impl TestApp {
     pub async fn post(&self, uri: &str, body: Value) -> (StatusCode, Value) {
         self.request(Method::POST, uri, Some(body)).await
     }
+
+    /// Takes the plan [`unplanned`] gave a new task off again.
+    async fn drop_plan(&self, task: &mut Value) {
+        let id = task["id"].as_str().unwrap().to_owned();
+        self.engine
+            .write(crate::engine::Author::server(), move |w| {
+                for field in ["estimate", "do_on"] {
+                    w.set(crate::model::Entity::Task, &id, field, Value::Null)?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        task["estimate"] = Value::Null;
+        task["do_on"] = Value::Null;
+    }
+}
+
+/// Whether `body` is a new task that says nothing of its plan. Most tests
+/// aren't about that, so they get one from before tasks had to have it;
+/// one that is says `estimate` or `do_on`, null or not.
+fn unplanned(method: &Method, uri: &str, body: Option<&Value>) -> bool {
+    let Some(body) = body.filter(|_| method == Method::POST && uri == "/api/v2/tasks") else {
+        return false;
+    };
+    body.get("title").is_some_and(|t| t.is_string())
+        && ["estimate", "do_on", "do_at"]
+            .iter()
+            .all(|f| body.get(f).is_none())
+        && match body.get("status") {
+            None => true,
+            Some(s) => s == "backlog",
+        }
 }
 
 /// An hlc `offset_ms` after now, from `node`, as text.

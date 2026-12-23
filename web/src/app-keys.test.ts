@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { Api } from './lib/api';
 import { MemoryStore } from './lib/persist';
+import { planning } from './lib/planning.svelte';
 import { Session } from './lib/session.svelte';
 import { setOpenIn } from './lib/settings';
 import { fakePast } from './lib/test/fake-past';
@@ -15,7 +16,7 @@ let comp: ReturnType<typeof mount> | null = null;
 
 const view = window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } };
 
-/** The whole app on a 1600px screen (the panel sits beside the list), with three tasks in one space. */
+/** The whole app on a 1600px screen (the panel sits beside the list), with three tasks. */
 async function setup() {
   view.happyDOM.setViewport({ width: 1600, height: 900 });
   localStorage.clear();
@@ -28,13 +29,11 @@ async function setup() {
   });
   await session.open();
   const r = session.replica;
-  r.edit('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  r.edit('project', 'p', { space_id: 'w', name: 'Sweep', position: 'a' });
-  r.edit('task', 'a', { space_id: 'w', title: 'First', number: 1, project_id: 'p', position: 'a' });
-  r.edit('task', 'b', { space_id: 'w', title: 'Second', number: 2, project_id: 'p', position: 'b' });
-  r.edit('task', 'c', { space_id: 'w', title: 'Third', number: 3, project_id: 'p', position: 'c' });
+  r.edit('topic', 'p', { name: 'Sweep', position: 'a' });
+  r.edit('task', 'a', { title: 'First', old_id: 'WRK-1', topic_id: 'p', position: 'a', status: 'todo' });
+  r.edit('task', 'b', { title: 'Second', old_id: 'WRK-2', topic_id: 'p', position: 'b', status: 'todo' });
+  r.edit('task', 'c', { title: 'Third', old_id: 'WRK-3', topic_id: 'p', position: 'c', status: 'todo' });
   const ui = new Ui(localStorage);
-  ui.showSpace('w');
   const target = document.createElement('div');
   document.body.append(target);
   comp = mount(App, { target, props: { session, ui, past: fakePast() } });
@@ -80,7 +79,7 @@ describe('list keys', () => {
     ['Today', (ui: Ui) => ui.showToday()],
     ['Upcoming', (ui: Ui) => ui.showUpcoming()],
     ['Habits', (ui: Ui) => ui.showHabits()],
-    ['Areas', (ui: Ui) => ui.showInterests()],
+    ['Spaces', (ui: Ui) => ui.showSpaces()],
     ['Archive', (ui: Ui) => ui.showArchive()],
   ] as const) {
     it(`leaves J, K, Enter, L and B alone on ${page}, where no task list shows`, async () => {
@@ -110,34 +109,21 @@ describe('list keys', () => {
     expect(ui.selected).toBe('a');
   });
 
-  it('leaves the hidden tasks alone while a topic shows its notes', async () => {
+  it('switch a topic between its views with L, B and V', async () => {
     const { ui } = await setup();
-    ui.showProject('p');
-    ui.layout = 'list';
-    ui.pageTab = 'notes';
-    ui.selected = 'a';
-    flushSync();
-    press('j');
-    expect(ui.selected).toBe('a');
-  });
-
-  it('leaves a topic’s notes for another of its views with L, B and V', async () => {
-    const { ui } = await setup();
-    ui.showProject('p');
+    ui.showTopic('p');
     for (const [key, layout] of [['b', 'board'], ['v', 'canvas'], ['l', 'list']] as const) {
-      ui.pageTab = 'notes';
-      flushSync();
       press(key);
-      expect([ui.pageTab, ui.layout]).toEqual(['tasks', layout]);
+      expect(ui.view).toBe(layout);
     }
   });
 
-  it('work on an area’s page too', async () => {
+  it('work on a space’s page too', async () => {
     const { ui, session } = await setup();
-    const area = session.replica.create('interest', { name: 'Home', state: 'active', deleted: false, position: 'a' });
-    session.replica.edit('task', 'a', { interest_id: area, project_id: null });
-    ui.showInterest(area);
-    ui.pageTab = 'notes';
+    const space = session.replica.create('space', { name: 'Home', state: 'active', deleted: false, position: 'a' });
+    session.replica.edit('task', 'a', { space_id: space, topic_id: null });
+    ui.showSpace(space);
+    ui.pageTab = 'board';
     flushSync();
     press('l');
     expect(ui.view).toBe('list');
@@ -186,7 +172,7 @@ describe('E', () => {
   });
 });
 
-describe('S, P, M and T', () => {
+describe('S, P and M', () => {
   const picker = (title: string) =>
     [...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes(title));
 
@@ -199,23 +185,62 @@ describe('S, P, M and T', () => {
     expect(picker('Status')).toBe(true);
   });
 
+  it('S asks for an estimate and a day where the status needs them, and P leaves a note alone', async () => {
+    const { ui, session } = await setup();
+    ui.showInbox();
+    ui.selected = 'a';
+    flushSync();
+    const pick = (label: string) => {
+      press('s');
+      const rows = [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')];
+      rows.find((b) => b.textContent?.includes(label))!.click();
+      flushSync();
+    };
+    pick('In progress');
+    expect(picker('Plan it')).toBe(true);
+    expect(session.replica.tasks.get('a')!.status).toBe('todo');
+    [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === 'Cancel')!.click();
+    await vi.waitFor(() => expect(planning.asked).toBeNull());
+
+    // Done on an unplanned task asks for nothing.
+    pick('Done');
+    expect(session.replica.tasks.get('a')!.status).toBe('done');
+    press('s');
+    expect(picker('No status')).toBe(true);
+    document.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+
+    session.replica.edit('task', 'a', { status: null });
+    flushSync();
+    press('p');
+    expect(picker('Priority')).toBe(false);
+  });
+
   for (const [page, show] of [
     ['Habits', (ui: Ui) => ui.showHabits()],
-    ['Areas', (ui: Ui) => ui.showInterests()],
+    ['Spaces', (ui: Ui) => ui.showSpaces()],
     ['Calendar', (ui: Ui) => ui.showCalendar()],
   ] as const) {
     it(`leave a row selected on another page alone on ${page}`, async () => {
-      const { ui, session } = await setup();
+      const { ui } = await setup();
       ui.showInbox();
       ui.selected = 'a';
       show(ui);
       flushSync();
-      for (const key of ['s', 'p', 'm', 't']) press(key);
+      for (const key of ['s', 'p', 'm']) press(key);
       expect(picker('Status') || picker('Priority') || picker('Move')).toBe(false);
-      expect(ui.moving).toBeNull();
-      expect([...session.replica.timeentries.values()]).toEqual([]);
+      expect(ui.moving).toBe(false);
     });
   }
+
+  it('T starts no timer: slate has none', async () => {
+    const { ui, session } = await setup();
+    ui.showInbox();
+    ui.selected = 'a';
+    flushSync();
+    press('t');
+    expect(session.replica.timeentries.size).toBe(0);
+  });
 
   it('act on the open task on any page', async () => {
     const { ui } = await setup();

@@ -1,8 +1,6 @@
-//! `slate timer start|stop` and `slate time ls|add|edit|rm`: time spent on
-//! tasks. Several tasks can be timed at once, one timer each. A task's
-//! entries are numbered newest
-//! first, as `slate time ls PER-12` shows them, and edit and rm take
-//! those numbers.
+//! `slate time ls|add|edit|rm`: time spent on tasks, added by hand. A
+//! task's entries are numbered newest first, as `slate time ls 7k3m`
+//! shows them, and edit and rm take those numbers.
 
 use clap::{Args, Subcommand};
 use jiff::civil::{Date, DateTime, Time};
@@ -16,42 +14,22 @@ use crate::tasks::get;
 use crate::{Ctx, dates};
 
 #[derive(Debug, Subcommand)]
-pub enum TimerCommand {
-    /// Start timing a task, beside any timers already running.
-    Start {
-        /// Its short id, like PER-12.
-        task: String,
-        /// What the time is for.
-        #[arg(short, long)]
-        message: Option<String>,
-        /// Stop the other timers first.
-        #[arg(short, long)]
-        switch: bool,
-    },
-    /// Stop one task's timer, or every timer when no task is given.
-    Stop {
-        /// Its short id, like PER-12.
-        task: Option<String>,
-    },
-}
-
-#[derive(Debug, Subcommand)]
 pub enum Command {
     /// Where time went: today, or --on, --from/--to, --week. With a task
     /// and no days, all its entries, numbered for edit and rm.
     #[command(visible_alias = "list")]
     Ls(LsArgs),
-    /// Add time after the fact: slate time add PER-12 1h30m, or
-    /// --start 9:00 --end 10:30 --on yesterday.
+    /// Add time after the fact: slate time add 7k3m 1h30m, or
+    /// --from 10:00 --to 16:00 --on yesterday.
     Add(AddArgs),
-    /// Fix an entry: slate time edit PER-12 1 --start 9:15
+    /// Fix an entry: slate time edit 7k3m 1 --from 9:15
     Edit(EditArgs),
-    /// Delete entries: slate time rm PER-12 2
+    /// Delete entries: slate time rm 7k3m 2
     #[command(visible_alias = "delete")]
     Rm {
-        /// Its short id, like PER-12.
+        /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
-        /// Entry numbers, as slate time ls PER-12 shows them (1 is the newest).
+        /// Entry numbers, as slate time ls 7k3m shows them (1 is the newest).
         #[arg(required = true)]
         entries: Vec<usize>,
     },
@@ -59,7 +37,7 @@ pub enum Command {
 
 #[derive(Debug, Args)]
 pub struct LsArgs {
-    /// Only this task (PER-12).
+    /// Only this task (7k3m).
     task: Option<String>,
     /// One day: today, yesterday, mon, dec 3, 2026-12-03.
     #[arg(long, value_name = "DAY", conflicts_with_all = ["from", "week"])]
@@ -77,16 +55,16 @@ pub struct LsArgs {
 
 #[derive(Debug, Args)]
 pub struct AddArgs {
-    /// Its short id, like PER-12.
+    /// Its id, like 7k3m9x2q, or the start of it.
     task: String,
     /// How long: 90m, 1h, 1h30m, 1.5h, 1:30 or 45 (minutes).
     duration: Option<String>,
     /// When it started: 9:00, 2:30pm.
-    #[arg(long)]
-    start: Option<String>,
+    #[arg(long, alias = "start", value_name = "TIME")]
+    from: Option<String>,
     /// When it ended: 10:30, 5pm. Default: now (or start + duration).
-    #[arg(long)]
-    end: Option<String>,
+    #[arg(long, alias = "end", value_name = "TIME")]
+    to: Option<String>,
     /// The day: today, yesterday, mon, dec 3. Default: today.
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
@@ -97,38 +75,25 @@ pub struct AddArgs {
 
 #[derive(Debug, Args)]
 pub struct EditArgs {
-    /// Its short id, like PER-12.
+    /// Its id, like 7k3m9x2q, or the start of it.
     task: String,
-    /// The entry's number, as slate time ls PER-12 shows it (1 is the newest).
+    /// The entry's number, as slate time ls 7k3m shows it (1 is the newest).
     entry: usize,
     /// New start: 9:15, 2:30pm (on the entry's day, or --on).
-    #[arg(long)]
-    start: Option<String>,
+    #[arg(long, alias = "start", value_name = "TIME")]
+    from: Option<String>,
     /// New end: 10:30, 5pm.
-    #[arg(long)]
-    end: Option<String>,
+    #[arg(long, alias = "end", value_name = "TIME")]
+    to: Option<String>,
     /// New length, keeping the start: 45m, 1h.
-    #[arg(long, value_name = "DURATION", conflicts_with = "end")]
+    #[arg(long, value_name = "DURATION", conflicts_with = "to")]
     duration: Option<String>,
-    /// The day for --start and --end.
+    /// The day for --from and --to.
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
     /// New note.
     #[arg(short, long)]
     message: Option<String>,
-}
-
-pub fn run_timer(ctx: &Ctx, c: Option<TimerCommand>) -> Done {
-    match c {
-        None => status(ctx),
-        Some(TimerCommand::Start {
-            task,
-            message,
-            switch,
-        }) => start(ctx, &task, message, switch),
-        Some(TimerCommand::Stop { task: None }) => stop(ctx),
-        Some(TimerCommand::Stop { task: Some(task) }) => stop_one(ctx, &task),
-    }
 }
 
 pub fn run(ctx: &Ctx, c: Command) -> Done {
@@ -169,6 +134,15 @@ fn clock(ms: i64, today: Date) -> String {
     }
 }
 
+/// When an entry ended: 14:05.
+fn end_clock(e: &Value) -> String {
+    e["ended_at"]
+        .as_i64()
+        .and_then(at)
+        .map(|z| z.strftime("%H:%M").to_string())
+        .unwrap_or_else(|| "?".into())
+}
+
 /// The task's short id and title, for a line about an entry.
 fn whose(st: Style, e: &Value) -> String {
     format!(
@@ -176,123 +150,6 @@ fn whose(st: Style, e: &Value) -> String {
         st.bold(e["task"].as_str().unwrap_or("?")),
         e["task_title"].as_str().unwrap_or("")
     )
-}
-
-/// `slate timer`: every running timer, the one started last first.
-fn status(ctx: &Ctx) -> Done {
-    let r = ctx.api.get("/api/timer")?;
-    let st = ctx.style;
-    let timers = r["timers"].as_array().cloned().unwrap_or_default();
-    ctx.out.show(&r, || {
-        if timers.is_empty() {
-            return "No timer running. Start one: slate timer start <task>".into();
-        }
-        let today = dates::today();
-        timers
-            .iter()
-            .map(|e| {
-                format!(
-                    "{} {}  {} since {}",
-                    st.green("●"),
-                    whose(st, e),
-                    st.bold(&length(e["duration_ms"].as_i64().unwrap_or(0))),
-                    clock(e["started_at"].as_i64().unwrap_or(0), today)
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    });
-    Ok(())
-}
-
-fn stopped_line(st: Style, e: &Value) -> String {
-    format!(
-        "Stopped {} after {}",
-        whose(st, e),
-        length(e["duration_ms"].as_i64().unwrap_or(0))
-    )
-}
-
-/// `slate timer start PER-12`, with `--switch` to stop the others.
-fn start(ctx: &Ctx, task: &str, note: Option<String>, switch: bool) -> Done {
-    let task = get(ctx, task)?;
-    let id = task["id"].as_str().unwrap_or_default();
-    let r = ctx.api.post(
-        &format!("/api/tasks/{}/timer", enc(id)),
-        &json!({ "note": note.unwrap_or_default(), "switch": switch }),
-    )?;
-    let st = ctx.style;
-    ctx.out.show(&r, || {
-        let mut lines: Vec<String> = r["stopped"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|e| stopped_line(st, e))
-            .collect();
-        lines.push(format!(
-            "{} Timing {}",
-            st.green("●"),
-            whose(st, &r["started"])
-        ));
-        lines.join("\n")
-    });
-    Ok(())
-}
-
-/// `slate t PER-12`: starts timing PER-12 beside the others, or stops its
-/// timer when it runs. `--switch` stops the others first. A bare `slate t`
-/// stops every timer.
-pub fn toggle(ctx: &Ctx, task: Option<String>, note: Option<String>, switch: bool) -> Done {
-    let Some(task) = task else {
-        return stop(ctx);
-    };
-    let found = get(ctx, &task)?;
-    let timed = found["time"]["running"] == true;
-    if timed && !switch {
-        return stop_one(ctx, &task);
-    }
-    start(ctx, &task, note, switch)
-}
-
-/// `slate timer stop`: every timer.
-fn stop(ctx: &Ctx) -> Done {
-    let r = ctx.api.post("/api/timer/stop", &json!({}))?;
-    let st = ctx.style;
-    ctx.out.show(&r, || {
-        // Servers before several timers send only `stopped`.
-        let all: Vec<Value> = match r["all"].as_array() {
-            Some(all) => all.clone(),
-            None => r["stopped"]
-                .as_object()
-                .map(|_| r["stopped"].clone())
-                .into_iter()
-                .collect(),
-        };
-        if all.is_empty() {
-            return "No timer was running.".into();
-        }
-        all.iter()
-            .map(|e| stopped_line(st, e))
-            .collect::<Vec<_>>()
-            .join("\n")
-    });
-    Ok(())
-}
-
-/// `slate timer stop PER-12`: that task's timer only.
-fn stop_one(ctx: &Ctx, task: &str) -> Done {
-    let found = get(ctx, task)?;
-    let id = found["id"].as_str().unwrap_or_default();
-    let r = ctx
-        .api
-        .post(&format!("/api/tasks/{}/timer/stop", enc(id)), &json!({}))?;
-    let st = ctx.style;
-    let key = found["identifier"].as_str().unwrap_or(task).to_owned();
-    ctx.out.show(&r, || match r["stopped"].as_object() {
-        None => format!("No timer was running on {key}."),
-        Some(_) => stopped_line(st, &r["stopped"]),
-    });
-    Ok(())
 }
 
 /// A task's entries, numbered from 1 (the newest).
@@ -316,12 +173,7 @@ fn entry_rows(st: Style, entries: &[Value], today: Date, with_task: bool) -> Vec
         .iter()
         .map(|e| {
             let started = e["started_at"].as_i64().unwrap_or(0);
-            let end = match e["ended_at"].as_i64() {
-                Some(end) => at(end)
-                    .map(|z| z.strftime("%H:%M").to_string())
-                    .unwrap_or_default(),
-                None => st.green("now ●"),
-            };
+            let end = end_clock(e);
             let mut row = Vec::new();
             if let Some(n) = e["n"].as_u64() {
                 row.push(format!("  {n}"));
@@ -349,16 +201,12 @@ pub fn summary(st: Style, task: &Value) -> Option<String> {
     let t = &task["time"];
     let own = t["own_ms"].as_i64().unwrap_or(0);
     let total = t["total_ms"].as_i64().unwrap_or(0);
-    let running = t["running"] == true;
-    if total == 0 && !running {
+    if total == 0 {
         return None;
     }
     let mut line = format!("{} {}", st.bold("Time"), length(own));
     if total != own {
         line.push_str(&st.dim(&format!(" · {} with subtasks", length(total))));
-    }
-    if running {
-        line.push_str(&format!(" · {}", st.green("● timing")));
     }
     Some(line)
 }
@@ -367,7 +215,7 @@ fn task_entries(ctx: &Ctx, key: &str) -> Done {
     let task = get(ctx, key)?;
     let entries = numbered(&task);
     let value = json!({
-        "task": task["identifier"],
+        "task": task["short_id"],
         "own_ms": task["time"]["own_ms"],
         "total_ms": task["time"]["total_ms"],
         "entries": entries,
@@ -376,14 +224,12 @@ fn task_entries(ctx: &Ctx, key: &str) -> Done {
     ctx.out.show(&value, || {
         let head = format!(
             "{}  {}",
-            st.bold(task["identifier"].as_str().unwrap_or("?")),
+            st.bold(task["short_id"].as_str().unwrap_or("?")),
             task["title"].as_str().unwrap_or("")
         );
         if entries.is_empty() {
-            let id = task["identifier"].as_str().unwrap_or("?");
-            return format!(
-                "{head}\nNo time yet: slate timer start {id}, or slate time add {id} 30m"
-            );
+            let id = task["short_id"].as_str().unwrap_or("?");
+            return format!("{head}\nNo time yet: slate time add {id} 30m");
         }
         let summary = summary(st, &task).unwrap_or_default();
         let rows = entry_rows(st, &entries, dates::today(), false);
@@ -413,9 +259,9 @@ fn ls(ctx: &Ctx, a: LsArgs) -> Done {
         let from = a.from.as_deref().map(day).transpose()?.unwrap_or(to);
         (from, to)
     };
-    let mut path = format!("/api/time?from={from}&to={to}");
+    let mut path = format!("/api/v2/time?from={from}&to={to}");
     if let Some(task) = &a.task {
-        path.push_str(&format!("&task={}", enc(task.trim())));
+        path.push_str(&format!("&task={}", crate::tasks::task_id(ctx, task)?));
     }
     let r = ctx.api.get(&path)?;
     let st = ctx.style;
@@ -443,45 +289,33 @@ fn report_text(st: Style, r: &Value, from: Date, to: Date, today: Date) -> Strin
         return format!("{span}: no time tracked");
     }
     // By task, most time first.
-    let mut by: Vec<(Value, i64, bool)> = Vec::new();
+    let mut by: Vec<(Value, i64)> = Vec::new();
     for e in &entries {
         let ms = e["in_range_ms"].as_i64().unwrap_or(0);
-        let running = e["running"] == true;
-        match by.iter_mut().find(|(k, _, _)| k["task_id"] == e["task_id"]) {
-            Some(row) => {
-                row.1 += ms;
-                row.2 |= running;
-            }
-            None => by.push((e.clone(), ms, running)),
+        match by.iter_mut().find(|(k, _)| k["task_id"] == e["task_id"]) {
+            Some(row) => row.1 += ms,
+            None => by.push((e.clone(), ms)),
         }
     }
     by.sort_by_key(|b| std::cmp::Reverse(b.1));
     let rows: Vec<Vec<String>> = by
         .iter()
-        .map(|(e, ms, running)| {
+        .map(|(e, ms)| {
             vec![
                 format!("  {}", st.bold(e["task"].as_str().unwrap_or("?"))),
                 e["task_title"].as_str().unwrap_or("").to_owned(),
-                format!(
-                    "{}{}",
-                    length(*ms),
-                    if *running {
-                        st.green(" ●")
-                    } else {
-                        String::new()
-                    }
-                ),
+                length(*ms),
             ]
         })
         .collect();
-    // Timers that overlapped each count in full; say the clock time too.
+    // Entries that overlapped each count in full; say the clock time too.
     let clock = r["clock_ms"].as_i64().unwrap_or(total);
     let overlap = if clock < total {
         st.dim(&format!(" · {} on the clock", length(clock)))
     } else {
         String::new()
     };
-    // Agents' timers apart from his own.
+    // Agents' time apart from his own.
     let agents = r["agent_ms"].as_i64().unwrap_or(0);
     let split = if agents > 0 {
         st.dim(&format!(
@@ -572,12 +406,12 @@ fn span(
         (None, None, Some(len)) => (now - len, now),
         (Some(_), Some(_), Some(_)) => {
             return Err(Fail::new(
-                "give two of a length, --start and --end, not all three",
+                "give two of a length, --from and --to, not all three",
             ));
         }
         _ => {
             return Err(Fail::new(
-                "give a length (slate time add PER-12 45m), or --start and --end",
+                "give a length (slate time add 7k3m 45m), or --from and --to",
             ));
         }
     };
@@ -589,11 +423,7 @@ fn entry_line(st: Style, e: &Value) -> String {
         "{}  {}–{}  {}",
         whose(st, e),
         clock(e["started_at"].as_i64().unwrap_or(0), dates::today()),
-        e["ended_at"]
-            .as_i64()
-            .and_then(at)
-            .map(|z| z.strftime("%H:%M").to_string())
-            .unwrap_or_else(|| "now".into()),
+        end_clock(e),
         st.bold(&length(e["duration_ms"].as_i64().unwrap_or(0)))
     )
 }
@@ -605,15 +435,18 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
         Some(d) => dates::past(d, dates::today()).map_err(Fail::new)?,
         None => dates::today(),
     };
-    let start = a.start.as_deref().map(clock_arg).transpose()?;
-    let end = a.end.as_deref().map(clock_arg).transpose()?;
+    let start = a.from.as_deref().map(clock_arg).transpose()?;
+    let end = a.to.as_deref().map(clock_arg).transpose()?;
     let len = a.duration.as_deref().map(duration_arg).transpose()?;
     if a.on.is_some() && start.is_none() && end.is_none() {
-        return Err(Fail::new("with --on, say when: --start or --end"));
+        return Err(Fail::new("with --on, say when: --from or --to"));
     }
     let (s, e) = span(on, start, end, len, now)?;
     let r = ctx.api.post(
-        &format!("/api/tasks/{}/time", enc(a.task.trim())),
+        &format!(
+            "/api/v2/tasks/{}/time",
+            crate::tasks::task_id(ctx, &a.task)?
+        ),
         &json!({ "started_at": s, "ended_at": e, "note": a.message.unwrap_or_default() }),
     )?;
     let st = ctx.style;
@@ -628,7 +461,7 @@ fn nth(task: &Value, n: usize) -> Result<Value, Fail> {
         .and_then(|i| entries.get(i))
         .cloned()
         .ok_or_else(|| {
-            let id = task["identifier"].as_str().unwrap_or("?");
+            let id = task["short_id"].as_str().unwrap_or("?");
             Fail::new(if entries.is_empty() {
                 format!("{id} has no time entries")
             } else {
@@ -651,11 +484,11 @@ fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     };
     let mut body = serde_json::Map::new();
     let mut new_start = started;
-    if let Some(s) = &a.start {
+    if let Some(s) = &a.from {
         new_start = ms_at(day, clock_arg(s)?)?;
         body.insert("started_at".into(), json!(new_start));
     }
-    if let Some(t) = &a.end {
+    if let Some(t) = &a.to {
         let mut end = ms_at(day, clock_arg(t)?)?;
         if end < new_start {
             end = ms_at(dates::add(day, 1), clock_arg(t)?)?;
@@ -670,13 +503,13 @@ fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     }
     if body.is_empty() {
         return Err(Fail::new(
-            "nothing to change: give --start, --end, --duration or -m",
+            "nothing to change: give --from, --to, --duration or -m",
         ));
     }
     let id = e["id"].as_str().unwrap_or_default();
     let r = ctx
         .api
-        .patch(&format!("/api/time/{}", enc(id)), &Value::Object(body))?;
+        .patch(&format!("/api/v2/time/{}", enc(id)), &Value::Object(body))?;
     let st = ctx.style;
     ctx.out
         .show(&r, || format!("Changed {}", entry_line(st, &r)));
@@ -693,7 +526,7 @@ fn rm(ctx: &Ctx, key: &str, ns: &[usize]) -> Done {
     let mut removed = Vec::new();
     for e in &picked {
         let id = e["id"].as_str().unwrap_or_default();
-        ctx.api.delete(&format!("/api/time/{}", enc(id)))?;
+        ctx.api.delete(&format!("/api/v2/time/{}", enc(id)))?;
         removed.push(json!(id));
     }
     let st = ctx.style;

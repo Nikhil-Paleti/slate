@@ -1,117 +1,297 @@
-// Spaces he makes himself: the switcher's list, and making and renaming
-// them. A space's key is the prefix of its task ids (GDN-12).
+// Spaces: the things he keeps getting better at, like Rust or
+// pickleball. A space's topics, tasks and habits carry its id. A task in a
+// live topic follows the topic's space, as the server reads it.
 
-import type { SwitcherAction, SwitcherItem, SwitcherSeparator } from 'mica';
+import { ownArchived, type ArchiveRows } from './archive';
 import { between } from './order';
 import type { Replica } from './replica.svelte';
-import type { Space } from './types';
-import type { Ui } from './ui.svelte';
-import type { SpaceChoice } from './view';
+import { taskSpaces, topicSpaces, type SpaceRows } from './space-items';
+import { durationOf, isLive } from './time';
+import { isNote, type Checkin, type Habit, type Space, type SpaceState, type Topic, type Task, type TimeEntry } from './types';
 
-/** The switcher's rows: each space with its key, then All spaces below a line. */
-export function spaceItems(spaces: readonly Space[]): (SwitcherItem<SpaceChoice> | SwitcherSeparator)[] {
-  if (!spaces.length) return [];
-  return [
-    ...spaces.map((s) => ({ value: s.id, label: s.name, hint: s.key })),
-    { separator: true as const },
-    { value: 'all', label: 'All spaces', icon: 'list' as const },
-  ];
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const WEEK_MS = 7 * DAY_MS;
+/** Weeks in a space's little bar chart. */
+export const WEEKS_SHOWN = 8;
+/** An active space with nothing done in this many days says so. */
+export const QUIET_DAYS = 7;
+
+export const STATE_NAMES: Record<SpaceState, string> = {
+  active: 'Active',
+  someday: 'Someday',
+  archived: 'Closed',
+};
+
+const STATE_ORDER: Record<SpaceState, number> = { active: 0, someday: 1, archived: 2 };
+
+/** Live spaces: active first, then someday, then archived, each in his order. */
+export function sortedSpaces(spaces: Iterable<Space>): Space[] {
+  return [...spaces]
+    .filter((i) => !i.deleted)
+    .sort(
+      (a, b) =>
+        STATE_ORDER[a.state] - STATE_ORDER[b.state] ||
+        (a.position < b.position ? -1 : a.position > b.position ? 1 : 0) ||
+        a.created - b.created,
+    );
 }
-
-/** The commands under the spaces in the switcher. */
-export function spaceMenuActions(ui: Ui): SwitcherAction[] {
-  return [
-    { label: 'New space', icon: 'plus', onselect: () => (ui.newSpace = true) },
-    { label: 'Manage spaces', icon: 'settings', onselect: () => (ui.settings = 'spaces') },
-  ];
-}
-
-/** The server's rule for a key: 1 to 5 capital letters or digits, starting with a letter. */
-export const KEY_RULE = /^[A-Z][A-Z0-9]{0,4}$/;
-
-/** A key's help line, said the same in every dialog. */
-export const KEY_HELP = 'Up to 5 capital letters or digits, starting with a letter. Used in task ids like GDN-12.';
 
 /**
- * A key to start from, made from the name as it's typed: the first
- * letters of each word for two words or more ("Side projects" is SP),
- * else the first three letters ("Garden" is GAR). A number goes on the
- * end when another space has it.
+ * Topics under each live space they're in, in the spaces' order,
+ * then those with none. Spaces with no topic here are left out; each
+ * group keeps the topics' own order.
  */
-export function suggestKey(name: string, spaces: readonly Space[], selfId: string | null = null): string {
-  const words = name
-    .toUpperCase()
-    .split(/[^A-Z0-9]+/)
-    .filter(Boolean);
-  const first = words.findIndex((w) => /^[A-Z]/.test(w));
-  if (first < 0) return '';
-  const rest = words.slice(first);
-  let key = rest.length > 1 ? rest.map((w) => w[0]).join('').slice(0, 4) : rest[0]!.slice(0, 3);
-  if (!taken(key, spaces, selfId)) return key;
-  for (let n = 2; n < 10; n++) {
-    const k = key.slice(0, 4) + n;
-    if (!taken(k, spaces, selfId)) return k;
+export function topicsBySpace(
+  topics: readonly Topic[],
+  r: SpaceRows,
+): { space: Space | null; topics: Topic[] }[] {
+  const spaces = new Map(topics.map((p) => [p.id, topicSpaces(p, r).map((i) => i.id)]));
+  const live = sortedSpaces(r.spaces.values());
+  const groups: { space: Space | null; topics: Topic[] }[] = live
+    .map((space) => ({ space, topics: topics.filter((p) => spaces.get(p.id)!.includes(space.id)) }))
+    .filter((g) => g.topics.length);
+  const loose = topics.filter((p) => !spaces.get(p.id)!.length);
+  if (loose.length) groups.push({ space: null, topics: loose });
+  return groups;
+}
+
+/** The space a task's time counts for: its main one. */
+export function spaceIdOf(t: Task, r: SpaceRows): string | null {
+  return taskSpaces(t, r)[0]?.id ?? null;
+}
+
+/** What a space holds and how it's going. */
+export interface Facts {
+  /** Live topics, open ones first, in his order. */
+  topics: Topic[];
+  /** Live tasks under it, its topics' included. */
+  tasks: Task[];
+  /** Open tasks it holds itself: with no live topic, or one that isn't under it. */
+  loose: Task[];
+  habits: Habit[];
+  openTasks: number;
+  doneTasks: number;
+  /** The first open task: in progress, then todo, then backlog. */
+  next: Task | null;
+  /** Time on its tasks in the last 7 days, ms. */
+  weekMs: number;
+  /** Time in each of the last 8 weeks, oldest first, ms. */
+  weeks: number[];
+  totalMs: number;
+  /** Newest time entry, finished task or habit check-in, Unix ms. */
+  lastActive: number | null;
+  /** Days with nothing, for an active space quiet a week or more. */
+  quietDays: number | null;
+}
+
+const STATUS_RANK: Record<string, number> = { in_progress: 0, todo: 1, backlog: 2 };
+
+function open(t: Task): boolean {
+  return t.status !== 'done' && t.status !== 'canceled';
+}
+
+function byPosition<T extends { position: string; created: number }>(a: T, b: T): number {
+  return (a.position < b.position ? -1 : a.position > b.position ? 1 : 0) || a.created - b.created;
+}
+
+export interface Source extends SpaceRows {
+  tasks: Iterable<Task>;
+  /** Rows to tell archived work by; archived topics and tasks still count but don't list. */
+  archive?: ArchiveRows;
+  habits: Iterable<Habit>;
+  checkins: Iterable<Checkin>;
+  timeentries: Iterable<TimeEntry>;
+}
+
+/** Facts for every space at once, so the page reads each row once. */
+export function spaceFacts(
+  src: Source,
+  spaces: Space[],
+  now: number,
+): Map<string, Facts> {
+  const out = new Map<string, Facts>();
+  for (const i of spaces) {
+    out.set(i.id, {
+      topics: [],
+      tasks: [],
+      loose: [],
+      habits: [],
+      openTasks: 0,
+      doneTasks: 0,
+      next: null,
+      weekMs: 0,
+      weeks: Array<number>(WEEKS_SHOWN).fill(0),
+      totalMs: 0,
+      lastActive: null,
+      quietDays: null,
+    });
   }
-  return key;
-}
-
-function taken(key: string, spaces: readonly Space[], selfId: string | null): Space | undefined {
-  return spaces.find((s) => !s.deleted && s.id !== selfId && s.key.toUpperCase() === key.toUpperCase());
-}
-
-/** What's wrong with a key, or '' when it's fine. */
-export function keyProblem(key: string, spaces: readonly Space[], selfId: string | null = null): string {
-  if (!key) return 'Give the space a key.';
-  if (!KEY_RULE.test(key)) return 'Use up to 5 capital letters or digits, starting with a letter.';
-  const other = taken(key, spaces, selfId);
-  return other ? `${other.name} uses ${other.key} already.` : '';
-}
-
-/** A new space at the end of the list. Returns its id, or null if the name or key won't do. */
-export function createSpace(r: Replica, name: string, key: string, spaces: readonly Space[]): string | null {
-  const n = name.trim();
-  if (!n || keyProblem(key, spaces)) return null;
-  const last = spaces.filter((s) => !s.deleted).at(-1)?.position ?? '';
-  return r.create('space', { name: n, key, position: between(last, null) ?? '' });
-}
-
-/** Renames a space, and changes its key when one is given. False if the name or key won't do. */
-export function renameSpace(r: Replica, space: Space, name: string, key: string, spaces: readonly Space[]): boolean {
-  const n = name.trim();
-  if (!n || keyProblem(key, spaces, space.id)) return false;
-  const fields: Partial<Space> = {};
-  if (n !== space.name) fields.name = n;
-  if (key !== space.key) fields.key = key;
-  if (Object.keys(fields).length) r.edit('space', space.id, fields);
-  return true;
-}
-
-/** How many tasks the space holds, done ones included. */
-export function taskCount(r: Replica, spaceId: string): number {
-  let n = 0;
-  for (const t of r.tasks.values()) if (t.space_id === spaceId && !t.deleted) n++;
-  return n;
-}
-
-/**
- * Deletes a space with its tasks, projects, habits and labels. Returns an
- * undo that brings back just those, not things deleted before.
- */
-export function deleteSpace(r: Replica, space: Space): () => void {
-  const gone: [Kind, string][] = [];
-  const sweep = (kind: Kind, items: Iterable<{ id: string; space_id: string | null; deleted: boolean }>) => {
-    for (const x of items) if (x.space_id === space.id && !x.deleted) gone.push([kind, x.id]);
+  const later = (f: Facts, ms: number | null) => {
+    if (ms !== null && (f.lastActive === null || ms > f.lastActive)) f.lastActive = ms;
   };
-  sweep('task', r.tasks.values());
-  sweep('project', r.projects.values());
-  sweep('habit', r.habits.values());
-  sweep('label', r.labels.values());
-  for (const [kind, id] of gone) r.edit(kind, id, { deleted: true });
-  r.edit('space', space.id, { deleted: true });
-  return () => {
-    r.edit('space', space.id, { deleted: false });
-    for (const [kind, id] of gone) r.edit(kind, id, { deleted: false });
-  };
+
+  for (const p of src.topics.values()) {
+    if (p.deleted || p.archived_at != null) continue;
+    for (const { id } of topicSpaces(p, src)) {
+      out.get(id)?.topics.push(p);
+    }
+  }
+
+  // Each task's main space: its time counts there alone.
+  const taskSpace = new Map<string, string>();
+  for (const t of src.tasks) {
+    // A note is no work.
+    if (t.deleted || isNote(t)) continue;
+    const ids = taskSpaces(t, src).map((i) => i.id);
+    if (ids[0] && out.has(ids[0])) taskSpace.set(t.id, ids[0]);
+    const topic = t.topic_id ? src.topics.get(t.topic_id) : undefined;
+    for (const id of ids) {
+      const f = out.get(id);
+      if (!f) continue;
+      later(f, t.completed);
+      // Archived work, or work in an archived topic, counts but doesn't list.
+      if (src.archive && (ownArchived(t, src.archive) || (topic && topic.archived_at != null))) {
+        if (t.status === 'done') f.doneTasks++;
+        continue;
+      }
+      f.tasks.push(t);
+      if (open(t)) f.openTasks++;
+      else if (t.status === 'done') f.doneTasks++;
+    }
+  }
+
+  const habitSpace = new Map<string, string>();
+  for (const h of src.habits) {
+    const f = h.space_id ? out.get(h.space_id) : undefined;
+    if (!f || h.deleted) continue;
+    habitSpace.set(h.id, h.space_id!);
+    if (!h.archived) f.habits.push(h);
+  }
+  for (const c of src.checkins) {
+    const id = c.habit_id ? habitSpace.get(c.habit_id) : undefined;
+    if (id && !c.deleted && c.count > 0) later(out.get(id)!, c.updated);
+  }
+
+  for (const e of src.timeentries) {
+    if (!isLive(e)) continue;
+    const id = taskSpace.get(e.task_id!);
+    if (!id) continue;
+    const f = out.get(id)!;
+    later(f, e.started_at);
+    const ms = durationOf(e);
+    f.totalMs += ms;
+    const back = Math.floor((now - e.started_at!) / WEEK_MS);
+    if (back < 0) continue;
+    if (back < WEEKS_SHOWN) {
+      const k = WEEKS_SHOWN - 1 - back;
+      f.weeks[k] = (f.weeks[k] ?? 0) + ms;
+    }
+    if (back === 0) f.weekMs += ms;
+  }
+
+  for (const i of spaces) {
+    const f = out.get(i.id)!;
+    f.topics.sort((a, b) => Number(!openTopic(a)) - Number(!openTopic(b)) || byPosition(a, b));
+    f.habits.sort(byPosition);
+    const throughTopic = (t: Task) => {
+      const p = t.topic_id ? src.topics.get(t.topic_id) : undefined;
+      return !!p && !p.deleted && topicSpaces(p, src).some((a) => a.id === i.id);
+    };
+    const openOnes = f.tasks
+      .filter(open)
+      .sort((a, b) => (STATUS_RANK[a.status!] ?? 3) - (STATUS_RANK[b.status!] ?? 3) || byPosition(a, b));
+    f.next = openOnes[0] ?? null;
+    f.loose = openOnes.filter((t) => !throughTopic(t));
+    if (i.state === 'active') {
+      const since = f.lastActive ?? i.created;
+      const days = Math.floor((now - since) / DAY_MS);
+      f.quietDays = since > 0 && days >= QUIET_DAYS ? days : null;
+    }
+  }
+  return out;
 }
 
-type Kind = 'task' | 'project' | 'habit' | 'label';
+function openTopic(p: Topic): boolean {
+  return p.status !== 'done' && p.status !== 'canceled';
+}
+
+/** A new space goes to Someday unless he asks for active. */
+export function createSpace(
+  r: Replica,
+  spaces: Iterable<Space>,
+  name: string,
+  why = '',
+  active = false,
+): { id: string; state: SpaceState } | null {
+  const n = name.trim();
+  if (!n) return null;
+  const all = [...spaces].filter((i) => !i.deleted);
+  const state: SpaceState = active ? 'active' : 'someday';
+  const last =
+    all
+      .map((i) => i.position)
+      .sort()
+      .at(-1) ?? '';
+  const id = r.create('space', {
+    name: n,
+    why: why.trim(),
+    state,
+    deleted: false,
+    position: between(last, null) ?? '',
+  });
+  return { id, state };
+}
+
+/** Moves a space to a state. Any number can be active. */
+export function setSpaceState(r: Replica, i: Space, state: SpaceState): void {
+  if (i.state !== state) r.edit('space', i.id, { state });
+}
+
+export function editSpace(
+  r: Replica,
+  i: Space,
+  fields: Partial<Pick<Space, 'name' | 'why' | 'notes' | 'color' | 'icon'>>,
+): void {
+  const changed: Partial<Space> = {};
+  for (const [k, v] of Object.entries(fields) as [keyof Space, string][]) {
+    const value = k === 'name' || k === 'why' ? v.trim() : v;
+    if (k === 'name' && !value) continue;
+    if (i[k] !== value) (changed as Record<string, unknown>)[k] = value;
+  }
+  r.edit('space', i.id, changed);
+}
+
+/** Hours and minutes the way the cards say them: 0h, 45m, 3h, 3h 20m. */
+export function hoursText(ms: number): string {
+  const m = Math.round(ms / 60_000);
+  if (m <= 0) return '0h';
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
+}
+
+/** Choices for a space picker: None, then live spaces not archived, keeping the current one. */
+export function spaceOptions(
+  spaces: Iterable<Space>,
+  current: string | null = null,
+): { value: string | null; label: string; hint?: string }[] {
+  const shown = sortedSpaces(spaces).filter((i) => i.state !== 'archived' || i.id === current);
+  return [
+    { value: null, label: 'None' },
+    ...shown.map((i) => ({
+      value: i.id as string | null,
+      label: i.name,
+      hint: i.state === 'active' ? undefined : STATE_NAMES[i.state],
+    })),
+  ];
+}
+
+/** Puts a task, topic or habit under a space, or under none. */
+export function setSpace(
+  r: Replica,
+  entity: 'task' | 'topic' | 'habit',
+  row: { id: string; space_id: string | null },
+  spaceId: string | null,
+): void {
+  if (row.space_id !== spaceId) r.edit(entity, row.id, { space_id: spaceId });
+}

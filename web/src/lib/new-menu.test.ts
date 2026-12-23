@@ -13,13 +13,13 @@ const keysOf = (items: MenuItem[]) => items.map((i) => ('keys' in i ? i.keys : u
 describe('New menu', () => {
   it('shows each shortcut on a device with a keyboard', () => {
     pointer = true;
-    expect(keysOf(newMenu(ui))).toEqual([['C'], ['N', 'N'], ['N', 'T'], ['N', 'H'], ['N', 'A']]);
+    expect(keysOf(newMenu(ui))).toEqual([['C'], ['N', 'T'], ['N', 'S'], ['N', 'H']]);
   });
 
   it('leaves the shortcuts out on a touch screen', () => {
     pointer = false;
     const items = newMenu(ui);
-    expect(items.map((i) => ('label' in i ? i.label : ''))).toEqual(['Task', 'Note', 'Topic', 'Habit', 'Area']);
-    expect(keysOf(items)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    expect(items.map((i) => ('label' in i ? i.label : ''))).toEqual(['Card', 'Topic', 'Space', 'Habit']);
+    expect(keysOf(items)).toEqual([undefined, undefined, undefined, undefined]);
   });
 });

@@ -1,100 +1,99 @@
 <script lang="ts">
-  // Making or renaming a space: a name, and a short key that starts every
-  // task id in it (GDN-12). A new space's key follows the name as it's typed
-  // until he edits it, and the space opens once it's made. Renaming fills in
-  // what's there; the key stays put once the space has tasks, since their
-  // ids use it. Enter saves.
-  import { Button, Dialog, TextField } from 'mica';
-  import { untrack } from 'svelte';
+  // Edit space: its name, why it matters, Active or Someday,
+  // its color and icon, and Close, Reopen or Delete. Everything else about it is
+  // on its page.
+  import { Button, Dialog, Select, Subhead, TextField } from 'mica';
+  import { HABIT_ICONS } from '../lib/habits';
+  import { STATE_NAMES, editSpace, setSpaceState } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
-  import { KEY_HELP, createSpace, keyProblem, renameSpace, suggestKey, taskCount } from '../lib/spaces';
+  import { bringSpaceBack } from '../lib/topic-menus';
+  import { SPACE_STATES, type Space, type SpaceState } from '../lib/types';
+  import IconSelect from './IconSelect.svelte';
+  import OwnColor from './OwnColor.svelte';
 
-  let { screen, spaceId = null }: { screen: Screen; spaceId?: string | null } = $props();
+  let { screen, space }: { screen: Screen; space: Space } = $props();
   const replica = $derived(screen.session.replica);
-  const spaces = $derived([...replica.spaces.values()]);
-  const editing = $derived(spaceId ? replica.spaces.get(spaceId) : undefined);
-  const keyLocked = $derived(!!editing && taskCount(replica, editing.id) > 0);
+  const ui = $derived(screen.ui);
 
-  let open = $state(true);
-  // A rename starts from what's there.
-  const start = untrack(() => (spaceId ? screen.session.replica.spaces.get(spaceId) : undefined));
-  let name = $state(start?.name ?? '');
-  let key = $state(start?.key ?? '');
-  /** He typed the key himself (or it's a rename), so the name stops changing it. */
-  let ownKey = $state(!!start);
-  /** Errors show once he tries to save, not while he's still typing. */
-  let tried = $state(false);
-
-  const nameError = $derived(tried && !name.trim() ? 'Give the space a name.' : '');
-  const keyError = $derived(tried ? keyProblem(key, spaces, editing?.id ?? null) : '');
-  const keyHelp = $derived(
-    keyLocked ? `Its tasks use ${editing?.key} in their ids, so the key stays as it is.` : KEY_HELP,
-  );
-
-  function typedName(v: string) {
-    name = v;
-    if (!ownKey) key = suggestKey(v, spaces);
+  function setState(state: SpaceState) {
+    setSpaceState(replica, space, state);
   }
 
-  function typedKey(input: HTMLInputElement) {
-    ownKey = true;
-    key = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    input.value = key;
+  /** Close and Delete ask first, in a dialog that says what goes along. */
+  function ask(kind: 'close-space' | 'delete-space') {
+    ui.editingSpace = false;
+    ui.ask = { kind, id: space.id };
   }
 
-  function save() {
-    tried = true;
-    if (editing) {
-      if (!renameSpace(replica, editing, name, keyLocked ? editing.key : key, spaces)) return;
-    } else {
-      const id = createSpace(replica, name, key, spaces);
-      if (!id) return;
-      // Made in Settings, it leaves him there, to set its hours or make another.
-      const { settings } = screen.ui;
-      screen.ui.showSpace(id);
-      screen.ui.settings = settings;
-    }
-    open = false;
-  }
-
-  function close() {
-    screen.ui.newSpace = false;
-    screen.ui.renameSpace = null;
-  }
+  const STATE_OPTIONS = SPACE_STATES.filter((s) => s !== 'archived').map((s) => ({ value: s, label: STATE_NAMES[s] }));
+  /** The habit icons, then mica's ones for things he builds and plays. */
+  const ICONS = [...HABIT_ICONS, 'cpu', 'server', 'cog', 'package', 'printer', 'camera', 'compass', 'paddle'];
 </script>
 
-<Dialog bind:open title={editing ? `Rename ${editing.name}` : 'New space'} size="sm" onclose={close} onsubmit={save}>
-  <div class="fields">
+<Dialog bind:open={() => ui.editingSpace, (v) => (ui.editingSpace = v)} title="Edit space" size="md" class="space-dialog">
+  <div class="body">
     <TextField
       label="Name"
-      value={name}
-      placeholder="Garden"
-      autofocus
-      error={nameError || undefined}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => typedName(e.currentTarget.value)}
+      value={space.name}
+      onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
+        const n = e.currentTarget.value.trim();
+        if (n) editSpace(replica, space, { name: n });
+        else e.currentTarget.value = space.name;
+      }}
+      onkeydown={(e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
     />
     <TextField
-      label="Key"
-      mono
-      value={key}
-      maxlength={5}
-      placeholder="GDN"
-      disabled={keyLocked}
-      description={keyHelp}
-      error={keyError || undefined}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => typedKey(e.currentTarget)}
+      label="Why it matters"
+      value={space.why}
+      placeholder="What you want out of it"
+      onchange={(e: Event & { currentTarget: HTMLInputElement }) => editSpace(replica, space, { why: e.currentTarget.value })}
     />
+
+    <!-- A closed one has Reopen below instead. -->
+    {#if space.state !== 'archived'}
+    <section class="group">
+      <Select id="i-state" label="State" showLabel options={STATE_OPTIONS} value={space.state} onchange={setState} />
+    </section>
+    {/if}
+
+    <section class="group">
+      <Subhead title="Look" level={3} />
+      <OwnColor
+        value={space.color}
+        none="None, so it’s in the theme from Settings. Pick one and the whole app is in it while this space is open."
+        onchange={(color) => editSpace(replica, space, { color })}
+      />
+      <IconSelect
+        id="i-icon"
+        icons={ICONS}
+        value={space.icon || 'target'}
+        onchange={(icon) => editSpace(replica, space, { icon })}
+      />
+    </section>
   </div>
   {#snippet footer()}
-    <Button onclick={() => (open = false)}>Cancel</Button>
-    <Button variant="primary" type="submit">{editing ? 'Save' : 'Create space'}</Button>
+    {#if space.state === 'archived'}
+      <Button size="sm" onclick={() => bringSpaceBack(screen, space)}>Reopen</Button>
+    {:else}
+      <Button size="sm" onclick={() => ask('close-space')}>Close space</Button>
+    {/if}
+    <Button size="sm" variant="danger" onclick={() => ask('delete-space')}>Delete</Button>
+    <Button size="sm" variant="primary" onclick={() => (ui.editingSpace = false)}>Done</Button>
   {/snippet}
 </Dialog>
 
 <style>
-  .fields {
+  .body {
     display: flex;
     flex-direction: column;
-    gap: var(--mica-space-5);
+    gap: var(--mica-space-4);
+  }
+
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mica-space-2);
   }
 </style>

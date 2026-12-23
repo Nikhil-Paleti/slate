@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { Api } from './api';
+import { Api, SignedOut } from './api';
 import { MemoryStore } from './persist';
+import { MemoryFiles } from './pictures.svelte';
 import { NEWER_COPY, OPEN_FAILED, Session } from './session.svelte';
+import { SETTINGS_ID } from './types';
 import { fakeServer, hlc } from './test/fake-server';
 
 function memoryStorage() {
@@ -31,6 +33,71 @@ function setup() {
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
+const png = () => Object.assign(new Blob(['x'], { type: 'image/png' }), { name: 'a.png' });
+
+describe("Session's pictures", () => {
+  function withPictures() {
+    const files = new MemoryFiles();
+    const sent: string[] = [];
+    let trouble: Error | null = new TypeError('Failed to fetch');
+    const fileApi = {
+      send: async (id: string) => {
+        if (trouble) throw trouble;
+        sent.push(id);
+      },
+      get: async () => null,
+    };
+    const server = fakeServer();
+    const went: (string | null)[] = [];
+    const deps = { storage: memoryStorage(), store: new MemoryStore(), files, fileApi, api: new Api('', server.fetch), openStream: null };
+    const session = new Session({ ...deps, navigate: (url) => went.push(url) });
+    return { session, files, sent, went, server, setTrouble: (e: Error | null) => (trouble = e) };
+  }
+
+  it('sends one after a sync, and counts it as unsynced until then', async () => {
+    const { session, sent, setTrouble } = withPictures();
+    await session.open();
+    const id = session.pictures.add(png());
+    await session.pictures.saved(`![a](slate-file:${id})`);
+    expect(session.unsynced).toBe(1);
+    await session.sync.cycle();
+    await settle();
+    expect([sent, session.unsynced]).toEqual([[], 1]);
+    setTrouble(null);
+    await session.sync.cycle();
+    await settle();
+    expect([sent, session.unsynced]).toEqual([[id], 0]);
+    session.sync.stop();
+  });
+
+  it('turns away one over the limit in Settings', async () => {
+    const { session } = withPictures();
+    await session.open();
+    const big = new Blob([new Uint8Array(1024 * 1024 + 1)], { type: 'image/png' });
+    session.pictures.add(big);
+    session.replica.edit('setting', SETTINGS_ID, { file_max_mb: 1 });
+    expect(() => session.pictures.add(big)).toThrow('over 1 MB');
+    session.sync.stop();
+  });
+
+  it('keeps only what waits when the login service stops knowing the browser', async () => {
+    const { session, files, went, server, setTrouble } = withPictures();
+    await session.open();
+    setTrouble(null);
+    const old = session.pictures.add(png());
+    await session.pictures.saved(`![a](slate-file:${old})`);
+    await session.pictures.send();
+    const waits = session.pictures.add(png());
+    await session.pictures.saved(`![a](slate-file:${waits})`);
+    server.status = 401;
+    setTrouble(new SignedOut());
+    await session.sync.cycle();
+    await settle();
+    expect(went).toEqual([null]);
+    expect([...files.files.keys()]).toEqual([waits]);
+  });
+});
+
 describe('Session', () => {
   it('names each tab under a lasting name for the browser', () => {
     const { storage, session } = setup();
@@ -48,15 +115,15 @@ describe('Session', () => {
     await settle();
     session.sync.stop();
     server.status = 503;
-    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'From the old tab' });
+    session.replica.edit('task', 'x', { title: 'From the old tab' });
     await session.sync.cycle();
-    expect(store.outbox.size).toBe(2);
+    expect(store.outbox.size).toBe(1);
 
     server.status = null;
     const next = new Session({ storage, store, api: new Api('', server.fetch), openStream: null, navigate: () => {} });
     next.replica.onLocalEdit = null;
     await next.open();
-    next.replica.edit('task', 'y', { space_id: 'space-work', title: 'From the new tab' });
+    next.replica.edit('task', 'y', { title: 'From the new tab' });
     await next.sync.cycle();
     next.sync.stop();
     expect(next.unsynced).toBe(0);
@@ -66,27 +133,9 @@ describe('Session', () => {
     expect(titles.find((c) => c.id === 'y')!.hlc.endsWith(next.replica.clientId)).toBe(true);
   });
 
-  it('starts a new account with no spaces; he makes his own', async () => {
-    const { server, session } = setup();
-    await session.open();
-    await settle();
-    expect(session.replica.spaces.size).toBe(0);
-    expect(server.log.filter((c) => c.entity === 'space')).toEqual([]);
-    session.sync.stop();
-  });
-
-  it('leaves existing spaces alone', async () => {
-    const { server, session } = setup();
-    server.add({ entity: 'space', id: 'mine', field: 'key', value: 'HOME', hlc: hlc(1000) });
-    await session.open();
-    await settle();
-    expect([...session.replica.spaces.keys()]).toEqual(['mine']);
-    session.sync.stop();
-  });
-
   it('wipes the device copy when the login service stops knowing the browser', async () => {
     const { server, storage, store, session, went } = setup();
-    server.add({ entity: 'space', id: 'mine', field: 'key', value: 'HOME', hlc: hlc(1000) });
+    server.add({ entity: 'space', id: 'mine', field: 'name', value: 'Home', hlc: hlc(1000) });
     await session.open();
     await session.replica.flush();
     expect(store.rows.size).toBe(1);
@@ -101,16 +150,16 @@ describe('Session', () => {
 
   it('keeps unsynced changes when the login service stops knowing the browser, and sends them after', async () => {
     const { server, storage, store, session, went } = setup();
-    server.add({ entity: 'space', id: 'mine', field: 'key', value: 'HOME', hlc: hlc(1000) });
+    server.add({ entity: 'space', id: 'mine', field: 'name', value: 'Home', hlc: hlc(1000) });
     await session.open();
     await settle();
     server.status = 401;
-    session.replica.edit('task', 'x', { space_id: 'mine', title: 'Written offline' });
+    session.replica.edit('task', 'x', { title: 'Written offline' });
     await session.sync.cycle();
     await settle();
     expect(went).toEqual([null]);
     expect(store.rows.size).toBe(0);
-    expect(store.outbox.size).toBe(2);
+    expect(store.outbox.size).toBe(1);
     const id = storage.m.get('slate.client');
     expect(session.replica.clientId.startsWith(`${id}-`)).toBe(true);
 
@@ -140,8 +189,8 @@ describe('Session', () => {
     await session.open();
     await settle();
     session.sync.stop();
-    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'Last thing' });
-    expect(session.unsynced).toBe(2);
+    session.replica.edit('task', 'x', { title: 'Last thing' });
+    expect(session.unsynced).toBe(1);
     await session.signOut();
     expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);
     expect(went).toEqual(['https://login.example.test/logout']);
@@ -162,7 +211,7 @@ describe('Session', () => {
     const { server, session } = setup();
     await session.open();
     await settle();
-    session.replica.edit('task', 'moved', { space_id: 'space-work', title: 'Moved' });
+    session.replica.edit('task', 'moved', { title: 'Moved' });
     server.formerIds.set('PER-3', 'moved');
     expect(await session.findTask('per-3')).toBe('moved');
     expect(await session.findTask('PER-9')).toBeNull();
@@ -197,11 +246,11 @@ describe('Session', () => {
     await session.open();
     await settle();
     server.status = 503;
-    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'Offline thing' });
+    session.replica.edit('task', 'x', { title: 'Offline thing' });
     await session.sync.cycle();
     expect(await session.setOnlineOnly(true)).toBe(false);
     expect(storage.m.has('slate.onlineOnly')).toBe(false);
-    expect(session.unsynced).toBe(2);
+    expect(session.unsynced).toBe(1);
     expect(went).toEqual([]);
     session.sync.stop();
   });
@@ -211,7 +260,7 @@ describe('Session', () => {
     await session.open();
     await settle();
     session.sync.stop();
-    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'Last thing' });
+    session.replica.edit('task', 'x', { title: 'Last thing' });
     session.sync.connection = 'online';
     expect(await session.setOnlineOnly(true)).toBe(true);
     expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);

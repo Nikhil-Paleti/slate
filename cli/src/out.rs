@@ -45,6 +45,22 @@ impl From<&str> for Fail {
     }
 }
 
+/// The server says which fields a task's plan lacks; here they're flags.
+fn plan_flags(message: &str) -> String {
+    let Some((what, _)) = message.split_once(": send ") else {
+        return message.to_owned();
+    };
+    let flags: Vec<&str> = [("an estimate", "-e 45m"), ("a day", "--on fri")]
+        .iter()
+        .filter(|(lacks, _)| what.contains(lacks))
+        .map(|(_, flag)| *flag)
+        .collect();
+    format!(
+        "{what}: give it {}, or make it a note with slate edit --note",
+        flags.join(" and ")
+    )
+}
+
 impl From<api::Error> for Fail {
     fn from(e: api::Error) -> Self {
         let message = e.to_string();
@@ -54,11 +70,17 @@ impl From<api::Error> for Fail {
                 message,
                 exit: EXIT_AUTH,
             },
+            api::Error::Api { code, .. } if code == "needs_plan" => Fail {
+                code: "needs_plan",
+                message: plan_flags(&message),
+                exit: EXIT_FAILED,
+            },
             api::Error::Api { code, .. } => Fail {
-                code: if code == "not_found" {
-                    "not_found"
-                } else {
-                    "api_error"
+                code: match code.as_str() {
+                    "not_found" => "not_found",
+                    "old_client" => "old_client",
+                    "old_server" => "old_server",
+                    _ => "api_error",
                 },
                 message,
                 exit: EXIT_FAILED,
@@ -196,6 +218,29 @@ pub fn visible_len(s: &str) -> usize {
     n
 }
 
+/// Asks before `command` deletes something. Where nobody can answer it
+/// fails and says to pass --yes.
+pub fn confirm(command: &str, question: &str) -> Done {
+    use std::io::{BufRead, IsTerminal, Write};
+    if !std::io::stdin().is_terminal() {
+        return Err(Fail::new(format!(
+            "{command} asks first; pass --yes to delete without asking"
+        )));
+    }
+    eprint!("{question} [y/N] ");
+    let _ = std::io::stderr().flush();
+    let mut answer = String::new();
+    let _ = std::io::stdin().lock().read_line(&mut answer);
+    if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+        return Ok(());
+    }
+    Err(Fail {
+        code: "cancelled",
+        message: "nothing deleted".into(),
+        exit: EXIT_FAILED,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,5 +254,19 @@ mod tests {
         ]);
         assert_eq!(t, "\x1b[1mWRK\x1b[0m    Work  x\nPERSO  P");
         assert_eq!(Style { on: false }.red("x"), "x");
+    }
+
+    #[test]
+    fn a_missing_plan_is_said_in_flags() {
+        assert_eq!(
+            plan_flags("7k3m9x2q needs a day: send do_on (YYYY-MM-DD), or make it a note"),
+            "7k3m9x2q needs a day: give it --on fri, or make it a note with slate edit --note"
+        );
+        assert_eq!(
+            plan_flags("it needs an estimate and a day: send estimate and do_on"),
+            "it needs an estimate and a day: give it -e 45m and --on fri, \
+             or make it a note with slate edit --note"
+        );
+        assert_eq!(plan_flags("no"), "no");
     }
 }

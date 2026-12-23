@@ -15,7 +15,7 @@ function setup() {
   const sync = new Sync(
     replica,
     new Api('', server.fetch),
-    { signedOut: () => signedOut++, problem: (m) => problems.push(m) },
+    { signedOut: () => signedOut++, problem: (m) => problems.push(m), outdated: () => {} },
     null,
   );
   // Tests run cycles themselves.
@@ -275,7 +275,7 @@ describe('Sync', () => {
     const problems: string[] = [];
     const page = async () =>
       new Response('<html>Sign in to the Wi-Fi</html>', { headers: { 'content-type': 'text/html' } });
-    const hooks = { signedOut: () => {}, problem: (m: string) => problems.push(m) };
+    const hooks = { signedOut: () => {}, problem: (m: string) => problems.push(m), outdated: () => {} };
     const sync = new Sync(replica, new Api('', page as typeof fetch), hooks, null);
     replica.onLocalEdit = null;
     replica.edit('space', 'w', { name: 'Work' });

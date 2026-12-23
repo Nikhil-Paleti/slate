@@ -3,7 +3,9 @@
 // a change log with seqs, pull pages.
 
 import type { AgentChanges } from '../api';
+import type { Review } from '../look-back';
 import type { Change, LoggedChange } from '../types';
+import schema from './schema.json';
 
 export interface FakeServer {
   fetch: typeof fetch;
@@ -20,12 +22,16 @@ export interface FakeServer {
   /** The server's clock; answers carry it, and pushes more than a day past it are refused. */
   now: number | null;
   requests: string[];
+  /** The API has moved on: every path of this app answers 426, as the ones from before do. */
+  newer: boolean;
   /** What `/api/config` gives as the sign-out page. */
   signOutUrl: string | null;
-  /** Old short ids of tasks that moved to another space, to their ids. */
+  /** Old short ids of tasks that have another now, to their ids. */
   formerIds: Map<string, string>;
   /** What the server keeps of agents' changes, by task id; none, as an older server, answers 404. */
   agentChanges: Map<string, AgentChanges>;
+  /** What a review answers, given what was asked. */
+  review: ((asked: URLSearchParams) => Review) | null;
   /** How many changes each accepted push carried. */
   pushes: number[];
   /**
@@ -34,6 +40,12 @@ export interface FakeServer {
    */
   restoreTo(seq: number): void;
 }
+
+/** Every synced field by kind of row, as the server writes them. */
+const SCHEMA: Record<string, Record<string, unknown>> = schema;
+
+/** What the server says to an app older than its API. */
+export const UPDATED = 'slate was updated. Reload this tab; what you did here is kept.';
 
 export function fakeServer(): FakeServer {
   const winning = new Map<string, LoggedChange>();
@@ -47,9 +59,11 @@ export function fakeServer(): FakeServer {
     maxBody: null,
     now: null,
     requests: [],
+    newer: false,
     signOutUrl: 'https://login.example.test/logout',
     formerIds: new Map(),
     agentChanges: new Map(),
+    review: null,
     pushes: [],
     add(c, author = 'Nikhil', agent) {
       const key = `${c.entity}/${c.id}/${c.field}`;
@@ -73,15 +87,22 @@ export function fakeServer(): FakeServer {
       if (url.pathname === '/api/config') {
         return Response.json({ sign_out_url: server.signOutUrl });
       }
-      const task = /^\/api\/tasks\/([^/]+)$/.exec(url.pathname);
+      // The paths from before, which an app that wasn't reloaded still asks for.
+      if (server.newer || !url.pathname.startsWith('/api/v2/')) {
+        return Response.json({ error: { code: 'old_client', message: UPDATED } }, { status: 426 });
+      }
+      const task = /^\/api\/v2\/tasks\/([^/]+)$/.exec(url.pathname);
       if (task) {
         const id = server.formerIds.get(decodeURIComponent(task[1] ?? '').toUpperCase());
         if (id) return Response.json({ id });
       }
-      const agents = /^\/api\/tasks\/([^/]+)\/agent-changes$/.exec(url.pathname);
+      const agents = /^\/api\/v2\/tasks\/([^/]+)\/agent-changes$/.exec(url.pathname);
       const list = agents && server.agentChanges.get(decodeURIComponent(agents[1] ?? ''));
       if (list) return Response.json(list);
-      if (url.pathname === '/api/sync/push') {
+      if (url.pathname === '/api/v2/review' && server.review) {
+        return Response.json(server.review(url.searchParams));
+      }
+      if (url.pathname === '/api/v2/sync/push') {
         if (server.maxBody !== null && String(init?.body).length > server.maxBody) {
           return Response.json({ error: { message: 'too big' } }, { status: 413 });
         }
@@ -95,6 +116,8 @@ export function fakeServer(): FakeServer {
           if (server.now !== null && Number(c.hlc.slice(0, 16)) > server.now + 5 * 60 * 1000) {
             return { result: 'rejected', code: 'clock_skew', message: "this device's clock is more than 5 minutes ahead" };
           }
+          if (!SCHEMA[c.entity]) return { result: 'rejected', code: 'unknown_entity', message: `no entity ${c.entity}` };
+          if (!(c.field in SCHEMA[c.entity]!)) return { result: 'rejected', code: 'unknown_field', message: `no ${c.field} on ${c.entity}` };
           const why = server.reject?.(c);
           if (why) return { result: 'rejected', code: 'invalid_value', message: why };
           const key = `${c.entity}/${c.id}/${c.field}`;
@@ -105,7 +128,7 @@ export function fakeServer(): FakeServer {
         });
         return Response.json({ results, ...(server.now !== null ? { now: server.now } : {}) });
       }
-      if (url.pathname === '/api/sync/pull') {
+      if (url.pathname === '/api/v2/sync/pull') {
         const since = Number(url.searchParams.get('since'));
         if (since > seq || gaps.some(([after, upto]) => after < since && since < upto)) {
           const error = { code: 'cursor_unknown', message: "the server's data was restored or replaced; pull again from 0" };

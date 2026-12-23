@@ -63,6 +63,13 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/038_theme_color.sql")),
     Migration::Sql(include_str!("../migrations/039_topic_color.sql")),
     Migration::Sql(include_str!("../migrations/040_expand_subtasks.sql")),
+    Migration::Rust(crate::moves::end_timers),
+    Migration::Rust(crate::moves::task_ids),
+    Migration::Rust(crate::old_spaces::retire),
+    Migration::Sql(include_str!("../migrations/044_spaces_and_topics.sql")),
+    Migration::Rust(crate::moves::notes),
+    Migration::Sql(include_str!("../migrations/046_files.sql")),
+    Migration::Sql(include_str!("../migrations/047_task_activity.sql")),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -155,6 +162,13 @@ pub fn schema_version(conn: &Connection) -> rusqlite::Result<usize> {
 
 fn migrate(conn: &mut Connection) -> anyhow::Result<Vec<String>> {
     run_migrations(conn, MIGRATIONS)
+}
+
+/// Brings a test's database up to schema `version`, to fill it in as it
+/// stood then.
+#[cfg(test)]
+pub fn migrate_to(conn: &mut Connection, version: usize) -> anyhow::Result<Vec<String>> {
+    run_migrations(conn, &MIGRATIONS[..version])
 }
 
 /// Applies the migrations the database hasn't had, each in its own
@@ -564,7 +578,7 @@ mod tests {
                     ('c', 3, 'w', 'c', 0, 0);",
         )
         .unwrap();
-        migrate(&mut conn).unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..43]).unwrap();
         let titles: i64 = conn
             .query_row("SELECT count(*) FROM tasks WHERE title != ''", [], |r| {
                 r.get(0)
@@ -625,7 +639,7 @@ mod tests {
                 .unwrap()
         };
         let before = seqs(&conn);
-        migrate(&mut conn).unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..43]).unwrap();
         let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
         assert_eq!(count("SELECT count(*) FROM tasks"), 2);
         assert_eq!(
@@ -645,7 +659,9 @@ mod tests {
             1
         );
         assert_eq!(
-            count("SELECT count(*) FROM changes WHERE entity = 'task'"),
+            count(
+                "SELECT count(*) FROM changes WHERE entity = 'task' AND field NOT IN ('short_id', 'old_id')"
+            ),
             2
         );
         assert_eq!(
@@ -656,7 +672,11 @@ mod tests {
             count("SELECT count(*) FROM changes WHERE entity = 'issue' OR field = 'issue_id'"),
             0
         );
-        assert_eq!(seqs(&conn), before, "seqs stay as they were");
+        assert_eq!(
+            seqs(&conn)[..before.len()],
+            before,
+            "seqs stay as they were"
+        );
         // No table or index is still named after issues.
         assert_eq!(
             count("SELECT count(*) FROM sqlite_schema WHERE name LIKE '%issue%'"),
@@ -672,5 +692,131 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(one, 1);
+    }
+
+    /// Migration 44: the rows and each change's clock stay, by the new names.
+    #[test]
+    fn areas_become_spaces_and_projects_topics() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..43]).unwrap();
+        conn.execute_batch(
+            r#"INSERT INTO spaces (id, name, key, deleted, created_at, updated_at) VALUES ('per', 'Personal', 'PER', 1, 0, 0);
+             INSERT INTO interests (id, name, state, budget, created_at, updated_at) VALUES ('rl', 'RL', 'active', '{}', 1, 2);
+             INSERT INTO projects (id, space_id, interest_id, name, color, created_at, updated_at) VALUES ('ppo', 'per', 'rl', 'PPO', 'teal', 3, 4);
+             INSERT INTO labels (id, space_id, name, created_at, updated_at) VALUES ('l', 'per', 'bug', 5, 6);
+             INSERT INTO habits (id, space_id, interest_id, name, minutes, created_at, updated_at) VALUES ('h', 'per', 'rl', 'Read', 20, 7, 8);
+             INSERT INTO tasks (id, number, space_id, project_id, interest_id, title, status, estimate, do_on, short_id, old_id, kind, archived_at, created_at, updated_at) VALUES
+                 ('a', 1, 'per', 'ppo', NULL, 'Tune clipping', 'todo', 30, '2026-12-23', '7k3m9x2q', 'PER-1', 'task', NULL, 9, 10),
+                 ('b', 2, 'per', NULL, 'rl', 'Sutton', 'todo', NULL, NULL, '7k3m9x2r', 'PER-2', 'note', 5, 11, 12);
+             INSERT INTO areaitems (id, interest_id, project_id, created_at, updated_at) VALUES ('area_1', 'rl', 'ppo', 0, 0);
+             INSERT INTO canvases (id, project_id, created_at, updated_at) VALUES ('canvas_ppo', 'ppo', 0, 0);
+             INSERT INTO settings (id, area_view, created_at, updated_at) VALUES ('me', 'tasks', 0, 0);
+             INSERT INTO purged_ids (entity, id) VALUES ('space', 'old'), ('interest', 'i'), ('project', 'p');
+             INSERT INTO agent_changes (task_id, field, old, value, agent, hlc, at) VALUES
+                 ('a', 'project_id', NULL, '"ppo"', 'claude', 'x', 1), ('a', 'space_id', NULL, '"per"', 'claude', 'x', 1);
+             INSERT INTO changes (entity, entity_id, field, value, hlc, client_id) VALUES
+                 ('space', 'per', 'name', '"Personal"', '1', 'mac'),
+                 ('interest', 'rl', 'name', '"RL"', '2', 'mac'),
+                 ('interest', 'rl', 'budget', '{}', '3', 'mac'),
+                 ('project', 'ppo', 'space_id', '"per"', '4', 'mac'),
+                 ('project', 'ppo', 'interest_id', '"rl"', '5', 'mac'),
+                 ('task', 'a', 'space_id', '"per"', '6', 'mac'),
+                 ('task', 'a', 'project_id', '"ppo"', '7', 'mac'),
+                 ('task', 'b', 'interest_id', '"rl"', '8', 'mac'),
+                 ('label', 'l', 'space_id', '"per"', '9', 'mac'),
+                 ('habit', 'h', 'minutes', '20', '10', 'mac'),
+                 ('habit', 'h', 'interest_id', '"rl"', '11', 'mac'),
+                 ('areaitem', 'area_1', 'project_id', '"ppo"', '12', 'mac'),
+                 ('canvas', 'canvas_ppo', 'project_id', '"ppo"', '13', 'mac'),
+                 ('setting', 'me', 'area_view', '"tasks"', '14', 'mac');"#,
+        )
+        .unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..44]).unwrap();
+        let all = |sql: &str| -> Vec<String> {
+            conn.prepare(sql)
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(
+            all("SELECT entity || ' ' || field || ' ' || hlc FROM changes
+                 WHERE field NOT IN ('short_id', 'old_id') ORDER BY seq"),
+            [
+                "space name 2",
+                "topic space_id 5",
+                "task topic_id 7",
+                "task space_id 8",
+                "habit space_id 11",
+                "spaceitem topic_id 12",
+                "canvas topic_id 13",
+                "setting space_view 14",
+            ]
+        );
+        assert_eq!(all("SELECT field FROM agent_changes"), ["topic_id"]);
+        assert_eq!(
+            all("SELECT entity || ' ' || id FROM purged_ids ORDER BY id"),
+            ["space i", "topic p"]
+        );
+        for (row, want) in [
+            (
+                "json_array(id, name, state, created_at, updated_at) FROM spaces",
+                r#"["rl","RL","active",1,2]"#,
+            ),
+            (
+                "json_array(id, space_id, name, color, created_at, updated_at) FROM topics",
+                r#"["ppo","rl","PPO","teal",3,4]"#,
+            ),
+            (
+                "json_array(id, name, updated_at) FROM labels",
+                r#"["l","bug",6]"#,
+            ),
+            (
+                "json_array(id, space_id, name) FROM habits",
+                r#"["h","rl","Read"]"#,
+            ),
+            (
+                "json_array(id, space_id, topic_id, task_id) FROM spaceitems",
+                r#"["area_1","rl","ppo",null]"#,
+            ),
+            (
+                "json_array(topic_id, space_id) FROM canvases",
+                r#"["ppo",null]"#,
+            ),
+            ("space_view FROM settings", "tasks"),
+            (
+                "json_array(short_id, old_id, space_id, topic_id, title, status, estimate, do_on, archived_at, created_at, updated_at) FROM tasks WHERE id = 'a'",
+                r#"["7k3m9x2q","PER-1",null,"ppo","Tune clipping","todo",30,"2026-12-23",null,9,10]"#,
+            ),
+            (
+                "json_array(short_id, space_id, topic_id, kind, archived_at) FROM tasks WHERE id = 'b'",
+                r#"["7k3m9x2r","rl",null,"note",5]"#,
+            ),
+        ] {
+            assert_eq!(all(&format!("SELECT {row}")), [want], "{row}");
+        }
+        // Search finds what was there, and follows what's written after.
+        let found = |word: &str| -> Vec<String> {
+            conn.prepare(
+                "SELECT s.kind || ' ' || s.id FROM search JOIN search_ids s ON s.n = search.rowid
+                 WHERE search MATCH ?1",
+            )
+            .unwrap()
+            .query_map([word], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+        };
+        assert_eq!(found("ppo"), ["topic ppo"]);
+        assert_eq!(found("clipping"), ["task a"]);
+        conn.execute_batch(
+            "UPDATE topics SET name = 'Policy' WHERE id = 'ppo';
+             UPDATE tasks SET title = 'Tune entropy' WHERE id = 'a';",
+        )
+        .unwrap();
+        assert!(found("ppo").is_empty() && found("clipping").is_empty());
+        assert_eq!(found("policy"), ["topic ppo"]);
+        assert_eq!(found("entropy"), ["task a"]);
     }
 }

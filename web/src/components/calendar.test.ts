@@ -26,15 +26,13 @@ async function setup() {
   await session.open();
   const ui = new Ui(localStorage);
   const screen = new Screen(session, ui);
-  ui.showSpace('all');
   const r = session.replica;
-  r.edit('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
   const t = today();
-  r.edit('task', 'a', { space_id: 'w', title: 'Standup', do_on: t, do_at: '09:15', estimate: 15 });
-  r.edit('task', 'b', { space_id: 'w', title: 'Water the plants', do_on: t });
-  r.edit('task', 'c', { space_id: 'w', title: 'Far off', do_on: addDays(t, 30) });
-  r.edit('task', 'd', { space_id: 'w', title: 'Call the bank' });
-  r.edit('habit', 'h', { space_id: 'w', name: 'Stretch', schedule: { every: 'day' }, target: 1, starts: addDays(t, -10), position: 'a' });
+  r.edit('task', 'a', { title: 'Standup', do_on: t, do_at: '09:15', estimate: 15, status: 'todo' });
+  r.edit('task', 'b', { title: 'Water the plants', do_on: t, status: 'todo' });
+  r.edit('task', 'c', { title: 'Far off', do_on: addDays(t, 30), status: 'todo' });
+  r.edit('task', 'd', { title: 'Call the bank', status: 'todo' });
+  r.edit('habit', 'h', { name: 'Stretch', schedule: { every: 'day' }, target: 1, starts: addDays(t, -10), position: 'a' });
   const target = document.createElement('div');
   document.body.append(target);
   const comp = mount(CalendarPage, { target, props: { screen } });
@@ -81,7 +79,7 @@ describe('calendar page', () => {
 
   it('shows three chips and how many more on a busy day of the month', async () => {
     const { target, comp, r, t } = await setup();
-    for (const n of [1, 2, 3, 4]) r.edit('task', `busy${n}`, { space_id: 'w', title: `Busy ${n}`, do_on: t });
+    for (const n of [1, 2, 3, 4]) r.edit('task', `busy${n}`, { title: `Busy ${n}`, status: 'todo', do_on: t });
     ([...target.querySelectorAll('button, [role="radio"]')].find((b) => text(b).trim() === 'Month') as HTMLElement).click();
     flushSync();
     const box = target.querySelector(`.mica-month-grid-day:has([data-date="${t}"])`)!;
@@ -129,21 +127,17 @@ describe('calendar page', () => {
     unmount(comp);
   });
 
-  it('lays tracked time over the grid when Tracked is on, and opens its task', async () => {
+  it('lays tracked time over the grid when Logged is on, and opens its task', async () => {
     const { ui, target, comp, r, t } = await setup();
     const start = fromLocalParts(t, '07:00');
     r.edit('timeentry', 'e', { task_id: 'b', started_at: start, ended_at: start + 45 * 60_000 });
     flushSync();
     const tracked = () => [...target.querySelectorAll<HTMLElement>('.mica-time-grid-item')].find((b) => text(b).includes('Water the plants') && text(b).includes('7'));
     expect(tracked()).toBeUndefined();
-    (target.querySelector('button[aria-label="Tracked"]') as HTMLElement).click();
+    (target.querySelector('button[aria-label="Logged"]') as HTMLElement).click();
     flushSync();
     expect(ui.calendarTracked).toBe(true);
     expect(new Ui(localStorage).calendarTracked).toBe(true);
-    const now = Date.now();
-    r.edit('timeentry', 'run', { task_id: 'a', started_at: now - 20 * 60_000, ended_at: null });
-    flushSync();
-    expect([...target.querySelectorAll('.mica-time-grid-item')].map(text).some((b) => b.includes('– now'))).toBe(true);
     tracked()!.click();
     flushSync();
     expect(ui.open).toBe('b');

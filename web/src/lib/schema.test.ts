@@ -1,6 +1,6 @@
 // The app's idea of each kind of row against the server's. The server
 // writes what it syncs to test/schema.json (a Rust test fails until the
-// file is current); these tests fail when blank() or ENTITIES drift from it.
+// file is current).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ENTITIES, blank, type Entity } from './types';
@@ -13,7 +13,7 @@ const SERVER = JSON.parse(readFileSync(new URL('./test/schema.json', import.meta
 /** Fields every row has here but the server keeps as times or ids, not synced fields. */
 const LOCAL = new Set(['id', 'created', 'updated']);
 /** Worked out here from other fields, never synced: completed and closed times follow the status. */
-const DERIVED: Partial<Record<Entity, string[]>> = { task: ['completed', 'closed'], project: ['closed'] };
+const DERIVED: Partial<Record<Entity, string[]>> = { task: ['completed', 'closed'], topic: ['closed'] };
 
 describe('the app matches what the server syncs', () => {
   it('knows every kind of row', () => {

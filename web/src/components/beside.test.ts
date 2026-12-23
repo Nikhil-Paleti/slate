@@ -15,9 +15,7 @@ async function setup(width: number) {
   view.happyDOM.setViewport({ width, height: 900 });
   const server = fakeServer();
   let t = 1000;
-  server.add({ entity: 'space', id: 'w', field: 'name', value: 'Work', hlc: hlc(t++) }, 'Nikhil');
-  server.add({ entity: 'space', id: 'w', field: 'key', value: 'WRK', hlc: hlc(t++) }, 'Nikhil');
-  for (const [field, value] of Object.entries({ space_id: 'w', title: 'Profile the sweep', number: 41 })) {
+  for (const [field, value] of Object.entries({ title: 'Profile the sweep', old_id: 'WRK-41' })) {
     server.add({ entity: 'task', id: 'i1', field, value, hlc: hlc(t++) }, 'Nikhil');
   }
   const session = new Session({
@@ -50,7 +48,7 @@ describe('task panel beside the list', () => {
     const panel = document.querySelector<HTMLElement>('.task-panel')!;
     expect(panel.classList).toContain('mica-side-panel');
     expect(document.querySelector('.mica-sheet')).toBeNull();
-    expect(panel.querySelector('aside')?.getAttribute('aria-label')).toBe('WRK-41 Profile the sweep');
+    expect(panel.querySelector('aside')?.getAttribute('aria-label')).toBe('Note: Profile the sweep');
     expect(document.querySelector('.mica-split-view')?.classList).toContain('open');
 
     const handle = document.querySelector<HTMLElement>('[role="separator"]')!;

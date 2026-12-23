@@ -1,16 +1,18 @@
 <script lang="ts">
-  // A page's tasks under their group headings, lined up in columns on wide
-  // screens: the list of the Inbox, a topic and an area.
-  import { ListColumns, ListGroup, PriorityIcon, StatusIcon, media } from 'mica';
+  // A page's tasks and notes under their group headings, lined up in columns on wide
+  // screens: the list of the Inbox, a topic and a space.
+  import { Icon, ListColumns, ListGroup, PriorityIcon, StatusIcon, media } from 'mica';
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { isTyping, plain } from '../lib/keys';
   import type { Screen } from '../lib/screen.svelte';
-  import { toggleTimer } from '../lib/time';
-  import type { Project, Task } from '../lib/types';
+  import type { Topic, Task } from '../lib/types';
   import type { ListRow as Row } from '../lib/view';
   import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
+  import { titleOf } from '../lib/names';
+  import { planDay } from '../lib/plan';
+  import { askPlan } from '../lib/planning.svelte';
 
   let {
     screen,
@@ -20,10 +22,10 @@
   }: {
     screen: Screen;
     phone?: boolean;
-    /** Whether each row says which topic or area it is in. */
+    /** Whether each row says which topic or space it is in. */
     home: boolean;
     /** At the end of a topic's heading, when they group by topic. */
-    topicActions?: Snippet<[Project]>;
+    topicActions?: Snippet<[Topic]>;
   } = $props();
   const ui = $derived(screen.ui);
   const wide = new MediaQuery(media('xl'));
@@ -69,7 +71,7 @@
       bind:collapsed={() => !isOpen(group.key), (folded) => (unfolded[group.key] = !folded)}
     >
       {#snippet icon()}
-        {#if group.status}<StatusIcon status={group.status} label="" />{/if}
+        {#if group.status}<StatusIcon status={group.status} label="" />{:else if group.note}<Icon name="note" size="lg" />{/if}
         {#if group.priority !== undefined}<PriorityIcon priority={group.priority} label="" />{/if}
       {/snippet}
       {#snippet actions()}
@@ -82,7 +84,6 @@
           rowKey={row.key}
           copy={row.copy}
           task={row.task}
-          key={screen.key(row.task)}
           child={row.child}
           selected={screen.selectedRow === row.key}
           labels={screen.labelsOf(row.task)}
@@ -90,15 +91,14 @@
           progress={screen.progressOf(row.task)}
           checklist={screen.checklistProgressOf(row.task)}
           time={screen.timeOf(row.task)}
-          running={screen.timerOn(row.task.id) !== null}
-          ontimer={() => toggleTimer(screen.session.replica, row.task.id, screen.session.replica.clock.now())}
-          showSpace={screen.space === 'all'}
+          planned={planDay(row.task, screen.session.replica.tasks)}
+          onplan={() => askPlan(row.task)}
           now={screen.now}
           tree={ui.subtasks === 'nested'}
           expanded={row.kids ? screen.isOpen(row.key) : undefined}
           ontoggle={(open) => screen.fold(row.key, !open)}
           onparent={() => toParent(row)}
-          parent={parent ? { key: screen.key(parent), title: parent.title || 'Untitled' } : null}
+          parent={parent ? titleOf(parent) : null}
           onopenparent={() => parent && openTask(parent.id)}
           onselect={() => ui.selectRow(row.task.id, row.key)}
           onopen={() => (ui.open = row.task.id)}
@@ -108,7 +108,7 @@
           {#snippet putAway()}<RowArchive {screen} task={row.task} />{/snippet}
         </TaskRow>
       {/each}
-      {#if group.topic && !group.count}<p class="empty">No open tasks.</p>{/if}
+      {#if group.topic && !group.count}<p class="empty">Nothing open.</p>{/if}
     </ListGroup>
   {/each}
 {/snippet}
