@@ -127,14 +127,14 @@ describe('calendar page', () => {
     unmount(comp);
   });
 
-  it('lays tracked time over the grid when Tracked is on, and opens its task', async () => {
+  it('lays tracked time over the grid when Logged is on, and opens its task', async () => {
     const { ui, target, comp, r, t } = await setup();
     const start = fromLocalParts(t, '07:00');
     r.edit('timeentry', 'e', { task_id: 'b', started_at: start, ended_at: start + 45 * 60_000 });
     flushSync();
     const tracked = () => [...target.querySelectorAll<HTMLElement>('.mica-time-grid-item')].find((b) => text(b).includes('Water the plants') && text(b).includes('7'));
     expect(tracked()).toBeUndefined();
-    (target.querySelector('button[aria-label="Tracked"]') as HTMLElement).click();
+    (target.querySelector('button[aria-label="Logged"]') as HTMLElement).click();
     flushSync();
     expect(ui.calendarTracked).toBe(true);
     expect(new Ui(localStorage).calendarTracked).toBe(true);

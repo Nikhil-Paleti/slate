@@ -50,7 +50,7 @@
 
   /** Its closed topics and archived work, folded at the foot of the page. */
   const archived = $derived(screen.archivedOfSpace(space.id));
-  const weekLine = $derived(`${hoursText(f?.weekMs ?? 0)} this week`);
+  const weekLine = $derived(`${hoursText(f?.weekMs ?? 0)} logged this week`);
   /** Tidies the space's canvas into rows, frame by frame, with Undo. */
   function tidy() {
     ui.arrangeAsk = canvasId(space.id);
@@ -185,7 +185,7 @@
             barWidth={10}
           />
         {:else}
-          <span class="quiet">Nothing tracked yet</span>
+          <span class="quiet">Nothing logged yet</span>
         {/if}
       </figure>
     </section>

@@ -73,7 +73,7 @@ describe('space page', () => {
     expect(target.querySelector('.mica-sparkbars [role="table"]')?.getAttribute('aria-label')).toContain('last 8 weeks');
     expect(target.querySelector('.history figcaption')?.textContent).toBe('Last 8 weeks');
     // One line up top; the tasks come before the charts and the description.
-    expect(target.querySelector('.summary')?.textContent).toContain('2h this week');
+    expect(target.querySelector('.summary')?.textContent).toContain('2h logged this week');
     const order = [...target.querySelectorAll('.body > *')].map((el) => el.getAttribute('aria-label'));
     expect(order.indexOf('Tasks')).toBeLessThan(order.indexOf('Time'));
 
@@ -100,12 +100,12 @@ describe('space page', () => {
     unmount(comp);
   });
 
-  it('says nothing was tracked instead of drawing eight empty bars', async () => {
+  it('says nothing was logged instead of drawing eight empty bars', async () => {
     const { target, session, comp } = await spacePage();
     session.replica.edit('timeentry', 'e1', { deleted: true });
     flushSync();
     expect(target.querySelector('.history .mica-sparkbars')).toBeNull();
-    expect(target.querySelector('.history')?.textContent).toContain('Nothing tracked yet');
+    expect(target.querySelector('.history')?.textContent).toContain('Nothing logged yet');
     unmount(comp);
   });
 
