@@ -37,6 +37,7 @@ import {
   type Column,
   type FrameKeys,
   type Group,
+  type GroupBy,
   type Progress,
   type SpaceChoice,
 } from './view';
@@ -202,9 +203,19 @@ export class Screen {
   /** Parents whose subtasks are folded away in the list. Not saved: every parent opens unfolded. */
   readonly folded = new SvelteSet<string>();
 
+  /** What the page's rows group by: by frame only on a topic's list, else by status in its place. */
+  readonly groupBy = $derived.by<GroupBy>(() =>
+    this.ui.groupBy === 'frame' && !(this.project && this.ui.layout !== 'board') ? 'status' : this.ui.groupBy,
+  );
+
+  group(by: GroupBy): void {
+    this.ui.groupBy = by;
+    this.ui.save();
+  }
+
   /** On a project's page, its canvas's frames and the frame each task's card sits in. */
   readonly frameKeys = $derived.by<FrameKeys | undefined>(() => {
-    if (!this.project || this.ui.groupBy !== 'frame') return undefined;
+    if (!this.project || this.groupBy !== 'frame') return undefined;
     const r = this.session.replica;
     const canvas = canvasId(this.project.id);
     const frames = framesOn(r, canvas);
@@ -213,10 +224,10 @@ export class Screen {
   });
 
   readonly groups = $derived.by<Group[]>(() =>
-    groupTasks(this.tasks, this.ui.groupBy, this.ui.subtasks, this.folded, this.frameKeys),
+    groupTasks(this.tasks, this.groupBy, this.ui.subtasks, this.folded, this.frameKeys),
   );
 
-  readonly columns = $derived.by<Column[]>(() => boardColumns(this.tasks, this.ui.groupBy, this.ui.subtasks));
+  readonly columns = $derived.by<Column[]>(() => boardColumns(this.tasks, this.groupBy, this.ui.subtasks));
 
   /** Task ids in reading order, for J and K: down the list, or column by column. */
   readonly order = $derived.by<string[]>(() =>

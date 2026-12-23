@@ -15,6 +15,8 @@ export type Move = 'in' | 'out' | 'next' | 'previous';
 
 /** A canvas belongs to a project or an interest, so elsewhere 'canvas' shows the list. */
 export type Layout = TopicView;
+/** A page's view in the bar's switch. */
+export type View = Layout | 'notes';
 /** Today, upcoming, the calendar, tasks (the Inbox or one project), habits, the interests with their projects, one interest, the topics still to sort, the archive, or a review of a period. */
 export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'interests' | 'interest' | 'sort' | 'archive' | 'review';
 const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'interests', 'interest', 'sort', 'archive', 'review'];
@@ -132,6 +134,16 @@ export class Ui {
   /** Notes or not, where there's no canvas to choose: leaves the interest's view as it is. */
   showNotes(on: boolean): void {
     this.#notes = on;
+  }
+  /** The view the bar's switch is on: the Inbox's or a topic's layout, or a topic's notes. */
+  get view(): View {
+    if (this.project && this.#notes) return 'notes';
+    return this.layout === 'canvas' && !this.project ? 'list' : this.layout;
+  }
+  showAs(view: View): void {
+    this.#notes = view === 'notes';
+    if (view !== 'notes') this.layout = view;
+    this.save();
   }
   /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
   panelWidth = $state(560);
