@@ -80,7 +80,7 @@ enum Command {
     /// slate search 'tiled matmul' --from 2026-01-01
     Search(search::SearchArgs),
     /// How the past week went: tasks done, time logged, estimates, plans
-    /// and active hours, by space and topic. Any other stretch works too:
+    /// and when you're busiest. Any other stretch works too:
     /// slate review 2026, slate review --last 6m, slate review --from mon
     Review(review::ReviewArgs),
     /// Show one task: details, description, checklist, links and subtasks.
