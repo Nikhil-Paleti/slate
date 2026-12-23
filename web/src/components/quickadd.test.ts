@@ -112,7 +112,7 @@ describe('quick-add', () => {
     const title = titleField();
     type(title, 'Renew car registration !high #errand #dmv fri @home');
     const kinds = [...document.querySelectorAll<HTMLElement>('.mica-text-field-mirror .mica-text-field-mark')].map((s) => s.dataset.kind);
-    expect(kinds).toEqual(['priority', 'label', 'label', 'due', 'topic']);
+    expect(kinds).toEqual(['priority', 'label', 'label', 'day', 'topic']);
     expect(document.querySelector('.chips')?.textContent).toContain('High');
     expect(document.querySelector('.chips')?.textContent).toContain('+ dmv');
     expect(document.querySelector<HTMLInputElement>('input[aria-label="Topic or space"]')?.value).toBe('Home');
@@ -176,7 +176,7 @@ describe('quick-add', () => {
     const title = titleField();
     type(title, 'Call the dentist tomorrow 3pm');
     const kinds = [...document.querySelectorAll<HTMLElement>('.mica-text-field-mirror .mica-text-field-mark')].map((s) => s.dataset.kind);
-    expect(kinds).toEqual(['due', 'at']);
+    expect(kinds).toEqual(['day', 'at']);
     expect(document.querySelector('.chips')?.textContent).toMatch(/Do \w{3}, \w{3} \d+, 3:00 PM/);
     key(title, 'Enter');
     const made = [...session.replica.tasks.values()].find((i) => i.title === 'Call the dentist')!;
@@ -277,7 +277,7 @@ describe('quick-add', () => {
     key(title, 'Enter');
     const made = [...session.replica.tasks.values()].find((i) => i.title === 'Fix the gate')!;
     expect(made.kind).toBe('task');
-    expect(made.due).not.toBeNull();
+    expect(made.do_on).not.toBeNull();
     unmount(comp);
   });
 
