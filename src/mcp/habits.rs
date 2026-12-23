@@ -316,12 +316,20 @@ fn schedule(args: &Value) -> Result<Option<Value>, ToolError> {
     }
 }
 
-/// Refuses a name another habit has, but for the habit `but`.
-fn name_is_free(c: &Connection, name: &str, but: Option<&str>) -> Result<(), ToolError> {
+/// Refuses a name another habit the caller may see has, but for the habit
+/// `but`.
+fn name_is_free(
+    c: &Connection,
+    names: &Names,
+    name: &str,
+    but: Option<&str>,
+) -> Result<(), ToolError> {
+    let only = names.only().map(|o| json!(o).to_string());
     let taken: bool = c.query_row(
         "SELECT EXISTS (SELECT 1 FROM habits
-         WHERE deleted = 0 AND lower(name) = ?1 AND id IS NOT ?2)",
-        rusqlite::params![name.to_lowercase(), but],
+         WHERE deleted = 0 AND lower(name) = ?1 AND id IS NOT ?2
+           AND (?3 IS NULL OR space_id IN (SELECT value FROM json_each(?3))))",
+        rusqlite::params![name.to_lowercase(), but, only],
         |r| r.get(0),
     )?;
     if taken {
@@ -365,7 +373,7 @@ pub fn create_habit_in(
         return Err(ToolError("name can't be empty".into()));
     }
     let schedule = schedule(args)?.unwrap_or_else(|| json!({ "every": "day" }));
-    name_is_free(w.tx(), name, None)?;
+    name_is_free(w.tx(), names, name, None)?;
     let mut body = Fields::new();
     body.insert("name".into(), json!(name));
     body.insert("schedule".into(), schedule);
@@ -410,7 +418,7 @@ pub fn update_habit_in(
     match &args["name"] {
         Value::Null => {}
         Value::String(n) if !n.trim().is_empty() => {
-            name_is_free(w.tx(), n.trim(), Some(&id))?;
+            name_is_free(w.tx(), names, n.trim(), Some(&id))?;
             f.insert("name".into(), json!(n.trim()));
         }
         _ => return Err(ToolError("name can't be empty".into())),

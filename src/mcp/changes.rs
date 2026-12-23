@@ -38,6 +38,9 @@ pub fn undo_change_schema() -> Value {
 /// own.
 const FOLLOWS: &[&str] = &["completed_at", "closed_at"];
 
+/// What stands for a topic, space or parent the caller can't see.
+const UNSEEN: &str = "one you can't see";
+
 /// A field's name and value as the tools name them: names instead of ids.
 fn named(
     c: &Connection,
@@ -46,7 +49,11 @@ fn named(
     v: &Value,
 ) -> rusqlite::Result<(String, Value)> {
     let id = v.as_str();
-    let or_id = |name: Option<String>| name.map_or(v.clone(), Value::from);
+    let or_id = |name: Option<String>| match name {
+        Some(name) => json!(name),
+        None if names.limited && id.is_some() => json!(UNSEEN),
+        None => v.clone(),
+    };
     let own = |s: &str| Some(s.to_owned());
     Ok(match field {
         "topic_id" => (
@@ -55,12 +62,13 @@ fn named(
         ),
         "space_id" => {
             let space = match id {
-                Some(i) => crate::spaces::read(c, i)?,
-                None => None,
+                Some(i) if !names.limited => crate::spaces::read(c, i)?,
+                _ => None,
             };
+            let gone = space.and_then(|a| a["name"].as_str().and_then(own));
             (
                 "space".into(),
-                or_id(space.and_then(|a| a["name"].as_str().and_then(own))),
+                or_id(id.and_then(|i| names.space_name(i)).and_then(own).or(gone)),
             )
         }
         "parent_id" => {
@@ -183,6 +191,7 @@ pub async fn undo_change(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 #[cfg(test)]
 mod tests {
+    use super::UNSEEN;
     use crate::mcp::test::{ME, seed, tool_as};
     use crate::testutil::TestApp;
     use axum::http::Method;
@@ -269,5 +278,74 @@ mod tests {
         let undo = json!({"id": "00000004", "change": log["changes"][0]["change"]});
         let msg = as_agent(&app, "undo_change", undo).await.unwrap_err();
         assert!(msg.contains("delete_task"), "{msg}");
+    }
+
+    /// Work an agent shares with spaces it can't see is shown without them.
+    #[tokio::test]
+    async fn a_limited_agent_isnt_told_of_other_spaces() {
+        let mut app = TestApp::with_proxy().await;
+        let limits: crate::mcp::AgentSpaces = "n8n=Personal;Claude=*".parse().unwrap();
+        app.router = app.router.layer(axum::Extension(limits));
+        seed(&app).await;
+        let all = async |tool: &str, args: Value| {
+            let r = tool_as(&app, "Claude", tool, args).await;
+            assert_eq!(r["isError"], false, "{tool}: {r}");
+        };
+        let limited = async |tool: &str, args: Value| -> Value {
+            let r = tool_as(&app, "n8n", tool, args).await;
+            let said = r["content"][0]["text"].as_str().unwrap();
+            assert_eq!(r["isError"], false, "{tool}: {said}");
+            for hidden in ["Work", "Launch", "launch", "00000004", "Sub"] {
+                assert!(!said.contains(hidden), "{tool} shows {hidden}: {said}");
+            }
+            serde_json::from_str(said).unwrap()
+        };
+        // In Work's topic and Personal, with a subtask only Work has.
+        let args = json!({"id": "00000003", "topic": "Launch", "add_spaces": ["Personal"]});
+        all("update_task", args).await;
+        all("create_task", json!({"title": "Sub", "parent": "00000003"})).await;
+        all("log_time", json!({"id": "00000004", "minutes": 60})).await;
+        all("log_time", json!({"id": "00000003", "minutes": 30})).await;
+        let args = json!({"name": "Shared", "spaces": ["Work", "Personal"]});
+        all("create_topic", args).await;
+
+        let task = limited("get_task", json!({"id": "00000003"})).await;
+        assert_eq!(task["spaces"], json!(["Personal"]));
+        assert_eq!(
+            (&task["topic"], &task["subtasks"]),
+            (&Value::Null, &Value::Null)
+        );
+        assert_eq!(task["time"]["minutes"], 30);
+        assert_eq!(task["time"]["with_subtasks"], Value::Null);
+        limited("list_tasks", json!({})).await;
+        limited("search", json!({"query": "groceries"})).await;
+        limited("get_canvas", json!({"space": "Personal"})).await;
+        let topics = limited("list_topics", json!({})).await;
+        assert_eq!(topics["topics"][0]["spaces"], json!(["Personal"]));
+        // Time that counts in a space it can't see counts in its own here.
+        let review = limited("review", json!({})).await;
+        assert_eq!(review["spaces"][0]["space"]["name"], "Personal", "{review}");
+        let history = limited("get_task_history", json!({"id": "00000003"})).await;
+        let topic = &history["changes"][0];
+        assert_eq!(
+            (&topic["field"], &topic["to"]),
+            (&json!("topic"), &json!(UNSEEN))
+        );
+
+        // A batch sent again says nothing of what has moved away since.
+        let twice = json!({"key": "k", "steps": [
+            {"tool": "create_topic", "args": {"name": "Garden"}},
+            {"tool": "create_habit", "args": {"name": "Water"}}
+        ]});
+        limited("batch", twice.clone()).await;
+        let args = json!({"topic": "Garden", "name": "Work garden", "spaces": ["Work"]});
+        all("update_topic", args).await;
+        let args = json!({"habit": "Water", "name": "Work water", "space": "Work"});
+        all("update_habit", args).await;
+        let out = limited("batch", twice).await;
+        assert_eq!(
+            (&out["already_done"], &out["items"]),
+            (&json!(true), &json!([]))
+        );
     }
 }
