@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, bulk, canvas, checklist, context, habits, history, interests,
-    links, projects, read, renamed, settings, spaces, time, write,
+    INVALID_PARAMS, batch, bulk, canvas, checklist, context, habits, history, interests, links,
+    projects, read, renamed, settings, spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -35,9 +35,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Call this first. Returns each space on its own (like Personal, key PER), \
         so spaces never mix: its topics (status, done/total \
         tasks, and the areas each is in), labels, habits with today's state, active areas, tasks in progress, open \
-        task count, open note count, no_area (open tasks in no topic and no area) and this_week: the owner's hours for the \
-        space (if set), minutes planned and tracked, what's left or over, and the owner's \
-        estimate accuracy factor. Check left_minutes before adding work to a week. `shared` holds labels every \
+        task count, open note count and no_area (open tasks in no topic and no area). `shared` holds labels every \
         space can use and active areas not yet tied to a space. Other tools take these \
         keys and names.",
         schema: context::get_context_schema,
@@ -407,18 +405,6 @@ pub const TOOLS: &[Tool] = &[
         writes: true,
         destructive: false,
     },
-    Tool {
-        name: "set_budget",
-        title: "Set a time budget",
-        description: "Sets the owner's time budgets, which are theirs to choose: never set \
-        one they didn't give. One target per call: a space's hours a week (week) and day length (day, \
-        which lets estimates use days), a habit's minutes a session, or an area's time a \
-        week per space (per_week, by space key). Lengths are like 40h, 1h30 or 45m; null \
-        clears one. get_context shows what is set.",
-        schema: budget::set_budget_schema,
-        writes: true,
-        destructive: false,
-    },
 ];
 
 /// What a tool gets to work with.
@@ -624,7 +610,6 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "list_areas" => interests::list_interests(ctx, args).await,
         "create_area" => interests::create_interest(ctx, args).await,
         "update_area" => interests::update_interest(ctx, args).await,
-        "set_budget" => budget::set_budget(ctx, args).await,
         _ => Err(ToolError(format!("{name} isn't built yet"))),
     }
 }

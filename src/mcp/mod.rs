@@ -10,7 +10,6 @@
 //! who changed what.
 
 pub(crate) mod batch;
-mod budget;
 mod bulk;
 mod canvas;
 mod checklist;
@@ -150,8 +149,7 @@ log_time adds work once it's done and time_report shows where it went; slate has
 only when asked. What you change is named as yours in its history, and the owner can undo \
 it. Don't delete or cancel work unless asked to. The owner also keeps habits (list_habits, \
 check_in): tick one only when told it was done. Areas (list_areas) are \
-the things the owner keeps coming back to, like cooking or a language; any number can be active, and each one's \
-budget counts in its spaces' weeks, which get_context shows against the owner's hours.";
+the things the owner keeps coming back to, like cooking or a language; any number can be active.";
 
 async fn handle(
     State(engine): State<Engine>,

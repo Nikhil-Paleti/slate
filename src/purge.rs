@@ -2,8 +2,7 @@
 //! included, so nothing of it is left to sync or to restore.
 //!
 //! The ids that went are kept in `purged_ids`, so a device that was offline
-//! can't bring them back with its old changes, and interests' budgets drop
-//! the space.
+//! can't bring them back with its old changes.
 //!
 //! Only a space that's already deleted can be purged. Deleting it in the web
 //! app (or `slate space rm`) first tells every device to drop it; purging
@@ -11,9 +10,6 @@
 //! keep a backup of the database until you're sure.
 
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::Value;
-
-use crate::model::Entity;
 
 /// How many rows of each kind a purge removes.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -239,43 +235,12 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         [],
     )?;
     tx.execute("DELETE FROM task_counters WHERE space_id = ?1", [id])?;
-    drop_from_budgets(&tx, id)?;
     tx.execute("DELETE FROM purge", [])?;
     tx.commit()?;
     // The removed rows are gone from the database pages too, not just
     // marked free, so a copy of the file doesn't still hold them.
     c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
     Ok(out)
-}
-
-/// Takes the space out of every interest's budget, as slate's own change,
-/// so devices drop it too.
-fn drop_from_budgets(tx: &rusqlite::Transaction<'_>, space: &str) -> anyhow::Result<()> {
-    let budgets: Vec<(String, String)> = tx
-        .prepare("SELECT id, budget FROM interests WHERE budget IS NOT NULL")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
-    let changed: Vec<(String, Value)> = budgets
-        .into_iter()
-        .filter_map(|(id, text)| {
-            let mut budget: serde_json::Map<String, Value> = serde_json::from_str(&text).ok()?;
-            budget.remove(space)?;
-            let budget = match budget.is_empty() {
-                true => Value::Null,
-                false => Value::Object(budget),
-            };
-            Some((id, budget))
-        })
-        .collect();
-    if changed.is_empty() {
-        return Ok(());
-    }
-    crate::engine::write_in_migration(tx, |w| {
-        for (id, budget) in changed {
-            w.set(Entity::Interest, &id, "budget", budget)?;
-        }
-        Ok(())
-    })
 }
 
 #[cfg(test)]
@@ -320,14 +285,8 @@ mod tests {
                 "/api/habits",
                 json!({"id": "h", "space_id": "w", "name": "Standup"}),
             ),
-            (
-                "/api/interests",
-                json!({"id": "rl", "name": "RL", "budget": {"w": 60, "p": 30}}),
-            ),
-            (
-                "/api/interests",
-                json!({"id": "cu", "name": "CUDA", "budget": {"w": 45}}),
-            ),
+            ("/api/interests", json!({"id": "rl", "name": "RL"})),
+            ("/api/interests", json!({"id": "cu", "name": "CUDA"})),
             ("/api/tasks/t/checklist", json!({"text": "Secret item"})),
             (
                 "/api/tasks/t/time",
@@ -547,21 +506,6 @@ mod tests {
         let (_, pull) = app.get("/api/sync/pull?since=0").await;
         assert!(!pull.to_string().contains("Secret"), "{pull}");
         assert!(!pull.to_string().contains("WRK"), "{pull}");
-
-        // Budgets drop Work, and devices hear of it.
-        let (_, rl) = app.get("/api/interests/rl").await;
-        assert_eq!(rl["budget"], json!({"p": 30}), "{rl}");
-        let (_, cu) = app.get("/api/interests/cu").await;
-        assert_eq!(cu["budget"], json!(null), "{cu}");
-        assert_eq!(
-            count(
-                &app,
-                "SELECT count(*) FROM changes WHERE entity = 'interest' AND field = 'budget'
-                 AND client_id = 'server' AND entity_id != 'home'"
-            )
-            .await,
-            2
-        );
     }
 
     #[tokio::test]
