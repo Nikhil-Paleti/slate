@@ -41,6 +41,7 @@
   import { keepTheme, showTheme } from './lib/theme';
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
+  import { quoted } from './lib/names';
 
   // Tests pass their own session and ui; the app makes its own. Both are
   // fixed for the app's life, so they're read once.
@@ -454,7 +455,7 @@
   </Picker>
 {:else if ui.moving && target}
   <Picker
-    title="Move {screen.key(target)} to topic"
+    title="Move {quoted(target)} to topic"
     options={topicChoices(session.replica, target)}
     current={target.topic_id}
     onpick={(to: string | null) => {

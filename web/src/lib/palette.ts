@@ -8,6 +8,9 @@ import { tap } from './habits';
 import { toggleArchive } from './put-away';
 import { STATE_NAMES, createSpace } from './spaces';
 import { hasPointer } from './keyboard.svelte';
+import { quoted } from './names';
+import { copyId } from './share';
+import { readShortId } from './short-id';
 import type { Screen } from './screen.svelte';
 import type { Task } from './types';
 import type { Filters } from './filters';
@@ -25,36 +28,37 @@ export function matches(text: string, query: string): boolean {
 
 export interface Found {
   task: Task;
+  /** The id to show beside it: its own, or the old one that was typed. */
   key: string;
 }
 
+/** How much of a random id has to be typed before it finds its task: fewer characters turn up in many. */
+const ID_START = 3;
+
 /**
- * Tasks whose key or title holds every word of the query: an exact key
- * first, then titles that start with it, then the rest, newest first.
- * With `moreOf`, a task whose other text (its description, checklist and
- * time notes) holds every word comes after those.
+ * Tasks with every word of the query in their title or old id (PER-12), or
+ * whose id it is or starts: a whole id first, then titles that start
+ * with it, then the rest, newest first. With `moreOf`, a task whose
+ * other text (its description, checklist and time notes) holds every word
+ * comes after those.
  */
-export function searchTasks(
-  tasks: Iterable<Task>,
-  keyOf: (i: Task) => string,
-  query: string,
-  limit = 20,
-  moreOf?: (i: Task) => string,
-): Found[] {
+export function searchTasks(tasks: Iterable<Task>, query: string, limit = 20, moreOf?: (i: Task) => string): Found[] {
   const q = query.trim();
   if (!q) return [];
   const exact = fold(q);
+  const whole = readShortId(q);
   const scored: { f: Found; score: number }[] = [];
   for (const task of tasks) {
     if (task.deleted) continue;
-    const key = keyOf(task);
+    const old = task.old_id ?? '';
+    const byOld = old && fold(old) === exact;
     let score: number;
-    if (fold(key) === exact) score = 0;
+    if (byOld || (whole && task.short_id === whole)) score = 0;
     else if (fold(task.title).startsWith(exact)) score = 1;
-    else if (matches(`${key} ${task.title}`, q)) score = 2;
-    else if (moreOf && matches(`${key} ${task.title} ${moreOf(task)}`, q)) score = 3;
+    else if (matches(`${old} ${task.title}`, q) || (exact.length >= ID_START && task.short_id?.startsWith(exact))) score = 2;
+    else if (moreOf && matches(`${old} ${task.title} ${moreOf(task)}`, q)) score = 3;
     else continue;
-    scored.push({ f: { task, key }, score });
+    scored.push({ f: { task, key: byOld ? old : (task.short_id ?? old) }, score });
   }
   scored.sort((a, b) => a.score - b.score || b.f.task.updated - a.f.task.updated);
   return scored.slice(0, limit).map((s) => s.f);
@@ -154,17 +158,19 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   }
   const task = targetTask(screen);
   if (task) {
-    const key = screen.key(task);
+    const name = quoted(task);
+    const id = task.short_id ?? task.old_id;
     out.push(
-      { id: 'move-topic', label: `Move ${key} to topic…`, group: 'Task', keys: ['M'], run: () => (ui.moving = true) },
+      { id: 'move-topic', label: `Move ${name} to topic…`, group: 'Task', keys: ['M'], run: () => (ui.moving = true) },
       {
         id: 'archive-task',
-        label: `${task.archived_at == null ? 'Archive' : 'Unarchive'} ${key}`,
+        label: `${task.archived_at == null ? 'Archive' : 'Unarchive'} ${name}`,
         group: 'Task',
         keys: ['E'],
         run: () => toggleArchive(screen, task),
       },
     );
+    if (id) out.push({ id: 'copy-id', label: `Copy ID of ${name}`, group: 'Task', detail: id, run: () => void copyId(id).then(() => ui.say(`Copied ${id}`)) });
   }
   const go = (c: Omit<Command, 'group'>) => out.push({ ...c, group: 'Go to' });
   go({ id: 'view-inbox', label: 'Go to Inbox', run: () => ui.showInbox() });

@@ -247,7 +247,7 @@ describe('phone', () => {
     expect(today.target.querySelector('.today [aria-label="Checklist 0 of 1 done"]')).toBeNull();
     const rent = [...today.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Pay rent'))!;
     expect(rent.querySelector('.meta .when')?.textContent).toBe('Today');
-    expect(rent.querySelector('.meta .key')?.textContent).toBe('PER-1');
+    expect(rent.textContent).not.toContain('PER-1');
     // No due date, no empty date in the line under the title.
     const paint = [...today.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Paint the fence'))!;
     expect(paint.querySelector('.when')).toBeNull();

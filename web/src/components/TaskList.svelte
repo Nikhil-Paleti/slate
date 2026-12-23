@@ -29,6 +29,7 @@
   import CanvasView from './CanvasView.svelte';
   import GroupMenu, { type Grouping } from './GroupMenu.svelte';
   import ViewBar from './ViewBar.svelte';
+  import { quoted } from '../lib/names';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   /** A topic's page has a canvas and notes too; the phone has no room for a board or a canvas. */
@@ -100,7 +101,7 @@
       const lane = group.frame ? r.frames.get(group.frame)?.lane : null;
       const was = task.status;
       if (lane && was !== lane) setStatus(r, task, lane);
-      ui.say(`${screen.key(task)} moved to ${group.name}`, () => {
+      ui.say(`${quoted(task)} moved to ${group.name}`, () => {
         if (lane && was !== lane) setStatus(r, r.tasks.get(id)!, was);
         back();
       });

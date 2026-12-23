@@ -11,6 +11,7 @@
   import { taskArchived } from '../lib/archive';
   import { isNote, type Task } from '../lib/types';
   import { isClosed } from '../lib/view';
+  import { quoted } from '../lib/names';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -27,7 +28,6 @@
   const found = $derived(
     searchTasks(
       tasks.filter((t) => !taskArchived(t, replica)),
-      (i) => screen.key(i),
       query,
       20,
       moreOf,
@@ -37,7 +37,6 @@
   const archived = $derived(
     searchTasks(
       tasks.filter((t) => taskArchived(t, replica)),
-      (i) => screen.key(i),
       query,
       10,
       moreOf,
@@ -71,7 +70,7 @@
   function markDone(task: Task) {
     const was = task.status;
     setStatus(replica, task, 'done');
-    ui.say(`${screen.key(task)} marked done`, () => setStatus(replica, task, was));
+    ui.say(`${quoted(task)} marked done`, () => setStatus(replica, task, was));
   }
 
   /**

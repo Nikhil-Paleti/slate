@@ -124,7 +124,7 @@ describe('canvas layout', () => {
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('a');
     select('x');
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).not.toContain('x');
-    expect(lastToast()?.text).toMatch(/^Took WRK-.* off the canvas$/);
+    expect(lastToast()?.text).toMatch(/^Took “.*” off the canvas$/);
     lastToast()!.undo!();
     flushSync();
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('x');
@@ -419,7 +419,7 @@ describe('canvas layout', () => {
     card.click();
     flushSync();
     expect(r.tasks.get('b')!.status).toBe('done');
-    expect(lastToast()?.text).toMatch(/^WRK-.* set to Done$/);
+    expect(lastToast()?.text).toMatch(/^“.*” set to Done$/);
     lastToast()!.undo!();
     expect(r.tasks.get('b')!.status).toBe('todo');
     box.mockRestore();

@@ -406,7 +406,9 @@ describe('command palette', () => {
     const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'move');
     const rows = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
-    expect(rows[0]).toBe('Move PER-3 to topic… M');
+    expect(rows[0]).toBe('Move “Renew passport” to topic… M');
+    type(input, 'copy id');
+    expect(document.querySelector('[role="option"]')?.textContent).toContain('PER-3');
     type(input, 'to topic');
     key(input, 'Enter');
     await Promise.resolve();
