@@ -31,6 +31,8 @@
     placeholder,
     label = 'Description',
     large = false,
+    picker: withPicker = true,
+    live = false,
   }: {
     /** The id of what it describes. For another one, make this anew with {#key}. */
     of: string;
@@ -40,6 +42,10 @@
     placeholder: string;
     label?: string;
     large?: boolean;
+    /** Has a button to pick a picture. Without it they can still be pasted and dropped. */
+    picker?: boolean;
+    /** Saves with every change, for a form whose button may be pressed right after. */
+    live?: boolean;
   } = $props();
 
   /** Saves once he stops for this long, and while he goes on, this often. */
@@ -84,6 +90,7 @@
   function saveSoon() {
     const now = Date.now();
     unsavedSince ||= now;
+    if (live) return saveNow();
     clearTimeout(timer);
     timer = setTimeout(() => (view?.composing ? saveSoon() : saveNow()), Math.max(0, Math.min(PAUSE_MS, unsavedSince + LONGEST_MS - now)));
   }
@@ -232,7 +239,7 @@
 <div class="page-text" {onkeydown} onmousedown={below}>
   <div bind:this={place}></div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if pictures}
+  {#if pictures && withPicker}
     <!-- Pressing it keeps the cursor in the text. -->
     <Button
       variant="ghost"

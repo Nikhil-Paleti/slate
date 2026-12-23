@@ -2,7 +2,7 @@
   // The dialogs about topics and spaces, which open over any page: a new
   // topic or space, a topic's name and spaces, a topic made a space, and
   // closing or deleting with what goes along.
-  import { Button, ConfirmDialog, Dialog, RadioGroup, Select, TextField } from 'mica';
+  import { Button, ConfirmDialog, Dialog, Field, RadioGroup, Select, TextField } from 'mica';
   import { untrack } from 'svelte';
   import { editTopic } from '../lib/actions';
   import { themeOf } from '../lib/color';
@@ -16,6 +16,7 @@
   import type { Ask } from '../lib/ui.svelte';
   import SpacePicker from './SpacePicker.svelte';
   import OwnColor from './OwnColor.svelte';
+  import PageText from './PageText.svelte';
 
   let { screen, ask: opened }: { screen: Screen; ask: Ask } = $props();
   // Kept while it closes, when `ui.ask` is already empty.
@@ -165,6 +166,12 @@
   }
 </script>
 
+{#snippet description()}
+  <Field label="Description" mode="text">
+    <PageText of="new" text={about} onsave={(text) => (about = text)} live picker={false} placeholder="What it’s for, and links to keep at hand" />
+  </Field>
+{/snippet}
+
 {#snippet list(title: string, items: string[])}
   {#if items.length}
     <div class="list">
@@ -180,7 +187,7 @@
   <Dialog open title="New topic" onclose={close} onsubmit={addTopic}>
     <div class="fields">
       <TextField label="Topic name" bind:value={name} placeholder="Paint the hallway" autofocus />
-      <TextField multiline label="Description" bind:value={about} placeholder="What it’s for, and links to keep at hand" />
+      {@render description()}
       <h3>Spaces</h3>
       <SpacePicker {screen} value={picked} onchange={(ids) => (picked = ids)} />
       <p>Pick at least one. With several, the first is the main space: the topic takes its color unless it has its own, and its time counts there.</p>
@@ -252,7 +259,7 @@
     <div class="fields">
       <TextField label="Space name" bind:value={name} placeholder="Health" autofocus />
       <TextField label="Why it matters" bind:value={why} placeholder="Feel good on a Monday" />
-      <TextField multiline label="Description" bind:value={about} placeholder="What it’s for, and links to keep at hand" />
+      {@render description()}
     </div>
     {#snippet footer()}
       <Button onclick={close}>Cancel</Button>

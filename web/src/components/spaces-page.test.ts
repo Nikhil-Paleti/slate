@@ -93,6 +93,14 @@ function type(label: string, value: string) {
   flushSync();
 }
 
+/** Writes the description of a new space or topic. */
+function describeIt(text: string) {
+  const e = new Event('paste', { bubbles: true, cancelable: true });
+  Object.assign(e, { clipboardData: { files: [], types: ['text/plain'], getData: (t: string) => (t === 'text/plain' ? text : '') } });
+  dialog().querySelector('[contenteditable="true"]')!.dispatchEvent(e);
+  flushSync();
+}
+
 /** Ticks or unticks a space in the open dialog. */
 function tick(name: string) {
   const row = [...dialog().querySelectorAll<HTMLElement>('.mica-list-row, li')].find((l) => words(l).startsWith(name))!;
@@ -151,7 +159,7 @@ describe('spaces page', () => {
     const { target, r } = await setup();
     menu(target, 'Music', 'New topic here');
     type('Topic name', 'Guitar');
-    type('Description', 'Three chords first');
+    describeIt('Three chords first');
     dialog().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
     expect([...r.topics.values()].find((p) => p.name === 'Guitar')).toMatchObject({ space_id: 'music', description: 'Three chords first' });
@@ -301,7 +309,7 @@ describe('spaces page', () => {
     button(target, 'New space')!.click();
     flushSync();
     type('Space name', 'Garden');
-    type('Description', '- [Seeds](https://example.com/seeds)');
+    describeIt('- [Seeds](https://example.com/seeds)');
     button(dialog(), 'Add to Someday')!.click();
     flushSync();
     const made = [...r.spaces.values()].find((i) => i.name === 'Garden')!;

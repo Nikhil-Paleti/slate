@@ -22,8 +22,6 @@ export type Inline =
   | { kind: 'picture'; file: string; alt: string };
 
 export interface ListItem {
-  /** Its line in the text, from 0. */
-  line: number;
   /** Whether its box is ticked, or null where it has none. */
   done: boolean | null;
   lines: Inline[][];
@@ -318,11 +316,10 @@ function outdent(line: string, by: number): string {
 /** A text as the blocks it's made of. */
 export function readMarkdown(src: string): Block[] {
   // The control character is what cells() holds places with.
-  return blocks(src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n'), 0);
+  return blocks(src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n'));
 }
 
-/** `from` is where in the text these lines start. */
-function blocks(lines: string[], from: number, depth = 0): Block[] {
+function blocks(lines: string[], depth = 0): Block[] {
   // Lists and quotes this deep are no longer drawn, only their text.
   if (depth > 20) return lines.some((l) => l.trim()) ? [{ kind: 'paragraph', lines: lines.map((l) => readInline(l)), deep: true }] : [];
   const out: Block[] = [];
@@ -368,10 +365,9 @@ function blocks(lines: string[], from: number, depth = 0): Block[] {
       continue;
     }
     if (/^\s*>/.test(line)) {
-      const first = from + i;
       const body: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i]!)) body.push(lines[i++]!.replace(/^\s*>\s?/, ''));
-      out.push({ kind: 'quote', inside: blocks(body, first, depth + 1) });
+      out.push({ kind: 'quote', inside: blocks(body, depth + 1) });
       continue;
     }
     const first = ITEM.exec(line);
@@ -383,7 +379,6 @@ function blocks(lines: string[], from: number, depth = 0): Block[] {
       for (let m: RegExpExecArray | null = first; m; ) {
         const task = /^\[( |x|X)\]\s+(.*)$/.exec(m[3]!);
         const item: ListItem = {
-          line: from + i,
           done: task ? task[1] !== ' ' : null,
           lines: [readInline(task ? task[2]! : m[3]!)],
           inside: [],
@@ -392,11 +387,10 @@ function blocks(lines: string[], from: number, depth = 0): Block[] {
         // Two columns in from the item's mark is inside the item: more of its text, then anything else.
         const within = () => i < lines.length && indent(lines[i]!) >= edge + 2;
         while (within() && isText(lines, i)) item.lines.push(readInline(lines[i++]!.trim()));
-        const start = from + i;
         const inside: string[] = [];
         while (within() || (i < lines.length && !lines[i]!.trim())) inside.push(lines[i++]!);
         const by = indent(inside.find((l) => l.trim()) ?? '');
-        item.inside = blocks(inside.map((l) => outdent(l, by)), start, depth + 1);
+        item.inside = blocks(inside.map((l) => outdent(l, by)), depth + 1);
         items.push(item);
         m = i < lines.length && !RULE.test(lines[i]!) ? ITEM.exec(lines[i]!) : null;
         if (m && isOrdered(m[2]!) !== ordered) m = null;
@@ -434,12 +428,12 @@ function inlineHtml(list: Inline[]): string {
     .join('');
 }
 
-/** Markdown as safe HTML. With `ticks`, a task list's boxes can be ticked: each carries its line in the text, for setTick. */
-export function renderMarkdown(src: string, ticks = false): string {
-  return blocksHtml(readMarkdown(src), ticks);
+/** Markdown as safe HTML. */
+export function renderMarkdown(src: string): string {
+  return blocksHtml(readMarkdown(src));
 }
 
-function blocksHtml(list: Block[], ticks: boolean): string {
+function blocksHtml(list: Block[]): string {
   const lines = (ls: Inline[][]) => ls.map(inlineHtml).join('<br>');
   return list
     .map((b) => {
@@ -454,7 +448,7 @@ function blocksHtml(list: Block[], ticks: boolean): string {
         case 'code':
           return `<pre><code>${escapeHtml(b.text)}</code></pre>`;
         case 'quote':
-          return `<blockquote>${blocksHtml(b.inside, ticks)}</blockquote>`;
+          return `<blockquote>${blocksHtml(b.inside)}</blockquote>`;
         case 'table': {
           const row = (tag: string, cs: Inline[][]) =>
             `<tr>${cs.map((c, n) => `<${tag}${b.align[n] === 'center' || b.align[n] === 'right' ? ` align="${b.align[n]}"` : ''}>${inlineHtml(c)}</${tag}>`).join('')}</tr>`;
@@ -463,26 +457,14 @@ function blocksHtml(list: Block[], ticks: boolean): string {
         }
         case 'list': {
           const tag = b.ordered ? 'ol' : 'ul';
-          return `<${tag}${b.start === 1 ? '' : ` start="${b.start}"`}>${b.items.map((it) => itemHtml(it, ticks)).join('')}</${tag}>`;
+          return `<${tag}${b.start === 1 ? '' : ` start="${b.start}"`}>${b.items.map(itemHtml).join('')}</${tag}>`;
         }
       }
     })
     .join('');
 }
 
-function itemHtml(it: ListItem, ticks: boolean): string {
-  const text = it.lines.map(inlineHtml).join('<br>');
-  const inside = blocksHtml(it.inside, ticks);
-  if (it.done === null) return `<li>${text}${inside}</li>`;
-  // A box that can be ticked is named by its words.
-  const box = ticks ? ` data-line="${it.line}" aria-label="${inlineHtml(it.lines[0]!).replace(/<[^>]*>/g, '')}"` : ' disabled';
-  return `<li class="task"><input type="checkbox"${box}${it.done ? ' checked' : ''}> ${text}${inside}</li>`;
-}
-
-/** The text with the task on this line ticked or cleared, and nothing else changed. */
-export function setTick(src: string, line: number, done: boolean): string {
-  const parts = src.split(/(\r\n?|\n)/); // every other part is a line break
-  const at = line * 2;
-  if (at < parts.length) parts[at] = parts[at]!.replace(/^([\s>]*(?:[-*+]|\d+[.)])\s+\[)[ xX](?=\])/, `$1${done ? 'x' : ' '}`);
-  return parts.join('');
+function itemHtml(it: ListItem): string {
+  const text = it.lines.map(inlineHtml).join('<br>') + blocksHtml(it.inside);
+  return it.done === null ? `<li>${text}</li>` : `<li class="task"><input type="checkbox" disabled${it.done ? ' checked' : ''}> ${text}</li>`;
 }

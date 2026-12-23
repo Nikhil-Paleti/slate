@@ -108,10 +108,14 @@
       {#if !ui.hiddenAbouts.includes(space.id)}
         {#key space.id}
           <About
+            of={space.id}
             text={space.notes}
             name={space.name}
             fixed={view !== 'list'}
-            onsave={(notes) => editSpace(screen.session.replica, space, { notes })}
+            onsave={(notes, id) => {
+              const it = screen.session.replica.spaces.get(id);
+              if (it) editSpace(screen.session.replica, it, { notes });
+            }}
           />
         {/key}
       {/if}
