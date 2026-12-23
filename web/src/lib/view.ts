@@ -8,10 +8,8 @@ import { isNote, type Task, type TaskStatus, type Priority, type Project, type P
 
 /** A space id, or every space at once. */
 export type SpaceChoice = string | 'all';
-/** The Inbox holds every task; the others are its filters. */
-export type ViewName = 'inbox' | 'no_area' | 'in_progress' | 'due_soon';
-/** Frame groups a project's list by the frames its cards sit in on its canvas. */
-export type GroupBy = 'status' | 'priority' | 'frame';
+/** Frame groups a project's list by the frames its cards sit in on its canvas, and topic an area's by its topics. */
+export type GroupBy = 'status' | 'priority' | 'frame' | 'topic';
 
 /** A project's canvas frames in reading order, and the frame each task sits in (null for none). */
 export interface FrameKeys {
@@ -20,9 +18,6 @@ export interface FrameKeys {
 }
 /** Subtasks under their parent (the default), or each on its own like any task. */
 export type SubtaskMode = 'nested' | 'separate';
-
-/** Days ahead that count as due soon. */
-export const DUE_SOON_DAYS = 7;
 
 export const STATUS_ORDER: readonly TaskStatus[] = ['in_progress', 'todo', 'backlog', 'done', 'canceled'];
 export const STATUS_NAMES: Record<TaskStatus, string> = {
@@ -49,14 +44,6 @@ export const PROJECT_STATUS_NAMES: Record<ProjectStatus, string> = {
   paused: 'Paused',
   done: 'Done',
   canceled: 'Canceled',
-};
-
-/** The Inbox's filters, as they show above its list. */
-export const VIEW_NAMES: Record<ViewName, string> = {
-  inbox: 'All',
-  no_area: 'No area',
-  in_progress: 'In progress',
-  due_soon: 'Due soon',
 };
 
 /** Text for a place that holds one line, however it was typed or pasted. */
@@ -181,51 +168,16 @@ export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]>
   return out;
 }
 
-type Added = Pick<AreaRows, 'moreAreas'>;
-const NONE_ADDED: Added = { moreAreas: new Map() };
-
-export function inView(i: Task, view: ViewName, now = new Date(), r: Added = NONE_ADDED): boolean {
-  switch (view) {
-    case 'inbox':
-      return true;
-    case 'no_area':
-      // Not put anywhere yet: no project and no interest.
-      return inNothing(i, r);
-    case 'in_progress':
-      return i.status === 'in_progress';
-    case 'due_soon':
-      return !isClosed(i) && i.due !== null && daysBetween(today(now), i.due) <= DUE_SOON_DAYS;
-  }
-}
-
 /** Ids of deleted spaces, whose tasks stay out of the All view. */
 export function deletedSpaces(spaces: Iterable<Space>): Set<string> {
   return new Set([...spaces].filter((s) => s.deleted).map((s) => s.id));
 }
 
-/** Tasks in a space and view, live only, no notes, and none from a deleted space. */
-export function tasksIn(
-  tasks: Iterable<Task>,
-  space: SpaceChoice,
-  view: ViewName,
-  now = new Date(),
-  gone: ReadonlySet<string> = new Set(),
-  r: Added = NONE_ADDED,
-): Task[] {
-  const out: Task[] = [];
-  // A subtask is filed where its parent is.
-  const filed = view === 'no_area' ? new Set<string>() : null;
-  if (filed) {
-    tasks = [...tasks];
-    for (const i of tasks) if (!i.deleted && !inNothing(i, r)) filed.add(i.id);
-  }
-  for (const i of tasks) {
-    if (i.parent_id && filed?.has(i.parent_id)) continue;
-    if (i.deleted || isNote(i) || (space !== 'all' && i.space_id !== space)) continue;
-    if (i.space_id && gone.has(i.space_id)) continue;
-    if (inView(i, view, now, r)) out.push(i);
-  }
-  return out;
+/** Tasks in a space, live only, no notes, and none from a deleted space. */
+export function tasksIn(tasks: Iterable<Task>, space: SpaceChoice, gone: ReadonlySet<string> = new Set()): Task[] {
+  return [...tasks].filter(
+    (t) => !t.deleted && !isNote(t) && (space === 'all' || t.space_id === space) && !(t.space_id && gone.has(t.space_id)),
+  );
 }
 
 /** A project's live notes, open then done, each in the person's own order. */
@@ -310,6 +262,8 @@ export interface Group {
   priority?: Priority;
   /** The frame its tasks sit in, or null for the ones in none. */
   frame?: string | null;
+  /** The topic its tasks are in, or null for the ones in none. */
+  topic?: Project | null;
   rows: ListRow[];
   /** Tasks in the group, not counting subtasks under a parent. */
   count: number;
@@ -330,6 +284,8 @@ export function groupTasks(
   mode: SubtaskMode = 'nested',
   folded: ReadonlySet<string> = new Set(),
   frames?: FrameKeys,
+  /** An area's topics, in order. One with nothing to do still shows, so it can take a task. */
+  topics?: readonly Project[],
 ): Group[] {
   const ids = new Set(tasks.map((i) => i.id));
   const children = new Map<string, Task[]>();
@@ -365,6 +321,14 @@ export function groupTasks(
       if (!inGroup.length && f.id === null) return [];
       const name = f.id === null ? f.name : f.name || 'Untitled frame';
       return [{ key: f.id ?? 'no-frame', name, frame: f.id, rows: rowsOf(inGroup), count: inGroup.length }];
+    });
+  }
+  if (by === 'topic' && topics) {
+    const known = new Set(topics.map((p) => p.id));
+    return [...topics, null].flatMap((topic) => {
+      const inGroup = top.filter((i) => (i.project_id && known.has(i.project_id) ? i.project_id : null) === (topic?.id ?? null)).sort(compareTasks);
+      if (!inGroup.length && (!topic || topic.status === 'done' || topic.status === 'canceled')) return [];
+      return [{ key: topic?.id ?? 'no-topic', name: topic?.name ?? 'No topic', topic, rows: rowsOf(inGroup), count: inGroup.length }];
     });
   }
   const byStatus = by !== 'priority';
@@ -435,15 +399,6 @@ function cmp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-const PROJECT_COLORS = ['--indigo', '--orange', '--teal', '--pink', '--purple', '--green', '--blue'];
-
-/** Projects have no colour field; each gets a steady one from its id. */
-export function projectColor(id: string): string {
-  let h = 0;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return `var(${PROJECT_COLORS[h % PROJECT_COLORS.length]})`;
-}
-
 const FIELD_NAMES: Record<string, string> = {
   title: 'Title',
   description: 'Description',
@@ -491,15 +446,16 @@ export interface Column {
 
 /** The board's columns, left to right. */
 export const BOARD_STATUSES: readonly TaskStatus[] = ['backlog', 'todo', 'in_progress'];
+const BOARD_ORDER: readonly TaskStatus[] = [...BOARD_STATUSES, 'done', 'canceled'];
 
 /**
  * Columns for the board, by status or priority: open tasks only (done and canceled stay on the
- * list), every column shown even when empty so it can take a drop. Cards
+ * list, unless a status filter picks them), every column shown even when empty so it can take a drop. Cards
  * follow the person's own order, then the list's. Nested: a subtask
  * whose parent has a card rides inside that card, not in a column too.
  */
-export function boardColumns(tasks: Task[], by: GroupBy, mode: SubtaskMode = 'nested'): Column[] {
-  let open = tasks.filter((i) => !isClosed(i));
+export function boardColumns(tasks: Task[], by: GroupBy, mode: SubtaskMode = 'nested', statuses?: readonly string[]): Column[] {
+  let open = statuses?.length ? tasks : tasks.filter((i) => !isClosed(i));
   if (mode === 'nested') {
     const carded = new Set(open.map((i) => i.id));
     open = open.filter((i) => !i.parent_id || !carded.has(i.parent_id));
@@ -507,7 +463,8 @@ export function boardColumns(tasks: Task[], by: GroupBy, mode: SubtaskMode = 'ne
   const sort = (xs: Task[]) => xs.sort((a, b) => cmp(a.position, b.position) || compareTasks(a, b));
   // The board has no frame columns: by frame, it shows status.
   if (by !== 'priority') {
-    return BOARD_STATUSES.map((s) => ({
+    const shown = statuses?.length ? BOARD_ORDER.filter((s) => statuses.includes(s)) : BOARD_STATUSES;
+    return shown.map((s) => ({
       key: s,
       name: STATUS_NAMES[s],
       status: s,

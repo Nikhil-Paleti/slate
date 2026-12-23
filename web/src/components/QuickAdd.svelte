@@ -187,9 +187,11 @@
       undo.push(() => unplace(replica, canvasId(b.home.id), [id]));
       if (link) undo.push(() => replica.edit('link', link, { deleted: true }));
     }
-    ui.selected = id;
+    // One the filters leave out would seem to have gone nowhere, so it says so.
+    const hidden = screen.hides(id);
+    if (!hidden) ui.selected = id;
     const also = opened.names.length ? ` and reopened ${opened.names.join(' and ')}` : '';
-    ui.say(`Created ${note ? 'note ' : ''}“${title}”${also}`, () => undo.forEach((f) => f()));
+    ui.say(`Created ${note ? 'note ' : ''}“${title}”${also}${hidden ? '. The filters on this page hide it.' : ''}`, () => undo.forEach((f) => f()));
     if (!again) return close();
     text = '';
     notes = '';

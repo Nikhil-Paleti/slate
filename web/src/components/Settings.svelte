@@ -3,17 +3,17 @@
   // with their hours and day length, how tasks open, the view
   // topics and areas open in, when his evening starts (for Today's
   // move-to-tomorrow card), the day his weeks start on (for the calendar and
-  // the day strips), how long after closing work is archived for him,
+  // the day strips), the app's color, how long after closing work is archived for him,
   // whether this device keeps a copy, the sync state, and sign out. Signing
   // out wipes the device's copy, then goes to the login service's sign-out
   // page; with none set on the server, there's no Sign out. On a computer the
   // section names are on the left and one section shows beside them; where
   // there's no room for both, like on a phone, it's one long page.
-  import { Button, Dialog, Icon, ListRow, NavItem, NavSection, PageHeader, SegmentedControl, Select, Subhead, Switch, TextField, TimeField, breakpoints, type IconName } from 'mica';
+  import { AccentPicker, Button, Dialog, Icon, ListRow, NavItem, NavSection, PageHeader, SegmentedControl, Select, Subhead, Switch, TextField, TimeField, breakpoints, type IconName } from 'mica';
   import { tick, untrack, type Snippet } from 'svelte';
   import '../lib/glyphs';
   import type { Screen } from '../lib/screen.svelte';
-  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, areaViewOf, openInOf, setArchiveAfter, setAreaView, setEveningAt, setOpenIn, setTopicView, setWeekStart, settingsOf, topicViewOf, weekStartOf } from '../lib/settings';
+  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, areaViewOf, openInOf, setArchiveAfter, setAreaView, setEveningAt, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
   import type { AreaView, OpenIn, TopicView } from '../lib/types';
   import type { SettingsSection } from '../lib/ui.svelte';
   import { sinceText } from '../lib/view';
@@ -29,6 +29,7 @@
     tasks: { title: 'Tasks and notes', icon: 'checklist' },
     areas: { title: 'Areas and topics', icon: 'compass' },
     day: { title: 'Your day', icon: 'today' },
+    theme: { title: 'Theme', icon: 'sun' },
     archive: { title: 'Archive', icon: 'archive' },
     device: { title: 'This device', icon: 'cloud' },
   };
@@ -51,7 +52,7 @@
     { value: 'canvas', label: 'Canvas' },
   ];
   const AREA_VIEWS: { value: AreaView; label: string }[] = [
-    { value: 'tasks', label: 'Tasks' },
+    { value: 'tasks', label: 'List' },
     { value: 'canvas', label: 'Canvas' },
   ];
   const archiveAfter = $derived(settingsOf(session.replica).archive_after_days);
@@ -207,6 +208,21 @@
   </ListRow>
 {/snippet}
 
+{#snippet theme()}
+  <ListRow>
+    Theme color
+    {#snippet description()}One color for the whole app, on every device. An area or a topic with a color of its own changes it while it's open.{/snippet}
+    {#snippet end()}
+      <AccentPicker
+        label="Theme color"
+        hideLabel
+        value={themeColorOf(session.replica)}
+        onchange={(color) => setThemeColor(session.replica, color)}
+      />
+    {/snippet}
+  </ListRow>
+{/snippet}
+
 {#snippet archive()}
   <ListRow>
     Archive closed work after
@@ -310,6 +326,7 @@
       {@render section('tasks', tasks)}
       {@render section('areas', areas)}
       {@render section('day', day)}
+      {@render section('theme', theme)}
       {@render section('archive', archive)}
       {@render section('device', device)}
     </div>
@@ -382,13 +399,13 @@
   }
 
   .body :global(.mica-subhead) {
-    padding: 0 var(--mica-space-4);
+    padding: 0 var(--mica-space-4) var(--mica-space-1);
   }
 
   ul {
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: 0 var(--mica-space-4);
   }
 
   /* A setting says what it does in full, and where that leaves its control
@@ -414,6 +431,8 @@
 
   .body :global(.mica-list-row-end) {
     margin-left: 0;
+    /* No wider than the row, so the theme's colors go onto a second line on a phone. */
+    max-width: 100%;
     padding-block: var(--mica-space-2);
   }
 

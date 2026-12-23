@@ -19,22 +19,20 @@
     Subhead,
     TextField,
     ToggleButton,
-    ToggleGroup,
     WeekdayBars,
     formatDuration,
     type GridDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
+  import { THEME } from '../lib/color';
   import { hasPointer } from '../lib/keyboard.svelte';
   import {
-    COLOR_OPTIONS,
     HABIT_ICONS,
     OFTEN_OPTIONS,
     checkIn,
     checkinId,
     dayMark,
     dayName,
-    habitHue,
     habitStats,
     scheduleText,
     tap,
@@ -43,6 +41,7 @@
   import { interestOptions, setInterest } from '../lib/interests';
   import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
+  import IconSelect from './IconSelect.svelte';
   import type { Habit, Schedule } from '../lib/types';
   import { sessions } from '../lib/week';
 
@@ -127,7 +126,6 @@
 
   const units = (n: number, unit: string) => `${unit}${n === 1 ? '' : 's'}`;
   const icon = $derived(habit.icon && iconPath(habit.icon) ? habit.icon : undefined);
-  const ICON_ITEMS = HABIT_ICONS.map((i) => ({ value: i, label: i[0]!.toUpperCase() + i.slice(1), icon: i }));
 </script>
 
 <SidePanel
@@ -141,7 +139,7 @@
   }}
 >
   {#snippet header()}
-    <IconChip {icon} color={habitHue(habit)} size="sm">
+    <IconChip {icon} color={THEME} size="sm">
       {#if !icon}{habit.name.trim().slice(0, 1).toUpperCase()}{/if}
     </IconChip>
     <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
@@ -177,7 +175,6 @@
           class="ring"
           value={st.today.count}
           max={habit.target}
-          color={habitHue(habit)}
           size={44}
           doneStyle="tick"
           toggle={habit.target === 1}
@@ -194,7 +191,6 @@
           weekStart={screen.weekStart}
           day={dayState}
           today={screen.day}
-          color={habitHue(habit)}
           {describeDay}
           onselect={onday}
         />
@@ -212,7 +208,7 @@
     {#if weekdays.some((v) => v !== null)}
       <section class="group">
         <Subhead title="By weekday" level={3} />
-        <WeekdayBars label="{habit.name}, done by weekday" values={weekdays} color={habitHue(habit)} />
+        <WeekdayBars label="{habit.name}, done by weekday" values={weekdays} />
         <p class="hint">Share of each weekday done over the last 12 weeks.</p>
       </section>
     {/if}
@@ -281,26 +277,14 @@
 
     <section class="group">
       <Subhead title="Look" level={3} />
-      <Select
-        id="h-color"
-        label="Color"
-        showLabel
-        options={COLOR_OPTIONS}
-        value={habitHue(habit)}
-        onchange={(v) => editHabit(replica, habit, { color: v })}
+      <IconSelect
+        id="h-icon"
+        icons={HABIT_ICONS}
+        none="First letter"
+        letter={habit.name.slice(0, 1).toUpperCase()}
+        value={habit.icon}
+        onchange={(icon) => editHabit(replica, habit, { icon })}
       />
-      <Field label="Icon" mode="group">
-        {#snippet children()}
-          <ToggleGroup
-            label="Icon"
-            items={ICON_ITEMS}
-            iconOnly
-            size="sm"
-            value={habit.icon}
-            onchange={(v) => editHabit(replica, habit, { icon: typeof v === 'string' ? v : '' })}
-          />
-        {/snippet}
-      </Field>
     </section>
     <Select
       id="h-interest"
@@ -379,7 +363,7 @@
   }
 
   .flame.on {
-    color: var(--mica-label-orange-text);
+    color: var(--mica-primary);
   }
 
   .hint {
