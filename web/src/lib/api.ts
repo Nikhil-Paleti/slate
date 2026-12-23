@@ -3,6 +3,7 @@
 // ended or revoked) the answer is a 401 or a redirect to its sign-in page,
 // and the app treats both as signed out.
 
+import type { Asked, Review } from './look-back';
 import type { Change, LoggedChange } from './types';
 
 export class SignedOut extends Error {
@@ -112,6 +113,11 @@ export class Api {
 
   agentChanges(taskId: string): Promise<AgentChanges> {
     return this.json(`/api/v2/tasks/${encodeURIComponent(taskId)}/agent-changes`);
+  }
+
+  /** What was done in those days, beside the ones before. */
+  review({ from, to, before }: Asked): Promise<Review> {
+    return this.json(`/api/v2/review?from=${from}&to=${to}&before=${before}`);
   }
 
   push(clientId: string, changes: Change[]): Promise<{ results: PushResult[]; now?: number }> {

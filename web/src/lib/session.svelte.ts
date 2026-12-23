@@ -5,6 +5,7 @@ import { Api, type AgentChanges } from './api';
 import { forgetOffline } from './offline';
 import { IdbStore, MemoryStore, DB_NAME, type Store } from './persist';
 import { fileApi, type FileApi } from './file-api';
+import type { Asked, Review } from './look-back';
 import { MemoryFiles, Pictures, type FileStore } from './pictures.svelte';
 import { Replica } from './replica.svelte';
 import { Sync, type StreamOpener } from './sync.svelte';
@@ -161,6 +162,11 @@ export class Session {
   /** The server's list of what agents changed on a task; null offline, or from a server that keeps none. */
   agentChanges(taskId: string): Promise<AgentChanges | null> {
     return this.api.agentChanges(taskId).catch(() => null);
+  }
+
+  /** A look back over some days, worked out by the server; it can't be had offline. */
+  review(days: Asked): Promise<Review> {
+    return this.api.review(days);
   }
 
   get onlineOnly(): boolean {
