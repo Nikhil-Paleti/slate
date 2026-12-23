@@ -6,11 +6,13 @@ use common::Server;
 
 #[test]
 fn old_commands_say_what_to_use() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     let timers = "slate has no timers any more. When the work is done, add the time: \
                   slate time add PER-12 1h30";
     let hours =
         "slate has no weekly hours or budgets any more. See what today adds up to: slate today";
+    let space = "slate has no default space any more: tasks are all in one list. \
+                 Narrow it with -a, like slate ls -a home";
     for (args, says) in [
         (&["timer"][..], timers),
         (&["timer", "start", "PER-1", "-m", "receipts"], timers),
@@ -20,6 +22,7 @@ fn old_commands_say_what_to_use() {
         (&["week", "-s", "WRK"], hours),
         (&["area", "budget", "kern", "WRK", "4h"], hours),
         (&["habit", "minutes", "build", "1h30"], hours),
+        (&["use", "WRK"], space),
     ] {
         let run = s.slate(args);
         assert_eq!(run.code(), 1, "{args:?}");

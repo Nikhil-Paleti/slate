@@ -14,10 +14,6 @@ const OPEN: &str = "backlog,todo,in_progress";
 
 #[derive(Debug, Args)]
 pub struct LsArgs {
-    /// Space key or name, or `all`. Default: the one from `slate use`, else all.
-    #[arg(short, long)]
-    space: Option<String>,
-
     /// Statuses, comma separated: todo,in_progress. Default: not done or canceled.
     #[arg(long, value_delimiter = ',', conflicts_with = "all")]
     status: Vec<String>,
@@ -113,15 +109,7 @@ pub fn get(ctx: &Ctx, key: &str) -> Result<Value, Fail> {
 }
 
 pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
-    let space = resolve::space(ctx, a.space.as_deref())?;
-    let space_id = space
-        .as_ref()
-        .and_then(|s| s["id"].as_str())
-        .map(str::to_owned);
     let mut q: Vec<(&str, String)> = Vec::new();
-    if let Some(id) = &space_id {
-        q.push(("space", id.clone()));
-    }
     if a.archived {
         q.push(("archived", "only".into()));
     } else if a.with_archived {
@@ -177,13 +165,13 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
         q.push(("kind", "note".into()));
     }
 
-    let labels = resolve::labels(ctx, space_id.as_deref())?;
-    let topics = resolve::topics(ctx, space_id.as_deref())?;
+    let labels = resolve::labels(ctx)?;
+    let topics = resolve::topics(ctx)?;
     if let Some(name) = &a.topic {
         let p = resolve::pick_topic(&topics, name)?;
         q.push(("project", p["id"].as_str().unwrap_or_default().to_owned()));
     }
-    // A label name can be in more than one space, so filter here.
+    // Two labels can have the same name, so filter here.
     let label_ids = match &a.label {
         Some(name) => {
             let ids = resolve::label_ids(&labels, name);
@@ -234,9 +222,8 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
 /// `slate show WRK-12`: everything about one task.
 pub fn show(ctx: &Ctx, key: &str) -> Done {
     let task = get(ctx, key)?;
-    let space = task["space_id"].as_str();
-    let labels = resolve::labels(ctx, space)?;
-    let topics = resolve::topics(ctx, space)?;
+    let labels = resolve::labels(ctx)?;
+    let topics = resolve::topics(ctx)?;
     let parent = match task["parent_id"].as_str() {
         Some(p) => get(ctx, p).ok(),
         None => None,
@@ -254,10 +241,6 @@ pub fn show(ctx: &Ctx, key: &str) -> Done {
 pub struct AddArgs {
     /// The quick-add line: title plus !priority #label @topic and a due day.
     text: Vec<String>,
-
-    /// Space key or name. Default: the parent's, else the one from `slate use`.
-    #[arg(short, long)]
-    space: Option<String>,
 
     /// backlog, todo, in_progress, done or canceled. Default: todo with an
     /// estimate, backlog without one.
@@ -284,7 +267,7 @@ pub struct AddArgs {
     #[arg(short, long)]
     label: Vec<String>,
 
-    /// A topic in the space.
+    /// A topic.
     #[arg(long, alias = "project")]
     topic: Option<String>,
 
@@ -336,13 +319,8 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     let what = if a.note { "note" } else { "task" };
     let text = line(&a.text, what)?;
     let parent = a.parent.as_deref().map(|p| get(ctx, p)).transpose()?;
-    let space = match (&a.space, &parent) {
-        (None, Some(p)) => json!({"id": p["space_id"]}),
-        _ => resolve::need_space(ctx, a.space.as_deref())?,
-    };
-    let space_id = space["id"].as_str().unwrap_or_default().to_owned();
-    let labels = resolve::labels(ctx, Some(&space_id))?;
-    let topics = resolve::topics(ctx, Some(&space_id))?;
+    let labels = resolve::labels(ctx)?;
+    let topics = resolve::topics(ctx)?;
     let today = dates::today();
 
     let mut parsed = quickadd::parse(&text, &labels, &topics, today);
@@ -401,7 +379,7 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     }
 
     let mut body = json!({
-        "space_id": space_id,
+        "space_id": resolve::home(ctx)?,
         "title": parsed.title,
         "priority": parsed.priority.unwrap_or(0),
         "labels": parsed.labels,
@@ -437,10 +415,10 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         ctx.api.post("/api/tasks", &body)?
     } else {
         let body = body.as_object().cloned().unwrap_or_default();
-        crate::save::with_new_labels(ctx, None, &body, &space_id, &parsed.new_labels)?
+        crate::save::with_new_labels(ctx, None, &body, &parsed.new_labels)?
     };
 
-    let all_labels = resolve::labels(ctx, Some(&space_id))?;
+    let all_labels = resolve::labels(ctx)?;
     let names = Names::new(&all_labels, &topics);
     let st = ctx.style;
     ctx.out.show(&task, || {
@@ -455,31 +433,16 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     Ok(())
 }
 
-#[derive(Debug, Args)]
-pub struct TodayArgs {
-    /// Space key or name, or `all`. Default: the one from `slate use`, else all.
-    #[arg(short, long)]
-    space: Option<String>,
-}
-
 /// `slate today`: open tasks set for today or earlier, or due by today.
-pub fn today(ctx: &Ctx, a: TodayArgs) -> Done {
-    let space = resolve::space(ctx, a.space.as_deref())?;
-    let space_id = space
-        .as_ref()
-        .and_then(|s| s["id"].as_str())
-        .map(str::to_owned);
+pub fn today(ctx: &Ctx) -> Done {
     let today = dates::today();
     let mut tasks: Vec<Value> = Vec::new();
     for filter in ["do_on_before", "due_before"] {
-        let mut q = vec![
+        let q = [
             format!("status={}", enc(OPEN)),
             format!("{filter}={today}"),
             "sort=do_on".to_owned(),
         ];
-        if let Some(id) = &space_id {
-            q.push(format!("space={}", enc(id)));
-        }
         let found = ctx.api.get(&format!("/api/tasks?{}", q.join("&")))?;
         for t in found["tasks"].as_array().into_iter().flatten() {
             if !tasks.iter().any(|x| x["id"] == t["id"]) {
@@ -489,8 +452,8 @@ pub fn today(ctx: &Ctx, a: TodayArgs) -> Done {
     }
     let planned: i64 = tasks.iter().filter_map(|t| t["estimate"].as_i64()).sum();
     let unestimated = tasks.iter().filter(|t| t["estimate"].is_null()).count();
-    let labels = resolve::labels(ctx, space_id.as_deref())?;
-    let topics = resolve::topics(ctx, space_id.as_deref())?;
+    let labels = resolve::labels(ctx)?;
+    let topics = resolve::topics(ctx)?;
     let names = Names::new(&labels, &topics);
     let st = ctx.style;
     let found = json!({ "tasks": tasks, "estimated_minutes": planned, "unestimated": unestimated });

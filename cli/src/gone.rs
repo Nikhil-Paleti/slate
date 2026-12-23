@@ -18,6 +18,7 @@ pub fn wants_json(c: &Command) -> bool {
         | Command::T(a)
         | Command::Hours(a)
         | Command::Week(a)
+        | Command::Use(a)
         | Command::Habit(habits::Command::Minutes(a))
         | Command::Area(areas::Command::Budget(a)) => a.rest.iter().any(|r| r == "--json"),
         _ => false,
@@ -46,5 +47,13 @@ pub fn hours() -> Done {
     gone(
         "slate has no weekly hours or budgets any more. See what today adds up to: \
          slate today",
+    )
+}
+
+/// `slate use`.
+pub fn default_space() -> Done {
+    gone(
+        "slate has no default space any more: tasks are all in one list. \
+         Narrow it with -a, like slate ls -a home",
     )
 }

@@ -101,18 +101,14 @@ impl Server {
         }
     }
 
-    /// Starts the server with Work (WRK) and Personal (PER) spaces.
-    pub fn with_spaces() -> Self {
+    /// Starts the server as it is once set up, with the one space (PER)
+    /// everything goes in.
+    pub fn new() -> Self {
         let s = Self::start();
         s.api(
             "POST",
             "/api/spaces",
-            Some(serde_json::json!({"id": "w", "name": "Work", "key": "WRK", "position": "a"})),
-        );
-        s.api(
-            "POST",
-            "/api/spaces",
-            Some(serde_json::json!({"id": "p", "name": "Personal", "key": "PER", "position": "b"})),
+            Some(serde_json::json!({"id": "p", "name": "Personal", "key": "PER"})),
         );
         s
     }

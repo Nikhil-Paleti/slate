@@ -4,7 +4,7 @@ use common::Server;
 use serde_json::{Value, json};
 
 fn seed() -> Server {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.area("life", "Life");
     s.api(
         "POST",
@@ -26,7 +26,7 @@ fn seed() -> Server {
 }
 
 fn titles(s: &Server, args: &[&str]) -> Vec<String> {
-    let mut all = vec!["ls", "-s", "all", "--json"];
+    let mut all = vec!["ls", "--json"];
     all.extend_from_slice(args);
     s.slate(&all).json()["tasks"]
         .as_array()
@@ -44,7 +44,7 @@ fn tasks_can_be_archived_and_brought_back() {
     assert_eq!(titles(&s, &[]), ["Paint the hall"]);
     assert_eq!(titles(&s, &["--archived"]), ["Pay rent"]);
     assert_eq!(titles(&s, &["--with-archived"]).len(), 2);
-    let shown = s.slate(&["ls", "-s", "all", "--archived"]).ok();
+    let shown = s.slate(&["ls", "--archived"]).ok();
     assert!(shown.contains("archived"), "{shown}");
 
     let task = s.slate(&["unarchive", "PER-1", "--json"]).json();
@@ -63,13 +63,11 @@ fn a_topic_takes_its_tasks_along() {
     let out = s.slate(&["topic", "close", "home"]).ok();
     assert!(out.contains("Closed topic Home"), "{out}");
     assert_eq!(titles(&s, &[]), ["Pay rent"]);
-    let topics = s.slate(&["topics", "-s", "all", "--json"]).json();
+    let topics = s.slate(&["topics", "--json"]).json();
     assert_eq!(topics["projects"], json!([]));
-    let topics = s
-        .slate(&["topics", "-s", "all", "--closed", "--json"])
-        .json();
+    let topics = s.slate(&["topics", "--closed", "--json"]).json();
     assert_eq!(topics["projects"][0]["name"], "Home");
-    let all = s.slate(&["topics", "-s", "all", "--all"]).ok();
+    let all = s.slate(&["topics", "--all"]).ok();
     assert!(all.contains("Home  done"), "{all}");
 
     // Still found by name, to bring it back.
@@ -79,9 +77,7 @@ fn a_topic_takes_its_tasks_along() {
 
     // The old words, and a new task, which reopens it.
     s.slate(&["topic", "archive", "home"]).ok();
-    let out = s
-        .slate(&["add", "-s", "PER", "--topic", "home", "Hang the lamp"])
-        .ok();
+    let out = s.slate(&["add", "--topic", "home", "Hang the lamp"]).ok();
     assert!(out.ends_with("Reopened Home\n"), "{out}");
     assert_eq!(titles(&s, &[]).len(), 3);
 }
@@ -92,7 +88,7 @@ fn an_area_closes_with_its_topics_and_reopens() {
     let out = s.slate(&["area", "close", "life"]).ok();
     assert_eq!(out, "Life  closed\n");
     assert_eq!(titles(&s, &[]), ["Pay rent"]);
-    let out = s.slate(&["topics", "-s", "all", "--closed"]).ok();
+    let out = s.slate(&["topics", "--closed"]).ok();
     assert!(out.contains("Home  closed"), "{out}");
     let out = s.slate(&["area", "reopen", "life"]).ok();
     assert_eq!(out, "Life  active\n");

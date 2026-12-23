@@ -43,13 +43,7 @@ pub struct EditArgs {
     #[arg(long, value_name = "TIME")]
     at: Option<String>,
 
-    /// Move it to another space, with its subtasks. It gets the next id
-    /// there and the old one still finds it; its topic and the old
-    /// space's labels come off.
-    #[arg(short = 's', long)]
-    space: Option<String>,
-
-    /// A topic in the task's space (the new one with --space), or none.
+    /// A topic, or none.
     #[arg(long, alias = "project")]
     topic: Option<String>,
 
@@ -101,18 +95,8 @@ fn id(v: &Value) -> String {
 pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     let task = get(ctx, &a.task)?;
     let task_id = id(&task);
-    let mut space_id = task["space_id"].as_str().unwrap_or_default().to_owned();
     let today = dates::today();
     let mut body = Map::new();
-
-    if let Some(s) = &a.space {
-        let spaces = resolve::spaces(ctx)?;
-        let to = id(resolve::pick_space(&spaces, s)?);
-        if to != space_id {
-            body.insert("space_id".into(), json!(to));
-            space_id = to;
-        }
-    }
 
     if let Some(t) = &a.title {
         if t.trim().is_empty() {
@@ -147,7 +131,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         body.insert("do_at".into(), json!(at));
     }
 
-    let topics = resolve::topics(ctx, Some(&space_id))?;
+    let topics = resolve::topics(ctx)?;
     if let Some(p) = &a.topic {
         let topic = if clears(p) {
             Value::Null
@@ -160,7 +144,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         body.insert("areas".into(), areas);
     }
 
-    let labels = resolve::labels(ctx, Some(&space_id))?;
+    let labels = resolve::labels(ctx)?;
     // -l names no label has yet: made with the change, in one write.
     let mut new_labels: Vec<String> = Vec::new();
     if !a.label.is_empty() || !a.unlabel.is_empty() {
@@ -237,10 +221,9 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         ctx.api
             .patch(&format!("/api/tasks/{task_id}"), &Value::Object(body))?
     } else {
-        let saved =
-            crate::save::with_new_labels(ctx, Some(&task_id), &body, &space_id, &new_labels)?;
+        let saved = crate::save::with_new_labels(ctx, Some(&task_id), &body, &new_labels)?;
         // The new labels, for showing the row.
-        let labels = resolve::labels(ctx, Some(&space_id))?;
+        let labels = resolve::labels(ctx)?;
         a.areas.note_left(ctx, &saved)?;
         return show_row(ctx, "Updated", &saved, &labels, &topics);
     };
@@ -392,8 +375,8 @@ fn show_changed(ctx: &Ctx, changed: Vec<Value>) -> Done {
     let st = ctx.style;
     let today = dates::today();
     // Names only matter for labels and topics, which the row shows; one
-    // lookup across spaces covers every task.
-    let names = Names::new(&resolve::labels(ctx, None)?, &resolve::topics(ctx, None)?);
+    // lookup covers every task.
+    let names = Names::new(&resolve::labels(ctx)?, &resolve::topics(ctx)?);
     ctx.out.show(&found, || {
         let rows: Vec<Vec<String>> = changed
             .iter()

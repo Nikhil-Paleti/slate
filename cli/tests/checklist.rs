@@ -5,7 +5,7 @@ use serde_json::json;
 
 #[test]
 fn add_tick_move_and_remove_items() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.api(
         "POST",
         "/api/tasks",
@@ -47,7 +47,7 @@ fn add_tick_move_and_remove_items() {
         "{out}"
     );
 
-    let ls = s.slate(&["ls", "-s", "PER"]).ok();
+    let ls = s.slate(&["ls"]).ok();
     assert!(ls.contains("Groceries  ☑1/2"), "{ls}");
     let show = s.slate(&["show", "PER-1"]).ok();
     assert!(show.contains("Checklist 1/2"), "{show}");
@@ -61,7 +61,7 @@ fn add_tick_move_and_remove_items() {
 
 #[test]
 fn a_typo_changes_nothing() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.api(
         "POST",
         "/api/tasks",

@@ -5,31 +5,21 @@ use serde_json::json;
 
 #[test]
 fn topics_with_progress() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.area("life", "Life");
     let made = s
-        .slate(&[
-            "topic",
-            "add",
-            "Kitchen redo",
-            "-s",
-            "per",
-            "-a",
-            "life",
-            "--json",
-        ])
+        .slate(&["topic", "add", "Kitchen redo", "-a", "life", "--json"])
         .json();
     assert_eq!(made["status"], "active");
-    assert_eq!(made["space_id"], "p");
     assert_eq!(made["position"], "i");
     let second = s
         .slate(&[
-            "topic", "add", "Taxes", "-s", "per", "--status", "planned", "-a", "life", "--json",
+            "topic", "add", "Taxes", "--status", "planned", "-a", "life", "--json",
         ])
         .json();
     assert_eq!(second["position"], "r", "goes after the first");
 
-    let run = s.slate(&["topic", "add", "taxes", "-s", "per", "-a", "life"]);
+    let run = s.slate(&["topic", "add", "taxes", "-a", "life"]);
     assert_eq!(run.stderr(), "slate: there's already a topic \"taxes\"\n");
 
     let id = made["id"].as_str().unwrap();
@@ -40,13 +30,13 @@ fn topics_with_progress() {
             Some(json!({"id": n, "space_id": "p", "title": n, "project_id": id, "status": status, "estimate": 30})),
         );
     }
-    let out = s.slate(&["topics", "-s", "per"]).ok();
+    let out = s.slate(&["topics"]).ok();
     assert_eq!(
         out,
         "Kitchen redo  active   1/2 █████░░░░░ 50%\nTaxes         planned  no tasks\n"
     );
     let out = s.slate(&["projects"]).ok();
-    assert!(out.starts_with("PER  Kitchen redo"), "{out}");
+    assert!(out.starts_with("Kitchen redo"), "{out}");
 
     let edited = s
         .slate(&[
@@ -55,9 +45,9 @@ fn topics_with_progress() {
         .json();
     assert_eq!(edited["status"], "done");
     assert_eq!(edited["name"], "Kitchen");
-    let out = s.slate(&["topics", "-s", "per"]).ok();
+    let out = s.slate(&["topics"]).ok();
     assert!(!out.contains("Kitchen"), "done topics are hidden: {out}");
-    let out = s.slate(&["topics", "-s", "per", "--all"]).ok();
+    let out = s.slate(&["topics", "--all"]).ok();
     assert!(out.contains("Kitchen"), "{out}");
 
     let run = s.slate(&["topic", "edit", "nowhere", "--status", "done"]);
@@ -66,32 +56,28 @@ fn topics_with_progress() {
 
 #[test]
 fn labels() {
-    let s = Server::with_spaces();
-    let made = s
-        .slate(&["label", "add", "#errand", "-s", "per", "--json"])
-        .json();
+    let s = Server::new();
+    let made = s.slate(&["label", "add", "#errand", "--json"]).json();
     assert_eq!(made["name"], "errand");
-    assert_eq!(made["space_id"], "p");
-    let shared = s
-        .slate(&[
-            "label", "add", "urgent", "--shared", "--color", "FF0000", "--json",
-        ])
+    assert_eq!(
+        made["space_id"],
+        serde_json::Value::Null,
+        "every label is shared"
+    );
+    let urgent = s
+        .slate(&["label", "add", "urgent", "--color", "FF0000", "--json"])
         .json();
-    assert_eq!(shared["space_id"], serde_json::Value::Null);
-    assert_eq!(shared["color"], "#ff0000");
+    assert_eq!(urgent["color"], "#ff0000");
 
-    let run = s.slate(&["label", "add", "Errand", "-s", "per"]);
+    let run = s.slate(&["label", "add", "Errand"]);
     assert_eq!(run.stderr(), "slate: there's already a label \"Errand\"\n");
-    let run = s.slate(&["label", "add", "x", "-s", "per", "--color", "red"]);
+    let run = s.slate(&["label", "add", "x", "--color", "red"]);
     assert_eq!(run.stderr(), "slate: \"#red\" isn't a #rrggbb colour\n");
 
-    let out = s.slate(&["labels", "-s", "per"]).ok();
-    assert!(out.contains("● errand  PER"), "{out}");
-    assert!(out.contains("● urgent  shared"), "{out}");
-    let json = s.slate(&["labels", "-s", "wrk", "--json"]).json();
-    assert_eq!(
-        json["labels"].as_array().unwrap().len(),
-        1,
-        "only the shared one"
-    );
+    let out = s.slate(&["labels"]).ok();
+    assert_eq!(out, "● errand\n● urgent\n");
+    let json = s.slate(&["labels", "--json"]).json();
+    assert_eq!(json["labels"].as_array().unwrap().len(), 2);
+    // Scripts that asked for a shared one still can.
+    s.slate(&["label", "add", "home", "--shared"]).ok();
 }
