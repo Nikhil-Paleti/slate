@@ -29,10 +29,10 @@ pub struct SettingsArgs {
     /// app's own choice. One you switch in the app keeps its own.
     #[arg(long, value_name = "VIEW", ignore_case = true, value_parser = ["list", "board", "canvas", "none"])]
     topic_view: Option<String>,
-    /// The view areas open in: tasks or canvas, or none for the app's own
+    /// The view spaces open in: tasks or canvas, or none for the app's own
     /// choice.
-    #[arg(long, value_name = "VIEW", ignore_case = true, value_parser = ["tasks", "canvas", "none"])]
-    area_view: Option<String>,
+    #[arg(long, alias = "area-view", value_name = "VIEW", ignore_case = true, value_parser = ["tasks", "canvas", "none"])]
+    space_view: Option<String>,
 }
 
 /// Days in `90d`, `12w`, `6m` or `1y`; a month counts 30 days, a year 365.
@@ -66,7 +66,7 @@ fn show(v: &Value) -> String {
     };
     format!(
         "evening starts  {}\nweek starts     {week}\narchive         {archive}\ntasks open in   {opens}\n\
-         topics open in  {}\nareas open in   {}",
+         topics open in  {}\nspaces open in   {}",
         v["evening_at"].as_str().unwrap_or("-"),
         v["topic_view"].as_str().unwrap_or("-"),
         v["area_view"].as_str().unwrap_or("-"),
@@ -75,7 +75,7 @@ fn show(v: &Value) -> String {
 
 /// `slate settings [--evening 21:00|none] [--week-start monday|none]
 /// [--archive-after 90d|none] [--open-in page|side|none]
-/// [--topic-view list|board|canvas|none] [--area-view tasks|canvas|none]`:
+/// [--topic-view list|board|canvas|none] [--space-view tasks|canvas|none]`:
 /// shows or sets them.
 pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
     let mut body = Map::new();
@@ -120,7 +120,7 @@ pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
     for (field, given) in [
         ("open_in", &a.open_in),
         ("topic_view", &a.topic_view),
-        ("area_view", &a.area_view),
+        ("area_view", &a.space_view),
     ] {
         let Some(how) = given else { continue };
         let v = match how.to_ascii_lowercase() {

@@ -19,9 +19,9 @@ pub struct SearchArgs {
     #[arg(long, alias = "project")]
     topic: Option<String>,
 
-    /// Only work in this area.
-    #[arg(short, long, alias = "interest", short_alias = 'i')]
-    area: Option<String>,
+    /// Only work in this space.
+    #[arg(short, long, aliases = ["area", "interest"], short_aliases = ['a', 'i'])]
+    space: Option<String>,
 
     /// task, note or topic. Default: all three.
     #[arg(short, long)]
@@ -65,9 +65,9 @@ pub fn search(ctx: &Ctx, a: SearchArgs) -> Done {
         let p = resolve::pick_topic(&topics, name)?;
         q.push(("project", p["id"].as_str().unwrap_or_default().to_owned()));
     }
-    if let Some(name) = &a.area {
-        let areas = crate::areas::all(ctx)?;
-        let i = crate::areas::pick(&areas, name)?;
+    if let Some(name) = &a.space {
+        let spaces = crate::spaces::all(ctx)?;
+        let i = crate::spaces::pick(&spaces, name)?;
         q.push(("interest", i["id"].as_str().unwrap_or_default().to_owned()));
     }
     if let Some(k) = &a.kind {

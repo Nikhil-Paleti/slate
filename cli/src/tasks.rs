@@ -31,16 +31,16 @@ pub struct LsArgs {
     label: Option<String>,
 
     /// Only tasks in this topic.
-    #[arg(long, alias = "project", conflicts_with = "no_area")]
+    #[arg(long, alias = "project", conflicts_with = "no_space")]
     topic: Option<String>,
 
-    /// Only tasks in this area.
-    #[arg(long, alias = "interest", conflicts_with = "no_area")]
-    area: Option<String>,
+    /// Only tasks in this space, or `all` for every one.
+    #[arg(short, long, aliases = ["area", "interest"], conflicts_with = "no_space")]
+    space: Option<String>,
 
-    /// Only tasks with no topic and no area.
-    #[arg(long, alias = "inbox")]
-    no_area: bool,
+    /// Only tasks with no topic and no space.
+    #[arg(long, aliases = ["no-area", "inbox"])]
+    no_space: bool,
 
     /// Due on or before this day: today, fri, dec 24, 2026-12-24.
     #[arg(long, value_name = "DAY")]
@@ -67,7 +67,7 @@ pub struct LsArgs {
     query: Option<String>,
 
     /// Only archived tasks (archived themselves, or with their topic,
-    /// parent or area).
+    /// parent or space).
     #[arg(long, conflicts_with = "with_archived")]
     archived: bool,
 
@@ -142,12 +142,12 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     if a.unestimated {
         q.push(("unestimated", "true".into()));
     }
-    if let Some(name) = &a.area {
-        let areas = crate::areas::all(ctx)?;
-        let id = crate::areas::pick(&areas, name)?["id"].as_str();
+    if let Some(name) = a.space.as_deref().filter(|n| *n != "all") {
+        let spaces = crate::spaces::all(ctx)?;
+        let id = crate::spaces::pick(&spaces, name)?["id"].as_str();
         q.push(("interest", id.unwrap_or_default().to_owned()));
     }
-    if a.no_area {
+    if a.no_space {
         q.push(("inbox", "true".into()));
     }
     if let Some(p) = &a.parent {
@@ -228,7 +228,7 @@ pub fn show(ctx: &Ctx, key: &str) -> Done {
         Some(p) => get(ctx, p).ok(),
         None => None,
     };
-    let names = Names::new(&labels, &topics).with_areas(&crate::areas::all(ctx)?);
+    let names = Names::new(&labels, &topics).with_spaces(&crate::spaces::all(ctx)?);
     let st = ctx.style;
     let today = dates::today();
     ctx.out.show(&task, || {
@@ -275,10 +275,10 @@ pub struct AddArgs {
     #[arg(long, value_name = "DAY")]
     due: Option<String>,
 
-    /// An area it's in (see slate areas); repeat for more, the main one
-    /// first. A task in a topic is in the topic's areas already.
-    #[arg(short, long, alias = "interest", short_alias = 'i')]
-    area: Vec<String>,
+    /// A space it's in (see slate spaces); repeat for more, the main one
+    /// first. A task in a topic is in the topic's spaces already.
+    #[arg(short, long, aliases = ["area", "interest"], short_aliases = ['a', 'i'])]
+    space: Vec<String>,
 
     /// Make it a subtask of this task (WRK-12).
     #[arg(long, value_name = "TASK")]
@@ -288,7 +288,7 @@ pub struct AddArgs {
     #[arg(short, long)]
     description: Option<String>,
 
-    /// Add a note instead: something to keep on a topic or an area,
+    /// Add a note instead: something to keep on a topic or a space,
     /// like a link or an idea. A note has no priority, due day, estimate
     /// or subtasks, and stays out of task lists.
     #[arg(long, conflicts_with_all = ["estimate", "on", "at", "priority", "due", "parent"])]
@@ -402,8 +402,8 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     if let Some(d) = &a.description {
         body["description"] = json!(d);
     }
-    if !a.area.is_empty() {
-        body["areas"] = json!(crate::areas::ids(ctx, &a.area)?);
+    if !a.space.is_empty() {
+        body["areas"] = json!(crate::spaces::ids(ctx, &a.space)?);
     }
     if a.note {
         body["kind"] = json!("note");

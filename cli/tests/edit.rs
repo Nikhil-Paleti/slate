@@ -5,7 +5,7 @@ use serde_json::json;
 
 fn seed() -> Server {
     let s = Server::new();
-    s.area("life", "Life");
+    s.space("life", "Life");
     s.api(
         "POST",
         "/api/labels",
