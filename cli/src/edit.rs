@@ -77,7 +77,7 @@ pub struct EditArgs {
     editor: bool,
 
     /// Make it a note: it leaves task lists, hours and budgets. A task with
-    /// subtasks, a parent or a running timer can't be one.
+    /// subtasks or a parent can't be one.
     #[arg(long, conflicts_with_all = ["task_kind", "estimate", "on", "at", "priority", "due", "parent"])]
     note: bool,
 

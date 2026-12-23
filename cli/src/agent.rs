@@ -26,14 +26,6 @@ pub fn context(ctx: &Ctx) -> Done {
                 s["key"].as_str().unwrap_or_default(),
                 s["open_tasks"].as_i64().unwrap_or_default()
             ));
-            for t in s["timers"].as_array().into_iter().flatten() {
-                lines.push(format!(
-                    "  timer  {} {} ({} min)",
-                    t["task"].as_str().unwrap_or_default(),
-                    t["title"].as_str().unwrap_or_default(),
-                    t["minutes"].as_i64().unwrap_or_default()
-                ));
-            }
             for t in s["in_progress"].as_array().into_iter().flatten() {
                 lines.push(format!(
                     "  doing  {} {}",
