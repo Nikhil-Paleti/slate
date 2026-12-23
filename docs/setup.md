@@ -73,18 +73,19 @@ names it in `SLATE_AGENT_HEADER`. A task's history in the web app names
 the agent behind a change, and you can undo it there.
 
 To keep an agent to some spaces, set `SLATE_AGENT_SPACES`, like
-`Claude=PER,HOME;n8n=PER;mac-cli=*`. Once it's set, an agent no entry
-covers sees no spaces, and `*=PER` gives unlisted agents a default.
+`Claude=Personal,Home;n8n=Personal;mac-cli=*`. Once it's set, an agent no
+entry covers sees nothing, and `*=Personal` gives unlisted agents a default.
+The key a space had in older versions, like `PER`, still works.
 
 ## Removing a space for good
 
-Deleting a space in the app hides it and everything in it, and keeps them
-in the database so devices can sync the delete. To remove it for good, stop
+Deleting a space in the app hides it and what you delete with it, and keeps
+them in the database so devices can sync the delete. To remove it for good, stop
 slate, back up the database and run:
 
 ```sh
-sudo -u slate slate --db /var/lib/slate/slate.db purge-space KEY         # says what would go
-sudo -u slate slate --db /var/lib/slate/slate.db purge-space KEY --yes
+sudo -u slate slate --db /var/lib/slate/slate.db purge-space NAME         # says what would go
+sudo -u slate slate --db /var/lib/slate/slate.db purge-space NAME --yes
 ```
 
 Devices that synced before keep their copy until you sign out on them.

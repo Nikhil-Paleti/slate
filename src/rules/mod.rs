@@ -8,10 +8,9 @@ use serde_json::Value;
 use crate::engine::checkin_id_fits;
 use crate::model::{self, Entity, Reject};
 
-mod area_item;
 mod canvas;
 mod link;
-mod space;
+mod space_item;
 mod task;
 
 /// Ok(Err) turns the change away; Err is a database error.
@@ -50,9 +49,8 @@ pub fn check(
         Entity::Canvas => canvas::check(id, field, value),
         Entity::Link => link::check(tx, id, field, value),
         Entity::Task => task::check(tx, id, field, value),
-        Entity::Space => space::check(tx, id, field, value),
         Entity::TimeEntry => task::time_entry(tx, field, value),
-        Entity::AreaItem => area_item::check(tx, id, field, value),
+        Entity::SpaceItem => space_item::check(tx, id, field, value),
         _ => Ok(Ok(())),
     }
 }

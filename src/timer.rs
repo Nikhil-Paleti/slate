@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
 use crate::model::Reject;
+use crate::space_items::{task_in_any, task_main};
 
 /// Now in Unix ms, in SQL.
 pub const NOW_MS: &str = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
@@ -38,23 +39,24 @@ pub fn children_sql(task_col: &str) -> String {
     )
 }
 
-/// Time on a project's live tasks (subtasks carry the project too).
-pub fn project_sql(project_col: &str) -> String {
+/// Time on a topic's live tasks (subtasks carry the topic too).
+pub fn topic_sql(topic_col: &str) -> String {
     format!(
         "(SELECT coalesce(sum({}), 0) FROM timeentries e JOIN tasks pi ON pi.id = e.task_id
-          WHERE pi.project_id = {project_col} AND pi.deleted = 0 AND {LIVE})",
+          WHERE pi.topic_id = {topic_col} AND pi.deleted = 0 AND {LIVE})",
         duration_sql()
     )
 }
 
 fn select() -> String {
     format!(
-        "SELECT e.id, e.task_id, i.short_id, i.title, i.space_id, e.started_at, e.ended_at,
-                e.note, e.created_at, e.updated_at, {} AS duration_ms, e.agent
+        "SELECT e.id, e.task_id, i.short_id, i.title, {main} AS main_space, e.started_at, e.ended_at,
+                e.note, e.created_at, e.updated_at, {dur} AS duration_ms, e.agent
          FROM timeentries e
          LEFT JOIN tasks i ON i.id = e.task_id
          WHERE {LIVE}",
-        duration_sql()
+        main = task_main("i"),
+        dur = duration_sql()
     )
 }
 
@@ -63,7 +65,8 @@ pub fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "id": r.get::<_, String>("id")?,
         "task_id": r.get::<_, Option<String>>("task_id")?,
         "task": r.get::<_, Option<String>>("short_id")?,
-        "space_id": r.get::<_, Option<String>>("space_id")?,
+        // Where its time counts.
+        "space_id": r.get::<_, Option<String>>("main_space")?,
         "task_title": r.get::<_, Option<String>>("title")?,
         "started_at": r.get::<_, i64>("started_at")?,
         "ended_at": r.get::<_, i64>("ended_at")?,
@@ -92,13 +95,13 @@ pub fn entries(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
 }
 
 /// Entries that overlap `[from, to)` (Unix ms), oldest first, and the time
-/// inside that window. `spaces` limits them to tasks in those spaces.
+/// inside that window. `only` limits them to tasks in those spaces.
 pub fn report(
     c: &Connection,
     from: i64,
     to: i64,
     task: Option<&str>,
-    spaces: Option<&[String]>,
+    only: Option<&[String]>,
 ) -> rusqlite::Result<(Vec<Value>, i64)> {
     let mut args: Vec<rusqlite::types::Value> = vec![from.into(), to.into()];
     let mut where_ = String::from(" AND e.started_at < ?2 AND e.ended_at > ?1");
@@ -106,16 +109,15 @@ pub fn report(
         args.push(task.to_owned().into());
         where_.push_str(&format!(" AND e.task_id = ?{}", args.len()));
     }
-    if let Some(spaces) = spaces {
-        where_.push_str(" AND i.space_id IN (''");
-        for s in spaces {
-            args.push(s.clone().into());
-            where_.push_str(&format!(",?{}", args.len()));
-        }
-        where_.push(')');
+    if let Some(only) = only {
+        args.push(json!(only).to_string().into());
+        where_.push_str(&format!(
+            " AND {}",
+            task_in_any("i", &format!("?{}", args.len()))
+        ));
     }
     let sql = format!(
-        "SELECT e.id, e.task_id, i.short_id, i.title, i.space_id, e.started_at, e.ended_at,
+        "SELECT e.id, e.task_id, i.short_id, i.title, {main} AS main_space, e.started_at, e.ended_at,
                 e.note, e.created_at, e.updated_at, {dur} AS duration_ms,
                 max(0, min(e.ended_at, ?2) - max(e.started_at, ?1)) AS inside,
                 e.agent
@@ -123,6 +125,7 @@ pub fn report(
          LEFT JOIN tasks i ON i.id = e.task_id
          WHERE {LIVE}{where_}
          ORDER BY e.started_at, e.id",
+        main = task_main("i"),
         dur = duration_sql()
     );
     let mut stmt = c.prepare(&sql)?;

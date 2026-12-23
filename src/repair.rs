@@ -1,10 +1,8 @@
 //! Puts back rules a device can break while it is offline, after every
 //! push and API write, as slate's own changes so every device learns them:
 //!
-//! - a task stays in its own space's projects: a project in another space
-//!   comes off it;
-//! - a note lives on a project or in an interest: one with neither turns back
-//!   into a task, so it lands in its space's Inbox;
+//! - a note lives on a topic or in a space: one with neither turns back
+//!   into a task, so it lands in the Inbox;
 //! - a note is no work: it keeps no estimate, day or time.
 //!
 //! Rows the same write touched are left alone: a device may send a row's
@@ -23,15 +21,9 @@ use crate::model::{Entity, Writer};
 /// Live tasks that break a rule above, as (id, field, value to set).
 const BROKEN: &[(&str, &str, &str)] = &[
     (
-        "SELECT t.id FROM tasks t JOIN projects p ON p.id = t.project_id AND p.deleted = 0
-         WHERE t.deleted = 0 AND t.space_id IS NOT NULL AND p.space_id IS NOT t.space_id",
-        "project_id",
-        "null",
-    ),
-    (
         "SELECT id FROM tasks WHERE deleted = 0 AND kind = 'note'
-           AND project_id IS NULL AND interest_id IS NULL
-           AND NOT EXISTS (SELECT 1 FROM areaitems a
+           AND topic_id IS NULL AND space_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM spaceitems a
                            WHERE a.task_id = tasks.id AND a.deleted = 0)",
         "kind",
         "\"task\"",
@@ -54,8 +46,7 @@ const BROKEN: &[(&str, &str, &str)] = &[
 ];
 
 /// Repairs what [`BROKEN`] finds, leaving out tasks with a change after
-/// `since` (this write's own). In order: a project coming off can leave a
-/// note with no home.
+/// `since` (this write's own).
 pub fn repair(
     tx: &Transaction<'_>,
     clock: &mut Clock,
@@ -106,7 +97,7 @@ mod tests {
             .collect();
         let (_, out) = app
             .post(
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 json!({"client_id": "phone", "changes": changes}),
             )
             .await;
@@ -120,7 +111,7 @@ mod tests {
             .db
             .call(move |c| {
                 Ok(c.query_row(
-                    "SELECT json_object('kind', kind, 'project_id', project_id,
+                    "SELECT json_object('kind', kind, 'topic_id', topic_id,
                         'estimate', estimate, 'do_on', do_on, 'do_at', do_at)
                      FROM tasks WHERE id = ?1",
                     [id],
@@ -139,51 +130,42 @@ mod tests {
             &app,
             0,
             &[
-                ("space", "w", "name", json!("Work")),
-                ("space", "w", "key", json!("WRK")),
-                ("space", "p", "name", json!("Personal")),
-                ("space", "p", "key", json!("PER")),
-                ("project", "launch", "space_id", json!("w")),
-                ("project", "launch", "name", json!("Launch")),
-                // A task in Personal holding Work's project.
-                ("task", "a", "space_id", json!("p")),
-                ("task", "a", "project_id", json!("launch")),
+                ("topic", "launch", "description", json!("")),
+                ("topic", "launch", "name", json!("Launch")),
                 // A note with no home.
-                ("task", "n", "space_id", json!("w")),
+                ("task", "n", "description", json!("")),
                 ("task", "n", "kind", json!("note")),
                 // A note with a home, still planned like a task.
-                ("task", "m", "space_id", json!("w")),
-                ("task", "m", "project_id", json!("launch")),
+                ("task", "m", "description", json!("")),
+                ("task", "m", "topic_id", json!("launch")),
                 ("task", "m", "estimate", json!(30)),
                 ("task", "m", "do_on", json!("2026-12-21")),
                 ("task", "m", "do_at", json!("09:00")),
                 ("task", "m", "kind", json!("note")),
                 // A good task.
-                ("task", "ok", "space_id", json!("w")),
-                ("task", "ok", "project_id", json!("launch")),
+                ("task", "ok", "description", json!("")),
+                ("task", "ok", "topic_id", json!("launch")),
                 ("task", "ok", "estimate", json!(30)),
             ],
         )
         .await;
         // The push that made them leaves them: more may be on its way.
         assert_eq!(row(&app, "n").await["kind"], "note");
-        assert_eq!(row(&app, "a").await["project_id"], "launch");
 
-        push(&app, 100, &[("task", "other", "space_id", json!("w"))]).await;
-        assert_eq!(row(&app, "a").await["project_id"], json!(null));
+        push(&app, 100, &[("task", "other", "description", json!(""))]).await;
         assert_eq!(row(&app, "n").await["kind"], "task");
         assert_eq!(
             row(&app, "m").await,
-            json!({"kind": "note", "project_id": "launch", "estimate": null,
+            json!({"kind": "note", "topic_id": "launch", "estimate": null,
                    "do_on": null, "do_at": null})
         );
         assert_eq!(
             row(&app, "ok").await,
-            json!({"kind": "task", "project_id": "launch", "estimate": 30,
+            json!({"kind": "task", "topic_id": "launch", "estimate": 30,
                    "do_on": null, "do_at": null})
         );
         // Devices hear of it as slate's own changes.
-        let (_, pull) = app.get("/api/sync/pull?since=0").await;
+        let (_, pull) = app.get("/api/v2/sync/pull?since=0").await;
         let by_server = pull["changes"]
             .as_array()
             .unwrap()
@@ -191,6 +173,6 @@ mod tests {
             .filter(|c| c["entity"] == "task" && c["hlc"].as_str().unwrap().ends_with("-server"))
             .filter(|c| c["field"] != "short_id")
             .count();
-        assert_eq!(by_server, 5);
+        assert_eq!(by_server, 4);
     }
 }

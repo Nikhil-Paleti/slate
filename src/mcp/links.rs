@@ -44,11 +44,7 @@ pub fn unlink_tasks_schema() -> Value {
 pub fn shape(names: &Names, links: &[Value]) -> Value {
     links
         .iter()
-        .filter(|l| {
-            l["task"]["space_id"]
-                .as_str()
-                .is_some_and(|s| names.space_key(s).is_some())
-        })
+        .filter(|l| names.sees(&l["task"]["spaces"]))
         .map(|l| json!({ "role": l["role"], "task": l["task"]["short_id"], "title": l["task"]["title"] }))
         .collect()
 }
@@ -200,7 +196,7 @@ mod tests {
             &app,
             "batch",
             json!({"steps": [
-                {"tool": "create_task", "args": {"space": "PER", "title": "Read the paper"}, "as": "read"},
+                {"tool": "create_task", "args": {"title": "Read the paper"}, "as": "read"},
                 {"tool": "link_tasks", "args": {"from": "@read", "to": "00000003", "kind": "source"}}
             ]}),
         )
@@ -213,7 +209,7 @@ mod tests {
     async fn limited_agents_dont_see_links_to_other_spaces() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
-            "n8n=PER;Claude=*"
+            "n8n=Personal;Claude=*"
                 .parse::<crate::mcp::AgentSpaces>()
                 .unwrap(),
         ));

@@ -171,7 +171,7 @@ mod tests {
     }
 
     async fn patch(app: &TestApp, who: &str, body: Value) {
-        send(app, who, Method::PATCH, "/api/tasks/t", body).await;
+        send(app, who, Method::PATCH, "/api/v2/tasks/t", body).await;
     }
 
     async fn history(app: &TestApp, task: &str) -> Value {
@@ -180,7 +180,7 @@ mod tests {
             ("x-auth-agent", "-"),
             ("x-auth-scope", "read-write"),
         ];
-        let uri = format!("/api/tasks/{task}/agent-changes");
+        let uri = format!("/api/v2/tasks/{task}/agent-changes");
         let (status, out) = app.request_with(Method::GET, &uri, None, &headers).await;
         assert_eq!(status, StatusCode::OK, "{out}");
         out
@@ -212,16 +212,16 @@ mod tests {
             &app,
             "-",
             Method::POST,
-            "/api/spaces",
-            json!({"id": "w", "name": "Work", "key": "WRK"}),
+            "/api/v2/spaces",
+            json!({"id": "w", "name": "Work"}),
         )
         .await;
         send(
             &app,
             "-",
             Method::POST,
-            "/api/tasks",
-            json!({"id": "t", "space_id": "w", "title": "Plan", "priority": 3}),
+            "/api/v2/tasks",
+            json!({"id": "t", "title": "Plan", "priority": 3}),
         )
         .await;
         app
@@ -290,8 +290,8 @@ mod tests {
             &app,
             "claude",
             Method::POST,
-            "/api/tasks",
-            json!({"id": "a", "space_id": "w", "title": "From claude", "priority": 2, "due": "2027-01-05"}),
+            "/api/v2/tasks",
+            json!({"id": "a", "title": "From claude", "priority": 2, "due": "2027-01-05"}),
         )
         .await;
         assert_eq!(lines(&app, "a").await, ["made claude null>null stands"]);
@@ -316,7 +316,7 @@ mod tests {
             &app,
             "-",
             Method::POST,
-            "/api/sync/push",
+            "/api/v2/sync/push",
             push(old, "Old plan"),
         )
         .await;
@@ -330,7 +330,7 @@ mod tests {
             &app,
             "-",
             Method::POST,
-            "/api/sync/push",
+            "/api/v2/sync/push",
             push(hlc_at(5000, "mac"), "Plan"),
         )
         .await;
@@ -349,7 +349,12 @@ mod tests {
         assert!((now - 60_000..=now).contains(&since), "{since} {now}");
         let headers = [("x-auth-user", OWNER), ("x-auth-scope", "read-write")];
         let (status, _) = app
-            .request_with(Method::GET, "/api/tasks/nope/agent-changes", None, &headers)
+            .request_with(
+                Method::GET,
+                "/api/v2/tasks/nope/agent-changes",
+                None,
+                &headers,
+            )
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }

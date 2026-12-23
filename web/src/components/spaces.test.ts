@@ -1,0 +1,290 @@
+// @vitest-environment happy-dom
+import { flushSync, mount, unmount } from 'svelte';
+import { describe, expect, it } from 'vitest';
+import { Api } from '../lib/api';
+import { MemoryStore } from '../lib/persist';
+import { Screen } from '../lib/screen.svelte';
+import { Session } from '../lib/session.svelte';
+import { fakeServer, hlc } from '../lib/test/fake-server';
+import { addSpace, removeSpace, taskSpaces, topicSpaces } from '../lib/space-items';
+import { setSpaceState } from '../lib/spaces';
+import type { Entity } from '../lib/types';
+import { Ui } from '../lib/ui.svelte';
+import { commands } from '../lib/palette';
+import { choose } from '../lib/test/pick';
+import { lastToast } from '../lib/test/toast';
+import WithDialogs from '../lib/test/WithDialogs.svelte';
+import HabitPanel from './HabitPanel.svelte';
+import TaskPanel from './TaskPanel.svelte';
+import Sidebar from './Sidebar.svelte';
+
+const HOUR = 60 * 60 * 1000;
+
+async function setup(extraActive = 0) {
+  const server = fakeServer();
+  let t = 1000;
+  const put = (entity: Entity, id: string, fields: Record<string, unknown>) => {
+    for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
+  };
+  const now = Date.now();
+  put('space', 'k', { name: 'Kernels', why: 'Write fast GPU code', notes: 'GPU **kernels**', state: 'active', position: 'a' });
+  put('space', 'pb', { name: 'Pickleball', why: 'Play twice a week', state: 'someday', position: 'b' });
+  put('space', 'old', { name: 'Chess', state: 'archived', position: 'c' });
+  for (let n = 0; n < extraActive; n++) put('space', `x${n}`, { name: `Extra ${n}`, state: 'active', position: `d${n}` });
+  put('topic', 'flash', { name: 'Flash attention', space_id: 'k', status: 'active', position: 'a' });
+  put('topic', 'move', { name: 'Move house', status: 'active', position: 'b' });
+  put('task', 't1', { topic_id: 'flash', title: 'Tile the softmax', status: 'in_progress', old_id: 'WRK-7' });
+  put('task', 't2', { space_id: 'k', title: 'Read the CUDA book', status: 'todo', old_id: 'PER-3' });
+  put('habit', 'h1', { name: 'Read a paper', space_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
+  put('timeentry', 'e1', { task_id: 't1', started_at: now - 3 * HOUR, ended_at: now - HOUR });
+  put('timeentry', 'e2', { task_id: 't2', started_at: now - 2 * HOUR, ended_at: now - HOUR });
+  localStorage.clear();
+  const session = new Session({
+    storage: localStorage,
+    store: new MemoryStore(),
+    api: new Api('', server.fetch),
+    openStream: null,
+    navigate: () => {},
+  });
+  await session.open();
+  const ui = new Ui(localStorage);
+  ui.showSpaces();
+  const screen = new Screen(session, ui);
+  return { session, ui, screen };
+}
+
+const button = (root: ParentNode, name: string) =>
+  [...root.querySelectorAll<HTMLButtonElement>('button')].find(
+    (b) => (b.querySelector('.mica-button-text')?.textContent ?? b.textContent)?.trim() === name,
+  );
+
+describe('spaces in the sidebar', () => {
+  it('lists spaces in the sidebar with their topics nested and foldable', async () => {
+    const { screen, ui } = await setup();
+    const target = document.createElement('div');
+    document.body.append(target);
+    let side = mount(Sidebar, { target, props: { screen } });
+    flushSync();
+    const section = (title: string) => [...target.querySelectorAll('.mica-nav-section')].find((s) => s.textContent?.trim().startsWith(title));
+    const labels = (title: string) => [...section(title)!.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent);
+    // Active spaces only: someday and archived ones are on the Spaces page.
+    expect(labels('Spaces')).toEqual(['1 topic to sort', 'Kernels', 'Flash attention']);
+    // A topic made before every topic had a space is counted, not listed.
+    button(target, '1 topic to sort')!.click();
+    expect(ui.page).toBe('sort');
+    // A space and its topics are the theme's color in the menu, whatever color the space has.
+    const color = (name: string) => button(target, name)!.querySelector('.mica-icon')!.getAttribute('color');
+    expect([color('Kernels'), color('Flash attention')]).toEqual(['var(--mica-primary)', 'var(--mica-primary)']);
+    screen.session.replica.edit('space', 'k', { color: 'teal' });
+    flushSync();
+    expect([color('Kernels'), color('Flash attention')]).toEqual(['var(--mica-primary)', 'var(--mica-primary)']);
+    button(target, 'Kernels')!.click();
+    flushSync();
+    expect(ui.space).toBe('k');
+
+    // Every space starts folded; one opened stays open on this device.
+    const fold = () => target.querySelector<HTMLButtonElement>('[aria-label="Topics in Kernels"]')!;
+    expect(fold().getAttribute('aria-expanded')).toBe('false');
+    fold().click();
+    flushSync();
+    expect(fold().getAttribute('aria-expanded')).toBe('true');
+    expect(new Ui(localStorage).unfolded).toEqual(['k']);
+    unmount(side);
+    side = mount(Sidebar, { target, props: { screen } });
+    flushSync();
+    expect(fold().getAttribute('aria-expanded')).toBe('true');
+    fold().click();
+    flushSync();
+
+    // Opening a topic from elsewhere highlights its row and opens its space.
+    ui.showTopic('flash');
+    flushSync();
+    expect(fold().getAttribute('aria-expanded')).toBe('true');
+    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Flash attention');
+    // He can still fold it away while the topic shows.
+    fold().click();
+    flushSync();
+    expect(ui.unfolded).toEqual([]);
+
+    // In a second space it shows under both, each saying so.
+    addSpace(screen.session.replica, 'topic', 'flash', 'pb');
+    setSpaceState(screen.session.replica, screen.session.replica.spaces.get('pb')!, 'active');
+    flushSync();
+    expect(labels('Spaces')).toEqual(['1 topic to sort', 'Kernels', 'Flash attention', 'Pickleball', 'Flash attention']);
+    expect([...section('Spaces')!.querySelectorAll('.mica-nav-item-children li')].map((i) => i.getAttribute('title'))).toEqual([
+      'Flash attention. Also in Pickleball',
+      'Flash attention. Also in Kernels',
+    ]);
+    // A someday space's page has no row of its own, so the heading stands in.
+    setSpaceState(screen.session.replica, screen.session.replica.spaces.get('pb')!, 'someday');
+    ui.showSpace('pb');
+    flushSync();
+    expect(target.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Spaces');
+    // The heading opens the page with every space.
+    ui.showHabits();
+    flushSync();
+    button(target, 'Spaces')!.click();
+    flushSync();
+    expect(ui.page).toBe('spaces');
+    expect(target.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Spaces');
+    ui.showHabits();
+    flushSync();
+    expect(target.querySelector('[aria-current="page"]')?.textContent).not.toContain('Flash attention');
+    unmount(side);
+  });
+
+  it('moves a topic to the space its row is dropped on, out of the one it came from', async () => {
+    const { screen, ui } = await setup(1);
+    const r = screen.session.replica;
+    setSpaceState(r, r.spaces.get('pb')!, 'active');
+    addSpace(r, 'topic', 'flash', 'x0');
+    const target = document.createElement('div');
+    document.body.replaceChildren(target);
+    const side = mount(Sidebar, { target, props: { screen } });
+    ui.unfold('k', true);
+    flushSync();
+    const spaces = () => topicSpaces(r.topics.get('flash')!, r).map((a) => a.id);
+    const before = spaces();
+    expect(before).toEqual(['k', 'x0']);
+
+    // From the keyboard: Space picks it up, an arrow chooses the space, Space drops it.
+    const handle = target.querySelector<HTMLElement>('[aria-label="Move Flash attention to another space"]')!;
+    const press = (key: string) => {
+      handle.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      flushSync();
+    };
+    press(' ');
+    press('ArrowDown');
+    expect(button(target, 'Pickleball')!.classList).toContain('drop');
+    expect(spaces()).toEqual(before);
+    press(' ');
+    expect(spaces()).toEqual(['pb', 'x0']);
+    expect(lastToast()!.text).toBe('Moved Flash attention to Pickleball');
+    lastToast()!.undo!();
+    flushSync();
+    expect(spaces()).toEqual(before);
+    unmount(side);
+  });
+});
+
+describe('space pickers', () => {
+  /** A task's details with the dialogs over it, and what its Space field shows. */
+  async function details(task: string, prep?: (r: Session['replica']) => void) {
+    const { screen, session, ui } = await setup();
+    prep?.(session.replica);
+    const target = document.createElement('div');
+    document.body.replaceChildren(target);
+    const shown = mount(WithDialogs, {
+      target,
+      props: {
+        page: TaskPanel,
+        screen,
+        get task() {
+          return session.replica.tasks.get(task)!;
+        },
+      },
+    });
+    flushSync();
+    const field = () => document.querySelector<HTMLElement>('.spaces')!;
+    const badges = () => [...field().querySelectorAll('.mica-badge')].map((b) => [b.textContent?.trim(), !!b.querySelector('button')]);
+    const dialog = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+    const open = () => {
+      [...field().querySelectorAll<HTMLButtonElement>('button')].find((b) => /Change|Choose/.test(b.textContent ?? ''))!.click();
+      flushSync();
+    };
+    const box = (name: string) => dialog().querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
+    const save = () => {
+      dialog().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      flushSync();
+    };
+    return { r: session.replica, ui, field, badges, dialog, open, box, save, close: () => unmount(shown) };
+  }
+
+  it('puts a task with no topic in more spaces, and takes it out again', async () => {
+    const { r, badges, open, box, save, field, close } = await details('t2');
+    expect(badges()).toEqual([['Kernels', true]]);
+    open();
+    box('Pickleball').click();
+    flushSync();
+    save();
+    expect(badges()).toEqual([['Kernels', true], ['Pickleball', true]]);
+    expect(taskSpaces(r.tasks.get('t2')!, r).map((a) => a.id)).toEqual(['k', 'pb']);
+    // Out of the main one, the other leads.
+    field().querySelector<HTMLButtonElement>('[aria-label="Take out of Kernels"]')!.click();
+    flushSync();
+    expect(badges()).toEqual([['Pickleball', true]]);
+    expect(r.tasks.get('t2')!.space_id).toBe('pb');
+    lastToast()!.undo!();
+    flushSync();
+    expect(badges()).toEqual([['Kernels', true], ['Pickleball', true]]);
+    close();
+  });
+
+  it('keeps a topic’s spaces apart from the ones a task was put in itself', async () => {
+    const { r, badges, field, open, box, save, close } = await details('t1');
+    expect(badges()).toEqual([['Kernels', false]]);
+    expect(field().textContent).toContain('The topic Flash attention brings Kernels');
+    open();
+    // Only the topic takes it out of Kernels.
+    expect(box('Kernels').disabled).toBe(true);
+    box('Pickleball').click();
+    flushSync();
+    save();
+    expect(badges()).toEqual([['Kernels', false], ['Pickleball', true]]);
+    expect(r.tasks.get('t1')!.space_id ?? null).toBeNull();
+    // Its topic joins that space too, then leaves: the task stays where he put it.
+    addSpace(r, 'topic', 'flash', 'pb');
+    flushSync();
+    expect(badges()).toEqual([['Kernels', false], ['Pickleball', false]]);
+    removeSpace(r, 'topic', 'flash', 'pb');
+    flushSync();
+    expect(badges()).toEqual([['Kernels', false], ['Pickleball', true]]);
+    close();
+  });
+
+  it('lets a note go without a topic or a space', async () => {
+    const { r, field, close } = await details('n', (r) =>
+      r.edit('task', 'n', { space_id: 'k', title: 'A link', status: null }),
+    );
+    field().querySelector<HTMLButtonElement>('[aria-label="Take out of Kernels"]')!.click();
+    flushSync();
+    expect(r.tasks.get('n')!.space_id).toBeNull();
+    close();
+  });
+
+  it('puts a habit under a space, leaving archived ones out', async () => {
+    const { screen, session } = await setup();
+    const target = document.createElement('div');
+    document.body.append(target);
+    const h = mount(HabitPanel, { target, props: { screen, habit: session.replica.habits.get('h1')! } });
+    flushSync();
+    const trigger = document.querySelector<HTMLElement>('#h-space')!;
+    trigger.click();
+    flushSync();
+    const options = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.trim());
+    expect(options.some((o) => o?.startsWith('Chess'))).toBe(false);
+    choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'None')!);
+    expect(session.replica.habits.get('h1')!.space_id).toBeNull();
+    unmount(h);
+  });
+});
+
+describe('spaces in the palette', () => {
+  it('jumps to a space and makes a new one from the query', async () => {
+    const { screen, session, ui } = await setup(3);
+    const open = commands(screen, () => {}).find((c) => c.id === 'space-pb')!;
+    expect([open.label, open.hint]).toEqual(['Open space Pickleball', 'Someday']);
+    open.run();
+    expect([ui.page, ui.space]).toEqual(['space', 'pb']);
+
+    expect(commands(screen, () => {}, 'kernels').some((c) => c.id === 'new-space-named')).toBe(false);
+    const make = commands(screen, () => {}, ' Bazel ').find((c) => c.id === 'new-space-named')!;
+    expect([make.label, make.hint]).toEqual(['New space “Bazel”', 'Starts active']);
+    // Four already active: it starts active anyway, and Shift sends it to Someday.
+    expect(make.actions?.map((a) => a.label)).toEqual(['Add to Someday']);
+    make.run();
+    const bazel = [...session.replica.spaces.values()].find((i) => i.name === 'Bazel')!;
+    expect(bazel.state).toBe('active');
+    expect(ui.space).toBe(bazel.id);
+  });
+});

@@ -1,8 +1,9 @@
-//! Old names agents may still send. Areas were called interests, topics
-//! projects, and `no_area` asked for the Inbox, before everything was in
-//! the Inbox. A closed topic or area was archived. A client that remembers the old tools keeps working: a call
-//! is put in today's names before anything reads it. Tools are only offered
-//! by today's names.
+//! Old names agents may still send. Spaces were called areas, and interests
+//! before that; topics were projects, and `inbox` asked for what's in no
+//! space, before everything was in the Inbox. A closed topic or space was
+//! archived. A client that remembers the old tools keeps working: a call is
+//! put in today's names before anything reads it. Tools are only offered by
+//! today's names.
 
 use serde_json::{Map, Value, json};
 
@@ -11,9 +12,9 @@ pub fn tool(name: &str) -> &str {
     match name {
         "create_project" => "create_topic",
         "update_project" => "update_topic",
-        "list_interests" => "list_areas",
-        "create_interest" => "create_area",
-        "update_interest" => "update_area",
+        "list_areas" | "list_interests" => "list_spaces",
+        "create_area" | "create_interest" => "create_space",
+        "update_area" | "update_interest" => "update_space",
         name => name,
     }
 }
@@ -37,29 +38,37 @@ pub fn args(tool: &str, args: &mut Value) {
     let Some(o) = args.as_object_mut() else {
         return;
     };
-    // What's put in areas takes several now; what's in one, or filtered by
+    // What's put in spaces takes several now; what's in one, or filtered by
     // one, still names one.
     let several = matches!(
         tool,
         "create_task" | "update_task" | "create_topic" | "update_topic"
     );
     rename(o, "project", "topic", |v| v);
-    if several {
-        rename(o, "interest", "areas", |v| match v {
-            Value::Null => json!([]),
-            one => json!([one]),
-        });
-    } else {
-        rename(o, "interest", "area", |v| v);
+    for old in ["area", "interest"] {
+        if several {
+            rename(o, old, "spaces", |v| match v {
+                Value::Null => json!([]),
+                one => json!([one]),
+            });
+        } else {
+            rename(o, old, "space", |v| v);
+        }
     }
+    rename(o, "areas", "spaces", |v| v);
+    rename(o, "add_areas", "add_spaces", |v| v);
+    rename(o, "remove_areas", "remove_spaces", |v| v);
     match tool {
         "update_topic" => rename(o, "archived", "closed", |v| v),
-        "list_areas" | "create_area" | "update_area"
+        "list_spaces" | "create_space" | "update_space"
             if o.get("state") == Some(&json!("archived")) =>
         {
             o.insert("state".into(), json!("closed"));
         }
-        "list_tasks" => rename(o, "inbox", "no_area", |v| v),
+        "list_tasks" => {
+            rename(o, "no_area", "no_space", |v| v);
+            rename(o, "inbox", "no_space", |v| v);
+        }
         "search" if o.get("kind").is_some_and(|k| k == "project") => {
             o.insert("kind".into(), json!("topic"));
         }
@@ -90,57 +99,11 @@ pub fn args(tool: &str, args: &mut Value) {
     }
 }
 
-/// `get_context`'s answer with the old names beside today's, for a CLI that
-/// reads those. Agents get today's alone.
-pub fn context_with_old(mut v: Value) -> Value {
-    let both = |o: &mut Value| {
-        for (now, old) in [
-            ("topics", "projects"),
-            ("areas", "interests"),
-            ("no_area", "inbox"),
-        ] {
-            if let Some(x) = o.get(now).cloned() {
-                o[old] = x;
-            }
-        }
-    };
-    v["spaces"]
-        .as_array_mut()
-        .into_iter()
-        .flatten()
-        .for_each(both);
-    both(&mut v["shared"]);
-    v
-}
-
 fn rename(o: &mut Map<String, Value>, from: &str, to: &str, value: impl Fn(Value) -> Value) {
     if let Some(v) = o.remove(from)
         && !o.contains_key(to)
     {
         o.insert(to.into(), value(v));
-    }
-}
-
-/// An answer from slate's own readers, which keep the stored names, in the
-/// names agents use. Only keys change.
-pub fn answer(v: Value) -> Value {
-    match v {
-        Value::Array(a) => Value::Array(a.into_iter().map(answer).collect()),
-        Value::Object(o) => Value::Object(
-            o.into_iter()
-                .map(|(k, v)| {
-                    let k = match k.as_str() {
-                        "interests" => "areas".to_owned(),
-                        "interest" => "area".to_owned(),
-                        "projects" => "topics".to_owned(),
-                        "project" => "topic".to_owned(),
-                        _ => k,
-                    };
-                    (k, answer(v))
-                })
-                .collect(),
-        ),
-        v => v,
     }
 }
 
@@ -160,17 +123,17 @@ mod tests {
             &app,
             "batch",
             json!({"steps": [
-                {"tool": "create_project", "args": {"space": "PER", "name": "Parser", "interest": "Rust"}, "as": "p"},
-                {"tool": "create_task", "args": {"space": "PER", "title": "Lex it", "project": "@p"}},
-                {"tool": "create_task", "args": {"space": "PER", "title": "Read the book", "interest": "Rust"}}
+                {"tool": "create_project", "args": {"name": "Parser", "interest": "Rust"}, "as": "p"},
+                {"tool": "create_task", "args": {"title": "Lex it", "project": "@p"}},
+                {"tool": "create_task", "args": {"title": "Read the book", "interest": "Rust"}}
             ]}),
         )
         .await;
-        assert_eq!(out["steps"][0]["item"]["areas"], json!(["Rust"]));
+        assert_eq!(out["steps"][0]["item"]["spaces"], json!(["Rust"]));
         let t = tool(&app, "list_tasks", json!({"interest": "Rust"})).await;
-        assert_eq!(crate::mcp::test::flat(&t, "tasks").len(), 2, "{t}");
+        assert_eq!(crate::mcp::test::items(&t, "tasks").len(), 2, "{t}");
         let t = tool(&app, "list_tasks", json!({"inbox": true})).await;
-        assert_eq!(crate::mcp::test::flat(&t, "tasks")[0]["id"], "00000003");
+        assert_eq!(t["tasks"], json!([]), "all are in one");
         let p = tool(
             &app,
             "update_project",
@@ -191,7 +154,16 @@ mod tests {
             json!({"id": "00000005", "interest": null}),
         )
         .await;
-        assert_eq!(t["areas"], json!([]));
+        assert_eq!(t["spaces"], json!([]));
+        let t = tool(
+            &app,
+            "update_task",
+            json!({"id": "00000005", "add_areas": ["Rust", "Work"]}),
+        )
+        .await;
+        assert_eq!(t["spaces"].as_array().unwrap().len(), 2, "{t}");
+        let t = tool(&app, "list_tasks", json!({"area": "Rust"})).await;
+        assert_eq!(crate::mcp::test::items(&t, "tasks").len(), 2, "{t}");
         let s = tool(
             &app,
             "search",
@@ -199,9 +171,9 @@ mod tests {
         )
         .await;
         assert_eq!(s["results"][0]["kind"], "topic");
-        assert_eq!(
-            tool(&app, "list_interests", json!({})).await["areas"][0]["name"],
-            "Rust"
-        );
+        for old in ["list_interests", "list_areas"] {
+            let out = tool(&app, old, json!({})).await;
+            assert_eq!(out["spaces"][2]["name"], "Rust", "{old}");
+        }
     }
 }

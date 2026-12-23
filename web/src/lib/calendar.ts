@@ -7,7 +7,7 @@
 import { addDays, scheduledOn, weekday } from './habits';
 import type { WeekDay } from './settings';
 import { isLive, localParts } from './time';
-import type { Habit, Task, TimeEntry } from './types';
+import { isNote, type Habit, type Task, type TimeEntry } from './types';
 import { isClosed } from './view';
 
 export type CalendarView = 'day' | '3day' | 'week' | 'month';
@@ -77,7 +77,7 @@ export function calendarTasks(tasks: Iterable<Task>, dates: readonly string[]): 
   const shown = new Set(dates);
   const out: Task[] = [];
   for (const i of tasks) {
-    if (i.deleted || i.kind === 'note' || isClosed(i)) continue;
+    if (i.deleted || isNote(i) || isClosed(i)) continue;
     const slot = slotOf(i);
     if (slot && shown.has(slot.date)) out.push(i);
   }
@@ -101,18 +101,16 @@ export function rangeLabel(dates: readonly string[], view?: CalendarView, short 
 export type CalendarItem =
   | { kind: 'task'; task: Task }
   | { kind: 'habit'; habit: Habit; date: string }
-  | { kind: 'time'; entry: TimeEntry; task: Task; date: string; start: string; minutes: number; running: boolean };
+  | { kind: 'time'; entry: TimeEntry; task: Task; date: string; start: string; minutes: number };
 
 /**
- * Tracked time on the grid: each live entry from its start to its end (or
- * `now` while it runs), cut at midnight so each day gets its own part, on
- * the days shown. Entries of deleted tasks drop off.
+ * Tracked time on the grid: each entry from its start to its end, cut at
+ * midnight so each day gets its own part, on the days shown. Entries of deleted tasks drop off.
  */
 export function calendarTimes(
   entries: Iterable<TimeEntry>,
   tasks: ReadonlyMap<string, Task>,
   dates: readonly string[],
-  now: number,
 ): CalendarItem[] {
   const shown = new Set(dates);
   const out: CalendarItem[] = [];
@@ -120,7 +118,7 @@ export function calendarTimes(
     if (!isLive(entry)) continue;
     const task = tasks.get(entry.task_id!);
     if (!task || task.deleted) continue;
-    const end = entry.ended_at ?? now;
+    const end = entry.ended_at!;
     let at = entry.started_at!;
     while (at < end) {
       const [date, start] = localParts(at);
@@ -128,7 +126,7 @@ export function calendarTimes(
       midnight.setHours(24, 0, 0, 0);
       const stop = Math.min(end, midnight.getTime());
       const minutes = Math.max(1, Math.round((stop - at) / 60_000));
-      if (shown.has(date)) out.push({ kind: 'time', entry, task, date, start, minutes, running: entry.ended_at === null });
+      if (shown.has(date)) out.push({ kind: 'time', entry, task, date, start, minutes });
       at = stop;
     }
   }

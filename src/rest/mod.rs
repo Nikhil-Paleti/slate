@@ -7,36 +7,34 @@
 pub mod agent;
 pub mod checklist;
 pub mod habits;
-pub mod interests;
 pub mod labels;
 pub mod links;
-pub mod projects;
 pub mod review;
 pub mod search;
 pub mod settings;
 pub mod spaces;
 pub mod tasks;
 pub mod time;
+pub mod topics;
 
 use axum::Router;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
-use crate::areas;
 use crate::engine::{Author, Engine, LocalWriter};
 use crate::error::{ApiError, ApiResult};
 use crate::model::{self, Entity};
+use crate::space_items;
 
 pub type Fields = Map<String, Value>;
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .merge(spaces::routes())
         .merge(labels::routes())
-        .merge(projects::routes())
+        .merge(topics::routes())
         .merge(tasks::routes())
         .merge(habits::routes())
-        .merge(interests::routes())
+        .merge(spaces::routes())
         .merge(settings::routes())
         .merge(search::routes())
         .merge(review::routes())
@@ -44,7 +42,7 @@ pub fn routes() -> Router<Engine> {
         .merge(links::routes())
         .merge(time::routes())
         .merge(agent::routes())
-        .route("/api/me", axum::routing::get(crate::auth::me))
+        .route("/api/v2/me", axum::routing::get(crate::auth::me))
 }
 
 /// Creates a row. `defaults` fill fields the body leaves out; `required`
@@ -110,15 +108,11 @@ pub fn insert_in(
         .into());
     }
     let mut fields = fields;
-    let areas = match fields.iter().position(|(f, _)| f == "areas") {
-        Some(at) if holds_areas(entity) => {
-            let given = areas::parse(&fields.remove(at).1)?;
-            one_of(
-                fields
-                    .iter()
-                    .any(|(f, v)| f == "interest_id" && !v.is_null()),
-            )?;
-            fields.retain(|(f, _)| f != "interest_id");
+    let spaces = match fields.iter().position(|(f, _)| f == "spaces") {
+        Some(at) if holds_spaces(entity) => {
+            let given = space_items::parse(&fields.remove(at).1)?;
+            one_of(fields.iter().any(|(f, v)| f == "space_id" && !v.is_null()))?;
+            fields.retain(|(f, _)| f != "space_id");
             Some(given)
         }
         _ => None,
@@ -133,43 +127,35 @@ pub fn insert_in(
             }
         }
     }
-    // A subtask with no project of its own goes in its parent's.
-    let space = fields
-        .iter()
-        .find_map(|(f, v)| (f == "space_id").then(|| v.as_str()))
-        .flatten()
-        .map(str::to_owned);
-    let space = space.as_deref();
+    // A subtask with no topic of its own goes in its parent's.
     let parent = fields
         .iter()
         .find_map(|(f, v)| (f == "parent_id").then(|| v.as_str().map(str::to_owned)))
         .flatten();
     if entity == Entity::Task
         && let Some(parent) = parent
-        && !fields
-            .iter()
-            .any(|(f, v)| f == "project_id" && !v.is_null())
-        && let Some(project) = parent_project(w.tx(), &parent, space)?
+        && !fields.iter().any(|(f, v)| f == "topic_id" && !v.is_null())
+        && let Some(topic) = parent_topic(w.tx(), &parent)?
     {
-        fields.retain(|(f, _)| f != "project_id");
-        fields.push(("project_id".into(), Value::from(project)));
+        fields.retain(|(f, _)| f != "topic_id");
+        fields.push(("topic_id".into(), Value::from(topic)));
     }
     end_position(w.tx(), entity, &mut fields)?;
     // A short id the caller made goes in before slate makes one, then a
-    // task's project, as in [`update_in`].
+    // task's topic, as in [`update_in`].
     fields.sort_by_key(|(f, _)| match f.as_str() {
         "short_id" => 0,
-        "project_id" => 1,
+        "topic_id" => 1,
         _ => 2,
     });
     for (field, value) in fields {
         w.set(entity, id, &field, value)?;
     }
-    if let Some(areas) = areas {
-        areas::set_in(w, entity, id, &areas)?;
+    if let Some(spaces) = spaces {
+        space_items::set_in(w, entity, id, &spaces)?;
     }
-    if entity == Entity::Project {
-        areas::needs_area(w.tx(), id)?;
+    if entity == Entity::Topic {
+        space_items::needs_space(w.tx(), id)?;
     }
     if entity == Entity::Task {
         needs_estimate(w.tx(), id)?;
@@ -179,43 +165,30 @@ pub fn insert_in(
     Ok(())
 }
 
-/// A new space, interest, or project or habit in its space, with no
-/// position given (or ""), goes at the end of its list, as the web app puts
-/// it. Tasks keep "" as the web app leaves them.
+/// A new space, topic or habit with no position given (or ""), goes at
+/// the end of its list, as the web app puts it. Tasks keep "" as the web app leaves them.
 fn end_position(
     c: &Connection,
     entity: Entity,
     fields: &mut [(String, Value)],
 ) -> rusqlite::Result<()> {
-    let scoped = match entity {
-        Entity::Space | Entity::Interest => false,
-        Entity::Project | Entity::Habit => true,
-        _ => return Ok(()),
-    };
+    if !matches!(entity, Entity::Space | Entity::Topic | Entity::Habit) {
+        return Ok(());
+    }
     let Some(at) = fields
         .iter()
         .position(|(f, v)| f == "position" && v.as_str() == Some(""))
     else {
         return Ok(());
     };
-    let space = fields
-        .iter()
-        .find_map(|(f, v)| (f == "space_id").then(|| v.as_str().map(str::to_owned)))
-        .flatten();
-    let table = entity.table();
-    let last: Option<String> = if scoped {
-        c.query_row(
-            &format!("SELECT max(position) FROM {table} WHERE deleted = 0 AND space_id IS ?1"),
-            [&space],
-            |r| r.get(0),
-        )?
-    } else {
-        c.query_row(
-            &format!("SELECT max(position) FROM {table} WHERE deleted = 0"),
-            [],
-            |r| r.get(0),
-        )?
-    };
+    let last: Option<String> = c.query_row(
+        &format!(
+            "SELECT max(position) FROM {} WHERE deleted = 0",
+            entity.table()
+        ),
+        [],
+        |r| r.get(0),
+    )?;
     let last = last.unwrap_or_default();
     fields[at].1 = Value::from(crate::order::after(&last).unwrap_or_else(|| format!("{last}i")));
     Ok(())
@@ -246,90 +219,7 @@ pub fn update_in(
 ) -> anyhow::Result<()> {
     let undelete = body.get("deleted") == Some(&Value::Bool(false));
     let state = if undelete { Row::Any } else { Row::Live };
-    let mut body = body;
-    let kids = if entity == Entity::Task {
-        moving_space(w.tx(), id, &mut body)?
-    } else {
-        Vec::new()
-    };
-    set_in(w, entity, id, body.clone(), state)?;
-    // Subtasks go along, with the same rules.
-    if let Some(space) = body.get("space_id") {
-        for kid in kids {
-            let mut f = Fields::new();
-            f.insert("space_id".into(), space.clone());
-            update_in(w, Entity::Task, &kid, f)?;
-        }
-    }
-    Ok(())
-}
-
-/// When a change moves a task to another space, its project and labels
-/// from the old space come off, as the web app does: they don't belong in
-/// the new one. Returns the subtasks to move with it: those in the old
-/// space. A subtask already in some other space stays where it is, so a
-/// move never reaches into a space the caller may not see.
-fn moving_space(c: &Connection, id: &str, body: &mut Fields) -> anyhow::Result<Vec<String>> {
-    let Some(Value::String(to)) = body.get("space_id").cloned() else {
-        return Ok(Vec::new());
-    };
-    let Some((from, project, labels)) = c
-        .query_row(
-            "SELECT space_id, project_id, labels FROM tasks WHERE id = ?1",
-            [id],
-            |r| {
-                Ok((
-                    r.get::<_, Option<String>>(0)?,
-                    r.get::<_, Option<String>>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            },
-        )
-        .optional()?
-    else {
-        return Ok(Vec::new());
-    };
-    if from.as_deref() == Some(to.as_str()) {
-        return Ok(Vec::new());
-    }
-    let in_space = |table: &str, row: &str| -> rusqlite::Result<bool> {
-        c.query_row(
-            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?1 AND (space_id IS NULL OR space_id = ?2))"),
-            [row, to.as_str()],
-            |r| r.get(0),
-        )
-    };
-    if !body.contains_key("project_id") {
-        if let Some(p) = project {
-            if !in_space("projects", &p)? {
-                body.insert("project_id".into(), Value::Null);
-            }
-        }
-    }
-    let given = body.get("labels").cloned();
-    let list = match given {
-        Some(Value::Array(l)) => l,
-        Some(_) => return Ok(kids(c, id, from.as_deref())?),
-        None => serde_json::from_str::<Vec<Value>>(&labels).unwrap_or_default(),
-    };
-    let mut keep = Vec::new();
-    for l in &list {
-        if let Some(l) = l.as_str() {
-            if in_space("labels", l)? {
-                keep.push(Value::String(l.to_owned()));
-            }
-        }
-    }
-    if keep.len() != list.len() || body.contains_key("labels") {
-        body.insert("labels".into(), Value::Array(keep));
-    }
-    Ok(kids(c, id, from.as_deref())?)
-}
-
-fn kids(c: &Connection, id: &str, space: Option<&str>) -> rusqlite::Result<Vec<String>> {
-    c.prepare("SELECT id FROM tasks WHERE parent_id = ?1 AND deleted = 0 AND space_id IS ?2")?
-        .query_map(rusqlite::params![id, space], |r| r.get(0))?
-        .collect()
+    set_in(w, entity, id, body, state)
 }
 
 /// Soft-deletes a row, so the delete syncs. Deleting a deleted row is
@@ -365,51 +255,47 @@ fn set_in(
         return Err(not_found(entity).into());
     }
     let mut body = body;
-    let areas = match body.remove("areas") {
-        Some(given) if holds_areas(entity) => {
-            one_of(body.contains_key("interest_id"))?;
-            Some(areas::parse(&given)?)
+    let spaces = match body.remove("spaces") {
+        Some(given) if holds_spaces(entity) => {
+            one_of(body.contains_key("space_id"))?;
+            Some(space_items::parse(&given)?)
         }
         Some(given) => {
-            body.insert("areas".into(), given);
+            body.insert("spaces".into(), given);
             None
         }
         None => None,
     };
     let closed = match entity {
-        Entity::Project => crate::closing::topic_fields(w.tx(), id, &mut body)?,
+        Entity::Topic => crate::closing::topic_fields(w.tx(), id, &mut body)?,
         _ => None,
     };
-    let topic_area =
-        entity == Entity::Project && (areas.is_some() || body.contains_key("interest_id"));
+    let topic_space =
+        entity == Entity::Topic && (spaces.is_some() || body.contains_key("space_id"));
     if entity == Entity::Task {
         note_status(w.tx(), id, &mut body)?;
     }
-    // A task moved under a parent goes in its parent's project, if it has
-    // one here, unless the write says which project.
+    // A task moved under a parent goes in its parent's topic, if it has
+    // one here, unless the write says which topic.
     if entity == Entity::Task
-        && !body.contains_key("project_id")
+        && !body.contains_key("topic_id")
         && let Some(Value::String(parent)) = body.get("parent_id")
     {
-        let (current, space): (Option<String>, Option<String>) = w.tx().query_row(
-            "SELECT project_id, space_id FROM tasks WHERE id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        let space = match body.get("space_id") {
-            Some(s) => s.as_str().map(str::to_owned),
-            None => space,
-        };
-        let project = parent_project(w.tx(), parent, space.as_deref())?;
-        if project.is_some() && project != current {
-            body.insert("project_id".into(), Value::from(project));
+        let current: Option<String> =
+            w.tx()
+                .query_row("SELECT topic_id FROM tasks WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })?;
+        let topic = parent_topic(w.tx(), parent)?;
+        if topic.is_some() && topic != current {
+            body.insert("topic_id".into(), Value::from(topic));
         }
     }
     let gate =
         entity == Entity::Task && (body.contains_key("status") || body.contains_key("estimate"));
     let home = entity == Entity::Task
-        && (areas.is_some()
-            || ["kind", "project_id", "interest_id"]
+        && (spaces.is_some()
+            || ["kind", "topic_id", "space_id"]
                 .iter()
                 .any(|f| body.contains_key(*f)));
     // Clearing a task's day clears its time too: a time is on a day.
@@ -420,19 +306,19 @@ fn set_in(
         body.insert("do_at".into(), Value::Null);
     }
     let planned = entity == Entity::Task && body.contains_key("do_at");
-    // A task's project goes first, so the interest that comes with it can
-    // be changed by the same write (see engine::follow_project).
-    if let Some(project) = body.remove("project_id") {
-        w.set(entity, id, "project_id", project)?;
+    // A task's topic goes first, so the space that comes with it can
+    // be changed by the same write (see engine::follow_topic).
+    if let Some(topic) = body.remove("topic_id") {
+        w.set(entity, id, "topic_id", topic)?;
     }
     for (field, value) in body {
         w.set(entity, id, &field, value)?;
     }
-    if let Some(areas) = areas {
-        areas::set_in(w, entity, id, &areas)?;
+    if let Some(spaces) = spaces {
+        space_items::set_in(w, entity, id, &spaces)?;
     }
-    if topic_area {
-        areas::needs_area(w.tx(), id)?;
+    if topic_space {
+        space_items::needs_space(w.tx(), id)?;
     }
     if gate {
         needs_estimate(w.tx(), id)?;
@@ -444,7 +330,7 @@ fn set_in(
         needs_day(w.tx(), id)?;
     }
     if closed == Some(false) {
-        crate::closing::open_topic_area_in(w, id)?;
+        crate::closing::open_topic_space_in(w, id)?;
     }
     Ok(())
 }
@@ -455,17 +341,17 @@ fn json_text(r: &rusqlite::Row<'_>, column: &str) -> rusqlite::Result<Value> {
     Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
 }
 
-/// Topics, tasks and notes can be in several areas, sent as `areas`.
-fn holds_areas(entity: Entity) -> bool {
-    matches!(entity, Entity::Project | Entity::Task)
+/// Topics, tasks and notes can be in several spaces, sent as `spaces`.
+fn holds_spaces(entity: Entity) -> bool {
+    matches!(entity, Entity::Topic | Entity::Task)
 }
 
-/// `areas` says every area, the main one included, so `interest_id` beside
+/// `spaces` says every space, the main one included, so `space_id` beside
 /// it could only disagree.
 fn one_of(both: bool) -> ApiResult<()> {
     match both {
         true => Err(ApiError::BadRequest(
-            "send areas or interest_id, not both: areas has the main one first".into(),
+            "send spaces or space_id, not both: spaces has the main one first".into(),
         )),
         false => Ok(()),
     }
@@ -489,17 +375,12 @@ fn note_status(c: &Connection, id: &str, body: &mut Fields) -> anyhow::Result<()
     Ok(())
 }
 
-/// The live project of the task `parent`, if it has one in `space`: a
-/// project in another space is no home for a task here.
-fn parent_project(
-    c: &Connection,
-    parent: &str,
-    space: Option<&str>,
-) -> rusqlite::Result<Option<String>> {
+/// The live topic of the task `parent`, if it has one.
+fn parent_topic(c: &Connection, parent: &str) -> rusqlite::Result<Option<String>> {
     c.query_row(
-        "SELECT p.id FROM tasks t JOIN projects p ON p.id = t.project_id AND p.deleted = 0
-         WHERE t.id = ?1 AND p.space_id IS ?2",
-        rusqlite::params![parent, space],
+        "SELECT p.id FROM tasks t JOIN topics p ON p.id = t.topic_id AND p.deleted = 0
+         WHERE t.id = ?1",
+        [parent],
         |r| r.get(0),
     )
     .optional()
@@ -563,20 +444,20 @@ fn needs_day(c: &Connection, id: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A note lives on its project's or its interest's page, so it needs one of
+/// A note lives on its topic's or its space's page, so it needs one of
 /// them; the Inbox holds tasks only.
 fn needs_home(c: &Connection, id: &str) -> anyhow::Result<()> {
     let homeless: bool = c.query_row(
         &format!(
             "SELECT kind = 'note' AND {} FROM tasks WHERE id = ?1",
-            crate::areas::task_loose("tasks")
+            crate::space_items::task_loose("tasks")
         ),
         [id],
         |r| r.get(0),
     )?;
     if homeless {
         return Err(ApiError::BadRequest(
-            "a note needs a topic or an area to live on: send one, \
+            "a note needs a topic or a space to live on: send one, \
              or keep it a task"
                 .into(),
         )
@@ -641,29 +522,20 @@ mod tests {
     async fn patch_on_deleted_row_saves_nothing() {
         let app = TestApp::new().await;
         let made = [
+            ("/api/v2/spaces", json!({"id": "p", "name": "Personal"})),
+            ("/api/v2/spaces", json!({"id": "s", "name": "Side"})),
+            ("/api/v2/labels", json!({"id": "l", "name": "bug"})),
+            ("/api/v2/spaces", json!({"id": "n", "name": "Errands"})),
             (
-                "/api/spaces",
-                json!({"id": "p", "name": "Personal", "key": "PER"}),
+                "/api/v2/topics",
+                json!({"id": "pr", "name": "Car", "spaces": ["n"]}),
             ),
+            ("/api/v2/tasks", json!({"id": "i", "title": "Renew"})),
+            ("/api/v2/habits", json!({"id": "h", "name": "Piano"})),
             (
-                "/api/spaces",
-                json!({"id": "s", "name": "Side", "key": "SID"}),
+                "/api/v2/tasks/i/checklist",
+                json!({"id": "k", "text": "Form"}),
             ),
-            ("/api/labels", json!({"id": "l", "name": "bug"})),
-            ("/api/interests", json!({"id": "n", "name": "Errands"})),
-            (
-                "/api/projects",
-                json!({"id": "pr", "space_id": "p", "name": "Car", "areas": ["n"]}),
-            ),
-            (
-                "/api/tasks",
-                json!({"id": "i", "space_id": "p", "title": "Renew"}),
-            ),
-            (
-                "/api/habits",
-                json!({"id": "h", "space_id": "p", "name": "Piano"}),
-            ),
-            ("/api/tasks/i/checklist", json!({"id": "k", "text": "Form"})),
         ];
         for (at, body) in made {
             let (status, body) = app.post(at, body).await;
@@ -672,12 +544,12 @@ mod tests {
         // (row, table, id, field, can be brought back by PATCH). Tasks are
         // looked up among live ones first, so a deleted one stays gone.
         let rows = [
-            ("/api/spaces/s", "spaces", "s", "name", true),
-            ("/api/labels/l", "labels", "l", "name", true),
-            ("/api/projects/pr", "projects", "pr", "name", true),
-            ("/api/habits/h", "habits", "h", "name", true),
-            ("/api/checklist/k", "checkitems", "k", "text", true),
-            ("/api/tasks/i", "tasks", "i", "title", false),
+            ("/api/v2/spaces/s", "spaces", "s", "name", true),
+            ("/api/v2/labels/l", "labels", "l", "name", true),
+            ("/api/v2/topics/pr", "topics", "pr", "name", true),
+            ("/api/v2/habits/h", "habits", "h", "name", true),
+            ("/api/v2/checklist/k", "checkitems", "k", "text", true),
+            ("/api/v2/tasks/i", "tasks", "i", "title", false),
         ];
         for (row, table, id, field, undelete) in rows {
             let before = column(&app, table, field, id).await;
