@@ -1,17 +1,13 @@
-//! Time tracking: time entries on tasks, totals, and the timers that run.
-//! Shared by the REST API and the MCP tools. Several tasks can be timed at
-//! once, one timer each; each gets its full time, so their sum can be more
-//! than the hours that passed.
-//!
-//! An entry runs while it has a start and no end. Durations of running
-//! entries count up to now, so totals move while a timer runs.
+//! Time tracking: time entries on tasks and their totals. Shared by the
+//! REST API and the MCP tools. Entries are added after the fact, and two can
+//! overlap: each task gets its full time, so their sum can be more than the
+//! hours that passed.
 
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
-use crate::engine::LocalWriter;
-use crate::model::{Entity, Reject};
+use crate::model::Reject;
 
 /// Now in Unix ms, in SQL.
 pub const NOW_MS: &str = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
@@ -38,13 +34,6 @@ pub fn children_sql(task_col: &str) -> String {
         "(SELECT coalesce(sum({}), 0) FROM timeentries e JOIN tasks c ON c.id = e.task_id
           WHERE c.parent_id = {task_col} AND c.deleted = 0 AND {LIVE})",
         duration_sql()
-    )
-}
-
-/// Whether a task has a running timer, given the task's id column.
-pub fn running_sql(task_col: &str) -> String {
-    format!(
-        "EXISTS (SELECT 1 FROM timeentries e WHERE e.task_id = {task_col} AND {LIVE} AND e.ended_at IS NULL)"
     )
 }
 
@@ -83,10 +72,9 @@ pub fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "task_title": r.get::<_, Option<String>>(4)?,
         "started_at": r.get::<_, i64>(5)?,
         "ended_at": ended,
-        "running": ended.is_none(),
         "duration_ms": r.get::<_, i64>(10)?,
         "note": r.get::<_, String>(7)?,
-        // The agent that started or logged it; null when the owner did.
+        // The agent that logged it; null when the owner did.
         "agent": r.get::<_, Option<String>>("agent")?,
         "created_at": r.get::<_, i64>(8)?,
         "updated_at": r.get::<_, i64>(9)?,
@@ -106,20 +94,6 @@ pub fn entries(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
         select()
     ))?;
     stmt.query_map([task_id], to_json)?.collect()
-}
-
-/// The timer started last, if one runs.
-pub fn running(c: &Connection) -> rusqlite::Result<Option<Value>> {
-    Ok(running_all(c)?.into_iter().next())
-}
-
-/// Every running timer, the one started last first.
-pub fn running_all(c: &Connection) -> rusqlite::Result<Vec<Value>> {
-    let mut stmt = c.prepare_cached(&format!(
-        "{} AND e.ended_at IS NULL ORDER BY e.started_at DESC, e.id DESC",
-        select()
-    ))?;
-    stmt.query_map([], to_json)?.collect()
 }
 
 /// Entries that overlap `[from, to)` (Unix ms), oldest first, and the time
@@ -176,7 +150,7 @@ pub fn report(
 }
 
 /// The clock time inside `[from, to)` that report entries cover: where
-/// timers overlap, the stretch counts once. Each entry's total counts it
+/// entries overlap, the stretch counts once. Each entry's total counts it
 /// in full, so this is at most their sum.
 pub fn clock_ms(entries: &[Value], from: i64, to: i64) -> i64 {
     let mut spans: Vec<(i64, i64)> = entries
@@ -199,116 +173,6 @@ pub fn clock_ms(entries: &[Value], from: i64, to: i64) -> i64 {
         }
     }
     total
-}
-
-/// Starts a timer on a task at `now`, beside any that run. With `switch`,
-/// stops the others first. A task already timed keeps its running entry
-/// rather than starting a second. Returns the running entry's id and the
-/// ids it stopped.
-pub fn start(
-    w: &mut LocalWriter<'_>,
-    task_id: &str,
-    now: i64,
-    note: &str,
-    switch: bool,
-) -> anyhow::Result<(String, Vec<String>)> {
-    let others = if switch {
-        stop_where(w, now, "e.task_id IS NOT ?1", Some(task_id))?
-    } else {
-        Vec::new()
-    };
-    let current: Option<String> = w
-        .tx()
-        .prepare_cached(&format!(
-            "SELECT e.id FROM timeentries e
-             WHERE {LIVE} AND e.ended_at IS NULL AND e.task_id = ?1
-             ORDER BY e.started_at, e.id LIMIT 1"
-        ))?
-        .query_row([task_id], |r| r.get(0))
-        .optional()?;
-    if let Some(id) = current {
-        return Ok((id, others));
-    }
-    let id = w.new_id();
-    w.set(Entity::TimeEntry, &id, "task_id", json!(task_id))?;
-    w.set(Entity::TimeEntry, &id, "note", json!(note))?;
-    w.set(Entity::TimeEntry, &id, "deleted", json!(false))?;
-    w.set(Entity::TimeEntry, &id, "started_at", json!(now))?;
-    Ok((id, others))
-}
-
-/// Stops every running timer at `now` (or at its start, if that's later).
-/// Returns the ids it stopped.
-pub fn stop(w: &mut LocalWriter<'_>, now: i64) -> anyhow::Result<Vec<String>> {
-    stop_where(w, now, "1", None)
-}
-
-/// Stops one task's timer at `now`, leaving the others running. Returns
-/// the ids it stopped: none when the task wasn't timed.
-pub fn stop_task(w: &mut LocalWriter<'_>, task_id: &str, now: i64) -> anyhow::Result<Vec<String>> {
-    stop_where(w, now, "e.task_id = ?1", Some(task_id))
-}
-
-fn stop_where(
-    w: &mut LocalWriter<'_>,
-    now: i64,
-    cond: &str,
-    task_id: Option<&str>,
-) -> anyhow::Result<Vec<String>> {
-    let args: Vec<&str> = task_id.into_iter().collect();
-    let running: Vec<(String, i64)> = w
-        .tx()
-        .prepare_cached(&format!(
-            "SELECT e.id, e.started_at FROM timeentries e
-             WHERE {LIVE} AND e.ended_at IS NULL AND {cond}"
-        ))?
-        .query_map(rusqlite::params_from_iter(args), |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })?
-        .collect::<Result<_, _>>()?;
-    for (id, started) in &running {
-        w.set(Entity::TimeEntry, id, "ended_at", json!(now.max(*started)))?;
-    }
-    Ok(running.into_iter().map(|(id, _)| id).collect())
-}
-
-/// The timer follows a task's status change from `was` to `status`:
-/// moving to In progress starts its timer beside any others, and Done or
-/// Canceled stops its timer if it runs. Other moves leave timers alone, and
-/// a note never takes a timer.
-/// Returns whether it started or stopped one.
-pub fn follow_status(
-    w: &mut LocalWriter<'_>,
-    task_id: &str,
-    was: &str,
-    status: &str,
-    now: i64,
-) -> anyhow::Result<bool> {
-    if was == status {
-        return Ok(false);
-    }
-    let note: bool = w
-        .tx()
-        .prepare_cached("SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND kind = 'note')")?
-        .query_row([task_id], |r| r.get(0))?;
-    if note {
-        return Ok(false);
-    }
-    let timed: bool = w
-        .tx()
-        .prepare_cached(&format!(
-            "SELECT {} FROM tasks WHERE id = ?1",
-            running_sql("tasks.id")
-        ))?
-        .query_row([task_id], |r| r.get(0))
-        .optional()?
-        .unwrap_or(false);
-    match status {
-        // Already timed: keep the entry that runs rather than split it.
-        "in_progress" if !timed => start(w, task_id, now, "", false).map(|_| true),
-        "done" | "canceled" if timed => stop_task(w, task_id, now).map(|_| true),
-        _ => Ok(false),
-    }
 }
 
 /// How far ahead of the server's clock a start or end may be.
@@ -369,7 +233,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn overlapping_timers_count_once_on_the_clock() {
+    fn overlapping_entries_count_once_on_the_clock() {
         let e = |start: i64, ms: i64| json!({"started_at": start, "duration_ms": ms});
         // 0-60 and 30-90 overlap; 100-110 apart; 200-260 is cut at 240.
         let entries = [e(0, 60), e(30, 60), e(100, 10), e(200, 60), e(40, 10)];

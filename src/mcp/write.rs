@@ -15,7 +15,7 @@ const STATUS: &str = "backlog, todo, in_progress, done or canceled";
 fn task_fields() -> Map<String, Value> {
     let props = json!({
         "title": { "type": "string", "description": "Short and specific, like a commit subject." },
-        "kind": { "type": "string", "enum": ["task", "note"], "description": "task (default): work to do. note: something to keep on a topic or an area, like a course, a link or an idea; it takes no estimate, timer or subtasks, and task lists skip it." },
+        "kind": { "type": "string", "enum": ["task", "note"], "description": "task (default): work to do. note: something to keep on a topic or an area, like a course, a link or an idea; it takes no estimate, time or subtasks, and task lists skip it." },
         "description": { "type": "string", "description": "Markdown." },
         "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "done", "canceled"] },
         "priority": { "type": "string", "description": "urgent, high, medium, low or none; u, h, m, l or 1-4 also work." },

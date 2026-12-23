@@ -106,8 +106,7 @@ pub const TOOLS: &[Tool] = &[
         remove_labels; new_labels makes missing ones), space, and its checklist \
         (checklist_edits, add_checklist), all in one call. Send only what changes; null clears \
         estimate, due, do_on, do_at, topic, areas or parent. Mark work \
-        finished with status done, dropped with canceled. Moving a task to in_progress starts its \
-        timer, and done or canceled stops it. Moving to todo or in_progress needs an estimate, \
+        finished with status done, dropped with canceled. Moving to todo or in_progress needs an estimate, \
         already on the task or sent in the same call. archived true archives it (it leaves lists \
         but stays searchable), false brings it back. Returns the task in full as it now is, so no get_task is needed.",
         schema: write::update_task_schema,
