@@ -11,14 +11,11 @@
     text,
     onsave,
     placeholder = 'Notes, in Markdown',
-    maxMb = null,
     onkeydown,
   }: {
     text: string;
     onsave: (text: string) => void;
     placeholder?: string;
-    /** The largest picture he set in Settings, or null for no limit. */
-    maxMb?: number | null;
     /** Keys the box doesn't use itself, like Escape. */
     onkeydown?: (e: KeyboardEvent) => void;
   } = $props();
@@ -45,7 +42,7 @@
     error = '';
     for (const file of files) {
       try {
-        insert(pictureText(pictures!.add(file, maxMb), wordsFor(file.name)));
+        insert(pictureText(pictures!.add(file), wordsFor(file.name)));
       } catch (e) {
         error = e instanceof Error ? e.message : String(e);
       }
