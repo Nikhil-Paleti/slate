@@ -44,7 +44,6 @@
     "schedule": {
       "every": "day"
     },
-    "space_id": null,
     "starts": null,
     "target": 1
   },
@@ -61,8 +60,7 @@
   "label": {
     "color": "",
     "deleted": false,
-    "name": "",
-    "space_id": null
+    "name": ""
   },
   "link": {
     "deleted": false,
@@ -84,7 +82,6 @@
     "interest_id": null,
     "name": "",
     "position": "",
-    "space_id": null,
     "status": "planned"
   },
   "setting": {
@@ -98,12 +95,6 @@
     "topic_view": null,
     "week_start": null
   },
-  "space": {
-    "deleted": false,
-    "key": "",
-    "name": "",
-    "position": ""
-  },
   "task": {
     "archived_at": null,
     "deleted": false,
@@ -115,12 +106,12 @@
     "interest_id": null,
     "kind": "task",
     "labels": [],
-    "number": null,
+    "old_id": null,
     "parent_id": null,
     "position": "",
     "priority": 0,
     "project_id": null,
-    "space_id": null,
+    "short_id": null,
     "status": "todo",
     "title": ""
   },

@@ -1,8 +1,6 @@
 // Interests: the things he keeps getting better at, like Rust or
-// pickleball. An interest has no space of its own. Its projects, tasks and
-// habits carry interest_id and their own space, so the space switch shows
-// one side of it. A task in a live project follows the project's interest,
-// as the server reads it.
+// pickleball. Its projects, tasks and habits carry interest_id. A task in a
+// live project follows the project's interest, as the server reads it.
 
 import { ownArchived, type ArchiveRows } from './archive';
 import { taskAreas, topicAreas, type AreaRows } from './areas';
@@ -10,7 +8,6 @@ import { between } from './order';
 import type { Replica } from './replica.svelte';
 import { durationOf, isLive } from './time';
 import { isNote, type Checkin, type Habit, type Interest, type InterestState, type Project, type Task, type TimeEntry } from './types';
-import type { SpaceChoice } from './view';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const WEEK_MS = 7 * DAY_MS;
@@ -63,15 +60,8 @@ export function interestIdOf(t: Task, r: AreaRows): string | null {
   return taskAreas(t, r)[0]?.id ?? null;
 }
 
-function inSpace(spaceId: string | null, space: SpaceChoice, gone: ReadonlySet<string>): boolean {
-  if (spaceId === null || gone.has(spaceId)) return false;
-  return space === 'all' || spaceId === space;
-}
-
-/** What an interest holds and how it's going, in the space showing. */
+/** What an interest holds and how it's going. */
 export interface Facts {
-  /** Ids of the spaces its projects, tasks and habits are in, in any space. */
-  spaces: string[];
   /** Live projects, open ones first, in his order. */
   projects: Project[];
   /** Live tasks under it, its projects' included. */
@@ -113,24 +103,15 @@ export interface Source extends AreaRows {
   timeentries: Iterable<TimeEntry>;
 }
 
-/** Spaces that were deleted: nothing in them shows. */
-export function goneSpaces(r: Pick<Replica, 'spaces'>): Set<string> {
-  return new Set([...r.spaces.values()].filter((s) => s.deleted).map((s) => s.id));
-}
-
 /** Facts for every interest at once, so the page reads each row once. */
 export function interestFacts(
   src: Source,
   interests: Interest[],
-  space: SpaceChoice,
   now: number,
-  gone: ReadonlySet<string> = new Set(),
 ): Map<string, Facts> {
   const out = new Map<string, Facts>();
-  const spaces = new Map<string, Set<string>>();
   for (const i of interests) {
     out.set(i.id, {
-      spaces: [],
       projects: [],
       tasks: [],
       loose: [],
@@ -144,38 +125,30 @@ export function interestFacts(
       lastActive: null,
       quietDays: null,
     });
-    spaces.set(i.id, new Set());
   }
   const later = (f: Facts, ms: number | null) => {
     if (ms !== null && (f.lastActive === null || ms > f.lastActive)) f.lastActive = ms;
   };
 
   for (const p of src.projects.values()) {
-    if (p.deleted || p.space_id === null || gone.has(p.space_id)) continue;
+    if (p.deleted || p.archived_at != null) continue;
     for (const { id } of topicAreas(p, src)) {
-      const f = out.get(id);
-      if (!f) continue;
-      spaces.get(id)!.add(p.space_id);
-      if (inSpace(p.space_id, space, gone) && p.archived_at == null) f.projects.push(p);
+      out.get(id)?.projects.push(p);
     }
   }
 
   // Each task's main interest: its time counts there alone.
-  const taskInterest = new Map<string, { id: string; space: string | null }>();
+  const taskInterest = new Map<string, string>();
   for (const t of src.tasks) {
-    if (t.deleted || t.space_id === null || gone.has(t.space_id)) continue;
+    // A note is no work.
+    if (t.deleted || isNote(t)) continue;
     const ids = taskAreas(t, src).map((i) => i.id);
-    // A note brings its interests into its space, but is no work.
-    const note = isNote(t);
-    if (!note && ids[0] && out.has(ids[0])) taskInterest.set(t.id, { id: ids[0], space: t.space_id });
+    if (ids[0] && out.has(ids[0])) taskInterest.set(t.id, ids[0]);
     const project = t.project_id ? src.projects.get(t.project_id) : undefined;
     for (const id of ids) {
       const f = out.get(id);
       if (!f) continue;
-      spaces.get(id)!.add(t.space_id);
-      if (note) continue;
       later(f, t.completed);
-      if (!inSpace(t.space_id, space, gone)) continue;
       // Archived work, or work in an archived project, counts but doesn't list.
       if (src.archive && (ownArchived(t, src.archive) || (project && project.archived_at != null))) {
         if (t.status === 'done') f.doneTasks++;
@@ -190,10 +163,9 @@ export function interestFacts(
   const habitInterest = new Map<string, string>();
   for (const h of src.habits) {
     const f = h.interest_id ? out.get(h.interest_id) : undefined;
-    if (!f || h.deleted || h.space_id === null || gone.has(h.space_id)) continue;
-    spaces.get(h.interest_id!)!.add(h.space_id);
+    if (!f || h.deleted) continue;
     habitInterest.set(h.id, h.interest_id!);
-    if (inSpace(h.space_id, space, gone) && !h.archived) f.habits.push(h);
+    if (!h.archived) f.habits.push(h);
   }
   for (const c of src.checkins) {
     const id = c.habit_id ? habitInterest.get(c.habit_id) : undefined;
@@ -202,11 +174,10 @@ export function interestFacts(
 
   for (const e of src.timeentries) {
     if (!isLive(e)) continue;
-    const at = taskInterest.get(e.task_id!);
-    if (!at) continue;
-    const f = out.get(at.id)!;
+    const id = taskInterest.get(e.task_id!);
+    if (!id) continue;
+    const f = out.get(id)!;
     later(f, e.started_at);
-    if (!inSpace(at.space, space, gone)) continue;
     const ms = durationOf(e, now);
     f.totalMs += ms;
     const back = Math.floor((now - e.started_at!) / WEEK_MS);
@@ -220,7 +191,6 @@ export function interestFacts(
 
   for (const i of interests) {
     const f = out.get(i.id)!;
-    f.spaces = [...spaces.get(i.id)!];
     f.projects.sort((a, b) => Number(!openProject(a)) - Number(!openProject(b)) || byPosition(a, b));
     f.habits.sort(byPosition);
     const throughProject = (t: Task) => {

@@ -11,7 +11,6 @@
   import { reopenHome } from '../lib/closing';
   import { agentHistory } from '../lib/agent-history';
   import type { AgentChanges } from '../lib/api';
-  import { moveTask } from '../lib/move';
   import { addedAreas, removeArea, topicAreas } from '../lib/areas';
   import type { Screen } from '../lib/screen.svelte';
   import { copyTaskLink } from '../lib/share';
@@ -82,7 +81,7 @@
   const marks = $derived(
     agentHistory(task, agentList?.task === task.id ? agentList.list : null, screen.marks.get(task.id) ?? [], replica),
   );
-  const labels = $derived(screen.labelsFor(task));
+  const labels = $derived(screen.labels);
   const unusedLabels = $derived(
     labels.filter((l) => !task.labels.includes(l.id)).map((l) => ({ value: l.id, label: l.name })),
   );
@@ -101,7 +100,6 @@
     { value: 'note', label: 'Note' },
   ];
   const priorityOptions = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
-  const spaceOptions = $derived(screen.spaces.map((s) => ({ value: s.id, label: s.name })));
   let estimateError = $state('');
   /** Todo and In progress want an estimate: say so, never stop it. */
   const wantsEstimate = $derived(task.estimate === null && (task.status === 'todo' || task.status === 'in_progress'));
@@ -137,7 +135,8 @@
   }
 
   async function copyLink() {
-    await copyTaskLink(key);
+    if (!task.short_id) return;
+    await copyTaskLink(task.short_id);
     copied = true;
     setTimeout(() => (copied = false), 1500);
   }
@@ -344,22 +343,6 @@
       {/snippet}
     </Field>
     {/if}
-
-    <Field label="Space" inline id="p-space">
-      {#snippet children({ id })}
-        <Select
-          {id}
-          size="sm"
-          label="Space"
-          options={spaceOptions}
-          value={task.space_id ?? undefined}
-          onchange={(v) => {
-            const note = moveTask(replica, task, { space: v, project: null });
-            if (note) ui.say(note);
-          }}
-        />
-      {/snippet}
-    </Field>
 
     <Field label="Topic" inline id="p-project">
       {#snippet children({ id })}

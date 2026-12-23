@@ -1,14 +1,20 @@
 //! The quick-add line, read the way the web app reads it:
-//! `Renew car registration !high #errand fri @home` is the title "Renew car
-//! registration", high priority, label errand, due Friday, topic Home.
+//! `Renew car registration 45m fri !high #errand @home` is the title "Renew
+//! car registration", 45 minutes, to do on Friday, high priority, label
+//! errand, topic Home.
 //!
+//!   45m 1h30   the estimate
+//!   day        the day to do it: today, tomorrow, fri, next fri, dec 11,
+//!              12/11, 2026-12-11
+//!   due day    the deadline: due fri, due dec 11
+//!   time       3pm, 10:00 or at 3pm: that time on its day, today with none
 //!   !urgent !high !medium !low !none (or !u !h !m !l, !1 to !4)
 //!   #label     an existing label, or a new one made with the task
-//!   @topic   a topic in the space; its name without spaces works
-//!   due        today, tomorrow, fri, next fri, dec 11, 12/11, 2026-12-11
+//!   @name      a topic, or else a space; its name without spaces works
 //!
-//! Words it doesn't recognise stay in the title, and a date never starts
-//! the title, so "Monday standup notes" stays as it is.
+//! Words it doesn't recognise stay in the title, and a date or a length
+//! never starts the title, so "Monday standup notes" stays as it is. A note
+//! has only labels and an @name, so its other words are all its title.
 
 use jiff::civil::Date;
 use serde_json::Value;
@@ -24,10 +30,40 @@ pub struct Parsed {
     /// # names with no label yet.
     pub new_labels: Vec<String>,
     pub topic: Option<String>,
+    pub space: Option<String>,
+    /// Minutes.
+    pub estimate: Option<i64>,
+    pub do_on: Option<Date>,
+    /// HH:MM.
+    pub do_at: Option<String>,
     pub due: Option<Date>,
 }
 
-pub fn parse(text: &str, labels: &[Value], topics: &[Value], today: Date) -> Parsed {
+/// What the line can name, and what it's for.
+pub struct Known<'a> {
+    pub labels: &'a [Value],
+    pub topics: &'a [Value],
+    pub spaces: &'a [Value],
+    pub today: Date,
+    pub note: bool,
+}
+
+/// An estimate in one word, which needs its unit: 45m, 2h, 1h30.
+fn length(word: &str) -> Option<i64> {
+    let unit =
+        word.contains(['h', 'm', 'H', 'M']) && word.starts_with(|c: char| c.is_ascii_digit());
+    unit.then(|| slate_core::duration::minutes(word, None).ok())
+        .flatten()
+}
+
+pub fn parse(text: &str, known: &Known<'_>) -> Parsed {
+    let Known {
+        labels,
+        topics,
+        spaces,
+        today,
+        note,
+    } = *known;
     let words: Vec<&str> = text.split_whitespace().collect();
     let mut out = Parsed::default();
     let mut used = vec![false; words.len()];
@@ -37,7 +73,7 @@ pub fn parse(text: &str, labels: &[Value], topics: &[Value], today: Date) -> Par
     let mut i = 0;
     while i < words.len() {
         let w = words[i];
-        if w.len() > 1 && w.starts_with('!') {
+        if !note && w.len() > 1 && w.starts_with('!') {
             if let Some(p) = view::priority(&w[1..]) {
                 out.priority = Some(p);
                 used[i] = true;
@@ -57,18 +93,25 @@ pub fn parse(text: &str, labels: &[Value], topics: &[Value], today: Date) -> Par
             }
             used[i] = true;
         } else if w.len() > 1 && w.starts_with('@') {
+            // The whole name wins over the start of one, and a topic over a
+            // space, as in the web app.
             let want = squash(&w[1..]);
-            let found = topics
-                .iter()
-                .find(|p| squash(&name(p)) == want)
-                .or_else(|| topics.iter().find(|p| squash(&name(p)).starts_with(&want)));
-            if let Some(p) = found {
-                out.topic = Some(id(p));
+            let whole = |v: &&Value| squash(&name(v)) == want;
+            let start = |v: &&Value| squash(&name(v)).starts_with(&want);
+            let topic = topics.iter().find(whole).or_else(|| {
+                let space = spaces.iter().any(|s| whole(&s));
+                topics.iter().find(start).filter(|_| !space)
+            });
+            let space = spaces.iter().find(whole).or(spaces.iter().find(start));
+            if let Some(t) = topic {
+                (out.topic, out.space) = (Some(id(t)), None);
+                used[i] = true;
+            } else if let Some(s) = space {
+                (out.topic, out.space) = (None, Some(id(s)));
                 used[i] = true;
             }
-        } else if i > 0 {
-            if let Some((due, take)) = dates::read(&words[i..], today) {
-                out.due = Some(due);
+        } else if i > 0 && !note {
+            if let Some(take) = planned(&words[i..], today, &mut out) {
                 used[i..i + take].iter_mut().for_each(|u| *u = true);
                 i += take;
                 continue;
@@ -84,6 +127,31 @@ pub fn parse(text: &str, labels: &[Value], topics: &[Value], today: Date) -> Par
         .collect::<Vec<_>>()
         .join(" ");
     out
+}
+
+/// Reads an estimate, a day, a deadline or a time at the start of `words`
+/// into `out`; returns how many words it took. Only the first of each
+/// counts, so a second one stays in the title.
+fn planned(words: &[&str], today: Date, out: &mut Parsed) -> Option<usize> {
+    if let Some(m) = length(words[0]).filter(|_| out.estimate.is_none()) {
+        out.estimate = Some(m);
+        return Some(1);
+    }
+    if words[0].eq_ignore_ascii_case("due") {
+        let (due, take) = dates::read(&words[1..], today).filter(|_| out.due.is_none())?;
+        out.due = Some(due);
+        return Some(take + 1);
+    }
+    if out.do_on.is_none() {
+        if let Some((day, take)) = dates::read(words, today) {
+            out.do_on = Some(day);
+            return Some(take);
+        }
+    }
+    let at = usize::from(words[0].eq_ignore_ascii_case("at"));
+    let time = dates::clock(words.get(at)?).filter(|_| out.do_at.is_none())?;
+    out.do_at = Some(time);
+    Some(at + 1)
 }
 
 /// The colour the web app gives a label made from quick-add.
@@ -102,12 +170,25 @@ mod tests {
             json!({"id": "h", "name": "Home"}),
             json!({"id": "q", "name": "Q1 planning"}),
         ];
-        super::parse(text, &labels, &topics, SUN)
+        let spaces = [
+            json!({"id": "g", "name": "Garden"}),
+            json!({"id": "s", "name": "Q1"}),
+        ];
+        super::parse(
+            text,
+            &Known {
+                labels: &labels,
+                topics: &topics,
+                spaces: &spaces,
+                today: SUN,
+                note: false,
+            },
+        )
     }
 
     #[test]
     fn reads_the_example_from_the_design() {
-        let p = parse("Renew car registration !high #errand fri @home");
+        let p = parse("Renew car registration 45m !high #errand fri @home due dec 24");
         assert_eq!(
             p,
             Parsed {
@@ -116,7 +197,11 @@ mod tests {
                 labels: vec!["e".into()],
                 new_labels: vec![],
                 topic: Some("h".into()),
-                due: Some(jiff::civil::date(2026, 12, 11)),
+                space: None,
+                estimate: Some(45),
+                do_on: Some(jiff::civil::date(2026, 12, 11)),
+                do_at: None,
+                due: Some(jiff::civil::date(2026, 12, 24)),
             }
         );
     }
@@ -125,17 +210,60 @@ mod tests {
     fn leaves_the_title_alone_where_nothing_matches() {
         let p = parse("Monday standup notes @nowhere !soon");
         assert_eq!(p.title, "Monday standup notes @nowhere !soon");
-        assert_eq!((p.due, p.priority, p.topic), (None, None, None));
+        assert_eq!((p.do_on, p.priority, p.topic), (None, None, None));
     }
 
     #[test]
     fn topics_without_spaces_and_new_labels() {
-        let p = parse("Draft goals @q1 #planning #Planning !1 next mon");
+        let p = parse("Draft goals @q1p #planning #Planning !1 next mon");
         assert_eq!(p.title, "Draft goals");
         assert_eq!(p.topic.as_deref(), Some("q"));
         assert_eq!(p.new_labels, ["planning"]);
         assert_eq!(p.priority, Some(1));
-        assert_eq!(p.due, Some(jiff::civil::date(2026, 12, 14)));
+        assert_eq!(p.do_on, Some(jiff::civil::date(2026, 12, 14)));
+    }
+
+    #[test]
+    fn times_days_and_lengths() {
+        let p = parse("Call the bank at 3pm tomorrow 1h30");
+        assert_eq!(p.title, "Call the bank");
+        assert_eq!(p.do_at.as_deref(), Some("15:00"));
+        assert_eq!(p.do_on, Some(jiff::civil::date(2026, 12, 7)));
+        assert_eq!(p.estimate, Some(90));
+        // A number alone, a second length and an unread "due" stay.
+        let p = parse("2h hike with 4 friends 30m due to 1h");
+        assert_eq!(p.title, "2h hike with 4 friends due to 1h");
+        assert_eq!(p.estimate, Some(30));
+    }
+
+    #[test]
+    fn a_name_is_a_topic_or_a_space() {
+        let named = |text: &str| {
+            let p = parse(text);
+            (p.topic, p.space)
+        };
+        assert_eq!(named("Weed @garden"), (None, Some("g".into())));
+        assert_eq!(named("Weed @gar"), (None, Some("g".into())));
+        assert_eq!(
+            named("Plan @q1"),
+            (None, Some("s".into())),
+            "the whole name"
+        );
+        assert_eq!(named("Plan @q1plan"), (Some("q".into()), None));
+    }
+
+    #[test]
+    fn a_note_keeps_its_words() {
+        let known = Known {
+            labels: &[],
+            topics: &[json!({"id": "h", "name": "Home"})],
+            spaces: &[],
+            today: SUN,
+            note: true,
+        };
+        let p = super::parse("Open 24h fri !high @home", &known);
+        assert_eq!(p.title, "Open 24h fri !high");
+        assert_eq!(p.topic.as_deref(), Some("h"));
     }
 
     #[test]

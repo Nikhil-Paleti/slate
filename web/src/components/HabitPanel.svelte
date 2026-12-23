@@ -49,7 +49,6 @@
 
   const st = $derived(habitStats(replica, habit, screen.day));
   const weekdays = $derived(weekdayRates(replica, habit, screen.day));
-  const space = $derived(screen.spaces.find((s) => s.id === habit.space_id)?.name ?? '');
   const often = $derived('per_week' in habit.schedule ? String(habit.schedule.per_week) : 'days' in habit.schedule ? 'days' : 'day');
   const setDays = $derived('days' in habit.schedule ? habit.schedule.days : []);
   let body: HTMLElement | undefined = $state();
@@ -138,7 +137,7 @@
     <IconChip {icon} color={THEME} size="sm">
       {#if !icon}{habit.name.trim().slice(0, 1).toUpperCase()}{/if}
     </IconChip>
-    <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
+    <span class="where">Habit{habit.archived ? ' · archived' : ''}</span>
   {/snippet}
   {#snippet actions()}
     <!-- Esc closes the panel; a touch screen has no Esc key to press. -->

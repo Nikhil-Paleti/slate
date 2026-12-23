@@ -36,7 +36,6 @@
   const others = $derived(
     area ? topicAreas(topic, screen.session.replica).filter((a) => a.id !== area.id && a.state !== 'archived') : [],
   );
-  const space = $derived(screen.space === 'all' ? screen.spaces.find((s) => s.id === topic.space_id)?.name : undefined);
 </script>
 
 <ListRow class="topic" {onclick} {dragId} {selected} current={false} muted={closedStatus(topic.status)}>
@@ -47,7 +46,6 @@
   <span class="name">{topic.name}</span>
   {#snippet description()}
     {#if topic.status !== 'active'}<span class="status">{PROJECT_STATUS_NAMES[topic.status]}</span> ·{/if}
-    {#if space}{space} ·{/if}
     <span class="nums">
       {#if p.total}{percent(p)}% · {p.done} of {p.total} done{:else}No tasks yet{/if}{#if tracked > 0}{' · '}{formatLength(
           tracked,
