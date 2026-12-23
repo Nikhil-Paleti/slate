@@ -37,20 +37,19 @@ async function setup() {
 }
 
 describe('topic page', () => {
-  it('shows the description in full, on desktop and phone', async () => {
+  it('has its description under its name in every view, on desktop and phone', async () => {
     for (const phone of [false, true]) {
       const { ui, screen } = await setup();
       ui.showTopic('q1');
-      // A topic page opens on its canvas; the description heads its list.
-      ui.layout = 'list';
       const target = document.createElement('div');
       document.body.append(target);
       const list = mount(TaskList, { target, props: { screen, phone } });
-      flushSync();
-      const about = target.querySelector('.topic-header')!;
-      expect(about.querySelector('.mica-prose h1')?.textContent).toBe('Set the goals');
-      // The old notes list and pinned links are gone; notes are tasks now.
-      expect(about.querySelector('.note, .pinned')).toBeNull();
+      for (const layout of ['list', 'board', 'canvas'] as const) {
+        ui.layout = layout;
+        flushSync();
+        expect(target.querySelectorAll('.about').length).toBe(1);
+        expect(target.querySelector('.mica-page-header .about .mica-prose h1')?.textContent).toBe('Set the goals');
+      }
       unmount(list);
       target.remove();
     }
