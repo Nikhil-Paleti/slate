@@ -59,7 +59,7 @@ pub const TOOLS: &[Tool] = &[
         title: "Show a task",
         description: "Shows one task in full by its short id (e.g. 7k3m9x2q): description (markdown), \
         labels, topic, spaces (the main one first), due date, parent, subtasks, checklist (numbered from 1), links \
-        to other tasks (blocks, blocked_by, relates, source_of, came_from), and the canvases \
+        to other tasks (blocks, blocked_by, relates, source_of, came_from), its time entries, and the canvases \
         it sits on, with the frame it's in on each.",
         schema: read::get_task_schema,
         writes: false,
@@ -149,7 +149,7 @@ pub const TOOLS: &[Tool] = &[
         update_task, add_checklist_items, update_checklist_item, link_tasks, unlink_tasks, \
         place_on_canvas, remove_from_canvas, create_frame, update_frame, create_topic, \
         update_topic, create_label, create_habit, update_habit, check_in, create_space, \
-        update_space, log_time, each with its own arguments. Name a step with `as` and use @name in \
+        update_space, log_time, update_time, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a topic then tasks in it, or a task \
         then its subtasks. If a step fails nothing is saved and the error names the step. \
         dry_run checks it all and shows the result without saving. Answers with every item \
@@ -267,11 +267,31 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "log_time",
         title: "Log time",
-        description: "Adds time spent on a task after the fact: minutes, ending now or at a \
-        given time (YYYY-MM-DDTHH:MM in the owner's time zone).",
+        description: "Adds time spent on a task after the fact: from started to ended (like 10:00 \
+        to 16:00 today), or minutes with either one, or minutes alone for work that ended just \
+        now. Times are YYYY-MM-DDTHH:MM in the owner's time zone. Returns the entry with its id.",
         schema: time::log_time_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "update_time",
+        title: "Fix logged time",
+        description: "Changes a time entry that's wrong, by its id from get_task or time_report: when it \
+        started or ended, how many minutes it took, its note, or which task it's on. Send only \
+        what changes.",
+        schema: time::update_time_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "delete_time",
+        title: "Delete or restore logged time",
+        description: "Removes a time entry by its id from get_task or time_report; restore true brings a \
+        removed one back. Only when the owner says it shouldn't be there.",
+        schema: time::delete_time_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "time_report",
@@ -641,6 +661,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "link_tasks" => links::link_tasks(ctx, args).await,
         "unlink_tasks" => links::unlink_tasks(ctx, args).await,
         "log_time" => time::log_time(ctx, args).await,
+        "update_time" => time::update_time(ctx, args).await,
+        "delete_time" => time::delete_time(ctx, args).await,
         "time_report" => time::time_report(ctx, args).await,
         "list_topics" => topics::list_topics(ctx, args).await,
         "create_topic" => topics::create_topic(ctx, args).await,
@@ -721,6 +743,7 @@ mod tests {
                 "remove_from_canvas",
                 "delete_frame",
                 "unlink_tasks",
+                "delete_time",
                 "delete_topic",
                 "delete_habit"
             ]

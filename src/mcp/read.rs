@@ -241,6 +241,7 @@ pub fn task_view(
     let mut seen = HashMap::new();
     let parent = parent_key(c, names, &mut seen, &task["parent_id"])?;
     let mut out = names.task(&task, parent.as_deref(), true);
+    super::time::show_entries(c, task["id"].as_str().unwrap_or_default(), &mut out)?;
     let mut stmt = c.prepare_cached(&format!(
         "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.rowid",
         *tasks::SELECT

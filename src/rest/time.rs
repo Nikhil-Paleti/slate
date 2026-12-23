@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::{Fields, create, not_found, remove, tasks};
 use crate::auth::Caller;
-use crate::engine::Engine;
+use crate::engine::{Engine, LocalWriter};
 use crate::error::{ApiError, ApiResult};
 use crate::habits::{parse_date, server_today};
 use crate::model::Entity;
@@ -97,29 +97,34 @@ async fn edit(
         let task = tasks::resolve(&engine, task.to_owned()).await?;
         body.insert("task_id".into(), json!(task));
     }
-    let started = time_field(&body, "started_at")?;
-    let ended = time_field(&body, "ended_at")?;
+    time_field(&body, "started_at")?;
+    time_field(&body, "ended_at")?;
     let key = id.clone();
     let found = engine
-        .write(caller.author(), move |w| {
-            let Some((was_started, was_ended)) = timer::span(w.tx(), &key)? else {
-                return Ok(false);
-            };
-            let started = started.or(was_started).unwrap_or_default();
-            timer::check_span(started, ended.or(was_ended), timer::now_ms())?;
-            // Set the end before the start, as when adding.
-            let mut fields: Vec<(String, Value)> = body.into_iter().collect();
-            fields.sort_by_key(|(f, _)| f == "started_at");
-            for (field, value) in fields {
-                w.set(Entity::TimeEntry, &key, &field, value)?;
-            }
-            Ok(true)
-        })
+        .write(caller.author(), move |w| edit_in(w, &key, body))
         .await?;
     if !found {
         return Err(not_found(Entity::TimeEntry));
     }
     Ok(Json(fetch(&engine, id).await?))
+}
+
+/// Changes an entry inside an open write, if it's there: whether it was. Its
+/// start and end, as they'd be after, are checked together.
+pub(crate) fn edit_in(w: &mut LocalWriter<'_>, id: &str, body: Fields) -> anyhow::Result<bool> {
+    let Some((was_started, was_ended)) = timer::span(w.tx(), id)? else {
+        return Ok(false);
+    };
+    let to = |field: &str| body.get(field).and_then(Value::as_i64);
+    let started = to("started_at").or(was_started).unwrap_or_default();
+    timer::check_span(started, to("ended_at").or(was_ended), timer::now_ms())?;
+    // Set the end before the start, as when adding.
+    let mut fields: Vec<(String, Value)> = body.into_iter().collect();
+    fields.sort_by_key(|(f, _)| f == "started_at");
+    for (field, value) in fields {
+        w.set(Entity::TimeEntry, id, &field, value)?;
+    }
+    Ok(true)
 }
 
 /// `DELETE /api/v2/time/{id}`.
