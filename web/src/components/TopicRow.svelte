@@ -1,40 +1,40 @@
 <script lang="ts">
-  // One topic in a list: how far along it is, the other areas it's in, and
+  // One topic in a list: how far along it is, the other spaces it's in, and
   // its menu.
   import { Button, Icon, ListRow, Menu } from 'mica';
   import type { Snippet } from 'svelte';
-  import { topicAreas } from '../lib/areas';
+  import { topicSpaces } from '../lib/space-items';
   import { closedStatus } from '../lib/archive';
   import { THEME } from '../lib/color';
   import type { Screen } from '../lib/screen.svelte';
   import { formatLength } from '../lib/time';
   import { topicMenu } from '../lib/topic-menus';
-  import type { Interest, Project } from '../lib/types';
+  import type { Space, Topic } from '../lib/types';
   import { PROJECT_STATUS_NAMES, firstLine, percent } from '../lib/view';
 
   let {
     screen,
     topic,
-    area,
+    space,
     dragId,
     leading: before,
-    onclick = () => screen.ui.showProject(topic.id),
+    onclick = () => screen.ui.showTopic(topic.id),
     selected = false,
   }: {
     screen: Screen;
-    topic: Project;
-    /** The area it's listed under: the row names the others. */
-    area?: Interest;
+    topic: Topic;
+    /** The space it's listed under: the row names the others. */
+    space?: Space;
     dragId?: string;
     /** Before the folder, like a box to tick. */
     leading?: Snippet;
     onclick?: () => void;
     selected?: boolean;
   } = $props();
-  const p = $derived(screen.projectProgress.get(topic.id) ?? { done: 0, total: 0 });
-  const tracked = $derived(screen.projectTimeOf(topic));
+  const p = $derived(screen.topicProgress.get(topic.id) ?? { done: 0, total: 0 });
+  const tracked = $derived(screen.topicTimeOf(topic));
   const others = $derived(
-    area ? topicAreas(topic, screen.session.replica).filter((a) => a.id !== area.id && a.state !== 'archived') : [],
+    space ? topicSpaces(topic, screen.session.replica).filter((a) => a.id !== space.id && a.state !== 'archived') : [],
   );
 </script>
 

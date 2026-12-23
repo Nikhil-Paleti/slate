@@ -12,10 +12,10 @@ import Sidebar from './Sidebar.svelte';
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'task' | 'project', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'task' | 'topic', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
-  put('project', 'home', { name: 'Home', position: 'a' });
+  put('topic', 'home', { name: 'Home', position: 'a' });
   put('task', 'i1', { title: 'Profile the sweep', old_id: 'WRK-1' });
   localStorage.clear();
   const session = new Session({
@@ -39,7 +39,7 @@ const button = (root: ParentNode, name: string) =>
   [...root.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === name)!;
 
 describe('sidebar', () => {
-  it('has one New menu that creates a task, a topic, a habit or an area', async () => {
+  it('has one New menu that creates a task, a topic, a habit or a space', async () => {
     const { ui, target, comp } = await setup();
     const buttons = [...target.querySelectorAll('button')].map((b) => b.textContent?.trim());
     expect(buttons.filter((b) => b?.startsWith('New'))).toEqual(['New']);
@@ -55,11 +55,11 @@ describe('sidebar', () => {
       ['Note', ['N', 'N']],
       ['Topic', ['N', 'T']],
       ['Habit', ['N', 'H']],
-      ['Area', ['N', 'A']],
+      ['Space', ['N', 'A']],
     ]);
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][2]!.click();
     flushSync();
-    expect(ui.ask).toEqual({ kind: 'new-topic', area: null });
+    expect(ui.ask).toEqual({ kind: 'new-topic', space: null });
     unmount(comp);
   });
 
@@ -84,14 +84,14 @@ describe('sidebar', () => {
   it('has one Inbox, which keeps the filters it was left with', async () => {
     const { ui, target, comp, screen } = await setup();
     const r = screen.session.replica;
-    r.edit('task', 'i2', { title: 'Filed', project_id: 'home' });
+    r.edit('task', 'i2', { title: 'Filed', topic_id: 'home' });
     r.edit('task', 'i3', { title: 'Done already', status: 'done' });
     r.edit('task', 'i4', { title: 'Call the bank' });
     flushSync();
     const inbox = () => [...target.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.includes('Inbox'))!;
     expect(inbox().querySelector('.mica-nav-item-count')).toBeNull();
     ui.showCalendar();
-    screen.filter({ area: ['none'] });
+    screen.filter({ space: ['none'] });
     flushSync();
     inbox().click();
     flushSync();
@@ -112,7 +112,7 @@ describe('sidebar', () => {
     expect(sections).toEqual([
       ['Plan', 'Inbox', 'Today', 'Upcoming', 'Calendar'],
       ['Track', 'Habits', 'Review'],
-      ['Areas', '1 topic to sort'],
+      ['Spaces', '1 topic to sort'],
     ]);
     target.querySelector<HTMLElement>('button[aria-label="Search"]')!.click();
     expect(ui.palette).toBe(true);

@@ -1,8 +1,8 @@
 <script lang="ts">
-  // One interest's own page: its name and why it matters at the top, with
-  // Interests to go back to the list, then one line with its state and this
+  // One space's own page: its name and why it matters at the top, with
+  // Spaces to go back to the list, then one line with its state and this
   // week's hours, its habits, and the bar with its views,
-  // filters and grouping. Its open tasks come next, grouped by project with
+  // filters and grouping. Its open tasks come next, grouped by topic with
   // the loose ones last (or its notes, grouped the same), so they fill the
   // first screen. The last 8 weeks and its description sit
   // below them. Its menu edits, closes and deletes it.
@@ -11,11 +11,11 @@
   import { Button, EmptyState, Icon, IconChip, Menu, PageHeader, Sparkbars, iconPath, type MenuItem, type Option } from 'mica';
   import { THEME } from '../lib/color';
   import { scheduleText } from '../lib/habits';
-  import { STATE_NAMES, editInterest, hoursText } from '../lib/interests';
+  import { STATE_NAMES, editSpace, hoursText } from '../lib/spaces';
   import Board from './Board.svelte';
   import CanvasView from './CanvasView.svelte';
   import Description from './Description.svelte';
-  import InterestDialog from './InterestDialog.svelte';
+  import SpaceDialog from './SpaceDialog.svelte';
   import ArchivedList from './ArchivedList.svelte';
   import ClosedList from './ClosedList.svelte';
   import NoteList from './NoteList.svelte';
@@ -24,17 +24,17 @@
   import TaskGroups from './TaskGroups.svelte';
   import ViewBar from './ViewBar.svelte';
   import type { Screen } from '../lib/screen.svelte';
-  import { topicAreas } from '../lib/areas';
-  import { areaMenu, areaStates, bringAreaBack, topicMenu } from '../lib/topic-menus';
+  import { topicSpaces } from '../lib/space-items';
+  import { spaceMenu, spaceStates, bringSpaceBack, topicMenu } from '../lib/topic-menus';
   import { filtering } from '../lib/filters';
-  import type { Interest, Project } from '../lib/types';
+  import type { Space, Topic } from '../lib/types';
   import type { View } from '../lib/ui.svelte';
   import type { GroupBy } from '../lib/view';
-  import AreaIcon from './AreaIcon.svelte';
+  import SpaceIcon from './SpaceIcon.svelte';
 
-  let { screen, interest, phone = false }: { screen: Screen; interest: Interest; phone?: boolean } = $props();
+  let { screen, space, phone = false }: { screen: Screen; space: Space; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
-  const f = $derived(screen.interestFacts.get(interest.id));
+  const f = $derived(screen.spaceFacts.get(space.id));
   // A board and a canvas need room to drag cards about, so the phone keeps to the lists.
   const VIEWS = $derived<Option<View>[]>([
     { value: 'list', label: 'List', hint: phone ? undefined : keyHint('L') },
@@ -49,39 +49,39 @@
   /** What the bar's switch is on. A phone's tasks are always the list. */
   const view = $derived<View>(phone && ui.view !== 'notes' ? 'list' : ui.view);
   const notes = $derived(view === 'notes');
-  /** The interest's canvas: its own tasks and notes as cards, in place of the lists and the week. */
+  /** The space's canvas: its own tasks and notes as cards, in place of the lists and the week. */
   const canvas = $derived(view === 'canvas');
 
-  /** The phone's list leaves the view the area has on a wide screen alone. */
+  /** The phone's list leaves the view the space has on a wide screen alone. */
   function show(next: View) {
     if (phone) ui.showNotes(next === 'notes');
     else ui.showAs(next);
   }
 
-  /** Its closed projects and archived work, folded at the foot of the page. */
-  const archived = $derived(screen.archivedOfInterest(interest.id));
+  /** Its closed topics and archived work, folded at the foot of the page. */
+  const archived = $derived(screen.archivedOfSpace(space.id));
   const weekLine = $derived(`${hoursText(f?.weekMs ?? 0)} this week`);
-  /** Tidies the interest's canvas into rows, frame by frame, with Undo. */
+  /** Tidies the space's canvas into rows, frame by frame, with Undo. */
   function tidy() {
-    ui.arrangeAsk = canvasId(interest.id);
+    ui.arrangeAsk = canvasId(space.id);
   }
 
-  /** Quick-add, under this interest (or in a project's group, in that project). */
+  /** Quick-add, under this space (or in a topic's group, in that topic). */
   function newTask() {
     ui.addTo = null;
     ui.adding = '';
   }
 
-  /** Quick-add as a note, under this interest. */
+  /** Quick-add as a note, under this space. */
   function newNote() {
     ui.addTo = null;
     ui.newNote();
   }
 
-  /** The other areas a topic here is in, by name. */
-  const others = (p: Project) =>
-    topicAreas(p, screen.session.replica)
-      .filter((a) => a.id !== interest.id && a.state !== 'archived')
+  /** The other spaces a topic here is in, by name. */
+  const others = (p: Topic) =>
+    topicSpaces(p, screen.session.replica)
+      .filter((a) => a.id !== space.id && a.state !== 'archived')
       .map((a) => a.name)
       .join(' and ');
 </script>
@@ -96,21 +96,21 @@
   </Menu>
 {/snippet}
 
-{#snippet topicActions(p: Project)}
+{#snippet topicActions(p: Topic)}
   {#if others(p)}<span class="also">Also in {others(p)}</span>{/if}
-  <Button variant="ghost" size="sm" label="Open {p.name}" onclick={() => ui.showProject(p.id)}>Open</Button>
+  <Button variant="ghost" size="sm" label="Open {p.name}" onclick={() => ui.showTopic(p.id)}>Open</Button>
   {@render more(p.name, topicMenu(screen, p))}
 {/snippet}
 
-<main class="interest-page" data-interest={interest.id}>
+<main class="space-page" data-space={space.id}>
   <PageHeader
-    title={interest.name}
-    description={interest.why || undefined}
-    breadcrumb={[{ label: 'Areas', onclick: () => ui.showInterests() }]}
+    title={space.name}
+    description={space.why || undefined}
+    breadcrumb={[{ label: 'Spaces', onclick: () => ui.showSpaces() }]}
   >
     {#snippet icon()}
       <!-- The header's icon slot is one line high: the glyph alone, as in the sidebar, not a tile that spills under the title. -->
-      <AreaIcon area={interest} size="xl" />
+      <SpaceIcon space={space} size="xl" />
     {/snippet}
     {#snippet actions()}
       {#if !phone}
@@ -120,14 +120,14 @@
           <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>
         {/if}
       {/if}
-      {@render more(interest.name, areaMenu(screen, interest, true))}
+      {@render more(space.name, spaceMenu(screen, space, true))}
     {/snippet}
     {#snippet below()}
       <div class="summary">
         <StateMenu
-          state={STATE_NAMES[interest.state]}
-          items={areaStates(screen, interest)}
-          onreopen={interest.state === 'archived' ? () => bringAreaBack(screen, interest) : undefined}
+          state={STATE_NAMES[space.state]}
+          items={spaceStates(screen, space)}
+          onreopen={space.state === 'archived' ? () => bringSpaceBack(screen, space) : undefined}
         />
         <span>{weekLine}</span>
         {#if f?.quietDays}<span class="quiet">Nothing in {f.quietDays} days</span>{/if}
@@ -168,8 +168,8 @@
     {/snippet}
   </PageHeader>
   {#if canvas}
-    {#key interest.id}
-      <CanvasView {screen} home={{ kind: 'interest', id: interest.id }} name={interest.name} />
+    {#key space.id}
+      <CanvasView {screen} home={{ kind: 'space', id: space.id }} name={space.name} />
     {/key}
   {:else if view === 'board'}
     <Board {screen} />
@@ -179,9 +179,9 @@
       <section class="notes" aria-label="Notes">
         <NoteList
           {screen}
-          groups={screen.interestNotes.groups}
-          done={screen.interestNotes.done}
-          name={interest.name}
+          groups={screen.spaceNotes.groups}
+          done={screen.spaceNotes.done}
+          name={space.name}
           onnew={newNote}
           {topicActions}
         />
@@ -194,14 +194,14 @@
             {#snippet action()}<Button onclick={() => screen.filter({})}>Clear filters</Button>{/snippet}
           </EmptyState>
         {:else if !screen.groups.length}
-          <EmptyState title="No open tasks" description={`Tasks under ${interest.name} or its topics show up here.`}>
+          <EmptyState title="No open tasks" description={`Tasks under ${space.name} or its topics show up here.`}>
             {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/snippet}
           </EmptyState>
         {/if}
         <div class="new-topic">
-          <Button size="sm" onclick={() => (ui.ask = { kind: 'new-topic', area: interest.id })}>New topic here</Button>
+          <Button size="sm" onclick={() => (ui.ask = { kind: 'new-topic', space: space.id })}>New topic here</Button>
         </div>
-        <ClosedList {screen} title="Closed topics" topics={archived.projects} here={interest} />
+        <ClosedList {screen} title="Closed topics" topics={archived.topics} here={space} />
         <ArchivedList {screen} tasks={archived.tasks} />
       </section>
     {/if}
@@ -212,7 +212,7 @@
         {#if f?.weeks.some((ms) => ms > 0)}
           <Sparkbars
             values={f.weeks}
-            label="Hours on {interest.name}, last 8 weeks"
+            label="Hours on {space.name}, last 8 weeks"
             format={hoursText}
             height={28}
             barWidth={10}
@@ -223,17 +223,17 @@
       </figure>
     </section>
     <Description
-      text={interest.notes}
+      text={space.notes}
       placeholder="What it is, in Markdown"
-      onsave={(notes) => editInterest(screen.session.replica, interest, { notes })}
+      onsave={(notes) => editSpace(screen.session.replica, space, { notes })}
     />
   </div>
   {/if}
-  {#if ui.editingInterest}<InterestDialog {screen} {interest} />{/if}
+  {#if ui.editingSpace}<SpaceDialog {screen} {space} />{/if}
 </main>
 
 <style>
-  .interest-page {
+  .space-page {
     flex: 1;
     min-width: 0;
     display: flex;

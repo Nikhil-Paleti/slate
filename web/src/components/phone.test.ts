@@ -17,12 +17,12 @@ import { lastToast } from '../lib/test/toast';
 async function setup(open?: string) {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'task' | 'project' | 'checkitem', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'task' | 'topic' | 'checkitem', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
-  put('project', 'home', { name: 'Home', position: 'a' });
+  put('topic', 'home', { name: 'Home', position: 'a' });
   put('task', 'rent', { title: 'Pay rent', due: isoDate(new Date()), old_id: 'PER-1' });
-  put('task', 'paint', { project_id: 'home', title: 'Paint the fence', status: 'in_progress', old_id: 'PER-2' });
+  put('task', 'paint', { topic_id: 'home', title: 'Paint the fence', status: 'in_progress', old_id: 'PER-2' });
   put('task', 'idea', { title: 'Someday idea', priority: 4, old_id: 'PER-3' });
   put('checkitem', 'k1', { task_id: 'paint', text: 'Buy paint', done: false, position: 'i' });
   localStorage.clear();
@@ -184,19 +184,19 @@ describe('phone', () => {
     expect(target.querySelector('.list [aria-label="View"] [role="radio"]')).toBeNull();
     expect(target.querySelector('.list h1')?.textContent).toBe('Inbox');
 
-    tab('Areas').click();
+    tab('Spaces').click();
     flushSync();
-    expect([ui.page, ui.tab]).toEqual(['interests', 'interests']);
-    expect(target.textContent).toContain('1 topic still needs an area.');
-    const area = session.replica.create('interest', { name: 'Around the house', state: 'active', deleted: false, position: 'a' });
-    session.replica.edit('project', 'home', { interest_id: area });
+    expect([ui.page, ui.tab]).toEqual(['spaces', 'spaces']);
+    expect(target.textContent).toContain('1 topic still needs a space.');
+    const space = session.replica.create('space', { name: 'Around the house', state: 'active', deleted: false, position: 'a' });
+    session.replica.edit('topic', 'home', { space_id: space });
     flushSync();
     expect(target.querySelector('.topic .name')?.textContent).toBe('Home');
     target.querySelector<HTMLElement>('.topic button, .topic a')!.click();
     flushSync();
-    // A topic is part of Areas, so that tab stays lit.
-    expect(ui.tab).toBe('interests');
-    expect(ui.project).toBe('home');
+    // A topic is part of Spaces, so that tab stays lit.
+    expect(ui.tab).toBe('spaces');
+    expect(ui.topic).toBe('home');
     // It has the same filters, and its notes are its other view.
     expect(filters()).toEqual(['Status', 'Priority', 'Due']);
     expect([...target.querySelectorAll('.list [aria-label="View"] [role="radio"]')].map((v) => v.textContent?.trim())).toEqual(['List', 'Notes']);
@@ -204,7 +204,7 @@ describe('phone', () => {
     target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
     flushSync();
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((i) => i.querySelector('.mica-menu-label')?.textContent)).toEqual(['Task', 'Note', 'Topic', 'Habit', 'Area']);
+    expect(items.map((i) => i.querySelector('.mica-menu-label')?.textContent)).toEqual(['Task', 'Note', 'Topic', 'Habit', 'Space']);
     items[0]!.click();
     expect(ui.adding).toBe('');
     unmount(comp);
@@ -252,7 +252,7 @@ describe('phone', () => {
     // No due date, no empty date in the line under the title.
     const paint = [...today.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Paint the fence'))!;
     expect(paint.querySelector('.when')).toBeNull();
-    // Its project still shows on a phone, under the title.
+    // Its topic still shows on a phone, under the title.
     expect(paint.querySelector('.meta .place')?.textContent).toBe('Home');
     unmount(today.comp);
 
@@ -338,7 +338,7 @@ describe('phone', () => {
     expect(target.querySelector('.timing')!.textContent).toContain('Paint the fence');
     // Just above the tab bar, where a thumb reaches it.
     expect(target.querySelector('.timing')!.previousElementSibling?.classList.contains('body')).toBe(true);
-    tab('Areas').click();
+    tab('Spaces').click();
     flushSync();
     expect(target.querySelector('.timing')!.textContent).toContain('PER-2');
     // A second timer: the newest bar shows with a +1 that opens the other, each with its own stop.
@@ -361,20 +361,20 @@ describe('phone', () => {
     vi.unstubAllGlobals();
   });
 
-  it('opens an area from the Areas tab', async () => {
+  it('opens a space from the Spaces tab', async () => {
     const { session, ui, target, comp, tab } = await setup();
-    const id = session.replica.create('interest', { name: 'Kernels', state: 'active', deleted: false, position: 'a' });
-    session.replica.edit('project', 'home', { interest_id: id });
-    tab('Areas').click();
+    const id = session.replica.create('space', { name: 'Kernels', state: 'active', deleted: false, position: 'a' });
+    session.replica.edit('topic', 'home', { space_id: id });
+    tab('Spaces').click();
     flushSync();
-    expect(target.querySelector('.areas .mica-page-header')?.textContent).not.toContain('New area');
-    // Each area with its topics under it, as on a wide screen.
-    const block = target.querySelector(`[data-area="${id}"]`)!;
+    expect(target.querySelector('.spaces .mica-page-header')?.textContent).not.toContain('New space');
+    // Each space with its topics under it, as on a wide screen.
+    const block = target.querySelector(`[data-space="${id}"]`)!;
     expect(block.querySelector('.topic .name')?.textContent).toBe('Home');
     block.querySelector<HTMLElement>('button, a')!.click();
     flushSync();
-    expect([ui.page, ui.interest]).toEqual(['interest', id]);
-    expect(target.querySelector('.interest-page h1')?.textContent).toBe('Kernels');
+    expect([ui.page, ui.space]).toEqual(['space', id]);
+    expect(target.querySelector('.space-page h1')?.textContent).toBe('Kernels');
     expect(target.querySelector('button[aria-label="New"]')).toBeNull();
     unmount(comp);
   });

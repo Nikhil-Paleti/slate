@@ -11,8 +11,8 @@
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
-  import AreasPage from './components/AreasPage.svelte';
-  import InterestPage from './components/InterestPage.svelte';
+  import SpacesPage from './components/SpacesPage.svelte';
+  import SpacePage from './components/SpacePage.svelte';
   import TaskList from './components/TaskList.svelte';
   import TaskPage from './components/TaskPage.svelte';
   import TaskPanel from './components/TaskPanel.svelte';
@@ -34,7 +34,7 @@
   import { openInOf, settingsOf, themeColorOf } from './lib/settings';
   import { TASK_STATUSES, type Task, type TaskStatus, type Priority } from './lib/types';
   import { Activity, IdleNudge } from './lib/idle';
-  import { moveTask, projectChoices } from './lib/move';
+  import { moveTask, topicChoices } from './lib/move';
   import { setUpOffline } from './lib/offline';
   import { Levels, type Past } from './lib/past';
   import { toggleArchive } from './lib/put-away';
@@ -82,8 +82,8 @@
   const usual = $derived(
     settingsOf(session.replica).theme_color || session.sync.syncedAt || session.sync.connection === 'offline' ? themeColorOf(session.replica) : null,
   );
-  /** The whole app is in the color of the area or topic that's open. A phone's other tabs leave that page behind. */
-  const theme = $derived((phone.current && ui.tab !== 'interests' ? undefined : screen.openTheme) ?? usual);
+  /** The whole app is in the color of the space or topic that's open. A phone's other tabs leave that page behind. */
+  const theme = $derived((phone.current && ui.tab !== 'spaces' ? undefined : screen.openTheme) ?? usual);
   // Before the page changes, so its first frame is in the new color.
   $effect.pre(() => {
     if (theme) showTheme(theme);
@@ -102,8 +102,8 @@
     const h = ui.habit ? session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
   });
-  const openInterest = $derived.by(() => {
-    const i = ui.interest ? session.replica.interests.get(ui.interest) : undefined;
+  const openSpace = $derived.by(() => {
+    const i = ui.space ? session.replica.spaces.get(ui.space) : undefined;
     return i && !i.deleted ? i : undefined;
   });
   /** The open task shows over the whole page: always on a phone, elsewhere unless he picked the side bar. */
@@ -130,7 +130,7 @@
 
   /** The tasks showing on the page, in reading order. */
   function showing(): string[] {
-    const home = onCanvas() ? (screen.project ?? screen.area)?.id : undefined;
+    const home = onCanvas() ? (screen.topic ?? screen.space)?.id : undefined;
     // A canvas only draws the cards in view, so it's asked for all of them.
     if (home) return cardsOn(session.replica, canvasId(home)).map((c) => c.task.id);
     const rows = document.querySelectorAll<HTMLElement>('.page [data-task]');
@@ -272,13 +272,13 @@
     (el ?? document.querySelector(`[data-task="${CSS.escape(id)}"]`))?.scrollIntoView({ block: 'nearest' });
   });
 
-  /** N then T makes a topic, N then H a habit, N then A an area. */
+  /** N then T makes a topic, N then H a habit, N then A a space. */
   const newChord = new Chord('n', ['n', 't', 'h', 'a']);
 
-  /** Whether the page has views to switch: the Inbox, a topic or an area. */
-  const hasViews = () => ui.page === 'tasks' || screen.area !== null;
+  /** Whether the page has views to switch: the Inbox, a topic or a space. */
+  const hasViews = () => ui.page === 'tasks' || screen.space !== null;
 
-  /** Whether a topic's or an area's canvas shows. */
+  /** Whether a topic's or a space's canvas shows. */
   function onCanvas(): boolean {
     return hasViews() && ui.view === 'canvas';
   }
@@ -302,7 +302,7 @@
       return;
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving) return;
-    if (ui.palette || ui.adding !== null || ui.editingInterest) return;
+    if (ui.palette || ui.adding !== null || ui.editingSpace) return;
     if (ui.settings && e.key === 'Escape') {
       ui.settings = null;
       e.preventDefault();
@@ -336,7 +336,7 @@
       return;
     }
     if (chord === 'n') ui.newNote();
-    else if (chord) ui.create(chord === 't' ? 'project' : chord === 'h' ? 'habit' : 'interest');
+    else if (chord) ui.create(chord === 't' ? 'topic' : chord === 'h' ? 'habit' : 'space');
     else if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (ui.settings) return; // The rest act on the page behind it.
     else if (e.shiftKey && hasViews() && ui.view === 'board' && !ui.open && key.startsWith('Arrow')) {
@@ -347,7 +347,7 @@
     else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, session.replica.clock.now(), e.shiftKey);
     else if (key === 'e' && target) archiveTarget(target);
     else if (ui.open && !beside) return; // The panel or the page handles its own keys.
-    else if (hasViews() && (key === 'l' || key === 'b' || (key === 'v' && (screen.project || screen.area)))) {
+    else if (hasViews() && (key === 'l' || key === 'b' || (key === 'v' && (screen.topic || screen.space)))) {
       // Notes are one of a page's views, so these leave them for another.
       ui.showAs(key === 'l' ? 'list' : key === 'b' ? 'board' : 'canvas');
     } else if (!onTaskList()) return; // The rest act on the task list.
@@ -420,10 +420,10 @@
               <CalendarPage {screen} />
             {:else if ui.page === 'habits'}
               <HabitsPage {screen} />
-            {:else if ui.page === 'interest' && openInterest}
-              <InterestPage {screen} interest={openInterest} />
-            {:else if ui.page === 'interests' || ui.page === 'interest'}
-              <AreasPage {screen} />
+            {:else if ui.page === 'space' && openSpace}
+              <SpacePage {screen} space={openSpace} />
+            {:else if ui.page === 'spaces' || ui.page === 'space'}
+              <SpacesPage {screen} />
             {:else if ui.page === 'sort'}
               <SortPage {screen} />
             {:else if ui.page === 'archive'}
@@ -476,8 +476,8 @@
 {:else if ui.moving && target}
   <Picker
     title="Move {screen.key(target)} to topic"
-    options={projectChoices(session.replica, target)}
-    current={target.project_id}
+    options={topicChoices(session.replica, target)}
+    current={target.topic_id}
     onpick={(to: string | null) => {
       const note = moveTask(session.replica, target, to);
       if (note) ui.say(note);

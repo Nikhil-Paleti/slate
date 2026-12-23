@@ -2,12 +2,12 @@
 // through the replica, so they show at once and sync in the background.
 
 import { closedStatus } from './archive';
-import { inNothing } from './areas';
+import { inNothing } from './space-items';
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
 import { isClock } from './settings';
 import { runningEntries, startTimer, stopTask } from './time';
-import { isNote, type Habit, type Task, type TaskKind, type TaskStatus, type Priority, type Project, type ProjectStatus, type Schedule } from './types';
+import { isNote, type Habit, type Task, type TaskKind, type TaskStatus, type Priority, type Topic, type TopicStatus, type Schedule } from './types';
 import type { Column } from './view';
 
 export function setStatus(r: Replica, i: Task, status: TaskStatus, now = r.clock.now()): void {
@@ -48,7 +48,7 @@ export function timeWithStatus(r: Replica, taskId: string, was: TaskStatus, stat
 export function setKind(r: Replica, i: Task, kind: TaskKind): string | null {
   if ((i.kind ?? 'task') === kind) return null;
   if (kind === 'note') {
-    if (inNothing(i, r)) return 'A note needs a topic or an area: give it one first.';
+    if (inNothing(i, r)) return 'A note needs a topic or a space: give it one first.';
     if (i.parent_id) return 'A subtask can’t be a note.';
     for (const t of r.tasks.values()) {
       if (t.parent_id === i.id && !t.deleted) return 'A task with subtasks can’t be a note.';
@@ -127,8 +127,8 @@ export function toggleLabel(r: Replica, i: Task, labelId: string): void {
   r.edit('task', i.id, { labels });
 }
 
-export function setProject(r: Replica, i: Task, projectId: string | null): void {
-  if (i.project_id !== projectId) r.edit('task', i.id, { project_id: projectId });
+export function setTopic(r: Replica, i: Task, topicId: string | null): void {
+  if (i.topic_id !== topicId) r.edit('task', i.id, { topic_id: topicId });
 }
 
 export function rename(r: Replica, i: Task, title: string): void {
@@ -140,12 +140,12 @@ export function describe(r: Replica, i: Task, description: string): void {
   if (description !== i.description) r.edit('task', i.id, { description });
 }
 
-/** A new subtask under `parent`, in its project. Only one level deep. */
+/** A new subtask under `parent`, in its topic. Only one level deep. */
 export function addSubtask(r: Replica, parent: Task, title: string): string | null {
   const t = title.trim();
   if (!t || parent.parent_id || isNote(parent)) return null;
   return r.create('task', {
-    project_id: parent.project_id,
+    topic_id: parent.topic_id,
     parent_id: parent.id,
     title: t,
     status: 'todo',
@@ -202,17 +202,17 @@ export function moveNote(
   if (Object.keys(fields).length) r.edit('task', note.id, fields);
 }
 
-/** The key of a group of open notes in a list, by its project; the done ones are `done`. */
-export const noteGroupKey = (projectId: string | null | undefined) => `open:${projectId ?? ''}`;
+/** The key of a group of open notes in a list, by its topic; the done ones are `done`. */
+export const noteGroupKey = (topicId: string | null | undefined) => `open:${topicId ?? ''}`;
 
 /**
  * Drops a note where a drag let it go: at a place in its own group, or in
- * Done. A note stays in its project, so another project's group doesn't
+ * Done. A note stays in its topic, so another topic's group doesn't
  * take it. False when nothing moved.
  */
 export function dropNote(
   r: Replica,
-  groups: readonly { project: Project | null; notes: Task[] }[],
+  groups: readonly { topic: Topic | null; notes: Task[] }[],
   done: Task[],
   note: Task,
   to: string,
@@ -222,43 +222,43 @@ export function dropNote(
     moveNote(r, { open: [], done }, note, 'done', index);
     return true;
   }
-  const own = groups.some((g) => g.project?.id === note.project_id) ? note.project_id : null;
-  const into = groups.find((g) => noteGroupKey(g.project?.id) === to);
-  if (!into || (into.project?.id ?? null) !== own) return false;
+  const own = groups.some((g) => g.topic?.id === note.topic_id) ? note.topic_id : null;
+  const into = groups.find((g) => noteGroupKey(g.topic?.id) === to);
+  if (!into || (into.topic?.id ?? null) !== own) return false;
   moveNote(r, { open: into.notes, done: [] }, note, 'open', index);
   return true;
 }
 
-/** A new project at the end of the list. */
-export function createProject(r: Replica, name: string, after: Project[]): string | null {
+/** A new topic at the end of the list. */
+export function newTopic(r: Replica, name: string, after: Topic[]): string | null {
   const n = name.trim();
   if (!n) return null;
   const last = after.at(-1)?.position ?? '';
-  return r.create('project', { name: n, status: 'active', position: between(last, null) ?? '' });
+  return r.create('topic', { name: n, status: 'active', position: between(last, null) ?? '' });
 }
 
-export function setProjectStatus(r: Replica, p: Project, status: ProjectStatus): void {
+export function setTopicStatus(r: Replica, p: Topic, status: TopicStatus): void {
   if (p.status === status) return;
   const reopened = closedStatus(p.status) && !closedStatus(status) && p.archived_at != null;
-  r.edit('project', p.id, reopened ? { status, archived_at: null } : { status });
+  r.edit('topic', p.id, reopened ? { status, archived_at: null } : { status });
 }
 
-/** Renames and re-describes a project; a blank name keeps the old one. */
-export function editProject(r: Replica, p: Project, name: string, description: string): void {
-  const fields: Partial<Project> = {};
+/** Renames and re-describes a topic; a blank name keeps the old one. */
+export function editTopic(r: Replica, p: Topic, name: string, description: string): void {
+  const fields: Partial<Topic> = {};
   const n = name.trim();
   if (n && n !== p.name) fields.name = n;
   if (description !== p.description) fields.description = description;
-  if (Object.keys(fields).length) r.edit('project', p.id, fields);
+  if (Object.keys(fields).length) r.edit('topic', p.id, fields);
 }
 
-/** Deletes a project. Its tasks keep their link, so restoring brings it all back. */
-export function removeProject(r: Replica, p: Project): void {
-  r.edit('project', p.id, { deleted: true });
+/** Deletes a topic. Its tasks keep their link, so restoring brings it all back. */
+export function removeTopic(r: Replica, p: Topic): void {
+  r.edit('topic', p.id, { deleted: true });
 }
 
-export function restoreProject(r: Replica, p: Project): void {
-  r.edit('project', p.id, { deleted: false });
+export function restoreTopic(r: Replica, p: Topic): void {
+  r.edit('topic', p.id, { deleted: false });
 }
 
 /** A new habit at the end of the list, counting from `today`. */

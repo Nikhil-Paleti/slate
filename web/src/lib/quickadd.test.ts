@@ -3,23 +3,23 @@ import { describe, expect, it } from 'vitest';
 import { MemoryStore } from './persist';
 import { createTask, parseQuickAdd, readClock, tokenMarks } from './quickadd';
 import { Replica } from './replica.svelte';
-import { blank, type Label, type Project } from './types';
+import { blank, type Label, type Topic } from './types';
 
 const SUN = new Date(2026, 11, 6); // Sunday, Dec 6, 2026
 const labels: Label[] = [{ ...blank('label', 'e'), name: 'errand' }];
-const projects: Project[] = [
-  { ...blank('project', 'h'), name: 'Home' },
-  { ...blank('project', 'q'), name: 'Q1 planning' },
+const topics: Topic[] = [
+  { ...blank('topic', 'h'), name: 'Home' },
+  { ...blank('topic', 'q'), name: 'Q1 planning' },
 ];
-const parse = (t: string, today = SUN) => parseQuickAdd(t, { labels, projects, today });
+const parse = (t: string, today = SUN) => parseQuickAdd(t, { labels, topics, today });
 
 describe('parseQuickAdd', () => {
-  it('reads @ as a topic first, then an area, the whole name before its start', () => {
-    const area = (id: string, name: string) => ({ ...blank('interest', id), name });
-    const areas = [area('g', 'Garden'), area('a1', 'Home'), area('q2', 'Q1')];
+  it('reads @ as a topic first, then a space, the whole name before its start', () => {
+    const space = (id: string, name: string) => ({ ...blank('space', id), name });
+    const spaces = [space('g', 'Garden'), space('a1', 'Home'), space('q2', 'Q1')];
     const read = (t: string) => {
-      const p = parseQuickAdd(t, { labels, projects, areas, today: SUN });
-      return [p.project?.id ?? null, p.area?.id ?? null];
+      const p = parseQuickAdd(t, { labels, topics, spaces, today: SUN });
+      return [p.topic?.id ?? null, p.space?.id ?? null];
     };
     expect(read('Sow beans @gar')).toEqual([null, 'g']);
     expect(read('Fix it @home')).toEqual(['h', null]);
@@ -33,12 +33,12 @@ describe('parseQuickAdd', () => {
     expect(p.priority).toBe(2);
     expect(p.labels.map((l) => l.id)).toEqual(['e']);
     expect(p.due).toBe('2026-12-11');
-    expect(p.project?.id).toBe('h');
+    expect(p.topic?.id).toBe('h');
     expect(p.tokens.map((t) => [t.kind, t.text])).toEqual([
       ['priority', '!high'],
       ['label', '#errand'],
       ['due', 'fri'],
-      ['project', '@home'],
+      ['topic', '@home'],
     ]);
   });
 
@@ -101,11 +101,11 @@ describe('parseQuickAdd', () => {
   });
 
   it('leaves days and ! words in a note\'s title', () => {
-    const p = parseQuickAdd('Call notes fri !high #errand @home', { labels, projects, today: SUN, note: true });
+    const p = parseQuickAdd('Call notes fri !high #errand @home', { labels, topics, today: SUN, note: true });
     expect(p.title).toBe('Call notes fri !high');
     expect([p.due, p.priority]).toEqual([null, null]);
     expect(p.labels.map((l) => l.id)).toEqual(['e']);
-    expect(p.project?.id).toBe('h');
+    expect(p.topic?.id).toBe('h');
   });
 
   it('leaves the title alone where nothing matches', () => {
@@ -113,12 +113,12 @@ describe('parseQuickAdd', () => {
     expect(p.title).toBe('Monday standup notes @nowhere !soon');
     expect(p.due).toBeNull();
     expect(p.priority).toBeNull();
-    expect(p.project).toBeNull();
+    expect(p.topic).toBeNull();
   });
 
   it('matches topics without spaces and keeps new labels for later', () => {
     const p = parse('Draft goals @q1 #planning #Planning !1');
-    expect(p.project?.id).toBe('q');
+    expect(p.topic?.id).toBe('q');
     expect(p.newLabels).toEqual(['planning']);
     expect(p.priority).toBe(1);
   });
@@ -130,18 +130,18 @@ describe('createTask', () => {
     const p = parse('Book dentist !h #errand #health tomorrow @home');
     const id = createTask(r, p, { status: 'todo', notes: ' Call first ', priority: null })!;
     const task = r.tasks.get(id)!;
-    expect(task).toMatchObject({ title: 'Book dentist', priority: 2, due: '2026-12-07', project_id: 'h', description: 'Call first' });
+    expect(task).toMatchObject({ title: 'Book dentist', priority: 2, due: '2026-12-07', topic_id: 'h', description: 'Call first' });
     const made = r.labels.get(task.labels[1]!)!;
     expect(task.labels[0]).toBe('e');
     expect(made).toMatchObject({ name: 'health' });
     expect(made.color).toMatch(/^#[0-9a-f]{6}$/);
     expect(createTask(r, parse('!high #errand'), { status: 'todo', notes: '' })).toBeNull();
 
-    // On an interest's page: a loose task goes under the area, one in a topic takes the topic's.
-    const loose = createTask(r, parse('Read the book'), { status: 'todo', notes: '', interestId: 'k' })!;
-    expect(r.tasks.get(loose)!.interest_id).toBe('k');
-    const inProject = createTask(r, parse('Fix the sink @home'), { status: 'todo', notes: '', interestId: 'k' })!;
-    expect(r.tasks.get(inProject)).toMatchObject({ project_id: 'h', interest_id: null });
+    // On a space's page: a loose task goes under the space, one in a topic takes the topic's.
+    const loose = createTask(r, parse('Read the book'), { status: 'todo', notes: '', spaceId: 'k' })!;
+    expect(r.tasks.get(loose)!.space_id).toBe('k');
+    const inTopic = createTask(r, parse('Fix the sink @home'), { status: 'todo', notes: '', spaceId: 'k' })!;
+    expect(r.tasks.get(inTopic)).toMatchObject({ topic_id: 'h', space_id: null });
 
     const text = 'Pay rent !h fri';
     const runs = splitMarks(text, tokenMarks(text, parse(text).tokens)).map((r) => ({ text: r.text, kind: r.mark?.kind ?? null }));

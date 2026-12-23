@@ -1,6 +1,6 @@
 <script lang="ts">
-  // A project's or an interest's notes: the ones in use, an interest's under
-  // the project each is in, then done ones folded, each opening in the task editor. A note's row is its title, a note mark
+  // A topic's or a space's notes: the ones in use, a space's under
+  // the topic each is in, then done ones folded, each opening in the task editor. A note's row is its title, a note mark
   // and "Edited" with the day it last changed, with none of a task's priority, ID or
   // status. With none, it offers New note. Drag a note to change its group's
   // order, or into Done to put it away.
@@ -11,7 +11,7 @@
   import { withPicked } from '../lib/filters';
   import { dayLabel, isClosed, type NoteGroup } from '../lib/view';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Project, Task } from '../lib/types';
+  import type { Topic, Task } from '../lib/types';
   import RowArchive from './RowArchive.svelte';
 
   let {
@@ -27,13 +27,13 @@
     done: Task[];
     name: string;
     onnew: () => void;
-    /** At the end of a project's heading. */
-    topicActions?: Snippet<[Project]>;
+    /** At the end of a topic's heading. */
+    topicActions?: Snippet<[Topic]>;
   } = $props();
   const ui = $derived(screen.ui);
   const groups = $derived(given.filter((g) => g.notes.length));
-  /** Notes sit under their projects' names here, so the rest say they have none. */
-  const byTopic = $derived(groups.some((g) => g.project));
+  /** Notes sit under their topics' names here, so the rest say they have none. */
+  const byTopic = $derived(groups.some((g) => g.topic));
   let showDone = $state(false);
 
   /** A note dropped somewhere new: its place among its group's others, and Done or not. */
@@ -46,7 +46,7 @@
 
 {#snippet rows(list: Task[], topics = false)}
   {#each list as task (task.id)}
-    {@const topic = topics ? screen.projectOf(task) : undefined}
+    {@const topic = topics ? screen.topicOf(task) : undefined}
     {#snippet home()}{topic?.name}{/snippet}
     <ListRow
       class="mica-reveal-scope"
@@ -68,11 +68,11 @@
 {/snippet}
 
 <ListDrag onmove={moved}>
-  {#each groups as g (noteGroupKey(g.project?.id))}
+  {#each groups as g (noteGroupKey(g.topic?.id))}
     <!-- A note isn't work to finish, so the ones in use are just Notes; Done holds the ones put away. -->
-    <ListGroup key={noteGroupKey(g.project?.id)} title={g.project?.name ?? (byTopic ? 'No topic' : 'Notes')} count={g.notes.length} sticky>
+    <ListGroup key={noteGroupKey(g.topic?.id)} title={g.topic?.name ?? (byTopic ? 'No topic' : 'Notes')} count={g.notes.length} sticky>
       {#snippet actions()}
-        {#if g.project}{@render topicActions?.(g.project)}{/if}
+        {#if g.topic}{@render topicActions?.(g.topic)}{/if}
       {/snippet}
       {@render rows(g.notes)}
     </ListGroup>

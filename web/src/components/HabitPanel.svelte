@@ -36,7 +36,7 @@
     tap,
     weekdayRates,
   } from '../lib/habits';
-  import { interestOptions, setInterest } from '../lib/interests';
+  import { spaceOptions, setSpace } from '../lib/spaces';
   import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
   import IconSelect from './IconSelect.svelte';
@@ -267,12 +267,12 @@
       />
     </section>
     <Select
-      id="h-interest"
-      label="Area"
+      id="h-space"
+      label="Space"
       showLabel
-      options={interestOptions(replica.interests.values(), habit.interest_id)}
-      value={habit.interest_id}
-      onchange={(v) => setInterest(replica, 'habit', habit, v)}
+      options={spaceOptions(replica.spaces.values(), habit.space_id)}
+      value={habit.space_id}
+      onchange={(v) => setSpace(replica, 'habit', habit, v)}
     />
     <TextField
       label="Notes"
