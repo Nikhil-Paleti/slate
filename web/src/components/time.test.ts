@@ -6,7 +6,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
-import { entriesOf, localParts, runningEntries } from '../lib/time';
+import { entriesOf, localParts } from '../lib/time';
 import { Ui } from '../lib/ui.svelte';
 import TaskPanel from './TaskPanel.svelte';
 import { lastToast } from '../lib/test/toast';
@@ -22,8 +22,8 @@ async function setup() {
       server.add({ entity, id, field, value, hlc: hlc(t++) }, 'Nikhil');
     }
   };
-  put('task', 'i1', { title: 'Taxes', priority: 0, old_id: 'PER-1', estimate: 60 });
-  put('task', 'i2', { title: 'Receipts', priority: 0, old_id: 'PER-2', parent_id: 'i1' });
+  put('task', 'i1', { title: 'Taxes', priority: 0, old_id: 'PER-1', estimate: 60, status: 'todo' });
+  put('task', 'i2', { title: 'Receipts', priority: 0, old_id: 'PER-2', parent_id: 'i1', status: 'todo' });
   const end = Date.now() - 2 * HOUR;
   put('timeentry', 'e1', { task_id: 'i1', note: 'forms', ended_at: end, started_at: end - HOUR });
   put('timeentry', 'e2', { task_id: 'i2', ended_at: end, started_at: end - HOUR / 2 });
@@ -94,6 +94,12 @@ function submit(target: HTMLElement) {
 }
 
 describe('time in the task panel', () => {
+  it('has nothing to start or stop', async () => {
+    const { target, comp } = await setup();
+    expect(target.querySelector('.time')!.textContent).not.toMatch(/start|stop|timer/i);
+    unmount(comp);
+  });
+
   it('shows its time, with subtasks added', async () => {
     const { target, comp } = await setup();
     const head = target.querySelector('.time .mica-subhead')!.textContent!;
@@ -140,27 +146,12 @@ describe('time in the task panel', () => {
     unmount(comp);
   });
 
-  it('starts and stops the timer', async () => {
-    const { target, session, comp, entries } = await setup();
-    button(target, 'Start timer').click();
-    flushSync();
-    const run = runningEntries(session.replica.timeentries.values())[0];
-    expect(run?.task_id).toBe('i1');
-    expect(button(target, 'Stop').textContent).toMatch(/Stop\s+0:0\d/);
-    button(target, 'Stop').click();
-    flushSync();
-    expect(runningEntries(session.replica.timeentries.values())).toEqual([]);
-    expect(entries()).toHaveLength(2);
-    expect(button(target, 'Start timer')).toBeTruthy();
-    unmount(comp);
-  });
-
   it('adds time after the fact and refuses a backwards span', async () => {
     const { target, comp, entries } = await setup();
     button(target, 'Add time').click();
     flushSync();
     const day = localParts(Date.now() - 40 * 86_400_000)[0];
-    pickDay(target, 'Day', day);
+    pickDay(target.querySelector('form.form')!, 'Day', day);
     setTime(target, 'Start', '09:00');
     setTime(target, 'End', '10:30');
     fill(target, 'Note', 'call');
@@ -168,6 +159,9 @@ describe('time in the task panel', () => {
     const added = entries().find((e) => e.note === 'call')!;
     expect([added.started_at, added.ended_at]).toEqual([at(day, '09:00'), at(day, '10:30')]);
     expect(target.querySelector('form.form')).toBeNull();
+    expect(lastToast()?.text).toBe('Added 1h 30m');
+    lastToast()!.undo!();
+    expect(entries().some((e) => e.note === 'call')).toBe(false);
 
     // An end before the start runs into the next day: from today, that's tomorrow.
     button(target, 'Add time').click();

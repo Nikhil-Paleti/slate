@@ -1,7 +1,7 @@
 <script module lang="ts">
   import type { ListColumn } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Task } from '../lib/types';
+  import { isNote, type Task } from '../lib/types';
 
   /**
    * The list's columns on wide screens, left to right. The less a column
@@ -10,13 +10,10 @@
    */
   export const TASK_COLUMNS: ListColumn[] = [
     { id: 'priority', width: '20px' },
-    // Beside the open task's panel on a laptop the title needs this room more.
-    { id: 'key', label: 'ID', width: '64px', hideBelow: 560 },
     { id: 'status', width: '20px' },
     { id: 'title', label: 'Title' },
-    { id: 'timer', width: '32px' },
     { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1240 },
-    { id: 'project', label: 'Topic or area', width: '120px', hideBelow: 800 },
+    { id: 'topic', label: 'Topic or space', width: '120px', hideBelow: 800 },
     // A 36px bar, an 8px gap and a count up to "12/14".
     { id: 'subtasks', label: 'Subtasks', width: '88px', hideBelow: 900 },
     { id: 'checklist', label: 'Checklist', width: '88px', hideBelow: 1000 },
@@ -29,7 +26,7 @@
   ];
 
   /** Columns that can drop out of a view where no row has anything in them. */
-  export const OPTIONAL_COLUMNS = new Set(['labels', 'project', 'subtasks', 'checklist', 'time']);
+  export const OPTIONAL_COLUMNS = new Set(['labels', 'topic', 'subtasks', 'checklist', 'time']);
 
   /** TASK_COLUMNS less the optional ones no row in the view fills. */
   export function taskColumns(filled: ReadonlySet<string>): ListColumn[] {
@@ -38,21 +35,21 @@
 
   /**
    * The columns these rows fill: one that would be empty on every row is left
-   * out, so the title gets its room. `project` is false where every row's
-   * topic or area already shows (a topic's page, or groups by topic).
+   * out, so the title gets its room. `topic` is false where every row's
+   * topic or space already shows (a topic's page, or groups by topic).
    */
   export function rowColumns(
     screen: Screen,
     rows: Iterable<{ task: Task; child?: boolean }>,
-    project: boolean,
+    topic: boolean,
   ): ListColumn[] {
     const filled = new Set<string>();
     for (const { task, child } of rows) {
-      if (!child && project && screen.homeOf(task)) filled.add('project');
+      if (!child && topic && screen.homeOf(task)) filled.add('topic');
       if (!child && screen.labelsOf(task).length) filled.add('labels');
       if (screen.progressOf(task)) filled.add('subtasks');
       if (screen.checklistProgressOf(task)) filled.add('checklist');
-      if (task.estimate !== null || screen.timeOf(task) || screen.timerOn(task.id) !== null) filled.add('time');
+      if (!isNote(task) && (task.estimate !== null || screen.timeOf(task))) filled.add('time');
     }
     return taskColumns(filled);
   }
@@ -66,20 +63,19 @@
     ParentLine,
     PriorityIcon,
     ProgressCount,
-    StatusIcon,
-    TimerToggle,
     TreeRow,
   } from 'mica';
   import type { TaskTime } from '../lib/time';
   import type { Label } from '../lib/types';
+  import { PARENT_WORDS, titleOf } from '../lib/names';
   import { clockLabel, dueLabel, isClosed, type Progress } from '../lib/view';
+  import CardIcon from './CardIcon.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import LabelChips from './LabelChips.svelte';
   import TimeBadge from './TimeBadge.svelte';
 
   let {
     task,
-    key,
     rowKey,
     copy = false,
     child,
@@ -89,8 +85,6 @@
     progress,
     checklist,
     time = null,
-    running = false,
-    ontimer,
     now,
     tree = false,
     expanded,
@@ -109,7 +103,6 @@
     putAway,
   }: {
     task: Task;
-    key: string;
     /** Its name in the list, where a task can have two rows; marked data-row. */
     rowKey?: string;
     /** A parent named again over its closed subtasks: a quiet label that opens the task. Its own row has the rest. */
@@ -117,17 +110,13 @@
     child: boolean;
     selected: boolean;
     labels: Label[];
-    /** Its topic, or its area with no topic. Left out where every row's is the same. */
+    /** Its topic, or its space with no topic. Left out where every row's is the same. */
     home: string | undefined;
     progress: Progress | null;
     /** Ticked and total checklist items, if the task has a checklist. */
     checklist: Progress | null;
     /** Tracked time, with subtasks added. */
     time?: TaskTime | null;
-    /** Whether its timer runs. */
-    running?: boolean;
-    /** Starts (true) or stops (false) its timer; draws a play button when given. */
-    ontimer?: (start: boolean) => void;
     now: Date;
     /** A row in a tree of parents and subtasks; `child` rows sit one level in. */
     tree?: boolean;
@@ -136,8 +125,8 @@
     ontoggle?: (expanded: boolean) => void;
     /** Left on a subtask's row: go to its parent. */
     onparent?: () => void;
-    /** The parent of a subtask shown away from it. */
-    parent?: { key: string; title: string } | null;
+    /** The title of the parent, for a subtask shown away from it. */
+    parent?: string | null;
     onopenparent?: () => void;
     onselect: () => void;
     onopen: () => void;
@@ -157,7 +146,9 @@
     putAway?: Snippet;
   } = $props();
 
-  const due = $derived(dueLabel(task, now));
+  const name = $derived(titleOf(task));
+  const note = $derived(isNote(task));
+  const due = $derived(note ? null : dueLabel(task, now));
 
   /**
    * The row folding or unfolding, passed up through the bound `expanded`.
@@ -174,49 +165,42 @@
 
 {#snippet lead()}
   {#if day}
-    <StatusIcon status={task.status} priority={task.priority} />
+    <CardIcon {task} priority />
   {:else}
-    <PriorityIcon priority={task.priority} />
-    <span class="key">{key}</span>
-    <StatusIcon status={task.status} />
+    {#if note}<span class="gap"></span>{:else}<PriorityIcon priority={task.priority} />{/if}
+    <CardIcon {task} />
   {/if}
 {/snippet}
 
 {#snippet under()}
-  {#if parent}<ParentLine tag={parent.key} title={parent.title} onclick={onopenparent} />{/if}
+  {#if parent}<ParentLine tag="" title={parent} labels={PARENT_WORDS} onclick={onopenparent} />{/if}
 {/snippet}
 
 <!-- A day's row: the title, and under it when, what and where. -->
 {#snippet dayLine()}
-  {#if parent}<ParentLine tag={parent.key} title={parent.title} onclick={onopenparent} />{/if}
+  {#if parent}<ParentLine tag="" title={parent} labels={PARENT_WORDS} onclick={onopenparent} />{/if}
   <span class="meta">
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
     {#if due}<span class="when" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
-    <span class="key">{key}</span>
     {#if home}<span class="place">{home}</span>{/if}
     {#if labels.length}<LabelChips {labels} />{/if}
   </span>
 {/snippet}
 
-{#snippet timer()}
-  {#if ontimer && !copy}<TimerToggle reveal {running} label="Timer for {key}" onchange={ontimer} />{/if}
-{/snippet}
-
 {#snippet tail()}
   {#if brief}
-    <!-- No time here: a running timer has its own bar above the tab bar, and the meter would squeeze the title out. -->
+    <!-- No time here: it would squeeze the title out. -->
     <!-- Only with a date: an empty due cell would hold 64px the title could use. -->
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
     {#if !child && !copy && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   {:else}
-  {@render timer()}
-  {#if progress}<span class="extra"><ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" /></span>{/if}
+  {#if progress}<span class="extra"><ProgressCount value={progress.done} max={progress.total} label="Subtasks of {name}" /></span>{/if}
   {#if !copy}
   {#if checklist}<span class="extra"><ChecklistCount progress={checklist} /></span>{/if}
-  <span class="tracked"><TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" /></span>
+  {#if !note}<span class="tracked"><TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {name}" /></span>{/if}
   {#if !child}
     {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
-    {#if home}<span class="project">{home}</span>{/if}
+    {#if home}<span class="topic">{home}</span>{/if}
     <span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
   {#if putAway}<span class="extra">{@render putAway()}</span>{/if}
@@ -225,25 +209,24 @@
 {/snippet}
 
 {#snippet cell(column: ListColumn)}
-  {#if column.id === 'priority'}<PriorityIcon priority={task.priority} />
-  {:else if column.id === 'key'}<span class="key">{key}</span>
-  {:else if column.id === 'status'}<StatusIcon status={task.status} />
-  {:else if column.id === 'title'}{task.title || 'Untitled'}
+  {#if column.id === 'priority'}{#if !note}<PriorityIcon priority={task.priority} />{/if}
+  {:else if column.id === 'status'}<CardIcon {task} />
+  {:else if column.id === 'title'}{name}
   {:else if column.id === 'subtasks'}{#if progress}<ProgressCount
         value={progress.done}
         max={progress.total}
-        label="Subtasks of {key}"
+        label="Subtasks of {name}"
       />{/if}
   {:else if copy}
     <!-- The parent's own row has the rest. -->
-  {:else if column.id === 'timer'}{@render timer()}
   {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}
-  {:else if column.id === 'time'}<TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" />
+  {:else if column.id === 'time' && note}<!-- A note takes no time. -->
+  {:else if column.id === 'time'}<TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {name}" />
   {:else if child}
-    <!-- Subtasks share their parent's labels, project and due line. -->
+    <!-- Subtasks share their parent's labels, topic and due line. -->
   {:else if column.id === 'labels'}{#if labels.length}<LabelChips {labels} />{/if}
-  {:else if column.id === 'project'}{#if home}<span class="project">{home}</span>{/if}
+  {:else if column.id === 'topic'}{#if home}<span class="topic">{home}</span>{/if}
   {:else if column.id === 'due'}<span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
 {/snippet}
@@ -254,7 +237,7 @@
     {cell}
     depth={tree && child ? 1 : 0}
     bind:expanded={() => (tree ? expanded : undefined), fold}
-    toggleLabel="{copy ? 'Closed subtasks' : 'Subtasks'} of {key}"
+    toggleLabel="{copy ? 'Closed subtasks' : 'Subtasks'} of {name}"
     {onparent}
     data-task={copy ? undefined : task.id}
     data-row={rowKey}
@@ -270,7 +253,7 @@
     class="mica-reveal-scope"
     depth={child ? 1 : 0}
     bind:expanded={() => expanded, fold}
-    toggleLabel="{copy ? 'Closed subtasks' : 'Subtasks'} of {key}"
+    toggleLabel="{copy ? 'Closed subtasks' : 'Subtasks'} of {name}"
     {onparent}
     data-task={copy ? undefined : task.id}
     data-row={rowKey}
@@ -283,7 +266,7 @@
     end={tail}
     description={parent ? under : undefined}
   >
-    {task.title || 'Untitled'}
+    {name}
   </TreeRow>
 {:else}
   <ListRow
@@ -300,17 +283,15 @@
     draggable={ondragstart ? 'true' : undefined}
     {ondragstart}
   >
-    {task.title || 'Untitled'}
+    {name}
   </ListRow>
 {/if}
 
 <style>
-  .key {
-    width: 58px;
-    color: var(--mica-on-surface-variant);
-    font: var(--mica-weight-medium) var(--mica-font-size-xs) / 1 var(--mica-font-mono);
-    letter-spacing: 0;
-    white-space: nowrap;
+  /* Where a task has its priority, so titles line up. */
+  .gap {
+    flex: none;
+    width: var(--mica-icon-lg);
   }
 
   .labels {
@@ -334,7 +315,7 @@
   }
 
   @container task-list (max-width: 799.98px) {
-    .project {
+    .topic {
       display: none;
     }
   }
@@ -351,7 +332,7 @@
     }
   }
 
-  .project {
+  .topic {
     max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -379,10 +360,6 @@
     min-height: var(--mica-chip-sm);
   }
 
-  .meta .key {
-    width: auto;
-  }
-
   .due.urgent,
   .when.urgent {
     color: var(--overdue);
@@ -390,7 +367,7 @@
   }
 
   @media (max-width: 900px) {
-    .project,
+    .topic,
     .labels {
       display: none;
     }

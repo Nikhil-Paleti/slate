@@ -19,7 +19,7 @@ async function setup() {
       server.add({ entity, id, field, value, hlc: hlc(t++) }, 'Nikhil');
     }
   };
-  put('task', 'i1', { title: 'Groceries', priority: 0, old_id: 'PER-2' });
+  put('task', 'i1', { title: 'Groceries', priority: 0, old_id: 'PER-2', status: 'todo' });
   put('checkitem', 'k1', { task_id: 'i1', text: 'Eggs', done: true, position: 'i' });
   put('checkitem', 'k2', { task_id: 'i1', text: 'Milk', done: false, position: 'r' });
   const session = new Session({
@@ -57,7 +57,7 @@ describe('checklist in the task panel', () => {
       ['Eggs', true],
       ['Milk', false],
     ]);
-    expect(target.querySelector('[aria-label="Checklist of PER-2"]')).not.toBeNull();
+    expect(target.querySelector('[aria-label="Checklist of Groceries"]')).not.toBeNull();
     expect(target.textContent).toContain('1 of 2 done');
     unmount(comp);
   });

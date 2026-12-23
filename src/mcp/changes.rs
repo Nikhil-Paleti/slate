@@ -49,22 +49,18 @@ fn named(
     let or_id = |name: Option<String>| name.map_or(v.clone(), Value::from);
     let own = |s: &str| Some(s.to_owned());
     Ok(match field {
-        "space_id" => (
-            "space".into(),
-            or_id(id.and_then(|i| names.space_key(i)).and_then(own)),
-        ),
-        "project_id" => (
+        "topic_id" => (
             "topic".into(),
-            or_id(id.and_then(|i| names.project_name(i)).and_then(own)),
+            or_id(id.and_then(|i| names.topic_name(i)).and_then(own)),
         ),
-        "interest_id" => {
-            let area = match id {
-                Some(i) => crate::interests::read(c, i)?,
+        "space_id" => {
+            let space = match id {
+                Some(i) => crate::spaces::read(c, i)?,
                 None => None,
             };
             (
-                "area".into(),
-                or_id(area.and_then(|a| a["name"].as_str().and_then(own))),
+                "space".into(),
+                or_id(space.and_then(|a| a["name"].as_str().and_then(own))),
             )
         }
         "parent_id" => {
@@ -251,7 +247,7 @@ mod tests {
         let (status, _) = app
             .request_with(
                 Method::PATCH,
-                "/api/tasks/a",
+                "/api/v2/tasks/a",
                 Some(json!({"priority": 3})),
                 &ME,
             )
@@ -265,7 +261,7 @@ mod tests {
         assert!(msg.starts_with("00000003 has no change"), "{msg}");
 
         // A task an agent made.
-        let new = json!({"space": "PER", "title": "From Claude"});
+        let new = json!({"title": "From Claude"});
         as_agent(&app, "create_task", new).await.unwrap();
         let id = json!({"id": "00000004"});
         let log = as_agent(&app, "get_task_history", id).await.unwrap();

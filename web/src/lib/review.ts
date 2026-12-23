@@ -1,14 +1,14 @@
 // A review of a period on the device: tasks done in it, grouped by
-// interest and then project, with the time tracked in it, how many tasks
-// were canceled and which projects finished. Archived work counts like any
+// space and then topic, with the time tracked in it, how many tasks
+// were canceled and which topics finished. Archived work counts like any
 // other; archive only hides. Days run 4 AM to 4 AM, as on the server.
 
-import { taskAreas, topicAreas } from './areas';
+import { taskSpaces, topicSpaces } from './space-items';
 import { closedAt } from './archive';
 import { addDays, habitDay, dayStartMs } from './habits';
-import { sortedInterests } from './interests';
+import { sortedSpaces } from './spaces';
 import type { Replica } from './replica.svelte';
-import { isNote, type Interest, type Project, type Task } from './types';
+import { isNote, type Space, type Topic, type Task } from './types';
 import { isoDate } from './view';
 
 /** The periods the page offers, and a custom one. */
@@ -24,51 +24,51 @@ export function periodDays(period: Exclude<Period, 'custom'>, today: string): [s
   return [addDays(isoDate(d), 1), today];
 }
 
-export interface ProjectReview {
-  /** null for work with no project. */
-  project: Project | null;
+export interface TopicReview {
+  /** null for work with no topic. */
+  topic: Topic | null;
   done: Task[];
   canceled: number;
   timeMs: number;
-  /** When the project finished in the period, or null. */
+  /** When the topic finished in the period, or null. */
   finishedAt: number | null;
 }
 
-export interface InterestReview {
-  /** null for work with no interest. */
-  interest: Interest | null;
+export interface SpaceReview {
+  /** null for work with no space. */
+  space: Space | null;
   done: number;
   timeMs: number;
-  projects: ProjectReview[];
+  topics: TopicReview[];
 }
 
 export interface Review {
   done: number;
   canceled: number;
-  projectsFinished: number;
+  topicsFinished: number;
   timeMs: number;
-  interests: InterestReview[];
+  spaces: SpaceReview[];
 }
 
 /** The review of the days `from` to `to`, both included. */
 export function review(r: Replica, from: string, to: string, now: number): Review {
   const start = dayStartMs(from);
   const end = dayStartMs(addDays(to, 1));
-  const liveProject = (id: string | null) => {
-    const p = id ? r.projects.get(id) : undefined;
+  const liveTopic = (id: string | null) => {
+    const p = id ? r.topics.get(id) : undefined;
     return p && !p.deleted ? p : null;
   };
   const homeOf = (t: Task): [string | null, string | null] => {
-    const p = liveProject(t.project_id);
-    return [taskAreas(t, r)[0]?.id ?? null, p ? p.id : null];
+    const p = liveTopic(t.topic_id);
+    return [taskSpaces(t, r)[0]?.id ?? null, p ? p.id : null];
   };
 
-  const groups = new Map<string, ProjectReview & { interest: string | null }>();
-  const group = (interest: string | null, project: string | null) => {
-    const key = `${interest ?? ''}|${project ?? ''}`;
+  const groups = new Map<string, TopicReview & { space: string | null }>();
+  const group = (space: string | null, topic: string | null) => {
+    const key = `${space ?? ''}|${topic ?? ''}`;
     let g = groups.get(key);
     if (!g) {
-      g = { interest, project: liveProject(project), done: [], canceled: 0, timeMs: 0, finishedAt: null };
+      g = { space, topic: liveTopic(topic), done: [], canceled: 0, timeMs: 0, finishedAt: null };
       groups.set(key, g);
     }
     return g;
@@ -89,46 +89,46 @@ export function review(r: Replica, from: string, to: string, now: number): Revie
     const ms = Math.min(e.ended_at ?? now, end) - Math.max(e.started_at, start);
     if (ms > 0) group(...homeOf(t)).timeMs += ms;
   }
-  for (const p of r.projects.values()) {
+  for (const p of r.topics.values()) {
     if (p.deleted || p.status !== 'done') continue;
     const at = closedAt(p);
     if (at == null || at < start || at >= end) continue;
-    group(topicAreas(p, r)[0]?.id ?? null, p.id).finishedAt = at;
+    group(topicSpaces(p, r)[0]?.id ?? null, p.id).finishedAt = at;
   }
 
-  const byInterest = new Map<string | null, ProjectReview[]>();
+  const bySpace = new Map<string | null, TopicReview[]>();
   let done = 0;
   let canceled = 0;
   let timeMs = 0;
-  let projectsFinished = 0;
+  let topicsFinished = 0;
   for (const g of groups.values()) {
     if (!g.done.length && !g.canceled && !g.timeMs && g.finishedAt == null) continue;
     g.done.sort((a, b) => (closedAt(a) ?? 0) - (closedAt(b) ?? 0));
     done += g.done.length;
     canceled += g.canceled;
     timeMs += g.timeMs;
-    if (g.finishedAt != null) projectsFinished++;
-    const { interest, ...rest } = g;
-    byInterest.set(interest, [...(byInterest.get(interest) ?? []), rest]);
+    if (g.finishedAt != null) topicsFinished++;
+    const { space, ...rest } = g;
+    bySpace.set(space, [...(bySpace.get(space) ?? []), rest]);
   }
 
-  const weight = (p: ProjectReview) => p.done.length * 3_600_000 + p.timeMs;
-  const order = [...sortedInterests(r.interests.values()).map((i) => i.id), null];
-  const interests: InterestReview[] = [];
-  for (const id of [...byInterest.keys()].sort((a, b) => order.indexOf(a) - order.indexOf(b))) {
-    const projects = byInterest.get(id)!;
-    projects.sort((a, b) => Number(!a.project) - Number(!b.project) || weight(b) - weight(a));
-    const interest = id ? (r.interests.get(id) ?? null) : null;
-    interests.push({
-      interest,
-      done: projects.reduce((n, p) => n + p.done.length, 0),
-      timeMs: projects.reduce((n, p) => n + p.timeMs, 0),
-      projects,
+  const weight = (p: TopicReview) => p.done.length * 3_600_000 + p.timeMs;
+  const order = [...sortedSpaces(r.spaces.values()).map((i) => i.id), null];
+  const spaces: SpaceReview[] = [];
+  for (const id of [...bySpace.keys()].sort((a, b) => order.indexOf(a) - order.indexOf(b))) {
+    const topics = bySpace.get(id)!;
+    topics.sort((a, b) => Number(!a.topic) - Number(!b.topic) || weight(b) - weight(a));
+    const space = id ? (r.spaces.get(id) ?? null) : null;
+    spaces.push({
+      space,
+      done: topics.reduce((n, p) => n + p.done.length, 0),
+      timeMs: topics.reduce((n, p) => n + p.timeMs, 0),
+      topics,
     });
   }
-  // Interests with more in them first; work with no interest last.
-  interests.sort((a, b) => Number(!a.interest) - Number(!b.interest) || b.done * 3_600_000 + b.timeMs - (a.done * 3_600_000 + a.timeMs));
-  return { done, canceled, projectsFinished, timeMs, interests };
+  // Spaces with more in them first; work with no space last.
+  spaces.sort((a, b) => Number(!a.space) - Number(!b.space) || b.done * 3_600_000 + b.timeMs - (a.done * 3_600_000 + a.timeMs));
+  return { done, canceled, topicsFinished, timeMs, spaces };
 }
 
 /** Slate's day now: before 4 AM it's still yesterday. */

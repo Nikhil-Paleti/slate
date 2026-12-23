@@ -7,6 +7,7 @@ use clap::{Args, Subcommand};
 use serde_json::{Map, Value, json};
 
 use crate::habits::valid_icon;
+use crate::look::{HUES, hue};
 use crate::out::{Done, Fail, Style, table};
 use crate::resolve::{enc, squash};
 use crate::time::length;
@@ -90,9 +91,7 @@ pub struct About {
     description: Option<String>,
     /// The color it gives the app: blue, orange, teal, amber, purple, pink,
     /// green, red, gray, or none.
-    #[arg(long, ignore_case = true, hide_possible_values = true, value_parser = [
-        "blue", "orange", "teal", "amber", "purple", "pink", "green", "red", "gray", "none",
-    ])]
+    #[arg(long, ignore_case = true, hide_possible_values = true, value_parser = HUES)]
     color: Option<String>,
     /// Its icon in the app, like book, dumbbell or music, or none.
     #[arg(long)]
@@ -114,7 +113,7 @@ impl About {
             body.insert("notes".into(), json!(d));
         }
         if let Some(c) = self.color {
-            body.insert("color".into(), json!(word(c)));
+            body.insert("color".into(), json!(hue(&c)));
         }
         if let Some(i) = self.icon.map(word) {
             if !i.is_empty() && !valid_icon(&i) {

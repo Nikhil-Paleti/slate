@@ -5,7 +5,7 @@ import { format } from './hlc';
 import type { AgentEdit } from './persist';
 import { blank, type Task } from './types';
 
-const task = (fields: Partial<Task> = {}): Task => ({ ...blank('task', 't'), title: 'Plan', ...fields });
+const task = (fields: Partial<Task> = {}): Task => ({ ...blank('task', 't'), title: 'Plan', status: 'todo', ...fields });
 
 const own = (field: string, at: number, more: Partial<AgentEdit> = {}): AgentEdit => ({
   key: `task/t/${field}`,

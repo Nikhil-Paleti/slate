@@ -224,7 +224,7 @@ mod tests {
         assert_eq!(e["error"]["code"], "not_a_picture");
 
         let limit = Some(json!({"file_max_mb": 1}));
-        app.request(Method::PATCH, "/api/settings", limit).await;
+        app.request(Method::PATCH, "/api/v2/settings", limit).await;
         let read = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let count = read.clone();
         let parts = stream::iter((0..5).map(move |_| {

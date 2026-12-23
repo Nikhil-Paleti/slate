@@ -14,8 +14,8 @@ use crate::model::{Entity, SETTINGS_ID};
 /// Every text that can show a picture.
 const TEXTS: &[(&str, &str)] = &[
     ("tasks", "description"),
-    ("projects", "description"),
-    ("interests", "notes"),
+    ("topics", "description"),
+    ("spaces", "notes"),
     ("habits", "notes"),
 ];
 
@@ -168,19 +168,15 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let files = Files::in_folder(tmp.path()).unwrap();
         let engine = TestApp::new().await.engine;
-        for id in ["in-task", "in-topic", "in-area", "in-habit", "loose"] {
+        for id in ["in-task", "in-topic", "in-space", "in-habit", "loose"] {
             add(&files, &engine, id).await;
         }
-        set(&engine, Entity::Space, "s", "name", json!("Home")).await;
         for (entity, id, field, file) in [
             (Entity::Task, "t", "description", "in-task"),
-            (Entity::Project, "p", "description", "in-topic"),
-            (Entity::Interest, "i", "notes", "in-area"),
+            (Entity::Topic, "p", "description", "in-topic"),
+            (Entity::Space, "s", "notes", "in-space"),
             (Entity::Habit, "h", "notes", "in-habit"),
         ] {
-            if matches!(entity, Entity::Task | Entity::Project) {
-                set(&engine, entity, id, "space_id", json!("s")).await;
-            }
             set(
                 &engine,
                 entity,
@@ -213,7 +209,7 @@ mod tests {
         set(&engine, Entity::Task, "t", "deleted", json!(true)).await;
         assert_eq!(files.sweep(&engine, 75 * DAY).await.unwrap(), 0);
         assert_eq!(files.sweep(&engine, 105 * DAY).await.unwrap(), 1);
-        assert_eq!(live(&engine).await, ["in-area", "in-habit", "in-topic"]);
+        assert_eq!(live(&engine).await, ["in-habit", "in-space", "in-topic"]);
 
         // Sent again, it's back, and has all its days before it.
         add(&files, &engine, "loose").await;

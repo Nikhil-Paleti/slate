@@ -19,6 +19,8 @@ pub enum ApiError {
     CursorUnknown,
     /// Turned away with a status of its own, like 413.
     Refused(StatusCode, Reject),
+    /// A path from before `/api/v2`, and what its caller should do.
+    OldClient(&'static str),
     /// A write the engine turned away.
     Rejected(Reject),
     Internal(anyhow::Error),
@@ -48,6 +50,7 @@ impl std::fmt::Display for ApiError {
             | ApiError::Conflict(m) => f.write_str(m),
             ApiError::Unauthorized => f.write_str("not signed in"),
             ApiError::CursorUnknown => f.write_str("cursor unknown"),
+            ApiError::OldClient(m) => f.write_str(m),
             ApiError::Rejected(r) | ApiError::Refused(_, r) => f.write_str(&r.message),
             ApiError::Internal(e) => write!(f, "{e:#}"),
         }
@@ -80,6 +83,7 @@ impl IntoResponse for ApiError {
                 "the server's data was restored or replaced; pull again from 0".into(),
             ),
             ApiError::Refused(status, r) => (status, r.code, r.message),
+            ApiError::OldClient(m) => (StatusCode::UPGRADE_REQUIRED, "old_client", m.into()),
             ApiError::Rejected(r) => (StatusCode::UNPROCESSABLE_ENTITY, r.code, r.message),
             ApiError::Internal(e) => {
                 tracing::error!(error = format!("{e:#}"), "request failed");

@@ -1,4 +1,4 @@
-//! Full-text search over tasks (notes too) and projects, archived work
+//! Full-text search over tasks (notes too) and topics, archived work
 //! included. The index lives in migration 31: triggers keep it in step with
 //! every write, so nothing here writes to it.
 //!
@@ -24,13 +24,12 @@ const FIELDS: [&str; 4] = ["title", "description", "checklist", "notes"];
 #[derive(Debug, Default, Clone)]
 pub struct Query {
     pub q: String,
+    /// Only work in these spaces (an agent limited to them).
+    pub only: Option<Vec<String>>,
+    pub topic: Option<String>,
+    /// Work of this space: a task in a topic counts for the topic's.
     pub space: Option<String>,
-    /// Only these spaces (an agent limited to some spaces).
-    pub spaces: Option<Vec<String>>,
-    pub project: Option<String>,
-    /// Work of this interest: a task in a project counts for the project's.
-    pub interest: Option<String>,
-    /// `task`, `note`, `project`, or None for all three.
+    /// `task`, `note`, `topic`, or None for all three.
     pub kind: Option<String>,
     /// Statuses, any of them.
     pub status: Vec<String>,
@@ -73,13 +72,13 @@ pub fn run(c: &Connection, q: &Query) -> Result<Vec<Value>, String> {
     };
     let kind = q.kind.as_deref();
     if let Some(k) = kind {
-        if !["task", "note", "project"].contains(&k) {
-            return Err(format!("unknown kind {k:?}; use task, note or project"));
+        if !["task", "note", "topic"].contains(&k) {
+            return Err(format!("unknown kind {k:?}; use task, note or topic"));
         }
     }
     for s in &q.status {
         if !model::TASK_STATUSES.contains(&s.as_str())
-            && !model::PROJECT_STATUSES.contains(&s.as_str())
+            && !model::TOPIC_STATUSES.contains(&s.as_str())
         {
             return Err(format!("unknown status {s:?}"));
         }
@@ -87,11 +86,11 @@ pub fn run(c: &Connection, q: &Query) -> Result<Vec<Value>, String> {
     let show = q.archived.unwrap_or(Show::All);
     let limit = q.limit.unwrap_or(DEFAULT_RESULTS).clamp(1, MAX_RESULTS);
     let mut found: Vec<(bool, f64, Value)> = Vec::new();
-    if kind != Some("project") {
+    if kind != Some("topic") {
         found.extend(tasks(c, q, &fts, show).map_err(|e| e.to_string())?);
     }
-    if kind.is_none() || kind == Some("project") {
-        found.extend(projects(c, q, &fts, show).map_err(|e| e.to_string())?);
+    if kind.is_none() || kind == Some("topic") {
+        found.extend(topics(c, q, &fts, show).map_err(|e| e.to_string())?);
     }
     found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
     Ok(found
@@ -167,19 +166,19 @@ fn tasks(
         Some("note") => w.sql.push_str(" AND i.kind = 'note'"),
         _ => {}
     }
-    if let Some(space) = &q.space {
-        w.add(" AND i.space_id = ?", Sql::Text(space.clone()));
-    }
-    if let Some(spaces) = &q.spaces {
-        w.any("i.space_id", spaces);
-    }
-    if let Some(project) = &q.project {
-        w.add(" AND i.project_id = ?", Sql::Text(project.clone()));
-    }
-    if let Some(interest) = &q.interest {
+    if let Some(only) = &q.only {
         w.add(
-            &format!(" AND {}", crate::areas::task_in("i", "?")),
-            Sql::Text(interest.clone()),
+            &format!(" AND {}", crate::space_items::task_in_any("i", "?")),
+            Sql::Text(json!(only).to_string()),
+        );
+    }
+    if let Some(topic) = &q.topic {
+        w.add(" AND i.topic_id = ?", Sql::Text(topic.clone()));
+    }
+    if let Some(space) = &q.space {
+        w.add(
+            &format!(" AND {}", crate::space_items::task_in("i", "?")),
+            Sql::Text(space.clone()),
         );
     }
     if !q.status.is_empty() {
@@ -199,8 +198,7 @@ fn tasks(
         "SELECT s.id, {archived}, {hits}
          FROM search JOIN search_ids s ON s.n = search.rowid AND s.kind = 'task'
          JOIN tasks i ON i.id = s.id AND i.deleted = 0
-         LEFT JOIN spaces sp ON sp.id = i.space_id
-         WHERE search MATCH ?1 AND coalesce(sp.deleted, 0) = 0{}",
+         WHERE search MATCH ?1{}",
         w.sql,
         hits = hit_columns(),
     );
@@ -224,28 +222,28 @@ fn tasks(
     Ok(out)
 }
 
-fn projects(
+fn topics(
     c: &Connection,
     q: &Query,
     fts: &str,
     show: Show,
 ) -> rusqlite::Result<Vec<(bool, f64, Value)>> {
-    let archived = crate::archive::project_sql("p");
+    let archived = crate::archive::topic_sql("p");
     let mut w = Where::new(fts);
     w.sql.push_str(&show.clause(&archived));
-    if let Some(space) = &q.space {
-        w.add(" AND p.space_id = ?", Sql::Text(space.clone()));
-    }
-    if let Some(spaces) = &q.spaces {
-        w.any("p.space_id", spaces);
-    }
-    if let Some(project) = &q.project {
-        w.add(" AND p.id = ?", Sql::Text(project.clone()));
-    }
-    if let Some(interest) = &q.interest {
+    if let Some(only) = &q.only {
         w.add(
-            &format!(" AND {}", crate::areas::topic_in("p", "?")),
-            Sql::Text(interest.clone()),
+            &format!(" AND {}", crate::space_items::topic_in_any("p", "?")),
+            Sql::Text(json!(only).to_string()),
+        );
+    }
+    if let Some(topic) = &q.topic {
+        w.add(" AND p.id = ?", Sql::Text(topic.clone()));
+    }
+    if let Some(space) = &q.space {
+        w.add(
+            &format!(" AND {}", crate::space_items::topic_in("p", "?")),
+            Sql::Text(space.clone()),
         );
     }
     if !q.status.is_empty() {
@@ -263,10 +261,9 @@ fn projects(
     }
     let sql = format!(
         "SELECT s.id, {archived}, {hits}
-         FROM search JOIN search_ids s ON s.n = search.rowid AND s.kind = 'project'
-         JOIN projects p ON p.id = s.id AND p.deleted = 0
-         LEFT JOIN spaces sp ON sp.id = p.space_id
-         WHERE search MATCH ?1 AND coalesce(sp.deleted, 0) = 0{}",
+         FROM search JOIN search_ids s ON s.n = search.rowid AND s.kind = 'topic'
+         JOIN topics p ON p.id = s.id AND p.deleted = 0
+         WHERE search MATCH ?1{}",
         w.sql,
         hits = hit_columns(),
     );
@@ -278,7 +275,7 @@ fn projects(
         .collect::<Result<_, _>>()?;
     let mut out = Vec::with_capacity(rows.len());
     for (id, archived, rank, snippet, matched) in rows {
-        if let Some(project) = crate::rest::projects::read(c, &id)? {
+        if let Some(topic) = crate::rest::topics::read(c, &id)? {
             let matched: Vec<&str> = matched
                 .into_iter()
                 .map(|f| if f == "title" { "name" } else { f })
@@ -286,7 +283,7 @@ fn projects(
             out.push((
                 archived,
                 rank,
-                json!({"kind": "project", "project": project, "matched": matched, "snippet": snippet}),
+                json!({"kind": "topic", "topic": topic, "matched": matched, "snippet": snippet}),
             ));
         }
     }
@@ -337,25 +334,19 @@ mod tests {
     #[tokio::test]
     async fn the_index_follows_every_write() {
         let app = TestApp::new().await;
+        set(&app, Entity::Space, "p", json!({"name": "Personal"})).await;
         set(
             &app,
-            Entity::Space,
-            "p",
-            json!({"name": "Personal", "key": "PER"}),
-        )
-        .await;
-        set(
-            &app,
-            Entity::Project,
+            Entity::Topic,
             "k",
-            json!({"space_id": "p", "name": "Kernels", "description": "Learn CUDA tiling"}),
+            json!({"name": "Kernels", "description": "Learn CUDA tiling"}),
         )
         .await;
         set(
             &app,
             Entity::Task,
             "t",
-            json!({"space_id": "p", "title": "Write a matmul", "description": "Use shared memory"}),
+            json!({"title": "Write a matmul", "description": "Use shared memory"}),
         )
         .await;
         set(
@@ -378,10 +369,10 @@ mod tests {
             [hit("task", "t")],
             "time note"
         );
-        assert_eq!(matches(&app, "cuda").await, [hit("project", "k")]);
+        assert_eq!(matches(&app, "cuda").await, [hit("topic", "k")]);
         assert_eq!(
             matches(&app, "til*").await,
-            [hit("project", "k")],
+            [hit("topic", "k")],
             "word starts"
         );
 

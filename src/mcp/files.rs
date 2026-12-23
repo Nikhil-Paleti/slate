@@ -103,23 +103,35 @@ fn find(c: &Connection, names: &Names, given: &str) -> ToolResult {
 }
 
 /// Whether an agent may see a picture: one limited to some spaces sees
-/// those shown on their tasks, notes and topics.
+/// those that something it may see shows.
 fn may_see(c: &Connection, names: &Names, id: &str) -> rusqlite::Result<bool> {
-    let Some(spaces) = names.space_ids() else {
+    let Some(only) = names.only() else {
         return Ok(true);
     };
     let shows = format!("(slate-file:{id})");
-    for table in ["tasks", "projects"] {
-        let found: bool = c.query_row(
-            &format!(
-                "SELECT EXISTS (SELECT 1 FROM {table}
-                 WHERE deleted = 0 AND instr(description, ?1) > 0
-                   AND space_id IN (SELECT value FROM json_each(?2)))"
-            ),
-            [&shows, &json!(spaces).to_string()],
-            |r| r.get(0),
-        )?;
-        if found {
+    let found = |sql: &str| -> rusqlite::Result<Vec<String>> {
+        c.prepare(sql)?
+            .query_map([&shows], |r| r.get(0))?
+            .collect::<Result<_, _>>()
+    };
+    let spaces = found(
+        "SELECT id FROM spaces WHERE deleted = 0 AND instr(notes, ?1) > 0
+         UNION
+         SELECT space_id FROM habits
+         WHERE deleted = 0 AND space_id IS NOT NULL AND instr(notes, ?1) > 0",
+    )?;
+    if spaces.iter().any(|s| only.contains(s)) {
+        return Ok(true);
+    }
+    let topics = found("SELECT id FROM topics WHERE deleted = 0 AND instr(description, ?1) > 0")?;
+    if topics
+        .iter()
+        .any(|t| names.topics.iter().any(|n| &n.id == t))
+    {
+        return Ok(true);
+    }
+    for task in found("SELECT id FROM tasks WHERE deleted = 0 AND instr(description, ?1) > 0")? {
+        if names.find_task(c, &task)?.is_some() {
             return Ok(true);
         }
     }
@@ -235,7 +247,7 @@ mod tests {
     async fn a_limited_agent_sees_only_its_spaces_pictures() {
         let tmp = tempfile::tempdir().unwrap();
         let mut app = with_files(TestApp::with_proxy().await, tmp.path());
-        let spaces = "n8n=PER;Claude=*".parse::<AgentSpaces>().unwrap();
+        let spaces = "n8n=Personal;Claude=*".parse::<AgentSpaces>().unwrap();
         app.router = app.router.layer(Extension(spaces));
         seed(&app).await;
         let png = BASE64_STANDARD.encode(PNG);

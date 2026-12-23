@@ -3,14 +3,16 @@
   // it, archived ones last, or to run a
   // command. ↵ opens or runs, ⌘↵ (Ctrl+↵ off Apple) marks the task done,
   // ⌥↵ makes a new task from what's typed.
-  import { CommandPalette, Icon, StatusIcon, type Command } from 'mica';
+  import { CommandPalette, type Command } from 'mica';
   import { setStatus } from '../lib/actions';
   import { hasPointer } from '../lib/keyboard.svelte';
   import { commands, searchTasks, taskText } from '../lib/palette';
+  import CardIcon from './CardIcon.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import { taskArchived } from '../lib/archive';
   import { isNote, type Task } from '../lib/types';
   import { isClosed } from '../lib/view';
+  import { quoted } from '../lib/names';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -27,7 +29,6 @@
   const found = $derived(
     searchTasks(
       tasks.filter((t) => !taskArchived(t, replica)),
-      (i) => screen.key(i),
       query,
       20,
       moreOf,
@@ -37,7 +38,6 @@
   const archived = $derived(
     searchTasks(
       tasks.filter((t) => taskArchived(t, replica)),
-      (i) => screen.key(i),
       query,
       10,
       moreOf,
@@ -48,7 +48,7 @@
   const all = $derived<Command[]>([
     // slate's own search decides which tasks match; the query in their
     // keywords keeps the palette's letter-by-letter filter from dropping them.
-    ...[...found.map((f) => ({ ...f, group: 'Tasks' })), ...archived.map((f) => ({ ...f, group: 'Archived' }))].map(({ task, key, group }) => ({
+    ...[...found.map((f) => ({ ...f, group: 'Cards' })), ...archived.map((f) => ({ ...f, group: 'Archived' }))].map(({ task, key, group }) => ({
       id: `task-${task.id}`,
       label: task.title || 'Untitled',
       detail: key,
@@ -71,7 +71,7 @@
   function markDone(task: Task) {
     const was = task.status;
     setStatus(replica, task, 'done');
-    ui.say(`${screen.key(task)} marked done`, () => setStatus(replica, task, was));
+    ui.say(`${quoted(task)} marked done`, () => setStatus(replica, task, was));
   }
 
   /**
@@ -94,14 +94,14 @@
   bind:open={() => ui.palette, (v) => (ui.palette = v)}
   bind:query
   commands={all}
-  groups={['Tasks', 'Create', 'Go to', 'Habits', 'View', 'Settings', 'Archived']}
+  groups={['Cards', 'Create', 'Go to', 'Habits', 'View', 'Settings', 'Archived']}
   label="Search or jump"
-  placeholder="Search tasks or type a command"
-  labels={{ empty: hasPointer() ? 'Nothing matches. ⌥↵ makes it a new task.' : 'Nothing matches.' }}
+  placeholder="Search cards or type a command"
+  labels={{ empty: hasPointer() ? 'Nothing matches. ⌥↵ makes it a new card.' : 'Nothing matches.' }}
   hints={hasPointer()}
 >
   {#snippet icon(command)}
     {@const task = byId.get(command.id)}
-    {#if task && isNote(task)}<Icon name="note" size="lg" />{:else if task}<StatusIcon status={task.status} />{/if}
+    {#if task}<CardIcon {task} />{/if}
   {/snippet}
 </CommandPalette>
