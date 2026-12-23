@@ -73,6 +73,7 @@
   import CanvasHeights from './CanvasHeights.svelte';
   import FrameDialog from './FrameDialog.svelte';
   import OffCanvasLinks from './OffCanvasLinks.svelte';
+  import { quoted } from '../lib/names';
 
   let { screen, home, name }: { screen: Screen; home: Home; name: string } = $props();
   const r = $derived(screen.session.replica);
@@ -306,7 +307,7 @@
       gone.length === 1 ? 'a link' : gone.length ? `${gone.length} links` : '',
       frameIds.length === 1 ? 'a frame' : frameIds.length ? `${frameIds.length} frames` : '',
     ].filter(Boolean);
-    const card = cardIds.length === 1 ? screen.key(r.tasks.get(cardIds[0]!)!) : `${cardIds.length} cards`;
+    const card = cardIds.length === 1 ? quoted(r.tasks.get(cardIds[0]!)!) : `${cardIds.length} cards`;
     const text = [cardIds.length ? `Took ${card} off the canvas` : '', removed.length ? `Removed ${removed.join(' and ')}` : '']
       .filter(Boolean)
       .join('. ');
@@ -325,7 +326,7 @@
       .map((t) => ({ task: t, was: t.status }));
     if (!moved.length) return;
     for (const m of moved) setStatus(r, m.task, lane);
-    const what = moved.length === 1 ? screen.key(moved[0]!.task) : `${moved.length} tasks`;
+    const what = moved.length === 1 ? quoted(moved[0]!.task) : `${moved.length} tasks`;
     ui.say(`${what} set to ${STATUS_NAMES[lane]}`, () => {
       for (const m of moved) setStatus(r, r.tasks.get(m.task.id)!, m.was);
     });
@@ -350,7 +351,7 @@
   function putHere(besideId: string, task: Task) {
     placeBeside(r, home, besideId, task.id);
     show(task.id);
-    ui.say(`Put ${screen.key(task)} on this canvas`, () => void unplace(r, canvas, [task.id]));
+    ui.say(`Put ${quoted(task)} on this canvas`, () => void unplace(r, canvas, [task.id]));
   }
 
   /**
