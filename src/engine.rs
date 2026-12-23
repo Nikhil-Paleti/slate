@@ -6,6 +6,7 @@
 //! devices and REST writes both come through here, so devices see REST
 //! edits and the other way round.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
@@ -172,6 +173,8 @@ impl Engine {
                     clock: &mut clock,
                     author: &author,
                     ids: None,
+                    kept: None,
+                    made: HashSet::new(),
                 };
                 let out = f(&mut w)?;
                 if !commit {
@@ -309,6 +312,21 @@ pub struct LocalWriter<'a> {
     /// Set by [`LocalWriter::derive_ids`]: new ids come from this prefix and
     /// a count instead of at random.
     ids: Option<(String, u32)>,
+    /// Set by [`LocalWriter::keep_changes`]: each field set since, with its
+    /// value before and after.
+    kept: Option<Vec<Kept>>,
+    /// The rows made since then.
+    made: HashSet<(Entity, String)>,
+}
+
+/// One field a write changed. A row it made was deleted before.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Kept {
+    pub entity: Entity,
+    pub id: String,
+    pub field: String,
+    pub was: Value,
+    pub now: Value,
 }
 
 impl LocalWriter<'_> {
@@ -328,6 +346,54 @@ impl LocalWriter<'_> {
     pub fn derive_ids(&mut self, seed: &str) {
         self.ids = Some((id_prefix(seed), 0));
     }
+
+    /// Keeps what every later [`LocalWriter::set`] in this write changes,
+    /// until [`LocalWriter::kept_changes`] takes it.
+    pub fn keep_changes(&mut self) {
+        self.kept = Some(Vec::new());
+        self.made.clear();
+    }
+
+    /// What was changed since [`LocalWriter::keep_changes`], in order.
+    pub fn kept_changes(&mut self) -> Vec<Kept> {
+        self.kept.take().unwrap_or_default()
+    }
+
+    /// A field's value and its clock, or None while nothing has set it.
+    pub fn now(
+        &self,
+        entity: Entity,
+        id: &str,
+        field: &str,
+    ) -> anyhow::Result<Option<(Value, String)>> {
+        let found: Option<(String, String)> = self
+            .tx
+            .prepare_cached(
+                "SELECT value, hlc FROM changes WHERE entity = ?1 AND entity_id = ?2 AND field = ?3",
+            )?
+            .query_row([entity.as_str(), id, field], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        Ok(match found {
+            Some((value, hlc)) => Some((serde_json::from_str(&value)?, hlc)),
+            None => None,
+        })
+    }
+
+    /// What a field holds before a change to it: a row that isn't there yet
+    /// counts as deleted.
+    fn before(&mut self, entity: Entity, id: &str, field: &str) -> anyhow::Result<Value> {
+        if !crate::rules::exists(self.tx, entity.table(), id)? {
+            self.made.insert((entity, id.to_owned()));
+        }
+        if let Some((value, _)) = self.now(entity, id, field)? {
+            return Ok(value);
+        }
+        Ok(match field {
+            "deleted" => Value::Bool(self.made.contains(&(entity, id.to_owned()))),
+            _ => Value::Null,
+        })
+    }
+
     pub fn tx(&self) -> &Transaction<'_> {
         self.tx
     }
@@ -345,6 +411,17 @@ impl LocalWriter<'_> {
         if short_id_taken(self.tx, entity, id, field, &value)? {
             make_row(self.tx, entity, id, wall as i64)?;
             return crate::ids::fill(self.tx, self.clock, id, wall);
+        }
+        if self.kept.is_some() {
+            let was = self.before(entity, id, field)?;
+            let kept = Kept {
+                entity,
+                id: id.to_owned(),
+                field: field.to_owned(),
+                was,
+                now: value.clone(),
+            };
+            self.kept.get_or_insert_default().push(kept);
         }
         let stamp = self.clock.tick(wall);
         let who = (Writer::Client, self.author);

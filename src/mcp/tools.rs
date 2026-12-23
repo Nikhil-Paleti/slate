@@ -510,7 +510,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Deletes a space. What's in another space too stays there. For the topics, tasks and \
         notes that are only in this one, say where they go: move_to another space, or \
         delete_contents true to delete them too. With neither it deletes nothing and says what \
-        would be left with no space. Only when the owner asks to delete it: a space that's \
+        would be left with no space. restore true undoes it in one step. Only when the owner asks to delete it: a space that's \
         finished with is closed with update_space, which keeps everything.",
         schema: spaces::remove_space_schema,
         writes: true,

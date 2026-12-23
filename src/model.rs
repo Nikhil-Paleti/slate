@@ -186,6 +186,8 @@ enum Kind {
     OptAt,
     OptClock,
     Rect,
+    /// What a space's delete changed, as [`valid_removed`] reads it, or null.
+    Removed,
 }
 
 fn kind(entity: Entity, field: &str) -> Option<Kind> {
@@ -251,6 +253,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Space, "color") => Enum(HABIT_COLORS),
         (Entity::Space, "icon") => Icon,
         (Entity::Space, "position") => Text(POSITION),
+        (Entity::Space, "removed") => Removed,
         (Entity::Setting, "evening_at") => OptClock,
         (Entity::Setting, "week_start") => OptInt(0, 6),
         (Entity::Setting, "archive_after_days") => OptInt(1, MAX_ARCHIVE_DAYS),
@@ -403,6 +406,11 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
                 "\"x,y,w,h\": whole numbers, x and y within {MAX_PLANE}, w and h from 0 to {MAX_SIDE}"
             ))),
         },
+        Kind::Removed => match value {
+            Value::Null => Ok(Sql::Null),
+            v if valid_removed(v) => Ok(Sql::Text(v.to_string())),
+            _ => Err(bad("a list of what the delete changed, or null")),
+        },
         Kind::OptClock => match value {
             Value::Null => Ok(Sql::Null),
             Value::String(s) if valid_clock(s) => Ok(Sql::Text(s.clone())),
@@ -463,6 +471,41 @@ pub fn valid_time(ms: i64) -> bool {
 /// Ids are made by clients: 1-64 ASCII letters, digits, `_` or `-`.
 pub fn valid_id(s: &str) -> bool {
     crate::hlc::valid_node(s)
+}
+
+/// The most changes a space's delete keeps, so the list fits in one push.
+pub const MAX_REMOVED: usize = 10_000;
+
+/// Whether deleting a space changes this field, and so may put it back.
+pub fn moves_with_space(entity: Entity, field: &str) -> bool {
+    matches!(
+        (entity, field),
+        (
+            Entity::Topic | Entity::Task | Entity::SpaceItem | Entity::Placement,
+            "deleted"
+        ) | (Entity::Topic | Entity::Task | Entity::Habit, "space_id")
+            | (Entity::Task, "topic_id")
+    )
+}
+
+/// `[entity, id, field, value before, value after]` for each change.
+fn valid_removed(v: &Value) -> bool {
+    let value = |v: &Value| v.is_null() || v.is_boolean() || v.as_str().is_some_and(valid_id);
+    v.as_array().is_some_and(|list| {
+        list.len() <= MAX_REMOVED
+            && list.iter().all(|c| match c.as_array().map(Vec::as_slice) {
+                Some([entity, id, field, was, now]) => {
+                    let entity = entity.as_str().and_then(Entity::parse);
+                    entity
+                        .zip(field.as_str())
+                        .is_some_and(|(e, f)| moves_with_space(e, f))
+                        && id.as_str().is_some_and(valid_id)
+                        && value(was)
+                        && value(now)
+                }
+                _ => false,
+            })
+    })
 }
 
 /// An icon name like `book` or `arrow-up`, or "" for none. The app draws
