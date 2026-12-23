@@ -1,6 +1,7 @@
 mod common;
 
 use common::Server;
+use serde_json::json;
 
 #[test]
 fn adds_and_edits_estimates_and_do_on() {
@@ -40,30 +41,47 @@ fn estimates_are_in_hours_and_minutes() {
 }
 
 #[test]
-fn shows_today_and_unestimated() {
+fn today_and_what_is_late() {
     let s = Server::new();
+    assert_eq!(s.slate(&["today"]).ok(), "Nothing left for today.\n");
+    let now = jiff::ZonedDateTime::now().date();
+    let yesterday = now.yesterday().unwrap().to_string();
     s.slate(&["add", "Call the bank", "-e", "15m", "--on", "today"])
         .ok();
-    let today = jiff::ZonedDateTime::now().date().to_string();
-    s.unplanned(serde_json::json!({"title": "Clean the garage", "do_on": today}));
     s.slate(&["add", "Plan the trip", "-e", "1h", "--on", "2099-01-01"])
         .ok();
+    s.task(json!({"title": "Fix the tap", "estimate": 60, "do_on": yesterday}));
+    s.unplanned(json!({"title": "Pay rent", "due": now.to_string()}));
+    s.unplanned(json!({"title": "Clean the garage"}));
 
-    let out = s.slate(&["today"]).ok();
-    assert!(
-        out.contains("Call the bank") && out.contains("~15m"),
-        "{out}"
+    assert_eq!(
+        s.slate(&["today"]).ok(),
+        "Late 1\n  \
+         task-003  ○ Todo  ·  Fix the tap  ~1h yesterday\n\
+         \n\
+         Today 1\n  \
+         task-001  ○ Todo  ·  Call the bank  ~15m today\n\
+         \n\
+         Due 1\n  \
+         task-004  ◌ Backlog  ·  Pay rent  no plan due today\n\
+         \n\
+         1h15 planned\n\
+         \n\
+         2 open tasks have no estimate or day: slate ls --needs-plan\n"
     );
-    assert!(out.contains("Clean the garage"), "{out}");
-    assert!(!out.contains("Plan the trip"), "{out}");
-    assert!(out.contains("15m planned, 1 without an estimate"), "{out}");
 
     let found = s.slate(&["today", "--json"]).json();
-    assert_eq!(found["estimated_minutes"], 15);
+    assert_eq!(found["minutes"], 75);
+    assert_eq!(found["needs_plan"], 2);
+    for (group, title) in [
+        ("late", "Fix the tap"),
+        ("today", "Call the bank"),
+        ("due", "Pay rent"),
+    ] {
+        assert_eq!(found[group].as_array().unwrap().len(), 1, "{found}");
+        assert_eq!(found[group][0]["title"], title);
+    }
 
-    let out = s.slate(&["ls", "--unestimated"]).ok();
-    assert!(!out.contains("Call the bank"), "{out}");
-    assert!(out.contains("Clean the garage"), "{out}");
     let out = s.slate(&["ls", "--on", "today"]).ok();
     assert!(!out.contains("Plan the trip"), "{out}");
 }
