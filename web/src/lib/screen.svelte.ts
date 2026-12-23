@@ -2,13 +2,14 @@
 // grouped by what the Ui says is showing. Everything here is $derived, so
 // it reruns only when the rows or the choices it reads change.
 
-import { iconPath, type IconName } from 'mica';
+import { iconPath, type Accent, type IconName } from 'mica';
 import { SvelteSet } from 'svelte/reactivity';
 import { ownArchived, projectArchived, taskArchived } from './archive';
 import { topicClosed, topicClosedAt } from './closing';
 import { taskAreas, topicAreas } from './areas';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
+import { themeOf } from './color';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
@@ -118,6 +119,20 @@ export class Screen {
   readonly project = $derived.by(() =>
     this.ui.project ? (this.session.replica.projects.get(this.ui.project) ?? null) : null,
   );
+
+  /**
+   * The theme of the area or topic whose page is open, a topic taking its
+   * main area's; a task opened from that page stays in it. Undefined on
+   * every other page, and for one with no color.
+   */
+  readonly openTheme = $derived.by<Accent | undefined>(() => {
+    const { ui } = this;
+    const r = this.session.replica;
+    let area: Interest | undefined;
+    if (ui.at === 'interest' && ui.interest) area = r.interests.get(ui.interest);
+    else if (ui.at === 'tasks' && this.project && !this.project.deleted) area = topicAreas(this.project, r)[0];
+    return area && !area.deleted ? themeOf(area.color) : undefined;
+  });
 
   /** Tasks in the space showing, archived ones too. */
   readonly allSpaceTasks = $derived.by<Task[]>(() =>

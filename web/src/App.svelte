@@ -42,7 +42,7 @@
   import { toggleArchive } from './lib/put-away';
   import { toggleTimer } from './lib/time';
   import { showProblems, showReload } from './lib/problems.svelte';
-  import { showTheme } from './lib/theme';
+  import { keepTheme, showTheme } from './lib/theme';
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
 
@@ -60,12 +60,6 @@
   if (import.meta.env.PROD) void setUpOffline(session.onlineOnly).catch(() => {});
 
   $effect(() => screen.tick());
-
-  // His theme color, once it's here: until then the page keeps the one it started in.
-  const theme = $derived(settingsOf(session.replica).theme_color || session.sync.syncedAt ? themeColorOf(session.replica) : null);
-  $effect.pre(() => {
-    if (theme) showTheme(theme);
-  });
 
   // A timer left running for an hour with nothing happening gets a nudge:
   // checked each minute, and on coming back to the app.
@@ -85,6 +79,23 @@
 
   /** Phone-sized screens (below mica's sm) get the Today tabs instead of the sidebar window. */
   const phone = new MediaQuery(`(width < ${breakpoints.sm}px)`);
+
+  /** The theme from Settings, once it's here (or can't come, offline): until then the page keeps the one it started in. */
+  const usual = $derived(
+    settingsOf(session.replica).theme_color || session.sync.syncedAt || session.sync.connection === 'offline' ? themeColorOf(session.replica) : null,
+  );
+  /** The whole app is in the color of the area or topic that's open. A phone's other tabs leave that page behind. */
+  const theme = $derived((phone.current && ui.tab !== 'interests' ? undefined : screen.openTheme) ?? usual);
+  // Before the page changes, so its first frame is in the new color.
+  $effect.pre(() => {
+    if (theme) showTheme(theme);
+  });
+  // A computer opens again on the page he left, a phone on Today.
+  const next = $derived(phone.current ? usual : theme);
+  $effect(() => {
+    if (next) keepTheme(next);
+  });
+
   /** Whether an open panel sits beside the list rather than over it, as mica's SplitView says. */
   let docked = $state(false);
 
