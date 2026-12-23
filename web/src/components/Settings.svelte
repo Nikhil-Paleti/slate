@@ -1,6 +1,6 @@
 <script lang="ts">
   // Settings, over the page he was on, which Back returns to: how tasks
-  // open, the view
+  // open and whether their subtasks show, the view
   // topics and areas open in, when his evening starts (for Today's
   // move-to-tomorrow card), the day his weeks start on (for the calendar and
   // the day strips), the app's color, how long after closing work is archived for him,
@@ -13,7 +13,7 @@
   import { tick, untrack, type Snippet } from 'svelte';
   import '../lib/glyphs';
   import type { Screen } from '../lib/screen.svelte';
-  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, areaViewOf, openInOf, setArchiveAfter, setAreaView, setEveningAt, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
+  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, areaViewOf, expandSubtasksOf, openInOf, setArchiveAfter, setAreaView, setEveningAt, setExpandSubtasks, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
   import type { AreaView, OpenIn, TopicView } from '../lib/types';
   import type { SettingsSection } from '../lib/ui.svelte';
   import { sinceText } from '../lib/view';
@@ -137,6 +137,16 @@
         options={OPEN_IN}
         value={openIn}
         onchange={(how) => setOpenIn(session.replica, how)}
+      />
+    {/snippet}
+  </ListRow>
+  <ListRow>
+    Expand subtasks by default
+    {#snippet description()}Off, a task shows how many of its subtasks are done, and its arrow shows them.{/snippet}
+    {#snippet end()}
+      <Switch
+        aria-label="Expand subtasks by default"
+        bind:checked={() => expandSubtasksOf(session.replica), (on) => setExpandSubtasks(session.replica, on)}
       />
     {/snippet}
   </ListRow>

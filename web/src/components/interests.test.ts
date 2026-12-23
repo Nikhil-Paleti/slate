@@ -35,7 +35,7 @@ async function setup(extraActive = 0) {
   put('project', 'move', { name: 'Move house', status: 'active', position: 'b' });
   put('task', 't1', { project_id: 'flash', title: 'Tile the softmax', status: 'in_progress', old_id: 'WRK-7' });
   put('task', 't2', { interest_id: 'k', title: 'Read the CUDA book', status: 'todo', old_id: 'PER-3' });
-  put('habit', 'h1', { space_id: 'p', name: 'Read a paper', interest_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
+  put('habit', 'h1', { name: 'Read a paper', interest_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
   put('timeentry', 'e1', { task_id: 't1', started_at: now - 3 * HOUR, ended_at: now - HOUR });
   put('timeentry', 'e2', { task_id: 't2', started_at: now - 2 * HOUR, ended_at: now - HOUR });
   localStorage.clear();

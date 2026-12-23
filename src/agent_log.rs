@@ -11,7 +11,7 @@ use crate::engine::Author;
 use crate::hlc::Hlc;
 
 /// The field of the row that says an agent made the task.
-const MADE: &str = "made";
+pub const MADE: &str = "made";
 
 /// Fields an agent sets this soon after making a task are part of making it.
 const MAKING_MS: i64 = 1000;
@@ -88,11 +88,14 @@ pub fn record(
         )
         .map(|_| ())
     };
+    // The value from before is an undo, whoever puts it back.
+    if let Some((id, before, _)) = &standing
+        && before.as_deref() == Some(value.as_str())
+    {
+        return settle(*id, "undone");
+    }
     let Some(agent) = &author.agent else {
         return match standing {
-            Some((id, before, _)) if before.as_deref() == Some(value.as_str()) => {
-                settle(id, "undone")
-            }
             Some((id, _, _)) => settle(id, "changed"),
             None => Ok(()),
         };
@@ -268,12 +271,16 @@ mod tests {
         assert_eq!(lines(&app, "t").await, ["priority claude 3>1 stands"]);
 
         patch(&app, "n8n", json!({"priority": 4})).await;
-        let mut got = lines(&app, "t").await;
-        got.sort();
-        assert_eq!(
-            got,
-            ["priority claude 3>1 changed", "priority n8n 3>4 stands"]
-        );
+        let sorted = async || {
+            let mut got = lines(&app, "t").await;
+            got.sort();
+            got
+        };
+        let was = "priority claude 3>1 changed";
+        assert_eq!(sorted().await, [was, "priority n8n 3>4 stands"]);
+        // An agent putting the value back undoes it, as he would.
+        patch(&app, "claude", json!({"priority": 3})).await;
+        assert_eq!(sorted().await, [was, "priority n8n 3>4 undone"]);
     }
 
     #[tokio::test]

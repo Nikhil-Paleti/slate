@@ -418,6 +418,8 @@ pub struct Spot {
     pub near: Option<String>,
     /// Inside this frame.
     pub frame: Option<String>,
+    /// Out of any frame: one already in none stays where it is.
+    pub loose: bool,
 }
 
 /// Puts a task on a canvas, or moves it there when `spot` asks for a place,
@@ -431,13 +433,16 @@ pub fn place_in(
 ) -> anyhow::Result<Rect> {
     let cards = placed(w.tx(), canvas)?;
     let mine = cards.iter().find(|(t, _)| t == task).map(|(_, r)| *r);
-    if let (Some(r), None, None) = (mine, &spot.near, &spot.frame) {
+    let frames = frames(w.tx(), canvas)?;
+    if let (Some(r), None, None) = (mine, &spot.near, &spot.frame)
+        && !(spot.loose && frame_holding(&frames, &r).is_some())
+    {
         return Ok(r);
     }
     // A subtask with no place asked for goes under its parent's card, when
     // that's on this canvas.
     let parent = match (&spot.near, &spot.frame) {
-        (None, None) => {
+        (None, None) if !spot.loose => {
             let p: Option<String> = w
                 .tx()
                 .query_row("SELECT parent_id FROM tasks WHERE id = ?1", [task], |r| {
@@ -449,7 +454,6 @@ pub fn place_in(
         }
         _ => None,
     };
-    let frames = frames(w.tx(), canvas)?;
     let size = mine.map_or(CARD, |r| (r.w, r.h));
     let near = match &spot.near {
         Some(n) => Some(

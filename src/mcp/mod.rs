@@ -12,13 +12,16 @@
 pub(crate) mod batch;
 mod bulk;
 mod canvas;
+mod changes;
 mod checklist;
 pub(crate) mod context;
+mod delete;
 mod habits;
 mod history;
 pub(crate) mod interests;
 mod links;
 mod names;
+mod order;
 mod projects;
 mod read;
 pub(crate) mod renamed;

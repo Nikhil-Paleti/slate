@@ -43,7 +43,8 @@ pub fn update_checklist_item_schema() -> Value {
             },
             "done": { "type": "boolean", "description": "Tick (true) or untick (false)." },
             "text": { "type": "string", "description": "New text." },
-            "remove": { "type": "boolean", "description": "Take the item off the checklist." }
+            "remove": { "type": "boolean", "description": "Take the item off the checklist." },
+            "to": { "type": "integer", "minimum": 1, "description": "Move it to this place in the checklist; 1 is the top." }
         },
         "required": ["id", "item"],
         "additionalProperties": false
@@ -177,29 +178,10 @@ pub fn item_changes(args: &Value) -> Result<Vec<(&'static str, Value)>, ToolErro
     }
     if fields.is_empty() {
         return Err(ToolError(
-            "nothing to change: give done, text or remove".into(),
+            "nothing to change: give done, text, remove or to".into(),
         ));
     }
     Ok(fields)
-}
-
-/// Changes one item, found by number or text as the checklist stands now,
-/// inside an open write.
-pub fn edit_in(
-    w: &mut LocalWriter<'_>,
-    task_id: &str,
-    wanted: &Value,
-    fields: Vec<(&'static str, Value)>,
-) -> Result<(), ToolError> {
-    let items = checklist::items(w.tx(), task_id)?;
-    let item = pick(&items, wanted)?["id"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
-    for (field, value) in fields {
-        w.set(Entity::CheckItem, &item, field, value)?;
-    }
-    Ok(())
 }
 
 /// The `checklist_edits` and `add_checklist` that `update_task` takes, as
@@ -281,9 +263,38 @@ pub fn update_checklist_item_in(
     names: &Names,
     args: &Value,
 ) -> Result<(String, String), ToolError> {
-    let fields = item_changes(args)?;
+    let to = match &args["to"] {
+        Value::Null => None,
+        v => Some(
+            v.as_u64()
+                .filter(|n| *n > 0)
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(|| ToolError("to is a place in the checklist; 1 is the top".into()))?,
+        ),
+    };
+    let more = ["done", "text", "remove"]
+        .iter()
+        .any(|k| !args[*k].is_null());
+    let fields = match to {
+        Some(_) if !more => Vec::new(),
+        _ => item_changes(args)?,
+    };
     let (id, key) = task(w.tx(), names, args["id"].as_str().unwrap_or_default())??;
-    edit_in(w, &id, &args["item"], fields)?;
+    let items = checklist::items(w.tx(), &id)?;
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    let item = text(&pick(&items, &args["item"])?["id"]);
+    for (field, value) in fields {
+        w.set(Entity::CheckItem, &item, field, value)?;
+    }
+    if let Some(to) = to {
+        let now: Vec<(String, String)> = items
+            .iter()
+            .map(|i| (text(&i["id"]), text(&i["position"])))
+            .collect();
+        for (id, position) in crate::order::place_at(&now, &item, to - 1) {
+            w.set(Entity::CheckItem, &id, "position", json!(position))?;
+        }
+    }
     Ok((id, key))
 }
 
@@ -410,5 +421,37 @@ mod tests {
         )
         .await;
         assert!(msg.contains("none empty"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn moves_an_item() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(
+            &app,
+            "add_checklist_items",
+            json!({"id": "00000003", "items": ["Eggs", "Milk", "Bread"]}),
+        )
+        .await;
+        let texts = |out: &serde_json::Value| -> Vec<String> {
+            let list = out["checklist"].as_array().unwrap();
+            let text = |i: &serde_json::Value| i["text"].as_str().unwrap().to_owned();
+            list.iter().map(text).collect()
+        };
+        let move_to = |item: &str, to: u32| json!({"id": "00000003", "item": item, "to": to});
+        let out = tool(&app, "update_checklist_item", move_to("bread", 1)).await;
+        assert_eq!(texts(&out), ["Bread", "Eggs", "Milk"]);
+        let out = tool(&app, "update_checklist_item", move_to("bread", 9)).await;
+        assert_eq!(texts(&out), ["Eggs", "Milk", "Bread"]);
+        let out = tool(
+            &app,
+            "update_checklist_item",
+            json!({"id": "00000003", "item": "milk", "to": 1, "done": true}),
+        )
+        .await;
+        assert_eq!(texts(&out), ["Milk", "Eggs", "Bread"]);
+        assert_eq!(out["checklist"][0]["done"], true);
+        let msg = tool_error(&app, "update_checklist_item", move_to("milk", 0)).await;
+        assert!(msg.contains("1 is the top"), "{msg}");
     }
 }

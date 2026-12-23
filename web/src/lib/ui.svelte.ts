@@ -174,6 +174,16 @@ export class Ui {
   set selected(id: string | null) {
     this.#selected = id;
     this.#selectedAt = this.here;
+    this.#row = null;
+  }
+  /** Which of the selected task's rows it's on, by key, where a list shows the task twice. */
+  #row = $state<string | null>(null);
+  get selectedRow(): string | null {
+    return this.#row;
+  }
+  selectRow(id: string, key: string): void {
+    this.selected = id;
+    this.#row = key;
   }
   /** The selected row, if it was picked on the page showing now: S, P, M and T act on it. */
   get selectedHere(): string | null {
@@ -227,7 +237,9 @@ export class Ui {
     this.move(by > 0 ? 'next' : 'previous', id, () => {
       this.#trail = [];
       this.#open = id;
+      const row = this.selected === id ? this.#row : null;
       this.selected = id;
+      this.#row = row;
     });
   }
   /** How many tasks deep: 1 for one opened from the page, more from inside another, 0 with none open. */

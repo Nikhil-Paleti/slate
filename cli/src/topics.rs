@@ -83,6 +83,12 @@ pub enum Command {
         /// Its name, or the start of it.
         topic: String,
     },
+    /// Turn a topic into a space: its tasks, notes and canvas move there,
+    /// and the topic goes.
+    MakeSpace {
+        /// Its name, or the start of it.
+        topic: String,
+    },
     /// Show a topic: status, progress, description and notes.
     Show {
         /// Its name, or the start of it.
@@ -168,7 +174,21 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
         Command::Show { topic } => show(ctx, &topic),
         Command::Close { topic } => close(ctx, &topic, true),
         Command::Reopen { topic } => close(ctx, &topic, false),
+        Command::MakeSpace { topic } => make_space(ctx, &topic),
     }
+}
+
+/// `slate topic make-space`. The server moves it all in one write.
+fn make_space(ctx: &Ctx, topic: &str) -> Done {
+    let topics = resolve::topics(ctx)?;
+    let found = resolve::pick_topic(&topics, topic)?;
+    let made = ctx
+        .api
+        .tool("make_space_from_topic", &json!({ "topic": found["id"] }))?;
+    let name = ctx.style.bold(found["name"].as_str().unwrap_or_default());
+    ctx.out
+        .show(&made, || format!("{name} is a space now, not a topic"));
+    Ok(())
 }
 
 fn close(ctx: &Ctx, topic: &str, close: bool) -> Done {

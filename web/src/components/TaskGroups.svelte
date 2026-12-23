@@ -8,6 +8,7 @@
   import type { Screen } from '../lib/screen.svelte';
   import { toggleTimer } from '../lib/time';
   import type { Project, Task } from '../lib/types';
+  import type { ListRow as Row } from '../lib/view';
   import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
 
@@ -40,11 +41,11 @@
     ui.open = id;
   }
 
-  /** Left on a subtask's row: select its parent and move focus there. */
-  function toParent(task: Task) {
-    if (!task.parent_id) return;
-    ui.selected = task.parent_id;
-    document.querySelector<HTMLElement>(`[data-task="${CSS.escape(task.parent_id)}"] .open`)?.focus();
+  /** Left on a subtask's row: select the row it's under and move focus there. */
+  function toParent({ task, under }: Row) {
+    if (!task.parent_id || !under) return;
+    ui.selectRow(task.parent_id, under);
+    document.querySelector<HTMLElement>(`[data-row="${CSS.escape(under)}"] .open`)?.focus();
   }
 
   /** Left and Right fold the selected row's subtasks, as they do on a focused row. */
@@ -74,14 +75,16 @@
       {#snippet actions()}
         {#if group.topic}{@render topicActions?.(group.topic)}{/if}
       {/snippet}
-      {#each group.rows as row (row.task.id)}
+      {#each group.rows as row (row.key)}
         {@const parent = row.away ? screen.parentOf(row.task) : undefined}
         <TaskRow
-          dragId={row.task.id}
+          dragId={row.copy ? undefined : row.task.id}
+          rowKey={row.key}
+          copy={row.copy}
           task={row.task}
           key={screen.key(row.task)}
           child={row.child}
-          selected={ui.selected === row.task.id}
+          selected={screen.selectedRow === row.key}
           labels={screen.labelsOf(row.task)}
           home={shownHome(row.task)}
           progress={screen.progressOf(row.task)}
@@ -91,12 +94,12 @@
           ontimer={() => toggleTimer(screen.session.replica, row.task.id, screen.session.replica.clock.now())}
           now={screen.now}
           tree={ui.subtasks === 'nested'}
-          expanded={row.kids ? !screen.folded.has(row.task.id) : undefined}
-          ontoggle={(open) => screen.fold(row.task.id, !open)}
-          onparent={() => toParent(row.task)}
+          expanded={row.kids ? screen.isOpen(row.key) : undefined}
+          ontoggle={(open) => screen.fold(row.key, !open)}
+          onparent={() => toParent(row)}
           parent={parent ? { key: screen.key(parent), title: parent.title || 'Untitled' } : null}
           onopenparent={() => parent && openTask(parent.id)}
-          onselect={() => (ui.selected = row.task.id)}
+          onselect={() => ui.selectRow(row.task.id, row.key)}
           onopen={() => (ui.open = row.task.id)}
           brief={phone}
           {columns}

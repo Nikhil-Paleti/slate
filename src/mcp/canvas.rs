@@ -47,6 +47,7 @@ pub fn place_on_canvas_schema() -> Value {
     let mut props = card_props("to put it on");
     props.insert("near".into(), json!({ "type": "string", "description": "Short id of a card already on the canvas to put it beside (and in that card's frame). Moves it there if it's already on the canvas." }));
     props.insert("frame".into(), json!({ "type": "string", "description": "Name or id of a frame on the canvas to put it in (see get_canvas); the frame grows if it's full. Putting a task in a lane sets its status to the lane's." }));
+    props.insert("out_of_frame".into(), json!({ "type": "boolean", "description": "true takes a card out of the frame it's in, to a free place on the same canvas. Instead of near or frame." }));
     json!({ "type": "object", "properties": props, "required": ["task"],
             "additionalProperties": false })
 }
@@ -144,12 +145,20 @@ pub fn place_on_canvas_in(
         }
         spot.frame = Some(f.id.clone());
     }
+    if args["out_of_frame"] == true {
+        if spot.near.is_some() || spot.frame.is_some() {
+            return Err(ToolError(
+                "out_of_frame goes without near and frame: the card gets a free place".into(),
+            ));
+        }
+        spot.loose = true;
+    }
     canvas::place_in(w, &canvas_id, &id_of(&t), &spot)?;
     Ok((home, name, id_of(&t)))
 }
 
 /// A frame an agent named, by id or name, on the canvas of `home_name`.
-fn find_frame<'a>(
+pub(super) fn find_frame<'a>(
     frames: &'a [canvas::Frame],
     given: &str,
     home_name: &str,
@@ -357,7 +366,7 @@ pub fn place_new_near(
         })?;
     let spot = Spot {
         near: Some(id_of(&n)),
-        frame: None,
+        ..Spot::default()
     };
     canvas::place_in(w, &canvas_id, task, &spot)?;
     match link {
@@ -394,7 +403,7 @@ pub fn remove_from_canvas_in(
 }
 
 /// Answers a canvas write with the canvas as it now is.
-async fn show(ctx: &Ctx<'_>, home: Home, name: String) -> ToolResult {
+pub(super) async fn show(ctx: &Ctx<'_>, home: Home, name: String) -> ToolResult {
     let only = ctx.spaces.clone();
     ctx.engine
         .db
@@ -1202,6 +1211,39 @@ mod tests {
         assert!(e.contains("color is one of"), "{e}");
         let e = tool_error(&app, "create_frame", json!({"topic": "Launch"})).await;
         assert!(e.contains("name"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn a_card_comes_out_of_its_frame_and_a_frame_comes_off() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let frame = json!({"topic": "Launch", "name": "Now", "tasks": ["00000001", "00000002"]});
+        tool(&app, "create_frame", frame).await;
+        let inside = |out: &Value| out["frames"][0]["cards"].as_array().map(Vec::len);
+        let out = json!({"task": "00000001", "out_of_frame": true});
+        let canvas = tool(&app, "place_on_canvas", out.clone()).await;
+        assert_eq!(inside(&canvas), Some(1), "{canvas}");
+        assert_eq!(canvas["cards"][0]["task"], "00000001");
+        // Out already, so it stays where it is.
+        let at = rects_of(&app, "a").await;
+        tool(&app, "place_on_canvas", out).await;
+        assert_eq!(rects_of(&app, "a").await, at);
+        let both = json!({"task": "00000001", "out_of_frame": true, "frame": "Now"});
+        let msg = tool_error(&app, "place_on_canvas", both).await;
+        assert!(msg.contains("without near and frame"), "{msg}");
+
+        let gone = json!({"topic": "Launch", "frame": "now"});
+        let canvas = tool(&app, "delete_frame", gone.clone()).await;
+        assert_eq!(canvas["frames"], json!([]));
+        assert_eq!(canvas["cards"].as_array().map(Vec::len), Some(2));
+        let msg = tool_error(&app, "delete_frame", gone.clone()).await;
+        assert!(msg.starts_with("no frame"), "{msg}");
+        let mut back = gone;
+        back["restore"] = json!(true);
+        let canvas = tool(&app, "delete_frame", back.clone()).await;
+        assert_eq!(inside(&canvas), Some(1), "{canvas}");
+        let msg = tool_error(&app, "delete_frame", back).await;
+        assert!(msg.starts_with("no removed frame"), "{msg}");
     }
 
     #[tokio::test]
