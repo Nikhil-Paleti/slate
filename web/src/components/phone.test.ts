@@ -6,7 +6,6 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
-import { startTimer, stopTask } from '../lib/time';
 import { isoDate } from '../lib/view';
 import { longDate } from '../lib/today';
 import { setEveningAt } from '../lib/settings';
@@ -256,15 +255,6 @@ describe('phone', () => {
     expect(paint.querySelector('.meta .place')?.textContent).toBe('Home');
     unmount(today.comp);
 
-    // A running timer stays in its bar above the tab bar, not in the row, so the title keeps its room.
-    const timed = await setup();
-    startTimer(timed.session.replica, 'rent', Date.now());
-    flushSync();
-    const row = [...timed.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Pay rent'))!;
-    expect(row.querySelector('[aria-label*="timer running"]')).toBeNull();
-    expect(timed.target.querySelector('.timing')!.textContent).toContain('Pay rent');
-    unmount(timed.comp);
-
     const { session, comp } = await setup('paint');
     // The open task covers the screen, with the page and the tab bar out of reach under it.
     const panel = document.querySelector<HTMLElement>('.task-page')!;
@@ -321,44 +311,6 @@ describe('phone', () => {
     expect(target.querySelector('h1')?.textContent).toBe('Habits');
     expect(target.querySelector('.phone > .mica-panel')!.hasAttribute('inert')).toBe(false);
     unmount(comp);
-  });
-
-  it('shows the running timer above the tab bar on every tab', async () => {
-    // A phone's width, so no min-width media query matches.
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: false,
-      media: query,
-      addEventListener() {},
-      removeEventListener() {},
-    }));
-    const { session, target, comp, tab } = await setup();
-    expect(target.querySelector('.timing')).toBeNull();
-    startTimer(session.replica, 'paint', Date.now());
-    flushSync();
-    expect(target.querySelector('.timing')!.textContent).toContain('Paint the fence');
-    // Just above the tab bar, where a thumb reaches it.
-    expect(target.querySelector('.timing')!.previousElementSibling?.classList.contains('body')).toBe(true);
-    tab('Spaces').click();
-    flushSync();
-    expect(target.querySelector('.timing')!.textContent).toContain('PER-2');
-    // A second timer: the newest bar shows with a +1 that opens the other, each with its own stop.
-    startTimer(session.replica, 'rent', Date.now() + 1000);
-    flushSync();
-    expect(target.querySelectorAll('.timing [aria-label="Stop timer"]')).toHaveLength(1);
-    const more = target.querySelector<HTMLButtonElement>('.timing [aria-label="Show 1 more running"]')!;
-    expect(more.textContent?.trim()).toBe('+1');
-    more.click();
-    flushSync();
-    expect(target.querySelectorAll('.timing [aria-label="Stop timer"]')).toHaveLength(2);
-    expect(more.getAttribute('aria-expanded')).toBe('true');
-    stopTask(session.replica, 'rent', Date.now());
-    flushSync();
-    expect(target.querySelector('.timing [aria-expanded]')).toBeNull();
-    target.querySelector<HTMLButtonElement>('[aria-label="Stop timer"]')!.click();
-    flushSync();
-    expect(target.querySelector('.timing')).toBeNull();
-    unmount(comp);
-    vi.unstubAllGlobals();
   });
 
   it('opens a space from the Spaces tab', async () => {

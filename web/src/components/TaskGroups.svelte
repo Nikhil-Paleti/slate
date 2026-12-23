@@ -6,7 +6,6 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { isTyping, plain } from '../lib/keys';
   import type { Screen } from '../lib/screen.svelte';
-  import { toggleTimer } from '../lib/time';
   import type { Topic, Task } from '../lib/types';
   import type { ListRow as Row } from '../lib/view';
   import RowArchive from './RowArchive.svelte';
@@ -90,8 +89,6 @@
           progress={screen.progressOf(row.task)}
           checklist={screen.checklistProgressOf(row.task)}
           time={screen.timeOf(row.task)}
-          running={screen.timerOn(row.task.id) !== null}
-          ontimer={() => toggleTimer(screen.session.replica, row.task.id, screen.session.replica.clock.now())}
           now={screen.now}
           tree={ui.subtasks === 'nested'}
           expanded={row.kids ? screen.isOpen(row.key) : undefined}

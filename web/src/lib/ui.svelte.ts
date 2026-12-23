@@ -207,7 +207,7 @@ export class Ui {
     this.selected = id;
     this.#row = key;
   }
-  /** The selected row, if it was picked on the page showing now: S, P, M and T act on it. */
+  /** The selected row, if it was picked on the page showing now: S, P, M and E act on it. */
   get selectedHere(): string | null {
     return this.#selectedAt === this.here ? this.#selected : null;
   }

@@ -50,10 +50,7 @@ describe('board', () => {
     const card = target.querySelector<HTMLElement>('[data-card="i1"]')!;
     expect(card.querySelector('[aria-label="Checklist 1 of 1 done"]')?.parentElement?.textContent?.trim()).toBe('1/1');
     expect(card.classList.contains('mica-reveal-scope')).toBe(true);
-    card.querySelector<HTMLButtonElement>('[aria-label="Timer for WRK-45"]')!.click();
-    flushSync();
-    expect(screen.running?.task_id).toBe('i1');
-    expect(ui.open).toBeNull();
+    expect(card.querySelector('[aria-label^="Timer"]')).toBeNull();
     card.click();
     expect(ui.open).toBe('i1');
     expect(card.dataset.task).toBe('i1');
