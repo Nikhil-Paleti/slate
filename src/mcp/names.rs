@@ -285,6 +285,9 @@ impl Names {
         }
         if !i["do_on"].is_null() {
             o.insert("do_on".into(), i["do_on"].clone());
+            if !i["do_until"].is_null() {
+                o.insert("do_until".into(), i["do_until"].clone());
+            }
             if !i["do_at"].is_null() {
                 o.insert("do_at".into(), i["do_at"].clone());
             }

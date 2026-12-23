@@ -87,7 +87,7 @@ task.labels | update_task.labels
 task.due | update_task.due
 task.estimate | update_task.estimate
 task.do_on | update_task.do_on
-task.do_until | - comes with the next change
+task.do_until | update_task.do_until
 task.do_at | update_task.do_at
 task.topic_id | update_task.topic
 task.space_id | update_task.spaces

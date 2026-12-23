@@ -25,7 +25,8 @@ fn task_fields() -> Map<String, Value> {
         "estimate": { "type": ["string", "integer", "null"], "description": "How long it should take: minutes (90) or text like 45m, 2h, 1h30. A task needs one. null clears it." },
         "estimate_minutes": { "type": ["integer", "null"], "description": "The same as estimate, named as tasks show it: whole minutes. Give one of the two." },
         "do_on": { "type": ["string", "null"], "description": "YYYY-MM-DD: the day to work on it, apart from when it's due. A task needs one. null clears it." },
-        "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day; its estimate is how long. Needs a do_on: send one with it unless the task has one. Clearing do_on clears it too. null clears it." },
+        "do_until": { "type": ["string", "null"], "description": "YYYY-MM-DD: the last day to work on it, for a task that takes several, with do_on the first. It shows on each day, weekends too, and is late only after this one; its estimate is for all of them. Changing do_on alone moves this along. null makes it a task of one day." },
+        "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day, or on each of its days; its estimate is how long. Needs a do_on: send one with it unless the task has one. Clearing do_on clears it too. null clears it." },
         "topic": { "type": ["string", "null"], "description": "Topic name or id, or null for none." },
         "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
         "spaces": super::spaces::spaces_schema("the spaces to put this task or note in, replacing the ones it was put in before. null or [] for none. In a topic it's in the topic's spaces already, so name only others.")
@@ -147,6 +148,9 @@ fn fields(
     }
     if let Some(day) = args.get("do_on") {
         f.insert("do_on".into(), day.clone());
+    }
+    if let Some(day) = args.get("do_until") {
+        f.insert("do_until".into(), day.clone());
     }
     if let Some(at) = args.get("do_at") {
         f.insert("do_at".into(), at.clone());
@@ -328,7 +332,7 @@ pub async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
 }
 
 /// Fields a new task starts with when the agent leaves them out.
-fn task_defaults() -> [(&'static str, Value); 11] {
+fn task_defaults() -> [(&'static str, Value); 12] {
     [
         ("description", json!("")),
         ("priority", json!(0)),
@@ -336,6 +340,7 @@ fn task_defaults() -> [(&'static str, Value); 11] {
         ("due", Value::Null),
         ("estimate", Value::Null),
         ("do_on", Value::Null),
+        ("do_until", Value::Null),
         ("do_at", Value::Null),
         ("topic_id", Value::Null),
         ("parent_id", Value::Null),
