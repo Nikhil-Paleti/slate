@@ -68,7 +68,7 @@
   import { addLink } from '../lib/links';
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Link, type Task, type TaskStatus } from '../lib/types';
-  import { STATUS_NAMES } from '../lib/view';
+  import { STATUS_NAMES, isClosed } from '../lib/view';
   import CanvasCard from './CanvasCard.svelte';
   import CanvasHeights from './CanvasHeights.svelte';
   import FrameDialog from './FrameDialog.svelte';
@@ -428,6 +428,7 @@
               task={card.task}
               detail={state.detail}
               selected={state.selected}
+              faded={screen.fadedCards ? screen.fadedCards.has(card.task.id) : !isNote(card.task) && isClosed(card.task)}
               livesIn={livesIn(card.task)}
               away={away.get(card.task.id)}
               onopen={open}

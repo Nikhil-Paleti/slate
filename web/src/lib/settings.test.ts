@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Replica } from './replica.svelte';
 import { MemoryStore } from './persist';
-import { archiveDaysOf, areaViewOf, isClock, openInOf, setArchiveAfter, setAreaView, setEveningAt, setOpenIn, setTopicView, setWeekStart, settingsOf, topicViewOf, weekStartOf } from './settings';
+import { archiveDaysOf, areaViewOf, isClock, openInOf, setArchiveAfter, setAreaView, setEveningAt, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from './settings';
 
 function replica(): Replica {
   return new Replica(new MemoryStore(), 'mac');
@@ -88,5 +88,18 @@ describe('settings', () => {
     expect(archiveDaysOf(' 30 ')).toBe(30);
     expect(archiveDaysOf('')).toBeNull();
     for (const bad of ['0', 'abc', '2.5', '9999']) expect(archiveDaysOf(bad)).toBeUndefined();
+  });
+
+  it('keep the app blue until he picks a color it has, then that one', () => {
+    const r = replica();
+    expect(settingsOf(r).theme_color).toBeNull();
+    expect(themeColorOf(r)).toBe('blue');
+    setThemeColor(r, 'cyan');
+    setThemeColor(r, 'cyan');
+    expect(themeColorOf(r)).toBe('cyan');
+    expect(r.outbox.map((o) => [o.entity, o.id, o.field, o.value])).toEqual([['setting', 'me', 'theme_color', 'cyan']]);
+    // One from a newer slate, which this one can't show.
+    r.edit('setting', 'me', { theme_color: 'puce' });
+    expect(themeColorOf(r)).toBe('blue');
   });
 });

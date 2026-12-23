@@ -50,7 +50,7 @@ describe('the view a topic or an area opens in', () => {
     ui.save();
     ui.showProject('q');
     expect(ui.layout).toBe('canvas');
-    ui.showView('inbox');
+    ui.showInbox();
     expect(ui.layout).toBe('list');
 
     const again = new Ui(storage);
@@ -94,6 +94,26 @@ describe('the view a topic or an area opens in', () => {
     expect(ui.layout).toBe('canvas');
     ui.showProject('q');
     expect(ui.layout).toBe('list');
+  });
+});
+
+describe('filters', () => {
+  it('stay on the page they were put on, over a reload, until cleared', () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const ui = new Ui(storage);
+    ui.setFilters('home', { status: ['todo'] });
+    ui.setFilters('garden', { due: ['late'] });
+    const again = new Ui(storage);
+    expect([again.filtersOn('home'), again.filtersOn('garden'), again.filtersOn('music')]).toEqual([{ status: ['todo'] }, { due: ['late'] }, {}]);
+    again.setFilters('home', {});
+    expect(JSON.parse(store.get('slate.ui')!).filters).toEqual({ garden: { due: ['late'] } });
+  });
+
+  it('reads only filters it has', () => {
+    const saved = JSON.stringify({ filters: { home: { color: ['red'] }, garden: { label: ['errand'], due: 3 }, music: 'late' } });
+    const ui = new Ui({ getItem: () => saved, setItem: () => {} });
+    expect([ui.filtersOn('home'), ui.filtersOn('garden'), ui.filtersOn('music')]).toEqual([{}, { label: ['errand'] }, {}]);
   });
 });
 
@@ -164,11 +184,6 @@ describe('Ui on reopening', () => {
     expect(new Ui(storage).project).toBeNull();
     store.set('slate.ui', JSON.stringify({ page: 'tasks', project: 'p' }));
     expect(new Ui(storage).project).toBe('p');
-  });
-
-  it('opens the Inbox when the saved view no longer exists', () => {
-    const storage = { getItem: () => JSON.stringify({ page: 'tasks', view: 'all' }), setItem: () => {} };
-    expect(new Ui(storage).view).toBe('inbox');
   });
 });
 

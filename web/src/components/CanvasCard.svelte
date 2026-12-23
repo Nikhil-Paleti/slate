@@ -23,6 +23,7 @@
     task,
     detail,
     selected,
+    faded = false,
     livesIn,
     away = [],
     onopen,
@@ -33,6 +34,8 @@
     task: Task;
     detail: CanvasDetail;
     selected: boolean;
+    /** Drawn faded: done work, or while the page is filtered, what doesn't fit. */
+    faded?: boolean;
     /** The task's own project or interest, when that's another one than the canvas's. */
     livesIn: string | null;
     /** Work it's linked to that isn't on this canvas. */
@@ -45,8 +48,6 @@
 
   const key = $derived(screen.key(task));
   const note = $derived(isNote(task));
-  /** Done or canceled work stays on the canvas, faded. */
-  const finished = $derived(!note && (task.status === 'done' || task.status === 'canceled'));
   const due = $derived(note ? null : dueLabel(task, screen.now));
   const labels = $derived(screen.labelsOf(task));
   const subtasks = $derived(screen.progressOf(task));
@@ -91,7 +92,7 @@
   }
 </script>
 
-<Card size="sm" {selected} muted={finished} class="canvas-card" data-detail={detail}>
+<Card size="sm" {selected} muted={faded} class="canvas-card" data-detail={detail}>
   {#if detail === 'overview'}
     <span class="title mica-canvas-readable">{task.title || 'Untitled'}</span>
   {:else}

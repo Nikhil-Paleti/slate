@@ -33,7 +33,7 @@
   import { Chord, isTyping, moveSelection, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
-  import { openInOf } from './lib/settings';
+  import { openInOf, settingsOf, themeColorOf } from './lib/settings';
   import { TASK_STATUSES, type Task, type TaskStatus, type Priority } from './lib/types';
   import { Activity, IdleNudge } from './lib/idle';
   import { currentChoice, moveTask, projectChoices, spaceChoices, type Place } from './lib/move';
@@ -42,6 +42,7 @@
   import { toggleArchive } from './lib/put-away';
   import { toggleTimer } from './lib/time';
   import { showProblems, showReload } from './lib/problems.svelte';
+  import { keepTheme, showTheme } from './lib/theme';
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
 
@@ -78,6 +79,23 @@
 
   /** Phone-sized screens (below mica's sm) get the Today tabs instead of the sidebar window. */
   const phone = new MediaQuery(`(width < ${breakpoints.sm}px)`);
+
+  /** The theme from Settings, once it's here (or can't come, offline): until then the page keeps the one it started in. */
+  const usual = $derived(
+    settingsOf(session.replica).theme_color || session.sync.syncedAt || session.sync.connection === 'offline' ? themeColorOf(session.replica) : null,
+  );
+  /** The whole app is in the color of the area or topic that's open. A phone's other tabs leave that page behind. */
+  const theme = $derived((phone.current && ui.tab !== 'interests' ? undefined : screen.openTheme) ?? usual);
+  // Before the page changes, so its first frame is in the new color.
+  $effect.pre(() => {
+    if (theme) showTheme(theme);
+  });
+  // A computer opens again on the page he left, a phone on Today.
+  const next = $derived(phone.current ? usual : theme);
+  $effect(() => {
+    if (next) keepTheme(next);
+  });
+
   /** Whether an open panel sits beside the list rather than over it, as mica's SplitView says. */
   let docked = $state(false);
 
@@ -114,7 +132,7 @@
 
   /** The tasks showing on the page, in reading order. */
   function showing(): string[] {
-    const home = onCanvas() ? screen.project?.id : ui.page === 'interest' && ui.pageTab === 'canvas' ? openInterest?.id : undefined;
+    const home = onCanvas() ? (screen.project ?? screen.area)?.id : undefined;
     // A canvas only draws the cards in view, so it's asked for all of them.
     if (home) return cardsOn(session.replica, canvasId(home)).map((c) => c.task.id);
     const rows = document.querySelectorAll<HTMLElement>('.page [data-task]');
@@ -257,19 +275,21 @@
   /** N then T makes a topic, N then H a habit, N then A an area. */
   const newChord = new Chord('n', ['n', 't', 'h', 'a']);
 
-  /** Whether a project's canvas shows (an interest page leaves every key to its own page). */
+  /** Whether the page has views to switch: the Inbox, a topic or an area. */
+  const hasViews = () => ui.page === 'tasks' || screen.area !== null;
+
+  /** Whether a topic's or an area's canvas shows. */
   function onCanvas(): boolean {
-    return ui.layout === 'canvas' && screen.project !== null;
+    return hasViews() && ui.view === 'canvas';
   }
 
   /**
-   * Whether the page shows the task list (or board, or a project's canvas)
-   * that J, K, Enter, L and B act on. Every other page, and a project's
-   * notes, leaves those keys alone, so they never move or open a hidden row.
+   * Whether the page shows the tasks that J, K and Enter act on, as a list, a
+   * board or a canvas. Every other page, and the notes, leaves those keys
+   * alone, so they never move or open a hidden row.
    */
   function onTaskList(): boolean {
-    if (ui.page !== 'tasks') return false;
-    return !(screen.project && ui.pageTab === 'notes' && !onCanvas());
+    return hasViews() && ui.view !== 'notes';
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -319,7 +339,7 @@
     else if (chord) ui.create(chord === 't' ? 'project' : chord === 'h' ? 'habit' : 'interest');
     else if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (ui.settings) return; // The rest act on the page behind it.
-    else if (e.shiftKey && ui.layout === 'board' && !ui.open && key.startsWith('Arrow')) {
+    else if (e.shiftKey && hasViews() && ui.view === 'board' && !ui.open && key.startsWith('Arrow')) {
       if (!moveSelectedCard(key)) return;
     } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
@@ -333,17 +353,16 @@
       if (space) ui.showSpace(space.id);
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
-    } else if (key === 'v' && ui.page === 'interest' && openInterest) ui.pageTab = 'canvas';
-    else if (!onTaskList()) return; // The rest act on the task list.
+    } else if (hasViews() && (key === 'l' || key === 'b' || (key === 'v' && (screen.project || screen.area)))) {
+      // Notes are one of a page's views, so these leave them for another.
+      ui.showAs(key === 'l' ? 'list' : key === 'b' ? 'board' : 'canvas');
+    } else if (!onTaskList()) return; // The rest act on the task list.
     // The canvas moves and opens its own cards with the arrows and Enter.
     else if (onCanvas() && (key.startsWith('Arrow') || key === 'Enter' || key === 'j' || key === 'k')) return;
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
       if (ui.open && ui.selected) ui.step(ui.selected);
-    } else if (key === 'l' || key === 'b' || (key === 'v' && screen.project)) {
-      ui.layout = key === 'l' ? 'list' : key === 'b' ? 'board' : 'canvas';
-      ui.save();
     } else if (key === 'Enter' && ui.selected) {
       ui.open = ui.selected;
     } else return;

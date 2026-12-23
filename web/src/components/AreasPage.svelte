@@ -8,7 +8,7 @@
   import { keyHint } from '../lib/keyboard.svelte';
   import { topicAreas } from '../lib/areas';
   import { closedStatus } from '../lib/archive';
-  import { budgetIn, interestHue } from '../lib/interests';
+  import { budgetIn } from '../lib/interests';
   import { CREATE_KEYS } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import { areaMenu, dropTopic, topicDragId } from '../lib/topic-menus';
@@ -76,7 +76,7 @@
       </ListRow>
     </ul>
     {#if f?.weekMs || budget}
-      <div class="week"><InterestWeek size="sm" value={f?.weekMs ?? 0} limit={budget} color={interestHue(area)} /></div>
+      <div class="week"><InterestWeek size="sm" value={f?.weekMs ?? 0} limit={budget} /></div>
     {/if}
     {@render topics(area, list)}
     {#if loose}
@@ -144,6 +144,11 @@
     flex-direction: column;
     gap: var(--mica-space-4);
     padding: var(--mica-space-3) var(--mica-space-4) var(--mica-space-6);
+  }
+
+  /* A card has an edge of its own, so its rows go without a fill. */
+  .body :global(.area) {
+    --mica-list-item-container: transparent;
   }
 
   .body :global(.area + .area),

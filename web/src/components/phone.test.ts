@@ -164,6 +164,37 @@ describe('phone', () => {
     unmount(comp);
   });
 
+  it('filters from a sheet at the bottom, with the ones that are on first', async () => {
+    const view = window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } };
+    view.happyDOM.setViewport({ width: 390, height: 844 });
+    const { target, comp, tab } = await setup();
+    tab('Inbox').click();
+    flushSync();
+    const chips = () => [...target.querySelectorAll<HTMLElement>('.list [data-filter]')].map((f) => f.dataset.filter);
+    // One view, so grouping is by the title and the bar is only filters.
+    expect(target.querySelector('.mica-page-header-actions')?.textContent).toContain('Group: Status');
+    expect(target.querySelector('.view-bar')!.textContent).not.toContain('Group');
+    expect(chips()).toEqual(['status', 'priority', 'due']);
+
+    target.querySelector<HTMLButtonElement>('[data-filter="due"]')!.click();
+    flushSync();
+    const sheet = () => document.querySelector<HTMLElement>('.mica-sheet');
+    expect(sheet()!.getAttribute('aria-label')).toBe('Due');
+    const row = (name: string) => [...sheet()!.querySelectorAll<HTMLElement>('[aria-pressed]')].find((b) => b.textContent?.includes(name))!;
+    expect(row('Today').textContent).toMatch(/1\s*$/);
+    row('Today').click();
+    flushSync();
+    // It stays up for another, over the list it's narrowing.
+    expect(sheet()).not.toBeNull();
+    expect(chips()).toEqual(['due', 'status', 'priority']);
+    expect([...target.querySelectorAll<HTMLElement>('.rows [data-task]')].map((r) => r.dataset.task)).toEqual(['rent']);
+    row('Today').click();
+    flushSync();
+    expect(chips()).toEqual(['status', 'priority', 'due']);
+    unmount(comp);
+    view.happyDOM.setViewport({ width: 1024, height: 768 });
+  });
+
   it('switches tabs, shows the list and never the board, and opens quick-add', async () => {
     const { session, ui, target, comp, tab } = await setup();
     tab('Inbox').click();
@@ -171,9 +202,10 @@ describe('phone', () => {
     expect(target.querySelector('.list')).not.toBeNull();
     expect(target.querySelector('.mica-board')).toBeNull();
     expect(target.textContent).toContain('Someday idea');
-    // Its filters sit under the title, and a topic's page has none.
-    const filters = () => [...target.querySelectorAll('.list .filters [role="radio"]')].map((f) => f.textContent?.trim());
-    expect(filters()).toEqual(['All', 'No area', 'In progress', 'Due soon']);
+    // Its filters sit under the title, with no views to switch between.
+    const filters = () => [...target.querySelectorAll('.list [data-filter]')].map((f) => f.textContent?.trim());
+    expect(filters()).toEqual(['Status', 'Priority', 'Due']);
+    expect(target.querySelector('.list [aria-label="View"] [role="radio"]')).toBeNull();
     expect(target.querySelector('.list h1')?.textContent).toBe('Inbox');
 
     tab('Areas').click();
@@ -189,7 +221,9 @@ describe('phone', () => {
     // A topic is part of Areas, so that tab stays lit.
     expect(ui.tab).toBe('interests');
     expect(ui.project).toBe('home');
-    expect(filters()).toEqual([]);
+    // It has the same filters, and its notes are its other view.
+    expect(filters()).toEqual(['Status', 'Priority', 'Due']);
+    expect([...target.querySelectorAll('.list [aria-label="View"] [role="radio"]')].map((v) => v.textContent?.trim())).toEqual(['List', 'Notes']);
 
     target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
     flushSync();

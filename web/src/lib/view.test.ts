@@ -61,7 +61,7 @@ describe('view', () => {
     expect(ago(now - 3 * 3_600_000, now)).toBe('3h');
   });
 
-  it('picks tasks for a space and view', () => {
+  it('picks the live tasks of a space', () => {
     const all = [
       task('a', { status: 'in_progress' }),
       task('b', { space_id: 'p' }),
@@ -72,10 +72,8 @@ describe('view', () => {
       task('g', { kind: 'note' }),
     ];
     const ids = (xs: Task[]) => xs.map((i) => i.id);
-    expect(ids(tasksIn(all, 'w', 'inbox', NOW))).toEqual(['a', 'c', 'd', 'e']);
-    expect(ids(tasksIn(all, 'all', 'inbox', NOW))).toEqual(['a', 'b', 'c', 'd', 'e']);
-    expect(ids(tasksIn(all, 'w', 'in_progress', NOW))).toEqual(['a']);
-    expect(ids(tasksIn(all, 'w', 'due_soon', NOW))).toEqual(['c']);
+    expect(ids(tasksIn(all, 'w'))).toEqual(['a', 'c', 'd', 'e']);
+    expect(ids(tasksIn(all, 'all'))).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 
   it('says once that an agent made a task, and lists what it changed later', () => {
@@ -108,30 +106,11 @@ describe('view', () => {
     expect(text('archived_at', null, 5)).toBe('Unarchived');
   });
 
-  it('filters to tasks with no topic and no area', () => {
-    const all = [
-      task('a'),
-      task('b', { project_id: 'launch' }),
-      task('c', { interest_id: 'k' }),
-      task('d', { space_id: 'p' }),
-      task('e', { kind: 'note' }),
-    ];
-    const ids = (xs: Task[]) => xs.map((i) => i.id);
-    expect(ids(tasksIn(all, 'w', 'no_area', NOW))).toEqual(['a']);
-    expect(ids(tasksIn(all, 'all', 'no_area', NOW))).toEqual(['a', 'd']);
-    // One put in an area by an area item alone isn't loose.
-    const r = { moreAreas: new Map([['a', ['k']]]) };
-    expect(ids(tasksIn(all, 'all', 'no_area', NOW, undefined, r))).toEqual(['d']);
-    // A subtask is filed where its parent is.
-    const kids = [task('f', { parent_id: 'c' }), task('g', { parent_id: 'a' })];
-    expect(ids(tasksIn([...kids, ...all], 'w', 'no_area', NOW))).toEqual(['g', 'a']);
-  });
-
   it("leaves a deleted space's tasks out of the All view", () => {
     const all = [task('a'), task('b', { space_id: 'old' })];
     const spaces: Space[] = [blank('space', 'w'), { ...blank('space', 'old'), deleted: true }];
     const gone = deletedSpaces(spaces);
-    expect(tasksIn(all, 'all', 'inbox', NOW, gone).map((i) => i.id)).toEqual(['a']);
+    expect(tasksIn(all, 'all', gone).map((i) => i.id)).toEqual(['a']);
   });
 
   it('groups by status, urgent first, subtasks under their parent', () => {
@@ -255,6 +234,12 @@ describe('view', () => {
       ['Backlog', 0],
       ['Todo', 0],
       ['In progress', 1],
+    ]);
+    // A status filter picks the columns, closed ones too.
+    const picked = boardColumns([task('e', { status: 'done' })], 'status', 'nested', ['done', 'todo']);
+    expect(picked.map((c) => [c.name, c.tasks.length])).toEqual([
+      ['Todo', 0],
+      ['Done', 1],
     ]);
   });
 

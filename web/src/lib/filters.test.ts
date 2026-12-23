@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import { filterOptions, filtering, fits, knownFilters, toggled, withPicked, type FilterRows, type Filters } from './filters';
+import { blank, type Interest, type Label, type Project, type Task } from './types';
+
+const NOW = new Date(2026, 11, 6, 12, 0); // Sun Dec 6, 2026, local time
+
+const task = (id: string, fields: Partial<Task> = {}): Task => ({ ...blank('task', id), space_id: 'w', title: id, status: 'todo', ...fields });
+const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map((r) => [r.id, r]));
+
+/** Home and Garden, a shed in both, a bed in Garden alone. */
+function rows(tasks: Task[]): FilterRows {
+  const area = (id: string, name: string): Interest => ({ ...blank('interest', id), name, state: 'active' });
+  const topic = (id: string, name: string, interest_id: string | null): Project => ({ ...blank('project', id), name, interest_id });
+  const label = (id: string, name: string): Label => ({ ...blank('label', id), name });
+  return {
+    tasks: byId(tasks),
+    labels: byId([label('errand', 'Errand'), label('plan', 'Plan'), { ...label('gone', 'Gone'), deleted: true }]),
+    interests: byId([area('home', 'Home'), area('garden', 'Garden')]),
+    projects: byId([topic('shed', 'Tool shed', 'home'), topic('bed', 'Raised beds', 'garden')]),
+    moreAreas: new Map([['shed', ['garden']]]),
+  };
+}
+
+const shown = (tasks: Task[], filters: Filters) => {
+  const r = rows(tasks);
+  return tasks.filter((t) => fits(t, filters, r, NOW)).map((t) => t.id);
+};
+
+describe('filters', () => {
+  it('lets everything through with nothing picked', () => {
+    expect(shown([task('a'), task('b', { status: 'done' })], {})).toEqual(['a', 'b']);
+    expect(shown([task('a')], { status: [] })).toEqual(['a']);
+    expect(filtering({})).toBe(false);
+    expect(filtering({ due: ['late'] }, ['label'])).toBe(false);
+    expect(filtering({ due: ['late'] })).toBe(true);
+  });
+
+  it('adds up values of one kind and narrows by each kind', () => {
+    const tasks = [task('a', { priority: 1 }), task('b', { priority: 2, status: 'in_progress' }), task('c', { priority: 3, status: 'in_progress' })];
+    expect(shown(tasks, { priority: ['1', '2'] })).toEqual(['a', 'b']);
+    expect(shown(tasks, { priority: ['1', '2'], status: ['in_progress'] })).toEqual(['b']);
+  });
+
+  it('reads due dates by today, and calls only open work overdue', () => {
+    const tasks = [
+      task('late', { due: '2026-12-01' }),
+      task('was', { due: '2026-12-01', status: 'done' }),
+      task('now', { due: '2026-12-06' }),
+      task('last', { due: '2026-12-13' }),
+      task('far', { due: '2026-12-14' }),
+      task('never'),
+    ];
+    expect(shown(tasks, { due: ['late'] })).toEqual(['late']);
+    expect(shown(tasks, { due: ['today'] })).toEqual(['now']);
+    expect(shown(tasks, { due: ['week'] })).toEqual(['now', 'last']);
+    expect(shown(tasks, { due: ['none'] })).toEqual(['never']);
+    expect(shown(tasks, { due: ['late', 'week'] })).toEqual(['late', 'now', 'last']);
+  });
+
+  it('finds work by label, a deleted one counting as none', () => {
+    const tasks = [task('a', { labels: ['errand', 'plan'] }), task('b', { labels: ['gone'] }), task('c')];
+    expect(shown(tasks, { label: ['plan'] })).toEqual(['a']);
+    expect(shown(tasks, { label: ['none'] })).toEqual(['b', 'c']);
+  });
+
+  it("finds a shared topic's work in each of its areas", () => {
+    const tasks = [task('shed', { project_id: 'shed' }), task('bed', { project_id: 'bed' }), task('home', { interest_id: 'home' }), task('loose')];
+    expect(shown(tasks, { area: ['home'] })).toEqual(['shed', 'home']);
+    expect(shown(tasks, { area: ['garden'] })).toEqual(['shed', 'bed']);
+    expect(shown(tasks, { area: ['none'] })).toEqual(['loose']);
+    expect(shown(tasks, { topic: ['bed', 'none'] })).toEqual(['bed', 'home', 'loose']);
+  });
+
+  it('files a subtask where its parent is', () => {
+    const tasks = [task('gate', { interest_id: 'home' }), task('hinge', { parent_id: 'gate' }), task('odd'), task('end', { parent_id: 'odd' })];
+    expect(shown(tasks, { area: ['none'] })).toEqual(['odd', 'end']);
+  });
+
+  it('puts a value in, takes it out, and drops a kind left empty', () => {
+    expect(toggled({}, 'status', 'todo')).toEqual({ status: ['todo'] });
+    expect(toggled({ status: ['todo'], due: ['late'] }, 'status', 'todo')).toEqual({ due: ['late'] });
+    expect(withPicked({ status: ['todo'] }, 'status', [])).toEqual({});
+  });
+});
+
+describe('filter options', () => {
+  const tasks = [
+    task('a', { status: 'todo', priority: 1, labels: ['plan'], project_id: 'shed' }),
+    task('b', { status: 'todo', priority: 2 }),
+    task('c', { status: 'in_progress', priority: 1, labels: ['errand', 'gone'], interest_id: 'home' }),
+  ];
+  const options = (kind: Parameters<typeof filterOptions>[0], filters: Filters = {}) =>
+    filterOptions(kind, tasks, filters, rows(tasks), NOW).map((o) => `${o.picked ? '*' : ''}${o.name} ${o.count}`);
+
+  it('counts what each value would show beside the other kinds', () => {
+    expect(options('priority')).toEqual(['Urgent 2', 'High 1', 'Medium 0', 'Low 0', 'No priority 0']);
+    expect(options('priority', { status: ['todo'], priority: ['2'] })).toEqual(['Urgent 1', '*High 1', 'Medium 0', 'Low 0', 'No priority 0']);
+  });
+
+  it('offers the labels, areas and topics in use, by name', () => {
+    expect(options('label')).toEqual(['Errand 1', 'Plan 1', 'No label 1']);
+    expect(options('area')).toEqual(['Garden 1', 'Home 2', 'No area 1']);
+    expect(options('topic')).toEqual(['Tool shed 1', 'No topic 2']);
+  });
+
+  it('keeps a picked one that nothing here has any more, so it can be taken out', () => {
+    expect(options('topic', { topic: ['bed'] })).toEqual(['*Raised beds 0', 'Tool shed 1', 'No topic 2']);
+  });
+
+  it('offers no labels where none are in use', () => {
+    const plain = [task('a')];
+    expect(filterOptions('label', plain, {}, rows(plain), NOW)).toEqual([]);
+  });
+});
+
+describe('saved filters', () => {
+  it('keeps the kinds it knows and drops the rest', () => {
+    expect(knownFilters({ status: ['todo', 3], color: ['red'], due: 'late', label: [] })).toEqual({ status: ['todo'] });
+    expect(knownFilters(null)).toEqual({});
+    expect(knownFilters('x')).toEqual({});
+  });
+});

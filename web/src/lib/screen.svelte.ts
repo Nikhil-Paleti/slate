@@ -2,22 +2,24 @@
 // grouped by what the Ui says is showing. Everything here is $derived, so
 // it reruns only when the rows or the choices it reads change.
 
-import { colorShades, iconPath, type IconName } from 'mica';
+import { iconPath, type Accent, type IconName } from 'mica';
 import { SvelteSet } from 'svelte/reactivity';
 import { ownArchived, projectArchived, taskArchived } from './archive';
 import { topicClosed, topicClosedAt } from './closing';
 import { taskAreas, topicAreas } from './areas';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
+import { themeOf, topicTheme } from './color';
+import { filterOptions, filtering, fits, type FilterKind, type FilterOption, type Filters } from './filters';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
-import { goneSpaces, interestFacts, interestHue, projectHue, sortedInterests, type Facts } from './interests';
+import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
 import { weekStartOf, areaViewOf, topicViewOf } from './settings';
 import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } from './time';
 import { isNote, type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type Space, type TimeEntry } from './types';
 import { unsorted } from './topics';
-import type { Ui } from './ui.svelte';
+import type { Ui, View } from './ui.svelte';
 import {
   agentMarks,
   boardColumns,
@@ -35,6 +37,7 @@ import {
   type Column,
   type FrameKeys,
   type Group,
+  type GroupBy,
   type Progress,
   type SpaceChoice,
 } from './view';
@@ -44,7 +47,6 @@ import { weekOf, type Week } from './week';
 export interface Home {
   name: string;
   icon: IconName | (string & {});
-  color: string;
   topic: boolean;
 }
 
@@ -120,14 +122,31 @@ export class Screen {
     this.ui.project ? (this.session.replica.projects.get(this.ui.project) ?? null) : null,
   );
 
+  /** The area whose own page shows. */
+  readonly area = $derived.by<Interest | null>(() => {
+    const area = this.ui.page === 'interest' && this.ui.interest ? this.session.replica.interests.get(this.ui.interest) : undefined;
+    return area && !area.deleted ? area : null;
+  });
+
+  /**
+   * The theme of the area or topic whose page is open; a task opened from
+   * that page stays in it. Undefined on every other page, and for one with
+   * no color.
+   */
+  readonly openTheme = $derived.by<Accent | undefined>(() => {
+    const { ui } = this;
+    const r = this.session.replica;
+    if (ui.at === 'tasks') return this.project && !this.project.deleted ? topicTheme(this.project, r) : undefined;
+    const area = ui.at === 'interest' && ui.interest ? r.interests.get(ui.interest) : undefined;
+    return area && !area.deleted ? themeOf(area.color) : undefined;
+  });
+
   /** Tasks in the space showing, archived ones too. */
   readonly allSpaceTasks = $derived.by<Task[]>(() =>
     this.space
       ? tasksIn(
           this.session.replica.tasks.values(),
           this.space,
-          'inbox',
-          this.now,
           deletedSpaces(this.session.replica.spaces.values()),
         )
       : [],
@@ -138,32 +157,119 @@ export class Screen {
     this.allSpaceTasks.filter((t) => !taskArchived(t, this.session.replica)),
   );
 
-  readonly tasks = $derived.by<Task[]>(() => {
+  /** The page the filters are on: a project's or an interest's id, or the Inbox of the space showing. */
+  private readonly filterPage = $derived.by(() =>
+    this.ui.project ?? (this.ui.page === 'interest' && this.ui.interest ? this.ui.interest : `inbox ${this.space ?? ''}`),
+  );
+
+  /** What the page showing is narrowed to. */
+  readonly filters = $derived.by<Filters>(() => this.ui.filtersOn(this.filterPage));
+
+  /** Narrows the page showing. A row that goes with it isn't selected any more, so no key acts on it unseen. */
+  filter(filters: Filters): void {
+    this.ui.setFilters(this.filterPage, filters);
+    const on = (tasks: readonly Task[]) => tasks.some((t) => t.id === this.ui.selected);
+    if (on(this.pool) && !on(this.tasks)) this.ui.selected = null;
+  }
+
+  /**
+   * The filters the page offers in a view. Notes have only labels. A topic's page is one
+   * topic, in the same areas throughout, and an area's canvas has only its own work.
+   */
+  filterKinds(view: View): FilterKind[] {
+    if (view === 'notes') return ['label'];
+    const kinds: FilterKind[] = ['status', 'priority', 'due', 'label'];
+    if (this.project || view === 'canvas') return kinds;
+    return [...kinds, this.area ? 'topic' : 'area'];
+  }
+
+  /** What a filter offers in a view of the page showing, with how much each value would show. */
+  filterOptions(kind: FilterKind, view: View = 'list'): FilterOption[] {
+    // The statuses count closed work too, since picking one brings it in.
+    const from = view === 'notes' ? this.pageNotes : view === 'canvas' ? this.carded : kind === 'status' ? this.pool : this.inSight;
+    const filters = view === 'notes' ? this.noteFilters : this.filters;
+    return filterOptions(kind, from, filters, this.session.replica, this.now);
+  }
+
+  /** What's on the page's canvas. */
+  private readonly carded = $derived.by<Task[]>(() => {
+    const home = this.project ?? this.area;
+    return home ? cardsOn(this.session.replica, canvasId(home.id)).map((c) => c.task) : [];
+  });
+
+  /** Whether the page showing would list this, but for its filters. A canvas only fades what doesn't fit. */
+  hides(id: string): boolean {
+    if ((this.ui.page !== 'tasks' && !this.area) || this.ui.view === 'canvas') return false;
+    const has = (rows: readonly Task[]) => rows.some((t) => t.id === id);
+    if (this.ui.view !== 'notes') return has(this.pool) && !has(this.tasks);
+    return has(this.pageNotes) && !has(this.noted(this.pageNotes));
+  }
+
+  /** The page's filters, less any a view doesn't offer. */
+  private filtersIn(view: View): Filters {
+    return Object.fromEntries(this.filterKinds(view).map((kind) => [kind, this.filters[kind] ?? []]));
+  }
+
+  /** On a canvas nothing goes or moves for a filter: the cards that don't fit fade. */
+  readonly fadedCards = $derived.by<ReadonlySet<string> | null>(() => {
+    const filters = this.filtersIn('canvas');
+    if (!filtering(filters)) return null;
+    return new Set(this.carded.filter((t) => !fits(t, filters, this.session.replica, this.now)).map((t) => t.id));
+  });
+
+  private readonly noteFilters = $derived.by<Filters>(() => this.filtersIn('notes'));
+  private noted(notes: Task[]): Task[] {
+    return notes.filter((t) => fits(t, this.noteFilters, this.session.replica, this.now));
+  }
+
+  /** The tasks the page showing holds, before its filters. */
+  readonly pool = $derived.by<Task[]>(() => {
     const p = this.project;
     // A project's own page shows its work even while the project is archived.
     if (p) return this.allSpaceTasks.filter((i) => i.project_id === p.id && !ownArchived(i, this.session.replica));
-    return tasksIn(this.spaceTasks, 'all', this.ui.view, this.now, undefined, this.session.replica);
+    if (this.area) return this.interestFacts.get(this.area.id)?.tasks ?? [];
+    return this.spaceTasks;
   });
+
+  /** An area's page leaves its closed work out, under its topics, until a status filter is on. */
+  private readonly inSight = $derived.by<Task[]>(() =>
+    this.area && !filtering(this.filters, ['status']) ? this.pool.filter((t) => !isClosed(t)) : this.pool,
+  );
+
+  readonly tasks = $derived.by<Task[]>(() =>
+    filtering(this.filters) ? this.inSight.filter((t) => fits(t, this.filters, this.session.replica, this.now)) : this.inSight,
+  );
 
   /**
    * Why the list is empty, when it is: still loading, no space made yet, nothing added yet,
-   * nothing in this view though there's work elsewhere, or all of it done.
+   * nothing the filters let through though there's work, or all of that done.
    */
   readonly empty = $derived.by<'reload' | 'loading' | 'no-spaces' | 'none' | 'filtered' | 'done' | null>(() => {
     if (this.tasks.length) return null;
     if (!this.session.loaded) return this.session.reload ? 'reload' : 'loading';
     if (!this.spaces.length) return 'no-spaces';
-    if (this.project || this.ui.view === 'inbox' || !this.spaceTasks.length) return 'none';
-    if (this.spaceTasks.every(isClosed)) return 'done';
-    return 'filtered';
+    if (!this.pool.length) return 'none';
+    return this.pool.every(isClosed) ? 'done' : 'filtered';
   });
 
   /** Parents whose subtasks are folded away in the list. Not saved: every parent opens unfolded. */
   readonly folded = new SvelteSet<string>();
 
+  /** What the page's rows group by: by frame only on a topic's list, else by status in its place. An area has its own. */
+  readonly groupBy = $derived.by<GroupBy>(() => {
+    if (this.area) return this.ui.areaGroupBy === 'topic' && this.ui.view === 'board' ? 'status' : this.ui.areaGroupBy;
+    return this.ui.groupBy === 'frame' && !(this.project && this.ui.layout !== 'board') ? 'status' : this.ui.groupBy;
+  });
+
+  group(by: GroupBy): void {
+    if (this.area) this.ui.areaGroupBy = by;
+    else this.ui.groupBy = by;
+    this.ui.save();
+  }
+
   /** On a project's page, its canvas's frames and the frame each task's card sits in. */
   readonly frameKeys = $derived.by<FrameKeys | undefined>(() => {
-    if (!this.project || this.ui.groupBy !== 'frame') return undefined;
+    if (!this.project || this.groupBy !== 'frame') return undefined;
     const r = this.session.replica;
     const canvas = canvasId(this.project.id);
     const frames = framesOn(r, canvas);
@@ -171,15 +277,22 @@ export class Screen {
     return { frames: frames.map((f) => ({ id: f.frame.id, name: f.frame.name })), of: (t) => inFrame.get(t.id) ?? null };
   });
 
+  /** On an area's page, its topics to group by. While it's filtered, only the ones with a task that fits. */
+  private readonly topicsHere = $derived.by<Project[] | undefined>(() => {
+    if (!this.area || this.groupBy !== 'topic') return undefined;
+    const topics = this.interestFacts.get(this.area.id)?.projects ?? [];
+    return filtering(this.filters) ? topics.filter((p) => this.tasks.some((t) => t.project_id === p.id)) : topics;
+  });
+
   readonly groups = $derived.by<Group[]>(() =>
-    groupTasks(this.tasks, this.ui.groupBy, this.ui.subtasks, this.folded, this.frameKeys),
+    groupTasks(this.tasks, this.groupBy, this.ui.subtasks, this.folded, this.frameKeys, this.topicsHere),
   );
 
-  readonly columns = $derived.by<Column[]>(() => boardColumns(this.tasks, this.ui.groupBy, this.ui.subtasks));
+  readonly columns = $derived.by<Column[]>(() => boardColumns(this.tasks, this.groupBy, this.ui.subtasks, this.filters.status));
 
   /** Task ids in reading order, for J and K: down the list, or column by column. */
   readonly order = $derived.by<string[]>(() =>
-    this.ui.layout === 'board'
+    this.ui.view === 'board'
       ? this.columns.flatMap((c) => c.tasks.map((i) => i.id))
       : this.groups.flatMap((g) => g.rows.map((r) => r.task.id)),
   );
@@ -221,10 +334,22 @@ export class Screen {
     );
   });
 
-  /** The open project's notes, open then done. */
-  readonly projectNotes = $derived.by(() =>
+  private readonly allProjectNotes = $derived.by(() =>
     this.project ? notesIn(this.liveOwn(), this.project.id) : { open: [], done: [] },
   );
+
+  /** The open project's notes, open then done, that fit the filter on labels. */
+  readonly projectNotes = $derived.by(() => ({
+    open: this.noted(this.allProjectNotes.open),
+    done: this.noted(this.allProjectNotes.done),
+  }));
+
+  /** All the notes of the page showing, before its filter. */
+  readonly pageNotes = $derived.by<Task[]>(() => {
+    const { open, done } = this.allProjectNotes;
+    const area = this.allInterestNotes;
+    return [...open, ...done, ...area.groups.flatMap((g) => g.notes), ...area.done];
+  });
 
   /** Tasks and notes not archived themselves or with their parent. */
   private liveOwn(): Task[] {
@@ -232,8 +357,12 @@ export class Screen {
     return [...r.tasks.values()].filter((t) => !ownArchived(t, r));
   }
 
-  /** The notes of the interest whose page shows, its projects' included, in the space showing. */
-  readonly interestNotes = $derived.by<ReturnType<typeof interestNotesIn>>(() => {
+  /** The notes of the interest whose page shows, its projects' included, in the space showing, that fit the filter on labels. */
+  readonly interestNotes = $derived.by<ReturnType<typeof interestNotesIn>>(() => ({
+    groups: this.allInterestNotes.groups.map((g) => ({ ...g, notes: this.noted(g.notes) })).filter((g) => g.notes.length),
+    done: this.noted(this.allInterestNotes.done),
+  }));
+  private readonly allInterestNotes = $derived.by<ReturnType<typeof interestNotesIn>>(() => {
     const id = this.ui.page === 'interest' ? this.ui.interest : null;
     if (!id || !this.space) return { groups: [], done: [] };
     const r = this.session.replica;
@@ -449,11 +578,11 @@ export class Screen {
   homeOf(i: Task): Home | undefined {
     const r = this.session.replica;
     const topic = this.projectOf(i);
-    if (topic) return { name: topic.name, icon: 'projects', color: projectHue(r, topic), topic: true };
+    if (topic) return { name: topic.name, icon: 'projects', topic: true };
     const [main, ...rest] = taskAreas(i, r).filter((a) => a.state !== 'archived');
     if (!main) return undefined;
     const icon = main.icon && iconPath(main.icon) ? main.icon : 'target';
-    return { name: rest.length ? `${main.name} +${rest.length}` : main.name, icon, color: colorShades(interestHue(main)).text, topic: false };
+    return { name: rest.length ? `${main.name} +${rest.length}` : main.name, icon, topic: false };
   }
 
   /** The newest agent mark on a task. */

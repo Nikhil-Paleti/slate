@@ -4,7 +4,7 @@
   // in each day's all-day lane. Opening a block opens the task beside it;
   // dragging it plans it for another day and time, and dragging its bottom
   // edge sets its estimate. Daily habits and those on set weekdays sit in
-  // the all-day lane on their days, in their own color, filled once done;
+  // the all-day lane on their days, filled once done;
   // opening one opens it. The grid opens an hour before the day's first block.
   // The month view lists each day's tasks as chips, timed ones first; a chip
   // opens its task, and picking a day (or its "+N") opens it in the day view. Beside the
@@ -43,7 +43,8 @@
     type CalendarItem,
     type CalendarView,
   } from '../lib/calendar';
-  import { habitHue, habitOn } from '../lib/habits';
+  import { THEME } from '../lib/color';
+  import { habitOn } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
   import { clockLabel, compareTasks, isClosed, today } from '../lib/view';
@@ -185,7 +186,7 @@
     </CalendarBlock>
   {:else}
     {@const done = habitOn(screen.session.replica, item.habit, item.date).done}
-    <CalendarBlock title={item.habit.name} color={habitHue(item.habit)} variant={done ? 'filled' : 'outline'} short={state.short}>
+    <CalendarBlock title={item.habit.name} color={THEME} variant={done ? 'filled' : 'outline'} short={state.short}>
       {#snippet icon()}<Icon name={done ? 'check' : 'repeat'} size="sm" />{/snippet}
     </CalendarBlock>
   {/if}
@@ -324,5 +325,6 @@
     position: relative;
     overflow-y: auto;
     border-left: var(--mica-line-width) solid var(--mica-outline-variant);
+    padding: 0 var(--mica-space-2);
   }
 </style>
