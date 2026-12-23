@@ -20,9 +20,9 @@ pub enum Command {
     #[command(visible_alias = "list")]
     Ls(LsArgs),
     /// Add time after the fact: slate time add 7k3m 1h30m, or
-    /// --start 9:00 --end 10:30 --on yesterday.
+    /// --from 10:00 --to 16:00 --on yesterday.
     Add(AddArgs),
-    /// Fix an entry: slate time edit 7k3m 1 --start 9:15
+    /// Fix an entry: slate time edit 7k3m 1 --from 9:15
     Edit(EditArgs),
     /// Delete entries: slate time rm 7k3m 2
     #[command(visible_alias = "delete")]
@@ -60,11 +60,11 @@ pub struct AddArgs {
     /// How long: 90m, 1h, 1h30m, 1.5h, 1:30 or 45 (minutes).
     duration: Option<String>,
     /// When it started: 9:00, 2:30pm.
-    #[arg(long)]
-    start: Option<String>,
+    #[arg(long, alias = "start", value_name = "TIME")]
+    from: Option<String>,
     /// When it ended: 10:30, 5pm. Default: now (or start + duration).
-    #[arg(long)]
-    end: Option<String>,
+    #[arg(long, alias = "end", value_name = "TIME")]
+    to: Option<String>,
     /// The day: today, yesterday, mon, dec 3. Default: today.
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
@@ -80,15 +80,15 @@ pub struct EditArgs {
     /// The entry's number, as slate time ls 7k3m shows it (1 is the newest).
     entry: usize,
     /// New start: 9:15, 2:30pm (on the entry's day, or --on).
-    #[arg(long)]
-    start: Option<String>,
+    #[arg(long, alias = "start", value_name = "TIME")]
+    from: Option<String>,
     /// New end: 10:30, 5pm.
-    #[arg(long)]
-    end: Option<String>,
+    #[arg(long, alias = "end", value_name = "TIME")]
+    to: Option<String>,
     /// New length, keeping the start: 45m, 1h.
-    #[arg(long, value_name = "DURATION", conflicts_with = "end")]
+    #[arg(long, value_name = "DURATION", conflicts_with = "to")]
     duration: Option<String>,
-    /// The day for --start and --end.
+    /// The day for --from and --to.
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
     /// New note.
@@ -406,12 +406,12 @@ fn span(
         (None, None, Some(len)) => (now - len, now),
         (Some(_), Some(_), Some(_)) => {
             return Err(Fail::new(
-                "give two of a length, --start and --end, not all three",
+                "give two of a length, --from and --to, not all three",
             ));
         }
         _ => {
             return Err(Fail::new(
-                "give a length (slate time add 7k3m 45m), or --start and --end",
+                "give a length (slate time add 7k3m 45m), or --from and --to",
             ));
         }
     };
@@ -435,11 +435,11 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
         Some(d) => dates::past(d, dates::today()).map_err(Fail::new)?,
         None => dates::today(),
     };
-    let start = a.start.as_deref().map(clock_arg).transpose()?;
-    let end = a.end.as_deref().map(clock_arg).transpose()?;
+    let start = a.from.as_deref().map(clock_arg).transpose()?;
+    let end = a.to.as_deref().map(clock_arg).transpose()?;
     let len = a.duration.as_deref().map(duration_arg).transpose()?;
     if a.on.is_some() && start.is_none() && end.is_none() {
-        return Err(Fail::new("with --on, say when: --start or --end"));
+        return Err(Fail::new("with --on, say when: --from or --to"));
     }
     let (s, e) = span(on, start, end, len, now)?;
     let r = ctx.api.post(
@@ -484,11 +484,11 @@ fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     };
     let mut body = serde_json::Map::new();
     let mut new_start = started;
-    if let Some(s) = &a.start {
+    if let Some(s) = &a.from {
         new_start = ms_at(day, clock_arg(s)?)?;
         body.insert("started_at".into(), json!(new_start));
     }
-    if let Some(t) = &a.end {
+    if let Some(t) = &a.to {
         let mut end = ms_at(day, clock_arg(t)?)?;
         if end < new_start {
             end = ms_at(dates::add(day, 1), clock_arg(t)?)?;
@@ -503,7 +503,7 @@ fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     }
     if body.is_empty() {
         return Err(Fail::new(
-            "nothing to change: give --start, --end, --duration or -m",
+            "nothing to change: give --from, --to, --duration or -m",
         ));
     }
     let id = e["id"].as_str().unwrap_or_default();

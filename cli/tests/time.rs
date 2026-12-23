@@ -25,9 +25,9 @@ fn add_list_fix_and_remove_entries() {
         "time",
         "add",
         "task-001",
-        "--start",
+        "--from",
         "9:00",
-        "--end",
+        "--to",
         "9:45",
         "--on",
         "yesterday",
@@ -48,7 +48,7 @@ fn add_list_fix_and_remove_entries() {
 
     // Entry 2 is yesterday's: its start moves on its own day.
     s.slate(&[
-        "time", "edit", "task-001", "2", "--start", "9:15", "-m", "call",
+        "time", "edit", "task-001", "2", "--from", "9:15", "-m", "call",
     ])
     .ok();
     let json = s.slate(&["time", "ls", "task-001", "--json"]).json();
@@ -80,9 +80,9 @@ fn add_list_fix_and_remove_entries() {
         "1",
         "--on",
         "yesterday",
-        "--start",
+        "--from",
         "23:59",
-        "--end",
+        "--to",
         "0:01",
     ])
     .ok();
