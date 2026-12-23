@@ -12,8 +12,9 @@ use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
 use crate::engine::LocalWriter;
 use crate::model::{Entity, HABIT_COLORS};
+use crate::resolve::squash;
 use crate::rest::{self, Fields};
-use crate::spaces;
+use crate::{space_moves, spaces};
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -287,6 +288,114 @@ pub async fn update_space(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     show(ctx, id).await
 }
 
+pub fn remove_space_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "space": { "type": "string", "description": "The space's whole name, or its id." },
+            "move_to": { "type": "string", "description": "The space (name or id) that takes the topics, tasks, notes and habits that are in no other." },
+            "delete_contents": { "type": "boolean", "description": "true deletes the topics, tasks and notes that are in no other space with it; its habits stay, in no space." }
+        },
+        "required": ["space"],
+        "additionalProperties": false
+    })
+}
+
+pub fn make_space_from_topic_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "topic": { "type": "string", "description": "The topic's name or id." }
+        },
+        "required": ["topic"],
+        "additionalProperties": false
+    })
+}
+
+/// "2 topics (Shed, Attic)", a few of the names, or nothing for none.
+fn some_of(names: &[String], one: &str) -> Option<String> {
+    let mut some: Vec<&str> = names.iter().take(3).map(String::as_str).collect();
+    if names.len() > 3 {
+        some.push("…");
+    }
+    let s = if names.len() == 1 { "" } else { "s" };
+    (!names.is_empty()).then(|| format!("{} {one}{s} ({})", names.len(), some.join(", ")))
+}
+
+/// `remove_space`.
+pub async fn remove_space(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    in_write(ctx, move |w, names| {
+        refuse_limited_names(names)?;
+        let given = args["space"].as_str().unwrap_or_default();
+        // The start of a name is enough to change a space, not to delete it.
+        let whole =
+            |a: &&super::names::Space| a.id == given.trim() || squash(&a.name) == squash(given);
+        let space = Some(names.space(given)?).filter(whole).ok_or_else(|| {
+            ToolError(format!(
+                "give the whole name of the space to delete, not {given:?}"
+            ))
+        })?;
+        let delete = match &args["delete_contents"] {
+            Value::Null | Value::Bool(false) => false,
+            Value::Bool(true) => true,
+            _ => return Err(ToolError("delete_contents must be true or false".into())),
+        };
+        let to = match args["move_to"].as_str() {
+            Some(_) if delete => {
+                return Err(ToolError(
+                    "send move_to or delete_contents, not both".into(),
+                ));
+            }
+            Some(to) => Some(names.space(to)?),
+            None => None,
+        };
+        let held = space_moves::held_by(w.tx(), &space.id)?;
+        let only: Vec<String> = [some_of(&held.topics, "topic"), some_of(&held.tasks, "task")]
+            .into_iter()
+            .flatten()
+            .collect();
+        if !only.is_empty() && to.is_none() && !delete {
+            return Err(ToolError(format!(
+                "{} holds {} in no other space, so nothing was deleted. Ask the owner where that \
+                 goes: send move_to with a space, or delete_contents: true to delete it too",
+                space.name,
+                only.join(" and ")
+            )));
+        }
+        let done = space_moves::remove_in(w, &space.id, to.map(|a| a.id.as_str()))?;
+        let mut out = json!({ "deleted": space.name, "id": space.id });
+        match to {
+            Some(to) => {
+                out["moved_to"] = json!(to.name);
+                out["moved"] = json!({ "topics": done.moved_topics, "tasks": done.moved_tasks });
+            }
+            None => {
+                out["deleted_with_it"] =
+                    json!({ "topics": done.deleted_topics, "tasks": done.deleted_tasks });
+            }
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// `make_space_from_topic`: the new space.
+pub async fn make_space_from_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let id = in_write(ctx, move |w, names| {
+        refuse_limited_names(names)?;
+        let topic = names.topic(args["topic"].as_str().unwrap_or_default())?;
+        if spaces::named(w.tx(), &topic.name)?.is_some() {
+            return Err(ToolError(format!(
+                "a space {:?} already exists; rename the topic first, or put it in that space",
+                topic.name
+            )));
+        }
+        Ok(space_moves::from_topic_in(w, &topic.id)?)
+    })
+    .await?;
+    show(ctx, id).await
+}
+
 #[cfg(test)]
 mod tests {
     use crate::mcp::test::{ME, items, seed, tool, tool_as, tool_error};
@@ -542,11 +651,168 @@ mod tests {
             ),
             ("create_task", json!({"title": "x", "spaces": ["Work"]})),
             ("create_topic", json!({"name": "x", "spaces": ["Work"]})),
+            (
+                "remove_space",
+                json!({"space": "Personal", "delete_contents": true}),
+            ),
+            ("make_space_from_topic", json!({"topic": "Parser"})),
         ] {
             let r = tool_as(&app, "n8n", name, args.clone()).await;
             assert_eq!(r["isError"], true, "{name} {args}: {r}");
         }
         let r = tool_as(&app, "Claude", "list_spaces", json!({})).await;
         assert_eq!(text(&r)["spaces"].as_array().unwrap().len(), 2);
+    }
+
+    /// Home and Garden; Shed in both, Beds and a loose task and a note in
+    /// Garden alone, a task in Shed put in Garden by hand, and a habit.
+    async fn seed_garden(app: &TestApp) {
+        for name in ["Home", "Garden"] {
+            tool(
+                app,
+                "create_space",
+                json!({"name": name, "state": "active"}),
+            )
+            .await;
+        }
+        for (name, spaces) in [
+            ("Shed", json!(["Home", "Garden"])),
+            ("Beds", json!(["Garden"])),
+        ] {
+            tool(app, "create_topic", json!({"name": name, "spaces": spaces})).await;
+        }
+        for task in [
+            json!({"title": "Dig", "topic": "Beds"}),
+            json!({"title": "Mow", "spaces": ["Garden"]}),
+            json!({"title": "Seed list", "spaces": ["Garden"], "kind": "note"}),
+            json!({"title": "Both", "spaces": ["Garden", "Home"]}),
+        ] {
+            tool(app, "create_task", task).await;
+        }
+        tool(
+            app,
+            "create_habit",
+            json!({"name": "Water", "space": "Garden"}),
+        )
+        .await;
+    }
+
+    async fn spaces_of(app: &TestApp, title: &str) -> Value {
+        let args = json!({"query": title, "status": "all", "kind": "all"});
+        let found = tool(app, "list_tasks", args).await;
+        let task = items(&found, "tasks").pop();
+        task.map_or(Value::Null, |t| {
+            t.get("spaces").cloned().unwrap_or(json!([]))
+        })
+    }
+
+    #[tokio::test]
+    async fn a_removed_space_says_where_its_work_goes() {
+        let app = TestApp::new().await;
+        seed_garden(&app).await;
+        let msg = tool_error(&app, "remove_space", json!({"space": "Garden"})).await;
+        assert!(
+            msg.contains("1 topic (Beds) and 2 tasks (Mow, Seed list) in no other space"),
+            "{msg}"
+        );
+        for (args, why) in [
+            (json!({"space": "Gard", "move_to": "Home"}), "whole name"),
+            (
+                json!({"space": "Garden", "move_to": "Home", "delete_contents": true}),
+                "not both",
+            ),
+            (
+                json!({"space": "Garden", "move_to": "Garden"}),
+                "being deleted",
+            ),
+            (json!({"space": "Garden", "move_to": "Chess"}), "no space"),
+        ] {
+            let msg = tool_error(&app, "remove_space", args).await;
+            assert!(msg.contains(why), "{msg}");
+        }
+        let out = tool(
+            &app,
+            "remove_space",
+            json!({"space": "garden", "move_to": "Home"}),
+        )
+        .await;
+        assert_eq!(out["deleted"], "Garden");
+        assert_eq!(out["moved_to"], "Home");
+        assert_eq!(out["moved"], json!({"topics": 1, "tasks": 2}));
+        let topics = tool(&app, "list_topics", json!({})).await;
+        for t in items(&topics, "topics") {
+            assert_eq!(t["spaces"], json!(["Home"]), "{t}");
+        }
+        for title in ["Dig", "Mow", "Seed list", "Both"] {
+            assert_eq!(spaces_of(&app, title).await, json!(["Home"]), "{title}");
+        }
+        let habits = tool(&app, "list_habits", json!({})).await;
+        assert_eq!(habits["habits"][0]["space"], "Home", "{habits}");
+        // With nothing of its own left to place, there's nothing to ask.
+        tool(&app, "create_space", json!({"name": "Empty"})).await;
+        tool(&app, "remove_space", json!({"space": "Empty"})).await;
+    }
+
+    #[tokio::test]
+    async fn a_space_can_take_its_own_work_along() {
+        let app = TestApp::new().await;
+        seed_garden(&app).await;
+        let args = json!({"space": "Garden", "delete_contents": true});
+        let out = tool(&app, "remove_space", args).await;
+        assert_eq!(out["deleted_with_it"], json!({"topics": 1, "tasks": 3}));
+        for title in ["Dig", "Mow", "Seed list"] {
+            assert_eq!(spaces_of(&app, title).await, Value::Null, "{title}");
+        }
+        assert_eq!(spaces_of(&app, "Both").await, json!(["Home"]));
+        let topics = tool(&app, "list_topics", json!({})).await;
+        assert_eq!(items(&topics, "topics").len(), 1);
+        assert_eq!(topics["topics"][0]["spaces"], json!(["Home"]));
+        let habits = tool(&app, "list_habits", json!({})).await;
+        assert!(habits["habits"][0].get("space").is_none(), "{habits}");
+    }
+
+    #[tokio::test]
+    async fn a_topic_becomes_a_space_with_its_work_and_canvas() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let set = json!({"topic": "Launch", "description": "Ship it", "color": "pink"});
+        tool(&app, "update_topic", set).await;
+        let more = json!({"id": "00000001", "add_spaces": ["Personal"]});
+        tool(&app, "update_task", more).await;
+        let frame =
+            json!({"topic": "Launch", "name": "Now", "lane": "backlog", "tasks": ["00000001"]});
+        tool(&app, "create_frame", frame).await;
+        let was = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
+
+        let s = tool(&app, "make_space_from_topic", json!({"topic": "Launch"})).await;
+        assert_eq!(
+            (&s["name"], &s["notes"], &s["color"], &s["state"]),
+            (
+                &json!("Launch"),
+                &json!("Ship it"),
+                &json!("pink"),
+                &json!("active")
+            )
+        );
+        let topics = tool(&app, "list_topics", json!({})).await;
+        assert_eq!(topics["topics"], json!([]));
+        let task = tool(&app, "get_task", json!({"id": "00000001"})).await;
+        assert_eq!(task["spaces"], json!(["Launch", "Personal"]), "{task}");
+        assert!(task.get("topic").is_none(), "{task}");
+        let now = tool(&app, "get_canvas", json!({"space": "Launch"})).await;
+        assert_eq!(now["frames"][0]["name"], "Now");
+        assert_eq!(
+            now["frames"][0]["cards"], was["frames"][0]["cards"],
+            "{now}"
+        );
+
+        tool(
+            &app,
+            "create_topic",
+            json!({"name": "Work", "spaces": ["Work"]}),
+        )
+        .await;
+        let msg = tool_error(&app, "make_space_from_topic", json!({"topic": "Work"})).await;
+        assert!(msg.contains("already exists"), "{msg}");
     }
 }

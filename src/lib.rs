@@ -32,6 +32,7 @@ pub mod rules;
 pub mod same_site;
 pub mod search;
 pub mod space_items;
+pub mod space_moves;
 pub mod spaces;
 pub mod sync;
 pub mod task_home;
