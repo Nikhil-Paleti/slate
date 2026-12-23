@@ -21,8 +21,8 @@ export type View = Layout | 'notes';
 export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'interests' | 'interest' | 'sort' | 'archive' | 'review';
 const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'interests', 'interest', 'sort', 'archive', 'review'];
 /** The sections of Settings, in their order there. */
-export type SettingsSection = 'spaces' | 'tasks' | 'areas' | 'day' | 'archive' | 'device';
-const SETTINGS_SECTIONS: readonly string[] = ['spaces', 'tasks', 'areas', 'day', 'archive', 'device'];
+export type SettingsSection = 'spaces' | 'tasks' | 'areas' | 'day' | 'theme' | 'archive' | 'device';
+const SETTINGS_SECTIONS: readonly string[] = ['spaces', 'tasks', 'areas', 'day', 'theme', 'archive', 'device'];
 /** The phone's tabs. A topic's page is under Areas there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
 

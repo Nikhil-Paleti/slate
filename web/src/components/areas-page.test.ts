@@ -162,7 +162,7 @@ describe('areas page', () => {
 
   it('renames a topic, changes its status, closes it and reopens it', async () => {
     const { target, r } = await setup();
-    menu(target, 'Piano', 'Rename');
+    menu(target, 'Piano', 'Edit');
     type('Topic name', 'Piano scales');
     dialog().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
@@ -179,6 +179,18 @@ describe('areas page', () => {
     flushSync();
     expect([piano().status, piano().archived_at]).toEqual(['paused', null]);
     expect(topicNames(block(target, 'music'))).toEqual(['Piano scales']);
+  });
+
+  it('gives a topic a color of its own when it’s saved', async () => {
+    const { target, r } = await setup();
+    menu(target, 'Piano', 'Edit');
+    expect(dialog().querySelector('.own-color [aria-checked="true"]')).toBeNull();
+    dialog().querySelector<HTMLElement>('.own-color [role="radio"][aria-label="Cyan"]')!.click();
+    flushSync();
+    expect(r.projects.get('piano')!.color).toBe('');
+    dialog().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    flushSync();
+    expect(r.projects.get('piano')!).toMatchObject({ name: 'Piano', color: 'teal' });
   });
 
   it('deletes a topic, with Undo', async () => {

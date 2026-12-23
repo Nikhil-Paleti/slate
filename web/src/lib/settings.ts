@@ -2,9 +2,12 @@
 // Nothing here has a default: a field is null until he sets it, and the
 // feature that needs it asks him to. Some are exceptions: weeks start on
 // Monday until he picks a day, tasks open as a full page until he picks the
-// side bar, and topics and areas open on their canvas until he picks a view.
+// side bar, topics and areas open on their canvas until he picks a view, and
+// the app is blue until he picks a color.
 
+import type { Accent } from 'mica';
 import type { Replica } from './replica.svelte';
+import { DEFAULT_THEME, isAccent } from './theme';
 import { SETTINGS_ID, blank, type AreaView, type OpenIn, type Setting, type TopicView } from './types';
 
 /** The settings row, or a blank one before he has set anything. */
@@ -92,4 +95,15 @@ export function areaViewOf(r: Replica): AreaView {
 /** Sets the view areas open in. */
 export function setAreaView(r: Replica, view: AreaView): void {
   if ((settingsOf(r).area_view ?? null) !== view) r.edit('setting', SETTINGS_ID, { area_view: view });
+}
+
+/** The app's one theme color, on every device: blue until he picks one. */
+export function themeColorOf(r: Replica): Accent {
+  const color = settingsOf(r).theme_color;
+  return isAccent(color) ? color : DEFAULT_THEME;
+}
+
+/** Sets the app's theme color. */
+export function setThemeColor(r: Replica, color: Accent): void {
+  if ((settingsOf(r).theme_color ?? null) !== color) r.edit('setting', SETTINGS_ID, { theme_color: color });
 }

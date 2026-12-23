@@ -1,7 +1,7 @@
 <script lang="ts">
   // Areas with their open topics folded under them, below a heading that opens the
   // page with all of them. A topic in several areas shows under each, says so
-  // when pointed at, and wears its main area's color. Dropped on another
+  // when pointed at. Dropped on another
   // area, it moves there from the one it was dragged from. The sidebar's last
   // section.
   import { untrack } from 'svelte';
@@ -9,7 +9,7 @@
   import '../lib/glyphs';
   import { closedStatus } from '../lib/archive';
   import { topicAreas } from '../lib/areas';
-  import { projectHue } from '../lib/interests';
+  import { THEME } from '../lib/color';
   import type { Screen } from '../lib/screen.svelte';
   import { dropTopic, topicDragId } from '../lib/topic-menus';
   import type { Interest, Project } from '../lib/types';
@@ -65,7 +65,7 @@
     title={areasOf.get(topic.id)!.length > 1 ? `${topic.name}. ${alsoIn(topic, area)}` : topic.name}
   >
     {#snippet icon(active)}
-      <Icon name="projects" size="xl" filled={active} color={projectHue(screen.session.replica, topic)} />
+      <Icon name="projects" size="xl" filled={active} color={THEME} />
     {/snippet}
     {#snippet handle()}<DragHandle reveal label="Move {topic.name} to another area" />{/snippet}
   </NavItem>

@@ -80,7 +80,7 @@ export function topicMenu(screen: Screen, p: Project, own = false): MenuItem[] {
       ? []
       : [{ label: 'Reopen', onselect: () => bringTopicBack(screen, p) }];
   return [
-    { label: 'Rename', onselect: () => (ui.ask = { kind: 'edit-topic', id: p.id }) },
+    { label: 'Edit', onselect: () => (ui.ask = { kind: 'edit-topic', id: p.id }) },
     ...(own ? [] : [{ label: 'Choose areas', onselect: () => (ui.ask = { kind: 'topic-areas', id: p.id }) }]),
     { label: 'Make it an area', onselect: () => (ui.ask = { kind: 'make-area', id: p.id }) },
     ...(own || closed ? [] : [{ heading: 'Status' }, ...topicStates(screen, p)]),
