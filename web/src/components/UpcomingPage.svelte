@@ -10,7 +10,7 @@
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
-  const days = $derived(upcoming(screen.spaceTasks, screen.now));
+  const days = $derived(upcoming(screen.liveTasks, screen.now));
 </script>
 
 <main class="upcoming">
@@ -31,7 +31,6 @@
           time={screen.timeOf(task)}
           running={screen.timerOn(task.id) !== null}
           ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
-          showSpace={screen.space === 'all'}
           now={screen.now}
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}

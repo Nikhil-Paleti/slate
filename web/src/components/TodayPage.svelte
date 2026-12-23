@@ -1,7 +1,5 @@
 <script lang="ts">
-  // The iPhone's first screen: the day's date, the week against his hours,
-  // what's late or due, what's under way, and what comes next, in the space
-  // showing.
+  // The iPhone's first screen: the day's date, what's late or due, what's under way, and what comes next.
   import { Button, DayStrip, EmptyState, Icon, ListGroup, PageHeader, ProgressRing, Subhead } from 'mica';
   import { checkIn, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
@@ -13,18 +11,16 @@
   import { today } from '../lib/view';
   import RowArchive from './RowArchive.svelte';
   import TaskRow from './TaskRow.svelte';
-  import WeekMeter from './WeekMeter.svelte';
 
-  /** `week`: show the week against his hours (the desktop sidebar has its own). */
-  let { screen, week = true }: { screen: Screen; week?: boolean } = $props();
+  let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
   const now = $derived(today(screen.now));
   /** The day showing; null follows today, so it moves on at midnight. */
   let picked = $state<string | null>(null);
   const day = $derived(picked ?? now);
   const isToday = $derived(day === now);
-  const sections = $derived(dayPlan(screen.spaceTasks, day, screen.now));
-  const marks = $derived(dayMarks(screen.spaceTasks));
+  const sections = $derived(dayPlan(screen.liveTasks, day, screen.now));
+  const marks = $derived(dayMarks(screen.liveTasks));
   /** From his evening on, today's open tasks can move to tomorrow. */
   const evening = $derived(isToday && isEvening(screen.now, settingsOf(screen.session.replica).evening_at));
   /** The day showing, as a date at noon so time zones can't move it. */
@@ -35,10 +31,6 @@
       const t = screen.habitStats.get(h.id)?.today;
       return t && (t.due || t.count > 0 || t.skipped);
     }),
-  );
-  /** The spaces whose week shows: the one showing, or all of them added up under All. */
-  const weekSpaces = $derived(
-    screen.space === 'all' ? screen.spaces.map((s) => s.id) : screen.space ? [screen.space] : [],
   );
   const habitsDone = $derived(habits.filter((h) => screen.habitStats.get(h.id)?.today.done).length);
 
@@ -110,7 +102,6 @@
           time={screen.timeOf(task)}
           running={screen.timerOn(task.id) !== null}
           ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
-          showSpace={screen.space === 'all'}
           now={screen.now}
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}
@@ -169,13 +160,6 @@
       </div>
     </section>
   {/if}
-
-  {#if week && weekSpaces.length}
-    <section class="weeks">
-      <Subhead title="This week" />
-      <WeekMeter {screen} spaceIds={weekSpaces} label={screen.space === 'all' ? 'All spaces' : screen.spaceName} />
-    </section>
-  {/if}
 </main>
 
 <style>
@@ -192,16 +176,9 @@
 
   .today > :global(.strip),
   .today > :global(.mica-list-group),
-  .weeks,
   .habits,
   .today > :global(.mica-button) {
     margin: 0 var(--mica-space-4);
-  }
-
-  .weeks {
-    display: flex;
-    flex-direction: column;
-    gap: var(--mica-space-3);
   }
 
   /* Centered on the Show all button beside it (the actions row stretches by default). */

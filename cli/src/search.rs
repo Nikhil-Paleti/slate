@@ -15,17 +15,13 @@ pub struct SearchArgs {
     #[arg(required = true, num_args = 1..)]
     words: Vec<String>,
 
-    /// Space key or name. Default: every space.
-    #[arg(short, long)]
-    space: Option<String>,
-
     /// Only in this topic.
     #[arg(long, alias = "project")]
     topic: Option<String>,
 
-    /// Only work in this area.
-    #[arg(short, long, alias = "interest", short_alias = 'i')]
-    area: Option<String>,
+    /// Only work in this space.
+    #[arg(short, long, aliases = ["area", "interest"], short_aliases = ['a', 'i'])]
+    space: Option<String>,
 
     /// task, note or topic. Default: all three.
     #[arg(short, long)]
@@ -64,29 +60,18 @@ fn day(text: &str) -> Result<String, Fail> {
 
 pub fn search(ctx: &Ctx, a: SearchArgs) -> Done {
     let mut q: Vec<(&str, String)> = vec![("q", a.words.join(" "))];
-    let space = resolve::space(ctx, a.space.as_deref().or(Some("all")))?;
-    let space_id = space
-        .as_ref()
-        .and_then(|s| s["id"].as_str())
-        .map(str::to_owned);
-    if let Some(id) = &space_id {
-        q.push(("space", id.clone()));
-    }
     if let Some(name) = &a.topic {
-        let topics = resolve::topics(ctx, space_id.as_deref())?;
+        let topics = resolve::topics(ctx)?;
         let p = resolve::pick_topic(&topics, name)?;
-        q.push(("project", p["id"].as_str().unwrap_or_default().to_owned()));
+        q.push(("topic", p["id"].as_str().unwrap_or_default().to_owned()));
     }
-    if let Some(name) = &a.area {
-        let areas = crate::areas::all(ctx)?;
-        let i = crate::areas::pick(&areas, name)?;
-        q.push(("interest", i["id"].as_str().unwrap_or_default().to_owned()));
+    if let Some(name) = &a.space {
+        let spaces = crate::spaces::all(ctx)?;
+        let i = crate::spaces::pick(&spaces, name)?;
+        q.push(("space", i["id"].as_str().unwrap_or_default().to_owned()));
     }
     if let Some(k) = &a.kind {
-        let k = k.trim().to_ascii_lowercase();
-        // The API calls a topic a project.
-        let k = if k == "topic" { "project".into() } else { k };
-        q.push(("kind", k));
+        q.push(("kind", k.trim().to_ascii_lowercase()));
     }
     if !a.status.is_empty() {
         let statuses = a
@@ -121,7 +106,9 @@ pub fn search(ctx: &Ctx, a: SearchArgs) -> Done {
         q.push(("limit", n.max(1).to_string()));
     }
     let query: Vec<String> = q.iter().map(|(k, v)| format!("{k}={}", enc(v))).collect();
-    let found = ctx.api.get(&format!("/api/search?{}", query.join("&")))?;
+    let found = ctx
+        .api
+        .get(&format!("/api/v2/search?{}", query.join("&")))?;
     let results = found["results"].as_array().cloned().unwrap_or_default();
     let st = ctx.style;
     ctx.out.show(&found, || {
@@ -137,16 +124,16 @@ pub fn search(ctx: &Ctx, a: SearchArgs) -> Done {
 /// One result: what it is, its title, where it matched and a snippet.
 fn row(st: crate::out::Style, r: &Value) -> Vec<String> {
     let kind = r["kind"].as_str().unwrap_or("task");
-    let item = if kind == "project" {
-        &r["project"]
+    let item = if kind == "topic" {
+        &r["topic"]
     } else {
         &r["task"]
     };
     let id = match kind {
-        "project" => "topic".to_owned(),
-        _ => item["identifier"].as_str().unwrap_or("").to_owned(),
+        "topic" => "topic".to_owned(),
+        _ => item["short_id"].as_str().unwrap_or("").to_owned(),
     };
-    let mut title = item[if kind == "project" { "name" } else { "title" }]
+    let mut title = item[if kind == "topic" { "name" } else { "title" }]
         .as_str()
         .unwrap_or("")
         .to_owned();

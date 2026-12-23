@@ -5,26 +5,22 @@ use serde_json::json;
 
 #[test]
 fn links_two_tasks_shows_and_removes_them() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     for (id, title) in [("a", "Sand the doors"), ("b", "Paint the doors")] {
-        s.api(
-            "POST",
-            "/api/tasks",
-            Some(json!({"id": id, "space_id": "w", "title": title})),
-        );
+        s.task(json!({"id": id, "title": title}));
     }
 
-    let out = s.slate(&["link", "WRK-1", "blocks", "wrk-2"]).ok();
-    assert_eq!(out, "WRK-1 blocks WRK-2 Paint the doors\n");
-    let out = s.slate(&["show", "WRK-2"]).ok();
+    let out = s.slate(&["link", "task-001", "blocks", "task-002"]).ok();
+    assert_eq!(out, "task-001 blocks task-002 Paint the doors\n");
+    let out = s.slate(&["show", "task-002"]).ok();
     assert!(
-        out.contains("Links\n  blocked by  WRK-1  Sand the doors"),
+        out.contains("Links\n  blocked by  task-001  Sand the doors"),
         "{out}"
     );
-    let json = s.slate(&["show", "WRK-1", "--json"]).json();
+    let json = s.slate(&["show", "task-001", "--json"]).json();
     assert_eq!(json["links"][0]["role"], "blocks");
 
-    let run = s.slate(&["link", "WRK-1", "parent", "WRK-2"]);
+    let run = s.slate(&["link", "task-001", "parent", "task-002"]);
     assert_eq!(run.code(), 1);
     assert!(
         run.stderr().contains("use blocks, relates or source"),
@@ -32,9 +28,12 @@ fn links_two_tasks_shows_and_removes_them() {
         run.stderr()
     );
 
-    let out = s.slate(&["unlink", "WRK-2", "WRK-1"]).ok();
-    assert_eq!(out, "Removed 1 link between WRK-2 and WRK-1\n");
-    let run = s.slate(&["unlink", "WRK-1", "WRK-2"]);
+    let out = s.slate(&["unlink", "task-002", "task-001"]).ok();
+    assert_eq!(out, "Removed 1 link between task-002 and task-001\n");
+    let run = s.slate(&["unlink", "task-001", "task-002"]);
     assert_eq!(run.code(), 1);
-    assert_eq!(run.stderr(), "slate: no link between WRK-1 and WRK-2\n");
+    assert_eq!(
+        run.stderr(),
+        "slate: no link between task-001 and task-002\n"
+    );
 }

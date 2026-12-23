@@ -14,14 +14,13 @@ import TaskList from './TaskList.svelte';
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'task' | 'project' | 'timeentry', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'task' | 'project' | 'timeentry', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
-  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  put('project', 'q1', { space_id: 'w', name: 'Q1 planning', description: '# Set the **goals**', status: 'active', position: 'h' });
-  put('task', 'a', { space_id: 'w', project_id: 'q1', title: 'One', status: 'done' });
-  put('task', 'b', { space_id: 'w', project_id: 'q1', title: 'Two', status: 'todo' });
-  put('task', 'c', { space_id: 'w', project_id: 'q1', title: 'Three', status: 'canceled' });
+  put('project', 'q1', { name: 'Q1 planning', description: '# Set the **goals**', status: 'active', position: 'h' });
+  put('task', 'a', { project_id: 'q1', title: 'One', status: 'done' });
+  put('task', 'b', { project_id: 'q1', title: 'Two', status: 'todo' });
+  put('task', 'c', { project_id: 'q1', title: 'Three', status: 'canceled' });
   put('timeentry', 'e1', { task_id: 'b', ended_at: 1_800_000_000_000, started_at: 1_800_000_000_000 - 45 * 60_000 });
   localStorage.clear();
   const session = new Session({

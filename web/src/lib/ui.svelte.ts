@@ -1,4 +1,4 @@
-// What the person is looking at: space, view, layout, grouping, and which
+// What the person is looking at: page, view, layout, grouping, and which
 // task is selected. Kept in localStorage so the app reopens where it was.
 
 import { toast } from 'mica';
@@ -6,7 +6,7 @@ import { CALENDAR_VIEWS, type CalendarView } from './calendar';
 import type { Home } from './canvas';
 import { filtering, knownFilters, type Filters } from './filters';
 import type { AreaView, Priority, TaskStatus, TopicView } from './types';
-import type { GroupBy, SpaceChoice, SubtaskMode } from './view';
+import type { GroupBy, SubtaskMode } from './view';
 
 const KEY = 'slate.ui';
 
@@ -21,8 +21,8 @@ export type View = Layout | 'notes';
 export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'interests' | 'interest' | 'sort' | 'archive' | 'review';
 const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'interests', 'interest', 'sort', 'archive', 'review'];
 /** The sections of Settings, in their order there. */
-export type SettingsSection = 'spaces' | 'tasks' | 'areas' | 'day' | 'theme' | 'archive' | 'device';
-const SETTINGS_SECTIONS: readonly string[] = ['spaces', 'tasks', 'areas', 'day', 'theme', 'archive', 'device'];
+export type SettingsSection = 'tasks' | 'areas' | 'day' | 'theme' | 'archive' | 'device';
+const SETTINGS_SECTIONS: readonly string[] = ['tasks', 'areas', 'day', 'theme', 'archive', 'device'];
 /** The phone's tabs. A topic's page is under Areas there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'interests';
 
@@ -35,7 +35,6 @@ export type Ask =
   | { kind: 'close-area' | 'delete-area'; id: string };
 
 interface Saved {
-  space: SpaceChoice | null;
   project: string | null;
   layout: Layout;
   /** The view of each project he switched away from the default, by its id. */
@@ -86,8 +85,6 @@ function switched<V>(views: Record<string, V>, id: string, view: V, usual: V): R
 }
 
 export class Ui {
-  /** null until the spaces load; then the first space. */
-  space = $state<SpaceChoice | null>(null);
   /** A project picked in the sidebar; the Inbox shows while there's none. */
   project = $state<string | null>(null);
   /** The Inbox's layout: list or board. */
@@ -177,14 +174,24 @@ export class Ui {
   set selected(id: string | null) {
     this.#selected = id;
     this.#selectedAt = this.here;
+    this.#row = null;
+  }
+  /** Which of the selected task's rows it's on, by key, where a list shows the task twice. */
+  #row = $state<string | null>(null);
+  get selectedRow(): string | null {
+    return this.#row;
+  }
+  selectRow(id: string, key: string): void {
+    this.selected = id;
+    this.#row = key;
   }
   /** The selected row, if it was picked on the page showing now: S, P, M and T act on it. */
   get selectedHere(): string | null {
     return this.#selectedAt === this.here ? this.#selected : null;
   }
-  /** The page showing, down to its space, project, interest and tab. */
+  /** The page showing, down to its project, interest and tab. */
   private get here(): string {
-    return [this.page, this.space, this.project, this.interest, this.pageTab].join('|');
+    return [this.page, this.project, this.interest, this.pageTab].join('|');
   }
   #open = $state<string | null>(null);
   /** The tasks the open one was reached through (its parent, a task that links to it), the last one last. */
@@ -230,7 +237,9 @@ export class Ui {
     this.move(by > 0 ? 'next' : 'previous', id, () => {
       this.#trail = [];
       this.#open = id;
+      const row = this.selected === id ? this.#row : null;
       this.selected = id;
+      this.#row = row;
     });
   }
   /** How many tasks deep: 1 for one opened from the page, more from inside another, 0 with none open. */
@@ -266,14 +275,8 @@ export class Ui {
   }
   /** The keyboard hints show under the desktop list; ? toggles them. */
   keyHints = $state(false);
-  /** The space whose hours are being set, in their dialog. */
-  hours = $state<string | null>(null);
-  /** The new-space dialog is open. */
-  newSpace = $state(false);
-  /** Picking where the open or selected task goes: another space, or a project in any space. */
-  moving = $state<'space' | 'project' | null>(null);
-  /** The space being renamed, in the same dialog. */
-  renameSpace = $state<string | null>(null);
+  /** Picking the project the open or selected task goes to. */
+  moving = $state(false);
   /** The ⌘K palette is open. */
   palette = $state(false);
   /** The quick-add box is open, starting with this text. */
@@ -296,7 +299,6 @@ export class Ui {
     try {
       const saved = JSON.parse(storage?.getItem(KEY) ?? 'null') as Partial<Saved> | null;
       if (saved) {
-        this.space = saved.space ?? null;
         this.project = saved.project ?? null;
         this.viewLayout = saved.layout === 'board' ? 'board' : 'list';
         this.#topicViews = known(saved.topicViews, TOPIC_VIEWS);
@@ -325,7 +327,6 @@ export class Ui {
 
   save(): void {
     const saved: Saved = {
-      space: this.space,
       project: this.project,
       layout: this.viewLayout,
       topicViews: this.#topicViews,
@@ -476,12 +477,5 @@ export class Ui {
       this.showHabits();
       this.creating = kind;
     }
-  }
-
-  showSpace(space: SpaceChoice): void {
-    this.#uncover();
-    this.space = space;
-    this.project = null;
-    this.save();
   }
 }
