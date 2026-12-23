@@ -102,7 +102,7 @@ describe('phone', () => {
     const { ui, session, target, comp } = await setup();
     session.replica.edit('task', 'old', { title: 'Sort the mail', do_on: '2020-01-02', status: 'todo' });
     flushSync();
-    const group = () => [...target.querySelectorAll('.today .mica-list-group')].find((g) => g.textContent?.includes('From earlier'));
+    const group = () => [...target.querySelectorAll('.today .mica-list-group')].find((g) => g.textContent?.includes('Late'));
     [...group()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Move to today')!.click();
     flushSync();
     expect(group()).toBeUndefined();
@@ -116,6 +116,7 @@ describe('phone', () => {
 
   it('offers to move what is left to tomorrow once his evening starts, and not before he sets it', async () => {
     const { session, target, comp } = await setup();
+    session.replica.edit('task', 'rent', { do_on: isoDate(new Date()) });
     const groups = () => [...target.querySelectorAll('.today .mica-list-group')];
     expect(groups().some((g) => g.textContent?.includes('Still on your plate'))).toBe(false);
     expect(target.querySelector('.today')!.textContent).not.toContain('to tomorrow');
@@ -149,7 +150,7 @@ describe('phone', () => {
     // One view, so grouping is by the title and the bar is only filters.
     expect(target.querySelector('.mica-page-header-actions')?.textContent).toContain('Group: Status');
     expect(target.querySelector('.view-bar')!.textContent).not.toContain('Group');
-    expect(chips()).toEqual(['status', 'priority', 'due']);
+    expect(chips()).toEqual(['status', 'priority', 'day', 'due']);
 
     target.querySelector<HTMLButtonElement>('[data-filter="due"]')!.click();
     flushSync();
@@ -161,11 +162,11 @@ describe('phone', () => {
     flushSync();
     // It stays up for another, over the list it's narrowing.
     expect(sheet()).not.toBeNull();
-    expect(chips()).toEqual(['due', 'status', 'priority']);
+    expect(chips()).toEqual(['due', 'status', 'priority', 'day']);
     expect([...target.querySelectorAll<HTMLElement>('.rows [data-task]')].map((r) => r.dataset.task)).toEqual(['rent']);
     row('Today').click();
     flushSync();
-    expect(chips()).toEqual(['status', 'priority', 'due']);
+    expect(chips()).toEqual(['status', 'priority', 'day', 'due']);
     unmount(comp);
     view.happyDOM.setViewport({ width: 1024, height: 768 });
   });
@@ -179,7 +180,7 @@ describe('phone', () => {
     expect(target.textContent).toContain('Someday idea');
     // Its filters sit under the title, with no views to switch between.
     const filters = () => [...target.querySelectorAll('.list [data-filter]')].map((f) => f.textContent?.trim());
-    expect(filters()).toEqual(['Status', 'Priority', 'Due']);
+    expect(filters()).toEqual(['Status', 'Priority', 'Day', 'Due']);
     expect(target.querySelector('.list [aria-label="View"] [role="radio"]')).toBeNull();
     expect(target.querySelector('.list h1')?.textContent).toBe('Inbox');
 
@@ -197,13 +198,13 @@ describe('phone', () => {
     expect(ui.tab).toBe('spaces');
     expect(ui.topic).toBe('home');
     // It has the same filters, and its notes are its other view.
-    expect(filters()).toEqual(['Status', 'Priority', 'Due']);
+    expect(filters()).toEqual(['Status', 'Priority', 'Day', 'Due']);
     expect([...target.querySelectorAll('.list [aria-label="View"] [role="radio"]')].map((v) => v.textContent?.trim())).toEqual(['List', 'Notes']);
 
     target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
     flushSync();
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((i) => i.querySelector('.mica-menu-label')?.textContent)).toEqual(['Task', 'Note', 'Topic', 'Habit', 'Space']);
+    expect(items.map((i) => i.querySelector('.mica-menu-label')?.textContent)).toEqual(['Card', 'Topic', 'Space', 'Habit']);
     items[0]!.click();
     expect(ui.adding).toBe('');
     unmount(comp);
@@ -247,7 +248,7 @@ describe('phone', () => {
     expect(today.target.querySelector('.today [aria-label="Checklist 0 of 1 done"]')).toBeNull();
     const rent = [...today.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Pay rent'))!;
     expect(rent.querySelector('.meta .when')?.textContent).toBe('Today');
-    expect(rent.querySelector('.meta .key')?.textContent).toBe('PER-1');
+    expect(rent.textContent).not.toContain('PER-1');
     // No due date, no empty date in the line under the title.
     const paint = [...today.target.querySelectorAll('.today [data-task]')].find((r) => r.textContent?.includes('Paint the fence'))!;
     expect(paint.querySelector('.when')).toBeNull();

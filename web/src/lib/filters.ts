@@ -1,13 +1,14 @@
-// What a list can be narrowed to: some statuses, priorities, due dates,
+// What a list can be narrowed to: some statuses, priorities, days, due dates,
 // labels, and spaces (on the Inbox) or topics (on a space's page). Values of
 // one kind add up, "Urgent or High"; kinds narrow each other, "and due
 // today". Plain functions, so every page filters the same way.
 
 import { inNothing, taskSpaces, type SpaceRows } from './space-items';
+import { needsPlan, planDay } from './plan';
 import { isNote, type Label, type Topic, type Task } from './types';
 import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, STATUS_ORDER, daysBetween, isClosed, today } from './view';
 
-export const FILTER_KINDS = ['status', 'priority', 'due', 'label', 'space', 'topic'] as const;
+export const FILTER_KINDS = ['status', 'priority', 'day', 'due', 'label', 'space', 'topic'] as const;
 export type FilterKind = (typeof FILTER_KINDS)[number];
 
 /** The values picked of each kind. A kind left out, or with none, lets everything through. */
@@ -16,11 +17,14 @@ export type Filters = Partial<Record<FilterKind, readonly string[]>>;
 /** The value for work with none of a kind: no label, no space, no topic, no date. */
 export const NONE = 'none';
 
+/** The day he means to do it, by today; or no plan yet. */
+export const DAY_NAMES = { late: 'Late', today: 'Today', week: 'Next 7 days', unplanned: 'Needs a plan' } as const;
 export const DUE_NAMES = { late: 'Overdue', today: 'Today', week: 'Next 7 days', none: 'No date' } as const;
 
 export const FILTER_NAMES: Record<FilterKind, string> = {
   status: 'Status',
   priority: 'Priority',
+  day: 'Day',
   due: 'Due',
   label: 'Label',
   space: 'Space',
@@ -37,7 +41,7 @@ export interface FilterRows extends SpaceRows {
 }
 
 /** What only work to do has. A note has none of them, so one of these filters leaves it out. */
-const TASK_KINDS: readonly FilterKind[] = ['status', 'priority', 'due'];
+const TASK_KINDS: readonly FilterKind[] = ['status', 'priority', 'day', 'due'];
 
 /** Whether a task has this value of a kind. */
 function has(t: Task, kind: FilterKind, value: string, r: FilterRows, now: Date): boolean {
@@ -47,11 +51,14 @@ function has(t: Task, kind: FilterKind, value: string, r: FilterRows, now: Date)
       return t.status === value;
     case 'priority':
       return String(t.priority) === value;
+    case 'day': {
+      if (value === 'unplanned') return needsPlan(t);
+      const day = planDay(t, r.tasks);
+      return day !== null && within(day, value, t, now);
+    }
     case 'due': {
       if (value === NONE || t.due === null) return value === NONE && t.due === null;
-      const days = daysBetween(today(now), t.due);
-      if (value === 'late') return days < 0 && !isClosed(t);
-      return value === 'today' ? days === 0 : days >= 0 && days <= WEEK_DAYS;
+      return within(t.due, value, t, now);
     }
     case 'label':
       return value === NONE ? !t.labels.some((id) => isLive(r.labels.get(id))) : t.labels.includes(value);
@@ -60,6 +67,13 @@ function has(t: Task, kind: FilterKind, value: string, r: FilterRows, now: Date)
     case 'topic':
       return value === NONE ? !isLive(topicOf(t, r)) : t.topic_id === value;
   }
+}
+
+/** Whether a task's date is late, today or in the next days. What's done isn't late. */
+function within(date: string, value: string, t: Task, now: Date): boolean {
+  const days = daysBetween(today(now), date);
+  if (value === 'late') return days < 0 && !isClosed(t);
+  return value === 'today' ? days === 0 : days >= 0 && days <= WEEK_DAYS;
 }
 
 const isLive = (row: { deleted: boolean } | undefined): boolean => row?.deleted === false;
@@ -130,6 +144,8 @@ export function filterOptions(kind: FilterKind, tasks: readonly Task[], filters:
       return STATUS_ORDER.map((s) => option(s, STATUS_NAMES[s]));
     case 'priority':
       return PRIORITY_ORDER.map((p) => option(String(p), PRIORITY_NAMES[p]));
+    case 'day':
+      return Object.entries(DAY_NAMES).map(([value, name]) => option(value, name));
     case 'due':
       return Object.entries(DUE_NAMES).map(([value, name]) => option(value, name));
     case 'label':

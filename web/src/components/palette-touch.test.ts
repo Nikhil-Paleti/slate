@@ -34,11 +34,11 @@ describe('palette on a touch screen', () => {
     flushSync();
     expect(document.querySelector('[role="option"]')?.textContent).toContain('Renew passport');
     expect(document.querySelector('.mica-command-palette-footer.hints')).toBeNull();
-    // Nor a key beside a command ("Create task C").
+    // Nor a key beside a command ("Create card C").
     input.value = 'create';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
-    expect(document.querySelector('[role="option"]')?.textContent).toContain('Create task');
+    expect(document.querySelector('[role="option"]')?.textContent).toContain('Create card');
     expect(document.querySelector('[role="option"] .mica-kbd')).toBeNull();
     unmount(comp);
   });

@@ -106,8 +106,8 @@ describe('service worker', () => {
 
   it('never touches the API, and never keeps a sign-in redirect', async () => {
     const w = worker();
-    expect((await w.get('/api/sync/pull')).handled).toBe(false);
-    expect((await w.get('/api/sync/stream')).handled).toBe(false);
+    expect((await w.get('/api/v2/sync/pull')).handled).toBe(false);
+    expect((await w.get('/api/v2/sync/stream')).handled).toBe(false);
     w.net.page = res('', { status: 0, type: 'opaqueredirect' });
     const { res: page } = await w.get('/', 'navigate');
     expect((page as FakeRes).type).toBe('opaqueredirect');

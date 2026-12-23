@@ -21,7 +21,7 @@ pub fn props() -> Map<String, Value> {
 /// `before` and `after`, for update_topic.
 pub fn topic_props() -> Map<String, Value> {
     let props = json!({
-        "before": { "type": "string", "description": "Name or id of a topic in the same space to put this one right before, in the owner's order." },
+        "before": { "type": "string", "description": "Name or id of a topic to put this one right before, in the owner's order." },
         "after": { "type": "string", "description": "Name or id of a topic to put this one right after. Give before or after, not both." }
     });
     props.as_object().cloned().unwrap_or_default()
@@ -66,7 +66,7 @@ fn move_in(
     Ok(true)
 }
 
-/// Moves a topic among its space's others as `before` or `after` says.
+/// Moves a topic among the others as `before` or `after` says.
 pub fn place_topic_in(
     w: &mut LocalWriter<'_>,
     names: &Names,
@@ -76,40 +76,33 @@ pub fn place_topic_in(
     let Some((given, below)) = beside(args)? else {
         return Ok(());
     };
-    let space: Option<String> =
-        w.tx()
-            .query_row("SELECT space_id FROM projects WHERE id = ?1", [id], |r| {
-                r.get(0)
-            })?;
-    let other = names.project(given, space.as_deref())?;
+    let other = names.project(given)?;
     if other.id == id {
         return Err(ToolError(format!("{} can't go beside itself", other.name)));
     }
     let list = w
         .tx()
         .prepare_cached(
-            "SELECT id, position FROM projects WHERE deleted = 0 AND space_id IS ?1
-             ORDER BY position, created_at, id",
+            "SELECT id, position FROM projects WHERE deleted = 0 ORDER BY position, created_at, id",
         )?
-        .query_map([&space], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<Vec<(String, String)>, _>>()?;
     move_in(w, Entity::Project, &list, id, &other.id, below)?;
     Ok(())
 }
 
 /// The ids and positions `task` can move among: its siblings if it's a
-/// subtask, else its space's top tasks (or notes) with its status, in the
+/// subtask, else the top tasks (or notes) with its status, in the
 /// order the board shows them.
 fn group(c: &Connection, task: &Value) -> rusqlite::Result<Vec<(String, String)>> {
     c.prepare_cached(
         "SELECT id, position FROM tasks
-         WHERE deleted = 0 AND archived_at IS NULL AND space_id IS ?1
-           AND parent_id IS ?2 AND kind = ?3 AND (?2 IS NOT NULL OR status = ?4)
+         WHERE deleted = 0 AND archived_at IS NULL
+           AND parent_id IS ?1 AND kind = ?2 AND (?1 IS NOT NULL OR status = ?3)
          ORDER BY position, (priority = 0), priority, coalesce(due, '9999'), created_at, id",
     )?
     .query_map(
         rusqlite::params![
-            task["space_id"].as_str(),
             task["parent_id"].as_str(),
             task["kind"].as_str(),
             task["status"].as_str(),
@@ -147,7 +140,7 @@ pub fn place_in(
     let beside = other["id"].as_str().unwrap_or_default();
     if !move_in(w, Entity::Task, &list, id, beside, below)? {
         return Err(ToolError(format!(
-            "{} and {} aren't in the same list: they need the same space, parent and kind, \
+            "{} and {} aren't in the same list: they need the same parent and kind, \
              and the same status unless they're subtasks",
             short(&task),
             short(&other)
@@ -173,10 +166,10 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         for title in ["Two", "Three", "Four"] {
-            let new = json!({"space": "PER", "title": title});
+            let new = json!({"title": title, "areas": ["Personal"]});
             tool(&app, "create_task", new).await;
         }
-        let q = "space=p&status=backlog";
+        let q = "interest=p&status=backlog";
         tool(
             &app,
             "update_task",
@@ -210,7 +203,7 @@ mod tests {
         assert!(msg.starts_with("00000006 and 00000005 aren't in"), "{msg}");
         let both = json!({"id": "00000006", "status": "done", "after": "00000005"});
         tool(&app, "update_task", both).await;
-        let closed = order(&app, "space=p&status=done").await;
+        let closed = order(&app, "interest=p&status=done").await;
         assert_eq!(closed, ["00000005", "00000006"]);
 
         for (args, want) in [
@@ -232,7 +225,7 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         for title in ["Milk", "Eggs"] {
-            let new = json!({"space": "PER", "title": title, "parent": "00000003"});
+            let new = json!({"title": title, "parent": "00000003"});
             tool(&app, "create_task", new).await;
         }
         let out = json!({"id": "00000005", "before": "00000004"});

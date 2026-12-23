@@ -24,6 +24,9 @@ pub fn gone(name: &str) -> Option<&'static str> {
         "start_timer" | "stop_timer" | "get_timer" => {
             Some("slate has no timers. When the work is done, add it with log_time.")
         }
+        "list_spaces" | "create_space" | "update_space" | "delete_space" => {
+            Some("slate has no spaces any more. What you keep apart is an area: see list_areas.")
+        }
         "set_budget" => Some(
             "slate has no weekly hours or budgets. Plan a task with its estimate and do_on instead.",
         ),
@@ -90,29 +93,6 @@ pub fn args(tool: &str, args: &mut Value) {
     }
 }
 
-/// `get_context`'s answer with the old names beside today's, for a CLI that
-/// reads those. Agents get today's alone.
-pub fn context_with_old(mut v: Value) -> Value {
-    let both = |o: &mut Value| {
-        for (now, old) in [
-            ("topics", "projects"),
-            ("areas", "interests"),
-            ("no_area", "inbox"),
-        ] {
-            if let Some(x) = o.get(now).cloned() {
-                o[old] = x;
-            }
-        }
-    };
-    v["spaces"]
-        .as_array_mut()
-        .into_iter()
-        .flatten()
-        .for_each(both);
-    both(&mut v["shared"]);
-    v
-}
-
 fn rename(o: &mut Map<String, Value>, from: &str, to: &str, value: impl Fn(Value) -> Value) {
     if let Some(v) = o.remove(from)
         && !o.contains_key(to)
@@ -160,17 +140,17 @@ mod tests {
             &app,
             "batch",
             json!({"steps": [
-                {"tool": "create_project", "args": {"space": "PER", "name": "Parser", "interest": "Rust"}, "as": "p"},
-                {"tool": "create_task", "args": {"space": "PER", "title": "Lex it", "project": "@p"}},
-                {"tool": "create_task", "args": {"space": "PER", "title": "Read the book", "interest": "Rust"}}
+                {"tool": "create_project", "args": {"name": "Parser", "interest": "Rust"}, "as": "p"},
+                {"tool": "create_task", "args": {"title": "Lex it", "project": "@p"}},
+                {"tool": "create_task", "args": {"title": "Read the book", "interest": "Rust"}}
             ]}),
         )
         .await;
         assert_eq!(out["steps"][0]["item"]["areas"], json!(["Rust"]));
         let t = tool(&app, "list_tasks", json!({"interest": "Rust"})).await;
-        assert_eq!(crate::mcp::test::flat(&t, "tasks").len(), 2, "{t}");
+        assert_eq!(crate::mcp::test::items(&t, "tasks").len(), 2, "{t}");
         let t = tool(&app, "list_tasks", json!({"inbox": true})).await;
-        assert_eq!(crate::mcp::test::flat(&t, "tasks")[0]["id"], "00000003");
+        assert_eq!(t["tasks"], json!([]), "all are in one");
         let p = tool(
             &app,
             "update_project",
@@ -200,7 +180,7 @@ mod tests {
         .await;
         assert_eq!(s["results"][0]["kind"], "topic");
         assert_eq!(
-            tool(&app, "list_interests", json!({})).await["areas"][0]["name"],
+            tool(&app, "list_interests", json!({})).await["areas"][2]["name"],
             "Rust"
         );
     }

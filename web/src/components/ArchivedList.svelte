@@ -6,6 +6,7 @@
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Task } from '../lib/types';
   import { dayLabel } from '../lib/view';
+  import { titleOf } from '../lib/names';
 
   let { screen, tasks }: { screen: Screen; tasks: Task[] } = $props();
   const ui = $derived(screen.ui);
@@ -20,7 +21,7 @@
     {#each shown as task (task.id)}
       <ListRow muted data-task={task.id} onclick={() => ((ui.selected = task.id), (ui.open = task.id))}>
         {#snippet leading()}<Icon name={isNote(task) ? 'note' : 'checklist'} size="lg" />{/snippet}
-        <span class="title">{#if !isNote(task)}<span class="key mono">{screen.key(task)}</span>{' '}{/if}{task.title || 'Untitled'}</span>
+        <span class="title">{titleOf(task)}</span>
         {#snippet end()}
           {#if task.archived_at != null}
             <span class="day">Archived {dayLabel(task.archived_at, screen.now)}</span>
@@ -37,10 +38,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .key {
-    color: var(--mica-on-surface-variant);
   }
 
   .day {
