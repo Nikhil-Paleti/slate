@@ -117,7 +117,13 @@ fn tasks_topics_and_habits_go_under_a_space() {
     s.slate(&["space", "add", "Photography", "--active"]).ok();
 
     let task = s
-        .slate(&["add", "Learn manual focus", "-s", "photo", "--json"])
+        .slate(&[
+            "add",
+            "Learn manual focus 1h today",
+            "-s",
+            "photo",
+            "--json",
+        ])
         .json();
     let photo = s.slate(&["space", "show", "photography", "--json"]).json();
     assert_eq!(task["interest_id"], photo["id"]);
@@ -130,7 +136,8 @@ fn tasks_topics_and_habits_go_under_a_space() {
         .slate(&["topic", "add", "Video", "-s", "photography", "--json"])
         .json();
     assert_eq!(topic["interest_id"], photo["id"]);
-    s.slate(&["add", "Shoot b-roll", "--topic", "video"]).ok();
+    s.slate(&["add", "Shoot b-roll 1h today", "--topic", "video"])
+        .ok();
     let habit = s
         .slate(&["habit", "add", "Photo walk", "-s", "photo", "--json"])
         .json();
@@ -184,7 +191,7 @@ fn work_can_be_in_several_spaces() {
 
     // A task in the topic is in its spaces, and can be in more.
     let task = s
-        .slate(&["add", "Buy wood @shed", "-s", "trips", "--json"])
+        .slate(&["add", "Buy wood 1h today @shed", "-s", "trips", "--json"])
         .json();
     assert_eq!(task["areas"], json!(["home", "trips"]));
     let out = s.slate(&["show", "PER-1"]).ok();
@@ -203,7 +210,7 @@ fn work_can_be_in_several_spaces() {
     assert_eq!(run.json()["areas"], json!(["home", "garden"]));
     assert_eq!(run.stderr(), "Still in home: its topic is in that space\n");
 
-    s.slate(&["add", "Loose"]).ok();
+    s.slate(&["add", "Loose 1h today"]).ok();
     let list = |args: &[&str]| s.slate(&[&["ls"], args].concat()).ok();
     for space in ["home", "garden"] {
         let out = list(&["--space", space]);
@@ -261,10 +268,12 @@ fn the_old_words_still_work() {
     s.slate(&["interest", "add", "Kernels"]).ok();
     s.slate(&["project", "add", "Matmul", "--interest", "kern"])
         .ok();
-    s.slate(&["add", "Tile it", "--project", "mat"]).ok();
-    s.slate(&["add", "Read up", "-i", "kern"]).ok();
+    s.slate(&["add", "Tile it 1h today", "--project", "mat"])
+        .ok();
+    s.slate(&["add", "Read up 1h today", "-i", "kern"]).ok();
     s.slate(&["area", "add", "Rust"]).ok();
-    s.slate(&["add", "Borrow checker", "-a", "rust"]).ok();
+    s.slate(&["add", "Borrow checker 1h today", "-a", "rust"])
+        .ok();
     s.slate(&["edit", "PER-3", "--add-area", "kern"]).ok();
     assert!(s.slate(&["ls", "--area", "kern"]).ok().contains("Borrow"));
     assert!(s.slate(&["areas"]).ok().contains("Rust"));

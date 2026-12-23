@@ -46,8 +46,13 @@ fn shows_today_and_unestimated() {
     let s = Server::new();
     s.slate(&["add", "Call the bank", "-e", "15m", "--on", "today"])
         .ok();
-    s.slate(&["add", "Clean the garage", "--on", "today"]).ok();
-    s.slate(&["add", "Plan the trip", "--on", "2099-01-01"])
+    let today = jiff::ZonedDateTime::now().date().to_string();
+    s.api(
+        "POST",
+        "/api/tasks",
+        Some(serde_json::json!({"space_id": "p", "title": "Clean the garage", "do_on": today})),
+    );
+    s.slate(&["add", "Plan the trip", "-e", "1h", "--on", "2099-01-01"])
         .ok();
 
     let out = s.slate(&["today"]).ok();
@@ -64,7 +69,7 @@ fn shows_today_and_unestimated() {
 
     let out = s.slate(&["ls", "--unestimated"]).ok();
     assert!(!out.contains("Call the bank"), "{out}");
-    assert!(out.contains("Plan the trip"), "{out}");
+    assert!(out.contains("Clean the garage"), "{out}");
     let out = s.slate(&["ls", "--on", "today"]).ok();
     assert!(!out.contains("Plan the trip"), "{out}");
 }

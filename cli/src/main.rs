@@ -16,6 +16,7 @@ mod notes;
 mod order;
 mod out;
 mod pick;
+mod plan;
 mod quickadd;
 mod resolve;
 mod review;
@@ -57,12 +58,15 @@ enum Command {
     Logout,
     /// Show who the saved token signs you in as.
     Whoami,
-    /// Add a task. Quote the line: slate add 'Pay rent !high #home fri'
+    /// Add a task. Quote the line: slate add 'Pay rent 15m fri !high #home'
     ///
-    /// The line reads like the web app's quick-add: !high sets the
-    /// priority, #label adds a label (made if new), @topic sets the
-    /// topic, and today, fri, next mon, dec 24 set the due date. With no
-    /// line, slate asks for one, so no quoting is needed.
+    /// A task needs an estimate and the day to do it; slate asks for what's
+    /// missing at a terminal. The line reads like the web app's quick-add:
+    /// 45m or 1h30 is the estimate, and today, fri, next mon or dec 24 the
+    /// day (due fri is the deadline, 3pm the time). !high sets the priority,
+    /// #label adds a label (made if new) and @name puts it in a topic or a
+    /// space. --note saves a note, which needs none of it. With no line,
+    /// slate asks for one, so no quoting is needed.
     Add(tasks::AddArgs),
     /// List tasks: open ones, by priority.
     #[command(visible_alias = "list")]
@@ -86,7 +90,8 @@ enum Command {
         #[arg(required = true)]
         tasks: Vec<String>,
     },
-    /// Mark tasks in progress. In progress needs an estimate: slate start WRK-12 -e 2h
+    /// Mark tasks in progress. One with no day yet is set for today, and one
+    /// with no estimate needs it: slate start WRK-12 -e 2h
     Start {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
