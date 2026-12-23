@@ -34,6 +34,35 @@ describe('IdbStore', () => {
     expect(snap.meta.get('cursor')).toBe(12);
   });
 
+  it('keeps pictures, through a rebuild but not a wipe', async () => {
+    const store = new IdbStore('slate-test-files');
+    const file = { id: 'f1', blob: new Blob(['abc'], { type: 'image/png' }), name: 'a.png', state: 'waiting' as const, seen_at: 5 };
+    await store.putFile(file);
+    await store.putFile({ ...file, id: 'f2' });
+    await store.putFile({ ...file, state: 'sent' });
+    await store.dropFile('f2');
+    await store.clearRows();
+    const [kept, ...rest] = await new IdbStore('slate-test-files').allFiles();
+    expect(rest).toEqual([]);
+    expect(kept).toMatchObject({ id: 'f1', name: 'a.png', state: 'sent', seen_at: 5 });
+    await store.wipe();
+    expect(await new IdbStore('slate-test-files').allFiles()).toEqual([]);
+  });
+
+  it('says so when there is no room for a picture', async () => {
+    const store = new IdbStore('slate-test-full');
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore) {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+    try {
+      const file = { id: 'f1', blob: new Blob(['abc']), name: '', state: 'sent' as const, seen_at: 5 };
+      await expect(store.putFile(file)).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    } finally {
+      IDBObjectStore.prototype.put = put;
+    }
+  });
+
   it('opens the copy again when the browser closed it under the tab', async () => {
     const store = new IdbStore('slate-test-reopen');
     await store.setMeta('cursor', 3);

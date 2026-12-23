@@ -71,7 +71,7 @@ export class Session {
     this.signOutUrl = this.storage.getItem(SIGN_OUT_KEY);
     const store = deps.store ?? (onlineOnly(this.storage) ? new MemoryStore(false) : new IdbStore());
     this.replica = new Replica(store, clientId(this.storage));
-    this.pictures = new Pictures(deps.files ?? new MemoryFiles(), deps.fileApi ?? fileApi(), (m) => this.say(m));
+    this.pictures = new Pictures(deps.files ?? (store instanceof IdbStore ? store : new MemoryFiles()), deps.fileApi ?? fileApi(), (m) => this.say(m));
     this.sync = new Sync(
       this.replica,
       this.api,
