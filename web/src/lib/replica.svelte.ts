@@ -158,12 +158,37 @@ export class Replica {
     this.replayOutbox();
   }
 
+  /** A row that shows but isn't made yet, and what makes it. */
+  private held: { id: string; make: () => void } | null = null;
+
+  /**
+   * Holds a new row back until there's something in it: `make` runs just
+   * before the first edit to it, or to a row that points at it.
+   */
+  hold(id: string, make: () => void): void {
+    this.held = { id, make };
+  }
+
+  /** Makes the row `id` now, if it's held back. */
+  makeHeld(id: string): void {
+    if (this.held?.id !== id) return;
+    const { make } = this.held;
+    this.held = null;
+    make();
+  }
+
+  /** Forgets the row `id` if it's still held back: nothing went in it. */
+  dropHeld(id: string): void {
+    if (this.held?.id === id) this.held = null;
+  }
+
   /**
    * Sets fields on a row, locally first, and queues them for the server.
    * Fields go in the order given, so put references (task_id) before
    * anything that depends on them.
    */
   edit<E extends Entity>(entity: E, id: string, fields: Partial<Rows[E]>): void {
+    if (this.held && [id, ...Object.values(fields)].includes(this.held.id)) this.makeHeld(this.held.id);
     const items: OutboxItem[] = [];
     for (const [field, value] of Object.entries(fields)) {
       if (field === 'id' || value === undefined) continue;
