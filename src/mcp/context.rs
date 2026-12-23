@@ -222,7 +222,7 @@ mod tests {
         tool(
             &app,
             "update_task",
-            json!({"id": "00000001", "status": "in_progress", "estimate": "2h"}),
+            json!({"id": "00000001", "status": "in_progress", "estimate": "2h", "do_on": "2026-12-18"}),
         )
         .await;
         tool(

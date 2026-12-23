@@ -99,10 +99,12 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "create_task",
         title: "Create a task",
-        description: "Creates a task and returns it in full with its new short id. Only \
-        the title is needed; put it in a topic or in spaces when you know where it belongs. Give an estimate (like 45m or 1h30): with one the status \
-        defaults to todo, without one to backlog, and todo or in_progress are refused without \
-        an estimate. Priority defaults to none. Set do_on for the day to work on it. If an open \
+        description: "Creates a task and returns it in full with its new short id. A \
+        task needs a title, an estimate (how long it should take, like 45m or 1h30) and do_on \
+        (the day to do it); ask the owner for the last two when you don't know them. Something that \
+        isn't to be done yet is a note: status none, which needs neither. A subtask needs neither \
+        too: it's part of its parent's plan. Put it in a topic or in spaces when you know where it \
+        belongs. Status defaults to todo, priority to none. If an open \
         task has nearly the same title it refuses and names that task (pass \
         allow_duplicate to make another anyway). labels and the topic must already \
         exist (see get_context); new_labels are made if missing. A new task \
@@ -124,8 +126,9 @@ pub const TOOLS: &[Tool] = &[
         remove_labels; new_labels makes missing ones), and its checklist \
         (checklist_edits, add_checklist), and its place in the owner's order (before or after another task), all in one call. Send only what changes; null clears \
         estimate, due, do_on, do_at, topic, spaces or parent. Mark work \
-        finished with status done, dropped with canceled. Moving to todo or in_progress needs an estimate, \
-        already on the task or sent in the same call. archived true archives it (it leaves lists \
+        finished with status done, dropped with canceled. A task that moves to todo or in_progress, and a note that gets a status, need an \
+        estimate and a do_on day, already there or sent in the same call; an open task that has \
+        both keeps both. Status none makes it a note, and keeps them for later. archived true archives it (it leaves lists \
         but stays searchable), false brings it back. Returns the task in full as it now is, so no get_task is needed.",
         schema: write::update_task_schema,
         writes: true,
@@ -566,6 +569,12 @@ impl From<ApiError> for ToolError {
             | ApiError::Forbidden(m)
             | ApiError::NotFound(m)
             | ApiError::Conflict(m) => m,
+            // Said to an app, which can ask. An agent has to be told to.
+            ApiError::Rejected(r) if r.code == "needs_plan" => r.message.replace(
+                ", or make it a note with status null",
+                ". Ask the owner if you don't know. If it isn't something to do yet, \
+                 save it as a note: status none",
+            ),
             ApiError::Refused(_, r) | ApiError::Rejected(r) => r.message,
             ApiError::Unauthorized => "not signed in".into(),
             ApiError::CursorUnknown => "the server's data was restored; try again".into(),

@@ -248,8 +248,36 @@ pub(crate) mod test {
     use axum::http::{Method, StatusCode};
     use serde_json::{Value, json};
 
+    /// Most tests aren't about plans, so a new task that says nothing of one
+    /// gets one here, in Backlog unless it says; one that is says `estimate`
+    /// or `do_on`, null or not.
+    fn planned(tool: &str, args: &mut Value) {
+        if tool == "batch" {
+            for step in args["steps"].as_array_mut().into_iter().flatten() {
+                let name = step["tool"].as_str().unwrap_or_default().to_owned();
+                planned(&name, &mut step["args"]);
+            }
+        }
+        let says = ["estimate", "estimate_minutes", "do_on", "do_at", "parent"]
+            .iter()
+            .any(|k| args.get(k).is_some());
+        let note = args["kind"] == "note" || args["status"] == "none";
+        if tool != "create_task" || says || note {
+            return;
+        }
+        args["estimate"] = json!(30);
+        args["do_on"] = json!("2026-12-09");
+        if args["status"].is_null() {
+            args["status"] = json!("backlog");
+        }
+    }
+
     /// Sends one JSON-RPC request and returns its `result`, or panics.
-    pub async fn call(app: &TestApp, method: &str, params: Value) -> Value {
+    pub async fn call(app: &TestApp, method: &str, mut params: Value) -> Value {
+        if method == "tools/call" {
+            let name = params["name"].as_str().unwrap_or_default().to_owned();
+            planned(&name, &mut params["arguments"]);
+        }
         let (status, body) = app
             .post(
                 "/mcp",
@@ -271,7 +299,8 @@ pub(crate) mod test {
     ];
 
     /// Calls a tool as an agent token and returns the tool's result.
-    pub async fn tool_as(app: &TestApp, agent: &str, name: &str, args: Value) -> Value {
+    pub async fn tool_as(app: &TestApp, agent: &str, name: &str, mut args: Value) -> Value {
+        planned(name, &mut args);
         let headers = [
             ("x-auth-user", "Nikhil"),
             ("x-auth-via", "token"),

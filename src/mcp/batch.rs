@@ -500,7 +500,7 @@ mod tests {
         let args = json!({"key": "plan-42", "steps": [
             {"tool": "create_task", "as": "t", "args": {"title": "Profile the kernel"}},
             {"tool": "add_checklist_items", "args": {"id": "@t", "items": ["nsight"]}},
-            {"tool": "update_task", "args": {"id": "00000001", "status": "in_progress", "estimate": 30}}
+            {"tool": "update_task", "args": {"id": "00000001", "status": "in_progress", "estimate": 30, "do_on": "2026-12-18"}}
         ]});
         let mut dry = args.clone();
         dry["dry_run"] = json!(true);
