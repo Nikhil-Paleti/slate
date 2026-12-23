@@ -278,6 +278,8 @@ export class IdbStore implements Store, FileStore {
     return this.run(async (db) => {
       const tx = db.transaction('outbox', 'readwrite');
       for (const i of items) tx.store.put(plain(i));
+      // Now, not once each is answered: the page may be closing, and wouldn't be there to hear it.
+      tx.commit();
       await tx.done;
     });
   }
