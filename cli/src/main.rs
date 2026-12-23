@@ -26,6 +26,7 @@ mod settings;
 mod spaces;
 mod tasks;
 mod time;
+mod today;
 mod topics;
 mod view;
 
@@ -107,7 +108,7 @@ enum Command {
         /// 45m, 2h, 1h30, 1.5h, or none to clear it.
         length: String,
     },
-    /// What's on for today: open tasks set for today or earlier, or due.
+    /// What's planned for today, what's late, and what it adds up to.
     Today,
     /// Your day settings: slate settings --evening 21:00
     Settings(settings::SettingsArgs),
@@ -279,7 +280,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Done { tasks } => edit::set_status(&ctx, &tasks, "done"),
         Command::Start { tasks, estimate } => edit::start(&ctx, &tasks, estimate.as_deref()),
         Command::Est { task, length } => edit::estimate(&ctx, &task, &length),
-        Command::Today => tasks::today(&ctx),
+        Command::Today => today::today(&ctx),
         Command::Settings(a) => settings::settings(&ctx, a),
         Command::Cancel { tasks } => edit::set_status(&ctx, &tasks, "canceled"),
         Command::Reopen { tasks } => edit::reopen(&ctx, &tasks),

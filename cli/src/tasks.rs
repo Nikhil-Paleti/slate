@@ -9,8 +9,8 @@ use crate::resolve::{self, enc};
 use crate::view::{self, Names};
 use crate::{Ctx, dates, plan};
 
-/// Statuses `slate ls` shows unless told otherwise.
-const OPEN: &str = "backlog,todo,in_progress";
+/// The statuses of open tasks, which `slate ls` shows unless told otherwise.
+pub const OPEN: &str = "backlog,todo,in_progress";
 
 #[derive(Debug, Args)]
 pub struct LsArgs {
@@ -542,49 +542,6 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         for name in opened.filter_map(Value::as_str) {
             out.push_str(&format!("\nReopened {}", st.bold(name)));
         }
-        out
-    });
-    Ok(())
-}
-
-/// `slate today`: open tasks set for today or earlier, or due by today.
-pub fn today(ctx: &Ctx) -> Done {
-    let today = dates::today();
-    let mut tasks: Vec<Value> = Vec::new();
-    for filter in ["do_on_before", "due_before"] {
-        let q = [
-            format!("status={}", enc(OPEN)),
-            format!("{filter}={today}"),
-            "sort=do_on".to_owned(),
-        ];
-        let found = ctx.api.get(&format!("/api/v2/tasks?{}", q.join("&")))?;
-        for t in found["tasks"].as_array().into_iter().flatten() {
-            if !tasks.iter().any(|x| x["id"] == t["id"]) {
-                tasks.push(t.clone());
-            }
-        }
-    }
-    let planned: i64 = tasks.iter().filter_map(|t| t["estimate"].as_i64()).sum();
-    let unestimated = tasks.iter().filter(|t| t["estimate"].is_null()).count();
-    let labels = resolve::labels(ctx)?;
-    let topics = resolve::topics(ctx)?;
-    let names = Names::new(&labels, &topics);
-    let st = ctx.style;
-    let found = json!({ "tasks": tasks, "estimated_minutes": planned, "unestimated": unestimated });
-    ctx.out.show(&found, || {
-        if tasks.is_empty() {
-            return "Nothing set for today.".into();
-        }
-        let rows: Vec<Vec<String>> = tasks
-            .iter()
-            .map(|i| view::row(st, i, &names, today))
-            .collect();
-        let mut out = table(&rows);
-        let mut sum = format!("{} planned", crate::estimate::show(planned));
-        if unestimated > 0 {
-            sum.push_str(&format!(", {unestimated} without an estimate"));
-        }
-        out.push_str(&format!("\n{}", st.dim(&sum)));
         out
     });
     Ok(())
