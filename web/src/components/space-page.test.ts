@@ -10,21 +10,21 @@ import { field } from '../lib/test/field';
 import type { Entity } from '../lib/types';
 import { Ui } from '../lib/ui.svelte';
 import WithDialogs from '../lib/test/WithDialogs.svelte';
-import InterestPage from './InterestPage.svelte';
+import SpacePage from './SpacePage.svelte';
 
 const HOUR = 60 * 60 * 1000;
 
-async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Record<string, unknown>) => void) => void) {
+async function spacePage(prep?: (put: (entity: Entity, id: string, fields: Record<string, unknown>) => void) => void) {
   const server = fakeServer();
   let t = 1000;
   const put = (entity: Entity, id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   const now = Date.now();
-  put('interest', 'k', { name: 'Kernels', why: 'Write fast GPU code', notes: 'GPU **kernels**', state: 'active', position: 'a' });
-  put('project', 'flash', { name: 'Flash attention', interest_id: 'k', status: 'active', position: 'a' });
-  put('task', 't1', { project_id: 'flash', title: 'Tile the softmax', status: 'in_progress', old_id: 'WRK-7' });
-  put('task', 't2', { interest_id: 'k', title: 'Read the CUDA book', status: 'todo', old_id: 'PER-3' });
+  put('space', 'k', { name: 'Kernels', why: 'Write fast GPU code', notes: 'GPU **kernels**', state: 'active', position: 'a' });
+  put('topic', 'flash', { name: 'Flash attention', space_id: 'k', status: 'active', position: 'a' });
+  put('task', 't1', { topic_id: 'flash', title: 'Tile the softmax', status: 'in_progress', old_id: 'WRK-7' });
+  put('task', 't2', { space_id: 'k', title: 'Read the CUDA book', status: 'todo', old_id: 'PER-3' });
   put('timeentry', 'e1', { task_id: 't1', started_at: now - 3 * HOUR, ended_at: now - HOUR });
   prep?.(put);
   localStorage.clear();
@@ -37,7 +37,7 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
   });
   await session.open();
   const ui = new Ui(localStorage);
-  ui.showInterest('k');
+  ui.showSpace('k');
   // These tests read its lists; it opens on its canvas.
   ui.pageTab = 'tasks';
   const screen = new Screen(session, ui);
@@ -47,10 +47,10 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
   const comp = mount(WithDialogs, {
     target,
     props: {
-      page: InterestPage,
+      page: SpacePage,
       screen,
-      get interest() {
-        return session.replica.interests.get('k')!;
+      get space() {
+        return session.replica.spaces.get('k')!;
       },
     },
   });
@@ -61,9 +61,9 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
 /** Lets a group finish unfolding: unmounted midway, its animation rejects. */
 const unfolded = () => new Promise((r) => setTimeout(r, 300));
 
-describe('area page', () => {
+describe('space page', () => {
   it('shows the name, why, state, week and the last 8 weeks', async () => {
-    const { target, ui, comp } = await interestPage();
+    const { target, ui, comp } = await spacePage();
     expect(target.querySelector('h1')?.textContent).toBe('Kernels');
     // A one-line glyph beside the title, not a tile that spills over the why.
     expect(target.querySelector('.mica-page-header-icon .mica-icon')).not.toBeNull();
@@ -77,23 +77,23 @@ describe('area page', () => {
     const order = [...target.querySelectorAll('.body > *')].map((el) => el.getAttribute('aria-label'));
     expect(order.indexOf('Tasks')).toBeLessThan(order.indexOf('Time'));
 
-    const back = [...target.querySelectorAll<HTMLButtonElement>('nav button')].find((b) => b.textContent?.trim() === 'Areas')!;
+    const back = [...target.querySelectorAll<HTMLButtonElement>('nav button')].find((b) => b.textContent?.trim() === 'Spaces')!;
     back.click();
-    expect([ui.page, ui.interest]).toEqual(['interests', null]);
+    expect([ui.page, ui.space]).toEqual(['spaces', null]);
     unmount(comp);
   });
 
   it('changes its state from the button under the title', async () => {
-    const { target, session, comp } = await interestPage();
+    const { target, session, comp } = await spacePage();
     const state = () => target.querySelector<HTMLButtonElement>('.summary button[aria-label^="State: "]');
     state()!.click();
     flushSync();
     [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes('Someday'))!.click();
     flushSync();
-    expect(session.replica.interests.get('k')!.state).toBe('someday');
+    expect(session.replica.spaces.get('k')!.state).toBe('someday');
     expect(state()!.textContent?.trim()).toBe('Someday');
     // Closed, it says so there, with Reopen beside it.
-    session.replica.edit('interest', 'k', { state: 'archived' });
+    session.replica.edit('space', 'k', { state: 'archived' });
     flushSync();
     expect(state()).toBeNull();
     expect(target.querySelector('.summary')!.textContent).toMatch(/Closed\s*Reopen/);
@@ -101,7 +101,7 @@ describe('area page', () => {
   });
 
   it('says nothing was tracked instead of drawing eight empty bars', async () => {
-    const { target, session, comp } = await interestPage();
+    const { target, session, comp } = await spacePage();
     session.replica.edit('timeentry', 'e1', { deleted: true });
     flushSync();
     expect(target.querySelector('.history .mica-sparkbars')).toBeNull();
@@ -110,16 +110,16 @@ describe('area page', () => {
   });
 
   it('shows its description', async () => {
-    const { target, comp } = await interestPage();
+    const { target, comp } = await spacePage();
     expect(target.querySelector('.body strong')?.textContent).toBe('kernels');
     unmount(comp);
   });
 
   it('lists its open tasks by topic, loose ones last, and adds one under it', async () => {
-    const { target, ui, comp } = await interestPage((put) => {
-      put('project', 'quiet', { name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
-      put('task', 'done1', { interest_id: 'k', title: 'Old chapter', status: 'done', old_id: 'PER-4' });
-      put('task', 'n1', { interest_id: 'k', title: 'A link', kind: 'note', old_id: 'PER-5' });
+    const { target, ui, comp } = await spacePage((put) => {
+      put('topic', 'quiet', { name: 'Quiet one', space_id: 'k', status: 'active', position: 'b' });
+      put('task', 'done1', { space_id: 'k', title: 'Old chapter', status: 'done', old_id: 'PER-4' });
+      put('task', 'n1', { space_id: 'k', title: 'A link', kind: 'note', old_id: 'PER-5' });
     });
     const groups = [...target.querySelectorAll('.tasks .mica-list-group')];
     const titles = groups.map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim());
@@ -127,8 +127,8 @@ describe('area page', () => {
     expect(groups[0]!.textContent).toContain('Tile the softmax');
     expect(groups[1]!.querySelector('.empty')?.textContent).toContain('No open tasks.');
     [...groups[1]!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Open')!.click();
-    expect([ui.page, ui.project]).toEqual(['tasks', 'quiet']);
-    ui.showInterest('k');
+    expect([ui.page, ui.topic]).toEqual(['tasks', 'quiet']);
+    ui.showSpace('k');
     ui.pageTab = 'tasks';
     flushSync();
     expect(groups[2]!.textContent).toContain('Read the CUDA book');
@@ -143,9 +143,9 @@ describe('area page', () => {
   });
 
   it('filters its tasks, and brings done ones in when asked', async () => {
-    const { target, screen, comp } = await interestPage((put) => {
-      put('project', 'quiet', { name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
-      put('task', 'done1', { interest_id: 'k', title: 'Old chapter', status: 'done', old_id: 'PER-4' });
+    const { target, screen, comp } = await spacePage((put) => {
+      put('topic', 'quiet', { name: 'Quiet one', space_id: 'k', status: 'active', position: 'b' });
+      put('task', 'done1', { space_id: 'k', title: 'Old chapter', status: 'done', old_id: 'PER-4' });
     });
     const titles = () => [...target.querySelectorAll('.tasks .mica-list-group-title')].map((t) => t.textContent?.trim());
     const count = (name: string) => screen.filterOptions('status').find((o) => o.name === name)?.count;
@@ -171,18 +171,18 @@ describe('area page', () => {
   });
 
   it('groups by status or priority too, apart from the other lists', async () => {
-    const { target, ui, screen, comp } = await interestPage();
+    const { target, ui, screen, comp } = await spacePage();
     screen.group('status');
     flushSync();
     expect([...target.querySelectorAll('.tasks .mica-list-group-title')].map((t) => t.textContent?.trim())).toEqual(['In progress', 'Todo']);
     // Each row names its topic once the headings don't.
     expect(target.querySelector('[data-task="t1"]')!.textContent).toContain('Flash attention');
-    expect([ui.groupBy, new Ui(localStorage).areaGroupBy]).toEqual(['status', 'status']);
+    expect([ui.groupBy, new Ui(localStorage).spaceGroupBy]).toEqual(['status', 'status']);
     unmount(comp);
   });
 
   it('shows its open tasks on a board, and opens on it again', async () => {
-    const { target, ui, screen, comp } = await interestPage();
+    const { target, ui, screen, comp } = await spacePage();
     [...target.querySelectorAll<HTMLButtonElement>('.view-bar [role="radio"]')].find((b) => b.textContent?.includes('Board'))!.click();
     flushSync();
     expect(new Ui(localStorage).view).toBe('board');
@@ -197,16 +197,16 @@ describe('area page', () => {
     unmount(comp);
   });
 
-  it('shows the notes of the area and of its topics, by topic, and adds one', async () => {
-    const { target, ui, comp } = await interestPage((put) => {
-      put('interest', 'papers', { name: 'Papers', state: 'active', position: 'b' });
-      put('project', 'quiet', { name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
-      put('project', 'put-away', { name: 'Put away', interest_id: 'k', status: 'active', position: 'c', archived_at: 5 });
-      put('areaitem', 'flash-papers', { interest_id: 'papers', project_id: 'flash' });
-      put('task', 'n1', { interest_id: 'k', title: 'CUTLASS docs', kind: 'note', old_id: 'PER-5' });
-      put('task', 'n2', { project_id: 'flash', title: 'Paper link', kind: 'note', old_id: 'WRK-8' });
-      put('task', 'n3', { project_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', old_id: 'WRK-9' });
-      put('task', 'n4', { project_id: 'put-away', title: 'Gone with it', kind: 'note', old_id: 'WRK-10' });
+  it('shows the notes of the space and of its topics, by topic, and adds one', async () => {
+    const { target, ui, comp } = await spacePage((put) => {
+      put('space', 'papers', { name: 'Papers', state: 'active', position: 'b' });
+      put('topic', 'quiet', { name: 'Quiet one', space_id: 'k', status: 'active', position: 'b' });
+      put('topic', 'put-away', { name: 'Put away', space_id: 'k', status: 'active', position: 'c', archived_at: 5 });
+      put('spaceitem', 'flash-papers', { space_id: 'papers', topic_id: 'flash' });
+      put('task', 'n1', { space_id: 'k', title: 'CUTLASS docs', kind: 'note', old_id: 'PER-5' });
+      put('task', 'n2', { topic_id: 'flash', title: 'Paper link', kind: 'note', old_id: 'WRK-8' });
+      put('task', 'n3', { topic_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', old_id: 'WRK-9' });
+      put('task', 'n4', { topic_id: 'put-away', title: 'Gone with it', kind: 'note', old_id: 'WRK-10' });
     });
     const tab = (name: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === name)!;
     tab('Notes').click();
@@ -214,7 +214,7 @@ describe('area page', () => {
     expect(ui.pageTab).toBe('notes');
     expect(target.textContent).toContain('CUTLASS docs');
     const groups = () => [...target.querySelectorAll('.notes .mica-list-group')];
-    // Only topics with notes show, then the area's own; done ones share a group.
+    // Only topics with notes show, then the space's own; done ones share a group.
     expect(groups().map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim())).toEqual(['Flash attention', 'No topic', 'Done']);
     expect(groups()[0]!.textContent).toContain('Paper link');
     expect(groups()[0]!.textContent).toContain('Also in Papers');
@@ -223,17 +223,17 @@ describe('area page', () => {
     [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New note'))!.click();
     expect([ui.adding, ui.addingNote]).toEqual(['', true]);
 
-    // Another interest opens on its canvas.
-    ui.showInterest('other');
+    // Another space opens on its canvas.
+    ui.showSpace('other');
     expect(ui.pageTab).toBe('canvas');
     unmount(comp);
   });
 
   it('filters its notes by label, and by nothing else', async () => {
-    const { target, ui, screen, comp } = await interestPage((put) => {
+    const { target, ui, screen, comp } = await spacePage((put) => {
       put('label', 'l', { name: 'gpu', color: '#4b4acf' });
-      put('task', 'n1', { interest_id: 'k', title: 'CUTLASS docs', kind: 'note', labels: ['l'], old_id: 'PER-5' });
-      put('task', 'n2', { project_id: 'flash', title: 'Paper link', kind: 'note', old_id: 'WRK-8' });
+      put('task', 'n1', { space_id: 'k', title: 'CUTLASS docs', kind: 'note', labels: ['l'], old_id: 'PER-5' });
+      put('task', 'n2', { topic_id: 'flash', title: 'Paper link', kind: 'note', old_id: 'WRK-8' });
     });
     screen.filter({ status: ['in_progress'] });
     ui.showAs('notes');
@@ -256,9 +256,9 @@ describe('area page', () => {
   });
 
   it('says which topic a done note is from under its title', async () => {
-    const { target, ui, comp } = await interestPage((put) => {
-      put('task', 'n1', { project_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', old_id: 'WRK-9' });
-      put('task', 'n2', { interest_id: 'k', title: 'Old link', kind: 'note', status: 'done', old_id: 'WRK-10' });
+    const { target, ui, comp } = await spacePage((put) => {
+      put('task', 'n1', { topic_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', old_id: 'WRK-9' });
+      put('task', 'n2', { space_id: 'k', title: 'Old link', kind: 'note', status: 'done', old_id: 'WRK-10' });
     });
     ui.pageTab = 'notes';
     flushSync();
@@ -271,12 +271,12 @@ describe('area page', () => {
     unmount(comp);
   });
 
-  it('names only the other areas of a topic closed on its page', async () => {
-    const { target, comp } = await interestPage((put) => {
-      put('interest', 'm', { name: 'Music', state: 'active', position: 'b' });
-      put('project', 'own', { name: 'Only here', interest_id: 'k', status: 'done', position: 'b' });
-      put('project', 'both', { name: 'In two', interest_id: 'k', status: 'done', position: 'c' });
-      put('areaitem', 'both-m', { interest_id: 'm', project_id: 'both' });
+  it('names only the other spaces of a topic closed on its page', async () => {
+    const { target, comp } = await spacePage((put) => {
+      put('space', 'm', { name: 'Music', state: 'active', position: 'b' });
+      put('topic', 'own', { name: 'Only here', space_id: 'k', status: 'done', position: 'b' });
+      put('topic', 'both', { name: 'In two', space_id: 'k', status: 'done', position: 'c' });
+      put('spaceitem', 'both-m', { space_id: 'm', topic_id: 'both' });
     });
     const group = [...target.querySelectorAll<HTMLElement>('.mica-list-group')].find((g) => g.textContent?.includes('Closed topics'))!;
     group.querySelector<HTMLElement>('.mica-list-group-toggle')!.click();
@@ -288,8 +288,8 @@ describe('area page', () => {
   });
 
   it('lists its habits under the header, each opening its habit', async () => {
-    const { target, ui, comp } = await interestPage((put) => {
-      put('habit', 'h1', { name: 'Read a paper', interest_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
+    const { target, ui, comp } = await spacePage((put) => {
+      put('habit', 'h1', { name: 'Read a paper', space_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
     });
     const habit = [...target.querySelectorAll<HTMLButtonElement>('.habits button')];
     expect(habit.map((b) => b.querySelector('.mica-button-text')?.textContent?.trim() ?? b.textContent?.trim())).toEqual(['Read a paper']);
@@ -298,38 +298,38 @@ describe('area page', () => {
     unmount(comp);
   });
 
-  it('edits the area in a dialog and deletes it from there', async () => {
-    const { target, session, ui, comp } = await interestPage();
+  it('edits the space in a dialog and deletes it from there', async () => {
+    const { target, session, ui, comp } = await spacePage();
     target.querySelector<HTMLButtonElement>('button[aria-label="More for Kernels"]')!.click();
     flushSync();
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === 'Edit')!.click();
     flushSync();
-    expect(ui.editingInterest).toBe(true);
+    expect(ui.editingSpace).toBe(true);
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain('Edit area');
+    expect(dialog.textContent).toContain('Edit space');
     const name = field(document, 'Name');
     name.value = 'GPU kernels';
     name.dispatchEvent(new Event('change', { bubbles: true }));
     flushSync();
-    expect(session.replica.interests.get('k')!.name).toBe('GPU kernels');
+    expect(session.replica.spaces.get('k')!.name).toBe('GPU kernels');
     expect(target.querySelector('h1')?.textContent).toBe('GPU kernels');
 
     [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete')!.click();
     flushSync();
     // It asks first, naming what goes along.
-    expect(session.replica.interests.get('k')!.deleted).toBe(false);
+    expect(session.replica.spaces.get('k')!.deleted).toBe(false);
     const ask = [...document.querySelectorAll('.mica-dialog')].find((d) => d.textContent?.includes('Delete GPU kernels?'))!;
     expect(ask.textContent).toContain('Flash attention');
-    [...ask.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete area')!.click();
+    [...ask.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Delete space')!.click();
     flushSync();
-    expect(session.replica.interests.get('k')!.deleted).toBe(true);
-    expect([ui.page, ui.editingInterest]).toEqual(['interests', false]);
+    expect(session.replica.spaces.get('k')!.deleted).toBe(true);
+    expect([ui.page, ui.editingSpace]).toEqual(['spaces', false]);
     unmount(comp);
   });
 
-  it('gives an area a color of its own, and takes it back', async () => {
-    const { session, ui, comp } = await interestPage();
-    ui.editingInterest = true;
+  it('gives a space a color of its own, and takes it back', async () => {
+    const { session, ui, comp } = await spacePage();
+    ui.editingSpace = true;
     flushSync();
     const picker = () => document.querySelector<HTMLElement>('.own-color')!;
     const color = (name: string) => picker().querySelector<HTMLElement>(`[role="radio"][aria-label="${name}"]`)!;
@@ -338,34 +338,34 @@ describe('area page', () => {
     expect(clear()).toBeUndefined();
     color('Cyan').click();
     flushSync();
-    expect(session.replica.interests.get('k')!.color).toBe('teal');
+    expect(session.replica.spaces.get('k')!.color).toBe('teal');
     expect(color('Cyan').getAttribute('aria-checked')).toBe('true');
     clear()!.click();
     flushSync();
-    expect(session.replica.interests.get('k')!.color).toBe('');
+    expect(session.replica.spaces.get('k')!.color).toBe('');
     expect(picker().querySelector('[aria-checked="true"]')).toBeNull();
     unmount(comp);
   });
 
   it('edits why it matters, and closes and reopens it from the dialog', async () => {
-    const { session, ui, comp } = await interestPage();
-    ui.editingInterest = true;
+    const { session, ui, comp } = await spacePage();
+    ui.editingSpace = true;
     flushSync();
     const why = field(document, 'Why it matters');
     why.value = '  Write the attention kernel myself ';
     why.dispatchEvent(new Event('change', { bubbles: true }));
     flushSync();
-    const k = () => session.replica.interests.get('k')!;
+    const k = () => session.replica.spaces.get('k')!;
     expect(k().why).toBe('Write the attention kernel myself');
     const dialog = document.querySelector('[role="dialog"]')!;
-    [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Close area')!.click();
+    [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Close space')!.click();
     flushSync();
     expect(k().state).toBe('active');
-    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Close area')!.click();
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Close space')!.click();
     flushSync();
     expect(k().state).toBe('archived');
-    ui.showInterest('k');
-    ui.editingInterest = true;
+    ui.showSpace('k');
+    ui.editingSpace = true;
     flushSync();
     const open = document.querySelector('[role="dialog"]')!;
     expect(open.textContent).not.toContain('State');
@@ -375,15 +375,15 @@ describe('area page', () => {
     unmount(comp);
   });
 
-  it('stays on the area after a reload', async () => {
-    const { comp } = await interestPage();
+  it('stays on the space after a reload', async () => {
+    const { comp } = await spacePage();
     const again = new Ui(localStorage);
-    expect([again.page, again.interest]).toEqual(['interest', 'k']);
+    expect([again.page, again.space]).toEqual(['space', 'k']);
     unmount(comp);
   });
 
-  it('shows its canvas with the work homed on the area itself', async () => {
-    const { ui, target, comp, session } = await interestPage();
+  it('shows its canvas with the work homed on the space itself', async () => {
+    const { ui, target, comp, session } = await spacePage();
     const show = target.querySelector('.view-bar [aria-label="View"]')!;
     expect(show.textContent).toContain('Canvas');
     ui.pageTab = 'canvas';
@@ -391,11 +391,11 @@ describe('area page', () => {
     expect(target.querySelector('.mica-canvas-surface')).not.toBeNull();
     // The week and the lists give the canvas their room.
     expect(target.querySelector('.week')).toBeNull();
-    expect(session.replica.canvases.get('canvas_k')).toMatchObject({ interest_id: 'k', project_id: null });
+    expect(session.replica.canvases.get('canvas_k')).toMatchObject({ space_id: 'k', topic_id: null });
     const items = [...target.querySelectorAll('.mica-canvas-item')].map((i) => i.textContent ?? '');
     expect(items.length).toBe(1);
     expect(items[0]).toContain('Read the CUDA book');
-    // A task of one of its projects belongs on that project's canvas.
+    // A task of one of its topics belongs on that topic's canvas.
     expect(target.textContent).not.toContain('Tile the softmax');
     unmount(comp);
   });

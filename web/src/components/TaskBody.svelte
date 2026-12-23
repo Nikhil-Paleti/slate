@@ -11,10 +11,10 @@
   import { reopenHome } from '../lib/closing';
   import { agentHistory } from '../lib/agent-history';
   import type { AgentChanges } from '../lib/api';
-  import { addedAreas, removeArea, topicAreas } from '../lib/areas';
+  import { addedSpaces, removeSpace, topicSpaces } from '../lib/space-items';
   import type { Screen } from '../lib/screen.svelte';
   import { copyTaskLink } from '../lib/share';
-  import { isNote, TASK_STATUSES, type Interest, type Task, type TaskKind } from '../lib/types';
+  import { isNote, TASK_STATUSES, type Space, type Task, type TaskKind } from '../lib/types';
   import {
     PRIORITY_NAMES,
     PRIORITY_ORDER,
@@ -52,7 +52,7 @@
   const ui = $derived(screen.ui);
 
   const key = $derived(screen.key(task));
-  const project = $derived(screen.projectOf(task));
+  const topic = $derived(screen.topicOf(task));
   const parent = $derived(task.parent_id ? replica.tasks.get(task.parent_id) : undefined);
   const children = $derived(screen.childrenOf(task));
   const progress = $derived(screen.progressOf(task));
@@ -103,12 +103,12 @@
   let estimateError = $state('');
   /** Todo and In progress want an estimate: say so, never stop it. */
   const wantsEstimate = $derived(task.estimate === null && (task.status === 'todo' || task.status === 'in_progress'));
-  /** The areas it's in through its topic, which only the topic changes, then the ones added by hand. */
-  const theirs = $derived(project ? topicAreas(project, replica) : []);
-  const added = $derived(addedAreas(task, replica));
-  const projectOptions = $derived([
+  /** The spaces it's in through its topic, which only the topic changes, then the ones added by hand. */
+  const theirs = $derived(topic ? topicSpaces(topic, replica) : []);
+  const added = $derived(addedSpaces(task, replica));
+  const topicOptions = $derived([
     { value: null as string | null, label: 'None' },
-    ...screen.projectsFor(task).map((p) => ({ value: p.id as string | null, label: p.name })),
+    ...screen.topicsFor(task).map((p) => ({ value: p.id as string | null, label: p.name })),
   ]);
 
   let editingDescription = $state(false);
@@ -150,11 +150,11 @@
     if (names.length) ui.say(`Reopened ${names.join(' and ')}`, undo);
   }
 
-  /** Takes it out of an area it was put in by hand; a note keeps somewhere to live. */
-  function leave(area: Interest) {
-    if (note && !project && added.length === 1) return ui.say('A note needs a topic or an area');
+  /** Takes it out of a space it was put in by hand; a note keeps somewhere to live. */
+  function leave(space: Space) {
+    if (note && !topic && added.length === 1) return ui.say('A note needs a topic or a space');
     const id = task.id;
-    ui.say(`Took ${key} out of ${area.name}`, replica.withUndo(() => removeArea(replica, 'task', id, area.id)));
+    ui.say(`Took ${key} out of ${space.name}`, replica.withUndo(() => removeSpace(replica, 'task', id, space.id)));
   }
 
   function addLabel(id: string) {
@@ -344,36 +344,36 @@
     </Field>
     {/if}
 
-    <Field label="Topic" inline id="p-project">
+    <Field label="Topic" inline id="p-topic">
       {#snippet children({ id })}
         <Select
           {id}
           size="sm"
           label="Topic"
-          searchable={projectOptions.length > 8}
-          options={projectOptions}
-          value={project?.id ?? null}
-          onchange={(v) => act.setProject(replica, task, v)}
+          searchable={topicOptions.length > 8}
+          options={topicOptions}
+          value={topic?.id ?? null}
+          onchange={(v) => act.setTopic(replica, task, v)}
         />
       {/snippet}
     </Field>
 
     <Field
-      label="Area"
+      label="Space"
       inline
       mode="group"
-      class="areas"
-      description={theirs.length ? `The topic ${project!.name} brings ${theirs.map((a) => a.name).join(' and ')}` : undefined}
+      class="spaces"
+      description={theirs.length ? `The topic ${topic!.name} brings ${theirs.map((a) => a.name).join(' and ')}` : undefined}
     >
       {#snippet children()}
-        {#each theirs as area (area.id)}
-          <Badge size="sm" variant="outline">{area.name}</Badge>
+        {#each theirs as space (space.id)}
+          <Badge size="sm" variant="outline">{space.name}</Badge>
         {/each}
-        {#each added as area (area.id)}
-          <Badge size="sm" variant="outline" removeLabel="Take out of {area.name}" onremove={() => leave(area)}>{area.name}</Badge>
+        {#each added as space (space.id)}
+          <Badge size="sm" variant="outline" removeLabel="Take out of {space.name}" onremove={() => leave(space)}>{space.name}</Badge>
         {/each}
-        <Button variant="ghost" size="sm" onclick={() => (ui.ask = { kind: 'task-areas', id: task.id })}>
-          {theirs.length || added.length ? 'Change' : 'Choose areas'}
+        <Button variant="ghost" size="sm" onclick={() => (ui.ask = { kind: 'task-spaces', id: task.id })}>
+          {theirs.length || added.length ? 'Change' : 'Choose spaces'}
         </Button>
       {/snippet}
     </Field>
@@ -644,12 +644,12 @@
 
   /* As tall as the other rows' controls, so labels alone don't pull Due up under them. */
   .props :global(.labels .mica-field-control),
-  .props :global(.areas .mica-field-control) {
+  .props :global(.spaces .mica-field-control) {
     min-height: var(--mica-control-md);
   }
 
-  /* On a line of its own, its words start near where the areas do. */
-  .props :global(.areas .mica-button) {
+  /* On a line of its own, its words start near where the spaces do. */
+  .props :global(.spaces .mica-button) {
     margin-left: calc(-1 * var(--mica-space-2));
   }
 

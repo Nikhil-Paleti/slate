@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Replica } from './replica.svelte';
 import { MemoryStore } from './persist';
-import { archiveDaysOf, areaViewOf, expandSubtasksOf, isClock, openInOf, setArchiveAfter, setAreaView, setEveningAt, setExpandSubtasks, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from './settings';
+import { archiveDaysOf, spaceViewOf, expandSubtasksOf, isClock, openInOf, setArchiveAfter, setSpaceView, setEveningAt, setExpandSubtasks, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from './settings';
 
 function replica(): Replica {
   return new Replica(new MemoryStore(), 'mac');
@@ -67,14 +67,14 @@ describe('settings', () => {
     expect(openInOf(r)).toBe('page');
   });
 
-  it('open topics and areas on the canvas until he picks a view', () => {
+  it('open topics and spaces on the canvas until he picks a view', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
-    expect([topicViewOf(r), areaViewOf(r)]).toEqual(['canvas', 'canvas']);
+    expect([topicViewOf(r), spaceViewOf(r)]).toEqual(['canvas', 'canvas']);
     setTopicView(r, 'list');
-    setAreaView(r, 'tasks');
-    setAreaView(r, 'tasks');
-    expect([topicViewOf(r), areaViewOf(r)]).toEqual(['list', 'tasks']);
-    expect(r.outbox.map((o) => [o.field, o.value])).toEqual([['topic_view', 'list'], ['area_view', 'tasks']]);
+    setSpaceView(r, 'tasks');
+    setSpaceView(r, 'tasks');
+    expect([topicViewOf(r), spaceViewOf(r)]).toEqual(['list', 'tasks']);
+    expect(r.outbox.map((o) => [o.field, o.value])).toEqual([['topic_view', 'list'], ['space_view', 'tasks']]);
   });
 
   it('keep the auto-archive delay empty until he sets one, within what the server takes', () => {

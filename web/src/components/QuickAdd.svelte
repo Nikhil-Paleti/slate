@@ -1,10 +1,10 @@
 <script lang="ts">
   // The quick-add box (C): one line that reads "!high #errand fri @home" as
   // it's typed, colouring each word it understood, with the task's status,
-  // priority, labels, due date and project under it. Enter creates it;
+  // priority, labels, due date and topic under it. Enter creates it;
   // ⌘↵ creates it and keeps the box open for the next one. The Task / Note
   // switch makes a note instead, which keeps no status, priority or due day.
-  // A closed topic or area can be picked too, after the open ones: a task
+  // A closed topic or space can be picked too, after the open ones: a task
   // reopens it, a note doesn't. As in the API, a task starts in Todo with an estimate and in Backlog
   // without one, and Todo or In progress need an estimate.
   import { keyHint } from '../lib/keyboard.svelte';
@@ -17,7 +17,7 @@
   import { addLink } from '../lib/links';
   import { createTask, dayName, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Interest, Priority, Project, TaskKind, TaskStatus } from '../lib/types';
+  import type { Space, Priority, Topic, TaskKind, TaskStatus } from '../lib/types';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, clockLabel, visible } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -29,10 +29,10 @@
   // A board column's + says which status or priority to start with; read it once.
   const preset = untrack(() => screen.ui.addTo);
   untrack(() => (screen.ui.addTo = null));
-  // New note, or adding from a project's notes, starts as a note.
+  // New note, or adding from a topic's notes, starts as a note.
   let kind = $state<TaskKind>(
     untrack(() =>
-      screen.ui.addingNote || ((screen.ui.project !== null || screen.ui.page === 'interest') && screen.ui.pageTab === 'notes') ? 'note' : 'task',
+      screen.ui.addingNote || ((screen.ui.topic !== null || screen.ui.page === 'space') && screen.ui.pageTab === 'notes') ? 'note' : 'task',
     ),
   );
   untrack(() => (screen.ui.addingNote = false));
@@ -51,18 +51,18 @@
   let pickedStatus = $state<TaskStatus | null>(preset?.status ?? null);
   let estimateText = $state('');
   let priority = $state<Priority | null>(preset?.priority ?? null);
-  /** A due date, or a topic or area, picked below the title; '' picks none. Each wins over the text. */
+  /** A due date, or a topic or space, picked below the title; '' picks none. Each wins over the text. */
   let chosenDue = $state<string | null>(null);
   let chosenHome = $state<string | null>(null);
 
-  // Adding while looking at a project puts the task in it.
-  const viewProject = $derived.by(() => {
-    const p = ui.project ? replica.projects.get(ui.project) : undefined;
+  // Adding while looking at a topic puts the task in it.
+  const viewTopic = $derived.by(() => {
+    const p = ui.topic ? replica.topics.get(ui.topic) : undefined;
     return p && !p.deleted ? p : null;
   });
-  // Adding on an interest's page puts a task with no project under that interest.
-  const viewInterest = $derived.by(() => {
-    const i = ui.page === 'interest' && ui.interest ? replica.interests.get(ui.interest) : undefined;
+  // Adding on a space's page puts a task with no topic under that space.
+  const viewSpace = $derived.by(() => {
+    const i = ui.page === 'space' && ui.space ? replica.spaces.get(ui.space) : undefined;
     return i && !i.deleted ? i : null;
   });
   /** Minutes, or null when blank or unreadable. Days ("2d") aren't read. */
@@ -74,15 +74,15 @@
   const labels = $derived(
     [...replica.labels.values()].filter((l) => !l.deleted),
   );
-  const projects = $derived(visible(replica.projects.values()));
-  const areas = $derived(screen.interests);
-  const openTopics = $derived(projects.filter((p) => !topicClosed(p, replica)));
-  const openAreas = $derived(areas.filter((a) => a.state !== 'archived'));
-  /** An @name means an open topic or area if one goes by it, else a closed one. */
+  const topics = $derived(visible(replica.topics.values()));
+  const spaces = $derived(screen.spaces);
+  const openTopics = $derived(topics.filter((p) => !topicClosed(p, replica)));
+  const openSpaces = $derived(spaces.filter((a) => a.state !== 'archived'));
+  /** An @name means an open topic or space if one goes by it, else a closed one. */
   const parsed = $derived.by(() => {
-    const read = (projects: Project[], areas: Interest[]) => parseQuickAdd(text, { labels, projects, areas, today: screen.now, note });
-    const open = read(openTopics, openAreas);
-    return open.project || open.area ? open : read(projects, areas);
+    const read = (topics: Topic[], spaces: Space[]) => parseQuickAdd(text, { labels, topics, spaces, today: screen.now, note });
+    const open = read(openTopics, openSpaces);
+    return open.topic || open.space ? open : read(topics, spaces);
   });
   /** A repeat in the line makes a habit instead of a task. */
   const habit = $derived(!note && parsed.repeat !== null);
@@ -90,33 +90,33 @@
   const needsEstimate = $derived(!note && !habit && !estimate && (status === 'todo' || status === 'in_progress'));
 
   const shownPriority = $derived<Priority>(priority ?? parsed.priority ?? 0);
-  const project = $derived(
+  const topic = $derived(
     chosenHome !== null
-      ? (projects.find((p) => p.id === chosenHome) ?? null)
-      : (parsed.project ?? (!parsed.area ? viewProject : null)),
+      ? (topics.find((p) => p.id === chosenHome) ?? null)
+      : (parsed.topic ?? (!parsed.space ? viewTopic : null)),
   );
-  /** The area it goes right in, with no topic. */
-  const area = $derived(
-    project
+  /** The space it goes right in, with no topic. */
+  const space = $derived(
+    topic
       ? null
       : chosenHome !== null
-        ? (areas.find((a) => a.id === chosenHome) ?? null)
-        : (parsed.area ?? viewInterest),
+        ? (spaces.find((a) => a.id === chosenHome) ?? null)
+        : (parsed.space ?? viewSpace),
   );
   const due = $derived(chosenDue !== null ? chosenDue || null : parsed.due);
-  /** A note lives on a project's or an interest's page, so it needs one. */
-  const homeless = $derived(note && !project && !area);
-  /** The closed topic or area it goes in, by name. */
+  /** A note lives on a topic's or a space's page, so it needs one. */
+  const homeless = $derived(note && !topic && !space);
+  /** The closed topic or space it goes in, by name. */
   const closedHome = $derived(
-    project && topicClosed(project, replica) ? project.name : area?.state === 'archived' ? area.name : null,
+    topic && topicClosed(topic, replica) ? topic.name : space?.state === 'archived' ? space.name : null,
   );
-  /** Topics, then areas for what fits no topic, then the closed ones. */
+  /** Topics, then spaces for what fits no topic, then the closed ones. */
   const homes = $derived([
-    { value: '', label: 'No topic or area' },
+    { value: '', label: 'No topic or space' },
     ...openTopics.map((p) => ({ value: p.id, label: p.name })),
-    ...openAreas.map((a) => ({ value: a.id, label: a.name, hint: 'Area' })),
-    ...projects.filter((p) => !openTopics.includes(p)).map((p) => ({ value: p.id, label: p.name, hint: 'Closed' })),
-    ...areas.filter((a) => !openAreas.includes(a)).map((a) => ({ value: a.id, label: a.name, hint: 'Closed area' })),
+    ...openSpaces.map((a) => ({ value: a.id, label: a.name, hint: 'Space' })),
+    ...topics.filter((p) => !openTopics.includes(p)).map((p) => ({ value: p.id, label: p.name, hint: 'Closed' })),
+    ...spaces.filter((a) => !openSpaces.includes(a)).map((a) => ({ value: a.id, label: a.name, hint: 'Closed space' })),
   ]);
   const uid = $props.id();
   const titleId = `${uid}-title`;
@@ -135,14 +135,14 @@
     if (homeless || (!note && (needsEstimate || estimateBad))) return;
     const id = createTask(
       replica,
-      { ...parsed, project, due },
+      { ...parsed, topic, due },
       {
         status,
         priority,
         notes,
-        projectId: project?.id ?? null,
+        topicId: topic?.id ?? null,
         kind,
-        interestId: area?.id ?? null,
+        spaceId: space?.id ?? null,
         estimate: note ? null : estimate,
       },
     );
@@ -210,7 +210,7 @@
   >
     <div class="crumb">
       {note ? 'New note' : habit ? 'New habit' : 'New task'}
-      {#if area}<span class="interest">in {area.name}</span>{/if}
+      {#if space}<span class="space">in {space.name}</span>{/if}
       {#if beside}<span class="linked">linked to {beside.title}</span>{/if}
     </div>
 
@@ -271,11 +271,11 @@
           />
         {/if}
         <Combobox
-          label="Topic or area"
+          label="Topic or space"
           size="sm"
-          placeholder="No topic or area"
+          placeholder="No topic or space"
           options={homes}
-          value={project?.id ?? area?.id ?? ''}
+          value={topic?.id ?? space?.id ?? ''}
           onchange={(v) => (chosenHome = v)}
         />
       {/if}
@@ -284,7 +284,7 @@
     <div class="foot">
       <small class="hint" role={homeless || needsEstimate || estimateBad || (closedHome && !habit) ? 'note' : undefined}>
         {homeless
-          ? 'A note needs a topic or an area: pick one'
+          ? 'A note needs a topic or a space: pick one'
           : estimateBad
             ? 'Write the estimate like 45m, 1h 30m or 2h (up to 31 days)'
             : needsEstimate
@@ -294,10 +294,10 @@
               ? `${closedHome} is closed, and stays closed for a note`
               : `${closedHome} is closed: this reopens it`
           : note
-            ? '# label · @ topic or area'
+            ? '# label · @ topic or space'
             : habit
               ? 'Makes a habit on this schedule'
-              : '!high · #label · @topic or @area · fri · 3pm · daily'}
+              : '!high · #label · @topic or @space · fri · 3pm · daily'}
       </small>
       <span class="actions">
         <Button onclick={close}>Cancel</Button>

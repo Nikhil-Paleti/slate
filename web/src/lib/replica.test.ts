@@ -45,14 +45,14 @@ describe('Replica', () => {
     expect(saved.habits.get('h1')).toMatchObject({ name: 'Read', notes: '', target: 1 });
   });
 
-  it('takes areas and the area a task sits under', () => {
+  it('takes spaces and the space a task sits under', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
       ({ entity, id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as unknown as LoggedChange;
-    expect(r.applyRemote(pulled('interest', 'n1', 'name', 'Rust', 1000), true)).toBe(true);
-    r.applyRemote(pulled('task', 'i1', 'interest_id', 'n1', 1001), true);
-    expect(r.interests.get('n1')).toMatchObject({ name: 'Rust', state: 'someday', why: '' });
-    expect(r.tasks.get('i1')?.interest_id).toBe('n1');
+    expect(r.applyRemote(pulled('space', 'n1', 'name', 'Rust', 1000), true)).toBe(true);
+    r.applyRemote(pulled('task', 'i1', 'space_id', 'n1', 1001), true);
+    expect(r.spaces.get('n1')).toMatchObject({ name: 'Rust', state: 'someday', why: '' });
+    expect(r.tasks.get('i1')?.space_id).toBe('n1');
   });
 
   it('takes links, canvases, placements and frames', () => {
@@ -60,11 +60,11 @@ describe('Replica', () => {
     const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
       ({ entity, id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as unknown as LoggedChange;
     r.applyRemote(pulled('link', 'l1', 'kind', 'blocks', 1000), true);
-    r.applyRemote(pulled('canvas', 'canvas_p1', 'project_id', 'p1', 1001), true);
+    r.applyRemote(pulled('canvas', 'canvas_p1', 'topic_id', 'p1', 1001), true);
     r.applyRemote(pulled('placement', 'x1', 'rect', '24,52,232,96', 1002), true);
     r.applyRemote(pulled('frame', 'f1', 'lane', 'done', 1003), true);
     expect(r.links.get('l1')).toMatchObject({ kind: 'blocks', from_id: null, to_id: null });
-    expect(r.canvases.get('canvas_p1')).toMatchObject({ project_id: 'p1', interest_id: null });
+    expect(r.canvases.get('canvas_p1')).toMatchObject({ topic_id: 'p1', space_id: null });
     expect(r.placements.get('x1')).toMatchObject({ rect: '24,52,232,96', task_id: null });
     expect(r.frames.get('f1')).toMatchObject({ lane: 'done', name: '', color: '' });
   });
@@ -102,7 +102,7 @@ describe('Replica', () => {
     const short = r.tasks.get(id)!.short_id;
     expect(readShortId(short!)).toBe(short);
     expect(r.outbox.map((c) => c.field)).toEqual(['short_id', 'title']);
-    r.create('project', { name: 'Garage' });
+    r.create('topic', { name: 'Garage' });
     expect(r.outbox.map((c) => c.field)).toEqual(['short_id', 'title', 'name']);
   });
 

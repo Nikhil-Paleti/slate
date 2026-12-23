@@ -14,8 +14,8 @@
   let { screen, task }: { screen: Screen; task: Task } = $props();
   const ui = $derived(screen.ui);
   const key = $derived(screen.key(task));
-  const project = $derived(screen.projectOf(task));
-  /** Archived itself or with its parent, project or interest. */
+  const topic = $derived(screen.topicOf(task));
+  /** Archived itself or with its parent, topic or space. */
   const archived = $derived(taskArchived(task, screen.session.replica));
 
   let copied = $state(false);
@@ -59,7 +59,7 @@
   {#snippet header()}
     <StatusIcon status={task.status} />
     <span class="id mono">{key}</span>
-    {#if project}<span class="where">· {project.name}</span>{/if}
+    {#if topic}<span class="where">· {topic.name}</span>{/if}
     {#if archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}
   {/snippet}
   {#snippet actions()}

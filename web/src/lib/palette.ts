@@ -6,7 +6,7 @@
 import type { Command, MenuItem } from 'mica';
 import { tap } from './habits';
 import { toggleArchive } from './put-away';
-import { STATE_NAMES, createInterest } from './interests';
+import { STATE_NAMES, createSpace } from './spaces';
 import { hasPointer } from './keyboard.svelte';
 import { stopTask, stopTimer, toggleTimer } from './time';
 import type { Screen } from './screen.svelte';
@@ -83,7 +83,7 @@ export function taskText(
 export type { Command };
 
 /** The shortcut for each thing slate creates, as shown in the New menu and the palette. */
-export const CREATE_KEYS = { task: ['C'], note: ['N', 'N'], project: ['N', 'T'], habit: ['N', 'H'], interest: ['N', 'A'] } as const;
+export const CREATE_KEYS = { task: ['C'], note: ['N', 'N'], topic: ['N', 'T'], habit: ['N', 'H'], space: ['N', 'A'] } as const;
 
 /** The global New menu: what slate creates, most common first, with its
  * shortcut on a device with a keyboard. On a touch screen the keys would read
@@ -93,15 +93,15 @@ export function newMenu(ui: Screen['ui']): MenuItem[] {
   return [
     { label: 'Task', keys: keys(CREATE_KEYS.task), onselect: () => (ui.adding = '') },
     { label: 'Note', keys: keys(CREATE_KEYS.note), onselect: () => ui.newNote() },
-    { label: 'Topic', keys: keys(CREATE_KEYS.project), onselect: () => ui.create('project') },
+    { label: 'Topic', keys: keys(CREATE_KEYS.topic), onselect: () => ui.create('topic') },
     { label: 'Habit', keys: keys(CREATE_KEYS.habit), onselect: () => ui.create('habit') },
-    { label: 'Area', keys: keys(CREATE_KEYS.interest), onselect: () => ui.create('interest') },
+    { label: 'Space', keys: keys(CREATE_KEYS.space), onselect: () => ui.create('space') },
   ];
 }
 
 /** Filters worth a command of their own: the Inbox with just these on. */
 const INBOX_WITH: { id: string; label: string; filters: Filters }[] = [
-  { id: 'no_area', label: 'No area', filters: { area: ['none'] } },
+  { id: 'no_space', label: 'No space', filters: { space: ['none'] } },
   { id: 'in_progress', label: 'In progress', filters: { status: ['in_progress'] } },
   { id: 'due_soon', label: 'Due soon', filters: { due: ['late', 'week'] } },
 ];
@@ -118,34 +118,34 @@ export function targetTask(screen: Screen): Task | undefined {
 
 /**
  * Everything the palette can do besides opening a task, grouped as the
- * palette lists them. With a query that names no interest, one more row
- * makes it an interest.
+ * palette lists them. With a query that names no space, one more row
+ * makes it a space.
  */
 export function commands(screen: Screen, newTask: (text: string) => void, query = ''): Command[] {
   const ui = screen.ui;
   const out: Command[] = [
     { id: 'new', label: 'Create task', group: 'Create', keys: [...CREATE_KEYS.task], run: () => newTask('') },
     { id: 'new-note', label: 'Create note', group: 'Create', keys: [...CREATE_KEYS.note], run: () => ui.newNote() },
-    { id: 'new-project', label: 'Create topic', group: 'Create', keys: [...CREATE_KEYS.project], run: () => ui.create('project') },
+    { id: 'new-topic', label: 'Create topic', group: 'Create', keys: [...CREATE_KEYS.topic], run: () => ui.create('topic') },
     { id: 'new-habit', label: 'Create habit', group: 'Create', keys: [...CREATE_KEYS.habit], run: () => ui.create('habit') },
     {
-      id: 'new-interest',
-      label: 'Create area',
+      id: 'new-space',
+      label: 'Create space',
       group: 'Create',
-      keys: [...CREATE_KEYS.interest],
-      run: () => ui.create('interest'),
+      keys: [...CREATE_KEYS.space],
+      run: () => ui.create('space'),
     },
   ];
   const replica = screen.session.replica;
   const name = query.trim();
-  if (name && !screen.interests.some((i) => i.name.toLowerCase() === name.toLowerCase())) {
+  if (name && !screen.spaces.some((i) => i.name.toLowerCase() === name.toLowerCase())) {
     const make = (active: boolean) => () => {
-      const made = createInterest(replica, replica.interests.values(), name, '', active);
-      if (made) ui.showInterest(made.id);
+      const made = createSpace(replica, replica.spaces.values(), name, '', active);
+      if (made) ui.showSpace(made.id);
     };
     out.push({
-      id: 'new-interest-named',
-      label: `New area “${name}”`,
+      id: 'new-space-named',
+      label: `New space “${name}”`,
       group: 'Create',
       keywords: query,
       hint: 'Starts active',
@@ -157,7 +157,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   if (task) {
     const key = screen.key(task);
     out.push(
-      { id: 'move-project', label: `Move ${key} to topic…`, group: 'Task', keys: ['M'], run: () => (ui.moving = true) },
+      { id: 'move-topic', label: `Move ${key} to topic…`, group: 'Task', keys: ['M'], run: () => (ui.moving = true) },
       {
         id: 'archive-task',
         label: `${task.archived_at == null ? 'Archive' : 'Unarchive'} ${key}`,
@@ -172,19 +172,19 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   for (const { id, label, filters } of INBOX_WITH)
     go({ id: `view-${id}`, label: `Go to Inbox: ${label}`, run: () => (ui.showInbox(), screen.filter(filters)) });
   go({ id: 'habits', label: 'Go to Habits', run: () => ui.showHabits() });
-  go({ id: 'interests', label: 'Go to Areas', run: () => ui.showInterests() });
+  go({ id: 'spaces', label: 'Go to Spaces', run: () => ui.showSpaces() });
   go({ id: 'archive', label: 'Go to Archive', run: () => ui.showArchive() });
   go({ id: 'review', label: 'Go to Review', run: () => ui.showReview() });
-  for (const i of screen.interests)
+  for (const i of screen.spaces)
     go({
-      id: `interest-${i.id}`,
-      label: `Open area ${i.name}`,
+      id: `space-${i.id}`,
+      label: `Open space ${i.name}`,
       hint: STATE_NAMES[i.state],
-      run: () => ui.showInterest(i.id),
+      run: () => ui.showSpace(i.id),
     });
   const closed = new Set(screen.closedTopics);
-  for (const p of new Set([...screen.projects, ...closed]))
-    go({ id: `project-${p.id}`, label: `Open topic ${p.name}`, hint: closed.has(p) ? 'Closed' : undefined, run: () => ui.showProject(p.id) });
+  for (const p of new Set([...screen.topics, ...closed]))
+    go({ id: `topic-${p.id}`, label: `Open topic ${p.name}`, hint: closed.has(p) ? 'Closed' : undefined, run: () => ui.showTopic(p.id) });
   for (const h of screen.habits) {
     if (screen.habitStats.get(h.id)?.today.done) continue;
     out.push({

@@ -3,7 +3,7 @@
   import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
-  import InterestsNav from './InterestsNav.svelte';
+  import SpacesNav from './SpacesNav.svelte';
   import RunningTimer from './RunningTimer.svelte';
 
   let { screen }: { screen: Screen } = $props();
@@ -45,7 +45,7 @@
   {/snippet}
 
   <NavSection title="Plan">
-    <NavItem label="Inbox" active={!screen.project && ui.at === 'tasks'} onclick={() => ui.showInbox()}>
+    <NavItem label="Inbox" active={!screen.topic && ui.at === 'tasks'} onclick={() => ui.showInbox()}>
       {#snippet icon(active)}<Icon name="inbox" size="xl" filled={active} />{/snippet}
     </NavItem>
     <NavItem label="Today" active={ui.at === 'today'} onclick={() => ui.showToday()}>
@@ -68,7 +68,7 @@
     </NavItem>
   </NavSection>
 
-  <InterestsNav {screen} />
+  <SpacesNav {screen} />
 
   {#snippet footer()}
     <div class="foot">

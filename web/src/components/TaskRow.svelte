@@ -16,7 +16,7 @@
     { id: 'title', label: 'Title' },
     { id: 'timer', width: '32px' },
     { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1240 },
-    { id: 'project', label: 'Topic or area', width: '120px', hideBelow: 800 },
+    { id: 'topic', label: 'Topic or space', width: '120px', hideBelow: 800 },
     // A 36px bar, an 8px gap and a count up to "12/14".
     { id: 'subtasks', label: 'Subtasks', width: '88px', hideBelow: 900 },
     { id: 'checklist', label: 'Checklist', width: '88px', hideBelow: 1000 },
@@ -29,7 +29,7 @@
   ];
 
   /** Columns that can drop out of a view where no row has anything in them. */
-  export const OPTIONAL_COLUMNS = new Set(['labels', 'project', 'subtasks', 'checklist', 'time']);
+  export const OPTIONAL_COLUMNS = new Set(['labels', 'topic', 'subtasks', 'checklist', 'time']);
 
   /** TASK_COLUMNS less the optional ones no row in the view fills. */
   export function taskColumns(filled: ReadonlySet<string>): ListColumn[] {
@@ -38,17 +38,17 @@
 
   /**
    * The columns these rows fill: one that would be empty on every row is left
-   * out, so the title gets its room. `project` is false where every row's
-   * topic or area already shows (a topic's page, or groups by topic).
+   * out, so the title gets its room. `topic` is false where every row's
+   * topic or space already shows (a topic's page, or groups by topic).
    */
   export function rowColumns(
     screen: Screen,
     rows: Iterable<{ task: Task; child?: boolean }>,
-    project: boolean,
+    topic: boolean,
   ): ListColumn[] {
     const filled = new Set<string>();
     for (const { task, child } of rows) {
-      if (!child && project && screen.homeOf(task)) filled.add('project');
+      if (!child && topic && screen.homeOf(task)) filled.add('topic');
       if (!child && screen.labelsOf(task).length) filled.add('labels');
       if (screen.progressOf(task)) filled.add('subtasks');
       if (screen.checklistProgressOf(task)) filled.add('checklist');
@@ -117,7 +117,7 @@
     child: boolean;
     selected: boolean;
     labels: Label[];
-    /** Its topic, or its area with no topic. Left out where every row's is the same. */
+    /** Its topic, or its space with no topic. Left out where every row's is the same. */
     home: string | undefined;
     progress: Progress | null;
     /** Ticked and total checklist items, if the task has a checklist. */
@@ -216,7 +216,7 @@
   <span class="tracked"><TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" /></span>
   {#if !child}
     {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
-    {#if home}<span class="project">{home}</span>{/if}
+    {#if home}<span class="topic">{home}</span>{/if}
     <span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
   {#if putAway}<span class="extra">{@render putAway()}</span>{/if}
@@ -241,9 +241,9 @@
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}
   {:else if column.id === 'time'}<TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" />
   {:else if child}
-    <!-- Subtasks share their parent's labels, project and due line. -->
+    <!-- Subtasks share their parent's labels, topic and due line. -->
   {:else if column.id === 'labels'}{#if labels.length}<LabelChips {labels} />{/if}
-  {:else if column.id === 'project'}{#if home}<span class="project">{home}</span>{/if}
+  {:else if column.id === 'topic'}{#if home}<span class="topic">{home}</span>{/if}
   {:else if column.id === 'due'}<span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
 {/snippet}
@@ -334,7 +334,7 @@
   }
 
   @container task-list (max-width: 799.98px) {
-    .project {
+    .topic {
       display: none;
     }
   }
@@ -351,7 +351,7 @@
     }
   }
 
-  .project {
+  .topic {
     max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -390,7 +390,7 @@
   }
 
   @media (max-width: 900px) {
-    .project,
+    .topic,
     .labels {
       display: none;
     }

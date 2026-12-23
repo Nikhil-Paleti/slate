@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEdit } from './persist';
-import { blank, type Project, type Task } from './types';
+import { blank, type Topic, type Task } from './types';
 import {
   agentEditText,
   agentMarks,
-  interestNotesIn,
+  spaceNotesIn,
   notesIn,
   ago,
   sinceText,
@@ -16,7 +16,7 @@ import {
   groupTasks,
   taskKey,
   tasksOnly,
-  projectProgress,
+  topicProgress,
   subProgress,
 } from './view';
 
@@ -152,7 +152,7 @@ describe('view', () => {
     ]);
     // A subtask stays under its parent, whichever frame its own card is in.
     expect(groups[0]!.rows.map((r) => r.task.id)).toEqual(['read', 'kid']);
-    // Off a project's page there are no frames: by status instead.
+    // Off a topic's page there are no frames: by status instead.
     expect(groupTasks(tasks, 'frame').map((g) => g.name)).toEqual(['Todo', 'Done']);
   });
 
@@ -239,16 +239,16 @@ describe('view', () => {
   });
 
   it('counts progress, leaving canceled out', () => {
-    const parent = task('p', { project_id: 'proj' });
+    const parent = task('p', { topic_id: 'proj' });
     const all = [
       parent,
-      task('a', { parent_id: 'p', status: 'done', project_id: 'proj' }),
+      task('a', { parent_id: 'p', status: 'done', topic_id: 'proj' }),
       task('b', { parent_id: 'p' }),
       task('c', { parent_id: 'p', status: 'canceled' }),
     ];
     expect(subProgress(parent, all)).toEqual({ done: 1, total: 2 });
     expect(subProgress(all[1]!, all)).toBeNull();
-    expect(projectProgress({ ...blank('project', 'proj') }, all)).toEqual({ done: 1, total: 2 });
+    expect(topicProgress({ ...blank('topic', 'proj') }, all)).toEqual({ done: 1, total: 2 });
   });
 
   it('lays out board columns, open tasks in their own order', () => {
@@ -298,12 +298,12 @@ describe('view', () => {
 describe('topic notes', () => {
   it("lists a topic's notes, open then done, in the person's order", () => {
     const all = [
-      task('b', { kind: 'note', project_id: 'p', position: 'b' }),
-      task('a', { kind: 'note', project_id: 'p', position: 'a' }),
-      task('d', { kind: 'note', project_id: 'p', status: 'done' }),
-      task('t', { project_id: 'p' }),
-      task('x', { kind: 'note', project_id: 'other' }),
-      task('gone', { kind: 'note', project_id: 'p', deleted: true }),
+      task('b', { kind: 'note', topic_id: 'p', position: 'b' }),
+      task('a', { kind: 'note', topic_id: 'p', position: 'a' }),
+      task('d', { kind: 'note', topic_id: 'p', status: 'done' }),
+      task('t', { topic_id: 'p' }),
+      task('x', { kind: 'note', topic_id: 'other' }),
+      task('gone', { kind: 'note', topic_id: 'p', deleted: true }),
     ];
     const notes = notesIn(all, 'p');
     expect(notes.open.map((t) => t.id)).toEqual(['a', 'b']);
@@ -311,37 +311,37 @@ describe('topic notes', () => {
   });
 });
 
-describe('area notes', () => {
-  const area = (id: string) => ({ ...blank('interest', id), name: id });
-  const topic = (id: string, fields: Partial<Project> = {}) => ({ ...blank('project', id), ...fields });
+describe('space notes', () => {
+  const space = (id: string) => ({ ...blank('space', id), name: id });
+  const topic = (id: string, fields: Partial<Topic> = {}) => ({ ...blank('topic', id), ...fields });
   const note = (id: string, fields: Partial<Task>) => task(id, { kind: 'note', ...fields });
   // Shed is in Home and Garden; Attic, in Home, is archived.
-  const shed = topic('shed', { interest_id: 'home' });
-  const attic = topic('attic', { interest_id: 'home', archived_at: 5 });
+  const shed = topic('shed', { space_id: 'home' });
+  const attic = topic('attic', { space_id: 'home', archived_at: 5 });
   const rows = {
-    projects: new Map([shed, attic].map((p) => [p.id, p])),
-    interests: new Map(['home', 'garden'].map((id) => [id, area(id)])),
-    moreAreas: new Map([
+    topics: new Map([shed, attic].map((p) => [p.id, p])),
+    spaces: new Map(['home', 'garden'].map((id) => [id, space(id)])),
+    moreSpaces: new Map([
       ['shed', ['garden']],
       ['both', ['garden']],
     ]),
   };
   const notes = [
-    note('in-shed', { project_id: 'shed' }),
-    note('done-shed', { project_id: 'shed', status: 'done' }),
-    note('own', { interest_id: 'home' }),
-    note('both', { interest_id: 'home' }),
-    note('old', { project_id: 'attic' }),
-    task('work', { project_id: 'shed' }),
+    note('in-shed', { topic_id: 'shed' }),
+    note('done-shed', { topic_id: 'shed', status: 'done' }),
+    note('own', { space_id: 'home' }),
+    note('both', { space_id: 'home' }),
+    note('old', { topic_id: 'attic' }),
+    task('work', { topic_id: 'shed' }),
   ];
-  const inArea = (id: string) => {
-    const { groups, done } = interestNotesIn(notes, id, [shed], rows);
-    return { groups: groups.map((g) => [g.project?.id ?? null, g.notes.map((t) => t.id)]), done: done.map((t) => t.id) };
+  const inSpace = (id: string) => {
+    const { groups, done } = spaceNotesIn(notes, id, [shed], rows);
+    return { groups: groups.map((g) => [g.topic?.id ?? null, g.notes.map((t) => t.id)]), done: done.map((t) => t.id) };
   };
 
-  it("brings a shared topic's notes to each of its areas, beside the area's own", () => {
-    expect(inArea('home')).toEqual({ groups: [['shed', ['in-shed']], [null, ['both', 'own']]], done: ['done-shed'] });
-    expect(inArea('garden')).toEqual({ groups: [['shed', ['in-shed']], [null, ['both']]], done: ['done-shed'] });
+  it("brings a shared topic's notes to each of its spaces, beside the space's own", () => {
+    expect(inSpace('home')).toEqual({ groups: [['shed', ['in-shed']], [null, ['both', 'own']]], done: ['done-shed'] });
+    expect(inSpace('garden')).toEqual({ groups: [['shed', ['in-shed']], [null, ['both']]], done: ['done-shed'] });
   });
 });
 

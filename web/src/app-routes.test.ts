@@ -63,29 +63,29 @@ describe('the theme', () => {
   const shown = () => document.documentElement.dataset.micaAccent;
   const kept = () => localStorage.getItem('slate.themeColor');
   /** Garden, which is red, with the topic Beds in it, and Music, with no color. */
-  const areas = (r: Session['replica']) => {
-    r.edit('interest', 'garden', { name: 'Garden', state: 'active', position: 'a', color: 'red' });
-    r.edit('interest', 'music', { name: 'Music', state: 'active', position: 'b' });
-    r.edit('project', 'beds', { name: 'Beds', interest_id: 'garden', status: 'active', position: 'a' });
-    r.edit('task', 'soil', { title: 'Bring in the soil', project_id: 'beds', old_id: 'PER-8' });
+  const spaces = (r: Session['replica']) => {
+    r.edit('space', 'garden', { name: 'Garden', state: 'active', position: 'a', color: 'red' });
+    r.edit('space', 'music', { name: 'Music', state: 'active', position: 'b' });
+    r.edit('topic', 'beds', { name: 'Beds', space_id: 'garden', status: 'active', position: 'a' });
+    r.edit('task', 'soil', { title: 'Bring in the soil', topic_id: 'beds', old_id: 'PER-8' });
   };
 
-  it("is an area's own color while it or a topic in it is open, and the one from Settings everywhere else", async () => {
+  it("is a space's own color while it or a topic in it is open, and the one from Settings everywhere else", async () => {
     const { ui, session } = await setup();
-    areas(session.replica);
+    spaces(session.replica);
     setThemeColor(session.replica, 'green');
     const seen: [string, string | undefined][] = [];
     for (const [name, show] of [
       ['inbox', () => ui.showInbox()],
-      ['area', () => ui.showInterest('garden')],
+      ['space', () => ui.showSpace('garden')],
       ['settings over it', () => (ui.settings = 'theme')],
-      ['area again', () => (ui.settings = null)],
-      ['areas', () => ui.showInterests()],
-      ['topic', () => ui.showProject('beds')],
+      ['space again', () => (ui.settings = null)],
+      ['spaces', () => ui.showSpaces()],
+      ['topic', () => ui.showTopic('beds')],
       ['a task in it', () => (ui.open = 'soil')],
       ['inbox again', () => ui.showInbox()],
       ['the same task from there', () => (ui.open = 'soil')],
-      ['an area with no color', () => ui.showInterest('music')],
+      ['a space with no color', () => ui.showSpace('music')],
     ] as const) {
       show();
       flushSync();
@@ -93,43 +93,43 @@ describe('the theme', () => {
     }
     expect(seen).toEqual([
       ['inbox', 'green'],
-      ['area', 'red'],
+      ['space', 'red'],
       ['settings over it', 'green'],
-      ['area again', 'red'],
-      ['areas', 'green'],
+      ['space again', 'red'],
+      ['spaces', 'green'],
       ['topic', 'red'],
       ['a task in it', 'red'],
       ['inbox again', 'green'],
       ['the same task from there', 'green'],
-      ['an area with no color', 'green'],
+      ['a space with no color', 'green'],
     ]);
   });
 
-  it("is a topic's own color over its area's", async () => {
+  it("is a topic's own color over its space's", async () => {
     const { ui, session } = await setup();
-    areas(session.replica);
-    session.replica.edit('project', 'beds', { color: 'teal' });
-    ui.showProject('beds');
+    spaces(session.replica);
+    session.replica.edit('topic', 'beds', { color: 'teal' });
+    ui.showTopic('beds');
     flushSync();
     expect(shown()).toBe('cyan');
-    ui.showInterest('garden');
+    ui.showSpace('garden');
     flushSync();
     expect(shown()).toBe('red');
   });
 
   it("starts a computer in the open page's color and a phone in the one from Settings", async () => {
     const wide = await setup();
-    areas(wide.session.replica);
-    wide.ui.showInterest('garden');
+    spaces(wide.session.replica);
+    wide.ui.showSpace('garden');
     flushSync();
     expect([shown(), kept()]).toEqual(['red', 'red']);
     unmount(comp!);
     const { ui, session } = await setup(390);
-    areas(session.replica);
-    ui.showInterest('garden');
+    spaces(session.replica);
+    ui.showSpace('garden');
     flushSync();
     expect([shown(), kept()]).toEqual(['red', 'blue']);
-    // Today is a tab over the area's page on a phone.
+    // Today is a tab over the space's page on a phone.
     ui.tab = 'today';
     flushSync();
     expect(shown()).toBe('blue');
@@ -158,7 +158,7 @@ describe('pages', () => {
       ['upcoming', () => ui.showUpcoming()],
       ['calendar', () => ui.showCalendar()],
       ['habits', () => ui.showHabits()],
-      ['interests', () => ui.showInterests()],
+      ['spaces', () => ui.showSpaces()],
       ['sort', () => ui.showSort()],
       ['archive', () => ui.showArchive()],
     ] as const) {
@@ -172,17 +172,17 @@ describe('pages', () => {
       ['upcoming', 'upcoming'],
       ['calendar', 'calendar'],
       ['habits', 'habits'],
-      ['interests', 'areas'],
+      ['spaces', 'spaces'],
       ['sort', 'sort'],
       ['archive', 'archive'],
     ]);
   });
 
-  it('shows the areas page for an area that is gone', async () => {
+  it('shows the spaces page for a space that is gone', async () => {
     const { ui } = await setup();
-    ui.showInterest('missing');
+    ui.showSpace('missing');
     flushSync();
-    expect(page()).toBe('areas');
+    expect(page()).toBe('spaces');
   });
 });
 
@@ -536,7 +536,7 @@ describe('new-item keys', () => {
     expect(ui.page).toBe('habits');
     press('n');
     press('a');
-    expect(ui.ask?.kind).toBe('new-area');
+    expect(ui.ask?.kind).toBe('new-space');
     ui.ask = null;
     flushSync();
     press('n');

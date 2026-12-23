@@ -103,8 +103,8 @@ describe('task panel', () => {
     flushSync();
     expect(session.replica.tasks.get('i1')!.kind ?? 'task').toBe('task');
     expect(note().getAttribute('aria-checked')).toBe('false');
-    session.replica.edit('interest', 'k', { name: 'Kernels', state: 'active' });
-    session.replica.edit('task', 'i1', { interest_id: 'k' });
+    session.replica.edit('space', 'k', { name: 'Kernels', state: 'active' });
+    session.replica.edit('task', 'i1', { space_id: 'k' });
     flushSync();
     note().click();
     flushSync();
@@ -135,10 +135,10 @@ describe('task panel', () => {
     const { target, session, comp } = await setup();
     [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit description')!.click();
     flushSync();
-    const area = [...target.querySelectorAll<HTMLTextAreaElement>('textarea')].find((a) => a !== titleBox(target))!;
-    area.value = 'Done by Friday';
-    area.dispatchEvent(new Event('input', { bubbles: true }));
-    area.dispatchEvent(new FocusEvent('blur'));
+    const space = [...target.querySelectorAll<HTMLTextAreaElement>('textarea')].find((a) => a !== titleBox(target))!;
+    space.value = 'Done by Friday';
+    space.dispatchEvent(new Event('input', { bubbles: true }));
+    space.dispatchEvent(new FocusEvent('blur'));
     flushSync();
     expect(session.replica.tasks.get('i1')!.description).toBe('Done by Friday');
     expect(target.querySelector('.mica-prose')?.textContent).toBe('Done by Friday');

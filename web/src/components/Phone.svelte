@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The app on an iPhone: Today, Calendar, Inbox, Habits and Areas tabs at the
-  // bottom (topics open from Areas) with the same New menu as the sidebar, and search and
+  // The app on an iPhone: Today, Calendar, Inbox, Habits and Spaces tabs at the
+  // bottom (topics open from Spaces) with the same New menu as the sidebar, and search and
   // Settings at the top. No board: dragging cards on a phone is fiddly, and the list
   // does the same work. An open task covers the whole screen, and so does Settings.
   import { Button, Icon, Menu, Panel, TabBar, keepToastsClear, type IconName, type Tab as BarTab } from 'mica';
@@ -12,9 +12,9 @@
   import HabitPanel from './HabitPanel.svelte';
   import CalendarPage from './CalendarPage.svelte';
   import HabitsPage from './HabitsPage.svelte';
-  import AreasPage from './AreasPage.svelte';
+  import SpacesPage from './SpacesPage.svelte';
   import SortPage from './SortPage.svelte';
-  import InterestPage from './InterestPage.svelte';
+  import SpacePage from './SpacePage.svelte';
   import TaskList from './TaskList.svelte';
   import TaskPage, { type Place } from './TaskPage.svelte';
   import ArchivePage from './ArchivePage.svelte';
@@ -37,8 +37,8 @@
     const h = ui.habit ? screen.session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
   });
-  const interest = $derived.by(() => {
-    const i = ui.interest ? screen.session.replica.interests.get(ui.interest) : undefined;
+  const space = $derived.by(() => {
+    const i = ui.space ? screen.session.replica.spaces.get(ui.space) : undefined;
     return i && !i.deleted ? i : undefined;
   });
 
@@ -47,12 +47,12 @@
     { value: 'calendar', label: 'Calendar' },
     { value: 'tasks', label: 'Inbox' },
     { value: 'habits', label: 'Habits' },
-    { value: 'interests', label: 'Areas' },
+    { value: 'spaces', label: 'Spaces' },
   ];
-  const TAB_ICONS: Record<Tab, IconName> = { today: 'today', calendar: 'calendar-week', tasks: 'inbox', habits: 'repeat', interests: 'compass' };
+  const TAB_ICONS: Record<Tab, IconName> = { today: 'today', calendar: 'calendar-week', tasks: 'inbox', habits: 'repeat', spaces: 'compass' };
 
   function show(tab: Tab) {
-    if (tab === 'interests') ui.showInterests();
+    if (tab === 'spaces') ui.showSpaces();
     else if (tab === 'calendar') ui.showCalendar();
     else if (tab === 'habits') ui.showHabits();
     else if (tab === 'tasks') ui.showInbox();
@@ -105,14 +105,14 @@
           <TodayPage {screen} />
         {:else if ui.tab === 'calendar'}
           <CalendarPage {screen} phone />
-        {:else if ui.tab === 'interests' && ui.project}
+        {:else if ui.tab === 'spaces' && ui.topic}
           <TaskList {screen} phone />
-        {:else if ui.tab === 'interests' && ui.page === 'interest' && interest}
-          <InterestPage {screen} {interest} phone />
-        {:else if ui.tab === 'interests' && ui.page === 'sort'}
+        {:else if ui.tab === 'spaces' && ui.page === 'space' && space}
+          <SpacePage {screen} {space} phone />
+        {:else if ui.tab === 'spaces' && ui.page === 'sort'}
           <SortPage {screen} phone />
-        {:else if ui.tab === 'interests'}
-          <AreasPage {screen} phone />
+        {:else if ui.tab === 'spaces'}
+          <SpacesPage {screen} phone />
         {:else if ui.tab === 'habits'}
           <HabitsPage {screen} phone />
         {:else}
@@ -134,7 +134,7 @@
       <Icon name={TAB_ICONS[tab.value]} size="xl" filled={selected} />
     {/snippet}
     {#snippet action()}
-      {#if !open && !habit && !(interest && ui.tab === 'interests')}
+      {#if !open && !habit && !(space && ui.tab === 'spaces')}
         <Menu label="New" align="end" items={newMenu(ui)}>
           {#snippet trigger(props)}
             <Button {...props as object} variant="primary" size="lg" label="New">

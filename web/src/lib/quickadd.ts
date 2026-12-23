@@ -1,11 +1,11 @@
 // Reads the quick-add line: "Renew car registration !high #errand fri @home"
 // becomes the title "Renew car registration" with priority, label, due date
-// and project set. Each recognised word becomes a token the box highlights;
+// and topic set. Each recognised word becomes a token the box highlights;
 // anything not recognised stays in the title.
 //
 //   !urgent !high !medium !low !none (or !u !h !m !l, !1 to !4)
 //   #label         an existing label, or a new one made on create
-//   @project       a project, or an area; its name without spaces works
+//   @topic       a topic, or a space; its name without spaces works
 //   due            today, tomorrow, a weekday (mon, friday), "next fri",
 //                  dec 11, 11 dec, 12/11, 2026-12-11
 //   time           10:00, 9:30, 3pm, 9:30pm, "at 3pm": plans it for then.
@@ -16,10 +16,10 @@
 
 import { tidyMarks, type TextMark } from 'mica';
 import type { Replica } from './replica.svelte';
-import type { TaskStatus, TaskKind, Interest, Label, Priority, Project, Schedule } from './types';
+import type { TaskStatus, TaskKind, Space, Label, Priority, Topic, Schedule } from './types';
 import { isoDate } from './view';
 
-export type TokenKind = 'priority' | 'label' | 'project' | 'due' | 'at' | 'repeat';
+export type TokenKind = 'priority' | 'label' | 'topic' | 'due' | 'at' | 'repeat';
 
 export interface Token {
   kind: TokenKind;
@@ -35,9 +35,9 @@ export interface Parsed {
   labels: Label[];
   /** # names with no label yet; made when the task is created. */
   newLabels: string[];
-  project: Project | null;
-  /** An area named with @, when no topic goes by that name. */
-  area: Interest | null;
+  topic: Topic | null;
+  /** A space named with @, when no topic goes by that name. */
+  space: Space | null;
   due: string | null;
   /** The day to do it, set when a time is given. */
   doOn: string | null;
@@ -184,7 +184,7 @@ const squash = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
 
 export function parseQuickAdd(
   text: string,
-  ctx: { labels: Label[]; projects: Project[]; areas?: Interest[]; today: Date; note?: boolean },
+  ctx: { labels: Label[]; topics: Topic[]; spaces?: Space[]; today: Date; note?: boolean },
 ): Parsed {
   const words: Word[] = [];
   for (const m of text.matchAll(/\S+/g)) words.push({ text: m[0], start: m.index, end: m.index + m[0].length });
@@ -194,8 +194,8 @@ export function parseQuickAdd(
     priority: null,
     labels: [],
     newLabels: [],
-    project: null,
-    area: null,
+    topic: null,
+    space: null,
     due: null,
     doOn: null,
     doAt: null,
@@ -237,16 +237,16 @@ export function parseQuickAdd(
     }
     if (w.length > 1 && w.startsWith('@')) {
       const name = squash(w.slice(1));
-      const areas = ctx.areas ?? [];
+      const spaces = ctx.spaces ?? [];
       const same = (x: { name: string }) => squash(x.name) === name;
       const starts = (x: { name: string }) => squash(x.name).startsWith(name);
-      // The whole name wins over the start of one, and a topic over an area.
-      const project = ctx.projects.find(same) ?? (areas.some(same) ? undefined : ctx.projects.find(starts));
-      const area = project ? undefined : (areas.find(same) ?? areas.find(starts));
-      if (project || area) {
-        out.project = project ?? null;
-        out.area = area ?? null;
-        token('project', i, 1);
+      // The whole name wins over the start of one, and a topic over a space.
+      const topic = ctx.topics.find(same) ?? (spaces.some(same) ? undefined : ctx.topics.find(starts));
+      const space = topic ? undefined : (spaces.find(same) ?? spaces.find(starts));
+      if (topic || space) {
+        out.topic = topic ?? null;
+        out.space = space ?? null;
+        token('topic', i, 1);
       }
       continue;
     }
@@ -302,12 +302,12 @@ export interface NewTask {
   /** Set from the priority chip; wins over a !word. */
   priority?: Priority | null;
   notes: string;
-  /** The project being looked at; a @project in the text wins. */
-  projectId?: string | null;
+  /** The topic being looked at; a @topic in the text wins. */
+  topicId?: string | null;
   /** A note keeps no priority or due day. */
   kind?: TaskKind;
-  /** The interest being looked at: a task with no project goes under it. A task in a project takes its project's. */
-  interestId?: string | null;
+  /** The space being looked at: a task with no topic goes under it. A task in a topic takes its topic's. */
+  spaceId?: string | null;
   /** Minutes; a note takes none. */
   estimate?: number | null;
 }
@@ -324,11 +324,11 @@ export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | 
     labels.push(r.create('label', { name, color: labelColor(name) }));
   }
   const note = opts.kind === 'note';
-  const projectId = parsed.project?.id ?? opts.projectId ?? null;
+  const topicId = parsed.topic?.id ?? opts.topicId ?? null;
   return r.create('task', {
     kind: opts.kind ?? 'task',
-    project_id: projectId,
-    interest_id: projectId ? null : (opts.interestId ?? null),
+    topic_id: topicId,
+    space_id: topicId ? null : (opts.spaceId ?? null),
     title,
     description: opts.notes.trim(),
     status: note ? 'todo' : opts.status,
@@ -348,7 +348,7 @@ const TOKEN_COLORS: Record<TokenKind, string> = {
   due: 'var(--mica-primary)',
   at: 'var(--mica-primary)',
   repeat: 'var(--mica-ok-text)',
-  project: 'pink',
+  topic: 'pink',
 };
 
 /** The tokens as marks for mica's TextField `highlight`, each with its kind. */

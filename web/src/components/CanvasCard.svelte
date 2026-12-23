@@ -36,7 +36,7 @@
     selected: boolean;
     /** Drawn faded: done work, or while the page is filtered, what doesn't fit. */
     faded?: boolean;
-    /** The task's own project or interest, when that's another one than the canvas's. */
+    /** The task's own topic or space, when that's another one than the canvas's. */
     livesIn: string | null;
     /** Work it's linked to that isn't on this canvas. */
     away?: readonly OffLink[];

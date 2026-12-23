@@ -2,14 +2,14 @@
 // holds, how they group and sort, and the small labels on each row. Plain
 // functions, so they're easy to test and cheap to rerun.
 
-import { inNothing, taskAreas, type AreaRows } from './areas';
+import { inNothing, taskSpaces, type SpaceRows } from './space-items';
 import type { AgentEdit } from './persist';
-import { isNote, type Task, type TaskStatus, type Priority, type Project, type ProjectStatus } from './types';
+import { isNote, type Task, type TaskStatus, type Priority, type Topic, type TopicStatus } from './types';
 
-/** Frame groups a project's list by the frames its cards sit in on its canvas, and topic an area's by its topics. */
+/** Frame groups a topic's list by the frames its cards sit in on its canvas, and topic a space's by its topics. */
 export type GroupBy = 'status' | 'priority' | 'frame' | 'topic';
 
-/** A project's canvas frames in reading order, and the frame each task sits in (null for none). */
+/** A topic's canvas frames in reading order, and the frame each task sits in (null for none). */
 export interface FrameKeys {
   frames: { id: string; name: string }[];
   of: (task: Task) => string | null;
@@ -36,7 +36,7 @@ export const PRIORITY_NAMES: Record<Priority, string> = {
   4: 'Low',
 };
 
-export const PROJECT_STATUS_NAMES: Record<ProjectStatus, string> = {
+export const TOPIC_STATUS_NAMES: Record<TopicStatus, string> = {
   planned: 'Planned',
   active: 'Active',
   paused: 'Paused',
@@ -161,39 +161,39 @@ export function tasksOnly(tasks: Iterable<Task>): Task[] {
   return [...tasks].filter((t) => !t.deleted && !isNote(t));
 }
 
-/** A project's live notes, open then done, each in the person's own order. */
-export function notesIn(tasks: Iterable<Task>, projectId: string): { open: Task[]; done: Task[] } {
-  return splitNotes(tasks, (t) => t.project_id === projectId);
+/** A topic's live notes, open then done, each in the person's own order. */
+export function notesIn(tasks: Iterable<Task>, topicId: string): { open: Task[]; done: Task[] } {
+  return splitNotes(tasks, (t) => t.topic_id === topicId);
 }
 
-/** One topic's open notes on an area's page; no topic is the ones put right in the area. */
+/** One topic's open notes on a space's page; no topic is the ones put right in the space. */
 export interface NoteGroup {
-  project: Project | null;
+  topic: Topic | null;
   notes: Task[];
 }
 
 /**
- * Every note in an area: open ones under each of
- * `projects` (the topics its page lists, in that order) that has any, then
+ * Every note in a space: open ones under each of
+ * `topics` (the topics its page lists, in that order) that has any, then
  * the ones in none of those; and the done ones together. A topic in several
- * areas brings its notes to each, as it does its tasks.
+ * spaces brings its notes to each, as it does its tasks.
  */
-export function interestNotesIn(
+export function spaceNotesIn(
   tasks: Iterable<Task>,
-  interestId: string,
-  projects: readonly Project[],
-  r: AreaRows,
+  spaceId: string,
+  topics: readonly Topic[],
+  r: SpaceRows,
 ): { groups: NoteGroup[]; done: Task[] } {
-  const shown = new Set(projects.map((p) => p.id));
+  const shown = new Set(topics.map((p) => p.id));
   const { open, done } = splitNotes(tasks, (t) => {
-    if (t.project_id && shown.has(t.project_id)) return true;
+    if (t.topic_id && shown.has(t.topic_id)) return true;
     // Notes in an archived topic went with it.
-    const topic = t.project_id ? r.projects.get(t.project_id) : undefined;
+    const topic = t.topic_id ? r.topics.get(t.topic_id) : undefined;
     if (topic && !topic.deleted && topic.archived_at != null) return false;
-    return taskAreas(t, r).some((a) => a.id === interestId);
+    return taskSpaces(t, r).some((a) => a.id === spaceId);
   });
-  const groups: NoteGroup[] = projects.map((p) => ({ project: p, notes: open.filter((t) => t.project_id === p.id) }));
-  groups.push({ project: null, notes: open.filter((t) => !t.project_id || !shown.has(t.project_id)) });
+  const groups: NoteGroup[] = topics.map((p) => ({ topic: p, notes: open.filter((t) => t.topic_id === p.id) }));
+  groups.push({ topic: null, notes: open.filter((t) => !t.topic_id || !shown.has(t.topic_id)) });
   return { groups: groups.filter((g) => g.notes.length), done };
 }
 
@@ -250,7 +250,7 @@ export interface Group {
   /** The frame its tasks sit in, or null for the ones in none. */
   frame?: string | null;
   /** The topic its tasks are in, or null for the ones in none. */
-  topic?: Project | null;
+  topic?: Topic | null;
   rows: ListRow[];
   /** Tasks in the group, not counting subtasks beside their parent, or a parent's copy. */
   count: number;
@@ -272,7 +272,7 @@ function leaves(kid: Task, parent: Task): boolean {
  * parent. Separate: every task is its own row. Subtasks of a row that isn't
  * open are left out. Empty groups are left out. By frame, the frames come in their
  * canvas's reading order and the tasks in no frame last; without `frames`
- * (off a project's page) it groups by status.
+ * (off a topic's page) it groups by status.
  */
 export function groupTasks(
   tasks: Task[],
@@ -281,8 +281,8 @@ export function groupTasks(
   /** Whether a row's subtasks show, by its key. */
   isOpen: (key: string) => boolean = () => true,
   frames?: FrameKeys,
-  /** An area's topics, in order. One with nothing to do still shows, so it can take a task. */
-  topics?: readonly Project[],
+  /** A space's topics, in order. One with nothing to do still shows, so it can take a task. */
+  topics?: readonly Topic[],
 ): Group[] {
   const byStatus = by !== 'priority' && !(by === 'frame' && frames) && !(by === 'topic' && topics);
   const byId = new Map(tasks.map((i) => [i.id, i]));
@@ -329,7 +329,7 @@ export function groupTasks(
   if (by === 'topic' && topics) {
     const known = new Set(topics.map((p) => p.id));
     return [...topics, null].flatMap((topic) => {
-      const inGroup = top.filter((i) => (i.project_id && known.has(i.project_id) ? i.project_id : null) === (topic?.id ?? null)).sort(compareTasks);
+      const inGroup = top.filter((i) => (i.topic_id && known.has(i.topic_id) ? i.topic_id : null) === (topic?.id ?? null)).sort(compareTasks);
       if (!inGroup.length && (!topic || topic.status === 'done' || topic.status === 'canceled')) return [];
       return [{ key: topic?.id ?? 'no-topic', name: topic?.name ?? 'No topic', topic, rows: rowsOf(inGroup), count: inGroup.length }];
     });
@@ -374,19 +374,19 @@ export function subProgress(parent: Task, tasks: Iterable<Task>): Progress | nul
   return total ? { done, total } : null;
 }
 
-/** A project's tasks done out of all, canceled left out. */
-export function projectProgress(p: Project, tasks: Iterable<Task>): Progress {
+/** A topic's tasks done out of all, canceled left out. */
+export function topicProgress(p: Topic, tasks: Iterable<Task>): Progress {
   let done = 0;
   let total = 0;
   for (const i of tasks) {
-    if (i.deleted || i.project_id !== p.id || i.status === 'canceled') continue;
+    if (i.deleted || i.topic_id !== p.id || i.status === 'canceled') continue;
     total++;
     if (i.status === 'done') done++;
   }
   return { done, total };
 }
 
-/** Whole-number percent done; 0 for an empty project. */
+/** Whole-number percent done; 0 for an empty topic. */
 export function percent(p: Progress): number {
   return p.total ? Math.round((p.done / p.total) * 100) : 0;
 }
@@ -417,8 +417,8 @@ const FIELD_NAMES: Record<string, string> = {
   do_at: 'Time',
   estimate: 'Estimate',
   kind: 'Kind',
-  interest_id: 'Area',
-  project_id: 'Topic',
+  space_id: 'Space',
+  topic_id: 'Topic',
   parent_id: 'Parent',
   position: 'Order',
   deleted: 'Deleted',

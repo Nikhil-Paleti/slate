@@ -36,8 +36,8 @@
   } = $props();
   const ui = $derived(screen.ui);
   const key = $derived(screen.key(task));
-  const project = $derived(screen.projectOf(task));
-  /** Archived itself or with its parent, project or interest. */
+  const topic = $derived(screen.topicOf(task));
+  /** Archived itself or with its parent, topic or space. */
   const archived = $derived(taskArchived(task, screen.session.replica));
   let body: HTMLElement | undefined = $state();
   let page: HTMLElement | undefined = $state();
@@ -73,7 +73,7 @@
     class="bar"
     sticky
     back={() => ui.back()}
-    title={named ? task.title : project ? `${key} · ${project.name}` : key}
+    title={named ? task.title : topic ? `${key} · ${topic.name}` : key}
   >
     {#snippet icon()}<StatusIcon status={task.status} />{/snippet}
     {#snippet actions()}
@@ -115,7 +115,7 @@
     white-space: nowrap;
   }
 
-  /* On a phone the project's name needs the room more than the count does. */
+  /* On a phone the topic's name needs the room more than the count does. */
   @media (max-width: 599px) {
     .at {
       display: none;

@@ -24,7 +24,7 @@ const today = new Date(y!, m! - 1, d!);
 /** What the web app should answer for `key`: the shared answer, or its known difference. */
 const want = (c: Case, key: string): unknown => (c.web && key in c.web ? c.web[key] : c[key]);
 
-const quick = (text: string) => parseQuickAdd(text, { labels: [], projects: [], today });
+const quick = (text: string) => parseQuickAdd(text, { labels: [], topics: [], today });
 
 describe('shared parser cases', () => {
   it('reads lengths', () => {

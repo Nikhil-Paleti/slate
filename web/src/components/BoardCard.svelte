@@ -26,8 +26,8 @@
   const due = $derived(dueLabel(task, screen.now));
   const progress = $derived(screen.progressOf(task));
   const checklist = $derived(screen.checklistProgressOf(task));
-  /** Its topic, or its area with no topic; a topic's own board leaves it out. */
-  const home = $derived(screen.project ? undefined : screen.homeOf(task));
+  /** Its topic, or its space with no topic; a topic's own board leaves it out. */
+  const home = $derived(screen.topic ? undefined : screen.homeOf(task));
   const parent = $derived(screen.parentOf(task));
   /** Subtasks to tick in the card, canceled ones left out as in the count, and one in the Done column left to it. */
   const kids = $derived(
@@ -82,11 +82,11 @@
     label="Time on {key}"
   />
 </span>
-<!-- Topic or area and due date on a line of their own, the date at the end, so every card reads the same. -->
+<!-- Topic or space and due date on a line of their own, the date at the end, so every card reads the same. -->
 {#if home || due}
   <span class="foot">
     {#if home}
-      <span class="project" title={home.topic ? 'Topic' : 'Area'}>
+      <span class="topic" title={home.topic ? 'Topic' : 'Space'}>
         <Icon name={home.icon} color={THEME} />
         <span class="name">{home.name}</span>
       </span>
@@ -175,7 +175,7 @@
     letter-spacing: var(--mica-tracking-body-medium);
   }
 
-  .project {
+  .topic {
     display: inline-flex;
     align-items: center;
     gap: 4px;

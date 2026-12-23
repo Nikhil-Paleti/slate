@@ -69,10 +69,10 @@ describe('board', () => {
   it("adds a task from a column's + or an empty column", async () => {
     const server = fakeServer();
     let t = 1000;
-    const put = (entity: 'project', id: string, fields: Record<string, unknown>) => {
+    const put = (entity: 'topic', id: string, fields: Record<string, unknown>) => {
       for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
     };
-    put('project', 'wm', { name: 'WM', position: 'a' });
+    put('topic', 'wm', { name: 'WM', position: 'a' });
     const session = new Session({
       storage: localStorage,
       store: new MemoryStore(),
@@ -84,7 +84,7 @@ describe('board', () => {
     const ui = new Ui(localStorage);
     ui.layout = 'board';
     ui.groupBy = 'status';
-    ui.showProject('wm');
+    ui.showTopic('wm');
     const screen = new Screen(session, ui);
     const target = document.createElement('div');
     document.body.append(target);
