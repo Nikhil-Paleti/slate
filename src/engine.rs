@@ -356,6 +356,23 @@ impl LocalWriter<'_> {
             _ => Ok(()),
         }
     }
+
+    /// [`LocalWriter::set`] for a field only the server writes, like a
+    /// file's size.
+    pub fn set_server(
+        &mut self,
+        entity: Entity,
+        id: &str,
+        field: &str,
+        value: Value,
+    ) -> anyhow::Result<()> {
+        let stamp = self.clock.tick(hlc::wall_ms());
+        let who = (Writer::Server, self.author);
+        match apply(self.tx, entity, id, field, &value, &stamp, who)? {
+            Outcome::Rejected(r) => Err(r.into()),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Checks and applies a change from a device.
@@ -371,6 +388,12 @@ pub fn apply_remote(
     let Some(entity) = Entity::parse(&change.entity) else {
         return reject("unknown_entity", format!("no entity {:?}", change.entity));
     };
+    if entity == Entity::File {
+        return reject(
+            "read_only",
+            "a file is sent to /api/v2/files, not through sync".into(),
+        );
+    }
     if !model::valid_id(&change.id) {
         return reject("invalid_id", "ids are 1-64 letters, digits, _ or -".into());
     }

@@ -1,6 +1,7 @@
 //! Files he adds to slate: for now, pictures in descriptions.
 
 pub mod picture;
+pub mod record;
 pub mod store;
 
 use std::io;
@@ -117,9 +118,8 @@ impl Files {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::PNG;
     use futures_util::stream;
-
-    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x03\0\0\0\x02\x08\x06\0\0\0";
 
     fn body(parts: &[&'static [u8]]) -> impl Stream<Item = Result<Bytes, ()>> + Unpin + use<> {
         let parts: Vec<_> = parts.iter().map(|p| Ok(Bytes::from_static(p))).collect();

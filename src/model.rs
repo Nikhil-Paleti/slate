@@ -24,6 +24,8 @@ pub enum Entity {
     Frame,
     /// A further space of a topic, task or note (see src/space_items.rs).
     SpaceItem,
+    /// A file he added; only the server writes these (src/files).
+    File,
 }
 
 impl Entity {
@@ -43,6 +45,7 @@ impl Entity {
             Entity::Placement => "placements",
             Entity::Frame => "frames",
             Entity::SpaceItem => "spaceitems",
+            Entity::File => "files",
         }
     }
 
@@ -62,6 +65,7 @@ impl Entity {
             Entity::Placement => "placement",
             Entity::Frame => "frame",
             Entity::SpaceItem => "spaceitem",
+            Entity::File => "file",
         }
     }
 
@@ -81,6 +85,7 @@ impl Entity {
             "placement" => Entity::Placement,
             "frame" => Entity::Frame,
             "spaceitem" => Entity::SpaceItem,
+            "file" => Entity::File,
             _ => return None,
         })
     }
@@ -118,6 +123,9 @@ pub const SPACE_STATES: &[&str] = &["active", "someday", "archived"];
 pub const MAX_ESTIMATE: i64 = slate_core::duration::MAX_MINUTES;
 /// The longest auto-archive delay: ten years of days.
 pub const MAX_ARCHIVE_DAYS: i64 = 3653;
+
+/// The highest limit he can put on a picture's size, in MB.
+pub const MAX_FILE_MB: i64 = 10_000;
 
 /// How a task or note opens: over the whole page, or in the bar beside the list.
 pub const OPEN_IN: &[&str] = &["page", "side"];
@@ -170,6 +178,7 @@ enum Kind {
     Icon,
     /// A task's short id, as `slate_core::short_id` writes one.
     ShortId,
+    ServerInt,
     /// Text of at most this many characters that only the server writes.
     ServerText(usize),
     Time,
@@ -250,6 +259,8 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Setting, "space_view") => OptEnum(SPACE_VIEWS),
         (Entity::Setting, "theme_color") => OptEnum(THEME_COLORS),
         (Entity::Setting, "expand_subtasks") => Bool,
+        (Entity::Setting, "file_max_mb") => OptInt(1, MAX_FILE_MB),
+        (Entity::Setting, "remove_files_after_days") => OptInt(1, MAX_ARCHIVE_DAYS),
         (Entity::Link, "from_id") => Ref(Entity::Task),
         (Entity::Link, "to_id") => Ref(Entity::Task),
         (Entity::Link, "kind") => Enum(LINK_KINDS),
@@ -266,6 +277,8 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::SpaceItem, "topic_id") => Ref(Entity::Topic),
         (Entity::SpaceItem, "space_id") => Ref(Entity::Space),
         (Entity::SpaceItem, "task_id") => Ref(Entity::Task),
+        (Entity::File, "name" | "mime") => ServerText(NAME),
+        (Entity::File, "size" | "width" | "height") => ServerInt,
         _ => return None,
     })
 }
@@ -288,10 +301,14 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
     };
     let bad = |what: &str| Reject::new("invalid_value", format!("{field} must be {what}"));
     match kind {
-        Kind::ServerText(_) if who == Writer::Client => Err(Reject::new(
+        Kind::ServerInt | Kind::ServerText(_) if who == Writer::Client => Err(Reject::new(
             "read_only",
             format!("{field} is set by the server"),
         )),
+        Kind::ServerInt => value
+            .as_i64()
+            .map(Sql::Integer)
+            .ok_or_else(|| bad("an integer")),
         Kind::ServerText(max) => match value.as_str() {
             Some(s) if s.chars().count() <= max => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad(&format!("a string of at most {max} characters"))),
@@ -1053,12 +1070,12 @@ mod schema_fixture {
         use Entity::*;
         let all = vec![
             Label, Space, Topic, Task, Habit, Checkin, CheckItem, TimeEntry, Setting, Link, Canvas,
-            Placement, Frame, SpaceItem,
+            Placement, Frame, SpaceItem, File,
         ];
         for e in &all {
             match e {
                 Label | Space | Topic | Task | Habit | Checkin | CheckItem | TimeEntry
-                | Setting | Link | Canvas | Placement | Frame | SpaceItem => {}
+                | Setting | Link | Canvas | Placement | Frame | SpaceItem | File => {}
             }
         }
         all

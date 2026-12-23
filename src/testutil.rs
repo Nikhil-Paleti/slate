@@ -23,6 +23,9 @@ pub const OWNER: &str = "Nikhil";
 /// The proxy secret test servers expect.
 pub const PROXY_SECRET: &str = "test-secret-0123456789abcdef0123456789abcdef";
 
+/// The start of a PNG, 3 by 2: all that slate reads of one.
+pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x03\0\0\0\x02\x08\x06\0\0\0";
+
 pub struct TestApp {
     pub router: Router,
     pub engine: Engine,
