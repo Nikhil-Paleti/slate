@@ -27,7 +27,7 @@ const unfolded = ['home', 'garden'];
 const area = (id) => ({ page: 'interest', interest: id, areaViews: { [id]: 'tasks' }, unfolded });
 const topic = (id) => ({ page: 'tasks', project: id, topicViews: { [id]: 'list' }, unfolded });
 const menu = (name) => async (page) => {
-  await page.getByRole('button', { name: `More for ${name}` }).filter({ visible: true }).first().click();
+  await page.getByRole('button', { name: new RegExp(`^More( for ${name})?$`) }).filter({ visible: true }).first().click();
   await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
 };
 /** `theme` is the color the whole app should be in; none means the one from Settings. */
@@ -35,7 +35,8 @@ const screens = [
   { name: 'inbox-with-a-red-area-in-the-menu', ui: { page: 'tasks', unfolded }, phone: tab('Inbox'), see: 'Fix the dripping tap' },
   { name: 'red-area-open', theme: 'red', ui: area('home'), phone: tab('Areas', 'Home'), see: 'Fix the dripping tap' },
   { name: 'topic-in-the-red-area', theme: 'red', ui: topic('shed'), phone: tab('Areas', 'Build a tool shed'), see: 'Order the timber' },
-  { name: 'task-opened-from-that-topic', theme: 'red', ui: topic('shed'), phone: tab('Areas', 'Build a tool shed'), then: press('Order the timber'), see: 'Priority' },
+  { name: 'task-opened-from-that-topic', theme: 'red', ui: topic('shed'), phone: tab('Areas', 'Build a tool shed'), then: press('Order the timber'), see: 'Priority', small: 'Details' },
+  { name: 'the-same-kind-of-task-from-inbox', ui: { page: 'tasks', unfolded }, phone: tab('Inbox'), then: press('Fix the dripping tap'), see: 'Priority', small: 'Details' },
   { name: 'topic-with-its-own-color', theme: 'cyan', ui: topic('hall'), phone: tab('Areas', 'Paint the hallway'), see: 'Tape the edges' },
   { name: 'inbox-straight-after', ui: area('home'), phone: async (page) => (await tab('Areas', 'Home')(page), await tab('Inbox')(page)), then: (page) => page.getByLabel('Sidebar', { exact: true }).getByText('Inbox', { exact: true }).click(), see: 'Renew the car papers' },
   { name: 'area-with-no-color', ui: area('garden'), phone: tab('Areas', 'Garden'), see: 'Set up drip watering' },
@@ -132,7 +133,7 @@ async function open(browser, look, s, more) {
     await page.goto(url + (s.path ?? ''));
     if (look.startsWith('phone')) await s.phone(page);
     if (!look.startsWith('phone') || s.name !== 'inbox-straight-after') await s.then?.(page);
-    await page.getByText(s.see, { exact: true }).filter({ visible: true }).first().waitFor();
+    await page.getByText((look.startsWith('phone') && s.small) || s.see, { exact: true }).filter({ visible: true }).first().waitFor();
     await page.evaluate(() => document.fonts.ready);
     await sleep(500);
     pictures.push([name, look, (await page.screenshot({ animations: 'disabled' })).toString('base64')]);
