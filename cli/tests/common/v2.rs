@@ -97,6 +97,19 @@ pub async fn layer(req: Request, next: Next) -> Response {
             fields(&what, o, head.method == Method::POST && whole);
         }
     }
+    // Settings it doesn't have: kept here, for the one server a test has.
+    let settings = what == "settings";
+    if let Some(o) = body
+        .as_mut()
+        .filter(|_| settings)
+        .and_then(Value::as_object_mut)
+    {
+        for k in ["expand_subtasks", "file_max_mb", "remove_files_after_days"] {
+            if let Some(v) = o.remove(k) {
+                SETTINGS.lock().unwrap().push((k.into(), v));
+            }
+        }
+    }
     head.uri = old_path.parse().unwrap();
     head.headers.remove(header::CONTENT_LENGTH);
     let sent = body.map_or(Body::from(bytes), |b| Body::from(b.to_string()));
@@ -108,6 +121,9 @@ pub async fn layer(req: Request, next: Next) -> Response {
         if let Some(tasks) = answer["tasks"].as_array_mut() {
             tasks.retain(|t| keep.iter().all(|k| k.keeps(t)));
         }
+    }
+    if let Some(o) = answer.as_object_mut().filter(|_| settings) {
+        o.extend(SETTINGS.lock().unwrap().clone());
     }
     if what == "context" {
         answer = flat(&answer);
@@ -161,6 +177,8 @@ async fn call(req: Request, next: Next) -> Response {
     }
     (status, axum::Json(out)).into_response()
 }
+
+static SETTINGS: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
 
 /// The pictures sent so far: name and bytes, by id.
 static FILES: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
