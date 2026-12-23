@@ -1,10 +1,9 @@
 <script lang="ts">
   // What goes on a board card; mica's Board draws the card around it.
-  import { Badge, CardDisclosure, Checkbox, Icon, ListRow, ParentLine, StatusIcon, TimerToggle } from 'mica';
+  import { Badge, CardDisclosure, Checkbox, Icon, ListRow, ParentLine, StatusIcon } from 'mica';
   import { setStatus } from '../lib/actions';
   import { THEME } from '../lib/color';
   import type { Screen } from '../lib/screen.svelte';
-  import { toggleTimer } from '../lib/time';
   import type { Task } from '../lib/types';
   import { dueLabel } from '../lib/view';
   import ChecklistCount from './ChecklistCount.svelte';
@@ -39,7 +38,7 @@
   let unfolded = $state<boolean | null>(null);
 
   /** Marks mica's card with data-task, which the app scrolls into view, and lets
-   * hovering it show the timer and archive buttons. */
+   * hovering it show the archive button. */
   function hook(node: HTMLElement) {
     const card = node.closest<HTMLElement>('[data-card]');
     if (!card) return;
@@ -56,13 +55,6 @@
   <StatusIcon status={task.status} />
   <span class="key">{key}</span>
   <span class="end">
-    <TimerToggle
-      reveal
-      size="sm"
-      running={screen.timerOn(task.id) !== null}
-      label="Timer for {key}"
-      onchange={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
-    />
     <RowArchive {screen} {task} />
   </span>
 </span>
@@ -77,7 +69,7 @@
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
   <TimeBadge
     time={screen.timeOf(task)}
-    running={screen.timerOn(task.id) !== null}
+    running={false}
     estimate={task.estimate}
     label="Time on {key}"
   />
@@ -130,8 +122,6 @@
 
   .end {
     display: flex;
-    align-items: center;
-    gap: var(--mica-space-2);
     margin-left: auto;
   }
 
