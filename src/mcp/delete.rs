@@ -37,6 +37,18 @@ pub fn delete_topic_schema() -> Value {
     })
 }
 
+pub fn delete_habit_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "habit": { "type": "string", "description": "The habit's name (or the start of it) or id. To restore one, its whole name or id." },
+            "restore": { "type": "boolean", "description": "true brings a deleted one back with its check-ins. Default false." }
+        },
+        "required": ["habit"],
+        "additionalProperties": false
+    })
+}
+
 /// Whether the call asks to bring something back instead of deleting it.
 fn restoring(args: &Value) -> Result<bool, ToolError> {
     match &args["restore"] {
@@ -108,21 +120,23 @@ pub async fn delete_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }
 }
 
-/// The deleted topic with this name or id in a space the caller may see: the
-/// last one deleted, if several had the name.
-fn deleted_topic(
+/// The deleted topic or habit with this name or id in a space the caller may
+/// see: the last one deleted, if several had the name.
+fn deleted_named(
     c: &Connection,
     names: &Names,
+    entity: Entity,
     given: &str,
     space: Option<&str>,
 ) -> rusqlite::Result<Option<String>> {
     let rows: Vec<(String, String)> = c
-        .prepare_cached(
-            "SELECT p.id, p.space_id FROM projects p JOIN spaces s ON s.id = p.space_id
+        .prepare_cached(&format!(
+            "SELECT p.id, p.space_id FROM {} p JOIN spaces s ON s.id = p.space_id
              WHERE p.deleted = 1 AND s.deleted = 0 AND (?2 IS NULL OR p.space_id = ?2)
                AND (p.id = ?1 OR lower(p.name) = lower(?1))
              ORDER BY p.updated_at DESC, p.id",
-        )?
+            entity.table()
+        ))?
         .query_map(rusqlite::params![given, space], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })?
@@ -146,7 +160,7 @@ pub async fn delete_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             None => None,
         };
         if restore {
-            let id = deleted_topic(w.tx(), names, &given, space.as_deref())?
+            let id = deleted_named(w.tx(), names, Entity::Project, &given, space.as_deref())?
                 .ok_or_else(|| ToolError(format!("no deleted topic {given:?}")))?;
             set_deleted(w, Entity::Project, &id, false)?;
             return Ok(super::projects::project_view(w.tx(), &id)?);
@@ -154,6 +168,29 @@ pub async fn delete_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         let topic = names.project(&given, space.as_deref())?;
         set_deleted(w, Entity::Project, &topic.id, true)?;
         Ok(json!({ "deleted": topic.name, "id": topic.id }))
+    })
+    .await
+}
+
+/// `delete_habit`.
+pub async fn delete_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let restore = restoring(&args)?;
+    let given = args["habit"].as_str().unwrap_or_default().trim().to_owned();
+    if given.is_empty() {
+        return Err(ToolError("habit is required: its name or id".into()));
+    }
+    in_write(ctx, move |w, names| {
+        if restore {
+            let id = deleted_named(w.tx(), names, Entity::Habit, &given, None)?
+                .ok_or_else(|| ToolError(format!("no deleted habit {given:?}")))?;
+            set_deleted(w, Entity::Habit, &id, false)?;
+            return super::habits::new_habit_view(w.tx(), &id);
+        }
+        let today = crate::habits::server_today();
+        let habit = super::habits::find(w.tx(), names, &given, today)?;
+        let id = habit["id"].as_str().unwrap_or_default();
+        set_deleted(w, Entity::Habit, id, true)?;
+        Ok(json!({ "deleted": habit["name"], "id": id }))
     })
     .await
 }

@@ -1,7 +1,7 @@
-//! Tools for habits: see how they're going, tick a day, add one.
+//! Tools for habits: see how they're going, tick a day, add or change one.
 
 use jiff::civil::Date;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 use super::names::Names;
@@ -9,7 +9,7 @@ use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
 use crate::engine::LocalWriter;
 use crate::habits::{self, Filter, Tick};
-use crate::model::Entity;
+use crate::model::{Entity, HABIT_COLORS};
 use crate::rest::{self, Fields};
 
 const DATE: &str = "YYYY-MM-DD, today or yesterday. Default today (the owner's day, which \
@@ -21,7 +21,8 @@ pub fn list_habits_schema() -> Value {
         "properties": {
             "space": { "type": "string", "description": "Space key or name. Leave out for every space." },
             "date": { "type": "string", "description": DATE },
-            "archived": { "type": "boolean", "description": "List paused habits instead. Default false." }
+            "archived": { "type": "boolean", "description": "List paused habits instead. Default false." },
+            "history": { "type": "integer", "minimum": 1, "maximum": 400, "description": "Also list each habit's check-ins over this many days up to the date: only days ticked or skipped." }
         },
         "additionalProperties": false
     })
@@ -46,33 +47,54 @@ pub fn check_in_schema() -> Value {
     })
 }
 
+/// The fields of a habit an agent sets.
+fn habit_props() -> Value {
+    json!({
+        "name": { "type": "string" },
+        "days": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] },
+            "description": "Only these weekdays; all seven is every day."
+        },
+        "per_week": { "type": "integer", "minimum": 1, "maximum": 7, "description": "Any this many days a week, instead of set days." },
+        "target": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Times a day that count as done." },
+        "notes": { "type": "string", "description": "Markdown." },
+        "color": {
+            "type": "string",
+            "enum": HABIT_COLORS,
+            "description": "A color to keep with the habit. The app shows every habit in its theme."
+        },
+        "icon": {
+            "type": "string",
+            "description": "An icon name from the app's set, like book, dumbbell, drop, pen, music or moon. \
+            \"\" for a plain dot."
+        },
+        "area": super::interests::link_schema("habit")
+    })
+}
+
 pub fn create_habit_schema() -> Value {
+    let mut props = habit_props();
+    props["space"] = json!({ "type": "string", "description": "Space key or name." });
     json!({
         "type": "object",
-        "properties": {
-            "space": { "type": "string", "description": "Space key or name." },
-            "name": { "type": "string" },
-            "days": {
-                "type": "array",
-                "items": { "type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] },
-                "description": "Only these weekdays. Leave out (and per_week) for every day."
-            },
-            "per_week": { "type": "integer", "minimum": 1, "maximum": 7, "description": "Any this many days a week, instead of set days." },
-            "target": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Times a day that count as done. Default 1." },
-            "notes": { "type": "string", "description": "Markdown." },
-            "color": {
-                "type": "string",
-                "enum": ["blue", "orange", "teal", "amber", "purple", "pink", "green", "red", "gray"],
-                "description": "A color to keep with the habit. The app shows every habit in its theme."
-            },
-            "icon": {
-                "type": "string",
-                "description": "An icon name from the app's set, like book, dumbbell, drop, pen, music or moon. \
-                Leave out for a plain dot."
-            },
-            "area": super::interests::link_schema("habit")
-        },
+        "properties": props,
         "required": ["space", "name"],
+        "additionalProperties": false
+    })
+}
+
+pub fn update_habit_schema() -> Value {
+    let mut props = habit_props();
+    props["habit"] =
+        json!({ "type": "string", "description": "The habit's name (or the start of it) or id." });
+    props["name"] = json!({ "type": "string", "description": "A new name." });
+    props["starts"] = json!({ "type": "string", "description": "YYYY-MM-DD: the day it counts from. Days before it don't break its streak." });
+    props["archived"] = json!({ "type": "boolean", "description": "true pauses it: it leaves the lists and keeps its history. false brings it back." });
+    json!({
+        "type": "object",
+        "properties": props,
+        "required": ["habit"],
         "additionalProperties": false
     })
 }
@@ -95,9 +117,9 @@ fn date_arg(args: &Value) -> Result<Date, ToolError> {
 }
 
 /// A habit as an agent sees it: names, not ids.
-fn short(h: &Value) -> Value {
+fn short(c: &Connection, h: &Value) -> rusqlite::Result<Value> {
     let s = &h["stats"];
-    json!({
+    let mut out = json!({
         "id": h["id"],
         "name": h["name"],
         "space": h["space_key"],
@@ -111,7 +133,23 @@ fn short(h: &Value) -> Value {
         "rate_30_days": s["rate"],
         "week_done": s["week_done"],
         "today": s["today"],
-    })
+        "starts": h["starts"],
+    });
+    if h["notes"].as_str().is_some_and(|n| !n.is_empty()) {
+        out["notes"] = h["notes"].clone();
+    }
+    if let Some(area) = h["interest_id"].as_str() {
+        out["area"] = c
+            .query_row("SELECT name FROM interests WHERE id = ?1", [area], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?
+            .into();
+    }
+    if h["checkins"].is_array() {
+        out["checkins"] = h["checkins"].clone();
+    }
+    Ok(out)
 }
 
 async fn names(ctx: &Ctx<'_>) -> Result<Names, ToolError> {
@@ -181,12 +219,22 @@ pub async fn list_habits(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         archived: Some(args["archived"].as_bool() == Some(true)),
         all: false,
     };
-    let list = ctx
+    let history = args["history"].as_i64().map(|n| n.clamp(1, 400));
+    let habits = ctx
         .engine
         .db
-        .call(move |c| Ok(habits::list(c, &filter, today)?))
+        .call(move |c| {
+            let mut out = Vec::new();
+            for h in habits::list(c, &filter, today)? {
+                let full = match (history, h["id"].as_str()) {
+                    (Some(_), Some(id)) => habits::read(c, id, today, history)?,
+                    _ => None,
+                };
+                out.push(short(c, full.as_ref().unwrap_or(&h))?);
+            }
+            Ok(out)
+        })
         .await?;
-    let habits = list.iter().map(short).collect();
     Ok(json!({
         "date": today.to_string(),
         "spaces": names.by_space(habits, "habits", space.as_deref()),
@@ -236,7 +284,7 @@ pub fn habit_view(c: &Connection, id: &str, date: Date) -> Result<Value, ToolErr
     let today = habits::server_today().max(date);
     let h = habits::read(c, id, today, None)?
         .ok_or_else(|| ToolError("that habit was just deleted".into()))?;
-    Ok(json!({ "date": date.to_string(), "habit": short(&h) }))
+    Ok(json!({ "date": date.to_string(), "habit": short(c, &h)? }))
 }
 
 pub async fn check_in(ctx: &Ctx<'_>, args: Value) -> ToolResult {
@@ -245,6 +293,73 @@ pub async fn check_in(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| Ok(habit_view(c, &id, date)))
         .await?
+}
+
+/// When the habit is due, from `days` or `per_week`; `None` if neither is
+/// given.
+fn schedule(args: &Value) -> Result<Option<Value>, ToolError> {
+    match (args["days"].as_array(), args["per_week"].as_i64()) {
+        (Some(_), Some(_)) => Err(ToolError("give days or per_week, not both".into())),
+        (Some(days), None) => {
+            let mut nums = Vec::new();
+            for d in days {
+                let d = d.as_str().unwrap_or_default().to_ascii_lowercase();
+                let n = WEEKDAYS
+                    .iter()
+                    .position(|w| d.starts_with(w))
+                    .ok_or_else(|| ToolError(format!("{d:?} isn't a weekday (mon ... sun)")))?;
+                nums.push(n + 1);
+            }
+            nums.sort_unstable();
+            nums.dedup();
+            Ok(Some(match nums.len() {
+                7 => json!({ "every": "day" }),
+                _ => json!({ "days": nums }),
+            }))
+        }
+        (None, Some(n)) => Ok(Some(json!({ "per_week": n }))),
+        (None, None) => Ok(None),
+    }
+}
+
+/// Refuses a name another habit in the space has, but for the habit `but`.
+fn name_is_free(
+    c: &Connection,
+    space: &str,
+    name: &str,
+    but: Option<&str>,
+) -> Result<(), ToolError> {
+    let taken: bool = c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM habits
+         WHERE deleted = 0 AND space_id = ?1 AND lower(name) = ?2 AND id IS NOT ?3)",
+        rusqlite::params![space, name.to_lowercase(), but],
+        |r| r.get(0),
+    )?;
+    if taken {
+        return Err(ToolError(format!("{name:?} already exists in that space")));
+    }
+    Ok(())
+}
+
+/// The fields both create_habit and update_habit take as given.
+fn other_fields(c: &Connection, names: &Names, args: &Value) -> Result<Fields, ToolError> {
+    let mut f = Fields::new();
+    if let Some(t) = args.get("target").filter(|t| !t.is_null()) {
+        f.insert("target".into(), t.clone());
+    }
+    if let Some(n) = args["notes"].as_str() {
+        f.insert("notes".into(), json!(n));
+    }
+    for field in ["color", "icon"] {
+        if let Some(v) = args[field].as_str() {
+            f.insert(field.into(), json!(v.trim().to_lowercase()));
+        }
+    }
+    if let Some(interest) = args.get("area") {
+        let id = super::interests::link(c, names.limited, interest)?;
+        f.insert("interest_id".into(), id);
+    }
+    Ok(f)
 }
 
 /// `create_habit` inside an open write: the new habit's id.
@@ -258,55 +373,13 @@ pub fn create_habit_in(
     if name.is_empty() {
         return Err(ToolError("name can't be empty".into()));
     }
-    let schedule = match (args["days"].as_array(), args["per_week"].as_i64()) {
-        (Some(_), Some(_)) => {
-            return Err(ToolError("give days or per_week, not both".into()));
-        }
-        (Some(days), None) => {
-            let mut nums = Vec::new();
-            for d in days {
-                let d = d.as_str().unwrap_or_default().to_ascii_lowercase();
-                let n = WEEKDAYS
-                    .iter()
-                    .position(|w| d.starts_with(w))
-                    .ok_or_else(|| ToolError(format!("{d:?} isn't a weekday (mon ... sun)")))?;
-                nums.push(n + 1);
-            }
-            nums.sort_unstable();
-            nums.dedup();
-            json!({ "days": nums })
-        }
-        (None, Some(n)) => json!({ "per_week": n }),
-        (None, None) => json!({ "every": "day" }),
-    };
-    let taken = w.tx().query_row(
-        "SELECT EXISTS (SELECT 1 FROM habits
-         WHERE deleted = 0 AND space_id = ?1 AND lower(name) = ?2)",
-        rusqlite::params![space.id, name.to_lowercase()],
-        |r| r.get::<_, bool>(0),
-    )?;
-    if taken {
-        return Err(ToolError(format!("{name:?} already exists in that space")));
-    }
+    let schedule = schedule(args)?.unwrap_or_else(|| json!({ "every": "day" }));
+    name_is_free(w.tx(), &space.id, name, None)?;
     let mut body = Fields::new();
     body.insert("space_id".into(), json!(space.id));
     body.insert("name".into(), json!(name));
     body.insert("schedule".into(), schedule);
-    if let Some(t) = args.get("target").filter(|t| !t.is_null()) {
-        body.insert("target".into(), t.clone());
-    }
-    if let Some(n) = args["notes"].as_str() {
-        body.insert("notes".into(), json!(n));
-    }
-    for field in ["color", "icon"] {
-        if let Some(v) = args[field].as_str() {
-            body.insert(field.into(), json!(v.trim().to_lowercase()));
-        }
-    }
-    if let Some(interest) = args.get("area") {
-        let id = super::interests::link(w.tx(), names.limited, interest)?;
-        body.insert("interest_id".into(), id);
-    }
+    body.extend(other_fields(w.tx(), names, args)?);
     let defaults = [
         ("notes", json!("")),
         ("target", json!(1)),
@@ -331,11 +404,54 @@ pub async fn create_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .await?
 }
 
+/// `update_habit` inside an open write: the habit's id.
+pub fn update_habit_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<String, ToolError> {
+    let given = args["habit"].as_str().unwrap_or_default();
+    let habit = find(w.tx(), names, given, habits::server_today())?;
+    let id = habit["id"].as_str().unwrap_or_default().to_owned();
+    let mut f = other_fields(w.tx(), names, args)?;
+    match &args["name"] {
+        Value::Null => {}
+        Value::String(n) if !n.trim().is_empty() => {
+            let space = habit["space_id"].as_str().unwrap_or_default();
+            name_is_free(w.tx(), space, n.trim(), Some(&id))?;
+            f.insert("name".into(), json!(n.trim()));
+        }
+        _ => return Err(ToolError("name can't be empty".into())),
+    }
+    if let Some(s) = schedule(args)? {
+        f.insert("schedule".into(), s);
+    }
+    for field in ["starts", "archived"] {
+        if let Some(v) = args.get(field).filter(|v| !v.is_null()) {
+            f.insert(field.into(), v.clone());
+        }
+    }
+    if f.is_empty() {
+        return Err(ToolError("nothing to change".into()));
+    }
+    rest::update_in(w, Entity::Habit, &id, f)?;
+    Ok(id)
+}
+
+/// `update_habit`.
+pub async fn update_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let id = in_write(ctx, move |w, names| update_habit_in(w, names, &args)).await?;
+    ctx.engine
+        .db
+        .call(move |c| Ok(new_habit_view(c, &id)))
+        .await?
+}
+
 /// A habit as `create_habit` answers: its streak as of today.
 pub fn new_habit_view(c: &Connection, id: &str) -> Result<Value, ToolError> {
     let h = habits::read(c, id, habits::server_today(), None)?
         .ok_or_else(|| ToolError("the habit vanished".into()))?;
-    Ok(short(&h))
+    Ok(short(c, &h)?)
 }
 
 #[cfg(test)]
@@ -438,6 +554,75 @@ mod tests {
             let msg = tool_error(&app, "check_in", args).await;
             assert!(msg.contains(want), "{msg}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_habit_can_be_changed_and_deleted() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        app.area("Music").await;
+        for name in ["Piano", "Water"] {
+            let new = json!({"space": "PER", "name": name});
+            tool(&app, "create_habit", new).await;
+        }
+        let h = tool(
+            &app,
+            "update_habit",
+            json!({"habit": "pia", "name": "Piano practice", "days": ["mon", "fri"], "target": 2,
+                   "notes": "Scales first", "icon": "music", "color": "pink", "area": "Music",
+                   "starts": "2026-12-01"}),
+        )
+        .await;
+        assert_eq!(h["name"], "Piano practice");
+        assert_eq!(h["schedule"], json!({"days": [1, 5]}));
+        assert_eq!(
+            (&h["target"], &h["notes"]),
+            (&json!(2), &json!("Scales first"))
+        );
+        assert_eq!(
+            (&h["area"], &h["starts"]),
+            (&json!("Music"), &json!("2026-12-01"))
+        );
+        let week = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+        let daily = json!({"habit": "piano", "days": week, "area": null});
+        let h = tool(&app, "update_habit", daily).await;
+        assert_eq!(h["schedule"], json!({"every": "day"}));
+        assert!(h.get("area").is_none(), "{h}");
+        for (args, want) in [
+            (json!({"habit": "piano"}), "nothing to change"),
+            (json!({"habit": "piano", "name": "water"}), "already exists"),
+            (json!({"habit": "piano", "name": " "}), "can't be empty"),
+            (json!({"habit": "piano", "starts": "monday"}), "starts"),
+        ] {
+            let msg = tool_error(&app, "update_habit", args).await;
+            assert!(msg.contains(want), "{want}: {msg}");
+        }
+
+        // Its check-ins, only when asked.
+        let done = json!({"habit": "piano", "action": "done", "date": "2026-12-07"});
+        tool(&app, "check_in", done).await;
+        let list = tool(&app, "list_habits", json!({"date": "2026-12-09"})).await;
+        assert!(flat(&list, "habits")[0].get("checkins").is_none());
+        let back = json!({"date": "2026-12-09", "history": 7});
+        let list = tool(&app, "list_habits", back).await;
+        let days = &flat(&list, "habits")[0]["checkins"];
+        assert_eq!(
+            days,
+            &json!([{"date": "2026-12-07", "count": 1, "skipped": false}])
+        );
+
+        // Paused, then deleted, then back with its history.
+        let pause = json!({"habit": "piano", "archived": true});
+        assert_eq!(tool(&app, "update_habit", pause).await["archived"], true);
+        let out = tool(&app, "delete_habit", json!({"habit": "piano"})).await;
+        assert_eq!(out["deleted"], "Piano practice");
+        let msg = tool_error(&app, "delete_habit", json!({"habit": "piano"})).await;
+        assert!(msg.starts_with("no habit"), "{msg}");
+        let restore = json!({"habit": "piano practice", "restore": true});
+        let back = tool(&app, "delete_habit", restore.clone()).await;
+        assert_eq!((&back["name"], &back["target"]), (&h["name"], &json!(2)));
+        let msg = tool_error(&app, "delete_habit", restore).await;
+        assert!(msg.starts_with("no deleted habit"), "{msg}");
     }
 
     #[tokio::test]

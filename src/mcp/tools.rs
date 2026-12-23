@@ -143,7 +143,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Runs up to 50 changes in one call, in order, all or nothing: create_task, \
         update_task, add_checklist_items, update_checklist_item, link_tasks, unlink_tasks, \
         place_on_canvas, remove_from_canvas, create_frame, update_frame, create_topic, \
-        update_topic, create_label, create_habit, check_in, create_area, \
+        update_topic, create_label, create_habit, update_habit, check_in, create_area, \
         update_area, start_timer, stop_timer, log_time, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a topic then tasks in it, or a task \
         then its subtasks. If a step fails nothing is saved and the error names the step. \
@@ -439,6 +439,25 @@ pub const TOOLS: &[Tool] = &[
         destructive: false,
     },
     Tool {
+        name: "update_habit",
+        title: "Update a habit",
+        description: "Changes a habit, found by name or id: its name, days, daily target, notes, icon, color, \
+        area or the day it counts from, or pauses it (archived true). Send only what changes.",
+        schema: habits::update_habit_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "delete_habit",
+        title: "Delete or restore a habit",
+        description: "Deletes a habit with its check-ins; restore true brings a deleted one back. Only when \
+        the owner asks to delete it: update_habit with archived true pauses one and keeps \
+        its history.",
+        schema: delete::delete_habit_schema,
+        writes: true,
+        destructive: true,
+    },
+    Tool {
         name: "list_areas",
         title: "List areas",
         description: "Lists the owner's areas: the things they keep coming back to (like \
@@ -679,6 +698,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "list_habits" => habits::list_habits(ctx, args).await,
         "check_in" => habits::check_in(ctx, args).await,
         "create_habit" => habits::create_habit(ctx, args).await,
+        "update_habit" => habits::update_habit(ctx, args).await,
+        "delete_habit" => delete::delete_habit(ctx, args).await,
         "list_areas" => interests::list_interests(ctx, args).await,
         "create_area" => interests::create_interest(ctx, args).await,
         "update_area" => interests::update_interest(ctx, args).await,
@@ -746,7 +767,8 @@ mod tests {
                 "remove_from_canvas",
                 "unlink_tasks",
                 "delete_topic",
-                "delete_space"
+                "delete_space",
+                "delete_habit"
             ]
         );
     }
