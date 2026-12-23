@@ -72,6 +72,23 @@ pub fn task_all(t: &str) -> String {
     all_of(&task_rows(t))
 }
 
+/// The ids of the spaces the task or note `id` was put in itself, not
+/// through its topic, main first.
+pub fn own(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Vec<String>> {
+    let rows = format!(
+        "SELECT t.space_id AS id, 0 AS rank WHERE {}
+         UNION ALL SELECT ay.space_id, 2 FROM spaceitems ay
+         WHERE ay.task_id = t.id AND ay.deleted = 0",
+        no_topic("t")
+    );
+    let list: String = c.query_row(
+        &format!("SELECT {} FROM tasks t WHERE t.id = ?1", all_of(&rows)),
+        [id],
+        |r| r.get(0),
+    )?;
+    Ok(serde_json::from_str(&list).unwrap_or_default())
+}
+
 /// SQL for the id of the topic `p`'s main space, or null.
 pub fn topic_main(p: &str) -> String {
     main_of(&topic_rows(p))
