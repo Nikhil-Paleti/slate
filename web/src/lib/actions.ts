@@ -291,7 +291,7 @@ export function createHabit(
   target: number,
   today: string,
   after: Habit[],
-  look: { color: string; icon: string } = { color: '', icon: '' },
+  icon = '',
 ): string | null {
   const n = name.trim();
   if (!n) return null;
@@ -307,8 +307,7 @@ export function createHabit(
     target: Math.min(Math.max(Math.round(target) || 1, 1), 99),
     starts: today,
     position: between(last ?? '', null) ?? '',
-    color: look.color,
-    icon: look.icon,
+    icon,
   });
 }
 

@@ -4,7 +4,7 @@
   // status: a task moved into it takes that status. Enter saves.
   import { Button, Dialog, Select, TextField } from 'mica';
   import { untrack } from 'svelte';
-  import { COLOR_OPTIONS } from '../lib/habits';
+  import { COLOR_OPTIONS } from '../lib/color';
   import type { Replica } from '../lib/replica.svelte';
   import { TASK_STATUSES, type TaskStatus } from '../lib/types';
   import { STATUS_NAMES } from '../lib/view';
