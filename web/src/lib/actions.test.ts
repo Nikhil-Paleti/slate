@@ -18,7 +18,7 @@ import {
   setStatus,
   toggleLabel,
 } from './actions';
-import { boardColumns, notesIn, visible } from './view';
+import { NOTES, boardColumns, notesIn, visible } from './view';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 import { runningEntries } from './time';
@@ -101,11 +101,28 @@ describe('actions', () => {
     r.edit('task', 'a', { title: 'a', priority: 2, status: 'todo' });
     r.edit('task', 'b', { title: 'b', priority: 2, status: 'todo' });
     const all = () => [...r.tasks.values()];
-    let high = boardColumns(all(), 'priority')[1]!;
+    let high = boardColumns(all(), 'priority')[2]!;
     moveCard(r, high, r.tasks.get('i')!, 1);
-    high = boardColumns(all(), 'priority')[1]!;
+    high = boardColumns(all(), 'priority')[2]!;
     expect(high.tasks.map((i) => i.id)).toEqual(['a', 'i', 'b']);
     expect(r.tasks.get('i')!.priority).toBe(2);
+  });
+
+  it('takes a card in and out of the notes by dragging it', () => {
+    const r = replica();
+    const col = (by: 'status' | 'priority', key: string) => boardColumns([...r.tasks.values()], by).find((c) => c.key === key)!;
+    expect(moveCard(r, col('status', NOTES), r.tasks.get('i')!, 0)).toBeNull();
+    expect(r.tasks.get('i')!.status).toBeNull();
+    moveCard(r, col('status', 'backlog'), r.tasks.get('i')!, 0);
+    expect(r.tasks.get('i')!.status).toBe('backlog');
+    // By priority the column names no status, so it's to do.
+    moveCard(r, col('priority', NOTES), r.tasks.get('i')!, 0);
+    moveCard(r, col('priority', '1'), r.tasks.get('i')!, 0);
+    expect(r.tasks.get('i')).toMatchObject({ status: 'todo', priority: 1 });
+    // One with subtasks stays where it was, and says why.
+    r.edit('task', 'kid', { title: 'kid', parent_id: 'i', status: 'todo' });
+    expect(moveCard(r, col('status', NOTES), r.tasks.get('i')!, 0)).toMatch(/subtask/);
+    expect(r.tasks.get('i')!.status).toBe('todo');
   });
 });
 

@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 
-use crate::engine::{SERVER_NODE, area_item_id};
+use crate::engine::{SERVER_NODE, space_item_id as area_item_id};
 use crate::hlc;
 
 const OLDEST: &str = "0000000000000000-00000-server";

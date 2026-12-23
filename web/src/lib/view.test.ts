@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentEdit } from './persist';
 import { blank, type Topic, type Task } from './types';
 import {
+  NONE,
   agentEditText,
   agentMarks,
   spaceNotesIn,
@@ -130,6 +131,20 @@ describe('view', () => {
     expect(groups[1]!.rows.map((r) => r.task.id)).toEqual(['urgent', 'low', 'none']);
     // A subtask whose parent isn't listed stands alone and names its parent.
     expect(groups[2]!.rows.map((r) => [r.task.id, r.child, r.away])).toEqual([['orphan', false, true]]);
+  });
+
+  it('lists notes after the open work, before what is done, and after a topic’s tasks', () => {
+    const cards = [
+      task('n2', { status: null, topic_id: 'p', created: 2 }),
+      task('n1', { status: null, created: 1 }),
+      task('t', { priority: 4, topic_id: 'p' }),
+      task('d', { status: 'done' }),
+    ];
+    const rows = (gs: ReturnType<typeof groupTasks>) => gs.map((g) => [g.name, ...g.rows.map((r) => r.task.id)]);
+    expect(rows(groupTasks(cards, 'status'))).toEqual([['Todo', 't'], ['Notes', 'n1', 'n2'], ['Done', 'd']]);
+    expect(rows(groupTasks(cards, 'priority'))).toEqual([['Low', 't'], ['No priority', 'd'], ['Notes', 'n1', 'n2']]);
+    const topic = { ...blank('topic', 'p'), name: 'Decoder' };
+    expect(rows(groupTasks(cards, 'topic', 'nested', () => true, undefined, [topic]))).toEqual([['Decoder', 't', 'n2'], ['No topic', 'd', 'n1']]);
   });
 
   it('groups a topic’s list by frame, frames in canvas order and the rest under No frame', () => {
@@ -261,10 +276,11 @@ describe('view', () => {
       ],
       'priority',
     );
-    expect(cols.map((c) => c.name)).toEqual(['Urgent', 'High', 'Medium', 'Low', 'No priority']);
-    expect(cols[1]!.tasks.map((i) => i.id)).toEqual(['b', 'a']);
+    expect(cols.map((c) => c.name)).toEqual(['Notes', 'Urgent', 'High', 'Medium', 'Low', 'No priority']);
+    expect(cols[2]!.tasks.map((i) => i.id)).toEqual(['b', 'a']);
     const byStatus = boardColumns([task('d', { status: 'in_progress' })], 'status');
     expect(byStatus.map((c) => [c.name, c.tasks.length])).toEqual([
+      ['Notes', 0],
       ['Backlog', 0],
       ['Todo', 0],
       ['In progress', 1],
@@ -277,6 +293,14 @@ describe('view', () => {
     ]);
   });
 
+  it('gives notes a column of their own, first, in their own order', () => {
+    const cards = [task('n2', { status: null, position: 'm' }), task('n1', { status: null, position: 'c', priority: 1 }), task('t', { priority: 1 })];
+    const ids = (cols: ReturnType<typeof boardColumns>) => cols.filter((c) => c.tasks.length).map((c) => [c.name, ...c.tasks.map((i) => i.id)]);
+    expect(ids(boardColumns(cards, 'status'))).toEqual([['Notes', 'n1', 'n2'], ['Todo', 't']]);
+    expect(ids(boardColumns(cards, 'priority'))).toEqual([['Notes', 'n1', 'n2'], ['Urgent', 't']]);
+    expect(boardColumns(cards.slice(0, 2), 'status', 'nested', [NONE]).map((c) => c.name)).toEqual(['Notes']);
+  });
+
   it('puts subtasks inside their parent card unless the parent has none', () => {
     const tasks = [
       task('parent', { status: 'todo' }),
@@ -285,11 +309,11 @@ describe('view', () => {
       task('stray', { parent_id: 'done', status: 'todo' }),
     ];
     const ids = (cols: ReturnType<typeof boardColumns>) => cols.map((c) => c.tasks.map((i) => i.id));
-    expect(ids(boardColumns(tasks, 'status'))).toEqual([[], ['parent', 'stray'], []]);
-    expect(ids(boardColumns(tasks, 'status', 'separate'))).toEqual([[], ['parent', 'stray'], ['kid']]);
+    expect(ids(boardColumns(tasks, 'status'))).toEqual([[], [], ['parent', 'stray'], []]);
+    expect(ids(boardColumns(tasks, 'status', 'separate'))).toEqual([[], [], ['parent', 'stray'], ['kid']]);
     // With a Done column, a done subtask goes there and not in its parent's card.
     const more = [...tasks, task('ticked', { parent_id: 'parent', status: 'done' }), task('step', { parent_id: 'done', status: 'done' })];
-    expect(ids(boardColumns(more, 'status'))).toEqual([[], ['parent', 'stray'], []]);
+    expect(ids(boardColumns(more, 'status'))).toEqual([[], [], ['parent', 'stray'], []]);
     expect(ids(boardColumns(more, 'status', 'nested', ['todo', 'done']))).toEqual([['parent'], ['done', 'ticked']]);
     expect(boardColumns(more, 'priority', 'nested', ['todo', 'done']).flatMap((c) => c.tasks.map((i) => i.id))).toEqual(['done', 'parent']);
   });

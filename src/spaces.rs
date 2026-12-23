@@ -1,10 +1,10 @@
-//! Interests: reading one with what hangs off it. Shared by the REST API
+//! Spaces: reading one with what hangs off it. Shared by the REST API
 //! and the MCP tools. Nothing caps how many are active.
 //!
-//! What an area holds, and which one is a task's main area, is in
-//! src/areas.rs. Counts and lists take in everything the area holds; time
-//! goes to a task's main area alone, so no hour counts twice. A habit
-//! carries one interest of its own.
+//! What a space holds, and which one is a task's main space, is in
+//! src/space_items.rs. Counts and lists take in everything the space holds; time
+//! goes to a task's main space alone, so no hour counts twice. A habit
+//! carries one space of its own.
 
 use std::sync::LazyLock;
 
@@ -12,10 +12,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::archive::task_put_away;
-use crate::areas;
+use crate::space_items;
 use crate::timer::{LIVE, NOW_MS, duration_sql};
 
-/// The live tasks of the interest whose id is `?1`, and whether each was
+/// The live tasks of the space whose id is `?1`, and whether each was
 /// archived itself or with its topic or parent. Notes stay out: they aren't
 /// work, so no count of tasks, next step or hour sees them.
 static TASKS: LazyLock<String> = LazyLock::new(|| {
@@ -24,27 +24,27 @@ static TASKS: LazyLock<String> = LazyLock::new(|| {
                 t.created_at, t.completed_at, {} AS put_away
          FROM tasks t WHERE t.deleted = 0 AND t.kind = 'task' AND {}",
         task_put_away("t"),
-        areas::task_in("t", "?1")
+        space_items::task_in("t", "?1")
     )
 });
 
-/// The tasks of [`TASKS`] whose main area it is: the ones its hours count.
+/// The tasks of [`TASKS`] whose main space it is: the ones its hours count.
 static TIMED: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT t.id FROM tasks t WHERE t.deleted = 0 AND t.kind = 'task' AND {} AND {} = ?1",
-        areas::task_in("t", "?1"),
-        areas::task_main("t")
+        space_items::task_in("t", "?1"),
+        space_items::task_main("t")
     )
 });
 
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
-/// One live interest, or None.
+/// One live space, or None.
 pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     let Some(mut out) = c
         .query_row(
             "SELECT id, name, why, notes, state, color, icon, position, created_at, updated_at
-             FROM interests WHERE id = ?1 AND deleted = 0",
+             FROM spaces WHERE id = ?1 AND deleted = 0",
             [id],
             |r| {
                 Ok(json!({
@@ -76,17 +76,17 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
         [id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let projects: i64 = c.query_row(
+    let topics: i64 = c.query_row(
         &format!(
-            "SELECT count(*) FROM projects p WHERE p.deleted = 0 AND p.archived_at IS NULL
+            "SELECT count(*) FROM topics p WHERE p.deleted = 0 AND p.archived_at IS NULL
                AND p.status NOT IN ('done', 'canceled') AND {}",
-            areas::topic_in("p", "?1")
+            space_items::topic_in("p", "?1")
         ),
         [id],
         |r| r.get(0),
     )?;
     let habits: i64 = c.query_row(
-        "SELECT count(*) FROM habits WHERE interest_id = ?1 AND deleted = 0 AND archived = 0",
+        "SELECT count(*) FROM habits WHERE space_id = ?1 AND deleted = 0 AND archived = 0",
         [id],
         |r| r.get(0),
     )?;
@@ -134,7 +134,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     )?;
     let last_checkin: Option<i64> = c.query_row(
         "SELECT max(k.updated_at) FROM checkins k JOIN habits h ON h.id = k.habit_id
-         WHERE h.interest_id = ?1 AND h.deleted = 0 AND k.deleted = 0 AND k.count > 0",
+         WHERE h.space_id = ?1 AND h.deleted = 0 AND k.deleted = 0 AND k.count > 0",
         [id],
         |r| r.get(0),
     )?;
@@ -144,7 +144,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
         &format!(
             "SELECT count(*) FROM tasks t WHERE t.deleted = 0 AND t.kind = 'note'
                AND t.status NOT IN ('done', 'canceled') AND {} AND NOT {}",
-            areas::task_in("t", "?1"),
+            space_items::task_in("t", "?1"),
             task_put_away("t")
         ),
         [id],
@@ -154,7 +154,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     let o = out.as_object_mut().expect("an object");
     o.insert(
         "counts".into(),
-        json!({"open_tasks": open, "done_tasks": done, "projects": projects, "habits": habits,
+        json!({"open_tasks": open, "done_tasks": done, "topics": topics, "habits": habits,
                "open_notes": open_notes}),
     );
     o.insert("next_task".into(), next.unwrap_or(Value::Null));
@@ -174,12 +174,12 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     Ok(Some(out))
 }
 
-/// Live interests, active first, then someday, then archived, each in
+/// Live spaces, active first, then someday, then archived, each in
 /// position order. `state` keeps one state.
 pub fn list(c: &Connection, state: Option<&str>) -> rusqlite::Result<Vec<Value>> {
     let ids: Vec<String> = c
         .prepare_cached(
-            "SELECT id FROM interests WHERE deleted = 0 AND (?1 IS NULL OR state = ?1)
+            "SELECT id FROM spaces WHERE deleted = 0 AND (?1 IS NULL OR state = ?1)
              ORDER BY CASE state WHEN 'active' THEN 0 WHEN 'someday' THEN 1 ELSE 2 END,
                       position, created_at",
         )?
@@ -192,14 +192,14 @@ pub fn list(c: &Connection, state: Option<&str>) -> rusqlite::Result<Vec<Value>>
     Ok(out)
 }
 
-/// Every live interest, as (id, name).
+/// Every live space, as (id, name).
 fn names(c: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
-    c.prepare_cached("SELECT id, name FROM interests WHERE deleted = 0 ORDER BY position, name")?
+    c.prepare_cached("SELECT id, name FROM spaces WHERE deleted = 0 ORDER BY position, name")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect()
 }
 
-/// Finds a live interest by id or name, as [`crate::resolve::pick`] reads
+/// Finds a live space by id or name, as [`crate::resolve::pick`] reads
 /// names. When none fits, or more than one does, the error says so and
 /// names them.
 pub fn resolve(c: &Connection, given: &str) -> rusqlite::Result<Result<String, String>> {
@@ -207,16 +207,16 @@ pub fn resolve(c: &Connection, given: &str) -> rusqlite::Result<Result<String, S
     let all = names(c)?;
     Ok(match pick(given, &all, |i| &i.0, |i| vec![&i.1]) {
         Pick::One(i) => Ok(i.0.clone()),
-        Pick::None => Err(format!("no area {:?}; see list_areas", given.trim())),
+        Pick::None => Err(format!("no space {:?}; see list_spaces", given.trim())),
         Pick::Many(m) => Err(format!(
-            "{:?} could be the area {}; give more of the name",
+            "{:?} could be the space {}; give more of the name",
             given.trim(),
             either(m.iter().map(|i| &i.1))
         )),
     })
 }
 
-/// The live interest called `name` (the whole name), if one is: for "is
+/// The live space called `name` (the whole name), if one is: for "is
 /// this name taken?".
 pub fn named(c: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
     use crate::resolve::{Pick, exact};
