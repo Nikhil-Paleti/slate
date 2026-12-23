@@ -1,15 +1,15 @@
 <script lang="ts">
   // A topic's or a space's notes: the ones in use, a space's under
-  // the topic each is in, then done ones folded, each opening in the task editor. A note's row is its title, a note mark
+  // the topic each is in, each opening in the task editor. A note's row is its title, a note mark
   // and "Edited" with the day it last changed, with none of a task's priority, ID or
   // status. With none, it offers New note. Drag a note to change its group's
-  // order, or into Done to put it away.
+  // order.
   import { keyHint } from '../lib/keyboard.svelte';
   import { Button, EmptyState, Icon, ListDrag, ListGroup, ListRow, type ListMove } from 'mica';
   import type { Snippet } from 'svelte';
   import { dropNote, noteGroupKey } from '../lib/actions';
   import { withPicked } from '../lib/filters';
-  import { dayLabel, isClosed, type NoteGroup } from '../lib/view';
+  import { dayLabel, type NoteGroup } from '../lib/view';
   import type { Screen } from '../lib/screen.svelte';
   import type { Topic, Task } from '../lib/types';
   import RowArchive from './RowArchive.svelte';
@@ -17,14 +17,12 @@
   let {
     screen,
     groups: given,
-    done,
     name,
     onnew,
     topicActions,
   }: {
     screen: Screen;
     groups: NoteGroup[];
-    done: Task[];
     name: string;
     onnew: () => void;
     /** At the end of a topic's heading. */
@@ -34,28 +32,23 @@
   const groups = $derived(given.filter((g) => g.notes.length));
   /** Notes sit under their topics' names here, so the rest say they have none. */
   const byTopic = $derived(groups.some((g) => g.topic));
-  let showDone = $state(false);
 
-  /** A note dropped somewhere new: its place among its group's others, and Done or not. */
+  /** A note dropped somewhere new: its place among its group's others. */
   function moved({ id, to, index }: ListMove) {
     const r = screen.session.replica;
     const note = r.tasks.get(id);
-    if (note && to && dropNote(r, given, done, note, to, index)) ui.selected = id;
+    if (note && to && dropNote(r, given, note, to, index)) ui.selected = id;
   }
 </script>
 
-{#snippet rows(list: Task[], topics = false)}
+{#snippet rows(list: Task[])}
   {#each list as task (task.id)}
-    {@const topic = topics ? screen.topicOf(task) : undefined}
-    {#snippet home()}{topic?.name}{/snippet}
     <ListRow
       class="mica-reveal-scope"
       data-task={task.id}
       dragId={task.id}
       selected={ui.selected === task.id}
-      muted={isClosed(task)}
       onclick={() => ((ui.selected = task.id), (ui.open = task.id))}
-      description={topic ? home : undefined}
     >
       {#snippet leading()}<Icon name="note" size="lg" />{/snippet}
       <span class="title">{task.title || 'Untitled'}</span>
@@ -69,7 +62,6 @@
 
 <ListDrag onmove={moved}>
   {#each groups as g (noteGroupKey(g.topic?.id))}
-    <!-- A note isn't work to finish, so the ones in use are just Notes; Done holds the ones put away. -->
     <ListGroup key={noteGroupKey(g.topic?.id)} title={g.topic?.name ?? (byTopic ? 'No topic' : 'Notes')} count={g.notes.length} sticky>
       {#snippet actions()}
         {#if g.topic}{@render topicActions?.(g.topic)}{/if}
@@ -77,23 +69,12 @@
       {@render rows(g.notes)}
     </ListGroup>
   {/each}
-  {#if done.length}
-    <ListGroup
-      key="done"
-      title="Done"
-      count={done.length}
-      sticky
-      bind:collapsed={() => !showDone, (folded) => (showDone = !folded)}
-    >
-      {@render rows(done, !!topicActions)}
-    </ListGroup>
-  {/if}
 </ListDrag>
-{#if !groups.length && !done.length && screen.pageNotes.length}
+{#if !groups.length && screen.pageNotes.length}
   <EmptyState title="No notes match" description="The filter that is on hides every note here.">
     {#snippet action()}<Button onclick={() => screen.filter(withPicked(screen.filters, 'label', []))}>Clear filter</Button>{/snippet}
   </EmptyState>
-{:else if !groups.length && !done.length}
+{:else if !groups.length}
   <EmptyState title="No notes yet" description={`Notes about ${name}, like a link or an idea, show up here.`}>
     {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={onnew}>New note</Button>{/snippet}
   </EmptyState>

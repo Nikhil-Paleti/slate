@@ -16,7 +16,7 @@ describe('board', () => {
     const put = (entity: 'task' | 'checkitem', id: string, fields: Record<string, unknown>) => {
       for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
     };
-    put('task', 'i1', { title: 'Fix flaky test', priority: 1, old_id: 'WRK-45' });
+    put('task', 'i1', { title: 'Fix flaky test', priority: 1, old_id: 'WRK-45', status: 'todo' });
     put('task', 'i2', { title: 'Done thing', priority: 2, status: 'done', old_id: 'WRK-46' });
     put('checkitem', 'k1', { task_id: 'i1', text: 'Repro', done: true, position: 'i' });
     const session = new Session({

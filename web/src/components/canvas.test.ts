@@ -29,7 +29,7 @@ async function setup(withCards = false) {
   const screen = new Screen(session, ui);
   const r = session.replica;
   r.edit('topic', 'p', { name: 'Kernels', status: 'active', position: 'a' });
-  r.edit('task', 'a', { topic_id: 'p', title: 'Read the CUTLASS docs', kind: 'note', description: 'Tiles **and** layouts' });
+  r.edit('task', 'a', { topic_id: 'p', title: 'Read the CUTLASS docs', status: null, description: 'Tiles **and** layouts' });
   r.edit('task', 'b', { topic_id: 'p', title: 'Write a GEMM', status: 'todo', old_id: 'WRK-2' });
   ui.topic = 'p';
   ui.page = 'tasks';
@@ -245,7 +245,7 @@ describe('canvas layout', () => {
     flushSync();
 
     const made = [...r.tasks.values()].find((t) => t.title === 'Swizzles')!;
-    expect(made).toMatchObject({ kind: 'note', topic_id: 'p' });
+    expect(made).toMatchObject({ status: null, topic_id: 'p' });
     const on = cardsOn(r, canvasId('p'));
     const a = on.find((c) => c.task.id === 'a')!.rect;
     const mine = on.find((c) => c.task.id === made.id)!.rect;

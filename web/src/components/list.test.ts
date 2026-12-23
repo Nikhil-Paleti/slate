@@ -19,7 +19,7 @@ async function screen() {
   };
   put('label', 'perf', { name: 'perf', color: '#4b4acf' });
   put('topic', 'dash', { name: 'Perf dashboard' });
-  put('task', 'i1', { title: 'Fix flaky test', priority: 1, labels: ['perf'], topic_id: 'dash', old_id: 'WRK-45' });
+  put('task', 'i1', { title: 'Fix flaky test', priority: 1, labels: ['perf'], topic_id: 'dash', old_id: 'WRK-45', status: 'todo' });
   put('task', 'i2', { title: 'Old thing', status: 'done', old_id: 'WRK-40' });
   put('checkitem', 'k1', { task_id: 'i1', text: 'Repro', done: true, position: 'i' });
   put('checkitem', 'k2', { task_id: 'i1', text: 'Fix', done: false, position: 'r' });
@@ -197,7 +197,7 @@ describe('list screen', () => {
 
   it("switches a topic's page between its tasks and its notes", async () => {
     const s = await screen();
-    s.session.replica.create('task', { title: 'Link to the spec', kind: 'note', topic_id: 'dash', position: 'a' });
+    s.session.replica.create('task', { title: 'Link to the spec', status: null, topic_id: 'dash', position: 'a' });
     s.ui.showTopic('dash');
     s.ui.layout = 'list';
     const target = document.createElement('div');

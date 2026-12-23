@@ -51,7 +51,7 @@
         {#each links as { other, roles } (other.id)}
           <ListRow size="sm" onclick={() => (close(), onopen(other.id))}>
             {#snippet leading()}
-              {#if isNote(other)}<Icon name="note" size="lg" />{:else}<StatusIcon status={other.status} />{/if}
+              {#if isNote(other)}<Icon name="note" size="lg" />{:else}<StatusIcon status={other.status!} />{/if}
             {/snippet}
             {other.title || 'Untitled'}
             {#snippet description()}{roles.map((x) => ROLE_NAMES[x]).join(', ')}{/snippet}

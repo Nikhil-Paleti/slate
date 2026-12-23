@@ -101,6 +101,6 @@
 >
   {#snippet icon(command)}
     {@const task = byId.get(command.id)}
-    {#if task && isNote(task)}<Icon name="note" size="lg" />{:else if task}<StatusIcon status={task.status} />{/if}
+    {#if task && isNote(task)}<Icon name="note" size="lg" />{:else if task}<StatusIcon status={task.status!} />{/if}
   {/snippet}
 </CommandPalette>

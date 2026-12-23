@@ -2,15 +2,15 @@
 // through the replica, so they show at once and sync in the background.
 
 import { closedStatus } from './archive';
-import { inNothing } from './space-items';
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
 import { isClock } from './settings';
-import { runningEntries, startTimer, stopTask } from './time';
-import { isNote, type Habit, type Task, type TaskKind, type TaskStatus, type Priority, type Topic, type TopicStatus, type Schedule } from './types';
+import { startTimer, stopTask } from './time';
+import { isNote, type Habit, type Task, type TaskStatus, type Priority, type Topic, type TopicStatus, type Schedule } from './types';
 import type { Column } from './view';
 
-export function setStatus(r: Replica, i: Task, status: TaskStatus, now = r.clock.now()): void {
+/** Sets a task's status. A note given one is a task. */
+export function setStatus(r: Replica, i: Task, status: TaskStatus | null, now = r.clock.now()): void {
   if (i.status === status) return;
   const was = i.status;
   // Reopening archived work brings it back, as the server does.
@@ -34,33 +34,24 @@ export function unarchiveTask(r: Replica, i: Task): void {
  * its timer beside any others, and Done or Canceled stops its timer if it
  * runs. Other moves leave timers alone.
  */
-export function timeWithStatus(r: Replica, taskId: string, was: TaskStatus, status: TaskStatus, now: number): void {
+export function timeWithStatus(r: Replica, taskId: string, was: TaskStatus | null, status: TaskStatus | null, now: number): void {
   if (was === status) return;
   if (status === 'in_progress') startTimer(r, taskId, now);
-  else if (status === 'done' || status === 'canceled') stopTask(r, taskId, now);
+  else if (closedStatus(status) || status === null) stopTask(r, taskId, now);
 }
 
 /**
- * Makes a task a note or a note a task. A note takes no subtasks, parent or
- * timer, as on the server, so those come back as the reason it can't.
- * A note is open or done: one in the backlog or under way becomes Todo.
+ * Makes a task a note by taking its status away; its estimate, days and
+ * time stay. A note takes no subtasks and isn't one, as on the server, so
+ * those come back as the reason it can't.
  */
-export function setKind(r: Replica, i: Task, kind: TaskKind): string | null {
-  if ((i.kind ?? 'task') === kind) return null;
-  if (kind === 'note') {
-    if (inNothing(i, r)) return 'A note needs a topic or a space: give it one first.';
-    if (i.parent_id) return 'A subtask can’t be a note.';
-    for (const t of r.tasks.values()) {
-      if (t.parent_id === i.id && !t.deleted) return 'A task with subtasks can’t be a note.';
-    }
-    if (runningEntries(r.timeentries.values()).some((e) => e.task_id === i.id)) {
-      return 'Stop its timer first: a note takes no timer.';
-    }
-    const status = i.status === 'backlog' || i.status === 'in_progress' ? 'todo' : i.status;
-    r.edit('task', i.id, status === i.status ? { kind } : { kind, status });
-  } else {
-    r.edit('task', i.id, { kind });
+export function makeNote(r: Replica, i: Task): string | null {
+  if (isNote(i)) return null;
+  if (i.parent_id) return 'A subtask can’t be a note.';
+  for (const t of r.tasks.values()) {
+    if (t.parent_id === i.id && !t.deleted) return 'A task with subtasks can’t be a note.';
   }
+  setStatus(r, i, null);
   return null;
 }
 
@@ -177,55 +168,31 @@ export function moveCard(r: Replica, col: Column, i: Task, index: number, now = 
   if (fields.status) timeWithStatus(r, i.id, was, fields.status, now);
 }
 
-/**
- * Moves a note dragged in a notes list: to `index` among the other notes of
- * the group it's dropped in, or to that group's end with no index (dropped
- * on its header). Dropped in Done it's put away; dropped back in Notes it's
- * open again, as Todo.
- */
-export function moveNote(
-  r: Replica,
-  notes: { open: Task[]; done: Task[] },
-  note: Task,
-  to: 'open' | 'done',
-  index?: number,
-): void {
-  const fields: Partial<Task> = {};
-  const done = note.status === 'done' || note.status === 'canceled';
-  if (to === 'done' && !done) fields.status = 'done';
-  if (to === 'open' && done) fields.status = 'todo';
-  const list = notes[to].filter((t) => t.id !== note.id);
-  for (const [id, position] of placeAt(list, note.id, index ?? list.length)) {
-    if (id === note.id) fields.position = position;
-    else r.edit('task', id, { position });
-  }
-  if (Object.keys(fields).length) r.edit('task', note.id, fields);
+/** Moves a note to `index` among the other notes of its group, or to the end with no index. */
+export function moveNote(r: Replica, notes: readonly Task[], note: Task, index?: number): void {
+  const list = notes.filter((t) => t.id !== note.id);
+  for (const [id, position] of placeAt(list, note.id, index ?? list.length)) r.edit('task', id, { position });
 }
 
-/** The key of a group of open notes in a list, by its topic; the done ones are `done`. */
+/** The key of a group of notes in a list, by its topic. */
 export const noteGroupKey = (topicId: string | null | undefined) => `open:${topicId ?? ''}`;
 
 /**
- * Drops a note where a drag let it go: at a place in its own group, or in
- * Done. A note stays in its topic, so another topic's group doesn't
- * take it. False when nothing moved.
+ * Drops a note where a drag let it go: at a place in its own group. A note
+ * stays in its topic, so another topic's group doesn't take it. False when
+ * nothing moved.
  */
 export function dropNote(
   r: Replica,
   groups: readonly { topic: Topic | null; notes: Task[] }[],
-  done: Task[],
   note: Task,
   to: string,
   index?: number,
 ): boolean {
-  if (to === 'done') {
-    moveNote(r, { open: [], done }, note, 'done', index);
-    return true;
-  }
   const own = groups.some((g) => g.topic?.id === note.topic_id) ? note.topic_id : null;
   const into = groups.find((g) => noteGroupKey(g.topic?.id) === to);
   if (!into || (into.topic?.id ?? null) !== own) return false;
-  moveNote(r, { open: into.notes, done: [] }, note, 'open', index);
+  moveNote(r, into.notes, note, index);
   return true;
 }
 

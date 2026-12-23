@@ -118,7 +118,7 @@ describe('a new task in a closed topic or space', () => {
   it('leaves it closed for a note, or for work already done', () => {
     const r = seed();
     closeTopic(r, topic(r, 'shed'));
-    expect(add(r, { topic_id: 'shed', kind: 'note' }).names).toEqual([]);
+    expect(add(r, { topic_id: 'shed', status: null }).names).toEqual([]);
     expect(add(r, { topic_id: 'shed', status: 'done' }).names).toEqual([]);
     expect(topicClosed(topic(r, 'shed'), r)).toBe(true);
   });

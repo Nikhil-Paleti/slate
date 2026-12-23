@@ -17,7 +17,7 @@
   import { addLink } from '../lib/links';
   import { createTask, dayName, labelColor, parseQuickAdd, tokenMarks } from '../lib/quickadd';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Space, Priority, Topic, TaskKind, TaskStatus } from '../lib/types';
+  import type { Space, Priority, Topic, TaskStatus } from '../lib/types';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, clockLabel, visible } from '../lib/view';
 
   let { screen }: { screen: Screen } = $props();
@@ -30,7 +30,7 @@
   const preset = untrack(() => screen.ui.addTo);
   untrack(() => (screen.ui.addTo = null));
   // New note, or adding from a topic's notes, starts as a note.
-  let kind = $state<TaskKind>(
+  let kind = $state<'task' | 'note'>(
     untrack(() =>
       screen.ui.addingNote || ((screen.ui.topic !== null || screen.ui.page === 'space') && screen.ui.pageTab === 'notes') ? 'note' : 'task',
     ),
@@ -43,7 +43,7 @@
     const t = b ? replica.tasks.get(b.id) : undefined;
     return b && t && !t.deleted ? { ...b, title: t.title } : null;
   });
-  const KINDS: Option<TaskKind>[] = [
+  const KINDS: Option<'task' | 'note'>[] = [
     { value: 'task', label: 'Task' },
     { value: 'note', label: 'Note' },
   ];
@@ -138,11 +138,10 @@
       replica,
       { ...parsed, topic, due },
       {
-        status,
+        status: note ? null : status,
         priority,
         notes,
         topicId: topic?.id ?? null,
-        kind,
         spaceId: space?.id ?? null,
         estimate: note ? null : estimate,
       },

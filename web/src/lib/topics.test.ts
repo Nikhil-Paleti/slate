@@ -16,11 +16,11 @@ function seed() {
   addSpace(r, 'topic', 'shed', 'garden');
   r.edit('topic', 'beds', { name: 'Beds', space_id: 'garden', position: 'b' });
   r.edit('topic', 'old', { name: 'Old', position: 'c' });
-  r.edit('task', 'wood', { title: 'Buy wood', topic_id: 'shed' });
-  r.edit('task', 'roof', { title: 'Roof', topic_id: 'shed', kind: 'note' });
-  r.edit('task', 'dig', { title: 'Dig', topic_id: 'beds' });
-  r.edit('task', 'mow', { title: 'Mow', space_id: 'garden' });
-  r.edit('task', 'both', { title: 'Seeds', space_id: 'garden' });
+  r.edit('task', 'wood', { title: 'Buy wood', topic_id: 'shed', status: 'todo' });
+  r.edit('task', 'roof', { title: 'Roof', topic_id: 'shed', status: null });
+  r.edit('task', 'dig', { title: 'Dig', topic_id: 'beds', status: 'todo' });
+  r.edit('task', 'mow', { title: 'Mow', space_id: 'garden', status: 'todo' });
+  r.edit('task', 'both', { title: 'Seeds', space_id: 'garden', status: 'todo' });
   addSpace(r, 'task', 'both', 'trips');
   r.edit('habit', 'water', { name: 'Water', space_id: 'garden' });
   return r;

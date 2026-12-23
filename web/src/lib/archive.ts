@@ -12,7 +12,7 @@ export interface ArchiveRows extends SpaceRows {
 }
 
 /** Whether done or canceled: the statuses that close tasks and topics alike. */
-export function closedStatus(status: string): boolean {
+export function closedStatus(status: string | null): boolean {
   return status === 'done' || status === 'canceled';
 }
 
@@ -20,7 +20,7 @@ export function closedStatus(status: string): boolean {
  * When work closed: its status's clock, or for rows this device kept from
  * before it learned that, when it was done or last changed.
  */
-export function closedAt(w: { status: string; closed?: number | null; completed?: number | null; updated: number }): number | null {
+export function closedAt(w: { status: string | null; closed?: number | null; completed?: number | null; updated: number }): number | null {
   if (!closedStatus(w.status)) return null;
   return w.closed ?? w.completed ?? w.updated;
 }

@@ -4,7 +4,7 @@
 
 import { inNothing, taskSpaces, type SpaceRows } from './space-items';
 import type { AgentEdit } from './persist';
-import { isNote, type Task, type TaskStatus, type Priority, type Topic, type TopicStatus } from './types';
+import { isNote, isWork, type Task, type Work, type TaskStatus, type Priority, type Topic, type TopicStatus } from './types';
 
 /** Frame groups a topic's list by the frames its cards sit in on its canvas, and topic a space's by its topics. */
 export type GroupBy = 'status' | 'priority' | 'frame' | 'topic';
@@ -157,55 +157,48 @@ export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]>
 }
 
 /** Live tasks, no notes. */
-export function tasksOnly(tasks: Iterable<Task>): Task[] {
-  return [...tasks].filter((t) => !t.deleted && !isNote(t));
+export function tasksOnly(tasks: Iterable<Task>): Work[] {
+  return [...tasks].filter(isWork).filter((t) => !t.deleted);
 }
 
-/** A topic's live notes, open then done, each in the person's own order. */
-export function notesIn(tasks: Iterable<Task>, topicId: string): { open: Task[]; done: Task[] } {
-  return splitNotes(tasks, (t) => t.topic_id === topicId);
+/** A topic's live notes, in the person's own order. */
+export function notesIn(tasks: Iterable<Task>, topicId: string): Task[] {
+  return sortedNotes(tasks, (t) => t.topic_id === topicId);
 }
 
-/** One topic's open notes on a space's page; no topic is the ones put right in the space. */
+/** One topic's notes on a space's page; no topic is the ones put right in the space. */
 export interface NoteGroup {
   topic: Topic | null;
   notes: Task[];
 }
 
 /**
- * Every note in a space: open ones under each of
- * `topics` (the topics its page lists, in that order) that has any, then
- * the ones in none of those; and the done ones together. A topic in several
- * spaces brings its notes to each, as it does its tasks.
+ * Every note in a space: under each of `topics` (the topics its page lists,
+ * in that order) that has any, then the ones in none of those. A topic in
+ * several spaces brings its notes to each, as it does its tasks.
  */
 export function spaceNotesIn(
   tasks: Iterable<Task>,
   spaceId: string,
   topics: readonly Topic[],
   r: SpaceRows,
-): { groups: NoteGroup[]; done: Task[] } {
+): NoteGroup[] {
   const shown = new Set(topics.map((p) => p.id));
-  const { open, done } = splitNotes(tasks, (t) => {
+  const notes = sortedNotes(tasks, (t) => {
     if (t.topic_id && shown.has(t.topic_id)) return true;
     // Notes in an archived topic went with it.
     const topic = t.topic_id ? r.topics.get(t.topic_id) : undefined;
     if (topic && !topic.deleted && topic.archived_at != null) return false;
     return taskSpaces(t, r).some((a) => a.id === spaceId);
   });
-  const groups: NoteGroup[] = topics.map((p) => ({ topic: p, notes: open.filter((t) => t.topic_id === p.id) }));
-  groups.push({ topic: null, notes: open.filter((t) => !t.topic_id || !shown.has(t.topic_id)) });
-  return { groups: groups.filter((g) => g.notes.length), done };
+  const groups: NoteGroup[] = topics.map((p) => ({ topic: p, notes: notes.filter((t) => t.topic_id === p.id) }));
+  groups.push({ topic: null, notes: notes.filter((t) => !t.topic_id || !shown.has(t.topic_id)) });
+  return groups.filter((g) => g.notes.length);
 }
 
-function splitNotes(tasks: Iterable<Task>, mine: (t: Task) => boolean): { open: Task[]; done: Task[] } {
-  const open: Task[] = [];
-  const done: Task[] = [];
-  for (const t of tasks) {
-    if (t.deleted || !isNote(t) || !mine(t)) continue;
-    (isClosed(t) ? done : open).push(t);
-  }
+function sortedNotes(tasks: Iterable<Task>, mine: (t: Task) => boolean): Task[] {
   const order = (a: Task, b: Task) => cmp(a.position, b.position) || a.created - b.created || cmp(a.id, b.id);
-  return { open: open.sort(order), done: done.sort(order) };
+  return [...tasks].filter((t) => !t.deleted && isNote(t) && mine(t)).sort(order);
 }
 
 /** Most urgent first, then soonest due, then the person's own order, then oldest. */
@@ -300,8 +293,9 @@ export function groupTasks(
     }
     let under = parent.id;
     if (byStatus && leaves(i, parent)) {
-      under = copyKey(parent, i.status);
-      copies.set(i.status, (copies.get(i.status) ?? new Set()).add(parent));
+      const status = i.status!;
+      under = copyKey(parent, status);
+      copies.set(status, (copies.get(status) ?? new Set()).add(parent));
     }
     children.set(under, [...(children.get(under) ?? []), i]);
   }
@@ -416,7 +410,6 @@ const FIELD_NAMES: Record<string, string> = {
   do_on: 'Do on',
   do_at: 'Time',
   estimate: 'Estimate',
-  kind: 'Kind',
   space_id: 'Space',
   topic_id: 'Topic',
   parent_id: 'Parent',
