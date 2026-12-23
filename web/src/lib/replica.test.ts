@@ -14,7 +14,6 @@ describe('Replica', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const id = r.create('task', { title: 'Buy milk' });
     expect(r.tasks.get(id)?.title).toBe('Buy milk');
-    expect(r.tasks.get(id)?.status).toBe('todo');
     expect(r.outbox.map((c) => c.field)).toEqual(['short_id', 'title']);
     expect(r.outbox[0]!.hlc.endsWith('-web-test0001')).toBe(true);
   });
@@ -45,14 +44,14 @@ describe('Replica', () => {
     expect(saved.habits.get('h1')).toMatchObject({ name: 'Read', notes: '', target: 1 });
   });
 
-  it('takes areas and the area a task sits under', () => {
+  it('takes spaces and the space a task sits under', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
       ({ entity, id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as unknown as LoggedChange;
-    expect(r.applyRemote(pulled('interest', 'n1', 'name', 'Rust', 1000), true)).toBe(true);
-    r.applyRemote(pulled('task', 'i1', 'interest_id', 'n1', 1001), true);
-    expect(r.interests.get('n1')).toMatchObject({ name: 'Rust', state: 'someday', why: '' });
-    expect(r.tasks.get('i1')?.interest_id).toBe('n1');
+    expect(r.applyRemote(pulled('space', 'n1', 'name', 'Rust', 1000), true)).toBe(true);
+    r.applyRemote(pulled('task', 'i1', 'space_id', 'n1', 1001), true);
+    expect(r.spaces.get('n1')).toMatchObject({ name: 'Rust', state: 'someday', why: '' });
+    expect(r.tasks.get('i1')?.space_id).toBe('n1');
   });
 
   it('takes links, canvases, placements and frames', () => {
@@ -60,28 +59,23 @@ describe('Replica', () => {
     const pulled = (entity: string, id: string, field: string, value: unknown, ms: number) =>
       ({ entity, id, field, value, hlc: hlc(ms), seq: ms, author: 'Nikhil' }) as unknown as LoggedChange;
     r.applyRemote(pulled('link', 'l1', 'kind', 'blocks', 1000), true);
-    r.applyRemote(pulled('canvas', 'canvas_p1', 'project_id', 'p1', 1001), true);
+    r.applyRemote(pulled('canvas', 'canvas_p1', 'topic_id', 'p1', 1001), true);
     r.applyRemote(pulled('placement', 'x1', 'rect', '24,52,232,96', 1002), true);
     r.applyRemote(pulled('frame', 'f1', 'lane', 'done', 1003), true);
     expect(r.links.get('l1')).toMatchObject({ kind: 'blocks', from_id: null, to_id: null });
-    expect(r.canvases.get('canvas_p1')).toMatchObject({ project_id: 'p1', interest_id: null });
+    expect(r.canvases.get('canvas_p1')).toMatchObject({ topic_id: 'p1', space_id: null });
     expect(r.placements.get('x1')).toMatchObject({ rect: '24,52,232,96', task_id: null });
     expect(r.frames.get('f1')).toMatchObject({ lane: 'done', name: '', color: '' });
   });
 
-  it('takes a note mark, and reads a task saved before kinds as a task', async () => {
+  it('reads a task with no status as a note, until it gets one', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
-    r.applyRemote(remote('kind', 'note', 1000), true);
-    expect(r.tasks.get('i1')?.kind).toBe('note');
+    r.applyRemote(remote('title', 'A link', 1000), true);
     expect(isNote(r.tasks.get('i1')!)).toBe(true);
-
-    const store = new MemoryStore();
-    const row = { id: 't1', deleted: false, created: 1, updated: 1, title: 'Old' };
-    await store.putRows([{ key: 'task:t1', entity: 'task', row, hlc: { title: hlc(1) } } as never], []);
-    const saved = new Replica(store, 'web-test0001');
-    saved.load(await store.load());
-    expect(saved.tasks.get('t1')?.kind).toBe('task');
-    expect(isNote(saved.tasks.get('t1')!)).toBe(false);
+    r.applyRemote(remote('status', 'done', 1001), true);
+    expect(isNote(r.tasks.get('i1')!)).toBe(false);
+    r.applyRemote(remote('status', null, 1002), true);
+    expect(r.tasks.get('i1')).toMatchObject({ status: null, completed: null, closed: null });
   });
 
   it('keeps the newest change per field, whichever arrives first', () => {
@@ -102,7 +96,7 @@ describe('Replica', () => {
     const short = r.tasks.get(id)!.short_id;
     expect(readShortId(short!)).toBe(short);
     expect(r.outbox.map((c) => c.field)).toEqual(['short_id', 'title']);
-    r.create('project', { name: 'Garage' });
+    r.create('topic', { name: 'Garage' });
     expect(r.outbox.map((c) => c.field)).toEqual(['short_id', 'title', 'name']);
   });
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The color of an area or a topic, in its edit dialog: the whole app is in
+  // The color of a space or a topic, in its edit dialog: the whole app is in
   // it while that page is open. With none it's in the theme from Settings.
   import { AccentPicker, Button } from 'mica';
   import { colorOf, themeOf } from '../lib/color';

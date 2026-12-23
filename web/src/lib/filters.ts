@@ -1,19 +1,19 @@
 // What a list can be narrowed to: some statuses, priorities, due dates,
-// labels, and areas (on the Inbox) or topics (on an area's page). Values of
+// labels, and spaces (on the Inbox) or topics (on a space's page). Values of
 // one kind add up, "Urgent or High"; kinds narrow each other, "and due
 // today". Plain functions, so every page filters the same way.
 
-import { inNothing, taskAreas, type AreaRows } from './areas';
-import { isNote, type Label, type Project, type Task } from './types';
+import { inNothing, taskSpaces, type SpaceRows } from './space-items';
+import { isNote, type Label, type Topic, type Task } from './types';
 import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, STATUS_ORDER, daysBetween, isClosed, today } from './view';
 
-export const FILTER_KINDS = ['status', 'priority', 'due', 'label', 'area', 'topic'] as const;
+export const FILTER_KINDS = ['status', 'priority', 'due', 'label', 'space', 'topic'] as const;
 export type FilterKind = (typeof FILTER_KINDS)[number];
 
 /** The values picked of each kind. A kind left out, or with none, lets everything through. */
 export type Filters = Partial<Record<FilterKind, readonly string[]>>;
 
-/** The value for work with none of a kind: no label, no area, no topic, no date. */
+/** The value for work with none of a kind: no label, no space, no topic, no date. */
 export const NONE = 'none';
 
 export const DUE_NAMES = { late: 'Overdue', today: 'Today', week: 'Next 7 days', none: 'No date' } as const;
@@ -23,7 +23,7 @@ export const FILTER_NAMES: Record<FilterKind, string> = {
   priority: 'Priority',
   due: 'Due',
   label: 'Label',
-  area: 'Area',
+  space: 'Space',
   topic: 'Topic',
 };
 
@@ -31,7 +31,7 @@ export const FILTER_NAMES: Record<FilterKind, string> = {
 const WEEK_DAYS = 7;
 
 /** What the filters read besides the task. */
-export interface FilterRows extends AreaRows {
+export interface FilterRows extends SpaceRows {
   readonly tasks: ReadonlyMap<string, Task>;
   readonly labels: ReadonlyMap<string, Label>;
 }
@@ -55,17 +55,17 @@ function has(t: Task, kind: FilterKind, value: string, r: FilterRows, now: Date)
     }
     case 'label':
       return value === NONE ? !t.labels.some((id) => isLive(r.labels.get(id))) : t.labels.includes(value);
-    case 'area':
-      return value === NONE ? unfiled(t, r) : taskAreas(t, r).some((a) => a.id === value);
+    case 'space':
+      return value === NONE ? unfiled(t, r) : taskSpaces(t, r).some((a) => a.id === value);
     case 'topic':
-      return value === NONE ? !isLive(topicOf(t, r)) : t.project_id === value;
+      return value === NONE ? !isLive(topicOf(t, r)) : t.topic_id === value;
   }
 }
 
 const isLive = (row: { deleted: boolean } | undefined): boolean => row?.deleted === false;
-const topicOf = (t: Task, r: FilterRows): Project | undefined => (t.project_id ? r.projects.get(t.project_id) : undefined);
+const topicOf = (t: Task, r: FilterRows): Topic | undefined => (t.topic_id ? r.topics.get(t.topic_id) : undefined);
 
-/** In no topic and no area. A subtask is filed where its parent is. */
+/** In no topic and no space. A subtask is filed where its parent is. */
 function unfiled(t: Task, r: FilterRows): boolean {
   const parent = t.parent_id ? r.tasks.get(t.parent_id) : undefined;
   return inNothing(t, r) && !(isLive(parent) && !inNothing(parent!, r));
@@ -107,7 +107,7 @@ export interface FilterOption {
 
 /**
  * What a kind offers over these tasks. Statuses, priorities and dates are
- * always all there, so they keep their places. Labels, areas and topics are
+ * always all there, so they keep their places. Labels, spaces and topics are
  * the ones in use here, and any picked one, so it can be taken out.
  */
 export function filterOptions(kind: FilterKind, tasks: readonly Task[], filters: Filters, r: FilterRows, now: Date): FilterOption[] {
@@ -134,10 +134,10 @@ export function filterOptions(kind: FilterKind, tasks: readonly Task[], filters:
       return Object.entries(DUE_NAMES).map(([value, name]) => option(value, name));
     case 'label':
       return named(r.labels, tasks.flatMap((t) => t.labels), 'No label');
-    case 'area':
-      return named(r.interests, tasks.flatMap((t) => taskAreas(t, r).filter((a) => a.state !== 'archived').map((a) => a.id)), 'No area');
+    case 'space':
+      return named(r.spaces, tasks.flatMap((t) => taskSpaces(t, r).filter((a) => a.state !== 'archived').map((a) => a.id)), 'No space');
     case 'topic':
-      return named(r.projects, tasks.flatMap((t) => t.project_id ?? []), 'No topic');
+      return named(r.topics, tasks.flatMap((t) => t.topic_id ?? []), 'No topic');
   }
 }
 

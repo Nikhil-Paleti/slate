@@ -15,7 +15,7 @@ const SERVER = JSON.parse(readFileSync(new URL('./test/contract.json', import.me
 /** Fields every row has here but the server keeps as times or ids, not synced fields. */
 const LOCAL = new Set(['id', 'created', 'updated']);
 /** Worked out here from other fields, never synced: completed and closed times follow the status. */
-const DERIVED: Partial<Record<Entity, string[]>> = { task: ['completed', 'closed'], project: ['closed'] };
+const DERIVED: Partial<Record<Entity, string[]>> = { task: ['completed', 'closed'], topic: ['closed'] };
 
 describe('the app matches what the server syncs', () => {
   it('knows every kind of row', () => {

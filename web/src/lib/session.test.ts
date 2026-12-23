@@ -68,7 +68,7 @@ describe('Session', () => {
 
   it('wipes the device copy when the login service stops knowing the browser', async () => {
     const { server, storage, store, session, went } = setup();
-    server.add({ entity: 'interest', id: 'mine', field: 'name', value: 'Home', hlc: hlc(1000) });
+    server.add({ entity: 'space', id: 'mine', field: 'name', value: 'Home', hlc: hlc(1000) });
     await session.open();
     await session.replica.flush();
     expect(store.rows.size).toBe(1);
@@ -83,7 +83,7 @@ describe('Session', () => {
 
   it('keeps unsynced changes when the login service stops knowing the browser, and sends them after', async () => {
     const { server, storage, store, session, went } = setup();
-    server.add({ entity: 'interest', id: 'mine', field: 'name', value: 'Home', hlc: hlc(1000) });
+    server.add({ entity: 'space', id: 'mine', field: 'name', value: 'Home', hlc: hlc(1000) });
     await session.open();
     await settle();
     server.status = 401;

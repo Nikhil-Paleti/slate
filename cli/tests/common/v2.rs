@@ -2,6 +2,8 @@
 //! before it: requests are put in the old names, answers in the new ones.
 //! It goes once the server answers there itself.
 
+use std::sync::Mutex;
+
 use axum::body::{Body, to_bytes};
 use axum::extract::Request;
 use axum::http::{Method, StatusCode, header};
@@ -43,7 +45,7 @@ pub async fn layer(req: Request, next: Next) -> Response {
         return next.run(req).await;
     }
     if path == "/mcp" {
-        return new_tool(req, next).await;
+        return call(req, next).await;
     }
     let Some(rest) = path.strip_prefix("/api/v2/") else {
         if path.starts_with("/api/") {
@@ -52,6 +54,9 @@ pub async fn layer(req: Request, next: Next) -> Response {
         }
         return next.run(req).await;
     };
+    if let Some(rest) = rest.strip_prefix("files") {
+        return file(rest, req).await;
+    }
     let mut parts: Vec<String> = rest.split('/').map(str::to_owned).collect();
     let what = parts[0].clone();
     match what.as_str() {
@@ -92,6 +97,19 @@ pub async fn layer(req: Request, next: Next) -> Response {
             fields(&what, o, head.method == Method::POST && whole);
         }
     }
+    // Settings it doesn't have: kept here, for the one server a test has.
+    let settings = what == "settings";
+    if let Some(o) = body
+        .as_mut()
+        .filter(|_| settings)
+        .and_then(Value::as_object_mut)
+    {
+        for k in ["expand_subtasks", "file_max_mb", "remove_files_after_days"] {
+            if let Some(v) = o.remove(k) {
+                SETTINGS.lock().unwrap().push((k.into(), v));
+            }
+        }
+    }
     head.uri = old_path.parse().unwrap();
     head.headers.remove(header::CONTENT_LENGTH);
     let sent = body.map_or(Body::from(bytes), |b| Body::from(b.to_string()));
@@ -104,26 +122,97 @@ pub async fn layer(req: Request, next: Next) -> Response {
             tasks.retain(|t| keep.iter().all(|k| k.keeps(t)));
         }
     }
+    if let Some(o) = answer.as_object_mut().filter(|_| settings) {
+        o.extend(SETTINGS.lock().unwrap().clone());
+    }
     if what == "context" {
         answer = flat(&answer);
     }
     (status, axum::Json(new(answer))).into_response()
 }
 
-/// The tools the old server has nothing like answer with what they were
-/// asked, so a test sees that and no more.
-async fn new_tool(req: Request, next: Next) -> Response {
-    let (head, body) = req.into_parts();
+/// A call to an agent tool. Those the old server has nothing like answer with
+/// what they were asked, so a test sees that and no more.
+async fn call(req: Request, next: Next) -> Response {
+    let (mut head, body) = req.into_parts();
     let bytes = to_bytes(body, usize::MAX).await.unwrap();
-    let call: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-    let name = &call["params"]["name"];
+    let mut call: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let name = call["params"]["name"].as_str().unwrap_or("").to_owned();
+    let answer = |text: String| {
+        let content = json!([{"type": "text", "text": text}]);
+        json!({"jsonrpc": "2.0", "id": 1, "result": {"content": content}})
+    };
     if name == "remove_space" || name == "make_space_from_topic" {
-        let asked = json!({ name.as_str().unwrap(): call["params"]["arguments"] });
-        let content = json!([{"type": "text", "text": asked.to_string()}]);
-        let answer = json!({"jsonrpc": "2.0", "id": 1, "result": {"content": content}});
-        return axum::Json(answer).into_response();
+        let asked = json!({ name: call["params"]["arguments"] });
+        return axum::Json(answer(asked.to_string())).into_response();
     }
-    next.run(Request::from_parts(head, Body::from(bytes))).await
+    if let Some(a) = call["params"]["arguments"].as_object_mut() {
+        for k in ["id", "task", "near", "before", "after"] {
+            if let Some(id) = a.get(k).and_then(Value::as_str).map(old) {
+                a.insert(k.into(), json!(id));
+            }
+        }
+        for id in a
+            .get_mut("tasks")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            *id = json!(old(id.as_str().unwrap_or_default()));
+        }
+        if let Some(v) = a.remove("space") {
+            a.insert("area".into(), v);
+        }
+    }
+    head.headers.remove(header::CONTENT_LENGTH);
+    let sent = Request::from_parts(head, Body::from(call.to_string()));
+    let (status, mut out) = read(next.run(sent).await).await;
+    let text = &mut out["result"]["content"][0]["text"];
+    if let Some(t) = text.as_str() {
+        let new = match serde_json::from_str(t) {
+            Ok(v) => new(v).to_string(),
+            Err(_) => ids(t),
+        };
+        *text = json!(new);
+    }
+    (status, axum::Json(out)).into_response()
+}
+
+static SETTINGS: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
+
+/// The pictures sent so far: name and bytes, by id.
+static FILES: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
+
+/// `/api/v2/files`, for what the command does with it. It takes anything but
+/// text.
+async fn file(rest: &str, req: Request) -> Response {
+    let record = |n: usize, name: &str, size: usize| {
+        let markdown = format!("![A picture](slate-file:f{n})");
+        json!({"id": format!("f{n}"), "name": name, "size": size, "markdown": markdown})
+    };
+    if req.method() == Method::POST {
+        let query = req.uri().query().unwrap_or_default();
+        let name = query.trim_start_matches("name=").replace("%20", " ");
+        let bytes = to_bytes(req.into_body(), usize::MAX).await.unwrap();
+        if std::str::from_utf8(&bytes).is_ok() {
+            let m = "slate keeps PNG, JPEG, GIF, WebP and AVIF pictures";
+            return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, "not_a_picture", m);
+        }
+        let mut files = FILES.lock().unwrap();
+        files.push((name.clone(), bytes.to_vec()));
+        let made = record(files.len() - 1, &name, bytes.len());
+        return (StatusCode::CREATED, axum::Json(made)).into_response();
+    }
+    let (id, content) = match rest.trim_start_matches('/').split_once('/') {
+        Some((id, _)) => (id, true),
+        None => (rest.trim_start_matches('/'), false),
+    };
+    let n = id.trim_start_matches('f').parse().unwrap_or(usize::MAX);
+    match FILES.lock().unwrap().get(n) {
+        None => refuse(StatusCode::NOT_FOUND, "not_found", "no such file"),
+        Some((_, bytes)) if content => bytes.clone().into_response(),
+        Some((name, bytes)) => axum::Json(record(n, name, bytes.len())).into_response(),
+    }
 }
 
 async fn read(res: Response) -> (StatusCode, Value) {

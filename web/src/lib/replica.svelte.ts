@@ -11,7 +11,7 @@ import { newShortId } from './short-id';
 import {
   ENTITIES,
   blank,
-  type AreaItem,
+  type SpaceItem,
   type Change,
   type CheckItem,
   type Checkin,
@@ -19,13 +19,13 @@ import {
   type Entity,
   type Frame,
   type Habit,
-  type Interest,
+  type Space,
   type Task,
   type Label,
   type Link,
   type LoggedChange,
   type Placement,
-  type Project,
+  type Topic,
   type Row,
   type Rows,
   type Setting,
@@ -33,7 +33,7 @@ import {
 } from './types';
 
 /** Agent edits to these are kept and can be undone. */
-const TRACKED: ReadonlySet<Entity> = new Set(['task', 'project']);
+const TRACKED: ReadonlySet<Entity> = new Set(['task', 'topic']);
 
 /** Fields slate fills in, never shown as an agent's edit. */
 const SERVER_FIELDS = new Set(['short_id', 'old_id', 'agent']);
@@ -46,8 +46,8 @@ export function rowKey(entity: Entity, id: string): string {
 
 export class Replica {
   readonly labels = new SvelteMap<string, Label>();
-  readonly interests = new SvelteMap<string, Interest>();
-  readonly projects = new SvelteMap<string, Project>();
+  readonly spaces = new SvelteMap<string, Space>();
+  readonly topics = new SvelteMap<string, Topic>();
   readonly tasks = new SvelteMap<string, Task>();
   readonly habits = new SvelteMap<string, Habit>();
   readonly checkins = new SvelteMap<string, Checkin>();
@@ -58,9 +58,9 @@ export class Replica {
   readonly canvases = new SvelteMap<string, Canvas>();
   readonly placements = new SvelteMap<string, Placement>();
   readonly frames = new SvelteMap<string, Frame>();
-  readonly areaitems = new SvelteMap<string, AreaItem>();
-  /** Areas past the first, by the id of the topic, task or note they were added to: from `areaitems`. */
-  readonly moreAreas = new SvelteMap<string, readonly string[]>();
+  readonly spaceitems = new SvelteMap<string, SpaceItem>();
+  /** Spaces past the first, by the id of the topic, task or note they were added to: from `spaceitems`. */
+  readonly moreSpaces = new SvelteMap<string, readonly string[]>();
   readonly agentEdits = new SvelteMap<string, AgentEdit>();
   /** Local changes the server hasn't taken yet. */
   outbox = $state<OutboxItem[]>([]);
@@ -116,8 +116,8 @@ export class Replica {
   table<E extends Entity>(entity: E): SvelteMap<string, Rows[E]> {
     const tables = {
       label: this.labels,
-      interest: this.interests,
-      project: this.projects,
+      space: this.spaces,
+      topic: this.topics,
       task: this.tasks,
       habit: this.habits,
       checkin: this.checkins,
@@ -128,7 +128,7 @@ export class Replica {
       canvas: this.canvases,
       placement: this.placements,
       frame: this.frames,
-      areaitem: this.areaitems,
+      spaceitem: this.spaceitems,
     };
     return tables[entity] as unknown as SvelteMap<string, Rows[E]>;
   }
@@ -276,20 +276,20 @@ export class Replica {
 
   /** Puts a row in its map, or takes it out with null. */
   private put(entity: Entity, id: string, row: Row | null): void {
-    if (entity === 'areaitem') this.indexArea(this.areaitems.get(id), -1);
+    if (entity === 'spaceitem') this.indexSpace(this.spaceitems.get(id), -1);
     if (row) this.table(entity).set(id, row as never);
     else this.table(entity).delete(id);
-    if (entity === 'areaitem') this.indexArea(row as AreaItem | null, 1);
+    if (entity === 'spaceitem') this.indexSpace(row as SpaceItem | null, 1);
   }
 
-  /** Adds a live area item to `moreAreas`, or takes it out. */
-  private indexArea(item: AreaItem | null | undefined, by: 1 | -1): void {
-    const owner = item?.project_id ?? item?.task_id;
-    if (!item || item.deleted || !item.interest_id || !owner) return;
-    const rest = (this.moreAreas.get(owner) ?? []).filter((a) => a !== item.interest_id);
-    if (by > 0) rest.push(item.interest_id);
-    if (rest.length) this.moreAreas.set(owner, rest);
-    else this.moreAreas.delete(owner);
+  /** Adds a live space item to `moreSpaces`, or takes it out. */
+  private indexSpace(item: SpaceItem | null | undefined, by: 1 | -1): void {
+    const owner = item?.topic_id ?? item?.task_id;
+    if (!item || item.deleted || !item.space_id || !owner) return;
+    const rest = (this.moreSpaces.get(owner) ?? []).filter((a) => a !== item.space_id);
+    if (by > 0) rest.push(item.space_id);
+    if (rest.length) this.moreSpaces.set(owner, rest);
+    else this.moreSpaces.delete(owner);
   }
 
   /** The core write: newest clock per field wins. */
@@ -307,7 +307,7 @@ export class Replica {
     row[c.field] = c.value;
     row.created = row.created ? Math.min(row.created, ms) : ms;
     row.updated = Math.max(row.updated, ms);
-    if ((c.entity === 'task' || c.entity === 'project') && c.field === 'status') {
+    if ((c.entity === 'task' || c.entity === 'topic') && c.field === 'status') {
       // Closed at the first done or canceled, as the server keeps it.
       const closing = c.value === 'done' || c.value === 'canceled';
       row.closed = closing ? ((row.closed as number | null) ?? ms) : null;
@@ -375,7 +375,7 @@ export class Replica {
         clocks[item.field] = hlc;
         row[item.field] = value;
       }
-      if ((item.entity === 'task' || item.entity === 'project') && item.field === 'status') {
+      if ((item.entity === 'task' || item.entity === 'topic') && item.field === 'status') {
         // As `apply` sets them, from the status put back.
         const at = hlc === null ? null : msOf(hlc);
         const closing = row.status === 'done' || row.status === 'canceled';
@@ -445,7 +445,7 @@ export class Replica {
    */
   async clear(): Promise<void> {
     for (const e of ENTITIES) this.table(e).clear();
-    this.moreAreas.clear();
+    this.moreSpaces.clear();
     this.agentEdits.clear();
     this.hlc.clear();
     this.dirtyRows.clear();

@@ -1,8 +1,8 @@
 <script lang="ts">
   // What got done in a period, for a yearly look back: totals at the top,
-  // then each interest with its projects, how many tasks each finished and
+  // then each space with its topics, how many tasks each finished and
   // the time tracked on it. Archived work counts like any other. Show tasks
-  // lists each project's finished tasks under it. A project opens its page,
+  // lists each topic's finished tasks under it. A topic opens its page,
   // a task its panel.
   import { Badge, Button, DateField, EmptyState, Icon, ListGroup, ListRow, PageHeader, SegmentedControl, Select, Stat } from 'mica';
   import { review, periodDays, reviewToday, type Period } from '../lib/review';
@@ -70,23 +70,23 @@
   <div class="stats">
     <Stat label="Tasks done" value={result.done} />
     <Stat label="Time tracked" value={formatLength(result.timeMs)} />
-    <Stat label="Topics finished" value={result.projectsFinished} />
+    <Stat label="Topics finished" value={result.topicsFinished} />
     <Stat label="Canceled" value={result.canceled} />
   </div>
 
-  {#if !result.interests.length}
+  {#if !result.spaces.length}
     <EmptyState title="Nothing finished in this period" description="Tasks you finish and time you track show up here.">
       {#snippet icon()}<Icon name="chart" size="xl" />{/snippet}
     </EmptyState>
   {:else}
-    {#each result.interests as group (group.interest?.id ?? 'none')}
-      <ListGroup title={group.interest?.name ?? 'No area'} count={group.done}>
-        {#each group.projects as p (p.project?.id ?? 'none')}
-          {#if p.project}
-            {@const project = p.project}
-            <ListRow onclick={() => ui.showProject(project.id)}>
+    {#each result.spaces as group (group.space?.id ?? 'none')}
+      <ListGroup title={group.space?.name ?? 'No space'} count={group.done}>
+        {#each group.topics as p (p.topic?.id ?? 'none')}
+          {#if p.topic}
+            {@const topic = p.topic}
+            <ListRow onclick={() => ui.showTopic(topic.id)}>
               {#snippet leading()}<Icon name="projects" size="lg" />{/snippet}
-              <span class="name">{project.name}</span>
+              <span class="name">{topic.name}</span>
               {#snippet description()}
                 {count(p.done.length, 'task done', 'tasks done')}{#if p.timeMs}{' · '}{formatLength(p.timeMs)}{/if}{#if p.canceled}{' · '}{p.canceled} canceled{/if}
               {/snippet}
