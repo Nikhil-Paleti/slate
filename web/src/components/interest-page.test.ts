@@ -131,6 +131,45 @@ describe('area page', () => {
     unmount(comp);
   });
 
+  it('filters its tasks, and brings done ones in when asked', async () => {
+    const { target, screen, comp } = await interestPage((put) => {
+      put('project', 'quiet', { space_id: 'w', name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
+      put('task', 'done1', { space_id: 'p', interest_id: 'k', title: 'Old chapter', status: 'done', number: 4 });
+    });
+    const titles = () => [...target.querySelectorAll('.tasks .mica-list-group-title')].map((t) => t.textContent?.trim());
+    const count = (name: string) => screen.filterOptions('status').find((o) => o.name === name)?.count;
+    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['status', 'priority', 'due', 'topic']);
+    expect([count('Todo'), count('Done')]).toEqual([1, 1]);
+    // No priority on any of the three, but the done one isn't on the page.
+    expect(screen.filterOptions('priority').at(-1)!.count).toBe(2);
+
+    screen.filter({ status: ['done'] });
+    flushSync();
+    expect(target.textContent).toContain('Old chapter');
+    expect(target.textContent).not.toContain('Read the CUDA book');
+    // A topic with nothing that fits goes too.
+    expect(titles()).toEqual(['No topic']);
+
+    screen.filter({ topic: ['flash'], priority: ['1'] });
+    flushSync();
+    expect(target.textContent).toContain('No tasks match');
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Clear filters')!.click();
+    flushSync();
+    expect(titles()).toEqual(['Flash attention', 'Quiet one', 'No topic']);
+    unmount(comp);
+  });
+
+  it('groups by status or priority too, apart from the other lists', async () => {
+    const { target, ui, screen, comp } = await interestPage();
+    screen.group('status');
+    flushSync();
+    expect([...target.querySelectorAll('.tasks .mica-list-group-title')].map((t) => t.textContent?.trim())).toEqual(['In progress', 'Todo']);
+    // Each row names its topic once the headings don't.
+    expect(target.querySelector('[data-task="t1"]')!.textContent).toContain('Flash attention');
+    expect([ui.groupBy, new Ui(localStorage).areaGroupBy]).toEqual(['status', 'status']);
+    unmount(comp);
+  });
+
   it('shows the notes of the area and of its topics, by topic, and adds one', async () => {
     const { target, ui, comp } = await interestPage((put) => {
       put('interest', 'papers', { name: 'Papers', state: 'active', position: 'b' });
@@ -328,7 +367,7 @@ describe('area page', () => {
 
   it('shows its canvas with the work homed on the area itself', async () => {
     const { ui, target, comp, session } = await interestPage();
-    const show = target.querySelector('[aria-label="Show"]')!;
+    const show = target.querySelector('.view-bar [aria-label="View"]')!;
     expect(show.textContent).toContain('Canvas');
     ui.pageTab = 'canvas';
     flushSync();

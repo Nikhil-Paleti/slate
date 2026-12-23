@@ -10,7 +10,7 @@ import { between } from './order';
 import type { Replica } from './replica.svelte';
 import { durationOf, isLive } from './time';
 import { isNote, type Checkin, type Habit, type Interest, type InterestState, type Project, type Task, type TimeEntry } from './types';
-import { compareTasks, type SpaceChoice } from './view';
+import type { SpaceChoice } from './view';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const WEEK_MS = 7 * DAY_MS;
@@ -245,36 +245,6 @@ export function interestFacts(
     }
   }
   return out;
-}
-
-/** One project's open tasks on an interest's page; no project is the loose ones. */
-export interface TaskGroup {
-  project: Project | null;
-  tasks: Task[];
-}
-
-/**
- * An interest's open tasks grouped by project, in the order its projects
- * show, with the loose ones last. A project with nothing open still shows,
- * so it can take a task.
- */
-export function taskGroups(f: Facts): TaskGroup[] {
-  const byProject = new Map<string, Task[]>();
-  const loose: Task[] = [];
-  const shown = new Set(f.projects.map((p) => p.id));
-  for (const t of f.tasks) {
-    if (!open(t)) continue;
-    if (t.project_id && shown.has(t.project_id)) {
-      const list = byProject.get(t.project_id) ?? [];
-      list.push(t);
-      byProject.set(t.project_id, list);
-    } else loose.push(t);
-  }
-  const groups: TaskGroup[] = f.projects
-    .filter((p) => openProject(p) || byProject.has(p.id))
-    .map((p) => ({ project: p, tasks: (byProject.get(p.id) ?? []).sort(compareTasks) }));
-  if (loose.length) groups.push({ project: null, tasks: loose.sort(compareTasks) });
-  return groups;
 }
 
 function openProject(p: Project): boolean {

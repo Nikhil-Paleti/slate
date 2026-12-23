@@ -52,7 +52,7 @@
     { value: 'canvas', label: 'Canvas' },
   ];
   const AREA_VIEWS: { value: AreaView; label: string }[] = [
-    { value: 'tasks', label: 'Tasks' },
+    { value: 'tasks', label: 'List' },
     { value: 'canvas', label: 'Canvas' },
   ];
   const archiveAfter = $derived(settingsOf(session.replica).archive_after_days);
