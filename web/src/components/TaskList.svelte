@@ -12,7 +12,7 @@
     type ListMove,
     type Option,
   } from 'mica';
-  import { setStatus } from '../lib/actions';
+  import { editTopic, setStatus } from '../lib/actions';
   import { changeStatus, dropCard } from '../lib/planning.svelte';
   import { topicSpaces } from '../lib/space-items';
   import { canvasId, ensureCanvas, moveToFrame } from '../lib/canvas';
@@ -21,9 +21,10 @@
   import { topicMenu } from '../lib/topic-menus';
   import type { View } from '../lib/ui.svelte';
   import type { GroupBy } from '../lib/view';
+  import About from './About.svelte';
+  import AboutArrow from './AboutArrow.svelte';
   import Board from './Board.svelte';
   import ArchivedList from './ArchivedList.svelte';
-  import TopicHeader from './TopicHeader.svelte';
   import PlanTip from './PlanTip.svelte';
   import TaskGroups from './TaskGroups.svelte';
   import TopicSpaces from './TopicSpaces.svelte';
@@ -142,7 +143,7 @@
   {/if}
 {/snippet}
 
-<main class="list">
+<main class="list" class:whole={screen.topic && view === 'list'}>
   <PageHeader title={screen.title} {breadcrumb}>
     {#snippet actions()}
       <!-- A phone's Inbox has one view, so its grouping sits by the title instead of on a row alone. -->
@@ -151,6 +152,7 @@
         <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New card</Button>
       {/if}
       {#if screen.topic}
+        <AboutArrow {ui} id={screen.topic.id} />
         <Menu label="Actions for {screen.topic.name}" items={topicMenu(screen, screen.topic, true)} align="end">
           {#snippet trigger(props)}
             <Button {...props as object} variant="ghost" size="sm" label="More for {screen.topic?.name}">
@@ -161,7 +163,20 @@
       {/if}
     {/snippet}
     {#snippet below()}
-      {#if screen.topic}<TopicSpaces {screen} topic={screen.topic} />{/if}
+      {#if screen.topic}
+        {@const topic = screen.topic}
+        {#if !ui.hiddenAbouts.includes(topic.id)}
+          {#key topic.id}
+            <About
+              text={topic.description}
+              name={topic.name}
+              fixed={view !== 'list'}
+              onsave={(description) => editTopic(screen.session.replica, topic, topic.name, description)}
+            />
+          {/key}
+        {/if}
+        <TopicSpaces {screen} {topic} />
+      {/if}
       <ViewBar {screen} {phone} views={VIEWS} {view} onview={(next) => ui.showAs(next)} end={phone && !screen.topic ? undefined : end} />
     {/snippet}
   </PageHeader>
@@ -171,11 +186,9 @@
       <CanvasView {screen} home={{ kind: 'topic', id: screen.topic.id }} name={screen.topic.name} />
     {/key}
   {:else if view === 'board'}
-    {#if screen.topic}<div class="about">{#key screen.topic.id}<TopicHeader {screen} topic={screen.topic} />{/key}</div>{/if}
     <Board {screen} />
   {:else}
     <div class="rows">
-      {#if screen.topic}{#key screen.topic.id}<TopicHeader {screen} topic={screen.topic} />{/key}{/if}
       {#if unplanned}
         <PlanTip
           text="{unplanned} {unplanned === 1 ? 'task has' : 'tasks have'} no estimate or day yet."
@@ -241,13 +254,6 @@
     flex-direction: column;
   }
 
-  .about {
-    max-height: 40%;
-    position: relative;
-    overflow-y: auto;
-    padding-inline: var(--mica-space-4);
-  }
-
   .rows {
     /* What a row shows goes by the list's width. */
     container: task-list / inline-size;
@@ -257,6 +263,23 @@
     overscroll-behavior: contain;
     /* The lists' edges line up with the page's title. */
     padding: 0 var(--mica-space-4) var(--page-end, 0);
+  }
+
+  /* A topic's list scrolls with its header, as a space's does, so a long
+     description never takes the list's room. */
+  .whole {
+    position: relative;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .whole > :global(:not(.rows)) {
+    flex: none;
+  }
+
+  .whole .rows {
+    flex: 1 0 auto;
+    overflow: visible;
   }
 
   .right {

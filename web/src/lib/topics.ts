@@ -11,11 +11,12 @@ import type { Replica } from './replica.svelte';
 import type { Entity, Kept, Rows, Space, Topic, Task } from './types';
 
 /** A new topic at the end of the list, in these spaces, the main one first. Null with no name or no space. */
-export function createTopic(r: Replica, name: string, spaces: readonly string[]): string | null {
+export function createTopic(r: Replica, name: string, spaces: readonly string[], description = ''): string | null {
   if (!spaces.length) return null;
   const all = [...r.topics.values()].sort((a, b) => (a.position < b.position ? -1 : 1));
   const id = newTopic(r, name, all);
   if (id) setSpaces(r, 'topic', id, spaces);
+  if (id && description.trim()) r.edit('topic', id, { description });
   return id;
 }
 

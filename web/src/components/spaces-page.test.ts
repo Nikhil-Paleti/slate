@@ -151,9 +151,10 @@ describe('spaces page', () => {
     const { target, r } = await setup();
     menu(target, 'Music', 'New topic here');
     type('Topic name', 'Guitar');
+    type('Description', 'Three chords first');
     dialog().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
-    expect([...r.topics.values()].find((p) => p.name === 'Guitar')!.space_id).toBe('music');
+    expect([...r.topics.values()].find((p) => p.name === 'Guitar')).toMatchObject({ space_id: 'music', description: 'Three chords first' });
   });
 
   it('renames a topic, changes its status, closes it and reopens it', async () => {
@@ -300,10 +301,11 @@ describe('spaces page', () => {
     button(target, 'New space')!.click();
     flushSync();
     type('Space name', 'Garden');
+    type('Description', '- [Seeds](https://example.com/seeds)');
     button(dialog(), 'Add to Someday')!.click();
     flushSync();
     const made = [...r.spaces.values()].find((i) => i.name === 'Garden')!;
-    expect(made.state).toBe('someday');
+    expect([made.state, made.notes]).toEqual(['someday', '- [Seeds](https://example.com/seeds)']);
     expect(ui.space).toBe(made.id);
   });
 

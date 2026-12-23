@@ -1,20 +1,21 @@
 <script lang="ts">
   // One space's own page: its name and why it matters at the top, with
-  // Spaces to go back to the list, then one line with its state and this
-  // week's hours, its habits, and the bar with its views,
+  // Spaces to go back to the list, then its description, one line with its
+  // state and this week's hours, its habits, and the bar with its views,
   // filters and grouping. Its open tasks and its notes come next, grouped by
-  // topic with the loose ones last, so they fill the first screen. The last 8 weeks and its description sit
-  // below them. Its menu edits, closes and deletes it.
+  // topic with the loose ones last. The last 8 weeks, once it has time in
+  // them, sit below. Its menu edits, closes and deletes it.
   import { canvasId } from '../lib/canvas';
   import { keyHint } from '../lib/keyboard.svelte';
   import { Button, EmptyState, Icon, IconChip, Menu, PageHeader, Sparkbars, iconPath, type MenuItem, type Option } from 'mica';
   import { THEME } from '../lib/color';
   import { scheduleText } from '../lib/habits';
   import { STATE_NAMES, editSpace, hoursText } from '../lib/spaces';
+  import About from './About.svelte';
+  import AboutArrow from './AboutArrow.svelte';
   import Board from './Board.svelte';
   import CanvasView from './CanvasView.svelte';
-  import Description from './Description.svelte';
-  import SpaceDialog from './SpaceDialog.svelte';
+    import SpaceDialog from './SpaceDialog.svelte';
   import ArchivedList from './ArchivedList.svelte';
   import ClosedList from './ClosedList.svelte';
   import GroupMenu from './GroupMenu.svelte';
@@ -100,9 +101,20 @@
       {#if !phone}
         <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New card</Button>
       {/if}
+      <AboutArrow {ui} id={space.id} />
       {@render more(space.name, spaceMenu(screen, space, true))}
     {/snippet}
     {#snippet below()}
+      {#if !ui.hiddenAbouts.includes(space.id)}
+        {#key space.id}
+          <About
+            text={space.notes}
+            name={space.name}
+            fixed={view !== 'list'}
+            onsave={(notes) => editSpace(screen.session.replica, space, { notes })}
+          />
+        {/key}
+      {/if}
       <div class="summary">
         <StateMenu
           state={STATE_NAMES[space.state]}
@@ -173,10 +185,10 @@
       <ArchivedList {screen} tasks={archived.tasks} />
     </section>
 
-    <section class="week" aria-label="Time">
-      <figure class="history">
-        <figcaption>Last 8 weeks</figcaption>
-        {#if f?.weeks.some((ms) => ms > 0)}
+    {#if f?.weeks.some((ms) => ms > 0)}
+      <section class="week" aria-label="Time">
+        <figure class="history">
+          <figcaption>Last 8 weeks</figcaption>
           <Sparkbars
             values={f.weeks}
             label="Hours on {space.name}, last 8 weeks"
@@ -184,16 +196,9 @@
             height={28}
             barWidth={10}
           />
-        {:else}
-          <span class="quiet">Nothing logged yet</span>
-        {/if}
-      </figure>
-    </section>
-    <Description
-      text={space.notes}
-      placeholder="What it is, in Markdown"
-      onsave={(notes) => editSpace(screen.session.replica, space, { notes })}
-    />
+        </figure>
+      </section>
+    {/if}
   </div>
   {/if}
   {#if ui.editingSpace}<SpaceDialog {screen} {space} />{/if}
@@ -233,12 +238,6 @@
   .history figcaption {
     font: var(--mica-type-label-large);
     letter-spacing: var(--mica-tracking-label-large);
-  }
-
-  .history .quiet {
-    color: var(--mica-on-surface-variant);
-    font: var(--mica-type-body-medium);
-    letter-spacing: var(--mica-tracking-body-medium);
   }
 
   .also {
