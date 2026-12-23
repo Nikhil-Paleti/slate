@@ -8,12 +8,12 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Fields, create, not_found, remove, update};
+use super::{Fields, create, not_found, update};
 use crate::auth::Caller;
 use crate::engine::Engine;
-use crate::error::ApiResult;
-use crate::model::Entity;
-use crate::spaces;
+use crate::error::{ApiError, ApiResult};
+use crate::model::{Entity, Reject};
+use crate::{space_moves, spaces};
 
 pub fn routes() -> Router<Engine> {
     Router::new()
@@ -86,12 +86,50 @@ async fn patch(
     fetch(&engine, id).await
 }
 
+#[derive(Deserialize)]
+struct DeleteQuery {
+    /// The space that what's only in this one goes to.
+    move_to: Option<String>,
+    /// `true` deletes what's only in this one with it.
+    delete_contents: Option<bool>,
+}
+
+/// `DELETE /api/v2/spaces/{id}?move_to=` or `?delete_contents=true`: see
+/// [`space_moves::remove_in`].
 async fn delete(
     State(engine): State<Engine>,
     caller: Caller,
     Path(id): Path<String>,
+    Query(q): Query<DeleteQuery>,
 ) -> ApiResult<StatusCode> {
-    remove(&engine, caller.author(), Entity::Space, id).await?;
+    let whole = q.delete_contents.unwrap_or(false);
+    if whole && q.move_to.is_some() {
+        return Err(ApiError::BadRequest(
+            "send move_to or delete_contents, not both".into(),
+        ));
+    }
+    engine
+        .write(caller.author(), move |w| {
+            for space in [Some(&id), q.move_to.as_ref()].into_iter().flatten() {
+                if spaces::read(w.tx(), space)?.is_none() {
+                    return Err(not_found(Entity::Space).into());
+                }
+            }
+            let held = space_moves::held_by(w.tx(), &id)?;
+            let (topics, tasks) = (held.topics.len(), held.tasks.len());
+            if topics + tasks > 0 && q.move_to.is_none() && !whole {
+                return Err(Reject::new(
+                    "space_in_use",
+                    format!(
+                        "it holds what's in no other space ({topics} topics, {tasks} tasks and \
+                         notes): send move_to with the space that goes to, or delete_contents=true"
+                    ),
+                )
+                .into());
+            }
+            space_moves::remove_in(w, &id, q.move_to.as_deref())
+        })
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -99,7 +137,7 @@ async fn delete(
 mod tests {
     use crate::testutil::TestApp;
     use axum::http::{Method, StatusCode};
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     async fn made(app: &TestApp, at: &str, body: serde_json::Value) {
         let (status, body) = app.post(at, body).await;
@@ -325,5 +363,145 @@ mod tests {
         );
         let (_, active) = app.get("/api/v2/spaces?state=active").await;
         assert_eq!(active["spaces"].as_array().unwrap().len(), 5);
+    }
+
+    /// Garden holds a topic and a task alone, shares one of each with Home,
+    /// and has a habit. The same rows as in the app's test.
+    async fn seed() -> TestApp {
+        let app = TestApp::new().await;
+        for id in ["home", "garden", "trips"] {
+            app.space(id).await;
+        }
+        for (at, body) in [
+            (
+                "topics",
+                json!({"id": "beds", "name": "Beds", "spaces": ["garden"]}),
+            ),
+            (
+                "topics",
+                json!({"id": "shed", "name": "Shed", "spaces": ["garden", "home"]}),
+            ),
+            (
+                "tasks",
+                json!({"id": "dig", "title": "Dig", "topic_id": "beds"}),
+            ),
+            (
+                "tasks",
+                json!({"id": "roof", "title": "Roof", "topic_id": "shed"}),
+            ),
+            (
+                "tasks",
+                json!({"id": "mow", "title": "Mow", "spaces": ["garden"]}),
+            ),
+            (
+                "tasks",
+                json!({"id": "both", "title": "Both", "spaces": ["garden", "trips"]}),
+            ),
+            (
+                "habits",
+                json!({"id": "water", "name": "Water", "space_id": "garden"}),
+            ),
+        ] {
+            let (status, out) = app.post(&format!("/api/v2/{at}"), body).await;
+            assert_eq!(status, StatusCode::CREATED, "{out}");
+        }
+        app
+    }
+
+    async fn delete(app: &TestApp, query: &str) -> (StatusCode, Value) {
+        let uri = format!("/api/v2/spaces/garden{query}");
+        app.request(Method::DELETE, &uri, None).await
+    }
+
+    /// Each live row's spaces, or null for a deleted one.
+    async fn spaces(app: &TestApp, rows: &[&str]) -> Vec<Value> {
+        let mut out = Vec::new();
+        for row in rows {
+            let (_, v) = app.get(&format!("/api/v2/{row}")).await;
+            out.push(v["spaces"].clone());
+        }
+        out
+    }
+
+    const ROWS: [&str; 6] = [
+        "topics/beds",
+        "topics/shed",
+        "tasks/dig",
+        "tasks/roof",
+        "tasks/mow",
+        "tasks/both",
+    ];
+
+    #[tokio::test]
+    async fn asks_where_what_is_only_in_it_goes() {
+        let app = seed().await;
+        let (status, out) = delete(&app, "").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(out["error"]["code"], "space_in_use");
+        for (bad, want) in [
+            ("?move_to=garden", StatusCode::BAD_REQUEST),
+            ("?move_to=nope", StatusCode::NOT_FOUND),
+            (
+                "?move_to=home&delete_contents=true",
+                StatusCode::BAD_REQUEST,
+            ),
+        ] {
+            let (status, out) = delete(&app, bad).await;
+            assert_eq!(status, want, "{bad}: {out}");
+        }
+        let (status, _) = app.get("/api/v2/spaces/garden").await;
+        assert_eq!(status, StatusCode::OK, "nothing was deleted");
+        // One that only shares needs no answer.
+        let (status, out) = app
+            .request(Method::DELETE, "/api/v2/spaces/home", None)
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{out}");
+        assert_eq!(spaces(&app, &["topics/shed"]).await, [json!(["garden"])]);
+        let (status, _) = app
+            .request(Method::DELETE, "/api/v2/spaces/home", None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn moves_what_has_no_other() {
+        let app = seed().await;
+        let (status, out) = delete(&app, "?move_to=trips").await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{out}");
+        assert_eq!(
+            spaces(&app, &ROWS).await,
+            [
+                json!(["trips"]),
+                json!(["home"]),
+                json!(["trips"]),
+                json!(["home"]),
+                json!(["trips"]),
+                json!(["trips"]),
+            ]
+        );
+        let (_, water) = app.get("/api/v2/habits/water").await;
+        assert_eq!(water["space_id"], "trips");
+        let (status, _) = app.get("/api/v2/spaces/garden").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deletes_what_has_no_other_when_asked() {
+        let app = seed().await;
+        let (status, out) = delete(&app, "?delete_contents=true").await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{out}");
+        assert_eq!(
+            spaces(&app, &ROWS).await,
+            [
+                Value::Null,
+                json!(["home"]),
+                Value::Null,
+                json!(["home"]),
+                Value::Null,
+                json!(["trips"]),
+            ]
+        );
+        let (_, water) = app.get("/api/v2/habits/water").await;
+        assert_eq!(water["space_id"], Value::Null, "a habit is kept");
     }
 }

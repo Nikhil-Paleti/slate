@@ -159,7 +159,7 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | Endpoint | |
 | --- | --- |
 | `GET /me` | who is calling: `user`, `via`, `token`, `scope` |
-| `GET/POST /spaces`, `GET/PATCH/DELETE /spaces/{id}` | `?state=` |
+| `GET/POST /spaces`, `GET/PATCH/DELETE /spaces/{id}` | `?state=`; a delete takes `?move_to=<space id>` or `?delete_contents=true`, see below |
 | `GET/POST /labels`, `GET/PATCH/DELETE /labels/{id}` | |
 | `GET/POST /topics`, `GET/PATCH/DELETE /topics/{id}` | `?space=`, `?status=`, `?archived=`; a new one needs `spaces`, see below |
 | `GET/POST /tasks`, `GET/PATCH/DELETE /tasks/{id}` | see below |
@@ -216,6 +216,10 @@ in, the main one first, and take the same list in `POST` and `PATCH` (or
 `space_id`, for the main one alone). A topic needs at least one; a task or
 note can have none. On a task in a topic, the topic's spaces always stay, and
 only the others in the list are its own.
+Deleting a space leaves what's in another space too there. Topics, tasks and
+notes in no other go to the space in `move_to`, or are deleted with
+`delete_contents`; with neither, the answer is `422` with `space_in_use`.
+Its habits go along, or stay in no space.
 Topics come with `time_ms`, all the time on their tasks. In `GET /time`,
 each entry's `in_range_ms` is the part inside those days and `total_ms` adds
 them up; a day runs 4 AM to 4 AM in `SLATE_TIMEZONE`, like habits.
