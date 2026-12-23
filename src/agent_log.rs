@@ -28,7 +28,7 @@ pub struct Edit<'a> {
 }
 
 /// What a field holds on a task that never set it.
-fn unset(field: &str) -> Value {
+pub(crate) fn unset(field: &str) -> Value {
     match field {
         "title" | "description" | "position" => json!(""),
         "priority" => json!(0),

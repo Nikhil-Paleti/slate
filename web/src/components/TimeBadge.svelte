@@ -14,8 +14,6 @@
     compact = false,
   }: {
     time: TaskTime | null;
-    /** Timers are gone; it goes once the rows and cards stop passing it. */
-    running?: boolean;
     /** The task's estimate in minutes, if it has one. */
     estimate?: number | null;
     /** What the bar is for, for screen readers: "Time on WRK-12". */

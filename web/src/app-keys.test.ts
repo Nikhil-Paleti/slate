@@ -202,12 +202,18 @@ describe('S, P and M', () => {
     [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === 'Cancel')!.click();
     await vi.waitFor(() => expect(planning.asked).toBeNull());
 
-    pick('No status');
-    expect(session.replica.tasks.get('a')!.status).toBeNull();
+    // Done on an unplanned task asks for nothing.
+    pick('Done');
+    expect(session.replica.tasks.get('a')!.status).toBe('done');
+    press('s');
+    expect(picker('No status')).toBe(true);
+    document.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+
+    session.replica.edit('task', 'a', { status: null });
+    flushSync();
     press('p');
     expect(picker('Priority')).toBe(false);
-    // The toast finishes coming in: unmounted midway, its animation rejects.
-    await new Promise((r) => setTimeout(r, 400));
   });
 
   for (const [page, show] of [
