@@ -47,6 +47,25 @@ pub fn task_ids(tx: &Transaction<'_>) -> anyhow::Result<Vec<String>> {
     })
 }
 
+/// Migration 45: a note is a task with no status, and one ticked off is an
+/// archived one.
+pub fn notes(tx: &Transaction<'_>) -> anyhow::Result<Vec<String>> {
+    let ticked: i64 = tx.query_row(
+        "SELECT count(*) FROM tasks WHERE kind = 'note' AND deleted = 0
+           AND status IN ('done', 'canceled') AND archived_at IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    tx.execute_batch(include_str!("../migrations/045_notes.sql"))?;
+    Ok(match ticked {
+        0 => Vec::new(),
+        1 => vec!["1 note that was ticked off is in the archive now".into()],
+        n => vec![format!(
+            "{n} notes that were ticked off are in the archive now"
+        )],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use crate::db::migrate_to;
@@ -181,5 +200,70 @@ mod tests {
              GROUP BY entity_id ORDER BY entity_id",
         );
         assert_eq!(logged, tasks, "devices learn both through sync");
+    }
+
+    /// Migration 45: notes lose their status, ticked-off ones go to the
+    /// archive, and each change keeps its clock.
+    #[test]
+    fn notes_have_no_status() {
+        let mut c = Connection::open_in_memory().unwrap();
+        migrate_to(&mut c, 44).unwrap();
+        c.execute_batch(
+            r#"INSERT INTO tasks (id, title, status, kind, closed_at, completed_at, archived_at, created_at, updated_at) VALUES
+                ('task', 'Work', 'done', 'task', 70, 70, NULL, 0, 0),
+                ('bare', 'Never said', 'todo', 'task', NULL, NULL, NULL, 0, 0),
+                ('note', 'A link', 'todo', 'note', NULL, NULL, NULL, 0, 0),
+                ('tick', 'Read', 'done', 'note', 50, 50, NULL, 0, 0),
+                ('kept', 'Read and put away', 'canceled', 'note', 50, NULL, 60, 0, 0);
+             INSERT INTO changes (entity, entity_id, field, value, hlc, client_id, author, agent) VALUES
+                ('task', 'task', 'status', '"done"', '5', 'mac', 'me', NULL),
+                ('task', 'task', 'kind', '"task"', '2', 'mac', 'me', NULL),
+                ('task', 'note', 'status', '"todo"', '3', 'mac', 'me', NULL),
+                ('task', 'note', 'kind', '"note"', '4', 'mac', 'me', 'claude'),
+                ('task', 'tick', 'status', '"done"', '9', 'mac', 'me', NULL),
+                ('task', 'tick', 'kind', '"note"', '2', 'mac', 'me', NULL),
+                ('task', 'kept', 'archived_at', '60', '8', 'mac', 'me', NULL);
+             INSERT INTO agent_changes (task_id, field, old, value, agent, hlc, at) VALUES
+                ('note', 'kind', '"task"', '"note"', 'claude', '4', 4);"#,
+        )
+        .unwrap();
+        let said = migrate_to(&mut c, 45).unwrap();
+        assert_eq!(said, ["1 note that was ticked off is in the archive now"]);
+        let all = |sql: &str| -> Vec<String> {
+            c.prepare(sql)
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(
+            all("SELECT json_array(id, status, closed_at, archived_at) FROM tasks ORDER BY id"),
+            [
+                r#"["bare","todo",null,null]"#,
+                r#"["kept",null,null,60]"#,
+                r#"["note",null,null,null]"#,
+                r#"["task","done",70,null]"#,
+                r#"["tick",null,null,50]"#,
+            ]
+        );
+        let none = "0000000000000000-00000-server";
+        assert_eq!(
+            all("SELECT entity_id || ' ' || field || ' ' || value || ' ' || hlc || coalesce(' ' || agent, '')
+                 FROM changes ORDER BY entity_id, field"),
+            [
+                format!("bare status \"todo\" {none}"),
+                "kept archived_at 60 8".to_owned(),
+                format!("kept status null {none}"),
+                "note status null 4 claude".to_owned(),
+                "task status \"done\" 5".to_owned(),
+                format!("tick archived_at 50 {none}"),
+                "tick status null 2".to_owned(),
+            ]
+        );
+        assert_eq!(
+            all("SELECT field || ' ' || value || ' ' || settled FROM agent_changes"),
+            ["status null changed"]
+        );
     }
 }

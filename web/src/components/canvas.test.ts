@@ -229,7 +229,6 @@ describe('canvas layout', () => {
     flushSync();
     expect(ui.adding).toBe('');
     expect(ui.addTo?.beside).toEqual({ home: { kind: 'topic', id: 'p' }, id: 'a' });
-    expect(ui.addingNote).toBe(true);
 
     const box = document.createElement('div');
     document.body.append(box);

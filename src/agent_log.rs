@@ -31,8 +31,6 @@ pub struct Edit<'a> {
 fn unset(field: &str) -> Value {
     match field {
         "title" | "description" | "position" => json!(""),
-        "status" => json!("todo"),
-        "kind" => json!("task"),
         "priority" => json!(0),
         "labels" => json!([]),
         "deleted" => json!(false),

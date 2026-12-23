@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { Api } from './lib/api';
 import { MemoryStore } from './lib/persist';
+import { planning } from './lib/planning.svelte';
 import { Session } from './lib/session.svelte';
 import { setOpenIn } from './lib/settings';
 import { fakePast } from './lib/test/fake-past';
@@ -108,25 +109,12 @@ describe('list keys', () => {
     expect(ui.selected).toBe('a');
   });
 
-  it('leaves the hidden tasks alone while a topic shows its notes', async () => {
-    const { ui } = await setup();
-    ui.showTopic('p');
-    ui.layout = 'list';
-    ui.pageTab = 'notes';
-    ui.selected = 'a';
-    flushSync();
-    press('j');
-    expect(ui.selected).toBe('a');
-  });
-
-  it('leaves a topic’s notes for another of its views with L, B and V', async () => {
+  it('switch a topic between its views with L, B and V', async () => {
     const { ui } = await setup();
     ui.showTopic('p');
     for (const [key, layout] of [['b', 'board'], ['v', 'canvas'], ['l', 'list']] as const) {
-      ui.pageTab = 'notes';
-      flushSync();
       press(key);
-      expect([ui.pageTab, ui.layout]).toEqual(['tasks', layout]);
+      expect(ui.view).toBe(layout);
     }
   });
 
@@ -135,7 +123,7 @@ describe('list keys', () => {
     const space = session.replica.create('space', { name: 'Home', state: 'active', deleted: false, position: 'a' });
     session.replica.edit('task', 'a', { space_id: space, topic_id: null });
     ui.showSpace(space);
-    ui.pageTab = 'notes';
+    ui.pageTab = 'board';
     flushSync();
     press('l');
     expect(ui.view).toBe('list');
@@ -195,6 +183,31 @@ describe('S, P and M', () => {
     flushSync();
     press('s');
     expect(picker('Status')).toBe(true);
+  });
+
+  it('S asks for an estimate and a day where the status needs them, and P leaves a note alone', async () => {
+    const { ui, session } = await setup();
+    ui.showInbox();
+    ui.selected = 'a';
+    flushSync();
+    const pick = (label: string) => {
+      press('s');
+      const rows = [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')];
+      rows.find((b) => b.textContent?.includes(label))!.click();
+      flushSync();
+    };
+    pick('In progress');
+    expect(picker('Plan it')).toBe(true);
+    expect(session.replica.tasks.get('a')!.status).toBe('todo');
+    [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === 'Cancel')!.click();
+    await vi.waitFor(() => expect(planning.asked).toBeNull());
+
+    pick('No status');
+    expect(session.replica.tasks.get('a')!.status).toBeNull();
+    press('p');
+    expect(picker('Priority')).toBe(false);
+    // The toast finishes coming in: unmounted midway, its animation rejects.
+    await new Promise((r) => setTimeout(r, 400));
   });
 
   for (const [page, show] of [

@@ -158,34 +158,6 @@ export function moveCard(r: Replica, col: Column, i: Task, index: number): strin
   return null;
 }
 
-/** Moves a note to `index` among the other notes of its group, or to the end with no index. */
-export function moveNote(r: Replica, notes: readonly Task[], note: Task, index?: number): void {
-  const list = notes.filter((t) => t.id !== note.id);
-  for (const [id, position] of placeAt(list, note.id, index ?? list.length)) r.edit('task', id, { position });
-}
-
-/** The key of a group of notes in a list, by its topic. */
-export const noteGroupKey = (topicId: string | null | undefined) => `open:${topicId ?? ''}`;
-
-/**
- * Drops a note where a drag let it go: at a place in its own group. A note
- * stays in its topic, so another topic's group doesn't take it. False when
- * nothing moved.
- */
-export function dropNote(
-  r: Replica,
-  groups: readonly { topic: Topic | null; notes: Task[] }[],
-  note: Task,
-  to: string,
-  index?: number,
-): boolean {
-  const own = groups.some((g) => g.topic?.id === note.topic_id) ? note.topic_id : null;
-  const into = groups.find((g) => noteGroupKey(g.topic?.id) === to);
-  if (!into || (into.topic?.id ?? null) !== own) return false;
-  moveNote(r, into.notes, note, index);
-  return true;
-}
-
 /** A new topic at the end of the list. */
 export function newTopic(r: Replica, name: string, after: Topic[]): string | null {
   const n = name.trim();

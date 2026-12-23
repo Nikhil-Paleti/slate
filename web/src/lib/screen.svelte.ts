@@ -31,7 +31,6 @@ import {
   isClosed,
   tasksOnly,
   spaceNotesIn,
-  notesIn,
   taskKey,
   topicProgress,
   subProgress,
@@ -41,7 +40,6 @@ import {
   type FrameKeys,
   type Group,
   type ListRow,
-  type NoteGroup,
   type GroupBy,
   type Progress,
 } from './view';
@@ -157,11 +155,10 @@ export class Screen {
   }
 
   /**
-   * The filters the page offers in a view. Notes have only labels. A topic's page is one
+   * The filters the page offers in a view. A topic's page is one
    * topic, in the same spaces throughout, and a space's canvas has only its own work.
    */
   filterKinds(view: View): FilterKind[] {
-    if (view === 'notes') return ['label'];
     const kinds: FilterKind[] = ['status', 'priority', 'day', 'due', 'label'];
     if (this.topic || view === 'canvas') return kinds;
     return [...kinds, this.space ? 'topic' : 'space'];
@@ -170,9 +167,8 @@ export class Screen {
   /** What a filter offers in a view of the page showing, with how much each value would show. */
   filterOptions(kind: FilterKind, view: View = 'list'): FilterOption[] {
     // The statuses count closed work too, since picking one brings it in.
-    const from = view === 'notes' ? this.pageNotes : view === 'canvas' ? this.carded : kind === 'status' ? this.pool : this.inSight;
-    const filters = view === 'notes' ? this.noteFilters : this.filters;
-    return filterOptions(kind, from, filters, this.session.replica, this.now);
+    const from = view === 'canvas' ? this.carded : kind === 'status' ? this.pool : this.inSight;
+    return filterOptions(kind, from, this.filters, this.session.replica, this.now);
   }
 
   /** What's on the page's canvas. */
@@ -185,8 +181,7 @@ export class Screen {
   hides(id: string): boolean {
     if ((this.ui.page !== 'tasks' && !this.space) || this.ui.view === 'canvas') return false;
     const has = (rows: readonly Task[]) => rows.some((t) => t.id === id);
-    if (this.ui.view !== 'notes') return has(this.pool) && !has(this.tasks);
-    return has(this.pageNotes) && !has(this.noted(this.pageNotes));
+    return has(this.pool) && !has(this.tasks);
   }
 
   /** The page's filters, less any a view doesn't offer. */
@@ -201,17 +196,12 @@ export class Screen {
     return new Set(this.carded.filter((t) => !fits(t, filters, this.session.replica, this.now)).map((t) => t.id));
   });
 
-  private readonly noteFilters = $derived.by<Filters>(() => this.filtersIn('notes'));
-  private noted(notes: Task[]): Task[] {
-    return notes.filter((t) => fits(t, this.noteFilters, this.session.replica, this.now));
-  }
-
   /** The tasks and notes the page showing holds, before its filters. */
   readonly pool = $derived.by<Task[]>(() => {
     const p = this.topic;
     // A topic's own page shows its work even while the topic is archived.
     if (p) return [...this.allTasks, ...this.allNotes].filter((i) => i.topic_id === p.id && !ownArchived(i, this.session.replica));
-    if (this.space) return [...(this.spaceFacts.get(this.space.id)?.tasks ?? []), ...this.allSpaceNotes.flatMap((g) => g.notes)];
+    if (this.space) return [...(this.spaceFacts.get(this.space.id)?.tasks ?? []), ...this.allSpaceNotes];
     return [...this.liveTasks, ...this.allNotes.filter((t) => !taskArchived(t, this.session.replica))];
   });
 
@@ -316,32 +306,16 @@ export class Screen {
     checklistCounts(this.session.replica.checkitems.values()),
   );
 
-  private readonly allTopicNotes = $derived.by(() =>
-    this.topic ? notesIn(this.liveOwn(), this.topic.id) : [],
-  );
-
-  /** The open topic's notes that fit the filter on labels. */
-  readonly topicNotes = $derived.by(() => this.noted(this.allTopicNotes));
-
-  /** All the notes of the page showing, before its filter. */
-  readonly pageNotes = $derived.by<Task[]>(() => [...this.allTopicNotes, ...this.allSpaceNotes.flatMap((g) => g.notes)]);
-
   /** Tasks and notes not archived themselves or with their parent. */
   private liveOwn(): Task[] {
     const r = this.session.replica;
     return [...r.tasks.values()].filter((t) => !ownArchived(t, r));
   }
 
-  /** The notes of the space whose page shows, its topics' included, that fit the filter on labels. */
-  readonly spaceNotes = $derived.by<NoteGroup[]>(() =>
-    this.allSpaceNotes.map((g) => ({ ...g, notes: this.noted(g.notes) })).filter((g) => g.notes.length),
-  );
-  private readonly allSpaceNotes = $derived.by<NoteGroup[]>(() => {
+  /** The notes of the space whose page shows, its topics' included. */
+  private readonly allSpaceNotes = $derived.by<Task[]>(() => {
     const id = this.ui.page === 'space' ? this.ui.space : null;
-    if (!id) return [];
-    const r = this.session.replica;
-    const topics = this.spaceFacts.get(id)?.topics ?? [];
-    return spaceNotesIn(this.liveOwn(), id, topics, r);
+    return id ? spaceNotesIn(this.liveOwn(), id, this.spaceFacts.get(id)?.topics ?? [], this.session.replica) : [];
   });
 
   /** Time by task id. */

@@ -24,7 +24,6 @@ mod old_spaces;
 pub mod old_writes;
 pub mod order;
 pub mod purge;
-pub mod repair;
 pub mod resolve;
 pub mod rest;
 pub mod review;
