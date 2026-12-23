@@ -3,6 +3,7 @@
 // online-only mode and for tests.
 
 import { openDB, deleteDB, type IDBPDatabase, type IDBPTransaction } from 'idb';
+import type { FileStore, KeptFile } from './pictures.svelte';
 import type { Change, Entity, Row } from './types';
 import { upgradeOutbox, type OldRow } from './upgrade';
 
@@ -178,7 +179,7 @@ export interface StoreEvents {
   beforeClose?(): Promise<void>;
 }
 
-export class IdbStore implements Store {
+export class IdbStore implements Store, FileStore {
   private db: Promise<IDBPDatabase>;
   /** Set by the app before anything opens. */
   events: StoreEvents = {};
@@ -295,6 +296,23 @@ export class IdbStore implements Store {
       for (const e of edits) tx.store.put(plain(e));
       await tx.done;
     });
+  }
+
+  allFiles(): Promise<KeptFile[]> {
+    return this.run((db) => db.getAll('files'));
+  }
+
+  putFile(file: KeptFile): Promise<void> {
+    return this.run(async (db) => {
+      const tx = db.transaction('files', 'readwrite');
+      // Out of room ends the whole transaction, so that's the error to give.
+      tx.store.put({ ...file }).catch(() => {});
+      await tx.done;
+    });
+  }
+
+  dropFile(id: string): Promise<void> {
+    return this.run((db) => db.delete('files', id));
   }
 
   setMeta(key: string, value: unknown): Promise<void> {
