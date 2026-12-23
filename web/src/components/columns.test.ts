@@ -18,4 +18,9 @@ describe('task list columns', () => {
     expect(ids).toContain('title');
     expect(ids).toContain('due');
   });
+
+  it('keeps archive at the end of the row, away from the title', () => {
+    expect(taskColumns(new Set()).at(-1)?.id).toBe('archive');
+    expect(taskColumns(new Set(['labels', 'project', 'time'])).at(-1)?.id).toBe('archive');
+  });
 });

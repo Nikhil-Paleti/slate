@@ -93,7 +93,11 @@ describe('list screen', () => {
     document.body.append(target);
     const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
-    target.querySelector<HTMLButtonElement>(`[data-task="i1"] [aria-label="Archive ${s.key(s.session.replica.tasks.get('i1')!)}"]`)!.click();
+    const button = target.querySelector<HTMLButtonElement>(`[data-task="i1"] [aria-label="Archive ${s.key(s.session.replica.tasks.get('i1')!)}"]`)!;
+    // At the end of the row, past the due date, not where a press opens the task.
+    const due = target.querySelector('[data-task="i1"] .due')!;
+    expect(due.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    button.click();
     flushSync();
     expect(s.session.replica.tasks.get('i1')!.archived_at).not.toBeNull();
     expect(s.ui.open).toBeNull();
