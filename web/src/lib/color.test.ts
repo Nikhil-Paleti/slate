@@ -14,16 +14,16 @@ describe('the theme of a saved color', () => {
     for (const theme of accents) expect(themeOf(colorOf(theme))).toBe(theme);
   });
 
-  it('is a topic’s own, or its main area’s until it has one', () => {
+  it('is a topic’s own, or its main space’s until it has one', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
-    r.edit('interest', 'garden', { name: 'Garden', state: 'active', color: 'red' });
-    r.edit('project', 'beds', { name: 'Beds', interest_id: 'garden' });
-    const theme = () => topicTheme(r.projects.get('beds')!, r);
+    r.edit('space', 'garden', { name: 'Garden', state: 'active', color: 'red' });
+    r.edit('topic', 'beds', { name: 'Beds', space_id: 'garden' });
+    const theme = () => topicTheme(r.topics.get('beds')!, r);
     expect(theme()).toBe('red');
-    r.edit('project', 'beds', { color: 'teal' });
+    r.edit('topic', 'beds', { color: 'teal' });
     expect(theme()).toBe('cyan');
-    r.edit('project', 'beds', { color: '' });
-    r.edit('interest', 'garden', { color: '' });
+    r.edit('topic', 'beds', { color: '' });
+    r.edit('space', 'garden', { color: '' });
     expect(theme()).toBeUndefined();
   });
 });

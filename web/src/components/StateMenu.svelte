@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The state a topic or an area is in, on a button under its page's title
+  // The state a topic or a space is in, on a button under its page's title
   // that changes it. A closed one says so, with Reopen beside it.
   import { Badge, Button, Icon, Menu, type MenuItem } from 'mica';
 
