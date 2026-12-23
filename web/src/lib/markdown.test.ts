@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderMarkdown as md, setTick } from './markdown';
+import { filesIn, pictureText, renderMarkdown as md, setTick } from './markdown';
 
 describe('renderMarkdown', () => {
   it('renders the common pieces', () => {
@@ -93,6 +93,25 @@ describe('renderMarkdown', () => {
     expect(md('\u00001\u0000')).toBe('<p>1</p>');
     expect(md('[x](javascript:alert(1))')).not.toContain('<a');
     expect(md('[x](data:text/html,hi)')).not.toContain('<a');
+  });
+
+  it('names a picture kept in slate, and loads nothing itself', () => {
+    expect(md('Look: ![The <gate>](slate-file:0198c1-ab)')).toBe('<p>Look: <img data-file="0198c1-ab" alt="The &lt;gate&gt;"></p>');
+    expect(md('![](slate-file:a)')).toBe('<p><img data-file="a" alt=""></p>');
+    // A picture on another site is a link to it.
+    expect(md('![Map](https://example.com/a.png)')).toBe(
+      '<p><a href="https://example.com/a.png" target="_blank" rel="noopener noreferrer">Map</a></p>',
+    );
+    for (const not of ['![x](slate-file:../a)', '![x](slate-file:)', '![x](slate-file:a"b)', '![x](data:image/png,1)', '![x](/api/me)', '[x](slate-file:a)']) {
+      expect(md(not)).not.toMatch(/<(img|a)\b/);
+    }
+    expect(md('![x" onerror="alert(1)](slate-file:a)')).not.toMatch(/"\s*onerror/);
+  });
+
+  it('writes a picture and finds the ones in a text', () => {
+    expect(pictureText('0198-a', 'Gate [new]\n')).toBe('![Gate  new](slate-file:0198-a)');
+    expect(filesIn(`${pictureText('0198-a', 'One')} and ${pictureText('b_2', '')}\n![again](slate-file:0198-a)`)).toEqual(['0198-a', 'b_2']);
+    expect(filesIn('slate-file:nope')).toEqual([]);
   });
 
   it('never lets markup through', () => {

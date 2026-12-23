@@ -6,7 +6,9 @@
 // Covers: # to ###### headings, paragraphs, - and 1. lists and
 // lists in them, - [ ] task lists, > quotes,
 // ``` code blocks, `code`, **bold**, *italic*, ~~strike~~, [links](https://…),
-// bare https:// links, --- rules and | tables |.
+// bare https:// links, --- rules, | tables | and ![pictures](slate-file:<id>)
+// kept in slate. A picture has no address here, only its id, for what draws
+// it to look up; one on another site is shown as a link.
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
@@ -23,6 +25,16 @@ function link(url: string, text: string): string {
   return `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`;
 }
 
+/** The text that shows a file kept in slate. */
+export function pictureText(id: string, alt: string): string {
+  return `![${alt.replace(/[[\]\n]/g, ' ').trim()}](slate-file:${id})`;
+}
+
+/** The ids of the files a text shows, each once. */
+export function filesIn(text: string): string[] {
+  return [...new Set([...text.matchAll(/\(slate-file:([\w-]{1,64})\)/g)].map((m) => m[1]!))];
+}
+
 /** Inline marks on one line of raw text. */
 export function inline(raw: string): string {
   // Pull code spans out first so nothing inside them is touched.
@@ -32,6 +44,14 @@ export function inline(raw: string): string {
     return `\u0000${codes.length - 1}\u0000`;
   });
   const links: string[] = [];
+  s = s.replace(/!\[([^\]\n]*)\]\(([^)\s]+)\)/g, (whole, alt: string, url: string) => {
+    const file = /^slate-file:([\w-]{1,64})$/.exec(url);
+    const ok = safeUrl(url);
+    if (file) links.push(`<img data-file="${file[1]!}" alt="${escapeHtml(alt)}">`);
+    else if (ok) links.push(link(escapeHtml(ok), escapeHtml(alt || ok)));
+    else return whole;
+    return `\u0001${links.length - 1}\u0001`;
+  });
   s = s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (whole, text: string, url: string) => {
     const ok = safeUrl(url);
     if (!ok) return whole;
