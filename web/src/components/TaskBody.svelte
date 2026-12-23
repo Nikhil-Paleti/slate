@@ -14,6 +14,7 @@
   import { addedSpaces, removeSpace, topicSpaces } from '../lib/space-items';
   import type { Screen } from '../lib/screen.svelte';
   import { PARENT_WORDS, titleOf } from '../lib/names';
+  import { planSpan } from '../lib/plan';
   import { changeStatus, planning } from '../lib/planning.svelte';
   import { isNote, TASK_STATUSES, type Space, type Task, type TaskStatus } from '../lib/types';
   import {
@@ -112,6 +113,12 @@
   const priorityOptions = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
   /** Open work has an estimate and a day, so they can be changed but not taken away. A subtask is part of its parent's plan. */
   const keepsPlan = $derived(!note && !task.parent_id && !isClosed(task));
+
+  /** Its last day, when it takes several: then it's late only after that one. */
+  const lastDay = $derived.by(() => {
+    const span = planSpan(task);
+    return span && span.to > span.from ? span.to : undefined;
+  });
 
   function setDay(day: string | null) {
     if (day === null && keepsPlan) return ui.say('A task needs a day. To drop the plan, set its status to No status.');
@@ -311,7 +318,7 @@
               label="Day"
               placeholder={task.parent_id ? 'With its parent' : 'Pick a day'}
               weekStart={screen.weekStart}
-              warnPast={!isClosed(task)}
+              warnPast={!isClosed(task) && !lastDay}
               bind:value={() => task.do_on ?? undefined, (v) => setDay(v ?? null)}
             />
             <TimeField
@@ -326,6 +333,23 @@
           </div>
         {/snippet}
       </Field>
+
+      {#if task.do_on}
+        <Field label="Last day" inline id="p-until">
+          {#snippet children({ id })}
+            <DateField
+              {id}
+              size="sm"
+              label="Last day"
+              placeholder="None"
+              weekStart={screen.weekStart}
+              min={task.do_on ?? undefined}
+              warnPast={!isClosed(task)}
+              bind:value={() => lastDay, (v) => act.setDoUntil(replica, task, v ?? null)}
+            />
+          {/snippet}
+        </Field>
+      {/if}
 
       <Field label="Estimate" inline id="p-estimate">
         {#snippet children({ id })}
