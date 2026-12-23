@@ -134,6 +134,11 @@ pub const OPEN_IN: &[&str] = &["page", "side"];
 pub const TOPIC_VIEWS: &[&str] = &["list", "board", "canvas"];
 pub const AREA_VIEWS: &[&str] = &["tasks", "canvas"];
 
+/// The colors the app's theme comes in: mica's accents.
+pub const THEME_COLORS: &[&str] = &[
+    "blue", "violet", "magenta", "red", "orange", "yellow", "green", "cyan",
+];
+
 /// The one settings row's id: settings are his, not per device.
 pub const SETTINGS_ID: &str = "me";
 
@@ -143,7 +148,7 @@ pub const TASK_KINDS: &[&str] = &["task", "note"];
 /// How two tasks are linked: the first blocks the second, the two relate,
 /// or the first is the source of the second (a note that a task came from).
 pub const LINK_KINDS: &[&str] = &["blocks", "relates", "source"];
-/// A habit's color: one of mica's label hues, or "" to let the app choose.
+/// A habit's color: one of mica's label hues, or "" for none.
 pub const HABIT_COLORS: &[&str] = &[
     "", "gray", "red", "orange", "amber", "green", "teal", "blue", "purple", "pink",
 ];
@@ -207,6 +212,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Project, "name") => Text(NAME),
         (Entity::Project, "description") => Text(MARKDOWN),
         (Entity::Project, "status") => Enum(PROJECT_STATUSES),
+        (Entity::Project, "color") => Enum(HABIT_COLORS),
         (Entity::Project, "position") => Text(POSITION),
         (Entity::Project, "interest_id") => OptRef(Entity::Interest),
         (Entity::Project, "archived_at") => OptAt,
@@ -267,6 +273,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Setting, "open_in") => OptEnum(OPEN_IN),
         (Entity::Setting, "topic_view") => OptEnum(TOPIC_VIEWS),
         (Entity::Setting, "area_view") => OptEnum(AREA_VIEWS),
+        (Entity::Setting, "theme_color") => OptEnum(THEME_COLORS),
         (Entity::Link, "from_id") => Ref(Entity::Task),
         (Entity::Link, "to_id") => Ref(Entity::Task),
         (Entity::Link, "kind") => Enum(LINK_KINDS),
@@ -703,6 +710,24 @@ mod tests {
             }
             assert_eq!(ok(Entity::Setting, field, json!(null)), Sql::Null);
             assert_eq!(code(Entity::Setting, field, json!(bad)), "invalid_value");
+        }
+    }
+
+    #[test]
+    fn the_theme_takes_a_color_it_has() {
+        for good in THEME_COLORS {
+            assert_eq!(
+                ok(Entity::Setting, "theme_color", json!(good)),
+                Sql::Text((*good).into())
+            );
+        }
+        assert_eq!(ok(Entity::Setting, "theme_color", json!(null)), Sql::Null);
+        for bad in [json!("teal"), json!("#0b57d0"), json!("")] {
+            assert_eq!(
+                code(Entity::Setting, "theme_color", bad.clone()),
+                "invalid_value",
+                "{bad}"
+            );
         }
     }
 

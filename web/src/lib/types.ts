@@ -86,7 +86,7 @@ export interface Interest extends Base {
   why: string;
   notes: string;
   state: InterestState;
-  /** One of mica's label hues, or '' to let the app pick. */
+  /** One of mica's label hues, or '' for none (see color.ts). */
   color: string;
   /** A mica icon name, or '' for a plain dot. */
   icon: string;
@@ -101,6 +101,8 @@ export interface Project extends Base {
   name: string;
   description: string;
   status: ProjectStatus;
+  /** One of mica's label hues, or '' to take its main area's (see color.ts). */
+  color: string;
   position: string;
   /** When it was archived (Unix ms), or null while live. */
   archived_at: number | null;
@@ -158,7 +160,7 @@ export interface Habit extends Base {
   starts: string | null;
   archived: boolean;
   position: string;
-  /** One of mica's label hues, or '' to let the app pick (see habitHue). */
+  /** One of mica's label hues, or ''. The app shows every habit in its theme (see color.ts). */
   color: string;
   /** A mica icon name like 'book', or '' for a plain dot. */
   icon: string;
@@ -212,6 +214,8 @@ export interface Setting extends Base {
   topic_view: TopicView | null;
   /** The same for an area. */
   area_view: AreaView | null;
+  /** The app's one theme color, on every device: one of mica's accents; blue until set. */
+  theme_color: string | null;
 }
 
 export type OpenIn = 'page' | 'side';
@@ -322,6 +326,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       name: '',
       description: '',
       status: 'planned',
+      color: '',
       position: '',
       archived_at: null,
       closed: null,
@@ -366,7 +371,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
     timeentry: { ...base, task_id: null, started_at: null, ended_at: null, note: '', agent: null },
-    setting: { ...base, evening_at: null, week_start: null, archive_after_days: null, open_in: null, topic_view: null, area_view: null },
+    setting: { ...base, evening_at: null, week_start: null, archive_after_days: null, open_in: null, topic_view: null, area_view: null, theme_color: null },
     link: { ...base, from_id: null, to_id: null, kind: 'relates' },
     canvas: { ...base, project_id: null, interest_id: null },
     placement: { ...base, canvas_id: null, task_id: null, rect: null },

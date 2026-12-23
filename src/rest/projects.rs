@@ -27,7 +27,7 @@ static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "SELECT p.id, p.space_id, p.name, p.description, p.status, p.position,
                 p.created_at, p.updated_at, p.interest_id, p.archived_at,
-                p.closed_at, {archived} AS archived, {areas} AS areas,
+                p.closed_at, p.color, {archived} AS archived, {areas} AS areas,
                 count(i.id) FILTER (WHERE i.status != 'canceled') AS total,
                 count(i.id) FILTER (WHERE i.status = 'done') AS done,
                 {} AS time_ms
@@ -51,6 +51,7 @@ fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "space_id": r.get::<_, Option<String>>(1)?,
         "name": r.get::<_, String>("name")?,
         "description": r.get::<_, String>("description")?,
+        "color": r.get::<_, String>("color")?,
         "closed": archived || matches!(status.as_str(), "done" | "canceled"),
         "status": status,
         "position": r.get::<_, String>("position")?,
@@ -132,6 +133,7 @@ async fn post(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let defaults = [
         ("description", json!("")),
+        ("color", json!("")),
         ("status", json!(crate::defaults::PROJECT_STATUS)),
         ("position", json!("")),
         ("deleted", json!(false)),
@@ -244,6 +246,39 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(p["status"], "done");
+    }
+
+    #[tokio::test]
+    async fn a_topic_has_no_color_until_it_is_given_one() {
+        let app = TestApp::new().await;
+        app.area("a").await;
+        app.post(
+            "/api/spaces",
+            json!({"id": "w", "name": "Work", "key": "WRK"}),
+        )
+        .await;
+        let (_, p) = app
+            .post(
+                "/api/projects",
+                json!({"id": "launch", "space_id": "w", "name": "Launch", "areas": ["a"]}),
+            )
+            .await;
+        assert_eq!(p["color"], "");
+        for (color, want) in [
+            ("teal", StatusCode::OK),
+            ("beige", StatusCode::UNPROCESSABLE_ENTITY),
+        ] {
+            let (status, _) = app
+                .request(
+                    Method::PATCH,
+                    "/api/projects/launch",
+                    Some(json!({"color": color})),
+                )
+                .await;
+            assert_eq!(status, want, "{color}");
+        }
+        let (_, p) = app.get("/api/projects/launch").await;
+        assert_eq!(p["color"], "teal");
     }
 
     #[tokio::test]
