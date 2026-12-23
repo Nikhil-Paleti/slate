@@ -48,6 +48,23 @@ fn topics_with_progress() {
     let out = s.slate(&["projects"]).ok();
     assert!(out.starts_with("PER  Kitchen redo"), "{out}");
 
+    let taxes = second["id"].as_str().unwrap();
+    s.slate(&["topic", "edit", "taxes", "--before", "kitchen"])
+        .ok();
+    let out = s.slate(&["topics", "-s", "per"]).ok();
+    assert!(out.starts_with("Taxes"), "{out}");
+
+    let out = s.slate(&["topic", "rm", "tax"]).ok();
+    assert_eq!(
+        out,
+        "Deleted topic Taxes. slate topic restore \"Taxes\" brings it back.\n"
+    );
+    assert!(!s.slate(&["topics", "--all"]).ok().contains("Taxes"));
+    let back = s.slate(&["topic", "restore", "taxes", "--json"]).json();
+    assert_eq!(back["id"], taxes);
+    let run = s.slate(&["topic", "restore", "taxes"]);
+    assert_eq!(run.stderr(), "slate: no deleted topic \"taxes\"\n");
+
     for (color, kept) in [("teal", "teal"), ("none", "")] {
         let edited = s.slate(&["topic", "edit", "taxes", "--color", color, "--json"]);
         assert_eq!(edited.json()["color"], kept);

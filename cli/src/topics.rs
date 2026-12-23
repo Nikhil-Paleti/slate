@@ -1,4 +1,4 @@
-//! `slate topics` and `slate topic add|edit|close|reopen|show`.
+//! `slate topics` and `slate topic add|edit|close|reopen|rm|restore|show`.
 
 use clap::{Args, Subcommand};
 use serde_json::{Map, Value, json};
@@ -60,6 +60,12 @@ pub struct EditArgs {
     /// Its own color in the app, or none for its main area's.
     #[arg(long, value_parser = HUES)]
     color: Option<String>,
+    /// Put it right before this topic in your order.
+    #[arg(long, value_name = "TOPIC", conflicts_with = "after")]
+    before: Option<String>,
+    /// Put it right after this topic.
+    #[arg(long, value_name = "TOPIC")]
+    after: Option<String>,
     #[command(flatten)]
     areas: crate::areas::Change,
 }
@@ -104,6 +110,23 @@ pub enum Command {
     #[command(alias = "unarchive")]
     Reopen {
         /// Its name, or the start of it.
+        topic: String,
+        /// Look in this space only.
+        #[arg(short, long)]
+        space: Option<String>,
+    },
+    /// Delete a topic. Its tasks and notes stay, and restore brings it back.
+    #[command(visible_alias = "delete")]
+    Rm {
+        /// Its name, or the start of it.
+        topic: String,
+        /// Look in this space only.
+        #[arg(short, long)]
+        space: Option<String>,
+    },
+    /// Bring a deleted topic back, with its tasks in it.
+    Restore {
+        /// Its whole name.
         topic: String,
         /// Look in this space only.
         #[arg(short, long)]
@@ -221,9 +244,39 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
         ),
         Command::Edit(a) => edit(ctx, a),
         Command::Show { topic, space } => show(ctx, &topic, space.as_deref()),
+        Command::Rm { topic, space } => rm(ctx, &topic, space.as_deref()),
+        Command::Restore { topic, space } => restore(ctx, &topic, space.as_deref()),
         Command::Close { topic, space } => close(ctx, &topic, space.as_deref(), true),
         Command::Reopen { topic, space } => close(ctx, &topic, space.as_deref(), false),
     }
+}
+
+fn rm(ctx: &Ctx, topic: &str, space: Option<&str>) -> Done {
+    let space = resolve::space(ctx, space)?;
+    let topics = resolve::topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+    let found = resolve::pick_topic(&topics, topic)?;
+    let out = ctx
+        .api
+        .tool("delete_topic", &json!({ "topic": found["id"] }))?;
+    let name = found["name"].as_str().unwrap_or_default();
+    ctx.out.show(&out, || {
+        format!("Deleted topic {name}. slate topic restore {name:?} brings it back.")
+    });
+    Ok(())
+}
+
+fn restore(ctx: &Ctx, topic: &str, space: Option<&str>) -> Done {
+    let mut args = json!({ "topic": topic, "restore": true });
+    if let Some(s) = resolve::space(ctx, space)? {
+        args["space"] = s["key"].clone();
+    }
+    let back = ctx.api.tool("delete_topic", &args)?;
+    let st = ctx.style;
+    ctx.out.show(&back, || {
+        let name = st.bold(back["name"].as_str().unwrap_or_default());
+        format!("Restored topic {name}")
+    });
+    Ok(())
 }
 
 fn close(ctx: &Ctx, topic: &str, space: Option<&str>, close: bool) -> Done {
@@ -350,15 +403,33 @@ fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     if let Some(list) = a.areas.apply(ctx, found)? {
         body.insert("areas".into(), list);
     }
-    if body.is_empty() {
+    let beside = match (&a.before, &a.after) {
+        (Some(t), _) => Some(("before", t)),
+        (_, Some(t)) => Some(("after", t)),
+        _ => None,
+    };
+    let place = match beside {
+        Some((way, t)) => {
+            let other = resolve::pick_topic(&topics, t)?;
+            Some(json!({ "topic": found["id"], way: other["id"] }))
+        }
+        None => None,
+    };
+    if body.is_empty() && place.is_none() {
         return Err(
-            "nothing to change; pass --name, --status, --color, -d, -a, --add-area or --remove-area".into(),
+            "nothing to change; pass --name, --status, --color, --before, --after, -d, -a, --add-area or --remove-area".into(),
         );
     }
     let id = found["id"].as_str().unwrap_or_default();
-    let updated = ctx
-        .api
-        .patch(&format!("/api/projects/{}", enc(id)), &Value::Object(body))?;
+    let path = format!("/api/projects/{}", enc(id));
+    if let Some(args) = &place {
+        ctx.api.tool("update_topic", args)?;
+    }
+    let updated = if body.is_empty() {
+        ctx.api.get(&path)?
+    } else {
+        ctx.api.patch(&path, &Value::Object(body))?
+    };
     let st = ctx.style;
     ctx.out.show(&updated, || {
         format!(
