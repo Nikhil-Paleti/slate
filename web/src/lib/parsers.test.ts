@@ -43,7 +43,7 @@ describe('shared parser cases', () => {
     for (const c of all.dates!) {
       // As in quick-add, after a title word; the whole text must be the day.
       const p = quick(`x ${c.text}`);
-      const got = p.title === 'x' ? p.due : null;
+      const got = p.title === 'x' ? p.doOn : null;
       expect(got, JSON.stringify(c)).toBe(want(c, 'date'));
     }
   });
