@@ -190,7 +190,9 @@ describe('phone', () => {
     // A topic is part of Areas, so that tab stays lit.
     expect(ui.tab).toBe('interests');
     expect(ui.project).toBe('home');
-    expect(filters()).toEqual([]);
+    // It has the same filters, and its notes are its other view.
+    expect(filters()).toEqual(['Status', 'Priority', 'Due']);
+    expect([...target.querySelectorAll('.list [aria-label="View"] [role="radio"]')].map((v) => v.textContent?.trim())).toEqual(['List', 'Notes']);
 
     target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
     flushSync();

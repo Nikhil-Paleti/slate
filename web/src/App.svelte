@@ -277,17 +277,17 @@
 
   /** Whether a project's canvas shows (an interest page leaves every key to its own page). */
   function onCanvas(): boolean {
-    return ui.layout === 'canvas' && screen.project !== null;
+    return ui.layout === 'canvas' && screen.project !== null && ui.pageTab !== 'notes';
   }
 
   /**
    * Whether the page shows the task list (or board, or a project's canvas)
-   * that J, K, Enter, L and B act on. Every other page, and a project's
+   * that J, K and Enter act on. Every other page, and a project's
    * notes, leaves those keys alone, so they never move or open a hidden row.
    */
   function onTaskList(): boolean {
     if (ui.page !== 'tasks') return false;
-    return !(screen.project && ui.pageTab === 'notes' && !onCanvas());
+    return !(screen.project && ui.pageTab === 'notes');
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -352,16 +352,18 @@
       else if (n === screen.spaces.length) ui.showSpace('all');
       else return;
     } else if (key === 'v' && ui.page === 'interest' && openInterest) ui.pageTab = 'canvas';
-    else if (!onTaskList()) return; // The rest act on the task list.
+    // A topic's notes are one of its views, so these leave them for another.
+    else if (ui.page === 'tasks' && (key === 'l' || key === 'b' || (key === 'v' && screen.project))) {
+      ui.pageTab = 'tasks';
+      ui.layout = key === 'l' ? 'list' : key === 'b' ? 'board' : 'canvas';
+      ui.save();
+    } else if (!onTaskList()) return; // The rest act on the task list.
     // The canvas moves and opens its own cards with the arrows and Enter.
     else if (onCanvas() && (key.startsWith('Arrow') || key === 'Enter' || key === 'j' || key === 'k')) return;
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       ui.selected = moveSelection(screen.order, ui.selected, step);
       if (ui.open && ui.selected) ui.step(ui.selected);
-    } else if (key === 'l' || key === 'b' || (key === 'v' && screen.project)) {
-      ui.layout = key === 'l' ? 'list' : key === 'b' ? 'board' : 'canvas';
-      ui.save();
     } else if (key === 'Enter' && ui.selected) {
       ui.open = ui.selected;
     } else return;

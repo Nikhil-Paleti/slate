@@ -11,11 +11,9 @@
     Menu,
     PageHeader,
     PriorityIcon,
-    SegmentedControl,
     SkeletonRows,
     StatusIcon,
     type ListMove,
-    type MenuItem,
     type Option,
     media,
   } from 'mica';
@@ -39,19 +37,16 @@
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import TopicAreas from './TopicAreas.svelte';
   import CanvasView from './CanvasView.svelte';
-  import GroupMenu from './GroupMenu.svelte';
+  import GroupMenu, { type Grouping } from './GroupMenu.svelte';
   import ViewBar from './ViewBar.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
-  const TABS: Option<'tasks' | 'notes'>[] = [
-    { value: 'tasks', label: 'Tasks' },
-    { value: 'notes', label: 'Notes' },
-  ];
-  const LAYOUTS: Option<Layout>[] = $derived([
-    { value: 'list', label: 'List', hint: keyHint('L') },
-    { value: 'board', label: 'Board', hint: keyHint('B') },
-    // A canvas is a project's own, so only its page offers one.
-    ...(screen.project ? [{ value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') }] : []),
+  /** A topic's page has a canvas and notes too; the phone has no room for a board or a canvas. */
+  const VIEWS: Option<Layout | 'notes'>[] = $derived([
+    { value: 'list', label: 'List', hint: phone ? undefined : keyHint('L') },
+    ...(phone ? [] : [{ value: 'board' as const, label: 'Board', hint: keyHint('B') }]),
+    ...(screen.project && !phone ? [{ value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') }] : []),
+    ...(screen.project ? [{ value: 'notes' as const, label: 'Notes' }] : []),
   ]);
   const ui = $derived(screen.ui);
   /** Wide screens line the list up in columns; narrower ones keep compact rows. */
@@ -67,10 +62,12 @@
   );
   /** A project page showing its notes in place of its tasks. */
   const notes = $derived(screen.project !== null && ui.pageTab === 'notes');
-  /** A project's canvas: tasks and notes together, so the Tasks and Notes switch goes. */
-  const canvas = $derived(screen.project !== null && ui.layout === 'canvas' && !phone);
+  /** A project's canvas: tasks and notes together. */
+  const canvas = $derived(screen.project !== null && !notes && ui.layout === 'canvas' && !phone);
   /** The layout shown: a saved Canvas is the list on pages with no canvas. */
   const layout = $derived<Layout>(ui.layout === 'canvas' && !canvas ? 'list' : ui.layout);
+  /** What the bar's switch is on. A phone's tasks are always the list. */
+  const view = $derived(notes ? 'notes' : phone ? 'list' : layout);
 
   /** Done and canceled start folded; the rest start open. */
   let unfolded = $state<Record<string, boolean>>({});
@@ -101,54 +98,19 @@
     ui.save();
   }
 
-  function show(next: Layout) {
+  function show(next: Layout | 'notes') {
+    ui.pageTab = next === 'notes' ? 'notes' : 'tasks';
+    // The phone's list leaves the view the topic has on a wide screen alone.
+    if (next === 'notes' || phone) return;
     ui.layout = next;
     ui.save();
   }
 
-  /** View options on a topic: how rows group and where subtasks sit, each choice ticked. */
-  const more = $derived<MenuItem[]>([
-    {
-      label: 'Group by status',
-      radio: true,
-      checked: groupedBy === 'status',
-      onselect: () => ((ui.groupBy = 'status'), ui.save()),
-    },
-    {
-      label: 'Group by priority',
-      radio: true,
-      checked: groupedBy === 'priority',
-      onselect: () => ((ui.groupBy = 'priority'), ui.save()),
-    },
-    // A project's list can follow the frames on its canvas.
-    ...(screen.project && layout !== 'board'
-      ? [
-          {
-            label: 'Group by frame',
-            radio: true,
-            checked: groupedBy === 'frame',
-            onselect: () => ((ui.groupBy = 'frame'), ui.save()),
-          },
-        ]
-      : []),
-    { separator: true },
-    {
-      label: 'Nest subtasks under parents',
-      radio: true,
-      checked: ui.subtasks === 'nested',
-      onselect: () => ((ui.subtasks = 'nested'), ui.save()),
-    },
-    {
-      label: 'Show subtasks separately',
-      radio: true,
-      checked: ui.subtasks === 'separate',
-      onselect: () => ((ui.subtasks = 'separate'), ui.save()),
-    },
-  ]);
-  /** One menu: how the list looks, then what to do with the topic showing. */
-  const menu = $derived<MenuItem[]>([
-    ...(canvas || notes ? [] : [...more, { separator: true as const }]),
-    ...(screen.project ? topicMenu(screen, screen.project) : []),
+  /** What this page's rows can group by: a topic's list can follow the frames on its canvas. */
+  const groupings = $derived<Grouping[]>([
+    { value: 'status', label: 'Status' },
+    { value: 'priority', label: 'Priority' },
+    ...(screen.project && layout !== 'board' ? [{ value: 'frame', label: 'Frame' }] : []),
   ]);
 
   /** Tidies the project's canvas into rows, frame by frame, with Undo. */
@@ -235,34 +197,15 @@
         <Badge color="gray" variant="soft">Closed</Badge>
         <Button size="sm" variant="ghost" onclick={() => bringTopicBack(screen, topic)}>Reopen</Button>
       {/if}
-      {#if screen.project && !canvas}
-        <SegmentedControl
-          label="Show"
-          size="sm"
-          options={TABS}
-          value={ui.pageTab}
-          onchange={(tab) => (ui.pageTab = tab)}
-        />
-      {/if}
-      {#if screen.project && !phone && !notes}
-        <SegmentedControl
-          label="Layout"
-          size="sm"
-          options={LAYOUTS}
-          value={layout}
-          onchange={show}
-        />
-      {/if}
-      {#if canvas}
-        <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
-        {#if !phone}<Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/if}
-      {:else if !notes}
-        {#if !phone}<Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/if}
-      {:else if !phone}
-        <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
+      {#if !phone}
+        {#if notes}
+          <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
+        {:else}
+          <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>
+        {/if}
       {/if}
       {#if screen.project}
-        <Menu label="Actions for {screen.project.name}" items={menu} align="end">
+        <Menu label="Actions for {screen.project.name}" items={topicMenu(screen, screen.project)} align="end">
           {#snippet trigger(props)}
             <Button {...props as object} variant="ghost" size="sm">More</Button>
           {/snippet}
@@ -270,23 +213,17 @@
       {/if}
     {/snippet}
     {#snippet below()}
-      {#if screen.project}
-        <TopicAreas {screen} topic={screen.project} />
-      {:else}
-        <ViewBar {screen} views={phone ? [] : LAYOUTS} view={layout} onview={show} filters={screen.filterKinds}>
-          {#snippet end()}
-            <GroupMenu
-              {screen}
-              groupings={[
-                { value: 'status', label: 'Status' },
-                { value: 'priority', label: 'Priority' },
-              ]}
-              value={groupedBy}
-              onchange={group}
-            />
-          {/snippet}
-        </ViewBar>
-      {/if}
+      {#if screen.project}<TopicAreas {screen} topic={screen.project} />{/if}
+      <!-- The canvas and the notes take no filters yet. -->
+      <ViewBar {screen} views={VIEWS} {view} onview={show} filters={canvas || notes ? [] : screen.filterKinds}>
+        {#snippet end()}
+          {#if canvas}
+            <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
+          {:else if !notes}
+            <GroupMenu {screen} {groupings} value={groupedBy} onchange={group} />
+          {/if}
+        {/snippet}
+      </ViewBar>
     {/snippet}
   </PageHeader>
 
