@@ -4,7 +4,8 @@
 //! Each day a task was planned for while that day ran is one plan. It was
 //! kept if the task was done by the end of the day. So a task moved from
 //! Monday, on Monday, to Tuesday and done then is one plan missed and one
-//! kept.
+//! kept. One that takes several days is one plan, for the last of them: it
+//! isn't late before that.
 
 use std::collections::HashMap;
 
@@ -22,7 +23,7 @@ const MEANT_MS: i64 = 5 * 60 * 1000;
 /// slipping: one day late is just late.
 const SLIPPED_DAYS: i64 = 2;
 
-/// A stretch of time a task was planned for one day.
+/// A stretch of time a task was planned for one day, or to be done by it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Plan {
     day: Date,
@@ -36,16 +37,25 @@ fn plans(w: &Work, moves: &[Replan]) -> Vec<Plan> {
     let day = |d: &Option<String>| d.as_deref().and_then(crate::habits::parse_date);
     let mut out: Vec<Plan> = Vec::new();
     let mut from = w.created_at;
-    let mut now = moves.first().map_or(w.do_on, |m| day(&m.old));
-    let ends = moves.iter().map(|m| (m.at, day(&m.new)));
+    let before = |last: bool, now: Option<Date>| {
+        let first = moves.iter().find(|m| m.last == last);
+        first.map_or(now, |m| day(&m.old))
+    };
+    let (mut on, mut last) = (before(false, w.do_on), before(true, w.do_until));
+    let ends = moves.iter().map(|m| (m.at, Some(m)));
     for (until, next) in ends.chain([(i64::MAX, None)]) {
+        // The last of its days; one before the first means nothing.
+        let now = on.map(|on| last.map_or(on, |last| last.max(on)));
         if let Some(day) = now.filter(|_| until - from >= MEANT_MS) {
             match out.last_mut().filter(|p| p.day == day) {
                 Some(p) => p.until = until,
                 None => out.push(Plan { day, from, until }),
             }
         }
-        (from, now) = (until, next);
+        from = until;
+        if let Some(m) = next {
+            *(if m.last { &mut last } else { &mut on }) = day(&m.new);
+        }
     }
     out
 }

@@ -232,6 +232,51 @@ async fn says_when_he_works_apart_from_his_agents() {
 }
 
 #[tokio::test]
+async fn a_task_of_several_days_is_late_only_after_the_last() {
+    let mut w = Week::new().await;
+    let sunday = at(3, 12);
+    let days = json!({"do_on": "2026-05-04", "do_until": "2026-05-06"});
+    for id in ["kept", "early", "late", "longer", "moved"] {
+        w.task(id, sunday, days.clone()).await;
+    }
+    w.set("kept", at(6, 20), json!({"status": "done"})).await;
+    w.set("early", at(4, 20), json!({"status": "done"})).await;
+    w.set("late", at(8, 20), json!({"status": "done"})).await;
+    // Given more days before the last one came, and done on the new last.
+    w.set("longer", at(5, 20), json!({"do_until": "2026-05-08"}))
+        .await;
+    w.set("longer", at(8, 20), json!({"status": "done"})).await;
+    // Moved whole, after Wednesday was missed, and done on the first day.
+    w.set(
+        "moved",
+        at(7, 12),
+        json!({"do_on": "2026-05-08", "do_until": "2026-05-09"}),
+    )
+    .await;
+    w.set("moved", at(8, 20), json!({"status": "done"})).await;
+
+    let r = w.the_week().await;
+    // Missed: late's Wednesday and moved's.
+    assert_eq!(
+        r["plans"],
+        json!({"from": "2026-05-04", "planned": 6, "kept": 4})
+    );
+    let said: Vec<_> = r["slipped"].as_array().unwrap().iter().collect();
+    let said: Vec<_> = said
+        .iter()
+        .map(|s| (s["title"].as_str().unwrap(), s["days_late"].clone()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("late", json!(2)),
+            ("longer", json!(2)),
+            ("moved", json!(2))
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_plan_is_kept_when_its_day_ends_with_the_task_done() {
     let mut w = Week::new().await;
     let sunday = at(3, 12);

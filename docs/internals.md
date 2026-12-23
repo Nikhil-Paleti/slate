@@ -185,6 +185,7 @@ tool all show its numbers (`src/review`). Archived work counts.
 - `plans`: each day a task was planned for while that day ran is one plan
   (`planned`), `kept` when the task was done by its end. So one moved from
   Monday, on Monday, and done on Tuesday counts as one missed and one kept.
+  A task of several days is one plan, for the last of them.
   Null when the period is from before slate kept changes; `from` is the
   first day it can say.
 - `slipped`: tasks done, or still open, two days or more after the first
@@ -325,6 +326,7 @@ agent made is one entry with the field `made`.
 When tasks and notes changed, and whether he or an agent did it, is in
 `task_activity`, for reviews. It only grows, from the day the server first
 had it: a row for each field changed, one for a sitting (5 minutes), at the
-time it was made even if it synced later. A task's planned day (`do_on`)
-and its status keep every change, with the value before and after. Devices don't get it: only a review reads
-it, and one is asked for from the server (`src/activity.rs`).
+time it was made even if it synced later. A task's planned days (`do_on`,
+`do_until`) and its status keep every change, with the value before and
+after. Devices don't get it: only a review reads it, and one is asked for
+from the server (`src/activity.rs`).

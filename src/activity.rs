@@ -15,12 +15,13 @@ use crate::agent_log::unset;
 use crate::engine::{Author, SERVER_NODE};
 use crate::hlc::Hlc;
 
-/// The field that says which day a task is planned for.
-const PLANNED: &str = "do_on";
+/// The fields that say which day a task is planned for, and the last one if
+/// it takes several.
+const PLANNED: [&str; 2] = ["do_on", "do_until"];
 
 /// The fields whose values are kept, before and after: every change of
 /// these has its row.
-const KEPT: [&str; 2] = [PLANNED, "status"];
+const KEPT: [&str; 3] = [PLANNED[0], PLANNED[1], "status"];
 
 /// What's set this soon after a task is made is part of making it.
 const MAKING_MS: i64 = 1000;
@@ -145,10 +146,13 @@ pub fn updates(c: &Connection, from: i64, to: i64) -> rusqlite::Result<Vec<Updat
     Ok(out)
 }
 
-/// A task's planned day changing: days are YYYY-MM-DD, or None for no day.
+/// A task's planned day changing, or the last of several: days are
+/// YYYY-MM-DD, or None for no day.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replan {
     pub at: i64,
+    /// Whether it's the last day (`do_until`) and not the first.
+    pub last: bool,
     pub old: Option<String>,
     pub new: Option<String>,
 }
@@ -157,16 +161,17 @@ pub struct Replan {
 pub fn replans(c: &Connection, from: i64) -> rusqlite::Result<HashMap<String, Vec<Replan>>> {
     let day = |json: Option<String>| json.and_then(|j| serde_json::from_str(&j).ok().flatten());
     let mut stmt = c.prepare(
-        "SELECT task_id, at, old, value FROM task_activity
-         WHERE at >= ?1 AND field = ?2 ORDER BY at, id",
+        "SELECT task_id, at, field = ?3, old, value FROM task_activity
+         WHERE at >= ?1 AND field IN (?2, ?3) ORDER BY at, id",
     )?;
-    let mut rows = stmt.query(params![from, PLANNED])?;
+    let mut rows = stmt.query(params![from, PLANNED[0], PLANNED[1]])?;
     let mut out: HashMap<String, Vec<Replan>> = HashMap::new();
     while let Some(r) = rows.next()? {
         out.entry(r.get(0)?).or_default().push(Replan {
             at: r.get(1)?,
-            old: day(r.get(2)?),
-            new: day(r.get(3)?),
+            last: r.get(2)?,
+            old: day(r.get(3)?),
+            new: day(r.get(4)?),
         });
     }
     Ok(out)
