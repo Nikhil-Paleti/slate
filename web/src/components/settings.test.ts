@@ -61,7 +61,7 @@ describe('settings', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new FocusEvent('blur'));
     flushSync();
-    expect(section().textContent).toContain('Use a whole number of days');
+    expect(section().textContent).toContain('Use a whole number from 1 to 3653');
     expect(settingsOf(session.replica).archive_after_days).toBeNull();
     input.value = '90';
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -75,9 +75,29 @@ describe('settings', () => {
     unmount(comp);
   });
 
+  it('sets the largest picture and when unused ones go, both empty until he does', async () => {
+    const { session, comp } = await setup();
+    const section = document.querySelector<HTMLElement>('section[aria-label="Pictures"]')!;
+    expect(section.textContent).toContain('so a picture can be any size');
+    expect(section.textContent).toContain('so every picture is kept');
+    const type = (label: string, text: string) => {
+      const input = [...section.querySelectorAll('input')].find((i) => i.labels?.[0]?.textContent?.includes(label) || i.getAttribute('aria-label') === label)!;
+      input.value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new FocusEvent('blur'));
+      flushSync();
+    };
+    type('Largest picture, in MB', '20');
+    type('Days before an unused picture is removed', '1');
+    expect(settingsOf(session.replica)).toMatchObject({ file_max_mb: 20, remove_files_after_days: 1 });
+    expect(section.textContent).toContain('A picture over 20 MB');
+    expect(section.textContent).toContain('for good after 1 day.');
+    unmount(comp);
+  });
+
   it('opens tasks and notes as a full page until he picks the side bar', async () => {
     const { session, comp } = await setup();
-    const row = () => document.querySelector<HTMLElement>('section[aria-label="Tasks and notes"]')!;
+    const row = () => document.querySelector<HTMLElement>('section[aria-label="Cards"]')!;
     const choice = (text: string) => [...row().querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent?.trim() === text)!;
     expect(choice('Full page').getAttribute('aria-checked')).toBe('true');
     choice('Side bar').click();
@@ -90,7 +110,7 @@ describe('settings', () => {
 
   it('keeps subtasks folded until he turns that off', async () => {
     const { session, comp } = await setup();
-    const toggle = document.querySelector<HTMLElement>('section[aria-label="Tasks and notes"] [role="switch"]')!;
+    const toggle = document.querySelector<HTMLElement>('section[aria-label="Cards"] [role="switch"]')!;
     expect([toggle.getAttribute('aria-label'), toggle.getAttribute('aria-checked')]).toEqual(['Expand subtasks by default', 'false']);
     toggle.click();
     flushSync();
@@ -190,8 +210,8 @@ describe('settings', () => {
     const { ui, comp, target } = await setup({ phone: false });
     const names = () => [...target.querySelectorAll<HTMLButtonElement>('nav[aria-label="Sections"] button')];
     const showing = () => [...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
-    expect(names().map((b) => b.textContent!.trim())).toEqual(['Tasks and notes', 'Spaces and topics', 'Your day', 'Theme', 'Archive', 'This device']);
-    expect(showing()).toEqual(['Tasks and notes']);
+    expect(names().map((b) => b.textContent!.trim())).toEqual(['Cards', 'Spaces and topics', 'Your day', 'Theme', 'Archive', 'Pictures', 'This device']);
+    expect(showing()).toEqual(['Cards']);
     names()[2]!.click();
     flushSync();
     expect([ui.settings, ...showing()]).toEqual(['day', 'Your day']);
@@ -202,7 +222,7 @@ describe('settings', () => {
   it('shows every section on a phone, with no list of them', async () => {
     const { comp, target } = await setup();
     expect(target.querySelector('nav')).toBeNull();
-    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Tasks and notes', 'Spaces and topics', 'Your day', 'Theme', 'Archive', 'This device']);
+    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Cards', 'Spaces and topics', 'Your day', 'Theme', 'Archive', 'Pictures', 'This device']);
     unmount(comp);
   });
 

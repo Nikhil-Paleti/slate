@@ -52,21 +52,31 @@ export const WEEK_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'
 /** The longest auto-archive delay the server takes, in days (ten years). */
 export const MAX_ARCHIVE_DAYS = 3653;
 
-/** Reads a typed delay in days: a whole number from 1 to the most, blank for none, or undefined if it can't be one. */
-export function archiveDaysOf(text: string): number | null | undefined {
+/** The largest limit on a picture the server takes, in MB. */
+export const MAX_FILE_MB = 10_000;
+
+/** Reads a typed number: a whole one from 1 to `max`, blank for none, or undefined if it can't be one. */
+export function wholeOf(text: string, max: number): number | null | undefined {
   const t = text.trim();
   if (!t) return null;
   if (!/^\d+$/.test(t)) return undefined;
   const n = +t;
-  return n >= 1 && n <= MAX_ARCHIVE_DAYS ? n : undefined;
+  return n >= 1 && n <= max ? n : undefined;
 }
 
-/** Sets or clears how many days after closing work is archived; false for a number the server won't take. */
-export function setArchiveAfter(r: Replica, days: number | null): boolean {
-  if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= MAX_ARCHIVE_DAYS)) return false;
-  if ((settingsOf(r).archive_after_days ?? null) !== days) r.edit('setting', SETTINGS_ID, { archive_after_days: days });
+/** Sets or clears one of the numbers; false for one the server won't take. */
+function setNumber(r: Replica, field: 'archive_after_days' | 'file_max_mb' | 'remove_files_after_days', n: number | null, max: number): boolean {
+  if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= max)) return false;
+  if ((settingsOf(r)[field] ?? null) !== n) r.edit('setting', SETTINGS_ID, { [field]: n });
   return true;
 }
+
+/** Sets or clears how many days after closing work is archived. */
+export const setArchiveAfter = (r: Replica, days: number | null) => setNumber(r, 'archive_after_days', days, MAX_ARCHIVE_DAYS);
+/** Sets or clears the largest picture slate takes, in MB. */
+export const setFileMaxMb = (r: Replica, mb: number | null) => setNumber(r, 'file_max_mb', mb, MAX_FILE_MB);
+/** Sets or clears how many days after nothing shows it a picture is removed. */
+export const setRemoveFilesAfter = (r: Replica, days: number | null) => setNumber(r, 'remove_files_after_days', days, MAX_ARCHIVE_DAYS);
 
 /** How a task or note opens: over the whole page until he picks the side bar. */
 export function openInOf(r: Replica): OpenIn {
