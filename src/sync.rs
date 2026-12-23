@@ -294,10 +294,10 @@ mod tests {
                 json!({
                     "client_id": "mac",
                     "changes": [
-                        {"entity": "space", "id": "s1", "field": "name", "value": "Work", "hlc": hlc_at(1, "mac")},
-                        {"entity": "task", "id": "i1", "field": "space_id", "value": "s1", "hlc": hlc_at(2, "mac")},
+                        {"entity": "interest", "id": "s1", "field": "name", "value": "Work", "hlc": hlc_at(1, "mac")},
+                        {"entity": "task", "id": "i1", "field": "interest_id", "value": "s1", "hlc": hlc_at(2, "mac")},
                         {"entity": "task", "id": "i1", "field": "priority", "value": 9, "hlc": hlc_at(3, "mac")},
-                        {"entity": "space", "id": "s1", "field": "name", "value": "Old", "hlc": hlc_at(0, "mac")},
+                        {"entity": "interest", "id": "s1", "field": "name", "value": "Old", "hlc": hlc_at(0, "mac")},
                     ]
                 }),
             )
@@ -326,10 +326,10 @@ mod tests {
     #[tokio::test]
     async fn pull_pages_through_the_log_by_cursor() {
         let app = TestApp::new().await;
-        let set = |field: &str, value: serde_json::Value, ms| json!({"entity": "space", "id": "s1", "field": field, "value": value, "hlc": hlc_at(ms, "mac")});
+        let set = |field: &str, value: serde_json::Value, ms| json!({"entity": "interest", "id": "s1", "field": field, "value": value, "hlc": hlc_at(ms, "mac")});
         app.post(
             "/api/sync/push",
-            json!({"client_id": "mac", "changes": [set("name", json!("Work"), 1), set("key", json!("WRK"), 2), set("deleted", json!(false), 3)]}),
+            json!({"client_id": "mac", "changes": [set("name", json!("Work"), 1), set("why", json!("Pay"), 2), set("deleted", json!(false), 3)]}),
         )
         .await;
 
@@ -342,7 +342,7 @@ mod tests {
             .iter()
             .map(|c| c["field"].clone())
             .collect();
-        assert_eq!(fields, [json!("name"), json!("key")]);
+        assert_eq!(fields, [json!("name"), json!("why")]);
         assert_eq!(page["changes"][0]["value"], "Work");
         assert_eq!(page["changes"][0]["id"], "s1");
 
@@ -416,8 +416,7 @@ mod tests {
     #[tokio::test]
     async fn stream_sends_the_cursor_now_and_after_each_write() {
         let app = TestApp::new().await;
-        app.post("/api/spaces", json!({"name": "Work", "key": "WRK"}))
-            .await;
+        app.post("/api/interests", json!({"name": "Work"})).await;
         let res = open_stream(&app).await;
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(res.headers()["content-type"], "text/event-stream");
@@ -430,14 +429,13 @@ mod tests {
         assert_eq!(cursor_of(&first), pulled["cursor"].as_i64().unwrap());
 
         // A REST write and a device push both move it.
-        app.post("/api/spaces", json!({"name": "Home", "key": "PER"}))
-            .await;
+        app.post("/api/interests", json!({"name": "Home"})).await;
         let second = cursor_of(&next_event(&mut body).await.unwrap());
         assert!(second > cursor_of(&first));
         app.post(
             "/api/sync/push",
             json!({"client_id": "mac", "changes": [
-                {"entity": "space", "id": "s9", "field": "name", "value": "X", "hlc": hlc_at(1, "mac")}
+                {"entity": "interest", "id": "s9", "field": "name", "value": "X", "hlc": hlc_at(1, "mac")}
             ]}),
         )
         .await;
@@ -470,7 +468,7 @@ mod tests {
     #[tokio::test]
     async fn stale_pushes_send_no_event() {
         let app = TestApp::new().await;
-        let change = json!({"entity": "space", "id": "s1", "field": "name", "value": "W", "hlc": hlc_at(5, "mac")});
+        let change = json!({"entity": "interest", "id": "s1", "field": "name", "value": "W", "hlc": hlc_at(5, "mac")});
         app.post(
             "/api/sync/push",
             json!({"client_id": "mac", "changes": [change.clone()]}),
@@ -515,7 +513,7 @@ mod tests {
     #[tokio::test]
     async fn push_limits_batch_size() {
         let app = TestApp::new().await;
-        let change = json!({"entity": "space", "id": "s", "field": "name", "value": "x", "hlc": hlc_at(1, "mac")});
+        let change = json!({"entity": "interest", "id": "s", "field": "name", "value": "x", "hlc": hlc_at(1, "mac")});
         let changes = vec![change; super::MAX_PUSH + 1];
         let (status, _) = app
             .post(
@@ -545,8 +543,8 @@ mod tests {
         let (status, _) = app
             .request_with(
                 Method::POST,
-                "/api/spaces",
-                Some(json!({"id": "w", "name": "Work", "key": "WRK"})),
+                "/api/interests",
+                Some(json!({"id": "w", "name": "Work", "why": "Pay"})),
                 &me,
             )
             .await;
@@ -556,7 +554,7 @@ mod tests {
                 Method::POST,
                 "/api/sync/push",
                 Some(json!({"client_id": "n8n", "changes": [{
-                    "entity": "space", "id": "w", "field": "name",
+                    "entity": "interest", "id": "w", "field": "name",
                     "value": "Job", "hlc": hlc_at(60_000, "n8n"),
                 }]})),
                 &n8n,
@@ -576,19 +574,19 @@ mod tests {
                 .unwrap()
                 .clone()
         };
-        assert_eq!(by_field("key")["author"], "Nikhil");
-        assert!(by_field("key").get("agent").is_none(), "signed in himself");
+        assert_eq!(by_field("why")["author"], "Nikhil");
+        assert!(by_field("why").get("agent").is_none(), "signed in himself");
         assert_eq!(by_field("name")["author"], "Nikhil");
         assert_eq!(by_field("name")["agent"], "n8n");
     }
 
-    /// Pushes one change setting the space's name.
+    /// Pushes one change setting the area's name.
     async fn rename(app: &TestApp, name: &str, ms: u64) {
         let (status, _) = app
             .post(
                 "/api/sync/push",
                 json!({"client_id": "mac", "changes": [
-                    {"entity": "space", "id": "s1", "field": "name", "value": name, "hlc": hlc_at(ms, "mac")},
+                    {"entity": "interest", "id": "s1", "field": "name", "value": name, "hlc": hlc_at(ms, "mac")},
                 ]}),
             )
             .await;
@@ -730,13 +728,12 @@ mod tests {
         let base: Vec<serde_json::Value> = {
             let h = |ms| hlc_at(ms, "seed");
             vec![
-                row("space", "s1", "name", json!("Work"), &h(1)),
-                row("space", "s1", "key", json!("WRK"), &h(2)),
-                row("project", "p1", "space_id", json!("s1"), &h(3)),
+                row("interest", "s1", "name", json!("Work"), &h(1)),
+                row("project", "p1", "interest_id", json!("s1"), &h(3)),
                 row("project", "p1", "name", json!("Launch"), &h(4)),
-                row("task", "t1", "space_id", json!("s1"), &h(5)),
+                row("task", "t1", "interest_id", json!("s1"), &h(5)),
                 row("task", "t1", "title", json!("Read the paper"), &h(6)),
-                row("task", "t2", "space_id", json!("s1"), &h(7)),
+                row("task", "t2", "interest_id", json!("s1"), &h(7)),
                 row("task", "t2", "title", json!("Try it"), &h(8)),
             ]
         };

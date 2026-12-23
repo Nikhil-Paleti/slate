@@ -28,7 +28,7 @@ export const STREAM_SILENT_MS = 60_000;
 /** How often the stream's silence is checked. */
 const STREAM_CHECK_MS = 15_000;
 
-/** stopped: this tab let go of the device copy, or couldn't open it, and needs a reload. */
+/** stopped: this tab let go of the device copy, couldn't open it, or is older than the server, and needs a reload. */
 export type Connection = 'connecting' | 'online' | 'offline' | 'signed-out' | 'stopped';
 
 export interface SyncHooks {
@@ -36,6 +36,11 @@ export interface SyncHooks {
   signedOut(): void;
   /** Something the person should know, like a change the server refused. */
   problem(message: string): void;
+  /**
+   * The server moved on to a newer API than this app speaks. Nothing here is
+   * lost: changes stay in the outbox, and the app that a reload brings sends them.
+   */
+  outdated(message: string): void;
   /** A cycle finished with the device and server in step. */
   synced?(): void;
 }
@@ -135,6 +140,11 @@ export class Sync {
         this.connection = 'signed-out';
         this.stop();
         this.hooks.signedOut();
+      } else if (e instanceof HttpError && e.status === 426) {
+        // Said also after a while offline, which is what an upgrade looks like from here.
+        this.connection = 'stopped';
+        this.stop();
+        this.hooks.outdated(e.message);
       } else {
         // A 4xx won't fix itself on retry; say so once, then keep trying in
         // case the server is updated.
@@ -334,7 +344,7 @@ const WINDOW_WAKES = ['online', 'focus', 'pageshow'] as const;
 
 /** The change stream, with the browser's EventSource. */
 const browserStream: StreamOpener = (onCursor, onClosed, onPing) => {
-  const es = new EventSource('/api/sync/stream');
+  const es = new EventSource('/api/v2/sync/stream');
   es.addEventListener('ping', onPing);
   es.addEventListener('changes', (ev) => {
     try {

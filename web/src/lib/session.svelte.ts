@@ -42,7 +42,7 @@ export class Session {
   loaded = $state(false);
   /**
    * Why this tab can't go on without a reload (the device copy wouldn't
-   * open, or another tab took it over), or null.
+   * open, another tab took it over, or the server was updated), or null.
    */
   reload = $state<string | null>(null);
   /**
@@ -73,6 +73,7 @@ export class Session {
         problem: (m) => {
           this.problems = [...this.problems.slice(-4), m];
         },
+        outdated: (m) => (this.reload = m),
       },
       deps.openStream,
     );

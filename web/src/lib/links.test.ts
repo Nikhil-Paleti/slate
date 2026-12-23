@@ -48,7 +48,7 @@ describe('links', () => {
     const server = fakeServer();
     const device = (name: string) => {
       const r = new Replica(new MemoryStore(), name);
-      const sync = new Sync(r, new Api('', server.fetch), { signedOut: () => {}, problem: () => {} }, null);
+      const sync = new Sync(r, new Api('', server.fetch), { signedOut: () => {}, problem: () => {}, outdated: () => {} }, null);
       r.onLocalEdit = null;
       return { r, sync };
     };

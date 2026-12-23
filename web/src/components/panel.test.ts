@@ -72,6 +72,15 @@ function field(target: HTMLElement, name: string): HTMLInputElement {
 const titleBox = (target: HTMLElement) =>
   [...target.querySelectorAll<HTMLTextAreaElement>('textarea')].find((a) => a.labels?.[0]?.textContent === 'Title')!;
 
+/** Opens the More menu in the header and presses one of its items. */
+function menu(target: HTMLElement, name: string) {
+  target.querySelector<HTMLButtonElement>('button[aria-label="More"]')!.click();
+  flushSync();
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim().startsWith(name))!;
+  item.click();
+  flushSync();
+}
+
 describe('task panel', () => {
   it('shows the task with its description rendered safely', async () => {
     const { target, comp } = await setup();
@@ -82,7 +91,8 @@ describe('task panel', () => {
     const body = target.querySelector('.body')!;
     expect([...body.children].indexOf(body.querySelector('.description')!)).toBeLessThan([...body.children].indexOf(body.querySelector('.props')!));
     expect(body.querySelector('.props label')?.textContent?.trim()).toBe('Status');
-    expect(target.textContent).toContain('WRK-41');
+    // Its id is only in the menu.
+    expect(target.textContent).not.toContain('WRK-41');
     expect(target.textContent).toMatch(/Priority raised\s*claude ·/);
     unmount(comp);
   });
@@ -255,7 +265,7 @@ describe('task panel', () => {
     const kid = addSubtask(session.replica, session.replica.tasks.get('i1')!, 'Run the sweep')!;
     const other = addSubtask(session.replica, session.replica.tasks.get('i1')!, 'Write it up')!;
     flushSync();
-    expect(target.querySelector('[aria-label="Subtasks of WRK-41"]')).not.toBeNull();
+    expect(target.querySelector('[aria-label="Subtasks of Profile the sweep"]')).not.toBeNull();
     expect(target.textContent).toContain('0 of 2 done');
 
     target.querySelector<HTMLElement>('[role="checkbox"][aria-label="Run the sweep"]')!.click();
@@ -272,7 +282,7 @@ describe('task panel', () => {
     const sub = mount(TaskPanel, { target: child, props: { screen, task: session.replica.tasks.get(kid)! } });
     flushSync();
     expect(sheet().textContent).not.toContain('Subtasks');
-    sheet().querySelector<HTMLButtonElement>('[aria-label="Sub-task of WRK-41, Profile the sweep"]')!.click();
+    sheet().querySelector<HTMLButtonElement>('[aria-label="Subtask of Profile the sweep"]')!.click();
     expect(screen.ui.open).toBe('i1');
     unmount(sub);
   });
@@ -381,11 +391,32 @@ describe('task panel', () => {
     unmount(comp);
   });
 
+  it('copies its link and its id from the menu, the one place that shows the id', async () => {
+    const { target, session, comp } = await setup();
+    session.replica.applyRemote({ entity: 'task', id: 'i1', field: 'short_id', value: '7k3m9x2q', hlc: hlc(9000), seq: 90, author: 'Nikhil' }, true);
+    flushSync();
+    const copied = vi.fn(async (_: string) => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } });
+    menu(target, 'Copy ID');
+    await vi.waitFor(() => expect(lastToast()?.text).toBe('Copied 7k3m9x2q'));
+    menu(target, 'Copy link');
+    expect(copied.mock.calls.map(([t]) => t.replace(location.origin, ''))).toEqual(['7k3m9x2q', '/t/7k3m9x2q']);
+    vi.unstubAllGlobals();
+    unmount(comp);
+  });
+
+  it('says Archive in its header', async () => {
+    const { target, session, comp } = await setup();
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Archive')!.click();
+    expect(session.replica.tasks.get('i1')!.archived_at).not.toBeNull();
+    unmount(comp);
+  });
+
   it('deletes with an undo note', async () => {
-    const { target, session, screen, comp } = await setup();
-    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Delete task')!.click();
+    const { target, session, comp } = await setup();
+    menu(target, 'Delete');
     expect(session.replica.tasks.get('i1')!.deleted).toBe(true);
-    expect(lastToast()?.text).toBe('Deleted WRK-41');
+    expect(lastToast()?.text).toBe('Deleted “Profile the sweep”');
     lastToast()!.undo!();
     expect(session.replica.tasks.get('i1')!.deleted).toBe(false);
     unmount(comp);

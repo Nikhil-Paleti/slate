@@ -49,7 +49,7 @@
     onopen={open}
     selected={ui.selected ?? undefined}
     labels={{ drop: (title) => `Drop to set ${title}` }}
-    label="Tasks by {screen.groupBy === 'priority' ? 'priority' : 'status'}"
+    label="Cards by {screen.groupBy === 'priority' ? 'priority' : 'status'}"
   >
     {#snippet columnIcon(column)}
       {@const col = columnOf(column.key)}
@@ -57,16 +57,16 @@
       {#if col?.priority !== undefined}<PriorityIcon priority={col.priority} label="" />{/if}
     {/snippet}
     {#snippet columnAction(column)}
-      <Button variant="ghost" size="sm" label="New task in {column.title}" onclick={() => addIn(column.key)}>
+      <Button variant="ghost" size="sm" label="New card in {column.title}" onclick={() => addIn(column.key)}>
         {#snippet icon()}{@render plus()}{/snippet}
       </Button>
     {/snippet}
     {#snippet empty(column)}
-      <EmptyState variant="inline" title="No tasks">
+      <EmptyState variant="inline" title="No cards">
         {#snippet action()}
           <Button variant="ghost" size="sm" onclick={() => addIn(column.key)}>
             {#snippet icon()}{@render plus()}{/snippet}
-            New task
+            New card
           </Button>
         {/snippet}
       </EmptyState>

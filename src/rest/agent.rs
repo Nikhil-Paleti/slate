@@ -32,11 +32,7 @@ async fn get_context(State(engine): State<Engine>, caller: Caller) -> ApiResult<
         spaces: None,
         mcp: false,
     };
-    answer(
-        context::get_context(&ctx)
-            .await
-            .map(renamed::context_with_old),
-    )
+    answer(context::get_context(&ctx).await)
 }
 
 /// `POST /api/batch`: the body is batch's arguments.
@@ -68,12 +64,12 @@ mod tests {
         seed(&app).await;
         let (status, ctx) = app.get("/api/context").await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(ctx["spaces"][1]["key"], "PER");
+        assert_eq!(ctx["areas"][1]["name"], "Personal");
 
         let (status, out) = app
             .post(
                 "/api/batch",
-                json!({"steps": [{"tool": "create_task", "args": {"space": "PER", "title": "Renew passport"}}]}),
+                json!({"steps": [{"tool": "create_task", "args": {"title": "Renew passport"}}]}),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{out}");
@@ -90,30 +86,5 @@ mod tests {
             out.to_string().contains("step 1 (update_task): no task"),
             "{out}"
         );
-    }
-
-    #[tokio::test]
-    async fn an_older_cli_still_works() {
-        let app = TestApp::new().await;
-        seed(&app).await;
-        let (status, out) = app
-            .post(
-                "/api/batch",
-                json!({"steps": [
-                    {"tool": "create_interest", "args": {"name": "Rust", "state": "active"}},
-                    {"tool": "create_project", "args": {"space": "PER", "name": "Press", "interest": "Rust"}, "as": "p"},
-                    {"tool": "create_task", "args": {"space": "PER", "title": "Print", "project": "@p"}},
-                    {"tool": "update_task", "args": {"id": "00000004", "project": null, "interest": "Rust"}},
-                ]}),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{out}");
-        let (_, ctx) = app.get("/api/context").await;
-        let personal = &ctx["spaces"][1];
-        assert_eq!(personal["projects"], personal["topics"]);
-        assert_eq!(personal["projects"][0]["name"], "Press");
-        assert_eq!(personal["interests"][0]["name"], "Rust");
-        assert_eq!(personal["inbox"], personal["no_area"]);
-        assert!(ctx["shared"]["interests"].is_array(), "{ctx}");
     }
 }
