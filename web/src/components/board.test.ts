@@ -88,13 +88,13 @@ describe('board', () => {
     const comp = mount(Board, { target, props: { screen } });
     flushSync();
 
-    target.querySelector<HTMLButtonElement>('button[aria-label="New task in Todo"]')!.click();
+    target.querySelector<HTMLButtonElement>('button[aria-label="New card in Todo"]')!.click();
     expect(ui.addTo).toEqual({ status: 'todo' });
     expect(ui.adding).toBe('');
 
     ui.adding = null;
     const backlog = target.querySelectorAll('section')[0]!;
-    const add = [...backlog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New task')!;
+    const add = [...backlog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New card')!;
     add.click();
     expect(ui.addTo).toEqual({ status: 'backlog' });
     unmount(comp);

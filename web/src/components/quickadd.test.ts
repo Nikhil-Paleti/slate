@@ -370,11 +370,10 @@ describe('command palette', () => {
     type(input, 'create');
     const rows = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
     expect(rows).toEqual([
-      'Create task C',
-      'Create note NN',
+      'Create card C',
       'Create topic NT',
+      'Create space NS',
       'Create habit NH',
-      'Create space NA',
       'New space “create” Starts active',
     ]);
     type(input, 'create topic');

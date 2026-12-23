@@ -57,7 +57,7 @@
     description={!screen.session.loaded
       ? screen.session.reload
         ? 'Reload to open slate.'
-        : 'Loading your tasks…'
+        : 'Loading your cards…'
       : isToday
         ? longDate(screen.now)
         : planned

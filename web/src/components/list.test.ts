@@ -80,7 +80,7 @@ describe('list screen', () => {
     s.ui.open = 'i1';
     flushSync();
     expect(target.querySelectorAll('.mica-page-header .mica-kbd').length).toBe(0);
-    const button = [...target.querySelectorAll('.mica-page-header button')].find((b) => b.textContent?.trim() === 'New task')!;
+    const button = [...target.querySelectorAll('.mica-page-header button')].find((b) => b.textContent?.trim() === 'New card')!;
     button.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' }));
     button.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }));
     await vi.waitFor(() => expect(document.querySelector('.mica-shortcut-tip .mica-kbd')?.textContent).toContain('C'), 2000);
@@ -149,7 +149,7 @@ describe('list screen', () => {
     view('List');
     expect([s.ui.pageTab, s.ui.layout]).toEqual(['tasks', 'list']);
 
-    const add = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New task'))!;
+    const add = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New card'))!;
     add.click();
     expect(s.ui.adding).toBe('');
     expect(s.ui.addTo).toBeNull();
@@ -185,11 +185,11 @@ describe('list screen', () => {
     const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
 
-    expect(target.textContent).toContain('No tasks yet');
+    expect(target.textContent).toContain('No cards yet');
     expect(target.querySelector('[role="progressbar"]')).toBeNull();
     expect(target.textContent).not.toContain('0%');
     const add = target.querySelector<HTMLButtonElement>('.mica-empty-state .primary')!;
-    expect(add.textContent).toContain('New task');
+    expect(add.textContent).toContain('New card');
     add.click();
     expect(s.ui.adding).toBe('');
     unmount(list);
@@ -216,7 +216,7 @@ describe('list screen', () => {
     // A note's row has no priority, ID or status, only its title and a day.
     expect(target.querySelector('.mica-priority-icon')).toBeNull();
     expect(target.textContent).not.toMatch(/WRK-/);
-    expect(target.textContent).not.toContain('New task');
+    expect(target.textContent).not.toContain('New card');
     // Under Notes, not "Open" like work, and the day says what it is.
     expect(target.querySelector('.mica-list-group-title')?.textContent).toContain('Notes');
     expect(target.querySelector('.day')?.textContent).toMatch(/^Edited /);
@@ -254,7 +254,7 @@ describe('list screen', () => {
     const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
 
-    expect(target.textContent).toContain('No tasks match');
+    expect(target.textContent).toContain('No cards match');
     target.querySelector<HTMLButtonElement>('.mica-empty-state button')!.click();
     flushSync();
     expect(s.filters).toEqual({});
@@ -420,7 +420,7 @@ describe('task list while loading', () => {
     flushSync();
     const loading = target.querySelector('.mica-skeleton-rows');
     expect(loading?.getAttribute('role')).toBe('status');
-    expect(loading?.textContent).toContain('Loading your tasks');
+    expect(loading?.textContent).toContain('Loading your cards');
     unmount(list);
   });
 });
