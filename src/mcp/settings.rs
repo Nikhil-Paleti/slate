@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
 use crate::model::{
-    Entity, MAX_ARCHIVE_DAYS, OPEN_IN, SETTINGS_ID, SPACE_VIEWS, THEME_COLORS, TOPIC_VIEWS,
+    Entity, MAX_ARCHIVE_DAYS, MAX_FILE_MB, OPEN_IN, SETTINGS_ID, SPACE_VIEWS, THEME_COLORS,
+    TOPIC_VIEWS,
 };
 
 /// A choice from `of`, or null for the app's own.
@@ -31,6 +32,8 @@ pub fn update_settings_schema() -> Value {
             "topic_view": choice(TOPIC_VIEWS, "The view topics open in. null is the canvas."),
             "space_view": choice(SPACE_VIEWS, "The view spaces open in. null is the canvas."),
             "expand_subtasks": { "type": "boolean", "description": "Whether lists and boards show subtasks without opening their task first. false until it's set." },
+            "file_max_mb": { "type": ["integer", "null"], "minimum": 1, "maximum": MAX_FILE_MB, "description": "The largest picture slate takes, in MB. null is no limit." },
+            "remove_files_after_days": { "type": ["integer", "null"], "minimum": 1, "maximum": MAX_ARCHIVE_DAYS, "description": "Remove pictures that no description or notes have shown for this many days, for good. null keeps them all." },
             "theme_color": choice(THEME_COLORS, "The app's color on every device. null is blue.")
         },
         "additionalProperties": false
@@ -91,7 +94,7 @@ mod tests {
             "update_settings",
             json!({"evening_at": "21:00", "week_start": 0, "open_in": "side",
                    "topic_view": "list", "area_view": "tasks", "expand_subtasks": true,
-                   "theme_color": "green"}),
+                   "theme_color": "green", "file_max_mb": 20, "remove_files_after_days": 90}),
         )
         .await;
         assert_eq!(
@@ -102,6 +105,10 @@ mod tests {
             (&s["space_view"], &s["expand_subtasks"]),
             (&json!("tasks"), &json!(true)),
             "and by the name a space's view had"
+        );
+        assert_eq!(
+            (&s["file_max_mb"], &s["remove_files_after_days"]),
+            (&json!(20), &json!(90))
         );
         let msg = tool_error(
             &app,
