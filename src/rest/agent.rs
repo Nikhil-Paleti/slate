@@ -1,7 +1,6 @@
 //! `/api/v2/context` and `/api/v2/batch`: the agent tools `get_context` and
 //! `batch`, for the CLI and scripts. They answer just as the MCP tools do, and
 //! a CLI from before spaces and topics had those names keeps working with them.
-//! Agents limited to some spaces never get here (see [`crate::auth`]).
 
 use axum::extract::State;
 use axum::routing::{get, post};
@@ -29,7 +28,6 @@ async fn get_context(State(engine): State<Engine>, caller: Caller) -> ApiResult<
     let ctx = Ctx {
         engine: &engine,
         caller: &caller,
-        spaces: None,
         mcp: false,
         files: None,
     };
@@ -45,7 +43,6 @@ async fn run_batch(
     let ctx = Ctx {
         engine: &engine,
         caller: &caller,
-        spaces: None,
         mcp: false,
         files: None,
     };

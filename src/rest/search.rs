@@ -56,7 +56,6 @@ pub fn query(p: SearchQuery) -> Result<crate::search::Query, ApiError> {
     };
     Ok(crate::search::Query {
         q: p.q.unwrap_or_default(),
-        only: None,
         topic: p.topic,
         space: p.space,
         kind: p.kind,

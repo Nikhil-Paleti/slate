@@ -58,18 +58,11 @@ pub fn remove_from_canvas_schema() -> Value {
 }
 
 /// A task an agent named: its row.
-fn task(
-    w: &LocalWriter<'_>,
-    names: &Names,
-    given: &Value,
-    field: &str,
-) -> Result<Value, ToolError> {
+fn task(w: &LocalWriter<'_>, given: &Value, field: &str) -> Result<Value, ToolError> {
     let given = given
         .as_str()
         .ok_or_else(|| ToolError(format!("{field} is required, e.g. 7k3m9x2q")))?;
-    names
-        .find_task(w.tx(), given)?
-        .ok_or_else(|| ToolError(format!("no task {given:?}")))
+    crate::rest::tasks::read(w.tx(), given)?.ok_or_else(|| ToolError(format!("no task {given:?}")))
 }
 
 fn id_of(task: &Value) -> String {
@@ -91,17 +84,12 @@ fn canvas_for(
     let own = canvas::homes_of_task(c, &id_of(task))?
         .into_iter()
         .next()
-        .ok_or_else(|| {
-            ToolError(format!(
-                "{key} is in no topic or space; say whose canvas with topic or space"
-            ))
-        })?;
-    let name = home_name(names, &own).ok_or_else(|| {
+        .and_then(|own| home_name(names, &own).map(|name| (own, name)));
+    own.ok_or_else(|| {
         ToolError(format!(
-            "{key} is on a canvas you can't see; say whose canvas with topic or space"
+            "{key} is in no topic or space; say whose canvas with topic or space"
         ))
-    })?;
-    Ok((own, name))
+    })
 }
 
 /// `place_on_canvas` inside an open write: the canvas and the task's id.
@@ -110,12 +98,12 @@ pub fn place_on_canvas_in(
     names: &Names,
     args: &Value,
 ) -> Result<(Home, String, String), ToolError> {
-    let t = task(w, names, &args["task"], "task")?;
+    let t = task(w, &args["task"], "task")?;
     let (home, name) = canvas_for(w.tx(), names, args, &t)?;
     let canvas_id = canvas::ensure_in(w, &home)?;
     let mut spot = Spot::default();
     if !args["near"].is_null() {
-        let n = task(w, names, &args["near"], "near")?;
+        let n = task(w, &args["near"], "near")?;
         let on = canvas::placed(w.tx(), &canvas_id)?
             .iter()
             .any(|(id, _)| *id == id_of(&n));
@@ -279,7 +267,7 @@ pub fn create_frame_in(
     let moving: Vec<String> = tasks
         .iter()
         .filter_map(|t| t.as_str())
-        .filter_map(|t| names.find_task(w.tx(), t).ok().flatten())
+        .filter_map(|t| crate::rest::tasks::read(w.tx(), t).ok().flatten())
         .map(|t| id_of(&t))
         .collect();
     taken.extend(
@@ -347,12 +335,11 @@ pub async fn update_frame(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 /// `near`'s own, else the first.
 pub fn place_new_near(
     w: &mut LocalWriter<'_>,
-    names: &Names,
     task: &str,
     near: &Value,
     link: &Value,
 ) -> Result<(), ToolError> {
-    let n = self::task(w, names, near, "near")?;
+    let n = self::task(w, near, "near")?;
     let key = n["short_id"].as_str().unwrap_or_default().to_owned();
     let on = canvas::of_task(w.tx(), &id_of(&n))?;
     let first = |homes: Vec<Home>| homes.iter().map(Home::canvas_id).find(|c| on.contains(c));
@@ -385,7 +372,7 @@ pub fn remove_from_canvas_in(
     names: &Names,
     args: &Value,
 ) -> Result<(Home, String, String), ToolError> {
-    let t = task(w, names, &args["task"], "task")?;
+    let t = task(w, &args["task"], "task")?;
     let (home, name) = canvas_for(w.tx(), names, args, &t)?;
     if canvas::homes_of_task(w.tx(), &id_of(&t))?.contains(&home) {
         return Err(ToolError(format!(
@@ -404,11 +391,10 @@ pub fn remove_from_canvas_in(
 
 /// Answers a canvas write with the canvas as it now is.
 pub(super) async fn show(ctx: &Ctx<'_>, home: Home, name: String) -> ToolResult {
-    let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
+            let names = Names::load(c)?;
             Ok(outline(c, &names, &home, &name))
         })
         .await?
@@ -449,7 +435,7 @@ pub fn home(names: &Names, args: &Value) -> Result<(Home, String), ToolError> {
     }
 }
 
-/// A home's name, as an agent knows it, if the caller may see it.
+/// A home's name, as an agent knows it, unless it's deleted.
 pub fn home_name(names: &Names, home: &Home) -> Option<String> {
     match home {
         Home::Topic(id) => names.topic_name(id).map(str::to_owned),
@@ -458,8 +444,8 @@ pub fn home_name(names: &Names, home: &Home) -> Option<String> {
 }
 
 /// The canvases a task sits on, as `get_task` shows them: each one's
-/// topic or space, and the frame the card is in. Canvases the caller
-/// can't see are left out.
+/// topic or space, and the frame the card is in. Deleted ones are
+/// left out.
 pub fn of_task(c: &Connection, names: &Names, task: &str) -> rusqlite::Result<Vec<Value>> {
     let mut out = Vec::new();
     for id in canvas::of_task(c, task)? {
@@ -488,9 +474,8 @@ pub fn of_task(c: &Connection, names: &Names, task: &str) -> rusqlite::Result<Ve
 
 /// A canvas's outline as agents see it, tasks named by their short ids.
 pub fn outline(c: &Connection, names: &Names, home: &Home, name: &str) -> Result<Value, ToolError> {
-    let visible = |spaces: &Value| names.sees(spaces);
     let named = |h: &Home| home_name(names, h);
-    let mut out = canvas::outline(c, home, &visible, &named)?;
+    let mut out = canvas::outline(c, home, &named)?;
     let (of, key) = match home {
         Home::Topic(_) => ("topic", "topic"),
         Home::Space(_) => ("space", "space"),
@@ -503,11 +488,10 @@ pub fn outline(c: &Connection, names: &Names, home: &Home, name: &str) -> Result
 
 /// `get_canvas`.
 pub async fn get_canvas(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
+            let names = Names::load(c)?;
             Ok(home(&names, &args).and_then(|(h, name)| outline(c, &names, &h, &name)))
         })
         .await?
@@ -1101,43 +1085,6 @@ mod tests {
             out["links"],
             json!([{"from": "00000004", "kind": "source", "to": "00000005"}])
         );
-    }
-
-    #[tokio::test]
-    async fn limited_agents_use_topic_canvases_only() {
-        let mut app = TestApp::with_proxy().await;
-        app.router = app.router.layer(axum::Extension(
-            "n8n=Work;Claude=*"
-                .parse::<crate::mcp::AgentSpaces>()
-                .unwrap(),
-        ));
-        seed(&app).await;
-        let r = crate::mcp::test::tool_as(&app, "Claude", "create_space", json!({"name": "Rust"}))
-            .await;
-        assert_eq!(r["isError"], false, "{r}");
-        let r = crate::mcp::test::tool_as(
-            &app,
-            "Claude",
-            "place_on_canvas",
-            json!({"task": "00000003", "space": "Rust"}),
-        )
-        .await;
-        assert_eq!(r["isError"], false, "{r}");
-        let r =
-            crate::mcp::test::tool_as(&app, "n8n", "place_on_canvas", json!({"task": "00000001"}))
-                .await;
-        assert_eq!(r["isError"], false, "{r}");
-        let r =
-            crate::mcp::test::tool_as(&app, "n8n", "get_canvas", json!({"space": "Rust"})).await;
-        assert_eq!(r["isError"], true, "{r}");
-        let r = crate::mcp::test::tool_as(
-            &app,
-            "n8n",
-            "place_on_canvas",
-            json!({"task": "00000003", "topic": "Launch"}),
-        )
-        .await;
-        assert_eq!(r["isError"], true, "00000003 is out of sight: {r}");
     }
 
     #[tokio::test]

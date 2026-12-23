@@ -155,9 +155,9 @@ pub fn show_entries(c: &Connection, id: &str, task: &mut Value) -> rusqlite::Res
     Ok(())
 }
 
-/// The task an agent named, if it may see it: its id.
-fn task(c: &Connection, names: &Names, given: &str) -> rusqlite::Result<Result<String, ToolError>> {
-    Ok(match names.find_task(c, given)? {
+/// The task an agent named: its id.
+fn task(c: &Connection, given: &str) -> rusqlite::Result<Result<String, ToolError>> {
+    Ok(match crate::rest::tasks::read(c, given)? {
         None => Err(ToolError(format!("no task {given:?}"))),
         Some(i) => Ok(i["id"].as_str().unwrap_or_default().to_owned()),
     })
@@ -243,15 +243,11 @@ fn span(args: &Value, was: (Option<i64>, i64)) -> Result<(i64, i64), ToolError> 
 }
 
 /// `log_time`'s work inside a write.
-pub fn log_time_in(
-    w: &mut LocalWriter<'_>,
-    names: &Names,
-    args: &Value,
-) -> Result<Logged, ToolError> {
+pub fn log_time_in(w: &mut LocalWriter<'_>, args: &Value) -> Result<Logged, ToolError> {
     let given = args["id"].as_str().unwrap_or_default();
     let (started, ended) = span(args, (None, timer::now_ms()))?;
     let note = args["note"].as_str().unwrap_or_default().trim().to_owned();
-    let id = task(w.tx(), names, given)??;
+    let id = task(w.tx(), given)??;
     let key = w.new_id();
     w.set(Entity::TimeEntry, &key, "task_id", json!(id))?;
     w.set(Entity::TimeEntry, &key, "ended_at", json!(ended))?;
@@ -264,13 +260,8 @@ pub fn log_time_in(
     })
 }
 
-/// The entry with this id, `deleted` or not, if it's on a task the caller may see.
-fn find_entry(
-    c: &Connection,
-    names: &Names,
-    args: &Value,
-    deleted: bool,
-) -> Result<Logged, ToolError> {
+/// The entry with this id, `deleted` or not, if it's on a live task.
+fn find_entry(c: &Connection, args: &Value, deleted: bool) -> Result<Logged, ToolError> {
     let given = args["entry"].as_str().unwrap_or_default().trim();
     let on: Option<Option<String>> = c
         .query_row(
@@ -280,7 +271,7 @@ fn find_entry(
         )
         .optional()?;
     if let Some(Some(on)) = on
-        && names.find_task(c, &on)?.is_some()
+        && crate::rest::tasks::read(c, &on)?.is_some()
     {
         return Ok(Logged {
             task: on,
@@ -294,12 +285,8 @@ fn find_entry(
 }
 
 /// `update_time`'s work inside a write.
-pub fn update_time_in(
-    w: &mut LocalWriter<'_>,
-    names: &Names,
-    args: &Value,
-) -> Result<Logged, ToolError> {
-    let mut on = find_entry(w.tx(), names, args, false)?;
+pub fn update_time_in(w: &mut LocalWriter<'_>, args: &Value) -> Result<Logged, ToolError> {
+    let mut on = find_entry(w.tx(), args, false)?;
     let mut f = Fields::new();
     if ["started", "ended", "minutes"]
         .iter()
@@ -321,7 +308,7 @@ pub fn update_time_in(
         _ => return Err(ToolError("note must be text".into())),
     }
     if let Some(given) = args["task"].as_str() {
-        on.task = task(w.tx(), names, given)??;
+        on.task = task(w.tx(), given)??;
         f.insert("task_id".into(), json!(on.task));
     }
     if f.is_empty() {
@@ -347,21 +334,21 @@ fn parse_time(s: &str) -> Option<i64> {
 
 /// `log_time`.
 pub async fn log_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let done = in_write(ctx, move |w, names| log_time_in(w, names, &args)).await?;
+    let done = in_write(ctx, move |w, _| log_time_in(w, &args)).await?;
     Ok(ctx.engine.db.call(move |c| Ok(done.view(c)?)).await?)
 }
 
 /// `update_time`.
 pub async fn update_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let done = in_write(ctx, move |w, names| update_time_in(w, names, &args)).await?;
+    let done = in_write(ctx, move |w, _| update_time_in(w, &args)).await?;
     Ok(ctx.engine.db.call(move |c| Ok(done.view(c)?)).await?)
 }
 
 /// `delete_time`: answers with the entry as it was, or as it's back.
 pub async fn delete_time(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let restore = super::delete::restoring(&args)?;
-    in_write(ctx, move |w, names| {
-        let on = find_entry(w.tx(), names, &args, restore)?;
+    in_write(ctx, move |w, _| {
+        let on = find_entry(w.tx(), &args, restore)?;
         let was = timer::read(w.tx(), &on.entry)?;
         w.set(Entity::TimeEntry, &on.entry, "deleted", json!(!restore))?;
         Ok(match restore {
@@ -396,22 +383,19 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }
     let (start, end) = timer::days_ms(from, to).map_err(|e| ToolError(e.to_string()))?;
     let given = args["id"].as_str().map(str::to_owned);
-    let only = ctx.spaces.clone();
     let (entries, total, names) = ctx
         .engine
         .db
         .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
+            let names = Names::load(c)?;
             let task_id = match given {
                 None => None,
-                Some(g) => match task(c, &names, &g)? {
+                Some(g) => match task(c, &g)? {
                     Ok(id) => Some(id),
                     Err(e) => return Ok(Err(e)),
                 },
             };
-            let only = names.only();
-            let (entries, total) =
-                timer::report(c, start, end, task_id.as_deref(), only.as_deref())?;
+            let (entries, total) = timer::report(c, start, end, task_id.as_deref())?;
             Ok(Ok((entries, total, names)))
         })
         .await??;
@@ -688,57 +672,6 @@ mod tests {
         .await;
         assert_eq!(out["steps"][0]["item"]["logged"]["minutes"], 20);
         assert_eq!(out["steps"][1]["item"]["logged"]["task"], "00000001");
-    }
-
-    #[tokio::test]
-    async fn limited_agents_only_touch_their_spaces() {
-        let mut app = TestApp::with_proxy().await;
-        app.router = app.router.layer(axum::Extension(
-            "n8n=Personal;Claude=*"
-                .parse::<crate::mcp::AgentSpaces>()
-                .unwrap(),
-        ));
-        seed(&app).await;
-        let text = |r: &Value| -> Value {
-            serde_json::from_str(r["content"][0]["text"].as_str().unwrap())
-                .unwrap_or_else(|_| r["content"][0]["text"].clone())
-        };
-        for (name, args) in [
-            ("log_time", json!({"id": "00000001", "minutes": 5})),
-            ("time_report", json!({"id": "00000001"})),
-        ] {
-            let r = tool_as(&app, "n8n", name, args.clone()).await;
-            assert_eq!(r["isError"], true, "{name} {args}: {r}");
-        }
-        let r = tool_as(
-            &app,
-            "Claude",
-            "log_time",
-            json!({"id": "00000001", "minutes": 30}),
-        )
-        .await;
-        assert_eq!(r["isError"], false, "{r}");
-        let entry = text(&r)["logged"]["entry"].clone();
-        for name in ["update_time", "delete_time"] {
-            let mut args = json!({ "entry": entry });
-            if name == "update_time" {
-                args["minutes"] = json!(5);
-            }
-            let r = tool_as(&app, "n8n", name, args).await;
-            assert_eq!(r["isError"], true, "{name}: {r}");
-        }
-        let r = tool_as(
-            &app,
-            "n8n",
-            "log_time",
-            json!({"id": "00000003", "minutes": 5}),
-        )
-        .await;
-        assert_eq!(r["isError"], false, "{r}");
-        let today = crate::habits::server_today();
-        let args = json!({"from": today.yesterday().unwrap().to_string(), "to": today.to_string()});
-        let r = tool_as(&app, "n8n", "time_report", args).await;
-        assert_eq!(text(&r)["total_minutes"], 5, "{r}");
     }
 
     #[tokio::test]

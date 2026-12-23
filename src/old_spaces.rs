@@ -371,7 +371,7 @@ pub fn retire(tx: &Transaction<'_>) -> anyhow::Result<Vec<String>> {
                     only.name
                 ));
             }
-            // An agent limited to the only space could see everything.
+            // The only space held everything.
             retire(only, None)?;
         }
         several => {
@@ -526,7 +526,7 @@ mod tests {
         assert_eq!(
             all(&c, "SELECT key, name, space_id FROM retired_spaces"),
             ["PER|Personal|-"],
-            "an agent limited to it still sees everything"
+            "it held everything"
         );
         log_agrees(&c);
     }

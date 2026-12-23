@@ -178,8 +178,7 @@ fn fields(
     if let Some(parent) = args.get("parent") {
         let id = match parent.as_str() {
             None => Value::Null,
-            Some(p) => names
-                .find_task(c, p)
+            Some(p) => crate::rest::tasks::read(c, p)
                 .map_err(|e| ToolError(e.to_string()))?
                 .map(|i| i["id"].clone())
                 .ok_or_else(|| ToolError(format!("no parent task {p:?}")))?,
@@ -283,12 +282,11 @@ fn plain(title: &str) -> String {
         .join(" ")
 }
 
-/// An open task (or a note, with `note`) the caller may see whose title is
-/// nearly `title`: the same words give or take filler, or a letter or two off in a
-/// longer title. Its short id and title.
+/// An open task (or a note, with `note`) whose title is nearly `title`: the
+/// same words give or take filler, or a letter or two off in a longer
+/// title. Its short id and title.
 pub fn near_duplicate(
     c: &rusqlite::Connection,
-    names: &Names,
     title: &str,
     note: bool,
 ) -> rusqlite::Result<Option<(String, String)>> {
@@ -298,15 +296,13 @@ pub fn near_duplicate(
     }
     // A letter off per 12, so short titles must match exactly.
     let allowed = want.chars().count() / 12;
-    let mut stmt = c.prepare_cached(&format!(
+    let mut stmt = c.prepare_cached(
         "SELECT t.short_id, t.title FROM tasks t
-         WHERE t.deleted = 0 AND (?2 IS NULL OR {})
+         WHERE t.deleted = 0
            AND CASE WHEN ?1 THEN t.status IS NULL AND t.archived_at IS NULL
                     ELSE t.status IN ('backlog', 'todo', 'in_progress') END",
-        crate::space_items::task_in_any("t", "?2")
-    ))?;
-    let only = names.only().map(|o| json!(o).to_string());
-    let rows = stmt.query_map(rusqlite::params![note, only], |r| {
+    )?;
+    let rows = stmt.query_map([note], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
     })?;
     for row in rows {
@@ -321,11 +317,10 @@ pub fn near_duplicate(
 
 /// Reads a task back in full, as `get_task` shows it.
 pub async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
-    let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
+            let names = Names::load(c)?;
             Ok(super::read::task_view(c, &names, &id)?
                 .ok_or_else(|| ToolError("the task is gone".into())))
         })
@@ -350,8 +345,7 @@ fn task_defaults() -> [(&'static str, Value); 11] {
 }
 
 /// Creates a task inside an open write and returns its id, with the names of
-/// the closed topic or space it opened again. Names resolve against `names`,
-/// which also holds the caller's space limit.
+/// the closed topic or space it opened again.
 pub fn create_task_in(
     w: &mut LocalWriter<'_>,
     names: &Names,
@@ -363,7 +357,6 @@ pub fn create_task_in(
     if args["allow_duplicate"] != true
         && let Some((id, title)) = near_duplicate(
             w.tx(),
-            names,
             args["title"].as_str().unwrap_or_default(),
             args["kind"] == "note" || args["status"] == "none",
         )?
@@ -381,18 +374,6 @@ pub fn create_task_in(
     let mut f = fields(w.tx(), names, args, vec![])?;
     let made = new_labels(w, names, args)?;
     add_label_ids(&mut f, vec![], made);
-    // An agent limited to some spaces works in the first of them unless it
-    // says where.
-    let placed = |field: &str| {
-        f.get(field)
-            .is_some_and(|v| !v.is_null() && *v != json!([]))
-    };
-    if let Some(home) = names.home()
-        && !placed("spaces")
-        && !placed("topic_id")
-    {
-        f.insert("spaces".into(), json!([home.id]));
-    }
     f.insert("id".into(), json!(w.new_id()));
     if !f.contains_key("status") {
         let status = rest::default_task_status(&f);
@@ -404,32 +385,12 @@ pub fn create_task_in(
     match (&args["near"], &args["link"]) {
         (Value::Null, Value::Null) => {}
         (Value::Null, _) => return Err(ToolError("link needs near: the card to link from".into())),
-        (near, link) => super::canvas::place_new_near(w, names, &id, near, link)?,
+        (near, link) => super::canvas::place_new_near(w, &id, near, link)?,
     }
     // Everything homed on a topic or space sits on its canvas.
     crate::canvas::place_at_home_in(w, &id)?;
     let reopened = crate::closing::reopen_home_in(w, &id)?;
-    still_seen(w, names, &id)?;
     Ok((id, reopened))
-}
-
-/// Keeps an agent limited to some spaces from putting a task out of them,
-/// where it would lose sight of it.
-fn still_seen(w: &LocalWriter<'_>, names: &Names, id: &str) -> Result<(), ToolError> {
-    if names.limited && names.find_task(w.tx(), id)?.is_none() {
-        return Err(ToolError(format!(
-            "you may only work in {}: keep the task in one of them",
-            match names.spaces.as_slice() {
-                [] => "no space".to_owned(),
-                some => some
-                    .iter()
-                    .map(|a| a.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            }
-        )));
-    }
-    Ok(())
 }
 
 /// Changes a task inside an open write and returns its id.
@@ -441,7 +402,7 @@ pub fn update_task_in(
     let Some(given) = args["id"].as_str() else {
         return Err(ToolError("id is required, e.g. 7k3m9x2q".into()));
     };
-    let Some(task) = names.find_task(w.tx(), given)? else {
+    let Some(task) = crate::rest::tasks::read(w.tx(), given)? else {
         return Err(ToolError(format!("no task {given:?}")));
     };
     let labels: Vec<String> = task["labels"]
@@ -468,24 +429,22 @@ pub fn update_task_in(
     }
     if !f.is_empty() {
         crate::closing::update_task_in(w, &id, f)?;
-        still_seen(w, names, &id)?;
     }
-    super::order::place_in(w, names, &id, args)?;
+    super::order::place_in(w, &id, args)?;
     Ok(id)
 }
 
-/// Runs `step` in one write with the names the caller may use, so a step
+/// Runs `step` in one write with today's names, so a step
 /// that fails leaves nothing behind.
 pub async fn in_write<T, F>(ctx: &Ctx<'_>, step: F) -> Result<T, ToolError>
 where
     F: FnOnce(&mut LocalWriter<'_>, &Names) -> Result<T, ToolError> + Send + 'static,
     T: Send + 'static,
 {
-    let only = ctx.spaces.clone();
     Ok(ctx
         .engine
         .write(ctx.author(), move |w| {
-            let names = Names::load(w.tx(), only.as_deref())?;
+            let names = Names::load(w.tx())?;
             step(w, &names).map_err(anyhow::Error::new)
         })
         .await?)

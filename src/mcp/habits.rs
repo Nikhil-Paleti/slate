@@ -149,26 +149,15 @@ fn short(c: &Connection, h: &Value) -> rusqlite::Result<Value> {
 }
 
 async fn names(ctx: &Ctx<'_>) -> Result<Names, ToolError> {
-    let only = ctx.spaces.clone();
-    Ok(ctx
-        .engine
-        .db
-        .call(move |c| Ok(Names::load(c, only.as_deref())?))
-        .await?)
+    Ok(ctx.engine.db.call(move |c| Ok(Names::load(c)?)).await?)
 }
 
-/// Finds one habit the caller may see: by id, exact name, then start of
+/// Finds one habit: by id, exact name, then start of
 /// the name, ignoring case.
-pub(super) fn find(
-    c: &Connection,
-    names: &Names,
-    given: &str,
-    today: Date,
-) -> Result<Value, ToolError> {
+pub(super) fn find(c: &Connection, given: &str, today: Date) -> Result<Value, ToolError> {
     let all = habits::list(
         c,
         &Filter {
-            only: names.only(),
             all: true,
             ..Filter::default()
         },
@@ -206,9 +195,9 @@ pub async fn list_habits(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let today = date_arg(&args)?;
     let names = names(ctx).await?;
     let filter = Filter {
-        only: match args["space"].as_str() {
-            Some(space) => Some(vec![names.space(space)?.id.clone()]),
-            None => names.only(),
+        space: match args["space"].as_str() {
+            Some(space) => Some(names.space(space)?.id.clone()),
+            None => None,
         },
         archived: Some(args["archived"].as_bool() == Some(true)),
         all: false,
@@ -236,16 +225,12 @@ pub async fn list_habits(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 }
 
 /// `check_in` inside an open write: the habit's id and the day ticked.
-pub fn check_in_in(
-    w: &mut LocalWriter<'_>,
-    names: &Names,
-    args: &Value,
-) -> Result<(String, Date), ToolError> {
+pub fn check_in_in(w: &mut LocalWriter<'_>, args: &Value) -> Result<(String, Date), ToolError> {
     let date = date_arg(args)?;
     let given = args["habit"]
         .as_str()
         .ok_or_else(|| ToolError("habit is required".into()))?;
-    let habit = find(w.tx(), names, given, date)?;
+    let habit = find(w.tx(), given, date)?;
     let id = habit["id"].as_str().unwrap_or_default().to_owned();
     let count_now = habits::read(w.tx(), &id, date, Some(1))?
         .and_then(|h| h["checkins"].get(0).and_then(|d| d["count"].as_i64()))
@@ -282,7 +267,7 @@ pub fn habit_view(c: &Connection, id: &str, date: Date) -> Result<Value, ToolErr
 }
 
 pub async fn check_in(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let (id, date) = in_write(ctx, move |w, names| check_in_in(w, names, &args)).await?;
+    let (id, date) = in_write(ctx, move |w, _| check_in_in(w, &args)).await?;
     ctx.engine
         .db
         .call(move |c| Ok(habit_view(c, &id, date)))
@@ -345,11 +330,7 @@ fn other_fields(names: &Names, args: &Value) -> Result<Fields, ToolError> {
         }
     }
     if let Some(space) = args.get("space") {
-        let id = super::spaces::link(names, space)?;
-        if names.limited && id.is_null() {
-            return Err(ToolError("keep the habit in a space of yours".into()));
-        }
-        f.insert("space_id".into(), id);
+        f.insert("space_id".into(), super::spaces::link(names, space)?);
     }
     Ok(f)
 }
@@ -369,9 +350,6 @@ pub fn create_habit_in(
     let mut body = Fields::new();
     body.insert("name".into(), json!(name));
     body.insert("schedule".into(), schedule);
-    if let Some(home) = names.home() {
-        body.insert("space_id".into(), json!(home.id));
-    }
     body.extend(other_fields(names, args)?);
     let defaults = [
         ("notes", json!("")),
@@ -404,7 +382,7 @@ pub fn update_habit_in(
     args: &Value,
 ) -> Result<String, ToolError> {
     let given = args["habit"].as_str().unwrap_or_default();
-    let habit = find(w.tx(), names, given, habits::server_today())?;
+    let habit = find(w.tx(), given, habits::server_today())?;
     let id = habit["id"].as_str().unwrap_or_default().to_owned();
     let mut f = other_fields(names, args)?;
     match &args["name"] {
@@ -448,9 +426,9 @@ pub fn new_habit_view(c: &Connection, id: &str) -> Result<Value, ToolError> {
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{items, seed, tool, tool_as, tool_error};
+    use crate::mcp::test::{items, seed, tool, tool_error};
     use crate::testutil::TestApp;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     #[tokio::test]
     async fn habits_over_mcp() {
@@ -610,50 +588,15 @@ mod tests {
         let msg = tool_error(&app, "delete_habit", restore).await;
         assert!(msg.starts_with("no deleted habit"), "{msg}");
     }
-
     #[tokio::test]
-    async fn limited_agents_only_see_their_habits() {
-        let mut app = TestApp::with_proxy().await;
-        app.router = app.router.layer(axum::Extension(
-            "n8n=Work;Claude=*"
-                .parse::<crate::mcp::AgentSpaces>()
-                .unwrap(),
-        ));
+    async fn list_habits_keeps_to_a_space() {
+        let app = TestApp::new().await;
         seed(&app).await;
-        let text = |r: &Value| -> Value {
-            serde_json::from_str(r["content"][0]["text"].as_str().unwrap())
-                .unwrap_or_else(|_| r["content"][0]["text"].clone())
-        };
-        let r = tool_as(
-            &app,
-            "Claude",
-            "create_habit",
-            json!({"name": "Run", "space": "Personal"}),
-        )
-        .await;
+        let run = json!({"name": "Run", "space": "Personal"});
+        tool(&app, "create_habit", run).await;
         for (space, n) in [("Personal", 1), ("Work", 0)] {
-            let args = json!({ "space": space });
-            let r = tool_as(&app, "Claude", "list_habits", args).await;
-            assert_eq!(text(&r)["habits"].as_array().unwrap().len(), n, "{r}");
+            let out = tool(&app, "list_habits", json!({ "space": space })).await;
+            assert_eq!(items(&out, "habits").len(), n, "{space}: {out}");
         }
-        assert_eq!(r["isError"], false, "{r}");
-        let r = tool_as(&app, "n8n", "list_habits", json!({})).await;
-        assert!(items(&text(&r), "habits").is_empty());
-        let r = tool_as(
-            &app,
-            "n8n",
-            "check_in",
-            json!({"habit": "Run", "action": "done"}),
-        )
-        .await;
-        assert_eq!(r["isError"], true);
-        let args = json!({"name": "x", "space": "Personal"});
-        let r = tool_as(&app, "n8n", "create_habit", args).await;
-        assert_eq!(r["isError"], true);
-        // One of its own goes in its space.
-        let r = tool_as(&app, "n8n", "create_habit", json!({"name": "x"})).await;
-        assert_eq!(text(&r)["space"], "Work", "{r}");
-        let r = tool_as(&app, "n8n", "list_habits", json!({})).await;
-        assert_eq!(items(&text(&r), "habits").len(), 1);
     }
 }

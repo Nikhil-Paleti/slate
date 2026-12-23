@@ -71,15 +71,7 @@ async fn review(
     let (days, before) = period(q.from.as_deref(), q.to.as_deref(), q.before.as_deref())?;
     let out = engine
         .db
-        .call(move |c| {
-            Ok(crate::review::review(
-                c,
-                &days,
-                &before,
-                server_today(),
-                None,
-            )?)
-        })
+        .call(move |c| Ok(crate::review::review(c, &days, &before, server_today())?))
         .await?;
     Ok(Json(out))
 }

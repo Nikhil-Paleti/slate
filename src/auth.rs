@@ -311,25 +311,12 @@ pub async fn identify(State(auth): State<Auth>, mut req: Request, next: Next) ->
         },
     };
     // MCP sends reads as POSTs too; it refuses read-only tokens per tool.
-    // Both checks here name `/mcp` exactly, not everything under it: a
-    // route added below it later gets the write check and stays shut to
-    // limited agents until it's let in on purpose.
+    // This names `/mcp` exactly, not everything under it, so a route added
+    // below it later gets the write check.
     let reads_only = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS)
         || req.uri().path() == "/mcp";
     if !reads_only && !caller.can_write() {
         return ApiError::Forbidden("this token is read-only".into()).into_response();
-    }
-    // An agent limited to some spaces gets MCP only, where the limit is kept.
-    let limited = req
-        .extensions()
-        .get::<crate::mcp::AgentSpaces>()
-        .and_then(|s| s.for_caller(&caller))
-        .is_some();
-    if limited && req.uri().path() != "/mcp" {
-        return ApiError::Forbidden(
-            "this agent is limited to some spaces, so it may only use /mcp".into(),
-        )
-        .into_response();
     }
     req.extensions_mut().insert(caller);
     next.run(req).await

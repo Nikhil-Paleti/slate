@@ -65,21 +65,14 @@ impl Days {
     }
 }
 
-/// The review of `days`, beside `before`. `today` is slate's day now, and
-/// `only` keeps to some spaces, for an agent limited to them.
-pub fn review(
-    c: &Connection,
-    days: &Days,
-    before: &Days,
-    today: Date,
-    only: Option<&[String]>,
-) -> rusqlite::Result<Value> {
-    let work = work::load(c, only)?;
+/// The review of `days`, beside `before`. `today` is slate's day now.
+pub fn review(c: &Connection, days: &Days, before: &Days, today: Date) -> rusqlite::Result<Value> {
+    let work = work::load(c)?;
     let since = activity::since(c)?;
     let plans = plans::Plans::read(&work, &activity::replans(c, 0)?);
 
     let (time, by_day) = time_in(c, &work, days)?;
-    let found = places::places(c, &work, &time, days, only)?;
+    let found = places::places(c, &work, &time, days)?;
     let (estimates, untimed) = estimates::estimates(&work, days);
     let updates = activity::updates(c, days.start, days.end)?;
     let events = hours::events(&work, &updates, days);

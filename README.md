@@ -19,7 +19,7 @@ MCP server for agents.
 - **A command line.** `slate add`, `slate ls`, `slate today`, and
   `--json` for scripts.
 - **Agents on your terms.** Claude and other MCP clients can read and
-  change tasks in the spaces you allow, and you can undo anything they do.
+  change tasks, and you can undo anything they do.
 - **Bring your own login.** slate sits behind any forward-auth proxy and
   won't start without one.
 

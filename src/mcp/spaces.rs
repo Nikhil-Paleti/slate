@@ -1,9 +1,5 @@
 //! Tools for spaces: the things Nikhil keeps coming back to, each with
 //! its topics, tasks and habits.
-//!
-//! An agent limited to some of them sees only those, and can't make or
-//! change any: a new one would be out of its sight, and a limit goes by
-//! name.
 
 use serde_json::{Value, json};
 
@@ -164,20 +160,10 @@ pub fn link(names: &Names, arg: &Value) -> Result<Value, ToolError> {
 /// `list_spaces`.
 pub async fn list_spaces(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let state = args["state"].as_str().map(|s| stored_state(s).to_owned());
-    let only = ctx.spaces.clone();
     let rows = ctx
         .engine
         .db
-        .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
-            let mut rows = spaces::list(c, state.as_deref())?;
-            rows.retain(|i| {
-                i["id"]
-                    .as_str()
-                    .is_some_and(|id| names.space_name(id).is_some())
-            });
-            Ok(rows)
-        })
+        .call(move |c| Ok(spaces::list(c, state.as_deref())?))
         .await?;
     let all_states = args["state"].is_null();
     let now = now_ms();
@@ -221,23 +207,9 @@ pub fn space_view(c: &rusqlite::Connection, id: &str) -> ToolResult {
     Ok(short(&i, now_ms()))
 }
 
-pub(super) fn refuse_limited_names(names: &Names) -> Result<(), ToolError> {
-    match names.limited {
-        true => Err(ToolError(
-            "only an agent that may use every space can make or change them".into(),
-        )),
-        false => Ok(()),
-    }
-}
-
 /// `create_space` inside an open write: the new space's id. New ones
 /// start as someday.
-pub fn create_space_in(
-    w: &mut LocalWriter<'_>,
-    names: &Names,
-    args: &Value,
-) -> Result<String, ToolError> {
-    refuse_limited_names(names)?;
+pub fn create_space_in(w: &mut LocalWriter<'_>, args: &Value) -> Result<String, ToolError> {
     let mut f = fields(args)?;
     let Some(name) = f.get("name").and_then(Value::as_str) else {
         return Err(ToolError("name is required".into()));
@@ -266,7 +238,6 @@ pub fn update_space_in(
     names: &Names,
     args: &Value,
 ) -> Result<String, ToolError> {
-    refuse_limited_names(names)?;
     let which = args["space"].as_str().unwrap_or_default();
     let id = names.space(which)?.id.clone();
     let f = fields(args)?;
@@ -279,7 +250,7 @@ pub fn update_space_in(
 
 /// `create_space`.
 pub async fn create_space(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let id = in_write(ctx, move |w, names| create_space_in(w, names, &args)).await?;
+    let id = in_write(ctx, move |w, _| create_space_in(w, &args)).await?;
     show(ctx, id).await
 }
 
@@ -326,8 +297,8 @@ fn some_of(names: &[String], one: &str) -> Option<String> {
 
 /// Brings the deleted space back: the space, how much came with it, and
 /// what stayed elsewhere.
-fn restore_space_in(w: &mut LocalWriter<'_>, names: &Names, given: &str) -> ToolResult {
-    let id = deleted_named(w.tx(), names, Entity::Space, given)?
+fn restore_space_in(w: &mut LocalWriter<'_>, given: &str) -> ToolResult {
+    let id = deleted_named(w.tx(), Entity::Space, given)?
         .ok_or_else(|| ToolError(format!("no deleted space {given:?}")))?;
     let name: String = w
         .tx()
@@ -350,10 +321,9 @@ fn restore_space_in(w: &mut LocalWriter<'_>, names: &Names, given: &str) -> Tool
 pub async fn remove_space(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let restore = restoring(&args)?;
     in_write(ctx, move |w, names| {
-        refuse_limited_names(names)?;
         let given = args["space"].as_str().unwrap_or_default();
         if restore {
-            return restore_space_in(w, names, given.trim());
+            return restore_space_in(w, given.trim());
         }
         // The start of a name is enough to change a space, not to delete it.
         let whole =
@@ -410,7 +380,6 @@ pub async fn remove_space(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 /// `make_space_from_topic`: the new space.
 pub async fn make_space_from_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let id = in_write(ctx, move |w, names| {
-        refuse_limited_names(names)?;
         let topic = names.topic(args["topic"].as_str().unwrap_or_default())?;
         if spaces::named(w.tx(), &topic.name)?.is_some() {
             return Err(ToolError(format!(
@@ -426,7 +395,7 @@ pub async fn make_space_from_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{ME, items, seed, tool, tool_as, tool_error};
+    use crate::mcp::test::{ME, items, seed, tool, tool_error};
     use crate::testutil::TestApp;
     use axum::http::{Method, StatusCode};
     use serde_json::{Value, json};
@@ -649,48 +618,6 @@ mod tests {
         )
         .await;
         assert!(msg.contains("no space"), "{msg}");
-    }
-
-    #[tokio::test]
-    async fn limited_agents_see_only_their_spaces() {
-        let mut app = TestApp::with_proxy().await;
-        app.router = app.router.layer(axum::Extension(
-            "n8n=Personal;Claude=*"
-                .parse::<crate::mcp::AgentSpaces>()
-                .unwrap(),
-        ));
-        seed(&app).await;
-        let text = |r: &Value| -> Value {
-            serde_json::from_str(r["content"][0]["text"].as_str().unwrap())
-                .unwrap_or_else(|_| r["content"][0]["text"].clone())
-        };
-        let r = tool_as(&app, "n8n", "list_spaces", json!({})).await;
-        let spaces = text(&r)["spaces"].clone();
-        assert_eq!(spaces.as_array().unwrap().len(), 1, "{r}");
-        assert_eq!(spaces[0]["name"], "Personal");
-        // What it adds goes there without saying so.
-        let r = tool_as(&app, "n8n", "create_topic", json!({"name": "Parser"})).await;
-        assert_eq!(text(&r)["spaces"], json!(["Personal"]), "{r}");
-        for (name, args) in [
-            ("create_space", json!({"name": "Chess"})),
-            (
-                "update_space",
-                json!({"space": "Personal", "name": "Everything"}),
-            ),
-            ("create_task", json!({"title": "x", "spaces": ["Work"]})),
-            ("create_topic", json!({"name": "x", "spaces": ["Work"]})),
-            (
-                "remove_space",
-                json!({"space": "Personal", "delete_contents": true}),
-            ),
-            ("remove_space", json!({"space": "Work", "restore": true})),
-            ("make_space_from_topic", json!({"topic": "Parser"})),
-        ] {
-            let r = tool_as(&app, "n8n", name, args.clone()).await;
-            assert_eq!(r["isError"], true, "{name} {args}: {r}");
-        }
-        let r = tool_as(&app, "Claude", "list_spaces", json!({})).await;
-        assert_eq!(text(&r)["spaces"].as_array().unwrap().len(), 2);
     }
 
     /// Home and Garden; Shed in both, Beds and a loose task and a note in

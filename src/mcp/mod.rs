@@ -35,8 +35,6 @@ pub mod tools;
 mod topics;
 mod write;
 
-use std::collections::HashMap;
-
 use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::State;
@@ -70,72 +68,6 @@ async fn no_stream() -> Response {
         "slate's MCP server answers POST only",
     )
         .into_response()
-}
-
-/// Which spaces each agent may use: `SLATE_AGENT_SPACES`, like
-/// `Claude=Work,Personal;n8n=Personal;mac-cli=*`. The key an old space had
-/// (WRK) still stands for what it became. Names are the agent names the
-/// proxy sends, matched without regard to case; `*` as the spaces means every
-/// one, and `*` as the name covers agents not listed. Once any limit is set,
-/// an agent that no entry covers sees nothing, so a renamed token can't slip
-/// past it, and neither can one whose spaces are all gone or renamed. People
-/// signed in themselves always see everything.
-#[derive(Clone, Debug, Default)]
-pub struct AgentSpaces(HashMap<String, Option<Vec<String>>>);
-
-impl std::str::FromStr for AgentSpaces {
-    type Err = String;
-
-    fn from_str(s: &str) -> Result<Self, String> {
-        let mut map = HashMap::new();
-        for entry in s.split(';').map(str::trim).filter(|e| !e.is_empty()) {
-            let (agent, keys) = entry
-                .split_once('=')
-                .ok_or_else(|| format!("{entry:?} should be agent=Name,Name"))?;
-            let keys: Vec<String> = keys
-                .split(',')
-                .map(|k| k.trim().to_owned())
-                .filter(|k| !k.is_empty())
-                .collect();
-            if agent.trim().is_empty() || keys.is_empty() {
-                return Err(format!("{entry:?} should be agent=Name,Name"));
-            }
-            let keys = if keys.iter().any(|k| k == "*") {
-                if keys.len() > 1 {
-                    return Err(format!(
-                        "{entry:?}: * means every one, so list nothing with it"
-                    ));
-                }
-                None
-            } else {
-                Some(keys)
-            };
-            map.insert(agent.trim().to_lowercase(), keys);
-        }
-        Ok(AgentSpaces(map))
-    }
-}
-
-impl AgentSpaces {
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// The spaces this caller is limited to, if any, as they were given. An agent no entry
-    /// covers gets an empty list: limited to nothing.
-    pub fn for_caller(&self, caller: &Caller) -> Option<Vec<String>> {
-        if caller.via != "token" || self.0.is_empty() {
-            return None;
-        }
-        match self
-            .0
-            .get(&caller.token.to_lowercase())
-            .or_else(|| self.0.get("*"))
-        {
-            Some(keys) => keys.clone(),
-            None => Some(Vec::new()),
-        }
-    }
 }
 
 const PARSE_ERROR: i64 = -32700;
@@ -173,7 +105,6 @@ when told it was done.";
 async fn handle(
     State(engine): State<Engine>,
     caller: Caller,
-    scopes: Option<Extension<AgentSpaces>>,
     files: Option<Extension<crate::files::Files>>,
     body: Bytes,
 ) -> Response {
@@ -209,17 +140,7 @@ async fn handle(
         "initialize" => Ok(initialize(&params)),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools::list() })),
-        "tools/call" => {
-            let spaces = scopes.and_then(|Extension(s)| s.for_caller(&caller));
-            tools::call(
-                &engine,
-                &caller,
-                spaces,
-                files.map(|Extension(f)| f),
-                &params,
-            )
-            .await
-        }
+        "tools/call" => tools::call(&engine, &caller, files.map(|Extension(f)| f), &params).await,
         other => Err((METHOD_NOT_FOUND, format!("slate has no method {other:?}"))),
     };
     Json(match answer {
@@ -455,125 +376,6 @@ pub(crate) mod test {
             )
             .await;
         assert_eq!(status, StatusCode::OK);
-    }
-
-    #[tokio::test]
-    async fn agent_spaces_parse() {
-        let s: super::AgentSpaces = "Claude = wrk, PER ; n8n=PER;".parse().unwrap();
-        assert_eq!(s.0["claude"], Some(vec!["wrk".into(), "PER".into()]));
-        assert_eq!(s.0["n8n"], Some(vec!["PER".into()]));
-        let s: super::AgentSpaces = "mac-cli=*;*=PER".parse().unwrap();
-        assert_eq!(s.0["mac-cli"], None);
-        assert_eq!(s.0["*"], Some(vec!["PER".into()]));
-        assert!("a=*,PER".parse::<super::AgentSpaces>().is_err());
-        assert!("".parse::<super::AgentSpaces>().unwrap().0.is_empty());
-        assert!("Claude".parse::<super::AgentSpaces>().is_err());
-        assert!("Claude=".parse::<super::AgentSpaces>().is_err());
-    }
-
-    #[tokio::test]
-    async fn limited_agents_see_and_change_only_their_spaces() {
-        let mut app = TestApp::with_proxy().await;
-        app.router = app.router.layer(axum::Extension(
-            "n8n=Personal;Claude=*"
-                .parse::<super::AgentSpaces>()
-                .unwrap(),
-        ));
-        seed(&app).await;
-        let text = |r: &Value| -> Value {
-            serde_json::from_str(r["content"][0]["text"].as_str().unwrap())
-                .unwrap_or_else(|_| r["content"][0]["text"].clone())
-        };
-
-        for name in ["list_spaces", "get_context"] {
-            let out = text(&tool_as(&app, "n8n", name, json!({})).await);
-            let spaces = items(&out, "spaces");
-            assert_eq!(spaces.len(), 1, "{out}");
-            assert_eq!(spaces[0]["name"], "Personal");
-        }
-        let context = text(&tool_as(&app, "n8n", "get_context", json!({})).await);
-        assert_eq!(context["topics"], json!([]));
-        assert_eq!(context["open_tasks"], 1);
-        let r = tool_as(&app, "n8n", "list_tasks", json!({"status": "all"})).await;
-        let tasks = items(&text(&r), "tasks");
-        assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0]["id"], "00000003");
-
-        for (name, args) in [
-            ("list_tasks", json!({"space": "Work"})),
-            ("get_task", json!({"id": "00000001"})),
-            ("update_task", json!({"id": "00000001", "title": "x"})),
-            ("update_task", json!({"id": "00000003"})),
-            ("create_task", json!({"title": "x", "spaces": ["Work"]})),
-            ("update_task", json!({"id": "00000003", "spaces": []})),
-            ("create_task", json!({"title": "x", "parent": "00000001"})),
-            ("update_topic", json!({"topic": "Launch", "status": "done"})),
-            (
-                "batch",
-                json!({"steps": [
-                    {"tool": "create_task", "args": {"title": "fine"}},
-                    {"tool": "create_task", "args": {"title": "x", "topic": "Launch"}}
-                ]}),
-            ),
-            (
-                "batch",
-                json!({"steps": [{"tool": "create_space", "args": {"name": "x"}}]}),
-            ),
-        ] {
-            let r = tool_as(&app, "n8n", name, args.clone()).await;
-            assert_eq!(r["isError"], true, "{name} {args}: {r}");
-        }
-        let r = tool_as(&app, "n8n", "list_tasks", json!({"query": "fine"})).await;
-        assert!(
-            items(&text(&r), "tasks").is_empty(),
-            "the batch saved nothing"
-        );
-        let r = tool_as(
-            &app,
-            "n8n",
-            "update_task",
-            json!({"id": "00000003", "status": "done"}),
-        )
-        .await;
-        assert_eq!(r["isError"], false, "{r}");
-
-        // Nor can it go round the limit through the REST API.
-        let n8n = [
-            ("x-auth-user", "Nikhil"),
-            ("x-auth-via", "token"),
-            ("x-auth-agent", "n8n"),
-            ("x-auth-scope", "read-write"),
-        ];
-        let (status, _) = app
-            .request_with(Method::GET, "/api/v2/tasks", None, &n8n)
-            .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-
-        // An agent listed with * sees everything, whatever case its name is in.
-        let r = tool_as(&app, "claude", "list_spaces", json!({})).await;
-        assert_eq!(text(&r)["spaces"].as_array().unwrap().len(), 2);
-
-        // An agent no entry covers sees nothing, and is kept off the REST API.
-        let r = tool_as(&app, "renamed-token", "list_spaces", json!({})).await;
-        assert_eq!(text(&r)["spaces"], json!([]));
-        let r = tool_as(
-            &app,
-            "renamed-token",
-            "list_tasks",
-            json!({"status": "all"}),
-        )
-        .await;
-        assert!(items(&text(&r), "tasks").is_empty());
-        let other = [
-            ("x-auth-user", "Nikhil"),
-            ("x-auth-via", "token"),
-            ("x-auth-agent", "renamed-token"),
-            ("x-auth-scope", "read-write"),
-        ];
-        let (status, _) = app
-            .request_with(Method::GET, "/api/v2/tasks", None, &other)
-            .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]

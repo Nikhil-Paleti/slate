@@ -85,21 +85,11 @@ pub fn task_main(t: &str) -> String {
 /// SQL that is true when the topic `p` is in the space `space` (a numbered SQL
 /// parameter; it's read more than once).
 pub fn topic_in(p: &str, space: &str) -> String {
-    topic_where(p, &format!("= {space}"))
-}
-
-/// [`topic_in`] for any of several spaces: `spaces` is a numbered SQL
-/// parameter with a JSON array of their ids.
-pub fn topic_in_any(p: &str, spaces: &str) -> String {
-    topic_where(p, &format!("IN (SELECT value FROM json_each({spaces}))"))
-}
-
-fn topic_where(p: &str, space: &str) -> String {
     format!(
         "{p}.id IN (
-            SELECT bp.id FROM topics bp WHERE bp.space_id {space}
+            SELECT bp.id FROM topics bp WHERE bp.space_id = {space}
             UNION ALL SELECT bx.topic_id FROM spaceitems bx
-            WHERE bx.space_id {space} AND bx.deleted = 0 AND bx.topic_id IS NOT NULL)"
+            WHERE bx.space_id = {space} AND bx.deleted = 0 AND bx.topic_id IS NOT NULL)"
     )
 }
 
@@ -107,27 +97,17 @@ fn topic_where(p: &str, space: &str) -> String {
 /// numbered SQL parameter; it's read more than once). It starts from the
 /// space, so SQLite works the list out once, from indexes.
 pub fn task_in(t: &str, space: &str) -> String {
-    task_where(t, &format!("= {space}"))
-}
-
-/// [`task_in`] for any of several spaces: `spaces` is a numbered SQL parameter
-/// with a JSON array of their ids.
-pub fn task_in_any(t: &str, spaces: &str) -> String {
-    task_where(t, &format!("IN (SELECT value FROM json_each({spaces}))"))
-}
-
-fn task_where(t: &str, space: &str) -> String {
     format!(
         "{t}.id IN (
             SELECT bt.id FROM topics bp JOIN tasks bt ON bt.topic_id = bp.id
             WHERE bp.deleted = 0 AND {topic}
             UNION ALL SELECT bt.id FROM tasks bt
-            WHERE bt.space_id {space}
+            WHERE bt.space_id = {space}
               AND NOT EXISTS (SELECT 1 FROM topics bp
                               WHERE bp.id = bt.topic_id AND bp.deleted = 0)
             UNION ALL SELECT bx.task_id FROM spaceitems bx
-            WHERE bx.space_id {space} AND bx.deleted = 0 AND bx.task_id IS NOT NULL)",
-        topic = topic_where("bp", space)
+            WHERE bx.space_id = {space} AND bx.deleted = 0 AND bx.task_id IS NOT NULL)",
+        topic = topic_in("bp", space)
     )
 }
 

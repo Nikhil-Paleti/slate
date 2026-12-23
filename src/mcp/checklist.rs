@@ -5,7 +5,6 @@
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
 use crate::checklist;
@@ -60,13 +59,9 @@ pub fn shape(items: &[Value]) -> Value {
         .collect()
 }
 
-/// The task an agent named, if it may see it: (id, short id).
-fn task(
-    c: &Connection,
-    names: &Names,
-    given: &str,
-) -> rusqlite::Result<Result<(String, String), ToolError>> {
-    Ok(match names.find_task(c, given)? {
+/// The task an agent named: (id, short id).
+fn task(c: &Connection, given: &str) -> rusqlite::Result<Result<(String, String), ToolError>> {
+    Ok(match crate::rest::tasks::read(c, given)? {
         None => Err(ToolError(format!("no task {given:?}"))),
         Some(i) => {
             let id = i["id"].as_str().unwrap_or_default().to_owned();
@@ -248,11 +243,10 @@ pub fn task_edits_in(
 /// `add_checklist_items` inside an open write: the task's (id, short id).
 pub fn add_checklist_items_in(
     w: &mut LocalWriter<'_>,
-    names: &Names,
     args: &Value,
 ) -> Result<(String, String), ToolError> {
     let texts = texts(&args["items"], "items")?;
-    let (id, key) = task(w.tx(), names, args["id"].as_str().unwrap_or_default())??;
+    let (id, key) = task(w.tx(), args["id"].as_str().unwrap_or_default())??;
     add_in(w, &id, texts)?;
     Ok((id, key))
 }
@@ -260,7 +254,6 @@ pub fn add_checklist_items_in(
 /// `update_checklist_item` inside an open write: the task's (id, short id).
 pub fn update_checklist_item_in(
     w: &mut LocalWriter<'_>,
-    names: &Names,
     args: &Value,
 ) -> Result<(String, String), ToolError> {
     let to = match &args["to"] {
@@ -279,7 +272,7 @@ pub fn update_checklist_item_in(
         Some(_) if !more => Vec::new(),
         _ => item_changes(args)?,
     };
-    let (id, key) = task(w.tx(), names, args["id"].as_str().unwrap_or_default())??;
+    let (id, key) = task(w.tx(), args["id"].as_str().unwrap_or_default())??;
     let items = checklist::items(w.tx(), &id)?;
     let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
     let item = text(&pick(&items, &args["item"])?["id"]);
@@ -300,16 +293,13 @@ pub fn update_checklist_item_in(
 
 /// `add_checklist_items`.
 pub async fn add_checklist_items(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let (id, _) = in_write(ctx, move |w, names| add_checklist_items_in(w, names, &args)).await?;
+    let (id, _) = in_write(ctx, move |w, _| add_checklist_items_in(w, &args)).await?;
     answer(ctx, id).await
 }
 
 /// `update_checklist_item`.
 pub async fn update_checklist_item(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let (id, _) = in_write(ctx, move |w, names| {
-        update_checklist_item_in(w, names, &args)
-    })
-    .await?;
+    let (id, _) = in_write(ctx, move |w, _| update_checklist_item_in(w, &args)).await?;
     answer(ctx, id).await
 }
 

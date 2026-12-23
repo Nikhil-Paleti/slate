@@ -110,19 +110,12 @@ fn group(c: &Connection, task: &Value) -> rusqlite::Result<Vec<(String, String)>
 
 /// Moves the task as `before` or `after` says, once its other changes are
 /// written.
-pub fn place_in(
-    w: &mut LocalWriter<'_>,
-    names: &Names,
-    id: &str,
-    args: &Value,
-) -> Result<(), ToolError> {
+pub fn place_in(w: &mut LocalWriter<'_>, id: &str, args: &Value) -> Result<(), ToolError> {
     let Some((given, below)) = beside(args)? else {
         return Ok(());
     };
     let find = |c: &Connection, given: &str| -> Result<Value, ToolError> {
-        names
-            .find_task(c, given)?
-            .ok_or_else(|| ToolError(format!("no task {given:?}")))
+        crate::rest::tasks::read(c, given)?.ok_or_else(|| ToolError(format!("no task {given:?}")))
     };
     let (task, other) = (find(w.tx(), id)?, find(w.tx(), given)?);
     let short = |t: &Value| t["short_id"].as_str().unwrap_or_default().to_owned();

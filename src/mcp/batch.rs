@@ -173,12 +173,10 @@ fn run_step(
     Ok(match tool {
         "create_task" => Made::Task(write::create_task_in(w, names, args)?.0),
         "update_task" => Made::Task(write::update_task_in(w, names, args)?),
-        "add_checklist_items" => Made::Task(checklist::add_checklist_items_in(w, names, args)?.0),
-        "update_checklist_item" => {
-            Made::Task(checklist::update_checklist_item_in(w, names, args)?.0)
-        }
-        "link_tasks" => Made::Task(links::link_tasks_in(w, names, args)?),
-        "unlink_tasks" => Made::Task(links::unlink_tasks_in(w, names, args)?),
+        "add_checklist_items" => Made::Task(checklist::add_checklist_items_in(w, args)?.0),
+        "update_checklist_item" => Made::Task(checklist::update_checklist_item_in(w, args)?.0),
+        "link_tasks" => Made::Task(links::link_tasks_in(w, args)?),
+        "unlink_tasks" => Made::Task(links::unlink_tasks_in(w, args)?),
         "place_on_canvas" => Made::Task(canvas::place_on_canvas_in(w, names, args)?.2),
         "remove_from_canvas" => Made::Task(canvas::remove_from_canvas_in(w, names, args)?.2),
         "create_frame" => Made::Frame(canvas::create_frame_in(w, names, args)?.2),
@@ -189,13 +187,13 @@ fn run_step(
         "create_habit" => Made::Habit(habits::create_habit_in(w, names, args)?),
         "update_habit" => Made::Habit(habits::update_habit_in(w, names, args)?),
         "check_in" => {
-            let (id, date) = habits::check_in_in(w, names, args)?;
+            let (id, date) = habits::check_in_in(w, args)?;
             Made::CheckIn(id, date)
         }
-        "create_space" => Made::Space(spaces::create_space_in(w, names, args)?),
+        "create_space" => Made::Space(spaces::create_space_in(w, args)?),
         "update_space" => Made::Space(spaces::update_space_in(w, names, args)?),
-        "log_time" => Made::Time(time::log_time_in(w, names, args)?),
-        "update_time" => Made::Time(time::update_time_in(w, names, args)?),
+        "log_time" => Made::Time(time::log_time_in(w, args)?),
+        "update_time" => Made::Time(time::update_time_in(w, args)?),
         other => return Err(ToolError(format!("{other} can't run in a batch"))),
     })
 }
@@ -327,7 +325,6 @@ fn already_ran(c: &Connection, names: &Names, prefix: &str) -> Result<Option<Val
 pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let steps = parse(&args)?;
     let dry_run = args["dry_run"] == true;
-    let only = ctx.spaces.clone();
     let author = ctx.author();
     let key = match &args["key"] {
         Value::Null => None,
@@ -341,7 +338,7 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     };
     let run = move |w: &mut LocalWriter<'_>| -> anyhow::Result<Value> {
         if let Some(seed) = &key {
-            let names = Names::load(w.tx(), only.as_deref())?;
+            let names = Names::load(w.tx())?;
             if let Some(done) =
                 already_ran(w.tx(), &names, &id_prefix(seed)).map_err(anyhow::Error::new)?
             {
@@ -354,7 +351,7 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         for (i, step) in steps.iter().enumerate() {
             // Names again each step, so a topic or label made earlier in
             // the batch can be used by name.
-            let names = Names::load(w.tx(), only.as_deref())?;
+            let names = Names::load(w.tx())?;
             let step_args = substitute(&step.args, &refs);
             let m = run_step(w, &names, step.tool, &step_args).map_err(|e| {
                 anyhow::Error::new(ToolError(format!(
@@ -369,7 +366,7 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             }
             made.push(m);
         }
-        let names = Names::load(w.tx(), only.as_deref())?;
+        let names = Names::load(w.tx())?;
         let mut results = Vec::with_capacity(made.len());
         let mut tasks: Vec<Value> = Vec::new();
         for (i, (m, step)) in made.iter().zip(&steps).enumerate() {
