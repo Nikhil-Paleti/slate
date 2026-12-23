@@ -9,8 +9,9 @@
   import { canvasId } from '../lib/canvas';
   import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, EmptyState, Icon, IconChip, Menu, PageHeader, Sparkbars, iconPath, type MenuItem, type Option } from 'mica';
-  import { habitHue, scheduleText } from '../lib/habits';
-  import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue } from '../lib/interests';
+  import { THEME } from '../lib/color';
+  import { scheduleText } from '../lib/habits';
+  import { STATE_NAMES, budgetIn, editInterest, hoursText } from '../lib/interests';
   import Board from './Board.svelte';
   import CanvasView from './CanvasView.svelte';
   import Description from './Description.svelte';
@@ -112,7 +113,7 @@
     breadcrumb={[{ label: 'Areas', onclick: () => ui.showInterests() }]}
   >
     {#snippet icon()}
-      <!-- The header's icon slot is one line high: the glyph in its hue, as in the sidebar, not a tile that spills under the title. -->
+      <!-- The header's icon slot is one line high: the glyph alone, as in the sidebar, not a tile that spills under the title. -->
       <AreaIcon area={interest} size="xl" />
     {/snippet}
     {#snippet actions()}
@@ -140,7 +141,7 @@
             {@const hIcon = h.icon && iconPath(h.icon) ? h.icon : undefined}
             <Button variant="ghost" size="sm" title={scheduleText(h)} onclick={() => (ui.showHabits(), (ui.habit = h.id))}>
               {#snippet icon()}
-                <IconChip icon={hIcon} color={habitHue(h)} size="xs">
+                <IconChip icon={hIcon} color={THEME} size="xs">
                   {#if !hIcon}{h.name.trim().slice(0, 1).toUpperCase()}{/if}
                 </IconChip>
               {/snippet}
@@ -210,7 +211,7 @@
     {/if}
 
     <section class="week" aria-label="This week">
-      <InterestWeek value={f?.weekMs ?? 0} limit={budget} color={interestHue(interest)} />
+      <InterestWeek value={f?.weekMs ?? 0} limit={budget} />
       <!-- The weeks before this one, which only this page shows, captioned like the meter beside it. -->
       <figure class="history">
         <figcaption>Last 8 weeks</figcaption>
@@ -219,7 +220,6 @@
             values={f.weeks}
             limit={budget}
             label="Hours on {interest.name}, last 8 weeks"
-            color={interestHue(interest)}
             format={hoursText}
             height={28}
             barWidth={10}

@@ -80,7 +80,7 @@ pub struct AddArgs {
     /// Notes, in markdown.
     #[arg(short, long)]
     notes: Option<String>,
-    /// Its color in the app. Default: the app picks one.
+    /// A color to keep with it. The app shows every habit in its theme.
     #[arg(long, value_enum)]
     color: Option<Hue>,
     /// Its icon in the app, like book, dumbbell, drop, pen or music.

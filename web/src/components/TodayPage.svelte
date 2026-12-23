@@ -3,7 +3,7 @@
   // what's late or due, what's under way, and what comes next, in the space
   // showing.
   import { Button, DayStrip, EmptyState, Icon, ListGroup, PageHeader, ProgressRing, Subhead } from 'mica';
-  import { checkIn, habitHue, tap } from '../lib/habits';
+  import { checkIn, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import { planFor } from '../lib/actions';
   import type { Habit, Task } from '../lib/types';
@@ -148,7 +148,6 @@
               class="ring"
               value={t.count}
               max={h.target}
-              color={habitHue(h)}
               size={46}
               thickness={5}
               doneStyle="tick"

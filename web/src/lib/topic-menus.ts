@@ -73,7 +73,7 @@ export function topicMenu(screen: Screen, p: Project): MenuItem[] {
     })),
   ];
   return [
-    { label: 'Rename', onselect: () => (ui.ask = { kind: 'edit-topic', id: p.id }) },
+    { label: 'Edit', onselect: () => (ui.ask = { kind: 'edit-topic', id: p.id }) },
     { label: 'Choose areas', onselect: () => (ui.ask = { kind: 'topic-areas', id: p.id }) },
     { label: 'Make it an area', onselect: () => (ui.ask = { kind: 'make-area', id: p.id }) },
     ...(closed ? [] : status),
