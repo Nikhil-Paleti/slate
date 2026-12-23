@@ -13,6 +13,7 @@ pub mod defaults;
 pub mod duration;
 pub mod engine;
 pub mod error;
+pub mod files;
 pub mod habits;
 pub mod hlc;
 pub mod interests;
