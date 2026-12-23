@@ -27,6 +27,7 @@ pub fn update_settings_schema() -> Value {
             "week_start": { "type": ["integer", "null"], "minimum": 0, "maximum": 6, "description": "The day calendar weeks start on: 0 Sunday, 1 Monday, up to 6 Saturday. null is Monday." },
             "open_in": choice(OPEN_IN, "How a task or note opens in the app: page is the whole page, side the bar beside the list. null is the whole page."),
             "topic_view": choice(TOPIC_VIEWS, "The view topics open in. null is the canvas."),
+            "expand_subtasks": { "type": "boolean", "description": "Whether a list and a board show subtasks without opening their task first. false starts them folded, under a count of the done ones." },
             "theme_color": choice(THEME_COLORS, "The app's color on every device. null is blue.")
         },
         "additionalProperties": false
@@ -76,6 +77,18 @@ mod tests {
         assert!(s["archive_after_days"].is_null());
         let msg = tool_error(&app, "update_settings", json!({"archive_after_days": 0})).await;
         assert!(msg.contains("archive_after_days"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn starts_subtasks_expanded_or_folded() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let s = tool(&app, "update_settings", json!({"expand_subtasks": true})).await;
+        assert_eq!(s["expand_subtasks"], true);
+        let context = tool(&app, "get_context", json!({})).await;
+        assert_eq!(context["settings"]["expand_subtasks"], true);
+        let msg = tool_error(&app, "update_settings", json!({"expand_subtasks": null})).await;
+        assert!(msg.contains("expand_subtasks"), "{msg}");
     }
 
     #[tokio::test]

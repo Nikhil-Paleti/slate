@@ -333,9 +333,10 @@ pub const TOOLS: &[Tool] = &[
         name: "update_settings",
         title: "Update settings",
         description: "Changes the owner's settings: when finished work is archived, when the \
-        evening starts, the day weeks start on, how tasks and topics open, and the app's color. \
-        Send only what changes; null goes back to the app's own choice. get_context shows them \
-        as they are. Change them only when the owner asks.",
+        evening starts, the day weeks start on, how tasks and topics open, whether subtasks \
+        start expanded, and the app's color. Send only what changes; null goes back to the \
+        app's own choice. get_context shows them as they are. Change them only when the owner \
+        asks.",
         schema: settings::update_settings_schema,
         writes: true,
         destructive: false,

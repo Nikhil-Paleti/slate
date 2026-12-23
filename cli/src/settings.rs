@@ -33,6 +33,10 @@ pub struct SettingsArgs {
     /// choice.
     #[arg(long, value_name = "VIEW", ignore_case = true, value_parser = ["tasks", "canvas", "none"])]
     area_view: Option<String>,
+    /// Whether a task's subtasks show in the app without opening it first:
+    /// on, or off to start them folded.
+    #[arg(long, value_name = "ON", ignore_case = true, value_parser = ["on", "off"])]
+    expand_subtasks: Option<String>,
     /// The app's color on every device, or none for the app's own, blue.
     #[arg(long, value_name = "COLOR", ignore_case = true, value_parser = ["blue", "violet", "magenta", "red", "orange", "yellow", "green", "cyan", "none"])]
     theme: Option<String>,
@@ -69,10 +73,15 @@ fn show(v: &Value) -> String {
     };
     format!(
         "evening starts  {}\nweek starts     {week}\narchive         {archive}\ntasks open in   {opens}\n\
-         topics open in  {}\nareas open in   {}\ntheme           {}",
+         topics open in  {}\nareas open in   {}\nsubtasks        {}\ntheme           {}",
         v["evening_at"].as_str().unwrap_or("-"),
         v["topic_view"].as_str().unwrap_or("-"),
         v["area_view"].as_str().unwrap_or("-"),
+        if v["expand_subtasks"] == true {
+            "expanded"
+        } else {
+            "folded"
+        },
         v["theme_color"].as_str().unwrap_or("-"),
     )
 }
@@ -80,7 +89,7 @@ fn show(v: &Value) -> String {
 /// `slate settings [--evening 21:00|none] [--week-start monday|none]
 /// [--archive-after 90d|none] [--open-in page|side|none]
 /// [--topic-view list|board|canvas|none] [--area-view tasks|canvas|none]
-/// [--theme green|none]`:
+/// [--expand-subtasks on|off] [--theme green|none]`:
 /// shows or sets them.
 pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
     let mut body = Map::new();
@@ -134,6 +143,12 @@ pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
             h => Value::String(h),
         };
         body.insert(field.into(), v);
+    }
+    if let Some(on) = &a.expand_subtasks {
+        body.insert(
+            "expand_subtasks".into(),
+            on.eq_ignore_ascii_case("on").into(),
+        );
     }
     let out = if body.is_empty() {
         ctx.api.get("/api/settings")?
