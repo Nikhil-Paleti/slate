@@ -1,0 +1,36 @@
+//! Commands slate no longer has. Each still answers, with what to use
+//! instead, so an old habit or script learns the new way from the error.
+
+use crate::Command;
+use crate::out::{Done, EXIT_FAILED, Fail};
+
+/// Whatever an old command was given: none of it is read.
+#[derive(Debug, clap::Args)]
+pub struct Args {
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    rest: Vec<String>,
+}
+
+/// Whether a gone command was given --json, which its arguments swallow.
+pub fn wants_json(c: &Command) -> bool {
+    match c {
+        Command::Timer(a) | Command::T(a) => a.rest.iter().any(|r| r == "--json"),
+        _ => false,
+    }
+}
+
+fn gone(message: &str) -> Done {
+    Err(Fail {
+        code: "gone",
+        message: message.into(),
+        exit: EXIT_FAILED,
+    })
+}
+
+/// `slate timer` and `slate t`.
+pub fn timers() -> Done {
+    gone(
+        "slate has no timers any more. When the work is done, add the time: \
+         slate time add PER-12 1h30",
+    )
+}
