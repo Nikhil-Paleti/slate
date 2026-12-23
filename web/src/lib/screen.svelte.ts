@@ -2,16 +2,17 @@
 // grouped by what the Ui says is showing. Everything here is $derived, so
 // it reruns only when the rows or the choices it reads change.
 
-import { colorShades, iconPath, type IconName } from 'mica';
+import { iconPath, type Accent, type IconName } from 'mica';
 import { SvelteSet } from 'svelte/reactivity';
 import { ownArchived, projectArchived, taskArchived } from './archive';
 import { topicClosed, topicClosedAt } from './closing';
 import { taskAreas, topicAreas } from './areas';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
+import { themeOf, topicTheme } from './color';
 import { filterOptions, filtering, fits, type FilterKind, type FilterOption, type Filters } from './filters';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
-import { goneSpaces, interestFacts, interestHue, projectHue, sortedInterests, type Facts } from './interests';
+import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
 import { weekStartOf, areaViewOf, topicViewOf } from './settings';
@@ -46,7 +47,6 @@ import { weekOf, type Week } from './week';
 export interface Home {
   name: string;
   icon: IconName | (string & {});
-  color: string;
   topic: boolean;
 }
 
@@ -126,6 +126,19 @@ export class Screen {
   readonly area = $derived.by<Interest | null>(() => {
     const area = this.ui.page === 'interest' && this.ui.interest ? this.session.replica.interests.get(this.ui.interest) : undefined;
     return area && !area.deleted ? area : null;
+  });
+
+  /**
+   * The theme of the area or topic whose page is open; a task opened from
+   * that page stays in it. Undefined on every other page, and for one with
+   * no color.
+   */
+  readonly openTheme = $derived.by<Accent | undefined>(() => {
+    const { ui } = this;
+    const r = this.session.replica;
+    if (ui.at === 'tasks') return this.project && !this.project.deleted ? topicTheme(this.project, r) : undefined;
+    const area = ui.at === 'interest' && ui.interest ? r.interests.get(ui.interest) : undefined;
+    return area && !area.deleted ? themeOf(area.color) : undefined;
   });
 
   /** Tasks in the space showing, archived ones too. */
@@ -512,11 +525,11 @@ export class Screen {
   homeOf(i: Task): Home | undefined {
     const r = this.session.replica;
     const topic = this.projectOf(i);
-    if (topic) return { name: topic.name, icon: 'projects', color: projectHue(r, topic), topic: true };
+    if (topic) return { name: topic.name, icon: 'projects', topic: true };
     const [main, ...rest] = taskAreas(i, r).filter((a) => a.state !== 'archived');
     if (!main) return undefined;
     const icon = main.icon && iconPath(main.icon) ? main.icon : 'target';
-    return { name: rest.length ? `${main.name} +${rest.length}` : main.name, icon, color: colorShades(interestHue(main)).text, topic: false };
+    return { name: rest.length ? `${main.name} +${rest.length}` : main.name, icon, topic: false };
   }
 
   /** The newest agent mark on a task. */
