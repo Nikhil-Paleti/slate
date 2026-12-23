@@ -82,6 +82,11 @@ async fn patch(
     Path(id): Path<String>,
     Json(body): Json<Fields>,
 ) -> ApiResult<Json<Value>> {
+    if body.get("deleted") == Some(&json!(true)) {
+        return Err(ApiError::BadRequest(
+            "delete a space with DELETE, which asks where its work goes".into(),
+        ));
+    }
     update(&engine, caller.author(), Entity::Space, id.clone(), body).await?;
     fetch(&engine, id).await
 }
@@ -503,5 +508,41 @@ mod tests {
         );
         let (_, water) = app.get("/api/v2/habits/water").await;
         assert_eq!(water["space_id"], Value::Null, "a habit is kept");
+    }
+
+    #[tokio::test]
+    async fn never_loses_work_that_has_another_home_or_a_deleted_topic() {
+        let app = seed().await;
+        let patch = |uri: &'static str, body| app.request(Method::PATCH, uri, Some(body));
+        let more = json!({"spaces": ["garden", "trips"]});
+        assert_eq!(patch("/api/v2/tasks/dig", more).await.0, StatusCode::OK);
+        app.request(Method::DELETE, "/api/v2/topics/shed", None)
+            .await;
+        let put = json!({"spaces": ["garden"]});
+        assert_eq!(patch("/api/v2/tasks/roof", put).await.0, StatusCode::OK);
+        // Only DELETE deletes, since it asks.
+        let (status, _) = patch("/api/v2/spaces/garden", json!({"deleted": true})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (_, out) = delete(&app, "").await;
+        let said = out["error"]["message"].as_str().unwrap();
+        assert!(said.contains("1 topics, 2 tasks"), "{said}");
+        let (status, _) = delete(&app, "?delete_contents=true").await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            spaces(&app, &["tasks/dig", "tasks/roof"]).await,
+            [json!(["trips"]), Value::Null]
+        );
+        // The same with somewhere to go.
+        let app = seed().await;
+        app.request(Method::DELETE, "/api/v2/topics/shed", None)
+            .await;
+        app.request(
+            Method::PATCH,
+            "/api/v2/tasks/roof",
+            Some(json!({"spaces": ["garden"]})),
+        )
+        .await;
+        delete(&app, "?move_to=trips").await;
+        assert_eq!(spaces(&app, &["tasks/roof"]).await, [json!(["trips"])]);
     }
 }

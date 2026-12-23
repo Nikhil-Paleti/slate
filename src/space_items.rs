@@ -131,12 +131,19 @@ fn task_where(t: &str, space: &str) -> String {
     )
 }
 
+/// SQL that is true when the task or note `t` is in no topic. A deleted one
+/// doesn't count.
+fn no_topic(t: &str) -> String {
+    format!("NOT EXISTS (SELECT 1 FROM topics bt WHERE bt.id = {t}.topic_id AND bt.deleted = 0)")
+}
+
 /// SQL that is true when the task or note `t` was put in the space `space` (a
 /// numbered SQL parameter; it's read more than once) itself, not only
 /// through its topic.
 pub fn task_own(t: &str, space: &str) -> String {
+    let none = no_topic(t);
     format!(
-        "(({t}.space_id = {space} AND {t}.topic_id IS NULL)
+        "(({t}.space_id = {space} AND {none})
           OR {t}.id IN (SELECT bx.task_id FROM spaceitems bx
                         WHERE bx.space_id = {space} AND bx.deleted = 0))"
     )
@@ -145,8 +152,9 @@ pub fn task_own(t: &str, space: &str) -> String {
 /// SQL that is true when the task or note `t` sits in nothing yet: no topic
 /// and no space.
 pub fn task_loose(t: &str) -> String {
+    let none = no_topic(t);
     format!(
-        "({t}.topic_id IS NULL AND {t}.space_id IS NULL
+        "({none} AND {t}.space_id IS NULL
           AND NOT EXISTS (SELECT 1 FROM spaceitems bx WHERE bx.task_id = {t}.id AND bx.deleted = 0))"
     )
 }

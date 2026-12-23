@@ -125,6 +125,18 @@ describe('topics', () => {
     expect(shown(r)).toEqual(before);
   });
 
+  it('never loses work that has another home, or a deleted topic', () => {
+    const r = seed();
+    addSpace(r, 'task', 'dig', 'trips');
+    r.edit('topic', 'shed', { deleted: true });
+    r.edit('task', 'roof', { space_id: 'garden' });
+    expect(heldBy(r, r.spaces.get('garden')!).work.map((t) => t.id)).toContain('roof');
+    deleteSpace(r, r.spaces.get('garden')!, null);
+    expect(r.tasks.get('dig')).toMatchObject({ deleted: false, topic_id: null });
+    expect(task(r, 'dig')).toEqual(['trips']);
+    expect(r.tasks.get('roof')!.deleted).toBe(true);
+  });
+
   it('puts a set of edits back, and takes away the rows they made', () => {
     const r = seed();
     const undo = r.withUndo(() => {

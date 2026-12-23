@@ -26,7 +26,7 @@ export interface SpaceRows {
 /** A space item's id: the same one on every device. It starts with `area_`, from when spaces were called areas. */
 export const spaceItemId = (item: string, space: string) => stableId('area', `${item}|${space}`);
 
-function liveTopic(t: Pick<Task, 'topic_id'>, r: SpaceRows): Topic | null {
+export function liveTopic(t: Pick<Task, 'topic_id'>, r: SpaceRows): Topic | null {
   const p = t.topic_id ? r.topics.get(t.topic_id) : undefined;
   return p && !p.deleted ? p : null;
 }
@@ -75,13 +75,13 @@ export function addedSpaces(t: Task, r: SpaceRows): Space[] {
  * Whether a task or note was put in this space itself, not only through its
  * topic. Such work has a card on the space's canvas.
  */
-export function ownIn(t: Task, space: string, r: Pick<SpaceRows, 'moreSpaces'>): boolean {
-  return (t.space_id === space && !t.topic_id) || !!r.moreSpaces.get(t.id)?.includes(space);
+export function ownIn(t: Task, space: string, r: SpaceRows): boolean {
+  return (t.space_id === space && !liveTopic(t, r)) || !!r.moreSpaces.get(t.id)?.includes(space);
 }
 
 /** Whether a task or note sits in nothing yet: no topic and no space. */
-export function inNothing(t: Task, r: Pick<SpaceRows, 'moreSpaces'>): boolean {
-  return !t.topic_id && !t.space_id && !r.moreSpaces.get(t.id)?.length;
+export function inNothing(t: Task, r: SpaceRows): boolean {
+  return !liveTopic(t, r) && !t.space_id && !r.moreSpaces.get(t.id)?.length;
 }
 
 /**

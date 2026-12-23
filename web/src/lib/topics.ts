@@ -4,7 +4,7 @@
 // work to go. Each returns a way back.
 
 import { newTopic } from './actions';
-import { ownIn, setSpaces, taskSpaces, topicSpaces } from './space-items';
+import { liveTopic, ownIn, setSpaces, taskSpaces, topicSpaces } from './space-items';
 import { canvasId, ensureCanvas, framesOn, placementId } from './canvas';
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
@@ -126,7 +126,7 @@ export function heldBy(r: Replica, space: Space): Held {
     if (spaces.some((a) => a.id === space.id)) (others(spaces).length ? held.shared : held.topics).push(p);
   }
   for (const t of r.tasks.values()) {
-    if (t.deleted || t.topic_id || !ownIn(t, space.id, r)) continue;
+    if (t.deleted || liveTopic(t, r) || !ownIn(t, space.id, r)) continue;
     (others(taskSpaces(t, r)).length ? held.sharedWork : held.work).push(t);
   }
   return held;
@@ -154,11 +154,18 @@ export function deleteSpace(r: Replica, space: Space, to: string | null): () => 
     }
     for (const t of [...r.tasks.values()]) {
       if (t.deleted) continue;
-      if (t.topic_id && gone.has(t.topic_id)) r.edit('task', t.id, { deleted: true });
+      if (t.topic_id && gone.has(t.topic_id)) {
+        // One that was put in another space too leaves the topic, and stays there.
+        const rest = (r.moreSpaces.get(t.id) ?? []).filter((id) => id !== space.id && r.spaces.get(id)?.deleted === false);
+        if (rest.length) {
+          r.edit('task', t.id, { topic_id: null });
+          setSpaces(r, 'task', t.id, rest);
+        } else r.edit('task', t.id, { deleted: true });
+      }
       else if (ownIn(t, space.id, r)) {
         const spaces = taskSpaces(t, r);
-        if (spaces.length === 1 && !to && !t.topic_id) r.edit('task', t.id, { deleted: true });
-        else if (t.topic_id) setSpaces(r, 'task', t.id, spaces.map((a) => a.id).filter((a) => a !== space.id));
+        if (spaces.length === 1 && !to && !liveTopic(t, r)) r.edit('task', t.id, { deleted: true });
+        else if (liveTopic(t, r)) setSpaces(r, 'task', t.id, spaces.map((a) => a.id).filter((a) => a !== space.id));
         else swap('task', t.id, spaces);
       }
     }

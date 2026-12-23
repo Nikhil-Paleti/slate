@@ -64,7 +64,8 @@ fn tasks(c: &Connection, space: &str) -> rusqlite::Result<Vec<Item>> {
     items(
         c,
         &format!(
-            "SELECT t.id, t.title, {}, t.topic_id FROM tasks t WHERE t.deleted = 0 AND {}
+            "SELECT t.id, t.title, {}, (SELECT p.id FROM topics p
+                 WHERE p.id = t.topic_id AND p.deleted = 0) FROM tasks t WHERE t.deleted = 0 AND {}
              ORDER BY t.position, t.created_at",
             task_all("t"),
             task_own("t", "?1")
@@ -151,8 +152,25 @@ pub fn remove_in(
             .query_map([topic], |r| r.get(0))?
             .collect::<Result<_, _>>()?;
         for id in ids {
-            delete(w, Entity::Task, &id)?;
-            done.deleted_tasks += 1;
+            // One that was put in another space too leaves the topic, and
+            // stays there.
+            let rest: Vec<String> = w
+                .tx()
+                .prepare(
+                    "SELECT x.space_id FROM spaceitems x
+                     JOIN spaces s ON s.id = x.space_id AND s.deleted = 0
+                     WHERE x.task_id = ?1 AND x.deleted = 0 AND x.space_id <> ?2
+                     ORDER BY s.position, s.id",
+                )?
+                .query_map([id.as_str(), space], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            if rest.is_empty() {
+                delete(w, Entity::Task, &id)?;
+                done.deleted_tasks += 1;
+            } else {
+                w.set(Entity::Task, &id, "topic_id", Value::Null)?;
+                space_items::set_in(w, Entity::Task, &id, &rest)?;
+            }
         }
     }
     for t in own_tasks {

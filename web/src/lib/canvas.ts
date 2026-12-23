@@ -88,7 +88,7 @@ export function cardsOn(r: Replica, canvas: string): Card[] {
  * space only through its topic shows on the topic's canvas alone,
  * the same one from every space (src/canvas.rs has the same rule).
  */
-export const homedIn = (r: Pick<Replica, 'moreSpaces'>, home: Home, t: Task): boolean =>
+export const homedIn = (r: Pick<Replica, 'moreSpaces' | 'topics' | 'spaces'>, home: Home, t: Task): boolean =>
   home.kind === 'topic' ? t.topic_id === home.id : ownIn(t, home.id, r);
 
 const byPosition = (a: Task, b: Task) =>
