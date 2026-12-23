@@ -349,7 +349,8 @@ pub const TOOLS: &[Tool] = &[
         name: "update_settings",
         title: "Update settings",
         description: "Changes the owner's settings: when finished work is archived, when the \
-        evening starts, the day weeks start on, how tasks and topics open, and the app's color. \
+        evening starts, the day weeks start on, how tasks, topics and spaces open, whether \
+        subtasks show without opening their task, and the app's color. \
         Send only what changes; null goes back to the app's own choice. get_context shows them \
         as they are. Change them only when the owner asks.",
         schema: settings::update_settings_schema,
@@ -419,7 +420,7 @@ pub const TOOLS: &[Tool] = &[
         name: "list_spaces",
         title: "List spaces",
         description: "Lists the owner's spaces: the things they keep coming back to (like \
-        cooking or a language), each with why it matters, its state (active, someday or \
+        cooking or a language), each with why it matters, its notes, color and icon, its state (active, someday or \
         closed), its next step (the first open task), open tasks, \
         and minutes this week and in all. Closed ones only when asked for.",
         schema: spaces::list_spaces_schema,

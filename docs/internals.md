@@ -165,19 +165,35 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET/POST /tasks`, `GET/PATCH/DELETE /tasks/{id}` | see below |
 | `GET/POST /habits`, `GET/PATCH/DELETE /habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
 | `GET /search?q=` | full-text search; see below |
-| `GET /review?from=` | a period's finished work; see below |
-| `GET/PATCH /settings` | `{"evening_at": "21:00", "week_start": 0}`; null clears; empty until set |
-| `PUT /habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
-| `POST /tasks/{id}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
-| `PATCH/DELETE /checklist/{id}` | `text`, `done`, `position` |
-| `POST /links` | `{"from": "PER-9", "to": "PER-17", "kind": "blocks"}` (any of a task's ids); the same link again answers 200 with the first |
-| `DELETE /links/{id}` | |
-| `POST /tasks/{id}/time` | time added by hand: `started_at`, `ended_at` (Unix ms), `note` |
-| `PATCH/DELETE /time/{id}` | `started_at`, `ended_at`, `note`, `task_id` |
-| `GET /time` | entries on some days: `?from=`, `?to=` (YYYY-MM-DD, default today), `?task=` |
-| `POST /sync/push`, `GET /sync/pull?since=` | sync |
-| `GET /sync/stream` | server-sent events: when to pull |
-| `POST /mcp` (just that, with nothing before it) | MCP (Streamable HTTP); see Agents |
+| `GET /review?from=YYYY-MM-DD[&to=][&before=]` (to is today when left
+out) looks back over those days. The app, `slate review` and the `review`
+tool all show its numbers (`src/review`). Archived work counts.
+
+- `done` tasks, how many of them agents finished (`done_by_agents`) and how
+  many have no time on them, their subtasks or their parent
+  (`done_untimed`); `canceled`, `topics_finished` and `time_ms`.
+- `previous`: the same for the days it's compared with, as many from
+  `before` on, or the ones right before. Null when slate had no tasks yet.
+- `spaces`, each with its `topics`: what was `done` there, what was
+  `worked_on` but isn't done, and the time. Work counts in its main space.
+- `estimates`: over the finished tasks with both, the minutes estimated and
+  the time spent, and the five `furthest_off`. Null when there are none.
+- `plans`: each day a task was planned for while that day ran is one plan
+  (`planned`), `kept` when the task was done by its end. So one moved from
+  Monday, on Monday, and done on Tuesday counts as one missed and one kept.
+  Null when the period is from before slate kept changes; `from` is the
+  first day it can say.
+- `slipped`: tasks done, or still open, two days or more after the first
+  day they were planned for, with `days_late` and how many `moves` to a
+  later day.
+- `hours`: a row for each day, or for each day of the week past 14 days,
+  with its `done`, its time, and 24 counts from 4 AM on of what was
+  `created`, `updated` and `finished`, tasks and notes alike, for `you` and
+  for `agents`. `busiest` has the row and the three hours with the most
+  changes, for each of those and for all; null under 8 changes. Weekdays go
+  by their average day.
+- `agents`: what each one created, updated and finished.
+- `changes_since` (Unix ms): updates and plans are known from then on.
 
 A task is named by its row's id, its short id or an old one (`7k3m9x2q`,
 `PER-12`), in paths and wherever a field takes a task.
