@@ -76,7 +76,7 @@ pub struct EditArgs {
     #[arg(short, long)]
     editor: bool,
 
-    /// Make it a note: it leaves task lists, hours and budgets. A task with
+    /// Make it a note: it leaves task lists. A task with
     /// subtasks or a parent can't be one.
     #[arg(long, conflicts_with_all = ["task_kind", "estimate", "on", "at", "priority", "due", "parent"])]
     note: bool,
@@ -133,8 +133,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         body.insert("due".into(), json!(due.map(|d| d.to_string())));
     }
     if let Some(e) = &a.estimate {
-        let day = crate::estimate::day_of(ctx, &space_id, e)?;
-        body.insert("estimate".into(), crate::estimate::flag(e, day)?);
+        body.insert("estimate".into(), crate::estimate::flag(e)?);
     }
     if let Some(d) = &a.on {
         let day = dates::flag(d, today)?;
@@ -345,8 +344,7 @@ pub fn start(ctx: &Ctx, keys: &[String], estimate: Option<&str>) -> Done {
         let task = get(ctx, key)?;
         let mut body = json!({ "status": "in_progress" });
         if let Some(e) = estimate {
-            let day = crate::estimate::day_of(ctx, task["space_id"].as_str().unwrap_or(""), e)?;
-            body["estimate"] = json!(crate::estimate::minutes(e, day)?);
+            body["estimate"] = json!(crate::estimate::minutes(e)?);
         }
         changed.push(ctx.api.patch(&format!("/api/tasks/{}", id(&task)), &body)?);
     }
@@ -373,8 +371,7 @@ pub fn reopen(ctx: &Ctx, keys: &[String]) -> Done {
 /// `slate est WRK-12 1h30`.
 pub fn estimate(ctx: &Ctx, key: &str, length: &str) -> Done {
     let task = get(ctx, key)?;
-    let day = crate::estimate::day_of(ctx, task["space_id"].as_str().unwrap_or(""), length)?;
-    let body = json!({ "estimate": crate::estimate::flag(length, day)? });
+    let body = json!({ "estimate": crate::estimate::flag(length)? });
     let changed = ctx.api.patch(&format!("/api/tasks/{}", id(&task)), &body)?;
     show_changed(ctx, vec![changed])
 }
