@@ -1,7 +1,7 @@
 <script lang="ts">
-  // A page's tasks under their group headings, lined up in columns on wide
+  // A page's tasks and notes under their group headings, lined up in columns on wide
   // screens: the list of the Inbox, a topic and a space.
-  import { ListColumns, ListGroup, PriorityIcon, StatusIcon, media } from 'mica';
+  import { Icon, ListColumns, ListGroup, PriorityIcon, StatusIcon, media } from 'mica';
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { isTyping, plain } from '../lib/keys';
@@ -69,7 +69,7 @@
       bind:collapsed={() => !isOpen(group.key), (folded) => (unfolded[group.key] = !folded)}
     >
       {#snippet icon()}
-        {#if group.status}<StatusIcon status={group.status} label="" />{/if}
+        {#if group.status}<StatusIcon status={group.status} label="" />{:else if group.note}<Icon name="note" size="lg" />{/if}
         {#if group.priority !== undefined}<PriorityIcon priority={group.priority} label="" />{/if}
       {/snippet}
       {#snippet actions()}
@@ -104,7 +104,7 @@
           {#snippet putAway()}<RowArchive {screen} task={row.task} />{/snippet}
         </TaskRow>
       {/each}
-      {#if group.topic && !group.count}<p class="empty">No open tasks.</p>{/if}
+      {#if group.topic && !group.count}<p class="empty">Nothing open.</p>{/if}
     </ListGroup>
   {/each}
 {/snippet}

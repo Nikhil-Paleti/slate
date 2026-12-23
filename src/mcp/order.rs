@@ -76,18 +76,18 @@ pub fn place_topic_in(
     let Some((given, below)) = beside(args)? else {
         return Ok(());
     };
-    let other = names.project(given)?;
+    let other = names.topic(given)?;
     if other.id == id {
         return Err(ToolError(format!("{} can't go beside itself", other.name)));
     }
     let list = w
         .tx()
         .prepare_cached(
-            "SELECT id, position FROM projects WHERE deleted = 0 ORDER BY position, created_at, id",
+            "SELECT id, position FROM topics WHERE deleted = 0 ORDER BY position, created_at, id",
         )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<Vec<(String, String)>, _>>()?;
-    move_in(w, Entity::Project, &list, id, &other.id, below)?;
+    move_in(w, Entity::Topic, &list, id, &other.id, below)?;
     Ok(())
 }
 
@@ -156,7 +156,7 @@ mod tests {
     use serde_json::{Value, json};
 
     async fn order(app: &TestApp, query: &str) -> Vec<String> {
-        let (_, out) = app.get(&format!("/api/tasks?sort=manual&{query}")).await;
+        let (_, out) = app.get(&format!("/api/v2/tasks?sort=manual&{query}")).await;
         let ids = |t: &Value| t["short_id"].as_str().unwrap().to_owned();
         out["tasks"].as_array().unwrap().iter().map(ids).collect()
     }
@@ -166,10 +166,10 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         for title in ["Two", "Three", "Four"] {
-            let new = json!({"title": title, "areas": ["Personal"]});
+            let new = json!({"title": title, "spaces": ["Personal"]});
             tool(&app, "create_task", new).await;
         }
-        let q = "interest=p&status=backlog";
+        let q = "space=p&status=backlog";
         tool(
             &app,
             "update_task",
@@ -203,7 +203,7 @@ mod tests {
         assert!(msg.starts_with("00000006 and 00000005 aren't in"), "{msg}");
         let both = json!({"id": "00000006", "status": "done", "after": "00000005"});
         tool(&app, "update_task", both).await;
-        let closed = order(&app, "interest=p&status=done").await;
+        let closed = order(&app, "space=p&status=done").await;
         assert_eq!(closed, ["00000005", "00000006"]);
 
         for (args, want) in [

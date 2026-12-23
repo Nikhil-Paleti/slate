@@ -1,7 +1,7 @@
 //! Puts back rules a device can break while it is offline, after every
 //! push and API write, as slate's own changes so every device learns them:
 //!
-//! - a note lives on a project or in an interest: one with neither turns back
+//! - a note lives on a topic or in a space: one with neither turns back
 //!   into a task, so it lands in the Inbox;
 //! - a note is no work: it keeps no estimate, day or time.
 //!
@@ -22,8 +22,8 @@ use crate::model::{Entity, Writer};
 const BROKEN: &[(&str, &str, &str)] = &[
     (
         "SELECT id FROM tasks WHERE deleted = 0 AND kind = 'note'
-           AND project_id IS NULL AND interest_id IS NULL
-           AND NOT EXISTS (SELECT 1 FROM areaitems a
+           AND topic_id IS NULL AND space_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM spaceitems a
                            WHERE a.task_id = tasks.id AND a.deleted = 0)",
         "kind",
         "\"task\"",
@@ -97,7 +97,7 @@ mod tests {
             .collect();
         let (_, out) = app
             .post(
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 json!({"client_id": "phone", "changes": changes}),
             )
             .await;
@@ -111,7 +111,7 @@ mod tests {
             .db
             .call(move |c| {
                 Ok(c.query_row(
-                    "SELECT json_object('kind', kind, 'project_id', project_id,
+                    "SELECT json_object('kind', kind, 'topic_id', topic_id,
                         'estimate', estimate, 'do_on', do_on, 'do_at', do_at)
                      FROM tasks WHERE id = ?1",
                     [id],
@@ -130,21 +130,21 @@ mod tests {
             &app,
             0,
             &[
-                ("project", "launch", "description", json!("")),
-                ("project", "launch", "name", json!("Launch")),
+                ("topic", "launch", "description", json!("")),
+                ("topic", "launch", "name", json!("Launch")),
                 // A note with no home.
                 ("task", "n", "description", json!("")),
                 ("task", "n", "kind", json!("note")),
                 // A note with a home, still planned like a task.
                 ("task", "m", "description", json!("")),
-                ("task", "m", "project_id", json!("launch")),
+                ("task", "m", "topic_id", json!("launch")),
                 ("task", "m", "estimate", json!(30)),
                 ("task", "m", "do_on", json!("2026-12-21")),
                 ("task", "m", "do_at", json!("09:00")),
                 ("task", "m", "kind", json!("note")),
                 // A good task.
                 ("task", "ok", "description", json!("")),
-                ("task", "ok", "project_id", json!("launch")),
+                ("task", "ok", "topic_id", json!("launch")),
                 ("task", "ok", "estimate", json!(30)),
             ],
         )
@@ -156,16 +156,16 @@ mod tests {
         assert_eq!(row(&app, "n").await["kind"], "task");
         assert_eq!(
             row(&app, "m").await,
-            json!({"kind": "note", "project_id": "launch", "estimate": null,
+            json!({"kind": "note", "topic_id": "launch", "estimate": null,
                    "do_on": null, "do_at": null})
         );
         assert_eq!(
             row(&app, "ok").await,
-            json!({"kind": "task", "project_id": "launch", "estimate": 30,
+            json!({"kind": "task", "topic_id": "launch", "estimate": 30,
                    "do_on": null, "do_at": null})
         );
         // Devices hear of it as slate's own changes.
-        let (_, pull) = app.get("/api/sync/pull?since=0").await;
+        let (_, pull) = app.get("/api/v2/sync/pull?since=0").await;
         let by_server = pull["changes"]
             .as_array()
             .unwrap()

@@ -242,18 +242,13 @@ describe('space pickers', () => {
     close();
   });
 
-  it('keeps a note with no topic in at least one space', async () => {
-    const { r, field, open, box, dialog, close } = await details('n', (r) =>
+  it('lets a note go without a topic or a space', async () => {
+    const { r, field, close } = await details('n', (r) =>
       r.edit('task', 'n', { space_id: 'k', title: 'A link', status: null }),
     );
     field().querySelector<HTMLButtonElement>('[aria-label="Take out of Kernels"]')!.click();
     flushSync();
-    expect(r.tasks.get('n')!.space_id).toBe('k');
-    expect(lastToast()!.text).toBe('A note needs a topic or a space');
-    open();
-    box('Kernels').click();
-    flushSync();
-    expect([...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Save')!.disabled).toBe(true);
+    expect(r.tasks.get('n')!.space_id).toBeNull();
     close();
   });
 

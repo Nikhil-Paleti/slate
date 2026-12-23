@@ -1,6 +1,6 @@
 //! Tools for canvases: `get_canvas` reads one as an outline,
 //! `place_on_canvas` and `remove_from_canvas` put cards on it and take them
-//! off, and `create_frame` and `update_frame` group them. Agents name a canvas by its project or interest and never give
+//! off, and `create_frame` and `update_frame` group them. Agents name a canvas by its topic or space and never give
 //! coordinates: a card goes to a free place, beside a card or in a frame
 //! when asked.
 
@@ -15,11 +15,11 @@ use crate::engine::LocalWriter;
 use crate::model::{Entity, HABIT_COLORS, LINK_KINDS, TASK_STATUSES};
 use crate::rest;
 
-/// The `project` and `interest` arguments that name a canvas.
+/// The `topic` and `space` arguments that name a canvas.
 pub fn home_props(what: &str) -> Map<String, Value> {
     let props = json!({
-        "topic": { "type": "string", "description": format!("Topic name or id whose canvas {what}. Give this or area.") },
-        "area": { "type": "string", "description": format!("Area name or id (see list_areas) whose canvas {what}. Give this or topic.") }
+        "topic": { "type": "string", "description": format!("Topic name or id whose canvas {what}. Give this or space.") },
+        "space": { "type": "string", "description": format!("Space name or id (see list_spaces) whose canvas {what}. Give this or topic.") }
     });
     props.as_object().cloned().unwrap_or_default()
 }
@@ -34,7 +34,7 @@ pub fn get_canvas_schema() -> Value {
 
 fn card_props(what: &str) -> Map<String, Value> {
     let mut props = home_props(&format!(
-        "{what}; leave both out for the task's own topic or area"
+        "{what}; leave both out for the task's own topic or space"
     ));
     props.insert(
         "task".into(),
@@ -76,15 +76,15 @@ fn id_of(task: &Value) -> String {
     task["id"].as_str().unwrap_or_default().to_owned()
 }
 
-/// The canvas an agent named, or else the task's own project's or
-/// interest's.
+/// The canvas an agent named, or else the task's own topic's or
+/// space's.
 fn canvas_for(
     c: &Connection,
     names: &Names,
     args: &Value,
     task: &Value,
 ) -> Result<(Home, String), ToolError> {
-    if !args["topic"].is_null() || !args["area"].is_null() {
+    if !args["topic"].is_null() || !args["space"].is_null() {
         return home(names, args);
     }
     let key = task["short_id"].as_str().unwrap_or_default();
@@ -93,12 +93,12 @@ fn canvas_for(
         .next()
         .ok_or_else(|| {
             ToolError(format!(
-                "{key} is in no topic or area; say whose canvas with topic or area"
+                "{key} is in no topic or space; say whose canvas with topic or space"
             ))
         })?;
     let name = home_name(names, &own).ok_or_else(|| {
         ToolError(format!(
-            "{key} is on a canvas you can't see; say whose canvas with topic or area"
+            "{key} is on a canvas you can't see; say whose canvas with topic or space"
         ))
     })?;
     Ok((own, name))
@@ -297,8 +297,8 @@ pub fn create_frame_in(
     }
     let mut on = json!({ "frame": id });
     match &home {
-        Home::Project(p) => on["topic"] = json!(p),
-        Home::Interest(i) => on["area"] = json!(i),
+        Home::Topic(p) => on["topic"] = json!(p),
+        Home::Space(i) => on["space"] = json!(i),
     }
     for t in tasks {
         on["task"] = t;
@@ -343,7 +343,7 @@ pub async fn update_frame(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 /// Puts a task just made beside `near` (a short id) and links them when
 /// `link` names a kind, from `near` to it. It goes on the canvas `near`
-/// sits on: its own project's or interest's if `near` is there, else
+/// sits on: its own topic's or space's if `near` is there, else
 /// `near`'s own, else the first.
 pub fn place_new_near(
     w: &mut LocalWriter<'_>,
@@ -430,35 +430,35 @@ pub async fn remove_from_canvas(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 /// The canvas an agent named, and its home's name.
 pub fn home(names: &Names, args: &Value) -> Result<(Home, String), ToolError> {
-    match (&args["topic"], &args["area"]) {
+    match (&args["topic"], &args["space"]) {
         (Value::String(p), Value::Null) => {
-            let p = names.project(p)?;
-            Ok((Home::Project(p.id.clone()), p.name.clone()))
+            let p = names.topic(p)?;
+            Ok((Home::Topic(p.id.clone()), p.name.clone()))
         }
         (Value::Null, Value::String(i)) => {
-            let a = names.area(i)?;
-            Ok((Home::Interest(a.id.clone()), a.name.clone()))
+            let a = names.space(i)?;
+            Ok((Home::Space(a.id.clone()), a.name.clone()))
         }
         (Value::Null, Value::Null) => Err(ToolError(
-            "say whose canvas: give a topic or an area".into(),
+            "say whose canvas: give a topic or a space".into(),
         )),
         (Value::String(_), Value::String(_)) => {
-            Err(ToolError("give a topic or an area, not both".into()))
+            Err(ToolError("give a topic or a space, not both".into()))
         }
-        _ => Err(ToolError("topic and area are names".into())),
+        _ => Err(ToolError("topic and space are names".into())),
     }
 }
 
 /// A home's name, as an agent knows it, if the caller may see it.
 pub fn home_name(names: &Names, home: &Home) -> Option<String> {
     match home {
-        Home::Project(id) => names.project_name(id).map(str::to_owned),
-        Home::Interest(id) => names.area_name(id).map(str::to_owned),
+        Home::Topic(id) => names.topic_name(id).map(str::to_owned),
+        Home::Space(id) => names.space_name(id).map(str::to_owned),
     }
 }
 
 /// The canvases a task sits on, as `get_task` shows them: each one's
-/// project or interest, and the frame the card is in. Canvases the caller
+/// topic or space, and the frame the card is in. Canvases the caller
 /// can't see are left out.
 pub fn of_task(c: &Connection, names: &Names, task: &str) -> rusqlite::Result<Vec<Value>> {
     let mut out = Vec::new();
@@ -470,8 +470,8 @@ pub fn of_task(c: &Connection, names: &Names, task: &str) -> rusqlite::Result<Ve
             continue;
         };
         let mut v = match home {
-            Home::Project(_) => json!({ "topic": name }),
-            Home::Interest(_) => json!({ "area": name }),
+            Home::Topic(_) => json!({ "topic": name }),
+            Home::Space(_) => json!({ "space": name }),
         };
         let frames = canvas::frames(c, &id)?;
         let at = canvas::placed(c, &id)?
@@ -488,12 +488,12 @@ pub fn of_task(c: &Connection, names: &Names, task: &str) -> rusqlite::Result<Ve
 
 /// A canvas's outline as agents see it, tasks named by their short ids.
 pub fn outline(c: &Connection, names: &Names, home: &Home, name: &str) -> Result<Value, ToolError> {
-    let visible = |areas: &Value| names.sees(areas);
+    let visible = |spaces: &Value| names.sees(spaces);
     let named = |h: &Home| home_name(names, h);
     let mut out = canvas::outline(c, home, &visible, &named)?;
     let (of, key) = match home {
-        Home::Project(_) => ("topic", "topic"),
-        Home::Interest(_) => ("area", "area"),
+        Home::Topic(_) => ("topic", "topic"),
+        Home::Space(_) => ("space", "space"),
     };
     let o = out.as_object_mut().expect("object");
     o.insert(key.into(), json!(name));
@@ -533,7 +533,7 @@ mod tests {
         let (status, out) = app
             .request_with(
                 Method::POST,
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 Some(json!({"client_id": "mac", "changes": changes})),
                 &crate::mcp::test::ME,
             )
@@ -554,7 +554,7 @@ mod tests {
         let (status, out) = app
             .request_with(
                 Method::POST,
-                "/api/tasks",
+                "/api/v2/tasks",
                 Some(body),
                 &crate::mcp::test::ME,
             )
@@ -591,7 +591,7 @@ mod tests {
             .engine
             .db
             .call(|c| {
-                let mut s = c.prepare("SELECT id FROM tasks WHERE title IN ('Plan the demo', 'Book the room') ORDER BY number")?;
+                let mut s = c.prepare("SELECT id FROM tasks WHERE title IN ('Plan the demo', 'Book the room') ORDER BY title DESC")?;
                 let ids = s.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
                 Ok(ids)
             })
@@ -623,7 +623,7 @@ mod tests {
         assert!(out.get("unplaced").is_none(), "{out}");
 
         let e = tool_error(&app, "get_canvas", json!({})).await;
-        assert!(e.contains("give a topic or an area"), "{e}");
+        assert!(e.contains("give a topic or a space"), "{e}");
         let e = tool_error(&app, "get_canvas", json!({"topic": "Lanch"})).await;
         assert!(e.contains("Launch"), "suggests the right one: {e}");
     }
@@ -632,8 +632,12 @@ mod tests {
     async fn subtasks_follow_their_parent_and_go_on_under_it() {
         let app = TestApp::new().await;
         seed(&app).await;
-        task(&app, json!({"id": "a1", "title": "Repro on Safari", "project_id": "launch", "parent_id": "a"})).await;
-        task(&app, json!({"id": "a2", "title": "Patch the cookie", "project_id": "launch", "parent_id": "a"})).await;
+        task(
+            &app,
+            json!({"id": "a1", "title": "Repro on Safari", "topic_id": "launch", "parent_id": "a"}),
+        )
+        .await;
+        task(&app, json!({"id": "a2", "title": "Patch the cookie", "topic_id": "launch", "parent_id": "a"})).await;
         let out = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
         let keys: Vec<&str> = out["cards"]
             .as_array()
@@ -680,7 +684,7 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         let cards = async |app: &TestApp| {
-            let out = tool(app, "get_canvas", json!({"project": "Launch"})).await;
+            let out = tool(app, "get_canvas", json!({"topic": "Launch"})).await;
             out["cards"].as_array().unwrap().len()
         };
         assert_eq!(cards(&app).await, 2);
@@ -688,7 +692,7 @@ mod tests {
             let (status, out) = app
                 .request_with(
                     Method::PATCH,
-                    "/api/tasks/00000001",
+                    "/api/v2/tasks/00000001",
                     Some(json!({ "archived_at": archived_at })),
                     &crate::mcp::test::ME,
                 )
@@ -704,13 +708,13 @@ mod tests {
         seed(&app).await;
         task(
             &app,
-            json!({"id": "d", "title": "Read the RFC", "kind": "note", "project_id": "launch"}),
+            json!({"id": "d", "title": "Read the RFC", "kind": "note", "topic_id": "launch"}),
         )
         .await;
         push(
             &app,
             &[
-                ("canvas", "canvas_launch", "project_id", "launch"),
+                ("canvas", "canvas_launch", "topic_id", "launch"),
                 ("frame", "f", "canvas_id", "canvas_launch"),
                 ("frame", "f", "name", "Reading"),
                 ("frame", "f", "rect", "0,0,600,400"),
@@ -770,11 +774,11 @@ mod tests {
         ] {
             task(
                 &app,
-                json!({"id": id, "title": title, "kind": "note", "project_id": "launch"}),
+                json!({"id": id, "title": title, "kind": "note", "topic_id": "launch"}),
             )
             .await;
         }
-        // Its own project's canvas by default; the canvas is made on first use.
+        // Its own topic's canvas by default; the canvas is made on first use.
         let out = tool(&app, "place_on_canvas", json!({"task": "00000004"})).await;
         assert_eq!(out["topic"], "Launch");
         assert_eq!(
@@ -860,10 +864,10 @@ mod tests {
         )
         .await;
         assert!(e.contains("isn't on Launch's canvas"), "{e}");
-        let loose = json!({"id": "00000003", "areas": []});
+        let loose = json!({"id": "00000003", "spaces": []});
         tool(&app, "update_task", loose).await;
         let e = tool_error(&app, "place_on_canvas", json!({"task": "00000003"})).await;
-        assert!(e.contains("in no topic or area"), "{e}");
+        assert!(e.contains("in no topic or space"), "{e}");
     }
 
     async fn rects(app: &TestApp) -> std::collections::HashMap<String, String> {
@@ -891,13 +895,13 @@ mod tests {
         seed(&app).await;
         task(
             &app,
-            json!({"id": "n", "title": "Idea", "kind": "note", "project_id": "launch"}),
+            json!({"id": "n", "title": "Idea", "kind": "note", "topic_id": "launch"}),
         )
         .await;
         push(
             &app,
             &[
-                ("canvas", "canvas_launch", "project_id", "launch"),
+                ("canvas", "canvas_launch", "topic_id", "launch"),
                 ("frame", "done", "canvas_id", "canvas_launch"),
                 ("frame", "done", "name", "Done"),
                 ("frame", "done", "lane", "done"),
@@ -926,24 +930,24 @@ mod tests {
     async fn a_card_comes_off_another_canvas_but_not_its_own() {
         let app = TestApp::new().await;
         seed(&app).await;
-        tool(&app, "create_area", json!({"name": "Rust"})).await;
+        tool(&app, "create_space", json!({"name": "Rust"})).await;
         tool(&app, "place_on_canvas", json!({"task": "00000001"})).await;
-        // The same task on an interest's canvas shows where it lives.
+        // The same task on a space's canvas shows where it lives.
         let out = tool(
             &app,
             "place_on_canvas",
-            json!({"task": "00000001", "area": "Rust"}),
+            json!({"task": "00000001", "space": "Rust"}),
         )
         .await;
-        assert_eq!(out["area"], "Rust");
+        assert_eq!(out["space"], "Rust");
         assert_eq!(out["cards"][0]["lives_in"], "Launch");
-        // Its own project's canvas always shows it; the other one can let it go.
+        // Its own topic's canvas always shows it; the other one can let it go.
         let e = tool_error(&app, "remove_from_canvas", json!({"task": "00000001"})).await;
         assert!(e.contains("always shows on its canvas"), "{e}");
         let out = tool(
             &app,
             "remove_from_canvas",
-            json!({"task": "00000001", "area": "Rust"}),
+            json!({"task": "00000001", "space": "Rust"}),
         )
         .await;
         assert_eq!(out["cards"], json!([]));
@@ -955,13 +959,13 @@ mod tests {
         let e = tool_error(
             &app,
             "remove_from_canvas",
-            json!({"task": "00000001", "area": "Rust"}),
+            json!({"task": "00000001", "space": "Rust"}),
         )
         .await;
         assert!(e.contains("isn't on Rust's canvas"), "{e}");
     }
 
-    /// What an interest's canvas shows: each card's short id.
+    /// What a space's canvas shows: each card's short id.
     async fn on(app: &TestApp, home: Value) -> Vec<String> {
         let out = tool(app, "get_canvas", home).await;
         let frames = out["frames"].as_array().unwrap().iter();
@@ -975,43 +979,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn work_put_in_an_area_has_a_card_on_its_canvas() {
+    async fn work_put_in_a_space_has_a_card_on_its_canvas() {
         let app = TestApp::new().await;
         seed(&app).await;
         for a in ["rust", "gpu", "home"] {
-            app.area(a).await;
+            app.space(a).await;
         }
         let patch = async |at: &str, body: Value| {
             let (status, out) = app.request(axum::http::Method::PATCH, at, Some(body)).await;
             assert!(status.is_success(), "{out}");
         };
         // Launch is in Rust and GPU. Its tasks show on its own canvas, not theirs.
-        patch("/api/projects/launch", json!({"areas": ["rust", "gpu"]})).await;
+        patch("/api/v2/topics/launch", json!({"spaces": ["rust", "gpu"]})).await;
         assert_eq!(
             on(&app, json!({"topic": "Launch"})).await,
             ["00000001", "00000002"]
         );
-        assert!(on(&app, json!({"area": "rust"})).await.is_empty());
+        assert!(on(&app, json!({"space": "rust"})).await.is_empty());
 
         // One put in Home too, by hand, has a card on both.
-        patch("/api/tasks/a", json!({"areas": ["home"]})).await;
-        assert_eq!(on(&app, json!({"area": "home"})).await, ["00000001"]);
-        // As has one in two areas and no topic; its subtask goes with it
+        patch("/api/v2/tasks/a", json!({"spaces": ["home"]})).await;
+        assert_eq!(on(&app, json!({"space": "home"})).await, ["00000001"]);
+        // As has one in two spaces and no topic; its subtask goes with it
         // only where it was put itself, and stands on its own there.
         patch(
-            "/api/tasks/c",
-            json!({"areas": ["rust", "home"], "estimate": 30}),
+            "/api/v2/tasks/c",
+            json!({"spaces": ["rust", "home"], "estimate": 30}),
         )
         .await;
         app.post(
-            "/api/tasks",
-            json!({"id": "k", "title": "Milk", "parent_id": "c", "areas": ["gpu", "home"]}),
+            "/api/v2/tasks",
+            json!({"id": "k", "title": "Milk", "parent_id": "c", "spaces": ["gpu", "home"]}),
         )
         .await;
-        assert_eq!(on(&app, json!({"area": "rust"})).await, ["00000003"]);
-        assert_eq!(on(&app, json!({"area": "gpu"})).await, ["00000004"]);
+        assert_eq!(on(&app, json!({"space": "rust"})).await, ["00000003"]);
+        assert_eq!(on(&app, json!({"space": "gpu"})).await, ["00000004"]);
         assert_eq!(
-            on(&app, json!({"area": "home"})).await,
+            on(&app, json!({"space": "home"})).await,
             ["00000001", "00000003", "00000004"]
         );
 
@@ -1020,23 +1024,23 @@ mod tests {
             tool(
                 &app,
                 "create_frame",
-                json!({"area": home, "name": lane, "lane": lane}),
+                json!({"space": home, "name": lane, "lane": lane}),
             )
             .await;
         }
         tool(
             &app,
             "place_on_canvas",
-            json!({"task": "00000003", "area": "rust", "frame": "todo"}),
+            json!({"task": "00000003", "space": "rust", "frame": "todo"}),
         )
         .await;
         tool(
             &app,
             "place_on_canvas",
-            json!({"task": "00000003", "area": "home", "frame": "in_progress"}),
+            json!({"task": "00000003", "space": "home", "frame": "in_progress"}),
         )
         .await;
-        let out = tool(&app, "get_canvas", json!({"area": "rust"})).await;
+        let out = tool(&app, "get_canvas", json!({"space": "rust"})).await;
         assert_eq!(out["frames"][0]["cards"][0]["task"], "00000003");
         assert_eq!(out["frames"][0]["cards"][0]["status"], "in_progress");
 
@@ -1045,31 +1049,31 @@ mod tests {
             let e = tool_error(
                 &app,
                 "remove_from_canvas",
-                json!({"task": "00000003", "area": home}),
+                json!({"task": "00000003", "space": home}),
             )
             .await;
             assert!(e.contains("always shows on its canvas"), "{e}");
         }
-        // Out of an area, its card goes and its links stay.
+        // Out of a space, its card goes and its links stay.
         tool(
             &app,
             "link_tasks",
             json!({"from": "00000003", "to": "00000004", "kind": "blocks"}),
         )
         .await;
-        patch("/api/tasks/c", json!({"areas": ["home"]})).await;
-        assert!(on(&app, json!({"area": "rust"})).await.is_empty());
-        let out = tool(&app, "get_canvas", json!({"area": "home"})).await;
+        patch("/api/v2/tasks/c", json!({"spaces": ["home"]})).await;
+        assert!(on(&app, json!({"space": "rust"})).await.is_empty());
+        let out = tool(&app, "get_canvas", json!({"space": "home"})).await;
         assert_eq!(
             out["links"],
             json!([{"from": "00000003", "kind": "blocks", "to": "00000004"}])
         );
-        // An archived or deleted area leaves its card on the others'.
-        patch("/api/interests/gpu", json!({"state": "archived"})).await;
-        app.request(axum::http::Method::DELETE, "/api/interests/rust", None)
+        // An archived or deleted space leaves its card on the others'.
+        patch("/api/v2/spaces/gpu", json!({"state": "archived"})).await;
+        app.request(axum::http::Method::DELETE, "/api/v2/spaces/rust", None)
             .await;
         assert_eq!(
-            on(&app, json!({"area": "home"})).await,
+            on(&app, json!({"space": "home"})).await,
             ["00000001", "00000003", "00000004"]
         );
     }
@@ -1091,7 +1095,7 @@ mod tests {
         )
         .await;
         let out = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
-        // The two new ones, and the project's own two from before.
+        // The two new ones, and the topic's own two from before.
         assert_eq!(out["cards"].as_array().unwrap().len(), 4, "{out}");
         assert_eq!(
             out["links"],
@@ -1100,7 +1104,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn limited_agents_use_project_canvases_only() {
+    async fn limited_agents_use_topic_canvases_only() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
             "n8n=Work;Claude=*"
@@ -1108,14 +1112,14 @@ mod tests {
                 .unwrap(),
         ));
         seed(&app).await;
-        let r =
-            crate::mcp::test::tool_as(&app, "Claude", "create_area", json!({"name": "Rust"})).await;
+        let r = crate::mcp::test::tool_as(&app, "Claude", "create_space", json!({"name": "Rust"}))
+            .await;
         assert_eq!(r["isError"], false, "{r}");
         let r = crate::mcp::test::tool_as(
             &app,
             "Claude",
             "place_on_canvas",
-            json!({"task": "00000003", "area": "Rust"}),
+            json!({"task": "00000003", "space": "Rust"}),
         )
         .await;
         assert_eq!(r["isError"], false, "{r}");
@@ -1123,7 +1127,8 @@ mod tests {
             crate::mcp::test::tool_as(&app, "n8n", "place_on_canvas", json!({"task": "00000001"}))
                 .await;
         assert_eq!(r["isError"], false, "{r}");
-        let r = crate::mcp::test::tool_as(&app, "n8n", "get_canvas", json!({"area": "Rust"})).await;
+        let r =
+            crate::mcp::test::tool_as(&app, "n8n", "get_canvas", json!({"space": "Rust"})).await;
         assert_eq!(r["isError"], true, "{r}");
         let r = crate::mcp::test::tool_as(
             &app,
@@ -1142,7 +1147,7 @@ mod tests {
         for (id, title) in [("n1", "Attention"), ("n2", "Softmax")] {
             task(
                 &app,
-                json!({"id": id, "title": title, "kind": "note", "project_id": "launch"}),
+                json!({"id": id, "title": title, "kind": "note", "topic_id": "launch"}),
             )
             .await;
         }
@@ -1275,11 +1280,11 @@ mod tests {
     async fn a_new_note_grows_the_canvas_beside_another_and_links_to_it() {
         let app = TestApp::new().await;
         seed(&app).await;
-        tool(&app, "create_area", json!({"name": "Rust"})).await;
+        tool(&app, "create_space", json!({"name": "Rust"})).await;
         let paper = tool(
             &app,
             "create_task",
-            json!({"title": "Ownership chapter", "kind": "note", "areas": ["Rust"]}),
+            json!({"title": "Ownership chapter", "kind": "note", "spaces": ["Rust"]}),
         )
         .await;
         assert_eq!(paper["id"], "00000004");
@@ -1287,7 +1292,7 @@ mod tests {
         let next = tool(
             &app,
             "create_task",
-            json!({"title": "Borrowing rules", "kind": "note", "areas": ["Rust"],
+            json!({"title": "Borrowing rules", "kind": "note", "spaces": ["Rust"],
                    "near": "00000004", "link": "source"}),
         )
         .await;
@@ -1295,7 +1300,7 @@ mod tests {
             next["links"],
             json!([{"role": "came_from", "task": "00000004", "title": "Ownership chapter"}])
         );
-        let out = tool(&app, "get_canvas", json!({"area": "Rust"})).await;
+        let out = tool(&app, "get_canvas", json!({"space": "Rust"})).await;
         assert_eq!(
             out["cards"],
             json!([
@@ -1316,7 +1321,7 @@ mod tests {
             json!({"title": "Write a borrow checker post", "topic": "Launch", "near": "00000005"}),
         )
         .await;
-        let out = tool(&app, "get_canvas", json!({"area": "Rust"})).await;
+        let out = tool(&app, "get_canvas", json!({"space": "Rust"})).await;
         assert_eq!(out["cards"][2]["lives_in"], "Launch", "{out}");
 
         let e = tool_error(
@@ -1342,7 +1347,7 @@ mod tests {
     async fn a_task_shows_the_canvases_it_sits_on() {
         let app = TestApp::new().await;
         seed(&app).await;
-        tool(&app, "create_area", json!({"name": "Rust"})).await;
+        tool(&app, "create_space", json!({"name": "Rust"})).await;
         let t = tool(&app, "get_task", json!({"id": "00000001"})).await;
         assert!(t.get("canvases").is_none(), "{t}");
         tool(
@@ -1354,13 +1359,13 @@ mod tests {
         tool(
             &app,
             "place_on_canvas",
-            json!({"task": "00000001", "area": "Rust"}),
+            json!({"task": "00000001", "space": "Rust"}),
         )
         .await;
         let t = tool(&app, "get_task", json!({"id": "00000001"})).await;
         assert_eq!(
             t["canvases"],
-            json!([{"topic": "Launch", "frame": "Now"}, {"area": "Rust"}])
+            json!([{"topic": "Launch", "frame": "Now"}, {"space": "Rust"}])
         );
     }
 }

@@ -125,7 +125,7 @@ describe('space page', () => {
     const titles = groups.map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim());
     expect(titles).toEqual(['Flash attention', 'Quiet one', 'No topic']);
     expect(groups[0]!.textContent).toContain('Tile the softmax');
-    expect(groups[1]!.querySelector('.empty')?.textContent).toContain('No open tasks.');
+    expect(groups[1]!.querySelector('.empty')?.textContent).toContain('Nothing open.');
     [...groups[1]!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Open')!.click();
     expect([ui.page, ui.topic]).toEqual(['tasks', 'quiet']);
     ui.showSpace('k');
@@ -133,7 +133,8 @@ describe('space page', () => {
     flushSync();
     expect(groups[2]!.textContent).toContain('Read the CUDA book');
     expect(target.textContent).not.toContain('Old chapter');
-    expect(target.textContent).not.toContain('A link');
+    // Notes come after the tasks.
+    expect([...groups[2]!.querySelectorAll('[data-task]')].map((r) => r.getAttribute('data-task'))).toEqual(['t2', 'n1']);
 
     target.querySelector<HTMLButtonElement>('[data-task="t2"] .open')!.click();
     expect(ui.open).toBe('t2');
@@ -186,7 +187,7 @@ describe('space page', () => {
     [...target.querySelectorAll<HTMLButtonElement>('.view-bar [role="radio"]')].find((b) => b.textContent?.includes('Board'))!.click();
     flushSync();
     expect(new Ui(localStorage).view).toBe('board');
-    expect(screen.columns.map((c) => [c.name, c.tasks.length])).toEqual([['Backlog', 0], ['Todo', 1], ['In progress', 1]]);
+    expect(screen.columns.map((c) => [c.name, c.tasks.length])).toEqual([['Notes', 0], ['Backlog', 0], ['Todo', 1], ['In progress', 1]]);
     expect(target.querySelector('.board [data-task="t1"]')!.textContent).toContain('Flash attention');
     // It has no topic columns, and the week stays with the list.
     expect(target.querySelector('.view-bar')!.textContent).toContain('Group: Status');

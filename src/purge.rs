@@ -1,4 +1,4 @@
-//! Purging an area: removing it and everything deleted in it for good, change
+//! Purging a space: removing it and everything deleted in it for good, change
 //! log included, so nothing of it is left to sync or to restore. What was in
 //! it and lives on elsewhere stays.
 //!
@@ -16,7 +16,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Purged {
     pub tasks: usize,
-    pub projects: usize,
+    pub topics: usize,
     pub labels: usize,
     pub habits: usize,
     pub checkins: usize,
@@ -26,7 +26,7 @@ pub struct Purged {
     pub canvases: usize,
     pub placements: usize,
     pub frames: usize,
-    pub areaitems: usize,
+    pub spaceitems: usize,
     pub changes: usize,
 }
 
@@ -34,11 +34,11 @@ impl std::fmt::Display for Purged {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{} tasks, {} projects, {} labels, {} habits, {} check-ins, {} checklist items, \
-             {} time entries, {} links, {} canvases, {} placements, {} frames, {} further areas, \
+            "{} tasks, {} topics, {} labels, {} habits, {} check-ins, {} checklist items, \
+             {} time entries, {} links, {} canvases, {} placements, {} frames, {} further spaces, \
              {} change-log rows",
             self.tasks,
-            self.projects,
+            self.topics,
             self.labels,
             self.habits,
             self.checkins,
@@ -48,18 +48,18 @@ impl std::fmt::Display for Purged {
             self.canvases,
             self.placements,
             self.frames,
-            self.areaitems,
+            self.spaceitems,
             self.changes
         )
     }
 }
 
-/// Finds a deleted area by its id, its name, or the key it had as a space
-/// (WRK). Refuses a live one, and a name more than one deleted area had.
+/// Finds a deleted space by its id, its name, or the key it had as a space
+/// (WRK). Refuses a live one, and a name more than one deleted space had.
 pub fn find_deleted(c: &Connection, given: &str) -> anyhow::Result<(String, String)> {
     let rows = c
         .prepare(
-            "SELECT i.id, i.name, i.deleted FROM interests i
+            "SELECT i.id, i.name, i.deleted FROM spaces i
              WHERE i.id = ?1 OR lower(trim(i.name)) = lower(trim(?1))
                 OR i.id IN (SELECT space_id FROM retired_spaces WHERE key = upper(trim(?1)))
              ORDER BY i.id = ?1 DESC, i.created_at",
@@ -93,11 +93,11 @@ pub fn find_deleted(c: &Connection, given: &str) -> anyhow::Result<(String, Stri
     }
 }
 
-/// Removes the deleted area `id` and everything deleted in it. With
+/// Removes the deleted space `id` and everything deleted in it. With
 /// `dry_run`, counts what would go and changes nothing.
 pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Result<Purged> {
     let deleted: Option<bool> = c
-        .query_row("SELECT deleted FROM interests WHERE id = ?1", [id], |r| {
+        .query_row("SELECT deleted FROM spaces WHERE id = ?1", [id], |r| {
             r.get(0)
         })
         .optional()?;
@@ -114,19 +114,19 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
     )?;
     // In order: a later one can go by what an earlier one took.
     let fill = [
-        ("interest", "SELECT id FROM interests WHERE id = ?1"),
+        ("space", "SELECT id FROM spaces WHERE id = ?1"),
         (
-            "project",
-            "SELECT id FROM projects WHERE deleted = 1 AND (interest_id = ?1 OR id IN (
-                 SELECT project_id FROM areaitems WHERE interest_id = ?1 AND deleted = 0))",
+            "topic",
+            "SELECT id FROM topics WHERE deleted = 1 AND (space_id = ?1 OR id IN (
+                 SELECT topic_id FROM spaceitems WHERE space_id = ?1 AND deleted = 0))",
         ),
         (
             "task",
-            "SELECT id FROM tasks WHERE deleted = 1 AND (interest_id = ?1
-                 OR id IN (SELECT task_id FROM areaitems WHERE interest_id = ?1 AND deleted = 0)
-                 OR project_id IN (SELECT id FROM purge WHERE entity = 'project'))",
+            "SELECT id FROM tasks WHERE deleted = 1 AND (space_id = ?1
+                 OR id IN (SELECT task_id FROM spaceitems WHERE space_id = ?1 AND deleted = 0)
+                 OR topic_id IN (SELECT id FROM purge WHERE entity = 'topic'))",
         ),
-        // Their subtasks, which may be in no area themselves.
+        // Their subtasks, which may be in no space themselves.
         (
             "task",
             "SELECT id FROM tasks WHERE deleted = 1 AND ?1 IS NOT NULL
@@ -135,7 +135,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         ),
         (
             "habit",
-            "SELECT id FROM habits WHERE deleted = 1 AND interest_id = ?1",
+            "SELECT id FROM habits WHERE deleted = 1 AND space_id = ?1",
         ),
         // Labels belong to everyone; one that's deleted goes once no task
         // that stays has it.
@@ -168,8 +168,8 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         ),
         (
             "canvas",
-            "SELECT id FROM canvases WHERE interest_id = ?1
-                OR project_id IN (SELECT id FROM purge WHERE entity = 'project')",
+            "SELECT id FROM canvases WHERE space_id = ?1
+                OR topic_id IN (SELECT id FROM purge WHERE entity = 'topic')",
         ),
         (
             "placement",
@@ -183,9 +183,9 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
                AND canvas_id IN (SELECT id FROM purge WHERE entity = 'canvas')",
         ),
         (
-            "areaitem",
-            "SELECT id FROM areaitems WHERE interest_id = ?1
-                OR project_id IN (SELECT id FROM purge WHERE entity = 'project')
+            "spaceitem",
+            "SELECT id FROM spaceitems WHERE space_id = ?1
+                OR topic_id IN (SELECT id FROM purge WHERE entity = 'topic')
                 OR task_id IN (SELECT id FROM purge WHERE entity = 'task')",
         ),
     ];
@@ -207,7 +207,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
     };
     let mut out = Purged {
         tasks: count("task")?,
-        projects: count("project")?,
+        topics: count("topic")?,
         labels: count("label")?,
         habits: count("habit")?,
         checkins: count("checkin")?,
@@ -217,7 +217,7 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         canvases: count("canvas")?,
         placements: count("placement")?,
         frames: count("frame")?,
-        areaitems: count("areaitem")?,
+        spaceitems: count("spaceitem")?,
         changes: 0,
     };
     out.changes = tx.query_row(
@@ -245,13 +245,13 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         ("link", "links"),
         ("placement", "placements"),
         ("frame", "frames"),
-        ("areaitem", "areaitems"),
+        ("spaceitem", "spaceitems"),
         ("canvas", "canvases"),
         ("task", "tasks"),
-        ("project", "projects"),
+        ("topic", "topics"),
         ("label", "labels"),
         ("habit", "habits"),
-        ("interest", "interests"),
+        ("space", "spaces"),
     ] {
         tx.execute(
             &format!("DELETE FROM {table} WHERE id IN (SELECT id FROM purge WHERE entity = ?1)"),
@@ -289,38 +289,38 @@ mod tests {
     async fn setup() -> TestApp {
         let app = TestApp::new().await;
         for (path, body) in [
-            ("/api/interests", json!({"id": "w", "name": "Work"})),
-            ("/api/interests", json!({"id": "p", "name": "Personal"})),
+            ("/api/v2/spaces", json!({"id": "w", "name": "Work"})),
+            ("/api/v2/spaces", json!({"id": "p", "name": "Personal"})),
             (
-                "/api/projects",
-                json!({"id": "launch", "name": "Launch", "areas": ["w"]}),
+                "/api/v2/topics",
+                json!({"id": "launch", "name": "Launch", "spaces": ["w"]}),
             ),
-            ("/api/labels", json!({"id": "ops", "name": "ops"})),
+            ("/api/v2/labels", json!({"id": "ops", "name": "ops"})),
             (
-                "/api/tasks",
-                json!({"id": "t", "title": "Secret plan", "project_id": "launch", "labels": ["ops"]}),
+                "/api/v2/tasks",
+                json!({"id": "t", "title": "Secret plan", "topic_id": "launch", "labels": ["ops"]}),
             ),
             (
-                "/api/tasks",
+                "/api/v2/tasks",
                 json!({"id": "k", "title": "Secret step", "parent_id": "t"}),
             ),
             (
-                "/api/tasks",
-                json!({"id": "o", "title": "Call mom", "areas": ["p", "w"]}),
+                "/api/v2/tasks",
+                json!({"id": "o", "title": "Call mom", "spaces": ["p", "w"]}),
             ),
             (
-                "/api/habits",
-                json!({"id": "h", "name": "Standup", "interest_id": "w"}),
+                "/api/v2/habits",
+                json!({"id": "h", "name": "Standup", "space_id": "w"}),
             ),
-            ("/api/interests", json!({"id": "rl", "name": "RL"})),
-            ("/api/interests", json!({"id": "cu", "name": "CUDA"})),
-            ("/api/tasks/t/checklist", json!({"text": "Secret item"})),
+            ("/api/v2/spaces", json!({"id": "rl", "name": "RL"})),
+            ("/api/v2/spaces", json!({"id": "cu", "name": "CUDA"})),
+            ("/api/v2/tasks/t/checklist", json!({"text": "Secret item"})),
             (
-                "/api/tasks/t/time",
+                "/api/v2/tasks/t/time",
                 json!({"started_at": 1_765_000_000_000_i64, "ended_at": 1_765_000_060_000_i64}),
             ),
             (
-                "/api/tasks/o/time",
+                "/api/v2/tasks/o/time",
                 json!({"started_at": 1_765_000_000_000_i64, "ended_at": 1_765_000_060_000_i64}),
             ),
         ] {
@@ -330,7 +330,7 @@ mod tests {
         let (status, _) = app
             .request(
                 Method::PUT,
-                "/api/habits/h/checkins/2026-12-01",
+                "/api/v2/habits/h/checkins/2026-12-01",
                 Some(json!({"count": 1})),
             )
             .await;
@@ -340,20 +340,20 @@ mod tests {
             .write(crate::engine::Author::server(), |w| {
                 w.set(crate::model::Entity::Link, "ln", "from_id", json!("t"))?;
                 w.set(crate::model::Entity::Link, "ln", "to_id", json!("o"))?;
-                // Work's topic and task in one more area each, Personal's too.
+                // Work's topic and task in one more space each, Personal's too.
                 for (id, end, item) in [
-                    ("ap", "project_id", "launch"),
+                    ("ap", "topic_id", "launch"),
                     ("at", "task_id", "t"),
                     ("ao", "task_id", "o"),
                 ] {
-                    let e = crate::model::Entity::AreaItem;
-                    w.set(e, id, "interest_id", json!("rl"))?;
+                    let e = crate::model::Entity::SpaceItem;
+                    w.set(e, id, "space_id", json!("rl"))?;
                     w.set(e, id, end, json!(item))?;
                 }
                 w.set(
                     crate::model::Entity::Canvas,
                     "canvas_launch",
-                    "project_id",
+                    "topic_id",
                     json!("launch"),
                 )?;
                 w.set(
@@ -400,13 +400,13 @@ mod tests {
         for at in [
             "tasks/k",
             "tasks/t",
-            "projects/launch",
+            "topics/launch",
             "habits/h",
             "labels/ops",
-            "interests/w",
+            "spaces/w",
         ] {
             let (status, _) = app
-                .request(Method::DELETE, &format!("/api/{at}"), None)
+                .request(Method::DELETE, &format!("/api/v2/{at}"), None)
                 .await;
             assert_eq!(status, StatusCode::NO_CONTENT, "{at}");
         }
@@ -479,7 +479,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            (dry.tasks, dry.projects, dry.labels, dry.habits),
+            (dry.tasks, dry.topics, dry.labels, dry.habits),
             (2, 1, 1, 1)
         );
         assert_eq!((dry.checkins, dry.checkitems, dry.timeentries), (1, 1, 1));
@@ -487,7 +487,7 @@ mod tests {
             (dry.links, dry.canvases, dry.placements, dry.frames),
             (1, 1, 2, 1)
         );
-        assert_eq!(dry.areaitems, 3, "with the other task's place in it");
+        assert_eq!(dry.spaceitems, 3, "with the other task's place in it");
         assert!(dry.changes > 0);
         assert_eq!(count(&app, "SELECT count(*) FROM tasks").await, 3);
         assert_eq!(count(&app, "SELECT count(*) FROM purged_ids").await, 0);
@@ -500,9 +500,9 @@ mod tests {
             .unwrap();
         assert_eq!(done, dry);
         for sql in [
-            "SELECT count(*) FROM interests WHERE id = 'w'",
+            "SELECT count(*) FROM spaces WHERE id = 'w'",
             "SELECT count(*) FROM tasks WHERE id IN ('t', 'k')",
-            "SELECT count(*) FROM projects",
+            "SELECT count(*) FROM topics",
             "SELECT count(*) FROM labels",
             "SELECT count(*) FROM habits",
             "SELECT count(*) FROM retired_spaces",
@@ -514,7 +514,7 @@ mod tests {
             "SELECT count(*) FROM canvases WHERE id = 'canvas_launch'",
             "SELECT count(*) FROM placements WHERE id IN ('pl', 'po')",
             "SELECT count(*) FROM frames WHERE id = 'fr'",
-            "SELECT count(*) FROM areaitems WHERE id IN ('ap', 'at') OR interest_id = 'w'",
+            "SELECT count(*) FROM spaceitems WHERE id IN ('ap', 'at') OR space_id = 'w'",
             "SELECT count(*) FROM old_ids WHERE task_id != 'o'",
             "SELECT count(*) FROM agent_changes WHERE task_id != 'o'",
             "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops', 'ln', 'canvas_launch', 'pl', 'po', 'fr', 'ap', 'at')",
@@ -525,7 +525,7 @@ mod tests {
         assert_eq!(
             count(
                 &app,
-                "SELECT count(*) FROM tasks WHERE id = 'o' AND interest_id = 'p' AND deleted = 0"
+                "SELECT count(*) FROM tasks WHERE id = 'o' AND space_id = 'p' AND deleted = 0"
             )
             .await,
             1
@@ -544,7 +544,7 @@ mod tests {
         );
         assert_eq!(count(&app, "SELECT count(*) FROM agent_changes").await, 1);
         // A full pull no longer mentions Work.
-        let (_, pull) = app.get("/api/sync/pull?since=0").await;
+        let (_, pull) = app.get("/api/v2/sync/pull?since=0").await;
         assert!(!pull.to_string().contains("Secret"), "{pull}");
         assert!(!pull.to_string().contains("Work"), "{pull}");
     }
@@ -561,10 +561,10 @@ mod tests {
         let hlc = crate::testutil::hlc_at(1, "phone");
         let (status, body) = app
             .post(
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 json!({"client_id": "phone", "changes": [
                     {"entity": "task", "id": "t", "field": "title", "value": "Secret plan", "hlc": hlc},
-                    {"entity": "interest", "id": "w", "field": "deleted", "value": false, "hlc": hlc},
+                    {"entity": "space", "id": "w", "field": "deleted", "value": false, "hlc": hlc},
                     {"entity": "task", "id": "o", "field": "title", "value": "Call dad", "hlc": hlc},
                 ]}),
             )
@@ -579,7 +579,7 @@ mod tests {
         assert_eq!(codes, ["purged", "purged", "ok"]);
         for sql in [
             "SELECT count(*) FROM tasks WHERE id = 't'",
-            "SELECT count(*) FROM interests WHERE id = 'w'",
+            "SELECT count(*) FROM spaces WHERE id = 'w'",
             "SELECT count(*) FROM changes WHERE entity_id IN ('t', 'w')",
         ] {
             assert_eq!(count(&app, sql).await, 0, "{sql}");

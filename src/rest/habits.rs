@@ -1,4 +1,4 @@
-//! `/api/habits`: habits with their streaks, and their daily check-ins.
+//! `/api/v2/habits`: habits with their streaks, and their daily check-ins.
 //!
 //! Streaks depend on what day it is for the caller, so reads take
 //! `?today=YYYY-MM-DD`; without it the server's day is used
@@ -21,12 +21,12 @@ use crate::model::Entity;
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/habits", get(list).post(post))
-        .route("/api/habits/{id}", get(one).patch(patch).delete(delete))
-        .route("/api/habits/{id}/checkins/{date}", put(check_in))
+        .route("/api/v2/habits", get(list).post(post))
+        .route("/api/v2/habits/{id}", get(one).patch(patch).delete(delete))
+        .route("/api/v2/habits/{id}/checkins/{date}", put(check_in))
 }
 
-/// Days of check-ins `GET /api/habits/{id}` returns unless told otherwise:
+/// Days of check-ins `GET /api/v2/habits/{id}` returns unless told otherwise:
 /// a year, for the heat-map.
 pub const HISTORY_DAYS: i64 = 371;
 
@@ -46,7 +46,7 @@ struct ListQuery {
     today: Option<String>,
 }
 
-/// `GET /api/habits[?archived=true|all][&today=DATE]`.
+/// `GET /api/v2/habits[?archived=true|all][&today=DATE]`.
 async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
     let today = day(q.today.as_deref())?;
     let filter = Filter {
@@ -80,7 +80,7 @@ async fn fetch(engine: &Engine, id: String, today: Date, history: i64) -> ApiRes
         .ok_or_else(|| not_found(Entity::Habit))
 }
 
-/// `GET /api/habits/{id}[?today=DATE][&history=DAYS]`.
+/// `GET /api/v2/habits/{id}[?today=DATE][&history=DAYS]`.
 async fn one(
     State(engine): State<Engine>,
     Path(id): Path<String>,
@@ -90,7 +90,7 @@ async fn one(
     fetch(&engine, id, today, q.history.unwrap_or(HISTORY_DAYS)).await
 }
 
-/// `POST /api/habits` with `name`; schedule defaults to
+/// `POST /api/v2/habits` with `name`; schedule defaults to
 /// every day, target to 1, color and icon to "" (the app chooses), and the
 /// start to today, as the web app does.
 async fn post(
@@ -150,7 +150,7 @@ struct TickBody {
     skipped: Option<bool>,
 }
 
-/// `PUT /api/habits/{id}/checkins/{date}` with `{"count": 1}` to tick,
+/// `PUT /api/v2/habits/{id}/checkins/{date}` with `{"count": 1}` to tick,
 /// `{"count": 0}` to undo or `{"skipped": true}` for a day off. Answers
 /// with the habit and its stats.
 async fn check_in(
@@ -191,11 +191,11 @@ mod tests {
 
     async fn setup() -> TestApp {
         let app = TestApp::new().await;
-        app.post("/api/interests", json!({"id": "p", "name": "Personal"}))
+        app.post("/api/v2/spaces", json!({"id": "p", "name": "Personal"}))
             .await;
         let (status, h) = app
             .post(
-                "/api/habits?today=2026-12-07",
+                "/api/v2/habits?today=2026-12-07",
                 json!({"id": "piano", "name": "Piano"}),
             )
             .await;
@@ -209,7 +209,7 @@ mod tests {
     async fn tick(app: &TestApp, date: &str, body: Value) -> (StatusCode, Value) {
         app.request(
             Method::PUT,
-            &format!("/api/habits/piano/checkins/{date}?today=2026-12-09"),
+            &format!("/api/v2/habits/piano/checkins/{date}?today=2026-12-09"),
             Some(body),
         )
         .await
@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(h["stats"]["current"], 1);
 
         let (_, one) = app
-            .get("/api/habits/piano?today=2026-12-09&history=7")
+            .get("/api/v2/habits/piano?today=2026-12-09&history=7")
             .await;
         assert_eq!(
             one["checkins"],
@@ -245,7 +245,7 @@ mod tests {
         );
 
         // Two ticks of one day are one row: the id is the habit and the day.
-        let (_, pull) = app.get("/api/sync/pull?since=0").await;
+        let (_, pull) = app.get("/api/v2/sync/pull?since=0").await;
         let ids: std::collections::BTreeSet<&str> = pull["changes"]
             .as_array()
             .unwrap()
@@ -262,29 +262,31 @@ mod tests {
     #[tokio::test]
     async fn lists_and_archives() {
         let app = setup().await;
-        let (_, list) = app.get("/api/habits?today=2026-12-07").await;
+        let (_, list) = app.get("/api/v2/habits?today=2026-12-07").await;
         assert_eq!(list["today"], "2026-12-07");
         assert_eq!(list["habits"].as_array().unwrap().len(), 1);
 
         let (status, h) = app
             .request(
                 Method::PATCH,
-                "/api/habits/piano",
+                "/api/v2/habits/piano",
                 Some(json!({"archived": true, "schedule": {"days": [5, 1]}})),
             )
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(h["schedule"], json!({"days": [1, 5]}));
-        let (_, list) = app.get("/api/habits").await;
+        let (_, list) = app.get("/api/v2/habits").await;
         assert_eq!(list["habits"], json!([]));
-        let (_, list) = app.get("/api/habits?archived=true").await;
+        let (_, list) = app.get("/api/v2/habits?archived=true").await;
         assert_eq!(list["habits"].as_array().unwrap().len(), 1);
-        let (_, list) = app.get("/api/habits?archived=all").await;
+        let (_, list) = app.get("/api/v2/habits?archived=all").await;
         assert_eq!(list["habits"].as_array().unwrap().len(), 1);
 
-        let (status, _) = app.request(Method::DELETE, "/api/habits/piano", None).await;
+        let (status, _) = app
+            .request(Method::DELETE, "/api/v2/habits/piano", None)
+            .await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        let (_, list) = app.get("/api/habits?archived=all").await;
+        let (_, list) = app.get("/api/v2/habits?archived=all").await;
         assert_eq!(list["habits"], json!([]));
         let (status, _) = tick(&app, "2026-12-07", json!({"count": 1})).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
@@ -293,7 +295,7 @@ mod tests {
     #[tokio::test]
     async fn color_and_icon() {
         let app = setup().await;
-        let (_, h) = app.get("/api/habits/piano?today=2026-12-07").await;
+        let (_, h) = app.get("/api/v2/habits/piano?today=2026-12-07").await;
         assert_eq!(
             (h["color"].as_str(), h["icon"].as_str()),
             (Some(""), Some(""))
@@ -302,7 +304,7 @@ mod tests {
         let (status, h) = app
             .request(
                 Method::PATCH,
-                "/api/habits/piano?today=2026-12-07",
+                "/api/v2/habits/piano?today=2026-12-07",
                 Some(json!({"color": "pink", "icon": "music"})),
             )
             .await;
@@ -314,7 +316,7 @@ mod tests {
 
         let (status, h) = app
             .post(
-                "/api/habits?today=2026-12-07",
+                "/api/v2/habits?today=2026-12-07",
                 json!({"name": "Read", "color": "blue", "icon": "book"}),
             )
             .await;
@@ -323,7 +325,7 @@ mod tests {
 
         for bad in [json!({"color": "#0090ff"}), json!({"icon": "Book"})] {
             let (status, _) = app
-                .request(Method::PATCH, "/api/habits/piano", Some(bad))
+                .request(Method::PATCH, "/api/v2/habits/piano", Some(bad))
                 .await;
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         }
@@ -340,12 +342,12 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         let (status, _) = app
             .post(
-                "/api/habits",
+                "/api/v2/habits",
                 json!({"name": "Run", "schedule": {"per_week": 9}}),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        let (status, _) = app.get("/api/habits?today=tomorrow").await;
+        let (status, _) = app.get("/api/v2/habits?today=tomorrow").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
@@ -355,8 +357,8 @@ mod tests {
         tick(&app, "2026-12-07", json!({"count": 1})).await;
         for date in ["9999-12-31", "2201-01-01", "1999-12-31", "0001-01-01"] {
             for uri in [
-                format!("/api/habits?today={date}"),
-                format!("/api/habits/piano?today={date}"),
+                format!("/api/v2/habits?today={date}"),
+                format!("/api/v2/habits/piano?today={date}"),
             ] {
                 let (status, body) = app.get(&uri).await;
                 assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {body}");
@@ -365,7 +367,7 @@ mod tests {
             assert_eq!(status, StatusCode::BAD_REQUEST, "check-in {date}: {body}");
         }
         for date in ["2000-01-01", "2200-12-31"] {
-            let (status, body) = app.get(&format!("/api/habits/piano?today={date}")).await;
+            let (status, body) = app.get(&format!("/api/v2/habits/piano?today={date}")).await;
             assert_eq!(status, StatusCode::OK, "{date}: {body}");
         }
     }

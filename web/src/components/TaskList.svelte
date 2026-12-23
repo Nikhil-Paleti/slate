@@ -108,7 +108,8 @@
       return;
     }
     const others = group.rows.filter((row) => !row.copy).map((row) => row.task).filter((t) => t.id !== id);
-    moveCard(r, { key: group.key, name: group.name, status: group.status, priority: group.priority, tasks: others }, task, index ?? others.length);
+    const why = moveCard(r, { ...group, tasks: others }, task, index ?? others.length);
+    if (why) ui.say(why);
   }
 
   /** ? shows or hides the keyboard hints. */

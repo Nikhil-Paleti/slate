@@ -8,6 +8,7 @@
     value,
     onchange,
     clearable = false,
+    placeholder = 'Estimate',
     id,
     class: className,
   }: {
@@ -16,6 +17,7 @@
     onchange: (minutes: number | null) => void;
     /** Offers to take it away again. */
     clearable?: boolean;
+    placeholder?: string;
     id?: string;
     class?: string;
   } = $props();
@@ -42,11 +44,10 @@
   {id}
   size="sm"
   label="Estimate"
-  placeholder="Estimate"
+  {placeholder}
   class={className}
   {options}
-  value={value ?? undefined}
-  {onchange}
+  bind:value={() => value ?? undefined, (m) => onchange(m ?? null)}
   oninput={(e: Event & { currentTarget: HTMLInputElement }) => (text = e.currentTarget.value)}
   oncreate={typed ? () => onchange(typed) : undefined}
   labels={{ create: () => formatDuration(typed ?? 0), empty: 'Try 45m or 1h 30m' }}

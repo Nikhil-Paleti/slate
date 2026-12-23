@@ -1,4 +1,4 @@
-//! `/api/search`: full-text search over tasks, notes and projects,
+//! `/api/v2/search`: full-text search over tasks, notes and topics,
 //! archived work included unless asked otherwise.
 
 use axum::extract::{Query, State};
@@ -13,15 +13,15 @@ use crate::error::{ApiError, ApiResult};
 use crate::habits::parse_date;
 
 pub fn routes() -> Router<Engine> {
-    Router::new().route("/api/search", get(search))
+    Router::new().route("/api/v2/search", get(search))
 }
 
 #[derive(Debug, Default, Deserialize)]
 pub struct SearchQuery {
     pub q: Option<String>,
-    pub project: Option<String>,
-    pub interest: Option<String>,
-    /// `task`, `note` or `project`; all three when left out.
+    pub topic: Option<String>,
+    pub space: Option<String>,
+    /// `task`, `note` or `topic`; all three when left out.
     pub kind: Option<String>,
     /// One status or several, comma separated.
     pub status: Option<String>,
@@ -57,8 +57,8 @@ pub fn query(p: SearchQuery) -> Result<crate::search::Query, ApiError> {
     Ok(crate::search::Query {
         q: p.q.unwrap_or_default(),
         only: None,
-        project: p.project,
-        interest: p.interest,
+        topic: p.topic,
+        space: p.space,
         kind: p.kind,
         status: p
             .status
@@ -74,7 +74,7 @@ pub fn query(p: SearchQuery) -> Result<crate::search::Query, ApiError> {
     })
 }
 
-/// `GET /api/search?q=words[&project=][&interest=][&kind=][&status=]
+/// `GET /api/v2/search?q=words[&topic=][&space=][&kind=][&status=]
 /// [&from=][&to=][&archived=][&limit=]`: live work first, then archived,
 /// best match first, each with the fields that matched and a snippet.
 async fn search(
@@ -98,12 +98,12 @@ mod tests {
 
     async fn seed(app: &TestApp) {
         let changes: Vec<Value> = [
-            ("interest", "p", json!({"name": "Personal"})),
-            ("interest", "k", json!({"name": "Kernels"})),
-            ("project", "mm", json!({"name": "Matmul study", "interest_id": "k", "description": "tiling"})),
-            ("task", "a", json!({"project_id": "mm", "title": "Write a tiled matmul", "status": "done"})),
+            ("space", "p", json!({"name": "Personal"})),
+            ("space", "k", json!({"name": "Kernels"})),
+            ("topic", "mm", json!({"name": "Matmul study", "space_id": "k", "description": "tiling"})),
+            ("task", "a", json!({"topic_id": "mm", "title": "Write a tiled matmul", "status": "done"})),
             ("task", "b", json!({"title": "Read about kernels", "description": "warp shuffles"})),
-            ("task", "n", json!({"project_id": "mm", "title": "CUTLASS docs", "kind": "note", "description": "tiled layouts"})),
+            ("task", "n", json!({"topic_id": "mm", "title": "CUTLASS docs", "kind": "note", "description": "tiled layouts"})),
             ("task", "old", json!({"title": "Old tiled sketch", "archived_at": 1_800_000_000_000_i64})),
             ("checkitem", "c", json!({"task_id": "b", "text": "Shared memory tiling"})),
         ]
@@ -118,7 +118,7 @@ mod tests {
         .collect();
         let (_, res) = app
             .post(
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 json!({"client_id": "mac", "changes": changes}),
             )
             .await;
@@ -128,15 +128,15 @@ mod tests {
     }
 
     async fn ids(app: &TestApp, query: &str) -> Vec<String> {
-        let (status, body) = app.get(&format!("/api/search?{query}")).await;
+        let (status, body) = app.get(&format!("/api/v2/search?{query}")).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         body["results"]
             .as_array()
             .unwrap()
             .iter()
             .map(|r| {
-                let item = if r["kind"] == "project" {
-                    &r["project"]
+                let item = if r["kind"] == "topic" {
+                    &r["topic"]
                 } else {
                     &r["task"]
                 };
@@ -168,15 +168,9 @@ mod tests {
             ["a", "b", "old"]
         );
         assert_eq!(ids(&app, "q=til&kind=note").await, ["n"]);
-        assert_eq!(ids(&app, "q=til&kind=project").await, ["mm"]);
-        assert_eq!(
-            sorted(ids(&app, "q=til&interest=k").await),
-            ["a", "mm", "n"]
-        );
-        assert_eq!(
-            sorted(ids(&app, "q=til&project=mm").await),
-            ["a", "mm", "n"]
-        );
+        assert_eq!(ids(&app, "q=til&kind=topic").await, ["mm"]);
+        assert_eq!(sorted(ids(&app, "q=til&space=k").await), ["a", "mm", "n"]);
+        assert_eq!(sorted(ids(&app, "q=til&topic=mm").await), ["a", "mm", "n"]);
         assert_eq!(ids(&app, "q=til&status=done&kind=task").await, ["a"]);
         assert_eq!(
             ids(&app, "q=%22shared%20memory%22").await,
@@ -190,10 +184,10 @@ mod tests {
         );
         assert_eq!(ids(&app, "q=shared%20cutlass").await, Vec::<String>::new());
 
-        let (_, body) = app.get("/api/search?q=shuffles").await;
+        let (_, body) = app.get("/api/v2/search?q=shuffles").await;
         assert_eq!(body["results"][0]["matched"], json!(["description"]));
         assert_eq!(body["results"][0]["snippet"], "warp **shuffles**");
-        let (_, body) = app.get("/api/search?q=memory").await;
+        let (_, body) = app.get("/api/v2/search?q=memory").await;
         assert_eq!(body["results"][0]["matched"], json!(["checklist"]));
     }
 
@@ -226,7 +220,7 @@ mod tests {
             "q=x&archived=maybe",
             "q=x&from=2026-02-01&to=2026-01-01",
         ] {
-            let (status, _) = app.get(&format!("/api/search?{q}")).await;
+            let (status, _) = app.get(&format!("/api/v2/search?{q}")).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{q}");
         }
     }

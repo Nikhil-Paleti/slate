@@ -1,6 +1,6 @@
-//! `/api/context` and `/api/batch`: the agent tools `get_context` and
+//! `/api/v2/context` and `/api/v2/batch`: the agent tools `get_context` and
 //! `batch`, for the CLI and scripts. They answer just as the MCP tools do, and
-//! a CLI from before areas and topics had those names keeps working with them.
+//! a CLI from before spaces and topics had those names keeps working with them.
 //! Agents limited to some spaces never get here (see [`crate::auth`]).
 
 use axum::extract::State;
@@ -16,15 +16,15 @@ use crate::mcp::{batch, context, renamed};
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/context", get(get_context))
-        .route("/api/batch", post(run_batch))
+        .route("/api/v2/context", get(get_context))
+        .route("/api/v2/batch", post(run_batch))
 }
 
 fn answer(r: ToolResult) -> ApiResult<Json<Value>> {
     r.map(Json).map_err(|e| ApiError::BadRequest(e.0))
 }
 
-/// `GET /api/context`.
+/// `GET /api/v2/context`.
 async fn get_context(State(engine): State<Engine>, caller: Caller) -> ApiResult<Json<Value>> {
     let ctx = Ctx {
         engine: &engine,
@@ -35,7 +35,7 @@ async fn get_context(State(engine): State<Engine>, caller: Caller) -> ApiResult<
     answer(context::get_context(&ctx).await)
 }
 
-/// `POST /api/batch`: the body is batch's arguments.
+/// `POST /api/v2/batch`: the body is batch's arguments.
 async fn run_batch(
     State(engine): State<Engine>,
     caller: Caller,
@@ -62,13 +62,13 @@ mod tests {
     async fn context_and_batch_over_rest() {
         let app = TestApp::new().await;
         seed(&app).await;
-        let (status, ctx) = app.get("/api/context").await;
+        let (status, ctx) = app.get("/api/v2/context").await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(ctx["areas"][1]["name"], "Personal");
+        assert_eq!(ctx["spaces"][1]["name"], "Personal");
 
         let (status, out) = app
             .post(
-                "/api/batch",
+                "/api/v2/batch",
                 json!({"steps": [{"tool": "create_task", "args": {"title": "Renew passport"}}]}),
             )
             .await;
@@ -77,7 +77,7 @@ mod tests {
 
         let (status, out) = app
             .post(
-                "/api/batch",
+                "/api/v2/batch",
                 json!({"steps": [{"tool": "update_task", "args": {"id": "PER-9", "title": "x"}}]}),
             )
             .await;

@@ -1,5 +1,5 @@
-//! One way to turn a name someone typed into a row, for spaces, projects,
-//! labels and interests alike, as the web app's quick add and the CLI read
+//! One way to turn a name someone typed into a row, for spaces, topics,
+//! and labels alike, as the web app's quick add and the CLI read
 //! them: the id itself first, then a name that matches once squashed (case,
 //! spaces, `-` and `_` don't count), then the one name that starts with it.
 //! Two rows that fit equally are never picked between: the caller says
