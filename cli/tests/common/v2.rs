@@ -2,6 +2,8 @@
 //! before it: requests are put in the old names, answers in the new ones.
 //! It goes once the server answers there itself.
 
+use std::sync::Mutex;
+
 use axum::body::{Body, to_bytes};
 use axum::extract::Request;
 use axum::http::{Method, StatusCode, header};
@@ -52,6 +54,9 @@ pub async fn layer(req: Request, next: Next) -> Response {
         }
         return next.run(req).await;
     };
+    if let Some(rest) = rest.strip_prefix("files") {
+        return file(rest, req).await;
+    }
     let mut parts: Vec<String> = rest.split('/').map(str::to_owned).collect();
     let what = parts[0].clone();
     match what.as_str() {
@@ -155,6 +160,41 @@ async fn call(req: Request, next: Next) -> Response {
         *text = json!(new);
     }
     (status, axum::Json(out)).into_response()
+}
+
+/// The pictures sent so far: name and bytes, by id.
+static FILES: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
+
+/// `/api/v2/files`, for what the command does with it. It takes anything but
+/// text.
+async fn file(rest: &str, req: Request) -> Response {
+    let record = |n: usize, name: &str, size: usize| {
+        let markdown = format!("![A picture](slate-file:f{n})");
+        json!({"id": format!("f{n}"), "name": name, "size": size, "markdown": markdown})
+    };
+    if req.method() == Method::POST {
+        let query = req.uri().query().unwrap_or_default();
+        let name = query.trim_start_matches("name=").replace("%20", " ");
+        let bytes = to_bytes(req.into_body(), usize::MAX).await.unwrap();
+        if std::str::from_utf8(&bytes).is_ok() {
+            let m = "slate keeps PNG, JPEG, GIF, WebP and AVIF pictures";
+            return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, "not_a_picture", m);
+        }
+        let mut files = FILES.lock().unwrap();
+        files.push((name.clone(), bytes.to_vec()));
+        let made = record(files.len() - 1, &name, bytes.len());
+        return (StatusCode::CREATED, axum::Json(made)).into_response();
+    }
+    let (id, content) = match rest.trim_start_matches('/').split_once('/') {
+        Some((id, _)) => (id, true),
+        None => (rest.trim_start_matches('/'), false),
+    };
+    let n = id.trim_start_matches('f').parse().unwrap_or(usize::MAX);
+    match FILES.lock().unwrap().get(n) {
+        None => refuse(StatusCode::NOT_FOUND, "not_found", "no such file"),
+        Some((_, bytes)) if content => bytes.clone().into_response(),
+        Some((name, bytes)) => axum::Json(record(n, name, bytes.len())).into_response(),
+    }
 }
 
 async fn read(res: Response) -> (StatusCode, Value) {
