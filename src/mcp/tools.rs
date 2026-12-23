@@ -35,8 +35,8 @@ pub const TOOLS: &[Tool] = &[
         title: "Get context",
         description: "Call this first. Returns the active spaces (each with its next step), topics \
         (status, done/total tasks, and the spaces each is in), labels, habits with today's state, \
-        tasks in progress, open task count, open note count and no_space (open tasks in no topic \
-        and no space). Other tools take these names.",
+        tasks in progress, and counts: open_tasks, open_notes, no_space (open tasks in no topic \
+        and no space) and needs_plan (open tasks with no estimate or no day). Other tools take these names.",
         schema: context::get_context_schema,
         writes: false,
         destructive: false,
@@ -47,7 +47,8 @@ pub const TOOLS: &[Tool] = &[
         description: "What today holds, as the owner's Today screen lists it: late (planned for an \
         earlier day and still open), planned for today in the order of their times, due by now \
         but not planned, in_progress, and up_next (a few urgent or high ones). minutes_planned is \
-        what late and planned add up to. Each task shows once. day shows another day. Use it for \
+        what late and planned add up to, and needs_plan counts open tasks with no estimate or day. \
+        Each task shows once. day shows another day. Use it for \
         \"what should I do today\" and before planning more onto a day.",
         schema: today::today_schema,
         writes: false,
@@ -59,7 +60,8 @@ pub const TOOLS: &[Tool] = &[
         description: "Searches tasks. By default returns open tasks (backlog, todo, in progress) \
         most urgent first, 50 at most; `more` says if there were more. \
         Filter by status, title words, topic, space, label, priority, due date, planned day or parent, \
-        or ask for no_space (tasks in no topic and no space). \
+        or ask for no_space (tasks in no topic and no space) or needs_plan (no estimate or no day). \
+        Notes stay out unless kind asks for them, and notes_left_out says how many would fit. \
         Use it to answer \"what's on my plate\" and to check a task doesn't already exist \
         before creating one. Results are short; call get_task for the description.",
         schema: read::list_tasks_schema,

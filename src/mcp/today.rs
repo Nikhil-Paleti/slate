@@ -86,6 +86,7 @@ pub async fn today(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 Ok(rows) => rows,
                 Err(e) => return Ok(Err(e)),
             };
+            let unplanned = open.iter().filter(|t| crate::plan::is_missing(t)).count();
             let day = on.to_string();
             let planned_on = |t: &Value| t["do_on"].as_str().map(str::to_owned);
             // Planned after it's due, or never.
@@ -116,6 +117,9 @@ pub async fn today(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                     lists.iter().filter(|(k, _)| matches!(*k, "late" | "planned")).flat_map(|(_, l)| l)
                 ),
             });
+            if is_today {
+                out["needs_plan"] = json!(unplanned);
+            }
             let mut parents = HashMap::new();
             for (key, tasks) in &lists {
                 let mut shown = Vec::with_capacity(tasks.len());
@@ -197,6 +201,8 @@ mod tests {
             out["minutes_planned"], 105,
             "a subtask is part of its parent"
         );
+
+        assert_eq!(out["needs_plan"], 2, "the two from before plans");
 
         let out = tool(&app, "today", json!({"day": "tomorrow"})).await;
         assert_eq!(titles(&out, "planned"), ["Tomorrow"]);

@@ -30,6 +30,15 @@ pub fn missing_sql(t: &str) -> String {
     )
 }
 
+/// [`missing_sql`] for a task as the API reads it.
+pub fn is_missing(task: &serde_json::Value) -> bool {
+    matches!(
+        task["status"].as_str(),
+        Some("backlog" | "todo" | "in_progress")
+    ) && task["parent_id"].is_null()
+        && (task["estimate"].is_null() || task["do_on"].is_null())
+}
+
 impl Plan {
     pub fn of(c: &Connection, id: &str) -> rusqlite::Result<Option<Self>> {
         c.prepare_cached(

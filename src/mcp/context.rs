@@ -100,6 +100,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
         "habits": habits,
         "open_tasks": count(open)?,
         "no_space": count(&format!("{open} AND {}", crate::space_items::task_loose("t")))?,
+        "needs_plan": count(&crate::plan::missing_sql("t"))?,
         "open_notes": count("t.status IS NULL")?,
         "in_progress": in_progress,
         "settings": crate::rest::settings::read(c)?,
@@ -256,6 +257,7 @@ mod tests {
         assert_eq!(out["labels"], json!(["bug", "errand"]));
         assert_eq!(out["open_tasks"], 3);
         assert_eq!(out["no_space"], 1);
+        assert_eq!(out["needs_plan"], 1, "groceries, from before plans");
         assert_eq!(out["open_notes"], 1);
         assert_eq!(out["in_progress"][0]["id"], "00000001");
         assert_eq!(out["in_progress"][0]["priority"], "urgent");

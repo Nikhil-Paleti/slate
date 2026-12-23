@@ -110,7 +110,7 @@ pub(crate) fn read(c: &Connection, given: &str) -> rusqlite::Result<Option<Value
         .optional()
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct ListQuery {
     /// Only work in these spaces (an agent limited to them). Not a query
     /// parameter.
