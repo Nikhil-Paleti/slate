@@ -146,10 +146,7 @@ mod tests {
     async fn seed() -> TestApp {
         let app = TestApp::new().await;
         for (uri, body) in [
-            (
-                "/api/spaces",
-                json!({"id": "p", "name": "Personal", "key": "PER"}),
-            ),
+            ("/api/interests", json!({"id": "p", "name": "Personal"})),
             (
                 "/api/interests",
                 json!({"id": "home", "name": "Home", "state": "active"}),
@@ -160,15 +157,15 @@ mod tests {
             ),
             (
                 "/api/projects",
-                json!({"id": "shed", "space_id": "p", "name": "Shed", "areas": ["home", "garden"]}),
+                json!({"id": "shed", "name": "Shed", "areas": ["home", "garden"]}),
             ),
             (
                 "/api/projects",
-                json!({"id": "attic", "space_id": "p", "name": "Attic", "areas": ["home"]}),
+                json!({"id": "attic", "name": "Attic", "areas": ["home"]}),
             ),
             (
                 "/api/tasks",
-                json!({"id": "roof", "space_id": "p", "title": "Fix the roof", "project_id": "shed"}),
+                json!({"id": "roof", "title": "Fix the roof", "project_id": "shed"}),
             ),
         ] {
             let (status, out) = app.post(uri, body).await;
@@ -184,7 +181,7 @@ mod tests {
     }
 
     async fn add(app: &TestApp, body: Value) -> Value {
-        let mut task = json!({"space_id": "p", "title": "More"});
+        let mut task = json!({"title": "More"});
         for (k, v) in body.as_object().unwrap() {
             task[k] = v.clone();
         }

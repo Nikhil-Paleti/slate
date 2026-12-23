@@ -249,18 +249,16 @@ pub fn stats(
 // --- Reading habits from the database -------------------------------------
 
 const SELECT: &str = "
-    SELECT h.id, h.space_id, s.key, h.name, h.notes, h.schedule, h.target, h.starts,
+    SELECT h.id, h.name, h.notes, h.schedule, h.target, h.starts,
            h.archived, h.position, h.created_at, h.updated_at, h.color, h.icon, h.interest_id
     FROM habits h
-    LEFT JOIN spaces s ON s.id = h.space_id
     WHERE h.deleted = 0";
 
 /// Which habits a list returns.
 #[derive(Debug, Default, Clone)]
 pub struct Filter {
-    pub space: Option<String>,
-    /// Only these spaces (an agent limited to some).
-    pub spaces: Option<Vec<String>>,
+    /// Only those of these areas (an agent limited to them).
+    pub only: Option<Vec<String>>,
     /// None: live ones only; Some(true): archived only; Some(false) means
     /// the same as None. Use `all` to get both.
     pub archived: Option<bool>,
@@ -268,27 +266,25 @@ pub struct Filter {
 }
 
 fn row_json(r: &Row<'_>) -> rusqlite::Result<(Value, Schedule, i64, Option<Date>)> {
-    let schedule_text: String = r.get(5)?;
+    let schedule_text: String = r.get(3)?;
     let schedule_json: Value = serde_json::from_str(&schedule_text).unwrap_or(json!({}));
     let schedule = Schedule::parse(&schedule_json).unwrap_or(Schedule::EveryDay);
-    let target: i64 = r.get(6)?;
-    let starts: Option<String> = r.get(7)?;
+    let target: i64 = r.get(4)?;
+    let starts: Option<String> = r.get(5)?;
     let v = json!({
         "id": r.get::<_, String>(0)?,
-        "space_id": r.get::<_, Option<String>>(1)?,
-        "space_key": r.get::<_, Option<String>>(2)?,
-        "name": r.get::<_, String>(3)?,
-        "notes": r.get::<_, String>(4)?,
+        "name": r.get::<_, String>(1)?,
+        "notes": r.get::<_, String>(2)?,
         "schedule": schedule_json,
         "target": target,
         "starts": starts,
-        "archived": r.get::<_, bool>(8)?,
-        "position": r.get::<_, String>(9)?,
-        "created_at": r.get::<_, i64>(10)?,
-        "updated_at": r.get::<_, i64>(11)?,
-        "color": r.get::<_, String>(12)?,
-        "icon": r.get::<_, String>(13)?,
-        "interest_id": r.get::<_, Option<String>>(14)?,
+        "archived": r.get::<_, bool>(6)?,
+        "position": r.get::<_, String>(7)?,
+        "created_at": r.get::<_, i64>(8)?,
+        "updated_at": r.get::<_, i64>(9)?,
+        "color": r.get::<_, String>(10)?,
+        "icon": r.get::<_, String>(11)?,
+        "interest_id": r.get::<_, Option<String>>(12)?,
     });
     Ok((v, schedule, target, starts.as_deref().and_then(parse_date)))
 }
@@ -361,17 +357,9 @@ pub fn read(
 pub fn list(c: &Connection, f: &Filter, today: Date) -> rusqlite::Result<Vec<Value>> {
     let mut sql = String::from(SELECT);
     let mut args: Vec<String> = Vec::new();
-    if let Some(space) = &f.space {
-        args.push(space.clone());
-        sql.push_str(&format!(" AND h.space_id = ?{}", args.len()));
-    }
-    if let Some(spaces) = &f.spaces {
-        sql.push_str(" AND h.space_id IN (''");
-        for s in spaces {
-            args.push(s.clone());
-            sql.push_str(&format!(",?{}", args.len()));
-        }
-        sql.push(')');
+    if let Some(only) = &f.only {
+        args.push(json!(only).to_string());
+        sql.push_str(" AND h.interest_id IN (SELECT value FROM json_each(?1))");
     }
     if !f.all {
         sql.push_str(if f.archived == Some(true) {
