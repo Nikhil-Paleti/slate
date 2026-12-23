@@ -7,6 +7,8 @@ describe('renderMarkdown', () => {
       '<h1>Goal</h1><p>Find the <strong>batch</strong> size, see <code>results/sweep.csv</code>.</p>',
     );
     expect(md('## Plan\n### Steps')).toBe('<h2>Plan</h2><h3>Steps</h3>');
+    expect(md('#### Notes\n##### More\ntext\n###### Least')).toBe('<h4>Notes</h4><h5>More</h5><p>text</p><h6>Least</h6>');
+    expect(md('####### seven')).toBe('<p>####### seven</p>');
     expect(md('- one\n- [x] two\n- [ ] *three*')).toBe(
       '<ul><li>one</li><li class="task"><input type="checkbox" disabled checked> two</li>' +
         '<li class="task"><input type="checkbox" disabled> <em>three</em></li></ul>',

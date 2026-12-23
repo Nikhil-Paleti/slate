@@ -3,7 +3,7 @@
 // agent wrote into it) can't run script or load anything. Links must be
 // http, https or mailto, and open in a new tab without a referrer.
 //
-// Covers: # headings, paragraphs, - and 1. lists, - [ ] task lists, > quotes,
+// Covers: # to ###### headings, paragraphs, - and 1. lists, - [ ] task lists, > quotes,
 // ``` code blocks, `code`, **bold**, *italic*, ~~strike~~, [links](https://…)
 // and bare https:// links.
 
@@ -75,9 +75,9 @@ export function renderMarkdown(src: string): string {
       i++;
       continue;
     }
-    const h = /^ {0,3}(#{1,3})\s+(.*)$/.exec(line);
+    const h = /^ {0,3}(#{1,6})\s+(.*)$/.exec(line);
     if (h) {
-      const level = h[1]!.length; // mica's prose gives h1, h2 and h3 each a size of its own.
+      const level = h[1]!.length; // mica's prose gives h1, h2 and h3 a size each, and h4 to h6 h3's.
       out.push(`<h${level}>${inline(h[2]!)}</h${level}>`);
       i++;
       continue;
@@ -112,7 +112,7 @@ export function renderMarkdown(src: string): string {
     while (
       i < lines.length &&
       lines[i]!.trim() &&
-      !/^\s*(```|#{1,3}\s|>|[-*+]\s|\d+[.)]\s)/.test(lines[i]!)
+      !/^\s*(```|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/.test(lines[i]!)
     ) {
       para.push(inline(lines[i++]!));
     }
