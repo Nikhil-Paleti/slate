@@ -304,6 +304,24 @@ describe('the open task', () => {
     await toastSettled();
   });
 
+  it('opens a note with a note mark in place of a status, as a page and in the side bar', async () => {
+    const { ui, session } = await setup();
+    session.replica.edit('task', 'a', { status: null });
+    const status = (where: string) => document.querySelector(where)!.querySelector('.mica-status-icon');
+    ui.open = 'b';
+    flushSync();
+    expect(status('.task-page .bar')).not.toBeNull();
+    ui.step('a');
+    flushSync();
+    expect(status('.task-page .bar')).toBeNull();
+    ui.open = null;
+    setOpenIn(session.replica, 'side');
+    ui.open = 'a';
+    flushSync();
+    expect(document.querySelector('.task-panel')).not.toBeNull();
+    expect(status('.task-panel')).toBeNull();
+  });
+
   it('offers Unarchive on one archived itself, and nothing on one archived with its parent', async () => {
     const { ui, session } = await setup();
     session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a', status: 'todo' });
