@@ -486,6 +486,7 @@ where
         .engine
         .write(ctx.author(), move |w| {
             let names = Names::load(w.tx(), only.as_deref())?;
+            w.keep_to(names.only());
             step(w, &names).map_err(anyhow::Error::new)
         })
         .await?)
