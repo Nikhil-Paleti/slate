@@ -69,21 +69,43 @@ describe('topic page', () => {
     const areas = () => target.querySelector('.topic-areas')!.textContent!.replace(/\s+/g, ' ').trim();
     // Made before every topic had an area: the crumb leads to where it gets one.
     expect(crumbs()).toEqual(['Areas', 'To sort']);
-    expect(areas()).toBe('Choose an area');
+    expect(areas()).toBe('Active Choose an area');
     const home = r.create('interest', { name: 'Home', state: 'active', deleted: false, position: 'a' });
     const money = r.create('interest', { name: 'Money', state: 'active', deleted: false, position: 'b' });
     setAreas(r, 'project', 'q1', [money, home]);
     flushSync();
     expect(crumbs()).toEqual(['Areas', 'Money']);
-    expect(areas()).toBe('Money Main Home Change areas');
+    expect(areas()).toBe('Active Money Main Home Change areas');
     const more = () => {
-      [...target.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === 'More')!.click();
+      [...target.querySelectorAll<HTMLElement>('button')].find((b) => b.getAttribute('aria-label') === 'More for Q1 planning')!.click();
       flushSync();
       return [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim());
     };
-    expect(more()).toEqual(['Edit', 'Choose areas', 'Make it an area', 'Close', 'Delete']);
+    // Its state and its areas are under the title, so the menu leaves them out.
+    expect(more()).toEqual(['Edit', 'Make it an area', 'Close', 'Delete']);
     [...target.querySelectorAll<HTMLElement>('.topic-areas button')].find((b) => b.textContent?.trim() === 'Home')!.click();
     expect([ui.page, ui.interest]).toEqual(['interest', home]);
+    unmount(page);
+    target.remove();
+  });
+
+  it('changes its state from the button under the title', async () => {
+    const { ui, screen } = await setup();
+    ui.showProject('q1');
+    const target = document.createElement('div');
+    document.body.append(target);
+    const page = mount(TaskList, { target, props: { screen } });
+    flushSync();
+    const state = () => target.querySelector<HTMLButtonElement>('button[aria-label^="State: "]')!;
+    expect(state().textContent?.trim()).toBe('Active');
+    state().click();
+    flushSync();
+    const choices = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    expect(choices.map((c) => [c.textContent?.trim(), c.getAttribute('aria-checked')])).toEqual([['Planned', 'false'], ['Active', 'true'], ['Paused', 'false']]);
+    choices[2]!.click();
+    flushSync();
+    expect(screen.session.replica.projects.get('q1')!.status).toBe('paused');
+    expect(state().getAttribute('aria-label')).toBe('State: Paused');
     unmount(page);
     target.remove();
   });

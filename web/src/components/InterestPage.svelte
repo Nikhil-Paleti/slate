@@ -8,7 +8,7 @@
   // below them. Its menu edits, closes and deletes it.
   import { canvasId } from '../lib/canvas';
   import { keyHint } from '../lib/keyboard.svelte';
-  import { Badge, Button, EmptyState, Icon, IconChip, Menu, PageHeader, Sparkbars, iconPath, type MenuItem, type Option } from 'mica';
+  import { Button, EmptyState, Icon, IconChip, Menu, PageHeader, Sparkbars, iconPath, type MenuItem, type Option } from 'mica';
   import { THEME } from '../lib/color';
   import { scheduleText } from '../lib/habits';
   import { STATE_NAMES, budgetIn, editInterest, hoursText } from '../lib/interests';
@@ -21,11 +21,12 @@
   import ClosedList from './ClosedList.svelte';
   import NoteList from './NoteList.svelte';
   import GroupMenu from './GroupMenu.svelte';
+  import StateMenu from './StateMenu.svelte';
   import TaskGroups from './TaskGroups.svelte';
   import ViewBar from './ViewBar.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import { topicAreas } from '../lib/areas';
-  import { areaMenu, bringAreaBack, topicMenu } from '../lib/topic-menus';
+  import { areaMenu, areaStates, bringAreaBack, topicMenu } from '../lib/topic-menus';
   import { filtering } from '../lib/filters';
   import type { Interest, Project } from '../lib/types';
   import type { View } from '../lib/ui.svelte';
@@ -117,9 +118,6 @@
       <AreaIcon area={interest} size="xl" />
     {/snippet}
     {#snippet actions()}
-      {#if interest.state === 'archived'}
-        <Button size="sm" variant="ghost" onclick={() => bringAreaBack(screen, interest)}>Reopen</Button>
-      {/if}
       {#if !phone}
         {#if notes}
           <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
@@ -127,14 +125,18 @@
           <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>
         {/if}
       {/if}
-      {@render more(interest.name, areaMenu(screen, interest))}
+      {@render more(interest.name, areaMenu(screen, interest, true))}
     {/snippet}
     {#snippet below()}
-      <p class="summary">
-        <Badge variant="outline" size="sm" color={interest.state === 'active' ? 'green' : 'gray'}>{STATE_NAMES[interest.state]}</Badge>
+      <div class="summary">
+        <StateMenu
+          state={STATE_NAMES[interest.state]}
+          items={areaStates(screen, interest)}
+          onreopen={interest.state === 'archived' ? () => bringAreaBack(screen, interest) : undefined}
+        />
         <span>{weekLine}</span>
         {#if f?.quietDays}<span class="quiet">Nothing in {f.quietDays} days</span>{/if}
-      </p>
+      </div>
       {#if f?.habits.length}
         <div class="habits" aria-label="Habits">
           {#each f.habits as h (h.id)}
@@ -310,7 +312,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--mica-space-2);
-    margin: 0;
+    /* The state's words sit in from its button's edge: this lines them up with the title. */
+    margin-left: calc(-1 * var(--mica-space-3));
     color: var(--mica-on-surface-variant);
     font-size: var(--mica-font-size-sm);
   }
