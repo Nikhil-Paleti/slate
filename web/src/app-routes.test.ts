@@ -527,7 +527,7 @@ describe('settings', () => {
     expect(shown()).toBeNull();
   });
 
-  it('keeps the keys off the page behind it, and C still adds a task', async () => {
+  it('keeps the keys off the page behind it, and C still adds a card', async () => {
     const { ui, session } = await setup();
     ui.showInbox();
     flushSync();
@@ -541,12 +541,12 @@ describe('settings', () => {
     expect(session.replica.tasks.get(row!)!.archived_at ?? null).toBeNull();
     expect(document.querySelector('.mica-dialog')).toBeNull();
     press('c');
-    expect(ui.adding).toBe('');
+    expect([ui.settings, document.querySelector('.task-page')?.getAttribute('aria-label')]).toEqual([null, 'New note']);
   });
 });
 
 describe('new-item keys', () => {
-  it('N then T, S or H opens what makes one; C opens quick-add', async () => {
+  it('N then T, S or H opens what makes one; C opens a new card', async () => {
     const { ui } = await setup();
     ui.showInbox();
     flushSync();
@@ -564,6 +564,6 @@ describe('new-item keys', () => {
     ui.ask = null;
     flushSync();
     press('c');
-    expect(ui.adding).toBe('');
+    expect(document.querySelector('.task-page')?.getAttribute('aria-label')).toBe('New note');
   });
 });

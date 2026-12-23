@@ -116,12 +116,12 @@
   /** ? shows or hides the keyboard hints. */
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== '?' || phone || e.defaultPrevented || !plain(e) || isTyping(e)) return;
-    if (ui.open || ui.palette || ui.adding !== null || ui.settings) return;
+    if (ui.open || ui.palette || ui.settings) return;
     ui.keyHints = !ui.keyHints;
     e.preventDefault();
   }
 
-  /** Quick-add, in the topic being looked at, like a board column's +. */
+  /** A new card, in the topic being looked at, like a board column's +. */
   function newTask() {
     ui.addTo = null;
     ui.adding = '';
