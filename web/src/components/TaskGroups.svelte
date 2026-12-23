@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A page's tasks under their group headings, lined up in columns on wide
+  // A page's tasks and notes under their group headings, lined up in columns on wide
   // screens: the list of the Inbox, a topic and a space.
   import { Icon, ListColumns, ListGroup, PriorityIcon, StatusIcon, media } from 'mica';
   import type { Snippet } from 'svelte';
@@ -104,7 +104,7 @@
           {#snippet putAway()}<RowArchive {screen} task={row.task} />{/snippet}
         </TaskRow>
       {/each}
-      {#if group.topic && !group.count}<p class="empty">No open tasks.</p>{/if}
+      {#if group.topic && !group.count}<p class="empty">Nothing open.</p>{/if}
     </ListGroup>
   {/each}
 {/snippet}

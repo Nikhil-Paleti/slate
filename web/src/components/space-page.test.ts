@@ -125,7 +125,7 @@ describe('space page', () => {
     const titles = groups.map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim());
     expect(titles).toEqual(['Flash attention', 'Quiet one', 'No topic']);
     expect(groups[0]!.textContent).toContain('Tile the softmax');
-    expect(groups[1]!.querySelector('.empty')?.textContent).toContain('No open tasks.');
+    expect(groups[1]!.querySelector('.empty')?.textContent).toContain('Nothing open.');
     [...groups[1]!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Open')!.click();
     expect([ui.page, ui.topic]).toEqual(['tasks', 'quiet']);
     ui.showSpace('k');
