@@ -89,7 +89,10 @@ async fn old_client(req: Request) -> error::ApiError {
         Some(rest) if rest.starts_with("sync/") => {
             "slate was updated. Reload this tab; what you did here is kept."
         }
-        _ => "slate was updated. Update the slate command too, or reload the tab.",
+        _ => {
+            "slate was updated. Reload the tab, or update the slate command: \
+             git pull && cargo install --path cli, in slate's folder"
+        }
     })
 }
 
