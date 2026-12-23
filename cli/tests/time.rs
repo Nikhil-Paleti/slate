@@ -17,38 +17,8 @@ fn tasks(s: &Server) {
 }
 
 #[test]
-fn old_timer_commands_say_what_to_use() {
-    let s = Server::with_spaces();
-    for args in [
-        &["timer"][..],
-        &["timer", "start", "PER-1", "-m", "receipts"],
-        &["t", "PER-1", "--switch"],
-        &["t"],
-    ] {
-        let run = s.slate(args);
-        assert_eq!(run.code(), 1, "{args:?}");
-        assert_eq!(
-            run.stderr(),
-            "slate: slate has no timers any more. When the work is done, add the time: \
-             slate time add PER-12 1h30\n",
-            "{args:?}"
-        );
-    }
-    for args in [
-        &["--json", "timer"][..],
-        &["timer", "start", "PER-1", "--json"],
-    ] {
-        let run = s.slate(args);
-        let e: serde_json::Value = serde_json::from_str(&run.stderr()).unwrap();
-        assert_eq!(e["error"]["code"], "gone", "{args:?}");
-    }
-    let help = s.slate(&["--help"]).ok();
-    assert!(!help.contains("timer"), "{help}");
-}
-
-#[test]
 fn add_list_fix_and_remove_entries() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     tasks(&s);
 
     let out = s.slate(&["time", "ls", "PER-1"]).ok();
@@ -130,7 +100,7 @@ fn add_list_fix_and_remove_entries() {
 
 #[test]
 fn reports_add_up_by_task() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     tasks(&s);
     // A fixed past day, so the test never straddles a day's end.
     let day = |task: &str, start: &str, end: &str| {

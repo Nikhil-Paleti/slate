@@ -1,9 +1,9 @@
 <script lang="ts">
-  // Every space he's made, as rows in Settings: its key, its hours and a
-  // way to set them. Each row's menu renames or deletes it. Deleting a space
+  // Every space he's made, as rows in Settings: its key, and a menu
+  // that renames or deletes it. Deleting a space
   // with tasks asks first, since they go with it. With no tasks it just
   // goes, with an Undo.
-  import { Button, ConfirmDialog, EmptyState, Icon, IconChip, ListRow, Menu, formatDuration, type MenuItem } from 'mica';
+  import { Button, ConfirmDialog, EmptyState, Icon, IconChip, ListRow, Menu, type MenuItem } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
   import { deleteSpace, taskCount } from '../lib/spaces';
   import type { Space } from '../lib/types';
@@ -24,12 +24,6 @@
   function remove(s: Space) {
     const undo = deleteSpace(replica, s);
     ui.say(`Deleted ${s.name}`, undo);
-  }
-
-  /** One space's hours in a line, like "40h a week, 8h days". */
-  function hoursLine(weekly: number | null | undefined, day: number | null | undefined): string {
-    const parts = [weekly ? `${formatDuration(weekly)} a week` : '', day ? `${formatDuration(day)} days` : ''];
-    return parts.filter(Boolean).join(', ') || 'No hours set';
   }
 
   const menuFor = (s: Space): MenuItem[] => [
@@ -58,10 +52,9 @@
     {/snippet}
     <span class="name">{space.name}</span>
     {#snippet description()}
-      <span class="mono">{space.key}</span> · {hoursLine(space.weekly_min, space.day_min)}
+      <span class="mono">{space.key}</span>
     {/snippet}
     {#snippet end()}
-      <Button size="sm" onclick={() => (ui.hours = space.id)}>Set hours</Button>
       <Menu label="Actions for {space.name}" items={menuFor(space)} align="end">
         {#snippet trigger(props)}
           <Button {...props as object} variant="ghost" size="sm" label="More for {space.name}">

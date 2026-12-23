@@ -6,7 +6,6 @@ use jiff::civil::Date;
 use serde_json::Value;
 
 use crate::out::{Done, Fail, Style};
-use crate::resolve::{self, enc};
 use crate::{Ctx, dates};
 
 #[derive(Debug, Args)]
@@ -26,10 +25,6 @@ pub struct ReviewArgs {
     /// The last day, with --from. Default: today.
     #[arg(long, value_name = "DAY", requires = "from")]
     to: Option<String>,
-
-    /// Space key or name. Default: every space.
-    #[arg(short, long)]
-    space: Option<String>,
 
     /// List each task done, not just the counts.
     #[arg(short, long)]
@@ -75,12 +70,7 @@ pub fn review(ctx: &Ctx, a: ReviewArgs) -> Done {
         let end = Date::new(year, 12, 31).map_err(|_| Fail::new(format!("no year {year}")))?;
         (from, end.min(today))
     };
-    let mut path = format!("/api/review?from={from}&to={to}");
-    let space = resolve::space(ctx, a.space.as_deref().or(Some("all")))?;
-    if let Some(id) = space.as_ref().and_then(|s| s["id"].as_str()) {
-        path.push_str(&format!("&space={}", enc(id)));
-    }
-    let found = ctx.api.get(&path)?;
+    let found = ctx.api.get(&format!("/api/review?from={from}&to={to}"))?;
     let st = ctx.style;
     ctx.out.show(&found, || text(st, &found, a.tasks));
     Ok(())

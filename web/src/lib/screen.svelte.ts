@@ -41,7 +41,6 @@ import {
   type Progress,
   type SpaceChoice,
 } from './view';
-import { weekOf, type Week } from './week';
 
 /** Where a task sits: a topic, or an area right in. */
 export interface Home {
@@ -427,11 +426,6 @@ export class Screen {
       goneSpaces(r),
     );
   });
-
-  /** Each space's week against his hours, as of the last minute tick. */
-  readonly weeks = $derived.by<Map<string, Week>>(
-    () => new Map(this.spaces.map((s) => [s.id, weekOf(this.session.replica, s.id, this.day, this.now.getTime())])),
-  );
 
   /** Interests with something in the space showing, or with nothing in any space yet. */
   readonly spaceInterests = $derived.by<Interest[]>(() => {

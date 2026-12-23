@@ -77,8 +77,8 @@
       null,
   );
   const space = $derived(screen.spaces.find((s) => s.id === spaceId));
-  /** Minutes, or null when blank or unreadable ("2d" needs the space's day length). */
-  const estimate = $derived(parseDuration(estimateText, { dayMinutes: space?.day_min ?? 0 }));
+  /** Minutes, or null when blank or unreadable. Days ("2d") aren't read. */
+  const estimate = $derived(parseDuration(estimateText, { dayMinutes: 0 }));
   const estimateBad = $derived(
     estimateText.trim() !== '' && (estimate === null || estimate < 1 || estimate > MAX_ESTIMATE),
   );

@@ -108,7 +108,7 @@ describe('areas page', () => {
     const { target, ui } = await setup();
     const home = block(target, 'home');
     expect(words(home)).toContain('A calm place');
-    expect(words(home.querySelector('.interest-week'))).toContain('1h');
+    expect(words(home.querySelector('.week'))).toBe('1h this week');
     expect(topicNames(home)).toEqual(['Paint the hall']);
     // Spaced like the rest of the line, not "done· 1h".
     expect(words(home.querySelector('.nums'))).toBe('50% · 1 of 2 done · 1h 00m tracked');
@@ -264,24 +264,14 @@ describe('areas page', () => {
     expect(ui.project).toBe('paint');
   });
 
-  it('starts a Someday area, saying what that does to the week', async () => {
+  it('starts a Someday area', async () => {
     const { target, r } = await setup();
-    r.edit('interest', 'chess', { budget: { p: 120 } });
-    flushSync();
     target.querySelector<HTMLButtonElement>('button[aria-label="More for Chess"]')!.click();
     flushSync();
     const start = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => words(m).startsWith('Start now'))!;
-    expect(words(start().querySelector('.mica-menu-hint'))).toBe('+2h a week');
     start().click();
     flushSync();
     expect(r.interests.get('chess')!.state).toBe('active');
-  });
-
-  it('marks an area’s budget on its week', async () => {
-    const { target, r } = await setup();
-    r.edit('interest', 'home', { budget: { p: 30 } });
-    flushSync();
-    expect(words(block(target, 'home').querySelector('.week'))).toContain('30m over');
   });
 
   it('deletes an area, moving what only it holds', async () => {

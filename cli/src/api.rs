@@ -85,8 +85,7 @@ impl Client {
     }
 
     /// Runs one of the server's agent tools (POST /mcp, tools/call) and
-    /// returns its JSON answer. For changes only a tool makes in one write,
-    /// like one space's share of an area's budget.
+    /// returns its JSON answer. For changes only a tool makes in one write.
     pub fn tool(&self, name: &str, args: &Value) -> Result<Value> {
         let out = self.post(
             "/mcp",

@@ -4,7 +4,7 @@ import type { Space } from './types';
 import { Ui } from './ui.svelte';
 
 const space = (id: string, name: string, key: string): Space =>
-  ({ id, name, key, position: '', weekly_min: null, day_min: null, deleted: false }) as Space;
+  ({ id, name, key, position: '', deleted: false }) as Space;
 
 describe('spaceItems', () => {
   it('lists each space with its key, then All spaces', () => {

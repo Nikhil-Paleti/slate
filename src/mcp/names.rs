@@ -15,10 +15,6 @@ pub struct Space {
     pub id: String,
     pub key: String,
     pub name: String,
-    /// His hours for the space in a week, in minutes, if he set them.
-    pub weekly_min: Option<i64>,
-    /// How long his day is in the space, in minutes, if he set it.
-    pub day_min: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -57,7 +53,7 @@ impl Names {
     pub fn load(c: &Connection, only: Option<&[String]>) -> rusqlite::Result<Self> {
         let mut spaces: Vec<Space> = c
             .prepare_cached(
-                "SELECT id, key, name, weekly_min, day_min FROM spaces WHERE deleted = 0
+                "SELECT id, key, name FROM spaces WHERE deleted = 0
                  ORDER BY position, created_at",
             )?
             .query_map([], |r| {
@@ -65,8 +61,6 @@ impl Names {
                     id: r.get(0)?,
                     key: r.get(1)?,
                     name: r.get(2)?,
-                    weekly_min: r.get(3)?,
-                    day_min: r.get(4)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -324,8 +318,7 @@ impl Names {
                     .filter(|l| l.space_id.as_deref() == Some(&s.id))
                     .map(|l| l.name.as_str())
                     .collect();
-                json!({ "key": s.key, "name": s.name, "week_minutes": s.weekly_min,
-                        "day_minutes": s.day_min, "topics": projects, "labels": labels })
+                json!({ "key": s.key, "name": s.name, "topics": projects, "labels": labels })
             })
             .collect();
         let shared: Vec<&str> = self
@@ -447,11 +440,10 @@ impl Names {
             o.insert("checklist".into(), i["checklist"].clone());
         }
         let total = i["time"]["total_ms"].as_i64().unwrap_or(0);
-        let running = i["time"]["running"].as_bool().unwrap_or(false);
-        if total > 0 || running {
+        if total > 0 {
             let min = |ms: i64| (ms + 30_000) / 60_000;
             let own = i["time"]["own_ms"].as_i64().unwrap_or(0);
-            let mut time = json!({ "minutes": min(own), "running": running });
+            let mut time = json!({ "minutes": min(own) });
             if total != own {
                 time["with_subtasks"] = json!(min(total));
             }

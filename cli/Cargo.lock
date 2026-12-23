@@ -1387,6 +1387,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 [[package]]
 name = "slate"
 version = "0.3.0"
+source = "git+https://github.com/Nikhil-Paleti/slate?rev=a72ec7083236899e455cfcc792c1095359342b37#a72ec7083236899e455cfcc792c1095359342b37"
 dependencies = [
  "anyhow",
  "axum",
@@ -1397,7 +1398,7 @@ dependencies = [
  "rust-embed",
  "serde",
  "serde_json",
- "slate-core",
+ "slate-core 0.1.0 (git+https://github.com/Nikhil-Paleti/slate?rev=a72ec7083236899e455cfcc792c1095359342b37)",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -1416,7 +1417,7 @@ dependencies = [
  "rustls",
  "serde_json",
  "slate",
- "slate-core",
+ "slate-core 0.1.0",
  "tempfile",
  "tokio",
  "ureq",
@@ -1425,6 +1426,14 @@ dependencies = [
 [[package]]
 name = "slate-core"
 version = "0.1.0"
+dependencies = [
+ "jiff",
+]
+
+[[package]]
+name = "slate-core"
+version = "0.1.0"
+source = "git+https://github.com/Nikhil-Paleti/slate?rev=a72ec7083236899e455cfcc792c1095359342b37#a72ec7083236899e455cfcc792c1095359342b37"
 dependencies = [
  "jiff",
 ]

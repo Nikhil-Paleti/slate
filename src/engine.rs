@@ -126,7 +126,6 @@ impl Engine {
                     .iter()
                     .map(|c| apply_remote(&tx, &mut clock, &author, &client_id, c, wall))
                     .collect::<anyhow::Result<Vec<_>>>()?;
-                settle_timers(&tx, &mut clock, wall)?;
                 crate::repair::repair(&tx, &mut clock, wall, since)?;
                 tx.commit()?;
                 Ok((outcomes, last_seq(conn)?))
@@ -177,7 +176,6 @@ impl Engine {
                     ids: None,
                 };
                 let out = f(&mut w)?;
-                settle_timers(&tx, &mut clock, hlc::wall_ms())?;
                 crate::repair::repair(&tx, &mut clock, hlc::wall_ms(), since)?;
                 if !commit {
                     // Dropping the transaction rolls it back.
@@ -412,8 +410,7 @@ pub fn apply_remote(
             "this device's clock is more than 5 minutes ahead".into(),
         );
     }
-    // A start or end in the future would win the one-timer-per-task rule
-    // and stretch every report, so devices get the same check as the API.
+    // A start or end in the future would stretch every report, so devices get the same check as the API.
     if entity == Entity::TimeEntry
         && matches!(change.field.as_str(), "started_at" | "ended_at")
         && change
@@ -493,74 +490,6 @@ fn assign_number(
         &stamp,
         (Writer::Server, &Author::server()),
     )?;
-    Ok(())
-}
-
-/// Keeps one timer running per task. A timer on a deleted task stops when
-/// the task was deleted, so it can't run on where no one sees it. Two
-/// devices apart can each start one on the same task; once both have
-/// pushed, the one that started first keeps running and the later one is
-/// deleted, so the same stretch isn't counted twice. Timers on different
-/// tasks all keep running. These are server changes, so every device
-/// learns them. Runs at the end of every write, after all of a push's
-/// changes, so an entry added by hand isn't mistaken for a running timer
-/// halfway.
-pub fn settle_timers(tx: &Transaction<'_>, clock: &mut Clock, wall: u64) -> anyhow::Result<()> {
-    let orphans: Vec<(String, i64, Option<String>)> = tx
-        .prepare_cached(
-            "SELECT e.id, e.started_at, d.hlc FROM timeentries e
-             LEFT JOIN tasks i ON i.id = e.task_id
-             LEFT JOIN changes d
-               ON d.entity = 'task' AND d.entity_id = e.task_id AND d.field = 'deleted'
-             WHERE e.ended_at IS NULL AND e.started_at IS NOT NULL AND e.deleted = 0
-               AND e.task_id IS NOT NULL AND (i.id IS NULL OR i.deleted = 1)",
-        )?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        .collect::<Result<_, _>>()?;
-    for (id, started, deleted) in orphans {
-        // When the delete happened, never in the future or before the start.
-        let at = deleted
-            .and_then(|h| h.parse::<Hlc>().ok())
-            .map_or(wall, |h| h.ms.min(wall));
-        let stamp = clock.tick(wall);
-        apply(
-            tx,
-            Entity::TimeEntry,
-            &id,
-            "ended_at",
-            &Value::from((at as i64).max(started)),
-            &stamp,
-            (Writer::Server, &Author::server()),
-        )?;
-    }
-
-    let running: Vec<(String, String)> = tx
-        .prepare_cached(
-            "SELECT id, task_id FROM timeentries
-             WHERE ended_at IS NULL AND started_at IS NOT NULL AND deleted = 0
-               AND task_id IS NOT NULL
-             ORDER BY task_id, started_at, id",
-        )?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
-    for pair in running.windows(2) {
-        let [(_, first), (id, task)] = pair else {
-            continue;
-        };
-        if first != task {
-            continue;
-        }
-        let stamp = clock.tick(wall);
-        apply(
-            tx,
-            Entity::TimeEntry,
-            id,
-            "deleted",
-            &Value::from(true),
-            &stamp,
-            (Writer::Server, &Author::server()),
-        )?;
-    }
     Ok(())
 }
 
@@ -1696,7 +1625,7 @@ mod tests {
     }
 
     #[test]
-    fn notes_take_no_timers() {
+    fn notes_take_no_time() {
         let mut c = conn();
         let t = |id: &str| change("task", id, "title", json!(id), WALL, "mac");
         push(&mut c, "mac", &[t("n"), t("a")]);
@@ -1722,13 +1651,13 @@ mod tests {
             "mac",
             &[entry("e1", "n"), entry("e2", "a"), started("e2")],
         );
-        assert_eq!(codes(out), ["note_timer", "ok", "ok"]);
+        assert_eq!(codes(out), ["note_time", "ok", "ok"]);
         let out = push(
             &mut c,
             "mac",
             &[change("task", "a", "kind", json!("note"), WALL + 1, "mac")],
         );
-        assert_eq!(codes(out), ["note_timer"]);
+        assert_eq!(codes(out), ["ok"], "time it had stays");
     }
 
     #[test]
@@ -2266,21 +2195,6 @@ mod tests {
         assert_eq!(codes(out), ["ok", "unknown_entity", "ok"]);
     }
 
-    fn settle(c: &mut Connection) {
-        let tx = c.transaction().unwrap();
-        settle_timers(&tx, &mut Clock::new(SERVER_NODE), WALL).unwrap();
-        tx.commit().unwrap();
-    }
-
-    fn timers(c: &Connection) -> Vec<(String, Option<i64>)> {
-        c.prepare("SELECT id, ended_at FROM timeentries ORDER BY id")
-            .unwrap()
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-    }
-
     #[test]
     fn two_live_spaces_cannot_share_a_key() {
         let mut c = conn();
@@ -2368,191 +2282,6 @@ mod tests {
             codes(out),
             ["ok", "ok", "invalid_time", "ok", "invalid_time"]
         );
-    }
-
-    fn live(c: &Connection) -> Vec<(String, Option<i64>)> {
-        c.prepare("SELECT id, ended_at FROM timeentries WHERE deleted = 0 ORDER BY id")
-            .unwrap()
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-    }
-
-    #[test]
-    fn timers_on_different_tasks_all_keep_running() {
-        let mut c = conn();
-        let start = |id: &str, task: &str, at: u64, node: &str| {
-            vec![
-                change("task", task, "title", json!("x"), WALL, node),
-                change("timeentry", id, "task_id", json!(task), at, node),
-                change("timeentry", id, "started_at", json!(at), at, node),
-            ]
-        };
-        push(&mut c, "mac", &start("on_i", "i", WALL, "mac"));
-        push(
-            &mut c,
-            "phone",
-            &start("on_j", "j", WALL - 3_600_000, "phone"),
-        );
-        settle(&mut c);
-        assert_eq!(timers(&c), [("on_i".into(), None), ("on_j".into(), None)]);
-    }
-
-    #[test]
-    fn the_first_timer_on_a_task_keeps_running() {
-        let mut c = conn();
-        let start = |id: &str, at: u64, node: &str| {
-            vec![
-                change("task", "i", "title", json!("x"), WALL, node),
-                change("timeentry", id, "task_id", json!("i"), at, node),
-                change("timeentry", id, "started_at", json!(at), at, node),
-            ]
-        };
-        // The phone started one an hour ago while offline, the Mac one now,
-        // on the same task.
-        push(&mut c, "mac", &start("mac1", WALL, "mac"));
-        push(&mut c, "phone", &start("phone1", WALL - 3_600_000, "phone"));
-        settle(&mut c);
-        assert_eq!(
-            live(&c),
-            [("phone1".into(), None)],
-            "the later one goes, so the hour isn't counted twice"
-        );
-        let by: String = c
-            .query_row(
-                "SELECT client_id FROM changes WHERE entity_id = 'mac1' AND field = 'deleted'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(by, SERVER_NODE, "devices learn it through sync");
-
-        // A deleted or stopped entry doesn't count as running.
-        push(
-            &mut c,
-            "phone",
-            &[change(
-                "timeentry",
-                "phone1",
-                "ended_at",
-                json!(WALL),
-                WALL + 1,
-                "phone",
-            )],
-        );
-        push(&mut c, "mac", &start("mac2", WALL + 10, "mac"));
-        settle(&mut c);
-        assert_eq!(
-            live(&c),
-            [("mac2".into(), None), ("phone1".into(), Some(WALL as i64))]
-        );
-    }
-
-    #[test]
-    fn an_entry_added_by_hand_stops_nothing() {
-        let mut c = conn();
-        push(
-            &mut c,
-            "mac",
-            &[
-                change("task", "i", "title", json!("x"), WALL, "mac"),
-                change("timeentry", "run", "task_id", json!("i"), WALL, "mac"),
-                change("timeentry", "run", "started_at", json!(WALL), WALL, "mac"),
-                // Added later for yesterday: end first, then start.
-                change("timeentry", "old", "task_id", json!("i"), WALL + 1, "mac"),
-                change(
-                    "timeentry",
-                    "old",
-                    "ended_at",
-                    json!(WALL - 80_000_000),
-                    WALL + 1,
-                    "mac",
-                ),
-                change(
-                    "timeentry",
-                    "old",
-                    "started_at",
-                    json!(WALL - 86_400_000),
-                    WALL + 1,
-                    "mac",
-                ),
-            ],
-        );
-        settle(&mut c);
-        assert_eq!(
-            timers(&c),
-            [
-                ("old".into(), Some((WALL - 80_000_000) as i64)),
-                ("run".into(), None)
-            ]
-        );
-    }
-
-    #[test]
-    fn deleting_a_task_stops_its_timer() {
-        let mut c = conn();
-        let start = |id: &str, task: &str, at: u64| {
-            vec![
-                change("task", task, "title", json!("x"), WALL, "mac"),
-                change("timeentry", id, "task_id", json!(task), WALL, "mac"),
-                change("timeentry", id, "started_at", json!(at), WALL, "mac"),
-            ]
-        };
-        // j was timed first, then i, and i was deleted half an hour ago
-        // by a device that had been offline.
-        let mut changes = start("on_j", "j", WALL - 7_200_000);
-        changes.extend(start("on_i", "i", WALL - 3_600_000));
-        changes.push(change(
-            "task",
-            "i",
-            "deleted",
-            json!(true),
-            WALL - 1_800_000,
-            "mac",
-        ));
-        assert!(
-            codes(push(&mut c, "mac", &changes))
-                .iter()
-                .all(|c| *c == "ok")
-        );
-        settle(&mut c);
-        assert_eq!(
-            timers(&c),
-            [
-                ("on_i".into(), Some((WALL - 1_800_000) as i64)),
-                ("on_j".into(), None)
-            ],
-            "the timer on the deleted task stops when it was deleted, so j's keeps running"
-        );
-    }
-
-    #[tokio::test]
-    async fn pushes_and_rest_writes_settle_timers() {
-        let engine = Engine::open(Db::open_in_memory().unwrap()).await.unwrap();
-        let now = hlc::wall_ms();
-        engine
-            .push(
-                Author::user("me"),
-                "mac".into(),
-                vec![
-                    change("task", "i", "title", json!("x"), now, "mac"),
-                    change("timeentry", "a", "task_id", json!("i"), now, "mac"),
-                    change("timeentry", "a", "started_at", json!(now), now, "mac"),
-                ],
-            )
-            .await
-            .unwrap();
-        engine
-            .write(Author::user("me"), move |w| {
-                w.set(Entity::TimeEntry, "b", "task_id", json!("i"))?;
-                w.set(Entity::TimeEntry, "b", "started_at", json!(now as i64 + 5))?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let rows = engine.db.call(|c| Ok(live(c))).await.unwrap();
-        assert_eq!(rows, [("a".into(), None)], "a second timer on i goes");
     }
 
     #[test]

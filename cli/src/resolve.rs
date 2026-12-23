@@ -1,4 +1,4 @@
-//! Turning what you type (`per`, `Personal`, `WRK-12`) into the ids the API
+//! Turning the names you type (`#errand`, `@launch`) into the ids the API
 //! wants.
 
 use serde_json::Value;
@@ -6,51 +6,14 @@ use serde_json::Value;
 use crate::Ctx;
 use crate::out::Fail;
 
-fn eq(a: &str, b: &str) -> bool {
-    a.eq_ignore_ascii_case(b)
-}
-
-/// Picks the space `name` means, by key, name or id, case-insensitive.
-pub fn pick_space<'a>(spaces: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
-    let name = name.trim();
-    spaces
-        .iter()
-        .find(|s| {
-            ["key", "name", "id"]
-                .iter()
-                .any(|k| s[k].as_str().is_some_and(|v| eq(v, name)))
-        })
-        .ok_or_else(|| {
-            let keys: Vec<&str> = spaces.iter().filter_map(|s| s["key"].as_str()).collect();
-            Fail::new(if keys.is_empty() {
-                "there are no spaces yet; make one with `slate space add`".into()
-            } else {
-                format!("no space {name:?}; use {}", keys.join(", "))
-            })
-        })
-}
-
-/// Every space, in order.
-pub fn spaces(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
+/// The space everything new goes in. The API still wants one; the command
+/// no longer shows them.
+pub fn home(ctx: &Ctx) -> Result<String, Fail> {
     let list = ctx.api.get("/api/spaces")?;
-    Ok(list["spaces"].as_array().cloned().unwrap_or_default())
-}
-
-/// The space for a command: `--space`, else the default (`slate use`).
-/// `None` when neither is set, or for `all`.
-pub fn space(ctx: &Ctx, flag: Option<&str>) -> Result<Option<Value>, Fail> {
-    match flag.or(ctx.config.space.as_deref()) {
-        None => Ok(None),
-        Some(name) if eq(name.trim(), "all") => Ok(None),
-        Some(name) => Ok(Some(pick_space(&spaces(ctx)?, name)?.clone())),
-    }
-}
-
-/// Like [`space`], but one is needed.
-pub fn need_space(ctx: &Ctx, flag: Option<&str>) -> Result<Value, Fail> {
-    space(ctx, flag)?.ok_or_else(|| {
-        Fail::new("which space? pass --space WRK (or set a default with `slate use WRK`)")
-    })
+    list["spaces"][0]["id"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Fail::new("this slate isn't set up yet: open it in a browser first"))
 }
 
 /// Lowercase with spaces, `-` and `_` taken out: "Q1 planning" -> "q1planning".
@@ -61,27 +24,18 @@ pub fn squash(s: &str) -> String {
         .collect()
 }
 
-/// Labels usable in `space` (its own and shared ones), or all of them.
-pub fn labels(ctx: &Ctx, space: Option<&str>) -> Result<Vec<Value>, Fail> {
-    let path = match space {
-        Some(id) => format!("/api/labels?space={}", enc(id)),
-        None => "/api/labels".into(),
-    };
-    Ok(ctx.api.get(&path)?["labels"]
+/// Every label.
+pub fn labels(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
+    Ok(ctx.api.get("/api/labels")?["labels"]
         .as_array()
         .cloned()
         .unwrap_or_default())
 }
 
-/// Topics in `space`, or all of them.
-/// Archived ones too, so they can be named and brought back; lists leave
-/// them out themselves.
-pub fn topics(ctx: &Ctx, space: Option<&str>) -> Result<Vec<Value>, Fail> {
-    let path = match space {
-        Some(id) => format!("/api/projects?archived=include&space={}", enc(id)),
-        None => "/api/projects?archived=include".into(),
-    };
-    Ok(ctx.api.get(&path)?["projects"]
+/// Every topic, archived ones too, so they can be named and brought back;
+/// lists leave them out themselves.
+pub fn topics(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
+    Ok(ctx.api.get("/api/projects?archived=include")?["projects"]
         .as_array()
         .cloned()
         .unwrap_or_default())
@@ -118,7 +72,7 @@ pub fn find_topic<'a>(topics: &'a [Value], name: &str) -> Result<Option<&'a Valu
         [] => Ok(None),
         [one] => Ok(Some(one)),
         many => Err(Fail::new(format!(
-            "{name:?} could be {}; say more, or pass --space",
+            "{name:?} could be {}; say more",
             many.iter()
                 .filter_map(|p| p["name"].as_str())
                 .collect::<Vec<_>>()
@@ -150,19 +104,6 @@ pub fn enc(s: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn spaces_by_key_name_or_id() {
-        let spaces = vec![
-            json!({"id": "w", "key": "WRK", "name": "Work"}),
-            json!({"id": "p", "key": "PER", "name": "Personal"}),
-        ];
-        for name in ["per", "PER", "personal", " Personal ", "p"] {
-            assert_eq!(pick_space(&spaces, name).unwrap()["id"], "p", "{name}");
-        }
-        let err = pick_space(&spaces, "home").unwrap_err();
-        assert_eq!(err.message, "no space \"home\"; use WRK, PER");
-    }
 
     #[test]
     fn topics_by_squashed_name_or_start() {

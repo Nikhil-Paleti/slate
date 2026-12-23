@@ -10,9 +10,9 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::names::Names;
-use super::time::{self, TimerStep};
+use super::time::{self, Logged};
 use super::tools::{Ctx, TOOLS, ToolError, ToolResult, unknown_argument};
-use super::{canvas, checklist, habits, interests, links, projects, read, write};
+use super::{canvas, checklist, habits, interests, links, projects, read, renamed, write};
 use crate::engine::{LocalWriter, derived_id, id_prefix};
 
 /// Most steps in one batch.
@@ -37,8 +37,6 @@ const STEP_TOOLS: &[&str] = &[
     "check_in",
     "create_area",
     "update_area",
-    "start_timer",
-    "stop_timer",
     "log_time",
 ];
 
@@ -62,7 +60,7 @@ pub fn batch_schema() -> Value {
                 }
             },
             "dry_run": { "type": "boolean", "description": "Check every step and show the result, but save nothing. Default false." },
-            "key": { "type": "string", "description": "A retry key, any text unique to this batch. If the call fails on the way back and you send the same batch with the same key, it isn't done twice: the answer is what the first run made. Only batches that make something (a task, topic, label, habit, area, checklist item, note, timer or logged time) can tell they ran." }
+            "key": { "type": "string", "description": "A retry key, any text unique to this batch. If the call fails on the way back and you send the same batch with the same key, it isn't done twice: the answer is what the first run made. Only batches that make something (a task, topic, label, habit, area, checklist item, note or logged time) can tell they ran." }
         },
         "required": ["steps"],
         "additionalProperties": false
@@ -85,7 +83,7 @@ enum Made {
     CheckIn(String, Date),
     Interest(String),
     Frame(String),
-    Time(TimerStep),
+    Time(Logged),
 }
 
 fn parse(args: &Value) -> Result<Vec<Step>, ToolError> {
@@ -102,6 +100,9 @@ fn parse(args: &Value) -> Result<Vec<Step>, ToolError> {
     for (i, s) in list.iter().enumerate() {
         let at = |m: String| ToolError(format!("step {}: {m}", i + 1));
         let given = s["tool"].as_str().unwrap_or_default();
+        if let Some(why) = renamed::gone(given) {
+            return Err(at(why.into()));
+        }
         let Some(tool) = STEP_TOOLS.iter().find(|t| **t == given) else {
             return Err(at(format!(
                 "{given:?} can't run in a batch; steps run {}",
@@ -190,8 +191,6 @@ fn run_step(
         }
         "create_area" => Made::Interest(interests::create_interest_in(w, names, args)?),
         "update_area" => Made::Interest(interests::update_interest_in(w, names, args)?),
-        "start_timer" => Made::Time(time::start_timer_in(w, names, args)?),
-        "stop_timer" => Made::Time(time::stop_timer_in(w, names, args)?),
         "log_time" => Made::Time(time::log_time_in(w, names, args)?),
         other => return Err(ToolError(format!("{other} can't run in a batch"))),
     })
@@ -206,10 +205,7 @@ fn reference(c: &Connection, made: &Made) -> rusqlite::Result<String> {
     };
     Ok(match made {
         Made::Task(id) => short(id)?,
-        Made::Time(t) => match &t.task {
-            Some(id) => short(id)?,
-            None => String::new(),
-        },
+        Made::Time(t) => short(&t.task)?,
         Made::Project(id)
         | Made::Habit(id)
         | Made::CheckIn(id, _)
@@ -379,7 +375,7 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let item = view(w.tx(), &names, m).map_err(anyhow::Error::new)?;
             let touched = match m {
                 Made::Task(_) => Some(item.clone()),
-                Made::Time(TimerStep { task: Some(id), .. }) => {
+                Made::Time(Logged { task: id, .. }) => {
                     read::task_view(w.tx(), &names, id).map_err(anyhow::Error::new)?
                 }
                 _ => None,
@@ -523,11 +519,10 @@ mod tests {
         assert_eq!(again["already_done"], true);
         assert_eq!(
             again["items"].as_array().unwrap().len(),
-            2,
-            "the task, once, and the one whose timer it started"
+            1,
+            "the task, once"
         );
         assert_eq!(again["items"][0]["id"], "WRK-3");
-        assert_eq!(again["items"][1]["id"], "WRK-1");
         assert_eq!(again["items"][0]["checklist"][0]["text"], "nsight");
         let ctx = tool(&app, "get_context", json!({})).await;
         assert_eq!(ctx["spaces"][0]["open_tasks"], 2);
@@ -553,6 +548,10 @@ mod tests {
                 "step 1: \"list_tasks\" can't run in a batch",
             ),
             (
+                json!({"steps": [{"tool": "start_timer", "args": {"id": "WRK-1"}}]}),
+                "step 1: slate has no timers",
+            ),
+            (
                 json!({"steps": [{"tool": "create_task", "args": {"space": "WRK", "titel": "x"}}]}),
                 "step 1: create_task has no argument \"titel\"",
             ),
@@ -575,7 +574,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn runs_timer_steps() {
+    async fn logs_time_on_what_a_step_made() {
         let app = TestApp::new().await;
         seed(&app).await;
         let out = tool(
@@ -584,44 +583,36 @@ mod tests {
             json!({"steps": [
                 {"tool": "create_task", "as": "t", "args": {"space": "WRK", "title": "Tune the kernel"}},
                 {"tool": "log_time", "args": {"id": "@t", "minutes": 30, "note": "first pass"}},
-                {"tool": "start_timer", "args": {"id": "@t"}},
-                {"tool": "start_timer", "args": {"id": "WRK-1"}},
-                {"tool": "stop_timer", "args": {"id": "@t"}}
+                {"tool": "log_time", "args": {"id": "WRK-1", "minutes": 5}}
             ]}),
         )
         .await;
         let steps = out["steps"].as_array().unwrap();
         assert_eq!(steps[1]["item"]["logged"]["task"], "WRK-3");
         assert_eq!(steps[1]["item"]["logged"]["minutes"], 30);
-        assert_eq!(steps[2]["item"]["started"]["task"], "WRK-3");
-        assert_eq!(steps[4]["item"]["stopped"][0]["task"], "WRK-3");
-        assert!(steps[4]["item"]["stopped"][0]["ended"].is_string());
-        let timers = tool(&app, "get_timer", json!({})).await;
-        assert_eq!(timers["timers"].as_array().unwrap().len(), 1);
-        assert_eq!(timers["running"]["task"], "WRK-1");
         assert_eq!(
             flat(&json!({"spaces": out["tasks_by_space"]}), "tasks").len(),
             2,
-            "each timed task once"
+            "each task once"
         );
     }
 
     #[tokio::test]
-    async fn a_failed_timer_step_saves_nothing() {
+    async fn a_failed_time_step_saves_nothing() {
         let app = TestApp::new().await;
         seed(&app).await;
         let msg = tool_error(
             &app,
             "batch",
             json!({"steps": [
-                {"tool": "start_timer", "args": {"id": "WRK-1"}},
+                {"tool": "log_time", "args": {"id": "WRK-1", "minutes": 5}},
                 {"tool": "log_time", "args": {"id": "WRK-1", "minutes": 0}}
             ]}),
         )
         .await;
         assert!(msg.starts_with("step 2 (log_time): minutes must"), "{msg}");
-        let timers = tool(&app, "get_timer", json!({})).await;
-        assert!(timers["timers"].as_array().unwrap().is_empty());
+        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        assert!(task.get("time").is_none(), "{task}");
     }
 
     #[tokio::test]

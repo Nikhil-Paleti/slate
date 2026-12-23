@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { dayStartMs } from './habits';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 import { periodDays, review } from './review';
-import { dayStartMs } from './week';
 
 const at = (day: string, hour = 12) => dayStartMs(day) + (hour - 4) * 3_600_000;
 

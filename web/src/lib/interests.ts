@@ -58,7 +58,7 @@ export function projectsByInterest(
   return groups;
 }
 
-/** The interest a task's time and planned hours count for: its main one. */
+/** The interest a task's time counts for: its main one. */
 export function interestIdOf(t: Task, r: AreaRows): string | null {
   return taskAreas(t, r)[0]?.id ?? null;
 }
@@ -85,8 +85,6 @@ export interface Facts {
   next: Task | null;
   /** Time on its tasks in the last 7 days, ms. */
   weekMs: number;
-  /** The same by space id. */
-  weekBySpace: Map<string, number>;
   /** Time in each of the last 8 weeks, oldest first, ms. */
   weeks: number[];
   totalMs: number;
@@ -141,7 +139,6 @@ export function interestFacts(
       doneTasks: 0,
       next: null,
       weekMs: 0,
-      weekBySpace: new Map(),
       weeks: Array<number>(WEEKS_SHOWN).fill(0),
       totalMs: 0,
       lastActive: null,
@@ -218,10 +215,7 @@ export function interestFacts(
       const k = WEEKS_SHOWN - 1 - back;
       f.weeks[k] = (f.weeks[k] ?? 0) + ms;
     }
-    if (back === 0) {
-      f.weekMs += ms;
-      f.weekBySpace.set(at.space!, (f.weekBySpace.get(at.space!) ?? 0) + ms);
-    }
+    if (back === 0) f.weekMs += ms;
   }
 
   for (const i of interests) {
@@ -278,10 +272,7 @@ export function createInterest(
   return { id, state };
 }
 
-/**
- * Moves an interest to a state. Nothing caps how many are active: his
- * hours do, and the week meters warn when a budget goes past them.
- */
+/** Moves an interest to a state. Any number can be active. */
 export function setInterestState(r: Replica, i: Interest, state: InterestState): void {
   if (i.state !== state) r.edit('interest', i.id, { state });
 }
@@ -298,41 +289,6 @@ export function editInterest(
     if (i[k] !== value) (changed as Record<string, unknown>)[k] = value;
   }
   r.edit('interest', i.id, changed);
-}
-
-/** Minutes in a week: the most a budget can be. */
-export const WEEK_MINUTES = 7 * 24 * 60;
-
-/**
- * Sets an interest's minutes a week in one space, or clears them (null or
- * 0). Written the way the server keeps it: no empty spaces, and null once
- * none are left. False when it's more than a week holds.
- */
-export function setBudget(r: Replica, i: Interest, spaceId: string, minutes: number | null): boolean {
-  if (minutes !== null && (minutes < 0 || minutes > WEEK_MINUTES)) return false;
-  // From the replica, not `i`: two spaces set in a row must both land.
-  const now = r.interests.get(i.id)?.budget ?? null;
-  const next = { ...(now ?? {}) };
-  if (minutes) next[spaceId] = minutes;
-  else delete next[spaceId];
-  const budget = Object.keys(next).length ? next : null;
-  if (JSON.stringify(budget) !== JSON.stringify(now)) r.edit('interest', i.id, { budget });
-  return true;
-}
-
-/** An interest's minutes a week across every space it has a budget in. */
-export function budgetTotal(i: Interest): number {
-  return Object.values(i.budget ?? {}).reduce((a, b) => a + b, 0);
-}
-
-/**
- * An interest's budget in ms a week where it's shown: one space's, or every
- * space's added up under All. Undefined when it has none there, so charts
- * draw no limit rather than a made-up one.
- */
-export function budgetIn(i: Interest, space: string): number | undefined {
-  const minutes = space === 'all' ? budgetTotal(i) : (i.budget?.[space] ?? 0);
-  return minutes ? minutes * 60_000 : undefined;
 }
 
 /** Hours and minutes the way the cards say them: 0h, 45m, 3h, 3h 20m. */

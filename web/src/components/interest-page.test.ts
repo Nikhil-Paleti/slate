@@ -23,7 +23,7 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
   const now = Date.now();
   put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
   put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
-  put('interest', 'k', { name: 'Kernels', why: 'Write fast GPU code', notes: 'GPU **kernels**', state: 'active', position: 'a', budget: { w: 240 } });
+  put('interest', 'k', { name: 'Kernels', why: 'Write fast GPU code', notes: 'GPU **kernels**', state: 'active', position: 'a' });
   put('project', 'flash', { space_id: 'w', name: 'Flash attention', interest_id: 'k', status: 'active', position: 'a' });
   put('task', 't1', { space_id: 'w', project_id: 'flash', title: 'Tile the softmax', status: 'in_progress', number: 7 });
   put('task', 't2', { space_id: 'p', interest_id: 'k', title: 'Read the CUDA book', status: 'todo', number: 3 });
@@ -65,7 +65,7 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
 const unfolded = () => new Promise((r) => setTimeout(r, 300));
 
 describe('area page', () => {
-  it('shows the name, why, state, week against budget and the last 8 weeks', async () => {
+  it('shows the name, why, state, week and the last 8 weeks', async () => {
     const { target, ui, comp } = await interestPage();
     expect(target.querySelector('h1')?.textContent).toBe('Kernels');
     // A one-line glyph beside the title, not a tile that spills over the why.
@@ -73,15 +73,12 @@ describe('area page', () => {
     expect(target.querySelector('.mica-page-header-icon .mica-icon-chip')).toBeNull();
     expect(target.textContent).toContain('Write fast GPU code');
     expect(target.textContent).toContain('Active');
-    const meter = target.querySelector('.interest-week')!;
-    expect(meter.textContent).toContain('2h');
-    expect(meter.textContent).toContain('4h');
     expect(target.querySelector('.mica-sparkbars [role="table"]')?.getAttribute('aria-label')).toContain('last 8 weeks');
     expect(target.querySelector('.history figcaption')?.textContent).toBe('Last 8 weeks');
     // One line up top; the tasks come before the charts and the description.
-    expect(target.querySelector('.summary')?.textContent).toContain('2h of 4h this week');
+    expect(target.querySelector('.summary')?.textContent).toContain('2h this week');
     const order = [...target.querySelectorAll('.body > *')].map((el) => el.getAttribute('aria-label'));
-    expect(order.indexOf('Tasks')).toBeLessThan(order.indexOf('This week'));
+    expect(order.indexOf('Tasks')).toBeLessThan(order.indexOf('Time'));
 
     const back = [...target.querySelectorAll<HTMLButtonElement>('nav button')].find((b) => b.textContent?.trim() === 'Areas')!;
     back.click();
@@ -313,7 +310,6 @@ describe('area page', () => {
     expect(ui.editingInterest).toBe(true);
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain('Edit area');
-    expect(dialog.textContent).toContain('Hours a week');
     const name = field(document, 'Name');
     name.value = 'GPU kernels';
     name.dispatchEvent(new Event('change', { bubbles: true }));
@@ -379,41 +375,6 @@ describe('area page', () => {
     [...open.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Reopen')!.click();
     flushSync();
     expect(k().state).toBe('active');
-    unmount(comp);
-  });
-
-  it('gives it hours a week in each space from the dialog, and clears them', async () => {
-    const { session, ui, comp } = await interestPage();
-    ui.editingInterest = true;
-    flushSync();
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-    const pickers = [...dialog.querySelectorAll<HTMLElement>('[role="group"]')].filter((g) => g.querySelector('input'));
-    expect(dialog.textContent).toContain('In Work');
-    expect(dialog.textContent).toContain('In Personal');
-    const preset = (group: HTMLElement, text: string) =>
-      [...group.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text)!;
-    preset(pickers[0]!, '4h').click();
-    preset(pickers[1]!, '1h').click();
-    flushSync();
-    expect(session.replica.interests.get('k')!.budget).toEqual({ w: 240, p: 60 });
-
-    for (const box of pickers.map((g) => g.querySelector<HTMLInputElement>('input')!)) {
-      box.value = '';
-      box.dispatchEvent(new Event('input', { bubbles: true }));
-      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    }
-    flushSync();
-    expect(session.replica.interests.get('k')!.budget).toBeNull();
-    unmount(comp);
-  });
-
-  it('warns in the dialog when its hours go past the week', async () => {
-    const { session, ui, comp } = await interestPage();
-    session.replica.edit('space', 'w', { weekly_min: 60 });
-    ui.editingInterest = true;
-    flushSync();
-    const note = () => document.querySelector('[role="dialog"] .over')?.textContent?.trim();
-    expect(note()).toBe('This week: Work 3h over your 1h.');
     unmount(comp);
   });
 

@@ -5,26 +5,26 @@ use serde_json::json;
 
 #[test]
 fn links_two_tasks_shows_and_removes_them() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     for (id, title) in [("a", "Sand the doors"), ("b", "Paint the doors")] {
         s.api(
             "POST",
             "/api/tasks",
-            Some(json!({"id": id, "space_id": "w", "title": title})),
+            Some(json!({"id": id, "space_id": "p", "title": title})),
         );
     }
 
-    let out = s.slate(&["link", "WRK-1", "blocks", "wrk-2"]).ok();
-    assert_eq!(out, "WRK-1 blocks WRK-2 Paint the doors\n");
-    let out = s.slate(&["show", "WRK-2"]).ok();
+    let out = s.slate(&["link", "PER-1", "blocks", "per-2"]).ok();
+    assert_eq!(out, "PER-1 blocks PER-2 Paint the doors\n");
+    let out = s.slate(&["show", "PER-2"]).ok();
     assert!(
-        out.contains("Links\n  blocked by  WRK-1  Sand the doors"),
+        out.contains("Links\n  blocked by  PER-1  Sand the doors"),
         "{out}"
     );
-    let json = s.slate(&["show", "WRK-1", "--json"]).json();
+    let json = s.slate(&["show", "PER-1", "--json"]).json();
     assert_eq!(json["links"][0]["role"], "blocks");
 
-    let run = s.slate(&["link", "WRK-1", "parent", "WRK-2"]);
+    let run = s.slate(&["link", "PER-1", "parent", "PER-2"]);
     assert_eq!(run.code(), 1);
     assert!(
         run.stderr().contains("use blocks, relates or source"),
@@ -32,9 +32,9 @@ fn links_two_tasks_shows_and_removes_them() {
         run.stderr()
     );
 
-    let out = s.slate(&["unlink", "WRK-2", "WRK-1"]).ok();
-    assert_eq!(out, "Removed 1 link between WRK-2 and WRK-1\n");
-    let run = s.slate(&["unlink", "WRK-1", "WRK-2"]);
+    let out = s.slate(&["unlink", "PER-2", "PER-1"]).ok();
+    assert_eq!(out, "Removed 1 link between PER-2 and PER-1\n");
+    let run = s.slate(&["unlink", "PER-1", "PER-2"]);
     assert_eq!(run.code(), 1);
-    assert_eq!(run.stderr(), "slate: no link between WRK-1 and WRK-2\n");
+    assert_eq!(run.stderr(), "slate: no link between PER-1 and PER-2\n");
 }

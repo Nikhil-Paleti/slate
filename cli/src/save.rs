@@ -35,7 +35,7 @@ fn tool_args(body: &Map<String, Value>) -> Result<Map<String, Value>, Fail> {
 }
 
 /// Makes the task in `body` (or changes `task_id`, when given) and the
-/// labels in `new_labels`, in `space_id`, in one write. The task gets the
+/// labels in `new_labels`, in one write. The task gets the
 /// labels in `body` plus the new ones. Says which labels it made, on
 /// stderr, so a typo that made a label is seen. Returns the task as
 /// /api/tasks shows it.
@@ -43,7 +43,6 @@ pub fn with_new_labels(
     ctx: &Ctx,
     task_id: Option<&str>,
     body: &Map<String, Value>,
-    space_id: &str,
     new_labels: &[String],
 ) -> Result<Value, Fail> {
     let mut args = tool_args(body)?;
@@ -57,7 +56,7 @@ pub fn with_new_labels(
         steps.push(json!({
             "tool": "create_label",
             "as": r,
-            "args": {"space": space_id, "name": name, "color": quickadd::label_color(name)},
+            "args": {"name": name, "color": quickadd::label_color(name)},
         }));
         labels.push(json!(format!("@{r}")));
     }

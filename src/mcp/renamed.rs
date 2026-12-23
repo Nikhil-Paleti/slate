@@ -18,6 +18,19 @@ pub fn tool(name: &str) -> &str {
     }
 }
 
+/// Why a tool that's gone can't be called, for a client that remembers it.
+pub fn gone(name: &str) -> Option<&'static str> {
+    match name {
+        "start_timer" | "stop_timer" | "get_timer" => {
+            Some("slate has no timers. When the work is done, add it with log_time.")
+        }
+        "set_budget" => Some(
+            "slate has no weekly hours or budgets. Plan a task with its estimate and do_on instead.",
+        ),
+        _ => None,
+    }
+}
+
 /// `args` for `tool` (today's name) with today's names in it. An argument
 /// sent under both names keeps today's.
 pub fn args(tool: &str, args: &mut Value) {

@@ -102,10 +102,8 @@
   ];
   const priorityOptions = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
   const spaceOptions = $derived(screen.spaces.map((s) => ({ value: s.id, label: s.name })));
-  /** His day in the task's space, so "2d" means two of them; days are off until he sets it. */
-  const dayMinutes = $derived((task.space_id ? replica.spaces.get(task.space_id)?.day_min : null) ?? 0);
   let estimateError = $state('');
-  /** Todo and In progress count toward the week only with an estimate: say so, never stop it. */
+  /** Todo and In progress want an estimate: say so, never stop it. */
   const wantsEstimate = $derived(task.estimate === null && (task.status === 'todo' || task.status === 'in_progress'));
   /** The areas it's in through its topic, which only the topic changes, then the ones added by hand. */
   const theirs = $derived(project ? topicAreas(project, replica) : []);
@@ -424,8 +422,8 @@
       label="Estimate"
       size="sm"
       value={task.estimate ?? undefined}
-      {dayMinutes}
-      description={wantsEstimate ? `${STATUS_NAMES[task.status]} without an estimate isn't counted in the week.` : undefined}
+      dayMinutes={0}
+      description={wantsEstimate ? `${STATUS_NAMES[task.status]} wants an estimate.` : undefined}
       error={estimateError || undefined}
       onchange={(v) => {
         estimateError = act.setEstimate(replica, task, v ?? null) ? '' : 'An estimate can be up to 31 days.';

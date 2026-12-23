@@ -400,16 +400,6 @@ fn set_in(
             body.insert("project_id".into(), Value::from(project));
         }
     }
-    // A task's timer follows its status (see timer::follow_status).
-    let status_change = match (entity, body.get("status")) {
-        (Entity::Task, Some(Value::String(to))) => {
-            let was: String =
-                w.tx()
-                    .query_row("SELECT status FROM tasks WHERE id = ?1", [id], |r| r.get(0))?;
-            Some((was, to.clone()))
-        }
-        _ => None,
-    };
     let gate =
         entity == Entity::Task && (body.contains_key("status") || body.contains_key("estimate"));
     let home = entity == Entity::Task
@@ -447,9 +437,6 @@ fn set_in(
     }
     if planned {
         needs_day(w.tx(), id)?;
-    }
-    if let Some((was, to)) = status_change {
-        crate::timer::follow_status(w, id, &was, &to, crate::timer::now_ms())?;
     }
     if closed == Some(false) {
         crate::closing::open_topic_area_in(w, id)?;

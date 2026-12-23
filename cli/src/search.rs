@@ -15,10 +15,6 @@ pub struct SearchArgs {
     #[arg(required = true, num_args = 1..)]
     words: Vec<String>,
 
-    /// Space key or name. Default: every space.
-    #[arg(short, long)]
-    space: Option<String>,
-
     /// Only in this topic.
     #[arg(long, alias = "project")]
     topic: Option<String>,
@@ -64,16 +60,8 @@ fn day(text: &str) -> Result<String, Fail> {
 
 pub fn search(ctx: &Ctx, a: SearchArgs) -> Done {
     let mut q: Vec<(&str, String)> = vec![("q", a.words.join(" "))];
-    let space = resolve::space(ctx, a.space.as_deref().or(Some("all")))?;
-    let space_id = space
-        .as_ref()
-        .and_then(|s| s["id"].as_str())
-        .map(str::to_owned);
-    if let Some(id) = &space_id {
-        q.push(("space", id.clone()));
-    }
     if let Some(name) = &a.topic {
-        let topics = resolve::topics(ctx, space_id.as_deref())?;
+        let topics = resolve::topics(ctx)?;
         let p = resolve::pick_topic(&topics, name)?;
         q.push(("project", p["id"].as_str().unwrap_or_default().to_owned()));
     }

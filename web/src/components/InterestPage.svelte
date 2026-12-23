@@ -1,22 +1,21 @@
 <script lang="ts">
   // One interest's own page: its name and why it matters at the top, with
   // Interests to go back to the list, then one line with its state and this
-  // week's hours against its budget, its habits, and the bar with its views,
+  // week's hours, its habits, and the bar with its views,
   // filters and grouping. Its open tasks come next, grouped by project with
   // the loose ones last (or its notes, grouped the same), so they fill the
-  // first screen. The week's meter, the last 8 weeks and its description sit
+  // first screen. The last 8 weeks and its description sit
   // below them. Its menu edits, closes and deletes it.
   import { canvasId } from '../lib/canvas';
   import { keyHint } from '../lib/keyboard.svelte';
   import { Button, EmptyState, Icon, IconChip, Menu, PageHeader, Sparkbars, iconPath, type MenuItem, type Option } from 'mica';
   import { THEME } from '../lib/color';
   import { scheduleText } from '../lib/habits';
-  import { STATE_NAMES, budgetIn, editInterest, hoursText } from '../lib/interests';
+  import { STATE_NAMES, editInterest, hoursText } from '../lib/interests';
   import Board from './Board.svelte';
   import CanvasView from './CanvasView.svelte';
   import Description from './Description.svelte';
   import InterestDialog from './InterestDialog.svelte';
-  import InterestWeek from './InterestWeek.svelte';
   import ArchivedList from './ArchivedList.svelte';
   import ClosedList from './ClosedList.svelte';
   import NoteList from './NoteList.svelte';
@@ -61,11 +60,7 @@
 
   /** Its closed projects and archived work, folded at the foot of the page. */
   const archived = $derived(screen.archivedOfInterest(interest.id));
-  const budget = $derived(budgetIn(interest, screen.space ?? 'all'));
-  /** The week in one line: "2h of 4h this week", or "2h this week" with no budget. */
-  const weekLine = $derived(
-    budget ? `${hoursText(f?.weekMs ?? 0)} of ${hoursText(budget)} this week` : `${hoursText(f?.weekMs ?? 0)} this week`,
-  );
+  const weekLine = $derived(`${hoursText(f?.weekMs ?? 0)} this week`);
   /** Tidies the interest's canvas into rows, frame by frame, with Undo. */
   function tidy() {
     ui.arrangeAsk = canvasId(interest.id);
@@ -211,15 +206,12 @@
       </section>
     {/if}
 
-    <section class="week" aria-label="This week">
-      <InterestWeek value={f?.weekMs ?? 0} limit={budget} />
-      <!-- The weeks before this one, which only this page shows, captioned like the meter beside it. -->
+    <section class="week" aria-label="Time">
       <figure class="history">
         <figcaption>Last 8 weeks</figcaption>
         {#if f?.weeks.some((ms) => ms > 0)}
           <Sparkbars
             values={f.weeks}
-            limit={budget}
             label="Hours on {interest.name}, last 8 weeks"
             format={hoursText}
             height={28}
@@ -263,13 +255,6 @@
     gap: var(--mica-space-4) var(--mica-space-8);
   }
 
-  .week :global(.interest-week) {
-    flex: 1;
-    min-width: 200px;
-    max-width: 420px;
-  }
-
-  /* Each part keeps its own width: stretched to the caption, the chart's limit line would run past its last bar. */
   .history {
     display: flex;
     flex-direction: column;
