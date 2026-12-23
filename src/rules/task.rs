@@ -55,18 +55,6 @@ pub fn check(tx: &Transaction<'_>, id: &str, field: &str, value: &Value) -> Chec
         if has_children {
             return note_subtask("a task with subtasks can't be a note");
         }
-        let timed: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM timeentries
-             WHERE task_id = ?1 AND ended_at IS NULL AND deleted = 0)",
-            [id],
-            |r| r.get(0),
-        )?;
-        if timed {
-            return Ok(Err(Reject::new(
-                "note_timer",
-                "this task's timer is running; stop it before making it a note",
-            )));
-        }
     }
 
     if field == "parent_id" {
@@ -116,7 +104,7 @@ pub fn time_entry(tx: &Transaction<'_>, field: &str, value: &Value) -> Checked {
     if field == "task_id" {
         if let Some(task) = value.as_str() {
             if is_note(tx, task)? {
-                return Ok(Err(Reject::new("note_timer", "a note takes no timer")));
+                return Ok(Err(Reject::new("note_time", "a note takes no time")));
             }
         }
     }

@@ -12,12 +12,13 @@ use crate::model::Reject;
 /// Now in Unix ms, in SQL.
 pub const NOW_MS: &str = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 
-/// Entries that count: not deleted and started.
-pub const LIVE: &str = "e.deleted = 0 AND e.started_at IS NOT NULL";
+/// Entries that count: not deleted, with a start and an end. A device sends
+/// an entry a field at a time, so one can be here in part for a moment.
+pub const LIVE: &str = "e.deleted = 0 AND e.started_at IS NOT NULL AND e.ended_at IS NOT NULL";
 
-/// One entry's length in ms, counting a running one up to now.
-pub fn duration_sql() -> String {
-    format!("max(0, coalesce(e.ended_at, {NOW_MS}) - e.started_at)")
+/// One entry's length in ms.
+pub fn duration_sql() -> &'static str {
+    "max(0, e.ended_at - e.started_at)"
 }
 
 /// Time on one task's own entries, given the task's id column.
@@ -61,7 +62,6 @@ fn select() -> String {
 pub fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     let key: Option<String> = r.get(2)?;
     let number: Option<i64> = r.get(3)?;
-    let ended: Option<i64> = r.get(6)?;
     Ok(json!({
         "id": r.get::<_, String>(0)?,
         "task_id": r.get::<_, Option<String>>(1)?,
@@ -71,7 +71,7 @@ pub fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         },
         "task_title": r.get::<_, Option<String>>(4)?,
         "started_at": r.get::<_, i64>(5)?,
-        "ended_at": ended,
+        "ended_at": r.get::<_, i64>(6)?,
         "duration_ms": r.get::<_, i64>(10)?,
         "note": r.get::<_, String>(7)?,
         // The agent that logged it; null when the owner did.
@@ -106,7 +106,7 @@ pub fn report(
     spaces: Option<&[String]>,
 ) -> rusqlite::Result<(Vec<Value>, i64)> {
     let mut args: Vec<rusqlite::types::Value> = vec![from.into(), to.into()];
-    let mut where_ = format!(" AND e.started_at < ?2 AND coalesce(e.ended_at, {NOW_MS}) > ?1");
+    let mut where_ = String::from(" AND e.started_at < ?2 AND e.ended_at > ?1");
     if let Some(task) = task {
         args.push(task.to_owned().into());
         where_.push_str(&format!(" AND e.task_id = ?{}", args.len()));
@@ -122,7 +122,7 @@ pub fn report(
     let sql = format!(
         "SELECT e.id, e.task_id, s.key, i.number, i.title, e.started_at, e.ended_at,
                 e.note, e.created_at, e.updated_at, {dur},
-                max(0, min(coalesce(e.ended_at, {NOW_MS}), ?2) - max(e.started_at, ?1)), e.agent
+                max(0, min(e.ended_at, ?2) - max(e.started_at, ?1)), e.agent
          FROM timeentries e
          LEFT JOIN tasks i ON i.id = e.task_id
          LEFT JOIN spaces s ON s.id = i.space_id
