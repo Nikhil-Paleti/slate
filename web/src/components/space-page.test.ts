@@ -122,6 +122,22 @@ describe('space page', () => {
     unmount(comp);
   });
 
+  it('hides its description behind an arrow, and remembers it', async () => {
+    const { target, comp } = await spacePage();
+    const arrow = () => target.querySelector<HTMLButtonElement>('button[aria-label$=" description"]')!;
+    expect([arrow().getAttribute('aria-label'), arrow().getAttribute('aria-expanded')]).toEqual(['Hide description', 'true']);
+    arrow().click();
+    flushSync();
+    expect(target.querySelector('.about')).toBeNull();
+    expect([arrow().getAttribute('aria-label'), arrow().getAttribute('aria-expanded')]).toEqual(['Show description', 'false']);
+    expect(new Ui(localStorage).hiddenAbouts).toEqual(['k']);
+    arrow().click();
+    flushSync();
+    expect(target.querySelector('.about strong')?.textContent).toBe('kernels');
+    expect(new Ui(localStorage).hiddenAbouts).toEqual([]);
+    unmount(comp);
+  });
+
   it('lists its open tasks by topic, loose ones last, and adds one under it', async () => {
     const { target, ui, comp } = await spacePage((put) => {
       put('topic', 'quiet', { name: 'Quiet one', space_id: 'k', status: 'active', position: 'b' });

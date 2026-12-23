@@ -12,6 +12,7 @@
   import { scheduleText } from '../lib/habits';
   import { STATE_NAMES, editSpace, hoursText } from '../lib/spaces';
   import About from './About.svelte';
+  import AboutArrow from './AboutArrow.svelte';
   import Board from './Board.svelte';
   import CanvasView from './CanvasView.svelte';
     import SpaceDialog from './SpaceDialog.svelte';
@@ -100,17 +101,20 @@
       {#if !phone}
         <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New card</Button>
       {/if}
+      <AboutArrow {ui} id={space.id} />
       {@render more(space.name, spaceMenu(screen, space, true))}
     {/snippet}
     {#snippet below()}
-      {#key space.id}
-        <About
-          text={space.notes}
-          name={space.name}
-          fixed={view !== 'list'}
-          onsave={(notes) => editSpace(screen.session.replica, space, { notes })}
-        />
-      {/key}
+      {#if !ui.hiddenAbouts.includes(space.id)}
+        {#key space.id}
+          <About
+            text={space.notes}
+            name={space.name}
+            fixed={view !== 'list'}
+            onsave={(notes) => editSpace(screen.session.replica, space, { notes })}
+          />
+        {/key}
+      {/if}
       <div class="summary">
         <StateMenu
           state={STATE_NAMES[space.state]}

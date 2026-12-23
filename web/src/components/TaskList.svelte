@@ -22,6 +22,7 @@
   import type { View } from '../lib/ui.svelte';
   import type { GroupBy } from '../lib/view';
   import About from './About.svelte';
+  import AboutArrow from './AboutArrow.svelte';
   import Board from './Board.svelte';
   import ArchivedList from './ArchivedList.svelte';
   import PlanTip from './PlanTip.svelte';
@@ -151,6 +152,7 @@
         <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New card</Button>
       {/if}
       {#if screen.topic}
+        <AboutArrow {ui} id={screen.topic.id} />
         <Menu label="Actions for {screen.topic.name}" items={topicMenu(screen, screen.topic, true)} align="end">
           {#snippet trigger(props)}
             <Button {...props as object} variant="ghost" size="sm" label="More for {screen.topic?.name}">
@@ -163,14 +165,16 @@
     {#snippet below()}
       {#if screen.topic}
         {@const topic = screen.topic}
-        {#key topic.id}
-          <About
-            text={topic.description}
-            name={topic.name}
-            fixed={view !== 'list'}
-            onsave={(description) => editTopic(screen.session.replica, topic, topic.name, description)}
-          />
-        {/key}
+        {#if !ui.hiddenAbouts.includes(topic.id)}
+          {#key topic.id}
+            <About
+              text={topic.description}
+              name={topic.name}
+              fixed={view !== 'list'}
+              onsave={(description) => editTopic(screen.session.replica, topic, topic.name, description)}
+            />
+          {/key}
+        {/if}
         <TopicSpaces {screen} {topic} />
       {/if}
       <ViewBar {screen} {phone} views={VIEWS} {view} onview={(next) => ui.showAs(next)} end={phone && !screen.topic ? undefined : end} />
