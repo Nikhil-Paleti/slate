@@ -477,6 +477,14 @@ pub fn apply(
     stamp: &Hlc,
     (who, author): (Writer, &Author),
 ) -> anyhow::Result<Outcome> {
+    let merged = match (entity, field) {
+        (Entity::Task, "labels") => merged_labels(tx, value)?,
+        _ => None,
+    };
+    let value = merged.as_ref().unwrap_or(value);
+    // Stamped just after, as slate's own, so the device takes it back.
+    let after = merged.is_some().then(|| stamp.just_after(SERVER_NODE));
+    let stamp = after.as_ref().unwrap_or(stamp);
     let sql_value = match model::check(entity, field, value, who) {
         Ok(v) => v,
         Err(r) => return Ok(Outcome::Rejected(r)),
@@ -633,6 +641,32 @@ pub fn apply(
         )?;
     }
     Ok(Outcome::Accepted)
+}
+
+/// A task's labels with the one that's left in place of any that joined it
+/// at the upgrade (`label_aliases`), or None when there's nothing to
+/// change. A device can still name the old one, from before it.
+fn merged_labels(tx: &Transaction<'_>, labels: &Value) -> rusqlite::Result<Option<Value>> {
+    let Some(given) = labels.as_array().filter(|l| !l.is_empty()) else {
+        return Ok(None);
+    };
+    let mut out: Vec<Value> = Vec::with_capacity(given.len());
+    let mut joined = false;
+    for l in given {
+        let kept: Option<String> = match l.as_str() {
+            Some(id) => tx
+                .prepare_cached("SELECT label_id FROM label_aliases WHERE old_id = ?1")?
+                .query_row([id], |r| r.get(0))
+                .optional()?,
+            None => None,
+        };
+        joined |= kept.is_some();
+        let l = kept.map_or_else(|| l.clone(), Value::from);
+        if !out.contains(&l) {
+            out.push(l);
+        }
+    }
+    Ok(joined.then_some(Value::Array(out)))
 }
 
 /// Whether a status value is an open one, for tasks and projects alike.
@@ -1655,6 +1689,44 @@ mod tests {
         );
         assert_eq!(codes(out), ["short_id_set", "short_id_set", "ok"]);
         assert_eq!(short_ids(&c)[1].1, Some(made));
+    }
+
+    #[test]
+    fn a_label_that_joined_another_is_read_as_the_one_left() {
+        let mut c = conn();
+        c.execute_batch(
+            "INSERT INTO labels (id, name, created_at, updated_at) VALUES ('bug', 'bug', 0, 0), ('own', 'own', 0, 0);
+             INSERT INTO label_aliases (old_id, label_id) VALUES ('old', 'bug');",
+        )
+        .unwrap();
+        let labels = |id: &str, l: Value| change("task", id, "labels", l, WALL, "mac");
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                labels("a", json!(["old", "own", "bug"])),
+                labels("b", json!(["own", "bug"])),
+            ],
+        );
+        assert_eq!(codes(out), ["ok", "ok"]);
+        let log: Vec<(String, String)> = c
+            .prepare(
+                "SELECT value, client_id FROM changes WHERE field = 'labels' ORDER BY entity_id",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let want = |v: &str, by: &str| (v.to_owned(), by.to_owned());
+        assert_eq!(
+            log,
+            [
+                want(r#"["bug","own"]"#, SERVER_NODE),
+                want(r#"["own","bug"]"#, "mac")
+            ],
+            "the mac takes slate's back"
+        );
     }
 
     #[test]

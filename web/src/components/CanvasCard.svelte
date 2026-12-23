@@ -36,7 +36,7 @@
     selected: boolean;
     /** Drawn faded: done work, or while the page is filtered, what doesn't fit. */
     faded?: boolean;
-    /** The task's own project or interest, when that's another one than the canvas's. */
+    /** The task's own topic or space, when that's another one than the canvas's. */
     livesIn: string | null;
     /** Work it's linked to that isn't on this canvas. */
     away?: readonly OffLink[];
@@ -97,7 +97,7 @@
     <span class="title mica-canvas-readable">{task.title || 'Untitled'}</span>
   {:else}
     <span class="top">
-      {#if note}<Icon name="note" size="lg" />{:else}<StatusIcon status={task.status} priority={task.priority} />{/if}
+      {#if note}<Icon name="note" size="lg" />{:else}<StatusIcon status={task.status!} priority={task.priority} />{/if}
       {#if detail === 'full'}
         <span class="key">{key}</span>
         {#if !note}
@@ -105,7 +105,7 @@
             <TimeBadge
               compact
               time={screen.timeOf(task)}
-              running={screen.timerOn(task.id) !== null}
+              running={false}
               estimate={task.estimate}
               label="Time on {key}"
             />

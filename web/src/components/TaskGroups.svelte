@@ -1,13 +1,12 @@
 <script lang="ts">
   // A page's tasks under their group headings, lined up in columns on wide
-  // screens: the list of the Inbox, a topic and an area.
+  // screens: the list of the Inbox, a topic and a space.
   import { ListColumns, ListGroup, PriorityIcon, StatusIcon, media } from 'mica';
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { isTyping, plain } from '../lib/keys';
   import type { Screen } from '../lib/screen.svelte';
-  import { toggleTimer } from '../lib/time';
-  import type { Project, Task } from '../lib/types';
+  import type { Topic, Task } from '../lib/types';
   import type { ListRow as Row } from '../lib/view';
   import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
@@ -20,10 +19,10 @@
   }: {
     screen: Screen;
     phone?: boolean;
-    /** Whether each row says which topic or area it is in. */
+    /** Whether each row says which topic or space it is in. */
     home: boolean;
     /** At the end of a topic's heading, when they group by topic. */
-    topicActions?: Snippet<[Project]>;
+    topicActions?: Snippet<[Topic]>;
   } = $props();
   const ui = $derived(screen.ui);
   const wide = new MediaQuery(media('xl'));
@@ -90,8 +89,6 @@
           progress={screen.progressOf(row.task)}
           checklist={screen.checklistProgressOf(row.task)}
           time={screen.timeOf(row.task)}
-          running={screen.timerOn(row.task.id) !== null}
-          ontimer={() => toggleTimer(screen.session.replica, row.task.id, screen.session.replica.clock.now())}
           now={screen.now}
           tree={ui.subtasks === 'nested'}
           expanded={row.kids ? screen.isOpen(row.key) : undefined}
