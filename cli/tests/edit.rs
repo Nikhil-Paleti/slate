@@ -177,6 +177,12 @@ fn rm_asks_first() {
     let run = s.slate(&["show", "task-001"]);
     assert_eq!(run.code(), 1);
 
+    let out = s.slate(&["restore", "task-001", "task-002"]).ok();
+    assert_eq!(out.lines().count(), 2, "{out}");
+    s.api("GET", "/api/v2/tasks/task-001", None);
+    let run = s.slate(&["restore", "task-001"]);
+    assert_eq!(run.stderr(), "slate: task-001 isn't deleted\n");
+
     let s = seed();
     let found = s.slate(&["delete", "-y", "task-002", "--json"]).json();
     assert_eq!(found, json!({"deleted": ["task-002"]}));

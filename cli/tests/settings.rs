@@ -7,7 +7,7 @@ fn settings_start_empty_and_are_his_to_set() {
     let s = Server::new();
     assert_eq!(
         s.slate(&["settings"]).ok(),
-        "evening starts  -\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nspaces open in   -\n"
+        "evening starts  -\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nspaces open in  -\ntheme           -\n"
     );
     let v = s.slate(&["settings", "--json"]).json();
     assert!(v["evening_at"].is_null(), "no default");
@@ -18,7 +18,7 @@ fn settings_start_empty_and_are_his_to_set() {
     assert_eq!(v["evening_at"], "21:30");
     assert_eq!(
         s.slate(&["settings"]).ok(),
-        "evening starts  21:30\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nspaces open in   -\n"
+        "evening starts  21:30\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nspaces open in  -\ntheme           -\n"
     );
 
     let run = s.slate(&["settings", "--evening", "9pm"]);
@@ -73,7 +73,7 @@ fn settings_start_empty_and_are_his_to_set() {
         .slate(&["settings", "--topic-view", "list", "--space-view", "tasks"])
         .ok();
     assert!(
-        v.ends_with("topics open in  list\nspaces open in   tasks\n"),
+        v.contains("topics open in  list\nspaces open in  tasks\n"),
         "{v}"
     );
     assert_ne!(s.slate(&["settings", "--space-view", "board"]).code(), 0);
@@ -82,4 +82,8 @@ fn settings_start_empty_and_are_his_to_set() {
         .json();
     assert!(v["topic_view"].is_null());
     assert_eq!(v["space_view"], "tasks");
+
+    let v = s.slate(&["settings", "--theme", "Green"]).ok();
+    assert!(v.ends_with("theme           green\n"), "{v}");
+    assert_ne!(s.slate(&["settings", "--theme", "beige"]).code(), 0);
 }

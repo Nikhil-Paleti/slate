@@ -43,7 +43,7 @@ pub async fn layer(req: Request, next: Next) -> Response {
         return next.run(req).await;
     }
     if path == "/mcp" {
-        return new_tool(req, next).await;
+        return call(req, next).await;
     }
     let Some(rest) = path.strip_prefix("/api/v2/") else {
         if path.starts_with("/api/") {
@@ -110,20 +110,51 @@ pub async fn layer(req: Request, next: Next) -> Response {
     (status, axum::Json(new(answer))).into_response()
 }
 
-/// The tools the old server has nothing like answer with what they were
-/// asked, so a test sees that and no more.
-async fn new_tool(req: Request, next: Next) -> Response {
-    let (head, body) = req.into_parts();
+/// A call to an agent tool. Those the old server has nothing like answer with
+/// what they were asked, so a test sees that and no more.
+async fn call(req: Request, next: Next) -> Response {
+    let (mut head, body) = req.into_parts();
     let bytes = to_bytes(body, usize::MAX).await.unwrap();
-    let call: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-    let name = &call["params"]["name"];
+    let mut call: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let name = call["params"]["name"].as_str().unwrap_or("").to_owned();
+    let answer = |text: String| {
+        let content = json!([{"type": "text", "text": text}]);
+        json!({"jsonrpc": "2.0", "id": 1, "result": {"content": content}})
+    };
     if name == "remove_space" || name == "make_space_from_topic" {
-        let asked = json!({ name.as_str().unwrap(): call["params"]["arguments"] });
-        let content = json!([{"type": "text", "text": asked.to_string()}]);
-        let answer = json!({"jsonrpc": "2.0", "id": 1, "result": {"content": content}});
-        return axum::Json(answer).into_response();
+        let asked = json!({ name: call["params"]["arguments"] });
+        return axum::Json(answer(asked.to_string())).into_response();
     }
-    next.run(Request::from_parts(head, Body::from(bytes))).await
+    if let Some(a) = call["params"]["arguments"].as_object_mut() {
+        for k in ["id", "task", "near", "before", "after"] {
+            if let Some(id) = a.get(k).and_then(Value::as_str).map(old) {
+                a.insert(k.into(), json!(id));
+            }
+        }
+        for id in a
+            .get_mut("tasks")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            *id = json!(old(id.as_str().unwrap_or_default()));
+        }
+        if let Some(v) = a.remove("space") {
+            a.insert("area".into(), v);
+        }
+    }
+    head.headers.remove(header::CONTENT_LENGTH);
+    let sent = Request::from_parts(head, Body::from(call.to_string()));
+    let (status, mut out) = read(next.run(sent).await).await;
+    let text = &mut out["result"]["content"][0]["text"];
+    if let Some(t) = text.as_str() {
+        let new = match serde_json::from_str(t) {
+            Ok(v) => new(v).to_string(),
+            Err(_) => ids(t),
+        };
+        *text = json!(new);
+    }
+    (status, axum::Json(out)).into_response()
 }
 
 async fn read(res: Response) -> (StatusCode, Value) {

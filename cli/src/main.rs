@@ -140,6 +140,12 @@ enum Command {
     /// Delete tasks (asks first unless --yes).
     #[command(visible_alias = "delete")]
     Rm(edit::RmArgs),
+    /// Bring deleted tasks back: slate restore 7k3m9x2q
+    Restore {
+        /// The whole ids they had, like 7k3m9x2q.
+        #[arg(required = true)]
+        tasks: Vec<String>,
+    },
     /// Show a task's checklist, numbered: slate checklist 7k3m
     Checklist {
         /// Its id, like 7k3m9x2q, or the start of it.
@@ -287,6 +293,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Archive { tasks } => edit::archive(&ctx, &tasks, true),
         Command::Unarchive { tasks } => edit::archive(&ctx, &tasks, false),
         Command::Rm(a) => edit::rm(&ctx, a),
+        Command::Restore { tasks } => edit::restore(&ctx, &tasks),
         Command::Checklist { task } => checklist::show(&ctx, &task),
         Command::Check(c) => checklist::run(&ctx, c),
         Command::Link { from, kind, to } => links::link(&ctx, &from, &kind, &to),
