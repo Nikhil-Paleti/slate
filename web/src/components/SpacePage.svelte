@@ -3,8 +3,8 @@
   // Spaces to go back to the list, then one line with its state and this
   // week's hours, its habits, and the bar with its views,
   // filters and grouping. Its open tasks and its notes come next, grouped by
-  // topic with the loose ones last, so they fill the first screen. The last 8 weeks and its description sit
-  // below them. Its menu edits, closes and deletes it.
+  // topic with the loose ones last, so they fill the first screen. The last 8 weeks, once it has time in them,
+  // and its description sit below them. Its menu edits, closes and deletes it.
   import { canvasId } from '../lib/canvas';
   import { keyHint } from '../lib/keyboard.svelte';
   import { Button, EmptyState, Icon, IconChip, Menu, PageHeader, Sparkbars, iconPath, type MenuItem, type Option } from 'mica';
@@ -173,10 +173,10 @@
       <ArchivedList {screen} tasks={archived.tasks} />
     </section>
 
-    <section class="week" aria-label="Time">
-      <figure class="history">
-        <figcaption>Last 8 weeks</figcaption>
-        {#if f?.weeks.some((ms) => ms > 0)}
+    {#if f?.weeks.some((ms) => ms > 0)}
+      <section class="week" aria-label="Time">
+        <figure class="history">
+          <figcaption>Last 8 weeks</figcaption>
           <Sparkbars
             values={f.weeks}
             label="Hours on {space.name}, last 8 weeks"
@@ -184,11 +184,9 @@
             height={28}
             barWidth={10}
           />
-        {:else}
-          <span class="quiet">Nothing logged yet</span>
-        {/if}
-      </figure>
-    </section>
+        </figure>
+      </section>
+    {/if}
     <Description
       text={space.notes}
       placeholder="What it is, in Markdown"
@@ -233,12 +231,6 @@
   .history figcaption {
     font: var(--mica-type-label-large);
     letter-spacing: var(--mica-tracking-label-large);
-  }
-
-  .history .quiet {
-    color: var(--mica-on-surface-variant);
-    font: var(--mica-type-body-medium);
-    letter-spacing: var(--mica-tracking-body-medium);
   }
 
   .also {
