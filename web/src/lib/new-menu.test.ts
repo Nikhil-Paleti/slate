@@ -19,7 +19,7 @@ describe('New menu', () => {
   it('leaves the shortcuts out on a touch screen', () => {
     pointer = false;
     const items = newMenu(ui);
-    expect(items.map((i) => ('label' in i ? i.label : ''))).toEqual(['Task', 'Note', 'Topic', 'Habit', 'Area']);
+    expect(items.map((i) => ('label' in i ? i.label : ''))).toEqual(['Task', 'Note', 'Topic', 'Habit', 'Space']);
     expect(keysOf(items)).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
 });

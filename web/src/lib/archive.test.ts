@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closedAt, ownArchived, projectArchived, taskArchived } from './archive';
+import { closedAt, ownArchived, topicArchived, taskArchived } from './archive';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 import { hlc } from './test/fake-server';
@@ -13,11 +13,11 @@ function pull(r: Replica, entity: string, id: string, fields: Record<string, unk
 
 function seed(): Replica {
   const r = new Replica(new MemoryStore(), 'web-test0001');
-  pull(r, 'interest', 'rl', { name: 'RL', state: 'active' });
-  pull(r, 'project', 'ppo', { name: 'PPO', interest_id: 'rl' });
-  pull(r, 'task', 'a', { title: 'Tune', project_id: 'ppo' });
-  pull(r, 'task', 'a1', { title: 'Clip ratio', project_id: 'ppo', parent_id: 'a' });
-  pull(r, 'task', 'b', { title: 'Read Sutton', interest_id: 'rl' });
+  pull(r, 'space', 'rl', { name: 'RL', state: 'active' });
+  pull(r, 'topic', 'ppo', { name: 'PPO', space_id: 'rl' });
+  pull(r, 'task', 'a', { title: 'Tune', topic_id: 'ppo' });
+  pull(r, 'task', 'a1', { title: 'Clip ratio', topic_id: 'ppo', parent_id: 'a' });
+  pull(r, 'task', 'b', { title: 'Read Sutton', space_id: 'rl' });
   pull(r, 'task', 'c', { title: 'Groceries' });
   return r;
 }
@@ -30,22 +30,22 @@ describe('archive', () => {
     for (const id of ['a', 'a1', 'b', 'c']) expect(taskArchived(t(r, id), r)).toBe(false);
   });
 
-  it('hides a task with its parent, topic or area', () => {
+  it('hides a task with its parent, topic or space', () => {
     const r = seed();
     pull(r, 'task', 'a', { archived_at: 5 }, 2000);
     expect(taskArchived(t(r, 'a1'), r)).toBe(true);
     expect(ownArchived(t(r, 'a1'), r)).toBe(true);
     pull(r, 'task', 'a', { archived_at: null }, 3000);
 
-    pull(r, 'project', 'ppo', { archived_at: 5 }, 4000);
+    pull(r, 'topic', 'ppo', { archived_at: 5 }, 4000);
     expect(taskArchived(t(r, 'a'), r)).toBe(true);
     expect(taskArchived(t(r, 'a1'), r)).toBe(true);
     expect(ownArchived(t(r, 'a'), r)).toBe(false);
     expect(taskArchived(t(r, 'b'), r)).toBe(false);
-    pull(r, 'project', 'ppo', { archived_at: null }, 5000);
+    pull(r, 'topic', 'ppo', { archived_at: null }, 5000);
 
-    pull(r, 'interest', 'rl', { state: 'archived' }, 6000);
-    expect(projectArchived(r.projects.get('ppo')!, r)).toBe(true);
+    pull(r, 'space', 'rl', { state: 'archived' }, 6000);
+    expect(topicArchived(r.topics.get('ppo')!, r)).toBe(true);
     expect(taskArchived(t(r, 'a'), r)).toBe(true);
     expect(taskArchived(t(r, 'b'), r)).toBe(true);
     expect(taskArchived(t(r, 'c'), r)).toBe(false);
@@ -61,8 +61,8 @@ describe('archive', () => {
     pull(r, 'task', 'c', { status: 'todo' }, 9000);
     expect(t(r, 'c').closed).toBeNull();
     expect(closedAt(t(r, 'c'))).toBeNull();
-    pull(r, 'project', 'ppo', { status: 'done' }, 10000);
-    expect(r.projects.get('ppo')!.closed).toBe(10000);
+    pull(r, 'topic', 'ppo', { status: 'done' }, 10000);
+    expect(r.topics.get('ppo')!.closed).toBe(10000);
   });
 
   it('reads rows kept from before it knew of archiving as live', () => {

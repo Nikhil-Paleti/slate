@@ -1,10 +1,9 @@
 <script lang="ts">
   // What goes on a board card; mica's Board draws the card around it.
-  import { Badge, CardDisclosure, Checkbox, Icon, ListRow, ParentLine, StatusIcon, TimerToggle } from 'mica';
+  import { Badge, CardDisclosure, Checkbox, Icon, ListRow, ParentLine, StatusIcon } from 'mica';
   import { setStatus } from '../lib/actions';
   import { THEME } from '../lib/color';
   import type { Screen } from '../lib/screen.svelte';
-  import { toggleTimer } from '../lib/time';
   import type { Task } from '../lib/types';
   import { dueLabel } from '../lib/view';
   import ChecklistCount from './ChecklistCount.svelte';
@@ -26,8 +25,8 @@
   const due = $derived(dueLabel(task, screen.now));
   const progress = $derived(screen.progressOf(task));
   const checklist = $derived(screen.checklistProgressOf(task));
-  /** Its topic, or its area with no topic; a topic's own board leaves it out. */
-  const home = $derived(screen.project ? undefined : screen.homeOf(task));
+  /** Its topic, or its space with no topic; a topic's own board leaves it out. */
+  const home = $derived(screen.topic ? undefined : screen.homeOf(task));
   const parent = $derived(screen.parentOf(task));
   /** Subtasks to tick in the card, canceled ones left out as in the count, and one in the Done column left to it. */
   const kids = $derived(
@@ -39,7 +38,7 @@
   let unfolded = $state<boolean | null>(null);
 
   /** Marks mica's card with data-task, which the app scrolls into view, and lets
-   * hovering it show the timer and archive buttons. */
+   * hovering it show the archive button. */
   function hook(node: HTMLElement) {
     const card = node.closest<HTMLElement>('[data-card]');
     if (!card) return;
@@ -53,16 +52,9 @@
 </script>
 
 <span class="top" {@attach hook}>
-  <StatusIcon status={task.status} />
+  <StatusIcon status={task.status!} />
   <span class="key">{key}</span>
   <span class="end">
-    <TimerToggle
-      reveal
-      size="sm"
-      running={screen.timerOn(task.id) !== null}
-      label="Timer for {key}"
-      onchange={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
-    />
     <RowArchive {screen} {task} />
   </span>
 </span>
@@ -77,16 +69,16 @@
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
   <TimeBadge
     time={screen.timeOf(task)}
-    running={screen.timerOn(task.id) !== null}
+    running={false}
     estimate={task.estimate}
     label="Time on {key}"
   />
 </span>
-<!-- Topic or area and due date on a line of their own, the date at the end, so every card reads the same. -->
+<!-- Topic or space and due date on a line of their own, the date at the end, so every card reads the same. -->
 {#if home || due}
   <span class="foot">
     {#if home}
-      <span class="project" title={home.topic ? 'Topic' : 'Area'}>
+      <span class="topic" title={home.topic ? 'Topic' : 'Space'}>
         <Icon name={home.icon} color={THEME} />
         <span class="name">{home.name}</span>
       </span>
@@ -130,8 +122,6 @@
 
   .end {
     display: flex;
-    align-items: center;
-    gap: var(--mica-space-2);
     margin-left: auto;
   }
 
@@ -175,7 +165,7 @@
     letter-spacing: var(--mica-tracking-body-medium);
   }
 
-  .project {
+  .topic {
     display: inline-flex;
     align-items: center;
     gap: 4px;

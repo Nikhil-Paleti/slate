@@ -23,8 +23,8 @@ async function setup() {
   session.sync.stop();
   const r = session.replica;
   r.edit('task', 'a', { title: 'Tile the kernel', status: 'done', archived_at: 5 });
-  r.edit('task', 'b', { title: 'Buy tiles', description: 'For the bathroom' });
-  r.edit('task', 'c', { title: 'Groceries' });
+  r.edit('task', 'b', { title: 'Buy tiles', description: 'For the bathroom', status: 'todo' });
+  r.edit('task', 'c', { title: 'Groceries', status: 'todo' });
   const ui = new Ui(localStorage);
   const screen = new Screen(session, ui);
   const target = document.createElement('div');

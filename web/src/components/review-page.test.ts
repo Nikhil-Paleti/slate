@@ -22,9 +22,9 @@ async function setup() {
   await session.open();
   session.sync.stop();
   const r = session.replica;
-  r.edit('interest', 'k', { name: 'Kernels', state: 'active' });
-  r.edit('project', 'mm', { name: 'Matmul', interest_id: 'k' });
-  r.edit('task', 'a', { project_id: 'mm', title: 'Tile it', status: 'done', archived_at: 5 });
+  r.edit('space', 'k', { name: 'Kernels', state: 'active' });
+  r.edit('topic', 'mm', { name: 'Matmul', space_id: 'k' });
+  r.edit('task', 'a', { topic_id: 'mm', title: 'Tile it', status: 'done', archived_at: 5 });
   r.edit('task', 'b', { title: 'Taxes', status: 'done' });
   const ui = new Ui(localStorage);
   const screen = new Screen(session, ui);
@@ -37,14 +37,14 @@ const button = (target: HTMLElement, text: string) =>
   [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!;
 
 describe('review page', () => {
-  it('shows this year by area and topic, archived work included', async () => {
+  it('shows this year by space and topic, archived work included', async () => {
     const { ui, screen, target } = await setup();
     const comp = mount(ReviewPage, { target, props: { screen } });
     flushSync();
     expect(target.textContent).toContain('Tasks done');
     expect(target.textContent).toContain('Kernels');
     expect(target.textContent).toContain('Matmul');
-    expect(target.textContent).toContain('No area');
+    expect(target.textContent).toContain('No space');
     expect(target.textContent).not.toContain('Tile it');
 
     button(target, 'Show tasks').click();
@@ -60,7 +60,7 @@ describe('review page', () => {
     flushSync();
     [...target.querySelectorAll<HTMLElement>('li')].find((li) => li.textContent?.includes('Matmul'))!.querySelector<HTMLElement>('button, a')!.click();
     flushSync();
-    expect(ui.project).toBe('mm');
+    expect(ui.topic).toBe('mm');
     unmount(comp);
   });
 });

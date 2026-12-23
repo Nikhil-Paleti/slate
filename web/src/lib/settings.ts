@@ -2,14 +2,14 @@
 // Nothing here has a default: a field is null until he sets it, and the
 // feature that needs it asks him to. Some are exceptions: weeks start on
 // Monday until he picks a day, tasks open as a full page until he picks the
-// side bar, topics and areas open on their canvas until he picks a view,
+// side bar, topics and spaces open on their canvas until he picks a view,
 // subtasks start folded until he turns that off, and the app is blue until he
 // picks a color.
 
 import type { Accent } from 'mica';
 import type { Replica } from './replica.svelte';
 import { DEFAULT_THEME, isAccent } from './theme';
-import { SETTINGS_ID, blank, type AreaView, type OpenIn, type Setting, type TopicView } from './types';
+import { SETTINGS_ID, blank, type SpaceView, type OpenIn, type Setting, type TopicView } from './types';
 
 /** The settings row, or a blank one before he has set anything. */
 export function settingsOf(r: Replica): Setting {
@@ -98,14 +98,14 @@ export function setTopicView(r: Replica, view: TopicView): void {
   if ((settingsOf(r).topic_view ?? null) !== view) r.edit('setting', SETTINGS_ID, { topic_view: view });
 }
 
-/** The view an area opens in until he switches it there: the canvas until he picks one. */
-export function areaViewOf(r: Replica): AreaView {
-  return settingsOf(r).area_view ?? 'canvas';
+/** The view a space opens in until he switches it there: the canvas until he picks one. */
+export function spaceViewOf(r: Replica): SpaceView {
+  return settingsOf(r).space_view ?? 'canvas';
 }
 
-/** Sets the view areas open in. */
-export function setAreaView(r: Replica, view: AreaView): void {
-  if ((settingsOf(r).area_view ?? null) !== view) r.edit('setting', SETTINGS_ID, { area_view: view });
+/** Sets the view spaces open in. */
+export function setSpaceView(r: Replica, view: SpaceView): void {
+  if ((settingsOf(r).space_view ?? null) !== view) r.edit('setting', SETTINGS_ID, { space_view: view });
 }
 
 /** The app's one theme color, on every device: blue until he picks one. */

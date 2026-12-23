@@ -65,6 +65,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/040_expand_subtasks.sql")),
     Migration::Rust(crate::moves::end_timers),
     Migration::Rust(crate::moves::task_ids),
+    Migration::Rust(crate::old_spaces::retire),
 ];
 
 /// Handle to the database, cheap to clone.
