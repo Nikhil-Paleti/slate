@@ -1,11 +1,11 @@
 <script lang="ts">
   // One topic in a list: how far along it is, the other areas it's in, and
-  // its menu. The folder wears the main area's color, as in the sidebar.
+  // its menu.
   import { Button, Icon, ListRow, Menu } from 'mica';
   import type { Snippet } from 'svelte';
   import { topicAreas } from '../lib/areas';
   import { closedStatus } from '../lib/archive';
-  import { projectHue } from '../lib/interests';
+  import { THEME } from '../lib/color';
   import type { Screen } from '../lib/screen.svelte';
   import { formatLength } from '../lib/time';
   import { topicMenu } from '../lib/topic-menus';
@@ -42,7 +42,7 @@
 <ListRow class="topic" {onclick} {dragId} {selected} current={false} muted={closedStatus(topic.status)}>
   {#snippet leading()}
     {@render before?.()}
-    <Icon name="projects" size="lg" color={projectHue(screen.session.replica, topic)} />
+    <Icon name="projects" size="lg" color={THEME} />
   {/snippet}
   <span class="name">{topic.name}</span>
   {#snippet description()}

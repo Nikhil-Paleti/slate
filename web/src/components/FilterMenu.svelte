@@ -5,8 +5,8 @@
   // On a phone the same list comes up from the bottom.
   import { Button, Checkbox, Icon, IconChip, Menu, Sheet, iconPath, type MenuItem } from 'mica';
   import '../lib/glyphs';
+  import { THEME } from '../lib/color';
   import { FILTER_NAMES, NONE, toggled, withPicked, type FilterKind } from '../lib/filters';
-  import { interestHue } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
 
   let { screen, kind, phone = false }: { screen: Screen; kind: FilterKind; phone?: boolean } = $props();
@@ -17,10 +17,10 @@
   /** Two names fit; past that, how many. */
   const value = $derived(picked.length > 2 ? `${name}: ${picked.length}` : picked.join(', '));
 
-  /** An area wears its own icon and color, as everywhere else. */
+  /** An area wears its own icon, as everywhere else. */
   function tile(id: string) {
     const area = kind === 'area' && id !== NONE ? screen.session.replica.interests.get(id) : undefined;
-    return area ? { icon: area.icon && iconPath(area.icon) ? area.icon : 'target', color: interestHue(area) } : undefined;
+    return area ? { icon: area.icon && iconPath(area.icon) ? area.icon : 'target', color: THEME } : undefined;
   }
 
   const toggle = (value: string) => screen.filter(toggled(screen.filters, kind, value));
