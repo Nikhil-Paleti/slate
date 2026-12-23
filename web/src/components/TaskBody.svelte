@@ -6,14 +6,12 @@
   // room. The title and description come first either way.
   // Every property edits in place and syncs as it changes.
   import { Badge, Button, Card, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, RelativeTime, SegmentedControl, Select, Sheet, StatusIcon, TextField, TimeField } from 'mica';
-  import 'mica/prose.css';
   import { untrack } from 'svelte';
   import * as act from '../lib/actions';
   import { reopenHome } from '../lib/closing';
   import { agentHistory } from '../lib/agent-history';
   import type { AgentChanges } from '../lib/api';
   import { moveTask } from '../lib/move';
-  import { renderMarkdown } from '../lib/markdown';
   import { addedAreas, removeArea, topicAreas } from '../lib/areas';
   import type { Screen } from '../lib/screen.svelte';
   import { copyTaskLink } from '../lib/share';
@@ -29,6 +27,7 @@
   } from '../lib/view';
   import Checklist from './Checklist.svelte';
   import Links from './Links.svelte';
+  import Markdown from './Markdown.svelte';
   import TimeTracker from './TimeTracker.svelte';
 
   let {
@@ -87,7 +86,6 @@
   const unusedLabels = $derived(
     labels.filter((l) => !task.labels.includes(l.id)).map((l) => ({ value: l.id, label: l.name })),
   );
-  const html = $derived(renderMarkdown(task.description));
 
   const note = $derived(isNote(task));
   /** A note is open or done; the rest of the statuses are for work. */
@@ -261,8 +259,7 @@
         autofocus
       />
     {:else if task.description.trim()}
-      <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
-      <div class={["mica-prose md", page && "large"]}>{@html html}</div>
+      <Markdown text={task.description} large={page} onchange={(text) => act.describe(replica, task, text)} />
       <Button variant="ghost" size="sm" onclick={editDescription}>Edit description</Button>
     {:else}
       <Button variant="ghost" size="sm" onclick={editDescription}>Add a description…</Button>
@@ -691,7 +688,6 @@
     margin-left: calc(-1 * var(--mica-space-3));
   }
 
-  .md,
   .description > :global(.md-edit) {
     width: 100%;
   }

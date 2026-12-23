@@ -157,6 +157,23 @@ describe('task panel', () => {
     unmount(comp);
   });
 
+  it('ticks a task in the description, changing only that one', async () => {
+    const { target, session, comp } = await setup();
+    session.replica.edit('task', 'i1', { description: 'Before\n- [ ] one\n  - [ ] two\n- [x] three' });
+    flushSync();
+    const box = (line: number) => target.querySelector<HTMLInputElement>(`.md [data-line="${line}"]`)!;
+    box(2).focus();
+    box(2).click();
+    flushSync();
+    expect(session.replica.tasks.get('i1')!.description).toBe('Before\n- [ ] one\n  - [x] two\n- [x] three');
+    expect([1, 2, 3].map((n) => box(n).checked)).toEqual([false, true, true]);
+    await vi.waitFor(() => expect(document.activeElement).toBe(box(2)));
+    box(3).click();
+    flushSync();
+    expect(session.replica.tasks.get('i1')!.description).toBe('Before\n- [ ] one\n  - [x] two\n- [ ] three');
+    unmount(comp);
+  });
+
   it('adds a label from the picker and removes it from its badge', async () => {
     const { target, session, comp } = await setup();
     const add = target.querySelector<HTMLInputElement>('input[aria-label="Add label"]')!;

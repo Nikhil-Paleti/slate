@@ -2,12 +2,10 @@
   // A project's or an interest's description, in full as Markdown, with a
   // button to edit it. Saves on leaving the box or on ⌘↵; Escape keeps the
   // text as it was.
-  import 'mica/prose.css';
   import { Button, TextField } from 'mica';
-  import { renderMarkdown } from '../lib/markdown';
+  import Markdown from './Markdown.svelte';
 
   let { text, onsave, placeholder = 'Notes, in Markdown' }: { text: string; onsave: (text: string) => void; placeholder?: string } = $props();
-  const html = $derived(renderMarkdown(text));
   let editing = $state(false);
   let draft = $state('');
 
@@ -49,8 +47,7 @@
       autofocus
     />
   {:else if text.trim()}
-    <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
-    <div class="mica-prose md">{@html html}</div>
+    <Markdown {text} onchange={onsave} />
     <Button variant="ghost" size="sm" onclick={edit}>Edit description</Button>
   {:else}
     <Button variant="ghost" size="sm" onclick={edit}>Add a description…</Button>
@@ -70,7 +67,6 @@
     margin-left: calc(-1 * var(--mica-space-3));
   }
 
-  .md,
   .description > :global(.md-edit) {
     width: 100%;
   }

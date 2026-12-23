@@ -25,9 +25,11 @@
 
   // The panel takes focus when it opens; moving to another task (its
   // parent, a subtask) puts focus back on it, so Escape and the screen
-  // reader land here. Beside the list it leaves focus on the list.
+  // reader land here. Beside the list it leaves focus on the list. A change
+  // to the same task leaves focus where it is.
+  const id = $derived(task.id);
   $effect(() => {
-    void task.id;
+    void id;
     open = true;
     focusPanel(body);
   });

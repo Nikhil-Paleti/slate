@@ -102,12 +102,22 @@ function outdent(line: string, by: number): string {
   return ' '.repeat(Math.max(0, n - by)) + line.replace(/^[ \t]*/, '');
 }
 
-export function renderMarkdown(src: string): string {
+/** Markdown as safe HTML. With `ticks`, a task list's boxes can be ticked: each carries its line in the text, for setTick. */
+export function renderMarkdown(src: string, ticks = false): string {
   // The control characters are what inline() and cells() hold places with.
-  return blocks(src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n'));
+  return blocks(src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n'), ticks ? 0 : null);
 }
 
-function blocks(lines: string[], depth = 0): string {
+/** The text with the task on this line ticked or cleared, and nothing else changed. */
+export function setTick(src: string, line: number, done: boolean): string {
+  const parts = src.split(/(\r\n?|\n)/); // every other part is a line break
+  const at = line * 2;
+  if (at < parts.length) parts[at] = parts[at]!.replace(/^([\s>]*(?:[-*+]|\d+[.)])\s+\[)[ xX](?=\])/, `$1${done ? 'x' : ' '}`);
+  return parts.join('');
+}
+
+/** `at` is where in the text these lines start, or null where nothing can be ticked. */
+function blocks(lines: string[], at: number | null, depth = 0): string {
   // Lists and quotes this deep are no longer drawn, only their text.
   if (depth > 20) return lines.map(inline).join('<br>');
   const out: string[] = [];
@@ -153,9 +163,10 @@ function blocks(lines: string[], depth = 0): string {
       continue;
     }
     if (/^\s*>/.test(line)) {
+      const from = at === null ? null : at + i;
       const body: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i]!)) body.push(lines[i++]!.replace(/^\s*>\s?/, ''));
-      out.push(`<blockquote>${blocks(body, depth + 1)}</blockquote>`);
+      out.push(`<blockquote>${blocks(body, from, depth + 1)}</blockquote>`);
       continue;
     }
     const first = ITEM.exec(line);
@@ -166,18 +177,21 @@ function blocks(lines: string[], depth = 0): string {
       const edge = indent(line);
       const items: string[] = [];
       for (let m: RegExpExecArray | null = first; m; ) {
+        const box = at === null ? ' disabled' : ` data-line="${at + i}"`;
         i++;
         const task = /^\[( |x|X)\]\s+(.*)$/.exec(m[3]!);
-        let item = task
-          ? `<li class="task"><input type="checkbox" disabled${task[1] === ' ' ? '' : ' checked'}> ${inline(task[2]!)}`
-          : `<li>${inline(m[3]!)}`;
+        const text = inline(task ? task[2]! : m[3]!);
+        // A box that can be ticked is named by its words.
+        const name = at === null ? '' : ` aria-label="${text.replace(/<[^>]*>/g, '')}"`;
+        let item = task ? `<li class="task"><input type="checkbox"${box}${name}${task[1] === ' ' ? '' : ' checked'}> ${text}` : `<li>${text}`;
         // Two columns in from the item's mark is inside the item: more of its text, then anything else.
         const within = () => i < lines.length && indent(lines[i]!) >= edge + 2;
         while (within() && isText(lines, i)) item += `<br>${inline(lines[i++]!.trim())}`;
+        const from = at === null ? null : at + i;
         const inside: string[] = [];
         while (within() || (i < lines.length && !lines[i]!.trim())) inside.push(lines[i++]!);
         const by = indent(inside.find((l) => l.trim()) ?? '');
-        items.push(`${item}${blocks(inside.map((l) => outdent(l, by)), depth + 1)}</li>`);
+        items.push(`${item}${blocks(inside.map((l) => outdent(l, by)), from, depth + 1)}</li>`);
         m = i < lines.length && !RULE.test(lines[i]!) ? ITEM.exec(lines[i]!) : null;
         if (m && kind(m[2]!) !== tag) m = null;
       }
