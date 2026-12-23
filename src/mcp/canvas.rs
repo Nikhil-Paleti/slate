@@ -1004,7 +1004,7 @@ mod tests {
         // only where it was put itself, and stands on its own there.
         patch(
             "/api/v2/tasks/c",
-            json!({"spaces": ["rust", "home"], "estimate": 30}),
+            json!({"spaces": ["rust", "home"], "estimate": 30, "do_on": "2026-12-18"}),
         )
         .await;
         app.post(
@@ -1265,7 +1265,7 @@ mod tests {
             "batch",
             json!({"steps": [
                 {"tool": "create_frame", "args": {"topic": "Launch", "name": "Doing", "lane": "in_progress"}, "as": "doing"},
-                {"tool": "update_task", "args": {"id": "00000001", "estimate": "1h"}},
+                {"tool": "update_task", "args": {"id": "00000001", "estimate": "1h", "do_on": "2026-12-18"}},
                 {"tool": "place_on_canvas", "args": {"task": "00000001", "frame": "@doing"}}
             ]}),
         )

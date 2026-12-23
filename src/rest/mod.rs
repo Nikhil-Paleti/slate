@@ -151,7 +151,7 @@ pub fn insert_in(
     }
     if entity == Entity::Task {
         needs_day(w.tx(), id)?;
-        needs_plan(w, id, None)?;
+        crate::plan::check(w.tx(), id, None)?;
     }
     Ok(())
 }
@@ -313,7 +313,7 @@ fn set_in(
         needs_day(w.tx(), id)?;
     }
     if before.is_some() {
-        needs_plan(w, id, before.as_ref())?;
+        crate::plan::check(w.tx(), id, before.as_ref())?;
     }
     if closed == Some(false) {
         crate::closing::open_topic_space_in(w, id)?;
@@ -362,45 +362,6 @@ pub fn default_task_status(body: &Fields) -> Value {
         Some(v) if !v.is_null() => Value::from("todo"),
         _ => Value::from("backlog"),
     }
-}
-
-/// Asks for the task's plan (src/plan.rs). The tools still ask for an
-/// estimate alone, until they say what to do about a plan.
-fn needs_plan(
-    w: &LocalWriter<'_>,
-    id: &str,
-    before: Option<&crate::plan::Plan>,
-) -> anyhow::Result<()> {
-    match w.by_tool() {
-        true => needs_estimate(w.tx(), id),
-        false => crate::plan::check(w.tx(), id, before),
-    }
-}
-
-/// Todo and In progress need an estimate. Only the API checks this, not
-/// sync, so a device that was offline is never turned away; such a task
-/// shows as unestimated instead. A note is no work, so it never needs one.
-fn needs_estimate(c: &Connection, id: &str) -> anyhow::Result<()> {
-    let (status, estimate, key): (Option<String>, Option<i64>, Option<String>) = c.query_row(
-        "SELECT status, estimate, short_id FROM tasks WHERE id = ?1",
-        [id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
-    let status = status.as_deref();
-    if estimate.is_none() && matches!(status, Some("todo" | "in_progress")) {
-        let what = if status == Some("todo") {
-            "Todo"
-        } else {
-            "In progress"
-        };
-        return Err(ApiError::BadRequest(format!(
-            "{} needs an estimate to be in {what}: send estimate (like 45m or 1h30), \
-             or keep it in backlog",
-            key.unwrap_or_else(|| "the task".into())
-        ))
-        .into());
-    }
-    Ok(())
 }
 
 /// A time to work on a task is a time on its day (`do_on`), so a task with

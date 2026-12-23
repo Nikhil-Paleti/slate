@@ -22,9 +22,9 @@ fn task_fields() -> Map<String, Value> {
         "labels": { "type": "array", "items": { "type": "string" }, "description": "Label names. Each must exist." },
         "new_labels": { "type": "array", "items": { "type": "string" }, "description": "Label names to put on the task, made if they don't exist yet. Use only for labels you mean to add; a typo makes a new label." },
         "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null for no due date." },
-        "estimate": { "type": ["string", "integer", "null"], "description": "How long it should take: minutes (90) or text like 45m, 2h, 1h30. null clears it." },
+        "estimate": { "type": ["string", "integer", "null"], "description": "How long it should take: minutes (90) or text like 45m, 2h, 1h30. A task needs one. null clears it." },
         "estimate_minutes": { "type": ["integer", "null"], "description": "The same as estimate, named as tasks show it: whole minutes. Give one of the two." },
-        "do_on": { "type": ["string", "null"], "description": "YYYY-MM-DD: the day to work on it, apart from when it's due. null clears it." },
+        "do_on": { "type": ["string", "null"], "description": "YYYY-MM-DD: the day to work on it, apart from when it's due. A task needs one. null clears it." },
         "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day; its estimate is how long. Needs a do_on: send one with it unless the task has one. Clearing do_on clears it too. null clears it." },
         "topic": { "type": ["string", "null"], "description": "Topic name or id, or null for none." },
         "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
@@ -636,16 +636,19 @@ mod tests {
         let ctx = tool(&app, "get_context", json!({})).await;
         assert_eq!(ctx["open_notes"], 2, "{ctx}");
         // Flipped back to a task, it shows in lists again.
-        let task = tool(&app, "update_task", json!({"id": id, "kind": "task"})).await;
+        let msg = tool_error(&app, "update_task", json!({"id": id, "kind": "task"})).await;
+        assert!(msg.contains("needs an estimate and a day"), "{msg}");
+        let plan = json!({"id": id, "kind": "task", "estimate": "2h", "do_on": "2026-12-28"});
+        let task = tool(&app, "update_task", plan).await;
         assert!(task.get("kind").is_none(), "{task}");
-        assert_eq!(task["status"], "backlog", "it has no estimate");
+        assert_eq!(task["status"], "todo");
         let msg = tool_error(&app, "update_task", json!({"id": id, "kind": "idea"})).await;
         assert!(msg.contains("task or note"), "{msg}");
         // A task becomes a note, and keeps its estimate for when it's back.
         let task = tool(
             &app,
             "create_task",
-            json!({"title": "Watch the course", "topic": "Launch", "estimate": 30}),
+            json!({"title": "Watch the course", "topic": "Launch", "estimate": 30, "do_on": "2026-12-28"}),
         )
         .await;
         assert_eq!(task["status"], "todo");
@@ -661,6 +664,57 @@ mod tests {
         assert_eq!(
             (&back["status"], &back["estimate_minutes"]),
             (&json!("todo"), &json!(30))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_new_task_needs_a_plan_or_is_a_note() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        for (args, want) in [
+            (
+                json!({"title": "Plan it", "estimate": null}),
+                "an estimate and a day",
+            ),
+            (
+                json!({"title": "Plan it", "estimate": "1h"}),
+                "a day: send do_on",
+            ),
+            (
+                json!({"title": "Plan it", "do_on": "2026-12-28"}),
+                "an estimate",
+            ),
+        ] {
+            let msg = tool_error(&app, "create_task", args).await;
+            assert!(msg.contains(want), "{msg}");
+            assert!(
+                msg.contains("Ask the owner") && msg.contains("status none"),
+                "{msg}"
+            );
+        }
+        let found = tool(&app, "list_tasks", json!({"query": "plan", "kind": "all"})).await;
+        assert_eq!(
+            found["tasks"],
+            json!([]),
+            "a refused one isn't kept as a note"
+        );
+        let args = json!({"title": "Plan it", "estimate": "1h", "do_on": "2026-12-28"});
+        let task = tool(&app, "create_task", args).await;
+        assert_eq!(
+            (&task["status"], &task["do_on"]),
+            (&json!("todo"), &json!("2026-12-28"))
+        );
+        // A subtask is part of its parent's plan.
+        let part = json!({"title": "First half", "parent": task["id"], "status": "todo"});
+        assert_eq!(tool(&app, "create_task", part).await["status"], "todo");
+        // One from before keeps its status until it moves on.
+        let edit = json!({"id": "00000001", "title": "Fix the login"});
+        tool(&app, "update_task", edit).await;
+        let start = json!({"id": "00000001", "status": "in_progress"});
+        let msg = tool_error(&app, "update_task", start).await;
+        assert!(
+            msg.starts_with("00000001 needs an estimate and a day"),
+            "{msg}"
         );
     }
 
@@ -802,10 +856,16 @@ mod tests {
         )
         .await;
         assert!(msg.contains("send do_on"), "{msg}");
+        let no_day = json!({"id": "00000001", "do_on": null});
+        let msg = tool_error(&app, "update_task", no_day).await;
+        assert!(
+            msg.contains("Ask the owner"),
+            "open work keeps its plan: {msg}"
+        );
         let out = tool(
             &app,
             "update_task",
-            json!({"id": "00000001", "do_on": null}),
+            json!({"id": "00000001", "status": "none", "do_on": null}),
         )
         .await;
         assert!(
@@ -873,7 +933,7 @@ mod tests {
         let out = tool(
             &app,
             "update_task",
-            json!({"id": "00000001", "status": "in_progress", "estimate": "1h", "add_labels": ["errand"]}),
+            json!({"id": "00000001", "status": "in_progress", "estimate": "1h", "do_on": "2026-12-18", "add_labels": ["errand"]}),
         )
         .await;
         assert_eq!(out["status"], "in_progress");
@@ -949,7 +1009,7 @@ mod tests {
             "oauth",
             "read-write",
             "create_task",
-            json!({"title": "From Claude"}),
+            json!({"title": "From Claude", "estimate": 20, "do_on": "2026-12-18"}),
         )
         .await;
         assert_eq!(r["isError"], false, "{r}");
