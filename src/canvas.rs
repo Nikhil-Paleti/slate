@@ -562,20 +562,21 @@ struct Card {
     title: String,
     kind: String,
     status: String,
-    space_id: Option<String>,
+    areas: Value,
     homes: Vec<Home>,
 }
 
 fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Card>> {
-    let mut stmt = c.prepare_cached(
-        "SELECT t.id, t.short_id, t.title, t.kind, t.status, t.space_id, p.short_id,
+    let mut stmt = c.prepare_cached(&format!(
+        "SELECT t.id, t.short_id, t.title, t.kind, t.status, {}, p.short_id,
                 (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
                    AND k.status != 'canceled'),
                 (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
                    AND k.status = 'done')
          FROM tasks t LEFT JOIN tasks p ON p.id = t.parent_id AND p.deleted = 0
          WHERE t.id = ?1 AND t.deleted = 0",
-    )?;
+        crate::areas::task_all("t")
+    ))?;
     let mut out = HashMap::new();
     for id in ids {
         let card = stmt
@@ -588,7 +589,7 @@ fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Car
                     title: r.get(2)?,
                     kind: r.get(3)?,
                     status: r.get(4)?,
-                    space_id: r.get(5)?,
+                    areas: serde_json::from_str(&r.get::<_, String>(5)?).unwrap_or_default(),
                     homes: Vec::new(),
                 })
             })
@@ -659,12 +660,12 @@ fn put_away<'a>(
 /// A canvas as an outline, for agents and the phone: its frames in reading
 /// order with the cards inside each, the cards in no frame, the links
 /// between cards (and to tasks off the canvas), and the open tasks and notes
-/// homed here that aren't on it yet. `visible` says which spaces' tasks the
-/// caller may see; others are left out. `home_name` names another home.
+/// homed here that aren't on it yet. `visible` says of a task's areas whether
+/// the caller may see it; others are left out. `home_name` names another home.
 pub fn outline(
     c: &Connection,
     home: &Home,
-    visible: &dyn Fn(&str) -> bool,
+    visible: &dyn Fn(&Value) -> bool,
     home_name: &dyn Fn(&Home) -> Option<String>,
 ) -> rusqlite::Result<Value> {
     let canvas = home.canvas_id();
@@ -683,11 +684,7 @@ pub fn outline(
         .chain(waiting.iter().cloned())
         .collect();
     let cards = cards(c, &ids)?;
-    let seen = |id: &str| {
-        cards
-            .get(id)
-            .is_some_and(|k| k.space_id.as_deref().is_some_and(visible))
-    };
+    let seen = |id: &str| cards.get(id).is_some_and(|k| visible(&k.areas));
     let show = |id: &str| -> Value {
         let k = &cards[id];
         let mut v = json!({ "task": k.key, "title": k.title });
@@ -738,7 +735,7 @@ pub fn outline(
         for l in crate::links::of_task(c, task)? {
             let id = l["id"].as_str().unwrap_or_default().to_owned();
             let other = l["task"]["id"].as_str().unwrap_or_default();
-            if !l["task"]["space_id"].as_str().is_some_and(visible) || !seen_links.insert(id) {
+            if !visible(&l["task"]["areas"]) || !seen_links.insert(id) {
                 continue;
             }
             let outgoing = l["role"] != "blocked_by" && l["role"] != "came_from";
