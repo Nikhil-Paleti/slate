@@ -17,6 +17,12 @@ describe('renderMarkdown', () => {
     expect(md('line one\nline two')).toBe('<p>line one<br>line two</p>');
   });
 
+  it('gets past a heading set in from the edge', () => {
+    expect(md('  # Goal')).toBe('<h1>Goal</h1>');
+    expect(md('- one\n  ## Two')).toBe('<ul><li>one</li></ul><h2>Two</h2>');
+    expect(md('    # deep')).toBe('<p>    # deep</p>');
+  });
+
   it('links http, https and mailto only', () => {
     expect(md('[docs](https://example.com/a?b=1)')).toBe(
       '<p><a href="https://example.com/a?b=1" target="_blank" rel="noopener noreferrer">docs</a></p>',
@@ -24,6 +30,9 @@ describe('renderMarkdown', () => {
     expect(md('see https://example.com.')).toBe(
       '<p>see <a href="https://example.com" target="_blank" rel="noopener noreferrer">https://example.com</a>.</p>',
     );
+    // Code right after a link stays out of its address.
+    expect(md('https://example.com/`a`')).toContain('href="https://example.com/" target="_blank" rel="noopener noreferrer">https://example.com/</a><code>a</code>');
+    expect(md('\u00001\u0000')).toBe('<p>1</p>');
     expect(md('[x](javascript:alert(1))')).not.toContain('<a');
     expect(md('[x](data:text/html,hi)')).not.toContain('<a');
   });
