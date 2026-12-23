@@ -32,7 +32,7 @@ static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
                 count(i.id) FILTER (WHERE i.status = 'done') AS done,
                 {} AS time_ms
          FROM topics p
-         LEFT JOIN tasks i ON i.topic_id = p.id AND i.deleted = 0 AND i.kind = 'task'
+         LEFT JOIN tasks i ON i.topic_id = p.id AND i.deleted = 0 AND i.status IS NOT NULL
          WHERE p.deleted = 0",
         crate::timer::topic_sql("p.id"),
         archived = crate::archive::topic_sql("p"),
@@ -221,7 +221,7 @@ mod tests {
             .request(
                 Method::PATCH,
                 "/api/v2/tasks/b",
-                Some(json!({"kind": "note"})),
+                Some(json!({"status": null})),
             )
             .await;
         assert_eq!(status, StatusCode::OK);

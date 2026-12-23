@@ -100,7 +100,7 @@ CREATE TABLE tasks_new (
     parent_id    TEXT,
     title        TEXT NOT NULL DEFAULT '',
     description  TEXT NOT NULL DEFAULT '',    -- markdown
-    status       TEXT DEFAULT 'todo'
+    status       TEXT
                  CHECK (status IN ('backlog', 'todo', 'in_progress', 'done', 'canceled')),
     priority     INTEGER NOT NULL DEFAULT 0   -- 0 none, 1 urgent, 2 high, 3 medium, 4 low
                  CHECK (priority BETWEEN 0 AND 4),

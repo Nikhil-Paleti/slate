@@ -104,7 +104,7 @@ pub fn topic_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Value>
                      JOIN spaces n ON n.id = a.value),
                     count(i.id) FILTER (WHERE i.status = 'done'),
                     count(i.id) FILTER (WHERE i.status != 'canceled'), {archived}, p.color
-             FROM topics p LEFT JOIN tasks i ON i.topic_id = p.id AND i.deleted = 0 AND i.kind = 'task'
+             FROM topics p LEFT JOIN tasks i ON i.topic_id = p.id AND i.deleted = 0 AND i.status IS NOT NULL
              WHERE p.id = ?1 GROUP BY p.id",
             spaces = crate::space_items::topic_all("p"),
             archived = crate::archive::topic_sql("p")

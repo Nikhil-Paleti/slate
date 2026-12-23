@@ -49,7 +49,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
             |r| r.get(0),
         )
     };
-    let open = "t.kind = 'task' AND t.status IN ('backlog', 'todo', 'in_progress')";
+    let open = "t.status IN ('backlog', 'todo', 'in_progress')";
 
     let progress = topic_progress(c)?;
     let notes = open_notes(c)?;
@@ -100,7 +100,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
         "habits": habits,
         "open_tasks": count(open)?,
         "no_space": count(&format!("{open} AND {}", crate::space_items::task_loose("t")))?,
-        "open_notes": count("t.kind = 'note' AND t.status NOT IN ('done', 'canceled')")?,
+        "open_notes": count("t.status IS NULL")?,
         "in_progress": in_progress,
         "settings": crate::rest::settings::read(c)?,
     });
@@ -117,7 +117,7 @@ pub fn topic_progress(c: &Connection) -> rusqlite::Result<HashMap<String, (i64, 
                 count(i.id) FILTER (WHERE i.status = 'done'),
                 count(i.id) FILTER (WHERE i.status != 'canceled')
          FROM topics p
-         LEFT JOIN tasks i ON i.topic_id = p.id AND i.deleted = 0 AND i.kind = 'task'
+         LEFT JOIN tasks i ON i.topic_id = p.id AND i.deleted = 0 AND i.status IS NOT NULL
          WHERE p.deleted = 0 GROUP BY p.id",
     )?;
     stmt.query_map([], |r| Ok((r.get(0)?, (r.get(2)?, r.get(3)?, r.get(1)?))))?
@@ -143,8 +143,7 @@ fn topic_spaces(c: &Connection) -> rusqlite::Result<HashMap<String, Vec<String>>
 fn open_notes(c: &Connection) -> rusqlite::Result<HashMap<String, i64>> {
     c.prepare_cached(&format!(
         "SELECT topic_id, count(*) FROM tasks
-         WHERE topic_id IS NOT NULL AND deleted = 0 AND kind = 'note'
-           AND status NOT IN ('done', 'canceled') AND NOT {}
+         WHERE topic_id IS NOT NULL AND deleted = 0 AND status IS NULL AND NOT {}
          GROUP BY topic_id",
         crate::archive::task_sql("tasks")
     ))?
@@ -191,7 +190,7 @@ fn in_progress(
 ) -> rusqlite::Result<(Vec<Value>, bool)> {
     let mut stmt = c.prepare_cached(&format!(
         "SELECT t.short_id, t.title, t.priority, t.due {mine}
-           AND t.kind = 'task' AND t.status = 'in_progress'
+           AND t.status = 'in_progress'
          ORDER BY CASE t.priority WHEN 0 THEN 5 ELSE t.priority END, t.position, t.created_at
          LIMIT ?2"
     ))?;
