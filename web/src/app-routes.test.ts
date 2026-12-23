@@ -326,7 +326,7 @@ describe('the open task', () => {
     const [first, second] = rows() as [string, string];
     document.querySelector<HTMLElement>(`.main [data-task="${first}"] .open`)!.click();
     flushSync();
-    document.querySelector<HTMLButtonElement>('.task-page [aria-label="Archive"]')!.click();
+    [...document.querySelectorAll<HTMLButtonElement>('.task-page .bar button')].find((b) => b.textContent?.trim() === 'Archive')!.click();
     flushSync();
     expect(session.replica.tasks.get(first)!.archived_at).not.toBeNull();
     expect(ui.open).toBeNull();
@@ -347,11 +347,12 @@ describe('the open task', () => {
     ui.open = 'a';
     flushSync();
     const bar = () => document.querySelector('.task-page .bar')!;
-    const unarchive = () => [...bar().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Unarchive');
+    const button = (name: string) => [...bar().querySelectorAll('button')].find((b) => b.textContent?.trim() === name);
+    const unarchive = () => button('Unarchive');
     ui.open = 'k';
     flushSync();
     expect(unarchive()).toBeUndefined();
-    expect(bar().querySelector('[aria-label="Archive"]')).toBeNull();
+    expect(button('Archive')).toBeUndefined();
     ui.back();
     flushSync();
     unarchive()!.click();
