@@ -23,7 +23,7 @@ import {
 const NOW = new Date(2026, 11, 6, 12, 0); // Sun Dec 6, 2026, local time
 
 function task(id: string, fields: Partial<Task> = {}): Task {
-  return { ...blank('task', id), title: id, created: 1, ...fields };
+  return { ...blank('task', id), title: id, status: 'todo', created: 1, ...fields };
 }
 
 describe('view', () => {
@@ -68,7 +68,7 @@ describe('view', () => {
       task('d', { due: '2026-12-30' }),
       task('e', { due: '2026-12-01', status: 'done' }),
       task('f', { deleted: true }),
-      task('g', { kind: 'note' }),
+      task('g', { status: null }),
     ];
     const ids = (xs: Task[]) => xs.map((i) => i.id);
     expect(ids(tasksOnly(all))).toEqual(['a', 'b', 'c', 'd', 'e']);
@@ -296,25 +296,22 @@ describe('view', () => {
 });
 
 describe('topic notes', () => {
-  it("lists a topic's notes, open then done, in the person's order", () => {
+  it("lists a topic's notes in the person's order", () => {
     const all = [
-      task('b', { kind: 'note', topic_id: 'p', position: 'b' }),
-      task('a', { kind: 'note', topic_id: 'p', position: 'a' }),
-      task('d', { kind: 'note', topic_id: 'p', status: 'done' }),
+      task('b', { status: null, topic_id: 'p', position: 'b' }),
+      task('a', { status: null, topic_id: 'p', position: 'a' }),
       task('t', { topic_id: 'p' }),
-      task('x', { kind: 'note', topic_id: 'other' }),
-      task('gone', { kind: 'note', topic_id: 'p', deleted: true }),
+      task('x', { status: null, topic_id: 'other' }),
+      task('gone', { status: null, topic_id: 'p', deleted: true }),
     ];
-    const notes = notesIn(all, 'p');
-    expect(notes.open.map((t) => t.id)).toEqual(['a', 'b']);
-    expect(notes.done.map((t) => t.id)).toEqual(['d']);
+    expect(notesIn(all, 'p').map((t) => t.id)).toEqual(['a', 'b']);
   });
 });
 
 describe('space notes', () => {
   const space = (id: string) => ({ ...blank('space', id), name: id });
   const topic = (id: string, fields: Partial<Topic> = {}) => ({ ...blank('topic', id), ...fields });
-  const note = (id: string, fields: Partial<Task>) => task(id, { kind: 'note', ...fields });
+  const note = (id: string, fields: Partial<Task>) => task(id, { status: null, ...fields });
   // Shed is in Home and Garden; Attic, in Home, is archived.
   const shed = topic('shed', { space_id: 'home' });
   const attic = topic('attic', { space_id: 'home', archived_at: 5 });
@@ -328,20 +325,16 @@ describe('space notes', () => {
   };
   const notes = [
     note('in-shed', { topic_id: 'shed' }),
-    note('done-shed', { topic_id: 'shed', status: 'done' }),
     note('own', { space_id: 'home' }),
     note('both', { space_id: 'home' }),
     note('old', { topic_id: 'attic' }),
     task('work', { topic_id: 'shed' }),
   ];
-  const inSpace = (id: string) => {
-    const { groups, done } = spaceNotesIn(notes, id, [shed], rows);
-    return { groups: groups.map((g) => [g.topic?.id ?? null, g.notes.map((t) => t.id)]), done: done.map((t) => t.id) };
-  };
+  const inSpace = (id: string) => spaceNotesIn(notes, id, [shed], rows).map((g) => [g.topic?.id ?? null, g.notes.map((t) => t.id)]);
 
   it("brings a shared topic's notes to each of its spaces, beside the space's own", () => {
-    expect(inSpace('home')).toEqual({ groups: [['shed', ['in-shed']], [null, ['both', 'own']]], done: ['done-shed'] });
-    expect(inSpace('garden')).toEqual({ groups: [['shed', ['in-shed']], [null, ['both']]], done: ['done-shed'] });
+    expect(inSpace('home')).toEqual([['shed', ['in-shed']], [null, ['both', 'own']]]);
+    expect(inSpace('garden')).toEqual([['shed', ['in-shed']], [null, ['both']]]);
   });
 });
 

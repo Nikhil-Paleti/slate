@@ -39,11 +39,11 @@ const home = { kind: 'topic', id: 'p' } as const;
 
 function replica() {
   const r = new Replica(new MemoryStore(), 'web-test0001');
-  r.edit('task', 'a', { topic_id: 'p', title: 'Read the paper', kind: 'note' });
+  r.edit('task', 'a', { topic_id: 'p', title: 'Read the paper', status: null });
   r.edit('task', 'b', { topic_id: 'p', title: 'Try it', status: 'todo' });
   r.edit('task', 'c', { topic_id: 'p', title: 'Shipped', status: 'done' });
-  r.edit('task', 'd', { topic_id: 'p', title: 'A step', parent_id: 'b' });
-  r.edit('task', 'e', { topic_id: 'q', title: 'Elsewhere' });
+  r.edit('task', 'd', { topic_id: 'p', title: 'A step', parent_id: 'b', status: 'todo' });
+  r.edit('task', 'e', { topic_id: 'q', title: 'Elsewhere', status: 'todo' });
   return r;
 }
 
@@ -286,7 +286,7 @@ describe('links off the canvas', () => {
     const off = () => Object.fromEntries([...linksOff(r, cardsOn(r, 'canvas_p'))].map(([id, l]) => [id, l.map((x) => [x.other.id, x.roles])]));
     addLink(r, 'a', 'b', 'relates');
     expect(off()).toEqual({});
-    r.edit('task', 'f', { topic_id: 'q', title: 'Also elsewhere' });
+    r.edit('task', 'f', { topic_id: 'q', title: 'Also elsewhere', status: 'todo' });
     addLink(r, 'a', 'e', 'blocks');
     addLink(r, 'e', 'a', 'relates');
     addLink(r, 'b', 'f', 'blocked_by');

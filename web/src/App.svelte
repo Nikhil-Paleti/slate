@@ -436,7 +436,7 @@
   <Picker
     title="Status"
     options={STATUS_OPTIONS}
-    current={target.status}
+    current={target.status ?? undefined}
     onpick={(s: TaskStatus) => setStatus(session.replica, target, s)}
     onclose={() => (picking = null)}
   >

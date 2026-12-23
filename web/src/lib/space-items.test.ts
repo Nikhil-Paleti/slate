@@ -24,11 +24,11 @@ function seed() {
     r.edit('space', id, { name: id, state: 'active', position });
   }
   r.edit('topic', 'shed', { name: 'Shed', space_id: 'home', status: 'active' });
-  r.edit('task', 't-shed', { topic_id: 'shed' });
-  r.edit('task', 't-both', { topic_id: 'shed' });
-  r.edit('task', 't-own', { space_id: 'home' });
-  r.edit('task', 't-far', { title: 'Far' });
-  r.edit('task', 't-loose', { title: 'Loose' });
+  r.edit('task', 't-shed', { topic_id: 'shed', status: 'todo' });
+  r.edit('task', 't-both', { topic_id: 'shed', status: 'todo' });
+  r.edit('task', 't-own', { space_id: 'home', status: 'todo' });
+  r.edit('task', 't-far', { title: 'Far', status: 'todo' });
+  r.edit('task', 't-loose', { title: 'Loose', status: 'todo' });
   const item = (end: 'topic_id' | 'task_id', id: string, space: string) =>
     r.edit('spaceitem', spaceItemId(id, space), { space_id: space, [end]: id });
   item('topic_id', 'shed', 'garden');

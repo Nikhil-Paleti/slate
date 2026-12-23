@@ -27,6 +27,7 @@ async function setup() {
     title: 'Profile the sweep',
     description: '# Goal\nKeep it to **one page**. <script>x</script>',
     priority: 3,
+    status: 'todo',
     old_id: 'WRK-41',
   });
   const session = new Session({
@@ -98,17 +99,9 @@ describe('task panel', () => {
     const { target, session, comp } = await setup();
     expect(target.querySelector('#p-priority')).not.toBeNull();
     const note = () => [...target.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent?.trim() === 'Note')!;
-    // A note needs a home first.
     note().click();
     flushSync();
-    expect(session.replica.tasks.get('i1')!.kind ?? 'task').toBe('task');
-    expect(note().getAttribute('aria-checked')).toBe('false');
-    session.replica.edit('space', 'k', { name: 'Kernels', state: 'active' });
-    session.replica.edit('task', 'i1', { space_id: 'k' });
-    flushSync();
-    note().click();
-    flushSync();
-    expect(session.replica.tasks.get('i1')!.kind).toBe('note');
+    expect(session.replica.tasks.get('i1')!.status).toBeNull();
     for (const id of ['p-priority', 'p-due', 'p-do-on']) expect(target.querySelector(`#${id}`)).toBeNull();
     expect(target.textContent).not.toContain('Estimate');
     expect(target.textContent).not.toContain('Add a subtask');

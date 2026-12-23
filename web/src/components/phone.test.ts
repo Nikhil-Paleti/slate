@@ -20,9 +20,9 @@ async function setup(open?: string) {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   put('topic', 'home', { name: 'Home', position: 'a' });
-  put('task', 'rent', { title: 'Pay rent', due: isoDate(new Date()), old_id: 'PER-1' });
+  put('task', 'rent', { title: 'Pay rent', due: isoDate(new Date()), old_id: 'PER-1', status: 'todo' });
   put('task', 'paint', { topic_id: 'home', title: 'Paint the fence', status: 'in_progress', old_id: 'PER-2' });
-  put('task', 'idea', { title: 'Someday idea', priority: 4, old_id: 'PER-3' });
+  put('task', 'idea', { title: 'Someday idea', priority: 4, old_id: 'PER-3', status: 'todo' });
   put('checkitem', 'k1', { task_id: 'paint', text: 'Buy paint', done: false, position: 'i' });
   localStorage.clear();
   const session = new Session({
@@ -66,7 +66,7 @@ describe('phone', () => {
     const { session, target, comp } = await setup();
     const d = new Date();
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    session.replica.edit('task', 'call', { title: 'Call the dentist', do_on: day, do_at: '15:30' });
+    session.replica.edit('task', 'call', { title: 'Call the dentist', do_on: day, do_at: '15:30', status: 'todo' });
     flushSync();
     const rows = [...target.querySelectorAll('.today .mica-list-group')].find((g) => g.textContent?.includes('Call the dentist'))!;
     expect(rows.textContent).toContain('3:30 PM');
@@ -80,7 +80,7 @@ describe('phone', () => {
     const next = new Date();
     next.setDate(next.getDate() + 1);
     const tomorrow = iso(next);
-    session.replica.edit('task', 'wash', { title: 'Wash the car', do_on: tomorrow, do_at: '09:00' });
+    session.replica.edit('task', 'wash', { title: 'Wash the car', do_on: tomorrow, do_at: '09:00', status: 'todo' });
     flushSync();
     expect(target.querySelector('.today')!.textContent).not.toContain('Wash the car');
     if (!target.querySelector(`[role="radio"][data-date="${tomorrow}"]`)) {
@@ -100,7 +100,7 @@ describe('phone', () => {
 
   it('moves what was left from earlier days to today, with an undo', async () => {
     const { ui, session, target, comp } = await setup();
-    session.replica.edit('task', 'old', { title: 'Sort the mail', do_on: '2020-01-02' });
+    session.replica.edit('task', 'old', { title: 'Sort the mail', do_on: '2020-01-02', status: 'todo' });
     flushSync();
     const group = () => [...target.querySelectorAll('.today .mica-list-group')].find((g) => g.textContent?.includes('From earlier'));
     [...group()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Move to today')!.click();
