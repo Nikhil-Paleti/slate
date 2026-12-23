@@ -44,7 +44,7 @@ pub fn unlink_tasks_schema() -> Value {
 pub fn shape(names: &Names, links: &[Value]) -> Value {
     links
         .iter()
-        .filter(|l| names.sees(&l["task"]["areas"]))
+        .filter(|l| names.sees(&l["task"]["spaces"]))
         .map(|l| json!({ "role": l["role"], "task": l["task"]["short_id"], "title": l["task"]["title"] }))
         .collect()
 }

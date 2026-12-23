@@ -250,14 +250,14 @@ pub fn stats(
 
 const SELECT: &str = "
     SELECT h.id, h.name, h.notes, h.schedule, h.target, h.starts,
-           h.archived, h.position, h.created_at, h.updated_at, h.color, h.icon, h.interest_id
+           h.archived, h.position, h.created_at, h.updated_at, h.color, h.icon, h.space_id
     FROM habits h
     WHERE h.deleted = 0";
 
 /// Which habits a list returns.
 #[derive(Debug, Default, Clone)]
 pub struct Filter {
-    /// Only those of these areas (an agent limited to them).
+    /// Only those of these spaces (an agent limited to them).
     pub only: Option<Vec<String>>,
     /// None: live ones only; Some(true): archived only; Some(false) means
     /// the same as None. Use `all` to get both.
@@ -284,7 +284,7 @@ fn row_json(r: &Row<'_>) -> rusqlite::Result<(Value, Schedule, i64, Option<Date>
         "updated_at": r.get::<_, i64>(9)?,
         "color": r.get::<_, String>(10)?,
         "icon": r.get::<_, String>(11)?,
-        "interest_id": r.get::<_, Option<String>>(12)?,
+        "space_id": r.get::<_, Option<String>>(12)?,
     });
     Ok((v, schedule, target, starts.as_deref().and_then(parse_date)))
 }
@@ -359,7 +359,7 @@ pub fn list(c: &Connection, f: &Filter, today: Date) -> rusqlite::Result<Vec<Val
     let mut args: Vec<String> = Vec::new();
     if let Some(only) = &f.only {
         args.push(json!(only).to_string());
-        sql.push_str(" AND h.interest_id IN (SELECT value FROM json_each(?1))");
+        sql.push_str(" AND h.space_id IN (SELECT value FROM json_each(?1))");
     }
     if !f.all {
         sql.push_str(if f.archived == Some(true) {

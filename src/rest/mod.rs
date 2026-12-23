@@ -7,34 +7,34 @@
 pub mod agent;
 pub mod checklist;
 pub mod habits;
-pub mod interests;
 pub mod labels;
 pub mod links;
-pub mod projects;
 pub mod review;
 pub mod search;
 pub mod settings;
+pub mod spaces;
 pub mod tasks;
 pub mod time;
+pub mod topics;
 
 use axum::Router;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
-use crate::areas;
 use crate::engine::{Author, Engine, LocalWriter};
 use crate::error::{ApiError, ApiResult};
 use crate::model::{self, Entity};
+use crate::space_items;
 
 pub type Fields = Map<String, Value>;
 
 pub fn routes() -> Router<Engine> {
     Router::new()
         .merge(labels::routes())
-        .merge(projects::routes())
+        .merge(topics::routes())
         .merge(tasks::routes())
         .merge(habits::routes())
-        .merge(interests::routes())
+        .merge(spaces::routes())
         .merge(settings::routes())
         .merge(search::routes())
         .merge(review::routes())
@@ -108,15 +108,11 @@ pub fn insert_in(
         .into());
     }
     let mut fields = fields;
-    let areas = match fields.iter().position(|(f, _)| f == "areas") {
-        Some(at) if holds_areas(entity) => {
-            let given = areas::parse(&fields.remove(at).1)?;
-            one_of(
-                fields
-                    .iter()
-                    .any(|(f, v)| f == "interest_id" && !v.is_null()),
-            )?;
-            fields.retain(|(f, _)| f != "interest_id");
+    let spaces = match fields.iter().position(|(f, _)| f == "spaces") {
+        Some(at) if holds_spaces(entity) => {
+            let given = space_items::parse(&fields.remove(at).1)?;
+            one_of(fields.iter().any(|(f, v)| f == "space_id" && !v.is_null()))?;
+            fields.retain(|(f, _)| f != "space_id");
             Some(given)
         }
         _ => None,
@@ -131,37 +127,35 @@ pub fn insert_in(
             }
         }
     }
-    // A subtask with no project of its own goes in its parent's.
+    // A subtask with no topic of its own goes in its parent's.
     let parent = fields
         .iter()
         .find_map(|(f, v)| (f == "parent_id").then(|| v.as_str().map(str::to_owned)))
         .flatten();
     if entity == Entity::Task
         && let Some(parent) = parent
-        && !fields
-            .iter()
-            .any(|(f, v)| f == "project_id" && !v.is_null())
-        && let Some(project) = parent_project(w.tx(), &parent)?
+        && !fields.iter().any(|(f, v)| f == "topic_id" && !v.is_null())
+        && let Some(topic) = parent_topic(w.tx(), &parent)?
     {
-        fields.retain(|(f, _)| f != "project_id");
-        fields.push(("project_id".into(), Value::from(project)));
+        fields.retain(|(f, _)| f != "topic_id");
+        fields.push(("topic_id".into(), Value::from(topic)));
     }
     end_position(w.tx(), entity, &mut fields)?;
     // A short id the caller made goes in before slate makes one, then a
-    // task's project, as in [`update_in`].
+    // task's topic, as in [`update_in`].
     fields.sort_by_key(|(f, _)| match f.as_str() {
         "short_id" => 0,
-        "project_id" => 1,
+        "topic_id" => 1,
         _ => 2,
     });
     for (field, value) in fields {
         w.set(entity, id, &field, value)?;
     }
-    if let Some(areas) = areas {
-        areas::set_in(w, entity, id, &areas)?;
+    if let Some(spaces) = spaces {
+        space_items::set_in(w, entity, id, &spaces)?;
     }
-    if entity == Entity::Project {
-        areas::needs_area(w.tx(), id)?;
+    if entity == Entity::Topic {
+        space_items::needs_space(w.tx(), id)?;
     }
     if entity == Entity::Task {
         needs_estimate(w.tx(), id)?;
@@ -171,14 +165,14 @@ pub fn insert_in(
     Ok(())
 }
 
-/// A new interest, project or habit with no position given (or ""), goes at
+/// A new space, topic or habit with no position given (or ""), goes at
 /// the end of its list, as the web app puts it. Tasks keep "" as the web app leaves them.
 fn end_position(
     c: &Connection,
     entity: Entity,
     fields: &mut [(String, Value)],
 ) -> rusqlite::Result<()> {
-    if !matches!(entity, Entity::Interest | Entity::Project | Entity::Habit) {
+    if !matches!(entity, Entity::Space | Entity::Topic | Entity::Habit) {
         return Ok(());
     }
     let Some(at) = fields
@@ -261,47 +255,47 @@ fn set_in(
         return Err(not_found(entity).into());
     }
     let mut body = body;
-    let areas = match body.remove("areas") {
-        Some(given) if holds_areas(entity) => {
-            one_of(body.contains_key("interest_id"))?;
-            Some(areas::parse(&given)?)
+    let spaces = match body.remove("spaces") {
+        Some(given) if holds_spaces(entity) => {
+            one_of(body.contains_key("space_id"))?;
+            Some(space_items::parse(&given)?)
         }
         Some(given) => {
-            body.insert("areas".into(), given);
+            body.insert("spaces".into(), given);
             None
         }
         None => None,
     };
     let closed = match entity {
-        Entity::Project => crate::closing::topic_fields(w.tx(), id, &mut body)?,
+        Entity::Topic => crate::closing::topic_fields(w.tx(), id, &mut body)?,
         _ => None,
     };
-    let topic_area =
-        entity == Entity::Project && (areas.is_some() || body.contains_key("interest_id"));
+    let topic_space =
+        entity == Entity::Topic && (spaces.is_some() || body.contains_key("space_id"));
     if entity == Entity::Task {
         note_status(w.tx(), id, &mut body)?;
     }
-    // A task moved under a parent goes in its parent's project, if it has
-    // one here, unless the write says which project.
+    // A task moved under a parent goes in its parent's topic, if it has
+    // one here, unless the write says which topic.
     if entity == Entity::Task
-        && !body.contains_key("project_id")
+        && !body.contains_key("topic_id")
         && let Some(Value::String(parent)) = body.get("parent_id")
     {
         let current: Option<String> =
             w.tx()
-                .query_row("SELECT project_id FROM tasks WHERE id = ?1", [id], |r| {
+                .query_row("SELECT topic_id FROM tasks WHERE id = ?1", [id], |r| {
                     r.get(0)
                 })?;
-        let project = parent_project(w.tx(), parent)?;
-        if project.is_some() && project != current {
-            body.insert("project_id".into(), Value::from(project));
+        let topic = parent_topic(w.tx(), parent)?;
+        if topic.is_some() && topic != current {
+            body.insert("topic_id".into(), Value::from(topic));
         }
     }
     let gate =
         entity == Entity::Task && (body.contains_key("status") || body.contains_key("estimate"));
     let home = entity == Entity::Task
-        && (areas.is_some()
-            || ["kind", "project_id", "interest_id"]
+        && (spaces.is_some()
+            || ["kind", "topic_id", "space_id"]
                 .iter()
                 .any(|f| body.contains_key(*f)));
     // Clearing a task's day clears its time too: a time is on a day.
@@ -312,19 +306,19 @@ fn set_in(
         body.insert("do_at".into(), Value::Null);
     }
     let planned = entity == Entity::Task && body.contains_key("do_at");
-    // A task's project goes first, so the interest that comes with it can
-    // be changed by the same write (see engine::follow_project).
-    if let Some(project) = body.remove("project_id") {
-        w.set(entity, id, "project_id", project)?;
+    // A task's topic goes first, so the space that comes with it can
+    // be changed by the same write (see engine::follow_topic).
+    if let Some(topic) = body.remove("topic_id") {
+        w.set(entity, id, "topic_id", topic)?;
     }
     for (field, value) in body {
         w.set(entity, id, &field, value)?;
     }
-    if let Some(areas) = areas {
-        areas::set_in(w, entity, id, &areas)?;
+    if let Some(spaces) = spaces {
+        space_items::set_in(w, entity, id, &spaces)?;
     }
-    if topic_area {
-        areas::needs_area(w.tx(), id)?;
+    if topic_space {
+        space_items::needs_space(w.tx(), id)?;
     }
     if gate {
         needs_estimate(w.tx(), id)?;
@@ -336,7 +330,7 @@ fn set_in(
         needs_day(w.tx(), id)?;
     }
     if closed == Some(false) {
-        crate::closing::open_topic_area_in(w, id)?;
+        crate::closing::open_topic_space_in(w, id)?;
     }
     Ok(())
 }
@@ -347,17 +341,17 @@ fn json_text(r: &rusqlite::Row<'_>, column: &str) -> rusqlite::Result<Value> {
     Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
 }
 
-/// Topics, tasks and notes can be in several areas, sent as `areas`.
-fn holds_areas(entity: Entity) -> bool {
-    matches!(entity, Entity::Project | Entity::Task)
+/// Topics, tasks and notes can be in several spaces, sent as `spaces`.
+fn holds_spaces(entity: Entity) -> bool {
+    matches!(entity, Entity::Topic | Entity::Task)
 }
 
-/// `areas` says every area, the main one included, so `interest_id` beside
+/// `spaces` says every space, the main one included, so `space_id` beside
 /// it could only disagree.
 fn one_of(both: bool) -> ApiResult<()> {
     match both {
         true => Err(ApiError::BadRequest(
-            "send areas or interest_id, not both: areas has the main one first".into(),
+            "send spaces or space_id, not both: spaces has the main one first".into(),
         )),
         false => Ok(()),
     }
@@ -381,10 +375,10 @@ fn note_status(c: &Connection, id: &str, body: &mut Fields) -> anyhow::Result<()
     Ok(())
 }
 
-/// The live project of the task `parent`, if it has one.
-fn parent_project(c: &Connection, parent: &str) -> rusqlite::Result<Option<String>> {
+/// The live topic of the task `parent`, if it has one.
+fn parent_topic(c: &Connection, parent: &str) -> rusqlite::Result<Option<String>> {
     c.query_row(
-        "SELECT p.id FROM tasks t JOIN projects p ON p.id = t.project_id AND p.deleted = 0
+        "SELECT p.id FROM tasks t JOIN topics p ON p.id = t.topic_id AND p.deleted = 0
          WHERE t.id = ?1",
         [parent],
         |r| r.get(0),
@@ -450,20 +444,20 @@ fn needs_day(c: &Connection, id: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A note lives on its project's or its interest's page, so it needs one of
+/// A note lives on its topic's or its space's page, so it needs one of
 /// them; the Inbox holds tasks only.
 fn needs_home(c: &Connection, id: &str) -> anyhow::Result<()> {
     let homeless: bool = c.query_row(
         &format!(
             "SELECT kind = 'note' AND {} FROM tasks WHERE id = ?1",
-            crate::areas::task_loose("tasks")
+            crate::space_items::task_loose("tasks")
         ),
         [id],
         |r| r.get(0),
     )?;
     if homeless {
         return Err(ApiError::BadRequest(
-            "a note needs a topic or an area to live on: send one, \
+            "a note needs a topic or a space to live on: send one, \
              or keep it a task"
                 .into(),
         )
@@ -528,13 +522,13 @@ mod tests {
     async fn patch_on_deleted_row_saves_nothing() {
         let app = TestApp::new().await;
         let made = [
-            ("/api/interests", json!({"id": "p", "name": "Personal"})),
-            ("/api/interests", json!({"id": "s", "name": "Side"})),
+            ("/api/spaces", json!({"id": "p", "name": "Personal"})),
+            ("/api/spaces", json!({"id": "s", "name": "Side"})),
             ("/api/labels", json!({"id": "l", "name": "bug"})),
-            ("/api/interests", json!({"id": "n", "name": "Errands"})),
+            ("/api/spaces", json!({"id": "n", "name": "Errands"})),
             (
-                "/api/projects",
-                json!({"id": "pr", "name": "Car", "areas": ["n"]}),
+                "/api/topics",
+                json!({"id": "pr", "name": "Car", "spaces": ["n"]}),
             ),
             ("/api/tasks", json!({"id": "i", "title": "Renew"})),
             ("/api/habits", json!({"id": "h", "name": "Piano"})),
@@ -547,9 +541,9 @@ mod tests {
         // (row, table, id, field, can be brought back by PATCH). Tasks are
         // looked up among live ones first, so a deleted one stays gone.
         let rows = [
-            ("/api/interests/s", "interests", "s", "name", true),
+            ("/api/spaces/s", "spaces", "s", "name", true),
             ("/api/labels/l", "labels", "l", "name", true),
-            ("/api/projects/pr", "projects", "pr", "name", true),
+            ("/api/topics/pr", "topics", "pr", "name", true),
             ("/api/habits/h", "habits", "h", "name", true),
             ("/api/checklist/k", "checkitems", "k", "text", true),
             ("/api/tasks/i", "tasks", "i", "title", false),
