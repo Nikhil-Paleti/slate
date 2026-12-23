@@ -4,7 +4,7 @@
 
 import type { AgentChanges } from '../api';
 import type { Change, LoggedChange } from '../types';
-import contract from './contract.json';
+import schema from './schema.json';
 
 export interface FakeServer {
   fetch: typeof fetch;
@@ -38,8 +38,8 @@ export interface FakeServer {
   restoreTo(seq: number): void;
 }
 
-/** Every synced field by kind of row, as docs/internals.md has them. */
-const CONTRACT: Record<string, Record<string, unknown>> = contract;
+/** Every synced field by kind of row, as the server writes them. */
+const SCHEMA: Record<string, Record<string, unknown>> = schema;
 
 /** What the server says to an app older than its API. */
 export const UPDATED = 'slate was updated. Reload this tab; what you did here is kept.';
@@ -109,8 +109,8 @@ export function fakeServer(): FakeServer {
           if (server.now !== null && Number(c.hlc.slice(0, 16)) > server.now + 5 * 60 * 1000) {
             return { result: 'rejected', code: 'clock_skew', message: "this device's clock is more than 5 minutes ahead" };
           }
-          if (!CONTRACT[c.entity]) return { result: 'rejected', code: 'unknown_entity', message: `no entity ${c.entity}` };
-          if (!(c.field in CONTRACT[c.entity]!)) return { result: 'rejected', code: 'unknown_field', message: `no ${c.field} on ${c.entity}` };
+          if (!SCHEMA[c.entity]) return { result: 'rejected', code: 'unknown_entity', message: `no entity ${c.entity}` };
+          if (!(c.field in SCHEMA[c.entity]!)) return { result: 'rejected', code: 'unknown_field', message: `no ${c.field} on ${c.entity}` };
           const why = server.reject?.(c);
           if (why) return { result: 'rejected', code: 'invalid_value', message: why };
           const key = `${c.entity}/${c.id}/${c.field}`;

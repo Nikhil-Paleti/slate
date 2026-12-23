@@ -1,13 +1,11 @@
 // The app's idea of each kind of row against the server's. The server
 // writes what it syncs to test/schema.json (a Rust test fails until the
-// file is current). While the two move to spaces and topics apart, the app
-// is checked against test/contract.json, which follows docs/internals.md;
-// it goes, and this reads schema.json again, once the server has moved.
+// file is current).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ENTITIES, blank, type Entity } from './types';
 
-const SERVER = JSON.parse(readFileSync(new URL('./test/contract.json', import.meta.url), 'utf8')) as Record<
+const SERVER = JSON.parse(readFileSync(new URL('./test/schema.json', import.meta.url), 'utf8')) as Record<
   string,
   Record<string, unknown>
 >;
