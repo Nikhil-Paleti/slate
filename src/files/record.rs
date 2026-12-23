@@ -49,6 +49,9 @@ pub fn save_in(
     ] {
         w.set_server(Entity::File, id, field, value)?;
     }
+    // Its days out of use, if it had any, are over.
+    w.tx()
+        .execute("UPDATE files SET unused_since = NULL WHERE id = ?1", [id])?;
     Ok(())
 }
 

@@ -192,6 +192,7 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("using {} for files", dir.display()))?;
     tracing::info!(path = %dir.display(), "files ready");
     tokio::spawn(slate::archive::keep_sweeping(engine.clone()));
+    tokio::spawn(files.clone().keep_sweeping(engine.clone()));
     let mut app = slate::app(engine.clone(), auth)
         .layer(axum::Extension(args.agent_spaces))
         .layer(axum::Extension(files));
