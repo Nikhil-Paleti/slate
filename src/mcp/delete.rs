@@ -60,7 +60,7 @@ pub fn delete_frame_schema() -> Value {
 }
 
 /// Whether the call asks to bring something back instead of deleting it.
-fn restoring(args: &Value) -> Result<bool, ToolError> {
+pub(super) fn restoring(args: &Value) -> Result<bool, ToolError> {
     match &args["restore"] {
         Value::Null => Ok(false),
         Value::Bool(b) => Ok(*b),

@@ -39,6 +39,7 @@ const STEP_TOOLS: &[&str] = &[
     "create_space",
     "update_space",
     "log_time",
+    "update_time",
 ];
 
 pub fn batch_schema() -> Value {
@@ -194,6 +195,7 @@ fn run_step(
         "create_space" => Made::Space(spaces::create_space_in(w, names, args)?),
         "update_space" => Made::Space(spaces::update_space_in(w, names, args)?),
         "log_time" => Made::Time(time::log_time_in(w, names, args)?),
+        "update_time" => Made::Time(time::update_time_in(w, names, args)?),
         other => return Err(ToolError(format!("{other} can't run in a batch"))),
     })
 }
