@@ -140,11 +140,10 @@ task. Start with get_context: the spaces, topics, labels, habits and work in pro
 refuses a near duplicate of an open task and names it, so you rarely need to search first. For \
 more than one change, use batch: up to 50 steps in one call, all or nothing. Any task can hold a \
 checklist (like a shopping list): add to it with add_checklist_items and tick items with \
-update_checklist_item. A task can be a note (kind: note): something to keep on a topic or a space \
-that isn't a step to do, like a link, an idea or a course. A note needs a topic or a space. Make \
-one with create_task and kind note, find them with list_tasks and kind note, and flip one to a \
-task with update_task once it becomes work. Notes take no estimate, time or subtasks, and task \
-lists and counts skip them. Spaces (list_spaces) are what the owner keeps apart or keeps coming back \
+update_checklist_item. A task with no status is a note: something to keep that isn't a step \
+to do, like a link, an idea or a course. Make one with create_task and kind note, find them with \
+list_tasks and kind note, and give one a status with update_task once it becomes work. Notes take \
+no time or subtasks, and task lists and counts skip them. Spaces (list_spaces) are what the owner keeps apart or keeps coming back \
 to, like work, cooking or a language; any number can be active. A task can be in one topic and in \
 any number of spaces, or in none (list_tasks with no_space true); a topic is in at least one space, \
 and its tasks are in all of the topic's spaces. The first space is the main one: time counts there. \

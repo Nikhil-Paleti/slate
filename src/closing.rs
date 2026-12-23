@@ -93,6 +93,26 @@ fn open_space_in(w: &mut LocalWriter<'_>, main: &str, id: &str) -> anyhow::Resul
     Ok(Some(name))
 }
 
+/// Changes the task `id`, and when that makes an open task of a note, opens
+/// what it's in like a new one does. Returns the names of what it reopened.
+pub fn update_task_in(
+    w: &mut LocalWriter<'_>,
+    id: &str,
+    body: Fields,
+) -> anyhow::Result<Vec<String>> {
+    let was_note: bool = body.get("status").is_some_and(|s| !s.is_null())
+        && w.tx().query_row(
+            "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND status IS NULL)",
+            [id],
+            |r| r.get(0),
+        )?;
+    crate::rest::update_in(w, Entity::Task, id, body)?;
+    match was_note {
+        true => reopen_home_in(w, id),
+        false => Ok(Vec::new()),
+    }
+}
+
 /// Reopens the topic and the space the new task `id` went in, when they're
 /// closed and the task is open. Returns the names of what it reopened.
 pub fn reopen_home_in(w: &mut LocalWriter<'_>, id: &str) -> anyhow::Result<Vec<String>> {
@@ -102,7 +122,7 @@ pub fn reopen_home_in(w: &mut LocalWriter<'_>, id: &str) -> anyhow::Result<Vec<S
         .query_row(
             "SELECT (SELECT p.id FROM topics p WHERE p.id = t.topic_id AND p.deleted = 0)
              FROM tasks t LEFT JOIN tasks up ON up.id = t.parent_id
-             WHERE t.id = ?1 AND t.kind = 'task' AND t.status NOT IN ('done', 'canceled')
+             WHERE t.id = ?1 AND t.status NOT IN ('done', 'canceled')
                AND t.archived_at IS NULL AND up.archived_at IS NULL",
             [id],
             |r| r.get(0),
@@ -268,10 +288,18 @@ mod tests {
         let closed = async |uri: &str| app.get(uri).await.1["closed"] == true;
         patch(&app, "/api/v2/topics/shed", json!({"closed": true})).await;
         // Notes and finished work are for the record.
-        add(&app, json!({"topic_id": "shed", "kind": "note"})).await;
+        add(&app, json!({"topic_id": "shed", "status": null})).await;
         let t = add(&app, json!({"topic_id": "shed", "status": "done"})).await;
         assert!(t.get("reopened").is_none(), "{t}");
         assert!(closed("/api/v2/topics/shed").await);
+        // A note that becomes work counts like a new task.
+        let n = add(&app, json!({"topic_id": "shed", "status": null})).await;
+        let uri = format!("/api/v2/tasks/{}", n["id"].as_str().unwrap());
+        let n = patch(&app, &uri, json!({"title": "Still a note"})).await;
+        assert!(n.get("reopened").is_none(), "{n}");
+        let n = patch(&app, &uri, json!({"status": "backlog"})).await;
+        assert_eq!(n["reopened"], json!(["Shed"]));
+        patch(&app, "/api/v2/topics/shed", json!({"closed": true})).await;
         let t = add(&app, json!({"topic_id": "shed"})).await;
         assert_eq!(t["reopened"], json!(["Shed"]));
         assert_eq!(t["archived"], false);

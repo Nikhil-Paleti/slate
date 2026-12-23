@@ -103,7 +103,6 @@
     "do_on": null,
     "due": null,
     "estimate": null,
-    "kind": "task",
     "labels": [],
     "old_id": null,
     "parent_id": null,
@@ -111,7 +110,7 @@
     "priority": 0,
     "short_id": null,
     "space_id": null,
-    "status": "todo",
+    "status": null,
     "title": "",
     "topic_id": null
   },

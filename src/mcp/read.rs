@@ -68,9 +68,26 @@ impl Filter {
             ),
             _ => return Err(ToolError("status must be a string or a list".into())),
         };
+        let kind = arg("kind").unwrap_or("task");
+        let notes = match kind {
+            "task" => "exclude",
+            "note" => "only",
+            "all" => "include",
+            other => {
+                return Err(ToolError(format!(
+                    "unknown kind {other:?}; use task, note or all"
+                )));
+            }
+        };
+        // Open work and notes, unless it asks for a status by name.
+        let status = match status {
+            Some(s) if s == OPEN && kind == "all" => Some(format!("{s},none")),
+            s => s,
+        };
         Ok(Filter {
             q: ListQuery {
                 status,
+                notes: Some(notes.into()),
                 q: arg("query").map(str::to_owned),
                 due_before: arg("due_before").map(str::to_owned),
                 do_on_before: arg("do_on_before").map(str::to_owned),
@@ -78,7 +95,6 @@ impl Filter {
                 do_on_after: arg("do_on_after").map(str::to_owned),
                 unestimated: args["unestimated"].as_bool(),
                 no_space: args["no_space"].as_bool(),
-                kind: arg("kind").map(str::to_owned),
                 archived: arg("archived").map(str::to_owned),
                 sort: arg("sort").map(str::to_owned),
                 priority: arg("priority").map(priority_number).transpose()?,

@@ -15,9 +15,9 @@ const STATUS: &str = "backlog, todo, in_progress, done or canceled";
 fn task_fields() -> Map<String, Value> {
     let props = json!({
         "title": { "type": "string", "description": "Short and specific, like a commit subject." },
-        "kind": { "type": "string", "enum": ["task", "note"], "description": "task (default): work to do. note: something to keep on a topic or a space, like a course, a link or an idea; it takes no estimate, time or subtasks, and task lists skip it." },
+        "kind": { "type": "string", "enum": ["task", "note"], "description": "task (default): work to do. note: something to keep, like a course, a link or an idea: a task with no status. It takes no time or subtasks, and task lists skip it. Send note to make a task a note, and task to make a note a task." },
         "description": { "type": "string", "description": "Markdown." },
-        "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "done", "canceled"] },
+        "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "done", "canceled", "none"], "description": "none is a note." },
         "priority": { "type": "string", "description": "urgent, high, medium, low or none; u, h, m, l or 1-4 also work." },
         "labels": { "type": "array", "items": { "type": "string" }, "description": "Label names. Each must exist." },
         "new_labels": { "type": "array", "items": { "type": "string" }, "description": "Label names to put on the task, made if they don't exist yet. Use only for labels you mean to add; a typo makes a new label." },
@@ -28,7 +28,7 @@ fn task_fields() -> Map<String, Value> {
         "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day; its estimate is how long. Needs a do_on: send one with it unless the task has one. Clearing do_on clears it too. null clears it." },
         "topic": { "type": ["string", "null"], "description": "Topic name or id, or null for none." },
         "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
-        "spaces": super::spaces::spaces_schema("the spaces to put this task or note in, replacing the ones it was put in before. null or [] for none. In a topic it's in the topic's spaces already, so name only others. A note needs a topic or a space.")
+        "spaces": super::spaces::spaces_schema("the spaces to put this task or note in, replacing the ones it was put in before. null or [] for none. In a topic it's in the topic's spaces already, so name only others.")
     });
     props.as_object().cloned().unwrap_or_default()
 }
@@ -104,11 +104,22 @@ fn fields(
             _ => return Err(ToolError(format!("{key} must be text"))),
         }
     }
-    if let Some(k) = args.get("kind") {
-        match k.as_str() {
-            Some(k @ ("task" | "note")) => f.insert("kind".into(), json!(k)),
-            _ => return Err(ToolError("kind must be task or note".into())),
-        };
+    let status = args["status"].as_str();
+    match (
+        args.get("kind").map(|k| k.as_str().unwrap_or_default()),
+        status,
+    ) {
+        (None, _) | (Some("task"), None) => {}
+        (Some("note"), None | Some("none")) => {
+            f.insert("status".into(), Value::Null);
+        }
+        (Some("task"), Some(s)) if s != "none" => {}
+        (Some("task" | "note"), Some(_)) => {
+            return Err(ToolError(
+                "a note is a task with no status: send kind or status, not both".into(),
+            ));
+        }
+        _ => return Err(ToolError("kind must be task or note".into())),
     }
     if let Some(a) = args.get("archived") {
         let at = match a.as_bool() {
@@ -120,6 +131,7 @@ fn fields(
     }
     if let Some(s) = args.get("status") {
         match s.as_str() {
+            Some("none") => f.insert("status".into(), Value::Null),
             Some(s) => f.insert("status".into(), json!(s)),
             None => return Err(ToolError(format!("status must be {STATUS}"))),
         };
@@ -271,14 +283,14 @@ fn plain(title: &str) -> String {
         .join(" ")
 }
 
-/// An open task (or note, for `kind` note) the caller may see whose title is
+/// An open task (or a note, with `note`) the caller may see whose title is
 /// nearly `title`: the same words give or take filler, or a letter or two off in a
 /// longer title. Its short id and title.
 pub fn near_duplicate(
     c: &rusqlite::Connection,
     names: &Names,
     title: &str,
-    kind: &str,
+    note: bool,
 ) -> rusqlite::Result<Option<(String, String)>> {
     let want = plain(title);
     if want.is_empty() {
@@ -288,12 +300,13 @@ pub fn near_duplicate(
     let allowed = want.chars().count() / 12;
     let mut stmt = c.prepare_cached(&format!(
         "SELECT t.short_id, t.title FROM tasks t
-         WHERE t.deleted = 0 AND t.kind = ?1 AND (?2 IS NULL OR {})
-           AND t.status IN ('backlog', 'todo', 'in_progress')",
+         WHERE t.deleted = 0 AND (?2 IS NULL OR {})
+           AND CASE WHEN ?1 THEN t.status IS NULL AND t.archived_at IS NULL
+                    ELSE t.status IN ('backlog', 'todo', 'in_progress') END",
         crate::space_items::task_in_any("t", "?2")
     ))?;
     let only = names.only().map(|o| json!(o).to_string());
-    let rows = stmt.query_map(rusqlite::params![kind, only], |r| {
+    let rows = stmt.query_map(rusqlite::params![note, only], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
     })?;
     for row in rows {
@@ -320,9 +333,8 @@ pub async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
 }
 
 /// Fields a new task starts with when the agent leaves them out.
-fn task_defaults() -> [(&'static str, Value); 12] {
+fn task_defaults() -> [(&'static str, Value); 11] {
     [
-        ("kind", json!("task")),
         ("description", json!("")),
         ("priority", json!(0)),
         ("labels", json!([])),
@@ -353,7 +365,7 @@ pub fn create_task_in(
             w.tx(),
             names,
             args["title"].as_str().unwrap_or_default(),
-            args["kind"].as_str().unwrap_or("task"),
+            args["kind"] == "note" || args["status"] == "none",
         )?
     {
         return Err(ToolError(format!(
@@ -442,13 +454,20 @@ pub fn update_task_in(
     let made = new_labels(w, names, args)?;
     add_label_ids(&mut f, labels, made);
     super::spaces::add_and_remove(names, args, &task["spaces"], &mut f)?;
+    // Said to be a task, a note starts like a new one.
+    if args["kind"] == "task" && task["status"].is_null() && !f.contains_key("status") {
+        let mut plan = Fields::new();
+        let estimate = f.get("estimate").unwrap_or(&task["estimate"]);
+        plan.insert("estimate".into(), estimate.clone());
+        f.insert("status".into(), rest::default_task_status(&plan));
+    }
     let id = task["id"].as_str().unwrap_or_default().to_owned();
     let checklist = super::checklist::task_edits_in(w, &id, args)?;
     if f.is_empty() && !checklist && !super::order::asked(args) {
         return Err(ToolError("nothing to change".into()));
     }
     if !f.is_empty() {
-        rest::update_in(w, Entity::Task, &id, f)?;
+        crate::closing::update_task_in(w, &id, f)?;
         still_seen(w, names, &id)?;
     }
     super::order::place_in(w, names, &id, args)?;
@@ -594,66 +613,55 @@ mod tests {
     async fn notes_through_the_task_tools() {
         let app = TestApp::new().await;
         seed(&app).await;
-        // A note needs a topic or a space to live on.
-        let msg = tool_error(
-            &app,
-            "create_task",
-            json!({"title": "Rust book", "kind": "note"}),
-        )
-        .await;
-        assert!(msg.contains("needs a topic or a space"), "{msg}");
-        // A note may share a task's title, and starts open with no estimate.
+        // A note can be in no topic and no space.
+        let note = json!({"title": "Rust book", "status": "none"});
+        let note = tool(&app, "create_task", note).await;
+        assert_eq!(note["kind"], "note");
+        let msg = json!({"title": "x", "kind": "note", "status": "todo"});
+        let msg = tool_error(&app, "create_task", msg).await;
+        assert!(msg.contains("not both"), "{msg}");
+        // A note may share a task's title.
         let note = tool(
             &app,
             "create_task",
             json!({"title": "Fix login bug", "kind": "note", "topic": "Launch"}),
         )
         .await;
-        assert_eq!(note["kind"], "note");
-        assert_eq!(note["status"], "todo");
+        assert!(note.get("status").is_none(), "{note}");
         let id = note["id"].as_str().unwrap().to_owned();
         let open = tool(&app, "list_tasks", json!({"space": "Work"})).await;
         assert!(!open.to_string().contains(&id), "{open}");
         let notes = tool(&app, "list_tasks", json!({"kind": "note"})).await;
-        assert_eq!(notes["tasks"][0]["id"], json!(id));
+        assert_eq!(notes["tasks"].as_array().unwrap().len(), 2, "{notes}");
         let ctx = tool(&app, "get_context", json!({})).await;
-        assert_eq!(ctx["open_notes"], 1, "{ctx}");
+        assert_eq!(ctx["open_notes"], 2, "{ctx}");
         // Flipped back to a task, it shows in lists again.
         let task = tool(&app, "update_task", json!({"id": id, "kind": "task"})).await;
         assert!(task.get("kind").is_none(), "{task}");
+        assert_eq!(task["status"], "backlog", "it has no estimate");
         let msg = tool_error(&app, "update_task", json!({"id": id, "kind": "idea"})).await;
         assert!(msg.contains("task or note"), "{msg}");
-        // A loose task can't become a note until it has a home.
-        let msg = tool_error(
-            &app,
-            "update_task",
-            json!({"id": "00000003", "kind": "note", "spaces": []}),
-        )
-        .await;
-        assert!(msg.contains("needs a topic or a space"), "{msg}");
-        // A note has no Backlog: one made from a backlog task, or asked for
-        // in Backlog, is in Todo.
+        // A task becomes a note, and keeps its estimate for when it's back.
         let task = tool(
             &app,
             "create_task",
-            json!({"title": "Watch the course", "topic": "Launch"}),
+            json!({"title": "Watch the course", "topic": "Launch", "estimate": 30}),
         )
         .await;
-        assert_eq!(task["status"], "backlog");
+        assert_eq!(task["status"], "todo");
         let note = tool(
             &app,
             "update_task",
             json!({"id": task["id"], "kind": "note"}),
         )
         .await;
-        assert_eq!(note["status"], "todo", "{note}");
-        let note = tool(
-            &app,
-            "create_task",
-            json!({"title": "A link", "kind": "note", "topic": "Launch", "status": "in_progress"}),
-        )
-        .await;
-        assert_eq!(note["status"], "todo", "{note}");
+        assert_eq!((&note["kind"], note.get("status")), (&json!("note"), None));
+        let back = json!({"id": task["id"], "kind": "task"});
+        let back = tool(&app, "update_task", back).await;
+        assert_eq!(
+            (&back["status"], &back["estimate_minutes"]),
+            (&json!("todo"), &json!(30))
+        );
     }
 
     #[tokio::test]
