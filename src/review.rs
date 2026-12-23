@@ -42,7 +42,7 @@ pub fn review(
         "SELECT i.id, i.short_id, i.old_id, i.title, i.status, i.closed_at, i.topic_id,
                 {main}
          FROM tasks i
-         WHERE i.deleted = 0 AND i.kind = 'task' AND i.status IN ('done', 'canceled')
+         WHERE i.deleted = 0 AND i.status IN ('done', 'canceled')
            AND i.closed_at >= ?1 AND i.closed_at < ?2{work}
          ORDER BY i.closed_at, i.id",
         main = space_items::task_main("i")

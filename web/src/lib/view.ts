@@ -167,43 +167,21 @@ export function tasksOnly(tasks: Iterable<Task>): Work[] {
   return [...tasks].filter(isWork).filter((t) => !t.deleted);
 }
 
-/** A topic's live notes, in the person's own order. */
-export function notesIn(tasks: Iterable<Task>, topicId: string): Task[] {
-  return sortedNotes(tasks, (t) => t.topic_id === topicId);
-}
-
-/** One topic's notes on a space's page; no topic is the ones put right in the space. */
-export interface NoteGroup {
-  topic: Topic | null;
-  notes: Task[];
-}
-
 /**
- * Every note in a space: under each of `topics` (the topics its page lists,
- * in that order) that has any, then the ones in none of those. A topic in
- * several spaces brings its notes to each, as it does its tasks.
+ * Every live note in a space: in one of `topics` (the topics its page
+ * lists), or in the space itself. A topic in several spaces brings its
+ * notes to each, as it does its tasks.
  */
-export function spaceNotesIn(
-  tasks: Iterable<Task>,
-  spaceId: string,
-  topics: readonly Topic[],
-  r: SpaceRows,
-): NoteGroup[] {
+export function spaceNotesIn(tasks: Iterable<Task>, spaceId: string, topics: readonly Topic[], r: SpaceRows): Task[] {
   const shown = new Set(topics.map((p) => p.id));
-  const notes = sortedNotes(tasks, (t) => {
+  return [...tasks].filter((t) => {
+    if (t.deleted || !isNote(t)) return false;
     if (t.topic_id && shown.has(t.topic_id)) return true;
     // Notes in an archived topic went with it.
     const topic = t.topic_id ? r.topics.get(t.topic_id) : undefined;
     if (topic && !topic.deleted && topic.archived_at != null) return false;
     return taskSpaces(t, r).some((a) => a.id === spaceId);
   });
-  const groups: NoteGroup[] = topics.map((p) => ({ topic: p, notes: notes.filter((t) => t.topic_id === p.id) }));
-  groups.push({ topic: null, notes: notes.filter((t) => !t.topic_id || !shown.has(t.topic_id)) });
-  return groups.filter((g) => g.notes.length);
-}
-
-function sortedNotes(tasks: Iterable<Task>, mine: (t: Task) => boolean): Task[] {
-  return [...tasks].filter((t) => !t.deleted && isNote(t) && mine(t)).sort(compareChildren);
 }
 
 /** Most urgent first, then soonest due, then the person's own order, then oldest. */

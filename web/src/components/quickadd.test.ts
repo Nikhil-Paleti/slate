@@ -206,12 +206,11 @@ describe('quick-add', () => {
   });
 
   it('saves a note without both an estimate and a day, keeping what it read', async () => {
-    const { session, ui, comp } = await setup(QuickAdd, (ui) => {
+    const { session, comp } = await setup(QuickAdd, (ui) => {
       ui.showTopic('home');
-      ui.newNote();
+      ui.adding = '';
     });
     const made = (title: string) => [...session.replica.tasks.values()].find((i) => i.title === title)!;
-    expect(ui.addingNote).toBe(false);
     expect(crumb()).toBe('New note');
     expect(hint()).toBe('With an estimate and a day, it’s a task. Try typing 45m fri.');
     // Priority and the due date are for a task, unless the line has one.
