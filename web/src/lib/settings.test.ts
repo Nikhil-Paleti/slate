@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Replica } from './replica.svelte';
 import { MemoryStore } from './persist';
-import { archiveDaysOf, areaViewOf, isClock, openInOf, setArchiveAfter, setAreaView, setEveningAt, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from './settings';
+import { archiveDaysOf, areaViewOf, expandSubtasksOf, isClock, openInOf, setArchiveAfter, setAreaView, setEveningAt, setExpandSubtasks, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from './settings';
 
 function replica(): Replica {
   return new Replica(new MemoryStore(), 'mac');
@@ -88,6 +88,16 @@ describe('settings', () => {
     expect(archiveDaysOf(' 30 ')).toBe(30);
     expect(archiveDaysOf('')).toBeNull();
     for (const bad of ['0', 'abc', '2.5', '9999']) expect(archiveDaysOf(bad)).toBeUndefined();
+  });
+
+  it('keep subtasks folded until he turns that off', () => {
+    const r = replica();
+    expect(expandSubtasksOf(r)).toBe(false);
+    setExpandSubtasks(r, false);
+    expect(r.outbox).toHaveLength(0);
+    setExpandSubtasks(r, true);
+    expect(expandSubtasksOf(r)).toBe(true);
+    expect(r.outbox.map((o) => [o.field, o.value])).toEqual([['expand_subtasks', true]]);
   });
 
   it('keep the app blue until he picks a color it has, then that one', () => {

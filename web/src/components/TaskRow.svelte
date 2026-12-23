@@ -80,6 +80,8 @@
   let {
     task,
     key,
+    rowKey,
+    copy = false,
     child,
     selected,
     labels,
@@ -108,6 +110,10 @@
   }: {
     task: Task;
     key: string;
+    /** Its name in the list, where a task can have two rows; marked data-row. */
+    rowKey?: string;
+    /** A parent named again over its closed subtasks: a quiet label that opens the task. Its own row has the rest. */
+    copy?: boolean;
     child: boolean;
     selected: boolean;
     labels: Label[];
@@ -193,7 +199,7 @@
 {/snippet}
 
 {#snippet timer()}
-  {#if ontimer}<TimerToggle reveal {running} label="Timer for {key}" onchange={ontimer} />{/if}
+  {#if ontimer && !copy}<TimerToggle reveal {running} label="Timer for {key}" onchange={ontimer} />{/if}
 {/snippet}
 
 {#snippet tail()}
@@ -201,10 +207,11 @@
     <!-- No time here: a running timer has its own bar above the tab bar, and the meter would squeeze the title out. -->
     <!-- Only with a date: an empty due cell would hold 64px the title could use. -->
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
-    {#if !child && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
+    {#if !child && !copy && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   {:else}
   {@render timer()}
   {#if progress}<span class="extra"><ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" /></span>{/if}
+  {#if !copy}
   {#if checklist}<span class="extra"><ChecklistCount progress={checklist} /></span>{/if}
   <span class="tracked"><TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" /></span>
   {#if !child}
@@ -214,6 +221,7 @@
   {/if}
   {#if putAway}<span class="extra">{@render putAway()}</span>{/if}
   {/if}
+  {/if}
 {/snippet}
 
 {#snippet cell(column: ListColumn)}
@@ -221,13 +229,15 @@
   {:else if column.id === 'key'}<span class="key">{key}</span>
   {:else if column.id === 'status'}<StatusIcon status={task.status} />
   {:else if column.id === 'title'}{task.title || 'Untitled'}
-  {:else if column.id === 'timer'}{@render timer()}
-  {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'subtasks'}{#if progress}<ProgressCount
         value={progress.done}
         max={progress.total}
         label="Subtasks of {key}"
       />{/if}
+  {:else if copy}
+    <!-- The parent's own row has the rest. -->
+  {:else if column.id === 'timer'}{@render timer()}
+  {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}
   {:else if column.id === 'time'}<TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" />
   {:else if child}
@@ -244,13 +254,14 @@
     {cell}
     depth={tree && child ? 1 : 0}
     bind:expanded={() => (tree ? expanded : undefined), fold}
-    toggleLabel="Subtasks of {key}"
+    toggleLabel="{copy ? 'Closed subtasks' : 'Subtasks'} of {key}"
     {onparent}
-    data-task={task.id}
+    data-task={copy ? undefined : task.id}
+    data-row={rowKey}
     {dragId}
     {selected}
     current={selected}
-    muted={isClosed(task)}
+    muted={copy || isClosed(task)}
     onclick={open}
     description={parent ? under : undefined}
   />
@@ -259,13 +270,14 @@
     class="mica-reveal-scope"
     depth={child ? 1 : 0}
     bind:expanded={() => expanded, fold}
-    toggleLabel="Subtasks of {key}"
+    toggleLabel="{copy ? 'Closed subtasks' : 'Subtasks'} of {key}"
     {onparent}
-    data-task={task.id}
+    data-task={copy ? undefined : task.id}
+    data-row={rowKey}
     {dragId}
     {selected}
     current={selected}
-    muted={isClosed(task)}
+    muted={copy || isClosed(task)}
     onclick={open}
     leading={lead}
     end={tail}

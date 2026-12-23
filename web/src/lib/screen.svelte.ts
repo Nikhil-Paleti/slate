@@ -3,7 +3,7 @@
 // it reruns only when the rows or the choices it reads change.
 
 import { iconPath, type Accent, type IconName } from 'mica';
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteMap } from 'svelte/reactivity';
 import { ownArchived, projectArchived, taskArchived } from './archive';
 import { topicClosed, topicClosedAt } from './closing';
 import { taskAreas, topicAreas } from './areas';
@@ -13,9 +13,10 @@ import { themeOf, topicTheme } from './color';
 import { filterOptions, filtering, fits, type FilterKind, type FilterOption, type Filters } from './filters';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import { interestFacts, sortedInterests, type Facts } from './interests';
+import { moveSelection } from './keys';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
-import { weekStartOf, areaViewOf, topicViewOf } from './settings';
+import { weekStartOf, areaViewOf, expandSubtasksOf, topicViewOf } from './settings';
 import { readShortId } from './short-id';
 import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } from './time';
 import { type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type TimeEntry } from './types';
@@ -36,6 +37,7 @@ import {
   type Column,
   type FrameKeys,
   type Group,
+  type ListRow,
   type GroupBy,
   type Progress,
 } from './view';
@@ -217,8 +219,12 @@ export class Screen {
     return this.pool.every(isClosed) ? 'done' : 'filtered';
   });
 
-  /** Parents whose subtasks are folded away in the list. Not saved: every parent opens unfolded. */
-  readonly folded = new SvelteSet<string>();
+  /** The list's rows he opened (true) or folded (false), by key. Not saved: the rest go by his setting. */
+  private readonly opened = new SvelteMap<string, boolean>();
+  /** Whether subtasks show until he folds them, from his settings. */
+  readonly expandSubtasks = $derived.by<boolean>(() => expandSubtasksOf(this.session.replica));
+  /** Whether a row's subtasks show under it. */
+  readonly isOpen = (key: string): boolean => this.opened.get(key) ?? this.expandSubtasks;
 
   /** What the page's rows group by: by frame only on a topic's list, else by status in its place. An area has its own. */
   readonly groupBy = $derived.by<GroupBy>(() => {
@@ -250,17 +256,38 @@ export class Screen {
   });
 
   readonly groups = $derived.by<Group[]>(() =>
-    groupTasks(this.tasks, this.groupBy, this.ui.subtasks, this.folded, this.frameKeys, this.topicsHere),
+    groupTasks(this.tasks, this.groupBy, this.ui.subtasks, this.isOpen, this.frameKeys, this.topicsHere),
   );
 
   readonly columns = $derived.by<Column[]>(() => boardColumns(this.tasks, this.groupBy, this.ui.subtasks, this.filters.status));
 
-  /** Task ids in reading order, for J and K: down the list, or column by column. */
+  /** Whether the board gives a task a card of its own. */
+  hasCard(id: string): boolean {
+    return this.columns.some((c) => c.tasks.some((i) => i.id === id));
+  }
+
+  /** The list's rows, top to bottom. */
+  private readonly rows = $derived.by<ListRow[]>(() => this.groups.flatMap((g) => g.rows));
+
+  /** What J and K go through, in reading order: the list's rows by key, or the board's cards by task. */
   readonly order = $derived.by<string[]>(() =>
-    this.ui.view === 'board'
-      ? this.columns.flatMap((c) => c.tasks.map((i) => i.id))
-      : this.groups.flatMap((g) => g.rows.map((r) => r.task.id)),
+    this.ui.view === 'board' ? this.columns.flatMap((c) => c.tasks.map((i) => i.id)) : this.rows.map((r) => r.key),
   );
+
+  /** The key of the list's selected row: the one picked, or the task's own where it has a copy too. */
+  readonly selectedRow = $derived.by<string | null>(() => {
+    const mine = this.rows.filter((r) => r.task.id === this.ui.selected);
+    return (mine.find((r) => r.key === this.ui.selectedRow) ?? mine.find((r) => !r.copy))?.key ?? null;
+  });
+
+  /** Selects the next row or card, or with -1 the one before. */
+  move(step: number): void {
+    const board = this.ui.view === 'board';
+    const to = moveSelection(this.order, board ? this.ui.selected : this.selectedRow, step);
+    const row = board ? undefined : this.rows.find((r) => r.key === to);
+    if (row) this.ui.selectRow(row.task.id, row.key);
+    else this.ui.selected = to;
+  }
 
   readonly title = $derived.by(() => (this.project ? this.project.name : 'Inbox'));
 
@@ -423,10 +450,9 @@ export class Screen {
     return p && !p.deleted ? p : undefined;
   }
 
-  /** Folds a parent's subtasks away in the list, or shows them again. */
-  fold(id: string, folded: boolean): void {
-    if (folded) this.folded.add(id);
-    else this.folded.delete(id);
+  /** Folds the subtasks under a row away, or shows them again. */
+  fold(key: string, folded: boolean): void {
+    this.opened.set(key, !folded);
   }
 
   /**
@@ -435,17 +461,16 @@ export class Screen {
    * when the key does nothing there.
    */
   foldSelected(key: 'ArrowLeft' | 'ArrowRight'): boolean {
-    const id = this.ui.selected;
-    const row = id ? this.groups.flatMap((g) => g.rows).find((r) => r.task.id === id) : undefined;
+    const row = this.rows.find((r) => r.key === this.selectedRow);
     if (!row) return false;
     if (row.kids) {
       const fold = key === 'ArrowLeft';
-      if (this.folded.has(row.task.id) === fold) return false;
-      this.fold(row.task.id, fold);
+      if (this.isOpen(row.key) !== fold) return false;
+      this.fold(row.key, fold);
       return true;
     }
-    if (row.child && key === 'ArrowLeft' && row.task.parent_id) {
-      this.ui.selected = row.task.parent_id;
+    if (row.under && key === 'ArrowLeft' && row.task.parent_id) {
+      this.ui.selectRow(row.task.parent_id, row.under);
       return true;
     }
     return false;
