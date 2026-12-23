@@ -3,7 +3,7 @@
 // it reruns only when the rows or the choices it reads change.
 
 import { iconPath, type Accent, type IconName } from 'mica';
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteMap } from 'svelte/reactivity';
 import { ownArchived, projectArchived, taskArchived } from './archive';
 import { topicClosed, topicClosedAt } from './closing';
 import { taskAreas, topicAreas } from './areas';
@@ -16,7 +16,7 @@ import { goneSpaces, interestFacts, sortedInterests, type Facts } from './intere
 import { moveSelection } from './keys';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
-import { weekStartOf, areaViewOf, topicViewOf } from './settings';
+import { weekStartOf, areaViewOf, expandSubtasksOf, topicViewOf } from './settings';
 import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } from './time';
 import { isNote, type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type Space, type TimeEntry } from './types';
 import { unsorted } from './topics';
@@ -254,10 +254,12 @@ export class Screen {
     return this.pool.every(isClosed) ? 'done' : 'filtered';
   });
 
-  /** Rows whose subtasks are folded away in the list, by key. Not saved: every one starts open. */
-  private readonly folded = new SvelteSet<string>();
+  /** The list's rows he opened (true) or folded (false), by key. Not saved: the rest go by his setting. */
+  private readonly opened = new SvelteMap<string, boolean>();
+  /** Whether subtasks show until he folds them, from his settings. */
+  readonly expandSubtasks = $derived.by<boolean>(() => expandSubtasksOf(this.session.replica));
   /** Whether a row's subtasks show under it. */
-  readonly isOpen = (key: string): boolean => !this.folded.has(key);
+  readonly isOpen = (key: string): boolean => this.opened.get(key) ?? this.expandSubtasks;
 
   /** What the page's rows group by: by frame only on a topic's list, else by status in its place. An area has its own. */
   readonly groupBy = $derived.by<GroupBy>(() => {
@@ -524,8 +526,7 @@ export class Screen {
 
   /** Folds the subtasks under a row away, or shows them again. */
   fold(key: string, folded: boolean): void {
-    if (folded) this.folded.add(key);
-    else this.folded.delete(key);
+    this.opened.set(key, !folded);
   }
 
   /**

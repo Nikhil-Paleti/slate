@@ -312,13 +312,18 @@ describe('list screen', () => {
     const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
 
+    // Folded away to start, with a count of the done ones.
+    expect(target.querySelector(`[data-task="${kid}"]`)).toBeNull();
+    const fold = () => target.querySelector<HTMLButtonElement>('[data-task="i1"] button.mica-tree-fold')!;
+    fold().click();
+    flushSync();
     // Under its parent, once, though its status isn't the parent's.
     expect(target.querySelectorAll(`[data-task="${kid}"]`)).toHaveLength(1);
     expect(target.querySelector(`[data-task="${kid}"]`)!.classList.contains('mica-tree-child')).toBe(true);
     expect(target.querySelector(`[data-task="${kid}"] .mica-parent-line`)).toBeNull();
     expect(target.querySelector('[data-task="i1"] .mica-progress-count')?.textContent?.trim()).toBe('0/1');
 
-    target.querySelector<HTMLButtonElement>('[data-task="i1"] button.mica-tree-fold')!.click();
+    fold().click();
     flushSync();
     expect(target.querySelector(`[data-task="${kid}"]`)).toBeNull();
     s.ui.selected = 'i1';
@@ -341,6 +346,8 @@ describe('list screen', () => {
     expect(copy.dataset.task).toBeUndefined();
     expect(copy.querySelector('[aria-label^="Archive"], .due')).toBeNull();
     expect(copy.querySelector('.mica-progress-count')?.textContent?.trim()).toBe('1/1');
+    copy.querySelector<HTMLButtonElement>('button.mica-tree-fold')!.click();
+    flushSync();
     expect(target.querySelector(`[data-task="${kid}"]`)!.classList.contains('mica-tree-child')).toBe(true);
     copy.querySelector<HTMLButtonElement>('.open')!.click();
     flushSync();
