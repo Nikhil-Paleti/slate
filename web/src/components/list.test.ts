@@ -195,7 +195,7 @@ describe('list screen', () => {
     unmount(list);
   });
 
-  it("switches a topic's page between its tasks and its notes", async () => {
+  it("lists a topic's tasks and notes, and its notes alone", async () => {
     const s = await screen();
     s.session.replica.create('task', { title: 'Link to the spec', status: null, topic_id: 'dash', position: 'a' });
     s.ui.showTopic('dash');
@@ -206,7 +206,8 @@ describe('list screen', () => {
     flushSync();
 
     expect(target.textContent).toContain('Fix flaky test');
-    expect(target.textContent).not.toContain('Link to the spec');
+    // The list has both, the notes in a group of their own.
+    expect([...target.querySelectorAll('.mica-list-group')].find((g) => g.textContent?.includes('Link to the spec'))!.textContent).toContain('Notes');
     const tab = (name: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === name)!;
     tab('Notes').click();
     flushSync();
@@ -281,6 +282,7 @@ describe('list screen', () => {
     press(chip('status')!);
     // Each status has its ring, and each priority its bars.
     expect(document.querySelectorAll('[role="menuitemcheckbox"] .mica-menu-icon .mica-status-icon')).toHaveLength(5);
+    expect([...document.querySelectorAll('[role="menuitemcheckbox"]')].at(-1)!.textContent).toContain('No status');
     pick('Done');
     expect(s.filters).toEqual({ status: ['done'] });
     // The menu stays open for a second one.

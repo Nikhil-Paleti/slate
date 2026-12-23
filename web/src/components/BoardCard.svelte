@@ -53,7 +53,7 @@
 </script>
 
 <span class="top" {@attach hook}>
-  <StatusIcon status={task.status!} />
+  {#if task.status}<StatusIcon status={task.status} />{:else}<Icon name="note" size="lg" />{/if}
   <span class="title">{name}</span>
   <span class="end"><RowArchive {screen} {task} /></span>
 </span>

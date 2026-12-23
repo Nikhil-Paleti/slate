@@ -153,19 +153,25 @@ export function restore(r: Replica, i: Task): void {
 
 /**
  * Drops a card into a board column at `index` (counted among the column's
- * other cards): sets the column's status or priority, and the order.
+ * other cards): sets the column's status or priority, and the order. Among
+ * the notes it becomes one, and a note dropped by a priority becomes a task
+ * to do. Returns why it can't, if so.
  */
-export function moveCard(r: Replica, col: Column, i: Task, index: number, now = r.clock.now()): void {
+export function moveCard(r: Replica, col: Column, i: Task, index: number, now = r.clock.now()): string | null {
+  const why = col.note ? makeNote(r, i) : null;
+  if (why) return why;
   const was = i.status;
   const fields: Partial<Task> = {};
   if (col.status !== undefined && i.status !== col.status) fields.status = col.status;
   if (col.priority !== undefined && i.priority !== col.priority) fields.priority = col.priority;
+  if (col.priority !== undefined && isNote(i)) fields.status = 'todo';
   for (const [id, position] of placeAt(col.tasks, i.id, index)) {
     if (id === i.id) fields.position = position;
     else r.edit('task', id, { position });
   }
   if (Object.keys(fields).length) r.edit('task', i.id, fields);
   if (fields.status) timeWithStatus(r, i.id, was, fields.status, now);
+  return null;
 }
 
 /** Moves a note to `index` among the other notes of its group, or to the end with no index. */
