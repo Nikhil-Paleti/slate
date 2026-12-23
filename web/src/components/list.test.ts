@@ -275,7 +275,7 @@ describe('list screen', () => {
     const pick = (name: string) =>
       press([...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find((m) => m.textContent?.includes(name))!);
     // No spaces, so nothing to filter by there.
-    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['status', 'priority', 'due', 'label']);
+    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['status', 'priority', 'day', 'due', 'label']);
     expect(chip('status')!.textContent?.trim()).toBe('Status');
 
     press(chip('status')!);

@@ -79,7 +79,7 @@
   {#each sections as section (section.key)}
     <ListGroup title={section.key === 'today' && evening ? 'Still on your plate' : section.name} count={section.tasks.length} collapsible={false}>
       {#snippet actions()}
-        {#if section.key === 'overdue' || section.key === 'earlier'}
+        {#if section.key === 'late' || (isToday && section.key === 'due')}
           <Button variant="ghost" size="sm" onclick={() => moveAll(section.tasks, now, 'today')}>
             {section.tasks.length === 1 ? 'Move to today' : 'Move all to today'}
           </Button>

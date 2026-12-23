@@ -149,7 +149,7 @@ describe('space page', () => {
     });
     const titles = () => [...target.querySelectorAll('.tasks .mica-list-group-title')].map((t) => t.textContent?.trim());
     const count = (name: string) => screen.filterOptions('status').find((o) => o.name === name)?.count;
-    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['status', 'priority', 'due', 'topic']);
+    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['status', 'priority', 'day', 'due', 'topic']);
     expect([count('Todo'), count('Done')]).toEqual([1, 1]);
     // No priority on any of the three, but the done one isn't on the page.
     expect(screen.filterOptions('priority').at(-1)!.count).toBe(2);
