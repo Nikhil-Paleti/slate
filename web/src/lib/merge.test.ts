@@ -34,7 +34,12 @@ describe('merge', () => {
     expect(merge('red', 'blue', 'blue')).toBe('blue');
   });
 
-  it('keeps new lines from both when told to', () => {
+  it('keeps what is new from both when told to', () => {
+    expect(merge('', 'mine', 'theirs', { both: true })).toBe('theirs\n\nmine');
+    expect(merge('One.', 'One. Mine.', 'One. Theirs.', { both: true })).toBe('One. Theirs. Mine.');
+    // One that has the other in it is all of it, so two devices don't add to each other forever.
+    expect(merge('One.', 'One. Mine.', 'One. Mine. Theirs.', { both: true })).toBe('One. Mine. Theirs.');
+    expect(merge('', 'a b', 'a', { both: true })).toBe('a b');
     expect(merge('a', 'a\n\nmine', 'a\n\ntheirs')).toBe('a\n\nmine');
     expect(merge('a', 'a\n\nmine', 'a\n\ntheirs', { both: true })).toBe('a\n\ntheirs\n\nmine');
     expect(merge('a', 'a\nsame', 'a\nsame', { both: true })).toBe('a\nsame');

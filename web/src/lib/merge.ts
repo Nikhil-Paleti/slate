@@ -112,10 +112,16 @@ function join(base: readonly string[], mine: Hunk[], theirs: Hunk[], clash: (bas
 const words = (lines: string[]): string[] => lines.join('\n').match(/\s|[^\s\w]|\w+/g) ?? [];
 const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** What went in at one place from both, or the one that holds the other. */
+function together(first: string[], then: string[], between: string[] = []): string[] {
+  const [a, b] = [first.join('\n').trim(), then.join('\n').trim()];
+  return a.includes(b) ? first : b.includes(a) ? then : [...first, ...between, ...then];
+}
+
 export interface Keep {
   /** Whose words stand where both changed the same ones. */
   keep?: 'mine' | 'theirs';
-  /** Keeps new lines from both where they went in at the same place, theirs first. */
+  /** Keeps what's new from both where it went in at the same place, theirs first. */
   both?: boolean;
 }
 
@@ -123,10 +129,11 @@ export interface Keep {
 export function weave(base: readonly string[], mine: Hunk[], theirs: Hunk[], { keep = 'mine', both = false }: Keep = {}): string[] {
   return join(base, mine, theirs, (was, m, t) => {
     if (same(m, t)) return m;
-    if (!was.length && both) return [...t, ...m];
+    if (both && !was.some((l) => l.trim())) return together(t, m, was.length ? [''] : []);
     if (!was.length) return keep === 'mine' ? m : t;
     const w = words(was);
-    return join(w, diff(w, words(m)), diff(w, words(t)), (_, a, c) => (keep === 'mine' ? a : c)).join('').split('\n');
+    const pick = (old: string[], a: string[], c: string[]) => (both && !old.length ? together(c, a) : keep === 'mine' ? a : c);
+    return join(w, diff(w, words(m)), diff(w, words(t)), pick).join('').split('\n');
   });
 }
 
