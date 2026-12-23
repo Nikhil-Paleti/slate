@@ -1,0 +1,133 @@
+// What a description can hold while it's written on the page: the same
+// pieces lib/markdown.ts reads, drawn with the same tags.
+
+import { Schema, type DOMOutputSpec, type Node } from 'prosemirror-model';
+import type { Align } from '../markdown';
+import { safeUrl } from '../markdown';
+
+const whole = (v: string | null, or: number) => (v && /^\d+$/.test(v) ? Number(v) : or);
+
+export const schema = new Schema({
+  nodes: {
+    doc: { content: 'block+' },
+    paragraph: { content: 'inline*', group: 'block', parseDOM: [{ tag: 'p' }], toDOM: () => ['p', 0] },
+    heading: {
+      attrs: { level: { default: 1, validate: 'number' } },
+      content: '(text | picture)*',
+      group: 'block',
+      defining: true,
+      parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
+      toDOM: (n) => [`h${n.attrs.level as number}`, 0],
+    },
+    /** `mark` is how his text writes it: -, * or +. */
+    bullet_list: {
+      attrs: { mark: { default: '-', validate: 'string' } },
+      content: 'list_item+',
+      group: 'block',
+      parseDOM: [{ tag: 'ul' }],
+      toDOM: () => ['ul', 0],
+    },
+    /** `mark` is what follows the number: . or ). */
+    ordered_list: {
+      attrs: { start: { default: 1, validate: 'number' }, mark: { default: '.', validate: 'string' } },
+      content: 'list_item+',
+      group: 'block',
+      parseDOM: [{ tag: 'ol', getAttrs: (el) => ({ start: whole(el.getAttribute('start'), 1) }) }],
+      toDOM: (n) => (n.attrs.start === 1 ? ['ol', 0] : ['ol', { start: n.attrs.start as number }, 0]),
+    },
+    /** `done` is null for an item with no box. */
+    list_item: {
+      attrs: { done: { default: null, validate: 'boolean|null' } },
+      content: 'paragraph block*',
+      defining: true,
+      parseDOM: [
+        {
+          tag: 'li',
+          getAttrs: (el) => {
+            const box = el.querySelector<HTMLInputElement>(':scope > input[type="checkbox"], :scope > p > input[type="checkbox"], :scope > label > input[type="checkbox"]');
+            return { done: box ? box.checked : null };
+          },
+        },
+      ],
+      toDOM: (n): DOMOutputSpec =>
+        n.attrs.done === null
+          ? ['li', 0]
+          : ['li', { class: 'task' }, ['input', { type: 'checkbox', contenteditable: 'false', ...(n.attrs.done ? { checked: '' } : {}) }], ['div', 0]],
+    },
+    blockquote: { content: 'block+', group: 'block', defining: true, parseDOM: [{ tag: 'blockquote' }], toDOM: () => ['blockquote', 0] },
+    /** `info` is what follows the backticks, like a language. */
+    code_block: {
+      attrs: { info: { default: '', validate: 'string' } },
+      content: 'text*',
+      marks: '',
+      group: 'block',
+      code: true,
+      defining: true,
+      parseDOM: [{ tag: 'pre', preserveWhitespace: 'full' }],
+      toDOM: () => ['pre', ['code', { spellcheck: 'false' }, 0]],
+    },
+    horizontal_rule: { group: 'block', parseDOM: [{ tag: 'hr' }], toDOM: () => ['hr'] },
+    table: {
+      content: 'table_row+',
+      group: 'block',
+      isolating: true,
+      parseDOM: [{ tag: 'table' }],
+      toDOM: () => ['table', ['tbody', 0]],
+    },
+    table_row: { content: 'table_cell+', parseDOM: [{ tag: 'tr' }], toDOM: () => ['tr', 0] },
+    /** The first row's cells are the heads. A column's align is on each of its cells. */
+    table_cell: {
+      attrs: { head: { default: false, validate: 'boolean' }, align: { default: null, validate: 'string|null' } },
+      content: '(text | picture)*',
+      isolating: true,
+      parseDOM: ['td', 'th'].map((tag) => ({
+        tag,
+        getAttrs: (el: HTMLElement) => {
+          const align = el.getAttribute('align') || el.style.textAlign;
+          return { head: tag === 'th', align: ['left', 'center', 'right'].includes(align) ? align : null };
+        },
+      })),
+      toDOM: (n) => [n.attrs.head ? 'th' : 'td', n.attrs.align ? { align: n.attrs.align as string } : {}, 0],
+    },
+    text: { group: 'inline' },
+    picture: {
+      attrs: { file: { validate: 'string' }, alt: { default: '', validate: 'string' } },
+      inline: true,
+      group: 'inline',
+      draggable: true,
+      parseDOM: [
+        {
+          tag: 'img[data-file]',
+          getAttrs: (el) => (/^[\w-]{1,64}$/.test(el.dataset.file!) ? { file: el.dataset.file!, alt: el.dataset.alt ?? el.getAttribute('alt') ?? '' } : false),
+        },
+      ],
+      toDOM: (n) => ['img', { 'data-file': n.attrs.file as string, 'data-alt': n.attrs.alt as string, alt: n.attrs.alt as string }],
+    },
+    hard_break: { inline: true, group: 'inline', selectable: false, linebreakReplacement: true, parseDOM: [{ tag: 'br' }], toDOM: () => ['br'] },
+  },
+  // In the order they wrap each other.
+  marks: {
+    link: {
+      attrs: { href: { validate: 'string' } },
+      inclusive: false,
+      parseDOM: [{ tag: 'a[href]', getAttrs: (el) => (safeUrl(el.getAttribute('href')!) ? { href: safeUrl(el.getAttribute('href')!) } : false) }],
+      toDOM: (m) => ['a', { href: m.attrs.href as string, target: '_blank', rel: 'noopener noreferrer' }, 0],
+    },
+    strong: {
+      parseDOM: [
+        { tag: 'strong' },
+        // Google Docs wraps what it copies in a <b> that isn't bold.
+        { tag: 'b', getAttrs: (el) => el.style.fontWeight !== 'normal' && null },
+        { style: 'font-weight', getAttrs: (v) => /^(bold(er)?|[6-9]\d\d)$/.test(v) && null },
+      ],
+      toDOM: () => ['strong', 0],
+    },
+    em: { parseDOM: [{ tag: 'i' }, { tag: 'em' }, { style: 'font-style=italic' }], toDOM: () => ['em', 0] },
+    strike: { parseDOM: [{ tag: 's' }, { tag: 'del' }, { style: 'text-decoration=line-through' }], toDOM: () => ['del', 0] },
+    code: { code: true, parseDOM: [{ tag: 'code' }], toDOM: () => ['code', { spellcheck: 'false' }, 0] },
+  },
+});
+
+export const { nodes, marks } = schema;
+
+export const alignOf = (cell: Node): Align => cell.attrs.align as Align;

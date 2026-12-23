@@ -1,8 +1,9 @@
-// Markdown for descriptions and notes, read into a tree that the HTML here
-// is made from. The HTML escapes everything and only ever adds its own
-// tags, so whatever a task says (or an agent wrote into it) can't run
-// script or load anything. Links must be http, https or mailto, and open in
-// a new tab without a referrer.
+// Markdown for descriptions and notes, read into a tree that the page
+// editor and this file's HTML both use, so a text looks the same wherever
+// it shows. The HTML escapes everything and only ever adds its own tags, so
+// whatever a task says (or an agent wrote into it) can't run script or load
+// anything. Links must be http, https or mailto, and open in a new tab
+// without a referrer.
 //
 // Covers: # to ###### headings, paragraphs, - and 1. lists and
 // lists in them, - [ ] task lists, > quotes,
@@ -48,7 +49,7 @@ export function escapeHtml(s: string): string {
 }
 
 /** The address if a text may link to it. */
-function safeUrl(url: string): string | null {
+export function safeUrl(url: string): string | null {
   const u = url.trim();
   return /^(https?:\/\/|mailto:)[^\s<>"']+$/i.test(u) ? u : null;
 }
@@ -263,7 +264,7 @@ function plain(list: (Inline | Marks)[]): Inline[] {
 }
 
 /** Three or more of one mark alone on a line: ---, *** or - - -. */
-const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+export const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 
 /** The line code starts on: three backticks or more, and what language it is. */
 const FENCE = /^\s*(`{3,})([^`]*)$/;
@@ -272,7 +273,7 @@ const FENCE = /^\s*(`{3,})([^`]*)$/;
 const BLOCK = /^\s*(#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/;
 
 /** Whether a line starts something other than a paragraph, whatever is under it. */
-const startsBlock = (line: string): boolean => RULE.test(line) || BLOCK.test(line) || FENCE.test(line);
+export const startsBlock = (line: string): boolean => RULE.test(line) || BLOCK.test(line) || FENCE.test(line);
 
 /** A table row's cells; \| is a bar in the text, not an edge. */
 function cells(row: string): string[] {
@@ -281,7 +282,7 @@ function cells(row: string): string[] {
 }
 
 /** How the line under a table's head (| --- | :-: |) aligns each column, or null where no table starts. */
-function columns(head: string, under: string | undefined): Align[] | null {
+export function columns(head: string, under: string | undefined): Align[] | null {
   if (!head.includes('|') || !under?.includes('|')) return null;
   const marks = cells(under);
   if (marks.length !== cells(head).length || !marks.every((m) => /^:?-+:?$/.test(m))) return null;
