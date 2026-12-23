@@ -46,16 +46,45 @@ describe('Screen', () => {
     expect(screen.projectProgress.get('perf')).toEqual({ done: 1, total: 2 });
   });
 
-  it('follows the space, view and topic choices', async () => {
+  it('follows the space and topic choices', async () => {
     const { screen, ui } = await setup();
     ui.showSpace('all');
     expect(screen.order).toEqual(['i1', 'i2', 'i3']);
-    ui.showView('in_progress');
-    expect(screen.order).toEqual(['i1']);
     ui.showSpace('w');
     ui.showProject('perf');
     expect(screen.title).toBe('Perf dashboard');
     expect(screen.order).toEqual(['i1', 'i2']);
+  });
+
+  it('narrows each page by its own filters', async () => {
+    const { screen, ui } = await setup();
+    screen.filter({ status: ['in_progress'] });
+    expect(screen.order).toEqual(['i1']);
+    expect(screen.filterOptions('status').filter((o) => o.count).map((o) => [o.name, o.count, o.picked])).toEqual([
+      ['In progress', 1, true],
+      ['Done', 1, false],
+    ]);
+    // Another space's Inbox and a topic's page have theirs.
+    ui.showSpace('p');
+    expect(screen.order).toEqual(['i3']);
+    ui.showSpace('w');
+    expect(screen.order).toEqual(['i1']);
+    ui.showProject('perf');
+    expect(screen.order).toEqual(['i1', 'i2']);
+    expect(screen.filterKinds('list')).not.toContain('area');
+    screen.filter({ priority: ['1'] });
+    expect([screen.order, screen.empty]).toEqual([[], 'filtered']);
+    screen.filter({});
+    expect(screen.order).toEqual(['i1', 'i2']);
+  });
+
+  it('lets go of a selected row its filters hide', async () => {
+    const { screen, ui } = await setup();
+    ui.selected = 'i2';
+    screen.filter({ status: ['done'] });
+    expect(ui.selected).toBe('i2');
+    screen.filter({ status: ['in_progress'] });
+    expect(ui.selected).toBeNull();
   });
 
   it('knows which agent changed a task', async () => {
@@ -68,11 +97,11 @@ describe('Screen', () => {
   it('says why the list is empty', async () => {
     const { screen, ui, session } = await setup();
     expect(screen.empty).toBeNull();
-    ui.showView('due_soon');
+    screen.filter({ due: ['week'] });
     expect(screen.empty).toBe('filtered');
     ui.showSpace('p');
     session.replica.edit('task', 'i3', { status: 'done' });
-    ui.showView('in_progress');
+    screen.filter({ status: ['in_progress'] });
     expect(screen.empty).toBe('done');
     session.replica.edit('project', 'perf', { space_id: 'p' });
     ui.showProject('perf');

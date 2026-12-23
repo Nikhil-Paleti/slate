@@ -110,7 +110,7 @@ describe('settings', () => {
     expect(choice('Open topics in', 'Canvas').getAttribute('aria-checked')).toBe('true');
     expect(choice('Open areas in', 'Canvas').getAttribute('aria-checked')).toBe('true');
     choice('Open topics in', 'List').click();
-    choice('Open areas in', 'Tasks').click();
+    choice('Open areas in', 'List').click();
     flushSync();
     expect(settingsOf(session.replica)).toMatchObject({ topic_view: 'list', area_view: 'tasks' });
     expect(choice('Open topics in', 'List').getAttribute('aria-checked')).toBe('true');
@@ -119,6 +119,17 @@ describe('settings', () => {
     expect(ui.layout).toBe('list');
     ui.showInterest('any');
     expect(ui.pageTab).toBe('tasks');
+    unmount(comp);
+  });
+
+  it("keeps the app's theme blue until he picks another color", async () => {
+    const { session, comp } = await setup();
+    const color = (name: string) => document.querySelector<HTMLElement>(`section[aria-label="Theme"] [role="radio"][aria-label="${name}"]`)!;
+    expect(color('Blue').getAttribute('aria-checked')).toBe('true');
+    color('Green').click();
+    flushSync();
+    expect(settingsOf(session.replica).theme_color).toBe('green');
+    expect([color('Blue'), color('Green')].map((c) => c.getAttribute('aria-checked'))).toEqual(['false', 'true']);
     unmount(comp);
   });
 
@@ -183,7 +194,7 @@ describe('settings', () => {
     const { ui, comp, target } = await setup({ phone: false });
     const names = () => [...target.querySelectorAll<HTMLButtonElement>('nav[aria-label="Sections"] button')];
     const showing = () => [...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
-    expect(names().map((b) => b.textContent!.trim())).toEqual(['Spaces and hours', 'Tasks and notes', 'Areas and topics', 'Your day', 'Archive', 'This device']);
+    expect(names().map((b) => b.textContent!.trim())).toEqual(['Spaces and hours', 'Tasks and notes', 'Areas and topics', 'Your day', 'Theme', 'Archive', 'This device']);
     expect(showing()).toEqual(['Spaces and hours']);
     expect(target.textContent).toContain('No spaces yet');
     names()[3]!.click();
@@ -196,7 +207,7 @@ describe('settings', () => {
   it('shows every section on a phone, with no list of them', async () => {
     const { comp, target } = await setup();
     expect(target.querySelector('nav')).toBeNull();
-    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Spaces and hours', 'Tasks and notes', 'Areas and topics', 'Your day', 'Archive', 'This device']);
+    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Spaces and hours', 'Tasks and notes', 'Areas and topics', 'Your day', 'Theme', 'Archive', 'This device']);
     unmount(comp);
   });
 

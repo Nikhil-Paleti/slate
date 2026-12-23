@@ -59,7 +59,7 @@
     if (tab === 'interests') ui.showInterests();
     else if (tab === 'calendar') ui.showCalendar();
     else if (tab === 'habits') ui.showHabits();
-    else if (tab === 'tasks') ui.showView('inbox');
+    else if (tab === 'tasks') ui.showInbox();
     else {
       // Today from the Archive or Review, which no tab leads to, leaves it.
       if (ui.page === 'archive' || ui.page === 'review') ui.page = 'tasks';
@@ -89,7 +89,7 @@
         {#if ui.page === 'archive'}
           <div class="stack">
             <div class="back">
-              <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
+              <Button variant="ghost" size="sm" onclick={() => ui.showInbox()}>
                 {#snippet icon()}<Icon name="chevron-left" />{/snippet}
                 Inbox
               </Button>
@@ -99,7 +99,7 @@
         {:else if ui.page === 'review'}
           <div class="stack">
             <div class="back">
-              <Button variant="ghost" size="sm" onclick={() => ui.showView(ui.view)}>
+              <Button variant="ghost" size="sm" onclick={() => ui.showInbox()}>
                 {#snippet icon()}<Icon name="chevron-left" />{/snippet}
                 Inbox
               </Button>

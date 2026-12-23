@@ -107,7 +107,7 @@ describe('sidebar', () => {
     unmount(comp);
   });
 
-  it('has one Inbox, which starts on every task', async () => {
+  it('has one Inbox, which keeps the filters it was left with', async () => {
     const { ui, target, comp, screen } = await setup();
     const r = screen.session.replica;
     r.edit('task', 'i2', { space_id: 'w', title: 'Filed', project_id: 'home' });
@@ -116,13 +116,15 @@ describe('sidebar', () => {
     flushSync();
     const inbox = () => [...target.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.includes('Inbox'))!;
     expect(inbox().querySelector('.mica-nav-item-count')).toBeNull();
-    ui.showView('no_area');
+    ui.showCalendar();
+    screen.filter({ area: ['none'] });
+    flushSync();
+    inbox().click();
     flushSync();
     expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Inbox');
     expect(screen.tasks.map((t) => t.id)).toEqual(['i1', 'i3']);
-    inbox().click();
-    flushSync();
-    expect([ui.page, ui.view]).toEqual(['tasks', 'inbox']);
+    expect(ui.page).toBe('tasks');
+    screen.filter({});
     expect(screen.tasks.map((t) => t.id)).toEqual(['i1', 'i2', 'i3']);
     unmount(comp);
   });

@@ -11,7 +11,7 @@ import { hasPointer } from './keyboard.svelte';
 import { stopTask, stopTimer, toggleTimer } from './time';
 import type { Screen } from './screen.svelte';
 import type { Task } from './types';
-import { VIEW_NAMES, type ViewName } from './view';
+import type { Filters } from './filters';
 
 const fold = (s: string) => s.toLowerCase();
 
@@ -99,7 +99,12 @@ export function newMenu(ui: Screen['ui']): MenuItem[] {
   ];
 }
 
-const VIEWS: ViewName[] = ['inbox', 'no_area', 'in_progress', 'due_soon'];
+/** Filters worth a command of their own: the Inbox with just these on. */
+const INBOX_WITH: { id: string; label: string; filters: Filters }[] = [
+  { id: 'no_area', label: 'No area', filters: { area: ['none'] } },
+  { id: 'in_progress', label: 'In progress', filters: { status: ['in_progress'] } },
+  { id: 'due_soon', label: 'Due soon', filters: { due: ['late', 'week'] } },
+];
 
 /** The task M and the move commands act on: the open one, else the selected row. */
 export function targetTask(screen: Screen): Task | undefined {
@@ -165,7 +170,9 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
     );
   }
   const go = (c: Omit<Command, 'group'>) => out.push({ ...c, group: 'Go to' });
-  for (const v of VIEWS) go({ id: `view-${v}`, label: v === 'inbox' ? 'Go to Inbox' : `Go to Inbox: ${VIEW_NAMES[v]}`, run: () => ui.showView(v) });
+  go({ id: 'view-inbox', label: 'Go to Inbox', run: () => ui.showInbox() });
+  for (const { id, label, filters } of INBOX_WITH)
+    go({ id: `view-${id}`, label: `Go to Inbox: ${label}`, run: () => (ui.showInbox(), screen.filter(filters)) });
   screen.spaces.forEach((s, n) =>
     go({ id: `space-${s.id}`, label: `Switch to ${s.name}`, keys: [String(n + 1)], run: () => ui.showSpace(s.id) }),
   );
@@ -242,15 +249,11 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       run: () => toggleTimer(replica, target.id, replica.clock.now(), true),
     });
   }
-  const set = (f: () => void) => () => {
-    f();
-    ui.save();
-  };
   const view = (c: Omit<Command, 'group'>) => out.push({ ...c, group: 'View' });
-  view({ id: 'list', label: 'Show as list', keys: ['L'], run: set(() => (ui.layout = 'list')) });
-  view({ id: 'board', label: 'Show as board', keys: ['B'], run: set(() => (ui.layout = 'board')) });
-  view({ id: 'group-status', label: 'Group by status', run: set(() => (ui.groupBy = 'status')) });
-  view({ id: 'group-priority', label: 'Group by priority', run: set(() => (ui.groupBy = 'priority')) });
+  view({ id: 'list', label: 'Show as list', keys: ['L'], run: () => ui.showAs('list') });
+  view({ id: 'board', label: 'Show as board', keys: ['B'], run: () => ui.showAs('board') });
+  view({ id: 'group-status', label: 'Group by status', run: () => screen.group('status') });
+  view({ id: 'group-priority', label: 'Group by priority', run: () => screen.group('priority') });
   view({
     id: 'key-hints',
     label: ui.keyHints ? 'Hide keyboard hints' : 'Show keyboard hints',

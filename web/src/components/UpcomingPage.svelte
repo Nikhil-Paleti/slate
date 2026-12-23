@@ -61,4 +61,9 @@
     gap: var(--mica-space-4);
     padding-bottom: var(--mica-space-6);
   }
+
+  /* The lists' edges line up with the page's title. */
+  .upcoming > :global(.mica-list-group) {
+    margin: 0 var(--mica-space-4);
+  }
 </style>
