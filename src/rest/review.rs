@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::engine::Engine;
 use crate::error::{ApiError, ApiResult};
 use crate::habits::{parse_date, server_today};
+use crate::review::Days;
 
 pub fn routes() -> Router<Engine> {
     Router::new().route("/api/v2/review", get(review))
@@ -21,13 +22,16 @@ pub struct ReviewQuery {
     pub from: Option<String>,
     /// Last day, YYYY-MM-DD, included; today when left out.
     pub to: Option<String>,
+    /// First day of the ones to compare with, YYYY-MM-DD.
+    pub before: Option<String>,
 }
 
-/// The period as `[from, to)` Unix ms, and its days, from the query.
+/// The days asked for, and the ones to compare them with.
 pub fn period(
     from: Option<&str>,
     to: Option<&str>,
-) -> Result<(i64, i64, String, String), ApiError> {
+    before: Option<&str>,
+) -> Result<(Days, Days), ApiError> {
     let bad = |m: &str| ApiError::BadRequest(m.into());
     let from = parse_date(from.ok_or_else(|| bad("from is needed, as YYYY-MM-DD"))?)
         .ok_or_else(|| bad("from must be YYYY-MM-DD"))?;
@@ -38,26 +42,37 @@ pub fn period(
     if to < from {
         return Err(bad("to comes before from"));
     }
-    let (start, end) =
-        crate::timer::days_ms(from, to).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    Ok((start, end, from.to_string(), to.to_string()))
+    let first = match before {
+        Some(s) => {
+            let first = parse_date(s).ok_or_else(|| bad("before must be YYYY-MM-DD"))?;
+            if first >= from {
+                return Err(bad("before must come before from"));
+            }
+            Some(first)
+        }
+        None => None,
+    };
+    let days = Days::new(from, to).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let before = days
+        .before(first)
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    Ok((days, before))
 }
 
-/// `GET /api/v2/review?from=2026-01-01[&to=2026-12-31]`: tasks done
-/// and topics finished in those days, by space and then topic, with
-/// the time tracked in them and how many tasks were canceled. Days run
-/// 4 AM to 4 AM like time reports. Archived work counts.
+/// `GET /api/v2/review?from=2026-01-01[&to=2026-12-31][&before=]`: what was
+/// done in those days and where, the time it took, his active hours, and
+/// how plans and estimates went (src/review). Days run 4 AM to 4 AM like
+/// time reports. It's compared with as many days from `before` on, or the
+/// ones right before.
 async fn review(
     State(engine): State<Engine>,
     Query(q): Query<ReviewQuery>,
 ) -> ApiResult<Json<Value>> {
-    let (start, end, from, to) = period(q.from.as_deref(), q.to.as_deref())?;
-    let mut out = engine
+    let (days, before) = period(q.from.as_deref(), q.to.as_deref(), q.before.as_deref())?;
+    let out = engine
         .db
-        .call(move |c| Ok(crate::review::review(c, start, end, None)?))
+        .call(move |c| Ok(crate::review::review(c, &days, &before, None)?))
         .await?;
-    out["from"] = from.into();
-    out["to"] = to.into();
     Ok(Json(out))
 }
 
