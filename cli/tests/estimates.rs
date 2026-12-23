@@ -31,29 +31,16 @@ fn adds_and_edits_estimates_and_do_on() {
 }
 
 #[test]
-fn refuses_days_until_the_space_knows_its_day() {
+fn estimates_are_in_hours_and_minutes() {
     let s = Server::with_spaces();
-    let run = s.slate(&["add", "-s", "per", "Move house", "-e", "2d"]);
-    assert_eq!(run.code(), 1);
-    assert!(
-        run.stderr().contains("no day length yet"),
-        "{}",
-        run.stderr()
-    );
-    let run = s.slate(&["add", "-s", "per", "Move house", "-e", "soon"]);
-    assert_eq!(run.code(), 1);
-
-    s.api(
-        "PATCH",
-        "/api/spaces/p",
-        Some(serde_json::json!({"day_min": 360})),
-    );
-    let task = s
-        .slate(&["add", "-s", "per", "Move house", "-e", "2d", "--json"])
-        .json();
-    assert_eq!(task["estimate"], 720, "two of his 6h days");
-    let task = s.slate(&["est", "PER-1", "1d", "--json"]).json();
-    assert_eq!(task["tasks"][0]["estimate"], 360);
+    for text in ["2d", "soon"] {
+        let run = s.slate(&["add", "-s", "per", "Move house", "-e", text]);
+        assert_eq!(run.code(), 1);
+        assert_eq!(
+            run.stderr(),
+            format!("slate: can't read the estimate {text:?}; try 45m, 2h, 1h30 or 1.5h\n")
+        );
+    }
 }
 
 #[test]
