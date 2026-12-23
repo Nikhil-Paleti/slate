@@ -1,4 +1,4 @@
-//! Tools for projects and labels.
+//! Tools for topics and labels.
 
 use serde_json::{Value, json};
 
@@ -9,13 +9,13 @@ use crate::engine::LocalWriter;
 use crate::model::{Entity, HABIT_COLORS};
 use crate::rest::{self, Fields};
 
-const PROJECT_STATUS: [&str; 5] = ["planned", "active", "paused", "done", "canceled"];
+const TOPIC_STATUS: [&str; 5] = ["planned", "active", "paused", "done", "canceled"];
 
-pub fn list_projects_schema() -> Value {
+pub fn list_topics_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "area": { "type": "string", "description": "An area's name, for the topics in it." },
+            "space": { "type": "string", "description": "A space's name, for the topics in it." },
             "closed": { "type": "boolean", "description": "true lists only the closed ones, false (the default) only those that aren't." }
         },
         "additionalProperties": false
@@ -24,37 +24,37 @@ pub fn list_projects_schema() -> Value {
 
 /// The schema of a topic's `color`.
 fn color_schema() -> Value {
-    json!({ "type": "string", "enum": HABIT_COLORS, "description": "Its own color, which the app takes on while the topic is open. \"\" for its main area's." })
+    json!({ "type": "string", "enum": HABIT_COLORS, "description": "Its own color, which the app takes on while the topic is open. \"\" for its main space's." })
 }
 
-pub fn create_project_schema() -> Value {
+pub fn create_topic_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
             "name": { "type": "string" },
             "description": { "type": "string", "description": "Markdown." },
-            "status": { "type": "string", "enum": PROJECT_STATUS, "description": "Default planned." },
+            "status": { "type": "string", "enum": TOPIC_STATUS, "description": "Default planned." },
             "color": color_schema(),
-            "areas": super::interests::areas_schema("the areas the topic goes in, one or more. Its color comes from the main one, and its time counts there.")
+            "spaces": super::spaces::spaces_schema("the spaces the topic goes in, one or more. Its color comes from the main one, and its time counts there.")
         },
-        "required": ["name", "areas"],
+        "required": ["name", "spaces"],
         "additionalProperties": false
     })
 }
 
-pub fn update_project_schema() -> Value {
+pub fn update_topic_schema() -> Value {
     let mut schema = json!({
         "type": "object",
         "properties": {
             "topic": { "type": "string", "description": "The topic's name or id." },
             "name": { "type": "string", "description": "A new name." },
             "description": { "type": "string", "description": "Markdown." },
-            "status": { "type": "string", "enum": PROJECT_STATUS },
+            "status": { "type": "string", "enum": TOPIC_STATUS },
             "color": color_schema(),
-            "areas": super::interests::areas_schema("every area the topic is in, replacing the ones before. It needs at least one."),
-            "add_areas": { "type": "array", "items": { "type": "string" }, "description": "Area names to put it in as well, keeping the others." },
-            "remove_areas": { "type": "array", "items": { "type": "string" }, "description": "Area names to take it out of." },
-            "closed": { "type": "boolean", "description": "true closes it, for a topic that's finished: its status becomes done and it leaves lists and get_context with everything in it, which stays as it is, searchable and counted. false reopens it as active, with its main area if every one it's in is closed." }
+            "spaces": super::spaces::spaces_schema("every space the topic is in, replacing the ones before. It needs at least one."),
+            "add_spaces": { "type": "array", "items": { "type": "string" }, "description": "Space names to put it in as well, keeping the others." },
+            "remove_spaces": { "type": "array", "items": { "type": "string" }, "description": "Space names to take it out of." },
+            "closed": { "type": "boolean", "description": "true closes it, for a topic that's finished: its status becomes done and it leaves lists and get_context with everything in it, which stays as it is, searchable and counted. false reopens it as active, with its main space if every one it's in is closed." }
         },
         "required": ["topic"],
         "additionalProperties": false
@@ -77,7 +77,7 @@ pub fn create_label_schema() -> Value {
     })
 }
 
-/// The text fields an agent may set on a project.
+/// The text fields an agent may set on a topic.
 fn text_fields(args: &Value) -> Result<Fields, ToolError> {
     let mut f = Fields::new();
     for key in ["name", "description", "status", "color"] {
@@ -95,19 +95,19 @@ fn text_fields(args: &Value) -> Result<Fields, ToolError> {
     Ok(f)
 }
 
-/// A project as agents see it, with its progress.
-pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Value> {
+/// A topic as agents see it, with its progress.
+pub fn topic_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Value> {
     c.query_row(
         &format!(
             "SELECT p.name, p.status, p.description,
-                    (SELECT json_group_array(n.name ORDER BY a.key) FROM json_each({areas}) a
-                     JOIN interests n ON n.id = a.value),
+                    (SELECT json_group_array(n.name ORDER BY a.key) FROM json_each({spaces}) a
+                     JOIN spaces n ON n.id = a.value),
                     count(i.id) FILTER (WHERE i.status = 'done'),
                     count(i.id) FILTER (WHERE i.status != 'canceled'), {archived}, p.color
-             FROM projects p LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
+             FROM topics p LEFT JOIN tasks i ON i.topic_id = p.id AND i.deleted = 0 AND i.kind = 'task'
              WHERE p.id = ?1 GROUP BY p.id",
-            areas = crate::areas::topic_all("p"),
-            archived = crate::archive::project_sql("p")
+            spaces = crate::space_items::topic_all("p"),
+            archived = crate::archive::topic_sql("p")
         ),
         [id],
         |r| {
@@ -116,7 +116,7 @@ pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Valu
                 "name": r.get::<_, String>(0)?,
                 "status": r.get::<_, String>(1)?,
                 "description": r.get::<_, String>(2)?,
-                "areas": serde_json::from_str::<Value>(&r.get::<_, String>(3)?).unwrap_or_default(),
+                "spaces": serde_json::from_str::<Value>(&r.get::<_, String>(3)?).unwrap_or_default(),
                 "done": r.get::<_, i64>(4)?,
                 "total": r.get::<_, i64>(5)?,
             });
@@ -132,16 +132,12 @@ pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Valu
     )
 }
 
-async fn show_project(ctx: &Ctx<'_>, id: String) -> ToolResult {
-    Ok(ctx
-        .engine
-        .db
-        .call(move |c| Ok(project_view(c, &id)?))
-        .await?)
+async fn show_topic(ctx: &Ctx<'_>, id: String) -> ToolResult {
+    Ok(ctx.engine.db.call(move |c| Ok(topic_view(c, &id)?)).await?)
 }
 
-/// `create_project` inside an open write: the new project's id.
-pub fn create_project_in(
+/// `create_topic` inside an open write: the new topic's id.
+pub fn create_topic_in(
     w: &mut LocalWriter<'_>,
     names: &Names,
     args: &Value,
@@ -150,44 +146,44 @@ pub fn create_project_in(
     if !f.contains_key("name") {
         return Err(ToolError("name is required".into()));
     }
-    if names.has_project(f["name"].as_str().unwrap_or_default()) {
+    if names.has_topic(f["name"].as_str().unwrap_or_default()) {
         return Err(ToolError("there's a topic with this name already".into()));
     }
-    let areas = match (&args["areas"], names.home()) {
+    let spaces = match (&args["spaces"], names.home()) {
         (Value::Null, Some(home)) => vec![home.id.clone()],
-        (given, _) => super::interests::area_ids(names, given, "areas")?,
+        (given, _) => super::spaces::space_ids(names, given, "spaces")?,
     };
-    f.insert("areas".into(), json!(areas));
+    f.insert("spaces".into(), json!(spaces));
     let defaults = [
         ("description", json!("")),
         ("color", json!("")),
-        ("status", json!(crate::defaults::PROJECT_STATUS)),
+        ("status", json!(crate::defaults::TOPIC_STATUS)),
         ("position", json!("")),
         ("deleted", json!(false)),
     ];
     f.insert("id".into(), json!(w.new_id()));
     let (id, fields) = rest::prepare(f, &defaults, &["name"])?;
-    rest::insert_in(w, Entity::Project, &id, fields)?;
+    rest::insert_in(w, Entity::Topic, &id, fields)?;
     Ok(id)
 }
 
-/// `update_project` inside an open write: the project's id.
-pub fn update_project_in(
+/// `update_topic` inside an open write: the topic's id.
+pub fn update_topic_in(
     w: &mut LocalWriter<'_>,
     names: &Names,
     args: &Value,
 ) -> Result<String, ToolError> {
     let id = names
-        .project(args["topic"].as_str().unwrap_or_default())?
+        .topic(args["topic"].as_str().unwrap_or_default())?
         .id
         .clone();
     let mut f = text_fields(args)?;
-    if let Some(areas) = args.get("areas") {
-        let ids = super::interests::area_ids(names, areas, "areas")?;
-        f.insert("areas".into(), json!(ids));
+    if let Some(spaces) = args.get("spaces") {
+        let ids = super::spaces::space_ids(names, spaces, "spaces")?;
+        f.insert("spaces".into(), json!(ids));
     }
-    let now = rest::projects::read(w.tx(), &id)?.map_or(Value::Null, |p| p["areas"].clone());
-    super::interests::add_and_remove(names, args, &now, &mut f)?;
+    let now = rest::topics::read(w.tx(), &id)?.map_or(Value::Null, |p| p["spaces"].clone());
+    super::spaces::add_and_remove(names, args, &now, &mut f)?;
     if let Some(closed) = args.get("closed") {
         f.insert("closed".into(), closed.clone());
     }
@@ -195,11 +191,11 @@ pub fn update_project_in(
         return Err(ToolError("nothing to change".into()));
     }
     if !f.is_empty() {
-        rest::update_in(w, Entity::Project, &id, f)?;
-        let areas = rest::projects::read(w.tx(), &id)?.map_or(Value::Null, |p| p["areas"].clone());
-        if !names.sees(&areas) {
+        rest::update_in(w, Entity::Topic, &id, f)?;
+        let spaces = rest::topics::read(w.tx(), &id)?.map_or(Value::Null, |p| p["spaces"].clone());
+        if !names.sees(&spaces) {
             return Err(ToolError(
-                "you may only work in your own areas: keep the topic in one of them".into(),
+                "you may only work in your own spaces: keep the topic in one of them".into(),
             ));
         }
     }
@@ -235,7 +231,7 @@ pub fn create_label_in(
 }
 
 /// `list_topics`: each in full, in the owner's order.
-pub async fn list_projects(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+pub async fn list_topics(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let closed = match &args["closed"] {
         Value::Null => false,
         Value::Bool(b) => *b,
@@ -247,15 +243,15 @@ pub async fn list_projects(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let area = match args["area"].as_str() {
-                Some(a) => Some(names.area(a)?.name.clone()),
+            let space = match args["space"].as_str() {
+                Some(a) => Some(names.space(a)?.name.clone()),
                 None => None,
             };
             let mut topics = Vec::new();
-            for p in &names.projects {
-                let topic = project_view(c, &p.id)?;
-                let within = area.as_ref().is_none_or(|a| {
-                    topic["areas"]
+            for p in &names.topics {
+                let topic = topic_view(c, &p.id)?;
+                let within = space.as_ref().is_none_or(|a| {
+                    topic["spaces"]
                         .as_array()
                         .is_some_and(|l| l.contains(&json!(a)))
                 });
@@ -269,16 +265,16 @@ pub async fn list_projects(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     Ok(json!({ "topics": out }))
 }
 
-/// `create_project`.
-pub async fn create_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let id = in_write(ctx, move |w, names| create_project_in(w, names, &args)).await?;
-    show_project(ctx, id).await
+/// `create_topic`.
+pub async fn create_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let id = in_write(ctx, move |w, names| create_topic_in(w, names, &args)).await?;
+    show_topic(ctx, id).await
 }
 
-/// `update_project`.
-pub async fn update_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let id = in_write(ctx, move |w, names| update_project_in(w, names, &args)).await?;
-    show_project(ctx, id).await
+/// `update_topic`.
+pub async fn update_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let id = in_write(ctx, move |w, names| update_topic_in(w, names, &args)).await?;
+    show_topic(ctx, id).await
 }
 
 /// `create_label`.
@@ -362,18 +358,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn projects() {
+    async fn topics() {
         let app = TestApp::new().await;
         seed(&app).await;
-        app.area("Home").await;
+        app.space("Home").await;
         let p = tool(
             &app,
             "create_topic",
-            json!({"name": "Move house", "status": "active", "areas": ["Home"]}),
+            json!({"name": "Move house", "status": "active", "spaces": ["Home"]}),
         )
         .await;
         assert_eq!(p["name"], "Move house");
-        assert_eq!(p["areas"], json!(["Home"]));
+        assert_eq!(p["spaces"], json!(["Home"]));
         assert_eq!(p["status"], "active");
         assert_eq!(p["total"], 0);
         let msg = tool_error(&app, "create_topic", json!({"name": "move house"})).await;
@@ -399,13 +395,13 @@ mod tests {
         let closed = items(&closed, "topics");
         assert_eq!(closed.len(), 1);
         assert_eq!(closed[0]["description"], "Shipped");
-        let msg = tool_error(&app, "list_topics", json!({"area": "Garage"})).await;
-        assert!(msg.contains("no area"), "{msg}");
-        let home = tool(&app, "list_topics", json!({"area": "home"})).await;
+        let msg = tool_error(&app, "list_topics", json!({"space": "Garage"})).await;
+        assert!(msg.contains("no space"), "{msg}");
+        let home = tool(&app, "list_topics", json!({"space": "home"})).await;
         assert_eq!(home["topics"].as_array().unwrap().len(), 1);
-        let work = tool(&app, "list_topics", json!({"area": "Work"})).await;
+        let work = tool(&app, "list_topics", json!({"space": "Work"})).await;
         assert_eq!(work["topics"], json!([]), "Launch is done");
-        let new = json!({"name": "Garden", "areas": ["Home"]});
+        let new = json!({"name": "Garden", "spaces": ["Home"]});
         tool(&app, "create_topic", new).await;
         let first = json!({"topic": "Garden", "before": "move"});
         tool(&app, "update_topic", first).await;

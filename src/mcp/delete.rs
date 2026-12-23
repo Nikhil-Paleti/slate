@@ -85,17 +85,17 @@ fn deleted_task(c: &Connection, names: &Names, given: &str) -> rusqlite::Result<
     let Some(id) = crate::ids::find(c, given)? else {
         return Ok(None);
     };
-    let areas: Option<String> = c
+    let spaces: Option<String> = c
         .query_row(
             &format!(
                 "SELECT {} FROM tasks t WHERE t.deleted = 1 AND t.id = ?1",
-                crate::areas::task_all("t")
+                crate::space_items::task_all("t")
             ),
             [&id],
             |r| r.get(0),
         )
         .optional()?;
-    Ok(areas
+    Ok(spaces
         .filter(|a| names.sees(&serde_json::from_str(a).unwrap_or_default()))
         .map(|_| id))
 }
@@ -140,13 +140,13 @@ fn deleted_named(
     entity: Entity,
     given: &str,
 ) -> rusqlite::Result<Option<String>> {
-    let areas = match entity {
-        Entity::Project => crate::areas::topic_all("p"),
-        _ => "json_array(p.interest_id)".to_owned(),
+    let spaces = match entity {
+        Entity::Topic => crate::space_items::topic_all("p"),
+        _ => "json_array(p.space_id)".to_owned(),
     };
     let rows: Vec<(String, String)> = c
         .prepare_cached(&format!(
-            "SELECT p.id, {areas} FROM {} p
+            "SELECT p.id, {spaces} FROM {} p
              WHERE p.deleted = 1 AND (p.id = ?1 OR lower(p.name) = lower(?1))
              ORDER BY p.updated_at DESC, p.id",
             entity.table()
@@ -155,7 +155,7 @@ fn deleted_named(
         .collect::<Result<_, _>>()?;
     Ok(rows
         .into_iter()
-        .find(|(_, areas)| names.sees(&serde_json::from_str(areas).unwrap_or_default()))
+        .find(|(_, spaces)| names.sees(&serde_json::from_str(spaces).unwrap_or_default()))
         .map(|(id, _)| id))
 }
 
@@ -168,13 +168,13 @@ pub async fn delete_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }
     in_write(ctx, move |w, names| {
         if restore {
-            let id = deleted_named(w.tx(), names, Entity::Project, &given)?
+            let id = deleted_named(w.tx(), names, Entity::Topic, &given)?
                 .ok_or_else(|| ToolError(format!("no deleted topic {given:?}")))?;
-            set_deleted(w, Entity::Project, &id, false)?;
-            return Ok(super::projects::project_view(w.tx(), &id)?);
+            set_deleted(w, Entity::Topic, &id, false)?;
+            return Ok(super::topics::topic_view(w.tx(), &id)?);
         }
-        let topic = names.project(&given)?;
-        set_deleted(w, Entity::Project, &topic.id, true)?;
+        let topic = names.topic(&given)?;
+        set_deleted(w, Entity::Topic, &topic.id, true)?;
         Ok(json!({ "deleted": topic.name, "id": topic.id }))
     })
     .await
