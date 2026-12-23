@@ -320,7 +320,7 @@ fn deleting_one_says_where_its_work_goes() {
 
     assert_eq!(
         rm(&["home", "--move-to", "gar", "-y"]).ok(),
-        "Deleted Home: its work goes to Garden\n"
+        "Deleted Home: its work goes to Garden. slate space restore \"Home\" undoes it.\n"
     );
     let out = s.slate(&["ls", "-s", "garden"]).ok();
     assert!(out.contains("Buy hinges"), "{out}");
@@ -332,4 +332,41 @@ fn deleting_one_says_where_its_work_goes() {
     let left = s.slate(&["spaces"]).ok();
     assert!(left.contains("Garden") && !left.contains("Trips"), "{left}");
     assert!(!s.slate(&["ls", "-a"]).ok().contains("cabin"));
+}
+
+#[test]
+fn a_deleted_space_comes_back_with_its_work() {
+    let s = Server::new();
+    for (id, name) in [("home", "Home"), ("garden", "Garden")] {
+        s.space(id, name);
+    }
+    s.slate(&["topic", "add", "Shed", "-s", "home"]).ok();
+    s.slate(&["add", "Buy hinges 15m fri", "-s", "home"]).ok();
+    s.slate(&["add", "Book a cabin 15m fri", "-s", "home"]).ok();
+
+    let restore = ["space", "restore", "home"];
+    s.slate(&["space", "rm", "Home", "--with-everything", "-y"])
+        .ok();
+    assert_eq!(s.slate(&restore).ok(), "Restored Home with its work\n");
+    let out = s.slate(&["ls", "-s", "home"]).ok();
+    assert!(
+        out.contains("Buy hinges") && out.contains("Book a cabin"),
+        "{out}"
+    );
+    let run = s.slate(&restore);
+    assert_ne!(run.code(), 0);
+    assert!(
+        run.stderr().contains("no deleted space"),
+        "{}",
+        run.stderr()
+    );
+
+    s.slate(&["space", "rm", "Home", "--move-to", "Garden", "-y"])
+        .ok();
+    s.space("trips", "Trips");
+    s.slate(&["topic", "edit", "Shed", "--space", "Trips"]).ok();
+    assert_eq!(
+        s.slate(&restore).ok(),
+        "Restored Home. Moved since, so left where it is: Shed\n"
+    );
 }
