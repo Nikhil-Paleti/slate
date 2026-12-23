@@ -5,28 +5,28 @@ import { Replica } from './replica.svelte';
 
 function seed(): Replica {
   const r = new Replica(new MemoryStore(), 'web-test0001');
-  r.edit('interest', 'k', { name: 'Kernels', state: 'active' });
-  r.edit('project', 'mm', { name: 'Matmul', description: 'A tiling study', interest_id: 'k' });
-  r.edit('task', 'a', { project_id: 'mm', title: 'Write a tiled kernel', status: 'done' });
-  r.edit('task', 'b', { title: 'Old sketch', description: 'intro\nTiles on paper', archived_at: 5 });
-  r.edit('task', 'n', { project_id: 'mm', title: 'CUTLASS docs', kind: 'note' });
+  r.edit('space', 'k', { name: 'Kernels', state: 'active' });
+  r.edit('topic', 'mm', { name: 'Matmul', description: 'A tiling study', space_id: 'k' });
+  r.edit('task', 'a', { topic_id: 'mm', title: 'Write a tiled kernel', status: 'done' });
+  r.edit('task', 'b', { title: 'Old sketch', description: 'intro\nTiles on paper', archived_at: 5, status: 'todo' });
+  r.edit('task', 'n', { topic_id: 'mm', title: 'CUTLASS docs', status: null });
   r.edit('checkitem', 'c', { task_id: 'n', text: 'Read the tiling chapter' });
-  r.edit('task', 'g', { title: 'Groceries' });
+  r.edit('task', 'g', { title: 'Groceries', status: 'todo' });
   return r;
 }
 
 const q = (over: Partial<HistoryQuery>): HistoryQuery => ({
   text: '',
   kind: null,
-  project: null,
-  interest: null,
+  topic: null,
+  space: null,
   showing: 'all',
   from: null,
   to: null,
   ...over,
 });
 
-const ids = (hits: ReturnType<typeof searchHistory>) => hits.map((h) => h.task?.id ?? h.project!.id);
+const ids = (hits: ReturnType<typeof searchHistory>) => hits.map((h) => h.task?.id ?? h.topic!.id);
 
 describe('history search', () => {
   it('finds tasks, notes and topics by any of their text, archived last', () => {
@@ -39,14 +39,14 @@ describe('history search', () => {
     expect(hits.find((h) => h.task?.id === 'a')!.snippet).toBeNull();
   });
 
-  it('filters by what it shows, kind, topic and area', () => {
+  it('filters by what it shows, kind, topic and space', () => {
     const r = seed();
     expect(ids(searchHistory(r, q({ showing: 'archived' })))).toEqual(['b']);
     expect(ids(searchHistory(r, q({ text: 'til', showing: 'live' }))).sort()).toEqual(['a', 'mm', 'n']);
     expect(ids(searchHistory(r, q({ text: 'til', kind: 'note' })))).toEqual(['n']);
-    expect(ids(searchHistory(r, q({ text: 'til', kind: 'project' })))).toEqual(['mm']);
-    expect(ids(searchHistory(r, q({ text: 'til', interest: 'k' }))).sort()).toEqual(['a', 'mm', 'n']);
-    expect(ids(searchHistory(r, q({ text: 'til', project: 'mm', kind: 'task' })))).toEqual(['a']);
+    expect(ids(searchHistory(r, q({ text: 'til', kind: 'topic' })))).toEqual(['mm']);
+    expect(ids(searchHistory(r, q({ text: 'til', space: 'k' }))).sort()).toEqual(['a', 'mm', 'n']);
+    expect(ids(searchHistory(r, q({ text: 'til', topic: 'mm', kind: 'task' })))).toEqual(['a']);
     expect(searchHistory(r, q({ text: 'til', to: '2001-01-01' }))).toEqual([]);
   });
 

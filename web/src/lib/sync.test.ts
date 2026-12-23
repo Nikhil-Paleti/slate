@@ -63,13 +63,13 @@ describe('Sync', () => {
 
   it('pushes local edits, then pulls everything else', async () => {
     const { server, replica, sync } = setup();
-    server.add({ entity: 'interest', id: 'w', field: 'name', value: 'Work', hlc: hlc(1000) });
-    replica.edit('interest', 'p', { name: 'Personal' });
+    server.add({ entity: 'space', id: 'w', field: 'name', value: 'Work', hlc: hlc(1000) });
+    replica.edit('space', 'p', { name: 'Personal' });
     await sync.cycle();
 
     expect(replica.outbox).toHaveLength(0);
     expect(server.log.map((c) => c.id)).toEqual(['w', 'p']);
-    expect(replica.interests.get('w')!.name).toBe('Work');
+    expect(replica.spaces.get('w')!.name).toBe('Work');
     expect(replica.cursor).toBe(2);
     expect(sync.connection).toBe('online');
   });
@@ -229,12 +229,12 @@ describe('Sync', () => {
 
   it('moves past the jump a server makes when it starts', async () => {
     const { server, replica, sync, problems } = setup();
-    server.add({ entity: 'interest', id: 'w', field: 'name', value: 'Work', hlc: hlc(1000) });
+    server.add({ entity: 'space', id: 'w', field: 'name', value: 'Work', hlc: hlc(1000) });
     await sync.cycle();
     server.restoreTo(1);
     await sync.cycle();
     expect(replica.cursor).toBe(1001);
-    expect(replica.interests.get('w')!.name).toBe('Work');
+    expect(replica.spaces.get('w')!.name).toBe('Work');
     expect(problems).toEqual([]);
   });
 
@@ -278,7 +278,7 @@ describe('Sync', () => {
     const hooks = { signedOut: () => {}, problem: (m: string) => problems.push(m) };
     const sync = new Sync(replica, new Api('', page as typeof fetch), hooks, null);
     replica.onLocalEdit = null;
-    replica.edit('interest', 'w', { name: 'Work' });
+    replica.edit('space', 'w', { name: 'Work' });
     await sync.cycle();
     sync.stop();
     expect(sync.connection).toBe('offline');
@@ -289,7 +289,7 @@ describe('Sync', () => {
   it('keeps edits made while offline and sends them later', async () => {
     const { server, replica, sync } = setup();
     server.status = 503;
-    replica.edit('interest', 'w', { name: 'Work' });
+    replica.edit('space', 'w', { name: 'Work' });
     await sync.cycle();
     expect(sync.connection).toBe('offline');
     expect(replica.outbox).toHaveLength(1);

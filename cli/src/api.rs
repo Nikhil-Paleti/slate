@@ -99,18 +99,61 @@ impl Client {
         tool_answer(&out)
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
+    /// POSTs a file as it is, however long that takes.
+    pub fn send_file(&self, path: &str, file: std::fs::File) -> Result<Value> {
+        let req = self
+            .request("POST", path)?
+            .header("accept", "application/json")
+            .header("content-type", "application/octet-stream")
+            .body(file)
+            .map_err(|e| Error::Network(e.to_string()))?;
+        let req = self
+            .agent
+            .configure_request(req)
+            .timeout_global(None)
+            .timeout_recv_response(Some(Duration::from_secs(60)))
+            .build();
+        self.read(self.agent.run(req))
+    }
+
+    /// Writes what's at `path` to `to`, however long that takes.
+    pub fn save_file(&self, path: &str, to: &mut dyn std::io::Write) -> Result<()> {
+        let req = self
+            .request("GET", path)?
+            .body(())
+            .map_err(|e| Error::Network(e.to_string()))?;
+        let req = self
+            .agent
+            .configure_request(req)
+            .timeout_global(None)
+            .timeout_recv_response(Some(Duration::from_secs(60)))
+            .build();
+        let res = self.agent.run(req);
+        if !matches!(&res, Ok(r) if r.status() == 200) {
+            return self.read(res).map(|_| ());
+        }
+        let mut body = res.map_err(|e| Error::Network(e.to_string()))?.into_body();
+        std::io::copy(&mut body.as_reader(), to)
+            .and_then(|_| to.flush())
+            .map_err(|e| Error::Network(format!("saving it: {e}")))
+    }
+
+    fn request(&self, method: &str, path: &str) -> Result<ureq::http::request::Builder> {
         check_url(&self.url).map_err(Error::Network)?;
         let Some(token) = &self.token else {
             return Err(Error::Auth("not signed in: run `slate login`".into()));
         };
-        let url = format!("{}{path}", self.url);
-        let req = ureq::http::Request::builder()
+        Ok(ureq::http::Request::builder()
             .method(method)
-            .uri(&url)
-            .header("authorization", format!("Bearer {token}"))
+            .uri(format!("{}{path}", self.url))
+            .header("authorization", format!("Bearer {token}")))
+    }
+
+    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
+        let req = self
+            .request(method, path)?
             .header("accept", "application/json");
-        let res = match body {
+        self.read(match body {
             Some(b) => self.agent.run(
                 req.header("content-type", "application/json")
                     .body(b.to_string())
@@ -119,7 +162,13 @@ impl Client {
             None => self
                 .agent
                 .run(req.body(()).map_err(|e| Error::Network(e.to_string()))?),
-        };
+        })
+    }
+
+    fn read(
+        &self,
+        res: std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<Value> {
         let mut res = res.map_err(|e| Error::Network(format!("can't reach {}: {e}", self.url)))?;
         let status = res.status().as_u16();
         let content_type = res

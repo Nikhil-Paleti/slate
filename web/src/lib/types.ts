@@ -3,8 +3,8 @@
 
 export type Entity =
   | 'label'
-  | 'interest'
-  | 'project'
+  | 'space'
+  | 'topic'
   | 'task'
   | 'habit'
   | 'checkin'
@@ -15,11 +15,11 @@ export type Entity =
   | 'canvas'
   | 'placement'
   | 'frame'
-  | 'areaitem';
+  | 'spaceitem';
 export const ENTITIES: readonly Entity[] = [
   'label',
-  'interest',
-  'project',
+  'space',
+  'topic',
   'task',
   'habit',
   'checkin',
@@ -30,22 +30,17 @@ export const ENTITIES: readonly Entity[] = [
   'canvas',
   'placement',
   'frame',
-  'areaitem',
+  'spaceitem',
 ];
 
-export const INTEREST_STATES = ['active', 'someday', 'archived'] as const;
-export type InterestState = (typeof INTEREST_STATES)[number];
+export const SPACE_STATES = ['active', 'someday', 'archived'] as const;
+export type SpaceState = (typeof SPACE_STATES)[number];
 
 export const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'done', 'canceled'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
-/** A task is work to do; a note is something to keep on a project or an
- * interest, like a link or an idea, and stays out of task views. */
-export const TASK_KINDS = ['task', 'note'] as const;
-export type TaskKind = (typeof TASK_KINDS)[number];
-
-export const PROJECT_STATUSES = ['planned', 'active', 'paused', 'done', 'canceled'] as const;
-export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+export const TOPIC_STATUSES = ['planned', 'active', 'paused', 'done', 'canceled'] as const;
+export type TopicStatus = (typeof TOPIC_STATUSES)[number];
 
 /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
 export type Priority = 0 | 1 | 2 | 3 | 4;
@@ -65,14 +60,14 @@ export interface Label extends Base {
 
 /**
  * Something he keeps getting better at, like Rust or pickleball. Its
- * projects, tasks and habits carry interest_id.
+ * topics, tasks and habits carry space_id.
  */
-export interface Interest extends Base {
+export interface Space extends Base {
   name: string;
   /** One line on why it matters. */
   why: string;
   notes: string;
-  state: InterestState;
+  state: SpaceState;
   /** One of mica's label hues, or '' for none (see color.ts). */
   color: string;
   /** A mica icon name, or '' for a plain dot. */
@@ -80,12 +75,12 @@ export interface Interest extends Base {
   position: string;
 }
 
-export interface Project extends Base {
-  interest_id: string | null;
+export interface Topic extends Base {
+  space_id: string | null;
   name: string;
   description: string;
-  status: ProjectStatus;
-  /** One of mica's label hues, or '' to take its main area's (see color.ts). */
+  status: TopicStatus;
+  /** One of mica's label hues, or '' to take its main space's (see color.ts). */
   color: string;
   position: string;
   /** When it was archived (Unix ms), or null while live. */
@@ -95,13 +90,14 @@ export interface Project extends Base {
 }
 
 export interface Task extends Base {
-  project_id: string | null;
+  topic_id: string | null;
   parent_id: string | null;
-  /** Its own interest; a task in a project takes the project's instead. */
-  interest_id: string | null;
+  /** Its own space; a task in a topic takes the topic's instead. */
+  space_id: string | null;
   title: string;
   description: string;
-  status: TaskStatus;
+  /** Null for a note: something to keep, like a link or an idea, rather than work to do. */
+  status: TaskStatus | null;
   priority: Priority;
   labels: string[];
   due: string | null;
@@ -122,19 +118,26 @@ export interface Task extends Base {
   do_on: string | null;
   /** 24-hour HH:MM on its do_on day; ignored without one. */
   do_at: string | null;
-  kind: TaskKind;
 }
 
-/** Whether a task is a note rather than work to do. */
-export function isNote(t: Pick<Task, 'kind'>): boolean {
-  return t.kind === 'note';
+/** A task that is work to do. */
+export type Work = Task & { status: TaskStatus };
+
+/** Whether a task is work to do rather than a note. */
+export function isWork(t: Task): t is Work {
+  return t.status !== null;
+}
+
+/** Whether a task is a note: it has no status. */
+export function isNote(t: Pick<Task, 'status'>): boolean {
+  return t.status === null;
 }
 
 /** Every day, set weekdays (Monday = 1 ... Sunday = 7), or any N days a week. */
 export type Schedule = { every: 'day' } | { days: number[] } | { per_week: number };
 
 export interface Habit extends Base {
-  interest_id: string | null;
+  space_id: string | null;
   name: string;
   notes: string;
   schedule: Schedule;
@@ -194,8 +197,8 @@ export interface Setting extends Base {
   open_in: OpenIn | null;
   /** The view a topic opens in until he switches it there; the canvas until set. */
   topic_view: TopicView | null;
-  /** The same for an area. */
-  area_view: AreaView | null;
+  /** The same for a space. */
+  space_view: SpaceView | null;
   /** The app's one theme color, on every device: one of mica's accents; blue until set. */
   theme_color: string | null;
   /** Whether subtasks show without opening their task first; off until he turns it on. */
@@ -204,7 +207,7 @@ export interface Setting extends Base {
 
 export type OpenIn = 'page' | 'side';
 export type TopicView = 'list' | 'board' | 'canvas';
-export type AreaView = 'tasks' | 'canvas';
+export type SpaceView = 'tasks' | 'canvas';
 
 /** How two tasks are linked: the first blocks the second, they relate, or the first led to the second. */
 export type LinkKind = 'blocks' | 'relates' | 'source';
@@ -216,10 +219,10 @@ export interface Link extends Base {
   kind: LinkKind;
 }
 
-/** A project's or an interest's canvas. Its id is `canvas_<that id>`. */
+/** A topic's or a space's canvas. Its id is `canvas_<that id>`. */
 export interface Canvas extends Base {
-  project_id: string | null;
-  interest_id: string | null;
+  topic_id: string | null;
+  space_id: string | null;
 }
 
 /** Where a task sits on a canvas: rect is "x,y,w,h". */
@@ -239,10 +242,10 @@ export interface Frame extends Base {
   lane: TaskStatus | null;
 }
 
-/** A further area of a topic (`project_id`), or of a task or note (`task_id`), past the one in its own `interest_id`. */
-export interface AreaItem extends Base {
-  interest_id: string | null;
-  project_id: string | null;
+/** A further space of a topic (`topic_id`), or of a task or note (`task_id`), past the one in its own `space_id`. */
+export interface SpaceItem extends Base {
+  space_id: string | null;
+  topic_id: string | null;
   task_id: string | null;
 }
 
@@ -251,8 +254,8 @@ export const SETTINGS_ID = 'me';
 
 export interface Rows {
   label: Label;
-  interest: Interest;
-  project: Project;
+  space: Space;
+  topic: Topic;
   task: Task;
   habit: Habit;
   checkin: Checkin;
@@ -263,7 +266,7 @@ export interface Rows {
   canvas: Canvas;
   placement: Placement;
   frame: Frame;
-  areaitem: AreaItem;
+  spaceitem: SpaceItem;
 }
 
 export type Row = Rows[Entity];
@@ -290,7 +293,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
   const base = { id, deleted: false, created: 0, updated: 0 };
   const rows: Rows = {
     label: { ...base, name: '', color: '' },
-    interest: {
+    space: {
       ...base,
       name: '',
       why: '',
@@ -300,9 +303,9 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       icon: '',
       position: '',
     },
-    project: {
+    topic: {
       ...base,
-      interest_id: null,
+      space_id: null,
       name: '',
       description: '',
       status: 'planned',
@@ -313,12 +316,12 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     },
     task: {
       ...base,
-      project_id: null,
+      topic_id: null,
       parent_id: null,
-      interest_id: null,
+      space_id: null,
       title: '',
       description: '',
-      status: 'todo',
+      status: null,
       priority: 0,
       labels: [],
       due: null,
@@ -331,11 +334,10 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       estimate: null,
       do_on: null,
       do_at: null,
-      kind: 'task',
     },
     habit: {
       ...base,
-      interest_id: null,
+      space_id: null,
       name: '',
       notes: '',
       schedule: { every: 'day' },
@@ -349,12 +351,12 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
     timeentry: { ...base, task_id: null, started_at: null, ended_at: null, note: '', agent: null },
-    setting: { ...base, evening_at: null, week_start: null, archive_after_days: null, open_in: null, topic_view: null, area_view: null, theme_color: null, expand_subtasks: false },
+    setting: { ...base, evening_at: null, week_start: null, archive_after_days: null, open_in: null, topic_view: null, space_view: null, theme_color: null, expand_subtasks: false },
     link: { ...base, from_id: null, to_id: null, kind: 'relates' },
-    canvas: { ...base, project_id: null, interest_id: null },
+    canvas: { ...base, topic_id: null, space_id: null },
     placement: { ...base, canvas_id: null, task_id: null, rect: null },
     frame: { ...base, canvas_id: null, name: '', color: '', rect: null, lane: null },
-    areaitem: { ...base, interest_id: null, project_id: null, task_id: null },
+    spaceitem: { ...base, space_id: null, topic_id: null, task_id: null },
   };
   return rows[entity] as Rows[E];
 }
