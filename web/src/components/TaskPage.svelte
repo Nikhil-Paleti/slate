@@ -78,7 +78,7 @@
     {#snippet icon()}<StatusIcon status={task.status} />{/snippet}
     {#snippet actions()}
       {#if archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}
-      <ArchiveButton {screen} {task} size="md" />
+      <ArchiveButton {screen} {task} />
       {#if place}
         <span class="at">{place.at} of {place.of}</span>
         <Button variant="ghost" label="Previous" title="Previous (K)" disabled={place.at <= 1} onclick={() => onstep(-1)}>
