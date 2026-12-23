@@ -49,7 +49,7 @@
     { value: 'board', label: 'Board' },
     { value: 'canvas', label: 'Canvas' },
   ];
-  const AREA_VIEWS: { value: SpaceView; label: string }[] = [
+  const SPACE_VIEWS: { value: SpaceView; label: string }[] = [
     { value: 'tasks', label: 'List' },
     { value: 'canvas', label: 'Canvas' },
   ];
@@ -173,7 +173,7 @@
       <SegmentedControl
         size="sm"
         label="Open spaces in"
-        options={AREA_VIEWS}
+        options={SPACE_VIEWS}
         value={spaceView}
         onchange={(view) => setSpaceView(session.replica, view)}
       />

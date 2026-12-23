@@ -1,6 +1,5 @@
 // Which spaces a topic, task or note is in, and which one is its main space:
-// the same rules as the server (src/spaces.rs). In the data a space is an
-// space and a topic is a topic.
+// the same rules as the server.
 //
 // - A topic is in the space in its own space_id and in each one a space
 //   item adds.
@@ -24,7 +23,7 @@ export interface SpaceRows {
   readonly moreSpaces: ReadonlyMap<string, readonly string[]>;
 }
 
-/** A space item's id: the same one on every device. */
+/** A space item's id: the same one on every device. It starts with `area_`, from when spaces were called areas. */
 export const spaceItemId = (item: string, space: string) => stableId('area', `${item}|${space}`);
 
 function liveTopic(t: Pick<Task, 'topic_id'>, r: SpaceRows): Topic | null {

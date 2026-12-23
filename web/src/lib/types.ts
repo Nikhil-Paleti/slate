@@ -33,19 +33,19 @@ export const ENTITIES: readonly Entity[] = [
   'spaceitem',
 ];
 
-export const INTEREST_STATES = ['active', 'someday', 'archived'] as const;
-export type SpaceState = (typeof INTEREST_STATES)[number];
+export const SPACE_STATES = ['active', 'someday', 'archived'] as const;
+export type SpaceState = (typeof SPACE_STATES)[number];
 
 export const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'done', 'canceled'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
-/** A task is work to do; a note is something to keep on a topic or an
+/** A task is work to do; a note is something to keep on a topic or a
  * space, like a link or an idea, and stays out of task views. */
 export const TASK_KINDS = ['task', 'note'] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
 
-export const PROJECT_STATUSES = ['planned', 'active', 'paused', 'done', 'canceled'] as const;
-export type TopicStatus = (typeof PROJECT_STATUSES)[number];
+export const TOPIC_STATUSES = ['planned', 'active', 'paused', 'done', 'canceled'] as const;
+export type TopicStatus = (typeof TOPIC_STATUSES)[number];
 
 /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
 export type Priority = 0 | 1 | 2 | 3 | 4;

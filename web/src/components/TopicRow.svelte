@@ -10,7 +10,7 @@
   import { formatLength } from '../lib/time';
   import { topicMenu } from '../lib/topic-menus';
   import type { Space, Topic } from '../lib/types';
-  import { PROJECT_STATUS_NAMES, firstLine, percent } from '../lib/view';
+  import { TOPIC_STATUS_NAMES, firstLine, percent } from '../lib/view';
 
   let {
     screen,
@@ -45,7 +45,7 @@
   {/snippet}
   <span class="name">{topic.name}</span>
   {#snippet description()}
-    {#if topic.status !== 'active'}<span class="status">{PROJECT_STATUS_NAMES[topic.status]}</span> ·{/if}
+    {#if topic.status !== 'active'}<span class="status">{TOPIC_STATUS_NAMES[topic.status]}</span> ·{/if}
     <span class="nums">
       {#if p.total}{percent(p)}% · {p.done} of {p.total} done{:else}No tasks yet{/if}{#if tracked > 0}{' · '}{formatLength(
           tracked,

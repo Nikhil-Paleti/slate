@@ -1,11 +1,11 @@
 // Spaces: the things he keeps getting better at, like Rust or
-// pickleball. Its topics, tasks and habits carry space_id. A task in a
+// pickleball. A space's topics, tasks and habits carry its id. A task in a
 // live topic follows the topic's space, as the server reads it.
 
 import { ownArchived, type ArchiveRows } from './archive';
-import { taskSpaces, topicSpaces, type SpaceRows } from './space-items';
 import { between } from './order';
 import type { Replica } from './replica.svelte';
+import { taskSpaces, topicSpaces, type SpaceRows } from './space-items';
 import { durationOf, isLive } from './time';
 import { isNote, type Checkin, type Habit, type Space, type SpaceState, type Topic, type Task, type TimeEntry } from './types';
 

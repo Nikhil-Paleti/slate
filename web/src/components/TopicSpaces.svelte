@@ -8,7 +8,7 @@
   import { bringTopicBack, topicStates } from '../lib/topic-menus';
   import type { Screen } from '../lib/screen.svelte';
   import type { Topic } from '../lib/types';
-  import { PROJECT_STATUS_NAMES } from '../lib/view';
+  import { TOPIC_STATUS_NAMES } from '../lib/view';
   import SpaceIcon from './SpaceIcon.svelte';
   import StateMenu from './StateMenu.svelte';
 
@@ -19,7 +19,7 @@
 
 <div class="topic-spaces" role="group" aria-label="State and spaces">
   <StateMenu
-    state={PROJECT_STATUS_NAMES[topic.status]}
+    state={TOPIC_STATUS_NAMES[topic.status]}
     items={topicStates(screen, topic)}
     onreopen={topicClosed(topic, screen.session.replica) ? () => bringTopicBack(screen, topic) : undefined}
   />

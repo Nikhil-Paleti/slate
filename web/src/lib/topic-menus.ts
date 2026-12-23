@@ -10,7 +10,7 @@ import { STATE_NAMES, setSpaceState } from './spaces';
 import type { Screen } from './screen.svelte';
 import { moveTopic } from './topics';
 import { isNote, type Space, type Topic, type Task } from './types';
-import { PROJECT_STATUS_NAMES } from './view';
+import { TOPIC_STATUS_NAMES } from './view';
 
 /** A topic's id in a drag: the same one can show under several spaces. */
 export const topicDragId = (space: string, topic: string) => `${space}|${topic}`;
@@ -61,7 +61,7 @@ function askClose(screen: Screen, p: Topic): void {
 /** The states an open topic can be in, the one it's in ticked. */
 export function topicStates(screen: Screen, p: Topic): MenuItem[] {
   return OPEN_STATUSES.map((s) => ({
-    label: PROJECT_STATUS_NAMES[s],
+    label: TOPIC_STATUS_NAMES[s],
     checked: p.status === s,
     radio: true,
     onselect: () => setTopicStatus(screen.session.replica, p, s),

@@ -36,7 +36,7 @@ export const PRIORITY_NAMES: Record<Priority, string> = {
   4: 'Low',
 };
 
-export const PROJECT_STATUS_NAMES: Record<TopicStatus, string> = {
+export const TOPIC_STATUS_NAMES: Record<TopicStatus, string> = {
   planned: 'Planned',
   active: 'Active',
   paused: 'Paused',

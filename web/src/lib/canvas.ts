@@ -84,7 +84,7 @@ export function cardsOn(r: Replica, canvas: string): Card[] {
 /** Whether a task's home is this topic or space. */
 /**
  * Whether work always shows on this home's canvas: a topic's own, or work
- * put in the space itself, first or besides another. What's in an
+ * put in the space itself, first or besides another. What's in a
  * space only through its topic shows on the topic's canvas alone,
  * the same one from every space (src/canvas.rs has the same rule).
  */

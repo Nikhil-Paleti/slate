@@ -7,7 +7,7 @@
   import { STATE_NAMES, editSpace, setSpaceState } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
   import { bringSpaceBack } from '../lib/topic-menus';
-  import { INTEREST_STATES, type Space, type SpaceState } from '../lib/types';
+  import { SPACE_STATES, type Space, type SpaceState } from '../lib/types';
   import IconSelect from './IconSelect.svelte';
   import OwnColor from './OwnColor.svelte';
 
@@ -25,7 +25,7 @@
     ui.ask = { kind, id: space.id };
   }
 
-  const STATE_OPTIONS = INTEREST_STATES.filter((s) => s !== 'archived').map((s) => ({ value: s, label: STATE_NAMES[s] }));
+  const STATE_OPTIONS = SPACE_STATES.filter((s) => s !== 'archived').map((s) => ({ value: s, label: STATE_NAMES[s] }));
   /** The habit icons, then mica's ones for things he builds and plays. */
   const ICONS = [...HABIT_ICONS, 'cpu', 'server', 'cog', 'package', 'printer', 'camera', 'compass', 'paddle'];
 </script>

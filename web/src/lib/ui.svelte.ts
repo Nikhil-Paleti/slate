@@ -63,7 +63,7 @@ interface Saved {
 const TOPIC_VIEWS: readonly TopicView[] = ['list', 'board', 'canvas'];
 /** A space can be left on a board too, though pages don't open on one by default. */
 type SpaceShown = SpaceView | 'board';
-const AREA_VIEWS: readonly SpaceShown[] = ['tasks', 'board', 'canvas'];
+const SPACE_VIEWS: readonly SpaceShown[] = ['tasks', 'board', 'canvas'];
 
 /** The entries of a saved map whose value is a view this app has. */
 function known<V extends string>(saved: unknown, views: readonly V[]): Record<string, V> {
@@ -325,7 +325,7 @@ export class Ui {
         this.topic = saved.topic ?? null;
         this.viewLayout = saved.layout === 'board' ? 'board' : 'list';
         this.#topicViews = known(saved.topicViews, TOPIC_VIEWS);
-        this.#spaceViews = known(saved.spaceViews, AREA_VIEWS);
+        this.#spaceViews = known(saved.spaceViews, SPACE_VIEWS);
         this.groupBy = saved.groupBy ?? 'status';
         this.spaceGroupBy = saved.spaceGroupBy ?? 'topic';
         this.#filters = savedFilters(saved.filters);
