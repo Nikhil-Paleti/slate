@@ -1,11 +1,12 @@
 <script lang="ts">
   // Archive on a row or a card, there while the pointer or the keyboard is
-  // on it, like the timer beside it. A touch screen has no hover, so there
+  // on it. A touch screen has no hover, so there
   // it's left out, and the button is at the top of the open task.
   import { Button, Icon } from 'mica';
   import { archive } from '../lib/put-away';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
+  import { titleOf } from '../lib/names';
 
   let { screen, task }: { screen: Screen; task: Task } = $props();
 </script>
@@ -16,7 +17,7 @@
       variant="ghost"
       size="sm"
       class="mica-reveal"
-      label="Archive {screen.key(task)}"
+      label="Archive {titleOf(task)}"
       title="Archive (E)"
       onclick={(e: MouseEvent) => {
         // Not a press on the row, which would open it.

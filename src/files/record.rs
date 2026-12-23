@@ -111,7 +111,7 @@ mod tests {
             })
             .await
             .unwrap();
-        let (_, pulled) = app.get("/api/sync/pull?since=0").await;
+        let (_, pulled) = app.get("/api/v2/sync/pull?since=0").await;
         assert_eq!(pulled["changes"].as_array().unwrap().len(), 6);
 
         let hlc = format!("{:016x}-00000-mac", crate::hlc::wall_ms());
@@ -124,7 +124,7 @@ mod tests {
                 json!({"entity": "file", "id": id, "field": field, "value": value, "hlc": hlc});
             let push = json!({"client_id": "mac", "changes": [change]});
             let (_, out) = app
-                .request(Method::POST, "/api/sync/push", Some(push))
+                .request(Method::POST, "/api/v2/sync/push", Some(push))
                 .await;
             assert_eq!(out["results"][0]["code"], "read_only", "{out}");
         }

@@ -1,9 +1,9 @@
 //! Closing a topic he's finished with, and reopening it when there's more
 //! to do, the same way the app does (web/src/lib/closing.ts). A closed topic
-//! is done (or canceled) and archived; a closed area is `archived`. What's
+//! is done (or canceled) and archived; a closed space is `archived`. What's
 //! in one keeps its own status, so it all comes back as it was.
 //!
-//! A new open task in a closed topic or area reopens it, or it would be out
+//! A new open task in a closed topic or space reopens it, or it would be out
 //! of sight from the start. Only a task someone makes does: a note is for
 //! keeping, and a change that arrives through sync is left as it is, since
 //! the device that sent it may not have known.
@@ -11,11 +11,11 @@
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::areas;
 use crate::engine::LocalWriter;
 use crate::error::ApiError;
 use crate::model::Entity;
 use crate::rest::Fields;
+use crate::space_items;
 
 fn is_closed(status: &str) -> bool {
     matches!(status, "done" | "canceled")
@@ -35,7 +35,7 @@ pub fn topic_fields(
         Some(_) => return Err(bad("closed must be true or false")),
     };
     let (status, archived_at): (String, Option<i64>) = c.query_row(
-        "SELECT status, archived_at FROM projects WHERE id = ?1",
+        "SELECT status, archived_at FROM topics WHERE id = ?1",
         [id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
@@ -64,43 +64,43 @@ fn bad(why: &str) -> anyhow::Error {
     ApiError::BadRequest(why.into()).into()
 }
 
-/// Opens the main area of the topic `id` when every area it's in is closed,
-/// which would keep the topic out of sight. Returns the area's name.
-pub fn open_topic_area_in(w: &mut LocalWriter<'_>, id: &str) -> anyhow::Result<Option<String>> {
-    let main = areas::topic_main("p");
-    open_area_in(
+/// Opens the main space of the topic `id` when every space it's in is closed,
+/// which would keep the topic out of sight. Returns the space's name.
+pub fn open_topic_space_in(w: &mut LocalWriter<'_>, id: &str) -> anyhow::Result<Option<String>> {
+    let main = space_items::topic_main("p");
+    open_space_in(
         w,
-        &format!("(SELECT {main} FROM projects p WHERE p.id = ?1)"),
+        &format!("(SELECT {main} FROM topics p WHERE p.id = ?1)"),
         id,
     )
 }
 
-/// Opens the area `main` finds for `?1`, the row `id`, if it's closed. A
-/// main area is closed only when all of them are.
-fn open_area_in(w: &mut LocalWriter<'_>, main: &str, id: &str) -> anyhow::Result<Option<String>> {
-    let area: Option<(String, String)> = w
+/// Opens the space `main` finds for `?1`, the row `id`, if it's closed. A
+/// main space is closed only when all of them are.
+fn open_space_in(w: &mut LocalWriter<'_>, main: &str, id: &str) -> anyhow::Result<Option<String>> {
+    let space: Option<(String, String)> = w
         .tx()
         .query_row(
-            &format!("SELECT id, name FROM interests WHERE state = 'archived' AND id = {main}"),
+            &format!("SELECT id, name FROM spaces WHERE state = 'archived' AND id = {main}"),
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    let Some((area, name)) = area else {
+    let Some((space, name)) = space else {
         return Ok(None);
     };
-    w.set(Entity::Interest, &area, "state", json!("active"))?;
+    w.set(Entity::Space, &space, "state", json!("active"))?;
     Ok(Some(name))
 }
 
-/// Reopens the topic and the area the new task `id` went in, when they're
+/// Reopens the topic and the space the new task `id` went in, when they're
 /// closed and the task is open. Returns the names of what it reopened.
 pub fn reopen_home_in(w: &mut LocalWriter<'_>, id: &str) -> anyhow::Result<Vec<String>> {
     // Archived itself or with its parent, it's out of sight anyway.
     let topic: Option<Option<String>> = w
         .tx()
         .query_row(
-            "SELECT (SELECT p.id FROM projects p WHERE p.id = t.project_id AND p.deleted = 0)
+            "SELECT (SELECT p.id FROM topics p WHERE p.id = t.topic_id AND p.deleted = 0)
              FROM tasks t LEFT JOIN tasks up ON up.id = t.parent_id
              WHERE t.id = ?1 AND t.kind = 'task' AND t.status NOT IN ('done', 'canceled')
                AND t.archived_at IS NULL AND up.archived_at IS NULL",
@@ -118,17 +118,17 @@ pub fn reopen_home_in(w: &mut LocalWriter<'_>, id: &str) -> anyhow::Result<Vec<S
         topic_fields(w.tx(), &topic, &mut fields)?;
         if !fields.is_empty() {
             for (field, value) in fields {
-                w.set(Entity::Project, &topic, &field, value)?;
+                w.set(Entity::Topic, &topic, &field, value)?;
             }
             names.push(w.tx().query_row(
-                "SELECT name FROM projects WHERE id = ?1",
+                "SELECT name FROM topics WHERE id = ?1",
                 params![topic],
                 |r| r.get(0),
             )?);
         }
     }
-    let main = areas::task_main("t");
-    names.extend(open_area_in(
+    let main = space_items::task_main("t");
+    names.extend(open_space_in(
         w,
         &format!("(SELECT {main} FROM tasks t WHERE t.id = ?1)"),
         id,
@@ -146,29 +146,26 @@ mod tests {
     async fn seed() -> TestApp {
         let app = TestApp::new().await;
         for (uri, body) in [
+            ("/api/v2/spaces", json!({"id": "p", "name": "Personal"})),
             (
-                "/api/spaces",
-                json!({"id": "p", "name": "Personal", "key": "PER"}),
-            ),
-            (
-                "/api/interests",
+                "/api/v2/spaces",
                 json!({"id": "home", "name": "Home", "state": "active"}),
             ),
             (
-                "/api/interests",
+                "/api/v2/spaces",
                 json!({"id": "garden", "name": "Garden", "state": "active"}),
             ),
             (
-                "/api/projects",
-                json!({"id": "shed", "space_id": "p", "name": "Shed", "areas": ["home", "garden"]}),
+                "/api/v2/topics",
+                json!({"id": "shed", "name": "Shed", "spaces": ["home", "garden"]}),
             ),
             (
-                "/api/projects",
-                json!({"id": "attic", "space_id": "p", "name": "Attic", "areas": ["home"]}),
+                "/api/v2/topics",
+                json!({"id": "attic", "name": "Attic", "spaces": ["home"]}),
             ),
             (
-                "/api/tasks",
-                json!({"id": "roof", "space_id": "p", "title": "Fix the roof", "project_id": "shed"}),
+                "/api/v2/tasks",
+                json!({"id": "roof", "title": "Fix the roof", "topic_id": "shed"}),
             ),
         ] {
             let (status, out) = app.post(uri, body).await;
@@ -184,11 +181,11 @@ mod tests {
     }
 
     async fn add(app: &TestApp, body: Value) -> Value {
-        let mut task = json!({"space_id": "p", "title": "More"});
+        let mut task = json!({"title": "More"});
         for (k, v) in body.as_object().unwrap() {
             task[k] = v.clone();
         }
-        let (status, out) = app.post("/api/tasks", task).await;
+        let (status, out) = app.post("/api/v2/tasks", task).await;
         assert_eq!(status, StatusCode::CREATED, "{out}");
         out
     }
@@ -196,7 +193,7 @@ mod tests {
     async fn states(app: &TestApp) -> Vec<String> {
         let mut out = Vec::new();
         for id in ["home", "garden"] {
-            let (_, i) = app.get(&format!("/api/interests/{id}")).await;
+            let (_, i) = app.get(&format!("/api/v2/spaces/{id}")).await;
             out.push(i["state"].as_str().unwrap().to_owned());
         }
         out
@@ -205,13 +202,13 @@ mod tests {
     #[tokio::test]
     async fn a_topic_closes_and_reopens_with_its_tasks_as_they_were() {
         let app = seed().await;
-        let shed = patch(&app, "/api/projects/shed", json!({"closed": true})).await;
+        let shed = patch(&app, "/api/v2/topics/shed", json!({"closed": true})).await;
         assert_eq!(
             (&shed["status"], &shed["closed"]),
             (&json!("done"), &json!(true))
         );
         assert!(shed["archived_at"].is_i64(), "{shed}");
-        let (_, roof) = app.get("/api/tasks/roof").await;
+        let (_, roof) = app.get("/api/v2/tasks/roof").await;
         assert_eq!(
             (&roof["archived"], &roof["status"]),
             (&json!(true), &json!("backlog"))
@@ -219,13 +216,13 @@ mod tests {
         // Again changes nothing.
         let again = patch(
             &app,
-            "/api/projects/shed",
+            "/api/v2/topics/shed",
             json!({"closed": true, "name": "Tool shed"}),
         )
         .await;
         assert_eq!(again["archived_at"], shed["archived_at"]);
 
-        let shed = patch(&app, "/api/projects/shed", json!({"closed": false})).await;
+        let shed = patch(&app, "/api/v2/topics/shed", json!({"closed": false})).await;
         assert_eq!(
             (&shed["status"], &shed["closed"]),
             (&json!("active"), &json!(false))
@@ -235,7 +232,7 @@ mod tests {
         // A status beside it says how; one that disagrees is refused.
         let shed = patch(
             &app,
-            "/api/projects/shed",
+            "/api/v2/topics/shed",
             json!({"closed": true, "status": "canceled"}),
         )
         .await;
@@ -246,21 +243,21 @@ mod tests {
             json!({"closed": 1}),
         ] {
             let (status, _) = app
-                .request(Method::PATCH, "/api/projects/shed", Some(body))
+                .request(Method::PATCH, "/api/v2/topics/shed", Some(body))
                 .await;
             assert_eq!(status, StatusCode::BAD_REQUEST);
         }
     }
 
     #[tokio::test]
-    async fn reopening_a_topic_opens_its_main_area_when_all_are_closed() {
+    async fn reopening_a_topic_opens_its_main_space_when_all_are_closed() {
         let app = seed().await;
-        patch(&app, "/api/interests/home", json!({"state": "archived"})).await;
-        patch(&app, "/api/projects/shed", json!({"closed": true})).await;
-        patch(&app, "/api/projects/shed", json!({"closed": false})).await;
+        patch(&app, "/api/v2/spaces/home", json!({"state": "archived"})).await;
+        patch(&app, "/api/v2/topics/shed", json!({"closed": true})).await;
+        patch(&app, "/api/v2/topics/shed", json!({"closed": false})).await;
         assert_eq!(states(&app).await, ["archived", "active"], "Garden is open");
-        patch(&app, "/api/interests/garden", json!({"state": "archived"})).await;
-        let shed = patch(&app, "/api/projects/shed", json!({"closed": false})).await;
+        patch(&app, "/api/v2/spaces/garden", json!({"state": "archived"})).await;
+        let shed = patch(&app, "/api/v2/topics/shed", json!({"closed": false})).await;
         assert_eq!(states(&app).await, ["active", "archived"]);
         assert_eq!(shed["archived"], false);
     }
@@ -269,42 +266,42 @@ mod tests {
     async fn a_new_open_task_reopens_what_it_goes_in() {
         let app = seed().await;
         let closed = async |uri: &str| app.get(uri).await.1["closed"] == true;
-        patch(&app, "/api/projects/shed", json!({"closed": true})).await;
+        patch(&app, "/api/v2/topics/shed", json!({"closed": true})).await;
         // Notes and finished work are for the record.
-        add(&app, json!({"project_id": "shed", "kind": "note"})).await;
-        let t = add(&app, json!({"project_id": "shed", "status": "done"})).await;
+        add(&app, json!({"topic_id": "shed", "kind": "note"})).await;
+        let t = add(&app, json!({"topic_id": "shed", "status": "done"})).await;
         assert!(t.get("reopened").is_none(), "{t}");
-        assert!(closed("/api/projects/shed").await);
-        let t = add(&app, json!({"project_id": "shed"})).await;
+        assert!(closed("/api/v2/topics/shed").await);
+        let t = add(&app, json!({"topic_id": "shed"})).await;
         assert_eq!(t["reopened"], json!(["Shed"]));
         assert_eq!(t["archived"], false);
-        assert!(!closed("/api/projects/shed").await);
+        assert!(!closed("/api/v2/topics/shed").await);
         // Into an open one there's nothing to say.
-        let t = add(&app, json!({"project_id": "shed"})).await;
+        let t = add(&app, json!({"topic_id": "shed"})).await;
         assert!(t.get("reopened").is_none(), "{t}");
 
         // A topic that was only done, as older versions left it.
-        patch(&app, "/api/projects/attic", json!({"status": "done"})).await;
-        let t = add(&app, json!({"project_id": "attic"})).await;
+        patch(&app, "/api/v2/topics/attic", json!({"status": "done"})).await;
+        let t = add(&app, json!({"topic_id": "attic"})).await;
         assert_eq!(t["reopened"], json!(["Attic"]));
 
-        // A closed area opens for a task right in it, or in a topic it took along.
-        patch(&app, "/api/interests/home", json!({"state": "archived"})).await;
-        let t = add(&app, json!({"areas": ["home"]})).await;
+        // A closed space opens for a task right in it, or in a topic it took along.
+        patch(&app, "/api/v2/spaces/home", json!({"state": "archived"})).await;
+        let t = add(&app, json!({"spaces": ["home"]})).await;
         assert_eq!(t["reopened"], json!(["Home"]));
-        patch(&app, "/api/interests/home", json!({"state": "archived"})).await;
-        let t = add(&app, json!({"project_id": "attic"})).await;
+        patch(&app, "/api/v2/spaces/home", json!({"state": "archived"})).await;
+        let t = add(&app, json!({"topic_id": "attic"})).await;
         assert_eq!(t["reopened"], json!(["Home"]));
         assert_eq!(states(&app).await, ["active", "active"]);
 
         // A subtask counts, but not under an archived parent.
-        patch(&app, "/api/projects/shed", json!({"closed": true})).await;
+        patch(&app, "/api/v2/topics/shed", json!({"closed": true})).await;
         let t = add(&app, json!({"parent_id": "roof"})).await;
         assert_eq!(t["reopened"], json!(["Shed"]));
-        patch(&app, "/api/projects/shed", json!({"closed": true})).await;
+        patch(&app, "/api/v2/topics/shed", json!({"closed": true})).await;
         patch(
             &app,
-            "/api/tasks/roof",
+            "/api/v2/tasks/roof",
             json!({"archived_at": 1_800_000_000_000_i64}),
         )
         .await;

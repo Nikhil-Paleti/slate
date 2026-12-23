@@ -6,11 +6,11 @@
   // doesn't fit slides sideways, on a phone with the ones that are on first.
   import { Button, ChipSet, FilterChip, Icon, PriorityIcon, SegmentedControl, StatusIcon, type Option } from 'mica';
   import type { Snippet } from 'svelte';
-  import { FILTER_NAMES, withPicked, type FilterKind } from '../lib/filters';
+  import { FILTER_NAMES, NONE, withPicked, type FilterKind } from '../lib/filters';
   import type { Screen } from '../lib/screen.svelte';
   import type { Priority, TaskStatus } from '../lib/types';
   import type { View } from '../lib/ui.svelte';
-  import AreaIcon from './AreaIcon.svelte';
+  import SpaceIcon from './SpaceIcon.svelte';
 
   let {
     screen,
@@ -44,7 +44,7 @@
   const shown = $derived(phone ? [...filters.filter(isOn), ...filters.filter((kind) => !isOn(kind))] : filters);
 
   /** The filters whose values have an icon elsewhere in the app; their menus draw it too. */
-  const icons = $derived<Partial<Record<FilterKind, Snippet<[Option<string>]>>>>({ status, priority, area });
+  const icons = $derived<Partial<Record<FilterKind, Snippet<[Option<string>]>>>>({ status, priority, space });
 
   /** One just turned on moves to the front, so the strip goes back there to show it. */
   let strip = $state<HTMLDivElement | null>(null);
@@ -53,11 +53,13 @@
   });
 </script>
 
-{#snippet status(o: Option<string>)}<StatusIcon status={o.value as TaskStatus} label="" />{/snippet}
+{#snippet status(o: Option<string>)}
+  {#if o.value === NONE}<Icon name="note" size="lg" />{:else}<StatusIcon status={o.value as TaskStatus} label="" />{/if}
+{/snippet}
 {#snippet priority(o: Option<string>)}<PriorityIcon priority={Number(o.value) as Priority} label="" />{/snippet}
-{#snippet area(o: Option<string>)}
-  {@const area = screen.session.replica.interests.get(o.value)}
-  {#if area}<AreaIcon {area} />{/if}
+{#snippet space(o: Option<string>)}
+  {@const space = screen.session.replica.spaces.get(o.value)}
+  {#if space}<SpaceIcon {space} />{/if}
 {/snippet}
 
 <div class="view-bar" role="group" aria-label="View">

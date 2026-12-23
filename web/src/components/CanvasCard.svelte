@@ -1,22 +1,25 @@
 <script lang="ts">
   // A task or note as a card on a canvas, showing less as the canvas zooms
   // out. In full: its status (ringed in its priority's color) or note mark,
-  // key and time; title; a note's Markdown and the site it points to; labels,
+  // and time; title; a note's Markdown and the site it points to; labels,
   // how far its subtasks and checklist are, and how many of its links go off
   // the canvas; where it lives and when it's due. Compact: status and title.
   // The overview: its title alone, readable.
   // A task's card always fits its content; only a note can be given a height.
   import 'mica/prose.css';
-  import { Badge, Card, Icon, ProgressCount, StatusIcon } from 'mica';
+  import { Badge, Card, Icon, ProgressCount } from 'mica';
   import type { CanvasDetail } from 'mica/canvas';
   import { renderMarkdown } from '../lib/markdown';
   import type { Screen } from '../lib/screen.svelte';
+  import { showPictures, usePictures } from '../lib/show-pictures.svelte';
   import { isNote, type Task } from '../lib/types';
   import { dueLabel } from '../lib/view';
   import type { OffLink } from '../lib/canvas';
+  import CardIcon from './CardIcon.svelte';
   import OffCanvasLinks from './OffCanvasLinks.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import TimeBadge from './TimeBadge.svelte';
+  import { titleOf } from '../lib/names';
 
   let {
     screen,
@@ -36,7 +39,7 @@
     selected: boolean;
     /** Drawn faded: done work, or while the page is filtered, what doesn't fit. */
     faded?: boolean;
-    /** The task's own project or interest, when that's another one than the canvas's. */
+    /** The task's own topic or space, when that's another one than the canvas's. */
     livesIn: string | null;
     /** Work it's linked to that isn't on this canvas. */
     away?: readonly OffLink[];
@@ -46,7 +49,7 @@
     sized?: boolean;
   } = $props();
 
-  const key = $derived(screen.key(task));
+  const pictures = usePictures();
   const note = $derived(isNote(task));
   const due = $derived(note ? null : dueLabel(task, screen.now));
   const labels = $derived(screen.labelsOf(task));
@@ -97,17 +100,16 @@
     <span class="title mica-canvas-readable">{task.title || 'Untitled'}</span>
   {:else}
     <span class="top">
-      {#if note}<Icon name="note" size="lg" />{:else}<StatusIcon status={task.status} priority={task.priority} />{/if}
+      <CardIcon {task} priority />
       {#if detail === 'full'}
-        <span class="key">{key}</span>
         {#if !note}
           <span class="end">
             <TimeBadge
               compact
               time={screen.timeOf(task)}
-              running={screen.timerOn(task.id) !== null}
+              running={false}
               estimate={task.estimate}
-              label="Time on {key}"
+              label="Time on {titleOf(task)}"
             />
           </span>
         {/if}
@@ -116,7 +118,7 @@
     <span class="title">{task.title || 'Untitled'}</span>
     {#if detail === 'full'}
       <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
-      {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt}>{@html excerpt}</div>{/if}
+      {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt} {@attach showPictures(pictures, excerpt)}>{@html excerpt}</div>{/if}
       {#if host}<span class="host"><Icon name="link" />{host}</span>{/if}
       {#if labels.length || subtasks || checklist || away.length}
         <span class="meta">
@@ -156,12 +158,6 @@
     display: flex;
     align-items: center;
     gap: var(--mica-space-2);
-  }
-
-  .key {
-    font-family: var(--mica-font-mono);
-    font-size: var(--mica-font-size-xs);
-    color: var(--mica-on-surface-variant);
   }
 
   /* Long titles end in "…" after a few lines, and in the overview after two. */

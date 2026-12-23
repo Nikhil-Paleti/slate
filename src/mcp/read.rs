@@ -10,25 +10,6 @@ use super::names::{Names, priority_number};
 use super::tools::{Ctx, ToolError, ToolResult};
 use crate::rest::tasks::{self, ListQuery};
 
-pub fn list_spaces_schema() -> Value {
-    json!({ "type": "object", "properties": {}, "additionalProperties": false })
-}
-
-/// `list_spaces`: the map an agent needs before anything else.
-pub async fn list_spaces(ctx: &Ctx<'_>) -> ToolResult {
-    let only = ctx.spaces.clone();
-    let overview = ctx
-        .engine
-        .db
-        .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
-            let progress = super::context::project_progress(c)?;
-            Ok(names.overview(&progress))
-        })
-        .await?;
-    Ok(overview)
-}
-
 /// Task statuses an agent can filter on, plus `open` and `all`.
 const OPEN: &str = "backlog,todo,in_progress";
 
@@ -36,15 +17,14 @@ pub fn list_tasks_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "space": { "type": "string", "description": "Space key or name, e.g. WRK or Personal. Leave out for every space." },
             "status": {
                 "description": "open (default: backlog, todo, in_progress), all, or one or more of backlog, todo, in_progress, done, canceled.",
                 "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
             },
             "query": { "type": "string", "description": "Words that must all appear in the title or description; the start of a word counts, and \"quoted words\" match as a phrase. For checklists, time notes and topics too, use search." },
             "topic": { "type": "string", "description": "Topic name or id." },
-            "area": { "type": "string", "description": "Area name or id: its tasks, their own or their topics'. A task in several areas shows for each." },
-            "no_area": { "type": "boolean", "description": "true: only tasks in no topic and no area." },
+            "space": { "type": "string", "description": "Space name or id: its tasks, their own or their topics'. A task in several spaces shows for each." },
+            "no_space": { "type": "boolean", "description": "true: only tasks in no topic and no space." },
             "label": { "type": "string", "description": "Label name." },
             "priority": { "type": "string", "description": "urgent, high, medium, low or none; u, h, m, l or 1-4 also work." },
             "due_before": { "type": "string", "description": "Only tasks due on or before this date, YYYY-MM-DD." },
@@ -54,7 +34,7 @@ pub fn list_tasks_schema() -> Value {
             "unestimated": { "type": "boolean", "description": "true: only tasks with no estimate; false: only tasks with one." },
             "kind": { "type": "string", "enum": ["task", "note", "all"], "description": "task (default) leaves notes out; note lists only notes; all lists both." },
             "parent": { "type": "string", "description": "A task's short id, for its subtasks; or none for top-level tasks only." },
-            "archived": { "type": "string", "enum": ["exclude", "only", "include"], "description": "exclude (default) leaves archived work out: archived itself, or with its topic, parent task or area. only lists just archived work; include lists both." },
+            "archived": { "type": "string", "enum": ["exclude", "only", "include"], "description": "exclude (default) leaves archived work out: archived itself, or with its topic, parent task or space. only lists just archived work; include lists both." },
             "sort": { "type": "string", "enum": ["priority", "due", "do_on", "updated", "created", "manual"], "description": "Default priority (urgent first)." },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50." }
         },
@@ -65,10 +45,9 @@ pub fn list_tasks_schema() -> Value {
 /// A task filter as `list_tasks` takes it, before names are looked up.
 pub struct Filter {
     q: ListQuery,
-    space: Option<String>,
-    project: Option<String>,
+    topic: Option<String>,
     label: Option<String>,
-    interest: Option<String>,
+    space: Option<String>,
     parent: Option<String>,
 }
 
@@ -98,24 +77,18 @@ impl Filter {
                 due_after: arg("due_after").map(str::to_owned),
                 do_on_after: arg("do_on_after").map(str::to_owned),
                 unestimated: args["unestimated"].as_bool(),
-                inbox: args["no_area"].as_bool(),
+                no_space: args["no_space"].as_bool(),
                 kind: arg("kind").map(str::to_owned),
                 archived: arg("archived").map(str::to_owned),
                 sort: arg("sort").map(str::to_owned),
                 priority: arg("priority").map(priority_number).transpose()?,
                 ..Default::default()
             },
-            space: arg("space").map(str::to_owned),
-            project: arg("topic").map(str::to_owned),
+            topic: arg("topic").map(str::to_owned),
             label: arg("label").map(str::to_owned),
-            interest: arg("area").map(str::to_owned),
+            space: arg("space").map(str::to_owned),
             parent: arg("parent").map(str::to_owned),
         })
-    }
-
-    /// The space the filter names, once looked up.
-    pub fn space_id(&self) -> Option<&str> {
-        self.q.space.as_deref()
     }
 
     /// The tasks that match, as REST reads them, at most `limit` of them.
@@ -127,23 +100,16 @@ impl Filter {
         limit: i64,
     ) -> Result<Vec<Value>, ToolError> {
         let q = &mut self.q;
-        q.spaces = names.space_ids();
+        q.only = names.only();
         q.limit = Some(limit);
-        if let Some(i) = &self.interest {
-            q.interest = Some(
-                crate::interests::resolve(c, i)
-                    .map_err(|e| ToolError(e.to_string()))?
-                    .map_err(ToolError)?,
-            );
+        if let Some(i) = &self.space {
+            q.space = Some(names.space(i)?.id.clone());
         }
-        if let Some(s) = &self.space {
-            q.space = Some(names.space(s)?.id.clone());
-        }
-        if let Some(p) = &self.project {
-            q.project = Some(names.project(p, q.space.as_deref())?.id.clone());
+        if let Some(p) = &self.topic {
+            q.topic = Some(names.topic(p)?.id.clone());
         }
         if let Some(l) = &self.label {
-            q.label = Some(names.label(l, q.space.as_deref())?.id.clone());
+            q.label = Some(names.label(l)?.id.clone());
         }
         q.parent = match self.parent.as_deref() {
             None | Some("none") => self.parent.clone(),
@@ -183,14 +149,13 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 let parent = parent_key(c, &names, &mut parents, &i["parent_id"])?;
                 out.push(names.task(i, parent.as_deref(), false));
             }
-            let spaces = names.by_space(out, "tasks", filter.space_id());
-            Ok(Ok(json!({ "spaces": spaces, "more": more })))
+            Ok(Ok(json!({ "tasks": out, "more": more })))
         })
         .await?
 }
 
-/// A parent's short id, remembered across one list. None for a parent in a
-/// space the caller can't see, so its id doesn't leak.
+/// A parent's short id, remembered across one list. None for a parent the
+/// caller can't see, so its id doesn't leak.
 fn parent_key(
     c: &rusqlite::Connection,
     names: &Names,
@@ -203,24 +168,18 @@ fn parent_key(
     if let Some(k) = seen.get(id) {
         return Ok(k.clone());
     }
-    let key = match c
-        .query_row(
-            "SELECT space_id, short_id FROM tasks WHERE id = ?1",
-            [id],
-            |r| {
-                Ok((
-                    r.get::<_, Option<String>>(0)?,
-                    r.get::<_, Option<String>>(1)?,
-                ))
-            },
-        )
-        .optional()?
-    {
+    let row: Option<(Option<String>, String)> = c
+        .prepare_cached(&format!(
+            "SELECT short_id, {} FROM tasks t WHERE id = ?1",
+            crate::space_items::task_all("t")
+        ))?
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    let key = match row {
         None => Some(id.to_owned()),
-        Some((space, short)) => space
-            .as_deref()
-            .and_then(|s| names.space_key(s))
-            .map(|_| short.unwrap_or_else(|| id.to_owned())),
+        Some((short, spaces)) => names
+            .sees(&serde_json::from_str(&spaces).unwrap_or_default())
+            .then(|| short.unwrap_or_else(|| id.to_owned())),
     };
     seen.insert(id.to_owned(), key.clone());
     Ok(key)
@@ -253,7 +212,7 @@ pub async fn get_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 }
 
 /// One task in full, as `get_task` and every task write answer: its
-/// description, interest, the subtasks the caller may see, its checklist
+/// description, space, the subtasks the caller may see, its checklist
 /// and its links.
 pub fn task_view(
     c: &rusqlite::Connection,
@@ -266,8 +225,6 @@ pub fn task_view(
     let mut seen = HashMap::new();
     let parent = parent_key(c, names, &mut seen, &task["parent_id"])?;
     let mut out = names.task(&task, parent.as_deref(), true);
-    let areas = crate::interests::of_task(c, task["id"].as_str().unwrap_or_default())?;
-    out["areas"] = json!(areas);
     let mut stmt = c.prepare_cached(&format!(
         "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.rowid",
         *tasks::SELECT
@@ -275,17 +232,9 @@ pub fn task_view(
     let all: Vec<Value> = stmt
         .query_map([task["id"].as_str().unwrap_or_default()], tasks::to_json)?
         .collect::<Result<_, _>>()?;
-    // A subtask can sit in another space: show only those the caller may
+    // A subtask can sit in spaces of its own: show only those the caller may
     // see, and count only them.
-    let shown: Vec<&Value> = all
-        .iter()
-        .filter(|ch| {
-            ch["space_id"]
-                .as_str()
-                .and_then(|s| names.space_key(s))
-                .is_some()
-        })
-        .collect();
+    let shown: Vec<&Value> = all.iter().filter(|ch| names.sees(&ch["spaces"])).collect();
     if shown.len() < all.len() {
         let done = shown.iter().filter(|ch| ch["status"] == "done").count();
         let o = out.as_object_mut().expect("object");
@@ -319,27 +268,14 @@ pub fn task_view(
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{ME, flat, seed, tool, tool_as, tool_error};
+    use crate::mcp::test::{ME, items, seed, tool, tool_as, tool_error};
     use crate::testutil::TestApp;
     use axum::http::Method;
     use serde_json::{Value, json};
 
-    #[tokio::test]
-    async fn list_spaces_shows_projects_and_labels() {
-        let app = TestApp::new().await;
-        seed(&app).await;
-        let out = tool(&app, "list_spaces", json!({})).await;
-        assert_eq!(out["spaces"][0]["key"], "WRK");
-        assert_eq!(out["spaces"][0]["topics"][0]["name"], "Launch");
-        assert_eq!(out["spaces"][0]["topics"][0]["total"], 2);
-        assert_eq!(out["spaces"][0]["labels"], json!(["bug"]));
-        assert_eq!(out["spaces"][1]["key"], "PER");
-        assert_eq!(out["shared_labels"], json!(["errand"]));
-    }
-
     async fn ids(app: &TestApp, args: serde_json::Value) -> Vec<String> {
         let out = tool(app, "list_tasks", args).await;
-        flat(&out, "tasks")
+        items(&out, "tasks")
             .iter()
             .map(|i| i["id"].as_str().unwrap().to_owned())
             .collect()
@@ -357,10 +293,7 @@ mod tests {
         assert_eq!(ids(&app, json!({"status": "all"})).await.len(), 3);
         assert_eq!(ids(&app, json!({"status": ["done"]})).await, ["00000002"]);
         assert_eq!(ids(&app, json!({"space": "personal"})).await, ["00000003"]);
-        assert_eq!(
-            ids(&app, json!({"space": "wrk", "label": "BUG"})).await,
-            ["00000001"]
-        );
+        assert_eq!(ids(&app, json!({"label": "BUG"})).await, ["00000001"]);
         assert_eq!(ids(&app, json!({"label": "errand"})).await, ["00000003"]);
         assert_eq!(
             ids(&app, json!({"topic": "launch", "status": "all"}))
@@ -392,76 +325,81 @@ mod tests {
 
         let out = tool(&app, "list_tasks", json!({"limit": 1})).await;
         assert_eq!(out["more"], true);
-        let first = &flat(&out, "tasks")[0];
+        let first = &items(&out, "tasks")[0];
         assert_eq!(first["priority"], "urgent");
         assert_eq!(first["labels"], json!(["bug"]));
         assert_eq!(first["topic"], "Launch");
-        assert_eq!(first["space"], "WRK");
+        assert_eq!(first["spaces"], json!(["Work"]));
         assert!(first.get("description").is_none(), "lists stay short");
     }
 
     #[tokio::test]
-    async fn a_shared_topic_brings_its_tasks_and_notes_to_each_area() {
+    async fn a_shared_topic_brings_its_tasks_and_notes_to_each_space() {
         let app = TestApp::new().await;
         seed(&app).await;
-        for area in ["Home", "Garden"] {
-            tool(&app, "create_area", json!({"name": area})).await;
+        for space in ["Home", "Garden"] {
+            tool(&app, "create_space", json!({"name": space})).await;
         }
         tool(
             &app,
             "update_topic",
-            json!({"topic": "Launch", "areas": ["Home", "Garden"]}),
+            json!({"topic": "Launch", "spaces": ["Home", "Garden"]}),
         )
         .await;
         tool(
             &app,
             "create_task",
-            json!({"space": "WRK", "title": "Brand kit", "kind": "note", "topic": "Launch"}),
+            json!({"title": "Brand kit", "kind": "note", "topic": "Launch"}),
         )
         .await;
-        for area in ["Home", "Garden"] {
-            let mut args = json!({"area": area});
-            assert_eq!(ids(&app, args.clone()).await, ["00000001"], "{area}");
+        for space in ["Home", "Garden"] {
+            let mut args = json!({"space": space});
+            assert_eq!(ids(&app, args.clone()).await, ["00000001"], "{space}");
             args["kind"] = json!("note");
-            assert_eq!(ids(&app, args).await, ["00000004"], "{area}");
+            assert_eq!(ids(&app, args).await, ["00000004"], "{space}");
             for (words, id) in [("brand", "00000004"), ("login", "00000001")] {
-                let found = tool(&app, "search", json!({"query": words, "area": area})).await;
+                let found = tool(&app, "search", json!({"query": words, "space": space})).await;
                 assert_eq!(found["results"][0]["id"], id, "{found}");
             }
         }
-        let areas = tool(&app, "list_areas", json!({})).await;
-        for a in areas["areas"].as_array().unwrap() {
+        let spaces = tool(&app, "list_spaces", json!({})).await;
+        for a in spaces["spaces"].as_array().unwrap() {
+            if a["name"] == "Work" || a["name"] == "Personal" {
+                continue;
+            }
             assert_eq!((&a["open_tasks"], &a["open_notes"]), (&json!(1), &json!(1)));
         }
     }
 
     #[tokio::test]
-    async fn list_tasks_by_interest_and_inbox() {
+    async fn list_tasks_by_space_and_inbox() {
         let app = TestApp::new().await;
         seed(&app).await;
-        assert_eq!(ids(&app, json!({"no_area": true})).await, ["00000003"]);
-        tool(&app, "create_area", json!({"name": "Errands"})).await;
-        tool(&app, "create_area", json!({"name": "Shipping"})).await;
+        let take = json!({"id": "00000003", "spaces": []});
+        tool(&app, "update_task", take).await;
+        assert_eq!(ids(&app, json!({"no_space": true})).await, ["00000003"]);
+        tool(&app, "create_space", json!({"name": "Errands"})).await;
+        tool(&app, "create_space", json!({"name": "Shipping"})).await;
         tool(
             &app,
             "update_task",
-            json!({"id": "00000003", "areas": ["Errands"]}),
+            json!({"id": "00000003", "spaces": ["Errands"]}),
         )
         .await;
         tool(
             &app,
             "update_topic",
-            json!({"topic": "Launch", "areas": ["Shipping"]}),
+            json!({"topic": "Launch", "spaces": ["Shipping"]}),
         )
         .await;
         assert_eq!(
-            ids(&app, json!({"no_area": true})).await,
+            ids(&app, json!({"no_space": true})).await,
             Vec::<String>::new()
         );
-        assert_eq!(ids(&app, json!({"area": "errands"})).await, ["00000003"]);
-        assert_eq!(ids(&app, json!({"area": "Shipping"})).await, ["00000001"]);
-        let msg = tool_error(&app, "list_tasks", json!({"area": "Chess"})).await;
-        assert!(msg.contains("no area \"Chess\""), "{msg}");
+        assert_eq!(ids(&app, json!({"space": "errands"})).await, ["00000003"]);
+        assert_eq!(ids(&app, json!({"space": "Shipping"})).await, ["00000001"]);
+        let msg = tool_error(&app, "list_tasks", json!({"space": "Chess"})).await;
+        assert!(msg.contains("no space \"Chess\""), "{msg}");
     }
 
     #[tokio::test]
@@ -469,8 +407,8 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         let msg = tool_error(&app, "list_tasks", json!({"space": "Home"})).await;
-        assert!(msg.contains("WRK (Work)"), "{msg}");
-        let msg = tool_error(&app, "list_tasks", json!({"space": "PER", "label": "bug"})).await;
+        assert!(msg.contains("no space"), "{msg}");
+        let msg = tool_error(&app, "list_tasks", json!({"label": "bugz"})).await;
         assert!(msg.contains("no label"), "{msg}");
         let msg = tool_error(&app, "list_tasks", json!({"status": "doing"})).await;
         assert!(msg.contains("unknown status"), "{msg}");
@@ -483,8 +421,8 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         app.post(
-            "/api/tasks",
-            json!({"id": "a1", "space_id": "w", "title": "Reproduce it", "parent_id": "a",
+            "/api/v2/tasks",
+            json!({"id": "a1", "title": "Reproduce it", "parent_id": "a",
                    "description": "Steps"}),
         )
         .await;
@@ -506,18 +444,18 @@ mod tests {
     async fn get_task_hides_subtasks_in_hidden_spaces() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
-            "n8n=PER;Claude=*"
+            "n8n=Personal;Claude=*"
                 .parse::<crate::mcp::AgentSpaces>()
                 .unwrap(),
         ));
         seed(&app).await;
         // 00000003 has a subtask in Work and a done one in Personal.
         for body in [
-            json!({"id": "c1", "space_id": "w", "title": "File the receipt", "parent_id": "c"}),
-            json!({"id": "c2", "space_id": "p", "title": "Buy milk", "parent_id": "c",
+            json!({"id": "c1", "title": "File the receipt", "parent_id": "c", "spaces": ["w"]}),
+            json!({"id": "c2", "title": "Buy milk", "parent_id": "c", "spaces": ["p"],
                    "status": "done"}),
         ] {
-            app.request_with(Method::POST, "/api/tasks", Some(body), &ME)
+            app.request_with(Method::POST, "/api/v2/tasks", Some(body), &ME)
                 .await;
         }
         let text = |r: &Value| -> Value {
@@ -536,8 +474,8 @@ mod tests {
         // A Personal subtask of a Work task doesn't tell n8n the Work task's id.
         app.request_with(
             Method::POST,
-            "/api/tasks",
-            Some(json!({"id": "a3", "space_id": "p", "title": "Pack", "parent_id": "a"})),
+            "/api/v2/tasks",
+            Some(json!({"id": "a3", "title": "Pack", "parent_id": "a", "spaces": ["p"]})),
             &ME,
         )
         .await;
@@ -546,6 +484,6 @@ mod tests {
         let kid = text(&tool_as(&app, "n8n", "get_task", json!({"id": "00000006"})).await);
         assert!(kid.get("parent").is_none_or(Value::is_null), "{kid}");
         let list = text(&tool_as(&app, "n8n", "list_tasks", json!({"status": "all"})).await);
-        assert!(!list.to_string().contains("WRK-"), "{list}");
+        assert!(!list.to_string().contains("00000001"), "{list}");
     }
 }

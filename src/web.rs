@@ -24,9 +24,10 @@ use crate::error::ApiError;
 struct Dist;
 
 /// Only slate's own files run, and the page can only talk to slate. The
-/// app is built to fit this: no inline scripts or styles, no CDNs.
+/// app is built to fit this: no inline scripts or styles, no CDNs. `blob:` is
+/// for pictures the app holds itself, so they show offline.
 pub const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; \
-     img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; \
+     img-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; \
      worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; \
      frame-ancestors 'none'";
 
@@ -259,7 +260,7 @@ mod tests {
     #[tokio::test]
     async fn unknown_api_paths_stay_json() {
         let app = TestApp::new().await;
-        let (status, body) = app.get("/api/nope").await;
+        let (status, body) = app.get("/api/v2/nope").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(body["error"]["code"], "not_found");
         let (status, body) = app.get("/healthz").await;

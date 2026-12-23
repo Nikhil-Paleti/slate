@@ -19,7 +19,6 @@ pub fn list_habits_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "space": { "type": "string", "description": "Space key or name. Leave out for every space." },
             "date": { "type": "string", "description": DATE },
             "archived": { "type": "boolean", "description": "List paused habits instead. Default false." },
             "history": { "type": "integer", "minimum": 1, "maximum": 400, "description": "Also list each habit's check-ins over this many days up to the date: only days ticked or skipped." }
@@ -69,17 +68,15 @@ fn habit_props() -> Value {
             "description": "An icon name from the app's set, like book, dumbbell, drop, pen, music or moon. \
             \"\" for a plain dot."
         },
-        "area": super::interests::link_schema("habit")
+        "space": super::spaces::link_schema("habit")
     })
 }
 
 pub fn create_habit_schema() -> Value {
-    let mut props = habit_props();
-    props["space"] = json!({ "type": "string", "description": "Space key or name." });
     json!({
         "type": "object",
-        "properties": props,
-        "required": ["space", "name"],
+        "properties": habit_props(),
+        "required": ["name"],
         "additionalProperties": false
     })
 }
@@ -122,7 +119,6 @@ fn short(c: &Connection, h: &Value) -> rusqlite::Result<Value> {
     let mut out = json!({
         "id": h["id"],
         "name": h["name"],
-        "space": h["space_key"],
         "schedule": h["schedule"],
         "target": h["target"],
         "color": h["color"],
@@ -137,9 +133,9 @@ fn short(c: &Connection, h: &Value) -> rusqlite::Result<Value> {
     if h["notes"].as_str().is_some_and(|n| !n.is_empty()) {
         out["notes"] = h["notes"].clone();
     }
-    if let Some(area) = h["interest_id"].as_str() {
-        out["area"] = c
-            .query_row("SELECT name FROM interests WHERE id = ?1", [area], |r| {
+    if let Some(space) = h["space_id"].as_str() {
+        out["space"] = c
+            .query_row("SELECT name FROM spaces WHERE id = ?1", [space], |r| {
                 r.get::<_, String>(0)
             })
             .optional()?
@@ -171,7 +167,7 @@ pub(super) fn find(
     let all = habits::list(
         c,
         &Filter {
-            spaces: names.space_ids(),
+            only: names.only(),
             all: true,
             ..Filter::default()
         },
@@ -208,13 +204,8 @@ pub(super) fn find(
 pub async fn list_habits(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let today = date_arg(&args)?;
     let names = names(ctx).await?;
-    let space = match args["space"].as_str() {
-        Some(s) => Some(names.space(s)?.id.clone()),
-        None => None,
-    };
     let filter = Filter {
-        space: space.clone(),
-        spaces: names.space_ids(),
+        only: names.only(),
         archived: Some(args["archived"].as_bool() == Some(true)),
         all: false,
     };
@@ -236,7 +227,7 @@ pub async fn list_habits(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .await?;
     Ok(json!({
         "date": today.to_string(),
-        "spaces": names.by_space(habits, "habits", space.as_deref()),
+        "habits": habits,
     }))
 }
 
@@ -321,27 +312,22 @@ fn schedule(args: &Value) -> Result<Option<Value>, ToolError> {
     }
 }
 
-/// Refuses a name another habit in the space has, but for the habit `but`.
-fn name_is_free(
-    c: &Connection,
-    space: &str,
-    name: &str,
-    but: Option<&str>,
-) -> Result<(), ToolError> {
+/// Refuses a name another habit has, but for the habit `but`.
+fn name_is_free(c: &Connection, name: &str, but: Option<&str>) -> Result<(), ToolError> {
     let taken: bool = c.query_row(
         "SELECT EXISTS (SELECT 1 FROM habits
-         WHERE deleted = 0 AND space_id = ?1 AND lower(name) = ?2 AND id IS NOT ?3)",
-        rusqlite::params![space, name.to_lowercase(), but],
+         WHERE deleted = 0 AND lower(name) = ?1 AND id IS NOT ?2)",
+        rusqlite::params![name.to_lowercase(), but],
         |r| r.get(0),
     )?;
     if taken {
-        return Err(ToolError(format!("{name:?} already exists in that space")));
+        return Err(ToolError(format!("{name:?} already exists")));
     }
     Ok(())
 }
 
 /// The fields both create_habit and update_habit take as given.
-fn other_fields(c: &Connection, names: &Names, args: &Value) -> Result<Fields, ToolError> {
+fn other_fields(names: &Names, args: &Value) -> Result<Fields, ToolError> {
     let mut f = Fields::new();
     if let Some(t) = args.get("target").filter(|t| !t.is_null()) {
         f.insert("target".into(), t.clone());
@@ -354,9 +340,12 @@ fn other_fields(c: &Connection, names: &Names, args: &Value) -> Result<Fields, T
             f.insert(field.into(), json!(v.trim().to_lowercase()));
         }
     }
-    if let Some(interest) = args.get("area") {
-        let id = super::interests::link(c, names.limited, interest)?;
-        f.insert("interest_id".into(), id);
+    if let Some(space) = args.get("space") {
+        let id = super::spaces::link(names, space)?;
+        if names.limited && id.is_null() {
+            return Err(ToolError("keep the habit in a space of yours".into()));
+        }
+        f.insert("space_id".into(), id);
     }
     Ok(f)
 }
@@ -367,18 +356,19 @@ pub fn create_habit_in(
     names: &Names,
     args: &Value,
 ) -> Result<String, ToolError> {
-    let space = names.space(args["space"].as_str().unwrap_or_default())?;
     let name = args["name"].as_str().map(str::trim).unwrap_or_default();
     if name.is_empty() {
         return Err(ToolError("name can't be empty".into()));
     }
     let schedule = schedule(args)?.unwrap_or_else(|| json!({ "every": "day" }));
-    name_is_free(w.tx(), &space.id, name, None)?;
+    name_is_free(w.tx(), name, None)?;
     let mut body = Fields::new();
-    body.insert("space_id".into(), json!(space.id));
     body.insert("name".into(), json!(name));
     body.insert("schedule".into(), schedule);
-    body.extend(other_fields(w.tx(), names, args)?);
+    if let Some(home) = names.home() {
+        body.insert("space_id".into(), json!(home.id));
+    }
+    body.extend(other_fields(names, args)?);
     let defaults = [
         ("notes", json!("")),
         ("target", json!(1)),
@@ -390,7 +380,7 @@ pub fn create_habit_in(
         ("deleted", json!(false)),
     ];
     body.insert("id".into(), json!(w.new_id()));
-    let (id, fields) = rest::prepare(body, &defaults, &["space_id", "name"])?;
+    let (id, fields) = rest::prepare(body, &defaults, &["name"])?;
     rest::insert_in(w, Entity::Habit, &id, fields)?;
     Ok(id)
 }
@@ -412,12 +402,11 @@ pub fn update_habit_in(
     let given = args["habit"].as_str().unwrap_or_default();
     let habit = find(w.tx(), names, given, habits::server_today())?;
     let id = habit["id"].as_str().unwrap_or_default().to_owned();
-    let mut f = other_fields(w.tx(), names, args)?;
+    let mut f = other_fields(names, args)?;
     match &args["name"] {
         Value::Null => {}
         Value::String(n) if !n.trim().is_empty() => {
-            let space = habit["space_id"].as_str().unwrap_or_default();
-            name_is_free(w.tx(), space, n.trim(), Some(&id))?;
+            name_is_free(w.tx(), n.trim(), Some(&id))?;
             f.insert("name".into(), json!(n.trim()));
         }
         _ => return Err(ToolError("name can't be empty".into())),
@@ -455,7 +444,7 @@ pub fn new_habit_view(c: &Connection, id: &str) -> Result<Value, ToolError> {
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{flat, seed, tool, tool_as, tool_error};
+    use crate::mcp::test::{items, seed, tool, tool_as, tool_error};
     use crate::testutil::TestApp;
     use serde_json::{Value, json};
 
@@ -466,11 +455,10 @@ mod tests {
         let h = tool(
             &app,
             "create_habit",
-            json!({"space": "PER", "name": "Piano practice", "days": ["mon", "WED", "fri"]}),
+            json!({"name": "Piano practice", "days": ["mon", "WED", "fri"]}),
         )
         .await;
         assert_eq!(h["schedule"], json!({"days": [1, 3, 5]}));
-        assert_eq!(h["space"], "PER");
         assert_eq!(
             (h["color"].as_str(), h["icon"].as_str()),
             (Some(""), Some(""))
@@ -478,17 +466,12 @@ mod tests {
         let water = tool(
             &app,
             "create_habit",
-            json!({"space": "PER", "name": "Water", "target": 8, "color": "Teal", "icon": "drop"}),
+            json!({"name": "Water", "target": 8, "color": "Teal", "icon": "drop"}),
         )
         .await;
         assert_eq!(water["color"], "teal");
         assert_eq!(water["icon"], "drop");
-        let msg = tool_error(
-            &app,
-            "create_habit",
-            json!({"space": "PER", "name": "water"}),
-        )
-        .await;
+        let msg = tool_error(&app, "create_habit", json!({"name": "water"})).await;
         assert!(msg.contains("already"), "{msg}");
 
         // The answer shows the habit as of today, so tick today: a fixed
@@ -522,7 +505,7 @@ mod tests {
             .await;
         }
         let r = tool(&app, "list_habits", json!({"date": "2026-12-07"})).await;
-        let water = flat(&r, "habits")
+        let water = items(&r, "habits")
             .iter()
             .find(|h| h["name"] == "Water")
             .unwrap()
@@ -559,16 +542,16 @@ mod tests {
     async fn a_habit_can_be_changed_and_deleted() {
         let app = TestApp::new().await;
         seed(&app).await;
-        app.area("Music").await;
+        app.space("Music").await;
         for name in ["Piano", "Water"] {
-            let new = json!({"space": "PER", "name": name});
+            let new = json!({"name": name});
             tool(&app, "create_habit", new).await;
         }
         let h = tool(
             &app,
             "update_habit",
             json!({"habit": "pia", "name": "Piano practice", "days": ["mon", "fri"], "target": 2,
-                   "notes": "Scales first", "icon": "music", "color": "pink", "area": "Music",
+                   "notes": "Scales first", "icon": "music", "color": "pink", "space": "Music",
                    "starts": "2026-12-01"}),
         )
         .await;
@@ -579,14 +562,14 @@ mod tests {
             (&json!(2), &json!("Scales first"))
         );
         assert_eq!(
-            (&h["area"], &h["starts"]),
+            (&h["space"], &h["starts"]),
             (&json!("Music"), &json!("2026-12-01"))
         );
         let week = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-        let daily = json!({"habit": "piano", "days": week, "area": null});
+        let daily = json!({"habit": "piano", "days": week, "space": null});
         let h = tool(&app, "update_habit", daily).await;
         assert_eq!(h["schedule"], json!({"every": "day"}));
-        assert!(h.get("area").is_none(), "{h}");
+        assert!(h.get("space").is_none(), "{h}");
         for (args, want) in [
             (json!({"habit": "piano"}), "nothing to change"),
             (json!({"habit": "piano", "name": "water"}), "already exists"),
@@ -601,10 +584,10 @@ mod tests {
         let done = json!({"habit": "piano", "action": "done", "date": "2026-12-07"});
         tool(&app, "check_in", done).await;
         let list = tool(&app, "list_habits", json!({"date": "2026-12-09"})).await;
-        assert!(flat(&list, "habits")[0].get("checkins").is_none());
+        assert!(items(&list, "habits")[0].get("checkins").is_none());
         let back = json!({"date": "2026-12-09", "history": 7});
         let list = tool(&app, "list_habits", back).await;
-        let days = &flat(&list, "habits")[0]["checkins"];
+        let days = &items(&list, "habits")[0]["checkins"];
         assert_eq!(
             days,
             &json!([{"date": "2026-12-07", "count": 1, "skipped": false}])
@@ -628,7 +611,7 @@ mod tests {
     async fn limited_agents_only_see_their_habits() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
-            "n8n=WRK;Claude=*"
+            "n8n=Work;Claude=*"
                 .parse::<crate::mcp::AgentSpaces>()
                 .unwrap(),
         ));
@@ -641,12 +624,12 @@ mod tests {
             &app,
             "Claude",
             "create_habit",
-            json!({"space": "PER", "name": "Run"}),
+            json!({"name": "Run", "space": "Personal"}),
         )
         .await;
         assert_eq!(r["isError"], false, "{r}");
         let r = tool_as(&app, "n8n", "list_habits", json!({})).await;
-        assert!(flat(&text(&r), "habits").is_empty());
+        assert!(items(&text(&r), "habits").is_empty());
         let r = tool_as(
             &app,
             "n8n",
@@ -655,13 +638,13 @@ mod tests {
         )
         .await;
         assert_eq!(r["isError"], true);
-        let r = tool_as(
-            &app,
-            "n8n",
-            "create_habit",
-            json!({"space": "PER", "name": "x"}),
-        )
-        .await;
+        let args = json!({"name": "x", "space": "Personal"});
+        let r = tool_as(&app, "n8n", "create_habit", args).await;
         assert_eq!(r["isError"], true);
+        // One of its own goes in its space.
+        let r = tool_as(&app, "n8n", "create_habit", json!({"name": "x"})).await;
+        assert_eq!(text(&r)["space"], "Work", "{r}");
+        let r = tool_as(&app, "n8n", "list_habits", json!({})).await;
+        assert_eq!(items(&text(&r), "habits").len(), 1);
     }
 }

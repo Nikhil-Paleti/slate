@@ -1,4 +1,4 @@
-//! `/api/review`: what was finished in a period, by interest and project,
+//! `/api/v2/review`: what was finished in a period, by space and topic,
 //! with the time tracked in it.
 
 use axum::extract::{Query, State};
@@ -12,7 +12,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::habits::{parse_date, server_today};
 
 pub fn routes() -> Router<Engine> {
-    Router::new().route("/api/review", get(review))
+    Router::new().route("/api/v2/review", get(review))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -21,7 +21,6 @@ pub struct ReviewQuery {
     pub from: Option<String>,
     /// Last day, YYYY-MM-DD, included; today when left out.
     pub to: Option<String>,
-    pub space: Option<String>,
 }
 
 /// The period as `[from, to)` Unix ms, and its days, from the query.
@@ -44,8 +43,8 @@ pub fn period(
     Ok((start, end, from.to_string(), to.to_string()))
 }
 
-/// `GET /api/review?from=2026-01-01[&to=2026-12-31][&space=]`: tasks done
-/// and projects finished in those days, by interest and then project, with
+/// `GET /api/v2/review?from=2026-01-01[&to=2026-12-31]`: tasks done
+/// and topics finished in those days, by space and then topic, with
 /// the time tracked in them and how many tasks were canceled. Days run
 /// 4 AM to 4 AM like time reports. Archived work counts.
 async fn review(
@@ -55,15 +54,7 @@ async fn review(
     let (start, end, from, to) = period(q.from.as_deref(), q.to.as_deref())?;
     let mut out = engine
         .db
-        .call(move |c| {
-            Ok(crate::review::review(
-                c,
-                start,
-                end,
-                q.space.as_deref(),
-                None,
-            )?)
-        })
+        .call(move |c| Ok(crate::review::review(c, start, end, None)?))
         .await?;
     out["from"] = from.into();
     out["to"] = to.into();
@@ -77,37 +68,33 @@ mod tests {
     use serde_json::{Value, json};
 
     #[tokio::test]
-    async fn groups_finished_work_by_interest_and_project() {
+    async fn groups_finished_work_by_space_and_topic() {
         let app = TestApp::new().await;
         let now = crate::hlc::wall_ms() as i64;
         let rows = [
-            ("space", "p", json!({"name": "Personal", "key": "PER"})),
-            ("interest", "k", json!({"name": "Kernels"})),
+            ("space", "p", json!({"name": "Personal"})),
+            ("space", "k", json!({"name": "Kernels"})),
             (
-                "project",
+                "topic",
                 "mm",
-                json!({"space_id": "p", "name": "Matmul", "interest_id": "k", "status": "done", "archived_at": now}),
+                json!({"name": "Matmul", "space_id": "k", "status": "done", "archived_at": now}),
             ),
             (
                 "task",
                 "a",
-                json!({"space_id": "p", "project_id": "mm", "title": "Tile it", "status": "done"}),
+                json!({"topic_id": "mm", "title": "Tile it", "status": "done"}),
             ),
             (
                 "task",
                 "b",
-                json!({"space_id": "p", "project_id": "mm", "title": "Skip it", "status": "canceled"}),
+                json!({"topic_id": "mm", "title": "Skip it", "status": "canceled"}),
             ),
-            (
-                "task",
-                "c",
-                json!({"space_id": "p", "title": "Groceries", "status": "done"}),
-            ),
-            ("task", "d", json!({"space_id": "p", "title": "Still open"})),
+            ("task", "c", json!({"title": "Groceries", "status": "done"})),
+            ("task", "d", json!({"title": "Still open"})),
             (
                 "task",
                 "n",
-                json!({"space_id": "p", "project_id": "mm", "title": "A note", "kind": "note", "status": "done"}),
+                json!({"topic_id": "mm", "title": "A note", "kind": "note", "status": "done"}),
             ),
             (
                 "timeentry",
@@ -126,14 +113,14 @@ mod tests {
             })
             .collect();
         app.post(
-            "/api/sync/push",
+            "/api/v2/sync/push",
             json!({"client_id": "mac", "changes": changes}),
         )
         .await;
 
         let today = crate::habits::server_today();
         let from = today.checked_sub(jiff::Span::new().days(1)).unwrap();
-        let (status, r) = app.get(&format!("/api/review?from={from}")).await;
+        let (status, r) = app.get(&format!("/api/v2/review?from={from}")).await;
         assert_eq!(status, StatusCode::OK, "{r}");
         assert_eq!(r["to"], today.to_string());
         assert_eq!(
@@ -141,23 +128,25 @@ mod tests {
             (json!(2), json!(1)),
             "notes don't count"
         );
-        assert_eq!(r["projects_finished"], 1, "archived work counts");
+        assert_eq!(r["topics_finished"], 1, "archived work counts");
         assert_eq!(r["time_ms"], 1_800_000);
-        let kernels = &r["interests"][0];
-        assert_eq!(kernels["interest"]["name"], "Kernels");
-        assert_eq!(kernels["projects"][0]["project"]["name"], "Matmul");
-        assert_eq!(kernels["projects"][0]["done"][0]["title"], "Tile it");
-        assert_eq!(kernels["projects"][0]["canceled"], 1);
-        assert!(kernels["projects"][0]["project"]["finished_at"].is_i64());
-        let loose = &r["interests"][1];
-        assert_eq!(loose["interest"], Value::Null);
+        let kernels = &r["spaces"][0];
+        assert_eq!(kernels["space"]["name"], "Kernels");
+        assert_eq!(kernels["topics"][0]["topic"]["name"], "Matmul");
+        assert_eq!(kernels["topics"][0]["done"][0]["title"], "Tile it");
+        assert_eq!(kernels["topics"][0]["canceled"], 1);
+        assert!(kernels["topics"][0]["topic"]["finished_at"].is_i64());
+        let loose = &r["spaces"][1];
+        assert_eq!(loose["space"], Value::Null);
         assert_eq!(loose["time_ms"], 1_800_000);
-        assert_eq!(loose["projects"][0]["done"][0]["title"], "Groceries");
+        assert_eq!(loose["topics"][0]["done"][0]["title"], "Groceries");
 
-        let (_, empty) = app.get("/api/review?from=2001-01-01&to=2001-12-31").await;
-        assert_eq!(empty["interests"], json!([]));
+        let (_, empty) = app
+            .get("/api/v2/review?from=2001-01-01&to=2001-12-31")
+            .await;
+        assert_eq!(empty["spaces"], json!([]));
         for bad in ["", "?from=May", "?from=2026-02-01&to=2026-01-01"] {
-            let (status, _) = app.get(&format!("/api/review{bad}")).await;
+            let (status, _) = app.get(&format!("/api/v2/review{bad}")).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
         }
     }

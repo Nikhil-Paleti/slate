@@ -177,6 +177,12 @@ fn rm_asks_first() {
     let run = s.slate(&["show", "task-001"]);
     assert_eq!(run.code(), 1);
 
+    let out = s.slate(&["restore", "task-001", "task-002"]).ok();
+    assert_eq!(out.lines().count(), 2, "{out}");
+    s.api("GET", "/api/v2/tasks/task-001", None);
+    let run = s.slate(&["restore", "task-001"]);
+    assert_eq!(run.stderr(), "slate: task-001 isn't deleted\n");
+
     let s = seed();
     let found = s.slate(&["delete", "-y", "task-002", "--json"]).json();
     assert_eq!(found, json!({"deleted": ["task-002"]}));
@@ -229,4 +235,41 @@ fn new_labels_come_with_the_change_or_not_at_all() {
     assert!(out.contains("#bills"), "{out}");
     assert!(out.contains("#errand"), "{out}");
     assert_eq!(run.stderr(), "Made the new label #bills\n");
+}
+
+#[test]
+fn moves_a_task_among_others() {
+    let s = seed();
+    let order = |a: &str, b: &str| {
+        let out = s.slate(&["ls", "--sort", "manual", "--tasks"]).ok();
+        out.find(a).unwrap() < out.find(b).unwrap()
+    };
+    s.slate(&["move", "task-002", "--before", "task-001"]).ok();
+    assert!(order("task-002", "task-001"));
+    let out = s.slate(&["move", "task-002", "--after", "task-001"]).ok();
+    assert!(out.starts_with("task-002"), "{out}");
+    assert!(order("task-001", "task-002"));
+    assert_eq!(s.slate(&["move", "task-002"]).code(), 2, "says where");
+}
+
+#[test]
+fn history_shows_what_agents_changed_and_undo_puts_it_back() {
+    // The command's token is an agent of its own.
+    let s = seed();
+    // Long after it was made, so the change isn't part of making it.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    s.slate(&["edit", "task-001", "-p", "high", "--unlabel", "errand"])
+        .ok();
+    let out = s.slate(&["history", "task-001"]).ok();
+    assert!(out.contains("test-cli  priority none → high"), "{out}");
+    assert!(out.contains("labels errand → none"), "{out}");
+    assert!(out.contains("made it"), "{out}");
+    let log = s.slate(&["history", "task-001", "--json"]).json();
+    let all = log["changes"].as_array().unwrap();
+    let priority = all.iter().find(|c| c["field"] == "priority").unwrap();
+    let n = priority["change"].to_string();
+    s.slate(&["undo", "task-001", &n]).ok();
+    assert_eq!(s.api("GET", "/api/v2/tasks/task-001", None)["priority"], 0);
+    let run = s.slate(&["undo", "task-001", &n]);
+    assert!(run.stderr().contains("undone already"), "{}", run.stderr());
 }

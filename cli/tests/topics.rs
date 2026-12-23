@@ -34,6 +34,29 @@ fn topics_with_progress() {
     let out = s.slate(&["topics"]).ok();
     assert!(out.starts_with("Kitchen redo"), "{out}");
 
+    s.slate(&["topic", "edit", "taxes", "--before", "kitchen"])
+        .ok();
+    let out = s.slate(&["topics"]).ok();
+    assert!(out.starts_with("Taxes"), "{out}");
+    s.slate(&["topic", "edit", "taxes", "--after", "kitchen"])
+        .ok();
+    let out = s.slate(&["topics"]).ok();
+    assert!(out.starts_with("Kitchen redo"), "{out}");
+    for (color, kept) in [("Teal", "teal"), ("none", "")] {
+        let edited = s.slate(&["topic", "edit", "taxes", "--color", color, "--json"]);
+        assert_eq!(edited.json()["color"], kept);
+    }
+
+    assert_eq!(
+        s.slate(&["topic", "rm", "tax"]).ok(),
+        "Deleted topic Taxes. slate topic restore \"Taxes\" brings it back.\n"
+    );
+    assert!(!s.slate(&["topics", "--all"]).ok().contains("Taxes"));
+    let back = s.slate(&["topic", "restore", "taxes", "--json"]).json();
+    assert_eq!(back["id"], second["id"]);
+    let run = s.slate(&["topic", "restore", "taxes"]);
+    assert_eq!(run.stderr(), "slate: no deleted topic \"taxes\"\n");
+
     let edited = s
         .slate(&[
             "topic", "edit", "kitchen", "--status", "complete", "--name", "Kitchen", "--json",

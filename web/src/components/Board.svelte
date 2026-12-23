@@ -20,7 +20,8 @@
   function move(task: Task, to: string, index: number) {
     const col = columnOf(to);
     if (!col) return;
-    moveCard(screen.session.replica, col, task, index);
+    const why = moveCard(screen.session.replica, col, task, index);
+    if (why) ui.say(why);
     ui.selected = task.id;
   }
 
@@ -29,9 +30,10 @@
     ui.open = task.id;
   }
 
-  /** Opens quick-add with this column's status or priority (and the project being looked at). */
+  /** Opens quick-add with this column's status or priority (and the topic being looked at). */
   function addIn(key: string) {
     const col = columnOf(key);
+    if (col?.note) return ui.newNote();
     ui.addTo = col?.status ? { status: col.status } : col?.priority !== undefined ? { priority: col.priority } : null;
     ui.adding = '';
   }
@@ -49,24 +51,24 @@
     onopen={open}
     selected={ui.selected ?? undefined}
     labels={{ drop: (title) => `Drop to set ${title}` }}
-    label="Tasks by {screen.groupBy === 'priority' ? 'priority' : 'status'}"
+    label="Cards by {screen.groupBy === 'priority' ? 'priority' : 'status'}"
   >
     {#snippet columnIcon(column)}
       {@const col = columnOf(column.key)}
-      {#if col?.status}<StatusIcon status={col.status} label="" />{/if}
+      {#if col?.status}<StatusIcon status={col.status} label="" />{:else if col?.note}<Icon name="note" size="lg" />{/if}
       {#if col?.priority !== undefined}<PriorityIcon priority={col.priority} label="" />{/if}
     {/snippet}
     {#snippet columnAction(column)}
-      <Button variant="ghost" size="sm" label="New task in {column.title}" onclick={() => addIn(column.key)}>
+      <Button variant="ghost" size="sm" label="New card in {column.title}" onclick={() => addIn(column.key)}>
         {#snippet icon()}{@render plus()}{/snippet}
       </Button>
     {/snippet}
     {#snippet empty(column)}
-      <EmptyState variant="inline" title="No tasks">
+      <EmptyState variant="inline" title="No cards">
         {#snippet action()}
           <Button variant="ghost" size="sm" onclick={() => addIn(column.key)}>
             {#snippet icon()}{@render plus()}{/snippet}
-            New task
+            New card
           </Button>
         {/snippet}
       </EmptyState>

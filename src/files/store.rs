@@ -61,13 +61,17 @@ pub(super) fn make_dir(dir: &Path) -> io::Result<()> {
 impl Store for Folder {
     fn put<'a>(&'a self, id: &'a str, from: &'a Path) -> Fut<'a, ()> {
         Box::pin(async move {
-            let (to, from) = (self.path(id)?, from.to_owned());
+            let (to, from, dir) = (self.path(id)?, from.to_owned(), self.dir.clone());
             blocking(move || {
                 if to.exists() {
                     return Ok(());
                 }
                 let shelf = to.parent().expect("a file sits on a shelf");
-                make_dir(shelf)?;
+                if !shelf.exists() {
+                    make_dir(shelf)?;
+                    // The shelf's own name has to last as well.
+                    std::fs::File::open(&dir)?.sync_all()?;
+                }
                 // On disk before it has its name, so a power cut can't leave
                 // half a file under an id.
                 std::fs::File::open(&from)?.sync_all()?;

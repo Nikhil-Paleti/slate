@@ -1,14 +1,14 @@
 {
-  "areaitem": {
+  "spaceitem": {
     "deleted": false,
-    "interest_id": null,
-    "project_id": null,
-    "task_id": null
+    "space_id": null,
+    "task_id": null,
+    "topic_id": null
   },
   "canvas": {
     "deleted": false,
-    "interest_id": null,
-    "project_id": null
+    "space_id": null,
+    "topic_id": null
   },
   "checkin": {
     "count": 0,
@@ -37,17 +37,17 @@
     "color": "",
     "deleted": false,
     "icon": "",
-    "interest_id": null,
     "name": "",
     "notes": "",
     "position": "",
     "schedule": {
       "every": "day"
     },
+    "space_id": null,
     "starts": null,
     "target": 1
   },
-  "interest": {
+  "space": {
     "color": "",
     "deleted": false,
     "icon": "",
@@ -74,23 +74,23 @@
     "rect": null,
     "task_id": null
   },
-  "project": {
+  "topic": {
     "archived_at": null,
     "color": "",
     "deleted": false,
     "description": "",
-    "interest_id": null,
     "name": "",
     "position": "",
+    "space_id": null,
     "status": "planned"
   },
   "setting": {
     "archive_after_days": null,
-    "area_view": null,
     "deleted": false,
     "evening_at": null,
     "expand_subtasks": false,
     "open_in": null,
+    "space_view": null,
     "theme_color": null,
     "topic_view": null,
     "week_start": null
@@ -103,17 +103,16 @@
     "do_on": null,
     "due": null,
     "estimate": null,
-    "interest_id": null,
-    "kind": "task",
     "labels": [],
     "old_id": null,
     "parent_id": null,
     "position": "",
     "priority": 0,
-    "project_id": null,
     "short_id": null,
-    "status": "todo",
-    "title": ""
+    "space_id": null,
+    "status": null,
+    "title": "",
+    "topic_id": null
   },
   "timeentry": {
     "agent": null,

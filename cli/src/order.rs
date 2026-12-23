@@ -2,4 +2,4 @@
 //! base-36 strings that sort in the order wanted. Made by slate_core, as
 //! the server makes them.
 
-pub use slate_core::order::{after, between, spread};
+pub use slate_core::order::{after, place_at};

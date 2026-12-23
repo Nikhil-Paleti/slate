@@ -1,5 +1,5 @@
-//! Links between tasks: `POST /api/links` makes one, `DELETE /api/links/{id}`
-//! removes it, and `GET /api/tasks/{id}` lists a task's as `links`.
+//! Links between tasks: `POST /api/v2/links` makes one, `DELETE /api/v2/links/{id}`
+//! removes it, and `GET /api/v2/tasks/{id}` lists a task's as `links`.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -16,8 +16,8 @@ use crate::model::Entity;
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/links", post(add))
-        .route("/api/links/{id}", delete(drop))
+        .route("/api/v2/links", post(add))
+        .route("/api/v2/links/{id}", delete(drop))
 }
 
 fn task_arg(body: &Fields, name: &str) -> ApiResult<String> {
@@ -27,7 +27,7 @@ fn task_arg(body: &Fields, name: &str) -> ApiResult<String> {
         .ok_or_else(|| ApiError::BadRequest(format!("{name} is required: a task's id")))
 }
 
-/// `POST /api/links` with `from` and `to` (ids) and `kind`
+/// `POST /api/v2/links` with `from` and `to` (ids) and `kind`
 /// (`blocks`, `relates` or `source`). The link's id comes from its two tasks
 /// and kind (see [`links::link_id`]). The same link made twice is one link:
 /// the second answers 200 with the first.
@@ -65,7 +65,7 @@ async fn add(
     Ok((status, Json(link)))
 }
 
-/// `DELETE /api/links/{id}`.
+/// `DELETE /api/v2/links/{id}`.
 async fn drop(
     State(engine): State<Engine>,
     caller: Caller,
@@ -83,19 +83,16 @@ mod tests {
 
     async fn setup() -> TestApp {
         let app = TestApp::new().await;
-        app.post(
-            "/api/spaces",
-            json!({"id": "p", "name": "Personal", "key": "PER"}),
-        )
-        .await;
+        app.post("/api/v2/spaces", json!({"id": "p", "name": "Personal"}))
+            .await;
         for (id, title, kind) in [
             ("sand", "Sand the doors", "task"),
             ("paint", "Paint the doors", "task"),
         ] {
             let (status, out) = app
                 .post(
-                    "/api/tasks",
-                    json!({"id": id, "space_id": "p", "title": title, "kind": kind}),
+                    "/api/v2/tasks",
+                    json!({"id": id, "title": title, "kind": kind}),
                 )
                 .await;
             assert_eq!(status, StatusCode::CREATED, "{out}");
@@ -108,7 +105,7 @@ mod tests {
         let app = setup().await;
         let (status, link) = app
             .post(
-                "/api/links",
+                "/api/v2/links",
                 json!({"from": "00000001", "to": "paint", "kind": "blocks"}),
             )
             .await;
@@ -121,30 +118,30 @@ mod tests {
         // The same link again is the same link.
         let (status, again) = app
             .post(
-                "/api/links",
+                "/api/v2/links",
                 json!({"from": "sand", "to": "00000002", "kind": "blocks"}),
             )
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(again["id"], link["id"]);
 
-        let (_, sand) = app.get("/api/tasks/00000001").await;
+        let (_, sand) = app.get("/api/v2/tasks/00000001").await;
         assert_eq!(sand["links"][0]["role"], "blocks");
         assert_eq!(sand["links"][0]["task"]["short_id"], "00000002");
-        let (_, paint) = app.get("/api/tasks/00000002").await;
+        let (_, paint) = app.get("/api/v2/tasks/00000002").await;
         assert_eq!(paint["links"][0]["role"], "blocked_by");
         assert_eq!(paint["links"][0]["task"]["title"], "Sand the doors");
 
-        let path = format!("/api/links/{}", link["id"].as_str().unwrap());
+        let path = format!("/api/v2/links/{}", link["id"].as_str().unwrap());
         let (status, _) = app.request(Method::DELETE, &path, None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        let (_, paint) = app.get("/api/tasks/00000002").await;
+        let (_, paint) = app.get("/api/v2/tasks/00000002").await;
         assert_eq!(paint["links"], json!([]));
 
         // Made again, it's the same row back.
         let (status, back) = app
             .post(
-                "/api/links",
+                "/api/v2/links",
                 json!({"from": "sand", "to": "paint", "kind": "blocks"}),
             )
             .await;
@@ -158,13 +155,13 @@ mod tests {
         let app = setup().await;
         let (_, one) = app
             .post(
-                "/api/links",
+                "/api/v2/links",
                 json!({"from": "sand", "to": "paint", "kind": "relates"}),
             )
             .await;
         let (status, two) = app
             .post(
-                "/api/links",
+                "/api/v2/links",
                 json!({"from": "paint", "to": "sand", "kind": "relates"}),
             )
             .await;
@@ -177,27 +174,27 @@ mod tests {
         let app = setup().await;
         let (status, _) = app
             .post(
-                "/api/links",
+                "/api/v2/links",
                 json!({"from": "sand", "to": "sand", "kind": "relates"}),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         let (status, _) = app
             .post(
-                "/api/links",
+                "/api/v2/links",
                 json!({"from": "sand", "to": "paint", "kind": "parent"}),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         let (status, _) = app
             .post(
-                "/api/links",
+                "/api/v2/links",
                 json!({"from": "sand", "to": "PER-99", "kind": "blocks"}),
             )
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _) = app
-            .post("/api/links", json!({"from": "sand", "kind": "blocks"}))
+            .post("/api/v2/links", json!({"from": "sand", "kind": "blocks"}))
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
@@ -206,12 +203,13 @@ mod tests {
     async fn a_deleted_task_drops_out_of_links() {
         let app = setup().await;
         app.post(
-            "/api/links",
+            "/api/v2/links",
             json!({"from": "sand", "to": "paint", "kind": "blocks"}),
         )
         .await;
-        app.request(Method::DELETE, "/api/tasks/paint", None).await;
-        let (_, sand) = app.get("/api/tasks/sand").await;
+        app.request(Method::DELETE, "/api/v2/tasks/paint", None)
+            .await;
+        let (_, sand) = app.get("/api/v2/tasks/sand").await;
         assert_eq!(sand["links"], json!([]));
     }
 }
