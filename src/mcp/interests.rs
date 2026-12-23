@@ -38,7 +38,7 @@ fn fields_schema(required: &[&str], with_interest: bool) -> Value {
         "name": { "type": "string" },
         "why": { "type": "string", "description": "One line on why it matters to the owner." },
         "notes": { "type": "string", "description": "Markdown." },
-        "state": { "type": "string", "enum": AREA_STATES, "description": "active (any number; its budget counts in each space's week, which get_context shows), someday (parked) or closed (finished with: it leaves lists with what's in no other open area, all of it as it was when the area is active again)." },
+        "state": { "type": "string", "enum": AREA_STATES, "description": "active (any number), someday (parked) or closed (finished with: it leaves lists with what's in no other open area, all of it as it was when the area is active again)." },
         "color": { "type": "string", "enum": HABIT_COLORS },
         "icon": { "type": "string", "description": "A mica icon name, like cpu or camera." }
     });
@@ -80,7 +80,6 @@ fn short(i: &Value, now: i64) -> Value {
         "open_notes": i["counts"]["open_notes"],
         "topics": i["counts"]["projects"],
         "habits": i["counts"]["habits"],
-        "budget": i["budget_by_key"],
         "minutes_this_week": i["time"]["week_ms"].as_i64().unwrap_or(0) / 60_000,
         "minutes_total": i["time"]["total_ms"].as_i64().unwrap_or(0) / 60_000,
         "days_since_active": i["last_active_at"].as_i64().map(|t| (now - t).max(0) / DAY_MS),
@@ -377,7 +376,7 @@ mod tests {
             )
             .await;
         }
-        // A fifth active one is fine: his hours, not a count, are the limit.
+        // A fifth active one is fine: nothing caps them.
         let pb = tool(
             &app,
             "create_area",

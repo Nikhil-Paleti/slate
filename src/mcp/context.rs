@@ -121,10 +121,6 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
         }
         o.insert("habits".into(), json!(habits));
         o.insert("areas".into(), json!(interests));
-        o.insert(
-            "this_week".into(),
-            week(&crate::capacity::week(c, &s.id, today)?),
-        );
         spaces.push(out);
     }
 
@@ -208,22 +204,8 @@ fn habit(h: &Value) -> Value {
         "name": h["name"],
         "schedule": h["schedule"],
         "target": h["target"],
-        "minutes": h["minutes"],
         "week_done": s["week_done"],
         "today": { "due": s["today"]["due"], "done": s["today"]["done"], "count": s["today"]["count"] },
-    })
-}
-
-/// A space's week, short: what an agent needs before adding work.
-fn week(w: &Value) -> Value {
-    json!({
-        "week_minutes": w["week_minutes"],
-        "planned_minutes": w["planned_minutes"],
-        "tracked_minutes": w["tracked_minutes"],
-        "left_minutes": w["left_minutes"],
-        "over_minutes": w["over_minutes"],
-        "factor": w["factor"],
-        "unestimated_tasks": w["unestimated_tasks"],
     })
 }
 
@@ -240,7 +222,6 @@ fn interest(i: &Value) -> Value {
         },
         "open_tasks": i["counts"]["open_tasks"],
         "open_notes": i["counts"]["open_notes"],
-        "budget": i["budget_by_key"],
         "minutes_this_week": i["time"]["week_ms"].as_i64().unwrap_or(0) / 60_000,
     })
 }

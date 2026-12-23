@@ -156,15 +156,7 @@ fn fields(
         let minutes = match est {
             Value::Null => Value::Null,
             v => json!(
-                crate::duration::from_json(
-                    v,
-                    names
-                        .spaces
-                        .iter()
-                        .find(|s| s.id == space)
-                        .and_then(|s| s.day_min)
-                )
-                .map_err(|e| ToolError(format!("estimate: {e}")))?
+                crate::duration::from_json(v).map_err(|e| ToolError(format!("estimate: {e}")))?
             ),
         };
         f.insert("estimate".into(), minutes);
@@ -880,21 +872,13 @@ mod tests {
         );
         for (est, want) in [
             (json!("soon"), "can't read"),
-            (json!("1d"), "no day length yet"),
+            (json!("1d"), "try 90m, 1h"),
             (json!(0), "at least 1"),
         ] {
             let msg =
                 tool_error(&app, "update_task", json!({"id": "WRK-1", "estimate": est})).await;
             assert!(msg.contains(want), "{est}: {msg}");
         }
-        tool(&app, "set_budget", json!({"space": "WRK", "day": "7h"})).await;
-        let out = tool(
-            &app,
-            "update_task",
-            json!({"id": "WRK-1", "estimate": "2d"}),
-        )
-        .await;
-        assert_eq!(out["estimate_minutes"], 840, "his day in Work is 7h");
     }
 
     #[tokio::test]
