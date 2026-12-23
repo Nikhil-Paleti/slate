@@ -199,7 +199,7 @@ export interface TimeEntry extends Base {
 
 /**
  * His settings for planning a day: one row, id SETTINGS_ID. Every field
- * is null until he sets it, and the app has no default for any of them.
+ * is null until he sets it (a switch is off), and the app has no default for any of them.
  */
 export interface Setting extends Base {
   /** 24-hour HH:MM from when Today offers to move what's left to tomorrow. */
@@ -216,6 +216,8 @@ export interface Setting extends Base {
   area_view: AreaView | null;
   /** The app's one theme color, on every device: one of mica's accents; blue until set. */
   theme_color: string | null;
+  /** Whether subtasks show without opening their task first; off until he turns it on. */
+  expand_subtasks: boolean;
 }
 
 export type OpenIn = 'page' | 'side';
@@ -371,7 +373,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
     timeentry: { ...base, task_id: null, started_at: null, ended_at: null, note: '', agent: null },
-    setting: { ...base, evening_at: null, week_start: null, archive_after_days: null, open_in: null, topic_view: null, area_view: null, theme_color: null },
+    setting: { ...base, evening_at: null, week_start: null, archive_after_days: null, open_in: null, topic_view: null, area_view: null, theme_color: null, expand_subtasks: false },
     link: { ...base, from_id: null, to_id: null, kind: 'relates' },
     canvas: { ...base, project_id: null, interest_id: null },
     placement: { ...base, canvas_id: null, task_id: null, rect: null },

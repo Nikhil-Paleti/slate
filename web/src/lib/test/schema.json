@@ -94,6 +94,7 @@
     "area_view": null,
     "deleted": false,
     "evening_at": null,
+    "expand_subtasks": false,
     "open_in": null,
     "theme_color": null,
     "topic_view": null,
