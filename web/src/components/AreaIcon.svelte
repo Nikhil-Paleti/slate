@@ -1,8 +1,8 @@
 <script lang="ts">
-  // An area's icon in its color: on its own, or on a tile beside its name.
-  import { Icon, IconChip, colorShades, iconPath } from 'mica';
+  // An area's icon, in the theme's color: on its own, or on a tile beside its name.
+  import { Icon, IconChip, iconPath } from 'mica';
   import '../lib/glyphs';
-  import { interestHue } from '../lib/interests';
+  import { THEME } from '../lib/color';
   import type { Interest } from '../lib/types';
 
   let {
@@ -15,7 +15,7 @@
 </script>
 
 {#if tile}
-  <IconChip icon={glyph} color={interestHue(area)} size={size === 'xl' ? 'md' : 'sm'} />
+  <IconChip icon={glyph} color={THEME} size={size === 'xl' ? 'md' : 'sm'} />
 {:else}
-  <Icon name={glyph} {size} {filled} color={colorShades(interestHue(area)).text} />
+  <Icon name={glyph} {size} {filled} color={THEME} />
 {/if}

@@ -4,13 +4,14 @@
   // each space, its color and icon, and Close, Reopen or Delete. Everything else
   // about it is on its page.
   import { Button, Dialog, DurationPicker, Select, Subhead, TextField, formatDuration } from 'mica';
-  import { COLOR_OPTIONS, HABIT_ICONS } from '../lib/habits';
-  import { STATE_NAMES, budgetTotal, editInterest, interestHue, setBudget, setInterestState } from '../lib/interests';
+  import { HABIT_ICONS } from '../lib/habits';
+  import { STATE_NAMES, budgetTotal, editInterest, setBudget, setInterestState } from '../lib/interests';
   import type { Screen } from '../lib/screen.svelte';
   import { bringAreaBack } from '../lib/topic-menus';
   import { INTEREST_STATES, type Interest, type InterestState } from '../lib/types';
   import { overIfActive } from '../lib/week';
   import IconSelect from './IconSelect.svelte';
+  import OwnColor from './OwnColor.svelte';
 
   let { screen, interest }: { screen: Screen; interest: Interest } = $props();
   const replica = $derived(screen.session.replica);
@@ -103,13 +104,10 @@
 
     <section class="group">
       <Subhead title="Look" level={3} />
-      <Select
-        id="i-color"
-        label="Color"
-        showLabel
-        options={COLOR_OPTIONS}
-        value={interestHue(interest)}
-        onchange={(v) => editInterest(replica, interest, { color: v })}
+      <OwnColor
+        value={interest.color}
+        none="None, so it’s in the theme from Settings. Pick one and the whole app is in it while this area is open."
+        onchange={(color) => editInterest(replica, interest, { color })}
       />
       <IconSelect
         id="i-icon"
