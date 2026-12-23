@@ -483,6 +483,28 @@ pub const TOOLS: &[Tool] = &[
         writes: false,
         destructive: false,
     },
+    Tool {
+        name: "remove_space",
+        title: "Delete a space",
+        description: "Deletes a space. What's in another space too stays there. For the topics, tasks and \
+        notes that are only in this one, say where they go: move_to another space, or \
+        delete_contents true to delete them too. With neither it deletes nothing and says what \
+        would be left with no space. Only when the owner asks to delete it: a space that's \
+        finished with is closed with update_space, which keeps everything.",
+        schema: spaces::remove_space_schema,
+        writes: true,
+        destructive: true,
+    },
+    Tool {
+        name: "make_space_from_topic",
+        title: "Make a topic a space",
+        description: "Turns a topic into a space of its own, for one that has outgrown its space: its tasks, \
+        notes and canvas go right into the new space, and the topic goes. Only when the owner \
+        asks. Returns the space.",
+        schema: spaces::make_space_from_topic_schema,
+        writes: true,
+        destructive: true,
+    },
 ];
 
 /// What a tool gets to work with.
@@ -707,6 +729,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "update_space" => spaces::update_space(ctx, args).await,
         "add_file" => files::add_file(ctx, args).await,
         "get_file" => files::get_file(ctx, args).await,
+        "remove_space" => spaces::remove_space(ctx, args).await,
+        "make_space_from_topic" => spaces::make_space_from_topic(ctx, args).await,
         _ => Err(ToolError(format!("{name} isn't built yet"))),
     }
 }
@@ -772,7 +796,9 @@ mod tests {
                 "unlink_tasks",
                 "delete_time",
                 "delete_topic",
-                "delete_habit"
+                "delete_habit",
+                "remove_space",
+                "make_space_from_topic"
             ]
         );
     }
