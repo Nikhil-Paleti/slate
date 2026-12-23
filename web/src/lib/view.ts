@@ -4,6 +4,7 @@
 
 import { closedStatus } from './archive';
 import type { AgentEdit } from './persist';
+import type { Span } from './plan';
 import { taskSpaces, type SpaceRows } from './space-items';
 import { isNote, isWork, type Task, type Work, type TaskStatus, type Priority, type Topic, type TopicStatus } from './types';
 
@@ -95,10 +96,20 @@ export function dueLabel(i: Task, now = new Date()): Due | null {
   return { text: nearDay(i.due, now), urgent: i.due <= today(now) && !isClosed(i) };
 }
 
-/** The day it's planned for, written the same; urgent once that day is past and it's still open. */
-export function planLabel(i: Task, day: string | null, now = new Date()): Due | null {
-  if (!day) return null;
-  return { text: nearDay(day, now), urgent: day < today(now) && !isClosed(i) };
+/**
+ * The day it's planned for, written the same, or the days it takes, like
+ * "Dec 23 – 25"; urgent once the last is past and it's still open.
+ */
+export function planLabel(i: Task, days: Span | null, now = new Date()): Due | null {
+  if (!days) return null;
+  return { text: days.to > days.from ? spanLabel(days) : nearDay(days.from, now), urgent: days.to < today(now) && !isClosed(i) };
+}
+
+/** "Dec 23 – 25", or "Dec 30 – Jan 2". */
+export function spanLabel({ from, to }: Span): string {
+  const day = (d: string, opts: Intl.DateTimeFormatOptions) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', opts);
+  const month: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+  return `${day(from, month)} – ${day(to, from.slice(0, 7) === to.slice(0, 7) ? { day: 'numeric' } : month)}`;
 }
 
 function nearDay(day: string, now: Date): string {
@@ -410,6 +421,7 @@ const FIELD_NAMES: Record<string, string> = {
   labels: 'Labels',
   due: 'Due date',
   do_on: 'Day',
+  do_until: 'Last day',
   do_at: 'Time',
   estimate: 'Estimate',
   space_id: 'Space',

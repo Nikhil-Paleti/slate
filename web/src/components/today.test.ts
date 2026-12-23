@@ -74,6 +74,25 @@ describe('Today', () => {
     expect(target.querySelector('.mica-page-header-description')?.textContent).not.toContain('planned');
   });
 
+  it('keeps a task on each of its days, and in the evening moves only what ends today', async () => {
+    const { r, target, button, groups, now } = await setup();
+    const tomorrow = nextDay(now);
+    r.edit('task', 'late', { status: 'done' });
+    r.edit('task', 'shed', { title: 'Paint the shed', position: 'a', status: 'todo', estimate: 180, do_on: '2020-01-01', do_until: now });
+    r.edit('task', 'beds', { title: 'Dig the beds', position: 'b', status: 'todo', estimate: 120, do_on: now, do_until: tomorrow });
+    r.edit('setting', 'me', { evening_at: '00:00' });
+    flushSync();
+    expect(groups()).toEqual([['Still on your plate', ['now', 'shed', 'beds']]]);
+    expect(target.querySelector('[data-task="beds"]')!.textContent).toMatch(/\w+ \d+ – /);
+    button('Move all to tomorrow')!.click();
+    flushSync();
+    // The shed goes on tomorrow now, as the beds do, and both are still today's too.
+    expect(groups()).toEqual([['Still on your plate', ['shed', 'beds']]]);
+    expect(button('Move to tomorrow')).toBeUndefined();
+    expect(r.tasks.get('shed')).toMatchObject({ do_on: '2020-01-01', do_until: tomorrow });
+    expect(r.tasks.get('beds')).toMatchObject({ do_on: now, do_until: tomorrow });
+  });
+
   it('says how many tasks need a plan, and shows them in the Inbox', async () => {
     const { ui, screen, target, button } = await setup();
     ui.layout = 'board';

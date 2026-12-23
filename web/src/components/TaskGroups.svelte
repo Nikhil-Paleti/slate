@@ -11,7 +11,7 @@
   import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
   import { titleOf } from '../lib/names';
-  import { planDay } from '../lib/plan';
+  import { planDays } from '../lib/plan';
   import { askPlan } from '../lib/planning.svelte';
 
   let {
@@ -91,7 +91,7 @@
           progress={screen.progressOf(row.task)}
           checklist={screen.checklistProgressOf(row.task)}
           time={screen.timeOf(row.task)}
-          planned={planDay(row.task, screen.session.replica.tasks)}
+          planned={planDays(row.task, screen.session.replica.tasks)}
           onplan={() => askPlan(row.task)}
           now={screen.now}
           tree={ui.subtasks === 'nested'}

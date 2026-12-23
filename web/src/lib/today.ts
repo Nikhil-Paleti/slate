@@ -1,11 +1,12 @@
 // What a day holds, for the Today screens: on today, what's late (planned
-// for an earlier day and still open), what's planned for today, what's due
+// for an earlier day and still open), what's planned for today (a task that
+// takes several days is on each of them, and late after the last), what's due
 // by today with no day until then, what's under way, and the few urgent or
 // high things that come next; on any other day, what's planned and what's
 // due then. Each task shows once, in the first section that holds it. A
 // day's planned tasks come in time order, those with a time first.
 
-import { minutesOf } from './plan';
+import { daysOf, minutesOf, onDay, planSpan } from './plan';
 import type { Task } from './types';
 import { compareTasks, daysBetween, isClosed, today } from './view';
 
@@ -43,16 +44,18 @@ export function dayPlan(tasks: Iterable<Task>, day: string, now = new Date()): S
   const timed = (s: Section): Section => ({ ...s, tasks: [...s.tasks].sort(byTime) });
   /** Its day comes only after it's due, or never. */
   const unplannedBy = (i: Task, by: string) => i.do_on === null || i.do_on > by;
+  const planned = (i: Task) => onDay(planSpan(i), day);
   if (day !== t) {
     return [
-      timed(take('day', 'Planned', (i) => i.do_on === day)),
+      timed(take('day', 'Planned', planned)),
       take('due', 'Due', (i) => i.due === day && unplannedBy(i, day)),
     ].filter((s) => s.tasks.length);
   }
-  const late = take('late', 'Late', (i) => i.do_on !== null && i.do_on < t);
+  const last = (i: Task) => planSpan(i)!.to;
+  const late = take('late', 'Late', (i) => i.do_on !== null && last(i) < t);
   return [
-    { ...late, tasks: late.tasks.sort((a, b) => daysBetween(b.do_on!, a.do_on!) || byTime(a, b)) },
-    timed(take('today', 'Today', (i) => i.do_on === t)),
+    { ...late, tasks: late.tasks.sort((a, b) => daysBetween(last(b), last(a)) || byTime(a, b)) },
+    timed(take('today', 'Today', planned)),
     take('due', 'Due', (i) => i.due !== null && i.due <= t && unplannedBy(i, t)),
     take('progress', 'In progress', (i) => i.status === 'in_progress'),
     take('next', 'Up next', (i) => i.priority === 1 || i.priority === 2, UP_NEXT),
@@ -86,11 +89,12 @@ export function dayMarks(tasks: Iterable<Task>): Map<string, { done: boolean }[]
   const out = new Map<string, { done: boolean }[]>();
   for (const i of tasks) {
     if (i.deleted || i.status === 'canceled') continue;
-    const day = i.do_on ?? i.due;
-    if (!day) continue;
-    const marks = out.get(day) ?? [];
-    marks.push({ done: i.status === 'done' });
-    out.set(day, marks);
+    const span = planSpan(i);
+    for (const day of span ? daysOf(span) : i.due ? [i.due] : []) {
+      const marks = out.get(day) ?? [];
+      marks.push({ done: i.status === 'done' });
+      out.set(day, marks);
+    }
   }
   return out;
 }

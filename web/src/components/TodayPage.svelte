@@ -9,6 +9,7 @@
   import { checkIn, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import { planFor } from '../lib/actions';
+  import { onDay, planSpan } from '../lib/plan';
   import type { Habit, Task } from '../lib/types';
   import { settingsOf } from '../lib/settings';
   import { dayMarks, dayPlan, isEvening, longDate, nextDay, plannedMinutes } from '../lib/today';
@@ -31,7 +32,7 @@
   /** Off a phone, a task with no day waits in the Inbox until it has one. */
   const sections = $derived(phone ? plan : plan.filter((s) => s.key !== 'progress' && s.key !== 'next'));
   const marks = $derived(dayMarks(screen.liveTasks));
-  /** From his evening on, today's open tasks can move to tomorrow. */
+  /** From his evening on, today's open tasks can move to tomorrow, but for the ones that go on then anyway. */
   const evening = $derived(isToday && isEvening(screen.now, settingsOf(screen.session.replica).evening_at));
   /** The day showing, as a date at noon so time zones can't move it. */
   const dayDate = $derived(new Date(`${day}T12:00:00`));
@@ -50,10 +51,14 @@
     checkIn(screen.session.replica, h, screen.day, { skipped: !skipped });
   }
 
-  /** Plans these tasks for `to`, with an Undo. */
+  /** Plans these tasks for `to`, with an Undo. One that takes several days goes on until then, and stays today's too. */
   function moveAll(tasks: Task[], to: string, name: string) {
+    const [one] = tasks;
+    const days = planSpan(one!);
+    const goesOn = days !== null && days.from < days.to && days.to < to;
     const undo = planFor(screen.session.replica, tasks, to);
-    ui.say(tasks.length === 1 ? `Moved ${quoted(tasks[0]!)} to ${name}` : `Moved ${tasks.length} tasks to ${name}`, undo);
+    if (tasks.length > 1) ui.say(`Moved ${tasks.length} tasks to ${name}`, undo);
+    else ui.say(goesOn ? `${quoted(one!)} goes on until ${name}` : `Moved ${quoted(one!)} to ${name}`, undo);
   }
 
   /** What the day's estimates add up to, what's late included. */
@@ -70,15 +75,16 @@
 
 {#snippet groups()}
   {#each sections as section (section.key)}
+    {@const ending = section.tasks.filter((t) => !onDay(planSpan(t), nextDay(now)))}
     <ListGroup title={section.key === 'today' && evening ? 'Still on your plate' : section.name} count={section.tasks.length} collapsible={false}>
       {#snippet actions()}
         {#if section.key === 'late' || (isToday && section.key === 'due')}
           <Button variant="ghost" size="sm" onclick={() => moveAll(section.tasks, now, 'today')}>
             {section.tasks.length === 1 ? 'Move to today' : 'Move all to today'}
           </Button>
-        {:else if section.key === 'today' && evening}
-          <Button variant="ghost" size="sm" onclick={() => moveAll(section.tasks, nextDay(now), 'tomorrow')}>
-            {section.tasks.length === 1 ? 'Move to tomorrow' : 'Move all to tomorrow'}
+        {:else if section.key === 'today' && evening && ending.length}
+          <Button variant="ghost" size="sm" onclick={() => moveAll(ending, nextDay(now), 'tomorrow')}>
+            {ending.length === 1 ? 'Move to tomorrow' : 'Move all to tomorrow'}
           </Button>
         {/if}
       {/snippet}

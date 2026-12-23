@@ -4,7 +4,7 @@
 // today". Plain functions, so every page filters the same way.
 
 import { inNothing, taskSpaces, type SpaceRows } from './space-items';
-import { needsPlan, planDay } from './plan';
+import { needsPlan, planDays, type Span } from './plan';
 import { isNote, type Label, type Topic, type Task } from './types';
 import { NONE, PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, STATUS_ORDER, daysBetween, isClosed, today } from './view';
 
@@ -52,12 +52,12 @@ function has(t: Task, kind: FilterKind, value: string, r: FilterRows, now: Date)
       return String(t.priority) === value;
     case 'day': {
       if (value === 'unplanned') return needsPlan(t);
-      const day = planDay(t, r.tasks);
-      return day !== null && within(day, value, t, now);
+      const days = planDays(t, r.tasks);
+      return days !== null && within(days, value, t, now);
     }
     case 'due': {
       if (value === NONE || t.due === null) return value === NONE && t.due === null;
-      return within(t.due, value, t, now);
+      return within({ from: t.due, to: t.due }, value, t, now);
     }
     case 'label':
       return value === NONE ? !t.labels.some((id) => isLive(r.labels.get(id))) : t.labels.includes(value);
@@ -68,11 +68,11 @@ function has(t: Task, kind: FilterKind, value: string, r: FilterRows, now: Date)
   }
 }
 
-/** Whether a task's date is late, today or in the next days. What's done isn't late. */
-function within(date: string, value: string, t: Task, now: Date): boolean {
-  const days = daysBetween(today(now), date);
-  if (value === 'late') return days < 0 && !isClosed(t);
-  return value === 'today' ? days === 0 : days >= 0 && days <= WEEK_DAYS;
+/** Whether any of a task's days is today or in the next ones, or all are past. What's done isn't late. */
+function within({ from, to }: Span, value: string, t: Task, now: Date): boolean {
+  const [first, last] = [daysBetween(today(now), from), daysBetween(today(now), to)];
+  if (value === 'late') return last < 0 && !isClosed(t);
+  return last >= 0 && first <= (value === 'today' ? 0 : WEEK_DAYS);
 }
 
 const isLive = (row: { deleted: boolean } | undefined): boolean => row?.deleted === false;

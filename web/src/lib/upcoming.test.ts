@@ -29,6 +29,11 @@ describe('upcoming', () => {
     ]);
   });
 
+  it('shows a task on each day it takes, from today on', () => {
+    const days = upcoming([task('shed', { do_on: '2026-12-05', do_until: '2026-12-08', due: '2026-12-20' })], NOW);
+    expect(days.map((d) => d.date)).toEqual(['2026-12-06', '2026-12-07', '2026-12-08']);
+  });
+
   it('is empty with nothing dated ahead', () => {
     expect(upcoming([task('x', {})], NOW)).toEqual([]);
   });

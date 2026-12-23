@@ -38,13 +38,29 @@ export function needsPlan(t: Task): boolean {
   return t.status !== null && !isClosed(t) && t.parent_id === null && (t.estimate === null || t.do_on === null);
 }
 
-/** The day it's planned for: a subtask without its own takes its parent's. */
-export function planDay(t: Task, tasks: ReadonlyMap<string, Task>): string | null {
-  return t.do_on ?? (t.parent_id ? (tasks.get(t.parent_id)?.do_on ?? null) : null);
+/** The days it's planned for: a subtask without its own takes its parent's. */
+export function planDays(t: Task, tasks: ReadonlyMap<string, Task>): Span | null {
+  const parent = t.parent_id ? tasks.get(t.parent_id) : undefined;
+  return planSpan(t) ?? (parent ? planSpan(parent) : null);
 }
 
-/** What these tasks add up to, in minutes. A subtask's time is part of its parent's, when that's here too. */
+/** What's the most days a task shows on: past a year, a last day is a slip of the finger. */
+const MOST_DAYS = 366;
+
+/** Every day it's planned for, first to last. */
+export function daysOf(span: Span): string[] {
+  const days = Math.min(daysBetween(span.from, span.to) + 1, MOST_DAYS);
+  return Array.from({ length: days }, (_, n) => addDays(span.from, n));
+}
+
+/** One day's even share of a task's estimate, in minutes: all of it for a task of one day. The server's is in core/src/dates.rs. */
+export function dayShare(t: Pick<Task, 'do_on' | 'do_until' | 'estimate'>): number {
+  const span = planSpan(t);
+  return Math.round((t.estimate ?? 0) / (span ? daysBetween(span.from, span.to) + 1 : 1));
+}
+
+/** What these tasks add up to in a day, in minutes. A subtask's time is part of its parent's, when that's here too. */
 export function minutesOf(tasks: readonly Task[]): number {
   const here = new Set(tasks.map((t) => t.id));
-  return tasks.reduce((n, t) => n + (t.parent_id && here.has(t.parent_id) ? 0 : (t.estimate ?? 0)), 0);
+  return tasks.reduce((n, t) => n + (t.parent_id && here.has(t.parent_id) ? 0 : dayShare(t)), 0);
 }
