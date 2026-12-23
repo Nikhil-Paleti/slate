@@ -68,7 +68,7 @@
 <span class="meta">
   {#each screen.labelsOf(task) as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
-  {#if !note}<TimeBadge time={screen.timeOf(task)} running={false} estimate={task.estimate} label="Time on {name}" />{/if}
+  {#if !note}<TimeBadge time={screen.timeOf(task)} estimate={task.estimate} label="Time on {name}" />{/if}
 </span>
 <!-- Topic or space and due date on a line of their own, the date at the end, so every card reads the same. -->
 {#if home || due}

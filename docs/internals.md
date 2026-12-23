@@ -294,3 +294,10 @@ lists a task's, newest first: `field`, `old` and new `value`, `agent`, `at`,
 and `settled`, null while it stands, `undone` once the owner or an agent put the old
 value back, or `changed` once something else was written over it. A task an
 agent made is one entry with the field `made`.
+
+When tasks and notes changed, and whether he or an agent did it, is in
+`task_activity`, for reviews. It only grows, from the day the server first
+had it: a row for each field changed, one for a sitting (5 minutes), at the
+time it was made even if it synced later. A task's planned day (`do_on`)
+and its status keep every change, with the value before and after. Devices don't get it: only a review reads
+it, and one is asked for from the server (`src/activity.rs`).

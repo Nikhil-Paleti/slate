@@ -21,6 +21,7 @@ mod habits;
 mod history;
 mod links;
 mod names;
+pub(crate) mod old_space;
 mod order;
 mod read;
 pub(crate) mod renamed;
