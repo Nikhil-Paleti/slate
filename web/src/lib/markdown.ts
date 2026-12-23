@@ -15,7 +15,7 @@ export function escapeHtml(s: string): string {
 
 function safeUrl(url: string): string | null {
   const u = url.trim();
-  return /^(https?:\/\/|mailto:)[^\s<>"']+$/i.test(u) ? u : null;
+  return /^(https?:\/\/|mailto:)[^\s<>"'\u0000]+$/i.test(u) ? u : null;
 }
 
 function link(url: string, text: string): string {
@@ -37,7 +37,7 @@ export function inline(raw: string): string {
     links.push(link(escapeHtml(ok), inlineMarks(escapeHtml(text))));
     return `\u0001${links.length - 1}\u0001`;
   });
-  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<>"'()]+[^\s<>"'().,;:!?])/g, (_, pre: string, url: string) => {
+  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<>"'()\u0000]+[^\s<>"'().,;:!?\u0000])/g, (_, pre: string, url: string) => {
     links.push(link(escapeHtml(url), escapeHtml(url)));
     return `${pre}\u0001${links.length - 1}\u0001`;
   });
@@ -56,7 +56,8 @@ function inlineMarks(s: string): string {
 }
 
 export function renderMarkdown(src: string): string {
-  const lines = src.replace(/\r\n?/g, '\n').split('\n');
+  // The control characters are what inline() holds places with.
+  const lines = src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -74,7 +75,7 @@ export function renderMarkdown(src: string): string {
       i++;
       continue;
     }
-    const h = /^(#{1,3})\s+(.*)$/.exec(line);
+    const h = /^ {0,3}(#{1,3})\s+(.*)$/.exec(line);
     if (h) {
       const level = h[1]!.length; // mica's prose gives h1, h2 and h3 each a size of its own.
       out.push(`<h${level}>${inline(h[2]!)}</h${level}>`);
@@ -106,7 +107,8 @@ export function renderMarkdown(src: string): string {
       out.push(`<${tag}>${items.join('')}</${tag}>`);
       continue;
     }
-    const para: string[] = [];
+    // Always takes the line it's on, so nothing can hold the loop still.
+    const para: string[] = [inline(lines[i++]!)];
     while (
       i < lines.length &&
       lines[i]!.trim() &&
