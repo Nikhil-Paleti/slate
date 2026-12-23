@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Settings, over the page he was on, which Back returns to: the spaces
-  // with their hours and day length, how tasks open, the view
+  // Settings, over the page he was on, which Back returns to: how tasks
+  // open, the view
   // topics and areas open in, when his evening starts (for Today's
   // move-to-tomorrow card), the day his weeks start on (for the calendar and
   // the day strips), the app's color, how long after closing work is archived for him,
@@ -17,7 +17,6 @@
   import type { AreaView, OpenIn, TopicView } from '../lib/types';
   import type { SettingsSection } from '../lib/ui.svelte';
   import { sinceText } from '../lib/view';
-  import SpacesSettings from './SpacesSettings.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
@@ -25,7 +24,6 @@
   const sync = $derived(session.sync);
   /** Each section's name and icon, in order. */
   const TITLES: Record<SettingsSection, { title: string; icon: IconName }> = {
-    spaces: { title: 'Spaces and hours', icon: 'layers' },
     tasks: { title: 'Tasks and notes', icon: 'checklist' },
     areas: { title: 'Areas and topics', icon: 'compass' },
     day: { title: 'Your day', icon: 'today' },
@@ -231,7 +229,7 @@
         <span role="alert">Use a whole number of days from 1 to {MAX_ARCHIVE_DAYS}.</span>
       {:else}
         {archiveAfter
-          ? `Done and canceled tasks, notes and topics are archived ${archiveAfter === 1 ? '1 day' : `${archiveAfter} days`} after they close, in every space. Open work never is.`
+          ? `Done and canceled tasks, notes and topics are archived ${archiveAfter === 1 ? '1 day' : `${archiveAfter} days`} after they close. Open work never is.`
           : 'Not set, so nothing is archived for you. Setting it archives closed work older than that right away.'}
       {/if}
     {/snippet}
@@ -294,12 +292,6 @@
   {/if}
 {/snippet}
 
-{#snippet spaces()}<SpacesSettings {screen} />{/snippet}
-
-{#snippet newSpace()}
-  {#if screen.spaces.length}<Button size="sm" onclick={() => (ui.newSpace = true)}>New space</Button>{/if}
-{/snippet}
-
 {#snippet section(id: SettingsSection, rows: Snippet, actions?: Snippet)}
   {#if !beside || ui.settings === id}
     <section aria-label={TITLES[id].title} data-section={id}>
@@ -322,7 +314,6 @@
       </NavSection>
     {/if}
     <div class="body" bind:this={body}>
-      {@render section('spaces', spaces, newSpace)}
       {@render section('tasks', tasks)}
       {@render section('areas', areas)}
       {@render section('day', day)}
@@ -418,11 +409,6 @@
 
   .body :global(.mica-list-row-main) {
     flex-basis: 13rem;
-  }
-
-  /* A space's button and menu are small enough to stay beside its name. */
-  .body :global(.mica-list-row.space) {
-    flex-wrap: nowrap;
   }
 
   .body :global(.mica-list-row-description) {

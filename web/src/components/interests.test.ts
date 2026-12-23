@@ -27,16 +27,14 @@ async function setup(extraActive = 0) {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   const now = Date.now();
-  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
   put('interest', 'k', { name: 'Kernels', why: 'Write fast GPU code', notes: 'GPU **kernels**', state: 'active', position: 'a' });
   put('interest', 'pb', { name: 'Pickleball', why: 'Play twice a week', state: 'someday', position: 'b' });
   put('interest', 'old', { name: 'Chess', state: 'archived', position: 'c' });
   for (let n = 0; n < extraActive; n++) put('interest', `x${n}`, { name: `Extra ${n}`, state: 'active', position: `d${n}` });
-  put('project', 'flash', { space_id: 'w', name: 'Flash attention', interest_id: 'k', status: 'active', position: 'a' });
-  put('project', 'move', { space_id: 'w', name: 'Move house', status: 'active', position: 'b' });
-  put('task', 't1', { space_id: 'w', project_id: 'flash', title: 'Tile the softmax', status: 'in_progress', number: 7 });
-  put('task', 't2', { space_id: 'p', interest_id: 'k', title: 'Read the CUDA book', status: 'todo', number: 3 });
+  put('project', 'flash', { name: 'Flash attention', interest_id: 'k', status: 'active', position: 'a' });
+  put('project', 'move', { name: 'Move house', status: 'active', position: 'b' });
+  put('task', 't1', { project_id: 'flash', title: 'Tile the softmax', status: 'in_progress', old_id: 'WRK-7' });
+  put('task', 't2', { interest_id: 'k', title: 'Read the CUDA book', status: 'todo', old_id: 'PER-3' });
   put('habit', 'h1', { space_id: 'p', name: 'Read a paper', interest_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
   put('timeentry', 'e1', { task_id: 't1', started_at: now - 3 * HOUR, ended_at: now - HOUR });
   put('timeentry', 'e2', { task_id: 't2', started_at: now - 2 * HOUR, ended_at: now - HOUR });
@@ -51,7 +49,6 @@ async function setup(extraActive = 0) {
   await session.open();
   const ui = new Ui(localStorage);
   ui.showInterests();
-  ui.showSpace('all');
   const screen = new Screen(session, ui);
   return { session, ui, screen };
 }
@@ -247,7 +244,7 @@ describe('area pickers', () => {
 
   it('keeps a note with no topic in at least one area', async () => {
     const { r, field, open, box, dialog, close } = await details('n', (r) =>
-      r.edit('task', 'n', { space_id: 'p', interest_id: 'k', title: 'A link', kind: 'note', status: 'todo' }),
+      r.edit('task', 'n', { interest_id: 'k', title: 'A link', kind: 'note', status: 'todo' }),
     );
     field().querySelector<HTMLButtonElement>('[aria-label="Take out of Kernels"]')!.click();
     flushSync();

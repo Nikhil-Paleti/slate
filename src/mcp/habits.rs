@@ -103,7 +103,6 @@ fn short(h: &Value) -> Value {
         "space": h["space_key"],
         "schedule": h["schedule"],
         "target": h["target"],
-        "minutes": h["minutes"],
         "color": h["color"],
         "icon": h["icon"],
         "archived": h["archived"],

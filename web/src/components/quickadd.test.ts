@@ -15,15 +15,13 @@ import { lastToast } from '../lib/test/toast';
 async function setup(component: typeof QuickAdd | typeof CommandPalette, prep?: (ui: Ui) => void) {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'task' | 'label' | 'project', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'task' | 'label' | 'project', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
-  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
-  put('label', 'errand', { space_id: 'p', name: 'errand', color: '#0b7f8f' });
-  put('project', 'home', { space_id: 'p', name: 'Home', position: 'a' });
-  put('task', 'i1', { space_id: 'w', title: 'Profile the sweep', number: 41 });
-  put('task', 'i2', { space_id: 'p', title: 'Renew passport', number: 3 });
+  put('label', 'errand', { name: 'errand', color: '#0b7f8f' });
+  put('project', 'home', { name: 'Home', position: 'a' });
+  put('task', 'i1', { title: 'Profile the sweep', old_id: 'WRK-41' });
+  put('task', 'i2', { title: 'Renew passport', old_id: 'PER-3' });
   localStorage.clear();
   const session = new Session({
     storage: localStorage,
@@ -34,7 +32,6 @@ async function setup(component: typeof QuickAdd | typeof CommandPalette, prep?: 
   });
   await session.open();
   const ui = new Ui(localStorage);
-  ui.space = 'p';
   prep?.(ui);
   const screen = new Screen(session, ui);
   // Dialogs render at the end of the body: start each test with an empty one.
@@ -72,13 +69,11 @@ function key(el: Element, key: string, mods: KeyboardEventInit = {}) {
 describe('quick-add', () => {
   it("starts in the topic being looked at, with a board column's status", async () => {
     const { target, session, ui, comp } = await setup(QuickAdd, (ui) => {
-      ui.space = 'all';
       ui.showProject('home');
       ui.addTo = { status: 'in_progress' };
       ui.adding = '';
     });
     expect(ui.addTo).toBeNull();
-    expect(document.querySelector('.crumb')?.textContent).toContain('Personal');
     expect(document.querySelector('.chips')?.textContent).toContain('In progress');
     expect(document.querySelector<HTMLInputElement>('input[aria-label="Topic or area"]')?.value).toBe('Home');
     const title = titleField();
@@ -86,15 +81,14 @@ describe('quick-add', () => {
     type(estimateField(), '1h 30m');
     key(title, 'Enter');
     const made = [...session.replica.tasks.values()].find((i) => i.title === 'Fix the gate')!;
-    expect(made).toMatchObject({ space_id: 'p', project_id: 'home', status: 'in_progress', estimate: 90 });
+    expect(made).toMatchObject({ project_id: 'home', status: 'in_progress', estimate: 90 });
     unmount(comp);
   });
 
   it('says so when the page’s filters hide the new task', async () => {
     const { ui, comp } = await setup(QuickAdd, (ui) => {
       ui.showInbox();
-      ui.showSpace('p');
-      ui.setFilters('inbox p', { priority: ['1'] });
+      ui.setFilters('inbox', { priority: ['1'] });
       ui.adding = '';
     });
     const add = (text: string) => {
@@ -112,10 +106,8 @@ describe('quick-add', () => {
     unmount(comp);
   });
 
-  it('colours what it read and creates the task in the space showing', async () => {
+  it('colours what it read and creates the task', async () => {
     const { target, session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
-    expect(document.querySelector('.crumb')?.textContent).toContain('Personal');
-    expect(document.querySelector('.num')?.textContent).toBe('PER-4');
 
     const title = titleField();
     type(title, 'Renew car registration !high #errand #dmv fri @home');
@@ -128,7 +120,7 @@ describe('quick-add', () => {
     type(document.querySelector('textarea')!, 'Bring the old card');
     key(title, 'Enter');
     const made = [...session.replica.tasks.values()].find((i) => i.title === 'Renew car registration')!;
-    expect(made).toMatchObject({ space_id: 'p', priority: 2, project_id: 'home', description: 'Bring the old card' });
+    expect(made).toMatchObject({ priority: 2, project_id: 'home', description: 'Bring the old card' });
     expect(made.labels).toHaveLength(2);
     expect(ui.adding).toBeNull();
     expect(lastToast()?.text).toBe('Created “Renew car registration”');
@@ -169,7 +161,7 @@ describe('quick-add', () => {
     const { session, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
     const r = session.replica;
     r.edit('project', 'home', { archived_at: 5 });
-    r.edit('project', 'hometown', { space_id: 'p', name: 'Hometown', status: 'active', position: 'z' });
+    r.edit('project', 'hometown', { name: 'Hometown', status: 'active', position: 'z' });
     flushSync();
     type(titleField(), 'Book a train @homet');
     expect(document.querySelector<HTMLInputElement>('input[aria-label="Topic or area"]')?.value).toBe('Hometown');
@@ -206,7 +198,7 @@ describe('quick-add', () => {
     expect(document.querySelector('.chips [aria-label="Kind"], .chips [role="radiogroup"]')).toBeNull();
     key(title, 'Enter');
     const made = [...session.replica.habits.values()].find((h) => h.name === 'Stretch')!;
-    expect(made).toMatchObject({ space_id: 'p', schedule: { days: [1, 3] }, target: 1 });
+    expect(made).toMatchObject({ schedule: { days: [1, 3] }, target: 1 });
     expect([...session.replica.tasks.values()].some((i) => i.title.startsWith('Stretch'))).toBe(false);
     expect(lastToast()?.text).toBe('Created habit “Stretch”');
     unmount(comp);
@@ -289,11 +281,8 @@ describe('quick-add', () => {
     unmount(comp);
   });
 
-  it('switches space from the crumb and cycles status', async () => {
+  it('cycles status, and stays open on ⌘↵', async () => {
     const { target, session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
-    document.querySelector<HTMLButtonElement>('.space')!.click();
-    flushSync();
-    expect(document.querySelector('.num')?.textContent).toBe('WRK-42');
     type(estimateField(), '2h');
     const status = [...document.querySelectorAll('button')].find((b) => b.title === 'Status')!;
     status.click();
@@ -301,7 +290,7 @@ describe('quick-add', () => {
     type(titleField(), 'Write the plan');
     key(document.querySelector('textarea')!, 'Enter', { metaKey: true });
     const made = [...session.replica.tasks.values()].find((i) => i.title === 'Write the plan')!;
-    expect(made).toMatchObject({ space_id: 'w', status: 'in_progress' });
+    expect(made).toMatchObject({ status: 'in_progress' });
     // ⌘↵ keeps the box open, empty, for the next one.
     expect(ui.adding).not.toBeNull();
     expect(titleField().value).toBe('');
@@ -335,7 +324,7 @@ describe('quick-add', () => {
 });
 
 describe('command palette', () => {
-  it('finds tasks in every space and opens one', async () => {
+  it('finds a task and opens it', async () => {
     const { target, ui, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
     const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'sweep');
@@ -345,14 +334,13 @@ describe('command palette', () => {
     key(input, 'Enter');
     await Promise.resolve();
     expect(ui.open).toBe('i1');
-    expect(ui.space).toBe('w');
     expect(ui.palette).toBe(false);
     unmount(comp);
   });
 
   it('shows a note as a note, with nothing to mark done', async () => {
     const { session, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
-    const n1 = session.replica.create('task', { space_id: 'p', title: 'Passport office hours', kind: 'note', project_id: 'home', position: 'z' });
+    const n1 = session.replica.create('task', { title: 'Passport office hours', kind: 'note', project_id: 'home', position: 'z' });
     flushSync();
     const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'office hours');
@@ -401,7 +389,6 @@ describe('command palette', () => {
       'Create topic NT',
       'Create habit NH',
       'Create area NA',
-      'Create space',
       'New area “create” Starts active',
     ]);
     type(input, 'create topic');
@@ -411,7 +398,7 @@ describe('command palette', () => {
     unmount(comp);
   });
 
-  it('moves the selected task to another space or topic', async () => {
+  it('moves the selected task to a topic', async () => {
     const { ui, comp } = await setup(CommandPalette, (ui) => {
       ui.palette = true;
       ui.selected = 'i2';
@@ -419,11 +406,11 @@ describe('command palette', () => {
     const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'move');
     const rows = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
-    expect(rows.slice(0, 2)).toEqual(['Move PER-3 to topic… M', 'Move PER-3 to space…']);
-    type(input, 'to space');
+    expect(rows[0]).toBe('Move PER-3 to topic… M');
+    type(input, 'to topic');
     key(input, 'Enter');
     await Promise.resolve();
-    expect(ui.moving).toBe('space');
+    expect(ui.moving).toBe(true);
     unmount(comp);
   });
 });

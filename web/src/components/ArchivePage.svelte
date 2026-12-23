@@ -46,11 +46,10 @@
     { value: 'note' as const, label: 'Notes' },
     { value: 'project' as const, label: 'Topics' },
   ];
-  const space = $derived(screen.space ?? 'all');
   const projectOptions = $derived([
     { value: 'any', label: 'Any topic' },
     ...[...replica.projects.values()]
-      .filter((p) => !p.deleted && (space === 'all' || p.space_id === space))
+      .filter((p) => !p.deleted)
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((p) => ({ value: p.id, label: p.name })),
   ]);
@@ -62,7 +61,6 @@
   const hits = $derived(
     searchHistory(replica, {
       text,
-      space,
       kind: kind === 'any' ? null : kind,
       project: project === 'any' ? null : project,
       interest: interest === 'any' ? null : interest,

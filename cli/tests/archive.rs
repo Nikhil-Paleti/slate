@@ -4,29 +4,26 @@ use common::Server;
 use serde_json::{Value, json};
 
 fn seed() -> Server {
-    let s = Server::with_spaces();
-    s.area("life", "Life");
+    let s = Server::new();
+    s.space("life", "Life");
     s.api(
         "POST",
-        "/api/projects",
-        Some(json!({"id": "home", "space_id": "p", "name": "Home", "areas": ["life"]})),
+        "/api/v2/topics",
+        Some(json!({"id": "home", "name": "Home", "spaces": ["life"]})),
     );
     for (id, fields) in [
-        ("a", json!({"space_id": "p", "title": "Pay rent"})),
-        (
-            "b",
-            json!({"space_id": "p", "title": "Paint the hall", "project_id": "home"}),
-        ),
+        ("a", json!({"title": "Pay rent"})),
+        ("b", json!({"title": "Paint the hall", "topic_id": "home"})),
     ] {
         let mut body = fields;
         body["id"] = json!(id);
-        s.api("POST", "/api/tasks", Some(body));
+        s.task(body);
     }
     s
 }
 
 fn titles(s: &Server, args: &[&str]) -> Vec<String> {
-    let mut all = vec!["ls", "-s", "all", "--json"];
+    let mut all = vec!["ls", "--json"];
     all.extend_from_slice(args);
     s.slate(&all).json()["tasks"]
         .as_array()
@@ -39,15 +36,15 @@ fn titles(s: &Server, args: &[&str]) -> Vec<String> {
 #[test]
 fn tasks_can_be_archived_and_brought_back() {
     let s = seed();
-    let out = s.slate(&["archive", "PER-1"]).ok();
+    let out = s.slate(&["archive", "task-001"]).ok();
     assert!(out.contains("Pay rent"), "{out}");
     assert_eq!(titles(&s, &[]), ["Paint the hall"]);
     assert_eq!(titles(&s, &["--archived"]), ["Pay rent"]);
     assert_eq!(titles(&s, &["--with-archived"]).len(), 2);
-    let shown = s.slate(&["ls", "-s", "all", "--archived"]).ok();
+    let shown = s.slate(&["ls", "--archived"]).ok();
     assert!(shown.contains("archived"), "{shown}");
 
-    let task = s.slate(&["unarchive", "PER-1", "--json"]).json();
+    let task = s.slate(&["unarchive", "task-001", "--json"]).json();
     let task = if task.is_array() {
         task[0].clone()
     } else {
@@ -63,13 +60,11 @@ fn a_topic_takes_its_tasks_along() {
     let out = s.slate(&["topic", "close", "home"]).ok();
     assert!(out.contains("Closed topic Home"), "{out}");
     assert_eq!(titles(&s, &[]), ["Pay rent"]);
-    let topics = s.slate(&["topics", "-s", "all", "--json"]).json();
-    assert_eq!(topics["projects"], json!([]));
-    let topics = s
-        .slate(&["topics", "-s", "all", "--closed", "--json"])
-        .json();
-    assert_eq!(topics["projects"][0]["name"], "Home");
-    let all = s.slate(&["topics", "-s", "all", "--all"]).ok();
+    let topics = s.slate(&["topics", "--json"]).json();
+    assert_eq!(topics["topics"], json!([]));
+    let topics = s.slate(&["topics", "--closed", "--json"]).json();
+    assert_eq!(topics["topics"][0]["name"], "Home");
+    let all = s.slate(&["topics", "--all"]).ok();
     assert!(all.contains("Home  done"), "{all}");
 
     // Still found by name, to bring it back.
@@ -80,21 +75,21 @@ fn a_topic_takes_its_tasks_along() {
     // The old words, and a new task, which reopens it.
     s.slate(&["topic", "archive", "home"]).ok();
     let out = s
-        .slate(&["add", "-s", "PER", "--topic", "home", "Hang the lamp"])
+        .slate(&["add", "--topic", "home", "Hang the lamp 20m today"])
         .ok();
     assert!(out.ends_with("Reopened Home\n"), "{out}");
     assert_eq!(titles(&s, &[]).len(), 3);
 }
 
 #[test]
-fn an_area_closes_with_its_topics_and_reopens() {
+fn an_space_closes_with_its_topics_and_reopens() {
     let s = seed();
-    let out = s.slate(&["area", "close", "life"]).ok();
+    let out = s.slate(&["space", "close", "life"]).ok();
     assert_eq!(out, "Life  closed\n");
     assert_eq!(titles(&s, &[]), ["Pay rent"]);
-    let out = s.slate(&["topics", "-s", "all", "--closed"]).ok();
+    let out = s.slate(&["topics", "--closed"]).ok();
     assert!(out.contains("Home  closed"), "{out}");
-    let out = s.slate(&["area", "reopen", "life"]).ok();
+    let out = s.slate(&["space", "reopen", "life"]).ok();
     assert_eq!(out, "Life  active\n");
     assert_eq!(titles(&s, &[]).len(), 2);
 }

@@ -44,7 +44,7 @@ fn time_field(body: &Fields, field: &str) -> ApiResult<Option<i64>> {
     }
 }
 
-/// `POST /api/tasks/{id or WRK-12}/time` with `started_at` and `ended_at`
+/// `POST /api/tasks/{id}/time` with `started_at` and `ended_at`
 /// (Unix ms), and optionally `note`: time added by hand.
 async fn add(
     State(engine): State<Engine>,
@@ -138,11 +138,11 @@ struct ReportQuery {
     from: Option<String>,
     /// Last day, included; `from` if left out.
     to: Option<String>,
-    /// Only this task (id or WRK-12).
+    /// Only this task (by any id it has).
     task: Option<String>,
 }
 
-/// `GET /api/time[?from=DATE][&to=DATE][&task=WRK-12]`: entries that
+/// `GET /api/time[?from=DATE][&to=DATE][&task=7k3m9x2q]`: entries that
 /// overlap those days, oldest first, with `in_range_ms` for the part inside
 /// them and `total_ms` for all of it, `agent_ms` for the part agents'
 /// entries ran. Days run 4 AM to 4 AM in the server's
@@ -253,16 +253,16 @@ mod tests {
             let (code, body) = app
                 .request(
                     Method::PATCH,
-                    "/api/tasks/PER-1",
+                    "/api/tasks/00000001",
                     Some(json!({ "status": status, "estimate": 30 })),
                 )
                 .await;
             assert_eq!(code, StatusCode::OK, "{body}");
         }
-        let (_, task) = app.get("/api/tasks/PER-1").await;
+        let (_, task) = app.get("/api/tasks/00000001").await;
         assert_eq!(task["time_entries"], json!([]));
         assert_eq!(task["time"], json!({"own_ms": 0, "total_ms": 0}));
-        let (status, _) = app.post("/api/tasks/PER-1/timer", json!({})).await;
+        let (status, _) = app.post("/api/tasks/00000001/timer", json!({})).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "no timers");
     }
 
@@ -284,12 +284,12 @@ mod tests {
                 body
             }
         };
-        let entry = add("PER-1", 2).await;
+        let entry = add("00000001", 2).await;
         assert_eq!(entry["duration_ms"], 2 * HOUR);
-        add("PER-2", 1).await;
-        add("PER-3", 3).await;
+        add("00000002", 1).await;
+        add("00000003", 3).await;
 
-        let (_, a) = app.get("/api/tasks/PER-1").await;
+        let (_, a) = app.get("/api/tasks/00000001").await;
         assert_eq!(a["time"]["own_ms"], 2 * HOUR);
         assert_eq!(a["time"]["total_ms"], 3 * HOUR, "the subtask's hour counts");
         let (_, list) = app.get("/api/tasks?parent=none&sort=created").await;
@@ -298,8 +298,9 @@ mod tests {
         assert_eq!(home["time_ms"], 6 * HOUR);
 
         // A deleted subtask's time drops out.
-        app.request(Method::DELETE, "/api/tasks/PER-2", None).await;
-        let (_, a) = app.get("/api/tasks/PER-1").await;
+        app.request(Method::DELETE, "/api/tasks/00000002", None)
+            .await;
+        let (_, a) = app.get("/api/tasks/00000001").await;
         assert_eq!(a["time"]["total_ms"], 2 * HOUR);
     }
 
@@ -309,7 +310,7 @@ mod tests {
         let now = now_ms();
         let (_, e) = app
             .post(
-                "/api/tasks/PER-1/time",
+                "/api/tasks/00000001/time",
                 json!({"started_at": now - 2 * HOUR, "ended_at": now - HOUR}),
             )
             .await;
@@ -319,12 +320,14 @@ mod tests {
             .request(
                 Method::PATCH,
                 &url,
-                Some(json!({"started_at": now - 3 * HOUR, "note": "longer", "task_id": "PER-3"})),
+                Some(
+                    json!({"started_at": now - 3 * HOUR, "note": "longer", "task_id": "00000003"}),
+                ),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{fixed}");
         assert_eq!(fixed["duration_ms"], 2 * HOUR);
-        assert_eq!(fixed["task"], "PER-3");
+        assert_eq!(fixed["task"], "00000003");
 
         for (body, code) in [
             (json!({"started_at": now}), StatusCode::UNPROCESSABLE_ENTITY),
@@ -345,16 +348,19 @@ mod tests {
             .request(Method::PATCH, &url, Some(json!({"note": "x"})))
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
-        let (_, c) = app.get("/api/tasks/PER-3").await;
+        let (_, c) = app.get("/api/tasks/00000003").await;
         assert_eq!(c["time"]["own_ms"], 0);
 
         let (status, _) = app
-            .post("/api/tasks/PER-1/time", json!({"started_at": now - HOUR}))
+            .post(
+                "/api/tasks/00000001/time",
+                json!({"started_at": now - HOUR}),
+            )
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "an end is needed");
         let (status, _) = app
             .post(
-                "/api/tasks/PER-1/time",
+                "/api/tasks/00000001/time",
                 json!({"started_at": now, "ended_at": now - HOUR}),
             )
             .await;
@@ -365,9 +371,9 @@ mod tests {
     async fn report_gives_clock_time_when_entries_overlap() {
         let app = setup().await;
         let now = now_ms();
-        // Two hours on PER-1 and one on PER-2 inside them, both ended an
+        // Two hours on 00000001 and one on 00000002 inside them, both ended an
         // hour ago, so they fall in today or yesterday.
-        for (task, from, to) in [("PER-1", 3 * HOUR, HOUR), ("PER-2", 2 * HOUR, HOUR)] {
+        for (task, from, to) in [("00000001", 3 * HOUR, HOUR), ("00000002", 2 * HOUR, HOUR)] {
             let (status, body) = app
                 .post(
                     &format!("/api/tasks/{task}/time"),
@@ -396,7 +402,7 @@ mod tests {
         let (start, _) = crate::timer::days_ms(yesterday, yesterday).unwrap();
         // Two hours that started an hour before yesterday began.
         app.post(
-            "/api/tasks/PER-1/time",
+            "/api/tasks/00000001/time",
             json!({"started_at": start - HOUR, "ended_at": start + HOUR}),
         )
         .await;
@@ -413,12 +419,12 @@ mod tests {
 
         let (_, both) = app
             .get(&format!(
-                "/api/time?from={before}&to={yesterday}&task=PER-1"
+                "/api/time?from={before}&to={yesterday}&task=00000001"
             ))
             .await;
         assert_eq!(both["total_ms"], 2 * HOUR);
         let (_, other) = app
-            .get(&format!("/api/time?from={before}&to={today}&task=PER-3"))
+            .get(&format!("/api/time?from={before}&to={today}&task=00000003"))
             .await;
         assert_eq!(other["entries"], json!([]));
         let (_, empty_today) = app.get("/api/time").await;
@@ -457,7 +463,7 @@ mod tests {
                 Method::POST,
                 "/mcp",
                 Some(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                            "params": {"name": "log_time", "arguments": {"id": "PER-1", "minutes": 20}}})),
+                            "params": {"name": "log_time", "arguments": {"id": "00000001", "minutes": 20}}})),
                 &token("Claude"),
             )
             .await;

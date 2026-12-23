@@ -232,7 +232,7 @@ mod tests {
         patch(&app, "claude", json!({"priority": 1})).await;
         assert_eq!(lines(&app, "t").await, ["priority claude 3>1 stands"]);
         // The short id finds it too.
-        assert_eq!(lines(&app, "WRK-1").await.len(), 1);
+        assert_eq!(lines(&app, "00000001").await.len(), 1);
 
         patch(&app, "-", json!({"priority": 3})).await;
         assert_eq!(lines(&app, "t").await, ["priority claude 3>1 undone"]);

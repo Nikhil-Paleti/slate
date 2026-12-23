@@ -5,7 +5,7 @@
 //
 //   !urgent !high !medium !low !none (or !u !h !m !l, !1 to !4)
 //   #label         an existing label, or a new one made on create
-//   @project       a project in the space, or an area; its name without spaces works
+//   @project       a project, or an area; its name without spaces works
 //   due            today, tomorrow, a weekday (mon, friday), "next fri",
 //                  dec 11, 11 dec, 12/11, 2026-12-11
 //   time           10:00, 9:30, 3pm, 9:30pm, "at 3pm": plans it for then.
@@ -298,7 +298,6 @@ export function labelColor(name: string): string {
 }
 
 export interface NewTask {
-  spaceId: string;
   status: TaskStatus;
   /** Set from the priority chip; wins over a !word. */
   priority?: Priority | null;
@@ -322,12 +321,11 @@ export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | 
   if (!title) return null;
   const labels = parsed.labels.map((l) => l.id);
   for (const name of parsed.newLabels) {
-    labels.push(r.create('label', { space_id: opts.spaceId, name, color: labelColor(name) }));
+    labels.push(r.create('label', { name, color: labelColor(name) }));
   }
   const note = opts.kind === 'note';
   const projectId = parsed.project?.id ?? opts.projectId ?? null;
   return r.create('task', {
-    space_id: opts.spaceId,
     kind: opts.kind ?? 'task',
     project_id: projectId,
     interest_id: projectId ? null : (opts.interestId ?? null),

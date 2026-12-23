@@ -51,12 +51,11 @@
   let pickedStatus = $state<TaskStatus | null>(preset?.status ?? null);
   let estimateText = $state('');
   let priority = $state<Priority | null>(preset?.priority ?? null);
-  let chosenSpace = $state<string | null>(null);
   /** A due date, or a topic or area, picked below the title; '' picks none. Each wins over the text. */
   let chosenDue = $state<string | null>(null);
   let chosenHome = $state<string | null>(null);
 
-  // Adding while looking at a project puts the task in it, in its space.
+  // Adding while looking at a project puts the task in it.
   const viewProject = $derived.by(() => {
     const p = ui.project ? replica.projects.get(ui.project) : undefined;
     return p && !p.deleted ? p : null;
@@ -66,27 +65,16 @@
     const i = ui.page === 'interest' && ui.interest ? replica.interests.get(ui.interest) : undefined;
     return i && !i.deleted ? i : null;
   });
-  /** With All spaces showing, the interest's first space. */
-  const interestSpace = $derived(viewInterest ? (screen.interestFacts.get(viewInterest.id)?.spaces[0] ?? null) : null);
-  const spaceId = $derived(
-    chosenSpace ??
-      viewProject?.space_id ??
-      (screen.space !== 'all' ? screen.space : null) ??
-      interestSpace ??
-      screen.spaces[0]?.id ??
-      null,
-  );
-  const space = $derived(screen.spaces.find((s) => s.id === spaceId));
-  /** Minutes, or null when blank or unreadable ("2d" needs the space's day length). */
-  const estimate = $derived(parseDuration(estimateText, { dayMinutes: space?.day_min ?? 0 }));
+  /** Minutes, or null when blank or unreadable. Days ("2d") aren't read. */
+  const estimate = $derived(parseDuration(estimateText, { dayMinutes: 0 }));
   const estimateBad = $derived(
     estimateText.trim() !== '' && (estimate === null || estimate < 1 || estimate > MAX_ESTIMATE),
   );
   const status = $derived<TaskStatus>(pickedStatus ?? (estimate ? 'todo' : 'backlog'));
   const labels = $derived(
-    [...replica.labels.values()].filter((l) => !l.deleted && (l.space_id === null || l.space_id === spaceId)),
+    [...replica.labels.values()].filter((l) => !l.deleted),
   );
-  const projects = $derived(spaceId ? visible(replica.projects.values(), spaceId) : []);
+  const projects = $derived(visible(replica.projects.values()));
   const areas = $derived(screen.interests);
   const openTopics = $derived(projects.filter((p) => !topicClosed(p, replica)));
   const openAreas = $derived(areas.filter((a) => a.state !== 'archived'));
@@ -105,7 +93,7 @@
   const project = $derived(
     chosenHome !== null
       ? (projects.find((p) => p.id === chosenHome) ?? null)
-      : (parsed.project ?? (!parsed.area && viewProject?.space_id === spaceId ? viewProject : null)),
+      : (parsed.project ?? (!parsed.area ? viewProject : null)),
   );
   /** The area it goes right in, with no topic. */
   const area = $derived(
@@ -130,12 +118,6 @@
     ...projects.filter((p) => !openTopics.includes(p)).map((p) => ({ value: p.id, label: p.name, hint: 'Closed' })),
     ...areas.filter((a) => !openAreas.includes(a)).map((a) => ({ value: a.id, label: a.name, hint: 'Closed area' })),
   ]);
-  const nextNumber = $derived.by(() => {
-    let n = 0;
-    for (const i of replica.tasks.values()) if (i.space_id === spaceId && i.number !== null) n = Math.max(n, i.number);
-    return n + 1;
-  });
-
   const uid = $props.id();
   const titleId = `${uid}-title`;
   const focusTitle = () => document.getElementById(titleId)?.focus();
@@ -143,26 +125,18 @@
   const STATUSES: TaskStatus[] = ['todo', 'in_progress', 'backlog'];
   const nextOf = <T,>(list: readonly T[], v: T) => list[(list.indexOf(v) + 1) % list.length]!;
 
-  function nextSpace() {
-    const list = screen.spaces;
-    if (list.length < 2) return;
-    chosenSpace = list[(list.findIndex((s) => s.id === spaceId) + 1) % list.length]!.id;
-    chosenHome = null;
-  }
-
   function close() {
     ui.adding = null;
   }
 
   /** Creates the task; `again` keeps the box open, empty, for the next one. */
   function create(again = false) {
-    if (habit && spaceId) return makeHabit(again);
-    if (!spaceId || homeless || (!note && (needsEstimate || estimateBad))) return;
+    if (habit) return makeHabit(again);
+    if (homeless || (!note && (needsEstimate || estimateBad))) return;
     const id = createTask(
       replica,
       { ...parsed, project, due },
       {
-        spaceId,
         status,
         priority,
         notes,
@@ -203,7 +177,7 @@
   /** Makes the habit the line describes, on its schedule, starting today. */
   function makeHabit(again: boolean) {
     const name = parsed.title.trim();
-    const id = spaceId && parsed.repeat ? createHabit(replica, spaceId, name, parsed.repeat, 1, screen.day, [...replica.habits.values()]) : null;
+    const id = parsed.repeat ? createHabit(replica, name, parsed.repeat, 1, screen.day, [...replica.habits.values()]) : null;
     if (!id) return focusTitle();
     ui.say(`Created habit “${name}”`, () => replica.edit('habit', id, { deleted: true }));
     if (!again) return close();
@@ -235,11 +209,9 @@
     }}
   >
     <div class="crumb">
-      <Button variant="ghost" size="sm" class="space" title="Change space" onclick={nextSpace}>{space?.name ?? 'No space yet'}</Button>
-      <span aria-hidden="true">›</span> {note ? 'New note' : habit ? 'New habit' : 'New task'}
+      {note ? 'New note' : habit ? 'New habit' : 'New task'}
       {#if area}<span class="interest">in {area.name}</span>{/if}
       {#if beside}<span class="linked">linked to {beside.title}</span>{/if}
-      {#if space && !habit}<span class="num">{space.key}-{nextNumber}</span>{/if}
     </div>
 
     <TextField
@@ -329,7 +301,7 @@
       </small>
       <span class="actions">
         <Button onclick={close}>Cancel</Button>
-        <Button type="submit" variant="primary" shortcut={keyHint('↵')} disabled={!parsed.title.trim() || !spaceId || homeless || (!note && !habit && (needsEstimate || estimateBad))}>Create</Button>
+        <Button type="submit" variant="primary" shortcut={keyHint('↵')} disabled={!parsed.title.trim() || homeless || (!note && !habit && (needsEstimate || estimateBad))}>Create</Button>
       </span>
     </div>
   </form>
@@ -351,16 +323,7 @@
     color: var(--mica-on-surface-variant);
   }
 
-  /* The space's name, not its button's clear edge, sits in the line. */
-  .crumb :global(.space) {
-    margin: 0 calc(-1 * var(--mica-space-2)) 0 calc(-1 * var(--mica-space-3));
-  }
-
-  .num {
-    margin-left: auto;
-  }
-
-  /* A long title of the card it's linked to shortens, keeping the number in view. */
+  /* A long title of the card it's linked to shortens. */
   .linked {
     min-width: 0;
     overflow: hidden;

@@ -26,7 +26,7 @@ async function setup({ signOutUrl = 'https://login.example.test/logout' as strin
   });
   await session.open();
   const ui = new Ui(localStorage);
-  ui.settings = 'spaces';
+  ui.settings = 'tasks';
   const screen = new Screen(session, ui);
   const target = document.createElement('div');
   document.body.append(target);
@@ -38,21 +38,6 @@ async function setup({ signOutUrl = 'https://login.example.test/logout' as strin
 }
 
 describe('settings', () => {
-  it("lists each space with its key and hours, and opens them over the page", async () => {
-    const { session, ui, comp, button } = await setup();
-    const id = session.replica.create('space', { name: 'Home', key: 'HOM', position: 'a', weekly_min: 2400, day_min: 480 });
-    flushSync();
-    const spaces = document.querySelector<HTMLElement>('section[aria-label="Spaces and hours"]')!;
-    expect(spaces.querySelector('.name')!.textContent).toBe('Home');
-    expect(spaces.textContent).toContain('HOM · 40h a week, 8h days');
-    button('Set hours').click();
-    flushSync();
-    expect([ui.settings, ui.hours]).toEqual(['spaces', id]);
-    button('New space').click();
-    expect([ui.settings, ui.newSpace]).toEqual(['spaces', true]);
-    unmount(comp);
-  });
-
   it('shows when his evening starts, empty until he sets it, and clears it', async () => {
     const { session, comp, button } = await setup();
     const day = () => document.querySelector('section[aria-label="Your day"]')!.textContent!;
@@ -158,7 +143,7 @@ describe('settings', () => {
   it('keeps the device copy on while changes have not synced', async () => {
     const { target, comp, went, session } = await setup();
     session.sync.stop();
-    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'Offline thing' });
+    session.replica.edit('task', 'x', { title: 'Offline thing' });
     session.sync.connection = 'offline';
     const toggle = document.querySelector<HTMLButtonElement>('[role="switch"]')!;
     toggle.click();
@@ -166,7 +151,7 @@ describe('settings', () => {
     flushSync();
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(toggle.disabled).toBe(false);
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('2 changes haven’t synced yet');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('1 change hasn’t synced yet');
     expect(localStorage.getItem('slate.onlineOnly')).toBeNull();
     expect(went).toEqual([]);
     unmount(comp);
@@ -194,10 +179,9 @@ describe('settings', () => {
     const { ui, comp, target } = await setup({ phone: false });
     const names = () => [...target.querySelectorAll<HTMLButtonElement>('nav[aria-label="Sections"] button')];
     const showing = () => [...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
-    expect(names().map((b) => b.textContent!.trim())).toEqual(['Spaces and hours', 'Tasks and notes', 'Areas and topics', 'Your day', 'Theme', 'Archive', 'This device']);
-    expect(showing()).toEqual(['Spaces and hours']);
-    expect(target.textContent).toContain('No spaces yet');
-    names()[3]!.click();
+    expect(names().map((b) => b.textContent!.trim())).toEqual(['Tasks and notes', 'Areas and topics', 'Your day', 'Theme', 'Archive', 'This device']);
+    expect(showing()).toEqual(['Tasks and notes']);
+    names()[2]!.click();
     flushSync();
     expect([ui.settings, ...showing()]).toEqual(['day', 'Your day']);
     expect(names().filter((b) => b.getAttribute('aria-current')).map((b) => b.textContent!.trim())).toEqual(['Your day']);
@@ -207,7 +191,7 @@ describe('settings', () => {
   it('shows every section on a phone, with no list of them', async () => {
     const { comp, target } = await setup();
     expect(target.querySelector('nav')).toBeNull();
-    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Spaces and hours', 'Tasks and notes', 'Areas and topics', 'Your day', 'Theme', 'Archive', 'This device']);
+    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Tasks and notes', 'Areas and topics', 'Your day', 'Theme', 'Archive', 'This device']);
     unmount(comp);
   });
 
