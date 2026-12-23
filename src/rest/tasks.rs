@@ -24,7 +24,8 @@ pub fn routes() -> Router<Engine> {
 }
 
 pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let (own, children, archived, spaces) = (
+    let (until, own, children, archived, spaces) = (
+        crate::plan::until_sql("i"),
         crate::timer::own_sql("i.id"),
         crate::timer::children_sql("i.id"),
         crate::archive::task_sql("i"),
@@ -45,7 +46,7 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
            (SELECT count(*) FROM checkitems k
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1) AS checklist_done,
            {own} AS own_ms, {children} AS children_ms,
-           i.space_id, i.estimate, i.do_on, i.do_at,
+           i.space_id, i.estimate, i.do_on, {until} AS do_until, i.do_at,
            i.archived_at, i.closed_at, {archived} AS archived, {spaces} AS spaces
     FROM tasks i
     WHERE i.deleted = 0"
@@ -89,6 +90,7 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "spaces": super::json_text(r, "spaces")?,
         "estimate": r.get::<_, Option<i64>>("estimate")?,
         "do_on": r.get::<_, Option<String>>("do_on")?,
+        "do_until": r.get::<_, Option<String>>("do_until")?,
         "do_at": r.get::<_, Option<String>>("do_at")?,
         "archived_at": r.get::<_, Option<i64>>("archived_at")?,
         "closed_at": r.get::<_, Option<i64>>("closed_at")?,
@@ -242,7 +244,9 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
             Sql::Text(parent.to_owned()),
         ),
     }
-    // Date ranges: each bound keeps tasks that have that date, within it.
+    // Date ranges: each bound keeps tasks that have that date, within it. A
+    // task that takes several days fits when any of them does.
+    let last_day = format!(" AND {} >= ?", crate::plan::last_day_sql("i"));
     for (name, day, cond) in [
         (
             "due_before",
@@ -259,11 +263,7 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
             &q.do_on_before,
             " AND i.do_on IS NOT NULL AND i.do_on <= ?",
         ),
-        (
-            "do_on_after",
-            &q.do_on_after,
-            " AND i.do_on IS NOT NULL AND i.do_on >= ?",
-        ),
+        ("do_on_after", &q.do_on_after, &*last_day),
     ] {
         if let Some(day) = day {
             if !model::valid_date(day) {
@@ -404,6 +404,7 @@ async fn post(
         ("due", Value::Null),
         ("estimate", Value::Null),
         ("do_on", Value::Null),
+        ("do_until", Value::Null),
         ("do_at", Value::Null),
         ("topic_id", Value::Null),
         ("parent_id", Value::Null),
@@ -790,6 +791,101 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn a_task_can_take_several_days() {
+        let app = TestApp::new().await;
+        let new = json!({"id": "shed", "title": "Paint the shed", "estimate": 360,
+                         "do_on": "2026-12-23", "do_until": "2026-12-25"});
+        let (status, t) = app.post("/api/v2/tasks", new).await;
+        assert_eq!(status, StatusCode::CREATED, "{t}");
+        assert_eq!(t["do_until"], "2026-12-25");
+        let patch = async |body: Value| {
+            let uri = "/api/v2/tasks/shed";
+            let (status, t) = app.request(Method::PATCH, uri, Some(body)).await;
+            match status {
+                StatusCode::OK => (t["do_on"].clone(), t["do_until"].clone()),
+                _ => (json!(status.as_u16()), t["error"]["message"].clone()),
+            }
+        };
+        let days = |on: &str, until: &str| (json!(on), json!(until));
+
+        // It fits a range that any of its days is in.
+        let found = async |q: &str| ids(&app, &format!("?{q}")).await.len();
+        assert_eq!(found("do_on_after=2026-12-25").await, 1);
+        assert_eq!(found("do_on_after=2026-12-26").await, 0);
+        assert_eq!(
+            found("do_on_before=2026-12-24&do_on_after=2026-12-24").await,
+            1
+        );
+        assert_eq!(found("do_on_before=2026-12-22").await, 0);
+
+        // Its first day alone moves them all. Both sent are taken as they are.
+        assert_eq!(
+            patch(json!({"do_on": "2026-12-30"})).await,
+            days("2026-12-30", "2027-01-01")
+        );
+        assert_eq!(
+            patch(json!({"do_on": "2026-12-28", "do_until": "2027-01-01"})).await,
+            days("2026-12-28", "2027-01-01")
+        );
+        let (code, why) = patch(json!({"do_until": "2026-12-27"})).await;
+        assert_eq!(code, 400);
+        assert!(why.as_str().unwrap().contains("before do_on"), "{why}");
+        assert_eq!(patch(json!({"do_until": "soon"})).await.0, 422);
+
+        // The same day twice is a task of one day, and stays one when it moves.
+        for body in [
+            json!({"do_until": "2026-12-28"}),
+            json!({"do_on": "2026-12-27"}),
+        ] {
+            assert_eq!(patch(body).await.1, Value::Null);
+        }
+        patch(json!({"do_until": "2026-12-29"})).await;
+        let cleared = patch(json!({"do_on": null, "status": "done"})).await;
+        assert_eq!(cleared, (Value::Null, Value::Null));
+        let (code, why) = patch(json!({"do_until": "2026-12-29"})).await;
+        assert_eq!(code, 400);
+        assert!(why.as_str().unwrap().contains("send do_on"), "{why}");
+    }
+
+    #[tokio::test]
+    async fn a_device_that_knows_no_last_day_is_never_refused() {
+        let app = TestApp::new().await;
+        let task = |more: Value| {
+            let mut t = json!({"title": "Paint the shed", "estimate": 360, "do_on": "2026-12-23", "do_until": "2026-12-25"});
+            t.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            t
+        };
+        // An older app moves the day past the last one, or takes it away.
+        seed(
+            &app,
+            &[
+                ("task", "past", task(json!({"do_on": "2026-12-28"}))),
+                ("task", "none", task(json!({"do_on": null}))),
+            ],
+        )
+        .await;
+        for id in ["past", "none"] {
+            let (_, t) = app.get(&format!("/api/v2/tasks/{id}")).await;
+            assert_eq!(t["do_until"], Value::Null, "{id}");
+            // Other edits still go through.
+            let uri = format!("/api/v2/tasks/{id}");
+            let body = json!({"title": "Paint it"});
+            let (status, _) = app.request(Method::PATCH, &uri, Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{id}");
+        }
+        assert_eq!(ids(&app, "?do_on_after=2026-12-28").await, ["past"]);
+        assert!(ids(&app, "?do_on_after=2026-12-29").await.is_empty());
+        // Planned again, the old last day doesn't come back.
+        let body = json!({"do_on": "2026-12-21"});
+        let (_, t) = app
+            .request(Method::PATCH, "/api/v2/tasks/past", Some(body))
+            .await;
+        assert_eq!(t["do_until"], Value::Null);
     }
 
     #[tokio::test]

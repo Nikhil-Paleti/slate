@@ -123,6 +123,8 @@ export interface Task extends Base {
   estimate: number | null;
   /** YYYY-MM-DD he means to work on it, apart from its due date. */
   do_on: string | null;
+  /** The last day, for a task that takes several from do_on; means nothing unless it's after that. */
+  do_until: string | null;
   /** 24-hour HH:MM on its do_on day; ignored without one. */
   do_at: string | null;
 }
@@ -357,6 +359,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       archived_at: null,
       estimate: null,
       do_on: null,
+      do_until: null,
       do_at: null,
     },
     habit: {

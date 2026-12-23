@@ -151,6 +151,7 @@ pub fn insert_in(
     }
     if entity == Entity::Task {
         needs_day(w.tx(), id)?;
+        crate::plan::check_days(w.tx(), id)?;
         crate::plan::check(w.tx(), id, None)?;
     }
     Ok(())
@@ -294,7 +295,11 @@ fn set_in(
     {
         body.insert("do_at".into(), Value::Null);
     }
+    if entity == Entity::Task {
+        crate::plan::move_days(w.tx(), id, &mut body)?;
+    }
     let planned = entity == Entity::Task && body.contains_key("do_at");
+    let days = entity == Entity::Task && body.contains_key("do_until");
     // A task's topic goes first, so the space that comes with it can
     // be changed by the same write (see engine::follow_topic).
     if let Some(topic) = body.remove("topic_id") {
@@ -311,6 +316,9 @@ fn set_in(
     }
     if planned {
         needs_day(w.tx(), id)?;
+    }
+    if days {
+        crate::plan::check_days(w.tx(), id)?;
     }
     if before.is_some() {
         crate::plan::check(w.tx(), id, before.as_ref())?;

@@ -102,6 +102,7 @@
     "description": "",
     "do_at": null,
     "do_on": null,
+    "do_until": null,
     "due": null,
     "estimate": null,
     "labels": [],

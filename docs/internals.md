@@ -21,7 +21,11 @@ note is a task with no status.
   of subtasks. `estimate` (minutes) is how long it should take, and `do_on`
   the day you mean to do it, apart from its due date. `do_at` (24-hour
   `HH:MM`) is the time on that day; with no `do_on` it means nothing and
-  apps ignore it.
+  apps ignore it. A task that takes several days has its last one in
+  `do_until`, from `do_on` on, weekends and all, and its `estimate` is for
+  all of them. A `do_until` that isn't after `do_on` means nothing, and the
+  API shows it as null. Moving `do_on` alone moves `do_until` along with it;
+  the API refuses a last day before the first, and sync takes it.
   A task's home is a topic (`topic_id`), a space (`space_id`, only when it
   has no topic), or neither.
 - **Notes**: a task with no status, for a link, idea or reference. It has no
@@ -234,7 +238,8 @@ counts as open), `next_task` (the first open one, work in progress first),
 Task list filters: `space` (its own or its topic's, any of them), `status`
 (comma separated, `none` for notes), `topic`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`,
-`due_after`, `do_on_before`, `do_on_after` (each a YYYY-MM-DD bound), `q`
+`due_after`, `do_on_before`, `do_on_after` (each a YYYY-MM-DD bound; a task
+of several days fits when any of them does), `q`
 (words in the title or description, as search reads them), `no_space=true`
 (no topic and no space at all), `needs_plan=true` (open, with no estimate or
 no day, and not a subtask), `notes` (`exclude`, the default, `only` or
