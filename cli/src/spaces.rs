@@ -68,10 +68,17 @@ pub enum Command {
         #[command(flatten)]
         about: About,
     },
-    /// Delete a space (asks first unless --yes). Say where its work goes:
-    /// slate space rm Home --move-to Garden, or --with-everything
+    /// Delete a space (asks first unless --yes); restore undoes it. Say
+    /// where its work goes: slate space rm Home --move-to Garden, or
+    /// --with-everything
     #[command(visible_alias = "delete")]
     Rm(RmArgs),
+    /// Bring a deleted space back, with its work as it was. What was moved
+    /// again since stays where it is.
+    Restore {
+        /// Its whole name.
+        space: String,
+    },
     #[command(hide = true)]
     Budget(crate::gone::Args),
     #[command(hide = true)]
@@ -340,6 +347,7 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
         Command::Close { space } => set_state(ctx, &space, "archived"),
         Command::Edit { space, name, about } => edit(ctx, &space, name, about),
         Command::Rm(a) => rm(ctx, a),
+        Command::Restore { space } => restore(ctx, &space),
         Command::Budget(_) => crate::gone::hours(),
         Command::Rename(_) => crate::gone::rename_space(),
         Command::Week => week(ctx),
@@ -420,7 +428,34 @@ fn rm(ctx: &Ctx, a: RmArgs) -> Done {
         )?;
     }
     let done = ctx.api.tool("remove_space", &args)?;
-    ctx.out.show(&done, || format!("Deleted {named}: {goes}"));
+    ctx.out.show(&done, || {
+        let undo = format!("slate space restore {:?} undoes it.", name(gone));
+        format!("Deleted {named}: {goes}. {undo}")
+    });
+    Ok(())
+}
+
+/// `slate space restore`.
+fn restore(ctx: &Ctx, space: &str) -> Done {
+    let args = json!({ "space": space, "restore": true });
+    let back = ctx.api.tool("remove_space", &args)?;
+    let st = ctx.style;
+    ctx.out.show(&back, || {
+        let name = st.bold(back["name"].as_str().unwrap_or_default());
+        let left: Vec<&str> = back["left"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        match left.is_empty() {
+            true => format!("Restored {name} with its work"),
+            false => format!(
+                "Restored {name}. Moved since, so left where it is: {}",
+                left.join(", ")
+            ),
+        }
+    });
     Ok(())
 }
 
