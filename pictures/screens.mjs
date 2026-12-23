@@ -7,7 +7,6 @@
 //   phone  false for a screen phones don't have
 
 const key = (k) => (page) => page.keyboard.press(k);
-const choose = (name) => (page) => page.getByRole('radio', { name, exact: true }).click();
 const press = (name) => (page) => page.getByRole('button', { name, exact: true }).first().click();
 
 export const screens = [
@@ -15,7 +14,8 @@ export const screens = [
   { name: 'today', go: ['Today'], see: 'Draw the shed to scale' },
   { name: 'calendar', go: ['Calendar'], see: 'Draw the shed to scale' },
   { name: 'areas', go: ['Areas'], see: 'Raised beds' },
-  { name: 'area', go: ['Areas', 'Home'], then: choose('Tasks'), see: 'Fix the dripping tap' },
+  { name: 'area', go: ['Areas', 'Home'], then: key('l'), see: 'Fix the dripping tap' },
+  { name: 'area-in-its-color', go: ['Areas', 'Garden'], then: key('l'), see: 'Set up drip watering' },
   { name: 'topic-list', go: ['Areas', 'Build a tool shed'], then: key('l'), see: 'Order the timber' },
   { name: 'topic-board', go: ['Areas', 'Build a tool shed'], then: key('b'), see: 'Order the timber', phone: false },
   { name: 'topic-canvas', go: ['Areas', 'Build a tool shed'], then: key('v'), see: 'Order the timber', phone: false },
