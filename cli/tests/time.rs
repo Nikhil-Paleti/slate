@@ -17,86 +17,33 @@ fn tasks(s: &Server) {
 }
 
 #[test]
-fn timers_run_side_by_side() {
+fn old_timer_commands_say_what_to_use() {
     let s = Server::with_spaces();
-    tasks(&s);
-
-    let out = s.slate(&["timer"]).ok();
-    assert_eq!(
-        out,
-        "No timer running. Start one: slate timer start <task>\n"
-    );
-
-    let out = s.slate(&["timer", "start", "per-1", "-m", "receipts"]).ok();
-    assert_eq!(out, "● Timing PER-1  Taxes\n");
-    let out = s.slate(&["timer"]).ok();
-    assert!(out.starts_with("● PER-1  Taxes  0m since "), "{out}");
-
-    // A second runs beside the first.
-    let out = s.slate(&["timer", "start", "PER-2"]).ok();
-    assert_eq!(out, "● Timing PER-2  Car service\n");
-    let out = s.slate(&["timer"]).ok();
-    assert_eq!(out.lines().count(), 2, "{out}");
-    let json = s.slate(&["timer", "--json"]).json();
-    assert_eq!(json["running"]["task"], "PER-2");
-    assert_eq!(json["timers"].as_array().unwrap().len(), 2);
-
-    let show = s.slate(&["show", "PER-2"]).ok();
-    assert!(show.contains("Time 0m · ● timing"), "{show}");
-
-    let out = s.slate(&["timer", "stop", "PER-1"]).ok();
-    assert_eq!(out, "Stopped PER-1  Taxes after 0m\n");
-    let out = s.slate(&["timer", "stop", "PER-1"]).ok();
-    assert_eq!(out, "No timer was running on PER-1.\n");
-
-    // Switching stops the others.
-    let out = s.slate(&["timer", "start", "PER-1", "--switch"]).ok();
-    assert_eq!(
-        out,
-        "Stopped PER-2  Car service after 0m\n● Timing PER-1  Taxes\n"
-    );
-
-    s.slate(&["timer", "start", "PER-2"]).ok();
-    let out = s.slate(&["timer", "stop"]).ok();
-    assert_eq!(out.lines().count(), 2, "stops them all: {out}");
-    let out = s.slate(&["timer", "stop"]).ok();
-    assert_eq!(out, "No timer was running.\n");
-
-    let run = s.slate(&["timer", "start", "PER-9"]);
-    assert_eq!(run.code(), 1);
-    assert_eq!(run.stderr(), "slate: no task PER-9\n");
-}
-
-#[test]
-fn t_starts_and_stops_in_one_go() {
-    let s = Server::with_spaces();
-    tasks(&s);
-
-    let out = s.slate(&["t"]).ok();
-    assert_eq!(out, "No timer was running.\n");
-
-    let out = s.slate(&["t", "per-1"]).ok();
-    assert_eq!(out, "● Timing PER-1  Taxes\n");
-    let out = s.slate(&["t", "PER-2", "-m", "oil"]).ok();
-    assert_eq!(out, "● Timing PER-2  Car service\n", "beside PER-1");
-    // A timed task: stops just its timer.
-    let out = s.slate(&["t", "PER-2"]).ok();
-    assert_eq!(out, "Stopped PER-2  Car service after 0m\n");
-    // --switch times only this one.
-    let out = s.slate(&["t", "PER-2", "-s"]).ok();
-    assert_eq!(
-        out,
-        "Stopped PER-1  Taxes after 0m\n● Timing PER-2  Car service\n"
-    );
-
-    s.slate(&["t", "PER-1"]).ok();
-    let out = s.slate(&["t"]).ok();
-    assert_eq!(out.lines().count(), 2, "a bare t stops them all: {out}");
-    let json = s.slate(&["timer", "--json"]).json();
-    assert!(json["running"].is_null());
-
-    let run = s.slate(&["t", "-m", "x"]);
-    assert_eq!(run.code(), 2);
+    for args in [
+        &["timer"][..],
+        &["timer", "start", "PER-1", "-m", "receipts"],
+        &["t", "PER-1", "--switch"],
+        &["t"],
+    ] {
+        let run = s.slate(args);
+        assert_eq!(run.code(), 1, "{args:?}");
+        assert_eq!(
+            run.stderr(),
+            "slate: slate has no timers any more. When the work is done, add the time: \
+             slate time add PER-12 1h30\n",
+            "{args:?}"
+        );
+    }
+    for args in [
+        &["--json", "timer"][..],
+        &["timer", "start", "PER-1", "--json"],
+    ] {
+        let run = s.slate(args);
+        let e: serde_json::Value = serde_json::from_str(&run.stderr()).unwrap();
+        assert_eq!(e["error"]["code"], "gone", "{args:?}");
+    }
+    let help = s.slate(&["--help"]).ok();
+    assert!(!help.contains("timer"), "{help}");
 }
 
 #[test]
@@ -105,10 +52,7 @@ fn add_list_fix_and_remove_entries() {
     tasks(&s);
 
     let out = s.slate(&["time", "ls", "PER-1"]).ok();
-    assert_eq!(
-        out,
-        "PER-1  Taxes\nNo time yet: slate timer start PER-1, or slate time add PER-1 30m\n"
-    );
+    assert_eq!(out, "PER-1  Taxes\nNo time yet: slate time add PER-1 30m\n");
 
     s.slate(&["time", "add", "PER-1", "1h30m", "-m", "forms"])
         .ok();
@@ -236,7 +180,7 @@ fn reports_add_up_by_task() {
     let out = s.slate(&["time", "ls", "--on", "2026-01-02"]).ok();
     assert_eq!(out, "Fri Jan 2: no time tracked\n");
 
-    // Two timers over the same half hour: each counts, the clock once.
+    // Two entries over the same half hour: each counts, the clock once.
     day("PER-2", "10:30", "11:30");
     let out = s.slate(&["time", "ls", "--on", "2026-12-01"]).ok();
     assert!(
