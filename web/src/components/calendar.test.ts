@@ -138,10 +138,6 @@ describe('calendar page', () => {
     flushSync();
     expect(ui.calendarTracked).toBe(true);
     expect(new Ui(localStorage).calendarTracked).toBe(true);
-    const now = Date.now();
-    r.edit('timeentry', 'run', { task_id: 'a', started_at: now - 20 * 60_000, ended_at: null });
-    flushSync();
-    expect([...target.querySelectorAll('.mica-time-grid-item')].map(text).some((b) => b.includes('– now'))).toBe(true);
     tracked()!.click();
     flushSync();
     expect(ui.open).toBe('b');

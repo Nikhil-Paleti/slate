@@ -5,18 +5,15 @@ import { closedStatus } from './archive';
 import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
 import { isClock } from './settings';
-import { startTimer, stopTask } from './time';
 import { isNote, type Habit, type Task, type TaskStatus, type Priority, type Topic, type TopicStatus, type Schedule } from './types';
 import type { Column } from './view';
 
 /** Sets a task's status. A note given one is a task. */
-export function setStatus(r: Replica, i: Task, status: TaskStatus | null, now = r.clock.now()): void {
+export function setStatus(r: Replica, i: Task, status: TaskStatus | null): void {
   if (i.status === status) return;
-  const was = i.status;
   // Reopening archived work brings it back, as the server does.
-  const reopened = closedStatus(was) && !closedStatus(status) && i.archived_at != null;
+  const reopened = closedStatus(i.status) && !closedStatus(status) && i.archived_at != null;
   r.edit('task', i.id, reopened ? { status, archived_at: null } : { status });
-  timeWithStatus(r, i.id, was, status, now);
 }
 
 /** Archives a task or note: it leaves lists but stays editable and searchable. */
@@ -27,17 +24,6 @@ export function archiveTask(r: Replica, i: Task, now = Date.now()): void {
 /** Brings an archived task or note back. */
 export function unarchiveTask(r: Replica, i: Task): void {
   if (i.archived_at != null) r.edit('task', i.id, { archived_at: null });
-}
-
-/**
- * The timer follows a status change: moving a task to In progress starts
- * its timer beside any others, and Done or Canceled stops its timer if it
- * runs. Other moves leave timers alone.
- */
-export function timeWithStatus(r: Replica, taskId: string, was: TaskStatus | null, status: TaskStatus | null, now: number): void {
-  if (was === status) return;
-  if (status === 'in_progress') startTimer(r, taskId, now);
-  else if (closedStatus(status) || status === null) stopTask(r, taskId, now);
 }
 
 /**
@@ -157,10 +143,9 @@ export function restore(r: Replica, i: Task): void {
  * the notes it becomes one, and a note dropped by a priority becomes a task
  * to do. Returns why it can't, if so.
  */
-export function moveCard(r: Replica, col: Column, i: Task, index: number, now = r.clock.now()): string | null {
+export function moveCard(r: Replica, col: Column, i: Task, index: number): string | null {
   const why = col.note ? makeNote(r, i) : null;
   if (why) return why;
-  const was = i.status;
   const fields: Partial<Task> = {};
   if (col.status !== undefined && i.status !== col.status) fields.status = col.status;
   if (col.priority !== undefined && i.priority !== col.priority) fields.priority = col.priority;
@@ -170,7 +155,6 @@ export function moveCard(r: Replica, col: Column, i: Task, index: number, now = 
     else r.edit('task', id, { position });
   }
   if (Object.keys(fields).length) r.edit('task', i.id, fields);
-  if (fields.status) timeWithStatus(r, i.id, was, fields.status, now);
   return null;
 }
 

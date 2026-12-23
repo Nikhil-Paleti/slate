@@ -20,7 +20,7 @@ import { weekStartOf, spaceViewOf, expandSubtasksOf, topicViewOf } from './setti
 import { needsPlan } from './plan';
 import { readShortId } from './short-id';
 import { dayPlan, plannedMinutes, type Section } from './today';
-import { entriesOf, taskTimes, topicTimes, runningEntries, type TaskTime } from './time';
+import { entriesOf, taskTimes, topicTimes, type TaskTime } from './time';
 import { isNote, type CheckItem, type Habit, type Space, type Task, type Label, type Topic, type TimeEntry } from './types';
 import { unsorted } from './topics';
 import type { Ui, View } from './ui.svelte';
@@ -316,17 +316,6 @@ export class Screen {
     checklistCounts(this.session.replica.checkitems.values()),
   );
 
-  /** Every running timer, the one started last first. */
-  readonly timers = $derived.by<TimeEntry[]>(() => runningEntries(this.session.replica.timeentries.values()));
-
-  /** The timer started last, if any runs. */
-  readonly running = $derived<TimeEntry | null>(this.timers[0] ?? null);
-
-  /** A task's running timer, if it's timed. */
-  timerOn(taskId: string): TimeEntry | null {
-    return this.timers.find((e) => e.task_id === taskId) ?? null;
-  }
-
   private readonly allTopicNotes = $derived.by(() =>
     this.topic ? notesIn(this.liveOwn(), this.topic.id) : [],
   );
@@ -355,21 +344,14 @@ export class Screen {
     return spaceNotesIn(this.liveOwn(), id, topics, r);
   });
 
-  /** The task the running timer is on. */
-  readonly runningTask = $derived.by<Task | null>(() => {
-    const id = this.running?.task_id;
-    const i = id ? this.session.replica.tasks.get(id) : undefined;
-    return i && !i.deleted ? i : null;
-  });
-
-  /** Time by task id, as of the last minute tick. */
+  /** Time by task id. */
   readonly times = $derived.by<Map<string, TaskTime>>(() =>
-    taskTimes(this.session.replica.timeentries.values(), this.session.replica.tasks.values(), this.now.getTime()),
+    taskTimes(this.session.replica.timeentries.values(), this.session.replica.tasks.values()),
   );
 
-  /** Time by topic id, as of the last minute tick. */
+  /** Time by topic id. */
   readonly topicTimes = $derived.by<Map<string, number>>(() =>
-    topicTimes(this.session.replica.timeentries.values(), this.session.replica.tasks, this.now.getTime()),
+    topicTimes(this.session.replica.timeentries.values(), this.session.replica.tasks),
   );
 
   /** The habit day: today until 4 AM tomorrow. */
