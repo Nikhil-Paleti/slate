@@ -9,23 +9,23 @@ fn finds_words_in_tasks_notes_and_topics() {
     s.space("life", "Life");
     s.api(
         "POST",
-        "/api/projects",
-        Some(json!({"id": "mm", "space_id": "p", "name": "Matmul", "description": "tiling study", "areas": ["life"]})),
+        "/api/v2/topics",
+        Some(json!({"id": "mm", "name": "Matmul", "description": "tiling study", "spaces": ["life"]})),
     );
     for (id, fields) in [
         (
             "a",
-            json!({"space_id": "p", "title": "Write a tiled kernel", "project_id": "mm"}),
+            json!({"title": "Write a tiled kernel", "topic_id": "mm"}),
         ),
         (
             "b",
-            json!({"space_id": "p", "title": "Old sketch", "description": "tiles on paper", "archived_at": 1_800_000_000_000_i64}),
+            json!({"title": "Old sketch", "description": "tiles on paper", "archived_at": 1_800_000_000_000_i64}),
         ),
-        ("c", json!({"space_id": "p", "title": "Groceries"})),
+        ("c", json!({"title": "Groceries"})),
     ] {
         let mut body = fields;
         body["id"] = json!(id);
-        s.api("POST", "/api/tasks", Some(body));
+        s.task(body);
     }
 
     let found = s.slate(&["search", "til", "--json"]).json();
@@ -39,7 +39,7 @@ fn finds_words_in_tasks_notes_and_topics() {
 
     let text = s.slate(&["search", "til"]).ok();
     assert!(
-        text.contains("PER-1") && text.contains("archived"),
+        text.contains("task-001") && text.contains("archived"),
         "{text}"
     );
     assert!(text.contains("tiles on paper"), "snippet: {text}");
@@ -53,7 +53,7 @@ fn finds_words_in_tasks_notes_and_topics() {
     let topics = s
         .slate(&["search", "tiling", "-k", "topic", "--json"])
         .json();
-    assert_eq!(topics["results"][0]["project"]["name"], "Matmul");
+    assert_eq!(topics["results"][0]["topic"]["name"], "Matmul");
     assert_eq!(
         s.slate(&["search", "nothing", "here"]).ok().trim(),
         "Nothing found."

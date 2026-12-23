@@ -125,8 +125,8 @@ impl About {
 }
 
 pub fn all(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
-    let found = ctx.api.get("/api/interests")?;
-    Ok(found["interests"].as_array().cloned().unwrap_or_default())
+    let found = ctx.api.get("/api/v2/spaces")?;
+    Ok(found["spaces"].as_array().cloned().unwrap_or_default())
 }
 
 /// Picks a space by its whole name without spaces, else the start of
@@ -187,7 +187,7 @@ impl Change {
             return Ok(None);
         }
         let mut ids = if self.set.is_empty() {
-            strings(&item["areas"])
+            strings(&item["spaces"])
         } else {
             ids(ctx, &self.set)?
         };
@@ -204,7 +204,7 @@ impl Change {
     /// Says so on stderr when a removed space is still there: the topic of
     /// `saved` is in it.
     pub fn note_left(&self, ctx: &Ctx, saved: &Value) -> Result<(), Fail> {
-        let left = strings(&saved["areas"]);
+        let left = strings(&saved["spaces"]);
         for name in &self.remove_space {
             if left.contains(&ids(ctx, std::slice::from_ref(name))?.concat()) {
                 eprintln!("Still in {name}: its topic is in that space");
@@ -264,7 +264,7 @@ fn state_cell(st: Style, s: &str) -> String {
 fn next_cell(i: &Value) -> Option<String> {
     let n = &i["next_task"];
     let title = n["title"].as_str()?;
-    Some(match n["identifier"].as_str() {
+    Some(match n["short_id"].as_str() {
         Some(id) => format!("{id} {title}"),
         None => title.to_owned(),
     })
@@ -276,7 +276,7 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
         spaces.retain(|i| i["state"] != "archived");
     }
     let st = ctx.style;
-    let found = json!({ "interests": spaces });
+    let found = json!({ "spaces": spaces });
     ctx.out.show(&found, || {
         if spaces.is_empty() {
             return "No spaces. Add one: slate space add 'Rust'".into();
@@ -347,7 +347,7 @@ fn add(ctx: &Ctx, name: &str, about: About, active: bool) -> Done {
     for (k, v) in about.fields()? {
         body[k] = v;
     }
-    let made = ctx.api.post("/api/interests", &body)?;
+    let made = ctx.api.post("/api/v2/spaces", &body)?;
     let st = ctx.style;
     ctx.out.show(&made, || {
         format!(
@@ -365,7 +365,7 @@ fn patch(ctx: &Ctx, space: &str, body: Map<String, Value>) -> Result<Value, Fail
     let id = found["id"].as_str().unwrap_or_default();
     Ok(ctx
         .api
-        .patch(&format!("/api/interests/{}", enc(id)), &Value::Object(body))?)
+        .patch(&format!("/api/v2/spaces/{}", enc(id)), &Value::Object(body))?)
 }
 
 fn set_state(ctx: &Ctx, space: &str, state: &str) -> Done {
@@ -409,7 +409,7 @@ fn show(ctx: &Ctx, space: &str) -> Done {
     let spaces = all(ctx)?;
     let mut i = pick(&spaces, space)?.clone();
     let id = i["id"].as_str().unwrap_or_default().to_owned();
-    i["note_list"] = json!(crate::notes::notes_of(ctx, "interest", &id)?);
+    i["note_list"] = json!(crate::notes::notes_of(ctx, "space", &id)?);
     let i = &i;
     let st = ctx.style;
     ctx.out.show(i, || {
@@ -441,7 +441,7 @@ fn show(ctx: &Ctx, space: &str) -> Done {
                 ),
             ],
         ];
-        for (label, key) in [("Topics", "projects"), ("Habits", "habits")] {
+        for (label, key) in [("Topics", "topics"), ("Habits", "habits")] {
             let n = c[key].as_i64().unwrap_or(0);
             if n > 0 {
                 rows.push(vec![st.dim(label), n.to_string()]);
@@ -478,7 +478,7 @@ fn week(ctx: &Ctx) -> Done {
     let total: i64 = spaces.iter().map(ms).sum();
     let most = spaces.first().map(ms).unwrap_or(0).max(1);
     let st = ctx.style;
-    let found = json!({ "interests": spaces, "total_ms": total });
+    let found = json!({ "spaces": spaces, "total_ms": total });
     ctx.out.show(&found, || {
         if total == 0 {
             return "No time on spaces in the last seven days.".into();

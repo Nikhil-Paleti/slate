@@ -24,18 +24,14 @@ fn topics_with_progress() {
 
     let id = made["id"].as_str().unwrap();
     for (n, status) in [("a", "done"), ("b", "todo"), ("c", "canceled")] {
-        s.api(
-            "POST",
-            "/api/tasks",
-            Some(json!({"id": n, "space_id": "p", "title": n, "project_id": id, "status": status, "estimate": 30})),
-        );
+        s.task(json!({"id": n, "title": n, "topic_id": id, "status": status, "estimate": 30}));
     }
     let out = s.slate(&["topics"]).ok();
     assert_eq!(
         out,
         "Kitchen redo  active   1/2 █████░░░░░ 50%\nTaxes         planned  no tasks\n"
     );
-    let out = s.slate(&["projects"]).ok();
+    let out = s.slate(&["topics"]).ok();
     assert!(out.starts_with("Kitchen redo"), "{out}");
 
     let edited = s

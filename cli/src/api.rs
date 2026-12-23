@@ -229,6 +229,12 @@ fn error_for(status: u16, json: Option<&Value>) -> Error {
         403 => Error::Auth(
             field("message").unwrap_or_else(|| "this token isn't allowed to do that".into()),
         ),
+        // The one answer a server from before /api/v2 has for every path here.
+        404 if field("message").as_deref() == Some("no such endpoint") => Error::Api {
+            status,
+            code: "old_server".into(),
+            message: "this slate server is older than this command: update the server first".into(),
+        },
         _ => Error::Api {
             status,
             code: field("code").unwrap_or_else(|| "http_error".into()),

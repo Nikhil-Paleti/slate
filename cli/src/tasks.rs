@@ -15,7 +15,7 @@ const OPEN: &str = "backlog,todo,in_progress";
 #[derive(Debug, Args)]
 pub struct LsArgs {
     /// Statuses, comma separated: todo,in_progress. Default: not done or canceled.
-    #[arg(long, value_delimiter = ',', conflicts_with = "all")]
+    #[arg(long, value_delimiter = ',', conflicts_with_all = ["all", "notes"])]
     status: Vec<String>,
 
     /// Include done and canceled tasks.
@@ -54,7 +54,7 @@ pub struct LsArgs {
     #[arg(long)]
     unestimated: bool,
 
-    /// Subtasks of this task (WRK-12).
+    /// Subtasks of this task (7k3m).
     #[arg(long, value_name = "TASK", conflicts_with = "top")]
     parent: Option<String>,
 
@@ -88,24 +88,73 @@ pub struct LsArgs {
     notes: bool,
 }
 
-/// The task's id from its short id (WRK-12) or id.
+/// The task's row id, from any of its ids.
 pub fn task_id(ctx: &Ctx, key: &str) -> Result<String, Fail> {
     let task = get(ctx, key)?;
     Ok(task["id"].as_str().unwrap_or_default().to_owned())
 }
 
-/// One task, with its subtasks under `children`.
+/// One task, with its subtasks under `children`. `key` is its short id
+/// (7k3m9x2q), an old one (PER-12), or the start of a short id that only
+/// this task's has.
 pub fn get(ctx: &Ctx, key: &str) -> Result<Value, Fail> {
+    match get_exact(ctx, key) {
+        Err(f) if f.code == "not_found" => match by_start(ctx, key)? {
+            Some(id) => get_exact(ctx, &id),
+            None => Err(f),
+        },
+        found => found,
+    }
+}
+
+/// Like [`get`], but never by the start of an id: for deleting.
+pub fn get_exact(ctx: &Ctx, key: &str) -> Result<Value, Fail> {
     ctx.api
-        .get(&format!("/api/tasks/{}", enc(key.trim())))
+        .get(&format!("/api/v2/tasks/{}", enc(key.trim())))
         .map_err(|e| match e {
-            crate::api::Error::Api { status: 404, .. } => Fail {
+            crate::api::Error::Api {
+                status: 404, code, ..
+            } if code == "not_found" => Fail {
                 code: "not_found",
                 message: format!("no task {key}"),
                 exit: crate::out::EXIT_FAILED,
             },
             e => e.into(),
         })
+}
+
+/// The one task whose short id starts with `key`, archived ones and notes
+/// too. Several is an error that names them.
+fn by_start(ctx: &Ctx, key: &str) -> Result<Option<String>, Fail> {
+    let Some(start) = slate_core::short_id::read_start(key) else {
+        return Ok(None);
+    };
+    let found = ctx
+        .api
+        .get("/api/v2/tasks?notes=include&archived=include&sort=updated")?;
+    let id = |t: &Value| t["short_id"].as_str().unwrap_or_default().to_owned();
+    let those: Vec<&Value> = found["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| id(t).starts_with(&start))
+        .collect();
+    match those.as_slice() {
+        [] => Ok(None),
+        [one] => Ok(Some(id(one))),
+        many => {
+            let named: Vec<String> = many
+                .iter()
+                .take(5)
+                .map(|t| format!("{} {}", id(t), t["title"].as_str().unwrap_or_default()))
+                .collect();
+            Err(Fail::new(format!(
+                "{key} starts more than one id; type more of it: {}{}",
+                named.join(", "),
+                if many.len() > 5 { ", …" } else { "" }
+            )))
+        }
+    }
 }
 
 pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
@@ -115,7 +164,7 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     } else if a.with_archived {
         q.push(("archived", "include".into()));
     }
-    if !a.all {
+    if !a.all && !a.notes {
         let status = if a.status.is_empty() {
             OPEN.to_owned()
         } else {
@@ -145,10 +194,10 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     if let Some(name) = a.space.as_deref().filter(|n| *n != "all") {
         let spaces = crate::spaces::all(ctx)?;
         let id = crate::spaces::pick(&spaces, name)?["id"].as_str();
-        q.push(("interest", id.unwrap_or_default().to_owned()));
+        q.push(("space", id.unwrap_or_default().to_owned()));
     }
     if a.no_space {
-        q.push(("inbox", "true".into()));
+        q.push(("no_space", "true".into()));
     }
     if let Some(p) = &a.parent {
         q.push(("parent", task_id(ctx, p)?));
@@ -162,14 +211,14 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
         q.push(("sort", s.clone()));
     }
     if a.notes {
-        q.push(("kind", "note".into()));
+        q.push(("notes", "only".into()));
     }
 
     let labels = resolve::labels(ctx)?;
     let topics = resolve::topics(ctx)?;
     if let Some(name) = &a.topic {
         let p = resolve::pick_topic(&topics, name)?;
-        q.push(("project", p["id"].as_str().unwrap_or_default().to_owned()));
+        q.push(("topic", p["id"].as_str().unwrap_or_default().to_owned()));
     }
     // Two labels can have the same name, so filter here.
     let label_ids = match &a.label {
@@ -189,7 +238,7 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     };
 
     let query: Vec<String> = q.iter().map(|(k, v)| format!("{k}={}", enc(v))).collect();
-    let mut found = ctx.api.get(&format!("/api/tasks?{}", query.join("&")))?;
+    let mut found = ctx.api.get(&format!("/api/v2/tasks?{}", query.join("&")))?;
     let mut tasks = found["tasks"].as_array().cloned().unwrap_or_default();
     if let Some(ids) = label_ids {
         tasks.retain(|i| {
@@ -219,9 +268,12 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     Ok(())
 }
 
-/// `slate show WRK-12`: everything about one task.
+/// `slate show 7k3`: everything about one task, with its link.
 pub fn show(ctx: &Ctx, key: &str) -> Done {
-    let task = get(ctx, key)?;
+    let mut task = get(ctx, key)?;
+    if let Some(id) = task["short_id"].as_str() {
+        task["link"] = json!(format!("{}/t/{id}", ctx.api.url));
+    }
     let labels = resolve::labels(ctx)?;
     let topics = resolve::topics(ctx)?;
     let parent = match task["parent_id"].as_str() {
@@ -279,7 +331,7 @@ pub struct AddArgs {
     #[arg(short, long, aliases = ["area", "interest"], short_aliases = ['a', 'i'])]
     space: Vec<String>,
 
-    /// Make it a subtask of this task (WRK-12).
+    /// Make it a subtask of this task (7k3m).
     #[arg(long, value_name = "TASK")]
     parent: Option<String>,
 
@@ -397,17 +449,13 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     }
 
     let mut body = json!({
-        "space_id": resolve::home(ctx)?,
         "title": parsed.title,
         "priority": parsed.priority.unwrap_or(0),
         "labels": parsed.labels,
-        "project_id": parsed.topic,
+        "topic_id": parsed.topic,
         "due": parsed.due.map(|d| d.to_string()),
         "parent_id": parent.as_ref().map(|p| p["id"].clone()),
     });
-    if let Some(s) = status {
-        body["status"] = json!(s);
-    }
     if !note {
         body["estimate"] = json!(parsed.estimate);
         body["do_on"] = json!(parsed.do_on.map(|d| d.to_string()));
@@ -417,13 +465,16 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         body["description"] = json!(d);
     }
     if !in_spaces.is_empty() {
-        body["areas"] = json!(in_spaces);
+        body["spaces"] = json!(in_spaces);
     }
-    if note {
-        body["kind"] = json!("note");
-    }
+    // No status is what makes it a note.
+    body["status"] = if note {
+        Value::Null
+    } else {
+        json!(status.unwrap_or("todo"))
+    };
     let task = if parsed.new_labels.is_empty() {
-        ctx.api.post("/api/tasks", &body)?
+        ctx.api.post("/api/v2/tasks", &body)?
     } else {
         let body = body.as_object().cloned().unwrap_or_default();
         crate::save::with_new_labels(ctx, None, &body, &parsed.new_labels)?
@@ -455,7 +506,7 @@ pub fn today(ctx: &Ctx) -> Done {
             format!("{filter}={today}"),
             "sort=do_on".to_owned(),
         ];
-        let found = ctx.api.get(&format!("/api/tasks?{}", q.join("&")))?;
+        let found = ctx.api.get(&format!("/api/v2/tasks?{}", q.join("&")))?;
         for t in found["tasks"].as_array().into_iter().flatten() {
             if !tasks.iter().any(|x| x["id"] == t["id"]) {
                 tasks.push(t.clone());

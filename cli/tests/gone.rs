@@ -8,7 +8,7 @@ use common::Server;
 fn old_commands_say_what_to_use() {
     let s = Server::new();
     let timers = "slate has no timers any more. When the work is done, add the time: \
-                  slate time add PER-12 1h30";
+                  slate time add 7k3m 1h30";
     let hours =
         "slate has no weekly hours or budgets any more. See what today adds up to: slate today";
     let space = "slate has no default space any more: tasks are all in one list. \

@@ -71,7 +71,7 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
     };
     let made = ctx
         .api
-        .post("/api/labels", &json!({"name": name, "color": color}))?;
+        .post("/api/v2/labels", &json!({"name": name, "color": color}))?;
     let st = ctx.style;
     ctx.out.show(&made, || {
         format!("Added label {} {name}", st.rgb(&color, "●"))

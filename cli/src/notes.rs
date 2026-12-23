@@ -1,14 +1,14 @@
 //! `slate notes` and `slate note add`: the notes on a topic or an
 //! space, for links, ideas and references that aren't work to do. A note
-//! is a task of kind note, so the task commands work on it by its id:
-//! `slate done PER-55`, `slate edit PER-55 --task`, `slate rm PER-55`.
+//! is a task with no status, so the task commands work on it by its id:
+//! `slate archive 7k3m`, `slate edit 7k3m --status todo -e 1h --on fri`.
 //! Name the topic with -t or the space with -s.
 
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
 use crate::out::{Done, Fail, Style};
-use crate::resolve::{enc, home, pick_topic, topics};
+use crate::resolve::{enc, pick_topic, topics};
 use crate::{Ctx, spaces};
 
 /// Whose notes: a topic or a space.
@@ -47,22 +47,22 @@ pub enum Command {
 
 /// A topic or space, found, with its notes.
 pub struct Owner {
-    /// What the API calls it: "project" (a topic) or "interest" (a space).
+    /// "topic" or "space".
     pub kind: &'static str,
     pub id: String,
     pub name: String,
     pub notes: Vec<Value>,
 }
 
-/// The notes on a topic or a space, in their order, done ones too. An
-/// space's come with its topics' notes, each named by its topic, its own last.
+/// The notes on a topic or a space, in their order. A space's come with its
+/// topics' notes, each named by its topic, its own last.
 pub fn notes_of(ctx: &Ctx, kind: &str, id: &str) -> Result<Vec<Value>, Fail> {
-    let q = format!("kind=note&sort=manual&{kind}={}", enc(id));
-    let found = ctx.api.get(&format!("/api/tasks?{q}"))?;
+    let q = format!("notes=only&sort=manual&{kind}={}", enc(id));
+    let found = ctx.api.get(&format!("/api/v2/tasks?{q}"))?;
     let mut notes = found["tasks"].as_array().cloned().unwrap_or_default();
-    if kind == "interest" && notes.iter().any(|n| n["project_id"].is_string()) {
+    if kind == "space" && notes.iter().any(|n| n["topic_id"].is_string()) {
         let topics = topics(ctx)?;
-        let place = |n: &Value| topics.iter().position(|t| t["id"] == n["project_id"]);
+        let place = |n: &Value| topics.iter().position(|t| t["id"] == n["topic_id"]);
         for n in &mut notes {
             if let Some(at) = place(n) {
                 n["topic"] = topics[at]["name"].clone();
@@ -79,16 +79,16 @@ pub fn owner(ctx: &Ctx, whose: &Whose) -> Result<Owner, Fail> {
         (Some(name), _) => {
             let list = topics(ctx)?;
             let p = pick_topic(&list, name)?;
-            ("project", p["id"].as_str().unwrap_or_default().to_owned())
+            ("topic", p["id"].as_str().unwrap_or_default().to_owned())
         }
         (None, Some(name)) => {
             let list = spaces::all(ctx)?;
             let i = spaces::pick(&list, name)?;
-            ("interest", i["id"].as_str().unwrap_or_default().to_owned())
+            ("space", i["id"].as_str().unwrap_or_default().to_owned())
         }
         (None, None) => return Err(Fail::new("name a topic with -t or a space with -s")),
     };
-    let found = ctx.api.get(&format!("/api/{kind}s/{}", enc(&id)))?;
+    let found = ctx.api.get(&format!("/api/v2/{kind}s/{}", enc(&id)))?;
     Ok(Owner {
         kind,
         name: found["name"].as_str().unwrap_or_default().to_owned(),
@@ -107,29 +107,23 @@ fn link(note: &Value) -> Option<&str> {
 
 /// The notes as text, by id, for `slate notes` and `show`.
 pub fn text(st: Style, notes: &[Value]) -> String {
-    let done = |n: &Value| matches!(n["status"].as_str(), Some("done" | "canceled"));
-    let open = notes.iter().filter(|n| !done(n)).count();
     let width = notes
         .iter()
-        .filter_map(|n| n["identifier"].as_str())
+        .filter_map(|n| n["short_id"].as_str())
         .map(str::len)
         .max()
         .unwrap_or(0);
-    let mut out = st.bold(&format!("Notes {open} open"));
+    let mut out = st.bold(&format!("Notes {}", notes.len()));
     for note in notes {
         let title = note["title"].as_str().unwrap_or_default();
-        let mut line = if done(note) {
-            format!("{} {}", st.green("✓"), st.dim(title))
-        } else {
-            format!("○ {title}")
-        };
+        let mut line = title.to_owned();
         if let Some(url) = link(note).filter(|u| *u != title) {
             line.push_str(&format!("  {}", st.cyan(url)));
         }
         if let Some(topic) = note["topic"].as_str() {
             line.push_str(&format!("  {}", st.dim(&format!("in {topic}"))));
         }
-        let id = note["identifier"].as_str().unwrap_or_default();
+        let id = note["short_id"].as_str().unwrap_or_default();
         out.push_str(&format!("\n  {:<width$} {line}", st.dim(id)));
     }
     out
@@ -143,7 +137,7 @@ pub fn print(ctx: &Ctx, owner: &Owner) {
         if owner.notes.is_empty() {
             format!(
                 "{head}\nNo notes yet: slate note add -{} {:?} <notes>",
-                if owner.kind == "project" { "t" } else { "s" },
+                if owner.kind == "topic" { "t" } else { "s" },
                 owner.name
             )
         } else {
@@ -169,18 +163,16 @@ pub fn run(ctx: &Ctx, c: Command) -> Done {
                 return Err(Fail::new("--url goes with one note at a time"));
             }
             let owner = owner(ctx, &whose)?;
-            let space_id = home(ctx)?;
             for t in texts {
                 let mut body = json!({
-                    "space_id": space_id,
-                    "kind": "note",
+                    "status": null,
                     "title": t,
                     format!("{}_id", owner.kind): owner.id,
                 });
                 if let Some(u) = &url {
                     body["description"] = json!(u.trim());
                 }
-                ctx.api.post("/api/tasks", &body)?;
+                ctx.api.post("/api/v2/tasks", &body)?;
             }
             print(ctx, &crate::notes::owner(ctx, &whose)?);
             Ok(())
@@ -196,12 +188,12 @@ mod tests {
     fn the_text() {
         let st = Style { on: false };
         let notes = [
-            json!({"identifier": "PER-55", "title": "Brand kit", "description": "https://example.com/kit", "status": "todo"}),
-            json!({"identifier": "PER-9", "title": "Press list", "description": "call them", "status": "done"}),
+            json!({"short_id": "PER-55", "title": "Brand kit", "description": "https://example.com/kit", "status": null}),
+            json!({"short_id": "PER-9", "title": "Press list", "description": "call them", "status": null}),
         ];
         assert_eq!(
             text(st, &notes),
-            "Notes 1 open\n  PER-55 ○ Brand kit  https://example.com/kit\n  PER-9  ✓ Press list"
+            "Notes 2\n  PER-55 Brand kit  https://example.com/kit\n  PER-9  Press list"
         );
     }
 }
