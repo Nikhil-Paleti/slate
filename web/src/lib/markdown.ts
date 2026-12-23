@@ -3,7 +3,8 @@
 // agent wrote into it) can't run script or load anything. Links must be
 // http, https or mailto, and open in a new tab without a referrer.
 //
-// Covers: # to ###### headings, paragraphs, - and 1. lists, - [ ] task lists, > quotes,
+// Covers: # to ###### headings, paragraphs, - and 1. lists and
+// lists in them, - [ ] task lists, > quotes,
 // ``` code blocks, `code`, **bold**, *italic*, ~~strike~~, [links](https://…),
 // bare https:// links, --- rules and | tables |.
 
@@ -75,9 +76,40 @@ function columns(head: string, under: string | undefined): string[] | null {
   return marks.map((m) => (m.endsWith(':') ? ` align="${m.startsWith(':') ? 'center' : 'right'}"` : ''));
 }
 
+/** Whether a line goes on with the paragraph above it. */
+function isText(lines: string[], i: number): boolean {
+  const line = lines[i]!;
+  return !!line.trim() && !RULE.test(line) && !BLOCK.test(line) && !columns(line, lines[i + 1]);
+}
+
+/** A list item's line: how far in it is, its mark, and its text. */
+const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+
+/** How far in a line starts, a tab reaching the next fourth column. */
+function indent(line: string): number {
+  let n = 0;
+  for (const c of line) {
+    if (c === '\t') n += 4 - (n % 4);
+    else if (c === ' ') n++;
+    else break;
+  }
+  return n;
+}
+
+/** The line moved `by` columns toward the edge, or as far as it goes. */
+function outdent(line: string, by: number): string {
+  const n = indent(line);
+  return ' '.repeat(Math.max(0, n - by)) + line.replace(/^[ \t]*/, '');
+}
+
 export function renderMarkdown(src: string): string {
-  // The control characters are what inline() holds places with.
-  const lines = src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n');
+  // The control characters are what inline() and cells() hold places with.
+  return blocks(src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n'));
+}
+
+function blocks(lines: string[], depth = 0): string {
+  // Lists and quotes this deep are no longer drawn, only their text.
+  if (depth > 20) return lines.map(inline).join('<br>');
   const out: string[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -123,39 +155,38 @@ export function renderMarkdown(src: string): string {
     if (/^\s*>/.test(line)) {
       const body: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i]!)) body.push(lines[i++]!.replace(/^\s*>\s?/, ''));
-      out.push(`<blockquote>${renderMarkdown(body.join('\n'))}</blockquote>`);
+      out.push(`<blockquote>${blocks(body, depth + 1)}</blockquote>`);
       continue;
     }
-    const bullet = /^\s*[-*+]\s+/;
-    const numbered = /^\s*\d+[.)]\s+/;
-    if (bullet.test(line) || numbered.test(line)) {
-      const ordered = numbered.test(line);
-      const re = ordered ? numbered : bullet;
+    const first = ITEM.exec(line);
+    if (first) {
+      const kind = (mark: string) => (/\d/.test(mark) ? 'ol' : 'ul');
+      const tag = kind(first[2]!);
+      const start = tag === 'ol' ? parseInt(first[2]!, 10) : 1;
+      const edge = indent(line);
       const items: string[] = [];
-      while (i < lines.length && re.test(lines[i]!) && !RULE.test(lines[i]!)) {
-        const text = lines[i++]!.replace(re, '');
-        const task = /^\[( |x|X)\]\s+(.*)$/.exec(text);
-        items.push(
-          task
-            ? `<li class="task"><input type="checkbox" disabled${task[1] === ' ' ? '' : ' checked'}> ${inline(task[2]!)}</li>`
-            : `<li>${inline(text)}</li>`,
-        );
+      for (let m: RegExpExecArray | null = first; m; ) {
+        i++;
+        const task = /^\[( |x|X)\]\s+(.*)$/.exec(m[3]!);
+        let item = task
+          ? `<li class="task"><input type="checkbox" disabled${task[1] === ' ' ? '' : ' checked'}> ${inline(task[2]!)}`
+          : `<li>${inline(m[3]!)}`;
+        // Two columns in from the item's mark is inside the item: more of its text, then anything else.
+        const within = () => i < lines.length && indent(lines[i]!) >= edge + 2;
+        while (within() && isText(lines, i)) item += `<br>${inline(lines[i++]!.trim())}`;
+        const inside: string[] = [];
+        while (within() || (i < lines.length && !lines[i]!.trim())) inside.push(lines[i++]!);
+        const by = indent(inside.find((l) => l.trim()) ?? '');
+        items.push(`${item}${blocks(inside.map((l) => outdent(l, by)), depth + 1)}</li>`);
+        m = i < lines.length && !RULE.test(lines[i]!) ? ITEM.exec(lines[i]!) : null;
+        if (m && kind(m[2]!) !== tag) m = null;
       }
-      const tag = ordered ? 'ol' : 'ul';
-      out.push(`<${tag}>${items.join('')}</${tag}>`);
+      out.push(`<${tag}${start === 1 ? '' : ` start="${start}"`}>${items.join('')}</${tag}>`);
       continue;
     }
     // Always takes the line it's on, so nothing can hold the loop still.
     const para: string[] = [inline(lines[i++]!)];
-    while (
-      i < lines.length &&
-      lines[i]!.trim() &&
-      !RULE.test(lines[i]!) &&
-      !BLOCK.test(lines[i]!) &&
-      !columns(lines[i]!, lines[i + 1])
-    ) {
-      para.push(inline(lines[i++]!));
-    }
+    while (i < lines.length && isText(lines, i)) para.push(inline(lines[i++]!));
     out.push(`<p>${para.join('<br>')}</p>`);
   }
   return out.join('');
