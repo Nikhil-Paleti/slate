@@ -14,6 +14,7 @@ mod bulk;
 mod canvas;
 mod checklist;
 pub(crate) mod context;
+mod files;
 mod habits;
 mod history;
 pub(crate) mod interests;
@@ -46,7 +47,13 @@ use crate::engine::Engine;
 pub const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
 pub fn routes() -> Router<Engine> {
-    Router::new().route("/mcp", post(handle).get(no_stream).delete(no_stream))
+    Router::new().route(
+        "/mcp",
+        post(handle)
+            .get(no_stream)
+            .delete(no_stream)
+            .layer(axum::extract::DefaultBodyLimit::max(files::MAX_CALL)),
+    )
 }
 
 /// slate never opens a server-sent event stream or keeps sessions.
@@ -139,7 +146,8 @@ add_checklist_items and tick items with update_checklist_item. A task can be a n
 something to keep on a topic or an area that isn't a step to do, like a link, an idea or a \
 course. A note needs a topic or an area. Make one with create_task and kind note, find them with list_tasks and kind note, and \
 flip one to a task with update_task once it becomes work. Notes take no estimate, time or \
-subtasks, and task lists and counts skip them. The Inbox is every \
+subtasks, and task lists and counts skip them. A description can show pictures: add_file adds \
+one, and get_file shows you the one behind slate-file:ID. The Inbox is every \
 task in the space. A task can be in one topic and in any number of areas, or in none \
 (list_tasks with no_area true); a topic is in at least one area, and its tasks are in all of the \
 topic's areas. The first area is the main one: time counts there. Each topic and area has a canvas where tasks and notes sit as cards, grouped in \
@@ -155,6 +163,7 @@ async fn handle(
     State(engine): State<Engine>,
     caller: Caller,
     scopes: Option<Extension<AgentSpaces>>,
+    files: Option<Extension<crate::files::Files>>,
     body: Bytes,
 ) -> Response {
     let msg: Value = match serde_json::from_slice(&body) {
@@ -191,7 +200,14 @@ async fn handle(
         "tools/list" => Ok(json!({ "tools": tools::list() })),
         "tools/call" => {
             let spaces = scopes.and_then(|Extension(s)| s.for_caller(&caller));
-            tools::call(&engine, &caller, spaces, &params).await
+            tools::call(
+                &engine,
+                &caller,
+                spaces,
+                files.map(|Extension(f)| f),
+                &params,
+            )
+            .await
         }
         other => Err((METHOD_NOT_FOUND, format!("slate has no method {other:?}"))),
     };

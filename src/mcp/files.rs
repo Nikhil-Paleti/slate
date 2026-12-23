@@ -1,0 +1,250 @@
+//! `add_file` and `get_file`: pictures for descriptions, the same ones the
+//! web app adds.
+
+use axum::body::Bytes;
+use base64::Engine as _;
+use base64::prelude::BASE64_STANDARD;
+use futures_util::{StreamExt, stream};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+use super::names::Names;
+use super::tools::{Ctx, ToolError, ToolResult};
+use super::write::in_write;
+use crate::error::ApiError;
+use crate::files::{Files, record};
+use crate::model::Entity;
+
+/// The largest call `/mcp` takes, in bytes. A picture arrives inside it as
+/// text, a third larger than it is.
+pub const MAX_CALL: usize = 32 * 1024 * 1024;
+
+pub fn add_file_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "name": { "type": "string", "description": "What the picture shows, or its file name. It becomes the words read out for it." },
+            "data": { "type": "string", "description": "The picture in base64: PNG, JPEG, GIF, WebP or AVIF." },
+            "task": { "type": "string", "description": "A task or note to show it on, by short id, e.g. PER-12. It goes at the end of the description." }
+        },
+        "required": ["name", "data"],
+        "additionalProperties": false
+    })
+}
+
+pub fn get_file_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "id": { "type": "string", "description": "The id after slate-file: in a description." }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+    })
+}
+
+fn files<'a>(ctx: &'a Ctx<'_>) -> Result<&'a Files, ToolError> {
+    ctx.files
+        .as_ref()
+        .ok_or_else(|| ToolError("this server keeps no files".into()))
+}
+
+fn required<'a>(args: &'a Value, field: &str) -> Result<&'a str, ToolError> {
+    args[field]
+        .as_str()
+        .ok_or_else(|| ToolError(format!("{field} is required")))
+}
+
+/// `add_file`: the picture's record, with the Markdown that shows it.
+pub async fn add_file(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let files = files(ctx)?;
+    let name = required(&args, "name")?;
+    let data: String = required(&args, "data")?.split_whitespace().collect();
+    let data = BASE64_STANDARD
+        .decode(data)
+        .map_err(|_| ToolError("data isn't base64".into()))?;
+
+    // A wrong id is found before anything is kept.
+    let task = args["task"].as_str().map(str::to_owned);
+    if let Some(given) = task.clone() {
+        in_write(ctx, move |w, names| find(w.tx(), names, &given).map(drop)).await?;
+    }
+    let max = ctx.engine.db.call(|c| Ok(record::limit(c)?)).await?;
+    let body = stream::iter([Ok::<_, std::convert::Infallible>(Bytes::from(data))]);
+    let file = files.receive(body, max).await.map_err(ApiError::from)?;
+    let id = uuid::Uuid::now_v7().to_string();
+    files
+        .keep(ctx.engine, ctx.author(), &id, name, file)
+        .await?;
+    in_write(ctx, move |w, names| {
+        let mut file =
+            record::read(w.tx(), &id)?.ok_or_else(|| ToolError("the picture is gone".into()))?;
+        if let Some(given) = task {
+            let task = find(w.tx(), names, &given)?;
+            let old = task["description"].as_str().unwrap_or_default().trim_end();
+            let gap = if old.is_empty() { "" } else { "\n\n" };
+            let new = format!(
+                "{old}{gap}{}",
+                file["markdown"].as_str().unwrap_or_default()
+            );
+            let id = task["id"].as_str().unwrap_or_default();
+            w.set(Entity::Task, id, "description", json!(new))?;
+            file["task"] = task["identifier"].clone();
+        }
+        Ok(file)
+    })
+    .await
+}
+
+fn find(c: &Connection, names: &Names, given: &str) -> ToolResult {
+    names
+        .find_task(c, given)?
+        .ok_or_else(|| ToolError(format!("no task {given:?}")))
+}
+
+/// Whether an agent may see a picture: one limited to some spaces sees
+/// those shown on their tasks, notes and topics.
+fn may_see(c: &Connection, names: &Names, id: &str) -> rusqlite::Result<bool> {
+    let Some(spaces) = names.space_ids() else {
+        return Ok(true);
+    };
+    let shows = format!("(slate-file:{id})");
+    for table in ["tasks", "projects"] {
+        let found: bool = c.query_row(
+            &format!(
+                "SELECT EXISTS (SELECT 1 FROM {table}
+                 WHERE deleted = 0 AND instr(description, ?1) > 0
+                   AND space_id IN (SELECT value FROM json_each(?2)))"
+            ),
+            [&shows, &json!(spaces).to_string()],
+            |r| r.get(0),
+        )?;
+        if found {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// `get_file`: the picture's record, and under `image` the picture, which
+/// [`super::tools::call`] turns into one the model sees.
+pub async fn get_file(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let id = required(&args, "id")?.trim();
+    let id = id.strip_prefix("slate-file:").unwrap_or(id).to_owned();
+    let none = || ToolError(format!("no picture {id:?}"));
+    let (only, one) = (ctx.spaces.clone(), id.clone());
+    let mut file = ctx
+        .engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c, only.as_deref())?;
+            Ok(if may_see(c, &names, &one)? {
+                record::read(c, &one)?
+            } else {
+                None
+            })
+        })
+        .await?
+        .ok_or_else(none)?;
+    let mut parts = files(ctx)?
+        .store
+        .open(&id)
+        .await
+        .map_err(anyhow::Error::from)?
+        .ok_or_else(none)?;
+    let mut data = Vec::new();
+    while let Some(part) = parts.next().await {
+        data.extend_from_slice(&part.map_err(anyhow::Error::from)?);
+    }
+    file["image"] = json!({
+        "type": "image",
+        "data": BASE64_STANDARD.encode(data),
+        "mimeType": file["mime"],
+    });
+    Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mcp::AgentSpaces;
+    use crate::mcp::test::{call, seed, tool, tool_as, tool_error};
+    use crate::testutil::{PNG, TestApp};
+    use axum::Extension;
+
+    fn with_files(mut app: TestApp, dir: &std::path::Path) -> TestApp {
+        app.router = app.router.layer(Extension(Files::in_folder(dir).unwrap()));
+        app
+    }
+
+    #[tokio::test]
+    async fn an_agent_adds_a_picture_and_looks_at_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = with_files(TestApp::new().await, tmp.path());
+        seed(&app).await;
+        let text = json!({"id": "PER-1", "description": "Before.\n"});
+        tool(&app, "update_task", text).await;
+        let data = BASE64_STANDARD.encode(PNG);
+        let args = json!({"name": "Garden gate", "data": data, "task": "PER-1"});
+        let file = tool(&app, "add_file", args).await;
+        assert_eq!(
+            (&file["task"], &file["width"]),
+            (&json!("PER-1"), &json!(3))
+        );
+        let task = tool(&app, "get_task", json!({"id": "PER-1"})).await;
+        let shows = file["markdown"].as_str().unwrap();
+        assert_eq!(task["description"], format!("Before.\n\n{shows}"));
+
+        let id = format!("slate-file:{}", file["id"].as_str().unwrap());
+        let args = json!({"name": "get_file", "arguments": {"id": id}});
+        let seen = call(&app, "tools/call", args).await;
+        let image = json!({"type": "image", "data": data, "mimeType": "image/png"});
+        assert_eq!(seen["content"][1], image);
+        let said = seen["content"][0]["text"].as_str().unwrap();
+        assert!(said.contains("Garden gate") && !said.contains(&data));
+    }
+
+    #[tokio::test]
+    async fn says_what_is_wrong_and_keeps_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = with_files(TestApp::new().await, tmp.path());
+        let png = BASE64_STANDARD.encode(PNG);
+        for (args, says) in [
+            (json!({"name": "a", "data": "%"}), "base64"),
+            (json!({"name": "a", "data": "aGk="}), "PNG"),
+            (json!({"name": "a", "data": png, "task": "PER-9"}), "PER-9"),
+            (json!({"name": "a"}), "data"),
+        ] {
+            let e = tool_error(&app, "add_file", args).await;
+            assert!(e.contains(says), "{e}");
+        }
+        let e = tool_error(&app, "get_file", json!({"id": "nope"})).await;
+        assert!(e.contains("nope"), "{e}");
+        let kept = std::fs::read_dir(tmp.path()).unwrap().count();
+        assert_eq!(kept, 1, "only the folder files arrive in");
+        // More than axum's own 2 MB still gets a proper answer.
+        let args = json!({"name": "a", "data": "AAAA".repeat(1024 * 1024)});
+        let e = tool_error(&app, "add_file", args).await;
+        assert!(e.contains("PNG"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn a_limited_agent_sees_only_its_spaces_pictures() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut app = with_files(TestApp::with_proxy().await, tmp.path());
+        let spaces = "n8n=PER;Claude=*".parse::<AgentSpaces>().unwrap();
+        app.router = app.router.layer(Extension(spaces));
+        seed(&app).await;
+        let png = BASE64_STANDARD.encode(PNG);
+        for (task, sees) in [("PER-1", true), ("WRK-1", false)] {
+            let args = json!({"name": "a", "data": png, "task": task});
+            let added = tool_as(&app, "Claude", "add_file", args.clone()).await;
+            let file: Value =
+                serde_json::from_str(added["content"][0]["text"].as_str().unwrap()).unwrap();
+            let seen = tool_as(&app, "n8n", "get_file", json!({"id": file["id"]})).await;
+            assert_eq!(seen["isError"], !sees, "{task}: {seen}");
+            let its = tool_as(&app, "n8n", "add_file", args).await;
+            assert_eq!(its["isError"], !sees, "{task}: {its}");
+        }
+    }
+}

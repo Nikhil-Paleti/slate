@@ -31,6 +31,7 @@ async fn get_context(State(engine): State<Engine>, caller: Caller) -> ApiResult<
         caller: &caller,
         spaces: None,
         mcp: false,
+        files: None,
     };
     answer(
         context::get_context(&ctx)
@@ -50,6 +51,7 @@ async fn run_batch(
         caller: &caller,
         spaces: None,
         mcp: false,
+        files: None,
     };
     renamed::args("batch", &mut body);
     answer(batch::batch(&ctx, body).await)
