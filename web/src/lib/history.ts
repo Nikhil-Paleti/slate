@@ -4,12 +4,11 @@
 
 import { taskAreas, topicAreas } from './areas';
 import { closedAt, projectArchived, taskArchived } from './archive';
-import { addDays } from './habits';
+import { addDays, dayStartMs } from './habits';
 import { matches, taskText } from './palette';
 import type { Replica } from './replica.svelte';
 import { isNote, type Project, type Task } from './types';
 import type { SpaceChoice } from './view';
-import { dayStartMs } from './week';
 
 /** What kind of thing a result is. */
 export type HitKind = 'task' | 'note' | 'project';

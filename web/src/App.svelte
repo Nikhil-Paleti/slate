@@ -11,7 +11,6 @@
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
-  import HoursDialog from './components/HoursDialog.svelte';
   import AreasPage from './components/AreasPage.svelte';
   import InterestPage from './components/InterestPage.svelte';
   import TaskList from './components/TaskList.svelte';
@@ -302,7 +301,7 @@
       return;
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving) return;
-    if (ui.palette || ui.adding !== null || ui.hours || ui.newSpace || ui.renameSpace || ui.editingInterest) return;
+    if (ui.palette || ui.adding !== null || ui.newSpace || ui.renameSpace || ui.editingInterest) return;
     if (ui.settings && e.key === 'Escape') {
       ui.settings = null;
       e.preventDefault();
@@ -419,7 +418,7 @@
           <!-- Still there under an open task or Settings, so its scroll place and a canvas's view are kept. -->
           <div class="main" class:under={hidden} inert={hidden} data-mica-page={hidden ? undefined : ''}>
             {#if ui.page === 'today'}
-              <TodayPage {screen} week={false} />
+              <TodayPage {screen} />
             {:else if ui.page === 'upcoming'}
               <UpcomingPage {screen} />
             {:else if ui.page === 'calendar'}
@@ -499,8 +498,6 @@
   <CommandPalette {screen} />
 {:else if ui.adding !== null}
   <QuickAdd {screen} />
-{:else if ui.hours}
-  <HoursDialog {screen} spaceId={ui.hours} />
 {:else if ui.newSpace || ui.renameSpace}
   <SpaceDialog {screen} spaceId={ui.renameSpace} />
 {:else if ui.ask}

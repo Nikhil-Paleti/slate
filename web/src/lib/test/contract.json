@@ -38,7 +38,6 @@
     "deleted": false,
     "icon": "",
     "interest_id": null,
-    "minutes": null,
     "name": "",
     "notes": "",
     "position": "",
@@ -50,7 +49,6 @@
     "target": 1
   },
   "interest": {
-    "budget": null,
     "color": "",
     "deleted": false,
     "icon": "",
@@ -101,12 +99,10 @@
     "week_start": null
   },
   "space": {
-    "day_min": null,
     "deleted": false,
     "key": "",
     "name": "",
-    "position": "",
-    "weekly_min": null
+    "position": ""
   },
   "task": {
     "archived_at": null,

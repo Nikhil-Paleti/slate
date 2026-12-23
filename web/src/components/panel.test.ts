@@ -229,7 +229,7 @@ describe('task panel', () => {
     unmount(comp);
   });
 
-  it('takes an estimate, in days once the space has a day length, and warns without one', async () => {
+  it('takes an estimate in hours and minutes, and asks for one', async () => {
     const { target, session, comp } = await setup();
     const task = () => session.replica.tasks.get('i1')!;
     const estimate = () => target.querySelector<HTMLElement>('.estimate')!;
@@ -240,22 +240,18 @@ describe('task panel', () => {
       field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       flushSync();
     };
-    // A new task is Todo: counted in the week only with an estimate, so it says so.
+    // A new task is Todo, which wants an estimate, so it says so.
     expect(task().status).toBe('todo');
-    expect(estimate().textContent).toContain("Todo without an estimate isn't counted in the week.");
+    expect(estimate().textContent).toContain("Todo wants an estimate.");
 
     [...estimate().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '1h')!.click();
     flushSync();
     expect(task().estimate).toBe(60);
-    expect(estimate().textContent).not.toContain('without an estimate');
+    expect(estimate().textContent).not.toContain('wants an estimate');
 
-    // No day length yet: days aren't read, and the estimate stays.
+    // Days aren't read, and the estimate stays.
     type('2d');
     expect(task().estimate).toBe(60);
-    session.replica.edit('space', 'w', { day_min: 450 });
-    flushSync();
-    type('2d');
-    expect(task().estimate).toBe(900);
 
     type('');
     expect(task().estimate).toBeNull();

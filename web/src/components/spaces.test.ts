@@ -161,7 +161,7 @@ describe('manage spaces', () => {
     const comp = mount(SpacesSettings, { target, props: { screen } });
     flushSync();
     expect([...target.querySelectorAll('.space .name')].map((n) => n.textContent)).toEqual(['Garden', 'Side projects']);
-    expect(target.textContent).toContain('SP · No hours set');
+    expect(target.textContent).toContain('SP');
     pick(target, 'Side projects', 'Rename');
     expect(ui.renameSpace).toBe('s');
     unmount(comp);

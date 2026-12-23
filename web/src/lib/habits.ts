@@ -39,6 +39,11 @@ export function weekday(date: string): number {
   return ((d.getUTCDay() + 6) % 7) + 1;
 }
 
+/** Unix ms when `date`'s day starts on this device: 4 AM, as habit days do. */
+export function dayStartMs(date: string): number {
+  return new Date(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10), DAY_ENDS_HOUR).getTime();
+}
+
 /** The Monday that starts `date`'s week. */
 export function weekStart(date: string): string {
   return addDays(date, 1 - weekday(date));

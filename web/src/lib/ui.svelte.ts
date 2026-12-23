@@ -266,8 +266,6 @@ export class Ui {
   }
   /** The keyboard hints show under the desktop list; ? toggles them. */
   keyHints = $state(false);
-  /** The space whose hours are being set, in their dialog. */
-  hours = $state<string | null>(null);
   /** The new-space dialog is open. */
   newSpace = $state(false);
   /** Picking where the open or selected task goes: another space, or a project in any space. */
