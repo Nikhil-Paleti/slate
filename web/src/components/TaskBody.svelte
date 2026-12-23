@@ -29,6 +29,7 @@
   import Links from './Links.svelte';
   import EstimateField from './EstimateField.svelte';
   import Markdown from './Markdown.svelte';
+  import MarkdownField from './MarkdownField.svelte';
   import PlanBox from './PlanBox.svelte';
   import TimeTracker from './TimeTracker.svelte';
 
@@ -123,7 +124,6 @@
 
   let editingDescription = $state(false);
   let detailsOpen = $state(false);
-  let draft = $state('');
   let newChild = $state('');
   let labelPick = $state<string | undefined>();
 
@@ -133,13 +133,8 @@
     editingDescription = false;
   });
 
-  function editDescription() {
-    draft = task.description;
-    editingDescription = true;
-  }
-
-  function saveDescription() {
-    act.describe(replica, task, draft);
+  function saveDescription(text: string) {
+    act.describe(replica, task, text);
     editingDescription = false;
   }
 
@@ -170,9 +165,6 @@
       if (!t.matches('input, textarea')) return;
       t.blur();
       e.stopPropagation();
-      e.preventDefault();
-    } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && editingDescription) {
-      saveDescription();
       e.preventDefault();
     }
   }
@@ -241,22 +233,12 @@
 
   <div class="description">
     {#if editingDescription}
-      <TextField
-        multiline
-        label="Description"
-        hideLabel
-        description="Markdown · ⌘↵ to save"
-        placeholder="Notes, in Markdown"
-        class="md-edit"
-        bind:value={draft}
-        onblur={saveDescription}
-        autofocus
-      />
+      <MarkdownField text={task.description} onsave={saveDescription} />
     {:else if task.description.trim()}
       <Markdown text={task.description} large={page} onchange={(text) => act.describe(replica, task, text)} />
-      <Button variant="ghost" size="sm" onclick={editDescription}>Edit description</Button>
+      <Button variant="ghost" size="sm" onclick={() => (editingDescription = true)}>Edit description</Button>
     {:else}
-      <Button variant="ghost" size="sm" onclick={editDescription}>Add a description…</Button>
+      <Button variant="ghost" size="sm" onclick={() => (editingDescription = true)}>Add a description…</Button>
     {/if}
   </div>
 {/snippet}
@@ -644,10 +626,6 @@
   /* The button's words, not its clear edge, line up with the text above. */
   .description > :global(.mica-button) {
     margin-left: calc(-1 * var(--mica-space-3));
-  }
-
-  .description > :global(.md-edit) {
-    width: 100%;
   }
 
   .subs {
