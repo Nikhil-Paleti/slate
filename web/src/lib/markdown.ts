@@ -4,8 +4,8 @@
 // http, https or mailto, and open in a new tab without a referrer.
 //
 // Covers: # to ###### headings, paragraphs, - and 1. lists, - [ ] task lists, > quotes,
-// ``` code blocks, `code`, **bold**, *italic*, ~~strike~~, [links](https://…)
-// and bare https:// links.
+// ``` code blocks, `code`, **bold**, *italic*, ~~strike~~, [links](https://…),
+// bare https:// links, and --- rules.
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
@@ -55,6 +55,9 @@ function inlineMarks(s: string): string {
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
 }
 
+/** Three or more of one mark alone on a line: ---, *** or - - -. */
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
 export function renderMarkdown(src: string): string {
   // The control characters are what inline() holds places with.
   const lines = src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n');
@@ -82,6 +85,12 @@ export function renderMarkdown(src: string): string {
       i++;
       continue;
     }
+    // Before lists, since "- - -" starts like one.
+    if (RULE.test(line)) {
+      out.push('<hr>');
+      i++;
+      continue;
+    }
     if (/^\s*>/.test(line)) {
       const body: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i]!)) body.push(lines[i++]!.replace(/^\s*>\s?/, ''));
@@ -94,7 +103,7 @@ export function renderMarkdown(src: string): string {
       const ordered = numbered.test(line);
       const re = ordered ? numbered : bullet;
       const items: string[] = [];
-      while (i < lines.length && re.test(lines[i]!)) {
+      while (i < lines.length && re.test(lines[i]!) && !RULE.test(lines[i]!)) {
         const text = lines[i++]!.replace(re, '');
         const task = /^\[( |x|X)\]\s+(.*)$/.exec(text);
         items.push(
@@ -112,6 +121,7 @@ export function renderMarkdown(src: string): string {
     while (
       i < lines.length &&
       lines[i]!.trim() &&
+      !RULE.test(lines[i]!) &&
       !/^\s*(```|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/.test(lines[i]!)
     ) {
       para.push(inline(lines[i++]!));
