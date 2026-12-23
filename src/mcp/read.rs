@@ -31,6 +31,7 @@ pub fn list_tasks_schema() -> Value {
             "due_after": { "type": "string", "description": "Only tasks due on or after this date, YYYY-MM-DD. With due_before, a range." },
             "do_on_before": { "type": "string", "description": "Only tasks set to be worked on on or before this date, YYYY-MM-DD." },
             "do_on_after": { "type": "string", "description": "Only tasks set to be worked on on or after this date, YYYY-MM-DD. With do_on_before, a range, like what is planned this week." },
+            "day": { "type": "string", "description": "Only tasks planned for this day (their do_on): YYYY-MM-DD, today or tomorrow. The today tool shows a day whole." },
             "unestimated": { "type": "boolean", "description": "true: only tasks with no estimate; false: only tasks with one." },
             "kind": { "type": "string", "enum": ["task", "note", "all"], "description": "task (default) leaves notes out; note lists only notes; all lists both." },
             "parent": { "type": "string", "description": "A task's short id, for its subtasks; or none for top-level tasks only." },
@@ -84,15 +85,25 @@ impl Filter {
             Some(s) if s == OPEN && kind == "all" => Some(format!("{s},none")),
             s => s,
         };
+        let day = match &args["day"] {
+            Value::Null => None,
+            Value::String(d) => Some(super::today::day(d, "day")?.to_string()),
+            _ => return Err(ToolError("day must be text".into())),
+        };
+        if day.is_some() && !(args["do_on_before"].is_null() && args["do_on_after"].is_null()) {
+            return Err(ToolError(
+                "send day, or do_on_before and do_on_after, not both".into(),
+            ));
+        }
         Ok(Filter {
             q: ListQuery {
                 status,
                 notes: Some(notes.into()),
                 q: arg("query").map(str::to_owned),
                 due_before: arg("due_before").map(str::to_owned),
-                do_on_before: arg("do_on_before").map(str::to_owned),
+                do_on_before: day.clone().or(arg("do_on_before").map(str::to_owned)),
                 due_after: arg("due_after").map(str::to_owned),
-                do_on_after: arg("do_on_after").map(str::to_owned),
+                do_on_after: day.or(arg("do_on_after").map(str::to_owned)),
                 unestimated: args["unestimated"].as_bool(),
                 no_space: args["no_space"].as_bool(),
                 archived: arg("archived").map(str::to_owned),
@@ -172,7 +183,7 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 /// A parent's short id, remembered across one list. None for a parent the
 /// caller can't see, so its id doesn't leak.
-fn parent_key(
+pub(super) fn parent_key(
     c: &rusqlite::Connection,
     names: &Names,
     seen: &mut HashMap<String, Option<String>>,
