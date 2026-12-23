@@ -19,6 +19,8 @@ mod look;
 mod notes;
 mod order;
 mod out;
+#[cfg(test)]
+mod parity;
 mod pick;
 mod plan;
 mod quickadd;
