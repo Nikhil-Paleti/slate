@@ -4,9 +4,9 @@
   import type { Pictures } from '../pictures.svelte';
   import { providePictures } from '../show-pictures.svelte';
 
-  let { text, pictures, onsave, maxMb = null }: { text: string; pictures?: Pictures; onsave: (text: string) => void; maxMb?: number | null } = $props();
+  let { text, pictures, onsave }: { text: string; pictures?: Pictures; onsave: (text: string) => void } = $props();
   // svelte-ignore state_referenced_locally
   if (pictures) providePictures(pictures);
 </script>
 
-<MarkdownField {text} {onsave} {maxMb} />
+<MarkdownField {text} {onsave} />

@@ -75,6 +75,8 @@ export class Pictures {
     private api: FileApi,
     /** Something he should know, like a picture the server won't take. */
     private problem: (message: string) => void = () => {},
+    /** The largest he lets in, in MB, or null for no limit. */
+    private maxMb: () => number | null = () => null,
   ) {
     this.ready = this.load();
   }
@@ -106,7 +108,8 @@ export class Pictures {
    * for the text; keeping it goes on behind. It's sent once a saved text
    * shows it. Throws an Error that says why when it isn't one slate takes.
    */
-  add(file: Blob & { name?: string }, maxMb: number | null = null): string {
+  add(file: Blob & { name?: string }): string {
+    const maxMb = this.maxMb();
     if (!PICTURE_TYPES.includes(file.type)) throw new Error(NOT_A_PICTURE);
     if (maxMb !== null && file.size > maxMb * 1024 * 1024) throw new Error(`That picture is over ${maxMb} MB, the most you set in Settings.`);
     const kept: KeptFile = { id: uuidv7(), blob: file, name: file.name ?? '', state: 'draft', seen_at: Date.now() };

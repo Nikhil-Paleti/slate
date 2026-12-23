@@ -8,6 +8,7 @@ import { fileApi, type FileApi } from './file-api';
 import type { Asked, Review } from './look-back';
 import { MemoryFiles, Pictures, type FileStore } from './pictures.svelte';
 import { Replica } from './replica.svelte';
+import { settingsOf } from './settings';
 import { Sync, type StreamOpener } from './sync.svelte';
 import { deleteDB } from 'idb';
 
@@ -72,7 +73,7 @@ export class Session {
     this.signOutUrl = this.storage.getItem(SIGN_OUT_KEY);
     const store = deps.store ?? (onlineOnly(this.storage) ? new MemoryStore(false) : new IdbStore());
     this.replica = new Replica(store, clientId(this.storage));
-    this.pictures = new Pictures(deps.files ?? (store instanceof IdbStore ? store : new MemoryFiles()), deps.fileApi ?? fileApi(), (m) => this.say(m));
+    this.pictures = new Pictures(deps.files ?? (store instanceof IdbStore ? store : new MemoryFiles()), deps.fileApi ?? fileApi(), (m) => this.say(m), () => settingsOf(this.replica).file_max_mb ?? null);
     this.sync = new Sync(
       this.replica,
       this.api,

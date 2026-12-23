@@ -3,6 +3,7 @@ import { Api, SignedOut } from './api';
 import { MemoryStore } from './persist';
 import { MemoryFiles } from './pictures.svelte';
 import { NEWER_COPY, OPEN_FAILED, Session } from './session.svelte';
+import { SETTINGS_ID } from './types';
 import { fakeServer, hlc } from './test/fake-server';
 
 function memoryStorage() {
@@ -66,6 +67,16 @@ describe("Session's pictures", () => {
     await session.sync.cycle();
     await settle();
     expect([sent, session.unsynced]).toEqual([[id], 0]);
+    session.sync.stop();
+  });
+
+  it('turns away one over the limit in Settings', async () => {
+    const { session } = withPictures();
+    await session.open();
+    const big = new Blob([new Uint8Array(1024 * 1024 + 1)], { type: 'image/png' });
+    session.pictures.add(big);
+    session.replica.edit('setting', SETTINGS_ID, { file_max_mb: 1 });
+    expect(() => session.pictures.add(big)).toThrow('over 1 MB');
     session.sync.stop();
   });
 
