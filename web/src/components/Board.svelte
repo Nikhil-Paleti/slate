@@ -20,7 +20,8 @@
   function move(task: Task, to: string, index: number) {
     const col = columnOf(to);
     if (!col) return;
-    moveCard(screen.session.replica, col, task, index);
+    const why = moveCard(screen.session.replica, col, task, index);
+    if (why) ui.say(why);
     ui.selected = task.id;
   }
 
@@ -32,6 +33,7 @@
   /** Opens quick-add with this column's status or priority (and the topic being looked at). */
   function addIn(key: string) {
     const col = columnOf(key);
+    if (col?.note) return ui.newNote();
     ui.addTo = col?.status ? { status: col.status } : col?.priority !== undefined ? { priority: col.priority } : null;
     ui.adding = '';
   }
@@ -53,7 +55,7 @@
   >
     {#snippet columnIcon(column)}
       {@const col = columnOf(column.key)}
-      {#if col?.status}<StatusIcon status={col.status} label="" />{/if}
+      {#if col?.status}<StatusIcon status={col.status} label="" />{:else if col?.note}<Icon name="note" size="lg" />{/if}
       {#if col?.priority !== undefined}<PriorityIcon priority={col.priority} label="" />{/if}
     {/snippet}
     {#snippet columnAction(column)}
