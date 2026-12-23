@@ -306,8 +306,8 @@ pub struct AddArgs {
     description: Option<String>,
 
     /// Add a note instead: something to keep on a topic or an area,
-    /// like a link or an idea. A note has no priority, due day, estimate,
-    /// timer or subtasks, and stays out of task lists.
+    /// like a link or an idea. A note has no priority, due day, estimate
+    /// or subtasks, and stays out of task lists.
     #[arg(long, conflicts_with_all = ["estimate", "on", "at", "priority", "due", "parent"])]
     note: bool,
 }

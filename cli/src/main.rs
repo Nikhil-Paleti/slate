@@ -9,6 +9,7 @@ mod config;
 mod dates;
 mod edit;
 mod estimate;
+mod gone;
 mod habits;
 mod hours;
 mod labels;
@@ -81,14 +82,13 @@ enum Command {
     },
     /// Change a task: slate edit WRK-12 --status done -p high --due fri
     Edit(edit::EditArgs),
-    /// Mark tasks done; stops a timer running on one.
+    /// Mark tasks done.
     Done {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
         tasks: Vec<String>,
     },
-    /// Mark tasks in progress, which starts a timer on each.
-    /// In progress needs an estimate: slate start WRK-12 -e 2h
+    /// Mark tasks in progress. In progress needs an estimate: slate start WRK-12 -e 2h
     Start {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
@@ -112,7 +112,7 @@ enum Command {
     Week(hours::WeekArgs),
     /// Your day settings: slate settings --evening 21:00
     Settings(settings::SettingsArgs),
-    /// Mark tasks canceled; stops a timer running on one.
+    /// Mark tasks canceled.
     Cancel {
         /// Short ids, like WRK-12 PER-3.
         #[arg(required = true)]
@@ -198,23 +198,6 @@ enum Command {
     /// Add, show, start, park, close or edit an area.
     #[command(subcommand, alias = "interest")]
     Area(areas::Command),
-    /// Show the running timers, or start or stop one: slate timer start PER-2
-    Timer {
-        #[command(subcommand)]
-        command: Option<time::TimerCommand>,
-    },
-    /// Start or stop a timer in one go: slate t PER-2 starts one beside the
-    /// others (or stops PER-2's when it runs), and a bare slate t stops all.
-    T {
-        /// Its short id, like PER-12.
-        task: Option<String>,
-        /// What the time is for.
-        #[arg(short, long, requires = "task")]
-        message: Option<String>,
-        /// Stop the other timers and time only this task.
-        #[arg(short, long, requires = "task")]
-        switch: bool,
-    },
     /// List, add, fix or remove time spent on tasks.
     #[command(subcommand)]
     Time(time::Command),
@@ -228,8 +211,12 @@ enum Command {
         /// bash, zsh, fish, powershell or elvish.
         shell: clap_complete::Shell,
     },
+    #[command(hide = true)]
+    Timer(gone::Args),
+    #[command(hide = true)]
+    T(gone::Args),
     /// Each space at a glance: open count, work in progress, today's habits,
-    /// areas, topics and the running timer. With --json, all of it.
+    /// areas and topics. With --json, all of it.
     Context,
     /// Run many changes at once, all or nothing, from a JSON file or stdin.
     ///
@@ -282,6 +269,7 @@ fn run(cli: Cli, out: Out) -> Done {
     }
     let mut ctx = Ctx::new(out)?;
     match cli.command {
+        Command::Timer(_) | Command::T(_) => gone::timers(),
         Command::Login(args) => auth::login(&mut ctx, args),
         Command::Logout => auth::logout(&ctx),
         Command::Whoami => auth::whoami(&ctx),
@@ -317,12 +305,6 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Habit(c) => habits::run(&ctx, c),
         Command::Areas(a) => areas::list(&ctx, a),
         Command::Area(c) => areas::run(&ctx, c),
-        Command::Timer { command } => time::run_timer(&ctx, command),
-        Command::T {
-            task,
-            message,
-            switch,
-        } => time::toggle(&ctx, task, message, switch),
         Command::Time(c) => time::run(&ctx, c),
         Command::Completions { .. } => unreachable!("handled above"),
         Command::Context => agent::context(&ctx),
@@ -335,7 +317,9 @@ fn run(cli: Cli, out: Out) -> Done {
 
 fn main() {
     let cli = Cli::parse();
-    let out = Out { json: cli.json };
+    let out = Out {
+        json: cli.json || gone::wants_json(&cli.command),
+    };
     if let Err(f) = run(cli, out) {
         out.fail(&f);
         std::process::exit(f.exit);
