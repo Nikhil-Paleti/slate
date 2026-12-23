@@ -24,8 +24,6 @@ const FIELDS: [&str; 4] = ["title", "description", "checklist", "notes"];
 #[derive(Debug, Default, Clone)]
 pub struct Query {
     pub q: String,
-    /// Only work in these spaces (an agent limited to them).
-    pub only: Option<Vec<String>>,
     pub topic: Option<String>,
     /// Work of this space: a task in a topic counts for the topic's.
     pub space: Option<String>,
@@ -201,12 +199,6 @@ fn tasks(
         Some("note") => w.sql.push_str(" AND i.status IS NULL"),
         _ => {}
     }
-    if let Some(only) = &q.only {
-        w.add(
-            &format!(" AND {}", crate::space_items::task_in_any("i", "?")),
-            Sql::Text(json!(only).to_string()),
-        );
-    }
     if let Some(topic) = &q.topic {
         w.add(" AND i.topic_id = ?", Sql::Text(topic.clone()));
     }
@@ -269,12 +261,6 @@ fn topics(
     let archived = crate::archive::topic_sql("p");
     let mut w = Where::new(fts);
     w.sql.push_str(&show.clause(&archived));
-    if let Some(only) = &q.only {
-        w.add(
-            &format!(" AND {}", crate::space_items::topic_in_any("p", "?")),
-            Sql::Text(json!(only).to_string()),
-        );
-    }
     if let Some(topic) = &q.topic {
         w.add(" AND p.id = ?", Sql::Text(topic.clone()));
     }

@@ -178,7 +178,7 @@ async fn report(
     let (start, end) = timer::days_ms(from, to)?;
     let (entries, total) = engine
         .db
-        .call(move |c| Ok(timer::report(c, start, end, task.as_deref(), None)?))
+        .call(move |c| Ok(timer::report(c, start, end, task.as_deref())?))
         .await?;
     let clock = timer::clock_ms(&entries, start, end.min(timer::now_ms()));
     // Time on entries agents started or logged; the rest is the owner's.

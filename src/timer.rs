@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
 use crate::model::Reject;
-use crate::space_items::{task_in_any, task_main};
+use crate::space_items::task_main;
 
 /// Now in Unix ms, in SQL.
 pub const NOW_MS: &str = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
@@ -95,26 +95,18 @@ pub fn entries(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
 }
 
 /// Entries that overlap `[from, to)` (Unix ms), oldest first, and the time
-/// inside that window. `only` limits them to tasks in those spaces.
+/// inside that window.
 pub fn report(
     c: &Connection,
     from: i64,
     to: i64,
     task: Option<&str>,
-    only: Option<&[String]>,
 ) -> rusqlite::Result<(Vec<Value>, i64)> {
     let mut args: Vec<rusqlite::types::Value> = vec![from.into(), to.into()];
     let mut where_ = String::from(" AND e.started_at < ?2 AND e.ended_at > ?1");
     if let Some(task) = task {
         args.push(task.to_owned().into());
         where_.push_str(&format!(" AND e.task_id = ?{}", args.len()));
-    }
-    if let Some(only) = only {
-        args.push(json!(only).to_string().into());
-        where_.push_str(&format!(
-            " AND {}",
-            task_in_any("i", &format!("?{}", args.len()))
-        ));
     }
     let sql = format!(
         "SELECT e.id, e.task_id, i.short_id, i.title, {main} AS main_space, e.started_at, e.ended_at,

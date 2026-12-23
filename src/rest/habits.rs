@@ -50,7 +50,7 @@ struct ListQuery {
 async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
     let today = day(q.today.as_deref())?;
     let filter = Filter {
-        only: None,
+        space: None,
         archived: Some(q.archived.as_deref() == Some("true")),
         all: q.archived.as_deref() == Some("all"),
     };

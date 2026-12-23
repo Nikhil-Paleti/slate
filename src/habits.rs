@@ -257,8 +257,8 @@ const SELECT: &str = "
 /// Which habits a list returns.
 #[derive(Debug, Default, Clone)]
 pub struct Filter {
-    /// Only those of these spaces (an agent limited to them).
-    pub only: Option<Vec<String>>,
+    /// Only this space's.
+    pub space: Option<String>,
     /// None: live ones only; Some(true): archived only; Some(false) means
     /// the same as None. Use `all` to get both.
     pub archived: Option<bool>,
@@ -357,9 +357,9 @@ pub fn read(
 pub fn list(c: &Connection, f: &Filter, today: Date) -> rusqlite::Result<Vec<Value>> {
     let mut sql = String::from(SELECT);
     let mut args: Vec<String> = Vec::new();
-    if let Some(only) = &f.only {
-        args.push(json!(only).to_string());
-        sql.push_str(" AND h.space_id IN (SELECT value FROM json_each(?1))");
+    if let Some(space) = &f.space {
+        args.push(space.clone());
+        sql.push_str(" AND h.space_id = ?1");
     }
     if !f.all {
         sql.push_str(if f.archived == Some(true) {

@@ -116,9 +116,8 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }
     let dry_run = args["dry_run"] == true;
     let mut filter = Filter::parse(&wh)?;
-    let only = ctx.spaces.clone();
     let run = move |w: &mut crate::engine::LocalWriter<'_>| -> anyhow::Result<Value> {
-        let names = Names::load(w.tx(), only.as_deref())?;
+        let names = Names::load(w.tx())?;
         let rows = filter
             .run(w.tx(), &names, MAX_TASKS + 1)
             .map_err(anyhow::Error::new)?;
@@ -144,7 +143,7 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         for row in &rows {
             let short = row["short_id"].as_str().unwrap_or_default().to_owned();
             // Names again each time, so labels new_labels made are found.
-            let names = Names::load(w.tx(), only.as_deref())?;
+            let names = Names::load(w.tx())?;
             let mut step = set.clone();
             step["id"] = json!(short);
             let id = write::update_task_in(w, &names, &step).map_err(|e| {
@@ -152,7 +151,7 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             })?;
             ids.push(id);
         }
-        let names = Names::load(w.tx(), only.as_deref())?;
+        let names = Names::load(w.tx())?;
         let mut tasks = Vec::with_capacity(ids.len());
         for id in &ids {
             if let Some(t) = crate::rest::tasks::read(w.tx(), id)? {

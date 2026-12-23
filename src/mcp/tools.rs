@@ -532,8 +532,6 @@ pub const TOOLS: &[Tool] = &[
 pub struct Ctx<'a> {
     pub engine: &'a Engine,
     pub caller: &'a Caller,
-    /// Space keys this agent is limited to, if any.
-    pub spaces: Option<Vec<String>>,
     /// Called over MCP, by an agent; false for the same tools over REST,
     /// from the CLI and scripts.
     pub mcp: bool,
@@ -630,7 +628,6 @@ pub fn list() -> Vec<Value> {
 pub async fn call(
     engine: &Engine,
     caller: &Caller,
-    spaces: Option<Vec<String>>,
     files: Option<crate::files::Files>,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
@@ -653,7 +650,6 @@ pub async fn call(
     let ctx = Ctx {
         engine,
         caller,
-        spaces,
         mcp: true,
         files,
     };

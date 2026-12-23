@@ -112,10 +112,6 @@ pub(crate) fn read(c: &Connection, given: &str) -> rusqlite::Result<Option<Value
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct ListQuery {
-    /// Only work in these spaces (an agent limited to them). Not a query
-    /// parameter.
-    #[serde(skip)]
-    pub only: Option<Vec<String>>,
     /// One status or several, comma separated: `todo,in_progress`.
     pub status: Option<String>,
     pub topic: Option<String>,
@@ -168,13 +164,6 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
     };
     let show = crate::archive::Show::parse(q.archived.as_deref()).map_err(ApiError::BadRequest)?;
     sql.push_str(&show.clause(&crate::archive::task_sql("i")));
-    if let Some(only) = &q.only {
-        arg(
-            &mut sql,
-            &format!(" AND {}", crate::space_items::task_in_any("i", "?")),
-            Sql::Text(json!(only).to_string()),
-        );
-    }
     let notes = match q.notes.as_deref() {
         None => None,
         Some("exclude") => Some(false),

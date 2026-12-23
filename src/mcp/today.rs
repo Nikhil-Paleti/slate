@@ -77,11 +77,10 @@ pub async fn today(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         Value::String(s) => day(s, "day")?,
         _ => return Err(ToolError("day must be text".into())),
     };
-    let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
+            let names = Names::load(c)?;
             let mut open = match Filter::parse(&json!({})).and_then(|mut f| f.run(c, &names, MAX_LIST)) {
                 Ok(rows) => rows,
                 Err(e) => return Ok(Err(e)),
@@ -124,7 +123,7 @@ pub async fn today(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             for (key, tasks) in &lists {
                 let mut shown = Vec::with_capacity(tasks.len());
                 for t in tasks {
-                    let parent = parent_key(c, &names, &mut parents, &t["parent_id"])?;
+                    let parent = parent_key(c, &mut parents, &t["parent_id"])?;
                     shown.push(names.task(t, parent.as_deref(), false));
                 }
                 out[*key] = json!(shown);

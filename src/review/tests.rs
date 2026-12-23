@@ -79,7 +79,7 @@ impl Week {
             .await;
     }
 
-    async fn review(&self, from: Date, to: Date, only: Option<Vec<String>>) -> Value {
+    async fn review(&self, from: Date, to: Date) -> Value {
         self.app
             .engine
             .db
@@ -87,14 +87,14 @@ impl Week {
                 let days = Days::new(from, to)?;
                 let before = days.before(None)?;
                 let today = date(2026, 5, 11);
-                Ok(review(c, &days, &before, today, only.as_deref())?)
+                Ok(review(c, &days, &before, today)?)
             })
             .await
             .unwrap()
     }
 
     async fn the_week(&self) -> Value {
-        self.review(date(2026, 5, 4), date(2026, 5, 10), None).await
+        self.review(date(2026, 5, 4), date(2026, 5, 10)).await
     }
 }
 
@@ -159,16 +159,6 @@ async fn says_what_was_done_and_where() {
 
     let day = |n: usize| r["hours"]["rows"][n]["time_ms"].as_i64().unwrap() / HOUR;
     assert_eq!((day(3), day(4)), (2, 1), "a day ends at 4 AM");
-
-    let only = w
-        .review(
-            date(2026, 5, 4),
-            date(2026, 5, 10),
-            Some(vec!["home".into()]),
-        )
-        .await;
-    assert!(!only.to_string().contains("papers"), "{only}");
-    assert_eq!(only["done"], 2);
 }
 
 #[tokio::test]
@@ -231,7 +221,7 @@ async fn says_when_he_works_apart_from_his_agents() {
     );
 
     // A longer period goes by the day of the week, Monday first.
-    let r = w.review(date(2026, 4, 20), date(2026, 5, 10), None).await;
+    let r = w.review(date(2026, 4, 20), date(2026, 5, 10)).await;
     let rows = r["hours"]["rows"].as_array().unwrap();
     assert_eq!((rows.len(), &r["hours"]["by"]), (7, &json!("weekday")));
     assert_eq!(
@@ -313,7 +303,7 @@ async fn a_plan_is_kept_when_its_day_ends_with_the_task_done() {
         .unwrap();
     let r = w.the_week().await;
     assert_eq!(r["plans"]["from"], "2026-05-07");
-    let r = w.review(date(2026, 5, 4), date(2026, 5, 5), None).await;
+    let r = w.review(date(2026, 5, 4), date(2026, 5, 5)).await;
     assert_eq!(r["plans"], Value::Null);
 }
 

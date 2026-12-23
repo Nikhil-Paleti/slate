@@ -20,34 +20,29 @@ pub fn get_context_schema() -> Value {
 
 /// `get_context`.
 pub async fn get_context(ctx: &Ctx<'_>) -> ToolResult {
-    let only = ctx.spaces.clone();
     let out = ctx
         .engine
         .db
         .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
+            let names = Names::load(c)?;
             context(c, &names)
         })
         .await?;
     Ok(out)
 }
 
-/// The context for what `names` lets the caller see.
+/// What `get_context` answers.
 pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     let today = habits::server_today();
-    let only = names.only().map(|o| json!(o).to_string());
-    // Live tasks the caller may see, as `t`.
-    let mine = format!(
-        "FROM tasks t WHERE t.deleted = 0 AND (?1 IS NULL OR {}) AND NOT {}",
-        crate::space_items::task_in_any("t", "?1"),
+    // Live tasks, as `t`.
+    let live = format!(
+        "FROM tasks t WHERE t.deleted = 0 AND NOT {}",
         crate::archive::task_sql("t")
     );
     let count = |what: &str| -> rusqlite::Result<i64> {
-        c.query_row(
-            &format!("SELECT count(*) {mine} AND {what}"),
-            [&only],
-            |r| r.get(0),
-        )
+        c.query_row(&format!("SELECT count(*) {live} AND {what}"), [], |r| {
+            r.get(0)
+        })
     };
     let open = "t.status IN ('backlog', 'todo', 'in_progress')";
 
@@ -70,28 +65,13 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
             v
         })
         .collect();
-    let spaces: Vec<Value> = spaces::list(c, Some("active"))?
+    let spaces: Vec<Value> = spaces::list(c, Some("active"))?.iter().map(space).collect();
+    let habits: Vec<Value> = habits::list(c, &Filter::default(), today)?
         .iter()
-        .filter(|i| {
-            i["id"]
-                .as_str()
-                .is_some_and(|id| names.space_name(id).is_some())
-        })
-        .map(space)
+        .map(|h| habit(names, h))
         .collect();
-    let habits: Vec<Value> = habits::list(
-        c,
-        &Filter {
-            only: names.only(),
-            ..Filter::default()
-        },
-        today,
-    )?
-    .iter()
-    .map(|h| habit(names, h))
-    .collect();
     let labels: Vec<&str> = names.labels.iter().map(|l| l.name.as_str()).collect();
-    let (in_progress, more) = in_progress(c, &mine, &only)?;
+    let (in_progress, more) = in_progress(c, &live)?;
     let mut out = json!({
         "today": today.to_string(),
         "spaces": spaces,
@@ -183,20 +163,16 @@ fn space(i: &Value) -> Value {
     })
 }
 
-/// Tasks in progress, most urgent first, from the ones `mine` selects.
-fn in_progress(
-    c: &Connection,
-    mine: &str,
-    only: &Option<String>,
-) -> rusqlite::Result<(Vec<Value>, bool)> {
+/// Tasks in progress, most urgent first, from the ones `live` selects.
+fn in_progress(c: &Connection, live: &str) -> rusqlite::Result<(Vec<Value>, bool)> {
     let mut stmt = c.prepare_cached(&format!(
-        "SELECT t.short_id, t.title, t.priority, t.due {mine}
+        "SELECT t.short_id, t.title, t.priority, t.due {live}
            AND t.status = 'in_progress'
          ORDER BY CASE t.priority WHEN 0 THEN 5 ELSE t.priority END, t.position, t.created_at
-         LIMIT ?2"
+         LIMIT ?1"
     ))?;
     let mut rows: Vec<Value> = stmt
-        .query_map(rusqlite::params![only, IN_PROGRESS_SHOWN + 1], |r| {
+        .query_map([IN_PROGRESS_SHOWN + 1], |r| {
             Ok(json!({
                 "id": r.get::<_, String>(0)?,
                 "title": r.get::<_, String>(1)?,

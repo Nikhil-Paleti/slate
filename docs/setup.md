@@ -31,7 +31,6 @@ Litestream backups.
 | `SLATE_USER_HEADER` | `Remote-User` |
 | `SLATE_AGENT_HEADER` | unset: the header naming an agent's token or app |
 | `SLATE_SCOPE_HEADER` | unset: `read` or `read-write`; unset lets everyone write |
-| `SLATE_AGENT_SPACES` | unset: limits agents to some spaces |
 | `SLATE_SIGN_OUT_URL` | unset: the login service's sign-out page |
 | `SLATE_TIMEZONE` | the system's: the day habits use for agents |
 
@@ -88,11 +87,6 @@ change tasks. `/mcp` sits behind the same proxy, which signs the agent in
 (OAuth for Claude's custom connectors, a bearer token for scripts) and
 names it in `SLATE_AGENT_HEADER`. A task's history in the web app names
 the agent behind a change, and you can undo it there.
-
-To keep an agent to some spaces, set `SLATE_AGENT_SPACES`, like
-`Claude=Personal,Home;n8n=Personal;mac-cli=*`. Once it's set, an agent no
-entry covers sees nothing, and `*=Personal` gives unlisted agents a default.
-The key a space had in older versions, like `PER`, still works.
 
 ## Removing a space for good
 

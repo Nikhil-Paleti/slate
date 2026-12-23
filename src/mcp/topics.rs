@@ -149,10 +149,7 @@ pub fn create_topic_in(
     if names.has_topic(f["name"].as_str().unwrap_or_default()) {
         return Err(ToolError("there's a topic with this name already".into()));
     }
-    let spaces = match (&args["spaces"], names.home()) {
-        (Value::Null, Some(home)) => vec![home.id.clone()],
-        (given, _) => super::spaces::space_ids(names, given, "spaces")?,
-    };
+    let spaces = super::spaces::space_ids(names, &args["spaces"], "spaces")?;
     f.insert("spaces".into(), json!(spaces));
     let defaults = [
         ("description", json!("")),
@@ -192,12 +189,6 @@ pub fn update_topic_in(
     }
     if !f.is_empty() {
         rest::update_in(w, Entity::Topic, &id, f)?;
-        let spaces = rest::topics::read(w.tx(), &id)?.map_or(Value::Null, |p| p["spaces"].clone());
-        if !names.sees(&spaces) {
-            return Err(ToolError(
-                "you may only work in your own spaces: keep the topic in one of them".into(),
-            ));
-        }
     }
     super::order::place_topic_in(w, names, &id, args)?;
     Ok(id)
@@ -237,12 +228,11 @@ pub async fn list_topics(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         Value::Bool(b) => *b,
         _ => return Err(ToolError("closed must be true or false".into())),
     };
-    let only = ctx.spaces.clone();
     let out = ctx
         .engine
         .db
         .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
+            let names = Names::load(c)?;
             let space = match args["space"].as_str() {
                 Some(a) => Some(names.space(a)?.name.clone()),
                 None => None,

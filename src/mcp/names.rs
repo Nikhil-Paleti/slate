@@ -31,7 +31,7 @@ pub struct Topic {
     pub archived: bool,
 }
 
-/// Every live space, label and topic the caller may see.
+/// Every live space, label and topic.
 pub struct Names {
     pub spaces: Vec<Space>,
     pub labels: Vec<Label>,
@@ -39,46 +39,11 @@ pub struct Names {
     space_name: HashMap<String, String>,
     label_name: HashMap<String, String>,
     topic_name: HashMap<String, String>,
-    /// Limited to the spaces in `spaces` (see [`super::AgentSpaces`]).
-    pub limited: bool,
-}
-
-/// The ids of the spaces that `only` names, or None when that's everything:
-/// each is a space's name, or the key an old space had (PER), which stands
-/// for what that space became. One that fits nothing gives nothing.
-fn allowed(
-    c: &Connection,
-    spaces: &[Space],
-    only: &[String],
-) -> rusqlite::Result<Option<Vec<String>>> {
-    let mut ids = Vec::new();
-    for given in only {
-        let given = given.trim();
-        let named = spaces
-            .iter()
-            .find(|a| a.name.trim().to_lowercase() == given.to_lowercase());
-        if let Some(a) = named {
-            ids.push(a.id.clone());
-            continue;
-        }
-        // Null: it was the only space, so it held everything.
-        let was: Vec<Option<String>> = c
-            .prepare_cached("SELECT space_id FROM retired_spaces WHERE key = upper(?1)")?
-            .query_map([given], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
-        if was.contains(&None) {
-            return Ok(None);
-        }
-        ids.extend(was.into_iter().flatten());
-    }
-    Ok(Some(ids))
 }
 
 impl Names {
-    /// Loads what the caller may see: everything, or only the spaces in
-    /// `only` with their topics. Labels are everyone's.
-    pub fn load(c: &Connection, only: Option<&[String]>) -> rusqlite::Result<Self> {
-        let mut spaces: Vec<Space> = c
+    pub fn load(c: &Connection) -> rusqlite::Result<Self> {
+        let spaces: Vec<Space> = c
             .prepare_cached(
                 "SELECT id, name FROM spaces WHERE deleted = 0 ORDER BY position, created_at",
             )?
@@ -89,13 +54,6 @@ impl Names {
                 })
             })?
             .collect::<Result<_, _>>()?;
-        let ids = match only {
-            Some(only) => allowed(c, &spaces, only)?,
-            None => None,
-        };
-        if let Some(ids) = &ids {
-            spaces.retain(|a| ids.contains(&a.id));
-        }
         let labels: Vec<Label> = c
             .prepare_cached("SELECT id, name FROM labels WHERE deleted = 0 ORDER BY name")?
             .query_map([], |r| {
@@ -105,15 +63,13 @@ impl Names {
                 })
             })?
             .collect::<Result<_, _>>()?;
-        let mine: Vec<&str> = spaces.iter().map(|a| a.id.as_str()).collect();
         let topics: Vec<Topic> = c
             .prepare_cached(&format!(
-                "SELECT id, name, {} FROM topics p WHERE deleted = 0 AND (?1 IS NULL OR {})
+                "SELECT id, name, {} FROM topics p WHERE deleted = 0
                  ORDER BY position, created_at",
-                crate::archive::topic_sql("p"),
-                crate::space_items::topic_in_any("p", "?1")
+                crate::archive::topic_sql("p")
             ))?
-            .query_map([ids.as_ref().map(|_| json!(mine).to_string())], |r| {
+            .query_map([], |r| {
                 Ok(Topic {
                     id: r.get(0)?,
                     name: r.get(1)?,
@@ -122,7 +78,6 @@ impl Names {
             })?
             .collect::<Result<_, _>>()?;
         Ok(Names {
-            limited: ids.is_some(),
             space_name: spaces
                 .iter()
                 .map(|a| (a.id.clone(), a.name.clone()))
@@ -141,39 +96,11 @@ impl Names {
         })
     }
 
-    /// Whether the caller may see work in these spaces (a list of ids).
-    pub fn sees(&self, spaces: &Value) -> bool {
-        !self.limited
-            || spaces
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .any(|a| self.space_name.contains_key(a))
-    }
-
-    /// A task by any of its ids, if the caller may see it.
-    pub fn find_task(&self, c: &Connection, given: &str) -> rusqlite::Result<Option<Value>> {
-        Ok(crate::rest::tasks::read(c, given.trim())?.filter(|i| self.sees(&i["spaces"])))
-    }
-
-    /// The ids of the spaces the caller is limited to, if it is.
-    pub fn only(&self) -> Option<Vec<String>> {
-        self.limited
-            .then(|| self.spaces.iter().map(|a| a.id.clone()).collect())
-    }
-
-    /// The spaces a limited caller's new work goes in when it names none.
-    pub fn home(&self) -> Option<&Space> {
-        self.spaces.first().filter(|_| self.limited)
-    }
-
     pub fn space_name(&self, id: &str) -> Option<&str> {
         self.space_name.get(id).map(String::as_str)
     }
 
-    /// The names of the spaces in a list of ids, without any the caller
-    /// can't see.
+    /// The names of the spaces in a list of ids.
     pub fn space_names(&self, ids: &Value) -> Vec<&str> {
         ids.as_array()
             .into_iter()
@@ -402,39 +329,14 @@ mod tests {
                  ('l', 'w', 'Launch', 'a', 0, 0), ('lp', 'w', 'Launch party', 'b', 0, 0),
                  ('q', 'p', 'Q1 planning', 'c', 0, 0);
              INSERT INTO labels (id, name, created_at, updated_at) VALUES
-                 ('lb', 'bug', 0, 0), ('lk', 'blocked', 0, 0);
-             INSERT INTO retired_spaces (id, key, name, space_id) VALUES
-                 ('ow', 'WRK', 'Work', 'w'), ('ox', 'ALL', 'Everything', NULL);",
+                 ('lb', 'bug', 0, 0), ('lk', 'blocked', 0, 0);",
         )
         .unwrap();
         c
     }
 
     fn names() -> Names {
-        Names::load(&database(), None).unwrap()
-    }
-
-    /// A limit names spaces, or old spaces by their keys, and one that fits
-    /// nothing lets nothing through.
-    #[test]
-    fn a_limit_goes_by_space_name_or_old_key() {
-        let c = database();
-        let load = |only: &[&str]| {
-            let only: Vec<String> = only.iter().map(|s| s.to_string()).collect();
-            let n = Names::load(&c, Some(&only)).unwrap();
-            let spaces: Vec<String> = n.spaces.iter().map(|a| a.id.clone()).collect();
-            (n.limited, spaces.join(","), n.topics.len())
-        };
-        assert_eq!(load(&["personal"]), (true, "p".into(), 1));
-        assert_eq!(load(&["wrk"]), (true, "w".into(), 2));
-        assert_eq!(load(&["WRK", "Personal"]), (true, "w,p".into(), 3));
-        assert_eq!(load(&["ALL"]), (false, "w,p".into(), 3));
-        assert_eq!(load(&["PER"]), (true, "".into(), 0), "no such space");
-        assert_eq!(load(&[]), (true, "".into(), 0));
-        let n = Names::load(&c, Some(&["wrk".into()])).unwrap();
-        assert!(n.sees(&json!(["p", "w"])));
-        assert!(!n.sees(&json!(["p"])));
-        assert!(!n.sees(&json!([])), "loose work is no space's");
+        Names::load(&database()).unwrap()
     }
 
     #[test]

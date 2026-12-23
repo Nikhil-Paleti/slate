@@ -73,12 +73,10 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     };
     let (topic, space) = (arg("topic"), arg("space"));
     let mut q = crate::rest::search::query(params)?;
-    let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
-            q.only = names.only();
+            let names = Names::load(c)?;
             let resolved = (|| -> Result<(), ToolError> {
                 if let Some(p) = &topic {
                     q.topic = Some(names.topic(p)?.id.clone());
@@ -149,13 +147,11 @@ pub async fn review(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         }
     };
     let (days, before) = crate::rest::review::period(Some(&from), day("to"), day("before"))?;
-    let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
             let today = crate::habits::server_today();
-            let mut out = crate::review::review(c, &days, &before, today, names.only().as_deref())?;
+            let mut out = crate::review::review(c, &days, &before, today)?;
             name_tasks(&mut out);
             busy_hours_only(&mut out["hours"]);
             if let Some(slipped) = out["slipped"].as_array_mut() {

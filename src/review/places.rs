@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::Connection;
-use rusqlite::types::Value as Sql;
 use serde_json::{Value, json};
 
 use super::Days;
@@ -41,7 +40,6 @@ pub fn places(
     work: &HashMap<String, Work>,
     time: &HashMap<String, i64>,
     days: &Days,
-    only: Option<&[String]>,
 ) -> rusqlite::Result<Found> {
     let mut here: Vec<&Work> = work
         .values()
@@ -77,7 +75,7 @@ pub fn places(
         }
     }
     // Topics finished in the period, even with nothing else in it.
-    for (id, space, at) in finished_topics(c, days, only)? {
+    for (id, space, at) in finished_topics(c, days)? {
         out.topics_finished += 1;
         groups.entry((space, Some(id))).or_default().finished_at = Some(at);
     }
@@ -150,24 +148,14 @@ fn homes(c: &Connection, work: &[&Work]) -> rusqlite::Result<HashMap<String, Hom
 
 type FinishedTopic = (String, Option<String>, i64);
 
-fn finished_topics(
-    c: &Connection,
-    days: &Days,
-    only: Option<&[String]>,
-) -> rusqlite::Result<Vec<FinishedTopic>> {
-    let mut args: Vec<Sql> = vec![days.start.into(), days.end.into()];
-    let mut within = String::new();
-    if let Some(only) = only {
-        args.push(json!(only).to_string().into());
-        within = format!(" AND {}", space_items::topic_in_any("i", "?3"));
-    }
+fn finished_topics(c: &Connection, days: &Days) -> rusqlite::Result<Vec<FinishedTopic>> {
     c.prepare(&format!(
         "SELECT i.id, {main}, i.closed_at FROM topics i
          WHERE i.deleted = 0 AND i.status = 'done'
-           AND i.closed_at >= ?1 AND i.closed_at < ?2{within}",
+           AND i.closed_at >= ?1 AND i.closed_at < ?2",
         main = space_items::topic_main("i")
     ))?
-    .query_map(rusqlite::params_from_iter(&args), |r| {
+    .query_map([days.start, days.end], |r| {
         Ok((r.get(0)?, r.get(1)?, r.get(2)?))
     })?
     .collect()

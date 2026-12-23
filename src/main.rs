@@ -66,13 +66,6 @@ struct Args {
     #[arg(long, env = "SLATE_SCOPE_HEADER", value_name = "HEADER")]
     scope_header: Option<String>,
 
-    /// Limit agents to some spaces over MCP, by the agent name the proxy sends:
-    /// `Claude=Work,Personal;n8n=Personal;mac-cli=*`. Once set, an agent no
-    /// entry covers sees nothing; `*=Personal` covers agents not listed. Needs
-    /// SLATE_AGENT_HEADER.
-    #[arg(long, env = "SLATE_AGENT_SPACES", default_value = "")]
-    agent_spaces: slate::mcp::AgentSpaces,
-
     /// Where the web app's Sign out goes: the login service's sign-out page.
     /// Unset, the web app shows no Sign out.
     #[arg(long, env = "SLATE_SIGN_OUT_URL", value_name = "URL")]
@@ -162,11 +155,6 @@ async fn main() -> anyhow::Result<()> {
                 .owner
                 .as_deref()
                 .context("set SLATE_OWNER to the user the proxy names you as")?;
-            if !args.agent_spaces.is_empty() && args.agent_header.is_none() {
-                anyhow::bail!(
-                    "SLATE_AGENT_SPACES needs SLATE_AGENT_HEADER: without it slate can't tell agents apart, so the limits would never apply"
-                );
-            }
             slate::auth::Auth::Proxy {
                 secrets: slate::auth::ProxySecrets::from_file(path)?,
                 owner: slate::auth::Owner::new(owner)?,
@@ -194,9 +182,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(path = %dir.display(), "files ready");
     tokio::spawn(slate::archive::keep_sweeping(engine.clone()));
     tokio::spawn(files.clone().keep_sweeping(engine.clone()));
-    let mut app = slate::app(engine.clone(), auth)
-        .layer(axum::Extension(args.agent_spaces))
-        .layer(axum::Extension(files));
+    let mut app = slate::app(engine.clone(), auth).layer(axum::Extension(files));
     if let Some(url) = args.sign_out_url {
         tracing::info!(url = url.as_str(), "sign out goes to the login service");
         app = app.layer(axum::Extension(url));

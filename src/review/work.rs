@@ -4,11 +4,9 @@ use std::collections::HashMap;
 
 use jiff::civil::Date;
 use rusqlite::Connection;
-use rusqlite::types::Value as Sql;
 use serde_json::{Value, json};
 
 use crate::habits::{habit_day, server_zone};
-use crate::space_items;
 use crate::timer::LIVE;
 
 /// A task or note, with who made it and who closed it.
@@ -58,15 +56,8 @@ impl Work {
     }
 }
 
-/// Every task and note that isn't deleted, by id. `only` keeps to some
-/// spaces, for an agent limited to them.
-pub fn load(c: &Connection, only: Option<&[String]>) -> rusqlite::Result<HashMap<String, Work>> {
-    let mut args: Vec<Sql> = Vec::new();
-    let mut within = String::new();
-    if let Some(only) = only {
-        args.push(json!(only).to_string().into());
-        within = format!(" AND {}", space_items::task_in_any("t", "?1"));
-    }
+/// Every task and note that isn't deleted, by id.
+pub fn load(c: &Connection) -> rusqlite::Result<HashMap<String, Work>> {
     let mut stmt = c.prepare(&format!(
         "WITH spent AS (
              SELECT e.task_id AS id, sum(max(0, e.ended_at - e.started_at)) AS ms
@@ -81,9 +72,9 @@ pub fn load(c: &Connection, only: Option<&[String]>) -> rusqlite::Result<HashMap
          LEFT JOIN spent ON spent.id = t.id
          LEFT JOIN made ON made.id = t.id
          LEFT JOIN changes ch ON ch.entity = 'task' AND ch.entity_id = t.id AND ch.field = 'status'
-         WHERE t.deleted = 0{within}"
+         WHERE t.deleted = 0"
     ))?;
-    stmt.query_map(rusqlite::params_from_iter(&args), |r| {
+    stmt.query_map([], |r| {
         let work = Work {
             id: r.get(0)?,
             short_id: r.get(1)?,

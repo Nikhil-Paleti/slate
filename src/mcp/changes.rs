@@ -65,7 +65,7 @@ fn named(
         }
         "parent_id" => {
             let parent = match id {
-                Some(i) => names.find_task(c, i)?,
+                Some(i) => crate::rest::tasks::read(c, i)?,
                 None => None,
             };
             (
@@ -93,8 +93,7 @@ fn named(
 
 /// A task's changes as `get_task_history` answers.
 fn history(c: &Connection, names: &Names, given: &str) -> Result<Value, ToolError> {
-    let task = names
-        .find_task(c, given)?
+    let task = crate::rest::tasks::read(c, given)?
         .ok_or_else(|| ToolError(format!("no task {given:?}")))?;
     let log = agent_log::read(c, task["id"].as_str().unwrap_or_default())?;
     let mut changes = Vec::new();
@@ -128,11 +127,10 @@ fn history(c: &Connection, names: &Names, given: &str) -> Result<Value, ToolErro
 
 /// `get_task_history`.
 pub async fn task_history(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
+            let names = Names::load(c)?;
             Ok(history(c, &names, args["id"].as_str().unwrap_or_default()))
         })
         .await?
@@ -144,10 +142,9 @@ pub async fn undo_change(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let Some(n) = args["change"].as_i64() else {
         return Err(ToolError("change is a number from get_task_history".into()));
     };
-    let id = in_write(ctx, move |w, names| {
+    let id = in_write(ctx, move |w, _| {
         let given = args["id"].as_str().unwrap_or_default();
-        let task = names
-            .find_task(w.tx(), given)?
+        let task = crate::rest::tasks::read(w.tx(), given)?
             .ok_or_else(|| ToolError(format!("no task {given:?}")))?;
         let key = task["short_id"].as_str().unwrap_or(given);
         let id = task["id"].as_str().unwrap_or_default().to_owned();

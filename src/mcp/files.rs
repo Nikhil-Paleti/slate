@@ -8,7 +8,6 @@ use futures_util::{StreamExt, stream};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
 use crate::error::ApiError;
@@ -67,7 +66,7 @@ pub async fn add_file(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     // A wrong id is found before anything is kept.
     let task = args["task"].as_str().map(str::to_owned);
     if let Some(given) = task.clone() {
-        in_write(ctx, move |w, names| find(w.tx(), names, &given).map(drop)).await?;
+        in_write(ctx, move |w, _| find(w.tx(), &given).map(drop)).await?;
     }
     let max = ctx.engine.db.call(|c| Ok(record::limit(c)?)).await?;
     let body = stream::iter([Ok::<_, std::convert::Infallible>(Bytes::from(data))]);
@@ -76,11 +75,11 @@ pub async fn add_file(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     files
         .keep(ctx.engine, ctx.author(), &id, name, file)
         .await?;
-    in_write(ctx, move |w, names| {
+    in_write(ctx, move |w, _| {
         let mut file =
             record::read(w.tx(), &id)?.ok_or_else(|| ToolError("the picture is gone".into()))?;
         if let Some(given) = task {
-            let task = find(w.tx(), names, &given)?;
+            let task = find(w.tx(), &given)?;
             let old = task["description"].as_str().unwrap_or_default().trim_end();
             let gap = if old.is_empty() { "" } else { "\n\n" };
             let new = format!(
@@ -96,46 +95,8 @@ pub async fn add_file(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     .await
 }
 
-fn find(c: &Connection, names: &Names, given: &str) -> ToolResult {
-    names
-        .find_task(c, given)?
-        .ok_or_else(|| ToolError(format!("no task {given:?}")))
-}
-
-/// Whether an agent may see a picture: one limited to some spaces sees
-/// those that something it may see shows.
-fn may_see(c: &Connection, names: &Names, id: &str) -> rusqlite::Result<bool> {
-    let Some(only) = names.only() else {
-        return Ok(true);
-    };
-    let shows = format!("(slate-file:{id})");
-    let found = |sql: &str| -> rusqlite::Result<Vec<String>> {
-        c.prepare(sql)?
-            .query_map([&shows], |r| r.get(0))?
-            .collect::<Result<_, _>>()
-    };
-    let spaces = found(
-        "SELECT id FROM spaces WHERE deleted = 0 AND instr(notes, ?1) > 0
-         UNION
-         SELECT space_id FROM habits
-         WHERE deleted = 0 AND space_id IS NOT NULL AND instr(notes, ?1) > 0",
-    )?;
-    if spaces.iter().any(|s| only.contains(s)) {
-        return Ok(true);
-    }
-    let topics = found("SELECT id FROM topics WHERE deleted = 0 AND instr(description, ?1) > 0")?;
-    if topics
-        .iter()
-        .any(|t| names.topics.iter().any(|n| &n.id == t))
-    {
-        return Ok(true);
-    }
-    for task in found("SELECT id FROM tasks WHERE deleted = 0 AND instr(description, ?1) > 0")? {
-        if names.find_task(c, &task)?.is_some() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+fn find(c: &Connection, given: &str) -> ToolResult {
+    crate::rest::tasks::read(c, given)?.ok_or_else(|| ToolError(format!("no task {given:?}")))
 }
 
 /// `get_file`: the picture's record, and under `image` the picture, which
@@ -144,18 +105,11 @@ pub async fn get_file(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let id = required(&args, "id")?.trim();
     let id = id.strip_prefix("slate-file:").unwrap_or(id).to_owned();
     let none = || ToolError(format!("no picture {id:?}"));
-    let (only, one) = (ctx.spaces.clone(), id.clone());
+    let one = id.clone();
     let mut file = ctx
         .engine
         .db
-        .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
-            Ok(if may_see(c, &names, &one)? {
-                record::read(c, &one)?
-            } else {
-                None
-            })
-        })
+        .call(move |c| Ok(record::read(c, &one)?))
         .await?
         .ok_or_else(none)?;
     let mut parts = files(ctx)?
@@ -179,8 +133,7 @@ pub async fn get_file(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mcp::AgentSpaces;
-    use crate::mcp::test::{call, seed, tool, tool_as, tool_error};
+    use crate::mcp::test::{call, seed, tool, tool_error};
     use crate::testutil::{PNG, TestApp};
     use axum::Extension;
 
@@ -241,25 +194,5 @@ mod tests {
         let args = json!({"name": "a", "data": "AAAA".repeat(1024 * 1024)});
         let e = tool_error(&app, "add_file", args).await;
         assert!(e.contains("PNG"), "{e}");
-    }
-
-    #[tokio::test]
-    async fn a_limited_agent_sees_only_its_spaces_pictures() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut app = with_files(TestApp::with_proxy().await, tmp.path());
-        let spaces = "n8n=Personal;Claude=*".parse::<AgentSpaces>().unwrap();
-        app.router = app.router.layer(Extension(spaces));
-        seed(&app).await;
-        let png = BASE64_STANDARD.encode(PNG);
-        for (task, sees) in [("00000003", true), ("00000001", false)] {
-            let args = json!({"name": "a", "data": png, "task": task});
-            let added = tool_as(&app, "Claude", "add_file", args.clone()).await;
-            let file: Value =
-                serde_json::from_str(added["content"][0]["text"].as_str().unwrap()).unwrap();
-            let seen = tool_as(&app, "n8n", "get_file", json!({"id": file["id"]})).await;
-            assert_eq!(seen["isError"], !sees, "{task}: {seen}");
-            let its = tool_as(&app, "n8n", "add_file", args).await;
-            assert_eq!(its["isError"], !sees, "{task}: {its}");
-        }
     }
 }

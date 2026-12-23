@@ -56,12 +56,7 @@ pub async fn update_settings(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     if fields.is_empty() {
         return Err(ToolError("nothing to change".into()));
     }
-    in_write(ctx, move |w, names| {
-        if names.limited {
-            return Err(ToolError(
-                "settings cover everything, and you may only work in your own spaces".into(),
-            ));
-        }
+    in_write(ctx, move |w, _| {
         for (field, value) in fields {
             w.set(Entity::Setting, SETTINGS_ID, &field, value)?;
         }

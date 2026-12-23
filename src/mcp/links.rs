@@ -3,7 +3,6 @@
 
 use serde_json::{Value, json};
 
-use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::{in_write, show};
 use crate::engine::LocalWriter;
@@ -40,23 +39,21 @@ pub fn unlink_tasks_schema() -> Value {
 }
 
 /// A task's links as an agent sees them: the role from this task's side and
-/// the other task's short id and title, leaving out tasks it may not see.
-pub fn shape(names: &Names, links: &[Value]) -> Value {
+/// the other task's short id and title.
+pub fn shape(links: &[Value]) -> Value {
     links
         .iter()
-        .filter(|l| names.sees(&l["task"]["spaces"]))
         .map(|l| json!({ "role": l["role"], "task": l["task"]["short_id"], "title": l["task"]["title"] }))
         .collect()
 }
 
 /// The two tasks an agent named: their ids, in order.
-fn ends(w: &LocalWriter<'_>, names: &Names, args: &Value) -> Result<(String, String), ToolError> {
+fn ends(w: &LocalWriter<'_>, args: &Value) -> Result<(String, String), ToolError> {
     let find = |field: &str| -> Result<String, ToolError> {
         let given = args[field]
             .as_str()
             .ok_or_else(|| ToolError(format!("{field} is required, e.g. 7k3m9x2q")))?;
-        names
-            .find_task(w.tx(), given)?
+        crate::rest::tasks::read(w.tx(), given)?
             .and_then(|t| t["id"].as_str().map(str::to_owned))
             .ok_or_else(|| ToolError(format!("no task {given:?}")))
     };
@@ -73,14 +70,10 @@ fn kind(args: &Value) -> Result<Option<&str>, ToolError> {
 
 /// `link_tasks` inside an open write: the first task's id. The same link
 /// made twice is one link, with the id [`links::link_id`] gives it.
-pub fn link_tasks_in(
-    w: &mut LocalWriter<'_>,
-    names: &Names,
-    args: &Value,
-) -> Result<String, ToolError> {
+pub fn link_tasks_in(w: &mut LocalWriter<'_>, args: &Value) -> Result<String, ToolError> {
     let kind = kind(args)?
         .ok_or_else(|| ToolError("kind is required: blocks, relates or source".into()))?;
-    let (from, to) = ends(w, names, args)?;
+    let (from, to) = ends(w, args)?;
     if from == to {
         return Err(ToolError("a link joins two different tasks".into()));
     }
@@ -90,13 +83,9 @@ pub fn link_tasks_in(
 
 /// `unlink_tasks` inside an open write: the first task's id. Removes every
 /// link between the two, either way round, or only those of `kind`.
-pub fn unlink_tasks_in(
-    w: &mut LocalWriter<'_>,
-    names: &Names,
-    args: &Value,
-) -> Result<String, ToolError> {
+pub fn unlink_tasks_in(w: &mut LocalWriter<'_>, args: &Value) -> Result<String, ToolError> {
     let only = kind(args)?;
-    let (from, to) = ends(w, names, args)?;
+    let (from, to) = ends(w, args)?;
     let gone: Vec<String> = links::of_task(w.tx(), &from)?
         .into_iter()
         .filter(|l| l["task"]["id"] == to.as_str() && only.is_none_or(|k| l["kind"] == k))
@@ -113,21 +102,21 @@ pub fn unlink_tasks_in(
 
 /// `link_tasks`.
 pub async fn link_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let id = in_write(ctx, move |w, names| link_tasks_in(w, names, &args)).await?;
+    let id = in_write(ctx, move |w, _| link_tasks_in(w, &args)).await?;
     show(ctx, id).await
 }
 
 /// `unlink_tasks`.
 pub async fn unlink_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let id = in_write(ctx, move |w, names| unlink_tasks_in(w, names, &args)).await?;
+    let id = in_write(ctx, move |w, _| unlink_tasks_in(w, &args)).await?;
     show(ctx, id).await
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{seed, tool, tool_as, tool_error};
+    use crate::mcp::test::{seed, tool, tool_error};
     use crate::testutil::TestApp;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     #[tokio::test]
     async fn link_show_and_unlink() {
@@ -203,41 +192,5 @@ mod tests {
         .await;
         let shown = out.to_string();
         assert!(shown.contains("source_of"), "{shown}");
-    }
-
-    #[tokio::test]
-    async fn limited_agents_dont_see_links_to_other_spaces() {
-        let mut app = TestApp::with_proxy().await;
-        app.router = app.router.layer(axum::Extension(
-            "n8n=Personal;Claude=*"
-                .parse::<crate::mcp::AgentSpaces>()
-                .unwrap(),
-        ));
-        seed(&app).await;
-        let text = |r: &Value| -> Value {
-            serde_json::from_str(r["content"][0]["text"].as_str().unwrap())
-                .unwrap_or_else(|_| r["content"][0]["text"].clone())
-        };
-        let r = tool_as(
-            &app,
-            "Claude",
-            "link_tasks",
-            json!({"from": "00000001", "to": "00000003", "kind": "relates"}),
-        )
-        .await;
-        assert_eq!(r["isError"], false, "{r}");
-        let r = tool_as(&app, "n8n", "get_task", json!({"id": "00000003"})).await;
-        assert!(
-            text(&r).get("links").is_none(),
-            "the Work task stays hidden: {r}"
-        );
-        let r = tool_as(
-            &app,
-            "n8n",
-            "link_tasks",
-            json!({"from": "00000003", "to": "00000001", "kind": "relates"}),
-        )
-        .await;
-        assert_eq!(r["isError"], true, "{r}");
     }
 }

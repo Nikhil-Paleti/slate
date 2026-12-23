@@ -562,33 +562,30 @@ struct Card {
     title: String,
     /// None for a note.
     status: Option<String>,
-    spaces: Value,
     homes: Vec<Home>,
 }
 
 fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Card>> {
-    let mut stmt = c.prepare_cached(&format!(
-        "SELECT t.id, t.short_id, t.title, t.status, {}, p.short_id,
+    let mut stmt = c.prepare_cached(
+        "SELECT t.short_id, t.title, t.status, p.short_id,
                 (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
                    AND k.status != 'canceled'),
                 (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
                    AND k.status = 'done')
          FROM tasks t LEFT JOIN tasks p ON p.id = t.parent_id AND p.deleted = 0
          WHERE t.id = ?1 AND t.deleted = 0",
-        crate::space_items::task_all("t")
-    ))?;
+    )?;
     let mut out = HashMap::new();
     for id in ids {
         let card = stmt
             .query_row([id], |r| {
-                let (all, done): (i64, i64) = (r.get(6)?, r.get(7)?);
+                let (all, done): (i64, i64) = (r.get(4)?, r.get(5)?);
                 Ok(Card {
-                    key: r.get(1)?,
-                    parent: r.get(5)?,
+                    key: r.get(0)?,
+                    parent: r.get(3)?,
                     subtasks: (all > 0).then_some((done, all)),
-                    title: r.get(2)?,
-                    status: r.get(3)?,
-                    spaces: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default(),
+                    title: r.get(1)?,
+                    status: r.get(2)?,
                     homes: Vec::new(),
                 })
             })
@@ -659,12 +656,10 @@ fn put_away<'a>(
 /// A canvas as an outline, for agents and the phone: its frames in reading
 /// order with the cards inside each, the cards in no frame, the links
 /// between cards (and to tasks off the canvas), and the open tasks and notes
-/// homed here that aren't on it yet. `visible` says of a task's spaces whether
-/// the caller may see it; others are left out. `home_name` names another home.
+/// homed here that aren't on it yet. `home_name` names another home.
 pub fn outline(
     c: &Connection,
     home: &Home,
-    visible: &dyn Fn(&Value) -> bool,
     home_name: &dyn Fn(&Home) -> Option<String>,
 ) -> rusqlite::Result<Value> {
     let canvas = home.canvas_id();
@@ -683,7 +678,6 @@ pub fn outline(
         .chain(waiting.iter().cloned())
         .collect();
     let cards = cards(c, &ids)?;
-    let seen = |id: &str| cards.get(id).is_some_and(|k| visible(&k.spaces));
     let show = |id: &str| -> Value {
         let k = &cards[id];
         let mut v = json!({ "task": k.key, "title": k.title });
@@ -707,7 +701,7 @@ pub fn outline(
     };
     let mut in_frame: Vec<Vec<Value>> = vec![Vec::new(); frames.len()];
     let mut loose = Vec::new();
-    for (task, r) in placed.iter().filter(|(t, _)| seen(t)) {
+    for (task, r) in placed.iter().filter(|(t, _)| cards.contains_key(t)) {
         match frames.iter().rposition(|f| f.rect.holds(r)) {
             Some(i) => in_frame[i].push(show(task)),
             None => loose.push(show(task)),
@@ -729,11 +723,11 @@ pub fn outline(
         .collect();
     let mut links = Vec::new();
     let mut seen_links = HashSet::new();
-    for (task, _) in placed.iter().filter(|(t, _)| seen(t)) {
+    for (task, _) in placed.iter().filter(|(t, _)| cards.contains_key(t)) {
         for l in crate::links::of_task(c, task)? {
             let id = l["id"].as_str().unwrap_or_default().to_owned();
             let other = l["task"]["id"].as_str().unwrap_or_default();
-            if !visible(&l["task"]["spaces"]) || !seen_links.insert(id) {
+            if !seen_links.insert(id) {
                 continue;
             }
             let outgoing = l["role"] != "blocked_by" && l["role"] != "came_from";
@@ -752,7 +746,12 @@ pub fn outline(
     }
     // Everything homed here is on the canvas; work the app hasn't laid out
     // yet counts as cards in no frame.
-    loose.extend(waiting.iter().filter(|t| seen(t)).map(|t| show(t)));
+    loose.extend(
+        waiting
+            .iter()
+            .filter(|t| cards.contains_key(*t))
+            .map(|t| show(t)),
+    );
     Ok(json!({
         "frames": frames_out,
         "cards": loose,

@@ -148,7 +148,6 @@ impl Filter {
         limit: i64,
     ) -> Result<Vec<Value>, ToolError> {
         let q = &mut self.q;
-        q.only = names.only();
         q.limit = Some(limit);
         if let Some(i) = &self.space {
             q.space = Some(names.space(i)?.id.clone());
@@ -162,8 +161,7 @@ impl Filter {
         q.parent = match self.parent.as_deref() {
             None | Some("none") => self.parent.clone(),
             Some(p) => Some(
-                names
-                    .find_task(c, p)?
+                crate::rest::tasks::read(c, p)?
                     .and_then(|i| i["id"].as_str().map(str::to_owned))
                     .ok_or_else(|| ToolError(format!("no task {p:?}")))?,
             ),
@@ -183,11 +181,10 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let mut filter = Filter::parse(&args)?;
     // Said nothing of a status, or asked for everything.
     let any = args["status"].is_null() || args["status"] == "open" || args["status"] == "all";
-    let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
+            let names = Names::load(c)?;
             let rows = match filter.run(c, &names, limit + 1) {
                 Ok(rows) => rows,
                 Err(e) => return Ok(Err(e)),
@@ -196,7 +193,7 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let mut parents = HashMap::new();
             let mut out = Vec::new();
             for i in rows.iter().take(limit as usize) {
-                let parent = parent_key(c, &names, &mut parents, &i["parent_id"])?;
+                let parent = parent_key(c, &mut parents, &i["parent_id"])?;
                 out.push(names.task(i, parent.as_deref(), false));
             }
             let mut out = json!({ "tasks": out, "more": more });
@@ -210,35 +207,25 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .await?
 }
 
-/// A parent's short id, remembered across one list. None for a parent the
-/// caller can't see, so its id doesn't leak.
+/// A parent's short id, remembered across one list.
 pub(super) fn parent_key(
     c: &rusqlite::Connection,
-    names: &Names,
-    seen: &mut HashMap<String, Option<String>>,
+    seen: &mut HashMap<String, String>,
     parent_id: &Value,
 ) -> rusqlite::Result<Option<String>> {
     let Some(id) = parent_id.as_str() else {
         return Ok(None);
     };
     if let Some(k) = seen.get(id) {
-        return Ok(k.clone());
+        return Ok(Some(k.clone()));
     }
-    let row: Option<(Option<String>, String)> = c
-        .prepare_cached(&format!(
-            "SELECT short_id, {} FROM tasks t WHERE id = ?1",
-            crate::space_items::task_all("t")
-        ))?
-        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
+    let short: Option<Option<String>> = c
+        .prepare_cached("SELECT short_id FROM tasks WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))
         .optional()?;
-    let key = match row {
-        None => Some(id.to_owned()),
-        Some((short, spaces)) => names
-            .sees(&serde_json::from_str(&spaces).unwrap_or_default())
-            .then(|| short.unwrap_or_else(|| id.to_owned())),
-    };
+    let key = short.flatten().unwrap_or_else(|| id.to_owned());
     seen.insert(id.to_owned(), key.clone());
-    Ok(key)
+    Ok(Some(key))
 }
 
 pub fn get_task_schema() -> Value {
@@ -257,53 +244,36 @@ pub async fn get_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let Some(id) = args["id"].as_str().map(str::to_owned) else {
         return Err(ToolError("id is required, e.g. 7k3m9x2q".into()));
     };
-    let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
-            let names = Names::load(c, only.as_deref())?;
+            let names = Names::load(c)?;
             Ok(task_view(c, &names, &id)?.ok_or_else(|| ToolError(format!("no task {id:?}"))))
         })
         .await?
 }
 
 /// One task in full, as `get_task` and every task write answer: its
-/// description, space, the subtasks the caller may see, its checklist
-/// and its links.
+/// description, space, subtasks, checklist and links.
 pub fn task_view(
     c: &rusqlite::Connection,
     names: &Names,
     given: &str,
 ) -> rusqlite::Result<Option<Value>> {
-    let Some(task) = names.find_task(c, given)? else {
+    let Some(task) = crate::rest::tasks::read(c, given)? else {
         return Ok(None);
     };
-    let mut seen = HashMap::new();
-    let parent = parent_key(c, names, &mut seen, &task["parent_id"])?;
+    let parent = parent_key(c, &mut HashMap::new(), &task["parent_id"])?;
     let mut out = names.task(&task, parent.as_deref(), true);
     super::time::show_entries(c, task["id"].as_str().unwrap_or_default(), &mut out)?;
     let mut stmt = c.prepare_cached(&format!(
         "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.rowid",
         *tasks::SELECT
     ))?;
-    let all: Vec<Value> = stmt
+    let children: Vec<Value> = stmt
         .query_map([task["id"].as_str().unwrap_or_default()], tasks::to_json)?
-        .collect::<Result<_, _>>()?;
-    // A subtask can sit in spaces of its own: show only those the caller may
-    // see, and count only them.
-    let shown: Vec<&Value> = all.iter().filter(|ch| names.sees(&ch["spaces"])).collect();
-    if shown.len() < all.len() {
-        let done = shown.iter().filter(|ch| ch["status"] == "done").count();
-        let o = out.as_object_mut().expect("object");
-        o.remove("subtasks");
-        if !shown.is_empty() {
-            o.insert(
-                "subtasks".into(),
-                json!({ "total": shown.len(), "done": done }),
-            );
-        }
-    }
-    let children: Vec<Value> = shown.iter().map(|ch| names.task(ch, None, false)).collect();
+        .map(|child| Ok(names.task(&child?, None, false)))
+        .collect::<rusqlite::Result<_>>()?;
     if !children.is_empty() {
         out["children"] = Value::Array(children);
     }
@@ -312,7 +282,7 @@ pub fn task_view(
         out["checklist"] = super::checklist::shape(&items);
     }
     let links = crate::links::of_task(c, task["id"].as_str().unwrap_or_default())?;
-    let links = super::links::shape(names, &links);
+    let links = super::links::shape(&links);
     if links.as_array().is_some_and(|l| !l.is_empty()) {
         out["links"] = links;
     }
@@ -325,9 +295,9 @@ pub fn task_view(
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{ME, items, seed, tool, tool_as, tool_error};
+    use crate::mcp::test::{items, seed, tool, tool_error};
     use crate::testutil::TestApp;
-    use axum::http::Method;
+
     use serde_json::{Value, json};
 
     async fn ids(app: &TestApp, args: serde_json::Value) -> Vec<String> {
@@ -533,52 +503,5 @@ mod tests {
         assert_eq!(ids(&app, json!({"parent": "00000001"})).await, ["00000004"]);
         let msg = tool_error(&app, "get_task", json!({"id": "WRK-99"})).await;
         assert!(msg.contains("no task"), "{msg}");
-    }
-
-    #[tokio::test]
-    async fn get_task_hides_subtasks_in_hidden_spaces() {
-        let mut app = TestApp::with_proxy().await;
-        app.router = app.router.layer(axum::Extension(
-            "n8n=Personal;Claude=*"
-                .parse::<crate::mcp::AgentSpaces>()
-                .unwrap(),
-        ));
-        seed(&app).await;
-        // 00000003 has a subtask in Work and a done one in Personal.
-        for body in [
-            json!({"id": "c1", "title": "File the receipt", "parent_id": "c", "spaces": ["w"]}),
-            json!({"id": "c2", "title": "Buy milk", "parent_id": "c", "spaces": ["p"],
-                   "status": "done"}),
-        ] {
-            app.request_with(Method::POST, "/api/v2/tasks", Some(body), &ME)
-                .await;
-        }
-        let text = |r: &Value| -> Value {
-            assert_eq!(r["isError"], false, "{r}");
-            serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap()
-        };
-        let all = text(&tool_as(&app, "Claude", "get_task", json!({"id": "00000003"})).await);
-        assert_eq!(all["children"].as_array().unwrap().len(), 2);
-        assert_eq!(all["subtasks"], json!({"total": 2, "done": 1}));
-
-        let some = text(&tool_as(&app, "n8n", "get_task", json!({"id": "00000003"})).await);
-        assert_eq!(some["children"].as_array().unwrap().len(), 1, "{some}");
-        assert_eq!(some["children"][0]["title"], "Buy milk");
-        assert_eq!(some["subtasks"], json!({"total": 1, "done": 1}));
-
-        // A Personal subtask of a Work task doesn't tell n8n the Work task's id.
-        app.request_with(
-            Method::POST,
-            "/api/v2/tasks",
-            Some(json!({"id": "a3", "title": "Pack", "parent_id": "a", "spaces": ["p"]})),
-            &ME,
-        )
-        .await;
-        let kid = text(&tool_as(&app, "Claude", "get_task", json!({"id": "00000006"})).await);
-        assert_eq!(kid["parent"], "00000001");
-        let kid = text(&tool_as(&app, "n8n", "get_task", json!({"id": "00000006"})).await);
-        assert!(kid.get("parent").is_none_or(Value::is_null), "{kid}");
-        let list = text(&tool_as(&app, "n8n", "list_tasks", json!({"status": "all"})).await);
-        assert!(!list.to_string().contains("00000001"), "{list}");
     }
 }
