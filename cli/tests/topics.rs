@@ -77,3 +77,20 @@ fn labels() {
     // Scripts that asked for a shared one still can.
     s.slate(&["label", "add", "home", "--shared"]).ok();
 }
+
+/// What the server does with it is for the server's own tests.
+#[test]
+fn makes_a_topic_a_space() {
+    let s = Server::new();
+    s.space("life", "Life");
+    let body = json!({"id": "launch", "name": "Launch", "spaces": ["life"]});
+    s.api("POST", "/api/v2/topics", Some(body));
+    let make = ["topic", "make-space", "lau"];
+    assert_eq!(
+        s.slate(&[&make[..], &["--json"]].concat()).json(),
+        json!({"make_space_from_topic": {"topic": "launch"}})
+    );
+    assert_eq!(s.slate(&make).ok(), "Launch is a space now, not a topic\n");
+    let run = s.slate(&["topic", "make-space", "nope"]);
+    assert!(run.stderr().contains("no topic"), "{}", run.stderr());
+}
