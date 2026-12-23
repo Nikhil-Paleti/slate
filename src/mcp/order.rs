@@ -80,29 +80,38 @@ pub fn place_topic_in(
     if other.id == id {
         return Err(ToolError(format!("{} can't go beside itself", other.name)));
     }
-    let list = w
+    // Only those the caller may see: the rest keep the places they have.
+    let mut list = w
         .tx()
         .prepare_cached(
             "SELECT id, position FROM topics WHERE deleted = 0 ORDER BY position, created_at, id",
         )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<Vec<(String, String)>, _>>()?;
+    list.retain(|(id, _)| !names.limited || names.topic_name(id).is_some());
     move_in(w, Entity::Topic, &list, id, &other.id, below)?;
     Ok(())
 }
 
 /// The ids and positions `task` can move among: its siblings if it's a
 /// subtask, else the top tasks (or notes) with its status, in the
-/// order the board shows them.
-fn group(c: &Connection, task: &Value) -> rusqlite::Result<Vec<(String, String)>> {
-    c.prepare_cached(
+/// order the board shows them. Those the caller can't see are left out, and
+/// keep the places they have.
+fn group(c: &Connection, names: &Names, task: &Value) -> rusqlite::Result<Vec<(String, String)>> {
+    c.prepare_cached(&format!(
         "SELECT id, position FROM tasks
          WHERE deleted = 0 AND archived_at IS NULL
            AND parent_id IS ?1 AND (?1 IS NOT NULL OR status IS ?2)
+           AND (?3 IS NULL OR {})
          ORDER BY position, (priority = 0), priority, coalesce(due, '9999'), created_at, id",
-    )?
+        crate::space_items::task_in_any("tasks", "?3")
+    ))?
     .query_map(
-        rusqlite::params![task["parent_id"].as_str(), task["status"].as_str(),],
+        rusqlite::params![
+            task["parent_id"].as_str(),
+            task["status"].as_str(),
+            names.only().map(|o| json!(o).to_string())
+        ],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?
     .collect()
@@ -132,7 +141,7 @@ pub fn place_in(
             short(&task)
         )));
     }
-    let list = group(w.tx(), &task)?;
+    let list = group(w.tx(), names, &task)?;
     let beside = other["id"].as_str().unwrap_or_default();
     if !move_in(w, Entity::Task, &list, id, beside, below)? {
         return Err(ToolError(format!(
@@ -235,5 +244,75 @@ mod tests {
         )
         .await;
         assert!(msg.contains("aren't in the same list"), "{msg}");
+    }
+
+    /// An agent limited to Personal and Garage, beside Work's.
+    #[tokio::test]
+    async fn a_limited_agent_moves_and_opens_only_what_it_sees() {
+        let mut app = TestApp::with_proxy().await;
+        let limits: crate::mcp::AgentSpaces = "n8n=Personal,Garage;Claude=*".parse().unwrap();
+        app.router = app.router.layer(axum::Extension(limits));
+        seed(&app).await;
+        let call = async |agent: &str, tool: &str, args: Value| -> Value {
+            let r = crate::mcp::test::tool_as(&app, agent, tool, args).await;
+            assert_eq!(r["isError"], false, "{tool}: {r}");
+            serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        let positions = async |of: &'static str| -> Vec<String> {
+            let sql = format!("SELECT position FROM {of} ORDER BY id");
+            let read = move |c: &mut rusqlite::Connection| {
+                let mut stmt = c.prepare(&sql)?;
+                let rows = stmt.query_map([], |r| r.get(0))?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            };
+            app.engine.db.call(read).await.unwrap()
+        };
+
+        // Work's tasks and topics have no position yet, and still don't.
+        for title in ["Eggs", "Milk"] {
+            call("n8n", "create_task", json!({"title": title})).await;
+        }
+        let args = json!({"id": "00000005", "before": "00000004"});
+        call("n8n", "update_task", args).await;
+        let hidden = positions("tasks WHERE id IN ('a', 'b')").await;
+        assert_eq!(hidden, ["", ""]);
+        let was = positions("topics WHERE id = 'launch'").await;
+        for name in ["One", "Two"] {
+            call("n8n", "create_topic", json!({"name": name})).await;
+        }
+        call(
+            "n8n",
+            "update_topic",
+            json!({"topic": "Two", "before": "One"}),
+        )
+        .await;
+        assert_eq!(positions("topics WHERE id = 'launch'").await, was);
+
+        // A topic of a closed space of Work's and a closed one of its own.
+        for name in ["Office", "Garage"] {
+            call(
+                "Claude",
+                "create_space",
+                json!({"name": name, "state": "closed"}),
+            )
+            .await;
+        }
+        let args = json!({"name": "Shelves", "spaces": ["Office", "Garage"]});
+        call("Claude", "create_topic", args).await;
+        let args = json!({"title": "Measure", "topic": "Shelves"});
+        let task = call("n8n", "create_task", args).await;
+        assert_eq!(task["reopened"], json!(["Garage"]), "{task}");
+        let closed = call("Claude", "list_spaces", json!({"state": "closed"})).await;
+        assert_eq!(closed["spaces"][0]["name"], "Office", "{closed}");
+        // The owner's own agents still open the main one.
+        call(
+            "Claude",
+            "update_space",
+            json!({"space": "Garage", "state": "closed"}),
+        )
+        .await;
+        let args = json!({"title": "Buy wood", "topic": "Shelves"});
+        let task = call("Claude", "create_task", args).await;
+        assert_eq!(task["reopened"], json!(["Office"]), "{task}");
     }
 }
