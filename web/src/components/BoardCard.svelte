@@ -9,6 +9,7 @@
   import ChecklistCount from './ChecklistCount.svelte';
   import RowArchive from './RowArchive.svelte';
   import TimeBadge from './TimeBadge.svelte';
+  import { PARENT_WORDS, titleOf } from '../lib/names';
 
   let {
     screen,
@@ -21,7 +22,7 @@
     onopenparent: (parent: Task) => void;
   } = $props();
 
-  const key = $derived(screen.key(task));
+  const name = $derived(titleOf(task));
   const due = $derived(dueLabel(task, screen.now));
   const progress = $derived(screen.progressOf(task));
   const checklist = $derived(screen.checklistProgressOf(task));
@@ -53,15 +54,12 @@
 
 <span class="top" {@attach hook}>
   <StatusIcon status={task.status!} />
-  <span class="key">{key}</span>
-  <span class="end">
-    <RowArchive {screen} {task} />
-  </span>
+  <span class="title">{name}</span>
+  <span class="end"><RowArchive {screen} {task} /></span>
 </span>
-<span class="title">{task.title || 'Untitled'}</span>
 {#if parent}
   <span class="parent">
-    <ParentLine tag={screen.key(parent)} title={parent.title || 'Untitled'} onclick={() => onopenparent(parent)} />
+    <ParentLine tag="" title={titleOf(parent)} labels={PARENT_WORDS} onclick={() => onopenparent(parent)} />
   </span>
 {/if}
 <span class="meta">
@@ -71,7 +69,7 @@
     time={screen.timeOf(task)}
     running={false}
     estimate={task.estimate}
-    label="Time on {key}"
+    label="Time on {name}"
   />
 </span>
 <!-- Topic or space and due date on a line of their own, the date at the end, so every card reads the same. -->
@@ -88,7 +86,7 @@
 {/if}
 {#if progress}
   <div class="kids">
-    <CardDisclosure done={progress.done} total={progress.total} label="Subtasks of {key}" bind:open={() => unfolded ?? screen.expandSubtasks, (open) => (unfolded = open)}>
+    <CardDisclosure done={progress.done} total={progress.total} label="Subtasks of {name}" bind:open={() => unfolded ?? screen.expandSubtasks, (open) => (unfolded = open)}>
       {#each kids as kid (kid.id)}
         <ListRow size="sm" muted={kid.status === 'done'}>
           {#snippet leading()}
@@ -110,22 +108,18 @@
 <style>
   .top {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--mica-space-2);
   }
 
-  .key {
-    color: var(--mica-on-surface-variant);
-    font: var(--mica-weight-medium) var(--mica-font-size-xs) / 1 var(--mica-font-mono);
-    letter-spacing: 0;
-  }
-
+  /* On the title's first line, without making a short card taller. */
   .end {
-    display: flex;
-    margin-left: auto;
+    flex: none;
+    margin: -6px -6px -6px auto;
   }
 
   .title {
+    min-width: 0;
     font: var(--mica-type-title-small);
     letter-spacing: var(--mica-tracking-title-small);
     overflow-wrap: anywhere;
