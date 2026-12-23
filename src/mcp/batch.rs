@@ -34,6 +34,7 @@ const STEP_TOOLS: &[&str] = &[
     "update_topic",
     "create_label",
     "create_habit",
+    "update_habit",
     "check_in",
     "create_area",
     "update_area",
@@ -185,6 +186,7 @@ fn run_step(
         "update_topic" => Made::Project(projects::update_project_in(w, names, args)?),
         "create_label" => Made::Label(projects::create_label_in(w, names, args)?),
         "create_habit" => Made::Habit(habits::create_habit_in(w, names, args)?),
+        "update_habit" => Made::Habit(habits::update_habit_in(w, names, args)?),
         "check_in" => {
             let (id, date) = habits::check_in_in(w, names, args)?;
             Made::CheckIn(id, date)

@@ -74,6 +74,7 @@ pub fn update_task_schema() -> Value {
     if let Value::Object(more) = super::checklist::task_edit_props() {
         props.extend(more);
     }
+    props.extend(super::order::props());
     json!({ "type": "object", "properties": props, "required": ["id"],
             "additionalProperties": false })
 }
@@ -432,13 +433,13 @@ pub fn update_task_in(
     }
     let id = task["id"].as_str().unwrap_or_default().to_owned();
     let checklist = super::checklist::task_edits_in(w, &id, args)?;
-    if f.is_empty() {
-        if checklist {
-            return Ok(id);
-        }
+    if f.is_empty() && !checklist && !super::order::asked(args) {
         return Err(ToolError("nothing to change".into()));
     }
-    rest::update_in(w, Entity::Task, &id, f)?;
+    if !f.is_empty() {
+        rest::update_in(w, Entity::Task, &id, f)?;
+    }
+    super::order::place_in(w, names, &id, args)?;
     Ok(id)
 }
 

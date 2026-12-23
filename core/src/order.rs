@@ -81,9 +81,57 @@ pub fn spread(n: usize) -> Vec<String> {
         .collect()
 }
 
+/// New positions after moving `id` to `index` (from 0) in `list`, its ids and
+/// positions in their current order, with or without `id`: like `placeAt` in
+/// the web app. Usually one change; every item gets a new one when its
+/// neighbours leave no room.
+pub fn place_at(list: &[(String, String)], id: &str, index: usize) -> Vec<(String, String)> {
+    let others: Vec<&(String, String)> = list.iter().filter(|(i, _)| i != id).collect();
+    let at = index.min(others.len());
+    let before = if at > 0 {
+        others[at - 1].1.as_str()
+    } else {
+        ""
+    };
+    let next = others.get(at).map(|(_, p)| p.as_str());
+    // After an item with no position of its own there's no room either.
+    if !(at > 0 && before.is_empty())
+        && let Some(key) = between(before, next)
+    {
+        return vec![(id.to_owned(), key)];
+    }
+    let mut ids: Vec<&str> = others.iter().map(|(i, _)| i.as_str()).collect();
+    ids.insert(at, id);
+    let keys = spread(ids.len());
+    ids.into_iter()
+        .zip(keys)
+        .filter(|(i, key)| !list.iter().any(|(x, p)| x == i && p == key))
+        .map(|(i, key)| (i.to_owned(), key))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{after, between, spread};
+    use super::{after, between, place_at, spread};
+
+    #[test]
+    fn moving_one_changes_one_or_renumbers() {
+        let list = |ps: &[(&str, &str)]| -> Vec<(String, String)> {
+            ps.iter()
+                .map(|(i, p)| ((*i).to_owned(), (*p).to_owned()))
+                .collect()
+        };
+        let one = |i: &str, p: &str| vec![(i.to_owned(), p.to_owned())];
+        let three = list(&[("a", "i"), ("b", "r"), ("c", "v")]);
+        assert_eq!(place_at(&three, "c", 0), one("c", "9"));
+        assert_eq!(place_at(&three, "a", 9), one("a", "x"));
+        assert_eq!(place_at(&three, "new", 1), one("new", "m"));
+        let none = list(&[("a", ""), ("b", "")]);
+        let moved = place_at(&none, "b", 0);
+        assert_eq!(moved.len(), 2, "{moved:?}");
+        assert_eq!(moved[0].0, "b");
+        assert!(moved[0].1 < moved[1].1);
+    }
 
     #[test]
     fn keys_sort_between() {
