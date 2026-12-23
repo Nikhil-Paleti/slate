@@ -4,6 +4,7 @@ mod agent;
 mod api;
 mod areas;
 mod auth;
+mod canvas;
 mod checklist;
 mod config;
 mod dates;
@@ -191,6 +192,9 @@ enum Command {
     /// Make or change a topic.
     #[command(subcommand, alias = "project")]
     Topic(topics::Command),
+    /// Show a topic's or an area's canvas, or arrange its cards and frames.
+    #[command(subcommand)]
+    Canvas(canvas::Command),
     /// List labels.
     Labels(labels::ListArgs),
     /// Make a label.
@@ -322,6 +326,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Note(c) => notes::run(&ctx, c),
         Command::Topics(a) => topics::list(&ctx, a),
         Command::Topic(c) => topics::run(&ctx, c),
+        Command::Canvas(c) => canvas::run(&ctx, c),
         Command::Labels(a) => labels::list(&ctx, a),
         Command::Label(c) => labels::run(&ctx, c),
         Command::Habits(a) => habits::list(&ctx, a),
