@@ -2,7 +2,7 @@
 // grouped by what the Ui says is showing. Everything here is $derived, so
 // it reruns only when the rows or the choices it reads change.
 
-import { colorShades, iconPath, type IconName } from 'mica';
+import { iconPath, type IconName } from 'mica';
 import { SvelteSet } from 'svelte/reactivity';
 import { ownArchived, projectArchived, taskArchived } from './archive';
 import { topicClosed, topicClosedAt } from './closing';
@@ -10,7 +10,7 @@ import { taskAreas, topicAreas } from './areas';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
-import { goneSpaces, interestFacts, interestHue, projectHue, sortedInterests, type Facts } from './interests';
+import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
 import { weekStartOf, areaViewOf, topicViewOf } from './settings';
@@ -44,7 +44,6 @@ import { weekOf, type Week } from './week';
 export interface Home {
   name: string;
   icon: IconName | (string & {});
-  color: string;
   topic: boolean;
 }
 
@@ -449,11 +448,11 @@ export class Screen {
   homeOf(i: Task): Home | undefined {
     const r = this.session.replica;
     const topic = this.projectOf(i);
-    if (topic) return { name: topic.name, icon: 'projects', color: projectHue(r, topic), topic: true };
+    if (topic) return { name: topic.name, icon: 'projects', topic: true };
     const [main, ...rest] = taskAreas(i, r).filter((a) => a.state !== 'archived');
     if (!main) return undefined;
     const icon = main.icon && iconPath(main.icon) ? main.icon : 'target';
-    return { name: rest.length ? `${main.name} +${rest.length}` : main.name, icon, color: colorShades(interestHue(main)).text, topic: false };
+    return { name: rest.length ? `${main.name} +${rest.length}` : main.name, icon, topic: false };
   }
 
   /** The newest agent mark on a task. */

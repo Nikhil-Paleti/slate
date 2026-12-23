@@ -24,9 +24,9 @@
     type GridDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
+  import { COLOR_OPTIONS } from '../lib/color';
   import { hasPointer } from '../lib/keyboard.svelte';
   import {
-    COLOR_OPTIONS,
     HABIT_ICONS,
     OFTEN_OPTIONS,
     checkIn,

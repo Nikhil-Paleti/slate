@@ -86,7 +86,7 @@ export interface Interest extends Base {
   why: string;
   notes: string;
   state: InterestState;
-  /** One of mica's label hues, or '' to let the app pick. */
+  /** One of mica's label hues, or '' for none (see color.ts). */
   color: string;
   /** A mica icon name, or '' for a plain dot. */
   icon: string;

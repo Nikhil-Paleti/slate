@@ -8,6 +8,7 @@
 // marked a Monday-to-Sunday week at a time. A day runs until 4 AM.
 
 import type { DayLevel } from 'mica';
+import { COLORS } from './color';
 import './glyphs';
 import type { Replica } from './replica.svelte';
 import type { Checkin, Habit, Schedule } from './types';
@@ -321,25 +322,16 @@ export function activeHabits(habits: Iterable<Habit>, spaceId: string | null = n
 /** The hues a habit can take, in the order new habits get them. */
 export const HABIT_HUES = ['blue', 'orange', 'teal', 'amber', 'purple', 'pink', 'green', 'red'] as const;
 
-/** Every color the server takes; gray is allowed but never picked for you. */
-export const HABIT_COLORS: readonly string[] = [...HABIT_HUES, 'gray'];
-
 /**
  * A habit's hue: its own color, or for one left to the app, a hue worked out
  * from its id, so it never shifts when habits are added or moved.
  */
 export function habitHue(h: Pick<Habit, 'id' | 'color'>): string {
-  if (HABIT_COLORS.includes(h.color)) return h.color;
+  if (COLORS.includes(h.color)) return h.color;
   let n = 0;
   for (const c of h.id) n = (n * 31 + c.charCodeAt(0)) >>> 0;
   return HABIT_HUES[n % HABIT_HUES.length]!;
 }
-
-/** Hues as the habit screens offer them, with gray last. */
-export const COLOR_OPTIONS: { value: string; label: string }[] = HABIT_COLORS.map((c) => ({
-  value: c,
-  label: c[0]!.toUpperCase() + c.slice(1),
-}));
 
 /** Icons the habit screens offer, from mica's set. */
 export const HABIT_ICONS = ['book', 'dumbbell', 'drop', 'pen', 'music', 'moon', 'sun', 'flame', 'star', 'target', 'clock', 'note'] as const;

@@ -11,7 +11,7 @@
   import { Badge, Button, EmptyState, Icon, IconChip, ListColumns, ListGroup, Menu, PageHeader, SegmentedControl, Sparkbars, iconPath, media, type MenuItem, type Option } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
   import { habitHue, scheduleText } from '../lib/habits';
-  import { STATE_NAMES, budgetIn, editInterest, hoursText, interestHue, taskGroups } from '../lib/interests';
+  import { STATE_NAMES, budgetIn, editInterest, hoursText, taskGroups } from '../lib/interests';
   import { toggleTimer } from '../lib/time';
   import CanvasView from './CanvasView.svelte';
   import Description from './Description.svelte';
@@ -107,7 +107,7 @@
     breadcrumb={[{ label: 'Areas', onclick: () => ui.showInterests() }]}
   >
     {#snippet icon()}
-      <!-- The header's icon slot is one line high: the glyph in its hue, as in the sidebar, not a tile that spills under the title. -->
+      <!-- The header's icon slot is one line high: the glyph alone, as in the sidebar, not a tile that spills under the title. -->
       <AreaIcon area={interest} size="xl" />
     {/snippet}
     {#snippet actions()}
@@ -186,7 +186,7 @@
     {/if}
 
     <section class="week" aria-label="This week">
-      <InterestWeek value={f?.weekMs ?? 0} limit={budget} color={interestHue(interest)} />
+      <InterestWeek value={f?.weekMs ?? 0} limit={budget} />
       <!-- The weeks before this one, which only this page shows, captioned like the meter beside it. -->
       <figure class="history">
         <figcaption>Last 8 weeks</figcaption>
@@ -195,7 +195,6 @@
             values={f.weeks}
             limit={budget}
             label="Hours on {interest.name}, last 8 weeks"
-            color={interestHue(interest)}
             format={hoursText}
             height={28}
             barWidth={10}

@@ -24,8 +24,8 @@
   } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
   import { createHabit } from '../lib/actions';
+  import { COLOR_OPTIONS } from '../lib/color';
   import {
-    COLOR_OPTIONS,
     HABIT_ICONS,
     OFTEN_OPTIONS,
     checkIn,
