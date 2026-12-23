@@ -361,7 +361,7 @@ mod tests {
     }
 
     async fn ids(app: &TestApp, query: &str) -> Vec<String> {
-        let (_, out) = app.get(&format!("/api/tasks?{query}")).await;
+        let (_, out) = app.get(&format!("/api/v2/tasks?{query}")).await;
         let mut ids: Vec<String> = out["tasks"]
             .as_array()
             .unwrap_or_else(|| panic!("{out}"))
@@ -398,7 +398,7 @@ mod tests {
         let (s, out) = app
             .request(
                 Method::PATCH,
-                &format!("/api/spaces/{space}"),
+                &format!("/api/v2/spaces/{space}"),
                 Some(json!({"state": state})),
             )
             .await;
@@ -424,10 +424,10 @@ mod tests {
         assert_eq!(ids(&app, "no_space=true").await, ["t-loose"]);
         assert_eq!(ids(&app, "").await.len(), 5, "each task once");
 
-        let (_, garden) = app.get("/api/spaces/garden").await;
+        let (_, garden) = app.get("/api/v2/spaces/garden").await;
         assert_eq!(garden["counts"]["open_tasks"], 2);
         assert_eq!(garden["counts"]["topics"], 1);
-        let (_, found) = app.get("/api/search?q=shed&space=garden").await;
+        let (_, found) = app.get("/api/v2/search?q=shed&space=garden").await;
         let kinds: Vec<&Value> = found["results"]
             .as_array()
             .unwrap()
@@ -445,14 +445,14 @@ mod tests {
         for id in ["t-both", "t-own", "t-far"] {
             let (s, out) = app
                 .post(
-                    &format!("/api/tasks/{id}/time"),
+                    &format!("/api/v2/tasks/{id}/time"),
                     json!({"started_at": now - 600_000, "ended_at": now}),
                 )
                 .await;
             assert!(s.is_success(), "{out}");
         }
         let total = async |space: &str| {
-            let (_, a) = app.get(&format!("/api/spaces/{space}")).await;
+            let (_, a) = app.get(&format!("/api/v2/spaces/{space}")).await;
             a["time"]["total_ms"].as_i64().unwrap()
         };
         assert_eq!(total("home").await, 1_200_000);
@@ -473,11 +473,11 @@ mod tests {
         // Shed lives on in Garden, which is its main space now.
         assert_eq!(spaces(&app, "topics", "shed").await, ["garden", "home"]);
         assert_eq!(ids(&app, "").await, ["t-both", "t-loose", "t-shed"]);
-        let (_, topics) = app.get("/api/topics").await;
+        let (_, topics) = app.get("/api/v2/topics").await;
         assert_eq!(topics["topics"].as_array().unwrap().len(), 1);
         state(&app, "garden", "archived").await;
         assert_eq!(ids(&app, "").await, ["t-loose"]);
-        let (_, topics) = app.get("/api/topics").await;
+        let (_, topics) = app.get("/api/v2/topics").await;
         assert_eq!(topics["topics"], json!([]));
         // Trips back: what's in it is back, though its topic stays archived.
         state(&app, "trips", "active").await;
@@ -492,7 +492,8 @@ mod tests {
     #[tokio::test]
     async fn deleting_a_space_leaves_what_is_in_another() {
         let app = seed().await;
-        app.request(Method::DELETE, "/api/spaces/home", None).await;
+        app.request(Method::DELETE, "/api/v2/spaces/home", None)
+            .await;
         assert_eq!(spaces(&app, "topics", "shed").await, ["garden"]);
         assert_eq!(spaces(&app, "tasks", "t-own").await, ["trips"]);
         assert_eq!(ids(&app, "").await.len(), 5, "nothing is deleted");

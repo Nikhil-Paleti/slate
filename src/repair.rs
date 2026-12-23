@@ -97,7 +97,7 @@ mod tests {
             .collect();
         let (_, out) = app
             .post(
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 json!({"client_id": "phone", "changes": changes}),
             )
             .await;
@@ -165,7 +165,7 @@ mod tests {
                    "do_on": null, "do_at": null})
         );
         // Devices hear of it as slate's own changes.
-        let (_, pull) = app.get("/api/sync/pull?since=0").await;
+        let (_, pull) = app.get("/api/v2/sync/pull?since=0").await;
         let by_server = pull["changes"]
             .as_array()
             .unwrap()

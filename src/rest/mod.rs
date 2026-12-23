@@ -42,7 +42,7 @@ pub fn routes() -> Router<Engine> {
         .merge(links::routes())
         .merge(time::routes())
         .merge(agent::routes())
-        .route("/api/me", axum::routing::get(crate::auth::me))
+        .route("/api/v2/me", axum::routing::get(crate::auth::me))
 }
 
 /// Creates a row. `defaults` fill fields the body leaves out; `required`
@@ -522,17 +522,20 @@ mod tests {
     async fn patch_on_deleted_row_saves_nothing() {
         let app = TestApp::new().await;
         let made = [
-            ("/api/spaces", json!({"id": "p", "name": "Personal"})),
-            ("/api/spaces", json!({"id": "s", "name": "Side"})),
-            ("/api/labels", json!({"id": "l", "name": "bug"})),
-            ("/api/spaces", json!({"id": "n", "name": "Errands"})),
+            ("/api/v2/spaces", json!({"id": "p", "name": "Personal"})),
+            ("/api/v2/spaces", json!({"id": "s", "name": "Side"})),
+            ("/api/v2/labels", json!({"id": "l", "name": "bug"})),
+            ("/api/v2/spaces", json!({"id": "n", "name": "Errands"})),
             (
-                "/api/topics",
+                "/api/v2/topics",
                 json!({"id": "pr", "name": "Car", "spaces": ["n"]}),
             ),
-            ("/api/tasks", json!({"id": "i", "title": "Renew"})),
-            ("/api/habits", json!({"id": "h", "name": "Piano"})),
-            ("/api/tasks/i/checklist", json!({"id": "k", "text": "Form"})),
+            ("/api/v2/tasks", json!({"id": "i", "title": "Renew"})),
+            ("/api/v2/habits", json!({"id": "h", "name": "Piano"})),
+            (
+                "/api/v2/tasks/i/checklist",
+                json!({"id": "k", "text": "Form"}),
+            ),
         ];
         for (at, body) in made {
             let (status, body) = app.post(at, body).await;
@@ -541,12 +544,12 @@ mod tests {
         // (row, table, id, field, can be brought back by PATCH). Tasks are
         // looked up among live ones first, so a deleted one stays gone.
         let rows = [
-            ("/api/spaces/s", "spaces", "s", "name", true),
-            ("/api/labels/l", "labels", "l", "name", true),
-            ("/api/topics/pr", "topics", "pr", "name", true),
-            ("/api/habits/h", "habits", "h", "name", true),
-            ("/api/checklist/k", "checkitems", "k", "text", true),
-            ("/api/tasks/i", "tasks", "i", "title", false),
+            ("/api/v2/spaces/s", "spaces", "s", "name", true),
+            ("/api/v2/labels/l", "labels", "l", "name", true),
+            ("/api/v2/topics/pr", "topics", "pr", "name", true),
+            ("/api/v2/habits/h", "habits", "h", "name", true),
+            ("/api/v2/checklist/k", "checkitems", "k", "text", true),
+            ("/api/v2/tasks/i", "tasks", "i", "title", false),
         ];
         for (row, table, id, field, undelete) in rows {
             let before = column(&app, table, field, id).await;

@@ -17,6 +17,8 @@ pub enum ApiError {
     /// A sync cursor this copy of the log never gave out, as after a
     /// restore from a backup: the device should start over from 0.
     CursorUnknown,
+    /// A path from before `/api/v2`, and what its caller should do.
+    OldClient(&'static str),
     /// A write the engine turned away.
     Rejected(Reject),
     Internal(anyhow::Error),
@@ -46,6 +48,7 @@ impl std::fmt::Display for ApiError {
             | ApiError::Conflict(m) => f.write_str(m),
             ApiError::Unauthorized => f.write_str("not signed in"),
             ApiError::CursorUnknown => f.write_str("cursor unknown"),
+            ApiError::OldClient(m) => f.write_str(m),
             ApiError::Rejected(r) => f.write_str(&r.message),
             ApiError::Internal(e) => write!(f, "{e:#}"),
         }
@@ -77,6 +80,7 @@ impl IntoResponse for ApiError {
                 "cursor_unknown",
                 "the server's data was restored or replaced; pull again from 0".into(),
             ),
+            ApiError::OldClient(m) => (StatusCode::UPGRADE_REQUIRED, "old_client", m.into()),
             ApiError::Rejected(r) => (StatusCode::UNPROCESSABLE_ENTITY, r.code, r.message),
             ApiError::Internal(e) => {
                 tracing::error!(error = format!("{e:#}"), "request failed");
