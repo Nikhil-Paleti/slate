@@ -4,16 +4,20 @@
   // few lines, with Show more, so the cards stay on the first screen. It
   // opens by itself while the text is being written.
   import { Button } from 'mica';
-  import Description from './Description.svelte';
+  import PageText from './PageText.svelte';
 
   let {
+    of,
     text,
     onsave,
     name,
     fixed = false,
   }: {
+    /** The id of the space or topic. */
+    of: string;
     text: string;
-    onsave: (text: string) => void;
+    /** `of` again, since the last of it can be saved as another page takes this one's place. */
+    onsave: (text: string, of: string) => void;
     /** Whose it is, for a screen reader. */
     name: string;
     /** The page under it doesn't scroll (a board, a canvas), so a long one scrolls by itself. */
@@ -54,7 +58,7 @@
 </script>
 
 <section class="about" class:folded={!open} class:fixed aria-label="About {name}" {@attach measure}>
-  <Description {text} {onsave} placeholder="What it’s for, and links to keep at hand" />
+  <PageText {of} {text} {onsave} picker={false} placeholder="What it’s for, and links to keep at hand" />
   {#if long || open}
     <Button variant="ghost" size="sm" aria-expanded={open} onclick={() => (open = !open)}>{open ? 'Show less' : 'Show more'}</Button>
   {/if}

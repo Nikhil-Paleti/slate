@@ -12,7 +12,7 @@ function tall(whole: number, shown: number) {
 function about(props: { text: string }) {
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(About, { target, props: { name: 'Home', onsave: () => {}, ...props } });
+  const comp = mount(About, { target, props: { of: 'home', name: 'Home', onsave: () => {}, ...props } });
   flushSync();
   const button = (words: string) => [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === words);
   const section = target.querySelector('.about')!;

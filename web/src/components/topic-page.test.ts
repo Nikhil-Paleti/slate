@@ -55,6 +55,27 @@ describe('topic page', () => {
     }
   });
 
+  it('saves what he wrote to the topic he wrote it in, when he goes to another at once', async () => {
+    const { ui, screen } = await setup();
+    const r = screen.session.replica;
+    const other = r.create('topic', { name: 'Q2', description: 'Later', status: 'active', position: 'i' });
+    ui.showTopic('q1');
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(TaskList, { target, props: { screen } });
+    flushSync();
+    const e = new Event('paste', { bubbles: true, cancelable: true });
+    Object.assign(e, { clipboardData: { files: [], types: ['text/plain'], getData: (t: string) => (t === 'text/plain' ? 'Mine ' : '') } });
+    target.querySelector('.about [contenteditable="true"]')!.dispatchEvent(e);
+    ui.showTopic(other);
+    flushSync();
+    expect(r.topics.get('q1')!.description).toBe('# Mine Set the **goals**');
+    expect(r.topics.get(other)!.description).toBe('Later');
+    expect(target.querySelector('.about .mica-prose')?.textContent).toBe('Later');
+    unmount(list);
+    target.remove();
+  });
+
   it('hides its description behind an arrow, for this topic alone', async () => {
     const { ui, screen } = await setup();
     screen.session.replica.create('topic', { name: 'Q2', description: 'Next', status: 'active', deleted: false, position: 'i' });

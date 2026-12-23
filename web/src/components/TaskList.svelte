@@ -168,10 +168,14 @@
         {#if !ui.hiddenAbouts.includes(topic.id)}
           {#key topic.id}
             <About
+              of={topic.id}
               text={topic.description}
               name={topic.name}
               fixed={view !== 'list'}
-              onsave={(description) => editTopic(screen.session.replica, topic, topic.name, description)}
+              onsave={(description, id) => {
+                const it = screen.session.replica.topics.get(id);
+                if (it) editTopic(screen.session.replica, it, it.name, description);
+              }}
             />
           {/key}
         {/if}
