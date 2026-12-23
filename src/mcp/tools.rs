@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, bulk, canvas, checklist, context, habits, history, interests,
-    links, projects, read, renamed, settings, spaces, time, write,
+    INVALID_PARAMS, batch, budget, bulk, canvas, checklist, context, delete, habits, history,
+    interests, links, projects, read, renamed, settings, spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -115,6 +115,16 @@ pub const TOOLS: &[Tool] = &[
         destructive: false,
     },
     Tool {
+        name: "delete_task",
+        title: "Delete or restore a task",
+        description: "Deletes a task or note by its short id; restore true brings a deleted one \
+        back as it was. Only when the owner asks to delete it: work that's finished is done, \
+        work that's dropped is canceled, and archived true on update_task only hides it.",
+        schema: delete::delete_task_schema,
+        writes: true,
+        destructive: true,
+    },
+    Tool {
         name: "update_tasks",
         title: "Update many tasks at once",
         description: "Makes one change to every task a filter matches, all or nothing: `where` \
@@ -155,7 +165,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "update_checklist_item",
         title: "Tick a checklist item",
-        description: "Ticks or unticks, renames or removes one item on a task's checklist, \
+        description: "Ticks or unticks, renames, moves or removes one item on a task's checklist, \
         named by its number (1 is the first) or its text. Returns the task in full.",
         schema: checklist::update_checklist_item_schema,
         writes: true,
@@ -332,9 +342,10 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "update_settings",
         title: "Update settings",
-        description: "Sets the owner's auto-archive delay: done or canceled work is archived \
-        once it has been closed that many days, in every space. null turns it off. get_context \
-        shows the current settings. Change it only when the owner asks.",
+        description: "Changes the owner's settings: when finished work is archived, when the \
+        evening starts, the day weeks start on, how tasks and topics open, and the app's color. \
+        Send only what changes; null goes back to the app's own choice. get_context shows them \
+        as they are. Change them only when the owner asks.",
         schema: settings::update_settings_schema,
         writes: true,
         destructive: false,
@@ -618,6 +629,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "get_task" => read::get_task(ctx, args).await,
         "create_task" => write::create_task(ctx, args).await,
         "update_task" => write::update_task(ctx, args).await,
+        "delete_task" => delete::delete_task(ctx, args).await,
         "update_tasks" => bulk::update_tasks(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
@@ -705,6 +717,7 @@ mod tests {
         assert_eq!(
             destructive,
             [
+                "delete_task",
                 "update_tasks",
                 "batch",
                 "update_checklist_item",
