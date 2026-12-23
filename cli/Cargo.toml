@@ -1,6 +1,6 @@
 [package]
 name = "slate-cli"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.85"
 description = "The slate command: your slate tasks from any terminal"
@@ -30,7 +30,9 @@ ureq = { version = "3.6", default-features = false, features = ["rustls-no-provi
 
 [dev-dependencies]
 axum = "0.8"
-slate-server = { package = "slate", path = ".." }
+# Pinned while the server moves to spaces and /api/v2, so its changes on the
+# way there don't break these tests. It goes back to path = ".." with v2.
+slate-server = { package = "slate", git = "https://github.com/Nikhil-Paleti/slate", rev = "a72ec7083236899e455cfcc792c1095359342b37" }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "net"] }
 

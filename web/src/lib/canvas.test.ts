@@ -39,11 +39,11 @@ const home = { kind: 'project', id: 'p' } as const;
 
 function replica() {
   const r = new Replica(new MemoryStore(), 'web-test0001');
-  r.edit('task', 'a', { space_id: 's', project_id: 'p', title: 'Read the paper', kind: 'note' });
-  r.edit('task', 'b', { space_id: 's', project_id: 'p', title: 'Try it', status: 'todo' });
-  r.edit('task', 'c', { space_id: 's', project_id: 'p', title: 'Shipped', status: 'done' });
-  r.edit('task', 'd', { space_id: 's', project_id: 'p', title: 'A step', parent_id: 'b' });
-  r.edit('task', 'e', { space_id: 's', project_id: 'q', title: 'Elsewhere' });
+  r.edit('task', 'a', { project_id: 'p', title: 'Read the paper', kind: 'note' });
+  r.edit('task', 'b', { project_id: 'p', title: 'Try it', status: 'todo' });
+  r.edit('task', 'c', { project_id: 'p', title: 'Shipped', status: 'done' });
+  r.edit('task', 'd', { project_id: 'p', title: 'A step', parent_id: 'b' });
+  r.edit('task', 'e', { project_id: 'q', title: 'Elsewhere' });
   return r;
 }
 
@@ -229,8 +229,8 @@ describe('canvas', () => {
   it('starts a run of linked cards on a new row rather than break it across rows', () => {
     const r = replica();
     const c = canvasId('p');
-    r.edit('task', 'g', { space_id: 's', project_id: 'p', title: 'G', status: 'todo' });
-    r.edit('task', 'h', { space_id: 's', project_id: 'p', title: 'H', status: 'todo' });
+    r.edit('task', 'g', { project_id: 'p', title: 'G', status: 'todo' });
+    r.edit('task', 'h', { project_id: 'p', title: 'H', status: 'todo' });
     ['a', 'b', 'c', 'g', 'h'].forEach((id, i) => place(r, home, id, { x: i * 300, y: 0, w: CARD.w, h: 0 }));
     r.edit('link', 'l', { from_id: 'g', to_id: 'h', kind: 'blocks' });
     arrange(r, c);
@@ -286,7 +286,7 @@ describe('links off the canvas', () => {
     const off = () => Object.fromEntries([...linksOff(r, cardsOn(r, 'canvas_p'))].map(([id, l]) => [id, l.map((x) => [x.other.id, x.roles])]));
     addLink(r, 'a', 'b', 'relates');
     expect(off()).toEqual({});
-    r.edit('task', 'f', { space_id: 's', project_id: 'q', title: 'Also elsewhere' });
+    r.edit('task', 'f', { project_id: 'q', title: 'Also elsewhere' });
     addLink(r, 'a', 'e', 'blocks');
     addLink(r, 'e', 'a', 'relates');
     addLink(r, 'b', 'f', 'blocked_by');
@@ -310,10 +310,10 @@ describe('work in several areas', () => {
   function areas() {
     const r = new Replica(new MemoryStore(), 'web-test0002');
     for (const [id, position] of [['home', 'a'], ['garden', 'b']]) r.edit('interest', id!, { name: id, state: 'active', position, deleted: false });
-    r.edit('project', 'shed', { space_id: 's', name: 'Shed', interest_id: 'home', status: 'active', position: 'a' });
-    r.edit('task', 'gate', { space_id: 's', interest_id: 'home', title: 'Fix the gate', status: 'todo', position: 'a' });
-    r.edit('task', 'hinge', { space_id: 's', interest_id: 'home', parent_id: 'gate', title: 'Buy a hinge', status: 'todo', position: 'b' });
-    r.edit('task', 'roof', { space_id: 's', project_id: 'shed', title: 'Patch the roof', status: 'todo', position: 'c' });
+    r.edit('project', 'shed', { name: 'Shed', interest_id: 'home', status: 'active', position: 'a' });
+    r.edit('task', 'gate', { interest_id: 'home', title: 'Fix the gate', status: 'todo', position: 'a' });
+    r.edit('task', 'hinge', { interest_id: 'home', parent_id: 'gate', title: 'Buy a hinge', status: 'todo', position: 'b' });
+    r.edit('task', 'roof', { project_id: 'shed', title: 'Patch the roof', status: 'todo', position: 'c' });
     return r;
   }
   const openAll = (r: Replica) => ['home', 'garden'].map((id) => placeHomed(r, area(id)));
@@ -360,7 +360,7 @@ describe('work in several areas', () => {
 
   it('takes the card off with the area, keeps its links, and puts it back in its place', () => {
     const r = areas();
-    r.edit('task', 'seeds', { space_id: 's', interest_id: 'garden', title: 'Order seeds', status: 'todo', position: 'd' });
+    r.edit('task', 'seeds', { interest_id: 'garden', title: 'Order seeds', status: 'todo', position: 'd' });
     addArea(r, 'task', 'gate', 'garden');
     openAll(r);
     moveCards(r, 'canvas_garden', [{ id: 'gate', x: 640, y: 320 }]);

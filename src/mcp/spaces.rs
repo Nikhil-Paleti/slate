@@ -92,12 +92,7 @@ fn create_space_in(w: &mut LocalWriter<'_>, names: &Names, args: &Value) -> Tool
     refuse_limited(names)?;
     let mut f = fields(args)?;
     f.insert("id".into(), json!(w.new_id()));
-    let defaults = [
-        ("position", json!("")),
-        ("weekly_min", Value::Null),
-        ("day_min", Value::Null),
-        ("deleted", json!(false)),
-    ];
+    let defaults = [("position", json!("")), ("deleted", json!(false))];
     let (id, fields) = rest::prepare(f, &defaults, &["name", "key"])?;
     rest::insert_in(w, Entity::Space, &id, fields)?;
     Ok(view(w.tx(), &id)?)

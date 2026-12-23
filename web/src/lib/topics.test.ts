@@ -9,21 +9,20 @@ import { createTopic, deleteArea, heldBy, makeArea, moveTopic, unsorted } from '
 /** Home, Garden and Trips; Shed in Home and Garden, Beds in Garden alone. */
 function seed() {
   const r = new Replica(new MemoryStore(), 'web-test0001');
-  r.edit('space', 'p', { name: 'Personal', key: 'PER' });
   for (const [id, position] of [['home', 'a'], ['garden', 'b'], ['trips', 'c']] as const) {
     r.edit('interest', id, { name: id, state: 'active', position, color: `${id}-color` });
   }
-  r.edit('project', 'shed', { space_id: 'p', name: 'Shed', interest_id: 'home', description: 'Oak', position: 'a' });
+  r.edit('project', 'shed', { name: 'Shed', interest_id: 'home', description: 'Oak', position: 'a' });
   addArea(r, 'project', 'shed', 'garden');
-  r.edit('project', 'beds', { space_id: 'p', name: 'Beds', interest_id: 'garden', position: 'b' });
-  r.edit('project', 'old', { space_id: 'p', name: 'Old', position: 'c' });
-  r.edit('task', 'wood', { space_id: 'p', title: 'Buy wood', project_id: 'shed' });
-  r.edit('task', 'roof', { space_id: 'p', title: 'Roof', project_id: 'shed', kind: 'note' });
-  r.edit('task', 'dig', { space_id: 'p', title: 'Dig', project_id: 'beds' });
-  r.edit('task', 'mow', { space_id: 'p', title: 'Mow', interest_id: 'garden' });
-  r.edit('task', 'both', { space_id: 'p', title: 'Seeds', interest_id: 'garden' });
+  r.edit('project', 'beds', { name: 'Beds', interest_id: 'garden', position: 'b' });
+  r.edit('project', 'old', { name: 'Old', position: 'c' });
+  r.edit('task', 'wood', { title: 'Buy wood', project_id: 'shed' });
+  r.edit('task', 'roof', { title: 'Roof', project_id: 'shed', kind: 'note' });
+  r.edit('task', 'dig', { title: 'Dig', project_id: 'beds' });
+  r.edit('task', 'mow', { title: 'Mow', interest_id: 'garden' });
+  r.edit('task', 'both', { title: 'Seeds', interest_id: 'garden' });
   addArea(r, 'task', 'both', 'trips');
-  r.edit('habit', 'water', { space_id: 'p', name: 'Water', interest_id: 'garden' });
+  r.edit('habit', 'water', { name: 'Water', interest_id: 'garden' });
   return r;
 }
 
@@ -40,8 +39,8 @@ const shown = (r: Replica) => ({
 describe('topics', () => {
   it('makes a topic in its areas, and never one with none', () => {
     const r = seed();
-    expect(createTopic(r, 'p', 'Fence', [])).toBeNull();
-    const id = createTopic(r, 'p', ' Fence ', ['garden', 'home'])!;
+    expect(createTopic(r, 'Fence', [])).toBeNull();
+    const id = createTopic(r, ' Fence ', ['garden', 'home'])!;
     expect(r.projects.get(id)).toMatchObject({ name: 'Fence', interest_id: 'garden', status: 'active' });
     expect(topic(r, id)).toEqual(['garden', 'home']);
     expect(r.projects.get(id)!.position > 'c').toBe(true);
@@ -130,7 +129,7 @@ describe('topics', () => {
     const r = seed();
     const undo = r.withUndo(() => {
       setAreas(r, 'task', 'mow', ['garden', 'home']);
-      r.create('label', { space_id: 'p', name: 'new' });
+      r.create('label', { name: 'new' });
     });
     expect(task(r, 'mow')).toEqual(['garden', 'home']);
     undo();

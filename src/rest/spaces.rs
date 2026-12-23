@@ -1,6 +1,6 @@
 //! `/api/spaces`: the spaces he makes, like Work or Garden.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
@@ -17,10 +17,9 @@ pub fn routes() -> Router<Engine> {
     Router::new()
         .route("/api/spaces", get(list).post(post))
         .route("/api/spaces/{id}", get(one).patch(patch).delete(delete))
-        .route("/api/spaces/{id}/week", get(week))
 }
 
-const COLUMNS: &str = "id, name, key, position, created_at, updated_at, weekly_min, day_min";
+const COLUMNS: &str = "id, name, key, position, created_at, updated_at";
 
 /// A row of [`COLUMNS`], read by column name.
 fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
@@ -31,8 +30,6 @@ fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "position": r.get::<_, String>("position")?,
         "created_at": r.get::<_, i64>("created_at")?,
         "updated_at": r.get::<_, i64>("updated_at")?,
-        "weekly_min": r.get::<_, Option<i64>>(6)?,
-        "day_min": r.get::<_, Option<i64>>(7)?,
     }))
 }
 
@@ -71,32 +68,6 @@ async fn list(State(engine): State<Engine>) -> ApiResult<Json<Value>> {
     Ok(Json(json!({ "spaces": spaces })))
 }
 
-#[derive(Debug, serde::Deserialize)]
-struct WeekQuery {
-    today: Option<String>,
-}
-
-/// `GET /api/spaces/{id}/week?today=`: the week's hours, planned and
-/// tracked time (see [`crate::capacity`]).
-async fn week(
-    State(engine): State<Engine>,
-    Path(id): Path<String>,
-    Query(q): Query<WeekQuery>,
-) -> ApiResult<Json<Value>> {
-    let today = match q.today.as_deref() {
-        None => crate::habits::server_today(),
-        Some(s) => crate::habits::parse_date(s).ok_or_else(|| {
-            crate::error::ApiError::BadRequest("today must be a YYYY-MM-DD date".into())
-        })?,
-    };
-    let _ = fetch(&engine, id.clone()).await?;
-    let out = engine
-        .db
-        .call(move |c| crate::capacity::week(c, &id, today))
-        .await?;
-    Ok(Json(out))
-}
-
 async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     fetch(&engine, id).await
 }
@@ -107,12 +78,7 @@ async fn post(
     caller: Caller,
     Json(body): Json<Fields>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let defaults = [
-        ("position", json!("")),
-        ("weekly_min", Value::Null),
-        ("day_min", Value::Null),
-        ("deleted", json!(false)),
-    ];
+    let defaults = [("position", json!("")), ("deleted", json!(false))];
     let id = create(
         &engine,
         caller.author(),
@@ -259,62 +225,6 @@ mod tests {
         assert_eq!(status, StatusCode::NO_CONTENT, "deleting it again is fine");
         let (status, _) = app.request(Method::DELETE, "/api/spaces/nope", None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
-    }
-
-    #[tokio::test]
-    async fn time_budgets_start_empty_and_can_be_set() {
-        let app = TestApp::new().await;
-        let (_, work) = app
-            .post(
-                "/api/spaces",
-                json!({"id": "w", "name": "Work", "key": "WRK"}),
-            )
-            .await;
-        assert!(work["weekly_min"].is_null(), "no default hours");
-        assert!(work["day_min"].is_null());
-        let (status, work) = app
-            .request(
-                Method::PATCH,
-                "/api/spaces/w",
-                Some(json!({"weekly_min": 2400, "day_min": 480})),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(work["weekly_min"], 2400);
-        assert_eq!(work["day_min"], 480);
-
-        let (_, habit) = app
-            .post(
-                "/api/habits",
-                json!({"id": "h", "space_id": "w", "name": "Build a kernel"}),
-            )
-            .await;
-        assert!(habit["minutes"].is_null());
-        let (_, habit) = app
-            .request(Method::PATCH, "/api/habits/h", Some(json!({"minutes": 90})))
-            .await;
-        assert_eq!(habit["minutes"], 90);
-
-        let (_, interest) = app
-            .post("/api/interests", json!({"id": "k", "name": "Kernels"}))
-            .await;
-        assert!(interest["budget"].is_null());
-        let (_, interest) = app
-            .request(
-                Method::PATCH,
-                "/api/interests/k",
-                Some(json!({"budget": {"w": 360}})),
-            )
-            .await;
-        assert_eq!(interest["budget"], json!({"w": 360}));
-        let (status, _) = app
-            .request(
-                Method::PATCH,
-                "/api/interests/k",
-                Some(json!({"budget": {"w": "6h"}})),
-            )
-            .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
 
     #[tokio::test]

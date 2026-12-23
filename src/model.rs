@@ -182,11 +182,11 @@ enum Kind {
     Budget,
     Schedule,
     Icon,
-    ServerInt,
+    /// A task's short id, as `slate_core::short_id` writes one.
+    ShortId,
     /// Text of at most this many characters that only the server writes.
     ServerText(usize),
     Time,
-    OptTime,
     /// A moment in Unix milliseconds, or null.
     OptAt,
     OptClock,
@@ -226,7 +226,8 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "labels") => Labels,
         (Entity::Task, "due") => OptDate,
         (Entity::Task, "position") => Text(POSITION),
-        (Entity::Task, "number") => ServerInt,
+        (Entity::Task, "short_id") => ShortId,
+        (Entity::Task, "old_id") => ServerText(NAME),
         (Entity::Task, "interest_id") => OptRef(Entity::Interest),
         (Entity::Task, "estimate") => OptInt(1, MAX_ESTIMATE),
         (Entity::Task, "do_on") => OptDate,
@@ -255,7 +256,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::CheckItem, "position") => Text(POSITION),
         (Entity::TimeEntry, "task_id") => Ref(Entity::Task),
         (Entity::TimeEntry, "started_at") => Time,
-        (Entity::TimeEntry, "ended_at") => OptTime,
+        (Entity::TimeEntry, "ended_at") => Time,
         (Entity::TimeEntry, "note") => Text(500),
         // The agent whose tool call made the entry; set by the server.
         (Entity::TimeEntry, "agent") => ServerText(NAME),
@@ -313,14 +314,6 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
     };
     let bad = |what: &str| Reject::new("invalid_value", format!("{field} must be {what}"));
     match kind {
-        Kind::ServerInt if who == Writer::Client => Err(Reject::new(
-            "read_only",
-            format!("{field} is set by the server"),
-        )),
-        Kind::ServerInt => value
-            .as_i64()
-            .map(Sql::Integer)
-            .ok_or_else(|| bad("an integer")),
         Kind::ServerText(_) if who == Writer::Client => Err(Reject::new(
             "read_only",
             format!("{field} is set by the server"),
@@ -328,6 +321,14 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
         Kind::ServerText(max) => match value.as_str() {
             Some(s) if s.chars().count() <= max => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad(&format!("a string of at most {max} characters"))),
+        },
+        Kind::ShortId => match value.as_str() {
+            Some(s) if slate_core::short_id::read(s).as_deref() == Some(s) => {
+                Ok(Sql::Text(s.to_owned()))
+            }
+            _ => Err(bad(
+                "8 of the digits and the small letters but i, l, o and u",
+            )),
         },
         Kind::Text(max) => match value.as_str() {
             Some(s) if s.chars().count() <= max => Ok(Sql::Text(s.to_owned())),
@@ -414,13 +415,6 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
             v => match v.as_i64() {
                 Some(ms) if valid_time(ms) => Ok(Sql::Integer(ms)),
                 _ => Err(bad("a time in Unix milliseconds, or null")),
-            },
-        },
-        Kind::OptTime => match value {
-            Value::Null => Ok(Sql::Null),
-            v => match v.as_i64() {
-                Some(ms) if valid_time(ms) => Ok(Sql::Integer(ms)),
-                _ => Err(bad("a time in Unix milliseconds, or null while running")),
             },
         },
         Kind::Rect => match value.as_str() {
@@ -1090,7 +1084,6 @@ mod tests {
             ok(Entity::TimeEntry, "started_at", json!(t)),
             Sql::Integer(t)
         );
-        assert_eq!(ok(Entity::TimeEntry, "ended_at", json!(null)), Sql::Null);
         assert_eq!(ok(Entity::TimeEntry, "ended_at", json!(t)), Sql::Integer(t));
         assert_eq!(
             code(Entity::TimeEntry, "started_at", json!(null)),
@@ -1104,6 +1097,11 @@ mod tests {
         assert_eq!(
             code(Entity::TimeEntry, "ended_at", json!("10:00")),
             "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::TimeEntry, "ended_at", json!(null)),
+            "invalid_value",
+            "an entry always has its end"
         );
         assert_eq!(
             code(Entity::TimeEntry, "minutes", json!(5)),
@@ -1147,12 +1145,20 @@ mod tests {
     }
 
     #[test]
-    fn number_is_server_only() {
-        assert_eq!(code(Entity::Task, "number", json!(1)), "read_only");
+    fn task_ids() {
         assert_eq!(
-            check(Entity::Task, "number", &json!(7), Writer::Server).unwrap(),
-            Sql::Integer(7)
+            ok(Entity::Task, "short_id", json!("7k3m9x2q")),
+            Sql::Text("7k3m9x2q".into())
         );
+        for bad in [
+            json!("7K3M9X2Q"),
+            json!("7k3m9x2"),
+            json!("7k3m9x2l"),
+            json!(null),
+        ] {
+            assert_eq!(code(Entity::Task, "short_id", bad), "invalid_value");
+        }
+        assert_eq!(code(Entity::Task, "old_id", json!("PER-1")), "read_only");
     }
 
     #[test]

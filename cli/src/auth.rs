@@ -72,7 +72,7 @@ pub fn login(ctx: &mut Ctx, args: LoginArgs) -> Done {
         return Err("no token given".into());
     }
 
-    let me = Client::new(&url, Some(token.clone())).get("/api/me")?;
+    let me = Client::new(&url, Some(token.clone())).get("/api/v2/me")?;
     let mut saved = ctx.config.saved.clone();
     saved.token = Some(token);
     saved.url = Some(url.clone());
@@ -105,7 +105,7 @@ pub fn logout(ctx: &Ctx) -> Done {
 }
 
 pub fn whoami(ctx: &Ctx) -> Done {
-    let me = ctx.api.get("/api/me")?;
+    let me = ctx.api.get("/api/v2/me")?;
     ctx.out
         .show(&me, || format!("{} on {}", describe(&me), ctx.api.url));
     Ok(())
