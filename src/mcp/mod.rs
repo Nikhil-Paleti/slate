@@ -28,6 +28,7 @@ pub(crate) mod renamed;
 mod settings;
 pub(crate) mod spaces;
 mod time;
+mod today;
 pub mod tools;
 mod topics;
 mod write;

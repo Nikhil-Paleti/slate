@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::old_space::OldSpaces;
 use super::{
     INVALID_PARAMS, batch, bulk, canvas, changes, checklist, context, delete, files, habits,
-    history, links, read, renamed, settings, spaces, time, topics, write,
+    history, links, read, renamed, settings, spaces, time, today, topics, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -42,11 +42,23 @@ pub const TOOLS: &[Tool] = &[
         destructive: false,
     },
     Tool {
+        name: "today",
+        title: "Show today",
+        description: "What today holds, as the owner's Today screen lists it: late (planned for an \
+        earlier day and still open), planned for today in the order of their times, due by now \
+        but not planned, in_progress, and up_next (a few urgent or high ones). minutes_planned is \
+        what late and planned add up to. Each task shows once. day shows another day. Use it for \
+        \"what should I do today\" and before planning more onto a day.",
+        schema: today::today_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
         name: "list_tasks",
         title: "Find tasks",
         description: "Searches tasks. By default returns open tasks (backlog, todo, in progress) \
         most urgent first, 50 at most; `more` says if there were more. \
-        Filter by status, title words, topic, space, label, priority, due date or parent, \
+        Filter by status, title words, topic, space, label, priority, due date, planned day or parent, \
         or ask for no_space (tasks in no topic and no space). \
         Use it to answer \"what's on my plate\" and to check a task doesn't already exist \
         before creating one. Results are short; call get_task for the description.",
@@ -693,6 +705,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
     match name {
         "get_context" => context::get_context(ctx).await,
         "batch" => batch::batch(ctx, args).await,
+        "today" => today::today(ctx, args).await,
         "list_tasks" => read::list_tasks(ctx, args).await,
         "get_task" => read::get_task(ctx, args).await,
         "get_task_history" => changes::task_history(ctx, args).await,
