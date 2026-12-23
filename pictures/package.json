@@ -4,6 +4,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "dependencies": {
-    "playwright": "1.66.1"
+    "playwright": "1.66.1",
+    "pngjs": "7.0.0"
   }
 }

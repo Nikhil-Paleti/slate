@@ -1,11 +1,21 @@
 // Compares out/before with out/after: writes pictures.html, with each
 // screen's two pictures side by side, and prints which screens changed.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { PNG } from 'pngjs';
 
 const read = (side, name) => (existsSync(`out/${side}/${name}`) ? readFileSync(`out/${side}/${name}`) : undefined);
 const names = [...new Set(['before', 'after'].flatMap((side) => (existsSync(`out/${side}`) ? readdirSync(`out/${side}`) : [])))].sort();
+/** The browser draws a few edge pixels a shade off from run to run; anything more is a change. */
+function alike(a, b) {
+  if (!a || !b || a.equals(b)) return !!a && !!b;
+  const [x, y] = [PNG.sync.read(a), PNG.sync.read(b)];
+  if (x.width !== y.width || x.height !== y.height) return false;
+  const off = x.data.map((v, i) => Math.abs(v - y.data[i])).filter((d) => d > 0);
+  return off.length < 500 && off.every((d) => d <= 8);
+}
+
 const pictures = names.map((file) => ({ name: file.replace('.png', ''), before: read('before', file), after: read('after', file) }));
-const changed = pictures.filter((p) => !(p.before && p.after?.equals(p.before)));
+const changed = pictures.filter((p) => !alike(p.before, p.after));
 const same = pictures.filter((p) => !changed.includes(p));
 
 const img = (png) => (png ? `<img src="data:image/png;base64,${png.toString('base64')}">` : '<p>No picture</p>');

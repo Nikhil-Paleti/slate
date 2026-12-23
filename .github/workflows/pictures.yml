@@ -55,10 +55,6 @@ jobs:
       # A screen this pull request adds can't be opened before it.
       - run: node after/pictures/take.mjs before || true
       - run: node after/pictures/take.mjs after
-      - run: |
-          for i in 1 2; do ln -s after r$i; node after/pictures/take.mjs r$i; done
-          node after/pictures/probe.mjs before after; node after/pictures/probe.mjs after r1; node after/pictures/probe.mjs r1 r2; node after/pictures/probe.mjs before r2
-          rm -rf out/r1 out/r2
       - run: node after/pictures/compare.mjs | tee -a "$GITHUB_STEP_SUMMARY"
         if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@v7
