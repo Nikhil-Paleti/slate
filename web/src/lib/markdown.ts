@@ -5,7 +5,7 @@
 //
 // Covers: # to ###### headings, paragraphs, - and 1. lists, - [ ] task lists, > quotes,
 // ``` code blocks, `code`, **bold**, *italic*, ~~strike~~, [links](https://…),
-// bare https:// links, and --- rules.
+// bare https:// links, --- rules and | tables |.
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
@@ -58,6 +58,23 @@ function inlineMarks(s: string): string {
 /** Three or more of one mark alone on a line: ---, *** or - - -. */
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 
+/** Lines that start something other than a paragraph. */
+const BLOCK = /^\s*(```|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/;
+
+/** A table row's cells; \| is a bar in the text, not an edge. */
+function cells(row: string): string[] {
+  const bare = row.replace(/\\\|/g, '\u0002').trim().replace(/^\|/, '').replace(/\|$/, '');
+  return bare.split('|').map((c) => c.replace(/\u0002/g, '|').trim());
+}
+
+/** The line under a table's head (| --- | :-: |) as each column's align attribute, or null where no table starts. */
+function columns(head: string, under: string | undefined): string[] | null {
+  if (!head.includes('|') || !under?.includes('|')) return null;
+  const marks = cells(under);
+  if (marks.length !== cells(head).length || !marks.every((m) => /^:?-+:?$/.test(m))) return null;
+  return marks.map((m) => (m.endsWith(':') ? ` align="${m.startsWith(':') ? 'center' : 'right'}"` : ''));
+}
+
 export function renderMarkdown(src: string): string {
   // The control characters are what inline() holds places with.
   const lines = src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n');
@@ -91,6 +108,18 @@ export function renderMarkdown(src: string): string {
       i++;
       continue;
     }
+    const cols = columns(line, lines[i + 1]);
+    if (cols) {
+      const row = (tag: string, text: string) => {
+        const cs = cells(text);
+        return `<tr>${cols.map((align, c) => `<${tag}${align}>${inline(cs[c] ?? '')}</${tag}>`).join('')}</tr>`;
+      };
+      const rows: string[] = [];
+      i += 2;
+      while (i < lines.length && lines[i]!.trim() && !RULE.test(lines[i]!) && !BLOCK.test(lines[i]!)) rows.push(row('td', lines[i++]!));
+      out.push(`<table><thead>${row('th', line)}</thead>${rows.length ? `<tbody>${rows.join('')}</tbody>` : ''}</table>`);
+      continue;
+    }
     if (/^\s*>/.test(line)) {
       const body: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i]!)) body.push(lines[i++]!.replace(/^\s*>\s?/, ''));
@@ -122,7 +151,8 @@ export function renderMarkdown(src: string): string {
       i < lines.length &&
       lines[i]!.trim() &&
       !RULE.test(lines[i]!) &&
-      !/^\s*(```|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/.test(lines[i]!)
+      !BLOCK.test(lines[i]!) &&
+      !columns(lines[i]!, lines[i + 1])
     ) {
       para.push(inline(lines[i++]!));
     }

@@ -25,6 +25,20 @@ describe('renderMarkdown', () => {
     for (const not of ['--', '-*-', '--- x']) expect(md(not)).not.toContain('<hr>');
   });
 
+  it('lays out a table', () => {
+    expect(md('| Wood | Cost |\n|---|--:|\n| Oak | **40** |\n| Pine |')).toBe(
+      '<table><thead><tr><th>Wood</th><th align="right">Cost</th></tr></thead>' +
+        '<tbody><tr><td>Oak</td><td align="right"><strong>40</strong></td></tr><tr><td>Pine</td><td align="right"></td></tr></tbody></table>',
+    );
+    // The outer bars can go, \| is a bar in the text, and extra cells are dropped.
+    expect(md('Sizes\na | b\n:-: | -\n`x \\| y` | 2 | 3\n\nAfter')).toBe(
+      '<p>Sizes</p><table><thead><tr><th align="center">a</th><th>b</th></tr></thead>' +
+        '<tbody><tr><td align="center"><code>x | y</code></td><td>2</td></tr></tbody></table><p>After</p>',
+    );
+    expect(md('| a |\n|---|\n- one')).toBe('<table><thead><tr><th>a</th></tr></thead></table><ul><li>one</li></ul>');
+    for (const not of ['a | b\nc | d', 'a | b\n---', '| a | b |\n|---|', '| a |']) expect(md(not)).not.toContain('<table');
+  });
+
   it('gets past a heading set in from the edge', () => {
     expect(md('  # Goal')).toBe('<h1>Goal</h1>');
     expect(md('- one\n  ## Two')).toBe('<ul><li>one</li></ul><h2>Two</h2>');
@@ -53,6 +67,7 @@ describe('renderMarkdown', () => {
       '**<i>**',
       '`</code><script>`',
       '[<img src=x>](https://x.com)',
+      '| <img src=x onerror=alert(1)> |\n|:-:|\n| <script>alert(1)</script> |',
     ];
     for (const e of evil) {
       const html = md(e);
