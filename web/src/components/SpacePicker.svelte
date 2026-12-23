@@ -1,12 +1,12 @@
 <script lang="ts">
-  // Picks one or more areas, in order: the first is the main one, which
-  // gives the color and gets the time. Each area is a row to tick, and a new
+  // Picks one or more spaces, in order: the first is the main one, which
+  // gives the color and gets the time. Each space is a row to tick, and a new
   // one can be named on the spot.
   import { Badge, Button, Checkbox, ListRow, TextField } from 'mica';
-  import { createInterest, sortedInterests } from '../lib/interests';
+  import { createSpace, sortedSpaces } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Interest } from '../lib/types';
-  import AreaIcon from './AreaIcon.svelte';
+  import type { Space } from '../lib/types';
+  import SpaceIcon from './SpaceIcon.svelte';
 
   let {
     screen,
@@ -15,20 +15,20 @@
     onchange,
   }: {
     screen: Screen;
-    /** The areas picked, the main one first. */
+    /** The spaces picked, the main one first. */
     value: readonly string[];
-    /** Areas it's in through its topic, which can't be unticked here. */
-    locked?: readonly Interest[];
-    onchange: (areas: string[]) => void;
+    /** Spaces it's in through its topic, which can't be unticked here. */
+    locked?: readonly Space[];
+    onchange: (spaces: string[]) => void;
   } = $props();
   const replica = $derived(screen.session.replica);
   const fixed = $derived(new Set(locked.map((a) => a.id)));
-  const areas = $derived(
-    sortedInterests(replica.interests.values()).filter(
+  const spaces = $derived(
+    sortedSpaces(replica.spaces.values()).filter(
       (a) => a.state !== 'archived' || value.includes(a.id) || fixed.has(a.id),
     ),
   );
-  /** The topic's first area leads when it brings any; else the first one picked. */
+  /** The topic's first space leads when it brings any; else the first one picked. */
   const main = $derived(locked[0]?.id ?? value[0]);
   const several = $derived(locked.length + value.length > 1);
   let fresh = $state('');
@@ -40,31 +40,31 @@
   function add() {
     const name = fresh.trim();
     if (!name) return;
-    const same = areas.find((a) => a.name.toLowerCase() === name.toLowerCase());
-    const id = same?.id ?? createInterest(replica, replica.interests.values(), name, '', true)?.id;
+    const same = spaces.find((a) => a.name.toLowerCase() === name.toLowerCase());
+    const id = same?.id ?? createSpace(replica, replica.spaces.values(), name, '', true)?.id;
     fresh = '';
     if (id && !value.includes(id) && !fixed.has(id)) onchange([...value, id]);
   }
 </script>
 
-<div class="picker" role="group" aria-label="Areas">
-  {#if areas.length}
+<div class="picker" role="group" aria-label="Spaces">
+  {#if spaces.length}
     <ul>
-      {#each areas as area (area.id)}
-        {@const on = fixed.has(area.id) || value.includes(area.id)}
-        <ListRow size="sm" selected={on} current={false} onclick={() => toggle(area.id)}>
+      {#each spaces as space (space.id)}
+        {@const on = fixed.has(space.id) || value.includes(space.id)}
+        <ListRow size="sm" selected={on} current={false} onclick={() => toggle(space.id)}>
           {#snippet leading()}
-            <Checkbox checked={on} disabled={fixed.has(area.id)} aria-label={area.name} onchange={() => toggle(area.id)} />
-            <AreaIcon {area} />
+            <Checkbox checked={on} disabled={fixed.has(space.id)} aria-label={space.name} onchange={() => toggle(space.id)} />
+            <SpaceIcon {space} />
           {/snippet}
-          {area.name}
+          {space.name}
           {#snippet end()}
-            {#if fixed.has(area.id)}<Badge variant="outline" size="sm">From the topic</Badge>{/if}
-            {#if several && area.id === main}
+            {#if fixed.has(space.id)}<Badge variant="outline" size="sm">From the topic</Badge>{/if}
+            {#if several && space.id === main}
               <Badge variant="soft" size="sm">Main</Badge>
             {:else if on && !locked.length}
-              <Button variant="ghost" size="sm" onclick={() => onchange([area.id, ...value.filter((a) => a !== area.id)])}>Make main</Button>
-            {:else if area.state === 'someday' && !on}
+              <Button variant="ghost" size="sm" onclick={() => onchange([space.id, ...value.filter((a) => a !== space.id)])}>Make main</Button>
+            {:else if space.state === 'someday' && !on}
               <Badge variant="outline" size="sm">Someday</Badge>
             {/if}
           {/snippet}
@@ -74,7 +74,7 @@
   {/if}
   <div class="new">
     <TextField
-      label={areas.length ? 'Or name a new area' : 'Name an area'}
+      label={spaces.length ? 'Or name a new space' : 'Name a space'}
       bind:value={fresh}
       onkeydown={(e: KeyboardEvent) => {
         if (e.key !== 'Enter' || !fresh.trim()) return;

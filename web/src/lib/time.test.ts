@@ -11,7 +11,7 @@ import {
   formatLength,
   taskTimes,
   localParts,
-  projectTimes,
+  topicTimes,
   removeEntry,
   runningEntries,
   spanFromForm,
@@ -105,8 +105,8 @@ describe('time tracking', () => {
 
   it('adds subtasks into parents and tasks into topics', () => {
     const r = fresh();
-    const task = (id: string, parent_id: string | null, project_id: string | null, deleted = false) =>
-      r.edit('task', id, { parent_id, project_id, deleted });
+    const task = (id: string, parent_id: string | null, topic_id: string | null, deleted = false) =>
+      r.edit('task', id, { parent_id, topic_id, deleted });
     task('parent', null, 'p1');
     task('child', 'parent', 'p1');
     task('gone', 'parent', 'p1', true);
@@ -121,7 +121,7 @@ describe('time tracking', () => {
     expect(times.get('parent')).toEqual({ own: 10 * MIN, total: 30 * MIN });
     expect(times.get('child')).toEqual({ own: 20 * MIN, total: 20 * MIN });
     expect(times.get('other')).toEqual({ own: 5 * MIN, total: 5 * MIN });
-    expect(projectTimes(r.timeentries.values(), r.tasks, now).get('p1')).toBe(30 * MIN);
+    expect(topicTimes(r.timeentries.values(), r.tasks, now).get('p1')).toBe(30 * MIN);
   });
 
   it('writes lengths the way the CLI does', () => {

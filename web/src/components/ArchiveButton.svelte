@@ -1,7 +1,7 @@
 <script lang="ts">
   // Archive at the top of an open task or note, or Unarchive on one that
-  // was archived itself. One that's archived with its parent, project or
-  // interest comes back with that, so it has no button.
+  // was archived itself. One that's archived with its parent, topic or
+  // space comes back with that, so it has no button.
   import { Button, Icon } from 'mica';
   import { taskArchived } from '../lib/archive';
   import { toggleArchive } from '../lib/put-away';
