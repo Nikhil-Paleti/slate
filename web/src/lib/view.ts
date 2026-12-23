@@ -92,16 +92,23 @@ const NEAR_DAYS = 180;
  */
 export function dueLabel(i: Task, now = new Date()): Due | null {
   if (!i.due) return null;
-  const t = today(now);
-  const days = daysBetween(t, i.due);
-  const urgent = days <= 0 && !isClosed(i);
-  if (days === 0) return { text: 'Today', urgent };
-  if (days === 1) return { text: 'Tomorrow', urgent };
-  if (days === -1) return { text: 'Yesterday', urgent };
-  const d = new Date(+i.due.slice(0, 4), +i.due.slice(5, 7) - 1, +i.due.slice(8, 10));
+  return { text: nearDay(i.due, now), urgent: i.due <= today(now) && !isClosed(i) };
+}
+
+/** The day it's planned for, written the same; urgent once that day is past and it's still open. */
+export function planLabel(i: Task, day: string | null, now = new Date()): Due | null {
+  if (!day) return null;
+  return { text: nearDay(day, now), urgent: day < today(now) && !isClosed(i) };
+}
+
+function nearDay(day: string, now: Date): string {
+  const days = daysBetween(today(now), day);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
+  if (days === -1) return 'Yesterday';
+  const d = new Date(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10));
   const near = Math.abs(days) <= NEAR_DAYS;
-  const text = d.toLocaleDateString('en-US', near ? { month: 'short', day: 'numeric' } : { month: 'short', year: 'numeric' });
-  return { text, urgent };
+  return d.toLocaleDateString('en-US', near ? { month: 'short', day: 'numeric' } : { month: 'short', year: 'numeric' });
 }
 
 /** "15:30" as "3:30 PM". */
