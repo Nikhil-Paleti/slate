@@ -1,4 +1,4 @@
-//! `/api/labels`: the labels.
+//! `/api/v2/labels`: the labels.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -15,8 +15,8 @@ use crate::model::Entity;
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/labels", get(list).post(post))
-        .route("/api/labels/{id}", get(one).patch(patch).delete(delete))
+        .route("/api/v2/labels", get(list).post(post))
+        .route("/api/v2/labels/{id}", get(one).patch(patch).delete(delete))
 }
 
 const COLUMNS: &str = "id, name, color, created_at, updated_at";
@@ -50,7 +50,7 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
         .ok_or_else(|| not_found(Entity::Label))
 }
 
-/// `GET /api/labels`, by name.
+/// `GET /api/v2/labels`, by name.
 async fn list(State(engine): State<Engine>) -> ApiResult<Json<Value>> {
     let labels = engine
         .db
@@ -71,7 +71,7 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
     fetch(&engine, id).await
 }
 
-/// `POST /api/labels` with `name` and an optional `color`.
+/// `POST /api/v2/labels` with `name` and an optional `color`.
 async fn post(
     State(engine): State<Engine>,
     caller: Caller,
@@ -121,12 +121,12 @@ mod tests {
     async fn labels_are_made_listed_and_deleted() {
         let app = TestApp::new().await;
         let (status, bug) = app
-            .post("/api/labels", json!({"name": "bug", "color": "#ff3b30"}))
+            .post("/api/v2/labels", json!({"name": "bug", "color": "#ff3b30"}))
             .await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(bug["color"], "#ff3b30");
-        app.post("/api/labels", json!({"name": "errand"})).await;
-        let (_, urgent) = app.post("/api/labels", json!({"name": "Waiting"})).await;
+        app.post("/api/v2/labels", json!({"name": "errand"})).await;
+        let (_, urgent) = app.post("/api/v2/labels", json!({"name": "Waiting"})).await;
         assert_eq!(
             urgent["color"], "#30a46c",
             "as the web app colours \"Waiting\""
@@ -140,13 +140,13 @@ mod tests {
                 .map(|l| l["name"].as_str().unwrap().to_owned())
                 .collect()
         };
-        let (_, all) = app.get("/api/labels").await;
+        let (_, all) = app.get("/api/v2/labels").await;
         assert_eq!(names(&all), ["bug", "errand", "Waiting"]);
 
         let id = bug["id"].as_str().unwrap();
-        app.request(Method::DELETE, &format!("/api/labels/{id}"), None)
+        app.request(Method::DELETE, &format!("/api/v2/labels/{id}"), None)
             .await;
-        let (_, left) = app.get("/api/labels").await;
+        let (_, left) = app.get("/api/v2/labels").await;
         assert_eq!(names(&left), ["errand", "Waiting"]);
     }
 }

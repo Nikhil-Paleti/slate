@@ -1,4 +1,4 @@
-//! `/api/spaces`: things he keeps coming back to, with
+//! `/api/v2/spaces`: things he keeps coming back to, with
 //! next step and time. Any number can be active.
 
 use axum::extract::{Path, Query, State};
@@ -17,8 +17,8 @@ use crate::spaces;
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/spaces", get(list).post(post))
-        .route("/api/spaces/{id}", get(one).patch(patch).delete(delete))
+        .route("/api/v2/spaces", get(list).post(post))
+        .route("/api/v2/spaces/{id}", get(one).patch(patch).delete(delete))
 }
 
 async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
@@ -35,7 +35,7 @@ struct ListQuery {
     state: Option<String>,
 }
 
-/// `GET /api/spaces[?state=active]`: active first, then someday, then
+/// `GET /api/v2/spaces[?state=active]`: active first, then someday, then
 /// archived.
 async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
     let rows = engine
@@ -49,7 +49,7 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
     fetch(&engine, id).await
 }
 
-/// `POST /api/spaces` with `name`. A new space starts as someday.
+/// `POST /api/v2/spaces` with `name`. A new space starts as someday.
 async fn post(
     State(engine): State<Engine>,
     caller: Caller,
@@ -109,11 +109,16 @@ mod tests {
     #[tokio::test]
     async fn a_space_gathers_its_topics_tasks_and_habits() {
         let app = TestApp::new().await;
-        made(&app, "/api/spaces", json!({"id": "w", "name": "Work"})).await;
-        made(&app, "/api/spaces", json!({"id": "p", "name": "Personal"})).await;
+        made(&app, "/api/v2/spaces", json!({"id": "w", "name": "Work"})).await;
+        made(
+            &app,
+            "/api/v2/spaces",
+            json!({"id": "p", "name": "Personal"}),
+        )
+        .await;
         let (status, rl) = app
             .post(
-                "/api/spaces",
+                "/api/v2/spaces",
                 json!({"id": "rl", "name": "RL", "why": "Better policies at work"}),
             )
             .await;
@@ -124,31 +129,31 @@ mod tests {
         // A topic at work, its task, a personal task of its own and a habit.
         made(
             &app,
-            "/api/topics",
+            "/api/v2/topics",
             json!({"id": "pr", "name": "PPO", "space_id": "rl"}),
         )
         .await;
         made(
             &app,
-            "/api/tasks",
+            "/api/v2/tasks",
             json!({"id": "a", "topic_id": "pr", "title": "Read the paper", "status": "todo", "estimate": 60}),
         )
         .await;
         made(
             &app,
-            "/api/tasks",
+            "/api/v2/tasks",
             json!({"id": "b", "title": "Train a cartpole", "space_id": "rl", "status": "done"}),
         )
         .await;
         made(
             &app,
-            "/api/habits",
+            "/api/v2/habits",
             json!({"id": "h", "name": "Read an RL paper", "space_id": "rl"}),
         )
         .await;
         made(
             &app,
-            "/api/tasks",
+            "/api/v2/tasks",
             json!({"id": "c", "title": "Unrelated", "status": "todo", "estimate": 15}),
         )
         .await;
@@ -156,12 +161,12 @@ mod tests {
         // A note on the space is no work: it counts as a note, never a task.
         made(
             &app,
-            "/api/tasks",
+            "/api/v2/tasks",
             json!({"id": "n", "title": "Sutton and Barto", "space_id": "rl", "status": "todo", "kind": "note"}),
         )
         .await;
 
-        let (_, rl) = app.get("/api/spaces/rl").await;
+        let (_, rl) = app.get("/api/v2/spaces/rl").await;
         assert_eq!(
             rl["counts"],
             json!({"open_tasks": 1, "done_tasks": 1, "topics": 1, "habits": 1, "open_notes": 1})
@@ -173,59 +178,64 @@ mod tests {
         // A topic brings its tasks and notes to every space it's in.
         made(
             &app,
-            "/api/spaces",
+            "/api/v2/spaces",
             json!({"id": "papers", "name": "Papers"}),
         )
         .await;
         made(
             &app,
-            "/api/tasks",
+            "/api/v2/tasks",
             json!({"id": "pn", "title": "PPO blog post", "topic_id": "pr", "status": "todo", "kind": "note"}),
         )
         .await;
         let share = json!({"spaces": ["rl", "papers"]});
-        app.request(Method::PATCH, "/api/topics/pr", Some(share))
+        app.request(Method::PATCH, "/api/v2/topics/pr", Some(share))
             .await;
         for (space, notes) in [("rl", 2), ("papers", 1)] {
-            let (_, i) = app.get(&format!("/api/spaces/{space}")).await;
+            let (_, i) = app.get(&format!("/api/v2/spaces/{space}")).await;
             assert_eq!(i["counts"]["open_tasks"], 1, "{i}");
             assert_eq!(i["counts"]["open_notes"], notes, "{i}");
             assert_eq!(i["next_task"]["id"], "a");
-            let uri = format!("/api/tasks?kind=note&space={space}");
+            let uri = format!("/api/v2/tasks?kind=note&space={space}");
             let (_, found) = app.get(&uri).await;
             assert_eq!(found["tasks"].as_array().unwrap().len(), notes);
         }
 
         // Archived, it takes them out of the open counts and the next step.
         let away = json!({"archived_at": 1_800_000_000_000_i64});
-        app.request(Method::PATCH, "/api/topics/pr", Some(away))
+        app.request(Method::PATCH, "/api/v2/topics/pr", Some(away))
             .await;
-        let (_, rl) = app.get("/api/spaces/rl").await;
+        let (_, rl) = app.get("/api/v2/spaces/rl").await;
         assert_eq!(
             rl["counts"],
             json!({"open_tasks": 0, "done_tasks": 1, "topics": 0, "habits": 1, "open_notes": 1})
         );
         assert_eq!(rl["next_task"], json!(null));
         let back = json!({"archived_at": null, "spaces": ["rl"]});
-        app.request(Method::PATCH, "/api/topics/pr", Some(back))
+        app.request(Method::PATCH, "/api/v2/topics/pr", Some(back))
             .await;
 
         // A task in a topic can't be given another space.
-        made(&app, "/api/spaces", json!({"id": "k", "name": "Kernels"})).await;
+        made(
+            &app,
+            "/api/v2/spaces",
+            json!({"id": "k", "name": "Kernels"}),
+        )
+        .await;
         let (status, body) = app
             .request(
                 Method::PATCH,
-                "/api/tasks/a",
+                "/api/v2/tasks/a",
                 Some(json!({"space_id": "k"})),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(body["error"]["code"], "space_follows_topic");
-        let (_, k) = app.get("/api/spaces/k").await;
+        let (_, k) = app.get("/api/v2/spaces/k").await;
         assert_eq!(k["counts"]["open_tasks"], 0);
 
         let (status, _) = app
-            .post("/api/tasks", json!({"title": "x", "space_id": "nope"}))
+            .post("/api/v2/tasks", json!({"title": "x", "space_id": "nope"}))
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
@@ -233,12 +243,22 @@ mod tests {
     #[tokio::test]
     async fn a_task_in_a_topic_goes_by_the_topic_alone() {
         let app = TestApp::new().await;
-        made(&app, "/api/spaces", json!({"id": "p", "name": "Personal"})).await;
-        made(&app, "/api/spaces", json!({"id": "k", "name": "Kernels"})).await;
+        made(
+            &app,
+            "/api/v2/spaces",
+            json!({"id": "p", "name": "Personal"}),
+        )
+        .await;
+        made(
+            &app,
+            "/api/v2/spaces",
+            json!({"id": "k", "name": "Kernels"}),
+        )
+        .await;
         app.loose_topic("bare", "Bare").await;
         made(
             &app,
-            "/api/tasks",
+            "/api/v2/tasks",
             json!({"id": "t", "title": "t", "status": "todo", "estimate": 30}),
         )
         .await;
@@ -254,11 +274,11 @@ mod tests {
             })
             .await
             .unwrap();
-        let (_, k) = app.get("/api/spaces/k").await;
+        let (_, k) = app.get("/api/v2/spaces/k").await;
         assert_eq!(k["counts"]["open_tasks"], 0, "{k}");
-        let (_, listed) = app.get("/api/tasks?space=k").await;
+        let (_, listed) = app.get("/api/v2/tasks?space=k").await;
         assert_eq!(listed["tasks"], json!([]));
-        let (_, task) = app.get("/api/tasks/t").await;
+        let (_, task) = app.get("/api/v2/tasks/t").await;
         assert_eq!(task["topic_id"], "bare");
     }
 
@@ -268,16 +288,16 @@ mod tests {
         for id in ["a", "b", "c", "d", "e"] {
             made(
                 &app,
-                "/api/spaces",
+                "/api/v2/spaces",
                 json!({"id": id, "name": id.to_uppercase(), "state": "active"}),
             )
             .await;
         }
-        made(&app, "/api/spaces", json!({"id": "f", "name": "F"})).await;
+        made(&app, "/api/v2/spaces", json!({"id": "f", "name": "F"})).await;
         let (status, e) = app
             .request(
                 Method::PATCH,
-                "/api/spaces/f",
+                "/api/v2/spaces/f",
                 Some(json!({"state": "active"})),
             )
             .await;
@@ -286,12 +306,12 @@ mod tests {
         let (status, _) = app
             .request(
                 Method::PATCH,
-                "/api/spaces/a",
+                "/api/v2/spaces/a",
                 Some(json!({"state": "archived"})),
             )
             .await;
         assert_eq!(status, StatusCode::OK);
-        let (_, list) = app.get("/api/spaces").await;
+        let (_, list) = app.get("/api/v2/spaces").await;
         let names: Vec<&str> = list["spaces"]
             .as_array()
             .unwrap()
@@ -303,7 +323,7 @@ mod tests {
             ["B", "C", "D", "E", "F", "A"],
             "active first, then archived"
         );
-        let (_, active) = app.get("/api/spaces?state=active").await;
+        let (_, active) = app.get("/api/v2/spaces?state=active").await;
         assert_eq!(active["spaces"].as_array().unwrap().len(), 5);
     }
 }

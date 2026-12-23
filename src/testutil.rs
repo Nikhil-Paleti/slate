@@ -139,7 +139,7 @@ impl TestApp {
     /// A space to put topics in.
     pub async fn space(&self, id: &str) {
         let (status, out) = self
-            .post("/api/spaces", serde_json::json!({"id": id, "name": id}))
+            .post("/api/v2/spaces", serde_json::json!({"id": id, "name": id}))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{out}");
     }

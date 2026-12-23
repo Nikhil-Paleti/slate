@@ -304,33 +304,33 @@ pub(crate) mod test {
             assert_eq!(status, StatusCode::CREATED, "{out}");
         };
         post(
-            "/api/spaces",
+            "/api/v2/spaces",
             json!({"id": "w", "name": "Work", "state": "active", "position": "a"}),
         )
         .await;
         post(
-            "/api/spaces",
+            "/api/v2/spaces",
             json!({"id": "p", "name": "Personal", "state": "active", "position": "b"}),
         )
         .await;
         post(
-            "/api/labels",
+            "/api/v2/labels",
             json!({"id": "bug", "name": "bug", "color": "#ff0000"}),
         )
         .await;
         post(
-            "/api/labels",
+            "/api/v2/labels",
             json!({"id": "errand", "name": "errand", "color": "#00ff00"}),
         )
         .await;
         post(
-            "/api/topics",
+            "/api/v2/topics",
             json!({"id": "launch", "name": "Launch", "status": "active", "spaces": ["w"]}),
         )
         .await;
-        post("/api/tasks", json!({"id": "a", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "topic_id": "launch"})).await;
-        post("/api/tasks", json!({"id": "b", "title": "Write launch post", "status": "done", "topic_id": "launch"})).await;
-        post("/api/tasks", json!({"id": "c", "spaces": ["p"], "title": "Buy groceries", "due": "2026-12-07", "labels": ["errand"]})).await;
+        post("/api/v2/tasks", json!({"id": "a", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "topic_id": "launch"})).await;
+        post("/api/v2/tasks", json!({"id": "b", "title": "Write launch post", "status": "done", "topic_id": "launch"})).await;
+        post("/api/v2/tasks", json!({"id": "c", "spaces": ["p"], "title": "Buy groceries", "due": "2026-12-07", "labels": ["errand"]})).await;
     }
 
     #[tokio::test]
@@ -494,7 +494,7 @@ pub(crate) mod test {
             ("x-auth-scope", "read-write"),
         ];
         let (status, _) = app
-            .request_with(Method::GET, "/api/tasks", None, &n8n)
+            .request_with(Method::GET, "/api/v2/tasks", None, &n8n)
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
 
@@ -520,7 +520,7 @@ pub(crate) mod test {
             ("x-auth-scope", "read-write"),
         ];
         let (status, _) = app
-            .request_with(Method::GET, "/api/tasks", None, &other)
+            .request_with(Method::GET, "/api/v2/tasks", None, &other)
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
     }

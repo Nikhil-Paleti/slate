@@ -533,7 +533,7 @@ mod tests {
         let (status, out) = app
             .request_with(
                 Method::POST,
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 Some(json!({"client_id": "mac", "changes": changes})),
                 &crate::mcp::test::ME,
             )
@@ -554,7 +554,7 @@ mod tests {
         let (status, out) = app
             .request_with(
                 Method::POST,
-                "/api/tasks",
+                "/api/v2/tasks",
                 Some(body),
                 &crate::mcp::test::ME,
             )
@@ -692,7 +692,7 @@ mod tests {
             let (status, out) = app
                 .request_with(
                     Method::PATCH,
-                    "/api/tasks/00000001",
+                    "/api/v2/tasks/00000001",
                     Some(json!({ "archived_at": archived_at })),
                     &crate::mcp::test::ME,
                 )
@@ -990,7 +990,7 @@ mod tests {
             assert!(status.is_success(), "{out}");
         };
         // Launch is in Rust and GPU. Its tasks show on its own canvas, not theirs.
-        patch("/api/topics/launch", json!({"spaces": ["rust", "gpu"]})).await;
+        patch("/api/v2/topics/launch", json!({"spaces": ["rust", "gpu"]})).await;
         assert_eq!(
             on(&app, json!({"topic": "Launch"})).await,
             ["00000001", "00000002"]
@@ -998,17 +998,17 @@ mod tests {
         assert!(on(&app, json!({"space": "rust"})).await.is_empty());
 
         // One put in Home too, by hand, has a card on both.
-        patch("/api/tasks/a", json!({"spaces": ["home"]})).await;
+        patch("/api/v2/tasks/a", json!({"spaces": ["home"]})).await;
         assert_eq!(on(&app, json!({"space": "home"})).await, ["00000001"]);
         // As has one in two spaces and no topic; its subtask goes with it
         // only where it was put itself, and stands on its own there.
         patch(
-            "/api/tasks/c",
+            "/api/v2/tasks/c",
             json!({"spaces": ["rust", "home"], "estimate": 30}),
         )
         .await;
         app.post(
-            "/api/tasks",
+            "/api/v2/tasks",
             json!({"id": "k", "title": "Milk", "parent_id": "c", "spaces": ["gpu", "home"]}),
         )
         .await;
@@ -1061,7 +1061,7 @@ mod tests {
             json!({"from": "00000003", "to": "00000004", "kind": "blocks"}),
         )
         .await;
-        patch("/api/tasks/c", json!({"spaces": ["home"]})).await;
+        patch("/api/v2/tasks/c", json!({"spaces": ["home"]})).await;
         assert!(on(&app, json!({"space": "rust"})).await.is_empty());
         let out = tool(&app, "get_canvas", json!({"space": "home"})).await;
         assert_eq!(
@@ -1069,8 +1069,8 @@ mod tests {
             json!([{"from": "00000003", "kind": "blocks", "to": "00000004"}])
         );
         // An archived or deleted space leaves its card on the others'.
-        patch("/api/spaces/gpu", json!({"state": "archived"})).await;
-        app.request(axum::http::Method::DELETE, "/api/spaces/rust", None)
+        patch("/api/v2/spaces/gpu", json!({"state": "archived"})).await;
+        app.request(axum::http::Method::DELETE, "/api/v2/spaces/rust", None)
             .await;
         assert_eq!(
             on(&app, json!({"space": "home"})).await,

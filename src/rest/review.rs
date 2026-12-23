@@ -1,4 +1,4 @@
-//! `/api/review`: what was finished in a period, by space and topic,
+//! `/api/v2/review`: what was finished in a period, by space and topic,
 //! with the time tracked in it.
 
 use axum::extract::{Query, State};
@@ -12,7 +12,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::habits::{parse_date, server_today};
 
 pub fn routes() -> Router<Engine> {
-    Router::new().route("/api/review", get(review))
+    Router::new().route("/api/v2/review", get(review))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -43,7 +43,7 @@ pub fn period(
     Ok((start, end, from.to_string(), to.to_string()))
 }
 
-/// `GET /api/review?from=2026-01-01[&to=2026-12-31]`: tasks done
+/// `GET /api/v2/review?from=2026-01-01[&to=2026-12-31]`: tasks done
 /// and topics finished in those days, by space and then topic, with
 /// the time tracked in them and how many tasks were canceled. Days run
 /// 4 AM to 4 AM like time reports. Archived work counts.
@@ -113,14 +113,14 @@ mod tests {
             })
             .collect();
         app.post(
-            "/api/sync/push",
+            "/api/v2/sync/push",
             json!({"client_id": "mac", "changes": changes}),
         )
         .await;
 
         let today = crate::habits::server_today();
         let from = today.checked_sub(jiff::Span::new().days(1)).unwrap();
-        let (status, r) = app.get(&format!("/api/review?from={from}")).await;
+        let (status, r) = app.get(&format!("/api/v2/review?from={from}")).await;
         assert_eq!(status, StatusCode::OK, "{r}");
         assert_eq!(r["to"], today.to_string());
         assert_eq!(
@@ -141,10 +141,12 @@ mod tests {
         assert_eq!(loose["time_ms"], 1_800_000);
         assert_eq!(loose["topics"][0]["done"][0]["title"], "Groceries");
 
-        let (_, empty) = app.get("/api/review?from=2001-01-01&to=2001-12-31").await;
+        let (_, empty) = app
+            .get("/api/v2/review?from=2001-01-01&to=2001-12-31")
+            .await;
         assert_eq!(empty["spaces"], json!([]));
         for bad in ["", "?from=May", "?from=2026-02-01&to=2026-01-01"] {
-            let (status, _) = app.get(&format!("/api/review{bad}")).await;
+            let (status, _) = app.get(&format!("/api/v2/review{bad}")).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
         }
     }

@@ -1,4 +1,4 @@
-//! `/api/tasks`. A task is shown with its short id (7k3m9x2q) and can be
+//! `/api/v2/tasks`. A task is shown with its short id (7k3m9x2q) and can be
 //! fetched by it.
 
 use axum::extract::{Path, Query, State};
@@ -18,9 +18,9 @@ use crate::model::{self, Entity};
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/tasks", get(list).post(post))
-        .route("/api/tasks/{id}", get(one).patch(patch).delete(delete))
-        .route("/api/tasks/{id}/agent-changes", get(agent_changes))
+        .route("/api/v2/tasks", get(list).post(post))
+        .route("/api/v2/tasks/{id}", get(one).patch(patch).delete(delete))
+        .route("/api/v2/tasks/{id}/agent-changes", get(agent_changes))
 }
 
 pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -304,7 +304,7 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
     Ok((sql, args))
 }
 
-/// `GET /api/tasks` with optional filters; see [`ListQuery`].
+/// `GET /api/v2/tasks` with optional filters; see [`ListQuery`].
 async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
     let (sql, args) = list_sql(&q)?;
     let tasks = engine
@@ -320,7 +320,7 @@ async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiRe
     Ok(Json(json!({ "tasks": tasks })))
 }
 
-/// `GET /api/tasks/{id}`, with its subtasks, checklist, time
+/// `GET /api/v2/tasks/{id}`, with its subtasks, checklist, time
 /// entries and links.
 async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let task = engine
@@ -366,7 +366,7 @@ pub(crate) async fn resolve(engine: &Engine, id_or_key: String) -> ApiResult<Str
         .ok_or_else(|| not_found(Entity::Task))
 }
 
-/// `GET /api/tasks/{id}/agent-changes`: what agents changed on it, newest
+/// `GET /api/v2/tasks/{id}/agent-changes`: what agents changed on it, newest
 /// first, for its history (see [`crate::agent_log`]).
 async fn agent_changes(
     State(engine): State<Engine>,
@@ -380,7 +380,7 @@ async fn agent_changes(
     Ok(Json(out))
 }
 
-/// `POST /api/tasks` with `title`; everything else is
+/// `POST /api/v2/tasks` with `title`; everything else is
 /// optional. The new task's `short_id` comes back with it, and the
 /// closed topic or space it opened again, if any, in `reopened`.
 async fn post(
@@ -417,7 +417,7 @@ async fn post(
     Ok((StatusCode::CREATED, Json(task)))
 }
 
-/// `PATCH /api/tasks/{id}` with the fields to change.
+/// `PATCH /api/v2/tasks/{id}` with the fields to change.
 async fn patch(
     State(engine): State<Engine>,
     caller: Caller,
@@ -429,7 +429,7 @@ async fn patch(
     fetch(&engine, id).await
 }
 
-/// `DELETE /api/tasks/{id}`. Subtasks stay; they just lose
+/// `DELETE /api/v2/tasks/{id}`. Subtasks stay; they just lose
 /// their parent from view.
 async fn delete(
     State(engine): State<Engine>,
@@ -464,7 +464,7 @@ mod tests {
             .collect();
         let (_, res) = app
             .post(
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 json!({"client_id": "mac", "changes": changes}),
             )
             .await;
@@ -474,7 +474,7 @@ mod tests {
     }
 
     async fn ids(app: &TestApp, query: &str) -> Vec<String> {
-        let (status, body) = app.get(&format!("/api/tasks{query}")).await;
+        let (status, body) = app.get(&format!("/api/v2/tasks{query}")).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         body["tasks"]
             .as_array()
@@ -506,7 +506,7 @@ mod tests {
         let app = setup().await;
         let at = 1_800_000_000_000_i64;
         for (path, id) in [("tasks", "a"), ("topics", "launch")] {
-            let uri = format!("/api/{path}/{id}");
+            let uri = format!("/api/v2/{path}/{id}");
             let (_, before) = app.get(&uri).await;
             assert_eq!(before["archived_at"], Value::Null, "{path} start live");
             let (status, archived) = app
@@ -549,7 +549,7 @@ mod tests {
             ids(&app, "?archived=include").await,
             ["a", "b", "c", "a1", "r"]
         );
-        let (_, c) = app.get("/api/tasks/c").await;
+        let (_, c) = app.get("/api/v2/tasks/c").await;
         assert_eq!(
             (c["archived"].clone(), c["archived_at"].clone()),
             (json!(true), at.clone())
@@ -562,14 +562,14 @@ mod tests {
             ids(&app, "?archived=only&kind=all").await,
             ["a", "b", "c", "a1", "r", "n"]
         );
-        let (_, a1) = app.get("/api/tasks/a1").await;
+        let (_, a1) = app.get("/api/v2/tasks/a1").await;
         assert_eq!(
             (a1["archived"].clone(), a1["archived_at"].clone()),
             (json!(true), Value::Null)
         );
-        let (_, p) = app.get("/api/topics?archived=only").await;
+        let (_, p) = app.get("/api/v2/topics?archived=only").await;
         assert_eq!(p["topics"][0]["id"], "launch");
-        let (_, p) = app.get("/api/topics").await;
+        let (_, p) = app.get("/api/v2/topics").await;
         assert_eq!(p["topics"], json!([]));
 
         // Bringing the topic back brings what it hid, not what was
@@ -581,9 +581,9 @@ mod tests {
         seed(&app, &[("task", "a", json!({"archived_at": at}))]).await;
         assert_eq!(ids(&app, "").await, ["b"]);
 
-        let (status, _) = app.get("/api/tasks?archived=maybe").await;
+        let (status, _) = app.get("/api/v2/tasks?archived=maybe").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        let (status, _) = app.get("/api/topics?archived=maybe").await;
+        let (status, _) = app.get("/api/v2/topics?archived=maybe").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
@@ -605,9 +605,9 @@ mod tests {
             ids(&app, "?kind=all&topic=launch&sort=manual").await,
             ["n", "b", "a"]
         );
-        let (_, n) = app.get("/api/tasks/n").await;
+        let (_, n) = app.get("/api/v2/tasks/n").await;
         assert_eq!(n["kind"], "note");
-        let (_, a) = app.get("/api/tasks/a").await;
+        let (_, a) = app.get("/api/v2/tasks/a").await;
         assert_eq!(a["kind"], "task");
     }
 
@@ -660,12 +660,12 @@ mod tests {
         assert_eq!(ids(&app, "?sort=do_on").await, ["b", "c", "a", "a1"]);
         assert_eq!(ids(&app, "?unestimated=false").await, ["b"]);
         assert_eq!(ids(&app, "?unestimated=true&space=w").await, ["a", "a1"]);
-        let (_, b) = app.get("/api/tasks/b").await;
+        let (_, b) = app.get("/api/v2/tasks/b").await;
         assert_eq!(
             (b["estimate"].clone(), b["do_on"].clone()),
             (json!(90), json!("2026-12-09"))
         );
-        let (_, a) = app.get("/api/tasks/a").await;
+        let (_, a) = app.get("/api/v2/tasks/a").await;
         assert_eq!(
             (a["estimate"].clone(), a["do_on"].clone()),
             (json!(null), json!(null))
@@ -676,27 +676,27 @@ mod tests {
     #[tokio::test]
     async fn a_task_can_be_planned_for_a_time_of_day() {
         let app = TestApp::new().await;
-        app.post("/api/spaces", json!({"id": "w", "name": "Work"}))
+        app.post("/api/v2/spaces", json!({"id": "w", "name": "Work"}))
             .await;
         let (status, t) = app
             .post(
-                "/api/tasks",
+                "/api/v2/tasks",
                 json!({"title": "Call the dentist", "do_on": "2026-12-21", "do_at": "10:00"}),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(t["do_at"], "10:00");
         app.post(
-            "/api/tasks",
+            "/api/v2/tasks",
             json!({"id": "late", "title": "Late one", "do_on": "2026-12-21", "do_at": "16:30"}),
         )
         .await;
         app.post(
-            "/api/tasks",
+            "/api/v2/tasks",
             json!({"id": "loose", "title": "Any time", "do_on": "2026-12-21"}),
         )
         .await;
-        let (_, list) = app.get("/api/tasks?sort=do_on").await;
+        let (_, list) = app.get("/api/v2/tasks?sort=do_on").await;
         let titles: Vec<&str> = list["tasks"]
             .as_array()
             .unwrap()
@@ -708,7 +708,7 @@ mod tests {
         let (status, e) = app
             .request(
                 Method::PATCH,
-                "/api/tasks/00000001",
+                "/api/v2/tasks/00000001",
                 Some(json!({"do_at": "10am"})),
             )
             .await;
@@ -717,7 +717,7 @@ mod tests {
         let (_, t) = app
             .request(
                 Method::PATCH,
-                "/api/tasks/00000001",
+                "/api/v2/tasks/00000001",
                 Some(json!({"do_at": null})),
             )
             .await;
@@ -725,7 +725,10 @@ mod tests {
 
         // A time needs a day: refused alone, and gone with its day.
         let (status, e) = app
-            .post("/api/tasks", json!({"title": "No day", "do_at": "09:00"}))
+            .post(
+                "/api/v2/tasks",
+                json!({"title": "No day", "do_at": "09:00"}),
+            )
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
         assert!(
@@ -735,7 +738,7 @@ mod tests {
         let (status, _) = app
             .request(
                 Method::PATCH,
-                "/api/tasks/late",
+                "/api/v2/tasks/late",
                 Some(json!({"do_on": null, "do_at": "09:00"})),
             )
             .await;
@@ -743,7 +746,7 @@ mod tests {
         let (_, t) = app
             .request(
                 Method::PATCH,
-                "/api/tasks/late",
+                "/api/v2/tasks/late",
                 Some(json!({"do_on": null})),
             )
             .await;
@@ -751,7 +754,7 @@ mod tests {
         let (status, _) = app
             .request(
                 Method::PATCH,
-                "/api/tasks/late",
+                "/api/v2/tasks/late",
                 Some(json!({"do_at": "09:00"})),
             )
             .await;
@@ -796,7 +799,7 @@ mod tests {
         let (status, a) = app
             .request(
                 axum::http::Method::PATCH,
-                "/api/tasks/a",
+                "/api/v2/tasks/a",
                 Some(json!({"space_id": "j", "topic_id": null})),
             )
             .await;
@@ -808,7 +811,7 @@ mod tests {
         let (_, b) = app
             .request(
                 axum::http::Method::PATCH,
-                "/api/tasks/b",
+                "/api/v2/tasks/b",
                 Some(json!({"topic_id": null})),
             )
             .await;
@@ -827,7 +830,7 @@ mod tests {
             "?do_on_after=today",
             "?kind=idea",
         ] {
-            let (status, _) = app.get(&format!("/api/tasks{q}")).await;
+            let (status, _) = app.get(&format!("/api/v2/tasks{q}")).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{q}");
         }
     }
@@ -836,7 +839,10 @@ mod tests {
     async fn todo_and_in_progress_need_an_estimate() {
         let app = setup().await;
         let (status, body) = app
-            .post("/api/tasks", json!({"title": "Profile", "status": "todo"}))
+            .post(
+                "/api/v2/tasks",
+                json!({"title": "Profile", "status": "todo"}),
+            )
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(
@@ -847,7 +853,7 @@ mod tests {
             "{body}"
         );
         let (status, new) = app
-            .post("/api/tasks", json!({"title": "Profile", "estimate": 60}))
+            .post("/api/v2/tasks", json!({"title": "Profile", "estimate": 60}))
             .await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(new["status"], "todo", "an estimate starts it in Todo");
@@ -857,7 +863,7 @@ mod tests {
             async move {
                 app.request(
                     axum::http::Method::PATCH,
-                    &format!("/api/tasks/{id}"),
+                    &format!("/api/v2/tasks/{id}"),
                     Some(body),
                 )
                 .await
@@ -865,7 +871,7 @@ mod tests {
         };
         let (status, _) = patch("a", json!({"status": "in_progress"})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "a has no estimate");
-        let (_, a) = app.get("/api/tasks/a").await;
+        let (_, a) = app.get("/api/v2/tasks/a").await;
         assert_eq!(a["status"], "todo", "nothing was saved");
         let (status, a) = patch("a", json!({"status": "in_progress", "estimate": 30})).await;
         assert_eq!(
@@ -893,7 +899,7 @@ mod tests {
         let app = setup().await;
         let (status, new) = app
             .post(
-                "/api/tasks",
+                "/api/v2/tasks",
                 json!({"title": "Book dentist", "due": "2026-12-20"}),
             )
             .await;
@@ -906,7 +912,7 @@ mod tests {
         let (status, edited) = app
             .request(
                 axum::http::Method::PATCH,
-                "/api/tasks/00000006",
+                "/api/v2/tasks/00000006",
                 Some(json!({"status": "done", "priority": 2})),
             )
             .await;
@@ -915,10 +921,10 @@ mod tests {
         assert!(edited["completed_at"].is_i64());
 
         let (status, _) = app
-            .request(axum::http::Method::DELETE, "/api/tasks/00000006", None)
+            .request(axum::http::Method::DELETE, "/api/v2/tasks/00000006", None)
             .await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        let (status, _) = app.get("/api/tasks/00000006").await;
+        let (status, _) = app.get("/api/v2/tasks/00000006").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
@@ -927,7 +933,7 @@ mod tests {
         let app = setup().await;
         let (status, body) = app
             .post(
-                "/api/tasks",
+                "/api/v2/tasks",
                 json!({"title": "Too deep", "parent_id": "a1"}),
             )
             .await;
@@ -937,13 +943,13 @@ mod tests {
         let (status, body) = app
             .request(
                 axum::http::Method::PATCH,
-                "/api/tasks/b",
+                "/api/v2/tasks/b",
                 Some(json!({"title": "ok", "priority": 7})),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(body["error"]["code"], "invalid_value");
-        let (_, b) = app.get("/api/tasks/b").await;
+        let (_, b) = app.get("/api/v2/tasks/b").await;
         assert_eq!(
             b["title"], "Write launch post",
             "the whole patch rolled back"
@@ -952,7 +958,7 @@ mod tests {
         let (status, body) = app
             .request(
                 axum::http::Method::PATCH,
-                "/api/tasks/b",
+                "/api/v2/tasks/b",
                 Some(json!({"old_id": "PER-9"})),
             )
             .await;
@@ -975,7 +981,7 @@ mod tests {
             .await
             .unwrap();
         for given in ["00000001", "ooooOOO1", "OOOOOOOL", "PER-20", "wrk-3", "a"] {
-            let (status, t) = app.get(&format!("/api/tasks/{given}")).await;
+            let (status, t) = app.get(&format!("/api/v2/tasks/{given}")).await;
             assert_eq!(status, StatusCode::OK, "{given}");
             assert_eq!(t["id"], "a", "{given}");
             assert_eq!(t["short_id"], "00000001");
@@ -985,7 +991,7 @@ mod tests {
         let (_, moved) = app
             .request(
                 axum::http::Method::PATCH,
-                "/api/tasks/PER-20",
+                "/api/v2/tasks/PER-20",
                 Some(json!({"spaces": ["p"]})),
             )
             .await;
@@ -997,7 +1003,7 @@ mod tests {
         let app = setup().await;
         let (status, t) = app
             .post(
-                "/api/tasks",
+                "/api/v2/tasks",
                 json!({"title": "Call mom", "short_id": "7k3m9x2q"}),
             )
             .await;
@@ -1005,7 +1011,7 @@ mod tests {
         assert_eq!(t["short_id"], "7k3m9x2q");
         let (_, twin) = app
             .post(
-                "/api/tasks",
+                "/api/v2/tasks",
                 json!({"title": "Call dad", "short_id": "7k3m9x2q"}),
             )
             .await;
@@ -1016,39 +1022,39 @@ mod tests {
     #[tokio::test]
     async fn get_by_id_or_short_id_with_children() {
         let app = setup().await;
-        let (_, a) = app.get("/api/tasks/a").await;
+        let (_, a) = app.get("/api/v2/tasks/a").await;
         assert_eq!(a["short_id"], "00000001");
         assert_eq!(a["labels"], json!(["bug"]));
         assert_eq!(a["subtasks"], json!({"total": 1, "done": 1}));
         assert_eq!(a["children"][0]["id"], "a1");
 
-        let (status, by_key) = app.get("/api/tasks/00000001").await;
+        let (status, by_key) = app.get("/api/v2/tasks/00000001").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(by_key["id"], "a");
-        let (_, per) = app.get("/api/tasks/00000003").await;
+        let (_, per) = app.get("/api/v2/tasks/00000003").await;
         assert_eq!(per["id"], "c");
-        let (status, _) = app.get("/api/tasks/PER-9").await;
+        let (status, _) = app.get("/api/v2/tasks/PER-9").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
-        let (status, _) = app.get("/api/tasks/gone").await;
+        let (status, _) = app.get("/api/v2/tasks/gone").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
     async fn a_task_or_note_can_be_in_several_spaces() {
         let app = TestApp::new().await;
-        app.post("/api/spaces", json!({"id": "p", "name": "Personal"}))
+        app.post("/api/v2/spaces", json!({"id": "p", "name": "Personal"}))
             .await;
         for a in ["a", "b", "c"] {
             app.space(a).await;
         }
         app.post(
-            "/api/topics",
+            "/api/v2/topics",
             json!({"id": "t", "name": "T", "spaces": ["a", "b"]}),
         )
         .await;
         let (status, i) = app
             .post(
-                "/api/tasks",
+                "/api/v2/tasks",
                 json!({"id": "i", "title": "Dig", "spaces": ["b", "c"]}),
             )
             .await;
@@ -1059,7 +1065,9 @@ mod tests {
         );
 
         let patch = async |body: Value| {
-            let (status, i) = app.request(Method::PATCH, "/api/tasks/i", Some(body)).await;
+            let (status, i) = app
+                .request(Method::PATCH, "/api/v2/tasks/i", Some(body))
+                .await;
             assert_eq!(status, StatusCode::OK, "{i}");
             i
         };
@@ -1082,7 +1090,11 @@ mod tests {
         patch(json!({"spaces": ["a", "b"], "kind": "note"})).await;
         patch(json!({"space_id": null})).await;
         let (status, out) = app
-            .request(Method::PATCH, "/api/tasks/i", Some(json!({"spaces": []})))
+            .request(
+                Method::PATCH,
+                "/api/v2/tasks/i",
+                Some(json!({"spaces": []})),
+            )
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
     }

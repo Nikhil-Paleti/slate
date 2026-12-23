@@ -1,4 +1,4 @@
-//! `/api/search`: full-text search over tasks, notes and topics,
+//! `/api/v2/search`: full-text search over tasks, notes and topics,
 //! archived work included unless asked otherwise.
 
 use axum::extract::{Query, State};
@@ -13,7 +13,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::habits::parse_date;
 
 pub fn routes() -> Router<Engine> {
-    Router::new().route("/api/search", get(search))
+    Router::new().route("/api/v2/search", get(search))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -74,7 +74,7 @@ pub fn query(p: SearchQuery) -> Result<crate::search::Query, ApiError> {
     })
 }
 
-/// `GET /api/search?q=words[&topic=][&space=][&kind=][&status=]
+/// `GET /api/v2/search?q=words[&topic=][&space=][&kind=][&status=]
 /// [&from=][&to=][&archived=][&limit=]`: live work first, then archived,
 /// best match first, each with the fields that matched and a snippet.
 async fn search(
@@ -118,7 +118,7 @@ mod tests {
         .collect();
         let (_, res) = app
             .post(
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 json!({"client_id": "mac", "changes": changes}),
             )
             .await;
@@ -128,7 +128,7 @@ mod tests {
     }
 
     async fn ids(app: &TestApp, query: &str) -> Vec<String> {
-        let (status, body) = app.get(&format!("/api/search?{query}")).await;
+        let (status, body) = app.get(&format!("/api/v2/search?{query}")).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         body["results"]
             .as_array()
@@ -184,10 +184,10 @@ mod tests {
         );
         assert_eq!(ids(&app, "q=shared%20cutlass").await, Vec::<String>::new());
 
-        let (_, body) = app.get("/api/search?q=shuffles").await;
+        let (_, body) = app.get("/api/v2/search?q=shuffles").await;
         assert_eq!(body["results"][0]["matched"], json!(["description"]));
         assert_eq!(body["results"][0]["snippet"], "warp **shuffles**");
-        let (_, body) = app.get("/api/search?q=memory").await;
+        let (_, body) = app.get("/api/v2/search?q=memory").await;
         assert_eq!(body["results"][0]["matched"], json!(["checklist"]));
     }
 
@@ -220,7 +220,7 @@ mod tests {
             "q=x&archived=maybe",
             "q=x&from=2026-02-01&to=2026-01-01",
         ] {
-            let (status, _) = app.get(&format!("/api/search?{q}")).await;
+            let (status, _) = app.get(&format!("/api/v2/search?{q}")).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{q}");
         }
     }

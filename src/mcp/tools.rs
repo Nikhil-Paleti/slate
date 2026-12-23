@@ -489,6 +489,7 @@ impl From<ApiError> for ToolError {
             ApiError::Rejected(r) => r.message,
             ApiError::Unauthorized => "not signed in".into(),
             ApiError::CursorUnknown => "the server's data was restored; try again".into(),
+            ApiError::OldClient(m) => m.into(),
             ApiError::Internal(e) => {
                 tracing::error!(error = format!("{e:#}"), "mcp tool failed");
                 "slate hit an internal error; try again".into()
