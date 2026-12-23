@@ -7,7 +7,7 @@
   // The overview: its title alone, readable.
   // A task's card always fits its content; only a note can be given a height.
   import 'mica/prose.css';
-  import { Badge, Card, Icon, ProgressCount, StatusIcon } from 'mica';
+  import { Badge, Card, Icon, ProgressCount } from 'mica';
   import type { CanvasDetail } from 'mica/canvas';
   import { renderMarkdown } from '../lib/markdown';
   import type { Screen } from '../lib/screen.svelte';
@@ -15,6 +15,7 @@
   import { isNote, type Task } from '../lib/types';
   import { dueLabel } from '../lib/view';
   import type { OffLink } from '../lib/canvas';
+  import CardIcon from './CardIcon.svelte';
   import OffCanvasLinks from './OffCanvasLinks.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import TimeBadge from './TimeBadge.svelte';
@@ -99,7 +100,7 @@
     <span class="title mica-canvas-readable">{task.title || 'Untitled'}</span>
   {:else}
     <span class="top">
-      {#if note}<Icon name="note" size="lg" />{:else}<StatusIcon status={task.status!} priority={task.priority} />{/if}
+      <CardIcon {task} priority />
       {#if detail === 'full'}
         {#if !note}
           <span class="end">

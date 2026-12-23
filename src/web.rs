@@ -24,9 +24,10 @@ use crate::error::ApiError;
 struct Dist;
 
 /// Only slate's own files run, and the page can only talk to slate. The
-/// app is built to fit this: no inline scripts or styles, no CDNs.
+/// app is built to fit this: no inline scripts or styles, no CDNs. `blob:` is
+/// for pictures the app holds itself, so they show offline.
 pub const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; \
-     img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; \
+     img-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; \
      worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; \
      frame-ancestors 'none'";
 

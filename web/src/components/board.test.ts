@@ -17,6 +17,7 @@ describe('board', () => {
       for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
     };
     put('task', 'i1', { title: 'Fix flaky test', priority: 1, old_id: 'WRK-45', status: 'todo' });
+    put('task', 'n1', { title: 'Which tap fits', status: null, description: '## Half inch\n\nThe old one was too wide.', due: '2020-01-01' });
     put('task', 'i2', { title: 'Done thing', priority: 2, status: 'done', old_id: 'WRK-46' });
     put('checkitem', 'k1', { task_id: 'i1', text: 'Repro', done: true, position: 'i' });
     const session = new Session({
@@ -37,6 +38,7 @@ describe('board', () => {
     flushSync();
 
     expect([...target.querySelectorAll('section h3')].map((h) => h.textContent?.replace(/[\d!]/g, '').trim())).toEqual([
+      'Notes',
       'Urgent',
       'High',
       'Medium',
@@ -45,7 +47,11 @@ describe('board', () => {
     ]);
     expect(target.textContent).toContain('Fix flaky test');
     expect(target.textContent).not.toContain('Done thing');
-    expect(screen.order).toEqual(['i1']);
+    expect(screen.order).toEqual(['n1', 'i1']);
+    // A note shows how it starts, and nothing a task has.
+    const note = target.querySelector<HTMLElement>('[data-card="n1"]')!;
+    expect(note.querySelector('.about')?.textContent).toBe('Half inch');
+    expect(note.querySelector('.due, .mica-status-icon')).toBeNull();
 
     const card = target.querySelector<HTMLElement>('[data-card="i1"]')!;
     expect(card.querySelector('[aria-label="Checklist 1 of 1 done"]')?.parentElement?.textContent?.trim()).toBe('1/1');
@@ -93,7 +99,7 @@ describe('board', () => {
     expect(ui.adding).toBe('');
 
     ui.adding = null;
-    const backlog = target.querySelectorAll('section')[0]!;
+    const backlog = target.querySelectorAll('section')[1]!;
     const add = [...backlog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New card')!;
     add.click();
     expect(ui.addTo).toEqual({ status: 'backlog' });

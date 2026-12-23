@@ -178,7 +178,7 @@ export function spaceFacts(
     if (!id) continue;
     const f = out.get(id)!;
     later(f, e.started_at);
-    const ms = durationOf(e, now);
+    const ms = durationOf(e);
     f.totalMs += ms;
     const back = Math.floor((now - e.started_at!) / WEEK_MS);
     if (back < 0) continue;

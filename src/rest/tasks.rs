@@ -24,15 +24,15 @@ pub fn routes() -> Router<Engine> {
 }
 
 pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let (own, children, archived, areas) = (
+    let (own, children, archived, spaces) = (
         crate::timer::own_sql("i.id"),
         crate::timer::children_sql("i.id"),
         crate::archive::task_sql("i"),
-        crate::areas::task_all("i"),
+        crate::space_items::task_all("i"),
     );
     format!(
         "
-    SELECT i.id, i.short_id, i.old_id, i.project_id, i.parent_id,
+    SELECT i.id, i.short_id, i.old_id, i.topic_id, i.parent_id,
            i.title, i.description, i.status, i.priority, i.labels, i.due, i.position,
            i.completed_at, i.created_at, i.updated_at,
            (SELECT count(*) FROM tasks c WHERE c.parent_id = i.id AND c.deleted = 0)
@@ -45,8 +45,8 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
            (SELECT count(*) FROM checkitems k
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1) AS checklist_done,
            {own} AS own_ms, {children} AS children_ms,
-           i.interest_id, i.estimate, i.do_on, i.kind, i.do_at,
-           i.archived_at, i.closed_at, {archived} AS archived, {areas} AS areas
+           i.space_id, i.estimate, i.do_on, i.kind, i.do_at,
+           i.archived_at, i.closed_at, {archived} AS archived, {spaces} AS spaces
     FROM tasks i
     WHERE i.deleted = 0"
     )
@@ -61,7 +61,7 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "id": r.get::<_, String>("id")?,
         "short_id": r.get::<_, Option<String>>("short_id")?,
         "old_id": r.get::<_, Option<String>>("old_id")?,
-        "project_id": r.get::<_, Option<String>>("project_id")?,
+        "topic_id": r.get::<_, Option<String>>("topic_id")?,
         "parent_id": r.get::<_, Option<String>>("parent_id")?,
         "title": r.get::<_, String>("title")?,
         "description": r.get::<_, String>("description")?,
@@ -85,8 +85,8 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
             "own_ms": own_ms,
             "total_ms": own_ms + r.get::<_, i64>("children_ms")?,
         },
-        "interest_id": r.get::<_, Option<String>>("interest_id")?,
-        "areas": super::json_text(r, "areas")?,
+        "space_id": r.get::<_, Option<String>>("space_id")?,
+        "spaces": super::json_text(r, "spaces")?,
         "estimate": r.get::<_, Option<i64>>("estimate")?,
         "do_on": r.get::<_, Option<String>>("do_on")?,
         "kind": r.get::<_, String>("kind")?,
@@ -113,17 +113,17 @@ pub(crate) fn read(c: &Connection, given: &str) -> rusqlite::Result<Option<Value
 
 #[derive(Debug, Default, Deserialize)]
 pub struct ListQuery {
-    /// Only work in these areas (an agent limited to them). Not a query
+    /// Only work in these spaces (an agent limited to them). Not a query
     /// parameter.
     #[serde(skip)]
     pub only: Option<Vec<String>>,
     /// One status or several, comma separated: `todo,in_progress`.
     pub status: Option<String>,
-    pub project: Option<String>,
-    /// Tasks in this interest: their own or their project's.
-    pub interest: Option<String>,
-    /// `true` for the loose ones: tasks with no project and no interest.
-    pub inbox: Option<bool>,
+    pub topic: Option<String>,
+    /// Tasks in this space: their own or their topic's.
+    pub space: Option<String>,
+    /// `true` for the loose ones: tasks with no topic and no space.
+    pub no_space: Option<bool>,
     pub label: Option<String>,
     pub priority: Option<i64>,
     /// A parent id for its subtasks, or `none` for top-level tasks only.
@@ -145,8 +145,8 @@ pub struct ListQuery {
     /// `all` for both.
     pub kind: Option<String>,
     /// `exclude` (the default: archived work stays out), `only` or
-    /// `include`. Work is archived when it is, or its project, parent task
-    /// or interest is.
+    /// `include`. Work is archived when it is, or its topic, parent task
+    /// or space is.
     pub archived: Option<String>,
     /// `priority` (default: urgent first, no priority last), `manual`
     /// (board position), `updated`, `created` or `due`.
@@ -180,7 +180,7 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
     if let Some(only) = &q.only {
         arg(
             &mut sql,
-            &format!(" AND {}", crate::areas::task_in_any("i", "?")),
+            &format!(" AND {}", crate::space_items::task_in_any("i", "?")),
             Sql::Text(json!(only).to_string()),
         );
     }
@@ -205,25 +205,21 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
         }
         sql.push(')');
     }
-    if let Some(project) = &q.project {
+    if let Some(topic) = &q.topic {
+        arg(&mut sql, " AND i.topic_id = ?", Sql::Text(topic.clone()));
+    }
+    if let Some(space) = &q.space {
         arg(
             &mut sql,
-            " AND i.project_id = ?",
-            Sql::Text(project.clone()),
+            &format!(" AND {}", crate::space_items::task_in("i", "?")),
+            Sql::Text(space.clone()),
         );
     }
-    if let Some(interest) = &q.interest {
-        arg(
-            &mut sql,
-            &format!(" AND {}", crate::areas::task_in("i", "?")),
-            Sql::Text(interest.clone()),
-        );
-    }
-    if let Some(inbox) = q.inbox {
+    if let Some(no_space) = q.no_space {
         sql.push_str(&format!(
             " AND {} = {}",
-            crate::areas::task_loose("i"),
-            i64::from(inbox)
+            crate::space_items::task_loose("i"),
+            i64::from(no_space)
         ));
     }
     if let Some(label) = &q.label {
@@ -386,7 +382,7 @@ async fn agent_changes(
 
 /// `POST /api/tasks` with `title`; everything else is
 /// optional. The new task's `short_id` comes back with it, and the
-/// closed topic or area it opened again, if any, in `reopened`.
+/// closed topic or space it opened again, if any, in `reopened`.
 async fn post(
     State(engine): State<Engine>,
     caller: Caller,
@@ -401,7 +397,7 @@ async fn post(
         ("estimate", Value::Null),
         ("do_on", Value::Null),
         ("do_at", Value::Null),
-        ("project_id", Value::Null),
+        ("topic_id", Value::Null),
         ("parent_id", Value::Null),
         ("position", json!("")),
         ("deleted", json!(false)),
@@ -491,14 +487,14 @@ mod tests {
     async fn setup() -> TestApp {
         let app = TestApp::new().await;
         seed(&app, &[
-            ("interest", "w", json!({"name": "Work"})),
-            ("interest", "p", json!({"name": "Personal"})),
+            ("space", "w", json!({"name": "Work"})),
+            ("space", "p", json!({"name": "Personal"})),
             ("label", "bug", json!({"name": "bug"})),
-            ("project", "launch", json!({"name": "Launch", "interest_id": "w"})),
-            ("task", "a", json!({"title": "Fix login bug", "priority": 1, "labels": ["bug"], "project_id": "launch", "position": "b"})),
-            ("task", "b", json!({"title": "Write launch post", "status": "in_progress", "priority": 3, "due": "2026-12-10", "project_id": "launch", "position": "a", "estimate": 90, "do_on": "2026-12-09"})),
-            ("task", "c", json!({"title": "Buy groceries", "interest_id": "p", "due": "2026-12-07", "do_on": "2026-12-12"})),
-            ("task", "a1", json!({"title": "Reproduce login bug", "parent_id": "a", "interest_id": "w", "status": "done"})),
+            ("topic", "launch", json!({"name": "Launch", "space_id": "w"})),
+            ("task", "a", json!({"title": "Fix login bug", "priority": 1, "labels": ["bug"], "topic_id": "launch", "position": "b"})),
+            ("task", "b", json!({"title": "Write launch post", "status": "in_progress", "priority": 3, "due": "2026-12-10", "topic_id": "launch", "position": "a", "estimate": 90, "do_on": "2026-12-09"})),
+            ("task", "c", json!({"title": "Buy groceries", "space_id": "p", "due": "2026-12-07", "do_on": "2026-12-12"})),
+            ("task", "a1", json!({"title": "Reproduce login bug", "parent_id": "a", "space_id": "w", "status": "done"})),
             ("task", "gone", json!({"title": "Old", "deleted": true})),
         ])
         .await;
@@ -506,10 +502,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tasks_and_projects_can_be_archived_and_brought_back() {
+    async fn tasks_and_topics_can_be_archived_and_brought_back() {
         let app = setup().await;
         let at = 1_800_000_000_000_i64;
-        for (path, id) in [("tasks", "a"), ("projects", "launch")] {
+        for (path, id) in [("tasks", "a"), ("topics", "launch")] {
             let uri = format!("/api/{path}/{id}");
             let (_, before) = app.get(&uri).await;
             assert_eq!(before["archived_at"], Value::Null, "{path} start live");
@@ -532,16 +528,16 @@ mod tests {
         seed(
             &app,
             &[
-                ("interest", "rl", json!({"name": "RL", "state": "archived"})),
+                ("space", "rl", json!({"name": "RL", "state": "archived"})),
                 (
                     "task",
                     "r",
-                    json!({"title": "Read Sutton", "interest_id": "rl"}),
+                    json!({"title": "Read Sutton", "space_id": "rl"}),
                 ),
                 (
                     "task",
                     "n",
-                    json!({"title": "Launch notes", "project_id": "launch", "kind": "note"}),
+                    json!({"title": "Launch notes", "topic_id": "launch", "kind": "note"}),
                 ),
                 ("task", "c", json!({"archived_at": at})),
             ],
@@ -559,8 +555,8 @@ mod tests {
             (json!(true), at.clone())
         );
 
-        // A project takes its tasks, their subtasks and its notes with it.
-        seed(&app, &[("project", "launch", json!({"archived_at": at}))]).await;
+        // A topic takes its tasks, their subtasks and its notes with it.
+        seed(&app, &[("topic", "launch", json!({"archived_at": at}))]).await;
         assert_eq!(ids(&app, "").await, Vec::<String>::new());
         assert_eq!(
             ids(&app, "?archived=only&kind=all").await,
@@ -571,14 +567,14 @@ mod tests {
             (a1["archived"].clone(), a1["archived_at"].clone()),
             (json!(true), Value::Null)
         );
-        let (_, p) = app.get("/api/projects?archived=only").await;
-        assert_eq!(p["projects"][0]["id"], "launch");
-        let (_, p) = app.get("/api/projects").await;
-        assert_eq!(p["projects"], json!([]));
+        let (_, p) = app.get("/api/topics?archived=only").await;
+        assert_eq!(p["topics"][0]["id"], "launch");
+        let (_, p) = app.get("/api/topics").await;
+        assert_eq!(p["topics"], json!([]));
 
-        // Bringing the project back brings what it hid, not what was
+        // Bringing the topic back brings what it hid, not what was
         // archived on its own.
-        seed(&app, &[("project", "launch", json!({"archived_at": null}))]).await;
+        seed(&app, &[("topic", "launch", json!({"archived_at": null}))]).await;
         assert_eq!(ids(&app, "").await, ["a", "b", "a1"]);
 
         // A subtask goes with its parent.
@@ -587,7 +583,7 @@ mod tests {
 
         let (status, _) = app.get("/api/tasks?archived=maybe").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        let (status, _) = app.get("/api/projects?archived=maybe").await;
+        let (status, _) = app.get("/api/topics?archived=maybe").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
@@ -599,14 +595,14 @@ mod tests {
             &[(
                 "task",
                 "n",
-                json!({"title": "Rust book", "project_id": "launch", "kind": "note"}),
+                json!({"title": "Rust book", "topic_id": "launch", "kind": "note"}),
             )],
         )
         .await;
         assert_eq!(ids(&app, "").await, ["a", "b", "c", "a1"]);
         assert_eq!(ids(&app, "?kind=note").await, ["n"]);
         assert_eq!(
-            ids(&app, "?kind=all&project=launch&sort=manual").await,
+            ids(&app, "?kind=all&topic=launch&sort=manual").await,
             ["n", "b", "a"]
         );
         let (_, n) = app.get("/api/tasks/n").await;
@@ -623,12 +619,12 @@ mod tests {
             ["a", "b", "c", "a1"],
             "All view, by priority"
         );
-        assert_eq!(ids(&app, "?interest=p").await, ["c"]);
-        assert_eq!(ids(&app, "?interest=w&parent=none").await, ["a", "b"]);
+        assert_eq!(ids(&app, "?space=p").await, ["c"]);
+        assert_eq!(ids(&app, "?space=w&parent=none").await, ["a", "b"]);
         assert_eq!(ids(&app, "?parent=a").await, ["a1"]);
         assert_eq!(ids(&app, "?status=in_progress,done").await, ["b", "a1"]);
         assert_eq!(ids(&app, "?label=bug").await, ["a"]);
-        assert_eq!(ids(&app, "?project=launch&sort=manual").await, ["b", "a"]);
+        assert_eq!(ids(&app, "?topic=launch&sort=manual").await, ["b", "a"]);
         assert_eq!(ids(&app, "?priority=1").await, ["a"]);
         assert_eq!(ids(&app, "?due_before=2026-12-08").await, ["c"]);
         assert_eq!(ids(&app, "?sort=due").await, ["c", "b", "a", "a1"]);
@@ -663,7 +659,7 @@ mod tests {
         );
         assert_eq!(ids(&app, "?sort=do_on").await, ["b", "c", "a", "a1"]);
         assert_eq!(ids(&app, "?unestimated=false").await, ["b"]);
-        assert_eq!(ids(&app, "?unestimated=true&interest=w").await, ["a", "a1"]);
+        assert_eq!(ids(&app, "?unestimated=true&space=w").await, ["a", "a1"]);
         let (_, b) = app.get("/api/tasks/b").await;
         assert_eq!(
             (b["estimate"].clone(), b["do_on"].clone()),
@@ -680,7 +676,7 @@ mod tests {
     #[tokio::test]
     async fn a_task_can_be_planned_for_a_time_of_day() {
         let app = TestApp::new().await;
-        app.post("/api/interests", json!({"id": "w", "name": "Work"}))
+        app.post("/api/spaces", json!({"id": "w", "name": "Work"}))
             .await;
         let (status, t) = app
             .post(
@@ -763,34 +759,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn filters_by_interest_through_the_project() {
+    async fn filters_by_space_through_the_topic() {
         let app = setup().await;
         seed(
             &app,
             &[
-                ("interest", "k", json!({"name": "Kernels"})),
-                ("interest", "j", json!({"name": "Japanese"})),
-                ("project", "launch", json!({"interest_id": "k"})),
-                ("task", "c", json!({"interest_id": "j"})),
-                ("task", "a1", json!({"interest_id": null})),
+                ("space", "k", json!({"name": "Kernels"})),
+                ("space", "j", json!({"name": "Japanese"})),
+                ("topic", "launch", json!({"space_id": "k"})),
+                ("task", "c", json!({"space_id": "j"})),
+                ("task", "a1", json!({"space_id": null})),
             ],
         )
         .await;
-        assert_eq!(ids(&app, "?interest=k&sort=manual").await, ["b", "a"]);
-        assert_eq!(ids(&app, "?interest=j").await, ["c"]);
-        assert_eq!(ids(&app, "?inbox=true").await, ["a1"]);
-        assert_eq!(ids(&app, "?inbox=false&sort=manual").await, ["c", "b", "a"]);
+        assert_eq!(ids(&app, "?space=k&sort=manual").await, ["b", "a"]);
+        assert_eq!(ids(&app, "?space=j").await, ["c"]);
+        assert_eq!(ids(&app, "?no_space=true").await, ["a1"]);
+        assert_eq!(
+            ids(&app, "?no_space=false&sort=manual").await,
+            ["c", "b", "a"]
+        );
     }
 
     #[tokio::test]
-    async fn moving_out_of_a_project_and_choosing_an_interest_in_one_patch() {
+    async fn moving_out_of_a_topic_and_choosing_a_space_in_one_patch() {
         let app = setup().await;
         seed(
             &app,
             &[
-                ("interest", "k", json!({"name": "Kernels"})),
-                ("interest", "j", json!({"name": "Japanese"})),
-                ("project", "launch", json!({"interest_id": "k"})),
+                ("space", "k", json!({"name": "Kernels"})),
+                ("space", "j", json!({"name": "Japanese"})),
+                ("topic", "launch", json!({"space_id": "k"})),
             ],
         )
         .await;
@@ -798,22 +797,22 @@ mod tests {
             .request(
                 axum::http::Method::PATCH,
                 "/api/tasks/a",
-                Some(json!({"interest_id": "j", "project_id": null})),
+                Some(json!({"space_id": "j", "topic_id": null})),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{a}");
         assert_eq!(
-            (a["project_id"].clone(), a["interest_id"].clone()),
+            (a["topic_id"].clone(), a["space_id"].clone()),
             (json!(null), json!("j"))
         );
         let (_, b) = app
             .request(
                 axum::http::Method::PATCH,
                 "/api/tasks/b",
-                Some(json!({"project_id": null})),
+                Some(json!({"topic_id": null})),
             )
             .await;
-        assert_eq!(b["interest_id"], "k", "it keeps the project's");
+        assert_eq!(b["space_id"], "k", "it keeps the topic's");
     }
 
     #[tokio::test]
@@ -987,7 +986,7 @@ mod tests {
             .request(
                 axum::http::Method::PATCH,
                 "/api/tasks/PER-20",
-                Some(json!({"areas": ["p"]})),
+                Some(json!({"spaces": ["p"]})),
             )
             .await;
         assert_eq!(moved["short_id"], "00000001");
@@ -1035,27 +1034,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_task_or_note_can_be_in_several_areas() {
+    async fn a_task_or_note_can_be_in_several_spaces() {
         let app = TestApp::new().await;
-        app.post("/api/interests", json!({"id": "p", "name": "Personal"}))
+        app.post("/api/spaces", json!({"id": "p", "name": "Personal"}))
             .await;
         for a in ["a", "b", "c"] {
-            app.area(a).await;
+            app.space(a).await;
         }
         app.post(
-            "/api/projects",
-            json!({"id": "t", "name": "T", "areas": ["a", "b"]}),
+            "/api/topics",
+            json!({"id": "t", "name": "T", "spaces": ["a", "b"]}),
         )
         .await;
         let (status, i) = app
             .post(
                 "/api/tasks",
-                json!({"id": "i", "title": "Dig", "areas": ["b", "c"]}),
+                json!({"id": "i", "title": "Dig", "spaces": ["b", "c"]}),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{i}");
         assert_eq!(
-            (&i["areas"], &i["interest_id"]),
+            (&i["spaces"], &i["space_id"]),
             (&json!(["b", "c"]), &json!("b"))
         );
 
@@ -1064,26 +1063,26 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{i}");
             i
         };
-        // In a topic it's in the topic's areas, and keeps the ones added by hand.
-        let i = patch(json!({"project_id": "t"})).await;
-        assert_eq!(i["areas"], json!(["a", "b", "c"]));
+        // In a topic it's in the topic's spaces, and keeps the ones added by hand.
+        let i = patch(json!({"topic_id": "t"})).await;
+        assert_eq!(i["spaces"], json!(["a", "b", "c"]));
         // The topic's stay whatever is said; only its own change.
-        let i = patch(json!({"areas": ["a"]})).await;
-        assert_eq!(i["areas"], json!(["a", "b"]));
-        let i = patch(json!({"areas": ["c", "a"]})).await;
-        assert_eq!(i["areas"], json!(["a", "b", "c"]));
-        // Out of the topic, it keeps the topic's main area and its own.
-        let i = patch(json!({"project_id": null})).await;
-        assert_eq!(i["areas"], json!(["a", "c"]));
-        let i = patch(json!({"areas": []})).await;
-        assert_eq!(i["areas"], json!([]), "a task can be in none");
-        assert_eq!(ids(&app, "?inbox=true").await, ["i"]);
+        let i = patch(json!({"spaces": ["a"]})).await;
+        assert_eq!(i["spaces"], json!(["a", "b"]));
+        let i = patch(json!({"spaces": ["c", "a"]})).await;
+        assert_eq!(i["spaces"], json!(["a", "b", "c"]));
+        // Out of the topic, it keeps the topic's main space and its own.
+        let i = patch(json!({"topic_id": null})).await;
+        assert_eq!(i["spaces"], json!(["a", "c"]));
+        let i = patch(json!({"spaces": []})).await;
+        assert_eq!(i["spaces"], json!([]), "a task can be in none");
+        assert_eq!(ids(&app, "?no_space=true").await, ["i"]);
 
-        // A note lives somewhere, and a second area is enough.
-        patch(json!({"areas": ["a", "b"], "kind": "note"})).await;
-        patch(json!({"interest_id": null})).await;
+        // A note lives somewhere, and a second space is enough.
+        patch(json!({"spaces": ["a", "b"], "kind": "note"})).await;
+        patch(json!({"space_id": null})).await;
         let (status, out) = app
-            .request(Method::PATCH, "/api/tasks/i", Some(json!({"areas": []})))
+            .request(Method::PATCH, "/api/tasks/i", Some(json!({"spaces": []})))
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
     }
