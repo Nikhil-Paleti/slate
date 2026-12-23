@@ -9,7 +9,7 @@ fn make_and_tick_habits() {
     let read = s.slate(&["habit", "add", "Read", "--json"]).json();
     assert_eq!(read["schedule"], json!({"every": "day"}));
     assert_eq!(read["target"], 1);
-    assert_eq!(read["space_id"], "p");
+    assert!(read["space_id"].is_null(), "it needs no space");
     let today = s.slate(&["habits", "--json"]).json()["today"]
         .as_str()
         .unwrap()
@@ -104,8 +104,8 @@ fn back_days_streaks_and_log() {
     let s = Server::new();
     s.api(
         "POST",
-        "/api/habits",
-        Some(json!({"id": "read", "space_id": "p", "name": "Read", "starts": "2026-01-01"})),
+        "/api/v2/habits",
+        Some(json!({"id": "read", "name": "Read", "starts": "2026-01-01"})),
     );
     let y = s
         .slate(&["habit", "done", "read", "--date", "yesterday", "--json"])

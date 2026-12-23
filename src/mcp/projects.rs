@@ -6,10 +6,26 @@ use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
 use crate::engine::LocalWriter;
-use crate::model::Entity;
+use crate::model::{Entity, HABIT_COLORS};
 use crate::rest::{self, Fields};
 
 const PROJECT_STATUS: [&str; 5] = ["planned", "active", "paused", "done", "canceled"];
+
+pub fn list_projects_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "space": { "type": "string", "description": "Space key or name. Default: every space." },
+            "closed": { "type": "boolean", "description": "true lists only the closed ones, false (the default) only those that aren't." }
+        },
+        "additionalProperties": false
+    })
+}
+
+/// The schema of a topic's `color`.
+fn color_schema() -> Value {
+    json!({ "type": "string", "enum": HABIT_COLORS, "description": "Its own color, which the app takes on while the topic is open. \"\" for its main area's." })
+}
 
 pub fn create_project_schema() -> Value {
     json!({
@@ -19,6 +35,7 @@ pub fn create_project_schema() -> Value {
             "name": { "type": "string" },
             "description": { "type": "string", "description": "Markdown." },
             "status": { "type": "string", "enum": PROJECT_STATUS, "description": "Default planned." },
+            "color": color_schema(),
             "areas": super::interests::areas_schema("the areas the topic goes in, one or more. Its color comes from the main one, and its time counts there.")
         },
         "required": ["space", "name", "areas"],
@@ -27,7 +44,7 @@ pub fn create_project_schema() -> Value {
 }
 
 pub fn update_project_schema() -> Value {
-    json!({
+    let mut schema = json!({
         "type": "object",
         "properties": {
             "topic": { "type": "string", "description": "The topic's name or id." },
@@ -35,6 +52,7 @@ pub fn update_project_schema() -> Value {
             "name": { "type": "string", "description": "A new name." },
             "description": { "type": "string", "description": "Markdown." },
             "status": { "type": "string", "enum": PROJECT_STATUS },
+            "color": color_schema(),
             "areas": super::interests::areas_schema("every area the topic is in, replacing the ones before. It needs at least one."),
             "add_areas": { "type": "array", "items": { "type": "string" }, "description": "Area names to put it in as well, keeping the others." },
             "remove_areas": { "type": "array", "items": { "type": "string" }, "description": "Area names to take it out of." },
@@ -42,7 +60,11 @@ pub fn update_project_schema() -> Value {
         },
         "required": ["topic"],
         "additionalProperties": false
-    })
+    });
+    if let Some(props) = schema["properties"].as_object_mut() {
+        props.extend(super::order::topic_props());
+    }
+    schema
 }
 
 pub fn create_label_schema() -> Value {
@@ -61,7 +83,7 @@ pub fn create_label_schema() -> Value {
 /// The text fields an agent may set on a project.
 fn text_fields(args: &Value) -> Result<Fields, ToolError> {
     let mut f = Fields::new();
-    for key in ["name", "description", "status"] {
+    for key in ["name", "description", "status", "color"] {
         match &args[key] {
             Value::Null => {}
             Value::String(s) => {
@@ -85,7 +107,7 @@ pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Valu
                     (SELECT json_group_array(n.name ORDER BY a.key) FROM json_each({areas}) a
                      JOIN interests n ON n.id = a.value),
                     count(i.id) FILTER (WHERE i.status = 'done'),
-                    count(i.id) FILTER (WHERE i.status != 'canceled'), {archived}
+                    count(i.id) FILTER (WHERE i.status != 'canceled'), {archived}, p.color
              FROM projects p LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
              WHERE p.id = ?1 GROUP BY p.id",
             areas = crate::areas::topic_all("p"),
@@ -104,6 +126,10 @@ pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Valu
                 "done": r.get::<_, i64>(5)?,
                 "total": r.get::<_, i64>(6)?,
             });
+            let color: String = r.get(8)?;
+            if !color.is_empty() {
+                v["color"] = json!(color);
+            }
             if r.get::<_, bool>(7)? || matches!(v["status"].as_str(), Some("done" | "canceled")) {
                 v["closed"] = json!(true);
             }
@@ -144,6 +170,7 @@ pub fn create_project_in(
     f.insert("areas".into(), json!(areas));
     let defaults = [
         ("description", json!("")),
+        ("color", json!("")),
         ("status", json!(crate::defaults::PROJECT_STATUS)),
         ("position", json!("")),
         ("deleted", json!(false)),
@@ -178,10 +205,13 @@ pub fn update_project_in(
     if let Some(closed) = args.get("closed") {
         f.insert("closed".into(), closed.clone());
     }
-    if f.is_empty() {
+    if f.is_empty() && !super::order::asked(args) {
         return Err(ToolError("nothing to change".into()));
     }
-    rest::update_in(w, Entity::Project, &id, f)?;
+    if !f.is_empty() {
+        rest::update_in(w, Entity::Project, &id, f)?;
+    }
+    super::order::place_topic_in(w, names, &id, args)?;
     Ok(id)
 }
 
@@ -225,6 +255,42 @@ pub fn create_label_in(
     Ok(json!({ "name": name, "space": space.map(|s| &s.key) }))
 }
 
+/// `list_topics`: each in full, in the owner's order.
+pub async fn list_projects(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let closed = match &args["closed"] {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        _ => return Err(ToolError("closed must be true or false".into())),
+    };
+    let only = ctx.spaces.clone();
+    let out = ctx
+        .engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c, only.as_deref())?;
+            let space = match args["space"].as_str() {
+                Some(s) => match names.space(s) {
+                    Ok(s) => Some(s.id.clone()),
+                    Err(e) => return Ok(Err(e)),
+                },
+                None => None,
+            };
+            let mut topics = Vec::new();
+            for p in &names.projects {
+                if space.is_some() && p.space_id != space {
+                    continue;
+                }
+                let topic = project_view(c, &p.id)?;
+                if (topic["closed"] == true) == closed {
+                    topics.push(topic);
+                }
+            }
+            Ok(Ok(names.by_space(topics, "topics", space.as_deref())))
+        })
+        .await??;
+    Ok(json!({ "spaces": out }))
+}
+
 /// `create_project`.
 pub async fn create_project(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let id = in_write(ctx, move |w, names| create_project_in(w, names, &args)).await?;
@@ -261,14 +327,14 @@ mod tests {
         let t = tool(
             &app,
             "update_task",
-            json!({"id": "PER-1", "archived": true}),
+            json!({"id": "00000003", "archived": true}),
         )
         .await;
         assert_eq!(t["archived"], true);
         let live = tool(&app, "list_tasks", json!({})).await;
-        assert_eq!(ids(&live), ["WRK-1"]);
+        assert_eq!(ids(&live), ["00000001"]);
         let only = tool(&app, "list_tasks", json!({"archived": "only"})).await;
-        assert_eq!(ids(&only), ["PER-1"]);
+        assert_eq!(ids(&only), ["00000003"]);
 
         let p = tool(
             &app,
@@ -278,7 +344,7 @@ mod tests {
         .await;
         assert_eq!((&p["closed"], &p["status"]), (&json!(true), &json!("done")));
         let live = tool(&app, "list_tasks", json!({})).await;
-        assert!(ids(&live).is_empty(), "the topic took WRK-1 along");
+        assert!(ids(&live).is_empty(), "the topic took 00000001 along");
         let context = tool(&app, "get_context", json!({})).await;
         let work = &context["spaces"][0];
         assert_eq!(work["topics"], json!([]), "{work}");
@@ -296,7 +362,7 @@ mod tests {
         let t = tool(
             &app,
             "update_task",
-            json!({"id": "PER-1", "archived": false}),
+            json!({"id": "00000003", "archived": false}),
         )
         .await;
         assert!(t.get("archived").is_none());
@@ -304,7 +370,7 @@ mod tests {
         let msg = tool_error(
             &app,
             "update_task",
-            json!({"id": "PER-1", "archived": "yes"}),
+            json!({"id": "00000003", "archived": "yes"}),
         )
         .await;
         assert!(msg.contains("true or false"), "{msg}");
@@ -350,6 +416,34 @@ mod tests {
         assert_eq!(p["status"], "done");
         assert_eq!(p["done"], 1);
         assert_eq!(p["total"], 2);
+        assert!(p.get("color").is_none());
+
+        // The list has each in full, closed ones only when asked.
+        let color = json!({"topic": "Move house", "color": "teal"});
+        let p = tool(&app, "update_topic", color).await;
+        assert_eq!(p["color"], "teal");
+        let open = tool(&app, "list_topics", json!({})).await;
+        assert_eq!(flat(&open, "topics"), [p]);
+        let closed = tool(&app, "list_topics", json!({"space": "WRK", "closed": true})).await;
+        let closed = flat(&closed, "topics");
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0]["description"], "Shipped");
+        let msg = tool_error(&app, "list_topics", json!({"space": "HOME"})).await;
+        assert!(msg.contains("no space"), "{msg}");
+        let new = json!({"space": "PER", "name": "Garden", "areas": ["Home"]});
+        tool(&app, "create_topic", new).await;
+        let first = json!({"topic": "Garden", "before": "move"});
+        tool(&app, "update_topic", first).await;
+        let open = flat(&tool(&app, "list_topics", json!({})).await, "topics");
+        assert_eq!((&open[0]["name"], open.len()), (&json!("Garden"), 2));
+        for (other, want) in [("Garden", "itself"), ("Launch", "in that space")] {
+            let bad = json!({"topic": "Garden", "after": other});
+            let msg = tool_error(&app, "update_topic", bad).await;
+            assert!(msg.contains(want), "{msg}");
+        }
+        let bad = json!({"topic": "Launch", "color": "#ff0000"});
+        let msg = tool_error(&app, "update_topic", bad).await;
+        assert!(msg.contains("color"), "{msg}");
         let msg = tool_error(
             &app,
             "update_topic",

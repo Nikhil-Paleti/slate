@@ -25,7 +25,7 @@ pub fn add_file_schema() -> Value {
         "properties": {
             "name": { "type": "string", "description": "What the picture shows, or its file name. It becomes the words read out for it." },
             "data": { "type": "string", "description": "The picture in base64: PNG, JPEG, GIF, WebP or AVIF." },
-            "task": { "type": "string", "description": "A task or note to show it on, by short id, e.g. PER-12. It goes at the end of the description." }
+            "task": { "type": "string", "description": "A task or note to show it on, by short id, e.g. 7k3m9x2q. It goes at the end of the description." }
         },
         "required": ["name", "data"],
         "additionalProperties": false
@@ -89,7 +89,7 @@ pub async fn add_file(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             );
             let id = task["id"].as_str().unwrap_or_default();
             w.set(Entity::Task, id, "description", json!(new))?;
-            file["task"] = task["identifier"].clone();
+            file["task"] = task["short_id"].clone();
         }
         Ok(file)
     })
@@ -182,16 +182,16 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let app = with_files(TestApp::new().await, tmp.path());
         seed(&app).await;
-        let text = json!({"id": "PER-1", "description": "Before.\n"});
+        let text = json!({"id": "00000003", "description": "Before.\n"});
         tool(&app, "update_task", text).await;
         let data = BASE64_STANDARD.encode(PNG);
-        let args = json!({"name": "Garden gate", "data": data, "task": "PER-1"});
+        let args = json!({"name": "Garden gate", "data": data, "task": "00000003"});
         let file = tool(&app, "add_file", args).await;
         assert_eq!(
             (&file["task"], &file["width"]),
-            (&json!("PER-1"), &json!(3))
+            (&json!("00000003"), &json!(3))
         );
-        let task = tool(&app, "get_task", json!({"id": "PER-1"})).await;
+        let task = tool(&app, "get_task", json!({"id": "00000003"})).await;
         let shows = file["markdown"].as_str().unwrap();
         assert_eq!(task["description"], format!("Before.\n\n{shows}"));
 
@@ -212,7 +212,10 @@ mod tests {
         for (args, says) in [
             (json!({"name": "a", "data": "%"}), "base64"),
             (json!({"name": "a", "data": "aGk="}), "PNG"),
-            (json!({"name": "a", "data": png, "task": "PER-9"}), "PER-9"),
+            (
+                json!({"name": "a", "data": png, "task": "00000009"}),
+                "00000009",
+            ),
             (json!({"name": "a"}), "data"),
         ] {
             let e = tool_error(&app, "add_file", args).await;
@@ -236,7 +239,7 @@ mod tests {
         app.router = app.router.layer(Extension(spaces));
         seed(&app).await;
         let png = BASE64_STANDARD.encode(PNG);
-        for (task, sees) in [("PER-1", true), ("WRK-1", false)] {
+        for (task, sees) in [("00000003", true), ("00000001", false)] {
             let args = json!({"name": "a", "data": png, "task": task});
             let added = tool_as(&app, "Claude", "add_file", args.clone()).await;
             let file: Value =

@@ -3,7 +3,7 @@ import { calendarHabits, calendarTasks, calendarTimes, endOf, firstHour, itemId,
 import { fromLocalParts } from './time';
 import { blank, type Habit, type Task, type TimeEntry } from './types';
 
-const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), space_id: 'p', ...f });
+const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), ...f });
 
 describe('calendar', () => {
   it('shows a day, three days from the anchor, or the Monday-first week holding it', () => {

@@ -22,7 +22,7 @@ export interface FakeServer {
   requests: string[];
   /** What `/api/config` gives as the sign-out page. */
   signOutUrl: string | null;
-  /** Old short ids of tasks that moved to another space, to their ids. */
+  /** Old short ids of tasks that have another now, to their ids. */
   formerIds: Map<string, string>;
   /** What the server keeps of agents' changes, by task id; none, as an older server, answers 404. */
   agentChanges: Map<string, AgentChanges>;

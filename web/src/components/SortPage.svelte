@@ -14,7 +14,7 @@
   const ui = $derived(screen.ui);
   const replica = $derived(screen.session.replica);
   const left = $derived(screen.unsortedTopics);
-  /** Every area, even one with nothing in this space yet. */
+  /** Every area, even one with nothing in it yet. */
   const areas = $derived(screen.interests.filter((a) => a.state !== 'archived'));
   const inArea = $derived(
     new Map(areas.map((a) => [a.id, screen.projects.filter((p) => topicAreas(p, replica).some((x) => x.id === a.id))])),

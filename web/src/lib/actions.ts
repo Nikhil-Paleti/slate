@@ -140,32 +140,11 @@ export function describe(r: Replica, i: Task, description: string): void {
   if (description !== i.description) r.edit('task', i.id, { description });
 }
 
-/**
- * Moves a task, and its subtasks, to another space. The project and
- * labels belong to the old space, so they come off; the server gives each
- * a new number there.
- */
-export function moveToSpace(r: Replica, i: Task, spaceId: string): void {
-  if (i.space_id === spaceId) return;
-  const keep = (labels: string[]) => labels.filter((l) => r.labels.get(l)?.space_id !== i.space_id);
-  const move = (x: Task) =>
-    r.edit('task', x.id, {
-      space_id: spaceId,
-      project_id: null,
-      labels: keep(x.labels),
-    });
-  move(i);
-  for (const kid of r.tasks.values()) {
-    if (kid.parent_id === i.id && kid.space_id === i.space_id && !kid.deleted) move(kid);
-  }
-}
-
-/** A new subtask under `parent`, in its space and project. Only one level deep. */
+/** A new subtask under `parent`, in its project. Only one level deep. */
 export function addSubtask(r: Replica, parent: Task, title: string): string | null {
   const t = title.trim();
-  if (!t || parent.parent_id || isNote(parent) || !parent.space_id) return null;
+  if (!t || parent.parent_id || isNote(parent)) return null;
   return r.create('task', {
-    space_id: parent.space_id,
     project_id: parent.project_id,
     parent_id: parent.id,
     title: t,
@@ -250,12 +229,12 @@ export function dropNote(
   return true;
 }
 
-/** A new project at the end of its space's list. */
-export function createProject(r: Replica, spaceId: string, name: string, after: Project[]): string | null {
+/** A new project at the end of the list. */
+export function createProject(r: Replica, name: string, after: Project[]): string | null {
   const n = name.trim();
   if (!n) return null;
-  const last = after.filter((p) => p.space_id === spaceId).at(-1)?.position ?? '';
-  return r.create('project', { space_id: spaceId, name: n, status: 'active', position: between(last, null) ?? '' });
+  const last = after.at(-1)?.position ?? '';
+  return r.create('project', { name: n, status: 'active', position: between(last, null) ?? '' });
 }
 
 export function setProjectStatus(r: Replica, p: Project, status: ProjectStatus): void {
@@ -282,10 +261,9 @@ export function restoreProject(r: Replica, p: Project): void {
   r.edit('project', p.id, { deleted: false });
 }
 
-/** A new habit at the end of its space's list, counting from `today`. */
+/** A new habit at the end of the list, counting from `today`. */
 export function createHabit(
   r: Replica,
-  spaceId: string,
   name: string,
   schedule: Schedule,
   target: number,
@@ -296,12 +274,10 @@ export function createHabit(
   const n = name.trim();
   if (!n) return null;
   const last = after
-    .filter((h) => h.space_id === spaceId)
     .map((h) => h.position)
     .sort()
     .at(-1);
   return r.create('habit', {
-    space_id: spaceId,
     name: n,
     schedule,
     target: Math.min(Math.max(Math.round(target) || 1, 1), 99),

@@ -39,7 +39,7 @@
     period = next;
   }
 
-  const result = $derived(review(replica, days[0], days[1], screen.now.getTime(), screen.space ?? 'all'));
+  const result = $derived(review(replica, days[0], days[1], screen.now.getTime()));
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
   function openTask(t: Task) {

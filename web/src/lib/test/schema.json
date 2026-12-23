@@ -129,11 +129,12 @@
     "interest_id": null,
     "kind": "task",
     "labels": [],
-    "number": null,
+    "old_id": null,
     "parent_id": null,
     "position": "",
     "priority": 0,
     "project_id": null,
+    "short_id": null,
     "space_id": null,
     "status": "todo",
     "title": ""

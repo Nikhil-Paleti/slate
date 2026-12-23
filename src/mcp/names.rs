@@ -1,5 +1,5 @@
 //! Names for ids. Agents talk in names (the Work space, the "bug" label, the
-//! Launch project, WRK-12); the database keeps ids. This loads the small
+//! Launch project, 7k3m9x2q); the database keeps ids. This loads the small
 //! tables once per call so both directions are a lookup.
 
 use std::collections::HashMap;
@@ -398,13 +398,16 @@ impl Names {
                 .collect()
         };
         let mut out = json!({
-            "id": i["identifier"].as_str().or(i["id"].as_str()),
+            "id": i["short_id"].as_str().or(i["id"].as_str()),
             "title": i["title"],
             "status": i["status"],
             "priority": priority_name(i["priority"].as_i64().unwrap_or(0)),
             "space": i["space_id"].as_str().and_then(|s| self.space_key(s)),
         });
         let o = out.as_object_mut().expect("object");
+        if let Some(old) = i["old_id"].as_str() {
+            o.insert("old_id".into(), json!(old));
+        }
         if i["kind"] == "note" {
             o.insert("kind".into(), json!("note"));
         }

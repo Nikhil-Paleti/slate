@@ -9,7 +9,7 @@ import { addDays, habitDay, dayStartMs } from './habits';
 import { sortedInterests } from './interests';
 import type { Replica } from './replica.svelte';
 import { isNote, type Interest, type Project, type Task } from './types';
-import { isoDate, type SpaceChoice } from './view';
+import { isoDate } from './view';
 
 /** The periods the page offers, and a custom one. */
 export type Period = 'year' | 'last_year' | 'months_6' | 'months_12' | 'custom';
@@ -51,11 +51,9 @@ export interface Review {
 }
 
 /** The review of the days `from` to `to`, both included. */
-export function review(r: Replica, from: string, to: string, now: number, space: SpaceChoice = 'all'): Review {
+export function review(r: Replica, from: string, to: string, now: number): Review {
   const start = dayStartMs(from);
   const end = dayStartMs(addDays(to, 1));
-  const gone = new Set([...r.spaces.values()].filter((s) => s.deleted).map((s) => s.id));
-  const inSpace = (s: string | null) => !!s && !gone.has(s) && (space === 'all' || space === s);
   const liveProject = (id: string | null) => {
     const p = id ? r.projects.get(id) : undefined;
     return p && !p.deleted ? p : null;
@@ -77,7 +75,7 @@ export function review(r: Replica, from: string, to: string, now: number, space:
   };
 
   for (const t of r.tasks.values()) {
-    if (t.deleted || isNote(t) || !inSpace(t.space_id)) continue;
+    if (t.deleted || isNote(t)) continue;
     const at = closedAt(t);
     if (at == null || at < start || at >= end) continue;
     const g = group(...homeOf(t));
@@ -87,12 +85,12 @@ export function review(r: Replica, from: string, to: string, now: number, space:
   for (const e of r.timeentries.values()) {
     if (e.deleted || e.started_at == null || !e.task_id) continue;
     const t = r.tasks.get(e.task_id);
-    if (!t || t.deleted || !inSpace(t.space_id)) continue;
+    if (!t || t.deleted) continue;
     const ms = Math.min(e.ended_at ?? now, end) - Math.max(e.started_at, start);
     if (ms > 0) group(...homeOf(t)).timeMs += ms;
   }
   for (const p of r.projects.values()) {
-    if (p.deleted || p.status !== 'done' || !inSpace(p.space_id)) continue;
+    if (p.deleted || p.status !== 'done') continue;
     const at = closedAt(p);
     if (at == null || at < start || at >= end) continue;
     group(topicAreas(p, r)[0]?.id ?? null, p.id).finishedAt = at;

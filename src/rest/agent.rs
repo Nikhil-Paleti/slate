@@ -79,7 +79,7 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{out}");
-        assert_eq!(out["steps"][0]["item"]["id"], "PER-2");
+        assert_eq!(out["steps"][0]["item"]["id"], "00000004");
 
         let (status, out) = app
             .post(
@@ -105,7 +105,7 @@ mod tests {
                     {"tool": "create_interest", "args": {"name": "Rust", "state": "active"}},
                     {"tool": "create_project", "args": {"space": "PER", "name": "Press", "interest": "Rust"}, "as": "p"},
                     {"tool": "create_task", "args": {"space": "PER", "title": "Print", "project": "@p"}},
-                    {"tool": "update_task", "args": {"id": "PER-2", "project": null, "interest": "Rust"}},
+                    {"tool": "update_task", "args": {"id": "00000004", "project": null, "interest": "Rust"}},
                 ]}),
             )
             .await;

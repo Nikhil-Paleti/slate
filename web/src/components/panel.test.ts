@@ -16,19 +16,18 @@ import { lastToast } from '../lib/test/toast';
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'task' | 'label', id: string, fields: Record<string, unknown>, agent?: string) => {
+  const put = (entity: 'task' | 'label', id: string, fields: Record<string, unknown>, agent?: string) => {
     for (const [field, value] of Object.entries(fields)) {
       server.add({ entity, id, field, value, hlc: hlc(t++) }, 'Nikhil', agent);
     }
   };
-  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  put('label', 'perf', { space_id: 'w', name: 'perf', color: '#4b4acf' });
+  put('label', 'perf', { name: 'perf', color: '#4b4acf' });
   put('task', 'i1', {
-    space_id: 'w',
+    
     title: 'Profile the sweep',
     description: '# Goal\nKeep it to **one page**. <script>x</script>',
     priority: 3,
-    number: 41,
+    old_id: 'WRK-41',
   });
   const session = new Session({
     storage: localStorage,
@@ -303,8 +302,6 @@ describe('task panel', () => {
     const server = fakeServer();
     const add = (field: string, value: unknown, at: number, agent?: string) =>
       server.add({ entity: 'task', id: 'i1', field, value, hlc: hlc(at) }, 'Nikhil', agent);
-    server.add({ entity: 'space', id: 'w', field: 'key', value: 'WRK', hlc: hlc(1) });
-    add('space_id', 'w', 1);
     add('title', 'Profile the sweep', 2);
     add('priority', 1, 5000, 'claude');
     add('status', 'done', 7000);

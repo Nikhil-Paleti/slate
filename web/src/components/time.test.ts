@@ -17,14 +17,13 @@ const at = (day: string, clock: string) => new Date(`${day}T${clock}:00`).getTim
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'task' | 'timeentry', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'task' | 'timeentry', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) {
       server.add({ entity, id, field, value, hlc: hlc(t++) }, 'Nikhil');
     }
   };
-  put('space', 'p', { name: 'Personal', key: 'PER', position: 'a' });
-  put('task', 'i1', { space_id: 'p', title: 'Taxes', priority: 0, number: 1, estimate: 60 });
-  put('task', 'i2', { space_id: 'p', title: 'Receipts', priority: 0, number: 2, parent_id: 'i1' });
+  put('task', 'i1', { title: 'Taxes', priority: 0, old_id: 'PER-1', estimate: 60 });
+  put('task', 'i2', { title: 'Receipts', priority: 0, old_id: 'PER-2', parent_id: 'i1' });
   const end = Date.now() - 2 * HOUR;
   put('timeentry', 'e1', { task_id: 'i1', note: 'forms', ended_at: end, started_at: end - HOUR });
   put('timeentry', 'e2', { task_id: 'i2', ended_at: end, started_at: end - HOUR / 2 });
