@@ -326,16 +326,16 @@ impl Names {
         let mut out = json!({
             "id": i["short_id"].as_str().or(i["id"].as_str()),
             "title": i["title"],
-            "status": i["status"],
             "priority": priority_name(i["priority"].as_i64().unwrap_or(0)),
         });
         let o = out.as_object_mut().expect("object");
         if let Some(old) = i["old_id"].as_str() {
             o.insert("old_id".into(), json!(old));
         }
-        if i["kind"] == "note" {
-            o.insert("kind".into(), json!("note"));
-        }
+        match &i["status"] {
+            Value::Null => o.insert("kind".into(), json!("note")),
+            status => o.insert("status".into(), status.clone()),
+        };
         if i["archived"] == true {
             o.insert("archived".into(), json!(true));
         }

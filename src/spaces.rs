@@ -22,7 +22,7 @@ static TASKS: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT t.id, t.status, t.short_id, t.old_id, t.title, t.position,
                 t.created_at, t.completed_at, {} AS put_away
-         FROM tasks t WHERE t.deleted = 0 AND t.kind = 'task' AND {}",
+         FROM tasks t WHERE t.deleted = 0 AND t.status IS NOT NULL AND {}",
         task_put_away("t"),
         space_items::task_in("t", "?1")
     )
@@ -31,7 +31,7 @@ static TASKS: LazyLock<String> = LazyLock::new(|| {
 /// The tasks of [`TASKS`] whose main space it is: the ones its hours count.
 static TIMED: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "SELECT t.id FROM tasks t WHERE t.deleted = 0 AND t.kind = 'task' AND {} AND {} = ?1",
+        "SELECT t.id FROM tasks t WHERE t.deleted = 0 AND t.status IS NOT NULL AND {} AND {} = ?1",
         space_items::task_in("t", "?1"),
         space_items::task_main("t")
     )
@@ -142,8 +142,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     // Its own notes and its topics'.
     let open_notes: i64 = c.query_row(
         &format!(
-            "SELECT count(*) FROM tasks t WHERE t.deleted = 0 AND t.kind = 'note'
-               AND t.status NOT IN ('done', 'canceled') AND {} AND NOT {}",
+            "SELECT count(*) FROM tasks t WHERE t.deleted = 0 AND t.status IS NULL AND {} AND NOT {}",
             space_items::task_in("t", "?1"),
             task_put_away("t")
         ),

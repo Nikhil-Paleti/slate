@@ -131,7 +131,7 @@ pub fn place_on_canvas_in(
         let frames = canvas::frames(w.tx(), &canvas_id)?;
         let f = find_frame(&frames, given, &name)?;
         if let Some(lane) = &f.lane {
-            if t["kind"] == "note" {
+            if t["status"].is_null() {
                 return Err(ToolError(format!(
                     "{:?} is a lane for {lane} tasks, and a note has no status",
                     f.name
@@ -708,7 +708,7 @@ mod tests {
         seed(&app).await;
         task(
             &app,
-            json!({"id": "d", "title": "Read the RFC", "kind": "note", "topic_id": "launch"}),
+            json!({"id": "d", "title": "Read the RFC", "status": null, "topic_id": "launch"}),
         )
         .await;
         push(
@@ -774,7 +774,7 @@ mod tests {
         ] {
             task(
                 &app,
-                json!({"id": id, "title": title, "kind": "note", "topic_id": "launch"}),
+                json!({"id": id, "title": title, "status": null, "topic_id": "launch"}),
             )
             .await;
         }
@@ -895,7 +895,7 @@ mod tests {
         seed(&app).await;
         task(
             &app,
-            json!({"id": "n", "title": "Idea", "kind": "note", "topic_id": "launch"}),
+            json!({"id": "n", "title": "Idea", "status": null, "topic_id": "launch"}),
         )
         .await;
         push(
@@ -1147,7 +1147,7 @@ mod tests {
         for (id, title) in [("n1", "Attention"), ("n2", "Softmax")] {
             task(
                 &app,
-                json!({"id": id, "title": title, "kind": "note", "topic_id": "launch"}),
+                json!({"id": id, "title": title, "status": null, "topic_id": "launch"}),
             )
             .await;
         }

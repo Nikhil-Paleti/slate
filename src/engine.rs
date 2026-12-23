@@ -121,13 +121,11 @@ impl Engine {
                 let tx = conn.transaction()?;
                 let mut clock = clock.lock().unwrap_or_else(|e| e.into_inner());
                 let wall = hlc::wall_ms();
-                let since = last_seq(&tx)?;
                 let outcomes = changes
                     .iter()
                     .map(|c| apply_remote(&tx, &mut clock, &author, &client_id, c, wall))
                     .collect::<anyhow::Result<Vec<_>>>()?;
                 crate::ids::fill_all(&tx, &mut clock, wall)?;
-                crate::repair::repair(&tx, &mut clock, wall, since)?;
                 tx.commit()?;
                 Ok((outcomes, last_seq(conn)?))
             })
@@ -168,7 +166,6 @@ impl Engine {
             .db
             .call(move |conn| {
                 let tx = conn.transaction()?;
-                let since = last_seq(&tx)?;
                 let mut clock = clock.lock().unwrap_or_else(|e| e.into_inner());
                 let mut w = LocalWriter {
                     tx: &tx,
@@ -177,7 +174,6 @@ impl Engine {
                     ids: None,
                 };
                 let out = f(&mut w)?;
-                crate::repair::repair(&tx, &mut clock, hlc::wall_ms(), since)?;
                 if !commit {
                     // Dropping the transaction rolls it back.
                     return Ok((out, None));
@@ -524,6 +520,10 @@ pub fn apply(
     if current.as_ref().is_some_and(|(hlc, _)| *hlc >= stamp_text) {
         return Ok(Outcome::Stale);
     }
+    // A note that gets a status here, not a task on its way in.
+    let was_note = entity == Entity::Task
+        && field == "status"
+        && current.as_ref().is_some_and(|(_, was)| was == "null");
     if let Err(r) = check_references(tx, entity, id, field, value)? {
         return Ok(Outcome::Rejected(r));
     }
@@ -565,18 +565,18 @@ pub fn apply(
     let table = entity.table();
     let ms = stamp.ms as i64;
     make_row(tx, entity, id, ms)?;
-    // Reopening archived work brings it back: an open task hidden in the
-    // archive is easy to lose.
+    // Reopening archived work brings it back, and so does making an archived
+    // note a task: an open task hidden in the archive is easy to lose.
     let reopened_archived = matches!(entity, Entity::Task | Entity::Topic)
         && field == "status"
         && is_open(value)
         && tx
             .query_row(
                 &format!(
-                    "SELECT status IN ('done', 'canceled') AND archived_at IS NOT NULL
+                    "SELECT coalesce(status IN ('done', 'canceled'), ?2) AND archived_at IS NOT NULL
                      FROM {table} WHERE id = ?1"
                 ),
-                [id],
+                params![id, was_note],
                 |r| r.get::<_, bool>(0),
             )
             .optional()?
@@ -1172,7 +1172,7 @@ mod tests {
         let mut stmt = c
             .prepare(
                 "SELECT json_array(id, topic_id, parent_id, title, status, priority,
-                        labels, space_id, kind, completed_at, deleted)
+                        labels, space_id, completed_at, deleted)
                  FROM tasks ORDER BY id",
             )
             .unwrap();
@@ -1212,7 +1212,7 @@ mod tests {
             change("task", "t2", "parent_id", json!("t1"), WALL + 12, "mac"),
             change("task", "t1", "status", json!("done"), WALL + 13, "mac"),
             change("topic", "p1", "space_id", json!("k"), WALL + 14, "mac"),
-            change("task", "t3", "kind", json!("note"), WALL + 15, "mac"),
+            change("task", "t3", "status", json!(null), WALL + 15, "mac"),
             change("task", "t2", "labels", json!(["l1"]), WALL + 16, "mac"),
             change("task", "t1", "status", json!("todo"), WALL + 9, "phone"),
             change("task", "t1", "space_id", json!("k2"), WALL + 20, "phone"),
@@ -1564,19 +1564,19 @@ mod tests {
     fn notes_stay_out_of_subtasks() {
         let mut c = conn();
         let t = |id: &str| change("task", id, "title", json!(id), WALL, "mac");
-        let kind = |id: &str, k: &str| change("task", id, "kind", json!(k), WALL + 1, "mac");
+        let note = |id: &str| change("task", id, "status", json!(null), WALL + 1, "mac");
         let parent = |id: &str, p: &str| change("task", id, "parent_id", json!(p), WALL + 2, "mac");
         push(&mut c, "mac", &[t("n"), t("a"), t("b"), t("c")]);
-        push(&mut c, "mac", &[kind("n", "note"), parent("b", "a")]);
+        push(&mut c, "mac", &[note("n"), parent("b", "a")]);
         let out = push(
             &mut c,
             "mac",
             &[
-                parent("n", "a"),  // a note under a task
-                parent("c", "n"),  // a task under a note
-                kind("b", "note"), // a subtask becoming a note
-                kind("a", "note"), // a parent becoming a note
-                kind("c", "note"), // a plain task becoming a note: fine
+                parent("n", "a"), // a note under a task
+                parent("c", "n"), // a task under a note
+                note("b"),        // a subtask becoming a note
+                note("a"),        // a parent becoming a note
+                note("c"),        // a plain task becoming a note: fine
             ],
         );
         assert_eq!(
@@ -1592,6 +1592,45 @@ mod tests {
     }
 
     #[test]
+    fn a_task_on_its_way_in_is_no_note_yet() {
+        let mut c = conn();
+        let set = |id: &str, f: &str, v: Value, ms| change("task", id, f, v, ms, "mac");
+        let entry = change("timeentry", "e", "task_id", json!("b"), WALL, "mac");
+        let out = push(
+            &mut c,
+            "mac",
+            &[
+                set("a", "title", json!("a"), WALL),
+                // Its status comes last.
+                set("b", "parent_id", json!("a"), WALL),
+                set("b", "archived_at", json!(WALL as i64), WALL),
+                entry,
+                set("b", "status", json!("todo"), WALL),
+                set("a", "status", json!("todo"), WALL),
+            ],
+        );
+        assert!(out.iter().all(|o| *o == Outcome::Accepted), "{out:?}");
+        let archived = |c: &Connection, id: &str| -> bool {
+            let sql = "SELECT archived_at IS NOT NULL FROM tasks WHERE id = ?1";
+            c.query_row(sql, [id], |r| r.get(0)).unwrap()
+        };
+        assert!(archived(&c, "b"), "it came archived");
+        // An archived note that becomes a task comes back.
+        let note = [
+            set("n", "status", json!(null), WALL),
+            set("n", "archived_at", json!(WALL as i64), WALL),
+        ];
+        push(&mut c, "mac", &note);
+        assert!(archived(&c, "n"));
+        push(
+            &mut c,
+            "mac",
+            &[set("n", "status", json!("todo"), WALL + 1)],
+        );
+        assert!(!archived(&c, "n"));
+    }
+
+    #[test]
     fn notes_take_no_time() {
         let mut c = conn();
         let t = |id: &str| change("task", id, "title", json!(id), WALL, "mac");
@@ -1599,7 +1638,7 @@ mod tests {
         push(
             &mut c,
             "mac",
-            &[change("task", "n", "kind", json!("note"), WALL, "mac")],
+            &[change("task", "n", "status", json!(null), WALL, "mac")],
         );
         let entry =
             |id: &str, task: &str| change("timeentry", id, "task_id", json!(task), WALL, "mac");
@@ -1622,7 +1661,7 @@ mod tests {
         let out = push(
             &mut c,
             "mac",
-            &[change("task", "a", "kind", json!("note"), WALL + 1, "mac")],
+            &[change("task", "a", "status", json!(null), WALL + 1, "mac")],
         );
         assert_eq!(codes(out), ["ok"], "time it had stays");
     }

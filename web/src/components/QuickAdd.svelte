@@ -27,10 +27,7 @@
   let notes = $state('');
   // A board column's + says which status or priority to start with; read it once.
   const preset = untrack(() => screen.ui.addTo);
-  untrack(() => {
-    screen.ui.addTo = null;
-    screen.ui.addingNote = false;
-  });
+  untrack(() => (screen.ui.addTo = null));
   /** The canvas card Tab was pressed on: the new one goes beside it, linked. */
   const beside = $derived.by(() => {
     const b = preset?.beside;

@@ -162,7 +162,7 @@ mod tests {
         made(
             &app,
             "/api/v2/tasks",
-            json!({"id": "n", "title": "Sutton and Barto", "space_id": "rl", "status": "todo", "kind": "note"}),
+            json!({"id": "n", "title": "Sutton and Barto", "space_id": "rl", "status": null}),
         )
         .await;
 
@@ -185,7 +185,7 @@ mod tests {
         made(
             &app,
             "/api/v2/tasks",
-            json!({"id": "pn", "title": "PPO blog post", "topic_id": "pr", "status": "todo", "kind": "note"}),
+            json!({"id": "pn", "title": "PPO blog post", "topic_id": "pr", "status": null}),
         )
         .await;
         let share = json!({"spaces": ["rl", "papers"]});
@@ -196,7 +196,7 @@ mod tests {
             assert_eq!(i["counts"]["open_tasks"], 1, "{i}");
             assert_eq!(i["counts"]["open_notes"], notes, "{i}");
             assert_eq!(i["next_task"]["id"], "a");
-            let uri = format!("/api/v2/tasks?kind=note&space={space}");
+            let uri = format!("/api/v2/tasks?notes=only&space={space}");
             let (_, found) = app.get(&uri).await;
             assert_eq!(found["tasks"].as_array().unwrap().len(), notes);
         }

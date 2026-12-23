@@ -117,16 +117,6 @@ pub fn insert_in(
         }
         _ => None,
     };
-    if entity == Entity::Task {
-        let note = fields
-            .iter()
-            .any(|(f, v)| f == "kind" && v.as_str() == Some("note"));
-        for (f, v) in &mut fields {
-            if note && f == "status" && matches!(v.as_str(), Some("backlog" | "in_progress")) {
-                *v = Value::from("todo");
-            }
-        }
-    }
     // A subtask with no topic of its own goes in its parent's.
     let parent = fields
         .iter()
@@ -159,7 +149,6 @@ pub fn insert_in(
     }
     if entity == Entity::Task {
         needs_estimate(w.tx(), id)?;
-        needs_home(w.tx(), id)?;
         needs_day(w.tx(), id)?;
     }
     Ok(())
@@ -272,9 +261,6 @@ fn set_in(
     };
     let topic_space =
         entity == Entity::Topic && (spaces.is_some() || body.contains_key("space_id"));
-    if entity == Entity::Task {
-        note_status(w.tx(), id, &mut body)?;
-    }
     // A task moved under a parent goes in its parent's topic, if it has
     // one here, unless the write says which topic.
     if entity == Entity::Task
@@ -293,11 +279,6 @@ fn set_in(
     }
     let gate =
         entity == Entity::Task && (body.contains_key("status") || body.contains_key("estimate"));
-    let home = entity == Entity::Task
-        && (spaces.is_some()
-            || ["kind", "topic_id", "space_id"]
-                .iter()
-                .any(|f| body.contains_key(*f)));
     // Clearing a task's day clears its time too: a time is on a day.
     if entity == Entity::Task
         && body.get("do_on") == Some(&Value::Null)
@@ -322,9 +303,6 @@ fn set_in(
     }
     if gate {
         needs_estimate(w.tx(), id)?;
-    }
-    if home {
-        needs_home(w.tx(), id)?;
     }
     if planned {
         needs_day(w.tx(), id)?;
@@ -357,24 +335,6 @@ fn one_of(both: bool) -> ApiResult<()> {
     }
 }
 
-/// A note has no Backlog or In progress, as in the web app: a write that
-/// makes a task a note moves it to Todo from either.
-fn note_status(c: &Connection, id: &str, body: &mut Fields) -> anyhow::Result<()> {
-    if body.get("kind").and_then(Value::as_str) != Some("note") {
-        return Ok(());
-    }
-    let status = match body.get("status") {
-        Some(s) => s.as_str().map(str::to_owned),
-        None => c
-            .query_row("SELECT status FROM tasks WHERE id = ?1", [id], |r| r.get(0))
-            .optional()?,
-    };
-    if matches!(status.as_deref(), Some("backlog" | "in_progress")) {
-        body.insert("status".into(), Value::from("todo"));
-    }
-    Ok(())
-}
-
 /// The live topic of the task `parent`, if it has one.
 fn parent_topic(c: &Connection, parent: &str) -> rusqlite::Result<Option<String>> {
     c.query_row(
@@ -388,11 +348,8 @@ fn parent_topic(c: &Connection, parent: &str) -> rusqlite::Result<Option<String>
 
 /// The status a new task starts in when the caller doesn't say: Todo with
 /// an estimate, Backlog without one, so a quick add is never turned away.
-/// A note starts in Todo: it is open until ticked, and takes no estimate.
+/// Null, sent, makes a note.
 pub fn default_task_status(body: &Fields) -> Value {
-    if body.get("kind").and_then(Value::as_str) == Some("note") {
-        return Value::from("todo");
-    }
     match body.get("estimate") {
         Some(v) if !v.is_null() => Value::from("todo"),
         _ => Value::from("backlog"),
@@ -403,14 +360,14 @@ pub fn default_task_status(body: &Fields) -> Value {
 /// sync, so a device that was offline is never turned away; such a task
 /// shows as unestimated instead. A note is no work, so it never needs one.
 fn needs_estimate(c: &Connection, id: &str) -> anyhow::Result<()> {
-    let (status, estimate, key, kind): (String, Option<i64>, Option<String>, String) = c
-        .query_row(
-            "SELECT status, estimate, short_id, kind FROM tasks WHERE id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )?;
-    if kind == "task" && estimate.is_none() && matches!(status.as_str(), "todo" | "in_progress") {
-        let what = if status == "todo" {
+    let (status, estimate, key): (Option<String>, Option<i64>, Option<String>) = c.query_row(
+        "SELECT status, estimate, short_id FROM tasks WHERE id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let status = status.as_deref();
+    if estimate.is_none() && matches!(status, Some("todo" | "in_progress")) {
+        let what = if status == Some("todo") {
             "Todo"
         } else {
             "In progress"
@@ -437,28 +394,6 @@ fn needs_day(c: &Connection, id: &str) -> anyhow::Result<()> {
         return Err(ApiError::BadRequest(
             "do_at is a time on the task's day: send do_on (YYYY-MM-DD) with it, \
              or give the task a day first"
-                .into(),
-        )
-        .into());
-    }
-    Ok(())
-}
-
-/// A note lives on its topic's or its space's page, so it needs one of
-/// them; the Inbox holds tasks only.
-fn needs_home(c: &Connection, id: &str) -> anyhow::Result<()> {
-    let homeless: bool = c.query_row(
-        &format!(
-            "SELECT kind = 'note' AND {} FROM tasks WHERE id = ?1",
-            crate::space_items::task_loose("tasks")
-        ),
-        [id],
-        |r| r.get(0),
-    )?;
-    if homeless {
-        return Err(ApiError::BadRequest(
-            "a note needs a topic or a space to live on: send one, \
-             or keep it a task"
                 .into(),
         )
         .into());

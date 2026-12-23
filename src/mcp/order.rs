@@ -98,15 +98,11 @@ fn group(c: &Connection, task: &Value) -> rusqlite::Result<Vec<(String, String)>
     c.prepare_cached(
         "SELECT id, position FROM tasks
          WHERE deleted = 0 AND archived_at IS NULL
-           AND parent_id IS ?1 AND kind = ?2 AND (?1 IS NOT NULL OR status = ?3)
+           AND parent_id IS ?1 AND (?1 IS NOT NULL OR status IS ?2)
          ORDER BY position, (priority = 0), priority, coalesce(due, '9999'), created_at, id",
     )?
     .query_map(
-        rusqlite::params![
-            task["parent_id"].as_str(),
-            task["kind"].as_str(),
-            task["status"].as_str(),
-        ],
+        rusqlite::params![task["parent_id"].as_str(), task["status"].as_str(),],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?
     .collect()
@@ -140,7 +136,7 @@ pub fn place_in(
     let beside = other["id"].as_str().unwrap_or_default();
     if !move_in(w, Entity::Task, &list, id, beside, below)? {
         return Err(ToolError(format!(
-            "{} and {} aren't in the same list: they need the same parent and kind, \
+            "{} and {} aren't in the same list: they need the same parent, \
              and the same status unless they're subtasks",
             short(&task),
             short(&other)

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Above a topic's notes: its description in full.
+  // Above a topic's cards: its description in full.
   import { editTopic } from '../lib/actions';
   import type { Screen } from '../lib/screen.svelte';
   import type { Topic } from '../lib/types';

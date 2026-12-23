@@ -2,9 +2,8 @@
   // One space's own page: its name and why it matters at the top, with
   // Spaces to go back to the list, then one line with its state and this
   // week's hours, its habits, and the bar with its views,
-  // filters and grouping. Its open tasks come next, grouped by topic with
-  // the loose ones last (or its notes, grouped the same), so they fill the
-  // first screen. The last 8 weeks and its description sit
+  // filters and grouping. Its open tasks and its notes come next, grouped by
+  // topic with the loose ones last, so they fill the first screen. The last 8 weeks and its description sit
   // below them. Its menu edits, closes and deletes it.
   import { canvasId } from '../lib/canvas';
   import { keyHint } from '../lib/keyboard.svelte';
@@ -18,7 +17,6 @@
   import SpaceDialog from './SpaceDialog.svelte';
   import ArchivedList from './ArchivedList.svelte';
   import ClosedList from './ClosedList.svelte';
-  import NoteList from './NoteList.svelte';
   import GroupMenu from './GroupMenu.svelte';
   import StateMenu from './StateMenu.svelte';
   import TaskGroups from './TaskGroups.svelte';
@@ -44,19 +42,11 @@
           { value: 'board' as const, label: 'Board', hint: keyHint('B') },
           { value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') },
         ]),
-    { value: 'notes', label: 'Notes' },
   ]);
-  /** What the bar's switch is on. A phone's tasks are always the list. */
-  const view = $derived<View>(phone && ui.view !== 'notes' ? 'list' : ui.view);
-  const notes = $derived(view === 'notes');
+  /** What the bar's switch is on. A phone always shows the list. */
+  const view = $derived<View>(phone ? 'list' : ui.view);
   /** The space's canvas: its own tasks and notes as cards, in place of the lists and the week. */
   const canvas = $derived(view === 'canvas');
-
-  /** The phone's list leaves the view the space has on a wide screen alone. */
-  function show(next: View) {
-    if (phone) ui.showNotes(next === 'notes');
-    else ui.showAs(next);
-  }
 
   /** Its closed topics and archived work, folded at the foot of the page. */
   const archived = $derived(screen.archivedOfSpace(space.id));
@@ -70,12 +60,6 @@
   function newTask() {
     ui.addTo = null;
     ui.adding = '';
-  }
-
-  /** Quick-add as a note, under this space. */
-  function newNote() {
-    ui.addTo = null;
-    ui.newNote();
   }
 
   /** The other spaces a topic here is in, by name. */
@@ -114,11 +98,7 @@
     {/snippet}
     {#snippet actions()}
       {#if !phone}
-        {#if notes}
-          <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
-        {:else}
-          <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New card</Button>
-        {/if}
+        <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New card</Button>
       {/if}
       {@render more(space.name, spaceMenu(screen, space, true))}
     {/snippet}
@@ -147,11 +127,11 @@
           {/each}
         </div>
       {/if}
-      <ViewBar {screen} {phone} views={VIEWS} {view} onview={show}>
+      <ViewBar {screen} {phone} views={VIEWS} {view} onview={(next) => ui.showAs(next)}>
         {#snippet end()}
           {#if canvas}
             <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
-          {:else if !notes}
+          {:else}
             <GroupMenu
               {screen}
               groupings={[
@@ -175,35 +155,23 @@
     <Board {screen} />
   {:else}
   <div class="body" class:phone>
-    {#if notes}
-      <section class="notes" aria-label="Notes">
-        <NoteList
-          {screen}
-          groups={screen.spaceNotes}
-          name={space.name}
-          onnew={newNote}
-          {topicActions}
-        />
-      </section>
-    {:else}
-      <section class="tasks" aria-label="Tasks">
-        <TaskGroups {screen} {phone} home={screen.groupBy !== 'topic'} {topicActions} />
-        {#if screen.empty === 'filtered' || (screen.empty === 'done' && filtering(screen.filters))}
-          <EmptyState title="No cards match" description="The filters that are on hide every card here.">
-            {#snippet action()}<Button onclick={() => screen.filter({})}>Clear filters</Button>{/snippet}
-          </EmptyState>
-        {:else if !screen.groups.length}
-          <EmptyState title="No cards yet" description={`Cards in ${space.name} or its topics show up here.`}>
-            {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New card</Button>{/snippet}
-          </EmptyState>
-        {/if}
-        <div class="new-topic">
-          <Button size="sm" onclick={() => (ui.ask = { kind: 'new-topic', space: space.id })}>New topic here</Button>
-        </div>
-        <ClosedList {screen} title="Closed topics" topics={archived.topics} here={space} />
-        <ArchivedList {screen} tasks={archived.tasks} />
-      </section>
-    {/if}
+    <section class="tasks" aria-label="Cards">
+      <TaskGroups {screen} {phone} home={screen.groupBy !== 'topic'} {topicActions} />
+      {#if screen.empty === 'filtered' || (screen.empty === 'done' && filtering(screen.filters))}
+        <EmptyState title="No cards match" description="The filters that are on hide every card here.">
+          {#snippet action()}<Button onclick={() => screen.filter({})}>Clear filters</Button>{/snippet}
+        </EmptyState>
+      {:else if !screen.groups.length}
+        <EmptyState title="No cards yet" description={`Cards in ${space.name} or its topics show up here.`}>
+          {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New card</Button>{/snippet}
+        </EmptyState>
+      {/if}
+      <div class="new-topic">
+        <Button size="sm" onclick={() => (ui.ask = { kind: 'new-topic', space: space.id })}>New topic here</Button>
+      </div>
+      <ClosedList {screen} title="Closed topics" topics={archived.topics} here={space} />
+      <ArchivedList {screen} tasks={archived.tasks} />
+    </section>
 
     <section class="week" aria-label="Time">
       <figure class="history">

@@ -560,15 +560,15 @@ struct Card {
     /// Done and all of its subtasks, leaving out canceled ones, when it has any.
     subtasks: Option<(i64, i64)>,
     title: String,
-    kind: String,
-    status: String,
+    /// None for a note.
+    status: Option<String>,
     spaces: Value,
     homes: Vec<Home>,
 }
 
 fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Card>> {
     let mut stmt = c.prepare_cached(&format!(
-        "SELECT t.id, t.short_id, t.title, t.kind, t.status, {}, p.short_id,
+        "SELECT t.id, t.short_id, t.title, t.status, {}, p.short_id,
                 (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
                    AND k.status != 'canceled'),
                 (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
@@ -581,15 +581,14 @@ fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Car
     for id in ids {
         let card = stmt
             .query_row([id], |r| {
-                let (all, done): (i64, i64) = (r.get(7)?, r.get(8)?);
+                let (all, done): (i64, i64) = (r.get(6)?, r.get(7)?);
                 Ok(Card {
                     key: r.get(1)?,
-                    parent: r.get(6)?,
+                    parent: r.get(5)?,
                     subtasks: (all > 0).then_some((done, all)),
                     title: r.get(2)?,
-                    kind: r.get(3)?,
-                    status: r.get(4)?,
-                    spaces: serde_json::from_str(&r.get::<_, String>(5)?).unwrap_or_default(),
+                    status: r.get(3)?,
+                    spaces: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default(),
                     homes: Vec::new(),
                 })
             })
@@ -688,10 +687,9 @@ pub fn outline(
     let show = |id: &str| -> Value {
         let k = &cards[id];
         let mut v = json!({ "task": k.key, "title": k.title });
-        if k.kind == "note" {
-            v["kind"] = json!("note");
-        } else {
-            v["status"] = json!(k.status);
+        match &k.status {
+            Some(status) => v["status"] = json!(status),
+            None => v["kind"] = json!("note"),
         }
         if let Some(p) = &k.parent {
             v["parent"] = json!(p);

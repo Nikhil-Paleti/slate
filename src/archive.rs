@@ -125,7 +125,7 @@ pub fn sweep(w: &mut crate::engine::LocalWriter<'_>, now_ms: i64) -> anyhow::Res
          WHERE p.deleted = 0 AND p.archived_at IS NULL
            AND p.status IN ('done', 'canceled') AND p.closed_at <= ?1 AND {}
            AND NOT EXISTS (SELECT 1 FROM tasks o
-                           WHERE o.topic_id = p.id AND o.deleted = 0 AND o.kind = 'task'
+                           WHERE o.topic_id = p.id AND o.deleted = 0
                              AND o.status NOT IN ('done', 'canceled'))
          ORDER BY p.closed_at, p.id",
         untouched("topic", "p")
@@ -260,14 +260,13 @@ mod tests {
             &app,
             Entity::Task,
             "note",
-            json!({"title": "Paper", "kind": "note", "topic_id": "old", "status": "done"}),
+            json!({"title": "Paper", "status": null, "topic_id": "old"}),
         )
         .await;
         for (table, id, days) in [
             ("tasks", "done", 40),
             ("tasks", "gone", 31),
             ("tasks", "fresh", 3),
-            ("tasks", "note", 60),
             ("topics", "old", 40),
             ("topics", "left", 40),
         ] {
@@ -295,13 +294,13 @@ mod tests {
         .await;
         assert_eq!(
             sweep_now(&app).await,
-            4,
-            "done, gone, note and the old topic"
+            3,
+            "done, gone and the old topic: a note is never closed"
         );
         for (table, id, want) in [
             ("tasks", "done", true),
             ("tasks", "gone", true),
-            ("tasks", "note", true),
+            ("tasks", "note", false),
             ("tasks", "fresh", false),
             ("tasks", "open", false),
             ("tasks", "left1", false),

@@ -94,7 +94,7 @@ mod tests {
             (
                 "task",
                 "n",
-                json!({"topic_id": "mm", "title": "A note", "kind": "note", "status": "done"}),
+                json!({"topic_id": "mm", "title": "A note", "status": null}),
             ),
             (
                 "timeentry",
