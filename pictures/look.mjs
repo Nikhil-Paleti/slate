@@ -24,12 +24,13 @@ const looks = {
 };
 const topic = (view, more = {}) => ({ page: 'tasks', project: 'shed', topicViews: { shed: view }, ...more });
 const area = (view, more = {}) => ({ page: 'interest', interest: 'home', areaViews: { home: view }, ...more });
+const red = (view, more = {}) => ({ page: 'interest', interest: 'garden', areaViews: { garden: view }, ...more });
 const inbox = (more = {}) => ({ page: 'tasks', space: 'p', ...more });
 const press = (sel) => (page) => page.locator(sel).first().click();
 const chip = (kind) => press(`[data-filter="${kind}"]`);
 const view = (name) => (page) => page.locator('.view-bar [role="radio"]', { hasText: name }).first().click();
 const all = { status: ['in_progress', 'todo'], priority: ['1', '2'], label: ['errand'], due: ['week'] };
-const PHONE = { inbox: ['Inbox'], topic: ['Areas', 'Build a tool shed'], area: ['Areas', 'Home'] };
+const PHONE = { inbox: ['Inbox'], topic: ['Areas', 'Build a tool shed'], area: ['Areas', 'Home'], red: ['Areas', 'Garden'] };
 const screens = [
   { name: 'inbox', ui: inbox(), phone: 'inbox' },
   { name: 'inbox-one-on', ui: inbox({ filters: { 'inbox p': { status: ['in_progress', 'todo'] } } }), phone: 'inbox' },
@@ -52,6 +53,12 @@ const screens = [
   { name: 'area-topic-open', ui: area('tasks'), phone: 'area', then: chip('topic') },
   { name: 'area-board', ui: area('board') },
   { name: 'area-canvas', ui: area('canvas') },
+  { name: 'red-list', ui: red('tasks'), phone: 'red' },
+  { name: 'red-some-on', ui: red('tasks', { filters: { garden: { status: ['todo', 'in_progress'], priority: ['1', '3'] } } }), phone: 'red' },
+  { name: 'red-status-open', ui: red('tasks', { filters: { garden: { status: ['todo'] } } }), phone: 'red', then: chip('status') },
+  { name: 'red-group-open', ui: red('tasks'), phone: 'red', then: (page) => page.getByRole('button', { name: /^Group: / }).click() },
+  { name: 'red-board', ui: red('board') },
+  { name: 'red-canvas', ui: red('canvas') },
 ];
 
 /** What a picture can't be read for here: where each part of the bar is, and anything cut off or out of line. */
@@ -88,6 +95,28 @@ const measure = () => {
     out.offMiddle = rows.filter((r) => { const i = r.querySelector('.mica-menu-icon > *')?.getBoundingClientRect(), b = r.getBoundingClientRect(); return i && Math.abs(i.y + i.height / 2 - b.y - b.height / 2) > 1.5; }).length;
     out.offScreen = over.getBoundingClientRect().bottom > innerHeight + 1 || over.getBoundingClientRect().right > innerWidth + 1;
   }
+  // Each strong color in the bar and in an open menu, as hue:how many; status and priority icons keep theirs.
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const hue = (c) => {
+    pen.clearRect(0, 0, 1, 1); pen.fillStyle = '#000'; pen.fillStyle = c; pen.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data;
+    const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    if (a < 200 || d < 28) return null;
+    return Math.round(60 * (max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4));
+  };
+  const hues = (root) => {
+    const n = {};
+    for (const el of root ? [root, ...root.querySelectorAll('*')] : []) {
+      if (!shown(el) || el.closest('.mica-status-icon, .mica-priority-icon, [class*="status-icon"], [class*="priority-icon"]')) continue;
+      const c = getComputedStyle(el);
+      for (const [k, v] of [['bg', c.backgroundColor], ['text', c.color]]) { const h = hue(v); if (h !== null) (n[`${k} ${h}`] = (n[`${k} ${h}`] ?? 0) + 1); }
+    }
+    return n;
+  };
+  const probe = document.createElement('i'); probe.style.color = 'var(--mica-primary)'; document.body.append(probe);
+  out.theme = [document.documentElement.dataset.micaAccent, getComputedStyle(probe).color, hue(getComputedStyle(probe).color)]; probe.remove();
+  out.barHues = hues(bar);
+  if (shown(over)) out.menuHues = hues(over);
   out.frame = getComputedStyle(document.body).backgroundColor;
   const state = document.querySelector('button[aria-label^="State: "]');
   if (shown(state)) out.state = box(state);

@@ -4,7 +4,7 @@ export const NOW = '2026-05-13 10:00:00';
 
 const areas = [
   { id: 'home', name: 'Home', why: 'A calm place to come back to', color: 'teal', icon: 'home', state: 'active', budget: { p: 180 } },
-  { id: 'garden', name: 'Garden', why: 'Grow something we can eat', color: 'green', icon: 'target', state: 'active', budget: { p: 120 } },
+  { id: 'garden', name: 'Garden', why: 'Grow something we can eat', color: 'red', icon: 'target', state: 'active', budget: { p: 120 } },
   { id: 'music', name: 'Music', why: 'Play with friends by summer', color: 'purple', icon: 'target', state: 'active' },
   { id: 'sailing', name: 'Sailing', why: 'Learn to sail alone', color: 'blue', icon: 'compass', state: 'someday' },
 ];
