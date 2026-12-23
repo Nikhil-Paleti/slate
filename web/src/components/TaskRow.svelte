@@ -15,8 +15,6 @@
     { id: 'status', width: '20px' },
     { id: 'title', label: 'Title' },
     { id: 'timer', width: '32px' },
-    // Beside a docked panel there's no room; the panel has its own.
-    { id: 'archive', width: '32px', hideBelow: 680 },
     { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1240 },
     { id: 'project', label: 'Topic or area', width: '120px', hideBelow: 800 },
     // A 36px bar, an 8px gap and a count up to "12/14".
@@ -25,6 +23,9 @@
     // Text only, up to "16h 30m / 12h" in a badge.
     { id: 'time', label: 'Tracked', width: '112px', hideBelow: 1040 },
     { id: 'due', label: 'Due', width: '80px', align: 'end' },
+    // Last, away from where a press opens the task. Beside a docked panel
+    // there's no room; the panel has its own.
+    { id: 'archive', width: '32px', hideBelow: 680 },
   ];
 
   /** Columns that can drop out of a view where no row has anything in them. */
@@ -206,7 +207,6 @@
     {#if !child && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   {:else}
   {@render timer()}
-  {#if putAway}<span class="extra">{@render putAway()}</span>{/if}
   {#if progress}<span class="extra"><ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" /></span>{/if}
   {#if checklist}<span class="extra"><ChecklistCount progress={checklist} /></span>{/if}
   <span class="tracked"><TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" /></span>
@@ -215,6 +215,7 @@
     {#if home}<span class="project">{home}</span>{/if}
     <span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {/if}
+  {#if putAway}<span class="extra">{@render putAway()}</span>{/if}
   {/if}
 {/snippet}
 
