@@ -363,7 +363,7 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
 }
 
 /// The server's rule for an icon name, checked here for a plainer error.
-fn valid_icon(s: &str) -> bool {
+pub fn valid_icon(s: &str) -> bool {
     s.len() <= 32
         && s.starts_with(|c: char| c.is_ascii_lowercase())
         && s.bytes()

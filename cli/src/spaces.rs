@@ -6,6 +6,7 @@
 use clap::{Args, Subcommand};
 use serde_json::{Map, Value, json};
 
+use crate::habits::valid_icon;
 use crate::out::{Done, Fail, Style, table};
 use crate::resolve::{enc, squash};
 use crate::time::length;
@@ -24,12 +25,14 @@ pub enum Command {
     Add {
         /// Its name.
         name: String,
-        /// One line on why it matters to you.
-        #[arg(short, long)]
-        why: Option<String>,
+        #[command(flatten)]
+        about: About,
         /// Make it active now.
         #[arg(long)]
         active: bool,
+        /// Spaces had keys once; one given is ignored.
+        #[arg(short, long, hide = true)]
+        key: Option<String>,
     },
     /// Show one space: why, next step, tasks and time.
     Show {
@@ -54,16 +57,15 @@ pub enum Command {
         /// Its name, or the start of it.
         space: String,
     },
-    /// Rename a space or change why it matters.
+    /// Change a space: slate space edit home --name House --color teal
     Edit {
         /// Its name, or the start of it.
         space: String,
         /// New name.
         #[arg(long)]
         name: Option<String>,
-        /// One line on why it matters to you.
-        #[arg(short, long)]
-        why: Option<String>,
+        #[command(flatten)]
+        about: About,
     },
     #[command(hide = true)]
     Budget(crate::gone::Args),
@@ -71,6 +73,55 @@ pub enum Command {
     Rename(crate::gone::Args),
     /// Time on each space over the last seven days.
     Week,
+}
+
+/// What `add` and `edit` can say about a space.
+#[derive(Debug, Args)]
+pub struct About {
+    /// One line on why it matters to you.
+    #[arg(short, long)]
+    why: Option<String>,
+    /// Its description, in markdown.
+    #[arg(short = 'd', long, visible_alias = "notes")]
+    description: Option<String>,
+    /// The color it gives the app: blue, orange, teal, amber, purple, pink,
+    /// green, red, gray, or none.
+    #[arg(long, ignore_case = true, hide_possible_values = true, value_parser = [
+        "blue", "orange", "teal", "amber", "purple", "pink", "green", "red", "gray", "none",
+    ])]
+    color: Option<String>,
+    /// Its icon in the app, like book, dumbbell or music, or none.
+    #[arg(long)]
+    icon: Option<String>,
+}
+
+impl About {
+    /// The fields given, as the API takes them.
+    fn fields(self) -> Result<Map<String, Value>, Fail> {
+        let word = |w: String| match w.trim().to_ascii_lowercase() {
+            w if w == "none" => String::new(),
+            w => w,
+        };
+        let mut body = Map::new();
+        if let Some(w) = self.why {
+            body.insert("why".into(), json!(w.trim()));
+        }
+        if let Some(d) = self.description {
+            body.insert("notes".into(), json!(d));
+        }
+        if let Some(c) = self.color {
+            body.insert("color".into(), json!(word(c)));
+        }
+        if let Some(i) = self.icon.map(word) {
+            if !i.is_empty() && !valid_icon(&i) {
+                return Err(Fail::new(format!(
+                    "{i:?} isn't an icon name; use lowercase letters, digits and -, like book"
+                )));
+            }
+            body.insert("icon".into(), json!(i));
+        }
+        Ok(body)
+    }
 }
 
 pub fn all(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
@@ -253,19 +304,24 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
 
 pub fn run(ctx: &Ctx, cmd: Command) -> Done {
     match cmd {
-        Command::Add { name, why, active } => add(ctx, &name, why, active),
+        Command::Add {
+            name,
+            about,
+            active,
+            ..
+        } => add(ctx, &name, about, active),
         Command::Show { space } => show(ctx, &space),
         Command::Start { space } => set_state(ctx, &space, "active"),
         Command::Park { space } => set_state(ctx, &space, "someday"),
         Command::Close { space } => set_state(ctx, &space, "archived"),
-        Command::Edit { space, name, why } => edit(ctx, &space, name, why),
+        Command::Edit { space, name, about } => edit(ctx, &space, name, about),
         Command::Budget(_) => crate::gone::hours(),
         Command::Rename(_) => crate::gone::rename_space(),
         Command::Week => week(ctx),
     }
 }
 
-fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
+fn add(ctx: &Ctx, name: &str, about: About, active: bool) -> Done {
     let name = name.trim();
     if name.is_empty() {
         return Err("the space needs a name".into());
@@ -288,8 +344,8 @@ fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
         "state": if active { "active" } else { "someday" },
         "position": order::after(last).unwrap_or_default(),
     });
-    if let Some(w) = why {
-        body["why"] = json!(w.trim());
+    for (k, v) in about.fields()? {
+        body[k] = v;
     }
     let made = ctx.api.post("/api/interests", &body)?;
     let st = ctx.style;
@@ -327,19 +383,16 @@ fn set_state(ctx: &Ctx, space: &str, state: &str) -> Done {
     Ok(())
 }
 
-fn edit(ctx: &Ctx, space: &str, name: Option<String>, why: Option<String>) -> Done {
-    let mut body = Map::new();
+fn edit(ctx: &Ctx, space: &str, name: Option<String>, about: About) -> Done {
+    let mut body = about.fields()?;
     if let Some(n) = name {
         if n.trim().is_empty() {
             return Err("the name can't be empty".into());
         }
         body.insert("name".into(), json!(n.trim()));
     }
-    if let Some(w) = why {
-        body.insert("why".into(), json!(w.trim()));
-    }
     if body.is_empty() {
-        return Err("nothing to change; pass --name or --why".into());
+        return Err("nothing to change; pass --name, --why, -d, --color or --icon".into());
     }
     let updated = patch(ctx, space, body)?;
     let st = ctx.style;

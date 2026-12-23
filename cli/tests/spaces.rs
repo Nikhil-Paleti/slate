@@ -95,7 +95,7 @@ fn spaces_from_the_terminal() {
     let run = s.slate(&["space", "edit", "rust"]);
     assert_eq!(
         run.stderr(),
-        "slate: nothing to change; pass --name or --why\n"
+        "slate: nothing to change; pass --name, --why, -d, --color or --icon\n"
     );
     let run = s.slate(&["space", "show", "chess"]);
     assert_eq!(
@@ -211,6 +211,48 @@ fn work_can_be_in_several_spaces() {
     }
     let out = list(&["--no-space"]);
     assert!(out.contains("PER-2") && !out.contains("PER-1"), "{out}");
+}
+
+#[test]
+fn a_space_has_a_description_a_color_and_an_icon() {
+    let s = Server::new();
+    let home = s
+        .slate(&[
+            "space",
+            "add",
+            "Home",
+            "--key",
+            "HOM",
+            "-d",
+            "The **house**.",
+            "--color",
+            "Teal",
+            "--icon",
+            "house",
+            "--json",
+        ])
+        .json();
+    assert_eq!(home["notes"], "The **house**.");
+    assert_eq!(home["color"], "teal");
+    assert_eq!(home["icon"], "house");
+    let home = s
+        .slate(&[
+            "space", "edit", "home", "--name", "House", "--color", "none", "--icon", "none",
+            "--json",
+        ])
+        .json();
+    assert_eq!(home["name"], "House");
+    assert_eq!((&home["color"], &home["icon"]), (&json!(""), &json!("")));
+    assert_eq!(home["notes"], "The **house**.", "untouched");
+
+    let run = s.slate(&["space", "edit", "house", "--color", "beige"]);
+    assert_eq!(run.code(), 2);
+    let run = s.slate(&["space", "edit", "house", "--icon", "a b"]);
+    assert!(
+        run.stderr().contains("isn't an icon name"),
+        "{}",
+        run.stderr()
+    );
 }
 
 #[test]
