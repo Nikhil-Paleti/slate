@@ -51,7 +51,7 @@
     ids.flatMap((id) => replica.spaces.get(id)?.name ?? []).join(' and ');
 
   function addTopic() {
-    const id = createTopic(replica, name, picked);
+    const id = createTopic(replica, name, picked, about);
     if (!id) return;
     const made = name.trim();
     close();
@@ -180,6 +180,7 @@
   <Dialog open title="New topic" onclose={close} onsubmit={addTopic}>
     <div class="fields">
       <TextField label="Topic name" bind:value={name} placeholder="Paint the hallway" autofocus />
+      <TextField multiline label="Description" bind:value={about} placeholder="What it’s for, and links to keep at hand" />
       <h3>Spaces</h3>
       <SpacePicker {screen} value={picked} onchange={(ids) => (picked = ids)} />
       <p>Pick at least one. With several, the first is the main space: the topic takes its color unless it has its own, and its time counts there.</p>

@@ -151,9 +151,10 @@ describe('spaces page', () => {
     const { target, r } = await setup();
     menu(target, 'Music', 'New topic here');
     type('Topic name', 'Guitar');
+    type('Description', 'Three chords first');
     dialog().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
-    expect([...r.topics.values()].find((p) => p.name === 'Guitar')!.space_id).toBe('music');
+    expect([...r.topics.values()].find((p) => p.name === 'Guitar')).toMatchObject({ space_id: 'music', description: 'Three chords first' });
   });
 
   it('renames a topic, changes its status, closes it and reopens it', async () => {
