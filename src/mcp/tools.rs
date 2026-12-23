@@ -6,6 +6,7 @@
 
 use serde_json::{Value, json};
 
+use super::old_space::OldSpaces;
 use super::{
     INVALID_PARAMS, batch, bulk, canvas, changes, checklist, context, delete, habits, history,
     links, read, renamed, settings, spaces, time, topics, write,
@@ -554,7 +555,9 @@ pub async fn call(
         Value::Object(_) => params["arguments"].clone(),
         _ => return Err((INVALID_PARAMS, "arguments must be an object".into())),
     };
-    renamed::args(tool.name, &mut args);
+    if let Err(why) = old_names(engine, tool.name, &mut args).await {
+        return Ok(failed(&why.0));
+    }
     let unknown = unknown_argument(tool, &args);
     let ctx = Ctx {
         engine,
@@ -578,6 +581,12 @@ pub async fn call(
         }),
         Err(ToolError(message)) => failed(&message),
     })
+}
+
+/// Puts `args` for `tool` in today's names (see [`renamed`]).
+pub async fn old_names(engine: &Engine, tool: &str, args: &mut Value) -> Result<(), ToolError> {
+    let old = engine.db.call(|c| Ok(OldSpaces::load(c)?)).await?;
+    renamed::args(tool, args, &old).map_err(ToolError)
 }
 
 /// A failed call's answer, with words the model can act on.
