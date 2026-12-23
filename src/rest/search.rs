@@ -19,7 +19,6 @@ pub fn routes() -> Router<Engine> {
 #[derive(Debug, Default, Deserialize)]
 pub struct SearchQuery {
     pub q: Option<String>,
-    pub space: Option<String>,
     pub project: Option<String>,
     pub interest: Option<String>,
     /// `task`, `note` or `project`; all three when left out.
@@ -57,8 +56,7 @@ pub fn query(p: SearchQuery) -> Result<crate::search::Query, ApiError> {
     };
     Ok(crate::search::Query {
         q: p.q.unwrap_or_default(),
-        space: p.space,
-        spaces: None,
+        only: None,
         project: p.project,
         interest: p.interest,
         kind: p.kind,
@@ -76,7 +74,7 @@ pub fn query(p: SearchQuery) -> Result<crate::search::Query, ApiError> {
     })
 }
 
-/// `GET /api/search?q=words[&space=][&project=][&interest=][&kind=][&status=]
+/// `GET /api/search?q=words[&project=][&interest=][&kind=][&status=]
 /// [&from=][&to=][&archived=][&limit=]`: live work first, then archived,
 /// best match first, each with the fields that matched and a snippet.
 async fn search(
@@ -100,13 +98,13 @@ mod tests {
 
     async fn seed(app: &TestApp) {
         let changes: Vec<Value> = [
-            ("space", "p", json!({"name": "Personal", "key": "PER"})),
+            ("interest", "p", json!({"name": "Personal"})),
             ("interest", "k", json!({"name": "Kernels"})),
-            ("project", "mm", json!({"space_id": "p", "name": "Matmul study", "interest_id": "k", "description": "tiling"})),
-            ("task", "a", json!({"space_id": "p", "project_id": "mm", "title": "Write a tiled matmul", "status": "done"})),
-            ("task", "b", json!({"space_id": "p", "title": "Read about kernels", "description": "warp shuffles"})),
-            ("task", "n", json!({"space_id": "p", "project_id": "mm", "title": "CUTLASS docs", "kind": "note", "description": "tiled layouts"})),
-            ("task", "old", json!({"space_id": "p", "title": "Old tiled sketch", "archived_at": 1_800_000_000_000_i64})),
+            ("project", "mm", json!({"name": "Matmul study", "interest_id": "k", "description": "tiling"})),
+            ("task", "a", json!({"project_id": "mm", "title": "Write a tiled matmul", "status": "done"})),
+            ("task", "b", json!({"title": "Read about kernels", "description": "warp shuffles"})),
+            ("task", "n", json!({"project_id": "mm", "title": "CUTLASS docs", "kind": "note", "description": "tiled layouts"})),
+            ("task", "old", json!({"title": "Old tiled sketch", "archived_at": 1_800_000_000_000_i64})),
             ("checkitem", "c", json!({"task_id": "b", "text": "Shared memory tiling"})),
         ]
         .iter()

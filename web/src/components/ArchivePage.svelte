@@ -133,7 +133,7 @@
         <ListRow muted={h.archived} onclick={() => open(h)}>
           {#snippet leading()}<Icon name={ICONS[h.kind]} size="lg" />{/snippet}
           <span class="title">
-            {#if h.kind === 'task' && h.task}<span class="key mono">{screen.key(h.task)}</span>{' '}{/if}<Highlight text={h.title} ranges={wordRanges(h.title, text)} />
+            <Highlight text={h.title} ranges={wordRanges(h.title, text)} />
           </span>
           {#snippet description()}
             {#if h.snippet}<Highlight text={h.snippet} ranges={wordRanges(h.snippet, text)} />{:else}{when(h)}{/if}
@@ -195,10 +195,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .key {
-    color: var(--mica-on-surface-variant);
   }
 
   .more {

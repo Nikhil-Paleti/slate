@@ -1,4 +1,4 @@
-//! `/api/interests`: things he keeps coming back to, with their spaces,
+//! `/api/interests`: things he keeps coming back to, with
 //! next step and time. Any number can be active.
 
 use axum::extract::{Path, Query, State};
@@ -109,16 +109,11 @@ mod tests {
     #[tokio::test]
     async fn an_interest_gathers_its_projects_tasks_and_habits() {
         let app = TestApp::new().await;
+        made(&app, "/api/interests", json!({"id": "w", "name": "Work"})).await;
         made(
             &app,
-            "/api/spaces",
-            json!({"id": "w", "name": "Work", "key": "WRK"}),
-        )
-        .await;
-        made(
-            &app,
-            "/api/spaces",
-            json!({"id": "p", "name": "Personal", "key": "PER"}),
+            "/api/interests",
+            json!({"id": "p", "name": "Personal"}),
         )
         .await;
         let (status, rl) = app
@@ -129,38 +124,37 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::CREATED, "{rl}");
         assert_eq!(rl["state"], "someday");
-        assert_eq!(rl["spaces"], json!([]));
         assert_eq!(rl["next_task"], json!(null));
 
         // A project at work, its task, a personal task of its own and a habit.
         made(
             &app,
             "/api/projects",
-            json!({"id": "pr", "space_id": "w", "name": "PPO", "interest_id": "rl"}),
+            json!({"id": "pr", "name": "PPO", "interest_id": "rl"}),
         )
         .await;
         made(
             &app,
             "/api/tasks",
-            json!({"id": "a", "space_id": "w", "project_id": "pr", "title": "Read the paper", "status": "todo", "estimate": 60}),
+            json!({"id": "a", "project_id": "pr", "title": "Read the paper", "status": "todo", "estimate": 60}),
         )
         .await;
         made(
             &app,
             "/api/tasks",
-            json!({"id": "b", "space_id": "p", "title": "Train a cartpole", "interest_id": "rl", "status": "done"}),
+            json!({"id": "b", "title": "Train a cartpole", "interest_id": "rl", "status": "done"}),
         )
         .await;
         made(
             &app,
             "/api/habits",
-            json!({"id": "h", "space_id": "p", "name": "Read an RL paper", "interest_id": "rl"}),
+            json!({"id": "h", "name": "Read an RL paper", "interest_id": "rl"}),
         )
         .await;
         made(
             &app,
             "/api/tasks",
-            json!({"id": "c", "space_id": "w", "title": "Unrelated", "status": "todo", "estimate": 15}),
+            json!({"id": "c", "title": "Unrelated", "status": "todo", "estimate": 15}),
         )
         .await;
 
@@ -168,16 +162,11 @@ mod tests {
         made(
             &app,
             "/api/tasks",
-            json!({"id": "n", "space_id": "p", "title": "Sutton and Barto", "interest_id": "rl", "status": "todo", "kind": "note"}),
+            json!({"id": "n", "title": "Sutton and Barto", "interest_id": "rl", "status": "todo", "kind": "note"}),
         )
         .await;
 
         let (_, rl) = app.get("/api/interests/rl").await;
-        assert_eq!(
-            rl["spaces"],
-            json!(["WRK", "PER"]),
-            "in the order the spaces were made"
-        );
         assert_eq!(
             rl["counts"],
             json!({"open_tasks": 1, "done_tasks": 1, "projects": 1, "habits": 1, "open_notes": 1})
@@ -196,7 +185,7 @@ mod tests {
         made(
             &app,
             "/api/tasks",
-            json!({"id": "pn", "space_id": "w", "title": "PPO blog post", "project_id": "pr", "status": "todo", "kind": "note"}),
+            json!({"id": "pn", "title": "PPO blog post", "project_id": "pr", "status": "todo", "kind": "note"}),
         )
         .await;
         let share = json!({"areas": ["rl", "papers"]});
@@ -246,10 +235,7 @@ mod tests {
         assert_eq!(k["counts"]["open_tasks"], 0);
 
         let (status, _) = app
-            .post(
-                "/api/tasks",
-                json!({"space_id": "w", "title": "x", "interest_id": "nope"}),
-            )
+            .post("/api/tasks", json!({"title": "x", "interest_id": "nope"}))
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
@@ -259,8 +245,8 @@ mod tests {
         let app = TestApp::new().await;
         made(
             &app,
-            "/api/spaces",
-            json!({"id": "p", "name": "Personal", "key": "PER"}),
+            "/api/interests",
+            json!({"id": "p", "name": "Personal"}),
         )
         .await;
         made(
@@ -269,11 +255,11 @@ mod tests {
             json!({"id": "k", "name": "Kernels"}),
         )
         .await;
-        app.loose_topic("bare", "p", "Bare").await;
+        app.loose_topic("bare", "Bare").await;
         made(
             &app,
             "/api/tasks",
-            json!({"id": "t", "space_id": "p", "title": "t", "status": "todo", "estimate": 30}),
+            json!({"id": "t", "title": "t", "status": "todo", "estimate": 30}),
         )
         .await;
         // A row from before follow_project kept its own interest when it

@@ -208,7 +208,7 @@ const squash = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
 
 export function parseQuickAdd(
   text: string,
-  ctx: { labels: Label[]; topics: Topic[]; spaces?: Space[]; today: Date; note?: boolean },
+  ctx: { labels: Label[]; topics: Topic[]; spaces?: Space[]; today: Date },
 ): Parsed {
   const words: Word[] = [];
   for (const m of text.matchAll(/\S+/g)) words.push({ text: m[0], start: m.index, end: m.index + m[0].length });
@@ -273,8 +273,7 @@ export function parseQuickAdd(
 
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!.text;
-    // A note keeps no priority or plan, so its words stay in its title.
-    if (!ctx.note && w.length > 1 && w.startsWith('!')) {
+    if (w.length > 1 && w.startsWith('!')) {
       const p = PRIORITIES[w.slice(1).toLowerCase()];
       if (p !== undefined) {
         out.priority = p;
@@ -309,7 +308,7 @@ export function parseQuickAdd(
       continue;
     }
     // A day or a length never starts the title: "Monday standup notes" stays a title.
-    if (i > 0 && !ctx.note) i += readPlan(i);
+    if (i > 0) i += readPlan(i);
   }
   // A time with no day is today's.
   if (out.doAt && !out.doOn) out.doOn = isoDate(ctx.today);
@@ -332,22 +331,18 @@ export function labelColor(name: string): string {
 }
 
 export interface NewTask {
-  /** Null makes a note, which keeps no priority or due day. */
+  /** Null makes a note. */
   status: TaskStatus | null;
-  /** Set from the priority chip; wins over a !word. */
-  priority?: Priority | null;
   notes: string;
-  /** The topic being looked at; a @topic in the text wins. */
+  /** The topic it goes in, or else the space: a task in a topic takes the topic's. */
   topicId?: string | null;
-  /** The space being looked at: a task with no topic goes under it. A task in a topic takes its topic's. */
   spaceId?: string | null;
-  /** Minutes, set beside the line; wins over one in it. A note takes none. */
-  estimate?: number | null;
 }
 
 /**
- * Makes the task the quick-add box describes, and any #labels it names
- * that don't exist yet. Returns the new task's id, or null with no title.
+ * Makes the task or note the quick-add box describes, and any #labels it
+ * names that don't exist yet. A note keeps the rest of the line too, for when
+ * it becomes a task. Returns the new one's id, or null with no title.
  */
 export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | null {
   const title = parsed.title.trim();
@@ -356,45 +351,26 @@ export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | 
   for (const name of parsed.newLabels) {
     labels.push(r.create('label', { name, color: labelColor(name) }));
   }
-  const note = opts.status === null;
-  const topicId = parsed.topic?.id ?? opts.topicId ?? null;
+  const topicId = opts.topicId ?? null;
   return r.create('task', {
     topic_id: topicId,
     space_id: topicId ? null : (opts.spaceId ?? null),
     title,
     description: opts.notes.trim(),
     status: opts.status,
-    priority: note ? 0 : (opts.priority ?? parsed.priority ?? 0),
+    priority: parsed.priority ?? 0,
     labels,
-    due: note ? null : parsed.due,
-    do_on: note ? null : parsed.doOn,
-    do_at: note ? null : parsed.doAt,
-    estimate: note ? null : (opts.estimate ?? parsed.estimate),
+    due: parsed.due,
+    do_on: parsed.doOn,
+    do_at: parsed.doOn ? parsed.doAt : null,
+    estimate: parsed.estimate,
   });
 }
 
-/** How the title field colours each kind of token. */
-const TOKEN_COLORS: Record<TokenKind, string> = {
-  priority: 'var(--mica-warn-text)',
-  label: 'var(--mica-ok-text)',
-  estimate: 'var(--mica-primary)',
-  day: 'var(--mica-primary)',
-  due: 'var(--mica-primary)',
-  at: 'var(--mica-primary)',
-  repeat: 'var(--mica-ok-text)',
-  topic: 'pink',
-};
-
-/** The tokens as marks for mica's TextField `highlight`, each with its kind. */
+/** The tokens as marks for mica's TextField `highlight`, each with its kind, in the theme's color. */
 export function tokenMarks(text: string, tokens: Token[]): TextMark[] {
   return tidyMarks(
     text,
-    tokens.map((t) => ({ start: t.start, end: t.end, kind: t.kind, color: TOKEN_COLORS[t.kind] })),
+    tokens.map((t) => ({ start: t.start, end: t.end, kind: t.kind, color: 'var(--mica-primary)' })),
   );
-}
-
-/** "Fri, Dec 11" for a YYYY-MM-DD date. */
-export function dayName(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y!, m! - 1, d!).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
