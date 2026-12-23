@@ -19,6 +19,33 @@ describe('renderMarkdown', () => {
     expect(md('line one\nline two')).toBe('<p>line one<br>line two</p>');
   });
 
+  it('reads marks in marks, against words, and as themselves after a \\', () => {
+    const text = (s: string) => md(s).slice(3, -4);
+    expect(text('**bold *both* bold** _a **b**_')).toBe('<strong>bold <em>both</em> bold</strong> <em>a <strong>b</strong></em>');
+    expect(text('***all***')).toBe('<em><strong>all</strong></em>');
+    expect(text('un**frigging**real **Note:**this')).toBe('un<strong>frigging</strong>real <strong>Note:</strong>this');
+    expect(text('~~a **b**~~ __c__')).toBe('<del>a <strong>b</strong></del> <strong>c</strong>');
+    for (const same of ['snake_case_name', '2 * 3 * 4', 'a ~ b ~~ c', '** a **', '*open', 'a**', '[x]', '`open']) expect(text(same)).toBe(same);
+    expect(text('\\*not\\* \\[a\\](https:) C:\\dir \\\\')).toBe('*not* [a](https:) C:\\dir \\');
+    expect(text('``a`b`` `` ` ``')).toBe('<code>a`b</code> <code>`</code>');
+    expect(text('**https://a.b/x_y**')).toContain('<strong><a href="https://a.b/x_y"');
+    expect(text('[w](https://a.b/x_(y))')).toContain('href="https://a.b/x_(y)"');
+    expect(md('\\- a\n1\\. b\n\\# c')).toBe('<p>- a<br>1. b<br># c</p>');
+  });
+
+  it('ends code where as many backticks do', () => {
+    expect(md('````md\n```\nx\n```\n````\ny')).toBe('<pre><code>```\nx\n```</code></pre><p>y</p>');
+    expect(md('```x``` y')).toBe('<p><code>x</code> y</p>');
+  });
+
+  it('is quick with a text full of marks', () => {
+    for (const s of ['*a ', 'a*', '` `` ', '[', '![a](', 'https://a.b/[']) {
+      const start = performance.now();
+      md(s.repeat(20000));
+      expect(performance.now() - start).toBeLessThan(1500);
+    }
+  });
+
   it('draws a rule for three or more dashes, stars or underscores', () => {
     for (const rule of ['---', '***', '_____', '- - -', ' * * * ']) expect(md(`a\n${rule}\nb`)).toBe('<p>a</p><hr><p>b</p>');
     expect(md('- one\n- - -\n- two')).toBe('<ul><li>one</li></ul><hr><ul><li>two</li></ul>');
