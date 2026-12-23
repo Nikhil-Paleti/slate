@@ -1,5 +1,5 @@
 //! `slate review`: what got done in a year or a stretch of months, by
-//! area and topic, with the time tracked. Archived work counts.
+//! space and topic, with the time tracked. Archived work counts.
 
 use clap::Args;
 use jiff::civil::Date;
@@ -101,7 +101,7 @@ fn text(st: Style, r: &Value, tasks: bool) -> String {
         head.join(", ")
     )];
     for i in r["interests"].as_array().into_iter().flatten() {
-        let name = i["interest"]["name"].as_str().unwrap_or("No area");
+        let name = i["interest"]["name"].as_str().unwrap_or("No space");
         out.push(String::new());
         out.push(format!(
             "{}  {}",

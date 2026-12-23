@@ -31,7 +31,7 @@ pub struct ListArgs {
     #[arg(short, long, alias = "with-archived", conflicts_with = "closed")]
     all: bool,
 
-    /// Only closed topics (closed themselves or with their areas).
+    /// Only closed topics (closed themselves or with their spaces).
     #[arg(long, alias = "archived")]
     closed: bool,
 }
@@ -48,10 +48,10 @@ pub enum Command {
         /// Description, in markdown.
         #[arg(short, long)]
         description: Option<String>,
-        /// The area it's in (see slate areas); repeat for more, the main
+        /// The space it's in (see slate spaces); repeat for more, the main
         /// one first.
-        #[arg(short, long, required = true, alias = "interest", short_alias = 'i')]
-        area: Vec<String>,
+        #[arg(short, long, required = true, aliases = ["area", "interest"], short_aliases = ['a', 'i'])]
+        space: Vec<String>,
     },
     /// Change a topic.
     Edit {
@@ -67,7 +67,7 @@ pub enum Command {
         #[arg(short, long)]
         description: Option<String>,
         #[command(flatten)]
-        areas: crate::areas::Change,
+        spaces: crate::spaces::Change,
     },
     /// Close a topic you're done with: it leaves lists with everything in
     /// it, which stays as it is, editable and searchable.
@@ -131,7 +131,7 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
         let rows: Vec<Vec<String>> = topics
             .iter()
             .map(|p| {
-                // One closed with its area, or before closing meant done, is still
+                // One closed with its space, or before closing meant done, is still
                 // open by its status.
                 let status = p["status"].as_str().unwrap_or_default();
                 let status = match (closed(p), status) {
@@ -156,15 +156,15 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
             name,
             status,
             description,
-            area,
-        } => add(ctx, &name, status.as_deref(), description, &area),
+            space,
+        } => add(ctx, &name, status.as_deref(), description, &space),
         Command::Edit {
             topic,
             name,
             status,
             description,
-            areas,
-        } => edit(ctx, &topic, name, status.as_deref(), description, &areas),
+            spaces,
+        } => edit(ctx, &topic, name, status.as_deref(), description, &spaces),
         Command::Show { topic } => show(ctx, &topic),
         Command::Close { topic } => close(ctx, &topic, true),
         Command::Reopen { topic } => close(ctx, &topic, false),
@@ -226,7 +226,7 @@ fn add(
     name: &str,
     status: Option<&str>,
     description: Option<String>,
-    area: &[String],
+    space: &[String],
 ) -> Done {
     let name = name.trim();
     if name.is_empty() {
@@ -250,7 +250,7 @@ fn add(
         "name": name,
         "status": status.map(topic_status).transpose()?.unwrap_or("active"),
         "position": order::after(last).unwrap_or_default(),
-        "areas": crate::areas::ids(ctx, area)?,
+        "areas": crate::spaces::ids(ctx, space)?,
     });
     if let Some(d) = description {
         body["description"] = json!(d);
@@ -268,7 +268,7 @@ fn edit(
     name: Option<String>,
     status: Option<&str>,
     description: Option<String>,
-    areas: &crate::areas::Change,
+    spaces: &crate::spaces::Change,
 ) -> Done {
     let topics = resolve::topics(ctx)?;
     let found = resolve::pick_topic(&topics, topic)?;
@@ -285,12 +285,13 @@ fn edit(
     if let Some(d) = description {
         body.insert("description".into(), json!(d));
     }
-    if let Some(list) = areas.apply(ctx, found)? {
+    if let Some(list) = spaces.apply(ctx, found)? {
         body.insert("areas".into(), list);
     }
     if body.is_empty() {
         return Err(
-            "nothing to change; pass --name, --status, -d, -a, --add-area or --remove-area".into(),
+            "nothing to change; pass --name, --status, -d, -s, --add-space or --remove-space"
+                .into(),
         );
     }
     let id = found["id"].as_str().unwrap_or_default();

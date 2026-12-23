@@ -113,8 +113,8 @@ impl Server {
         s
     }
 
-    /// Makes an area: a topic needs one.
-    pub fn area(&self, id: &str, name: &str) {
+    /// Makes a space: a topic needs one.
+    pub fn space(&self, id: &str, name: &str) {
         self.api(
             "POST",
             "/api/interests",

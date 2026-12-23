@@ -1,6 +1,6 @@
-//! `slate areas` and `slate area add|show|start|park|close|edit|week`.
+//! `slate spaces` and `slate space add|show|start|park|close|edit|week`.
 //!
-//! An area is a part of life that keeps going (Home, Rust). Any
+//! A space is a part of life that keeps going (Home, Rust). Any
 //! number can be active; new ones start as someday.
 
 use clap::{Args, Subcommand};
@@ -13,14 +13,14 @@ use crate::{Ctx, order};
 
 #[derive(Debug, Args)]
 pub struct ListArgs {
-    /// Closed areas too.
+    /// Closed spaces too.
     #[arg(short, long)]
     all: bool,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Add an area. It starts as someday unless --active.
+    /// Add a space. It starts as someday unless --active.
     Add {
         /// Its name.
         name: String,
@@ -31,33 +31,33 @@ pub enum Command {
         #[arg(long)]
         active: bool,
     },
-    /// Show one area: why, next step, tasks and time.
+    /// Show one space: why, next step, tasks and time.
     Show {
         /// Its name, or the start of it.
-        area: String,
+        space: String,
     },
-    /// Make an area active, a closed one too.
+    /// Make a space active, a closed one too.
     #[command(visible_alias = "reopen")]
     Start {
         /// Its name, or the start of it.
-        area: String,
+        space: String,
     },
-    /// Park an area for someday.
+    /// Park a space for someday.
     Park {
         /// Its name, or the start of it.
-        area: String,
+        space: String,
     },
-    /// Close an area you're done with. What's also in another open area
+    /// Close a space you're done with. What's also in another open space
     /// stays there.
     #[command(alias = "archive")]
     Close {
         /// Its name, or the start of it.
-        area: String,
+        space: String,
     },
-    /// Rename an area or change why it matters.
+    /// Rename a space or change why it matters.
     Edit {
         /// Its name, or the start of it.
-        area: String,
+        space: String,
         /// New name.
         #[arg(long)]
         name: Option<String>,
@@ -67,7 +67,9 @@ pub enum Command {
     },
     #[command(hide = true)]
     Budget(crate::gone::Args),
-    /// Time on each area over the last seven days.
+    #[command(hide = true)]
+    Rename(crate::gone::Args),
+    /// Time on each space over the last seven days.
     Week,
 }
 
@@ -76,14 +78,14 @@ pub fn all(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
     Ok(found["interests"].as_array().cloned().unwrap_or_default())
 }
 
-/// Picks an area by its whole name without spaces, else the start of
+/// Picks a space by its whole name without spaces, else the start of
 /// one, as topics are picked.
-pub fn pick<'a>(areas: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
+pub fn pick<'a>(spaces: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
     let want = squash(name);
     let named = |i: &&Value| i["name"].as_str().map(squash).unwrap_or_default();
-    let exact: Vec<&Value> = areas.iter().filter(|i| named(i) == want).collect();
+    let exact: Vec<&Value> = spaces.iter().filter(|i| named(i) == want).collect();
     let found: Vec<&Value> = if exact.is_empty() && !want.is_empty() {
-        areas
+        spaces
             .iter()
             .filter(|i| named(i).starts_with(&want))
             .collect()
@@ -92,7 +94,9 @@ pub fn pick<'a>(areas: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
     };
     match found.as_slice() {
         [one] => Ok(one),
-        [] => Err(Fail::new(format!("no area {name:?}"))),
+        [] => Err(Fail::new(format!(
+            "no space {name:?}; slate spaces lists them"
+        ))),
         many => Err(Fail::new(format!(
             "{name:?} could be {}; say more",
             many.iter()
@@ -103,32 +107,32 @@ pub fn pick<'a>(areas: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
     }
 }
 
-/// Which areas, for `edit`: the whole list, or changes to it.
+/// Which spaces, for `edit`: the whole list, or changes to it.
 #[derive(Debug, Args)]
 pub struct Change {
-    /// Put it in these areas instead; repeat for more, the main one first.
+    /// Put it in these spaces instead; repeat for more, the main one first.
     #[arg(
-        short = 'a',
-        long = "area",
-        value_name = "AREA",
-        alias = "interest",
-        short_alias = 'i'
+        short = 's',
+        long = "space",
+        value_name = "SPACE",
+        aliases = ["area", "interest"],
+        short_aliases = ['a', 'i']
     )]
     set: Vec<String>,
 
-    /// Put it in one more area; repeat for more.
-    #[arg(long, value_name = "AREA")]
-    add_area: Vec<String>,
+    /// Put it in one more space; repeat for more.
+    #[arg(long, value_name = "SPACE", alias = "add-area")]
+    add_space: Vec<String>,
 
-    /// Take it out of an area; repeat for more.
-    #[arg(long, value_name = "AREA")]
-    remove_area: Vec<String>,
+    /// Take it out of a space; repeat for more.
+    #[arg(long, value_name = "SPACE", alias = "remove-area")]
+    remove_space: Vec<String>,
 }
 
 impl Change {
-    /// The new `areas` for `item`, or `None` when no flag was given.
+    /// The new `spaces` for `item`, or `None` when no flag was given.
     pub fn apply(&self, ctx: &Ctx, item: &Value) -> Result<Option<Value>, Fail> {
-        if self.set.is_empty() && self.add_area.is_empty() && self.remove_area.is_empty() {
+        if self.set.is_empty() && self.add_space.is_empty() && self.remove_space.is_empty() {
             return Ok(None);
         }
         let mut ids = if self.set.is_empty() {
@@ -136,23 +140,23 @@ impl Change {
         } else {
             ids(ctx, &self.set)?
         };
-        for id in self::ids(ctx, &self.add_area)? {
+        for id in self::ids(ctx, &self.add_space)? {
             if !ids.contains(&id) {
                 ids.push(id);
             }
         }
-        let gone = self::ids(ctx, &self.remove_area)?;
+        let gone = self::ids(ctx, &self.remove_space)?;
         ids.retain(|i| !gone.contains(i));
         Ok(Some(json!(ids)))
     }
 
-    /// Says so on stderr when a removed area is still there: the topic of
+    /// Says so on stderr when a removed space is still there: the topic of
     /// `saved` is in it.
     pub fn note_left(&self, ctx: &Ctx, saved: &Value) -> Result<(), Fail> {
         let left = strings(&saved["areas"]);
-        for name in &self.remove_area {
+        for name in &self.remove_space {
             if left.contains(&ids(ctx, std::slice::from_ref(name))?.concat()) {
-                eprintln!("Still in {name}: its topic is in that area");
+                eprintln!("Still in {name}: its topic is in that space");
             }
         }
         Ok(())
@@ -163,16 +167,16 @@ fn strings(list: &Value) -> Vec<String> {
     serde_json::from_value(list.clone()).unwrap_or_default()
 }
 
-/// The area ids for some `--area` flags, in order, each once. One of them
-/// can be none, clear, no or - for no area at all.
+/// The space ids for some `--space` flags, in order, each once. One of them
+/// can be none, clear, no or - for no space at all.
 pub fn ids(ctx: &Ctx, names: &[String]) -> Result<Vec<String>, Fail> {
     let mut out: Vec<String> = Vec::new();
     if names.is_empty() {
         return Ok(out);
     }
-    let areas = all(ctx)?;
+    let spaces = all(ctx)?;
     for name in names.iter().filter(|n| !is_none(n)) {
-        let id = pick(&areas, name)?["id"].as_str().unwrap_or_default();
+        let id = pick(&spaces, name)?["id"].as_str().unwrap_or_default();
         if !out.iter().any(|o| o == id) {
             out.push(id.to_owned());
         }
@@ -187,14 +191,14 @@ fn is_none(name: &str) -> bool {
     )
 }
 
-/// The one area a habit's `--area` flag names: its id, or null for none,
+/// The one space a habit's `--space` flag names: its id, or null for none,
 /// clear, no or -.
 pub fn flag(ctx: &Ctx, name: &str) -> Result<Value, Fail> {
     if is_none(name) {
         return Ok(Value::Null);
     }
-    let areas = all(ctx)?;
-    Ok(pick(&areas, name)?["id"].clone())
+    let spaces = all(ctx)?;
+    Ok(pick(&spaces, name)?["id"].clone())
 }
 
 fn state_cell(st: Style, s: &str) -> String {
@@ -216,17 +220,17 @@ fn next_cell(i: &Value) -> Option<String> {
 }
 
 pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
-    let mut areas = all(ctx)?;
+    let mut spaces = all(ctx)?;
     if !a.all {
-        areas.retain(|i| i["state"] != "archived");
+        spaces.retain(|i| i["state"] != "archived");
     }
     let st = ctx.style;
-    let found = json!({ "interests": areas });
+    let found = json!({ "interests": spaces });
     ctx.out.show(&found, || {
-        if areas.is_empty() {
-            return "No areas. Add one: slate area add 'Rust'".into();
+        if spaces.is_empty() {
+            return "No spaces. Add one: slate space add 'Rust'".into();
         }
-        let rows: Vec<Vec<String>> = areas
+        let rows: Vec<Vec<String>> = spaces
             .iter()
             .map(|i| {
                 let week = i["time"]["week_ms"].as_i64().unwrap_or(0);
@@ -250,12 +254,13 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
 pub fn run(ctx: &Ctx, cmd: Command) -> Done {
     match cmd {
         Command::Add { name, why, active } => add(ctx, &name, why, active),
-        Command::Show { area } => show(ctx, &area),
-        Command::Start { area } => set_state(ctx, &area, "active"),
-        Command::Park { area } => set_state(ctx, &area, "someday"),
-        Command::Close { area } => set_state(ctx, &area, "archived"),
-        Command::Edit { area, name, why } => edit(ctx, &area, name, why),
+        Command::Show { space } => show(ctx, &space),
+        Command::Start { space } => set_state(ctx, &space, "active"),
+        Command::Park { space } => set_state(ctx, &space, "someday"),
+        Command::Close { space } => set_state(ctx, &space, "archived"),
+        Command::Edit { space, name, why } => edit(ctx, &space, name, why),
         Command::Budget(_) => crate::gone::hours(),
+        Command::Rename(_) => crate::gone::rename_space(),
         Command::Week => week(ctx),
     }
 }
@@ -263,7 +268,7 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
 fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
     let name = name.trim();
     if name.is_empty() {
-        return Err("the area needs a name".into());
+        return Err("the space needs a name".into());
     }
     let existing = all(ctx)?;
     if existing.iter().any(|i| {
@@ -271,7 +276,7 @@ fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
             .as_str()
             .is_some_and(|n| n.eq_ignore_ascii_case(name))
     }) {
-        return Err(Fail::new(format!("there's already an area {name:?}")));
+        return Err(Fail::new(format!("there's already a space {name:?}")));
     }
     let last = existing
         .iter()
@@ -298,19 +303,19 @@ fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
     Ok(())
 }
 
-fn patch(ctx: &Ctx, area: &str, body: Map<String, Value>) -> Result<Value, Fail> {
-    let areas = all(ctx)?;
-    let found = pick(&areas, area)?;
+fn patch(ctx: &Ctx, space: &str, body: Map<String, Value>) -> Result<Value, Fail> {
+    let spaces = all(ctx)?;
+    let found = pick(&spaces, space)?;
     let id = found["id"].as_str().unwrap_or_default();
     Ok(ctx
         .api
         .patch(&format!("/api/interests/{}", enc(id)), &Value::Object(body))?)
 }
 
-fn set_state(ctx: &Ctx, area: &str, state: &str) -> Done {
+fn set_state(ctx: &Ctx, space: &str, state: &str) -> Done {
     let mut body = Map::new();
     body.insert("state".into(), json!(state));
-    let updated = patch(ctx, area, body)?;
+    let updated = patch(ctx, space, body)?;
     let st = ctx.style;
     ctx.out.show(&updated, || {
         format!(
@@ -322,7 +327,7 @@ fn set_state(ctx: &Ctx, area: &str, state: &str) -> Done {
     Ok(())
 }
 
-fn edit(ctx: &Ctx, area: &str, name: Option<String>, why: Option<String>) -> Done {
+fn edit(ctx: &Ctx, space: &str, name: Option<String>, why: Option<String>) -> Done {
     let mut body = Map::new();
     if let Some(n) = name {
         if n.trim().is_empty() {
@@ -336,7 +341,7 @@ fn edit(ctx: &Ctx, area: &str, name: Option<String>, why: Option<String>) -> Don
     if body.is_empty() {
         return Err("nothing to change; pass --name or --why".into());
     }
-    let updated = patch(ctx, area, body)?;
+    let updated = patch(ctx, space, body)?;
     let st = ctx.style;
     ctx.out.show(&updated, || {
         format!(
@@ -347,9 +352,9 @@ fn edit(ctx: &Ctx, area: &str, name: Option<String>, why: Option<String>) -> Don
     Ok(())
 }
 
-fn show(ctx: &Ctx, area: &str) -> Done {
-    let areas = all(ctx)?;
-    let mut i = pick(&areas, area)?.clone();
+fn show(ctx: &Ctx, space: &str) -> Done {
+    let spaces = all(ctx)?;
+    let mut i = pick(&spaces, space)?.clone();
     let id = i["id"].as_str().unwrap_or_default().to_owned();
     i["note_list"] = json!(crate::notes::notes_of(ctx, "interest", &id)?);
     let i = &i;
@@ -411,21 +416,21 @@ fn show(ctx: &Ctx, area: &str) -> Done {
     Ok(())
 }
 
-/// Time on each active or someday area with any this week, most first.
+/// Time on each active or someday space with any this week, most first.
 fn week(ctx: &Ctx) -> Done {
-    let mut areas = all(ctx)?;
-    areas.retain(|i| i["state"] != "archived");
+    let mut spaces = all(ctx)?;
+    spaces.retain(|i| i["state"] != "archived");
     let ms = |i: &Value| i["time"]["week_ms"].as_i64().unwrap_or(0);
-    areas.sort_by_key(|i| std::cmp::Reverse(ms(i)));
-    let total: i64 = areas.iter().map(ms).sum();
-    let most = areas.first().map(ms).unwrap_or(0).max(1);
+    spaces.sort_by_key(|i| std::cmp::Reverse(ms(i)));
+    let total: i64 = spaces.iter().map(ms).sum();
+    let most = spaces.first().map(ms).unwrap_or(0).max(1);
     let st = ctx.style;
-    let found = json!({ "interests": areas, "total_ms": total });
+    let found = json!({ "interests": spaces, "total_ms": total });
     ctx.out.show(&found, || {
         if total == 0 {
-            return "No time on areas in the last seven days.".into();
+            return "No time on spaces in the last seven days.".into();
         }
-        let mut rows: Vec<Vec<String>> = areas
+        let mut rows: Vec<Vec<String>> = spaces
             .iter()
             .filter(|i| ms(i) > 0)
             .map(|i| {

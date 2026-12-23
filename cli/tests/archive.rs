@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 fn seed() -> Server {
     let s = Server::new();
-    s.area("life", "Life");
+    s.space("life", "Life");
     s.api(
         "POST",
         "/api/projects",
@@ -83,14 +83,14 @@ fn a_topic_takes_its_tasks_along() {
 }
 
 #[test]
-fn an_area_closes_with_its_topics_and_reopens() {
+fn an_space_closes_with_its_topics_and_reopens() {
     let s = seed();
-    let out = s.slate(&["area", "close", "life"]).ok();
+    let out = s.slate(&["space", "close", "life"]).ok();
     assert_eq!(out, "Life  closed\n");
     assert_eq!(titles(&s, &[]), ["Pay rent"]);
     let out = s.slate(&["topics", "--closed"]).ok();
     assert!(out.contains("Home  closed"), "{out}");
-    let out = s.slate(&["area", "reopen", "life"]).ok();
+    let out = s.slate(&["space", "reopen", "life"]).ok();
     assert_eq!(out, "Life  active\n");
     assert_eq!(titles(&s, &[]).len(), 2);
 }

@@ -52,8 +52,7 @@ fn apply_runs_steps_and_context_shows_each_space() {
     let out = s.slate(&["context"]).ok();
     assert_eq!(
         out,
-        "Personal (PER)  2 open\n  doing  PER-1 Write a matmul kernel\n  areas  Rust\n  \
-         topics Kernels 0/1\n"
+        "2 open\n  doing  PER-1 Write a matmul kernel\n  spaces Rust\n  topics Kernels 0/1\n"
     );
     let json = s.slate(&["context", "--json"]).json();
     assert_eq!(json["spaces"][0]["key"], "PER");

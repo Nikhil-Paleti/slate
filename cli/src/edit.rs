@@ -48,7 +48,7 @@ pub struct EditArgs {
     topic: Option<String>,
 
     #[command(flatten)]
-    areas: crate::areas::Change,
+    spaces: crate::spaces::Change,
 
     /// Add a label; repeat for more. Made if it doesn't exist.
     #[arg(short, long)]
@@ -140,8 +140,8 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         };
         body.insert("project_id".into(), topic);
     }
-    if let Some(areas) = a.areas.apply(ctx, &task)? {
-        body.insert("areas".into(), areas);
+    if let Some(spaces) = a.spaces.apply(ctx, &task)? {
+        body.insert("areas".into(), spaces);
     }
 
     let labels = resolve::labels(ctx)?;
@@ -224,10 +224,10 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         let saved = crate::save::with_new_labels(ctx, Some(&task_id), &body, &new_labels)?;
         // The new labels, for showing the row.
         let labels = resolve::labels(ctx)?;
-        a.areas.note_left(ctx, &saved)?;
+        a.spaces.note_left(ctx, &saved)?;
         return show_row(ctx, "Updated", &saved, &labels, &topics);
     };
-    a.areas.note_left(ctx, &updated)?;
+    a.spaces.note_left(ctx, &updated)?;
     show_row(ctx, "Updated", &updated, &labels, &topics)
 }
 

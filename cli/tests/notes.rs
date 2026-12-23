@@ -6,7 +6,7 @@ use serde_json::json;
 #[test]
 fn notes_from_the_terminal() {
     let s = Server::new();
-    s.area("life", "Life");
+    s.space("life", "Life");
     s.api(
         "POST",
         "/api/projects",
@@ -64,10 +64,10 @@ fn notes_from_the_terminal() {
     let ls = s.slate(&["ls"]).ok();
     assert!(!ls.contains("Brand kit"), "{ls}");
 
-    s.slate(&["area", "add", "Blender"]).ok();
-    s.slate(&["note", "add", "-a", "blend", "Donut tutorial"])
+    s.slate(&["space", "add", "Blender"]).ok();
+    s.slate(&["note", "add", "-s", "blend", "Donut tutorial"])
         .ok();
-    let json = s.slate(&["notes", "-a", "Blender", "--json"]).json();
+    let json = s.slate(&["notes", "-s", "Blender", "--json"]).json();
     assert_eq!(json["interest"], "Blender");
     assert_eq!(json["notes"][0]["identifier"], "PER-4");
     assert_eq!(json["notes"][0]["title"], "Donut tutorial");
@@ -76,12 +76,12 @@ fn notes_from_the_terminal() {
 #[test]
 fn show_has_the_notes() {
     let s = Server::new();
-    s.area("life", "Life");
+    s.space("life", "Life");
     s.slate(&[
         "topic",
         "add",
         "Launch",
-        "-a",
+        "-s",
         "life",
         "-d",
         "Ship the **site**.\n\nThen tell people.",
@@ -103,7 +103,7 @@ fn show_has_the_notes() {
 
     let blender = s
         .slate(&[
-            "area",
+            "space",
             "add",
             "Blender",
             "--why",
@@ -116,9 +116,9 @@ fn show_has_the_notes() {
         &format!("/api/interests/{}", blender["id"].as_str().unwrap()),
         Some(json!({"notes": "Start with the donut."})),
     );
-    s.slate(&["note", "add", "-a", "blender", "Donut tutorial"])
+    s.slate(&["note", "add", "-s", "blender", "Donut tutorial"])
         .ok();
-    let out = s.slate(&["area", "show", "blender"]).ok();
+    let out = s.slate(&["space", "show", "blender"]).ok();
     assert!(
         out.contains("Make short films\n\nStart with the donut.\n\n"),
         "{out}"
@@ -130,20 +130,20 @@ fn show_has_the_notes() {
 }
 
 #[test]
-fn an_area_has_its_topics_notes_too() {
+fn an_space_has_its_topics_notes_too() {
     let s = Server::new();
-    s.area("home", "Home");
-    s.area("garden", "Garden");
-    s.slate(&["topic", "add", "Shed", "-a", "home", "-a", "garden"])
+    s.space("home", "Home");
+    s.space("garden", "Garden");
+    s.slate(&["topic", "add", "Shed", "-s", "home", "-s", "garden"])
         .ok();
-    s.slate(&["note", "add", "-a", "garden", "Seed list"]).ok();
+    s.slate(&["note", "add", "-s", "garden", "Seed list"]).ok();
     s.slate(&["note", "add", "-t", "shed", "Roof plan"]).ok();
-    let out = s.slate(&["notes", "-a", "garden"]).ok();
+    let out = s.slate(&["notes", "-s", "garden"]).ok();
     assert_eq!(
         out,
         "Garden\nNotes 2 open\n  PER-2 ○ Roof plan  in Shed\n  PER-1 ○ Seed list\n"
     );
-    let out = s.slate(&["area", "show", "home"]).ok();
+    let out = s.slate(&["space", "show", "home"]).ok();
     assert!(
         out.contains("Notes 1 open\n  PER-2 ○ Roof plan  in Shed\n"),
         "{out}"

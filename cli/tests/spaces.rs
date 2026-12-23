@@ -4,14 +4,14 @@ use common::Server;
 use serde_json::json;
 
 #[test]
-fn areas_from_the_terminal() {
+fn spaces_from_the_terminal() {
     let s = Server::new();
     let out = s.slate(&["interests"]).ok();
-    assert_eq!(out, "No areas. Add one: slate area add 'Rust'\n");
+    assert_eq!(out, "No spaces. Add one: slate space add 'Rust'\n");
 
     let rl = s
         .slate(&[
-            "area",
+            "space",
             "add",
             "RL",
             "--why",
@@ -21,8 +21,8 @@ fn areas_from_the_terminal() {
         .json();
     assert_eq!(rl["state"], "someday");
     assert_eq!(rl["why"], "Better policies at work");
-    let run = s.slate(&["area", "add", "rl"]);
-    assert_eq!(run.stderr(), "slate: there's already an area \"rl\"\n");
+    let run = s.slate(&["space", "add", "rl"]);
+    assert_eq!(run.stderr(), "slate: there's already a space \"rl\"\n");
 
     // A task under RL, with time on it.
     let id = rl["id"].as_str().unwrap();
@@ -41,12 +41,12 @@ fn areas_from_the_terminal() {
         Some(json!({"started_at": now - 90 * 60_000, "ended_at": now - 30 * 60_000})),
     );
 
-    let out = s.slate(&["area", "start", "rl"]).ok();
+    let out = s.slate(&["space", "start", "rl"]).ok();
     assert_eq!(out, "RL  active\n");
     let out = s.slate(&["interests"]).ok();
     assert_eq!(out, "RL  active  1h 00m  PER-1 Train cartpole\n");
 
-    let out = s.slate(&["area", "show", "rl"]).ok();
+    let out = s.slate(&["space", "show", "rl"]).ok();
     assert!(
         out.starts_with("RL  active\nBetter policies at work\n"),
         "{out}"
@@ -55,11 +55,11 @@ fn areas_from_the_terminal() {
     assert!(out.contains("1h 00m this week, 1h 00m in all"), "{out}");
 
     for name in ["Rust", "Kernels", "Bazel"] {
-        s.slate(&["area", "add", name, "--active"]).ok();
+        s.slate(&["space", "add", name, "--active"]).ok();
     }
     // A fifth active one is fine: his hours, not a count, are the limit.
-    s.slate(&["area", "add", "Pickleball", "--active"]).ok();
-    let active = s.slate(&["areas", "--json"]).json();
+    s.slate(&["space", "add", "Pickleball", "--active"]).ok();
+    let active = s.slate(&["spaces", "--json"]).json();
     let active = active["interests"]
         .as_array()
         .unwrap()
@@ -67,13 +67,13 @@ fn areas_from_the_terminal() {
         .filter(|i| i["state"] == "active")
         .count();
     assert_eq!(active, 5);
-    s.slate(&["area", "park", "pickle"]).ok();
-    s.slate(&["area", "park", "bazel"]).ok();
-    s.slate(&["area", "close", "kern"]).ok();
-    let run = s.slate(&["area", "start", "pickle"]);
+    s.slate(&["space", "park", "pickle"]).ok();
+    s.slate(&["space", "park", "bazel"]).ok();
+    s.slate(&["space", "close", "kern"]).ok();
+    let run = s.slate(&["space", "start", "pickle"]);
     assert_eq!(run.stdout(), "Pickleball  active\n", "{}", run.stderr());
 
-    let list = s.slate(&["areas", "--json"]).json();
+    let list = s.slate(&["spaces", "--json"]).json();
     let names: Vec<&str> = list["interests"]
         .as_array()
         .unwrap()
@@ -85,22 +85,25 @@ fn areas_from_the_terminal() {
         ["RL", "Rust", "Pickleball", "Bazel"],
         "closed hidden"
     );
-    let all = s.slate(&["areas", "--all", "--json"]).json();
+    let all = s.slate(&["spaces", "--all", "--json"]).json();
     assert_eq!(all["interests"].as_array().unwrap().len(), 5);
 
     let out = s
-        .slate(&["area", "edit", "rust", "--why", "Safer systems code"])
+        .slate(&["space", "edit", "rust", "--why", "Safer systems code"])
         .ok();
     assert_eq!(out, "Updated Rust\n");
-    let run = s.slate(&["area", "edit", "rust"]);
+    let run = s.slate(&["space", "edit", "rust"]);
     assert_eq!(
         run.stderr(),
         "slate: nothing to change; pass --name or --why\n"
     );
-    let run = s.slate(&["area", "show", "chess"]);
-    assert_eq!(run.stderr(), "slate: no area \"chess\"\n");
+    let run = s.slate(&["space", "show", "chess"]);
+    assert_eq!(
+        run.stderr(),
+        "slate: no space \"chess\"; slate spaces lists them\n"
+    );
 
-    let out = s.slate(&["area", "week"]).ok();
+    let out = s.slate(&["space", "week"]).ok();
     assert!(
         out.starts_with("RL     1h 00m  ████████████████████\n"),
         "{out}"
@@ -109,47 +112,50 @@ fn areas_from_the_terminal() {
 }
 
 #[test]
-fn tasks_topics_and_habits_go_under_an_area() {
+fn tasks_topics_and_habits_go_under_a_space() {
     let s = Server::new();
-    s.slate(&["area", "add", "Photography", "--active"]).ok();
+    s.slate(&["space", "add", "Photography", "--active"]).ok();
 
     let task = s
-        .slate(&["add", "Learn manual focus", "-a", "photo", "--json"])
+        .slate(&["add", "Learn manual focus", "-s", "photo", "--json"])
         .json();
-    let photo = s.slate(&["area", "show", "photography", "--json"]).json();
+    let photo = s.slate(&["space", "show", "photography", "--json"]).json();
     assert_eq!(task["interest_id"], photo["id"]);
     assert_eq!(photo["next_task"]["identifier"], "PER-1");
 
-    let edited = s.slate(&["edit", "PER-1", "-a", "none", "--json"]).json();
+    let edited = s.slate(&["edit", "PER-1", "-s", "none", "--json"]).json();
     assert_eq!(edited["interest_id"], serde_json::Value::Null);
 
     let topic = s
-        .slate(&["topic", "add", "Video", "-a", "photography", "--json"])
+        .slate(&["topic", "add", "Video", "-s", "photography", "--json"])
         .json();
     assert_eq!(topic["interest_id"], photo["id"]);
     s.slate(&["add", "Shoot b-roll", "--topic", "video"]).ok();
     let habit = s
-        .slate(&["habit", "add", "Photo walk", "-a", "photo", "--json"])
+        .slate(&["habit", "add", "Photo walk", "-s", "photo", "--json"])
         .json();
     assert_eq!(habit["interest_id"], photo["id"]);
 
-    let photo = s.slate(&["area", "show", "photography", "--json"]).json();
+    let photo = s.slate(&["space", "show", "photography", "--json"]).json();
     assert_eq!(photo["counts"]["open_tasks"], 1, "the topic's task");
     assert_eq!(photo["counts"]["habits"], 1);
 
-    let run = s.slate(&["add", "x", "-a", "chess"]);
-    assert_eq!(run.stderr(), "slate: no area \"chess\"\n");
+    let run = s.slate(&["add", "x", "-s", "chess"]);
+    assert_eq!(
+        run.stderr(),
+        "slate: no space \"chess\"; slate spaces lists them\n"
+    );
 }
 
 #[test]
-fn work_can_be_in_several_areas() {
+fn work_can_be_in_several_spaces() {
     let s = Server::new();
     for (id, name) in [("home", "Home"), ("garden", "Garden"), ("trips", "Trips")] {
-        s.area(id, name);
+        s.space(id, name);
     }
     let run = s.slate(&["topic", "add", "Shed"]);
-    assert!(run.stderr().contains("--area <AREA>"), "{}", run.stderr());
-    let run = s.slate(&["topic", "add", "Shed", "-a", "none"]);
+    assert!(run.stderr().contains("--space <SPACE>"), "{}", run.stderr());
+    let run = s.slate(&["topic", "add", "Shed", "-s", "none"]);
     assert!(
         run.stderr().contains("at least one area"),
         "{}",
@@ -157,7 +163,7 @@ fn work_can_be_in_several_areas() {
     );
 
     let shed = s
-        .slate(&["topic", "add", "Shed", "-a", "gard", "-a", "home", "--json"])
+        .slate(&["topic", "add", "Shed", "-s", "gard", "-s", "home", "--json"])
         .json();
     assert_eq!(
         shed["areas"],
@@ -165,13 +171,20 @@ fn work_can_be_in_several_areas() {
         "the first is the main one"
     );
     let shed = s
-        .slate(&["topic", "edit", "shed", "--remove-area", "garden", "--json"])
+        .slate(&[
+            "topic",
+            "edit",
+            "shed",
+            "--remove-space",
+            "garden",
+            "--json",
+        ])
         .json();
     assert_eq!(shed["areas"], json!(["home"]));
 
-    // A task in the topic is in its areas, and can be in more.
+    // A task in the topic is in its spaces, and can be in more.
     let task = s
-        .slate(&["add", "Buy wood @shed", "-a", "trips", "--json"])
+        .slate(&["add", "Buy wood @shed", "-s", "trips", "--json"])
         .json();
     assert_eq!(task["areas"], json!(["home", "trips"]));
     let out = s.slate(&["show", "PER-1"]).ok();
@@ -179,24 +192,24 @@ fn work_can_be_in_several_areas() {
     let run = s.slate(&[
         "edit",
         "PER-1",
-        "--add-area",
+        "--add-space",
         "garden",
-        "--remove-area",
+        "--remove-space",
         "home",
-        "--remove-area",
+        "--remove-space",
         "trips",
         "--json",
     ]);
     assert_eq!(run.json()["areas"], json!(["home", "garden"]));
-    assert_eq!(run.stderr(), "Still in home: its topic is in that area\n");
+    assert_eq!(run.stderr(), "Still in home: its topic is in that space\n");
 
     s.slate(&["add", "Loose"]).ok();
     let list = |args: &[&str]| s.slate(&[&["ls"], args].concat()).ok();
-    for area in ["home", "garden"] {
-        let out = list(&["--area", area]);
+    for space in ["home", "garden"] {
+        let out = list(&["--space", space]);
         assert!(out.contains("PER-1") && !out.contains("PER-2"), "{out}");
     }
-    let out = list(&["--no-area"]);
+    let out = list(&["--no-space"]);
     assert!(out.contains("PER-2") && !out.contains("PER-1"), "{out}");
 }
 
@@ -208,11 +221,18 @@ fn the_old_words_still_work() {
         .ok();
     s.slate(&["add", "Tile it", "--project", "mat"]).ok();
     s.slate(&["add", "Read up", "-i", "kern"]).ok();
+    s.slate(&["area", "add", "Rust"]).ok();
+    s.slate(&["add", "Borrow checker", "-a", "rust"]).ok();
+    s.slate(&["edit", "PER-3", "--add-area", "kern"]).ok();
+    assert!(s.slate(&["ls", "--area", "kern"]).ok().contains("Borrow"));
+    assert!(s.slate(&["areas"]).ok().contains("Rust"));
     s.slate(&["note", "add", "-p", "mat", "A paper"]).ok();
     assert!(s.slate(&["interests"]).ok().contains("Kernels"));
     assert!(s.slate(&["projects"]).ok().contains("Matmul"));
     assert!(s.slate(&["notes", "-p", "mat"]).ok().contains("A paper"));
-    assert_eq!(s.slate(&["ls", "--inbox"]).ok(), "No tasks.\n");
+    for none in ["--inbox", "--no-area"] {
+        assert_eq!(s.slate(&["ls", none]).ok(), "No tasks.\n");
+    }
     assert!(
         s.slate(&["ls", "--project", "mat"])
             .ok()

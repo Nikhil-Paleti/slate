@@ -6,20 +6,20 @@ use serde_json::json;
 #[test]
 fn topics_with_progress() {
     let s = Server::new();
-    s.area("life", "Life");
+    s.space("life", "Life");
     let made = s
-        .slate(&["topic", "add", "Kitchen redo", "-a", "life", "--json"])
+        .slate(&["topic", "add", "Kitchen redo", "-s", "life", "--json"])
         .json();
     assert_eq!(made["status"], "active");
     assert_eq!(made["position"], "i");
     let second = s
         .slate(&[
-            "topic", "add", "Taxes", "--status", "planned", "-a", "life", "--json",
+            "topic", "add", "Taxes", "--status", "planned", "-s", "life", "--json",
         ])
         .json();
     assert_eq!(second["position"], "r", "goes after the first");
 
-    let run = s.slate(&["topic", "add", "taxes", "-a", "life"]);
+    let run = s.slate(&["topic", "add", "taxes", "-s", "life"]);
     assert_eq!(run.stderr(), "slate: there's already a topic \"taxes\"\n");
 
     let id = made["id"].as_str().unwrap();
