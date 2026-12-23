@@ -19,8 +19,6 @@ mod delete;
 mod files;
 mod habits;
 mod history;
-#[cfg(test)]
-mod limits;
 mod links;
 mod names;
 pub(crate) mod old_space;

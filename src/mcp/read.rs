@@ -170,12 +170,9 @@ impl Filter {
         };
         let (sql, sql_args) = tasks::list_sql(q)?;
         let mut stmt = c.prepare_cached(&sql)?;
-        let mut rows = stmt
+        let rows = stmt
             .query_map(rusqlite::params_from_iter(sql_args), tasks::to_json)?
             .collect::<Result<Vec<_>, _>>()?;
-        for row in &mut rows {
-            names.count_seen(c, row)?;
-        }
         Ok(rows)
     }
 }
@@ -293,9 +290,20 @@ pub fn task_view(
         .query_map([task["id"].as_str().unwrap_or_default()], tasks::to_json)?
         .collect::<Result<_, _>>()?;
     // A subtask can sit in spaces of its own: show only those the caller may
-    // see.
-    let shown = all.iter().filter(|ch| names.sees(&ch["spaces"]));
-    let children: Vec<Value> = shown.map(|ch| names.task(ch, None, false)).collect();
+    // see, and count only them.
+    let shown: Vec<&Value> = all.iter().filter(|ch| names.sees(&ch["spaces"])).collect();
+    if shown.len() < all.len() {
+        let done = shown.iter().filter(|ch| ch["status"] == "done").count();
+        let o = out.as_object_mut().expect("object");
+        o.remove("subtasks");
+        if !shown.is_empty() {
+            o.insert(
+                "subtasks".into(),
+                json!({ "total": shown.len(), "done": done }),
+            );
+        }
+    }
+    let children: Vec<Value> = shown.iter().map(|ch| names.task(ch, None, false)).collect();
     if !children.is_empty() {
         out["children"] = Value::Array(children);
     }

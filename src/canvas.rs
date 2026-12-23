@@ -555,11 +555,10 @@ pub fn unplace_in(w: &mut LocalWriter<'_>, canvas: &str, task: &str) -> anyhow::
 struct Card {
     /// Its short id.
     key: Option<String>,
-    /// The parent's short id and spaces, for a subtask.
-    parent: Option<(String, Value)>,
-    /// Whether each of its subtasks is done, and its spaces, leaving out
-    /// canceled ones.
-    subtasks: Vec<(bool, Value)>,
+    /// The parent's short id, for a subtask.
+    parent: Option<String>,
+    /// Done and all of its subtasks, leaving out canceled ones, when it has any.
+    subtasks: Option<(i64, i64)>,
     title: String,
     /// None for a note.
     status: Option<String>,
@@ -569,44 +568,33 @@ struct Card {
 
 fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Card>> {
     let mut stmt = c.prepare_cached(&format!(
-        "SELECT t.id, t.short_id, t.title, t.status, {}, p.short_id, {}
+        "SELECT t.id, t.short_id, t.title, t.status, {}, p.short_id,
+                (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
+                   AND k.status != 'canceled'),
+                (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
+                   AND k.status = 'done')
          FROM tasks t LEFT JOIN tasks p ON p.id = t.parent_id AND p.deleted = 0
          WHERE t.id = ?1 AND t.deleted = 0",
-        crate::space_items::task_all("t"),
-        crate::space_items::task_all("p")
+        crate::space_items::task_all("t")
     ))?;
-    let mut kids = c.prepare_cached(&format!(
-        "SELECT k.status = 'done', {} FROM tasks k
-         WHERE k.parent_id = ?1 AND k.deleted = 0 AND k.status != 'canceled'",
-        crate::space_items::task_all("k")
-    ))?;
-    let list = |r: &rusqlite::Row<'_>, n: usize| -> rusqlite::Result<Value> {
-        Ok(serde_json::from_str(&r.get::<_, String>(n)?).unwrap_or_default())
-    };
     let mut out = HashMap::new();
     for id in ids {
         let card = stmt
             .query_row([id], |r| {
-                let parent: Option<String> = r.get(5)?;
+                let (all, done): (i64, i64) = (r.get(6)?, r.get(7)?);
                 Ok(Card {
                     key: r.get(1)?,
-                    parent: match parent {
-                        Some(key) => Some((key, list(r, 6)?)),
-                        None => None,
-                    },
-                    subtasks: Vec::new(),
+                    parent: r.get(5)?,
+                    subtasks: (all > 0).then_some((done, all)),
                     title: r.get(2)?,
                     status: r.get(3)?,
-                    spaces: list(r, 4)?,
+                    spaces: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default(),
                     homes: Vec::new(),
                 })
             })
             .optional()?;
         if let Some(mut card) = card {
             card.homes = homes_of_task(c, id)?;
-            card.subtasks = kids
-                .query_map([id], |r| Ok((r.get(0)?, list(r, 1)?)))?
-                .collect::<Result<_, _>>()?;
             out.insert(id.clone(), card);
         }
     }
@@ -703,18 +691,11 @@ pub fn outline(
             Some(status) => v["status"] = json!(status),
             None => v["kind"] = json!("note"),
         }
-        if let Some((p, _)) = k.parent.as_ref().filter(|(_, spaces)| visible(spaces)) {
+        if let Some(p) = &k.parent {
             v["parent"] = json!(p);
         }
-        let kids: Vec<bool> = k
-            .subtasks
-            .iter()
-            .filter(|(_, spaces)| visible(spaces))
-            .map(|(done, _)| *done)
-            .collect();
-        if !kids.is_empty() {
-            let done = kids.iter().filter(|done| **done).count();
-            v["subtasks"] = json!(format!("{done}/{}", kids.len()));
+        if let Some((done, all)) = k.subtasks {
+            v["subtasks"] = json!(format!("{done}/{all}"));
         }
         if !k.homes.contains(home)
             && let Some(h) = k.homes.first()

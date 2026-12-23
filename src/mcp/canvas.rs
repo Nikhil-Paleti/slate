@@ -344,7 +344,7 @@ pub async fn update_frame(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 /// Puts a task just made beside `near` (a short id) and links them when
 /// `link` names a kind, from `near` to it. It goes on the canvas `near`
 /// sits on: its own topic's or space's if `near` is there, else
-/// `near`'s own, else the first the caller may see.
+/// `near`'s own, else the first.
 pub fn place_new_near(
     w: &mut LocalWriter<'_>,
     names: &Names,
@@ -354,13 +354,7 @@ pub fn place_new_near(
 ) -> Result<(), ToolError> {
     let n = self::task(w, names, near, "near")?;
     let key = n["short_id"].as_str().unwrap_or_default().to_owned();
-    let mut on = Vec::new();
-    for canvas in canvas::of_task(w.tx(), &id_of(&n))? {
-        let home = canvas::home_of(w.tx(), &canvas)?;
-        if !names.limited || home.is_some_and(|h| home_name(names, &h).is_some()) {
-            on.push(canvas);
-        }
-    }
+    let on = canvas::of_task(w.tx(), &id_of(&n))?;
     let first = |homes: Vec<Home>| homes.iter().map(Home::canvas_id).find(|c| on.contains(c));
     let canvas_id = first(canvas::homes_of_task(w.tx(), task)?)
         .or(first(canvas::homes_of_task(w.tx(), &id_of(&n))?))

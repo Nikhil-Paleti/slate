@@ -379,7 +379,6 @@ pub fn create_task_in(
         v => super::checklist::texts(v, "checklist")?,
     };
     let mut f = fields(w.tx(), names, args, vec![])?;
-    super::files::check_shown(w, names, f.get("description"), &Value::Null)?;
     let made = new_labels(w, names, args)?;
     add_label_ids(&mut f, vec![], made);
     // An agent limited to some spaces works in the first of them unless it
@@ -410,23 +409,14 @@ pub fn create_task_in(
     // Everything homed on a topic or space sits on its canvas.
     crate::canvas::place_at_home_in(w, &id)?;
     let reopened = crate::closing::reopen_home_in(w, &id)?;
-    stays_in(w, names, &id, None)?;
+    still_seen(w, names, &id)?;
     Ok((id, reopened))
 }
 
 /// Keeps an agent limited to some spaces from putting a task out of them,
-/// where it would lose sight of it, or into a topic or space it can't see.
-/// `was` is the task before, unless it's new.
-pub(super) fn stays_in(
-    w: &LocalWriter<'_>,
-    names: &Names,
-    id: &str,
-    was: Option<&Value>,
-) -> Result<(), ToolError> {
-    if !names.limited {
-        return Ok(());
-    }
-    let Some(task) = names.find_task(w.tx(), id)? else {
+/// where it would lose sight of it.
+fn still_seen(w: &LocalWriter<'_>, names: &Names, id: &str) -> Result<(), ToolError> {
+    if names.limited && names.find_task(w.tx(), id)?.is_none() {
         return Err(ToolError(format!(
             "you may only work in {}: keep the task in one of them",
             match names.spaces.as_slice() {
@@ -438,28 +428,6 @@ pub(super) fn stays_in(
                     .join(", "),
             }
         )));
-    };
-    // Out of a topic, a task keeps the topic's main space: not a new one.
-    let had = |field: &str, id: &str| {
-        was.is_some_and(|t| {
-            t[field] == id
-                || t["spaces"]
-                    .as_array()
-                    .is_some_and(|s| s.contains(&json!(id)))
-        })
-    };
-    let new = |field: &str| task[field].as_str().filter(|id| !had(field, id));
-    if new("topic_id").is_some_and(|t| names.topic_name(t).is_none()) {
-        return Err(ToolError(
-            "that would put it in a topic you can't see (a subtask goes in its parent's): \
-             give a topic of yours with topic"
-                .into(),
-        ));
-    }
-    if new("space_id").is_some_and(|s| names.space_name(s).is_none()) {
-        return Err(ToolError(
-            "that would put it in a space you can't see".into(),
-        ));
     }
     Ok(())
 }
@@ -483,13 +451,8 @@ pub fn update_task_in(
         .filter_map(|l| l.as_str().map(str::to_owned))
         .collect();
     let mut f = fields(w.tx(), names, args, labels.clone())?;
-    super::files::check_shown(w, names, f.get("description"), &task["description"])?;
     let made = new_labels(w, names, args)?;
     add_label_ids(&mut f, labels, made);
-    if names.limited && f.contains_key("spaces") {
-        let own = crate::space_items::own(w.tx(), task["id"].as_str().unwrap_or_default())?;
-        super::spaces::keep_unseen(names, &own, &mut f);
-    }
     super::spaces::add_and_remove(names, args, &task["spaces"], &mut f)?;
     // Said to be a task, a note starts like a new one.
     if args["kind"] == "task" && task["status"].is_null() && !f.contains_key("status") {
@@ -505,7 +468,7 @@ pub fn update_task_in(
     }
     if !f.is_empty() {
         crate::closing::update_task_in(w, &id, f)?;
-        stays_in(w, names, &id, Some(&task))?;
+        still_seen(w, names, &id)?;
     }
     super::order::place_in(w, names, &id, args)?;
     Ok(id)
@@ -523,7 +486,6 @@ where
         .engine
         .write(ctx.author(), move |w| {
             let names = Names::load(w.tx(), only.as_deref())?;
-            w.keep_to(names.only());
             step(w, &names).map_err(anyhow::Error::new)
         })
         .await?)
@@ -1076,93 +1038,5 @@ mod tests {
                 .unwrap()
                 .contains("read-only")
         );
-    }
-
-    /// An agent limited to Personal, whose work shares some with Work's.
-    #[tokio::test]
-    async fn a_limited_agent_moves_nothing_past_its_spaces() {
-        let mut app = TestApp::with_proxy().await;
-        let limits: crate::mcp::AgentSpaces = "n8n=Personal;Claude=*".parse().unwrap();
-        app.router = app.router.layer(axum::Extension(limits));
-        seed(&app).await;
-        let call = async |agent: &str, tool: &str, args: Value| -> Result<Value, String> {
-            let r = crate::mcp::test::tool_as(&app, agent, tool, args).await;
-            let said = r["content"][0]["text"].as_str().unwrap();
-            match r["isError"] == true {
-                true => Err(said.to_owned()),
-                false => Ok(serde_json::from_str(said).unwrap()),
-            }
-        };
-        let all = async |tool: &str, args: Value| call("Claude", tool, args).await.unwrap();
-        let limited = async |tool: &str, args: Value| call("n8n", tool, args).await;
-        let id = "00000003";
-
-        // It keeps what it can't see when it says which spaces.
-        all(
-            "update_task",
-            json!({"id": id, "spaces": ["Work", "Personal"]}),
-        )
-        .await;
-        limited("update_task", json!({"id": id, "spaces": ["Personal"]}))
-            .await
-            .unwrap();
-        let task = all("get_task", json!({"id": id})).await;
-        assert_eq!(
-            task["spaces"],
-            json!(["Work", "Personal"]),
-            "in their order"
-        );
-        all(
-            "create_topic",
-            json!({"name": "Shared", "spaces": ["Work", "Personal"]}),
-        )
-        .await;
-        let args = json!({"topic": "Shared", "spaces": ["Personal"], "status": "active"});
-        limited("update_topic", args).await.unwrap();
-        let topics = all("list_topics", json!({"space": "Work"})).await;
-        let shared = topics["topics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["name"] == "Shared");
-        assert_eq!(shared.unwrap()["spaces"], json!(["Work", "Personal"]));
-
-        // A subtask would go in its parent's topic.
-        let args = json!({"id": id, "topic": "Launch", "spaces": ["Personal"]});
-        all("update_task", args).await;
-        let args = json!({"title": "Milk", "parent": id});
-        let e = limited("create_task", args).await.unwrap_err();
-        assert!(e.contains("a topic you can't see"), "{e}");
-        limited("update_task", json!({"id": id, "priority": "high"}))
-            .await
-            .unwrap();
-
-        // Undone, another agent's move would put it back.
-        all("update_task", json!({"id": id, "topic": "Shared"})).await;
-        let history = limited("get_task_history", json!({"id": id}))
-            .await
-            .unwrap();
-        let changes = history["changes"].as_array().unwrap();
-        let undo = |field: &str| {
-            let c = changes.iter().find(|c| c["field"] == field).unwrap();
-            json!({"id": id, "change": c["change"]})
-        };
-        limited("undo_change", undo("priority")).await.unwrap();
-
-        // The new card beside another goes on a canvas it can see.
-        all("place_on_canvas", json!({"task": id, "topic": "Launch"})).await;
-        all(
-            "update_task",
-            json!({"id": id, "topic": null, "spaces": ["Personal"]}),
-        )
-        .await;
-        limited("place_on_canvas", json!({"task": id}))
-            .await
-            .unwrap();
-        limited("create_task", json!({"title": "Eggs", "near": id}))
-            .await
-            .unwrap();
-        let launch = all("get_canvas", json!({"topic": "Launch"})).await;
-        assert!(!launch.to_string().contains("Eggs"), "{launch}");
     }
 }

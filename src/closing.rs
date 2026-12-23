@@ -65,43 +65,30 @@ fn bad(why: &str) -> anyhow::Error {
 }
 
 /// Opens the main space of the topic `id` when every space it's in is closed,
-/// which would keep the topic out of sight: for an agent limited to some
-/// spaces, the first of its own. Returns the space's name.
+/// which would keep the topic out of sight. Returns the space's name.
 pub fn open_topic_space_in(w: &mut LocalWriter<'_>, id: &str) -> anyhow::Result<Option<String>> {
-    let all = space_items::topic_all("p");
+    let main = space_items::topic_main("p");
     open_space_in(
         w,
-        &format!("SELECT {all} FROM topics p WHERE p.id = ?1"),
+        &format!("(SELECT {main} FROM topics p WHERE p.id = ?1)"),
         id,
     )
 }
 
-/// Opens the first of the spaces `all` finds for `?1`, the row `id` (main
-/// first), if they're all closed.
-fn open_space_in(w: &mut LocalWriter<'_>, all: &str, id: &str) -> anyhow::Result<Option<String>> {
-    let spaces: String = w.tx().query_row(all, [id], |r| r.get(0))?;
-    let spaces: Vec<String> = serde_json::from_str(&spaces)?;
-    let state = |space: &str| -> rusqlite::Result<(String, bool)> {
-        w.tx().query_row(
-            "SELECT name, state = 'archived' FROM spaces WHERE id = ?1",
-            [space],
+/// Opens the space `main` finds for `?1`, the row `id`, if it's closed. A
+/// main space is closed only when all of them are.
+fn open_space_in(w: &mut LocalWriter<'_>, main: &str, id: &str) -> anyhow::Result<Option<String>> {
+    let space: Option<(String, String)> = w
+        .tx()
+        .query_row(
+            &format!("SELECT id, name FROM spaces WHERE state = 'archived' AND id = {main}"),
+            [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
-    };
-    // The main one is closed only when all of them are.
-    let Some(main) = spaces.first() else {
+        .optional()?;
+    let Some((space, name)) = space else {
         return Ok(None);
     };
-    if !state(main)?.1 {
-        return Ok(None);
-    }
-    let mut may = spaces
-        .iter()
-        .filter(|s| w.only().is_none_or(|o| o.contains(s)));
-    let Some(space) = may.next().cloned() else {
-        return Ok(None);
-    };
-    let (name, _) = state(&space)?;
     w.set(Entity::Space, &space, "state", json!("active"))?;
     Ok(Some(name))
 }
@@ -127,23 +114,17 @@ pub fn update_task_in(
 }
 
 /// Reopens the topic and the space the new task `id` went in, when they're
-/// closed and the task is open, but none an agent limited to some spaces
-/// can't see. Returns the names of what it reopened.
+/// closed and the task is open. Returns the names of what it reopened.
 pub fn reopen_home_in(w: &mut LocalWriter<'_>, id: &str) -> anyhow::Result<Vec<String>> {
-    let only = w.only().map(|o| json!(o).to_string());
     // Archived itself or with its parent, it's out of sight anyway.
     let topic: Option<Option<String>> = w
         .tx()
         .query_row(
-            &format!(
-                "SELECT (SELECT p.id FROM topics p WHERE p.id = t.topic_id AND p.deleted = 0
-                           AND (?2 IS NULL OR {}))
+            "SELECT (SELECT p.id FROM topics p WHERE p.id = t.topic_id AND p.deleted = 0)
              FROM tasks t LEFT JOIN tasks up ON up.id = t.parent_id
              WHERE t.id = ?1 AND t.status NOT IN ('done', 'canceled')
                AND t.archived_at IS NULL AND up.archived_at IS NULL",
-                space_items::topic_in_any("p", "?2")
-            ),
-            params![id, only],
+            [id],
             |r| r.get(0),
         )
         .optional()?;
@@ -166,10 +147,10 @@ pub fn reopen_home_in(w: &mut LocalWriter<'_>, id: &str) -> anyhow::Result<Vec<S
             )?);
         }
     }
-    let all = space_items::task_all("t");
+    let main = space_items::task_main("t");
     names.extend(open_space_in(
         w,
-        &format!("SELECT {all} FROM tasks t WHERE t.id = ?1"),
+        &format!("(SELECT {main} FROM tasks t WHERE t.id = ?1)"),
         id,
     )?);
     Ok(names)
