@@ -37,6 +37,7 @@ describe('board', () => {
     flushSync();
 
     expect([...target.querySelectorAll('section h3')].map((h) => h.textContent?.replace(/[\d!]/g, '').trim())).toEqual([
+      'Notes',
       'Urgent',
       'High',
       'Medium',
@@ -93,7 +94,7 @@ describe('board', () => {
     expect(ui.adding).toBe('');
 
     ui.adding = null;
-    const backlog = target.querySelectorAll('section')[0]!;
+    const backlog = target.querySelectorAll('section')[1]!;
     const add = [...backlog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New card')!;
     add.click();
     expect(ui.addTo).toEqual({ status: 'backlog' });

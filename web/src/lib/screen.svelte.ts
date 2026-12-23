@@ -21,7 +21,7 @@ import { needsPlan } from './plan';
 import { readShortId } from './short-id';
 import { dayPlan, plannedMinutes, type Section } from './today';
 import { entriesOf, taskTimes, topicTimes, runningEntries, type TaskTime } from './time';
-import { type CheckItem, type Habit, type Space, type Task, type Label, type Topic, type TimeEntry } from './types';
+import { isNote, type CheckItem, type Habit, type Space, type Task, type Label, type Topic, type TimeEntry } from './types';
 import { unsorted } from './topics';
 import type { Ui, View } from './ui.svelte';
 import {
@@ -124,6 +124,9 @@ export class Screen {
   /** Every task, archived ones too. */
   readonly allTasks = $derived.by<Task[]>(() => tasksOnly(this.session.replica.tasks.values()));
 
+  /** Every note, archived ones too. */
+  private readonly allNotes = $derived.by<Task[]>(() => [...this.session.replica.tasks.values()].filter((t) => !t.deleted && isNote(t)));
+
   /** Live tasks: archived work stays out of everyday views. */
   readonly liveTasks = $derived.by<Task[]>(() =>
     this.allTasks.filter((t) => !taskArchived(t, this.session.replica)),
@@ -203,13 +206,13 @@ export class Screen {
     return notes.filter((t) => fits(t, this.noteFilters, this.session.replica, this.now));
   }
 
-  /** The tasks the page showing holds, before its filters. */
+  /** The tasks and notes the page showing holds, before its filters. */
   readonly pool = $derived.by<Task[]>(() => {
     const p = this.topic;
     // A topic's own page shows its work even while the topic is archived.
-    if (p) return this.allTasks.filter((i) => i.topic_id === p.id && !ownArchived(i, this.session.replica));
-    if (this.space) return this.spaceFacts.get(this.space.id)?.tasks ?? [];
-    return this.liveTasks;
+    if (p) return [...this.allTasks, ...this.allNotes].filter((i) => i.topic_id === p.id && !ownArchived(i, this.session.replica));
+    if (this.space) return [...(this.spaceFacts.get(this.space.id)?.tasks ?? []), ...this.allSpaceNotes.flatMap((g) => g.notes)];
+    return [...this.liveTasks, ...this.allNotes.filter((t) => !taskArchived(t, this.session.replica))];
   });
 
   /** A space's page leaves its closed work out, under its topics, until a status filter is on. */
