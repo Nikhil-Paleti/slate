@@ -3,7 +3,7 @@ import { calendarHabits, calendarTasks, calendarTimes, endOf, firstHour, itemId,
 import { fromLocalParts } from './time';
 import { blank, type Habit, type Task, type TimeEntry } from './types';
 
-const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), ...f });
+const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), status: 'todo', ...f });
 
 describe('calendar', () => {
   it('shows a day, three days from the anchor, or the Monday-first week holding it', () => {
@@ -50,7 +50,7 @@ describe('calendar', () => {
         task('out', { do_on: '2026-12-28' }),
         task('done', { do_on: '2026-12-21', status: 'done' }),
         task('gone', { do_on: '2026-12-21', deleted: true }),
-        task('note', { do_on: '2026-12-21', kind: 'note' }),
+        task('note', { do_on: '2026-12-21', status: null }),
       ],
       viewDates('week', '2026-12-23'),
     );

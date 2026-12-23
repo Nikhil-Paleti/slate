@@ -98,6 +98,11 @@ describe('renderMarkdown', () => {
   it('names a picture kept in slate, and loads nothing itself', () => {
     expect(md('Look: ![The <gate>](slate-file:0198c1-ab)')).toBe('<p>Look: <img data-file="0198c1-ab" alt="The &lt;gate&gt;"></p>');
     expect(md('![](slate-file:a)')).toBe('<p><img data-file="a" alt=""></p>');
+    expect(md('![The `gate` <x>](slate-file:a)')).toBe('<p><img data-file="a" alt="The gate &lt;x&gt;"></p>');
+    // A picture that is a link itself.
+    expect(md('[![Map](slate-file:a)](https://example.com)')).toBe(
+      '<p><a href="https://example.com" target="_blank" rel="noopener noreferrer"><img data-file="a" alt="Map"></a></p>',
+    );
     // A picture on another site is a link to it.
     expect(md('![Map](https://example.com/a.png)')).toBe(
       '<p><a href="https://example.com/a.png" target="_blank" rel="noopener noreferrer">Map</a></p>',
@@ -106,6 +111,14 @@ describe('renderMarkdown', () => {
       expect(md(not)).not.toMatch(/<(img|a)\b/);
     }
     expect(md('![x" onerror="alert(1)](slate-file:a)')).not.toMatch(/"\s*onerror/);
+  });
+
+  it('keeps a link or picture out of the address it is glued to', () => {
+    const link = '<a href="https://b.c/onclick=x//" target="_blank" rel="noopener noreferrer">y</a>';
+    const before = '<a href="https://a.b/" target="_blank" rel="noopener noreferrer">https://a.b/</a>';
+    expect(md('https://a.b/[y](https://b.c/onclick=x//)')).toBe(`<p>${before}${link}</p>`);
+    expect(md('https://a.b/![y](slate-file:a)')).toBe(`<p>${before}<img data-file="a" alt="y"></p>`);
+    expect(md('[z](https://a.b/![y](slate-file:a))')).not.toMatch(/href="[^"]*<img/);
   });
 
   it('writes a picture and finds the ones in a text', () => {

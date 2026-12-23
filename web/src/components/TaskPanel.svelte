@@ -2,7 +2,7 @@
   // The panel on the right that opens a task: a mica SidePanel, beside the
   // list on wide screens and over it on narrower ones (the whole screen on
   // phones). TaskBody is the task itself.
-  import { Badge, Button, SidePanel, StatusIcon } from 'mica';
+  import { Badge, Button, Icon, SidePanel, StatusIcon } from 'mica';
   import { taskArchived } from '../lib/archive';
   import { focusPanel } from '../lib/panel';
   import type { Screen } from '../lib/screen.svelte';
@@ -14,8 +14,8 @@
   let { screen, task }: { screen: Screen; task: Task } = $props();
   const ui = $derived(screen.ui);
   const key = $derived(screen.key(task));
-  const project = $derived(screen.projectOf(task));
-  /** Archived itself or with its parent, project or interest. */
+  const topic = $derived(screen.topicOf(task));
+  /** Archived itself or with its parent, topic or space. */
   const archived = $derived(taskArchived(task, screen.session.replica));
 
   let copied = $state(false);
@@ -57,9 +57,9 @@
   }}
 >
   {#snippet header()}
-    <StatusIcon status={task.status} />
+    {#if task.status}<StatusIcon status={task.status} />{:else}<Icon name="note" size="lg" />{/if}
     <span class="id mono">{key}</span>
-    {#if project}<span class="where">· {project.name}</span>{/if}
+    {#if topic}<span class="where">· {topic.name}</span>{/if}
     {#if archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}
   {/snippet}
   {#snippet actions()}

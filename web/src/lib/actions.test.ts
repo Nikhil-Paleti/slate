@@ -3,9 +3,10 @@ import {
   addSubtask,
   archiveTask,
   unarchiveTask,
-  createProject,
+  newTopic,
   moveCard,
   dropNote,
+  makeNote,
   moveNote,
   noteGroupKey,
   rename,
@@ -13,8 +14,7 @@ import {
   planAt,
   setDoAt,
   setDoOn,
-  setProjectStatus,
-  setKind,
+  setTopicStatus,
   setStatus,
   toggleLabel,
 } from './actions';
@@ -27,15 +27,15 @@ function replica() {
   const r = new Replica(new MemoryStore(), 'web-test0001');
   r.edit('label', 'bug', { name: 'bug' });
   r.edit('label', 'any', { name: 'any' });
-  r.edit('task', 'i', { title: 'Parent', project_id: 'proj', labels: ['bug', 'any'] });
+  r.edit('task', 'i', { title: 'Parent', topic_id: 'proj', labels: ['bug', 'any'], status: 'todo' });
   return r;
 }
 
 describe('actions', () => {
   it('plans tasks for a day, keeping their times, and undoes it', () => {
     const r = replica();
-    r.edit('task', 'a', { title: 'A', do_on: '2026-12-01', do_at: '09:00' });
-    r.edit('task', 'b', { title: 'B', due: '2026-12-02' });
+    r.edit('task', 'a', { title: 'A', do_on: '2026-12-01', do_at: '09:00', status: 'todo' });
+    r.edit('task', 'b', { title: 'B', due: '2026-12-02', status: 'todo' });
     const undo = planFor(r, [r.tasks.get('a')!, r.tasks.get('b')!], '2026-12-06');
     expect([r.tasks.get('a')!.do_on, r.tasks.get('a')!.do_at, r.tasks.get('b')!.do_on]).toEqual(['2026-12-06', '09:00', '2026-12-06']);
     undo();
@@ -66,7 +66,7 @@ describe('actions', () => {
   it('makes subtasks only one level deep', () => {
     const r = replica();
     const kid = addSubtask(r, r.tasks.get('i')!, '  Kid  ')!;
-    expect(r.tasks.get(kid)).toMatchObject({ title: 'Kid', parent_id: 'i', project_id: 'proj' });
+    expect(r.tasks.get(kid)).toMatchObject({ title: 'Kid', parent_id: 'i', topic_id: 'proj' });
     expect(addSubtask(r, r.tasks.get(kid)!, 'Grandkid')).toBeNull();
     expect(addSubtask(r, r.tasks.get('i')!, '   ')).toBeNull();
   });
@@ -80,29 +80,26 @@ describe('actions', () => {
     expect(r.tasks.get('i')!.labels).toEqual(['any']);
   });
 
-  it('makes a task a note only when it has a home and no subtasks, parent or timer', () => {
+  it('makes a task a note by taking its status, but not with subtasks or under a task', () => {
     const r = replica();
     const kid = addSubtask(r, r.tasks.get('i')!, 'Kid')!;
-    expect(setKind(r, r.tasks.get('i')!, 'note')).toContain('subtasks');
-    expect(setKind(r, r.tasks.get(kid)!, 'note')).toContain('subtask');
-    r.edit('task', 'b', { title: 'Read', status: 'backlog' });
-    expect(setKind(r, r.tasks.get('b')!, 'note')).toBe('A note needs a topic or an area: give it one first.');
-    expect(r.tasks.get('b')!.kind ?? 'task').toBe('task');
-    r.edit('task', 'b', { interest_id: 'k' });
-    expect(setKind(r, r.tasks.get('b')!, 'note')).toBeNull();
-    expect(r.tasks.get('b')).toMatchObject({ kind: 'note', status: 'todo' });
+    expect(makeNote(r, r.tasks.get('i')!)).toContain('subtasks');
+    expect(makeNote(r, r.tasks.get(kid)!)).toContain('subtask');
+    r.edit('task', 'b', { title: 'Read', status: 'backlog', estimate: 30, do_on: '2026-12-20' });
+    expect(makeNote(r, r.tasks.get('b')!)).toBeNull();
+    expect(r.tasks.get('b')).toMatchObject({ status: null, estimate: 30, do_on: '2026-12-20' });
     expect(addSubtask(r, r.tasks.get('b')!, 'Under a note')).toBeNull();
-    expect(setKind(r, r.tasks.get('b')!, 'task')).toBeNull();
-    expect(r.tasks.get('b')!.kind).toBe('task');
-    setStatus(r, r.tasks.get('b')!, 'in_progress', 5000);
-    expect(setKind(r, r.tasks.get('b')!, 'note')).toContain('timer');
-    expect(r.tasks.get('b')!.kind).toBe('task');
+    const before = r.outbox.length;
+    expect(makeNote(r, r.tasks.get('b')!)).toBeNull();
+    expect(r.outbox.length).toBe(before);
+    setStatus(r, r.tasks.get('b')!, 'todo');
+    expect(r.tasks.get('b')!.status).toBe('todo');
   });
 
   it('drops a card into another column and place', () => {
     const r = replica();
-    r.edit('task', 'a', { title: 'a', priority: 2 });
-    r.edit('task', 'b', { title: 'b', priority: 2 });
+    r.edit('task', 'a', { title: 'a', priority: 2, status: 'todo' });
+    r.edit('task', 'b', { title: 'b', priority: 2, status: 'todo' });
     const all = () => [...r.tasks.values()];
     let high = boardColumns(all(), 'priority')[1]!;
     moveCard(r, high, r.tasks.get('i')!, 1);
@@ -142,8 +139,8 @@ describe('the timer follows status', () => {
 
   it('starting another task runs beside the first, and Done stops only its own', () => {
     const r = replica();
-    r.edit('task', 'b', { title: 'b' });
-    r.edit('task', 'c', { title: 'c' });
+    r.edit('task', 'b', { title: 'b', status: 'todo' });
+    r.edit('task', 'c', { title: 'c', status: 'todo' });
     setStatus(r, r.tasks.get('i')!, 'in_progress', T);
     setStatus(r, r.tasks.get('b')!, 'in_progress', T + 60_000);
     expect(runningEntries(r.timeentries.values()).map((e) => e.task_id)).toEqual(['b', 'i']);
@@ -171,16 +168,16 @@ describe('the timer follows status', () => {
   });
 });
 
-describe('projects', () => {
+describe('topics', () => {
   it('adds a topic at the end and sets its status', () => {
     const r = replica();
-    const a = createProject(r, ' Launch ', [])!;
-    const b = createProject(r, 'Hiring', visible(r.projects.values()))!;
-    expect(createProject(r, '  ', [])).toBeNull();
-    expect(visible(r.projects.values()).map((p) => p.name)).toEqual(['Launch', 'Hiring']);
-    expect(r.projects.get(a)!.status).toBe('active');
-    setProjectStatus(r, r.projects.get(b)!, 'paused');
-    expect(r.projects.get(b)!.status).toBe('paused');
+    const a = newTopic(r, ' Launch ', [])!;
+    const b = newTopic(r, 'Hiring', visible(r.topics.values()))!;
+    expect(newTopic(r, '  ', [])).toBeNull();
+    expect(visible(r.topics.values()).map((p) => p.name)).toEqual(['Launch', 'Hiring']);
+    expect(r.topics.get(a)!.status).toBe('active');
+    setTopicStatus(r, r.topics.get(b)!, 'paused');
+    expect(r.topics.get(b)!.status).toBe('paused');
   });
 });
 
@@ -206,64 +203,47 @@ describe('archive', () => {
     setStatus(r, r.tasks.get('i')!, 'todo', 6000);
     expect(r.tasks.get('i')!.archived_at).toBe(5000);
 
-    r.edit('project', 'proj', { name: 'Launch', status: 'done', archived_at: 7000 });
-    setProjectStatus(r, r.projects.get('proj')!, 'active');
-    expect(r.projects.get('proj')!.archived_at).toBeNull();
+    r.edit('topic', 'proj', { name: 'Launch', status: 'done', archived_at: 7000 });
+    setTopicStatus(r, r.topics.get('proj')!, 'active');
+    expect(r.topics.get('proj')!.archived_at).toBeNull();
   });
 });
 
 describe('notes', () => {
   function withNotes() {
     const r = replica();
-    for (const [id, position, status] of [
-      ['a', 'g', 'todo'],
-      ['b', 'n', 'todo'],
-      ['c', 'u', 'todo'],
-      ['d', 'n', 'done'],
-    ] as const) {
-      r.edit('task', id, { project_id: 'proj', kind: 'note', title: id.toUpperCase(), position, status });
+    for (const [id, position] of [['a', 'g'], ['b', 'n'], ['c', 'u']] as const) {
+      r.edit('task', id, { topic_id: 'proj', status: null, title: id.toUpperCase(), position });
     }
     const notes = () => notesIn(r.tasks.values(), 'proj');
-    const order = () => ({ open: notes().open.map((t) => t.id), done: notes().done.map((t) => t.id) });
+    const order = () => notes().map((t) => t.id);
     return { r, notes, order };
   }
 
   it('reorders a note among the others', () => {
     const { r, notes, order } = withNotes();
-    moveNote(r, notes(), r.tasks.get('c')!, 'open', 0);
-    expect(order().open).toEqual(['c', 'a', 'b']);
-    moveNote(r, notes(), r.tasks.get('c')!, 'open', 2);
-    expect(order().open).toEqual(['a', 'b', 'c']);
+    moveNote(r, notes(), r.tasks.get('c')!, 0);
+    expect(order()).toEqual(['c', 'a', 'b']);
+    moveNote(r, notes(), r.tasks.get('c')!, 2);
+    expect(order()).toEqual(['a', 'b', 'c']);
+    // Dropped on the group's header, it goes to the end.
+    moveNote(r, notes(), r.tasks.get('a')!);
+    expect(order()).toEqual(['b', 'c', 'a']);
   });
 
-  it('puts a note away in Done and brings one back', () => {
+  it("drops a note in its own topic's group, and in no other topic's", () => {
     const { r, notes, order } = withNotes();
-    moveNote(r, notes(), r.tasks.get('a')!, 'done', 0);
-    expect(order()).toEqual({ open: ['b', 'c'], done: ['a', 'd'] });
-    expect(r.tasks.get('a')!.status).toBe('done');
-    // Dropped on Notes' header, it goes to the end.
-    moveNote(r, notes(), r.tasks.get('d')!, 'open');
-    expect(order()).toEqual({ open: ['b', 'c', 'd'], done: ['a'] });
-    expect(r.tasks.get('d')!.status).toBe('todo');
-  });
-
-  it("drops a note in its own topic's group or in Done, and in no other topic's", () => {
-    const { r, notes, order } = withNotes();
-    r.edit('project', 'proj', { name: 'Launch' });
-    r.edit('task', 'own', { interest_id: 'home', kind: 'note', title: 'Own', position: 'b', status: 'todo' });
+    r.edit('topic', 'proj', { name: 'Launch' });
+    r.edit('task', 'own', { space_id: 'home', status: null, title: 'Own', position: 'b' });
     const groups = () => [
-      { project: r.projects.get('proj')!, notes: notes().open },
-      { project: null, notes: [r.tasks.get('own')!] },
+      { topic: r.topics.get('proj')!, notes: notes() },
+      { topic: null, notes: [r.tasks.get('own')!] },
     ];
-    const drop = (id: string, to: string, index?: number) => dropNote(r, groups(), notes().done, r.tasks.get(id)!, to, index);
+    const drop = (id: string, to: string, index?: number) => dropNote(r, groups(), r.tasks.get(id)!, to, index);
     expect(drop('c', noteGroupKey('proj'), 0)).toBe(true);
-    expect(order().open).toEqual(['c', 'a', 'b']);
+    expect(order()).toEqual(['c', 'a', 'b']);
     expect(drop('c', noteGroupKey(null), 0)).toBe(false);
     expect(drop('own', noteGroupKey('proj'), 0)).toBe(false);
-    expect(order().open).toEqual(['c', 'a', 'b']);
-    expect(drop('b', 'done')).toBe(true);
-    expect(order()).toEqual({ open: ['c', 'a'], done: ['d', 'b'] });
-    expect(drop('d', noteGroupKey('proj'))).toBe(true);
-    expect(order()).toEqual({ open: ['c', 'a', 'd'], done: ['b'] });
+    expect(order()).toEqual(['c', 'a', 'b']);
   });
 });

@@ -99,21 +99,21 @@ describe('settings', () => {
     unmount(comp);
   });
 
-  it('opens topics and areas on the canvas until he picks another view', async () => {
+  it('opens topics and spaces on the canvas until he picks another view', async () => {
     const { session, ui, comp } = await setup();
     const choice = (label: string, text: string) =>
-      [...document.querySelectorAll<HTMLElement>(`section[aria-label="Areas and topics"] [aria-label="${label}"] [role="radio"]`)].find((b) => b.textContent?.trim() === text)!;
+      [...document.querySelectorAll<HTMLElement>(`section[aria-label="Spaces and topics"] [aria-label="${label}"] [role="radio"]`)].find((b) => b.textContent?.trim() === text)!;
     expect(choice('Open topics in', 'Canvas').getAttribute('aria-checked')).toBe('true');
-    expect(choice('Open areas in', 'Canvas').getAttribute('aria-checked')).toBe('true');
+    expect(choice('Open spaces in', 'Canvas').getAttribute('aria-checked')).toBe('true');
     choice('Open topics in', 'List').click();
-    choice('Open areas in', 'List').click();
+    choice('Open spaces in', 'List').click();
     flushSync();
-    expect(settingsOf(session.replica)).toMatchObject({ topic_view: 'list', area_view: 'tasks' });
+    expect(settingsOf(session.replica)).toMatchObject({ topic_view: 'list', space_view: 'tasks' });
     expect(choice('Open topics in', 'List').getAttribute('aria-checked')).toBe('true');
     // Pages opened from here on follow it.
-    ui.showProject('any');
+    ui.showTopic('any');
     expect(ui.layout).toBe('list');
-    ui.showInterest('any');
+    ui.showSpace('any');
     expect(ui.pageTab).toBe('tasks');
     unmount(comp);
   });
@@ -190,7 +190,7 @@ describe('settings', () => {
     const { ui, comp, target } = await setup({ phone: false });
     const names = () => [...target.querySelectorAll<HTMLButtonElement>('nav[aria-label="Sections"] button')];
     const showing = () => [...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
-    expect(names().map((b) => b.textContent!.trim())).toEqual(['Tasks and notes', 'Areas and topics', 'Your day', 'Theme', 'Archive', 'This device']);
+    expect(names().map((b) => b.textContent!.trim())).toEqual(['Tasks and notes', 'Spaces and topics', 'Your day', 'Theme', 'Archive', 'This device']);
     expect(showing()).toEqual(['Tasks and notes']);
     names()[2]!.click();
     flushSync();
@@ -202,7 +202,7 @@ describe('settings', () => {
   it('shows every section on a phone, with no list of them', async () => {
     const { comp, target } = await setup();
     expect(target.querySelector('nav')).toBeNull();
-    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Tasks and notes', 'Areas and topics', 'Your day', 'Theme', 'Archive', 'This device']);
+    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Tasks and notes', 'Spaces and topics', 'Your day', 'Theme', 'Archive', 'This device']);
     unmount(comp);
   });
 
