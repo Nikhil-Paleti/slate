@@ -36,6 +36,8 @@ const screens = [
   { name: 'inbox-all-on', ui: inbox({ filters: { 'inbox p': all } }), phone: 'inbox' },
   { name: 'inbox-none-fit', ui: inbox({ filters: { 'inbox p': { status: ['canceled'], label: ['idea'] } } }), phone: 'inbox' },
   { name: 'inbox-status-open', ui: inbox({ filters: { 'inbox p': { status: ['todo'] } } }), phone: 'inbox', then: chip('status') },
+  { name: 'inbox-priority-open', ui: inbox({ filters: { 'inbox p': { priority: ['1', '3'] } } }), phone: 'inbox', then: chip('priority') },
+  { name: 'inbox-area-open', ui: inbox({ filters: { 'inbox p': { area: ['home'] } } }), phone: 'inbox', then: chip('area') },
   { name: 'inbox-group-open', ui: inbox(), phone: 'inbox', then: (page) => page.getByRole('button', { name: /^Group: / }).click() },
   { name: 'inbox-board-done', ui: inbox({ layout: 'board', filters: { 'inbox p': { status: ['todo', 'done'] } } }) },
   { name: 'topic-list', ui: topic('list'), phone: 'topic' },
@@ -76,6 +78,17 @@ const measure = () => {
   if (first) out.first = box(first);
   const over = document.querySelector('.mica-menu, [role="menu"], .mica-sheet');
   if (shown(over)) out.over = [...box(over), over.innerText.trim().replace(/\s+/g, ' ').slice(0, 160)];
+  if (shown(over)) {
+    const rows = [...over.querySelectorAll('.mica-menu-row')];
+    const label = (r) => r.querySelector('.mica-menu-label, .mica-filter-chip-text');
+    out.rows = rows.length;
+    out.icons = rows.filter((r) => r.querySelector('.mica-menu-icon > *')?.getBoundingClientRect().width > 8).length;
+    out.labelsAt = [...new Set(rows.map((r) => Math.round(label(r)?.getBoundingClientRect().x)))];
+    out.rowCut = rows.map(label).filter((l) => l && l.scrollWidth > l.clientWidth).map((l) => l.textContent.trim());
+    out.offMiddle = rows.filter((r) => { const i = r.querySelector('.mica-menu-icon > *')?.getBoundingClientRect(), b = r.getBoundingClientRect(); return i && Math.abs(i.y + i.height / 2 - b.y - b.height / 2) > 1.5; }).length;
+    out.offScreen = over.getBoundingClientRect().bottom > innerHeight + 1 || over.getBoundingClientRect().right > innerWidth + 1;
+  }
+  out.frame = getComputedStyle(document.body).backgroundColor;
   const state = document.querySelector('button[aria-label^="State: "]');
   if (shown(state)) out.state = box(state);
   return out;
