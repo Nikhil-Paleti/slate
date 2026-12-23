@@ -18,7 +18,7 @@ export function escapeHtml(s: string): string {
 
 function safeUrl(url: string): string | null {
   const u = url.trim();
-  return /^(https?:\/\/|mailto:)[^\s<>"'\u0000]+$/i.test(u) ? u : null;
+  return /^(https?:\/\/|mailto:)[^\s<>"'\u0000\u0001]+$/i.test(u) ? u : null;
 }
 
 function link(url: string, text: string): string {
@@ -39,12 +39,16 @@ export function filesIn(text: string): string[] {
 export function inline(raw: string): string {
   // Pull code spans out first so nothing inside them is touched.
   const codes: string[] = [];
+  const raws: string[] = [];
   let s = raw.replace(/`([^`\n]+)`/g, (_, c: string) => {
     codes.push(`<code>${escapeHtml(c)}</code>`);
+    raws.push(c);
     return `\u0000${codes.length - 1}\u0000`;
   });
   const links: string[] = [];
-  s = s.replace(/!\[([^\]\n]*)\]\(([^)\s]+)\)/g, (whole, alt: string, url: string) => {
+  s = s.replace(/!\[([^\]\n]*)\]\(([^)\s]+)\)/g, (whole, words: string, url: string) => {
+    // The words are read out, not drawn, so code in them is only its text.
+    const alt = words.replace(/\u0000(\d+)\u0000/g, (_, i: string) => raws[Number(i)]!);
     const file = /^slate-file:([\w-]{1,64})$/.exec(url);
     const ok = safeUrl(url);
     if (file) links.push(`<img data-file="${file[1]!}" alt="${escapeHtml(alt)}">`);
@@ -58,13 +62,14 @@ export function inline(raw: string): string {
     links.push(link(escapeHtml(ok), inlineMarks(escapeHtml(text))));
     return `\u0001${links.length - 1}\u0001`;
   });
-  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<>"'()\u0000]+[^\s<>"'().,;:!?\u0000])/g, (_, pre: string, url: string) => {
+  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<>"'()\u0000\u0001]+[^\s<>"'().,;:!?\u0000\u0001])/g, (_, pre: string, url: string) => {
     links.push(link(escapeHtml(url), escapeHtml(url)));
     return `${pre}\u0001${links.length - 1}\u0001`;
   });
   s = escapeHtml(s);
   s = inlineMarks(s);
-  s = s.replace(/\u0001(\d+)\u0001/g, (_, i: string) => links[Number(i)]!);
+  // Twice: a picture can be what a link is on.
+  for (let k = 0; k < 2; k++) s = s.replace(/\u0001(\d+)\u0001/g, (_, i: string) => links[Number(i)]!);
   return s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => codes[Number(i)]!);
 }
 
