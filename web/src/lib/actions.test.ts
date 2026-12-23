@@ -11,6 +11,7 @@ import {
   planAt,
   setDoAt,
   setDoOn,
+  setDoUntil,
   setTopicStatus,
   setStatus,
   toggleLabel,
@@ -48,6 +49,47 @@ describe('actions', () => {
     expect(setDoAt(r, t(), '10am', '2026-12-21')).toBe(false);
     setDoOn(r, t(), null);
     expect([t().do_on, t().do_at]).toEqual([null, null]);
+  });
+
+  it('moves all the days of a task that takes several', () => {
+    const r = replica();
+    const days = () => {
+      const { do_on, do_until } = r.tasks.get('i')!;
+      return [do_on, do_until];
+    };
+    const t = () => r.tasks.get('i')!;
+    r.edit('task', 'i', { do_on: '2026-12-23' });
+    setDoUntil(r, t(), '2026-12-25');
+    expect(days()).toEqual(['2026-12-23', '2026-12-25']);
+    setDoOn(r, t(), '2026-12-30');
+    expect(days()).toEqual(['2026-12-30', '2027-01-01']);
+    // A last day that isn't after the first is no last day.
+    setDoUntil(r, t(), '2026-12-30');
+    expect(days()).toEqual(['2026-12-30', null]);
+    setDoUntil(r, t(), '2026-12-31');
+    setDoOn(r, t(), null);
+    expect(days()).toEqual([null, null]);
+    setDoUntil(r, t(), '2026-12-31');
+    expect(days()).toEqual([null, null]);
+  });
+
+  it('gives a task that takes several days one more, unless it has that day', () => {
+    const r = replica();
+    const days = { do_on: '2026-12-21', do_until: '2026-12-23' };
+    r.edit('task', 'late', days);
+    r.edit('task', 'on', { do_on: '2026-12-23', do_until: '2026-12-26' });
+    r.edit('task', 'later', { do_on: '2026-12-28', do_until: '2026-12-29' });
+    const get = (id: string) => [r.tasks.get(id)!.do_on, r.tasks.get(id)!.do_until];
+    const undo = planFor(r, ['late', 'on', 'later'].map((id) => r.tasks.get(id)!), '2026-12-24');
+    expect(get('late')).toEqual(['2026-12-21', '2026-12-24']);
+    expect(get('on')).toEqual(['2026-12-23', '2026-12-26']);
+    expect(get('later')).toEqual(['2026-12-24', '2026-12-25']);
+    undo();
+    expect(get('late')).toEqual(['2026-12-21', '2026-12-23']);
+    expect(get('later')).toEqual(['2026-12-28', '2026-12-29']);
+    // Dragged by one of its days, it moves by as many.
+    planAt(r, r.tasks.get('late')!, '2026-12-23', '10:00', '2026-12-22');
+    expect(get('late')).toEqual(['2026-12-22', '2026-12-24']);
   });
 
   it('plans a task at a day and time from the calendar, and undoes it', () => {

@@ -2,11 +2,13 @@
 // through the replica, so they show at once and sync in the background.
 
 import { closedStatus } from './archive';
+import { addDays } from './habits';
 import { between, placeAt } from './order';
+import { onDay, planSpan, startOn } from './plan';
 import type { Replica } from './replica.svelte';
 import { isClock } from './settings';
 import { isNote, type Habit, type Task, type TaskStatus, type Priority, type Topic, type TopicStatus, type Schedule } from './types';
-import type { Column } from './view';
+import { daysBetween, type Column } from './view';
 
 /** Sets a task's status. A note given one is a task. */
 export function setStatus(r: Replica, i: Task, status: TaskStatus | null): void {
@@ -49,22 +51,41 @@ export function setDue(r: Replica, i: Task, due: string | null): void {
   if (i.due !== due) r.edit('task', i.id, { due });
 }
 
+/** Writes the fields that differ from the task's own. */
+function change(r: Replica, i: Task, fields: Partial<Task>): void {
+  const changed = Object.entries(fields).filter(([k, v]) => i[k as keyof Task] !== v);
+  if (changed.length) r.edit('task', i.id, Object.fromEntries(changed));
+}
+
+/**
+ * Sets a task's day, or its first when it takes several: the last moves
+ * along. A time and a last day mean nothing without it, so clearing it
+ * clears them too.
+ */
 export function setDoOn(r: Replica, i: Task, doOn: string | null): void {
-  if (i.do_on === doOn) return;
-  // A time means nothing without its day, so clearing the day clears it too.
-  r.edit('task', i.id, doOn === null && i.do_at !== null ? { do_on: null, do_at: null } : { do_on: doOn });
+  if (i.do_on !== doOn) change(r, i, startOn(i, doOn));
+}
+
+/** Sets the last day of a task that takes several. None, or one that isn't after the first, makes it a task of one day. */
+export function setDoUntil(r: Replica, i: Task, day: string | null): void {
+  change(r, i, { do_until: day !== null && i.do_on !== null && day > i.do_on ? day : null });
 }
 
 /**
  * Plans every task in `tasks` for `day`, keeping their times, and returns
- * an undo that puts each one's day back.
+ * an undo that puts each one's days back. One that takes several days goes
+ * on until `day` when that's past its last, and stays as it is when it's one
+ * of its days already.
  */
 export function planFor(r: Replica, tasks: readonly Task[], day: string): () => void {
-  const was = tasks.filter((i) => i.do_on !== day).map((i) => [i.id, i.do_on] as const);
-  for (const [id] of was) r.edit('task', id, { do_on: day });
-  return () => {
-    for (const [id, doOn] of was) r.edit('task', id, { do_on: doOn });
-  };
+  return r.withUndo(() => {
+    for (const i of tasks) {
+      const span = planSpan(i);
+      if (span && onDay(span, day)) continue;
+      const several = span && span.to > span.from;
+      change(r, i, several && day > span.to ? { do_until: day } : startOn(i, day));
+    }
+  });
 }
 
 /**
@@ -73,20 +94,20 @@ export function planFor(r: Replica, tasks: readonly Task[], day: string): () => 
  */
 export function setDoAt(r: Replica, i: Task, at: string | null, today: string): boolean {
   if (at !== null && !isClock(at)) return false;
-  if (at !== null && i.do_on === null) r.edit('task', i.id, { do_on: today, do_at: at });
+  if (at !== null && i.do_on === null) change(r, i, { ...startOn(i, today), do_at: at });
   else if (i.do_at !== at) r.edit('task', i.id, { do_at: at });
   return true;
 }
 
 /**
  * Plans a task for a day at a time (or all day, with no time), as when its
- * block is dragged on the calendar, and returns an undo that puts its day
- * and time back.
+ * block is dragged on the calendar, and returns an undo that puts its days
+ * and time back. `from` is the day it was dragged from: a task that takes
+ * several moves by as many days.
  */
-export function planAt(r: Replica, i: Task, date: string, at: string | null): () => void {
-  const was = { do_on: i.do_on, do_at: i.do_at };
-  if (i.do_on !== date || i.do_at !== at) r.edit('task', i.id, { do_on: date, do_at: at });
-  return () => r.edit('task', i.id, was);
+export function planAt(r: Replica, i: Task, date: string, at: string | null, from = i.do_on): () => void {
+  const first = i.do_on !== null && from !== null ? addDays(i.do_on, daysBetween(from, date)) : date;
+  return r.withUndo(() => change(r, i, { ...startOn(i, first), do_at: at }));
 }
 
 /** The longest estimate the server takes, in minutes: a month of days. */

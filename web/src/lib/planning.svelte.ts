@@ -6,7 +6,7 @@
 import { makeNote, moveCard, setStatus } from './actions';
 import { reopenHome } from './closing';
 import { quoted } from './names';
-import { needsPlan } from './plan';
+import { needsPlan, startOn } from './plan';
 import type { Screen } from './screen.svelte';
 import { isNote, type Task, type TaskStatus } from './types';
 import type { Column } from './view';
@@ -83,7 +83,7 @@ export function dropCard(screen: Screen, col: Column, task: Task, index: number)
 export function answer(screen: Screen, { id, apply }: Asked, estimate: number, day: string): void {
   const task = screen.session.replica.tasks.get(id);
   if (!task) return;
-  const plan = () => screen.session.replica.edit('task', id, { estimate, do_on: day });
+  const plan = () => screen.session.replica.edit('task', id, { estimate, ...startOn(task, day) });
   if (isNote(task)) {
     makeTask(screen, task, () => {
       plan();
