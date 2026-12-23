@@ -35,7 +35,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Call this first. Returns each space on its own (like Personal, key PER), \
         so spaces never mix: its topics (status, done/total \
         tasks, and the areas each is in), labels, habits with today's state, active areas, tasks in progress, open \
-        task count, open note count and no_area (open tasks in no topic and no area), the timers running on its tasks, and this_week: the owner's hours for the \
+        task count, open note count, no_area (open tasks in no topic and no area) and this_week: the owner's hours for the \
         space (if set), minutes planned and tracked, what's left or over, and the owner's \
         estimate accuracy factor. Check left_minutes before adding work to a week. `shared` holds labels every \
         space can use and active areas not yet tied to a space. Other tools take these \
@@ -134,7 +134,7 @@ pub const TOOLS: &[Tool] = &[
         update_task, add_checklist_items, update_checklist_item, link_tasks, unlink_tasks, \
         place_on_canvas, remove_from_canvas, create_frame, update_frame, create_topic, \
         update_topic, create_label, create_habit, check_in, create_area, \
-        update_area, start_timer, stop_timer, log_time, each with its own arguments. Name a step with `as` and use @name in \
+        update_area, log_time, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a topic then tasks in it, or a task \
         then its subtasks. If a step fails nothing is saved and the error names the step. \
         dry_run checks it all and shows the result without saving. Answers with every item \
@@ -241,34 +241,6 @@ pub const TOOLS: &[Tool] = &[
         destructive: true,
     },
     Tool {
-        name: "get_timer",
-        title: "See the running timers",
-        description: "Shows every running timer: which task, when it started and minutes so far. \
-        Several tasks can be timed at once.",
-        schema: time::no_args_schema,
-        writes: false,
-        destructive: false,
-    },
-    Tool {
-        name: "start_timer",
-        title: "Start a timer",
-        description: "Starts timing work on a task (short id, e.g. PER-12), beside any timers \
-        already running; each task gets its full time. A task already timed keeps its timer. \
-        With switch, stops the others first and says which.",
-        schema: time::start_timer_schema,
-        writes: true,
-        destructive: false,
-    },
-    Tool {
-        name: "stop_timer",
-        title: "Stop timers",
-        description: "Stops one task's timer (id), or every running timer, and says how long \
-        each ran.",
-        schema: time::stop_timer_schema,
-        writes: true,
-        destructive: false,
-    },
-    Tool {
         name: "log_time",
         title: "Log time",
         description: "Adds time spent on a task after the fact: minutes, ending now or at a \
@@ -282,9 +254,9 @@ pub const TOOLS: &[Tool] = &[
         title: "Where time went",
         description: "Time spent over some days (today by default), in minutes: the total, by \
         space with each space's tasks, and each entry. Days end \
-        at 4 AM. Can be limited to one task. When timers ran at the same time, each task \
+        at 4 AM. Can be limited to one task. When entries overlap, each task \
         counts in full and clock_minutes gives the hours that passed. your_minutes is the \
-        owner's own time and agent_minutes the time on timers agents started or logged; an \
+        owner's own time and agent_minutes the time agents logged; an \
         agent's entry names the agent.",
         schema: time::time_report_schema,
         writes: false,
@@ -552,6 +524,9 @@ pub async fn call(
     params: &Value,
 ) -> Result<Value, (i64, String)> {
     let name = renamed::tool(params["name"].as_str().unwrap_or_default());
+    if let Some(why) = renamed::gone(name) {
+        return Ok(failed(why));
+    }
     let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
         return Err((INVALID_PARAMS, format!("slate has no tool {name:?}")));
     };
@@ -582,10 +557,15 @@ pub async fn call(
             "content": [{ "type": "text", "text": value.to_string() }],
             "isError": false,
         }),
-        Err(ToolError(message)) => json!({
-            "content": [{ "type": "text", "text": message }],
-            "isError": true,
-        }),
+        Err(ToolError(message)) => failed(&message),
+    })
+}
+
+/// A failed call's answer, with words the model can act on.
+fn failed(message: &str) -> Value {
+    json!({
+        "content": [{ "type": "text", "text": message }],
+        "isError": true,
     })
 }
 
@@ -628,9 +608,6 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "update_frame" => canvas::update_frame(ctx, args).await,
         "link_tasks" => links::link_tasks(ctx, args).await,
         "unlink_tasks" => links::unlink_tasks(ctx, args).await,
-        "get_timer" => time::get_timer(ctx).await,
-        "start_timer" => time::start_timer(ctx, args).await,
-        "stop_timer" => time::stop_timer(ctx, args).await,
         "log_time" => time::log_time(ctx, args).await,
         "time_report" => time::time_report(ctx, args).await,
         "create_topic" => projects::create_project(ctx, args).await,
@@ -687,7 +664,7 @@ mod tests {
         let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
         assert_eq!(task["title"], "Fix login bug", "nothing changed");
         assert_eq!(task["priority"], "urgent", "nothing changed");
-        let msg = tool_error(&app, "get_timer", json!({"id": "WRK-1"})).await;
+        let msg = tool_error(&app, "get_context", json!({"id": "WRK-1"})).await;
         assert!(msg.ends_with("it takes none"), "{msg}");
     }
 
