@@ -266,6 +266,10 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
         "DELETE FROM agent_changes WHERE task_id IN (SELECT id FROM purge WHERE entity = 'task')",
         [],
     )?;
+    tx.execute(
+        "DELETE FROM task_activity WHERE task_id IN (SELECT id FROM purge WHERE entity = 'task')",
+        [],
+    )?;
     tx.execute("DELETE FROM retired_spaces WHERE space_id = ?1", [id])?;
     tx.execute(
         "DELETE FROM label_aliases WHERE old_id IN (SELECT id FROM purge WHERE entity = 'label')
@@ -455,7 +459,8 @@ mod tests {
                 c.execute_batch(
                     "INSERT INTO agent_changes (task_id, field, old, agent, hlc, at)
                      VALUES ('t', 'title', '\"Secret old plan\"', 'claude', 'x', 1),
-                            ('o', 'title', '\"Call mum\"', 'claude', 'x', 1);",
+                            ('o', 'title', '\"Call mum\"', 'claude', 'x', 1);
+                     INSERT INTO task_activity (task_id, at, field) VALUES ('t', 1, 'title'), ('o', 1, 'title');",
                 )?;
                 Ok(())
             })
@@ -517,6 +522,7 @@ mod tests {
             "SELECT count(*) FROM spaceitems WHERE id IN ('ap', 'at') OR space_id = 'w'",
             "SELECT count(*) FROM old_ids WHERE task_id != 'o'",
             "SELECT count(*) FROM agent_changes WHERE task_id != 'o'",
+            "SELECT count(*) FROM task_activity WHERE task_id != 'o'",
             "SELECT count(*) FROM changes WHERE value LIKE '%Secret%' OR entity_id IN ('w', 't', 'k', 'h', 'launch', 'ops', 'ln', 'canvas_launch', 'pl', 'po', 'fr', 'ap', 'at')",
         ] {
             assert_eq!(count(&app, sql).await, 0, "{sql}");
@@ -543,6 +549,7 @@ mod tests {
             others
         );
         assert_eq!(count(&app, "SELECT count(*) FROM agent_changes").await, 1);
+        assert!(count(&app, "SELECT count(*) FROM task_activity").await > 0);
         // A full pull no longer mentions Work.
         let (_, pull) = app.get("/api/v2/sync/pull?since=0").await;
         assert!(!pull.to_string().contains("Secret"), "{pull}");
