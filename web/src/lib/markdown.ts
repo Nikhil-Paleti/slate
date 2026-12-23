@@ -1,14 +1,45 @@
-// A small Markdown renderer for task descriptions. It escapes everything
-// first and only ever adds its own tags, so whatever a task says (or an
-// agent wrote into it) can't run script or load anything. Links must be
-// http, https or mailto, and open in a new tab without a referrer.
+// Markdown for descriptions and notes, read into a tree that the HTML here
+// is made from. The HTML escapes everything and only ever adds its own
+// tags, so whatever a task says (or an agent wrote into it) can't run
+// script or load anything. Links must be http, https or mailto, and open in
+// a new tab without a referrer.
 //
 // Covers: # to ###### headings, paragraphs, - and 1. lists and
 // lists in them, - [ ] task lists, > quotes,
 // ``` code blocks, `code`, **bold**, *italic*, ~~strike~~, [links](https://…),
 // bare https:// links, --- rules, | tables | and ![pictures](slate-file:<id>)
-// kept in slate. A picture has no address here, only its id, for what draws
-// it to look up; one on another site is shown as a link.
+// kept in slate, and \ before a mark that's only itself. A picture has no
+// address here, only its id, for what draws it to look up; one on another
+// site is shown as a link.
+
+export type Inline =
+  | { kind: 'text'; text: string }
+  | { kind: 'code'; text: string }
+  | { kind: 'strong' | 'em' | 'strike'; inside: Inline[] }
+  /** `bare`: an address on its own in the text. */
+  | { kind: 'link'; href: string; inside: Inline[]; bare?: boolean }
+  | { kind: 'picture'; file: string; alt: string };
+
+export interface ListItem {
+  /** Its line in the text, from 0. */
+  line: number;
+  /** Whether its box is ticked, or null where it has none. */
+  done: boolean | null;
+  lines: Inline[][];
+  inside: Block[];
+}
+
+export type Align = 'left' | 'center' | 'right' | null;
+
+export type Block =
+  | { kind: 'heading'; level: number; text: Inline[] }
+  /** `deep`: nested too far to be drawn as what it is. */
+  | { kind: 'paragraph'; lines: Inline[][]; deep?: boolean }
+  | { kind: 'list'; ordered: boolean; start: number; mark: string; items: ListItem[] }
+  | { kind: 'quote'; inside: Block[] }
+  | { kind: 'code'; info: string; text: string }
+  | { kind: 'rule' }
+  | { kind: 'table'; align: Align[]; rows: Inline[][][] };
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
@@ -16,13 +47,10 @@ export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ESC[c]!);
 }
 
+/** The address if a text may link to it. */
 function safeUrl(url: string): string | null {
   const u = url.trim();
-  return /^(https?:\/\/|mailto:)[^\s<>"'\u0000\u0001]+$/i.test(u) ? u : null;
-}
-
-function link(url: string, text: string): string {
-  return `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+  return /^(https?:\/\/|mailto:)[^\s<>"']+$/i.test(u) ? u : null;
 }
 
 /** The text that shows a file kept in slate. */
@@ -35,57 +63,216 @@ export function filesIn(text: string): string[] {
   return [...new Set([...text.matchAll(/\(slate-file:([\w-]{1,64})\)/g)].map((m) => m[1]!))];
 }
 
-/** Inline marks on one line of raw text. */
-export function inline(raw: string): string {
-  // Pull code spans out first so nothing inside them is touched.
-  const codes: string[] = [];
-  const raws: string[] = [];
-  let s = raw.replace(/`([^`\n]+)`/g, (_, c: string) => {
-    codes.push(`<code>${escapeHtml(c)}</code>`);
-    raws.push(c);
-    return `\u0000${codes.length - 1}\u0000`;
-  });
-  const links: string[] = [];
-  s = s.replace(/!\[([^\]\n]*)\]\(([^)\s]+)\)/g, (whole, words: string, url: string) => {
-    // The words are read out, not drawn, so code in them is only its text.
-    const alt = words.replace(/\u0000(\d+)\u0000/g, (_, i: string) => raws[Number(i)]!);
-    const file = /^slate-file:([\w-]{1,64})$/.exec(url);
-    const ok = safeUrl(url);
-    if (file) links.push(`<img data-file="${file[1]!}" alt="${escapeHtml(alt)}">`);
-    else if (ok) links.push(link(escapeHtml(ok), escapeHtml(alt || ok)));
-    else return whole;
-    return `\u0001${links.length - 1}\u0001`;
-  });
-  s = s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (whole, text: string, url: string) => {
-    const ok = safeUrl(url);
-    if (!ok) return whole;
-    links.push(link(escapeHtml(ok), inlineMarks(escapeHtml(text))));
-    return `\u0001${links.length - 1}\u0001`;
-  });
-  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<>"'()\u0000\u0001]+[^\s<>"'().,;:!?\u0000\u0001])/g, (_, pre: string, url: string) => {
-    links.push(link(escapeHtml(url), escapeHtml(url)));
-    return `${pre}\u0001${links.length - 1}\u0001`;
-  });
-  s = escapeHtml(s);
-  s = inlineMarks(s);
-  // Twice: a picture can be what a link is on.
-  for (let k = 0; k < 2; k++) s = s.replace(/\u0001(\d+)\u0001/g, (_, i: string) => links[Number(i)]!);
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => codes[Number(i)]!);
+const PUNCTUATION = /[!-/:-@[-`{-~]/;
+const PICTURE = /!\[((?:\\.|[^\\\]\n])*)\]\(([^)\s]+)\)/y;
+/** Its words can hold a picture and code; its address, brackets in pairs. */
+const LINK = /\[((?:\\.|`[^`\n]+`|!\[(?:\\.|[^\\\]\n])*\]\([^)\s]+\)|[^\\\]\n])+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/y;
+const TICKS = /`+/y;
+const ADDRESS = /https?:\/\/[^\s<>"'()`]+/y;
+
+function at(re: RegExp, s: string, i: number): RegExpExecArray | null {
+  re.lastIndex = i;
+  return re.exec(s);
 }
 
-function inlineMarks(s: string): string {
-  return s
-    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*\w])\*([^*\n]+)\*(?![*\w])/g, '$1<em>$2</em>')
-    .replace(/(^|[^_\w])_([^_\n]+)_(?![_\w])/g, '$1<em>$2</em>')
-    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+/** The last place a link or picture could still end: past it, a [ is only a [. */
+const lastLink = (s: string): number => Math.min(s.lastIndexOf(']('), s.lastIndexOf(')'));
+
+/** Marks found but not matched yet: `**`, `*`, `_` or `~~`, as many as are left. */
+interface Marks {
+  kind: 'marks';
+  char: string;
+  left: number;
+  opens: boolean;
+  closes: boolean;
+}
+
+/** One line of raw text as what it says. */
+export function readInline(s: string, links = true): Inline[] {
+  const out: (Inline | Marks)[] = [];
+  let text = '';
+  /** Runs of backticks with no other as long after them, so they're looked for once. */
+  const lone = new Set<number>();
+  const last = lastLink(s);
+  const push = (x: Inline | Marks) => {
+    if (text) out.push({ kind: 'text', text });
+    text = '';
+    out.push(x);
+  };
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i]!;
+    if (c === '\\' && PUNCTUATION.test(s[i + 1] ?? '')) {
+      text += s[i + 1];
+      i += 2;
+      continue;
+    }
+    if (c === '`') {
+      const run = at(TICKS, s, i)![0];
+      const end = lone.has(run.length) ? -1 : closing(s, i + run.length, run.length);
+      if (end < 0) lone.add(run.length);
+      if (end > i + run.length) {
+        const code = s.slice(i + run.length, end);
+        // Spaces inside both ends are only there to keep a ` off the marks.
+        push({ kind: 'code', text: /^ .*[^ ].* $|^ [^ ] $/.test(code) && run.length > 1 ? code.slice(1, -1) : code });
+        i = end + run.length;
+      } else {
+        text += run;
+        i += run.length;
+      }
+      continue;
+    }
+    if (c === '!' && i < last) {
+      const found = picture(s, i);
+      if (found) {
+        push(found.what);
+        i = found.end;
+        continue;
+      }
+    }
+    if (links && c === '[' && i < last) {
+      const m = at(LINK, s, i);
+      const href = m && safeUrl(m[2]!);
+      if (m && href) {
+        push({ kind: 'link', href, inside: readInline(m[1]!, false) });
+        i += m[0].length;
+        continue;
+      }
+    }
+    if (links && c === 'h' && (i === 0 || /[\s(*_~]/.test(s[i - 1]!))) {
+      const url = address(s, i);
+      if (url) {
+        push({ kind: 'link', href: url, inside: [{ kind: 'text', text: url }], bare: true });
+        i += url.length;
+        continue;
+      }
+    }
+    if (c === '*' || c === '_' || c === '~') {
+      let n = 1;
+      while (s[i + n] === c) n++;
+      const marks = marksAt(s, i, c, n);
+      if (marks) push(marks);
+      else text += s.slice(i, i + n);
+      i += n;
+      continue;
+    }
+    text += c;
+    i++;
+  }
+  if (text) out.push({ kind: 'text', text });
+  return pair(out);
+}
+
+/** Where the next run of exactly `n` backticks starts, or -1. */
+function closing(s: string, from: number, n: number): number {
+  const runs = /`+/g;
+  runs.lastIndex = from;
+  for (let m = runs.exec(s); m; m = runs.exec(s)) if (m[0].length === n) return m.index;
+  return -1;
+}
+
+function picture(s: string, i: number): { what: Inline; end: number } | null {
+  const m = at(PICTURE, s, i);
+  if (!m) return null;
+  const alt = m[1]!.replace(/\\([!-/:-@[-`{-~])|`([^`\n]+)`/g, (_, mark?: string, code?: string) => mark ?? code!);
+  const file = /^slate-file:([\w-]{1,64})$/.exec(m[2]!);
+  const end = i + m[0].length;
+  if (file) return { what: { kind: 'picture', file: file[1]!, alt }, end };
+  const href = safeUrl(m[2]!);
+  return href ? { what: { kind: 'link', href, inside: [{ kind: 'text', text: alt || href }] }, end } : null;
+}
+
+/** The address written at `i`, without the full stop or bracket that ends the sentence, or a link glued to it. */
+function address(s: string, i: number): string | null {
+  const m = at(ADDRESS, s, i);
+  if (!m) return null;
+  let url = m[0];
+  const last = lastLink(s) - i;
+  for (let k = url.indexOf('['); k >= 0 && k < last; k = url.indexOf('[', k + 1)) {
+    if (!at(LINK, s, i + k)) continue;
+    url = url.slice(0, url[k - 1] === '!' ? k - 1 : k);
+    break;
+  }
+  url = url.replace(/[.,;:!?*_~]+$/, '');
+  return /^https?:\/\/./.test(url) ? url : null;
+}
+
+const isSpace = (c: string | undefined): boolean => c === undefined || /\s/.test(c);
+const isMark = (c: string | undefined): boolean => c !== undefined && /[\p{P}\p{S}]/u.test(c);
+
+/** Whether marks can open or close what they're around, by what's beside them; null when neither. */
+function marksAt(s: string, i: number, char: string, n: number): Marks | null {
+  if (char === '~' && n !== 2) return null;
+  const before = s[i - 1];
+  const after = s[i + n];
+  // Two or more can sit right against a word: "**Note:**this". One is more often just a star.
+  const loose = char !== '_' && n > 1;
+  let opens = !isSpace(after) && (loose || !isMark(after) || isSpace(before) || isMark(before));
+  let closes = !isSpace(before) && (loose || !isMark(before) || isSpace(after) || isMark(after));
+  // snake_case stays as it is.
+  if (char === '_') [opens, closes] = [opens && (!closes || isMark(before)), closes && (!opens || isMark(after))];
+  return opens || closes ? { kind: 'marks', char, left: n, opens, closes } : null;
+}
+
+/** Matches opening marks to closing ones, nearest first, the way CommonMark does. */
+function pair(list: (Inline | Marks)[]): Inline[] {
+  const out: (Inline | Marks)[] = [];
+  const both = (m: Marks) => m.opens && m.closes;
+  /** Where to stop looking for what opens a mark, once nothing before it did. */
+  const seen: Record<string, number> = {};
+  for (const x of list) {
+    if (x.kind !== 'marks' || !x.closes) {
+      out.push(x);
+      continue;
+    }
+    for (;;) {
+      const key = `${x.char}${both(x)}${x.left % 3}`;
+      const stop = seen[key] ?? 0;
+      let k = out.length - 1;
+      for (; k >= stop; k--) {
+        const o = out[k]!;
+        if (o.kind !== 'marks' || o.char !== x.char || !o.opens || !o.left) continue;
+        if ((both(o) || both(x)) && (o.left + x.left) % 3 === 0 && (o.left % 3 || x.left % 3)) continue;
+        break;
+      }
+      if (k < stop) seen[key] = out.length;
+      if (k < stop || !x.left) break;
+      const o = out[k] as Marks;
+      const n = Math.min(o.left, x.left, 2);
+      const inside = plain(out.splice(k + 1));
+      o.left -= n;
+      x.left -= n;
+      if (!o.left) out.pop();
+      out.push({ kind: x.char === '~' ? 'strike' : n === 2 ? 'strong' : 'em', inside });
+    }
+    if (x.left) out.push(x);
+  }
+  return plain(out);
+}
+
+/** What's left of marks that matched nothing is text. */
+function plain(list: (Inline | Marks)[]): Inline[] {
+  const out: Inline[] = [];
+  for (const x of list) {
+    const now: Inline = x.kind === 'marks' ? { kind: 'text', text: x.char.repeat(x.left) } : x;
+    const last = out.at(-1);
+    if (now.kind === 'text' && last?.kind === 'text') out[out.length - 1] = { kind: 'text', text: last.text + now.text };
+    else out.push(now);
+  }
+  return out;
 }
 
 /** Three or more of one mark alone on a line: ---, *** or - - -. */
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 
+/** The line code starts on: three backticks or more, and what language it is. */
+const FENCE = /^\s*(`{3,})([^`]*)$/;
+
 /** Lines that start something other than a paragraph. */
-const BLOCK = /^\s*(```|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/;
+const BLOCK = /^\s*(#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/;
+
+/** Whether a line starts something other than a paragraph, whatever is under it. */
+const startsBlock = (line: string): boolean => RULE.test(line) || BLOCK.test(line) || FENCE.test(line);
 
 /** A table row's cells; \| is a bar in the text, not an edge. */
 function cells(row: string): string[] {
@@ -93,18 +280,18 @@ function cells(row: string): string[] {
   return bare.split('|').map((c) => c.replace(/\u0002/g, '|').trim());
 }
 
-/** The line under a table's head (| --- | :-: |) as each column's align attribute, or null where no table starts. */
-function columns(head: string, under: string | undefined): string[] | null {
+/** How the line under a table's head (| --- | :-: |) aligns each column, or null where no table starts. */
+function columns(head: string, under: string | undefined): Align[] | null {
   if (!head.includes('|') || !under?.includes('|')) return null;
   const marks = cells(under);
   if (marks.length !== cells(head).length || !marks.every((m) => /^:?-+:?$/.test(m))) return null;
-  return marks.map((m) => (m.endsWith(':') ? ` align="${m.startsWith(':') ? 'center' : 'right'}"` : ''));
+  return marks.map((m) => (m.endsWith(':') ? (m.startsWith(':') ? 'center' : 'right') : m.startsWith(':') ? 'left' : null));
 }
 
 /** Whether a line goes on with the paragraph above it. */
 function isText(lines: string[], i: number): boolean {
   const line = lines[i]!;
-  return !!line.trim() && !RULE.test(line) && !BLOCK.test(line) && !columns(line, lines[i + 1]);
+  return !!line.trim() && !startsBlock(line) && !columns(line, lines[i + 1]);
 }
 
 /** A list item's line: how far in it is, its mark, and its text. */
@@ -127,35 +314,28 @@ function outdent(line: string, by: number): string {
   return ' '.repeat(Math.max(0, n - by)) + line.replace(/^[ \t]*/, '');
 }
 
-/** Markdown as safe HTML. With `ticks`, a task list's boxes can be ticked: each carries its line in the text, for setTick. */
-export function renderMarkdown(src: string, ticks = false): string {
-  // The control characters are what inline() and cells() hold places with.
-  return blocks(src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n'), ticks ? 0 : null);
+/** A text as the blocks it's made of. */
+export function readMarkdown(src: string): Block[] {
+  // The control character is what cells() holds places with.
+  return blocks(src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n'), 0);
 }
 
-/** The text with the task on this line ticked or cleared, and nothing else changed. */
-export function setTick(src: string, line: number, done: boolean): string {
-  const parts = src.split(/(\r\n?|\n)/); // every other part is a line break
-  const at = line * 2;
-  if (at < parts.length) parts[at] = parts[at]!.replace(/^([\s>]*(?:[-*+]|\d+[.)])\s+\[)[ xX](?=\])/, `$1${done ? 'x' : ' '}`);
-  return parts.join('');
-}
-
-/** `at` is where in the text these lines start, or null where nothing can be ticked. */
-function blocks(lines: string[], at: number | null, depth = 0): string {
+/** `from` is where in the text these lines start. */
+function blocks(lines: string[], from: number, depth = 0): Block[] {
   // Lists and quotes this deep are no longer drawn, only their text.
-  if (depth > 20) return lines.map(inline).join('<br>');
-  const out: string[] = [];
+  if (depth > 20) return lines.some((l) => l.trim()) ? [{ kind: 'paragraph', lines: lines.map((l) => readInline(l)), deep: true }] : [];
+  const out: Block[] = [];
   let i = 0;
   while (i < lines.length) {
     const line = lines[i]!;
-    const fence = /^\s*```/.exec(line);
+    const fence = FENCE.exec(line);
     if (fence) {
       const body: string[] = [];
+      const end = new RegExp(`^\\s*\`{${fence[1]!.length},}\\s*$`);
       i++;
-      while (i < lines.length && !/^\s*```/.test(lines[i]!)) body.push(lines[i++]!);
+      while (i < lines.length && !end.test(lines[i]!)) body.push(lines[i++]!);
       i++;
-      out.push(`<pre><code>${escapeHtml(body.join('\n'))}</code></pre>`);
+      out.push({ kind: 'code', info: fence[2]!.trim(), text: body.join('\n') });
       continue;
     }
     if (!line.trim()) {
@@ -164,69 +344,144 @@ function blocks(lines: string[], at: number | null, depth = 0): string {
     }
     const h = /^ {0,3}(#{1,6})\s+(.*)$/.exec(line);
     if (h) {
-      const level = h[1]!.length; // mica's prose gives h1, h2 and h3 a size each, and h4 to h6 h3's.
-      out.push(`<h${level}>${inline(h[2]!)}</h${level}>`);
+      out.push({ kind: 'heading', level: h[1]!.length, text: readInline(h[2]!) });
       i++;
       continue;
     }
     // Before lists, since "- - -" starts like one.
     if (RULE.test(line)) {
-      out.push('<hr>');
+      out.push({ kind: 'rule' });
       i++;
       continue;
     }
-    const cols = columns(line, lines[i + 1]);
-    if (cols) {
-      const row = (tag: string, text: string) => {
+    const align = columns(line, lines[i + 1]);
+    if (align) {
+      const row = (text: string) => {
         const cs = cells(text);
-        return `<tr>${cols.map((align, c) => `<${tag}${align}>${inline(cs[c] ?? '')}</${tag}>`).join('')}</tr>`;
+        return align.map((_, c) => readInline(cs[c] ?? ''));
       };
-      const rows: string[] = [];
+      const rows = [row(line)];
       i += 2;
-      while (i < lines.length && lines[i]!.trim() && !RULE.test(lines[i]!) && !BLOCK.test(lines[i]!)) rows.push(row('td', lines[i++]!));
-      out.push(`<table><thead>${row('th', line)}</thead>${rows.length ? `<tbody>${rows.join('')}</tbody>` : ''}</table>`);
+      while (i < lines.length && lines[i]!.trim() && !startsBlock(lines[i]!)) rows.push(row(lines[i++]!));
+      out.push({ kind: 'table', align, rows });
       continue;
     }
     if (/^\s*>/.test(line)) {
-      const from = at === null ? null : at + i;
+      const first = from + i;
       const body: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i]!)) body.push(lines[i++]!.replace(/^\s*>\s?/, ''));
-      out.push(`<blockquote>${blocks(body, from, depth + 1)}</blockquote>`);
+      out.push({ kind: 'quote', inside: blocks(body, first, depth + 1) });
       continue;
     }
     const first = ITEM.exec(line);
     if (first) {
-      const kind = (mark: string) => (/\d/.test(mark) ? 'ol' : 'ul');
-      const tag = kind(first[2]!);
-      const start = tag === 'ol' ? parseInt(first[2]!, 10) : 1;
+      const isOrdered = (mark: string) => /\d/.test(mark);
+      const ordered = isOrdered(first[2]!);
       const edge = indent(line);
-      const items: string[] = [];
+      const items: ListItem[] = [];
       for (let m: RegExpExecArray | null = first; m; ) {
-        const box = at === null ? ' disabled' : ` data-line="${at + i}"`;
-        i++;
         const task = /^\[( |x|X)\]\s+(.*)$/.exec(m[3]!);
-        const text = inline(task ? task[2]! : m[3]!);
-        // A box that can be ticked is named by its words.
-        const name = at === null ? '' : ` aria-label="${text.replace(/<[^>]*>/g, '')}"`;
-        let item = task ? `<li class="task"><input type="checkbox"${box}${name}${task[1] === ' ' ? '' : ' checked'}> ${text}` : `<li>${text}`;
+        const item: ListItem = {
+          line: from + i,
+          done: task ? task[1] !== ' ' : null,
+          lines: [readInline(task ? task[2]! : m[3]!)],
+          inside: [],
+        };
+        i++;
         // Two columns in from the item's mark is inside the item: more of its text, then anything else.
         const within = () => i < lines.length && indent(lines[i]!) >= edge + 2;
-        while (within() && isText(lines, i)) item += `<br>${inline(lines[i++]!.trim())}`;
-        const from = at === null ? null : at + i;
+        while (within() && isText(lines, i)) item.lines.push(readInline(lines[i++]!.trim()));
+        const start = from + i;
         const inside: string[] = [];
         while (within() || (i < lines.length && !lines[i]!.trim())) inside.push(lines[i++]!);
         const by = indent(inside.find((l) => l.trim()) ?? '');
-        items.push(`${item}${blocks(inside.map((l) => outdent(l, by)), from, depth + 1)}</li>`);
+        item.inside = blocks(inside.map((l) => outdent(l, by)), start, depth + 1);
+        items.push(item);
         m = i < lines.length && !RULE.test(lines[i]!) ? ITEM.exec(lines[i]!) : null;
-        if (m && kind(m[2]!) !== tag) m = null;
+        if (m && isOrdered(m[2]!) !== ordered) m = null;
       }
-      out.push(`<${tag}${start === 1 ? '' : ` start="${start}"`}>${items.join('')}</${tag}>`);
+      const mark = first[2]!.at(-1)!;
+      out.push({ kind: 'list', ordered, start: ordered ? parseInt(first[2]!, 10) : 1, mark, items });
       continue;
     }
     // Always takes the line it's on, so nothing can hold the loop still.
-    const para: string[] = [inline(lines[i++]!)];
-    while (i < lines.length && isText(lines, i)) para.push(inline(lines[i++]!));
-    out.push(`<p>${para.join('<br>')}</p>`);
+    const para = [readInline(lines[i++]!)];
+    while (i < lines.length && isText(lines, i)) para.push(readInline(lines[i++]!));
+    out.push({ kind: 'paragraph', lines: para });
   }
-  return out.join('');
+  return out;
+}
+
+const TAG = { strong: 'strong', em: 'em', strike: 'del' } as const;
+
+function inlineHtml(list: Inline[]): string {
+  return list
+    .map((x) => {
+      switch (x.kind) {
+        case 'text':
+          return escapeHtml(x.text);
+        case 'code':
+          return `<code>${escapeHtml(x.text)}</code>`;
+        case 'picture':
+          return `<img data-file="${x.file}" alt="${escapeHtml(x.alt)}">`;
+        case 'link':
+          return `<a href="${escapeHtml(x.href)}" target="_blank" rel="noopener noreferrer">${inlineHtml(x.inside)}</a>`;
+        default:
+          return `<${TAG[x.kind]}>${inlineHtml(x.inside)}</${TAG[x.kind]}>`;
+      }
+    })
+    .join('');
+}
+
+/** Markdown as safe HTML. With `ticks`, a task list's boxes can be ticked: each carries its line in the text, for setTick. */
+export function renderMarkdown(src: string, ticks = false): string {
+  return blocksHtml(readMarkdown(src), ticks);
+}
+
+function blocksHtml(list: Block[], ticks: boolean): string {
+  const lines = (ls: Inline[][]) => ls.map(inlineHtml).join('<br>');
+  return list
+    .map((b) => {
+      switch (b.kind) {
+        case 'heading':
+          // mica's prose gives h1, h2 and h3 a size each, and h4 to h6 h3's.
+          return `<h${b.level}>${inlineHtml(b.text)}</h${b.level}>`;
+        case 'paragraph':
+          return b.deep ? lines(b.lines) : `<p>${lines(b.lines)}</p>`;
+        case 'rule':
+          return '<hr>';
+        case 'code':
+          return `<pre><code>${escapeHtml(b.text)}</code></pre>`;
+        case 'quote':
+          return `<blockquote>${blocksHtml(b.inside, ticks)}</blockquote>`;
+        case 'table': {
+          const row = (tag: string, cs: Inline[][]) =>
+            `<tr>${cs.map((c, n) => `<${tag}${b.align[n] === 'center' || b.align[n] === 'right' ? ` align="${b.align[n]}"` : ''}>${inlineHtml(c)}</${tag}>`).join('')}</tr>`;
+          const [head, ...rest] = b.rows;
+          return `<table><thead>${row('th', head!)}</thead>${rest.length ? `<tbody>${rest.map((r) => row('td', r)).join('')}</tbody>` : ''}</table>`;
+        }
+        case 'list': {
+          const tag = b.ordered ? 'ol' : 'ul';
+          return `<${tag}${b.start === 1 ? '' : ` start="${b.start}"`}>${b.items.map((it) => itemHtml(it, ticks)).join('')}</${tag}>`;
+        }
+      }
+    })
+    .join('');
+}
+
+function itemHtml(it: ListItem, ticks: boolean): string {
+  const text = it.lines.map(inlineHtml).join('<br>');
+  const inside = blocksHtml(it.inside, ticks);
+  if (it.done === null) return `<li>${text}${inside}</li>`;
+  // A box that can be ticked is named by its words.
+  const box = ticks ? ` data-line="${it.line}" aria-label="${inlineHtml(it.lines[0]!).replace(/<[^>]*>/g, '')}"` : ' disabled';
+  return `<li class="task"><input type="checkbox"${box}${it.done ? ' checked' : ''}> ${text}${inside}</li>`;
+}
+
+/** The text with the task on this line ticked or cleared, and nothing else changed. */
+export function setTick(src: string, line: number, done: boolean): string {
+  const parts = src.split(/(\r\n?|\n)/); // every other part is a line break
+  const at = line * 2;
+  if (at < parts.length) parts[at] = parts[at]!.replace(/^([\s>]*(?:[-*+]|\d+[.)])\s+\[)[ xX](?=\])/, `$1${done ? 'x' : ' '}`);
+  return parts.join('');
 }
