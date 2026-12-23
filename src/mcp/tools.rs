@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 
 use super::old_space::OldSpaces;
 use super::{
-    INVALID_PARAMS, batch, bulk, canvas, changes, checklist, context, delete, habits, history,
-    links, read, renamed, settings, spaces, time, topics, write,
+    INVALID_PARAMS, batch, bulk, canvas, changes, checklist, context, delete, files, habits,
+    history, links, read, renamed, settings, spaces, time, topics, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -445,6 +445,24 @@ pub const TOOLS: &[Tool] = &[
         writes: true,
         destructive: false,
     },
+    Tool {
+        name: "add_file",
+        title: "Add a picture",
+        description: "Keeps a picture in slate and answers with the markdown that shows it in \
+        any description or notes. With task, it also puts it at the end of that task's description.",
+        schema: files::add_file_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "get_file",
+        title: "Look at a picture",
+        description: "Shows a picture from a description or notes, where it's written as \
+        ![words](slate-file:ID), with its name and size.",
+        schema: files::get_file_schema,
+        writes: false,
+        destructive: false,
+    },
 ];
 
 /// What a tool gets to work with.
@@ -456,6 +474,8 @@ pub struct Ctx<'a> {
     /// Called over MCP, by an agent; false for the same tools over REST,
     /// from the CLI and scripts.
     pub mcp: bool,
+    /// Where pictures are kept, for the tools that add or show one.
+    pub files: Option<crate::files::Files>,
 }
 
 impl Ctx<'_> {
@@ -542,6 +562,7 @@ pub async fn call(
     engine: &Engine,
     caller: &Caller,
     spaces: Option<Vec<String>>,
+    files: Option<crate::files::Files>,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
     let name = renamed::tool(params["name"].as_str().unwrap_or_default());
@@ -565,6 +586,7 @@ pub async fn call(
         caller,
         spaces,
         mcp: true,
+        files,
     };
     let outcome = if let Some(e) = unknown {
         Err(e)
@@ -576,10 +598,13 @@ pub async fn call(
         run(&ctx, tool.name, args).await
     };
     Ok(match outcome {
-        Ok(value) => json!({
-            "content": [{ "type": "text", "text": value.to_string() }],
-            "isError": false,
-        }),
+        Ok(mut value) => {
+            // A picture goes beside the words, as one the model can see.
+            let image = value.as_object_mut().and_then(|v| v.remove("image"));
+            let words = json!({ "type": "text", "text": value.to_string() });
+            let content: Vec<Value> = std::iter::once(words).chain(image).collect();
+            json!({ "content": content, "isError": false })
+        }
         Err(ToolError(message)) => failed(&message),
     })
 }
@@ -658,6 +683,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "list_spaces" => spaces::list_spaces(ctx, args).await,
         "create_space" => spaces::create_space(ctx, args).await,
         "update_space" => spaces::update_space(ctx, args).await,
+        "add_file" => files::add_file(ctx, args).await,
+        "get_file" => files::get_file(ctx, args).await,
         _ => Err(ToolError(format!("{name} isn't built yet"))),
     }
 }

@@ -16,6 +16,7 @@ mod changes;
 mod checklist;
 pub(crate) mod context;
 mod delete;
+mod files;
 mod habits;
 mod history;
 mod links;
@@ -49,7 +50,13 @@ use crate::engine::Engine;
 pub const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
 pub fn routes() -> Router<Engine> {
-    Router::new().route("/mcp", post(handle).get(no_stream).delete(no_stream))
+    Router::new().route(
+        "/mcp",
+        post(handle)
+            .get(no_stream)
+            .delete(no_stream)
+            .layer(axum::extract::DefaultBodyLimit::max(files::MAX_CALL)),
+    )
 }
 
 /// slate never opens a server-sent event stream or keeps sessions.
@@ -144,7 +151,8 @@ checklist (like a shopping list): add to it with add_checklist_items and tick it
 update_checklist_item. A task with no status is a note: something to keep that isn't a step \
 to do, like a link, an idea or a course. Make one with create_task and kind note, find them with \
 list_tasks and kind note, and give one a status with update_task once it becomes work. Notes take \
-no time or subtasks, and task lists and counts skip them. Spaces (list_spaces) are what the owner keeps apart or keeps coming back \
+no time or subtasks, and task lists and counts skip them. A description can show \
+pictures: add_file adds one, and get_file shows you the one behind slate-file:ID. Spaces (list_spaces) are what the owner keeps apart or keeps coming back \
 to, like work, cooking or a language; any number can be active. A task can be in one topic and in \
 any number of spaces, or in none (list_tasks with no_space true); a topic is in at least one space, \
 and its tasks are in all of the topic's spaces. The first space is the main one: time counts there. \
@@ -160,6 +168,7 @@ async fn handle(
     State(engine): State<Engine>,
     caller: Caller,
     scopes: Option<Extension<AgentSpaces>>,
+    files: Option<Extension<crate::files::Files>>,
     body: Bytes,
 ) -> Response {
     let msg: Value = match serde_json::from_slice(&body) {
@@ -196,7 +205,14 @@ async fn handle(
         "tools/list" => Ok(json!({ "tools": tools::list() })),
         "tools/call" => {
             let spaces = scopes.and_then(|Extension(s)| s.for_caller(&caller));
-            tools::call(&engine, &caller, spaces, &params).await
+            tools::call(
+                &engine,
+                &caller,
+                spaces,
+                files.map(|Extension(f)| f),
+                &params,
+            )
+            .await
         }
         other => Err((METHOD_NOT_FOUND, format!("slate has no method {other:?}"))),
     };
