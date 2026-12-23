@@ -164,3 +164,62 @@ fn back_days_streaks_and_log() {
     );
     assert!(s.slate(&["habits"]).ok().contains("✓  Read"));
 }
+
+#[test]
+fn change_delete_and_restore_a_habit() {
+    let s = Server::with_spaces();
+    s.area("music", "Music");
+    s.slate(&["habit", "add", "Piano", "-s", "per"]).ok();
+    let out = s
+        .slate(&[
+            "habit",
+            "edit",
+            "pia",
+            "--name",
+            "Piano practice",
+            "--days",
+            "fri,mon",
+            "--target",
+            "2",
+        ])
+        .ok();
+    assert_eq!(out, "Updated habit Piano practice  mon fri, 2× a day\n");
+    let edit = |args: &[&str]| {
+        s.slate(&[&["habit", "edit", "piano", "--json"], args].concat())
+            .json()
+    };
+    let h = edit(&[
+        "-n",
+        "Scales",
+        "--starts",
+        "2026-12-01",
+        "--color",
+        "pink",
+        "--icon",
+        "music",
+        "-a",
+        "music",
+        "--per-week",
+        "7",
+    ]);
+    assert_eq!(h["schedule"], json!({"every": "day"}));
+    assert_eq!(
+        (&h["notes"], &h["starts"]),
+        (&json!("Scales"), &json!("2026-12-01"))
+    );
+    assert_eq!((&h["color"], &h["icon"]), (&json!("pink"), &json!("music")));
+    assert_eq!(h["interest_id"], "music");
+    let h = edit(&["--color", "none", "--icon", "none", "-a", "none"]);
+    assert_eq!((&h["color"], &h["icon"]), (&json!(""), &json!("")));
+    assert_eq!(h["interest_id"], json!(null));
+    let run = s.slate(&["habit", "edit", "piano"]);
+    assert!(run.stderr().contains("nothing to change"));
+
+    s.slate(&["habit", "done", "piano"]).ok();
+    let out = s.slate(&["habit", "rm", "piano"]).ok();
+    assert!(out.starts_with("Deleted habit Piano practice."), "{out}");
+    assert!(s.slate(&["habits"]).ok().starts_with("No habits"));
+    s.slate(&["habit", "restore", "piano practice"]).ok();
+    let list = s.slate(&["habits", "--json"]).json();
+    assert_eq!(list["habits"][0]["stats"]["today"]["count"], 1, "{list}");
+}
