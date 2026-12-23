@@ -38,6 +38,7 @@ import {
   type FrameKeys,
   type Group,
   type ListRow,
+  type NoteGroup,
   type GroupBy,
   type Progress,
 } from './view';
@@ -312,21 +313,14 @@ export class Screen {
   }
 
   private readonly allTopicNotes = $derived.by(() =>
-    this.topic ? notesIn(this.liveOwn(), this.topic.id) : { open: [], done: [] },
+    this.topic ? notesIn(this.liveOwn(), this.topic.id) : [],
   );
 
-  /** The open topic's notes, open then done, that fit the filter on labels. */
-  readonly topicNotes = $derived.by(() => ({
-    open: this.noted(this.allTopicNotes.open),
-    done: this.noted(this.allTopicNotes.done),
-  }));
+  /** The open topic's notes that fit the filter on labels. */
+  readonly topicNotes = $derived.by(() => this.noted(this.allTopicNotes));
 
   /** All the notes of the page showing, before its filter. */
-  readonly pageNotes = $derived.by<Task[]>(() => {
-    const { open, done } = this.allTopicNotes;
-    const space = this.allSpaceNotes;
-    return [...open, ...done, ...space.groups.flatMap((g) => g.notes), ...space.done];
-  });
+  readonly pageNotes = $derived.by<Task[]>(() => [...this.allTopicNotes, ...this.allSpaceNotes.flatMap((g) => g.notes)]);
 
   /** Tasks and notes not archived themselves or with their parent. */
   private liveOwn(): Task[] {
@@ -335,13 +329,12 @@ export class Screen {
   }
 
   /** The notes of the space whose page shows, its topics' included, that fit the filter on labels. */
-  readonly spaceNotes = $derived.by<ReturnType<typeof spaceNotesIn>>(() => ({
-    groups: this.allSpaceNotes.groups.map((g) => ({ ...g, notes: this.noted(g.notes) })).filter((g) => g.notes.length),
-    done: this.noted(this.allSpaceNotes.done),
-  }));
-  private readonly allSpaceNotes = $derived.by<ReturnType<typeof spaceNotesIn>>(() => {
+  readonly spaceNotes = $derived.by<NoteGroup[]>(() =>
+    this.allSpaceNotes.map((g) => ({ ...g, notes: this.noted(g.notes) })).filter((g) => g.notes.length),
+  );
+  private readonly allSpaceNotes = $derived.by<NoteGroup[]>(() => {
     const id = this.ui.page === 'space' ? this.ui.space : null;
-    if (!id) return { groups: [], done: [] };
+    if (!id) return [];
     const r = this.session.replica;
     const topics = this.spaceFacts.get(id)?.topics ?? [];
     return spaceNotesIn(this.liveOwn(), id, topics, r);

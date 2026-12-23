@@ -25,7 +25,7 @@ async function setup() {
   put('topic', 'perf', { name: 'Perf dashboard' });
   put('task', 'i1', { title: 'Profile the sweep', status: 'in_progress', topic_id: 'perf', old_id: 'WRK-41' });
   put('task', 'i2', { title: 'Run sweep', status: 'done', parent_id: 'i1', topic_id: 'perf', old_id: 'WRK-42' });
-  put('task', 'i3', { title: 'Buy milk', old_id: 'PER-1' });
+  put('task', 'i3', { title: 'Buy milk', old_id: 'PER-1', status: 'todo' });
   const storage = memoryStorage();
   const session = new Session({ storage, store: new MemoryStore(), api: new Api('', server.fetch), openStream: null, navigate: () => {} });
   await session.open();

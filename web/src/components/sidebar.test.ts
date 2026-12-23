@@ -16,7 +16,7 @@ async function setup() {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   put('topic', 'home', { name: 'Home', position: 'a' });
-  put('task', 'i1', { title: 'Profile the sweep', old_id: 'WRK-1' });
+  put('task', 'i1', { title: 'Profile the sweep', old_id: 'WRK-1', status: 'todo' });
   localStorage.clear();
   const session = new Session({
     storage: localStorage,
@@ -84,9 +84,9 @@ describe('sidebar', () => {
   it('has one Inbox, which keeps the filters it was left with', async () => {
     const { ui, target, comp, screen } = await setup();
     const r = screen.session.replica;
-    r.edit('task', 'i2', { title: 'Filed', topic_id: 'home' });
+    r.edit('task', 'i2', { title: 'Filed', topic_id: 'home', status: 'todo' });
     r.edit('task', 'i3', { title: 'Done already', status: 'done' });
-    r.edit('task', 'i4', { title: 'Call the bank' });
+    r.edit('task', 'i4', { title: 'Call the bank', status: 'todo' });
     flushSync();
     const inbox = () => [...target.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.includes('Inbox'))!;
     expect(inbox().querySelector('.mica-nav-item-count')).toBeNull();

@@ -179,8 +179,7 @@
       <section class="notes" aria-label="Notes">
         <NoteList
           {screen}
-          groups={screen.spaceNotes.groups}
-          done={screen.spaceNotes.done}
+          groups={screen.spaceNotes}
           name={space.name}
           onnew={newNote}
           {topicActions}

@@ -8,7 +8,7 @@ function replica() {
   r.edit('topic', 'launch', { name: 'Launch', status: 'active', position: 'a' });
   r.edit('topic', 'old', { name: 'Old', status: 'done', position: 'b' });
   r.edit('topic', 'garden', { name: 'Garden', status: 'active', position: 'c' });
-  r.edit('task', 't', { title: 'Ship it', topic_id: 'launch' });
+  r.edit('task', 't', { title: 'Ship it', topic_id: 'launch', status: 'todo' });
   return r;
 }
 

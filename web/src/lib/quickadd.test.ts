@@ -160,7 +160,7 @@ describe('createTask', () => {
 
     // A note keeps the rest of the line, for when it becomes a task.
     const note = createTask(r, parse('Fix the fence sat !high'), { status: null, notes: '' })!;
-    expect(r.tasks.get(note)).toMatchObject({ kind: 'note', title: 'Fix the fence', do_on: '2026-12-12', priority: 2 });
+    expect(r.tasks.get(note)).toMatchObject({ status: null, title: 'Fix the fence', do_on: '2026-12-12', priority: 2 });
 
     const text = 'Pay rent !h fri';
     const runs = splitMarks(text, tokenMarks(text, parse(text).tokens)).map((r) => ({ text: r.text, kind: r.mark?.kind ?? null }));

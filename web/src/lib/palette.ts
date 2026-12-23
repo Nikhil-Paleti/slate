@@ -8,7 +8,6 @@ import { tap } from './habits';
 import { toggleArchive } from './put-away';
 import { STATE_NAMES, createSpace } from './spaces';
 import { hasPointer } from './keyboard.svelte';
-import { stopTask, stopTimer, toggleTimer } from './time';
 import type { Screen } from './screen.svelte';
 import type { Task } from './types';
 import type { Filters } from './filters';
@@ -192,49 +191,6 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       label: `Tick ${h.name} for today`,
       group: 'Habits',
       run: () => tap(screen.session.replica, h, screen.day),
-    });
-  }
-  // Timers: stop each one that runs, or all; start one on the open or
-  // selected task beside the others, or switch to it.
-  const picked = ui.open ?? ui.selected;
-  const target = picked ? replica.tasks.get(picked) : undefined;
-  const timed = screen.timers
-    .map((e) => (e.task_id ? replica.tasks.get(e.task_id) : undefined))
-    .filter((t): t is Task => !!t && !t.deleted);
-  for (const t of timed) {
-    out.push({
-      id: `timer-stop-${t.id}`,
-      label: `Stop timer on ${screen.key(t)}`,
-      group: 'Timer',
-      keys: t.id === target?.id ? ['T'] : undefined,
-      run: () => stopTask(replica, t.id, replica.clock.now()),
-    });
-  }
-  if (timed.length > 1) {
-    out.push({
-      id: 'timer-stop-all',
-      label: `Stop all ${timed.length} timers`,
-      group: 'Timer',
-      run: () => stopTimer(replica, replica.clock.now()),
-    });
-  }
-  const targetTimed = !!target && timed.some((t) => t.id === target.id);
-  if (target && !target.deleted && !targetTimed) {
-    out.push({
-      id: 'timer-start',
-      label: `Start timer on ${screen.key(target)}`,
-      group: 'Timer',
-      keys: ['T'],
-      run: () => toggleTimer(replica, target.id, replica.clock.now()),
-    });
-  }
-  if (target && !target.deleted && timed.some((t) => t.id !== target.id)) {
-    out.push({
-      id: 'timer-switch',
-      label: `Time only ${screen.key(target)}`,
-      group: 'Timer',
-      keys: ['⇧T'],
-      run: () => toggleTimer(replica, target.id, replica.clock.now(), true),
     });
   }
   const view = (c: Omit<Command, 'group'>) => out.push({ ...c, group: 'View' });

@@ -4,7 +4,6 @@
   import { newMenu } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
   import SpacesNav from './SpacesNav.svelte';
-  import RunningTimer from './RunningTimer.svelte';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -28,7 +27,6 @@
 
 <Sidebar label="Sidebar">
   {#snippet header()}
-    <RunningTimer {screen} />
     <div class="new">
       <Menu label="New" items={newMenu(ui)}>
         {#snippet trigger(props)}

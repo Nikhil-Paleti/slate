@@ -119,7 +119,7 @@ describe('space page', () => {
     const { target, ui, comp } = await spacePage((put) => {
       put('topic', 'quiet', { name: 'Quiet one', space_id: 'k', status: 'active', position: 'b' });
       put('task', 'done1', { space_id: 'k', title: 'Old chapter', status: 'done', old_id: 'PER-4' });
-      put('task', 'n1', { space_id: 'k', title: 'A link', kind: 'note', old_id: 'PER-5' });
+      put('task', 'n1', { space_id: 'k', title: 'A link', status: null, old_id: 'PER-5' });
     });
     const groups = [...target.querySelectorAll('.tasks .mica-list-group')];
     const titles = groups.map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim());
@@ -203,10 +203,10 @@ describe('space page', () => {
       put('topic', 'quiet', { name: 'Quiet one', space_id: 'k', status: 'active', position: 'b' });
       put('topic', 'put-away', { name: 'Put away', space_id: 'k', status: 'active', position: 'c', archived_at: 5 });
       put('spaceitem', 'flash-papers', { space_id: 'papers', topic_id: 'flash' });
-      put('task', 'n1', { space_id: 'k', title: 'CUTLASS docs', kind: 'note', old_id: 'PER-5' });
-      put('task', 'n2', { topic_id: 'flash', title: 'Paper link', kind: 'note', old_id: 'WRK-8' });
-      put('task', 'n3', { topic_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', old_id: 'WRK-9' });
-      put('task', 'n4', { topic_id: 'put-away', title: 'Gone with it', kind: 'note', old_id: 'WRK-10' });
+      put('task', 'n1', { space_id: 'k', title: 'CUTLASS docs', status: null, old_id: 'PER-5' });
+      put('task', 'n2', { topic_id: 'flash', title: 'Paper link', status: null, old_id: 'WRK-8' });
+      put('task', 'n3', { topic_id: 'flash', title: 'Old draft', status: null, old_id: 'WRK-9' });
+      put('task', 'n4', { topic_id: 'put-away', title: 'Gone with it', status: null, old_id: 'WRK-10' });
     });
     const tab = (name: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === name)!;
     tab('Notes').click();
@@ -214,8 +214,8 @@ describe('space page', () => {
     expect(ui.pageTab).toBe('notes');
     expect(target.textContent).toContain('CUTLASS docs');
     const groups = () => [...target.querySelectorAll('.notes .mica-list-group')];
-    // Only topics with notes show, then the space's own; done ones share a group.
-    expect(groups().map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim())).toEqual(['Flash attention', 'No topic', 'Done']);
+    // Only topics with notes show, then the space's own.
+    expect(groups().map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim())).toEqual(['Flash attention', 'No topic']);
     expect(groups()[0]!.textContent).toContain('Paper link');
     expect(groups()[0]!.textContent).toContain('Also in Papers');
     expect(target.textContent).not.toContain('Gone with it');
@@ -232,8 +232,8 @@ describe('space page', () => {
   it('filters its notes by label, and by nothing else', async () => {
     const { target, ui, screen, comp } = await spacePage((put) => {
       put('label', 'l', { name: 'gpu', color: '#4b4acf' });
-      put('task', 'n1', { space_id: 'k', title: 'CUTLASS docs', kind: 'note', labels: ['l'], old_id: 'PER-5' });
-      put('task', 'n2', { topic_id: 'flash', title: 'Paper link', kind: 'note', old_id: 'WRK-8' });
+      put('task', 'n1', { space_id: 'k', title: 'CUTLASS docs', status: null, labels: ['l'], old_id: 'PER-5' });
+      put('task', 'n2', { topic_id: 'flash', title: 'Paper link', status: null, old_id: 'WRK-8' });
     });
     screen.filter({ status: ['in_progress'] });
     ui.showAs('notes');
@@ -252,22 +252,6 @@ describe('space page', () => {
     flushSync();
     expect(shown()).toEqual(['n1', 'n2']);
     expect(screen.filters).toEqual({ status: ['in_progress'] });
-    unmount(comp);
-  });
-
-  it('says which topic a done note is from under its title', async () => {
-    const { target, ui, comp } = await spacePage((put) => {
-      put('task', 'n1', { topic_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', old_id: 'WRK-9' });
-      put('task', 'n2', { space_id: 'k', title: 'Old link', kind: 'note', status: 'done', old_id: 'WRK-10' });
-    });
-    ui.pageTab = 'notes';
-    flushSync();
-    [...target.querySelectorAll<HTMLElement>('.mica-list-group-toggle')].at(-1)!.click();
-    flushSync();
-    const under = (id: string) => target.querySelector(`[data-task="${id}"] .mica-list-row-description`)?.textContent?.trim();
-    expect(under('n1')).toBe('Flash attention');
-    expect(under('n2')).toBeUndefined();
-    await unfolded();
     unmount(comp);
   });
 

@@ -8,10 +8,10 @@ function seed(): Replica {
   r.edit('space', 'k', { name: 'Kernels', state: 'active' });
   r.edit('topic', 'mm', { name: 'Matmul', description: 'A tiling study', space_id: 'k' });
   r.edit('task', 'a', { topic_id: 'mm', title: 'Write a tiled kernel', status: 'done' });
-  r.edit('task', 'b', { title: 'Old sketch', description: 'intro\nTiles on paper', archived_at: 5 });
-  r.edit('task', 'n', { topic_id: 'mm', title: 'CUTLASS docs', kind: 'note' });
+  r.edit('task', 'b', { title: 'Old sketch', description: 'intro\nTiles on paper', archived_at: 5, status: 'todo' });
+  r.edit('task', 'n', { topic_id: 'mm', title: 'CUTLASS docs', status: null });
   r.edit('checkitem', 'c', { task_id: 'n', text: 'Read the tiling chapter' });
-  r.edit('task', 'g', { title: 'Groceries' });
+  r.edit('task', 'g', { title: 'Groceries', status: 'todo' });
   return r;
 }
 

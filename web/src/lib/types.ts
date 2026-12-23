@@ -39,11 +39,6 @@ export type SpaceState = (typeof SPACE_STATES)[number];
 export const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'done', 'canceled'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
-/** A task is work to do; a note is something to keep on a topic or a
- * space, like a link or an idea, and stays out of task views. */
-export const TASK_KINDS = ['task', 'note'] as const;
-export type TaskKind = (typeof TASK_KINDS)[number];
-
 export const TOPIC_STATUSES = ['planned', 'active', 'paused', 'done', 'canceled'] as const;
 export type TopicStatus = (typeof TOPIC_STATUSES)[number];
 
@@ -101,7 +96,8 @@ export interface Task extends Base {
   space_id: string | null;
   title: string;
   description: string;
-  status: TaskStatus;
+  /** Null for a note: something to keep, like a link or an idea, rather than work to do. */
+  status: TaskStatus | null;
   priority: Priority;
   labels: string[];
   due: string | null;
@@ -122,12 +118,19 @@ export interface Task extends Base {
   do_on: string | null;
   /** 24-hour HH:MM on its do_on day; ignored without one. */
   do_at: string | null;
-  kind: TaskKind;
 }
 
-/** Whether a task is a note rather than work to do. */
-export function isNote(t: Pick<Task, 'kind'>): boolean {
-  return t.kind === 'note';
+/** A task that is work to do. */
+export type Work = Task & { status: TaskStatus };
+
+/** Whether a task is work to do rather than a note. */
+export function isWork(t: Task): t is Work {
+  return t.status !== null;
+}
+
+/** Whether a task is a note: it has no status. */
+export function isNote(t: Pick<Task, 'status'>): boolean {
+  return t.status === null;
 }
 
 /** Every day, set weekdays (Monday = 1 ... Sunday = 7), or any N days a week. */
@@ -318,7 +321,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       space_id: null,
       title: '',
       description: '',
-      status: 'todo',
+      status: null,
       priority: 0,
       labels: [],
       due: null,
@@ -331,7 +334,6 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       estimate: null,
       do_on: null,
       do_at: null,
-      kind: 'task',
     },
     habit: {
       ...base,

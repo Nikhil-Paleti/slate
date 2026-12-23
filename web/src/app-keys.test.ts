@@ -29,9 +29,9 @@ async function setup() {
   await session.open();
   const r = session.replica;
   r.edit('topic', 'p', { name: 'Sweep', position: 'a' });
-  r.edit('task', 'a', { title: 'First', old_id: 'WRK-1', topic_id: 'p', position: 'a' });
-  r.edit('task', 'b', { title: 'Second', old_id: 'WRK-2', topic_id: 'p', position: 'b' });
-  r.edit('task', 'c', { title: 'Third', old_id: 'WRK-3', topic_id: 'p', position: 'c' });
+  r.edit('task', 'a', { title: 'First', old_id: 'WRK-1', topic_id: 'p', position: 'a', status: 'todo' });
+  r.edit('task', 'b', { title: 'Second', old_id: 'WRK-2', topic_id: 'p', position: 'b', status: 'todo' });
+  r.edit('task', 'c', { title: 'Third', old_id: 'WRK-3', topic_id: 'p', position: 'c', status: 'todo' });
   const ui = new Ui(localStorage);
   const target = document.createElement('div');
   document.body.append(target);
@@ -184,7 +184,7 @@ describe('E', () => {
   });
 });
 
-describe('S, P, M and T', () => {
+describe('S, P and M', () => {
   const picker = (title: string) =>
     [...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes(title));
 
@@ -203,17 +203,25 @@ describe('S, P, M and T', () => {
     ['Calendar', (ui: Ui) => ui.showCalendar()],
   ] as const) {
     it(`leave a row selected on another page alone on ${page}`, async () => {
-      const { ui, session } = await setup();
+      const { ui } = await setup();
       ui.showInbox();
       ui.selected = 'a';
       show(ui);
       flushSync();
-      for (const key of ['s', 'p', 'm', 't']) press(key);
+      for (const key of ['s', 'p', 'm']) press(key);
       expect(picker('Status') || picker('Priority') || picker('Move')).toBe(false);
       expect(ui.moving).toBe(false);
-      expect([...session.replica.timeentries.values()]).toEqual([]);
     });
   }
+
+  it('T starts no timer: slate has none', async () => {
+    const { ui, session } = await setup();
+    ui.showInbox();
+    ui.selected = 'a';
+    flushSync();
+    press('t');
+    expect(session.replica.timeentries.size).toBe(0);
+  });
 
   it('act on the open task on any page', async () => {
     const { ui } = await setup();

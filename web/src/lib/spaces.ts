@@ -199,7 +199,7 @@ export function spaceFacts(
     };
     const openOnes = f.tasks
       .filter(open)
-      .sort((a, b) => (STATUS_RANK[a.status] ?? 3) - (STATUS_RANK[b.status] ?? 3) || byPosition(a, b));
+      .sort((a, b) => (STATUS_RANK[a.status!] ?? 3) - (STATUS_RANK[b.status!] ?? 3) || byPosition(a, b));
     f.next = openOnes[0] ?? null;
     f.loose = openOnes.filter((t) => !throughTopic(t));
     if (i.state === 'active') {

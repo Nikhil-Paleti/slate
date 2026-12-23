@@ -20,8 +20,8 @@ async function setup(component: typeof QuickAdd | typeof CommandPalette, prep?: 
   };
   put('label', 'errand', { name: 'errand', color: '#0b7f8f' });
   put('topic', 'home', { name: 'Home', position: 'a' });
-  put('task', 'i1', { title: 'Profile the sweep', old_id: 'WRK-41' });
-  put('task', 'i2', { title: 'Renew passport', old_id: 'PER-3' });
+  put('task', 'i1', { title: 'Profile the sweep', old_id: 'WRK-41', status: 'todo' });
+  put('task', 'i2', { title: 'Renew passport', old_id: 'PER-3', status: 'todo' });
   localStorage.clear();
   const session = new Session({
     storage: localStorage,
@@ -225,7 +225,7 @@ describe('quick-add', () => {
     expect(document.querySelector('.chips')?.textContent).toContain('High');
     expect(submit().textContent).toContain('Save note');
     key(title, 'Enter');
-    expect(made('Paint codes')).toMatchObject({ kind: 'note', topic_id: 'home', priority: 2, estimate: null });
+    expect(made('Paint codes')).toMatchObject({ status: null, topic_id: 'home', priority: 2, estimate: null });
     expect(made('Paint codes').do_on).not.toBeNull();
     expect(made('Paint codes').labels).toHaveLength(1);
     expect(lastToast()?.text).toBe('Saved as a note: “Paint codes”');
@@ -236,7 +236,7 @@ describe('quick-add', () => {
     const { session, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
     type(titleField(), 'Gift ideas');
     key(titleField(), 'Enter');
-    expect([...session.replica.tasks.values()].find((i) => i.title === 'Gift ideas')).toMatchObject({ kind: 'note', topic_id: null, space_id: null });
+    expect([...session.replica.tasks.values()].find((i) => i.title === 'Gift ideas')).toMatchObject({ status: null, topic_id: null, space_id: null });
     unmount(comp);
   });
 
@@ -281,7 +281,7 @@ describe('quick-add', () => {
     option('1h 10m');
     expect(estimateField().value).toBe('1h 10m');
     key(titleField(), 'Enter');
-    expect([...session.replica.tasks.values()].find((i) => i.title === 'Clean the garage')).toMatchObject({ kind: 'task', status: 'todo', estimate: 70 });
+    expect([...session.replica.tasks.values()].find((i) => i.title === 'Clean the garage')).toMatchObject({ status: 'todo', estimate: 70 });
     unmount(comp);
   });
 
@@ -304,7 +304,7 @@ describe('quick-add', () => {
     type(titleField(), 'Sweep the yard');
     expect(crumb()).toBe('New task');
     key(titleField(), 'Enter');
-    expect([...session.replica.tasks.values()].find((i) => i.title === 'Sweep the yard')).toMatchObject({ kind: 'task', status: 'done' });
+    expect([...session.replica.tasks.values()].find((i) => i.title === 'Sweep the yard')).toMatchObject({ status: 'done' });
     unmount(comp);
   });
 });
@@ -326,7 +326,7 @@ describe('command palette', () => {
 
   it('shows a note as a note, with nothing to mark done', async () => {
     const { session, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
-    const n1 = session.replica.create('task', { title: 'Passport office hours', kind: 'note', topic_id: 'home', position: 'z' });
+    const n1 = session.replica.create('task', { title: 'Passport office hours', status: null, topic_id: 'home', position: 'z' });
     flushSync();
     const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'office hours');

@@ -97,7 +97,7 @@
     <span class="title mica-canvas-readable">{task.title || 'Untitled'}</span>
   {:else}
     <span class="top">
-      {#if note}<Icon name="note" size="lg" />{:else}<StatusIcon status={task.status} priority={task.priority} />{/if}
+      {#if note}<Icon name="note" size="lg" />{:else}<StatusIcon status={task.status!} priority={task.priority} />{/if}
       {#if detail === 'full'}
         <span class="key">{key}</span>
         {#if !note}
@@ -105,7 +105,7 @@
             <TimeBadge
               compact
               time={screen.timeOf(task)}
-              running={screen.timerOn(task.id) !== null}
+              running={false}
               estimate={task.estimate}
               label="Time on {key}"
             />

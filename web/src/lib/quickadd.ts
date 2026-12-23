@@ -353,12 +353,11 @@ export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | 
   }
   const topicId = opts.topicId ?? null;
   return r.create('task', {
-    kind: opts.status === null ? 'note' : 'task',
     topic_id: topicId,
     space_id: topicId ? null : (opts.spaceId ?? null),
     title,
     description: opts.notes.trim(),
-    status: opts.status ?? 'todo',
+    status: opts.status,
     priority: parsed.priority ?? 0,
     labels,
     due: parsed.due,

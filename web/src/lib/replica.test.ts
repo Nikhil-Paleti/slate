@@ -14,7 +14,6 @@ describe('Replica', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     const id = r.create('task', { title: 'Buy milk' });
     expect(r.tasks.get(id)?.title).toBe('Buy milk');
-    expect(r.tasks.get(id)?.status).toBe('todo');
     expect(r.outbox.map((c) => c.field)).toEqual(['short_id', 'title']);
     expect(r.outbox[0]!.hlc.endsWith('-web-test0001')).toBe(true);
   });
@@ -69,19 +68,14 @@ describe('Replica', () => {
     expect(r.frames.get('f1')).toMatchObject({ lane: 'done', name: '', color: '' });
   });
 
-  it('takes a note mark, and reads a task saved before kinds as a task', async () => {
+  it('reads a task with no status as a note, until it gets one', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
-    r.applyRemote(remote('kind', 'note', 1000), true);
-    expect(r.tasks.get('i1')?.kind).toBe('note');
+    r.applyRemote(remote('title', 'A link', 1000), true);
     expect(isNote(r.tasks.get('i1')!)).toBe(true);
-
-    const store = new MemoryStore();
-    const row = { id: 't1', deleted: false, created: 1, updated: 1, title: 'Old' };
-    await store.putRows([{ key: 'task:t1', entity: 'task', row, hlc: { title: hlc(1) } } as never], []);
-    const saved = new Replica(store, 'web-test0001');
-    saved.load(await store.load());
-    expect(saved.tasks.get('t1')?.kind).toBe('task');
-    expect(isNote(saved.tasks.get('t1')!)).toBe(false);
+    r.applyRemote(remote('status', 'done', 1001), true);
+    expect(isNote(r.tasks.get('i1')!)).toBe(false);
+    r.applyRemote(remote('status', null, 1002), true);
+    expect(r.tasks.get('i1')).toMatchObject({ status: null, completed: null, closed: null });
   });
 
   it('keeps the newest change per field, whichever arrives first', () => {

@@ -14,7 +14,7 @@ function seed(): Replica {
   r.edit('task', 'b', { title: 'Taxes', status: 'done' });
   r.edit('task', 'c', { title: 'Dropped', status: 'canceled' });
   r.edit('task', 'old', { title: 'Last year', status: 'done' });
-  r.edit('task', 'n', { topic_id: 'mm', title: 'A note', kind: 'note', status: 'done' });
+  r.edit('task', 'n', { topic_id: 'mm', title: 'A note', status: null });
   r.edit('timeentry', 'e', { task_id: 'a', started_at: at('2026-03-02', 3), ended_at: at('2026-03-02', 5) });
   // Closed times come from the server; set them as it would.
   const close = (kind: 'task' | 'topic', id: string, ms: number) => {
