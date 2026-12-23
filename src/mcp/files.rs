@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
+use crate::engine::LocalWriter;
 use crate::error::ApiError;
 use crate::files::{Files, record};
 use crate::model::Entity;
@@ -102,12 +103,39 @@ fn find(c: &Connection, names: &Names, given: &str) -> ToolResult {
         .ok_or_else(|| ToolError(format!("no task {given:?}")))
 }
 
+/// Refuses a text that shows a picture the caller can't see: putting it in
+/// something of its own would let it look. `was` is the text before.
+pub fn check_shown(
+    w: &LocalWriter<'_>,
+    names: &Names,
+    text: Option<&Value>,
+    was: &Value,
+) -> Result<(), ToolError> {
+    let was = was.as_str().unwrap_or_default();
+    for id in record::shown_in(text.and_then(Value::as_str).unwrap_or_default()) {
+        let had = record::shown_in(was).any(|i| i == id);
+        if !had && !may_see(w.tx(), names, w.author().agent.as_deref(), id)? {
+            return Err(ToolError(format!("no picture {id:?}")));
+        }
+    }
+    Ok(())
+}
+
 /// Whether an agent may see a picture: one limited to some spaces sees
-/// those that something it may see shows.
-fn may_see(c: &Connection, names: &Names, id: &str) -> rusqlite::Result<bool> {
+/// those it added, and those that something it may see shows.
+fn may_see(c: &Connection, names: &Names, agent: Option<&str>, id: &str) -> rusqlite::Result<bool> {
     let Some(only) = names.only() else {
         return Ok(true);
     };
+    let its_own: bool = c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM changes WHERE entity = 'file' AND entity_id = ?1
+           AND field = 'name' AND agent = ?2)",
+        [Some(id), agent],
+        |r| r.get(0),
+    )?;
+    if its_own {
+        return Ok(true);
+    }
     let shows = format!("(slate-file:{id})");
     let found = |sql: &str| -> rusqlite::Result<Vec<String>> {
         c.prepare(sql)?
@@ -144,13 +172,13 @@ pub async fn get_file(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let id = required(&args, "id")?.trim();
     let id = id.strip_prefix("slate-file:").unwrap_or(id).to_owned();
     let none = || ToolError(format!("no picture {id:?}"));
-    let (only, one) = (ctx.spaces.clone(), id.clone());
+    let (only, one, agent) = (ctx.spaces.clone(), id.clone(), ctx.author().agent);
     let mut file = ctx
         .engine
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            Ok(if may_see(c, &names, &one)? {
+            Ok(if may_see(c, &names, agent.as_deref(), &one)? {
                 record::read(c, &one)?
             } else {
                 None
@@ -260,6 +288,41 @@ mod tests {
             assert_eq!(seen["isError"], !sees, "{task}: {seen}");
             let its = tool_as(&app, "n8n", "add_file", args).await;
             assert_eq!(its["isError"], !sees, "{task}: {its}");
+        }
+
+        // Knowing the id of one it can't see isn't enough to show it.
+        let file = |r: &Value| -> Value {
+            serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        let args = json!({"name": "a", "data": png, "task": "00000001"});
+        let hidden = file(&tool_as(&app, "Claude", "add_file", args).await);
+        let shows = &hidden["markdown"];
+        for (tool, args) in [
+            ("create_task", json!({"title": "x", "description": shows})),
+            (
+                "update_task",
+                json!({"id": "00000003", "description": shows}),
+            ),
+            ("create_topic", json!({"name": "x", "description": shows})),
+            ("create_habit", json!({"name": "x", "notes": shows})),
+        ] {
+            let r = tool_as(&app, "n8n", tool, args).await;
+            let refused = r["isError"] == true && r.to_string().contains("no picture");
+            assert!(refused, "{tool}: {r}");
+        }
+        let r = tool_as(&app, "n8n", "get_file", json!({"id": hidden["id"]})).await;
+        assert_eq!(r["isError"], true, "{r}");
+
+        // One it added itself, it may see and show, and what's shown stays.
+        let args = json!({"name": "a", "data": png});
+        let own = file(&tool_as(&app, "n8n", "add_file", args).await);
+        let r = tool_as(&app, "n8n", "get_file", json!({"id": own["id"]})).await;
+        assert_eq!(r["isError"], false, "{r}");
+        for more in ["", " more"] {
+            let text = format!("{}{more}", own["markdown"].as_str().unwrap());
+            let args = json!({"id": "00000003", "description": text});
+            let r = tool_as(&app, "n8n", "update_task", args).await;
+            assert_eq!(r["isError"], false, "{r}");
         }
     }
 }

@@ -312,6 +312,11 @@ pub struct LocalWriter<'a> {
 }
 
 impl LocalWriter<'_> {
+    /// Who this write is by.
+    pub fn author(&self) -> &Author {
+        self.author
+    }
+
     /// An id for a new row: random, or the next derived one.
     pub fn new_id(&mut self) -> String {
         match &mut self.ids {

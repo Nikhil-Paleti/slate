@@ -146,6 +146,7 @@ pub fn create_topic_in(
     if !f.contains_key("name") {
         return Err(ToolError("name is required".into()));
     }
+    super::files::check_shown(w, names, f.get("description"), &Value::Null)?;
     if names.has_topic(f["name"].as_str().unwrap_or_default()) {
         return Err(ToolError("there's a topic with this name already".into()));
     }
@@ -178,6 +179,10 @@ pub fn update_topic_in(
         .id
         .clone();
     let mut f = text_fields(args)?;
+    if names.limited && f.contains_key("description") {
+        let was = rest::topics::read(w.tx(), &id)?.unwrap_or_default();
+        super::files::check_shown(w, names, f.get("description"), &was["description"])?;
+    }
     if let Some(spaces) = args.get("spaces") {
         let ids = super::spaces::space_ids(names, spaces, "spaces")?;
         f.insert("spaces".into(), json!(ids));
