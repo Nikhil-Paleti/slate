@@ -186,6 +186,14 @@ tool all show its numbers (`src/review`). Archived work counts.
 - `slipped`: tasks done, or still open, two days or more after the first
   day they were planned for, with `days_late` and how many `moves` to a
   later day.
+- `hours`: a row for each day, or for each day of the week past 14 days,
+  with its `done`, its time, and 24 counts from 4 AM on of what was
+  `created`, `updated` and `finished`, tasks and notes alike, for `you` and
+  for `agents`. `busiest` has the row and the three hours with the most
+  changes, for each of those and for all; null under 8 changes. Weekdays go
+  by their average day.
+- `agents`: what each one created, updated and finished.
+- `changes_since` (Unix ms): updates and plans are known from then on.
 
 A task is named by its row's id, its short id or an old one (`7k3m9x2q`,
 `PER-12`), in paths and wherever a field takes a task.

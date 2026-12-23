@@ -27,6 +27,8 @@ pub struct Work {
     /// Minutes.
     pub estimate: Option<i64>,
     pub parent: Option<String>,
+    /// The agent that made it, or None for the owner.
+    pub made_by: Option<String>,
     /// The agent that gave it the status it has.
     pub set_by: Option<String>,
     /// All the time on it, ever.
@@ -68,12 +70,16 @@ pub fn load(c: &Connection, only: Option<&[String]>) -> rusqlite::Result<HashMap
     let mut stmt = c.prepare(&format!(
         "WITH spent AS (
              SELECT e.task_id AS id, sum(max(0, e.ended_at - e.started_at)) AS ms
-             FROM timeentries e WHERE {LIVE} GROUP BY 1)
+             FROM timeentries e WHERE {LIVE} GROUP BY 1),
+         made AS (
+             SELECT task_id AS id, max(agent) AS agent FROM agent_changes
+             WHERE field = 'made' GROUP BY 1)
          SELECT t.id, t.short_id, t.old_id, t.title, t.status IS NULL, t.status, t.created_at,
-                t.closed_at, t.do_on, t.estimate, t.parent_id, ch.agent,
+                t.closed_at, t.do_on, t.estimate, t.parent_id, made.agent, ch.agent,
                 coalesce(spent.ms, 0)
          FROM tasks t
          LEFT JOIN spent ON spent.id = t.id
+         LEFT JOIN made ON made.id = t.id
          LEFT JOIN changes ch ON ch.entity = 'task' AND ch.entity_id = t.id AND ch.field = 'status'
          WHERE t.deleted = 0{within}"
     ))?;
@@ -92,8 +98,9 @@ pub fn load(c: &Connection, only: Option<&[String]>) -> rusqlite::Result<HashMap
                 .and_then(|d| crate::habits::parse_date(&d)),
             estimate: r.get(9)?,
             parent: r.get(10)?,
-            set_by: r.get(11)?,
-            time_ms: r.get(12)?,
+            made_by: r.get(11)?,
+            set_by: r.get(12)?,
+            time_ms: r.get(13)?,
         };
         Ok((work.id.clone(), work))
     })?

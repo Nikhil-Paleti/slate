@@ -3,17 +3,18 @@
 //! command and the agent tool all show these numbers, so they're worked
 //! out here alone. Archived work counts like any other; archive only hides.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use jiff::Span;
 use jiff::civil::Date;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 use crate::activity;
 use crate::timer::LIVE;
 
 mod estimates;
+mod hours;
 mod places;
 mod plans;
 #[cfg(test)]
@@ -77,9 +78,17 @@ pub fn review(
     let since = activity::since(c)?;
     let plans = plans::Plans::read(&work, &activity::replans(c, 0)?);
 
-    let time = time_in(c, &work, days)?;
+    let (time, by_day) = time_in(c, &work, days)?;
     let found = places::places(c, &work, &time, days, only)?;
     let (estimates, untimed) = estimates::estimates(&work, days);
+    let updates = activity::updates(c, days.start, days.end)?;
+    let events = hours::events(&work, &updates, days);
+    let week_start: Option<i64> = c
+        .query_row("SELECT week_start FROM settings WHERE id = 'me'", [], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .flatten();
 
     // Nothing to compare with from before slate had any tasks.
     let had_work = work.values().any(|w| w.created_at < before.end);
@@ -91,7 +100,7 @@ pub fn review(
             "from": before.from.to_string(),
             "to": before.to.to_string(),
             "done": done.count(),
-            "time_ms": time_in(c, &work, before)?.values().sum::<i64>(),
+            "time_ms": time_in(c, &work, before)?.0.values().sum::<i64>(),
             "plans": plans.kept(before, since, today),
         })
     } else {
@@ -111,23 +120,39 @@ pub fn review(
         "estimates": estimates,
         "plans": plans.kept(days, since, today),
         "slipped": plans.slipped(days, today),
+        "hours": hours::hours(&events, &by_day, days, week_start.unwrap_or(1)),
+        "agents": hours::agents(&events),
+        // Updates and planned days are only known from here on.
+        "changes_since": since,
     }))
 }
 
-/// The time spent in `days`, by task.
+/// The time spent in `days`, by task and by day.
 fn time_in(
     c: &Connection,
     work: &HashMap<String, work::Work>,
     days: &Days,
-) -> rusqlite::Result<HashMap<String, i64>> {
+) -> rusqlite::Result<(HashMap<String, i64>, BTreeMap<Date, i64>)> {
     let mut stmt = c.prepare(&format!(
-        "SELECT e.task_id, sum(max(0, min(e.ended_at, ?2) - max(e.started_at, ?1))) FROM timeentries e
-         WHERE {LIVE} AND e.task_id IS NOT NULL AND e.started_at < ?2 AND e.ended_at > ?1
-         GROUP BY 1"
+        "SELECT e.task_id, e.started_at, e.ended_at FROM timeentries e
+         WHERE {LIVE} AND e.started_at < ?2 AND e.ended_at > ?1"
     ))?;
-    let mut by_task: HashMap<String, i64> = stmt
-        .query_map([days.start, days.end], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
-    by_task.retain(|id, _| work.contains_key(id));
-    Ok(by_task)
+    let mut rows = stmt.query([days.start, days.end])?;
+    let (mut by_task, mut by_day) = (HashMap::new(), BTreeMap::new());
+    while let Some(r) = rows.next()? {
+        let (task, start, end): (Option<String>, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
+        let Some(task) = task.filter(|t| work.contains_key(t)) else {
+            continue;
+        };
+        let (mut at, end) = (start.max(days.start), end.min(days.end));
+        while at < end {
+            let day = work::day_of(at);
+            // A day's own end, or the entry's if that comes first.
+            let until = crate::timer::days_ms(day, day).map_or(end, |(_, e)| e.min(end));
+            *by_task.entry(task.clone()).or_insert(0) += until - at;
+            *by_day.entry(day).or_insert(0) += until - at;
+            at = until;
+        }
+    }
+    Ok((by_task, by_day))
 }

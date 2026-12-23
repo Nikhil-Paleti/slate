@@ -157,6 +157,9 @@ async fn says_what_was_done_and_where() {
         "in no space comes last"
     );
 
+    let day = |n: usize| r["hours"]["rows"][n]["time_ms"].as_i64().unwrap() / HOUR;
+    assert_eq!((day(3), day(4)), (2, 1), "a day ends at 4 AM");
+
     let only = w
         .review(
             date(2026, 5, 4),
@@ -166,6 +169,76 @@ async fn says_what_was_done_and_where() {
         .await;
     assert!(!only.to_string().contains("papers"), "{only}");
     assert_eq!(only["done"], 2);
+}
+
+#[tokio::test]
+async fn says_when_he_works_apart_from_his_agents() {
+    let mut w = Week::new().await;
+    for (n, day) in [4, 5, 6, 7, 7].into_iter().enumerate() {
+        w.task(&format!("t{n}"), at(day, 21), json!({})).await;
+    }
+    w.set("t0", at(7, 22), json!({"priority": 1})).await;
+    w.set("t0", at(7, 23), json!({"status": "done"})).await;
+    w.set("t1", at(7, 9), json!({"description": "x"})).await;
+    // After midnight still belongs to the evening before.
+    w.set("t2", at(7, 25), json!({"priority": 2})).await;
+    for n in 0..3 {
+        let id = format!("c{n}");
+        w.write(
+            "Codex",
+            at(8, 12),
+            "task",
+            &id,
+            json!({"title": "x", "status": "todo"}),
+        )
+        .await;
+    }
+
+    let r = w.the_week().await;
+    let hours = &r["hours"];
+    assert_eq!(
+        (&hours["by"], &hours["first_hour"]),
+        (&json!("day"), &json!(4))
+    );
+    let thursday = &hours["rows"][3];
+    assert_eq!(thursday["day"], "2026-05-07");
+    let hour = |who: &str, kind: &str, h: usize| thursday[who][kind][h - 4].as_i64().unwrap();
+    assert_eq!(hour("you", "created", 21), 2);
+    assert_eq!(hour("you", "updated", 22), 1);
+    assert_eq!(
+        (hour("you", "finished", 23), hour("you", "updated", 23)),
+        (1, 0)
+    );
+    assert_eq!(
+        (hour("you", "updated", 9), hour("you", "updated", 25)),
+        (1, 1)
+    );
+    assert_eq!(hours["rows"][4]["agents"]["created"][8], 3);
+    assert_eq!(hours["rows"][4]["you"]["created"][8], 0);
+
+    let busy = &hours["busiest"]["you"]["all"];
+    assert_eq!(busy["row"], 3, "Thursday: {busy}");
+    assert_eq!((&busy["from"], &busy["to"]), (&json!(21), &json!(0)));
+    assert_eq!((&busy["changes"], &busy["share"]), (&json!(9), &json!(78)));
+    assert_eq!(
+        hours["busiest"]["agents"]["all"],
+        Value::Null,
+        "too few to say"
+    );
+    assert_eq!(
+        r["agents"],
+        json!([{"name": "Codex", "created": 3, "updated": 0, "finished": 0}])
+    );
+
+    // A longer period goes by the day of the week, Monday first.
+    let r = w.review(date(2026, 4, 20), date(2026, 5, 10), None).await;
+    let rows = r["hours"]["rows"].as_array().unwrap();
+    assert_eq!((rows.len(), &r["hours"]["by"]), (7, &json!("weekday")));
+    assert_eq!(
+        (&rows[3]["weekday"], &rows[3]["days"]),
+        (&json!(4), &json!(3))
+    );
+    assert_eq!(rows[3]["you"]["created"][17], 2);
 }
 
 #[tokio::test]
