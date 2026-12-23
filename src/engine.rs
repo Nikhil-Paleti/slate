@@ -529,6 +529,11 @@ pub fn apply(
     }
 
     if entity == Entity::Task {
+        if who == Writer::Client {
+            let old = current.as_ref().map(|(_, value)| value.as_str());
+            let new = value.to_string();
+            crate::activity::record(tx, id, field, (old, &new), stamp, author)?;
+        }
         let first = !tx
             .prepare_cached("SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1)")?
             .query_row([id], |r| r.get::<_, bool>(0))?;
@@ -610,6 +615,21 @@ pub fn apply(
         &format!("UPDATE {table} SET {field} = ?1 WHERE id = ?2"),
         params![sql_value, id],
     )?;
+    let part = match entity {
+        Entity::CheckItem => Some("checklist"),
+        Entity::TimeEntry => Some("time"),
+        _ => None,
+    };
+    if let Some(part) = part.filter(|_| who == Writer::Client && field != "position") {
+        let task: Option<String> = tx.query_row(
+            &format!("SELECT task_id FROM {table} WHERE id = ?1"),
+            [id],
+            |r| r.get(0),
+        )?;
+        if let Some(task) = task {
+            crate::activity::record_part(tx, &task, part, stamp, author)?;
+        }
+    }
     if matches!(entity, Entity::Task | Entity::Topic) && field == "status" {
         // Closed at the first done or canceled; open work has none.
         tx.execute(

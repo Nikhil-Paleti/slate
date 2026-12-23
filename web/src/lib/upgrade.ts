@@ -40,6 +40,8 @@ function gone({ entity, field }: OldItem): boolean {
 const closing = (status: unknown) => status === 'done' || status === 'canceled';
 /** The newest change to a field: clocks sort as text. */
 const newest = (items: OldItem[]) => items.reduce<OldItem | undefined>((a, b) => (a && a.hlc > b.hlc ? a : b), undefined);
+/** What a field's first waiting change was made on: its `prev` is what the server had. */
+const first = (items: OldItem[], field: string) => items.find((i) => i.field === field);
 const later = (a: string, b: string | undefined) => (b !== undefined && b > a ? b : a);
 
 /** The waiting changes under their new names, in order. `rows` is the copy as it was, and `now` stops a timer. */
@@ -59,15 +61,15 @@ export function upgradeOutbox(outbox: readonly OldItem[], rows: readonly OldRow[
     else kept.push(...items);
   }
   // In the order they were made; one added beside another comes just before it.
-  const first = Math.min(...kept.map((i) => i.n));
+  const start = Math.min(...kept.map((i) => i.n));
   return kept
     .sort((a, b) => a.n - b.n)
-    .map((i, k) => ({ ...i, entity: ENTITIES[i.entity] ?? i.entity, field: FIELDS[i.field] ?? i.field, n: first + k }));
+    .map((i, k) => ({ ...i, entity: ENTITIES[i.entity] ?? i.entity, field: FIELDS[i.field] ?? i.field, n: start + k }));
 }
 
 /** A task's changes, with `kind` and `status` as the one `status`: null for a note. */
 function withStatus(items: OldItem[], row: OldRow | undefined): OldItem[] {
-  const was = (row?.row ?? {}) as { kind?: string; status?: string };
+  const was = (row?.row ?? {}) as { kind?: string; status?: string; archived_at?: number | null };
   const kind = newest(items.filter((i) => i.field === 'kind'));
   const status = newest(items.filter((i) => i.field === 'status'));
   const rest = items.filter((i) => i.field !== 'kind' && i.field !== 'status');
@@ -77,17 +79,26 @@ function withStatus(items: OldItem[], row: OldRow | undefined): OldItem[] {
     return { ...item, field, value, hlc };
   };
 
+  // A note has no done any more: one ticked off is archived, and the server archived those it had.
+  // One he archived or brought back himself stays as he left it.
+  const archive = (from: OldItem, at: number | null, hlc = from.hlc): OldItem[] =>
+    was.archived_at != null || items.some((i) => i.field === 'archived_at') ? [] : [change(from, 'archived_at', at, hlc)];
+
   if ((kind?.value ?? was.kind) === 'note') {
     const out = kind ? [change(kind, 'status', null), ...rest] : rest;
-    // A note has no done any more. One ticked off is archived, and one ticked open again isn't.
-    if (status && closing(status.value)) return [change(status, 'archived_at', msOf(status.hlc)), ...out];
-    if (status && !kind && closing(status.prev?.value)) return [change(status, 'archived_at', null), ...out];
+    // Ticked off here, or made a note when it was done.
+    const ticked = status ?? kind;
+    if (ticked && closing(status?.value ?? was.status)) return [...archive(ticked, msOf(ticked.hlc)), ...out];
+    // Ticked open again.
+    if (status && !kind && closing(status.prev?.value)) return [...archive(status, null), ...out];
     return out;
   }
   // A note made a task takes the status it showed, from whichever change came last.
   if (kind) {
     const at = later(kind.hlc, status?.hlc);
-    return [change(kind, 'status', status?.value ?? was.status ?? 'todo', at), ...rest];
+    const out = [change(kind, 'status', status?.value ?? was.status ?? 'todo', at), ...rest];
+    // As a note it was ticked off, which the server took as archived.
+    return kind.prev?.hlc && closing(first(items, 'status')?.prev?.value ?? was.status) ? [...archive(kind, null, at), ...out] : out;
   }
   if (status) return items;
   // Made here with no word on its status, which meant a task to do and would now mean a note.

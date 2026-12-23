@@ -108,6 +108,32 @@ describe('a waiting note', () => {
       ['task/n/archived_at', T0 + 1000, 1],
     ]);
   });
+
+  it('that was done when it became one is archived', () => {
+    const items = waiting(['task', 'n', 'kind', 'note', 'before', 'task']);
+    expect(out(items, [row('task/n', { kind: 'note', status: 'done' })])).toEqual([
+      ['task/n/archived_at', T0, 0],
+      ['task/n/status', null, 0],
+    ]);
+  });
+
+  it('ticked off before the upgrade and made a task here comes out of the archive', () => {
+    const items = waiting(['task', 'n', 'kind', 'task', 'before', 'note']);
+    expect(out(items, [row('task/n', { kind: 'task', status: 'done' })])).toEqual([
+      ['task/n/archived_at', null, 0],
+      ['task/n/status', 'done', 0],
+    ]);
+    const reopened = waiting(['task', 'n', 'status', 'todo', 'before', 'done'], ['task', 'n', 'kind', 'task', 'before', 'note']);
+    expect(out(reopened, [row('task/n', { kind: 'task', status: 'todo' })])).toEqual([
+      ['task/n/archived_at', null, 1],
+      ['task/n/status', 'todo', 1],
+    ]);
+  });
+
+  it('he archived himself keeps the day he did', () => {
+    const items = waiting(['task', 'n', 'kind', 'task', 'before', 'note']);
+    expect(out(items, [row('task/n', { kind: 'task', status: 'done', archived_at: 5 })])).toEqual([['task/n/status', 'done', 0]]);
+  });
 });
 
 describe('a waiting task', () => {
