@@ -5,8 +5,8 @@
   // and the rest sits in a pane beside it, or under it where there's no
   // room. The title and description come first either way.
   // Every property edits in place and syncs as it changes.
-  import { Badge, Button, Card, Checkbox, Combobox, DateField, DurationPicker, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, RelativeTime, SegmentedControl, Select, Sheet, StatusIcon, TextField, TimeField } from 'mica';
-  import { untrack } from 'svelte';
+  import { Badge, Button, Card, Checkbox, Combobox, DateField, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, RelativeTime, Select, Sheet, StatusIcon, TextField, TimeField } from 'mica';
+  import { tick, untrack } from 'svelte';
   import * as act from '../lib/actions';
   import { reopenHome } from '../lib/closing';
   import { agentHistory } from '../lib/agent-history';
@@ -14,7 +14,8 @@
   import { addedSpaces, removeSpace, topicSpaces } from '../lib/space-items';
   import type { Screen } from '../lib/screen.svelte';
   import { PARENT_WORDS, titleOf } from '../lib/names';
-  import { isNote, TASK_STATUSES, type Space, type Task } from '../lib/types';
+  import { changeStatus, planning } from '../lib/planning.svelte';
+  import { isNote, TASK_STATUSES, type Space, type Task, type TaskStatus } from '../lib/types';
   import {
     PRIORITY_NAMES,
     PRIORITY_ORDER,
@@ -26,7 +27,9 @@
   } from '../lib/view';
   import Checklist from './Checklist.svelte';
   import Links from './Links.svelte';
+  import EstimateField from './EstimateField.svelte';
   import Markdown from './Markdown.svelte';
+  import PlanBox from './PlanBox.svelte';
   import TimeTracker from './TimeTracker.svelte';
 
   let {
@@ -83,22 +86,33 @@
   );
 
   const note = $derived(isNote(task));
-  /** A note is open or done; the rest of the statuses are for work. */
-  const statusOptions = $derived(
-    TASK_STATUSES.filter((s) => !note || s === 'todo' || s === 'done' || s === task.status).map((s) => ({
-      value: s,
-      label: note && s === 'todo' ? 'Open' : STATUS_NAMES[s],
-    })),
-  );
-  let kindRefusals = $state(0);
-  const kindOptions: { value: 'task' | 'note'; label: string }[] = [
-    { value: 'task', label: 'Task' },
-    { value: 'note', label: 'Note' },
-  ];
+  /** No status makes it a note, which a subtask can't be. */
+  const statusOptions = $derived([
+    ...TASK_STATUSES.map((s) => ({ value: s as TaskStatus | null, label: STATUS_NAMES[s] })),
+    ...(task.parent_id ? [] : [{ value: null, label: 'No status', hint: 'Note' }]),
+  ]);
+  /** Counts picks that didn't take: the list is made again after one, or it would keep the pick and not take it twice. */
+  let untaken = $state(0);
+  function pickStatus(status: TaskStatus | null) {
+    if (!changeStatus(screen, task, status)) untaken++;
+  }
+  // The box that asks for a plan gives focus back to the status it was picked on.
+  $effect(() => {
+    if (planning.asked?.id !== task.id) return;
+    return () =>
+      void tick().then(() => {
+        if (document.activeElement === document.body) ref?.querySelector<HTMLElement>('#p-status')?.focus();
+      });
+  });
   const priorityOptions = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
-  let estimateError = $state('');
-  /** Todo and In progress want an estimate: say so, never stop it. */
-  const wantsEstimate = $derived(task.estimate === null && (task.status === 'todo' || task.status === 'in_progress'));
+  /** Open work has an estimate and a day, so they can be changed but not taken away. A subtask is part of its parent's plan. */
+  const keepsPlan = $derived(!note && !task.parent_id && !isClosed(task));
+
+  function setDay(day: string | null) {
+    if (day === null && keepsPlan) return ui.say('A task needs a day. To drop the plan, set its status to No status.');
+    act.setDoOn(replica, task, day);
+  }
+
   /** The spaces it's in through its topic, which only the topic changes, then the ones added by hand. */
   const theirs = $derived(topic ? topicSpaces(topic, replica) : []);
   const added = $derived(addedSpaces(task, replica));
@@ -138,9 +152,8 @@
     if (names.length) ui.say(`Reopened ${names.join(' and ')}`, undo);
   }
 
-  /** Takes it out of a space it was put in by hand; a note keeps somewhere to live. */
+  /** Takes it out of a space it was put in by hand. */
   function leave(space: Space) {
-    if (note && !topic && added.length === 1) return ui.say('A note needs a topic or a space');
     const id = task.id;
     ui.say(`Took it out of ${space.name}`, replica.withUndo(() => removeSpace(replica, 'task', id, space.id)));
   }
@@ -166,16 +179,18 @@
 </script>
 
 {#snippet statusPick(id: string)}
-  <Select
-    {id}
-    size="sm"
-    label="Status"
-    options={statusOptions}
-    value={task.status!}
-    onchange={(v) => act.setStatus(replica, task, v)}
-  >
-    {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
-  </Select>
+  {#key untaken}
+    <Select
+      {id}
+      size="sm"
+      label="Status"
+      options={statusOptions}
+      value={task.status}
+      onchange={pickStatus}
+    >
+      {#snippet icon(o)}{#if o.value}<StatusIcon status={o.value} label="" />{:else}<Icon name="note" size="lg" />{/if}{/snippet}
+    </Select>
+  {/key}
 {/snippet}
 
 {#snippet priorityPick(id: string)}
@@ -246,7 +261,7 @@
   </div>
 {/snippet}
 
-<!-- Its properties and estimate. -->
+<!-- Its properties. -->
 {#snippet details()}
   <div class="props">
     <Field label="Status" inline id="p-status">
@@ -256,12 +271,95 @@
     </Field>
 
     {#if !note}
-    <Field label="Priority" inline id="p-priority">
+      <Field label="Priority" inline id="p-priority">
+        {#snippet children({ id })}
+          {@render priorityPick(id)}
+        {/snippet}
+      </Field>
+
+      <Field label="Day" inline id="p-day">
+        {#snippet children({ id })}
+          <div class="when">
+            <DateField
+              {id}
+              size="sm"
+              label="Day"
+              placeholder={task.parent_id ? 'With its parent' : 'Pick a day'}
+              weekStart={screen.weekStart}
+              warnPast={!isClosed(task)}
+              bind:value={() => task.do_on ?? undefined, (v) => setDay(v ?? null)}
+            />
+            <TimeField
+              size="sm"
+              label="At"
+              value={task.do_at ?? undefined}
+              onchange={(v) => act.setDoAt(replica, task, v ?? null, today(screen.now))}
+            />
+          </div>
+        {/snippet}
+      </Field>
+
+      <Field label="Estimate" inline id="p-estimate">
+        {#snippet children({ id })}
+          <EstimateField
+            {id}
+            placeholder="Add an estimate"
+            clearable={!keepsPlan}
+            value={task.estimate}
+            onchange={(m) => act.setEstimate(replica, task, m)}
+          />
+        {/snippet}
+      </Field>
+
+      <Field label="Due date" inline id="p-due">
+        {#snippet children({ id })}
+          <DateField
+            {id}
+            size="sm"
+            label="Due date"
+            placeholder="None"
+            weekStart={screen.weekStart}
+            value={task.due ?? undefined}
+            warnPast={!isClosed(task)}
+            onchange={(v) => act.setDue(replica, task, v ?? null)}
+          />
+        {/snippet}
+      </Field>
+    {/if}
+
+    <Field label="Topic" inline id="p-topic">
       {#snippet children({ id })}
-        {@render priorityPick(id)}
+        <Select
+          {id}
+          size="sm"
+          label="Topic"
+          searchable={topicOptions.length > 8}
+          options={topicOptions}
+          value={topic?.id ?? null}
+          onchange={(v) => act.setTopic(replica, task, v)}
+        />
       {/snippet}
     </Field>
-    {/if}
+
+    <Field
+      label="Spaces"
+      inline
+      mode="group"
+      class="spaces"
+      description={theirs.length ? `The topic ${topic!.name} brings ${theirs.map((a) => a.name).join(' and ')}` : undefined}
+    >
+      {#snippet children()}
+        {#each theirs as space (space.id)}
+          <Badge size="sm" variant="outline">{space.name}</Badge>
+        {/each}
+        {#each added as space (space.id)}
+          <Badge size="sm" variant="outline" removeLabel="Take out of {space.name}" onremove={() => leave(space)}>{space.name}</Badge>
+        {/each}
+        <Button variant="ghost" size="sm" onclick={() => (ui.ask = { kind: 'task-spaces', id: task.id })}>
+          {theirs.length || added.length ? 'Change' : 'Choose spaces'}
+        </Button>
+      {/snippet}
+    </Field>
 
     <Field label="Labels" inline mode="group" class="labels">
       {#snippet children()}
@@ -288,114 +386,10 @@
         {/if}
       {/snippet}
     </Field>
-
-    {#if !note}
-    <Field label="Due" inline id="p-due">
-      {#snippet children({ id })}
-        <DateField
-          {id}
-          size="sm"
-          label="Due"
-          weekStart={screen.weekStart}
-          value={task.due ?? undefined}
-          warnPast={!isClosed(task)}
-          onchange={(v) => act.setDue(replica, task, v ?? null)}
-        />
-      {/snippet}
-    </Field>
-
-    <Field label="Do on" inline id="p-do-on">
-      {#snippet children({ id })}
-        <div class="when">
-          <DateField
-            {id}
-            size="sm"
-            label="Do on"
-            weekStart={screen.weekStart}
-            value={task.do_on ?? undefined}
-            onchange={(v) => act.setDoOn(replica, task, v ?? null)}
-          />
-          <TimeField
-            size="sm"
-            label="At"
-            value={task.do_at ?? undefined}
-            onchange={(v) => act.setDoAt(replica, task, v ?? null, today(screen.now))}
-          />
-        </div>
-      {/snippet}
-    </Field>
-    {/if}
-
-    <Field label="Topic" inline id="p-topic">
-      {#snippet children({ id })}
-        <Select
-          {id}
-          size="sm"
-          label="Topic"
-          searchable={topicOptions.length > 8}
-          options={topicOptions}
-          value={topic?.id ?? null}
-          onchange={(v) => act.setTopic(replica, task, v)}
-        />
-      {/snippet}
-    </Field>
-
-    <Field
-      label="Space"
-      inline
-      mode="group"
-      class="spaces"
-      description={theirs.length ? `The topic ${topic!.name} brings ${theirs.map((a) => a.name).join(' and ')}` : undefined}
-    >
-      {#snippet children()}
-        {#each theirs as space (space.id)}
-          <Badge size="sm" variant="outline">{space.name}</Badge>
-        {/each}
-        {#each added as space (space.id)}
-          <Badge size="sm" variant="outline" removeLabel="Take out of {space.name}" onremove={() => leave(space)}>{space.name}</Badge>
-        {/each}
-        <Button variant="ghost" size="sm" onclick={() => (ui.ask = { kind: 'task-spaces', id: task.id })}>
-          {theirs.length || added.length ? 'Change' : 'Choose spaces'}
-        </Button>
-      {/snippet}
-    </Field>
-    <Field label="Kind" inline id="p-kind">
-      {#snippet children()}
-        <!-- A refused switch remounts it, so it shows the kind the task kept. -->
-        {#key kindRefusals}
-          <SegmentedControl
-            size="sm"
-            label="Task or note"
-            options={kindOptions}
-            value={(note ? 'note' : 'task') as 'task' | 'note'}
-            onchange={(v) => {
-              const why = v === 'note' ? act.makeNote(replica, task) : null;
-              if (v === 'task' && note) act.setStatus(replica, task, 'todo');
-              if (why) {
-                ui.say(why);
-                kindRefusals++;
-              }
-            }}
-          />
-        {/key}
-      {/snippet}
-    </Field>
   </div>
 
-  {#if !note}
-  <div class="estimate">
-    <DurationPicker
-      label="Estimate"
-      size="sm"
-      value={task.estimate ?? undefined}
-      dayMinutes={0}
-      description={wantsEstimate ? `${STATUS_NAMES[task.status!]} wants an estimate.` : undefined}
-      error={estimateError || undefined}
-      onchange={(v) => {
-        estimateError = act.setEstimate(replica, task, v ?? null) ? '' : 'An estimate can be up to 31 days.';
-      }}
-    />
-  </div>
+  {#if note}
+    <p class="about">This card is a note. Give it a status to make it a task, with an estimate and a day.</p>
   {/if}
 {/snippet}
 
@@ -506,6 +500,10 @@
   {/if}
 </div>
 
+{#if planning.asked?.id === task.id}
+  <PlanBox {screen} asked={planning.asked} />
+{/if}
+
 <style>
   /* The day and the time share a row, and the time drops under the day where the row is too narrow, as on a phone. */
   .when {
@@ -605,6 +603,16 @@
     display: flex;
     flex-direction: column;
     gap: var(--mica-space-2);
+  }
+
+  .about {
+    margin: 0;
+    padding: var(--mica-space-3);
+    border-radius: var(--mica-shape-medium);
+    background: var(--mica-surface-container);
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-body-medium);
+    letter-spacing: var(--mica-tracking-body-medium);
   }
 
   .none {

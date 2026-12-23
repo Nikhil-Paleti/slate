@@ -1,6 +1,6 @@
 //! `/api/context` and `/api/batch`: the agent tools `get_context` and
 //! `batch`, for the CLI and scripts. They answer just as the MCP tools do, and
-//! a CLI from before areas and topics had those names keeps working with them.
+//! a CLI from before spaces and topics had those names keeps working with them.
 //! Agents limited to some spaces never get here (see [`crate::auth`]).
 
 use axum::extract::State;
@@ -64,7 +64,7 @@ mod tests {
         seed(&app).await;
         let (status, ctx) = app.get("/api/context").await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(ctx["areas"][1]["name"], "Personal");
+        assert_eq!(ctx["spaces"][1]["name"], "Personal");
 
         let (status, out) = app
             .post(

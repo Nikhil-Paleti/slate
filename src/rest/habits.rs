@@ -191,7 +191,7 @@ mod tests {
 
     async fn setup() -> TestApp {
         let app = TestApp::new().await;
-        app.post("/api/interests", json!({"id": "p", "name": "Personal"}))
+        app.post("/api/spaces", json!({"id": "p", "name": "Personal"}))
             .await;
         let (status, h) = app
             .post(

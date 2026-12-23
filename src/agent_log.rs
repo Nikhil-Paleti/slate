@@ -212,7 +212,7 @@ mod tests {
             &app,
             "-",
             Method::POST,
-            "/api/interests",
+            "/api/spaces",
             json!({"id": "w", "name": "Work"}),
         )
         .await;

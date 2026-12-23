@@ -1,4 +1,4 @@
-//! `/api/interests`: things he keeps coming back to, with
+//! `/api/spaces`: things he keeps coming back to, with
 //! next step and time. Any number can be active.
 
 use axum::extract::{Path, Query, State};
@@ -12,22 +12,22 @@ use super::{Fields, create, not_found, remove, update};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::ApiResult;
-use crate::interests;
 use crate::model::Entity;
+use crate::spaces;
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/interests", get(list).post(post))
-        .route("/api/interests/{id}", get(one).patch(patch).delete(delete))
+        .route("/api/spaces", get(list).post(post))
+        .route("/api/spaces/{id}", get(one).patch(patch).delete(delete))
 }
 
 async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
     engine
         .db
-        .call(move |c| Ok(interests::read(c, &id)?))
+        .call(move |c| Ok(spaces::read(c, &id)?))
         .await?
         .map(Json)
-        .ok_or_else(|| not_found(Entity::Interest))
+        .ok_or_else(|| not_found(Entity::Space))
 }
 
 #[derive(Debug, Deserialize)]
@@ -35,21 +35,21 @@ struct ListQuery {
     state: Option<String>,
 }
 
-/// `GET /api/interests[?state=active]`: active first, then someday, then
+/// `GET /api/spaces[?state=active]`: active first, then someday, then
 /// archived.
 async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
     let rows = engine
         .db
-        .call(move |c| Ok(interests::list(c, q.state.as_deref())?))
+        .call(move |c| Ok(spaces::list(c, q.state.as_deref())?))
         .await?;
-    Ok(Json(json!({ "interests": rows })))
+    Ok(Json(json!({ "spaces": rows })))
 }
 
 async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     fetch(&engine, id).await
 }
 
-/// `POST /api/interests` with `name`. A new interest starts as someday.
+/// `POST /api/spaces` with `name`. A new space starts as someday.
 async fn post(
     State(engine): State<Engine>,
     caller: Caller,
@@ -67,7 +67,7 @@ async fn post(
     let id = create(
         &engine,
         caller.author(),
-        Entity::Interest,
+        Entity::Space,
         body,
         &defaults,
         &["name"],
@@ -82,7 +82,7 @@ async fn patch(
     Path(id): Path<String>,
     Json(body): Json<Fields>,
 ) -> ApiResult<Json<Value>> {
-    update(&engine, caller.author(), Entity::Interest, id.clone(), body).await?;
+    update(&engine, caller.author(), Entity::Space, id.clone(), body).await?;
     fetch(&engine, id).await
 }
 
@@ -91,7 +91,7 @@ async fn delete(
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    remove(&engine, caller.author(), Entity::Interest, id).await?;
+    remove(&engine, caller.author(), Entity::Space, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -107,18 +107,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_interest_gathers_its_projects_tasks_and_habits() {
+    async fn a_space_gathers_its_topics_tasks_and_habits() {
         let app = TestApp::new().await;
-        made(&app, "/api/interests", json!({"id": "w", "name": "Work"})).await;
-        made(
-            &app,
-            "/api/interests",
-            json!({"id": "p", "name": "Personal"}),
-        )
-        .await;
+        made(&app, "/api/spaces", json!({"id": "w", "name": "Work"})).await;
+        made(&app, "/api/spaces", json!({"id": "p", "name": "Personal"})).await;
         let (status, rl) = app
             .post(
-                "/api/interests",
+                "/api/spaces",
                 json!({"id": "rl", "name": "RL", "why": "Better policies at work"}),
             )
             .await;
@@ -126,29 +121,29 @@ mod tests {
         assert_eq!(rl["state"], "someday");
         assert_eq!(rl["next_task"], json!(null));
 
-        // A project at work, its task, a personal task of its own and a habit.
+        // A topic at work, its task, a personal task of its own and a habit.
         made(
             &app,
-            "/api/projects",
-            json!({"id": "pr", "name": "PPO", "interest_id": "rl"}),
+            "/api/topics",
+            json!({"id": "pr", "name": "PPO", "space_id": "rl"}),
         )
         .await;
         made(
             &app,
             "/api/tasks",
-            json!({"id": "a", "project_id": "pr", "title": "Read the paper", "status": "todo", "estimate": 60}),
+            json!({"id": "a", "topic_id": "pr", "title": "Read the paper", "status": "todo", "estimate": 60}),
         )
         .await;
         made(
             &app,
             "/api/tasks",
-            json!({"id": "b", "title": "Train a cartpole", "interest_id": "rl", "status": "done"}),
+            json!({"id": "b", "title": "Train a cartpole", "space_id": "rl", "status": "done"}),
         )
         .await;
         made(
             &app,
             "/api/habits",
-            json!({"id": "h", "name": "Read an RL paper", "interest_id": "rl"}),
+            json!({"id": "h", "name": "Read an RL paper", "space_id": "rl"}),
         )
         .await;
         made(
@@ -158,103 +153,88 @@ mod tests {
         )
         .await;
 
-        // A note on the interest is no work: it counts as a note, never a task.
+        // A note on the space is no work: it counts as a note, never a task.
         made(
             &app,
             "/api/tasks",
-            json!({"id": "n", "title": "Sutton and Barto", "interest_id": "rl", "status": "todo", "kind": "note"}),
+            json!({"id": "n", "title": "Sutton and Barto", "space_id": "rl", "status": "todo", "kind": "note"}),
         )
         .await;
 
-        let (_, rl) = app.get("/api/interests/rl").await;
+        let (_, rl) = app.get("/api/spaces/rl").await;
         assert_eq!(
             rl["counts"],
-            json!({"open_tasks": 1, "done_tasks": 1, "projects": 1, "habits": 1, "open_notes": 1})
+            json!({"open_tasks": 1, "done_tasks": 1, "topics": 1, "habits": 1, "open_notes": 1})
         );
         assert_eq!(rl["next_task"]["id"], "a");
         assert_eq!(rl["next_task"]["short_id"], "00000001");
         assert!(rl["last_active_at"].is_i64(), "the done task counts: {rl}");
 
-        // A topic brings its tasks and notes to every area it's in.
+        // A topic brings its tasks and notes to every space it's in.
         made(
             &app,
-            "/api/interests",
+            "/api/spaces",
             json!({"id": "papers", "name": "Papers"}),
         )
         .await;
         made(
             &app,
             "/api/tasks",
-            json!({"id": "pn", "title": "PPO blog post", "project_id": "pr", "status": "todo", "kind": "note"}),
+            json!({"id": "pn", "title": "PPO blog post", "topic_id": "pr", "status": "todo", "kind": "note"}),
         )
         .await;
-        let share = json!({"areas": ["rl", "papers"]});
-        app.request(Method::PATCH, "/api/projects/pr", Some(share))
+        let share = json!({"spaces": ["rl", "papers"]});
+        app.request(Method::PATCH, "/api/topics/pr", Some(share))
             .await;
-        for (area, notes) in [("rl", 2), ("papers", 1)] {
-            let (_, i) = app.get(&format!("/api/interests/{area}")).await;
+        for (space, notes) in [("rl", 2), ("papers", 1)] {
+            let (_, i) = app.get(&format!("/api/spaces/{space}")).await;
             assert_eq!(i["counts"]["open_tasks"], 1, "{i}");
             assert_eq!(i["counts"]["open_notes"], notes, "{i}");
             assert_eq!(i["next_task"]["id"], "a");
-            let uri = format!("/api/tasks?kind=note&interest={area}");
+            let uri = format!("/api/tasks?kind=note&space={space}");
             let (_, found) = app.get(&uri).await;
             assert_eq!(found["tasks"].as_array().unwrap().len(), notes);
         }
 
         // Archived, it takes them out of the open counts and the next step.
         let away = json!({"archived_at": 1_800_000_000_000_i64});
-        app.request(Method::PATCH, "/api/projects/pr", Some(away))
+        app.request(Method::PATCH, "/api/topics/pr", Some(away))
             .await;
-        let (_, rl) = app.get("/api/interests/rl").await;
+        let (_, rl) = app.get("/api/spaces/rl").await;
         assert_eq!(
             rl["counts"],
-            json!({"open_tasks": 0, "done_tasks": 1, "projects": 0, "habits": 1, "open_notes": 1})
+            json!({"open_tasks": 0, "done_tasks": 1, "topics": 0, "habits": 1, "open_notes": 1})
         );
         assert_eq!(rl["next_task"], json!(null));
-        let back = json!({"archived_at": null, "areas": ["rl"]});
-        app.request(Method::PATCH, "/api/projects/pr", Some(back))
+        let back = json!({"archived_at": null, "spaces": ["rl"]});
+        app.request(Method::PATCH, "/api/topics/pr", Some(back))
             .await;
 
-        // A task in a project can't be given another interest.
-        made(
-            &app,
-            "/api/interests",
-            json!({"id": "k", "name": "Kernels"}),
-        )
-        .await;
+        // A task in a topic can't be given another space.
+        made(&app, "/api/spaces", json!({"id": "k", "name": "Kernels"})).await;
         let (status, body) = app
             .request(
                 Method::PATCH,
                 "/api/tasks/a",
-                Some(json!({"interest_id": "k"})),
+                Some(json!({"space_id": "k"})),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-        assert_eq!(body["error"]["code"], "interest_follows_project");
-        let (_, k) = app.get("/api/interests/k").await;
+        assert_eq!(body["error"]["code"], "space_follows_topic");
+        let (_, k) = app.get("/api/spaces/k").await;
         assert_eq!(k["counts"]["open_tasks"], 0);
 
         let (status, _) = app
-            .post("/api/tasks", json!({"title": "x", "interest_id": "nope"}))
+            .post("/api/tasks", json!({"title": "x", "space_id": "nope"}))
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
 
     #[tokio::test]
-    async fn a_task_in_a_project_goes_by_the_project_alone() {
+    async fn a_task_in_a_topic_goes_by_the_topic_alone() {
         let app = TestApp::new().await;
-        made(
-            &app,
-            "/api/interests",
-            json!({"id": "p", "name": "Personal"}),
-        )
-        .await;
-        made(
-            &app,
-            "/api/interests",
-            json!({"id": "k", "name": "Kernels"}),
-        )
-        .await;
+        made(&app, "/api/spaces", json!({"id": "p", "name": "Personal"})).await;
+        made(&app, "/api/spaces", json!({"id": "k", "name": "Kernels"})).await;
         app.loose_topic("bare", "Bare").await;
         made(
             &app,
@@ -262,24 +242,24 @@ mod tests {
             json!({"id": "t", "title": "t", "status": "todo", "estimate": 30}),
         )
         .await;
-        // A row from before follow_project kept its own interest when it
-        // lost the race with a newer set: in a project with none.
+        // A row from before follow_topic kept its own space when it
+        // lost the race with a newer set: in a topic with none.
         app.engine
             .write(crate::engine::Author::user("dev"), |w| {
                 w.tx().execute(
-                    "UPDATE tasks SET project_id = 'bare', interest_id = 'k' WHERE id = 't'",
+                    "UPDATE tasks SET topic_id = 'bare', space_id = 'k' WHERE id = 't'",
                     [],
                 )?;
                 Ok(())
             })
             .await
             .unwrap();
-        let (_, k) = app.get("/api/interests/k").await;
+        let (_, k) = app.get("/api/spaces/k").await;
         assert_eq!(k["counts"]["open_tasks"], 0, "{k}");
-        let (_, listed) = app.get("/api/tasks?interest=k").await;
+        let (_, listed) = app.get("/api/tasks?space=k").await;
         assert_eq!(listed["tasks"], json!([]));
         let (_, task) = app.get("/api/tasks/t").await;
-        assert_eq!(task["project_id"], "bare");
+        assert_eq!(task["topic_id"], "bare");
     }
 
     #[tokio::test]
@@ -288,16 +268,16 @@ mod tests {
         for id in ["a", "b", "c", "d", "e"] {
             made(
                 &app,
-                "/api/interests",
+                "/api/spaces",
                 json!({"id": id, "name": id.to_uppercase(), "state": "active"}),
             )
             .await;
         }
-        made(&app, "/api/interests", json!({"id": "f", "name": "F"})).await;
+        made(&app, "/api/spaces", json!({"id": "f", "name": "F"})).await;
         let (status, e) = app
             .request(
                 Method::PATCH,
-                "/api/interests/f",
+                "/api/spaces/f",
                 Some(json!({"state": "active"})),
             )
             .await;
@@ -306,13 +286,13 @@ mod tests {
         let (status, _) = app
             .request(
                 Method::PATCH,
-                "/api/interests/a",
+                "/api/spaces/a",
                 Some(json!({"state": "archived"})),
             )
             .await;
         assert_eq!(status, StatusCode::OK);
-        let (_, list) = app.get("/api/interests").await;
-        let names: Vec<&str> = list["interests"]
+        let (_, list) = app.get("/api/spaces").await;
+        let names: Vec<&str> = list["spaces"]
             .as_array()
             .unwrap()
             .iter()
@@ -323,7 +303,7 @@ mod tests {
             ["B", "C", "D", "E", "F", "A"],
             "active first, then archived"
         );
-        let (_, active) = app.get("/api/interests?state=active").await;
-        assert_eq!(active["interests"].as_array().unwrap().len(), 5);
+        let (_, active) = app.get("/api/spaces?state=active").await;
+        assert_eq!(active["spaces"].as_array().unwrap().len(), 5);
     }
 }

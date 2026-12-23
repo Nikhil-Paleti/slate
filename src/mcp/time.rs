@@ -216,7 +216,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     struct Row {
         id: Value,
         title: Value,
-        area: Value,
+        space: Value,
         ms: i64,
         agents: i64,
     }
@@ -233,7 +233,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             None => by.push(Row {
                 id: key,
                 title: e["task_title"].clone(),
-                area: json!(e["interest_id"].as_str().and_then(|a| names.area_name(a))),
+                space: json!(e["space_id"].as_str().and_then(|a| names.space_name(a))),
                 ms,
                 agents,
             }),
@@ -242,25 +242,25 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     by.sort_by_key(|r| std::cmp::Reverse(r.ms));
     let agent_ms: i64 = by.iter().map(|r| r.agents).sum();
     let listed: Vec<Value> = entries.iter().take(MAX_REPORT_ENTRIES).map(entry).collect();
-    // Time by area, each with its tasks: a task's counts in its main one.
-    let mut areas: Vec<(Value, i64, Vec<Value>)> = Vec::new();
+    // Time by space, each with its tasks: a task's counts in its main one.
+    let mut spaces: Vec<(Value, i64, Vec<Value>)> = Vec::new();
     for r in &by {
         let mut t = json!({ "id": r.id, "title": r.title, "minutes": minutes(r.ms) });
         if r.agents > 0 {
             t["agent_minutes"] = json!(minutes(r.agents));
         }
-        match areas.iter_mut().find(|(a, ..)| *a == r.area) {
+        match spaces.iter_mut().find(|(a, ..)| *a == r.space) {
             Some((_, ms, tasks)) => {
                 *ms += r.ms;
                 tasks.push(t);
             }
-            None => areas.push((r.area.clone(), r.ms, vec![t])),
+            None => spaces.push((r.space.clone(), r.ms, vec![t])),
         }
     }
-    areas.sort_by_key(|(_, ms, _)| std::cmp::Reverse(*ms));
-    let areas: Vec<Value> = areas
+    spaces.sort_by_key(|(_, ms, _)| std::cmp::Reverse(*ms));
+    let spaces: Vec<Value> = spaces
         .into_iter()
-        .map(|(area, ms, tasks)| json!({ "area": area, "minutes": minutes(ms), "tasks": tasks }))
+        .map(|(space, ms, tasks)| json!({ "space": space, "minutes": minutes(ms), "tasks": tasks }))
         .collect();
     let clock = timer::clock_ms(&entries, start, end.min(timer::now_ms()));
     let mut out = json!({
@@ -269,7 +269,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         "total_minutes": minutes(total),
         "your_minutes": minutes(total - agent_ms),
         "agent_minutes": minutes(agent_ms),
-        "areas": areas,
+        "spaces": spaces,
         "entries": listed,
         "days_end": format!("{}:00", crate::habits::DAY_ENDS_HOUR),
     });
@@ -328,14 +328,14 @@ mod tests {
         )
         .await;
         assert_eq!(r["total_minutes"], 120);
-        assert_eq!(r["areas"][0]["area"], "Work");
-        assert_eq!(r["areas"][0]["minutes"], 100);
+        assert_eq!(r["spaces"][0]["space"], "Work");
+        assert_eq!(r["spaces"][0]["minutes"], 100);
         assert_eq!(
-            r["areas"][0]["tasks"][0],
+            r["spaces"][0]["tasks"][0],
             json!({"id": "00000001", "title": "Fix login bug", "minutes": 100})
         );
-        assert_eq!(r["areas"][1]["area"], "Personal");
-        assert_eq!(r["areas"][1]["minutes"], 20);
+        assert_eq!(r["spaces"][1]["space"], "Personal");
+        assert_eq!(r["spaces"][1]["minutes"], 20);
         assert_eq!(r["entries"].as_array().unwrap().len(), 3);
         let r = tool(
             &app,
@@ -445,7 +445,7 @@ mod tests {
         assert_eq!(report["total_minutes"], 80);
         assert_eq!(report["your_minutes"], 60);
         assert_eq!(report["agent_minutes"], 20);
-        assert_eq!(report["areas"][0]["tasks"][0]["agent_minutes"], 20);
+        assert_eq!(report["spaces"][0]["tasks"][0]["agent_minutes"], 20);
         let agents: Vec<&Value> = report["entries"]
             .as_array()
             .unwrap()

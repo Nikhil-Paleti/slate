@@ -1,7 +1,7 @@
 //! Canvases: reading one as an outline, and finding a free place on it.
 //! Used by the MCP tools, and later by the REST API and the CLI.
 //!
-//! A project or an interest has one canvas, `canvas_<its id>`. A task sits
+//! A topic or a space has one canvas, `canvas_<its id>`. A task sits
 //! on it through a placement holding its rect. A frame groups the cards
 //! that sit inside its rect, so a card's frame is worked out, not stored.
 //! Agents never give coordinates: [`free_spot`] picks them.
@@ -82,14 +82,14 @@ impl Rect {
 /// What a canvas belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Home {
-    Project(String),
-    Interest(String),
+    Topic(String),
+    Space(String),
 }
 
 impl Home {
     pub fn id(&self) -> &str {
         match self {
-            Home::Project(id) | Home::Interest(id) => id,
+            Home::Topic(id) | Home::Space(id) => id,
         }
     }
 
@@ -101,7 +101,7 @@ impl Home {
 /// The home a canvas belongs to, from its row.
 pub fn home_of(c: &Connection, canvas: &str) -> rusqlite::Result<Option<Home>> {
     c.query_row(
-        "SELECT project_id, interest_id FROM canvases WHERE id = ?1 AND deleted = 0",
+        "SELECT topic_id, space_id FROM canvases WHERE id = ?1 AND deleted = 0",
         [canvas],
         |r| {
             Ok(
@@ -109,8 +109,8 @@ pub fn home_of(c: &Connection, canvas: &str) -> rusqlite::Result<Option<Home>> {
                     r.get::<_, Option<String>>(0)?,
                     r.get::<_, Option<String>>(1)?,
                 ) {
-                    (Some(p), _) => Some(Home::Project(p)),
-                    (None, Some(i)) => Some(Home::Interest(i)),
+                    (Some(p), _) => Some(Home::Topic(p)),
+                    (None, Some(i)) => Some(Home::Space(i)),
                     _ => None,
                 },
             )
@@ -121,14 +121,14 @@ pub fn home_of(c: &Connection, canvas: &str) -> rusqlite::Result<Option<Home>> {
 }
 
 /// The homes whose canvases a task or note always shows on, its main one
-/// first: its project, or else the interest it's in; then each interest it
-/// was put in besides (its own area items, src/areas.rs). Interests it's in
-/// through its project alone aren't among them: that work shows on the
-/// project's canvas, the same one from every interest.
+/// first: its topic, or else the space it's in; then each space it
+/// was put in besides (its own space items, src/space_items.rs). Spaces it's in
+/// through its topic alone aren't among them: that work shows on the
+/// topic's canvas, the same one from every space.
 pub fn homes_of_task(c: &Connection, task: &str) -> rusqlite::Result<Vec<Home>> {
     let own = c
         .query_row(
-            "SELECT project_id, interest_id FROM tasks WHERE id = ?1",
+            "SELECT topic_id, space_id FROM tasks WHERE id = ?1",
             [task],
             |r| {
                 Ok(
@@ -136,8 +136,8 @@ pub fn homes_of_task(c: &Connection, task: &str) -> rusqlite::Result<Vec<Home>> 
                         r.get::<_, Option<String>>(0)?,
                         r.get::<_, Option<String>>(1)?,
                     ) {
-                        (Some(p), _) => Some(Home::Project(p)),
-                        (None, Some(i)) => Some(Home::Interest(i)),
+                        (Some(p), _) => Some(Home::Topic(p)),
+                        (None, Some(i)) => Some(Home::Space(i)),
                         _ => None,
                     },
                 )
@@ -147,11 +147,11 @@ pub fn homes_of_task(c: &Connection, task: &str) -> rusqlite::Result<Vec<Home>> 
         .flatten();
     let more: Vec<Home> = c
         .prepare_cached(
-            "SELECT i.id FROM areaitems a JOIN interests i ON i.id = a.interest_id
+            "SELECT i.id FROM spaceitems a JOIN spaces i ON i.id = a.space_id
              WHERE a.task_id = ?1 AND a.deleted = 0 AND i.deleted = 0
              ORDER BY i.state = 'archived', i.position, i.id",
         )?
-        .query_map([task], |r| r.get(0).map(Home::Interest))?
+        .query_map([task], |r| r.get(0).map(Home::Space))?
         .collect::<rusqlite::Result<_>>()?;
     let mut homes: Vec<Home> = own.into_iter().collect();
     for h in more {
@@ -180,8 +180,8 @@ pub fn ensure_in(w: &mut LocalWriter<'_>, home: &Home) -> anyhow::Result<String>
     }
     if live.is_none() {
         let field = match home {
-            Home::Project(_) => "project_id",
-            Home::Interest(_) => "interest_id",
+            Home::Topic(_) => "topic_id",
+            Home::Space(_) => "space_id",
         };
         w.set(Entity::Canvas, &id, field, json!(home.id()))?;
     }
@@ -562,7 +562,7 @@ struct Card {
     title: String,
     kind: String,
     status: String,
-    areas: Value,
+    spaces: Value,
     homes: Vec<Home>,
 }
 
@@ -575,7 +575,7 @@ fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Car
                    AND k.status = 'done')
          FROM tasks t LEFT JOIN tasks p ON p.id = t.parent_id AND p.deleted = 0
          WHERE t.id = ?1 AND t.deleted = 0",
-        crate::areas::task_all("t")
+        crate::space_items::task_all("t")
     ))?;
     let mut out = HashMap::new();
     for id in ids {
@@ -589,7 +589,7 @@ fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Car
                     title: r.get(2)?,
                     kind: r.get(3)?,
                     status: r.get(4)?,
-                    areas: serde_json::from_str(&r.get::<_, String>(5)?).unwrap_or_default(),
+                    spaces: serde_json::from_str(&r.get::<_, String>(5)?).unwrap_or_default(),
                     homes: Vec::new(),
                 })
             })
@@ -606,8 +606,8 @@ fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Car
 /// app has opened it), in their order, each subtask right after its parent.
 fn unplaced(c: &Connection, home: &Home, on: &HashSet<String>) -> rusqlite::Result<Vec<String>> {
     let here = match home {
-        Home::Project(_) => "t.project_id = ?1".to_owned(),
-        Home::Interest(_) => crate::areas::task_own("t", "?1"),
+        Home::Topic(_) => "t.topic_id = ?1".to_owned(),
+        Home::Space(_) => crate::space_items::task_own("t", "?1"),
     };
     let mut stmt = c.prepare_cached(&format!(
         "SELECT t.id, t.parent_id FROM tasks t WHERE t.deleted = 0 AND {here}
@@ -639,7 +639,7 @@ fn unplaced(c: &Connection, home: &Home, on: &HashSet<String>) -> rusqlite::Resu
 }
 
 /// Those of these tasks that are archived, or whose parent is. Work archived
-/// only with its home stays: a canvas of an archived project shows it all.
+/// only with its home stays: a canvas of an archived topic shows it all.
 fn put_away<'a>(
     c: &Connection,
     tasks: impl Iterator<Item = &'a String>,
@@ -660,7 +660,7 @@ fn put_away<'a>(
 /// A canvas as an outline, for agents and the phone: its frames in reading
 /// order with the cards inside each, the cards in no frame, the links
 /// between cards (and to tasks off the canvas), and the open tasks and notes
-/// homed here that aren't on it yet. `visible` says of a task's areas whether
+/// homed here that aren't on it yet. `visible` says of a task's spaces whether
 /// the caller may see it; others are left out. `home_name` names another home.
 pub fn outline(
     c: &Connection,
@@ -684,7 +684,7 @@ pub fn outline(
         .chain(waiting.iter().cloned())
         .collect();
     let cards = cards(c, &ids)?;
-    let seen = |id: &str| cards.get(id).is_some_and(|k| visible(&k.areas));
+    let seen = |id: &str| cards.get(id).is_some_and(|k| visible(&k.spaces));
     let show = |id: &str| -> Value {
         let k = &cards[id];
         let mut v = json!({ "task": k.key, "title": k.title });
@@ -735,7 +735,7 @@ pub fn outline(
         for l in crate::links::of_task(c, task)? {
             let id = l["id"].as_str().unwrap_or_default().to_owned();
             let other = l["task"]["id"].as_str().unwrap_or_default();
-            if !visible(&l["task"]["areas"]) || !seen_links.insert(id) {
+            if !visible(&l["task"]["spaces"]) || !seen_links.insert(id) {
                 continue;
             }
             let outgoing = l["role"] != "blocked_by" && l["role"] != "came_from";

@@ -1,5 +1,5 @@
-//! A review of a period: the work finished in it, grouped by interest and
-//! then project, with the time tracked in it. Archived work counts like
+//! A review of a period: the work finished in it, grouped by space and
+//! then topic, with the time tracked in it. Archived work counts like
 //! any other; archive only hides.
 
 use std::collections::BTreeMap;
@@ -8,10 +8,10 @@ use rusqlite::Connection;
 use rusqlite::types::Value as Sql;
 use serde_json::{Value, json};
 
-use crate::areas;
+use crate::space_items;
 
-/// Where a piece of work lives, for grouping: its main interest
-/// (src/areas.rs) and its project.
+/// Where a piece of work lives, for grouping: its main space
+/// (src/space_items.rs) and its topic.
 type Home = (Option<String>, Option<String>);
 
 #[derive(Default)]
@@ -21,7 +21,7 @@ struct Group {
     time_ms: i64,
 }
 
-/// The review of `[from, to)` (Unix ms), or of what's in the areas `only` in it, for
+/// The review of `[from, to)` (Unix ms), or of what's in the spaces `only` in it, for
 /// an agent limited to them.
 pub fn review(
     c: &Connection,
@@ -33,19 +33,19 @@ pub fn review(
     let (mut work, mut topics) = (String::new(), String::new());
     if let Some(only) = only {
         args.push(json!(only).to_string().into());
-        work = format!(" AND {}", areas::task_in_any("i", "?3"));
-        topics = format!(" AND {}", areas::topic_in_any("i", "?3"));
+        work = format!(" AND {}", space_items::task_in_any("i", "?3"));
+        topics = format!(" AND {}", space_items::topic_in_any("i", "?3"));
     }
     let mut groups: BTreeMap<Home, Group> = BTreeMap::new();
 
     let mut stmt = c.prepare(&format!(
-        "SELECT i.id, i.short_id, i.old_id, i.title, i.status, i.closed_at, i.project_id,
+        "SELECT i.id, i.short_id, i.old_id, i.title, i.status, i.closed_at, i.topic_id,
                 {main}
          FROM tasks i
          WHERE i.deleted = 0 AND i.kind = 'task' AND i.status IN ('done', 'canceled')
            AND i.closed_at >= ?1 AND i.closed_at < ?2{work}
          ORDER BY i.closed_at, i.id",
-        main = areas::task_main("i")
+        main = space_items::task_main("i")
     ))?;
     let mut rows = stmt.query(rusqlite::params_from_iter(&args))?;
     while let Some(r) = rows.next()? {
@@ -65,14 +65,14 @@ pub fn review(
     }
 
     let mut stmt = c.prepare(&format!(
-        "SELECT i.project_id, {main},
+        "SELECT i.topic_id, {main},
                 sum(max(0, min(e.ended_at, ?2) - max(e.started_at, ?1)))
          FROM timeentries e
          JOIN tasks i ON i.id = e.task_id AND i.deleted = 0
          WHERE e.deleted = 0 AND e.started_at IS NOT NULL
            AND e.started_at < ?2 AND e.ended_at > ?1{work}
          GROUP BY 1, 2",
-        main = areas::task_main("i")
+        main = space_items::task_main("i")
     ))?;
     let mut rows = stmt.query(rusqlite::params_from_iter(&args))?;
     while let Some(r) = rows.next()? {
@@ -82,12 +82,12 @@ pub fn review(
         }
     }
 
-    // Projects finished in the period, even with nothing else in it.
+    // Topics finished in the period, even with nothing else in it.
     let mut stmt = c.prepare(&format!(
-        "SELECT i.id, {main}, i.closed_at FROM projects i
+        "SELECT i.id, {main}, i.closed_at FROM topics i
          WHERE i.deleted = 0 AND i.status = 'done'
            AND i.closed_at >= ?1 AND i.closed_at < ?2{topics}",
-        main = areas::topic_main("i")
+        main = space_items::topic_main("i")
     ))?;
     let finished: BTreeMap<String, i64> = stmt
         .query_map(rusqlite::params_from_iter(&args), |r| {
@@ -97,8 +97,8 @@ pub fn review(
             ))
         })?
         .map(|r| {
-            r.map(|((interest, id), at)| {
-                groups.entry((interest, Some(id.clone()))).or_default();
+            r.map(|((space, id), at)| {
+                groups.entry((space, Some(id.clone()))).or_default();
                 (id, at)
             })
         })
@@ -112,60 +112,57 @@ pub fn review(
         )
     };
     let (mut done, mut canceled, mut time_ms) = (0, 0, 0);
-    let mut by_interest: BTreeMap<Option<String>, Vec<(Option<String>, Group)>> = BTreeMap::new();
-    for ((interest, project), group) in groups {
+    let mut by_space: BTreeMap<Option<String>, Vec<(Option<String>, Group)>> = BTreeMap::new();
+    for ((space, topic), group) in groups {
         done += group.done.len();
         canceled += group.canceled;
         time_ms += group.time_ms;
-        by_interest
-            .entry(interest)
-            .or_default()
-            .push((project, group));
+        by_space.entry(space).or_default().push((topic, group));
     }
     let mut out = Vec::new();
-    for (interest, projects) in by_interest {
+    for (space, topics) in by_space {
         let mut list = Vec::new();
         let (mut i_done, mut i_time) = (0, 0);
-        for (project, g) in projects {
+        for (topic, g) in topics {
             i_done += g.done.len();
             i_time += g.time_ms;
-            let project = match &project {
+            let topic = match &topic {
                 Some(id) => json!({
                     "id": id,
-                    "name": name("projects", id)?,
+                    "name": name("topics", id)?,
                     "finished_at": finished.get(id),
                 }),
                 None => Value::Null,
             };
             list.push(json!({
-                "project": project,
+                "topic": topic,
                 "done": g.done,
                 "canceled": g.canceled,
                 "time_ms": g.time_ms,
             }));
         }
-        // Most time first, then most done; work with no project last.
+        // Most time first, then most done; work with no topic last.
         list.sort_by_key(|g| {
             (
-                g["project"].is_null(),
+                g["topic"].is_null(),
                 -g["time_ms"].as_i64().unwrap_or(0),
                 -(g["done"].as_array().map_or(0, Vec::len) as i64),
             )
         });
-        let interest = match &interest {
-            Some(id) => json!({"id": id, "name": name("interests", id)?}),
+        let space = match &space {
+            Some(id) => json!({"id": id, "name": name("spaces", id)?}),
             None => Value::Null,
         };
         out.push(json!({
-            "interest": interest,
+            "space": space,
             "done": i_done,
             "time_ms": i_time,
-            "projects": list,
+            "topics": list,
         }));
     }
     out.sort_by_key(|g| {
         (
-            g["interest"].is_null(),
+            g["space"].is_null(),
             -g["time_ms"].as_i64().unwrap_or(0),
             -g["done"].as_i64().unwrap_or(0),
         )
@@ -173,8 +170,8 @@ pub fn review(
     Ok(json!({
         "done": done,
         "canceled": canceled,
-        "projects_finished": finished.len(),
+        "topics_finished": finished.len(),
         "time_ms": time_ms,
-        "interests": out,
+        "spaces": out,
     }))
 }
