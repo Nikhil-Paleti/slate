@@ -108,10 +108,10 @@ const INBOX_WITH: { id: string; label: string; filters: Filters }[] = [
   { id: 'due_soon', label: 'Due soon', filters: { due: ['late', 'week'] } },
 ];
 
-/** The task M and the move commands act on: the open one, else the selected row. */
+/** The task M and the move commands act on: the open one, else the highlighted row. */
 export function targetTask(screen: Screen): Task | undefined {
   const tasks = screen.session.replica.tasks;
-  for (const id of [screen.ui.open, screen.ui.selected]) {
+  for (const id of [screen.ui.open, screen.ui.highlighted]) {
     const t = id ? tasks.get(id) : undefined;
     if (t && !t.deleted) return t;
   }

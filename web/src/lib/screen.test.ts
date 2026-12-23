@@ -102,7 +102,10 @@ describe('Screen', () => {
   it('folds subtasks with Left and Right, and lists them separately', async () => {
     const { screen, ui, session } = await setup();
     setExpandSubtasks(session.replica, true);
+    // Only a highlighted row, not one that was clicked and closed.
     ui.selected = 'i2';
+    expect(screen.foldSelected('ArrowLeft')).toBe(false);
+    ui.highlight('i2');
     expect(screen.foldSelected('ArrowRight')).toBe(false);
     expect(screen.foldSelected('ArrowLeft')).toBe(true);
     // Its parent's copy in Done, which folds apart from the parent's own row.

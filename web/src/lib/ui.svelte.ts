@@ -194,7 +194,9 @@ export class Ui {
   #selected = $state<string | null>(null);
   /** The page `selected` was picked on, as `here` names it. */
   #selectedAt = $state('');
-  /** The row the keyboard is on. */
+  /** Whether the keyboard picked it, which is what highlights its row. */
+  #byKeys = $state(false);
+  /** The task last opened or picked: J and K go on from it. Its row may not show that, so keys act on `highlighted`. */
   get selected(): string | null {
     return this.#selected;
   }
@@ -202,6 +204,7 @@ export class Ui {
     this.#selected = id;
     this.#selectedAt = this.here;
     this.#row = null;
+    this.#byKeys = false;
   }
   /** Which of the selected task's rows it's on, by key, where a list shows the task twice. */
   #row = $state<string | null>(null);
@@ -212,9 +215,22 @@ export class Ui {
     this.selected = id;
     this.#row = key;
   }
-  /** The selected row, if it was picked on the page showing now: S, P, M and E act on it. */
-  get selectedHere(): string | null {
-    return this.#selectedAt === this.here ? this.#selected : null;
+  /** Selects with the keyboard, which highlights the row: `key` says which, where a list shows the task twice. */
+  highlight(id: string | null, key: string | null = null): void {
+    this.selected = id;
+    this.#row = key;
+    this.#byKeys = true;
+  }
+  /**
+   * The selected task while the page shows that it is, so no key acts on one
+   * unseen: while it's open, once the keyboard picks it on this page, and on
+   * a canvas, which marks its own picked card.
+   */
+  get highlighted(): string | null {
+    const id = this.#selected;
+    if (id === null || id === this.#open || this.#trail.includes(id)) return id;
+    const onCanvas = (this.page === 'tasks' || this.onSpace) && this.view === 'canvas';
+    return (this.#byKeys || onCanvas) && this.#selectedAt === this.here ? id : null;
   }
   /** The page showing, down to its topic, space and tab. */
   private get here(): string {
@@ -262,14 +278,17 @@ export class Ui {
       also?.();
     });
   }
-  /** The next (`by` 1) or previous (-1) task in the list in place of the open one: Back from it goes to the list. */
-  step(id: string, by: 1 | -1 = 1): void {
+  /**
+   * The next (`by` 1) or previous (-1) task in the list in place of the open one: Back from it goes to the list,
+   * where its row is highlighted if the keyboard went there (`byKeys`).
+   */
+  step(id: string, by: 1 | -1 = 1, byKeys = false): void {
     this.move(by > 0 ? 'next' : 'previous', id, () => {
       this.#trail = [];
       this.#open = id;
-      const row = this.selected === id ? this.#row : null;
-      this.selected = id;
-      this.#row = row;
+      const same = this.selected === id;
+      if (byKeys) this.highlight(id, same ? this.#row : null);
+      else if (!same) this.selected = id;
     });
   }
   /** How many tasks deep: 1 for one opened from the page, more from inside another, 0 with none open. */

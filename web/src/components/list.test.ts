@@ -334,7 +334,7 @@ describe('list screen', () => {
     fold().click();
     flushSync();
     expect(target.querySelector(`[data-task="${kid}"]`)).toBeNull();
-    s.ui.selected = 'i1';
+    s.ui.highlight('i1');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     flushSync();
     expect(target.querySelector(`[data-task="${kid}"]`)).not.toBeNull();
