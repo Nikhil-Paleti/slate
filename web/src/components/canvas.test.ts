@@ -28,11 +28,9 @@ async function setup(withCards = false) {
   const ui = new Ui(localStorage);
   const screen = new Screen(session, ui);
   const r = session.replica;
-  r.edit('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  r.edit('project', 'p', { space_id: 'w', name: 'Kernels', status: 'active', position: 'a' });
-  r.edit('task', 'a', { space_id: 'w', project_id: 'p', title: 'Read the CUTLASS docs', kind: 'note', description: 'Tiles **and** layouts' });
-  r.edit('task', 'b', { space_id: 'w', project_id: 'p', title: 'Write a GEMM', status: 'todo' });
-  ui.showSpace('w');
+  r.edit('project', 'p', { name: 'Kernels', status: 'active', position: 'a' });
+  r.edit('task', 'a', { project_id: 'p', title: 'Read the CUTLASS docs', kind: 'note', description: 'Tiles **and** layouts' });
+  r.edit('task', 'b', { project_id: 'p', title: 'Write a GEMM', status: 'todo', old_id: 'WRK-2' });
   ui.project = 'p';
   ui.page = 'tasks';
   ui.layout = 'canvas';
@@ -55,7 +53,7 @@ describe('canvas layout', () => {
     // Tidying the cards takes the place of grouping rows.
     expect(target.querySelector('.view-bar')!.textContent).toMatch(/Arrange\s*$/);
     // Work made later lands on it too.
-    r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Shipped it', status: 'done' });
+    r.edit('task', 'c', { project_id: 'p', title: 'Shipped it', status: 'done' });
     flushSync();
     expect(cardsOn(r, canvasId('p')).map((c) => c.task.id)).toContain('c');
     // Done work stays in view, faded; open work doesn't.
@@ -68,9 +66,9 @@ describe('canvas layout', () => {
 
   it('fades the cards the filters leave out, and moves none', async () => {
     const { target, comp, r, screen } = await setup();
-    r.edit('label', 'l', { space_id: 'w', name: 'gpu', color: '#4b4acf' });
+    r.edit('label', 'l', { name: 'gpu', color: '#4b4acf' });
     r.edit('task', 'a', { labels: ['l'] });
-    r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Shipped it', status: 'done' });
+    r.edit('task', 'c', { project_id: 'p', title: 'Shipped it', status: 'done' });
     flushSync();
     const at = () => cardsOn(r, canvasId('p')).map((c) => [c.task.id, c.rect.x, c.rect.y]);
     const was = at();
@@ -111,8 +109,8 @@ describe('canvas layout', () => {
 
   it('keeps its own work on Delete, and takes off another topic’s card with Undo', async () => {
     const { ui, target, comp, r } = await setup(true);
-    r.edit('project', 'q', { space_id: 'w', name: 'Other', status: 'active', position: 'b' });
-    r.edit('task', 'x', { space_id: 'w', project_id: 'q', title: 'From elsewhere', status: 'todo' });
+    r.edit('project', 'q', { name: 'Other', status: 'active', position: 'b' });
+    r.edit('task', 'x', { project_id: 'q', title: 'From elsewhere', status: 'todo', old_id: 'WRK-3' });
     place(r, { kind: 'project', id: 'p' }, 'x');
     flushSync();
     const select = (id: string) => {
@@ -138,7 +136,7 @@ describe('canvas layout', () => {
     unmount(comp);
     for (const [id, position] of [['home', 'a'], ['garden', 'b']]) r.edit('interest', id!, { name: id === 'home' ? 'Home' : 'Garden', state: 'active', position, deleted: false });
     r.edit('project', 'p', { interest_id: 'garden' });
-    r.edit('task', 'gate', { space_id: 'w', interest_id: 'home', title: 'Fix the gate', status: 'todo' });
+    r.edit('task', 'gate', { interest_id: 'home', title: 'Fix the gate', status: 'todo' });
     addArea(r, 'task', 'gate', 'garden');
     place(r, { kind: 'interest', id: 'garden' }, 'b');
     const target = document.createElement('div');
@@ -172,8 +170,8 @@ describe('canvas layout', () => {
 
   it('counts a card’s links to work off the canvas, to open or put here', async () => {
     const { ui, target, comp, r } = await setup();
-    r.edit('project', 'q', { space_id: 'w', name: 'Other', status: 'active', position: 'b' });
-    r.edit('task', 'x', { space_id: 'w', project_id: 'q', title: 'Order the parts', status: 'todo' });
+    r.edit('project', 'q', { name: 'Other', status: 'active', position: 'b' });
+    r.edit('task', 'x', { project_id: 'q', title: 'Order the parts', status: 'todo' });
     flushSync();
     const item = (id: string) => target.querySelector<HTMLElement>(`.mica-canvas-item[data-id="${id}"]`)!;
     const count = () => item('b').querySelector<HTMLButtonElement>('.off-links button');
@@ -358,7 +356,7 @@ describe('canvas layout', () => {
 
   it('hangs a subtask under its parent by a fixed line that can’t be picked', async () => {
     const { target, comp, r } = await setup();
-    r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Tile it', status: 'todo', parent_id: 'b' });
+    r.edit('task', 'c', { project_id: 'p', title: 'Tile it', status: 'todo', parent_id: 'b' });
     flushSync();
     const at = new Map(cardsOn(r, canvasId('p')).map((c) => [c.task.id, c.rect]));
     expect(at.get('c')).toMatchObject({ x: at.get('b')!.x });
@@ -373,9 +371,9 @@ describe('canvas layout', () => {
 
   it('shows a card’s labels, subtasks, time and the site its notes point to', async () => {
     const { target, comp, r } = await setup();
-    r.edit('label', 'l', { space_id: 'w', name: 'paper a week', color: 'purple' });
+    r.edit('label', 'l', { name: 'paper a week', color: 'purple' });
     r.edit('task', 'b', { estimate: 120, labels: ['l'] });
-    r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Tile it', status: 'done', parent_id: 'b' });
+    r.edit('task', 'c', { project_id: 'p', title: 'Tile it', status: 'done', parent_id: 'b' });
     r.edit('task', 'a', { description: 'Read https://www.arxiv.org/abs/2210.02747 first' });
     flushSync();
     const card = (id: string) => text(target.querySelector(`.mica-canvas-item[data-id="${id}"]`));
@@ -503,7 +501,7 @@ describe('canvas layout', () => {
 
   it('groups the topic’s list by the frames on its canvas, with No frame last', async () => {
     const { ui, target, comp, r } = await setup();
-    r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Profile it', status: 'todo' });
+    r.edit('task', 'c', { project_id: 'p', title: 'Profile it', status: 'todo' });
     flushSync();
     const a = cardsOn(r, canvasId('p')).find((c) => c.task.id === 'b')!.rect;
     r.edit('frame', 'f', { canvas_id: canvasId('p'), name: 'Reading list', rect: `${a.x - 24},${a.y - 40},${a.w + 48},${CARD.h + 64}` });

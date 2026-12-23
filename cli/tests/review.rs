@@ -4,32 +4,32 @@ use common::Server;
 use serde_json::json;
 
 #[test]
-fn reviews_this_year_by_area_and_topic() {
+fn reviews_this_year_by_space_and_topic() {
     let s = Server::new();
     s.api(
         "POST",
-        "/api/interests",
+        "/api/v2/spaces",
         Some(json!({"id": "k", "name": "Kernels"})),
     );
     s.api(
         "POST",
-        "/api/projects",
-        Some(json!({"id": "mm", "space_id": "p", "name": "Matmul", "interest_id": "k"})),
+        "/api/v2/topics",
+        Some(json!({"id": "mm", "name": "Matmul", "space_id": "k"})),
     );
     for (id, fields) in [
         (
             "a",
-            json!({"space_id": "p", "title": "Tile it", "project_id": "mm", "status": "done"}),
+            json!({"title": "Tile it", "topic_id": "mm", "status": "done"}),
         ),
         (
             "b",
-            json!({"space_id": "p", "title": "Groceries", "status": "done", "archived_at": 1_800_000_000_000_i64}),
+            json!({"title": "Groceries", "status": "done", "archived_at": 1_800_000_000_000_i64}),
         ),
-        ("c", json!({"space_id": "p", "title": "Still open"})),
+        ("c", json!({"title": "Still open"})),
     ] {
         let mut body = fields;
         body["id"] = json!(id);
-        s.api("POST", "/api/tasks", Some(body));
+        s.task(body);
     }
 
     let r = s.slate(&["review", "--json"]).json();
@@ -40,7 +40,7 @@ fn reviews_this_year_by_area_and_topic() {
         text.contains("Kernels") && text.contains("Matmul"),
         "{text}"
     );
-    assert!(text.contains("PER-1 Tile it"), "{text}");
+    assert!(text.contains("task-001 Tile it"), "{text}");
     let r = s.slate(&["review", "--last", "6m", "--json"]).json();
     assert_eq!(r["done"], 2);
     let r = s.slate(&["review", "2001", "--json"]).json();

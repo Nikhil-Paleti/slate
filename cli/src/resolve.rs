@@ -6,16 +6,6 @@ use serde_json::Value;
 use crate::Ctx;
 use crate::out::Fail;
 
-/// The space everything new goes in. The API still wants one; the command
-/// no longer shows them.
-pub fn home(ctx: &Ctx) -> Result<String, Fail> {
-    let list = ctx.api.get("/api/spaces")?;
-    list["spaces"][0]["id"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| Fail::new("this slate isn't set up yet: open it in a browser first"))
-}
-
 /// Lowercase with spaces, `-` and `_` taken out: "Q1 planning" -> "q1planning".
 pub fn squash(s: &str) -> String {
     s.chars()
@@ -26,7 +16,7 @@ pub fn squash(s: &str) -> String {
 
 /// Every label.
 pub fn labels(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
-    Ok(ctx.api.get("/api/labels")?["labels"]
+    Ok(ctx.api.get("/api/v2/labels")?["labels"]
         .as_array()
         .cloned()
         .unwrap_or_default())
@@ -35,7 +25,7 @@ pub fn labels(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
 /// Every topic, archived ones too, so they can be named and brought back;
 /// lists leave them out themselves.
 pub fn topics(ctx: &Ctx) -> Result<Vec<Value>, Fail> {
-    Ok(ctx.api.get("/api/projects?archived=include")?["projects"]
+    Ok(ctx.api.get("/api/v2/topics?archived=include")?["topics"]
         .as_array()
         .cloned()
         .unwrap_or_default())

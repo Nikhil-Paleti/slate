@@ -31,7 +31,7 @@ pub struct ListArgs {
     #[arg(short, long, alias = "with-archived", conflicts_with = "closed")]
     all: bool,
 
-    /// Only closed topics (closed themselves or with their areas).
+    /// Only closed topics (closed themselves or with their spaces).
     #[arg(long, alias = "archived")]
     closed: bool,
 }
@@ -48,10 +48,10 @@ pub enum Command {
         /// Description, in markdown.
         #[arg(short, long)]
         description: Option<String>,
-        /// The area it's in (see slate areas); repeat for more, the main
+        /// The space it's in (see slate spaces); repeat for more, the main
         /// one first.
-        #[arg(short, long, required = true, alias = "interest", short_alias = 'i')]
-        area: Vec<String>,
+        #[arg(short, long, required = true, aliases = ["area", "interest"], short_aliases = ['a', 'i'])]
+        space: Vec<String>,
     },
     /// Change a topic.
     Edit {
@@ -67,7 +67,7 @@ pub enum Command {
         #[arg(short, long)]
         description: Option<String>,
         #[command(flatten)]
-        areas: crate::areas::Change,
+        spaces: crate::spaces::Change,
     },
     /// Close a topic you're done with: it leaves lists with everything in
     /// it, which stays as it is, editable and searchable.
@@ -80,6 +80,12 @@ pub enum Command {
     /// one reopens it too.
     #[command(alias = "unarchive")]
     Reopen {
+        /// Its name, or the start of it.
+        topic: String,
+    },
+    /// Turn a topic into a space: its tasks, notes and canvas move there,
+    /// and the topic goes.
+    MakeSpace {
         /// Its name, or the start of it.
         topic: String,
     },
@@ -123,7 +129,7 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
         topics.retain(|p| closed(p) == a.closed);
     }
     let st = ctx.style;
-    let found = json!({ "projects": topics });
+    let found = json!({ "topics": topics });
     ctx.out.show(&found, || {
         if topics.is_empty() {
             return "No topics.".into();
@@ -131,7 +137,7 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
         let rows: Vec<Vec<String>> = topics
             .iter()
             .map(|p| {
-                // One closed with its area, or before closing meant done, is still
+                // One closed with its space, or before closing meant done, is still
                 // open by its status.
                 let status = p["status"].as_str().unwrap_or_default();
                 let status = match (closed(p), status) {
@@ -156,19 +162,33 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
             name,
             status,
             description,
-            area,
-        } => add(ctx, &name, status.as_deref(), description, &area),
+            space,
+        } => add(ctx, &name, status.as_deref(), description, &space),
         Command::Edit {
             topic,
             name,
             status,
             description,
-            areas,
-        } => edit(ctx, &topic, name, status.as_deref(), description, &areas),
+            spaces,
+        } => edit(ctx, &topic, name, status.as_deref(), description, &spaces),
         Command::Show { topic } => show(ctx, &topic),
         Command::Close { topic } => close(ctx, &topic, true),
         Command::Reopen { topic } => close(ctx, &topic, false),
+        Command::MakeSpace { topic } => make_space(ctx, &topic),
     }
+}
+
+/// `slate topic make-space`. The server moves it all in one write.
+fn make_space(ctx: &Ctx, topic: &str) -> Done {
+    let topics = resolve::topics(ctx)?;
+    let found = resolve::pick_topic(&topics, topic)?;
+    let made = ctx
+        .api
+        .tool("make_space_from_topic", &json!({ "topic": found["id"] }))?;
+    let name = ctx.style.bold(found["name"].as_str().unwrap_or_default());
+    ctx.out
+        .show(&made, || format!("{name} is a space now, not a topic"));
+    Ok(())
 }
 
 fn close(ctx: &Ctx, topic: &str, close: bool) -> Done {
@@ -176,7 +196,7 @@ fn close(ctx: &Ctx, topic: &str, close: bool) -> Done {
     let found = resolve::pick_topic(&topics, topic)?;
     let id = found["id"].as_str().unwrap_or_default();
     let updated = ctx.api.patch(
-        &format!("/api/projects/{}", enc(id)),
+        &format!("/api/v2/topics/{}", enc(id)),
         &json!({ "closed": close }),
     )?;
     let st = ctx.style;
@@ -195,8 +215,8 @@ fn show(ctx: &Ctx, topic: &str) -> Done {
     let topics = resolve::topics(ctx)?;
     let found = resolve::pick_topic(&topics, topic)?;
     let id = found["id"].as_str().unwrap_or_default();
-    let mut p = ctx.api.get(&format!("/api/projects/{}", enc(id)))?;
-    let notes = crate::notes::notes_of(ctx, "project", id)?;
+    let mut p = ctx.api.get(&format!("/api/v2/topics/{}", enc(id)))?;
+    let notes = crate::notes::notes_of(ctx, "topic", id)?;
     p["note_list"] = serde_json::json!(notes);
     let st = ctx.style;
     ctx.out.show(&p, || {
@@ -226,7 +246,7 @@ fn add(
     name: &str,
     status: Option<&str>,
     description: Option<String>,
-    area: &[String],
+    space: &[String],
 ) -> Done {
     let name = name.trim();
     if name.is_empty() {
@@ -246,16 +266,15 @@ fn add(
         .max()
         .unwrap_or("");
     let mut body = json!({
-        "space_id": resolve::home(ctx)?,
         "name": name,
         "status": status.map(topic_status).transpose()?.unwrap_or("active"),
         "position": order::after(last).unwrap_or_default(),
-        "areas": crate::areas::ids(ctx, area)?,
+        "spaces": crate::spaces::ids(ctx, space)?,
     });
     if let Some(d) = description {
         body["description"] = json!(d);
     }
-    let made = ctx.api.post("/api/projects", &body)?;
+    let made = ctx.api.post("/api/v2/topics", &body)?;
     let st = ctx.style;
     ctx.out
         .show(&made, || format!("Added topic {}", st.bold(name)));
@@ -268,7 +287,7 @@ fn edit(
     name: Option<String>,
     status: Option<&str>,
     description: Option<String>,
-    areas: &crate::areas::Change,
+    spaces: &crate::spaces::Change,
 ) -> Done {
     let topics = resolve::topics(ctx)?;
     let found = resolve::pick_topic(&topics, topic)?;
@@ -285,18 +304,19 @@ fn edit(
     if let Some(d) = description {
         body.insert("description".into(), json!(d));
     }
-    if let Some(list) = areas.apply(ctx, found)? {
-        body.insert("areas".into(), list);
+    if let Some(list) = spaces.apply(ctx, found)? {
+        body.insert("spaces".into(), list);
     }
     if body.is_empty() {
         return Err(
-            "nothing to change; pass --name, --status, -d, -a, --add-area or --remove-area".into(),
+            "nothing to change; pass --name, --status, -d, -s, --add-space or --remove-space"
+                .into(),
         );
     }
     let id = found["id"].as_str().unwrap_or_default();
     let updated = ctx
         .api
-        .patch(&format!("/api/projects/{}", enc(id)), &Value::Object(body))?;
+        .patch(&format!("/api/v2/topics/{}", enc(id)), &Value::Object(body))?;
     let st = ctx.style;
     ctx.out.show(&updated, || {
         format!(

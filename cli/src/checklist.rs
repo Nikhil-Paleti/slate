@@ -1,4 +1,4 @@
-//! `slate checklist PER-12` and `slate check add|done|undo|edit|mv|rm`: the
+//! `slate checklist 7k3m` and `slate check add|done|undo|edit|mv|rm`: the
 //! checklist on a task. Items are named by their number in the list (1 is
 //! the first) or by their text.
 
@@ -12,30 +12,30 @@ use crate::{Ctx, order};
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Add items to the end: slate check add PER-12 eggs 'oat milk' bread
+    /// Add items to the end: slate check add 7k3m eggs 'oat milk' bread
     Add {
-        /// Its short id, like PER-12.
+        /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
         /// One item per argument.
         #[arg(required = true)]
         items: Vec<String>,
     },
-    /// Tick items: slate check done PER-12 1 3, or by text: milk
+    /// Tick items: slate check done 7k3m 1 3, or by text: milk
     Done(Items),
     /// Untick items.
     Undo(Items),
-    /// Change an item's text: slate check edit PER-12 2 'whole milk'
+    /// Change an item's text: slate check edit 7k3m 2 'whole milk'
     Edit {
-        /// Its short id, like PER-12.
+        /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
         /// The item's number or text.
         item: String,
         /// The new text.
         text: String,
     },
-    /// Move an item: slate check mv PER-12 4 1 puts item 4 first.
+    /// Move an item: slate check mv 7k3m 4 1 puts item 4 first.
     Mv {
-        /// Its short id, like PER-12.
+        /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
         /// The item's number or text.
         item: String,
@@ -49,7 +49,7 @@ pub enum Command {
 
 #[derive(Debug, clap::Args)]
 pub struct Items {
-    /// Its short id, like PER-12.
+    /// Its id, like 7k3m9x2q, or the start of it.
     task: String,
     /// Item numbers (1 is the first) or texts.
     #[arg(required = true)]
@@ -67,7 +67,7 @@ fn as_json(task: &Value) -> Value {
             i
         })
         .collect();
-    json!({ "task": task["identifier"], "items": items })
+    json!({ "task": task["short_id"], "items": items })
 }
 
 fn items(task: &Value) -> Vec<Value> {
@@ -98,12 +98,12 @@ fn print(ctx: &Ctx, task: &Value) {
     let st = ctx.style;
     ctx.out.show(&as_json(task), || {
         let list = items(task);
-        let head = st.bold(task["identifier"].as_str().unwrap_or("?"));
+        let head = st.bold(task["short_id"].as_str().unwrap_or("?"));
         let title = task["title"].as_str().unwrap_or("");
         if list.is_empty() {
             format!(
                 "{head}  {title}\nNo checklist yet: slate check add {} <items>",
-                task["identifier"].as_str().unwrap_or("?")
+                task["short_id"].as_str().unwrap_or("?")
             )
         } else {
             format!("{head}  {title}\n{}", text(st, &list))
@@ -111,7 +111,7 @@ fn print(ctx: &Ctx, task: &Value) {
     });
 }
 
-/// `slate checklist PER-12`.
+/// `slate checklist 7k3m`.
 pub fn show(ctx: &Ctx, key: &str) -> Done {
     print(ctx, &get(ctx, key)?);
     Ok(())
@@ -137,7 +137,7 @@ fn item_id(i: &Value) -> String {
 
 fn patch(ctx: &Ctx, id: &str, body: Value) -> Done {
     ctx.api
-        .patch(&format!("/api/checklist/{}", enc(id)), &body)?;
+        .patch(&format!("/api/v2/checklist/{}", enc(id)), &body)?;
     Ok(())
 }
 
@@ -153,7 +153,7 @@ pub fn run(ctx: &Ctx, c: Command) -> Done {
     let task = get(ctx, &key)?;
     let list = items(&task);
     let path = format!(
-        "/api/tasks/{}/checklist",
+        "/api/v2/tasks/{}/checklist",
         enc(task["id"].as_str().unwrap_or_default())
     );
     let done = matches!(c, Command::Done(_));
@@ -183,7 +183,7 @@ pub fn run(ctx: &Ctx, c: Command) -> Done {
                 .map(|w| pick(&list, w).map(item_id))
                 .collect::<Result<Vec<_>, _>>()?;
             for id in ids {
-                ctx.api.delete(&format!("/api/checklist/{}", enc(&id)))?;
+                ctx.api.delete(&format!("/api/v2/checklist/{}", enc(&id)))?;
             }
         }
         Command::Edit { item, text, .. } => {

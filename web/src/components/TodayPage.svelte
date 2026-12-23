@@ -1,6 +1,5 @@
 <script lang="ts">
-  // The iPhone's first screen: the day's date, what's late or due, what's under way, and what comes next, in the space
-  // showing.
+  // The iPhone's first screen: the day's date, what's late or due, what's under way, and what comes next.
   import { Button, DayStrip, EmptyState, Icon, ListGroup, PageHeader, ProgressRing, Subhead } from 'mica';
   import { checkIn, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
@@ -20,8 +19,8 @@
   let picked = $state<string | null>(null);
   const day = $derived(picked ?? now);
   const isToday = $derived(day === now);
-  const sections = $derived(dayPlan(screen.spaceTasks, day, screen.now));
-  const marks = $derived(dayMarks(screen.spaceTasks));
+  const sections = $derived(dayPlan(screen.liveTasks, day, screen.now));
+  const marks = $derived(dayMarks(screen.liveTasks));
   /** From his evening on, today's open tasks can move to tomorrow. */
   const evening = $derived(isToday && isEvening(screen.now, settingsOf(screen.session.replica).evening_at));
   /** The day showing, as a date at noon so time zones can't move it. */
@@ -103,7 +102,6 @@
           time={screen.timeOf(task)}
           running={screen.timerOn(task.id) !== null}
           ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
-          showSpace={screen.space === 'all'}
           now={screen.now}
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}

@@ -21,7 +21,7 @@
   const ui = $derived(screen.ui);
   const replica = $derived(screen.session.replica);
 
-  const inState = (state: Interest['state']) => screen.spaceInterests.filter((i) => i.state === state);
+  const inState = (state: Interest['state']) => screen.interests.filter((i) => i.state === state);
   const active = $derived(inState('active'));
   const someday = $derived(inState('someday'));
   const closed = $derived(inState('archived'));
@@ -86,10 +86,10 @@
 {/snippet}
 
 <main class="areas">
-  <PageHeader title="Areas" breadcrumb={[{ label: screen.spaceName }]}>
+  <PageHeader title="Areas">
     {#snippet actions()}
       <!-- The phone's New button, by the tab bar, already adds both. -->
-      {#if !phone && screen.spaces.length}
+      {#if !phone}
         <Button shortcut={keyHint(CREATE_KEYS.project.join(' '))} onclick={() => ui.create('project')}>New topic</Button>
         <Button shortcut={keyHint(CREATE_KEYS.interest.join(' '))} onclick={() => ui.create('interest')}>New area</Button>
       {/if}

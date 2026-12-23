@@ -1,16 +1,14 @@
 <script lang="ts">
   // The app on an iPhone: Today, Calendar, Inbox, Habits and Areas tabs at the
-  // bottom (topics open from Areas) with the same New menu as the sidebar, and spaces and search at
-  // the top. No board: dragging cards on a phone is fiddly, and the list
+  // bottom (topics open from Areas) with the same New menu as the sidebar, and search and
+  // Settings at the top. No board: dragging cards on a phone is fiddly, and the list
   // does the same work. An open task covers the whole screen, and so does Settings.
-  import { Button, Icon, Menu, Panel, Switcher, TabBar, keepToastsClear, type IconName, type Tab as BarTab } from 'mica';
+  import { Button, Icon, Menu, Panel, TabBar, keepToastsClear, type IconName, type Tab as BarTab } from 'mica';
   import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
-  import { spaceItems, spaceMenuActions } from '../lib/spaces';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
   import type { Tab } from '../lib/ui.svelte';
-  import type { SpaceChoice } from '../lib/view';
   import HabitPanel from './HabitPanel.svelte';
   import CalendarPage from './CalendarPage.svelte';
   import HabitsPage from './HabitsPage.svelte';
@@ -52,8 +50,6 @@
     { value: 'interests', label: 'Areas' },
   ];
   const TAB_ICONS: Record<Tab, IconName> = { today: 'today', calendar: 'calendar-week', tasks: 'inbox', habits: 'repeat', interests: 'compass' };
-  const spaces = $derived(spaceItems(screen.spaces));
-  const spaceActions = $derived(spaceMenuActions(ui));
 
   function show(tab: Tab) {
     if (tab === 'interests') ui.showInterests();
@@ -72,13 +68,12 @@
   <Panel element="div" padded={false} label="Page" class={["page", hidden && "covered"]} inert={hidden} data-mica-page={hidden ? undefined : ''}>
     <div class="screen">
       <div class="top">
-        <Switcher label="Switch space" heading="Spaces" variant="title" class="spaces" items={spaces} value={screen.space ?? undefined} actions={spaceActions} labels={{ empty: screen.session.loaded ? 'No spaces yet' : 'Spaces' }} onchange={(s: SpaceChoice) => ui.showSpace(s)} />
         <Button variant="ghost" size="lg" label="Search" onclick={() => (ui.palette = true)}>
           {#snippet icon()}
             <Icon name="search" />
           {/snippet}
         </Button>
-        <Button variant="ghost" size="lg" label="Settings" onclick={() => (ui.settings = 'spaces')}>
+        <Button variant="ghost" size="lg" label="Settings" onclick={() => (ui.settings = 'tasks')}>
           {#snippet icon()}
             <Icon name="settings" />
           {/snippet}
@@ -194,15 +189,10 @@
 
   .top {
     display: flex;
+    justify-content: flex-end;
     align-items: center;
     gap: var(--mica-space-2);
     padding: var(--mica-space-2) var(--mica-space-3);
-  }
-
-  /* The space's name as the page title; the buttons sit at the far end. */
-  .top :global(.spaces) {
-    margin-right: auto;
-    min-width: 0;
   }
 
   /* The page fades out over its last stretch above the tab bar, so the timer sits clear of it. */

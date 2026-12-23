@@ -106,7 +106,7 @@
       });
       return;
     }
-    const others = group.rows.map((row) => row.task).filter((t) => t.id !== id);
+    const others = group.rows.filter((row) => !row.copy).map((row) => row.task).filter((t) => t.id !== id);
     moveCard(r, { key: group.key, name: group.name, status: group.status, priority: group.priority, tasks: others }, task, index ?? others.length);
   }
 
@@ -205,10 +205,6 @@
           </EmptyState>
         {:else if screen.empty === 'loading'}
           <SkeletonRows count={8} leading="icon" label="Loading your tasks" />
-        {:else if screen.empty === 'no-spaces'}
-          <EmptyState title="No spaces yet" description="A space keeps one part of your life's tasks together, like Garden or Side projects. Make one to start adding tasks.">
-            {#snippet action()}<Button variant="primary" onclick={() => (ui.newSpace = true)}>New space</Button>{/snippet}
-          </EmptyState>
         {:else if screen.empty === 'filtered'}
           <EmptyState title="No tasks match" description="The filters that are on hide every task here.">
             {#snippet action()}<Button onclick={() => screen.filter({})}>Clear filters</Button>{/snippet}
@@ -244,13 +240,6 @@
         <span><Kbd keys="S" variant="outline" /> status</span>
         <span><Kbd keys="P" variant="outline" /> priority</span>
         <span><Kbd keys="E" variant="outline" /> archive</span>
-        <span>
-          {#each screen.spaces as _, n (n)}<Kbd keys={String(n + 1)} variant="outline" />{' '}{/each}<Kbd
-            keys={String(screen.spaces.length + 1)}
-            variant="outline"
-          />
-          space
-        </span>
       {/if}
     </footer>
   {/if}

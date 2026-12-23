@@ -4,9 +4,8 @@ import { blank, type Task } from './types';
 
 const task = (id: string, title: string, number: number, updated = 0): Task => ({
   ...blank('task', id),
-  space_id: 'w',
   title,
-  number,
+  old_id: `WRK-${number}`,
   updated,
 });
 
@@ -23,7 +22,7 @@ describe('palette', () => {
       task('c', 'Sweep again', 9, 9),
       { ...task('d', 'Sweep deleted', 10), deleted: true },
     ];
-    const key = (i: Task) => `WRK-${i.number}`;
+    const key = (i: Task) => i.old_id!;
     expect(searchTasks(tasks, key, 'wrk-4').map((f) => f.key)).toEqual(['WRK-4', 'WRK-7']);
     expect(searchTasks(tasks, key, 'sweep').map((f) => f.task.id)).toEqual(['c', 'b']);
     expect(searchTasks(tasks, key, '  ')).toEqual([]);
@@ -40,7 +39,7 @@ describe('palette', () => {
       [{ task_id: 'c', text: 'eggs', deleted: false }, { task_id: 'c', text: 'tiling grout', deleted: true }],
       [{ task_id: 'a', note: 'bank conflicts', deleted: false }],
     );
-    const key = (i: Task) => `PER-${i.number}`;
+    const key = (i: Task) => i.old_id!;
     const more = (i: Task) => text.get(i.id) ?? '';
     expect(searchTasks(tasks, key, 'tiling', 20, more).map((f) => f.task.id)).toEqual(['b', 'a']);
     expect(searchTasks(tasks, key, 'tiling').map((f) => f.task.id)).toEqual(['b']);

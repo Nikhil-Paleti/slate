@@ -190,6 +190,8 @@ enum Kind {
     Budget,
     Schedule,
     Icon,
+    /// A task's short id, as `slate_core::short_id` writes one.
+    ShortId,
     ServerInt,
     /// Text of at most this many characters that only the server writes.
     ServerText(usize),
@@ -233,7 +235,8 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "labels") => Labels,
         (Entity::Task, "due") => OptDate,
         (Entity::Task, "position") => Text(POSITION),
-        (Entity::Task, "number") => ServerInt,
+        (Entity::Task, "short_id") => ShortId,
+        (Entity::Task, "old_id") => ServerText(NAME),
         (Entity::Task, "interest_id") => OptRef(Entity::Interest),
         (Entity::Task, "estimate") => OptInt(1, MAX_ESTIMATE),
         (Entity::Task, "do_on") => OptDate,
@@ -324,7 +327,7 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
     };
     let bad = |what: &str| Reject::new("invalid_value", format!("{field} must be {what}"));
     match kind {
-        Kind::ServerInt if who == Writer::Client => Err(Reject::new(
+        Kind::ServerInt | Kind::ServerText(_) if who == Writer::Client => Err(Reject::new(
             "read_only",
             format!("{field} is set by the server"),
         )),
@@ -332,13 +335,17 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
             .as_i64()
             .map(Sql::Integer)
             .ok_or_else(|| bad("an integer")),
-        Kind::ServerText(_) if who == Writer::Client => Err(Reject::new(
-            "read_only",
-            format!("{field} is set by the server"),
-        )),
         Kind::ServerText(max) => match value.as_str() {
             Some(s) if s.chars().count() <= max => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad(&format!("a string of at most {max} characters"))),
+        },
+        Kind::ShortId => match value.as_str() {
+            Some(s) if slate_core::short_id::read(s).as_deref() == Some(s) => {
+                Ok(Sql::Text(s.to_owned()))
+            }
+            _ => Err(bad(
+                "8 of the digits and the small letters but i, l, o and u",
+            )),
         },
         Kind::Text(max) => match value.as_str() {
             Some(s) if s.chars().count() <= max => Ok(Sql::Text(s.to_owned())),
@@ -1155,12 +1162,20 @@ mod tests {
     }
 
     #[test]
-    fn number_is_server_only() {
-        assert_eq!(code(Entity::Task, "number", json!(1)), "read_only");
+    fn task_ids() {
         assert_eq!(
-            check(Entity::Task, "number", &json!(7), Writer::Server).unwrap(),
-            Sql::Integer(7)
+            ok(Entity::Task, "short_id", json!("7k3m9x2q")),
+            Sql::Text("7k3m9x2q".into())
         );
+        for bad in [
+            json!("7K3M9X2Q"),
+            json!("7k3m9x2"),
+            json!("7k3m9x2l"),
+            json!(null),
+        ] {
+            assert_eq!(code(Entity::Task, "short_id", bad), "invalid_value");
+        }
+        assert_eq!(code(Entity::Task, "old_id", json!("PER-1")), "read_only");
     }
 
     #[test]
