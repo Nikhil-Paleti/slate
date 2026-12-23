@@ -165,19 +165,19 @@ All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 | `GET/POST /tasks`, `GET/PATCH/DELETE /tasks/{id}` | see below |
 | `GET/POST /habits`, `GET/PATCH/DELETE /habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
 | `GET /search?q=` | full-text search; see below |
-| `GET /review?from=` | a period's finished work; see below |
-| `GET/PATCH /settings` | `{"evening_at": "21:00", "week_start": 0}`; null clears; empty until set |
-| `PUT /habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
-| `POST /tasks/{id}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
-| `PATCH/DELETE /checklist/{id}` | `text`, `done`, `position` |
-| `POST /links` | `{"from": "PER-9", "to": "PER-17", "kind": "blocks"}` (any of a task's ids); the same link again answers 200 with the first |
-| `DELETE /links/{id}` | |
-| `POST /tasks/{id}/time` | time added by hand: `started_at`, `ended_at` (Unix ms), `note` |
-| `PATCH/DELETE /time/{id}` | `started_at`, `ended_at`, `note`, `task_id` |
-| `GET /time` | entries on some days: `?from=`, `?to=` (YYYY-MM-DD, default today), `?task=` |
-| `POST /sync/push`, `GET /sync/pull?since=` | sync |
-| `GET /sync/stream` | server-sent events: when to pull |
-| `POST /mcp` (just that, with nothing before it) | MCP (Streamable HTTP); see Agents |
+| `GET /review?from=YYYY-MM-DD[&to=][&before=]` (to is today when left
+out) looks back over those days. The app, `slate review` and the `review`
+tool all show its numbers (`src/review`). Archived work counts.
+
+- `done` tasks, how many of them agents finished (`done_by_agents`) and how
+  many have no time on them, their subtasks or their parent
+  (`done_untimed`); `canceled`, `topics_finished` and `time_ms`.
+- `previous`: the same for the days it's compared with, as many from
+  `before` on, or the ones right before. Null when slate had no tasks yet.
+- `spaces`, each with its `topics`: what was `done` there, what was
+  `worked_on` but isn't done, and the time. Work counts in its main space.
+- `estimates`: over the finished tasks with both, the minutes estimated and
+  the time spent, and the five `furthest_off`. Null when there are none.
 
 A task is named by its row's id, its short id or an old one (`7k3m9x2q`,
 `PER-12`), in paths and wherever a field takes a task.
