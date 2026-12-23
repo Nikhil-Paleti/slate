@@ -24,6 +24,7 @@ pub mod note_move;
 mod old_spaces;
 pub mod old_writes;
 pub mod order;
+pub mod plan;
 pub mod purge;
 pub mod resolve;
 pub mod rest;

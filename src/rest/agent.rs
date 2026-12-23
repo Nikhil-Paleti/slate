@@ -73,7 +73,7 @@ mod tests {
         let (status, out) = app
             .post(
                 "/api/v2/batch",
-                json!({"steps": [{"tool": "create_task", "args": {"title": "Renew passport"}}]}),
+                json!({"steps": [{"tool": "create_task", "args": {"title": "Renew passport", "estimate": 30, "do_on": "2026-12-21"}}]}),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{out}");

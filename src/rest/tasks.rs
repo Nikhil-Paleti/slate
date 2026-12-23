@@ -137,6 +137,9 @@ pub struct ListQuery {
     pub do_on_after: Option<String>,
     /// Only tasks with no estimate (`true`) or only with one (`false`).
     pub unestimated: Option<bool>,
+    /// `true` for open work with no estimate or no day (src/plan.rs),
+    /// `false` for everything else.
+    pub needs_plan: Option<bool>,
     /// Words that must all appear in the title or description, each as a
     /// word or the start of one; quoted words as a phrase.
     pub q: Option<String>,
@@ -279,6 +282,13 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
             }
             arg(&mut sql, cond, Sql::Text(day.clone()));
         }
+    }
+    if let Some(missing) = q.needs_plan {
+        let plan = crate::plan::missing_sql("i");
+        sql.push_str(&format!(
+            " AND coalesce({plan}, 0) = {}",
+            i64::from(missing)
+        ));
     }
     match q.unestimated {
         Some(true) => sql.push_str(" AND i.estimate IS NULL"),
@@ -713,19 +723,19 @@ mod tests {
         let (status, t) = app
             .post(
                 "/api/v2/tasks",
-                json!({"title": "Call the dentist", "do_on": "2026-12-21", "do_at": "10:00"}),
+                json!({"title": "Call the dentist", "estimate": 20, "do_on": "2026-12-21", "do_at": "10:00"}),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(t["do_at"], "10:00");
         app.post(
             "/api/v2/tasks",
-            json!({"id": "late", "title": "Late one", "do_on": "2026-12-21", "do_at": "16:30"}),
+            json!({"id": "late", "title": "Late one", "estimate": 20, "do_on": "2026-12-21", "do_at": "16:30"}),
         )
         .await;
         app.post(
             "/api/v2/tasks",
-            json!({"id": "loose", "title": "Any time", "do_on": "2026-12-21"}),
+            json!({"id": "loose", "title": "Any time", "estimate": 20, "do_on": "2026-12-21"}),
         )
         .await;
         let (_, list) = app.get("/api/v2/tasks?sort=do_on").await;
@@ -779,7 +789,7 @@ mod tests {
             .request(
                 Method::PATCH,
                 "/api/v2/tasks/late",
-                Some(json!({"do_on": null})),
+                Some(json!({"status": "done", "do_on": null})),
             )
             .await;
         assert_eq!((&t["do_on"], &t["do_at"]), (&json!(null), &json!(null)));
@@ -865,65 +875,6 @@ mod tests {
             let (status, _) = app.get(&format!("/api/v2/tasks{q}")).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{q}");
         }
-    }
-
-    #[tokio::test]
-    async fn todo_and_in_progress_need_an_estimate() {
-        let app = setup().await;
-        let (status, body) = app
-            .post(
-                "/api/v2/tasks",
-                json!({"title": "Profile", "status": "todo"}),
-            )
-            .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert!(
-            body["error"]["message"]
-                .as_str()
-                .unwrap()
-                .contains("needs an estimate"),
-            "{body}"
-        );
-        let (status, new) = app
-            .post("/api/v2/tasks", json!({"title": "Profile", "estimate": 60}))
-            .await;
-        assert_eq!(status, StatusCode::CREATED);
-        assert_eq!(new["status"], "todo", "an estimate starts it in Todo");
-
-        let patch = |id: &'static str, body: Value| {
-            let app = &app;
-            async move {
-                app.request(
-                    axum::http::Method::PATCH,
-                    &format!("/api/v2/tasks/{id}"),
-                    Some(body),
-                )
-                .await
-            }
-        };
-        let (status, _) = patch("a", json!({"status": "in_progress"})).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "a has no estimate");
-        let (_, a) = app.get("/api/v2/tasks/a").await;
-        assert_eq!(a["status"], "todo", "nothing was saved");
-        let (status, a) = patch("a", json!({"status": "in_progress", "estimate": 30})).await;
-        assert_eq!(
-            (status, a["status"].clone()),
-            (StatusCode::OK, json!("in_progress"))
-        );
-        let (status, _) = patch("a", json!({"estimate": null})).await;
-        assert_eq!(
-            status,
-            StatusCode::BAD_REQUEST,
-            "can't clear it while in progress"
-        );
-        let (status, _) = patch("a", json!({"status": "done", "estimate": null})).await;
-        assert_eq!(status, StatusCode::OK, "done needs none");
-        let (status, _) = patch("c", json!({"title": "Buy food"})).await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "other edits to an unestimated Todo task go through"
-        );
     }
 
     #[tokio::test]

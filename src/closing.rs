@@ -297,7 +297,12 @@ mod tests {
         let uri = format!("/api/v2/tasks/{}", n["id"].as_str().unwrap());
         let n = patch(&app, &uri, json!({"title": "Still a note"})).await;
         assert!(n.get("reopened").is_none(), "{n}");
-        let n = patch(&app, &uri, json!({"status": "backlog"})).await;
+        let n = patch(
+            &app,
+            &uri,
+            json!({"status": "backlog", "estimate": 30, "do_on": "2026-12-21"}),
+        )
+        .await;
         assert_eq!(n["reopened"], json!(["Shed"]));
         patch(&app, "/api/v2/topics/shed", json!({"closed": true})).await;
         let t = add(&app, json!({"topic_id": "shed"})).await;

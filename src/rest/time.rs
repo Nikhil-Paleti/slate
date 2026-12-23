@@ -256,7 +256,7 @@ mod tests {
                 .request(
                     Method::PATCH,
                     "/api/v2/tasks/00000001",
-                    Some(json!({ "status": status, "estimate": 30 })),
+                    Some(json!({ "status": status, "estimate": 30, "do_on": "2026-12-21" })),
                 )
                 .await;
             assert_eq!(code, StatusCode::OK, "{body}");

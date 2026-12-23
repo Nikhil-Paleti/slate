@@ -150,8 +150,8 @@ pub fn insert_in(
         space_items::needs_space(w.tx(), id)?;
     }
     if entity == Entity::Task {
-        needs_estimate(w.tx(), id)?;
         needs_day(w.tx(), id)?;
+        needs_plan(w, id, None)?;
     }
     Ok(())
 }
@@ -279,8 +279,14 @@ fn set_in(
             body.insert("topic_id".into(), Value::from(topic));
         }
     }
-    let gate =
-        entity == Entity::Task && (body.contains_key("status") || body.contains_key("estimate"));
+    let before = match entity == Entity::Task
+        && ["status", "estimate", "do_on"]
+            .iter()
+            .any(|f| body.contains_key(*f))
+    {
+        true => crate::plan::Plan::of(w.tx(), id)?,
+        false => None,
+    };
     // Clearing a task's day clears its time too: a time is on a day.
     if entity == Entity::Task
         && body.get("do_on") == Some(&Value::Null)
@@ -303,11 +309,11 @@ fn set_in(
     if topic_space {
         space_items::needs_space(w.tx(), id)?;
     }
-    if gate {
-        needs_estimate(w.tx(), id)?;
-    }
     if planned {
         needs_day(w.tx(), id)?;
+    }
+    if before.is_some() {
+        needs_plan(w, id, before.as_ref())?;
     }
     if closed == Some(false) {
         crate::closing::open_topic_space_in(w, id)?;
@@ -355,6 +361,19 @@ pub fn default_task_status(body: &Fields) -> Value {
     match body.get("estimate") {
         Some(v) if !v.is_null() => Value::from("todo"),
         _ => Value::from("backlog"),
+    }
+}
+
+/// Asks for the task's plan (src/plan.rs). The tools still ask for an
+/// estimate alone, until they say what to do about a plan.
+fn needs_plan(
+    w: &LocalWriter<'_>,
+    id: &str,
+    before: Option<&crate::plan::Plan>,
+) -> anyhow::Result<()> {
+    match w.by_tool() {
+        true => needs_estimate(w.tx(), id),
+        false => crate::plan::check(w.tx(), id, before),
     }
 }
 
