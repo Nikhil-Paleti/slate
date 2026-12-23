@@ -86,7 +86,7 @@ export function taskText(
 export type { Command };
 
 /** The shortcut for each thing slate creates, as shown in the New menu and the palette. */
-export const CREATE_KEYS = { task: ['C'], note: ['N', 'N'], topic: ['N', 'T'], habit: ['N', 'H'], space: ['N', 'A'] } as const;
+export const CREATE_KEYS = { card: ['C'], topic: ['N', 'T'], space: ['N', 'S'], habit: ['N', 'H'] } as const;
 
 /** The global New menu: what slate creates, most common first, with its
  * shortcut on a device with a keyboard. On a touch screen the keys would read
@@ -94,11 +94,10 @@ export const CREATE_KEYS = { task: ['C'], note: ['N', 'N'], topic: ['N', 'T'], h
 export function newMenu(ui: Screen['ui']): MenuItem[] {
   const keys = (k: readonly string[]) => (hasPointer() ? [...k] : undefined);
   return [
-    { label: 'Task', keys: keys(CREATE_KEYS.task), onselect: () => (ui.adding = '') },
-    { label: 'Note', keys: keys(CREATE_KEYS.note), onselect: () => ui.newNote() },
+    { label: 'Card', keys: keys(CREATE_KEYS.card), onselect: () => (ui.adding = '') },
     { label: 'Topic', keys: keys(CREATE_KEYS.topic), onselect: () => ui.create('topic') },
-    { label: 'Habit', keys: keys(CREATE_KEYS.habit), onselect: () => ui.create('habit') },
     { label: 'Space', keys: keys(CREATE_KEYS.space), onselect: () => ui.create('space') },
+    { label: 'Habit', keys: keys(CREATE_KEYS.habit), onselect: () => ui.create('habit') },
   ];
 }
 
@@ -124,13 +123,11 @@ export function targetTask(screen: Screen): Task | undefined {
  * palette lists them. With a query that names no space, one more row
  * makes it a space.
  */
-export function commands(screen: Screen, newTask: (text: string) => void, query = ''): Command[] {
+export function commands(screen: Screen, newCard: (text: string) => void, query = ''): Command[] {
   const ui = screen.ui;
   const out: Command[] = [
-    { id: 'new', label: 'Create task', group: 'Create', keys: [...CREATE_KEYS.task], run: () => newTask('') },
-    { id: 'new-note', label: 'Create note', group: 'Create', keys: [...CREATE_KEYS.note], run: () => ui.newNote() },
+    { id: 'new', label: 'Create card', group: 'Create', keywords: 'task note', keys: [...CREATE_KEYS.card], run: () => newCard('') },
     { id: 'new-topic', label: 'Create topic', group: 'Create', keys: [...CREATE_KEYS.topic], run: () => ui.create('topic') },
-    { id: 'new-habit', label: 'Create habit', group: 'Create', keys: [...CREATE_KEYS.habit], run: () => ui.create('habit') },
     {
       id: 'new-space',
       label: 'Create space',
@@ -138,6 +135,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       keys: [...CREATE_KEYS.space],
       run: () => ui.create('space'),
     },
+    { id: 'new-habit', label: 'Create habit', group: 'Create', keys: [...CREATE_KEYS.habit], run: () => ui.create('habit') },
   ];
   const replica = screen.session.replica;
   const name = query.trim();
@@ -161,16 +159,16 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
     const name = quoted(task);
     const id = task.short_id ?? task.old_id;
     out.push(
-      { id: 'move-topic', label: `Move ${name} to topic…`, group: 'Task', keys: ['M'], run: () => (ui.moving = true) },
+      { id: 'move-topic', label: `Move ${name} to topic…`, group: 'Card', keys: ['M'], run: () => (ui.moving = true) },
       {
         id: 'archive-task',
         label: `${task.archived_at == null ? 'Archive' : 'Unarchive'} ${name}`,
-        group: 'Task',
+        group: 'Card',
         keys: ['E'],
         run: () => toggleArchive(screen, task),
       },
     );
-    if (id) out.push({ id: 'copy-id', label: `Copy ID of ${name}`, group: 'Task', detail: id, run: () => void copyId(id).then(() => ui.say(`Copied ${id}`)) });
+    if (id) out.push({ id: 'copy-id', label: `Copy ID of ${name}`, group: 'Card', detail: id, run: () => void copyId(id).then(() => ui.say(`Copied ${id}`)) });
   }
   const go = (c: Omit<Command, 'group'>) => out.push({ ...c, group: 'Go to' });
   go({ id: 'view-inbox', label: 'Go to Inbox', run: () => ui.showInbox() });

@@ -138,7 +138,7 @@ mod tests {
         use tower::ServiceExt;
         let app = TestApp::new().await;
         for (path, no_store) in [
-            ("/api/spaces", true),
+            ("/api/interests", true),
             ("/api/nope", true),
             ("/healthz", true),
             ("/mcp", true),
@@ -170,7 +170,7 @@ mod tests {
         use axum::http::Request;
         use tower::ServiceExt;
         let app = TestApp::with_proxy_raw().await;
-        for path in ["/", "/api/spaces"] {
+        for path in ["/", "/api/interests"] {
             let req = Request::get(path).body(Body::empty()).unwrap();
             let res = app.router.clone().oneshot(req).await.unwrap();
             assert!(res.status().is_client_error(), "{path}");
