@@ -26,6 +26,16 @@ const SETTINGS_SECTIONS: readonly string[] = ['tasks', 'spaces', 'day', 'theme',
 /** The phone's tabs. A topic's page is under Spaces there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'spaces';
 
+/**
+ * What a new card starts with: a status or priority, from a board column's +;
+ * or a canvas card to link it to, put beside it or at `at`.
+ */
+export interface AddTo {
+  status?: TaskStatus;
+  priority?: Priority;
+  beside?: { home: Home; id: string; at?: { x: number; y: number } };
+}
+
 /** A dialog about a topic, a space or a task's spaces, open over any page. */
 export type Ask =
   | { kind: 'new-topic'; space: string | null }
@@ -222,11 +232,14 @@ export class Ui {
     if (id === this.#open) return;
     this.move(id === null ? 'out' : 'in', id ?? this.#open!, () => this.show(id));
   }
-  /** Opens or closes with no motion, for a page that isn't a level away: a link the app starts on, a sidebar's page. */
-  show(id: string | null): void {
+  /**
+   * Opens or closes with no motion, for a page that isn't a level away: a link the app starts on, a sidebar's page.
+   * `instead` puts it in the open one's place, with no way back to that one.
+   */
+  show(id: string | null, instead = false): void {
     if (id !== null) this.settings = null;
     if (id === this.#open) return;
-    this.#trail = id !== null && this.#open !== null ? [...this.#trail, this.#open] : [];
+    if (!instead) this.#trail = id !== null && this.#open !== null ? [...this.#trail, this.#open] : [];
     this.#open = id;
   }
   /**
@@ -298,11 +311,8 @@ export class Ui {
   palette = $state(false);
   /** The quick-add box is open, starting with this text. */
   adding = $state<string | null>(null);
-  /**
-   * The status or priority the next quick-add starts with, from a board
-   * column's +; or a canvas card to link the new one to, put beside it or at `at`.
-   */
-  addTo = $state<{ status?: TaskStatus; priority?: Priority; beside?: { home: Home; id: string; at?: { x: number; y: number } } } | null>(null);
+  /** What the next quick-add starts with. */
+  addTo = $state<AddTo | null>(null);
   /** A habit to create next: its page opens its new-item dialog and clears this. */
   creating = $state<'habit' | null>(null);
   /** The topic or space dialog that is open. */
