@@ -3,6 +3,7 @@
 // a change log with seqs, pull pages.
 
 import type { AgentChanges } from '../api';
+import type { Review } from '../look-back';
 import type { Change, LoggedChange } from '../types';
 import schema from './schema.json';
 
@@ -29,6 +30,8 @@ export interface FakeServer {
   formerIds: Map<string, string>;
   /** What the server keeps of agents' changes, by task id; none, as an older server, answers 404. */
   agentChanges: Map<string, AgentChanges>;
+  /** What a review answers, given what was asked. */
+  review: ((asked: URLSearchParams) => Review) | null;
   /** How many changes each accepted push carried. */
   pushes: number[];
   /**
@@ -60,6 +63,7 @@ export function fakeServer(): FakeServer {
     signOutUrl: 'https://login.example.test/logout',
     formerIds: new Map(),
     agentChanges: new Map(),
+    review: null,
     pushes: [],
     add(c, author = 'Nikhil', agent) {
       const key = `${c.entity}/${c.id}/${c.field}`;
@@ -95,6 +99,9 @@ export function fakeServer(): FakeServer {
       const agents = /^\/api\/v2\/tasks\/([^/]+)\/agent-changes$/.exec(url.pathname);
       const list = agents && server.agentChanges.get(decodeURIComponent(agents[1] ?? ''));
       if (list) return Response.json(list);
+      if (url.pathname === '/api/v2/review' && server.review) {
+        return Response.json(server.review(url.searchParams));
+      }
       if (url.pathname === '/api/v2/sync/push') {
         if (server.maxBody !== null && String(init?.body).length > server.maxBody) {
           return Response.json({ error: { message: 'too big' } }, { status: 413 });
