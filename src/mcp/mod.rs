@@ -15,6 +15,7 @@ mod bulk;
 mod canvas;
 mod checklist;
 pub(crate) mod context;
+mod delete;
 mod habits;
 mod history;
 pub(crate) mod interests;

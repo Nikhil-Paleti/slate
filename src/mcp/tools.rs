@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, bulk, canvas, checklist, context, habits, history, interests,
-    links, projects, read, renamed, settings, spaces, time, write,
+    INVALID_PARAMS, batch, budget, bulk, canvas, checklist, context, delete, habits, history,
+    interests, links, projects, read, renamed, settings, spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -113,6 +113,16 @@ pub const TOOLS: &[Tool] = &[
         schema: write::update_task_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "delete_task",
+        title: "Delete or restore a task",
+        description: "Deletes a task or note by its short id; restore true brings a deleted one \
+        back as it was. Only when the owner asks to delete it: work that's finished is done, \
+        work that's dropped is canceled, and archived true on update_task only hides it.",
+        schema: delete::delete_task_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "update_tasks",
@@ -619,6 +629,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "get_task" => read::get_task(ctx, args).await,
         "create_task" => write::create_task(ctx, args).await,
         "update_task" => write::update_task(ctx, args).await,
+        "delete_task" => delete::delete_task(ctx, args).await,
         "update_tasks" => bulk::update_tasks(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
@@ -706,6 +717,7 @@ mod tests {
         assert_eq!(
             destructive,
             [
+                "delete_task",
                 "update_tasks",
                 "batch",
                 "update_checklist_item",

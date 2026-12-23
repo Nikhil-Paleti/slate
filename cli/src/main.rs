@@ -140,6 +140,12 @@ enum Command {
     /// Delete tasks (asks first unless --yes).
     #[command(visible_alias = "delete")]
     Rm(edit::RmArgs),
+    /// Bring deleted tasks back: slate restore WRK-12
+    Restore {
+        /// The short ids they had, like WRK-12 PER-3.
+        #[arg(required = true)]
+        tasks: Vec<String>,
+    },
     /// Show a task's checklist, numbered: slate checklist PER-12
     Checklist {
         /// Its short id, like PER-12.
@@ -303,6 +309,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Archive { tasks } => edit::archive(&ctx, &tasks, true),
         Command::Unarchive { tasks } => edit::archive(&ctx, &tasks, false),
         Command::Rm(a) => edit::rm(&ctx, a),
+        Command::Restore { tasks } => edit::restore(&ctx, &tasks),
         Command::Checklist { task } => checklist::show(&ctx, &task),
         Command::Check(c) => checklist::run(&ctx, c),
         Command::Link { from, kind, to } => links::link(&ctx, &from, &kind, &to),
