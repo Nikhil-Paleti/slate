@@ -49,6 +49,7 @@
   import type { Task } from '../lib/types';
   import { clockLabel, compareTasks, isClosed, today } from '../lib/view';
   import TaskRow from './TaskRow.svelte';
+  import { quoted } from '../lib/names';
 
   // On a phone it shows a day or three days, with no list to drag from
   // (dragging onto a small grid is fiddly) and no month.
@@ -104,7 +105,7 @@
     if (!task || task.deleted) return;
     const undo = planAt(screen.session.replica, task, slot.date, slot.start ?? null);
     const day = new Date(`${slot.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    ui.say(`Planned ${screen.key(task)} for ${day}${slot.start ? `, ${clockLabel(slot.start)}` : ''}`, undo);
+    ui.say(`Planned ${quoted(task)} for ${day}${slot.start ? `, ${clockLabel(slot.start)}` : ''}`, undo);
   }
 
   /** ToggleButton's onchange clashes with the button's own type in mica 0.18.1, so the switch binds. */
@@ -142,7 +143,7 @@
     const i = item.task;
     const undo = planAt(screen.session.replica, i, to.date, to.start);
     const day = new Date(`${to.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    ui.say(`Moved ${screen.key(i)} to ${day}, ${clockLabel(to.start)}`, undo);
+    ui.say(`Moved ${quoted(i)} to ${day}, ${clockLabel(to.start)}`, undo);
   }
 
   /** A block's bottom edge dragged: its length is the task's estimate. */
@@ -265,7 +266,6 @@
             {#each unplanned as task (task.id)}
               <TaskRow
                 {task}
-                key={screen.key(task)}
                 child={false}
                 selected={ui.selected === task.id}
                 labels={screen.labelsOf(task)}

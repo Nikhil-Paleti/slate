@@ -10,8 +10,6 @@
    */
   export const TASK_COLUMNS: ListColumn[] = [
     { id: 'priority', width: '20px' },
-    // Beside the open task's panel on a laptop the title needs this room more.
-    { id: 'key', label: 'ID', width: '64px', hideBelow: 560 },
     { id: 'status', width: '20px' },
     { id: 'title', label: 'Title' },
     { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1240 },
@@ -70,6 +68,7 @@
   } from 'mica';
   import type { TaskTime } from '../lib/time';
   import type { Label } from '../lib/types';
+  import { PARENT_WORDS, titleOf } from '../lib/names';
   import { clockLabel, dueLabel, isClosed, type Progress } from '../lib/view';
   import ChecklistCount from './ChecklistCount.svelte';
   import LabelChips from './LabelChips.svelte';
@@ -77,7 +76,6 @@
 
   let {
     task,
-    key,
     rowKey,
     copy = false,
     child,
@@ -105,7 +103,6 @@
     putAway,
   }: {
     task: Task;
-    key: string;
     /** Its name in the list, where a task can have two rows; marked data-row. */
     rowKey?: string;
     /** A parent named again over its closed subtasks: a quiet label that opens the task. Its own row has the rest. */
@@ -128,8 +125,8 @@
     ontoggle?: (expanded: boolean) => void;
     /** Left on a subtask's row: go to its parent. */
     onparent?: () => void;
-    /** The parent of a subtask shown away from it. */
-    parent?: { key: string; title: string } | null;
+    /** The title of the parent, for a subtask shown away from it. */
+    parent?: string | null;
     onopenparent?: () => void;
     onselect: () => void;
     onopen: () => void;
@@ -149,6 +146,7 @@
     putAway?: Snippet;
   } = $props();
 
+  const name = $derived(titleOf(task));
   const due = $derived(dueLabel(task, now));
 
   /**
@@ -169,22 +167,20 @@
     <StatusIcon status={task.status!} priority={task.priority} />
   {:else}
     <PriorityIcon priority={task.priority} />
-    <span class="key">{key}</span>
     <StatusIcon status={task.status!} />
   {/if}
 {/snippet}
 
 {#snippet under()}
-  {#if parent}<ParentLine tag={parent.key} title={parent.title} onclick={onopenparent} />{/if}
+  {#if parent}<ParentLine tag="" title={parent} labels={PARENT_WORDS} onclick={onopenparent} />{/if}
 {/snippet}
 
 <!-- A day's row: the title, and under it when, what and where. -->
 {#snippet dayLine()}
-  {#if parent}<ParentLine tag={parent.key} title={parent.title} onclick={onopenparent} />{/if}
+  {#if parent}<ParentLine tag="" title={parent} labels={PARENT_WORDS} onclick={onopenparent} />{/if}
   <span class="meta">
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
     {#if due}<span class="when" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
-    <span class="key">{key}</span>
     {#if home}<span class="place">{home}</span>{/if}
     {#if labels.length}<LabelChips {labels} />{/if}
   </span>
@@ -197,10 +193,10 @@
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
     {#if !child && !copy && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   {:else}
-  {#if progress}<span class="extra"><ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" /></span>{/if}
+  {#if progress}<span class="extra"><ProgressCount value={progress.done} max={progress.total} label="Subtasks of {name}" /></span>{/if}
   {#if !copy}
   {#if checklist}<span class="extra"><ChecklistCount progress={checklist} /></span>{/if}
-  <span class="tracked"><TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {key}" /></span>
+  <span class="tracked"><TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {name}" /></span>
   {#if !child}
     {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
     {#if home}<span class="topic">{home}</span>{/if}
@@ -213,19 +209,18 @@
 
 {#snippet cell(column: ListColumn)}
   {#if column.id === 'priority'}<PriorityIcon priority={task.priority} />
-  {:else if column.id === 'key'}<span class="key">{key}</span>
   {:else if column.id === 'status'}<StatusIcon status={task.status!} />
-  {:else if column.id === 'title'}{task.title || 'Untitled'}
+  {:else if column.id === 'title'}{name}
   {:else if column.id === 'subtasks'}{#if progress}<ProgressCount
         value={progress.done}
         max={progress.total}
-        label="Subtasks of {key}"
+        label="Subtasks of {name}"
       />{/if}
   {:else if copy}
     <!-- The parent's own row has the rest. -->
   {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}
-  {:else if column.id === 'time'}<TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {key}" />
+  {:else if column.id === 'time'}<TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {name}" />
   {:else if child}
     <!-- Subtasks share their parent's labels, topic and due line. -->
   {:else if column.id === 'labels'}{#if labels.length}<LabelChips {labels} />{/if}
@@ -240,7 +235,7 @@
     {cell}
     depth={tree && child ? 1 : 0}
     bind:expanded={() => (tree ? expanded : undefined), fold}
-    toggleLabel="{copy ? 'Closed subtasks' : 'Subtasks'} of {key}"
+    toggleLabel="{copy ? 'Closed subtasks' : 'Subtasks'} of {name}"
     {onparent}
     data-task={copy ? undefined : task.id}
     data-row={rowKey}
@@ -256,7 +251,7 @@
     class="mica-reveal-scope"
     depth={child ? 1 : 0}
     bind:expanded={() => expanded, fold}
-    toggleLabel="{copy ? 'Closed subtasks' : 'Subtasks'} of {key}"
+    toggleLabel="{copy ? 'Closed subtasks' : 'Subtasks'} of {name}"
     {onparent}
     data-task={copy ? undefined : task.id}
     data-row={rowKey}
@@ -269,7 +264,7 @@
     end={tail}
     description={parent ? under : undefined}
   >
-    {task.title || 'Untitled'}
+    {name}
   </TreeRow>
 {:else}
   <ListRow
@@ -286,19 +281,11 @@
     draggable={ondragstart ? 'true' : undefined}
     {ondragstart}
   >
-    {task.title || 'Untitled'}
+    {name}
   </ListRow>
 {/if}
 
 <style>
-  .key {
-    width: 58px;
-    color: var(--mica-on-surface-variant);
-    font: var(--mica-weight-medium) var(--mica-font-size-xs) / 1 var(--mica-font-mono);
-    letter-spacing: 0;
-    white-space: nowrap;
-  }
-
   .labels {
     display: flex;
     min-width: 0;
@@ -363,10 +350,6 @@
     gap: var(--mica-space-1) var(--mica-space-3);
     min-width: 0;
     min-height: var(--mica-chip-sm);
-  }
-
-  .meta .key {
-    width: auto;
   }
 
   .due.urgent,

@@ -129,7 +129,7 @@ describe('board', () => {
     expect(target.querySelector('[data-card="k1"]')).toBeNull();
     const card = target.querySelector<HTMLElement>('[data-card="p"]')!;
     const bar = card.querySelector<HTMLButtonElement>('[aria-expanded]')!;
-    expect(bar.getAttribute('aria-label')).toBe('Subtasks of WRK-4: 1 of 2 done');
+    expect(bar.getAttribute('aria-label')).toBe('Subtasks of Profile the decoder: 1 of 2 done');
     bar.click();
     flushSync();
     const tick = card.querySelector<HTMLButtonElement>('[role="checkbox"][aria-label="Done: Capture a trace"]')!;
@@ -142,14 +142,14 @@ describe('board', () => {
     screen.filter({ status: ['todo', 'done'] });
     flushSync();
     expect(card.querySelectorAll('[role="checkbox"]')).toHaveLength(0);
-    expect(target.querySelector('[data-card="k1"] .mica-parent-line')!.textContent).toContain('WRK-4');
+    expect(target.querySelector('[data-card="k1"] .mica-parent-line')!.textContent).toContain('Profile the decoder');
     screen.filter({});
 
     ui.subtasks = 'separate';
     session.replica.edit('task', 'k1', { status: 'todo' });
     flushSync();
     const line = target.querySelector<HTMLButtonElement>('[data-card="k1"] .mica-parent-line')!;
-    expect(line.textContent).toContain('WRK-4');
+    expect(line.textContent).toContain('Profile the decoder');
     line.click();
     expect(ui.open).toBe('p');
     unmount(comp);
