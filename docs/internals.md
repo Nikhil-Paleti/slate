@@ -131,7 +131,9 @@ is an interest, a topic is a project.
   set. One he switches keeps its own view, in that browser. `theme_color`
   (`blue`, `violet`, `magenta`, `red`, `orange`, `yellow`, `green` or
   `cyan`, mica's accents): the whole app's color, on every device; blue
-  until it's set.
+  until it's set. `expand_subtasks` (`true` or `false`): whether a list and
+  a board show subtasks without opening their task first; `false` until
+  it's set.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running
