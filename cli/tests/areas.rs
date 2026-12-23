@@ -5,7 +5,7 @@ use serde_json::json;
 
 #[test]
 fn areas_from_the_terminal() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     let out = s.slate(&["interests"]).ok();
     assert_eq!(out, "No areas. Add one: slate area add 'Rust'\n");
 
@@ -44,11 +44,11 @@ fn areas_from_the_terminal() {
     let out = s.slate(&["area", "start", "rl"]).ok();
     assert_eq!(out, "RL  active\n");
     let out = s.slate(&["interests"]).ok();
-    assert_eq!(out, "RL  active  PER  1h 00m  PER-1 Train cartpole\n");
+    assert_eq!(out, "RL  active  1h 00m  PER-1 Train cartpole\n");
 
     let out = s.slate(&["area", "show", "rl"]).ok();
     assert!(
-        out.starts_with("RL  active  PER\nBetter policies at work\n"),
+        out.starts_with("RL  active\nBetter policies at work\n"),
         "{out}"
     );
     assert!(out.contains("Next   PER-1 Train cartpole"), "{out}");
@@ -110,19 +110,11 @@ fn areas_from_the_terminal() {
 
 #[test]
 fn tasks_topics_and_habits_go_under_an_area() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.slate(&["area", "add", "Photography", "--active"]).ok();
 
     let task = s
-        .slate(&[
-            "add",
-            "Learn manual focus",
-            "-s",
-            "per",
-            "-a",
-            "photo",
-            "--json",
-        ])
+        .slate(&["add", "Learn manual focus", "-a", "photo", "--json"])
         .json();
     let photo = s.slate(&["area", "show", "photography", "--json"]).json();
     assert_eq!(task["interest_id"], photo["id"]);
@@ -132,31 +124,12 @@ fn tasks_topics_and_habits_go_under_an_area() {
     assert_eq!(edited["interest_id"], serde_json::Value::Null);
 
     let topic = s
-        .slate(&[
-            "topic",
-            "add",
-            "Video",
-            "-s",
-            "per",
-            "-a",
-            "photography",
-            "--json",
-        ])
+        .slate(&["topic", "add", "Video", "-a", "photography", "--json"])
         .json();
     assert_eq!(topic["interest_id"], photo["id"]);
-    s.slate(&["add", "Shoot b-roll", "-s", "per", "--topic", "video"])
-        .ok();
+    s.slate(&["add", "Shoot b-roll", "--topic", "video"]).ok();
     let habit = s
-        .slate(&[
-            "habit",
-            "add",
-            "Photo walk",
-            "-s",
-            "per",
-            "-a",
-            "photo",
-            "--json",
-        ])
+        .slate(&["habit", "add", "Photo walk", "-a", "photo", "--json"])
         .json();
     assert_eq!(habit["interest_id"], photo["id"]);
 
@@ -164,19 +137,19 @@ fn tasks_topics_and_habits_go_under_an_area() {
     assert_eq!(photo["counts"]["open_tasks"], 1, "the topic's task");
     assert_eq!(photo["counts"]["habits"], 1);
 
-    let run = s.slate(&["add", "x", "-s", "per", "-a", "chess"]);
+    let run = s.slate(&["add", "x", "-a", "chess"]);
     assert_eq!(run.stderr(), "slate: no area \"chess\"\n");
 }
 
 #[test]
 fn work_can_be_in_several_areas() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     for (id, name) in [("home", "Home"), ("garden", "Garden"), ("trips", "Trips")] {
         s.area(id, name);
     }
-    let run = s.slate(&["topic", "add", "Shed", "-s", "per"]);
+    let run = s.slate(&["topic", "add", "Shed"]);
     assert!(run.stderr().contains("--area <AREA>"), "{}", run.stderr());
-    let run = s.slate(&["topic", "add", "Shed", "-s", "per", "-a", "none"]);
+    let run = s.slate(&["topic", "add", "Shed", "-a", "none"]);
     assert!(
         run.stderr().contains("at least one area"),
         "{}",
@@ -184,9 +157,7 @@ fn work_can_be_in_several_areas() {
     );
 
     let shed = s
-        .slate(&[
-            "topic", "add", "Shed", "-s", "per", "-a", "gard", "-a", "home", "--json",
-        ])
+        .slate(&["topic", "add", "Shed", "-a", "gard", "-a", "home", "--json"])
         .json();
     assert_eq!(
         shed["areas"],
@@ -200,15 +171,7 @@ fn work_can_be_in_several_areas() {
 
     // A task in the topic is in its areas, and can be in more.
     let task = s
-        .slate(&[
-            "add",
-            "Buy wood @shed",
-            "-s",
-            "per",
-            "-a",
-            "trips",
-            "--json",
-        ])
+        .slate(&["add", "Buy wood @shed", "-a", "trips", "--json"])
         .json();
     assert_eq!(task["areas"], json!(["home", "trips"]));
     let out = s.slate(&["show", "PER-1"]).ok();
@@ -227,7 +190,7 @@ fn work_can_be_in_several_areas() {
     assert_eq!(run.json()["areas"], json!(["home", "garden"]));
     assert_eq!(run.stderr(), "Still in home: its topic is in that area\n");
 
-    s.slate(&["add", "Loose", "-s", "per"]).ok();
+    s.slate(&["add", "Loose"]).ok();
     let list = |args: &[&str]| s.slate(&[&["ls"], args].concat()).ok();
     for area in ["home", "garden"] {
         let out = list(&["--area", area]);
@@ -239,21 +202,12 @@ fn work_can_be_in_several_areas() {
 
 #[test]
 fn the_old_words_still_work() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.slate(&["interest", "add", "Kernels"]).ok();
-    s.slate(&[
-        "project",
-        "add",
-        "Matmul",
-        "-s",
-        "per",
-        "--interest",
-        "kern",
-    ])
-    .ok();
-    s.slate(&["add", "Tile it", "-s", "per", "--project", "mat"])
+    s.slate(&["project", "add", "Matmul", "--interest", "kern"])
         .ok();
-    s.slate(&["add", "Read up", "-s", "per", "-i", "kern"]).ok();
+    s.slate(&["add", "Tile it", "--project", "mat"]).ok();
+    s.slate(&["add", "Read up", "-i", "kern"]).ok();
     s.slate(&["note", "add", "-p", "mat", "A paper"]).ok();
     assert!(s.slate(&["interests"]).ok().contains("Kernels"));
     assert!(s.slate(&["projects"]).ok().contains("Matmul"));

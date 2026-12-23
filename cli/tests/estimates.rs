@@ -4,11 +4,9 @@ use common::Server;
 
 #[test]
 fn adds_and_edits_estimates_and_do_on() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     let task = s
-        .slate(&[
-            "add", "-s", "per", "Pay rent", "-e", "1h30", "--on", "today", "--json",
-        ])
+        .slate(&["add", "Pay rent", "-e", "1h30", "--on", "today", "--json"])
         .json();
     assert_eq!(task["estimate"], 90);
     assert!(task["do_on"].is_string());
@@ -32,9 +30,9 @@ fn adds_and_edits_estimates_and_do_on() {
 
 #[test]
 fn estimates_are_in_hours_and_minutes() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     for text in ["2d", "soon"] {
-        let run = s.slate(&["add", "-s", "per", "Move house", "-e", text]);
+        let run = s.slate(&["add", "Move house", "-e", text]);
         assert_eq!(run.code(), 1);
         assert_eq!(
             run.stderr(),
@@ -45,21 +43,11 @@ fn estimates_are_in_hours_and_minutes() {
 
 #[test]
 fn shows_today_and_unestimated() {
-    let s = Server::with_spaces();
-    s.slate(&[
-        "add",
-        "-s",
-        "per",
-        "Call the bank",
-        "-e",
-        "15m",
-        "--on",
-        "today",
-    ])
-    .ok();
-    s.slate(&["add", "-s", "per", "Clean the garage", "--on", "today"])
+    let s = Server::new();
+    s.slate(&["add", "Call the bank", "-e", "15m", "--on", "today"])
         .ok();
-    s.slate(&["add", "-s", "per", "Plan the trip", "--on", "2099-01-01"])
+    s.slate(&["add", "Clean the garage", "--on", "today"]).ok();
+    s.slate(&["add", "Plan the trip", "--on", "2099-01-01"])
         .ok();
 
     let out = s.slate(&["today"]).ok();

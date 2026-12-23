@@ -27,10 +27,6 @@ fn topic_status(word: &str) -> Result<&'static str, Fail> {
 
 #[derive(Debug, Args)]
 pub struct ListArgs {
-    /// Space key or name, or `all`. Default: the one from `slate use`, else all.
-    #[arg(short, long)]
-    space: Option<String>,
-
     /// Closed topics too.
     #[arg(short, long, alias = "with-archived", conflicts_with = "closed")]
     all: bool,
@@ -46,9 +42,6 @@ pub enum Command {
     Add {
         /// Its name.
         name: String,
-        /// Space key or name. Default: the one from `slate use`.
-        #[arg(short, long)]
-        space: Option<String>,
         /// planned, active (default), paused, done or canceled.
         #[arg(long)]
         status: Option<String>,
@@ -64,9 +57,6 @@ pub enum Command {
     Edit {
         /// Its name, or the start of it.
         topic: String,
-        /// Look in this space only.
-        #[arg(short, long)]
-        space: Option<String>,
         /// New name.
         #[arg(long)]
         name: Option<String>,
@@ -85,9 +75,6 @@ pub enum Command {
     Close {
         /// Its name, or the start of it.
         topic: String,
-        /// Look in this space only.
-        #[arg(short, long)]
-        space: Option<String>,
     },
     /// Reopen a closed topic, with what it took along. Adding a task to
     /// one reopens it too.
@@ -95,17 +82,11 @@ pub enum Command {
     Reopen {
         /// Its name, or the start of it.
         topic: String,
-        /// Look in this space only.
-        #[arg(short, long)]
-        space: Option<String>,
     },
     /// Show a topic: status, progress, description and notes.
     Show {
         /// Its name, or the start of it.
         topic: String,
-        /// Look in this space only.
-        #[arg(short, long)]
-        space: Option<String>,
     },
 }
 
@@ -137,25 +118,10 @@ fn closed(topic: &Value) -> bool {
 }
 
 pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
-    let space = resolve::space(ctx, a.space.as_deref())?;
-    let space_id = space.as_ref().and_then(|s| s["id"].as_str());
-    let mut topics = resolve::topics(ctx, space_id)?;
+    let mut topics = resolve::topics(ctx)?;
     if !a.all {
         topics.retain(|p| closed(p) == a.closed);
     }
-    let keys: Vec<(String, String)> = if space.is_none() {
-        resolve::spaces(ctx)?
-            .iter()
-            .map(|s| {
-                (
-                    s["id"].as_str().unwrap_or_default().to_owned(),
-                    s["key"].as_str().unwrap_or_default().to_owned(),
-                )
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
     let st = ctx.style;
     let found = json!({ "projects": topics });
     ctx.out.show(&found, || {
@@ -165,25 +131,18 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
         let rows: Vec<Vec<String>> = topics
             .iter()
             .map(|p| {
-                let mut row = Vec::new();
-                if !keys.is_empty() {
-                    let key = keys
-                        .iter()
-                        .find(|(id, _)| p["space_id"].as_str() == Some(id))
-                        .map(|(_, k)| k.as_str())
-                        .unwrap_or("");
-                    row.push(st.dim(key));
-                }
-                row.push(st.bold(p["name"].as_str().unwrap_or_default()));
                 // One closed with its area, or before closing meant done, is still
                 // open by its status.
                 let status = p["status"].as_str().unwrap_or_default();
-                row.push(match (closed(p), status) {
+                let status = match (closed(p), status) {
                     (true, "planned" | "active" | "paused") => st.dim("closed"),
                     _ => status_cell(st, status),
-                });
-                row.push(progress(st, &p["progress"]));
-                row
+                };
+                vec![
+                    st.bold(p["name"].as_str().unwrap_or_default()),
+                    status,
+                    progress(st, &p["progress"]),
+                ]
             })
             .collect();
         table(&rows)
@@ -195,43 +154,25 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
     match cmd {
         Command::Add {
             name,
-            space,
             status,
             description,
             area,
-        } => add(
-            ctx,
-            &name,
-            space.as_deref(),
-            status.as_deref(),
-            description,
-            &area,
-        ),
+        } => add(ctx, &name, status.as_deref(), description, &area),
         Command::Edit {
             topic,
-            space,
             name,
             status,
             description,
             areas,
-        } => edit(
-            ctx,
-            &topic,
-            space.as_deref(),
-            name,
-            status.as_deref(),
-            description,
-            &areas,
-        ),
-        Command::Show { topic, space } => show(ctx, &topic, space.as_deref()),
-        Command::Close { topic, space } => close(ctx, &topic, space.as_deref(), true),
-        Command::Reopen { topic, space } => close(ctx, &topic, space.as_deref(), false),
+        } => edit(ctx, &topic, name, status.as_deref(), description, &areas),
+        Command::Show { topic } => show(ctx, &topic),
+        Command::Close { topic } => close(ctx, &topic, true),
+        Command::Reopen { topic } => close(ctx, &topic, false),
     }
 }
 
-fn close(ctx: &Ctx, topic: &str, space: Option<&str>, close: bool) -> Done {
-    let space = resolve::space(ctx, space)?;
-    let topics = resolve::topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+fn close(ctx: &Ctx, topic: &str, close: bool) -> Done {
+    let topics = resolve::topics(ctx)?;
     let found = resolve::pick_topic(&topics, topic)?;
     let id = found["id"].as_str().unwrap_or_default();
     let updated = ctx.api.patch(
@@ -250,9 +191,8 @@ fn close(ctx: &Ctx, topic: &str, space: Option<&str>, close: bool) -> Done {
     Ok(())
 }
 
-fn show(ctx: &Ctx, topic: &str, space: Option<&str>) -> Done {
-    let space = resolve::space(ctx, space)?;
-    let topics = resolve::topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+fn show(ctx: &Ctx, topic: &str) -> Done {
+    let topics = resolve::topics(ctx)?;
     let found = resolve::pick_topic(&topics, topic)?;
     let id = found["id"].as_str().unwrap_or_default();
     let mut p = ctx.api.get(&format!("/api/projects/{}", enc(id)))?;
@@ -284,7 +224,6 @@ fn show(ctx: &Ctx, topic: &str, space: Option<&str>) -> Done {
 fn add(
     ctx: &Ctx,
     name: &str,
-    space: Option<&str>,
     status: Option<&str>,
     description: Option<String>,
     area: &[String],
@@ -293,9 +232,7 @@ fn add(
     if name.is_empty() {
         return Err("the topic needs a name".into());
     }
-    let space = resolve::need_space(ctx, space)?;
-    let space_id = space["id"].as_str().unwrap_or_default();
-    let existing = resolve::topics(ctx, Some(space_id))?;
+    let existing = resolve::topics(ctx)?;
     if existing.iter().any(|p| {
         p["name"]
             .as_str()
@@ -309,7 +246,7 @@ fn add(
         .max()
         .unwrap_or("");
     let mut body = json!({
-        "space_id": space_id,
+        "space_id": resolve::home(ctx)?,
         "name": name,
         "status": status.map(topic_status).transpose()?.unwrap_or("active"),
         "position": order::after(last).unwrap_or_default(),
@@ -320,23 +257,20 @@ fn add(
     }
     let made = ctx.api.post("/api/projects", &body)?;
     let st = ctx.style;
-    let key = space["key"].as_str().unwrap_or_default();
     ctx.out
-        .show(&made, || format!("Added topic {} in {key}", st.bold(name)));
+        .show(&made, || format!("Added topic {}", st.bold(name)));
     Ok(())
 }
 
 fn edit(
     ctx: &Ctx,
     topic: &str,
-    space: Option<&str>,
     name: Option<String>,
     status: Option<&str>,
     description: Option<String>,
     areas: &crate::areas::Change,
 ) -> Done {
-    let space = resolve::space(ctx, space)?;
-    let topics = resolve::topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+    let topics = resolve::topics(ctx)?;
     let found = resolve::pick_topic(&topics, topic)?;
     let mut body = Map::new();
     if let Some(n) = name {

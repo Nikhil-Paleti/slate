@@ -5,7 +5,7 @@ use serde_json::json;
 
 #[test]
 fn notes_from_the_terminal() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.area("life", "Life");
     s.api(
         "POST",
@@ -61,14 +61,11 @@ fn notes_from_the_terminal() {
     assert!(out.contains("  PER-2 ✓ Press list"), "{out}");
 
     // Notes aren't tasks.
-    let ls = s.slate(&["ls", "-s", "PER"]).ok();
+    let ls = s.slate(&["ls"]).ok();
     assert!(!ls.contains("Brand kit"), "{ls}");
 
-    // An area's notes go in the space it's in, or the one named.
     s.slate(&["area", "add", "Blender"]).ok();
-    let run = s.slate(&["note", "add", "-a", "blend", "Donut tutorial"]);
-    assert!(run.stderr().contains("which space?"), "{}", run.stderr());
-    s.slate(&["note", "add", "-a", "blend", "-s", "PER", "Donut tutorial"])
+    s.slate(&["note", "add", "-a", "blend", "Donut tutorial"])
         .ok();
     let json = s.slate(&["notes", "-a", "Blender", "--json"]).json();
     assert_eq!(json["interest"], "Blender");
@@ -78,14 +75,12 @@ fn notes_from_the_terminal() {
 
 #[test]
 fn show_has_the_notes() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.area("life", "Life");
     s.slate(&[
         "topic",
         "add",
         "Launch",
-        "-s",
-        "PER",
         "-a",
         "life",
         "-d",
@@ -121,16 +116,8 @@ fn show_has_the_notes() {
         &format!("/api/interests/{}", blender["id"].as_str().unwrap()),
         Some(json!({"notes": "Start with the donut."})),
     );
-    s.slate(&[
-        "note",
-        "add",
-        "-a",
-        "blender",
-        "-s",
-        "PER",
-        "Donut tutorial",
-    ])
-    .ok();
+    s.slate(&["note", "add", "-a", "blender", "Donut tutorial"])
+        .ok();
     let out = s.slate(&["area", "show", "blender"]).ok();
     assert!(
         out.contains("Make short films\n\nStart with the donut.\n\n"),
@@ -144,15 +131,12 @@ fn show_has_the_notes() {
 
 #[test]
 fn an_area_has_its_topics_notes_too() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.area("home", "Home");
     s.area("garden", "Garden");
-    s.slate(&[
-        "topic", "add", "Shed", "-s", "PER", "-a", "home", "-a", "garden",
-    ])
-    .ok();
-    s.slate(&["note", "add", "-a", "garden", "-s", "PER", "Seed list"])
+    s.slate(&["topic", "add", "Shed", "-a", "home", "-a", "garden"])
         .ok();
+    s.slate(&["note", "add", "-a", "garden", "Seed list"]).ok();
     s.slate(&["note", "add", "-t", "shed", "Roof plan"]).ok();
     let out = s.slate(&["notes", "-a", "garden"]).ok();
     assert_eq!(

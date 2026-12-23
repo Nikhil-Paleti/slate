@@ -2,14 +2,13 @@
 //! area, for links, ideas and references that aren't work to do. A note
 //! is a task of kind note, so the task commands work on it by its id:
 //! `slate done PER-55`, `slate edit PER-55 --task`, `slate rm PER-55`.
-//! Name the topic with -t (and --space to tell two apart) or the area
-//! with -a.
+//! Name the topic with -t or the area with -a.
 
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
 use crate::out::{Done, Fail, Style};
-use crate::resolve::{enc, need_space, pick_topic, topics};
+use crate::resolve::{enc, home, pick_topic, topics};
 use crate::{Ctx, areas};
 
 /// Whose notes: a topic or an area.
@@ -25,10 +24,6 @@ pub struct Whose {
         required_unless_present = "area"
     )]
     topic: Option<String>,
-    /// The space the topic is in, to tell two apart; for an area, the
-    /// space a new note goes in.
-    #[arg(short, long)]
-    space: Option<String>,
     /// An area's name, or the start of it.
     #[arg(short, long, alias = "interest", short_alias = 'i')]
     area: Option<String>,
@@ -56,8 +51,6 @@ pub struct Owner {
     pub kind: &'static str,
     pub id: String,
     pub name: String,
-    /// Where a new note goes: the topic's space, or the area's first.
-    pub space_id: Option<String>,
     pub notes: Vec<Value>,
 }
 
@@ -68,7 +61,7 @@ pub fn notes_of(ctx: &Ctx, kind: &str, id: &str) -> Result<Vec<Value>, Fail> {
     let found = ctx.api.get(&format!("/api/tasks?{q}"))?;
     let mut notes = found["tasks"].as_array().cloned().unwrap_or_default();
     if kind == "interest" && notes.iter().any(|n| n["project_id"].is_string()) {
-        let topics = topics(ctx, None)?;
+        let topics = topics(ctx)?;
         let place = |n: &Value| topics.iter().position(|t| t["id"] == n["project_id"]);
         for n in &mut notes {
             if let Some(at) = place(n) {
@@ -84,11 +77,7 @@ pub fn notes_of(ctx: &Ctx, kind: &str, id: &str) -> Result<Vec<Value>, Fail> {
 pub fn owner(ctx: &Ctx, whose: &Whose) -> Result<Owner, Fail> {
     let (kind, id) = match (&whose.topic, &whose.area) {
         (Some(name), _) => {
-            let space = match &whose.space {
-                Some(s) => Some(need_space(ctx, Some(s))?),
-                None => None,
-            };
-            let list = topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
+            let list = topics(ctx)?;
             let p = pick_topic(&list, name)?;
             ("project", p["id"].as_str().unwrap_or_default().to_owned())
         }
@@ -100,22 +89,9 @@ pub fn owner(ctx: &Ctx, whose: &Whose) -> Result<Owner, Fail> {
         (None, None) => return Err(Fail::new("name a topic with -t or an area with -a")),
     };
     let found = ctx.api.get(&format!("/api/{kind}s/{}", enc(&id)))?;
-    let space_id = match kind {
-        "project" => found["space_id"].as_str().map(str::to_owned),
-        _ => match whose
-            .space
-            .as_deref()
-            .or(found["spaces"][0].as_str())
-            .or(ctx.config.space.as_deref())
-        {
-            Some(s) => need_space(ctx, Some(s))?["id"].as_str().map(str::to_owned),
-            None => None,
-        },
-    };
     Ok(Owner {
         kind,
         name: found["name"].as_str().unwrap_or_default().to_owned(),
-        space_id,
         notes: notes_of(ctx, kind, &id)?,
         id,
     })
@@ -193,11 +169,7 @@ pub fn run(ctx: &Ctx, c: Command) -> Done {
                 return Err(Fail::new("--url goes with one note at a time"));
             }
             let owner = owner(ctx, &whose)?;
-            let Some(space_id) = &owner.space_id else {
-                return Err(Fail::new(
-                    "which space? this area is in none yet; pass --space PER",
-                ));
-            };
+            let space_id = home(ctx)?;
             for t in texts {
                 let mut body = json!({
                     "space_id": space_id,

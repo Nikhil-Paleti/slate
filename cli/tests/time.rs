@@ -18,7 +18,7 @@ fn tasks(s: &Server) {
 
 #[test]
 fn add_list_fix_and_remove_entries() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     tasks(&s);
 
     let out = s.slate(&["time", "ls", "PER-1"]).ok();
@@ -100,7 +100,7 @@ fn add_list_fix_and_remove_entries() {
 
 #[test]
 fn reports_add_up_by_task() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     tasks(&s);
     // A fixed past day, so the test never straddles a day's end.
     let day = |task: &str, start: &str, end: &str| {

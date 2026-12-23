@@ -31,7 +31,7 @@ pub enum Command {
         #[arg(long)]
         active: bool,
     },
-    /// Show one area: why, spaces, next step, tasks and time.
+    /// Show one area: why, next step, tasks and time.
     Show {
         /// Its name, or the start of it.
         area: String,
@@ -206,16 +206,6 @@ fn state_cell(st: Style, s: &str) -> String {
     }
 }
 
-fn spaces_cell(i: &Value) -> String {
-    i["spaces"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 fn next_cell(i: &Value) -> Option<String> {
     let n = &i["next_task"];
     let title = n["title"].as_str()?;
@@ -243,7 +233,6 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
                 vec![
                     st.bold(i["name"].as_str().unwrap_or_default()),
                     state_cell(st, i["state"].as_str().unwrap_or_default()),
-                    st.dim(&spaces_cell(i)),
                     if week > 0 {
                         length(week)
                     } else {
@@ -367,10 +356,9 @@ fn show(ctx: &Ctx, area: &str) -> Done {
     let st = ctx.style;
     ctx.out.show(i, || {
         let mut lines = vec![format!(
-            "{}  {}  {}",
+            "{}  {}",
             st.bold(i["name"].as_str().unwrap_or_default()),
-            state_cell(st, i["state"].as_str().unwrap_or_default()),
-            st.dim(&spaces_cell(i))
+            state_cell(st, i["state"].as_str().unwrap_or_default())
         )];
         if let Some(why) = i["why"].as_str().filter(|w| !w.is_empty()) {
             lines.push(why.to_owned());
