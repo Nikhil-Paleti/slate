@@ -286,7 +286,7 @@ fn the_old_words_still_work() {
     assert!(s.slate(&["projects"]).ok().contains("Matmul"));
     assert!(s.slate(&["notes", "-p", "mat"]).ok().contains("A paper"));
     for none in ["--inbox", "--no-area"] {
-        assert_eq!(s.slate(&["ls", none]).ok(), "No tasks.\n");
+        assert_eq!(s.slate(&["ls", none]).ok(), "No tasks or notes.\n");
     }
     assert!(
         s.slate(&["ls", "--project", "mat"])

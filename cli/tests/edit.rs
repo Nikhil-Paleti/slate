@@ -190,7 +190,7 @@ fn turns_a_task_into_a_note_and_back() {
         .json();
     assert!(note["status"].is_null());
     assert_eq!(note["estimate"], 30, "its plan stays");
-    let open = s.slate(&["ls", "--json"]).json();
+    let open = s.slate(&["ls", "--tasks", "--json"]).json();
     assert!(!open.to_string().contains("Fix the sink"), "{open}");
 
     let task = s.slate(&["edit", "task-002", "--task", "--json"]).json();

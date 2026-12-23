@@ -68,7 +68,7 @@ enum Command {
     /// space. --note saves a note, which needs none of it. With no line,
     /// slate asks for one, so no quoting is needed.
     Add(tasks::AddArgs),
-    /// List tasks: open ones, by priority.
+    /// List tasks, open ones by priority, then notes.
     #[command(visible_alias = "list")]
     Ls(tasks::LsArgs),
     /// Search tasks, notes and topics, archived ones too:
