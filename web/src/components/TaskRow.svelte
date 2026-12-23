@@ -89,7 +89,6 @@
     time = null,
     running = false,
     ontimer,
-    showSpace,
     now,
     tree = false,
     expanded,
@@ -123,8 +122,6 @@
     running?: boolean;
     /** Starts (true) or stops (false) its timer; draws a play button when given. */
     ontimer?: (start: boolean) => void;
-    /** Shown in All, where the key alone doesn't say which space. */
-    showSpace: boolean;
     now: Date;
     /** A row in a tree of parents and subtasks; `child` rows sit one level in. */
     tree?: boolean;
@@ -174,7 +171,7 @@
     <StatusIcon status={task.status} priority={task.priority} />
   {:else}
     <PriorityIcon priority={task.priority} />
-    <span class="key" class:spaced={showSpace}>{key}</span>
+    <span class="key">{key}</span>
     <StatusIcon status={task.status} />
   {/if}
 {/snippet}
@@ -302,10 +299,6 @@
     font: var(--mica-weight-medium) var(--mica-font-size-xs) / 1 var(--mica-font-mono);
     letter-spacing: 0;
     white-space: nowrap;
-  }
-
-  .key.spaced {
-    width: 64px;
   }
 
   .labels {

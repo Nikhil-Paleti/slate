@@ -17,14 +17,13 @@ import { lastToast } from '../lib/test/toast';
 async function setup(open?: string) {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'task' | 'project' | 'checkitem', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'task' | 'project' | 'checkitem', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
-  put('space', 'p', { name: 'Personal', key: 'PER', position: 'a' });
-  put('project', 'home', { space_id: 'p', name: 'Home', position: 'a' });
-  put('task', 'rent', { space_id: 'p', title: 'Pay rent', due: isoDate(new Date()), number: 1 });
-  put('task', 'paint', { space_id: 'p', project_id: 'home', title: 'Paint the fence', status: 'in_progress', number: 2 });
-  put('task', 'idea', { space_id: 'p', title: 'Someday idea', priority: 4, number: 3 });
+  put('project', 'home', { name: 'Home', position: 'a' });
+  put('task', 'rent', { title: 'Pay rent', due: isoDate(new Date()), old_id: 'PER-1' });
+  put('task', 'paint', { project_id: 'home', title: 'Paint the fence', status: 'in_progress', old_id: 'PER-2' });
+  put('task', 'idea', { title: 'Someday idea', priority: 4, old_id: 'PER-3' });
   put('checkitem', 'k1', { task_id: 'paint', text: 'Buy paint', done: false, position: 'i' });
   localStorage.clear();
   const session = new Session({
@@ -66,10 +65,9 @@ describe('phone', () => {
 
   it('lists what is planned for today with its time, timed tasks first', async () => {
     const { session, target, comp } = await setup();
-    const space = [...session.replica.spaces.values()][0]!;
     const d = new Date();
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    session.replica.edit('task', 'call', { space_id: space.id, title: 'Call the dentist', do_on: day, do_at: '15:30' });
+    session.replica.edit('task', 'call', { title: 'Call the dentist', do_on: day, do_at: '15:30' });
     flushSync();
     const rows = [...target.querySelectorAll('.today .mica-list-group')].find((g) => g.textContent?.includes('Call the dentist'))!;
     expect(rows.textContent).toContain('3:30 PM');
@@ -79,12 +77,11 @@ describe('phone', () => {
 
   it('shows another day picked on the strip, with what is planned then', async () => {
     const { session, target, comp } = await setup();
-    const space = [...session.replica.spaces.values()][0]!;
     const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const next = new Date();
     next.setDate(next.getDate() + 1);
     const tomorrow = iso(next);
-    session.replica.edit('task', 'wash', { space_id: space.id, title: 'Wash the car', do_on: tomorrow, do_at: '09:00' });
+    session.replica.edit('task', 'wash', { title: 'Wash the car', do_on: tomorrow, do_at: '09:00' });
     flushSync();
     expect(target.querySelector('.today')!.textContent).not.toContain('Wash the car');
     if (!target.querySelector(`[role="radio"][data-date="${tomorrow}"]`)) {
@@ -104,8 +101,7 @@ describe('phone', () => {
 
   it('moves what was left from earlier days to today, with an undo', async () => {
     const { ui, session, target, comp } = await setup();
-    const space = [...session.replica.spaces.values()][0]!;
-    session.replica.edit('task', 'old', { space_id: space.id, title: 'Sort the mail', do_on: '2020-01-02' });
+    session.replica.edit('task', 'old', { title: 'Sort the mail', do_on: '2020-01-02' });
     flushSync();
     const group = () => [...target.querySelectorAll('.today .mica-list-group')].find((g) => g.textContent?.includes('From earlier'));
     [...group()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Move to today')!.click();

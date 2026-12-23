@@ -12,26 +12,25 @@ import { checklistCounts, itemsOf } from './checklist';
 import { themeOf, topicTheme } from './color';
 import { filterOptions, filtering, fits, type FilterKind, type FilterOption, type Filters } from './filters';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
-import { goneSpaces, interestFacts, sortedInterests, type Facts } from './interests';
+import { interestFacts, sortedInterests, type Facts } from './interests';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
 import { weekStartOf, areaViewOf, topicViewOf } from './settings';
+import { readShortId } from './short-id';
 import { entriesOf, taskTimes, projectTimes, runningEntries, type TaskTime } from './time';
-import { isNote, type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type Space, type TimeEntry } from './types';
+import { type CheckItem, type Habit, type Interest, type Task, type Label, type Project, type TimeEntry } from './types';
 import { unsorted } from './topics';
 import type { Ui, View } from './ui.svelte';
 import {
   agentMarks,
   boardColumns,
-  deletedSpaces,
   groupTasks,
   isClosed,
+  tasksOnly,
   interestNotesIn,
   notesIn,
   taskKey,
-  tasksIn,
   projectProgress,
-  sortedSpaces,
   subProgress,
   visible,
   type Column,
@@ -39,7 +38,6 @@ import {
   type Group,
   type GroupBy,
   type Progress,
-  type SpaceChoice,
 } from './view';
 
 /** Where a task sits: a topic, or an area right in. */
@@ -56,38 +54,18 @@ export class Screen {
   /** Ticks every minute so "Today" and "2m ago" stay right. */
   now = $state(new Date());
 
-  readonly spaces = $derived.by(() => sortedSpaces(this.session.replica.spaces.values()));
-
-  /** The space showing: the saved choice if it still exists, else the first. */
-  readonly space = $derived.by<SpaceChoice | null>(() => {
-    const chosen = this.ui.space;
-    if (chosen === 'all') return 'all';
-    if (chosen && this.spaces.some((s) => s.id === chosen)) return chosen;
-    return this.spaces[0]?.id ?? null;
-  });
-
-  readonly spaceName = $derived.by(() =>
-    this.space === 'all' ? 'All' : (this.spaces.find((s) => s.id === this.space)?.name ?? ''),
-  );
-
   readonly marks = $derived.by<Map<string, AgentEdit[]>>(() =>
     agentMarks(this.session.replica.agentEdits.values()),
   );
 
-  /** Live projects in the space showing; archived ones stay out. */
+  /** Live projects; archived ones stay out. */
   readonly projects = $derived.by<Project[]>(() =>
-    this.space
-      ? visible(this.session.replica.projects.values(), this.space).filter(
-          (p) => !projectArchived(p, this.session.replica),
-        )
-      : [],
+    visible(this.session.replica.projects.values()).filter((p) => !projectArchived(p, this.session.replica)),
   );
 
-  /** Closed projects in the space showing: archived, done or canceled, or closed with their interests. */
+  /** Closed projects: archived, done or canceled, or closed with their interests. */
   readonly closedTopics = $derived.by<Project[]>(() =>
-    this.space
-      ? visible(this.session.replica.projects.values(), this.space).filter((p) => topicClosed(p, this.session.replica))
-      : [],
+    visible(this.session.replica.projects.values()).filter((p) => topicClosed(p, this.session.replica)),
   );
 
   /** The open project's tasks and notes archived on their own (or with their parent). */
@@ -98,17 +76,14 @@ export class Screen {
     return [...r.tasks.values()].filter((t) => !t.deleted && t.project_id === p.id && ownArchived(t, r));
   });
 
-  /** An interest's closed projects, and archived work homed on it, in the space showing. */
+  /** An interest's closed projects, and archived work homed on it. */
   archivedOfInterest(id: string): { projects: Project[]; tasks: Task[] } {
     const r = this.session.replica;
-    const space = this.space;
-    if (!space) return { projects: [], tasks: [] };
-    const inSpace = (s: string | null) => space === 'all' || s === space;
     const projects = [...r.projects.values()].filter(
-      (p) => !p.deleted && topicClosedAt(p) !== null && inSpace(p.space_id) && topicAreas(p, r).some((a) => a.id === id),
+      (p) => !p.deleted && topicClosedAt(p) !== null && topicAreas(p, r).some((a) => a.id === id),
     );
     const tasks = [...r.tasks.values()].filter((t) => {
-      if (t.deleted || !inSpace(t.space_id) || !ownArchived(t, r)) return false;
+      if (t.deleted || !ownArchived(t, r)) return false;
       const project = t.project_id ? r.projects.get(t.project_id) : undefined;
       // Work in an archived project goes with the project's row.
       if (project && !project.deleted && project.archived_at != null) return false;
@@ -140,25 +115,17 @@ export class Screen {
     return area && !area.deleted ? themeOf(area.color) : undefined;
   });
 
-  /** Tasks in the space showing, archived ones too. */
-  readonly allSpaceTasks = $derived.by<Task[]>(() =>
-    this.space
-      ? tasksIn(
-          this.session.replica.tasks.values(),
-          this.space,
-          deletedSpaces(this.session.replica.spaces.values()),
-        )
-      : [],
+  /** Every task, archived ones too. */
+  readonly allTasks = $derived.by<Task[]>(() => tasksOnly(this.session.replica.tasks.values()));
+
+  /** Live tasks: archived work stays out of everyday views. */
+  readonly liveTasks = $derived.by<Task[]>(() =>
+    this.allTasks.filter((t) => !taskArchived(t, this.session.replica)),
   );
 
-  /** Live tasks, in the space showing: archived work stays out of everyday views. */
-  readonly spaceTasks = $derived.by<Task[]>(() =>
-    this.allSpaceTasks.filter((t) => !taskArchived(t, this.session.replica)),
-  );
-
-  /** The page the filters are on: a project's or an interest's id, or the Inbox of the space showing. */
+  /** The page the filters are on: a project's or an interest's id, or the Inbox. */
   private readonly filterPage = $derived.by(() =>
-    this.ui.project ?? (this.ui.page === 'interest' && this.ui.interest ? this.ui.interest : `inbox ${this.space ?? ''}`),
+    this.ui.project ?? (this.ui.page === 'interest' && this.ui.interest ? this.ui.interest : 'inbox'),
   );
 
   /** What the page showing is narrowed to. */
@@ -225,9 +192,9 @@ export class Screen {
   readonly pool = $derived.by<Task[]>(() => {
     const p = this.project;
     // A project's own page shows its work even while the project is archived.
-    if (p) return this.allSpaceTasks.filter((i) => i.project_id === p.id && !ownArchived(i, this.session.replica));
+    if (p) return this.allTasks.filter((i) => i.project_id === p.id && !ownArchived(i, this.session.replica));
     if (this.area) return this.interestFacts.get(this.area.id)?.tasks ?? [];
-    return this.spaceTasks;
+    return this.liveTasks;
   });
 
   /** An area's page leaves its closed work out, under its topics, until a status filter is on. */
@@ -240,13 +207,12 @@ export class Screen {
   );
 
   /**
-   * Why the list is empty, when it is: still loading, no space made yet, nothing added yet,
+   * Why the list is empty, when it is: still loading, nothing added yet,
    * nothing the filters let through though there's work, or all of that done.
    */
-  readonly empty = $derived.by<'reload' | 'loading' | 'no-spaces' | 'none' | 'filtered' | 'done' | null>(() => {
+  readonly empty = $derived.by<'reload' | 'loading' | 'none' | 'filtered' | 'done' | null>(() => {
     if (this.tasks.length) return null;
     if (!this.session.loaded) return this.session.reload ? 'reload' : 'loading';
-    if (!this.spaces.length) return 'no-spaces';
     if (!this.pool.length) return 'none';
     return this.pool.every(isClosed) ? 'done' : 'filtered';
   });
@@ -299,7 +265,7 @@ export class Screen {
   readonly title = $derived.by(() => (this.project ? this.project.name : 'Inbox'));
 
   readonly projectProgress = $derived.by<Map<string, Progress>>(() =>
-    new Map(this.projects.map((p) => [p.id, projectProgress(p, this.allSpaceTasks)])),
+    new Map(this.projects.map((p) => [p.id, projectProgress(p, this.allTasks)])),
   );
 
   /** Checklist items done out of all, by task id. */
@@ -317,21 +283,6 @@ export class Screen {
   timerOn(taskId: string): TimeEntry | null {
     return this.timers.find((e) => e.task_id === taskId) ?? null;
   }
-
-  /** Live notes, in the space showing. Task views never show these. */
-  readonly spaceNotes = $derived.by<Task[]>(() => {
-    const gone = deletedSpaces(this.session.replica.spaces.values());
-    const space = this.space;
-    if (!space) return [];
-    return [...this.session.replica.tasks.values()].filter(
-      (t) =>
-        isNote(t) &&
-        !t.deleted &&
-        !taskArchived(t, this.session.replica) &&
-        (space === 'all' || t.space_id === space) &&
-        !(t.space_id && gone.has(t.space_id)),
-    );
-  });
 
   private readonly allProjectNotes = $derived.by(() =>
     this.project ? notesIn(this.liveOwn(), this.project.id) : { open: [], done: [] },
@@ -356,17 +307,17 @@ export class Screen {
     return [...r.tasks.values()].filter((t) => !ownArchived(t, r));
   }
 
-  /** The notes of the interest whose page shows, its projects' included, in the space showing, that fit the filter on labels. */
+  /** The notes of the interest whose page shows, its projects' included, that fit the filter on labels. */
   readonly interestNotes = $derived.by<ReturnType<typeof interestNotesIn>>(() => ({
     groups: this.allInterestNotes.groups.map((g) => ({ ...g, notes: this.noted(g.notes) })).filter((g) => g.notes.length),
     done: this.noted(this.allInterestNotes.done),
   }));
   private readonly allInterestNotes = $derived.by<ReturnType<typeof interestNotesIn>>(() => {
     const id = this.ui.page === 'interest' ? this.ui.interest : null;
-    if (!id || !this.space) return { groups: [], done: [] };
+    if (!id) return { groups: [], done: [] };
     const r = this.session.replica;
     const projects = this.interestFacts.get(id)?.projects ?? [];
-    return interestNotesIn(this.liveOwn(), id, projects, this.space, deletedSpaces(r.spaces.values()), r);
+    return interestNotesIn(this.liveOwn(), id, projects, r);
   });
 
   /** The task the running timer is on. */
@@ -391,12 +342,8 @@ export class Screen {
   /** The day his weeks start on, 0 Sunday to 6 Saturday: Monday until he picks one. */
   readonly weekStart = $derived.by(() => weekStartOf(this.session.replica));
 
-  /** Live habits in the space showing, in order. */
-  readonly habits = $derived.by<Habit[]>(() =>
-    this.space
-      ? activeHabits(this.session.replica.habits.values(), this.space === 'all' ? null : this.space)
-      : [],
-  );
+  /** Live habits, in order. */
+  readonly habits = $derived.by<Habit[]>(() => activeHabits(this.session.replica.habits.values()));
 
   /** Each habit's streaks as of today. */
   readonly habitStats = $derived.by<Map<string, Stats>>(
@@ -406,7 +353,7 @@ export class Screen {
   /** Live interests: active, then someday, then archived. */
   readonly interests = $derived.by<Interest[]>(() => sortedInterests(this.session.replica.interests.values()));
 
-  /** What each interest holds in the space showing, as of the last minute tick. */
+  /** What each interest holds, as of the last minute tick. */
   readonly interestFacts = $derived.by<Map<string, Facts>>(() => {
     const r = this.session.replica;
     return interestFacts(
@@ -421,22 +368,11 @@ export class Screen {
         timeentries: r.timeentries.values(),
       },
       this.interests,
-      this.space ?? 'all',
       this.now.getTime(),
-      goneSpaces(r),
     );
   });
 
-  /** Interests with something in the space showing, or with nothing in any space yet. */
-  readonly spaceInterests = $derived.by<Interest[]>(() => {
-    const space = this.space;
-    return this.interests.filter((i) => {
-      const f = this.interestFacts.get(i.id);
-      return space === 'all' || !f || !f.spaces.length || (space !== null && f.spaces.includes(space));
-    });
-  });
-
-  /** Topics made before every topic had an area, in the space showing. */
+  /** Topics made before every topic had an area. */
   readonly unsortedTopics = $derived(this.projects.filter((p) => unsorted(p, this.session.replica)));
 
   constructor(session: Session, ui: Ui) {
@@ -452,35 +388,26 @@ export class Screen {
   }
 
   key(i: Task): string {
-    return taskKey(i, this.session.replica.spaces as ReadonlyMap<string, Space>);
+    return taskKey(i);
   }
 
-  /** A task by its "WRK-41" name, in any space. */
+  /** A task by its short id, however it's typed, or by the id it had before those. */
   findByKey(key: string): Task | undefined {
-    const m = /^([A-Z][A-Z0-9]{0,4})-(\d+)$/.exec(key);
-    if (!m) return undefined;
-    const space = this.spaces.find((s) => s.key === m[1]);
-    if (!space) return undefined;
-    const n = Number(m[2]);
-    for (const i of this.session.replica.tasks.values()) {
-      if (!i.deleted && i.space_id === space.id && i.number === n) return i;
-    }
-    return undefined;
+    const short = readShortId(key);
+    const old = key.trim().toUpperCase();
+    const tasks = [...this.session.replica.tasks.values()].filter((t) => !t.deleted);
+    return (short ? tasks.find((t) => t.short_id === short) : undefined) ?? tasks.find((t) => t.old_id === old);
   }
 
-  /** Labels that can go on a task: its space's and the shared ones. */
-  labelsFor(i: Task): Label[] {
-    return [...this.session.replica.labels.values()]
-      .filter((l) => !l.deleted && (l.space_id === null || l.space_id === i.space_id))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }
+  /** Every label, by name. */
+  readonly labels = $derived.by<Label[]>(() =>
+    [...this.session.replica.labels.values()].filter((l) => !l.deleted).sort((a, b) => a.name.localeCompare(b.name)),
+  );
 
   /** Projects a task can move to: live ones, and its own even if archived. */
   projectsFor(i: Task): Project[] {
     const r = this.session.replica;
-    return i.space_id
-      ? visible(r.projects.values(), i.space_id).filter((p) => !projectArchived(p, r) || p.id === i.project_id)
-      : [];
+    return visible(r.projects.values()).filter((p) => !projectArchived(p, r) || p.id === i.project_id);
   }
 
   /** Live subtasks, in list order. */
@@ -557,7 +484,7 @@ export class Screen {
   }
 
   progressOf(i: Task): Progress | null {
-    return subProgress(i, this.spaceTasks);
+    return subProgress(i, this.liveTasks);
   }
 
   projectOf(i: Task): Project | undefined {

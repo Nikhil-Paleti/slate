@@ -49,7 +49,7 @@ export function bringAreaBack(screen: Screen, i: Interest): void {
 
 /** A topic's open tasks in sight, which closing it takes along. */
 export function openTasksOf(screen: Screen, p: Project): Task[] {
-  return screen.spaceTasks.filter((t) => t.project_id === p.id && !isNote(t) && !closedStatus(t.status));
+  return screen.liveTasks.filter((t) => t.project_id === p.id && !isNote(t) && !closedStatus(t.status));
 }
 
 /** Closes at once, or asks first while open tasks would go with it. */

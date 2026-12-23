@@ -22,7 +22,6 @@ async function setup() {
   await session.open();
   const ui = new Ui(localStorage);
   const screen = new Screen(session, ui);
-  ui.showSpace('all');
   const target = document.createElement('div');
   document.body.append(target);
   const comp = mount(UpcomingPage, { target, props: { screen } });
@@ -34,11 +33,10 @@ describe('upcoming page', () => {
   it('lists each day ahead with its tasks, timed ones first with their times', async () => {
     const { session, target, comp } = await setup();
     const r = session.replica;
-    r.edit('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
     const t = today();
-    r.edit('task', 'a', { space_id: 'w', title: 'Water the plants', do_on: t });
-    r.edit('task', 'b', { space_id: 'w', title: 'Standup', do_on: t, do_at: '09:15' });
-    r.edit('task', 'c', { space_id: 'w', title: 'File taxes', due: '2099-04-15', priority: 1 });
+    r.edit('task', 'a', { title: 'Water the plants', do_on: t });
+    r.edit('task', 'b', { title: 'Standup', do_on: t, do_at: '09:15' });
+    r.edit('task', 'c', { title: 'File taxes', due: '2099-04-15', priority: 1 });
     flushSync();
     const groups = [...target.querySelectorAll('.mica-list-group')];
     expect(document.querySelector('.mica-page-header')?.classList.contains('lg')).toBe(true);

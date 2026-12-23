@@ -7,6 +7,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { Clock, msOf } from './hlc';
 import type { AgentEdit, OutboxItem, RowRecord, Snapshot, Store } from './persist';
+import { newShortId } from './short-id';
 import {
   ENTITIES,
   blank,
@@ -27,7 +28,6 @@ import {
   type Project,
   type Row,
   type Rows,
-  type Space,
   type Setting,
   type TimeEntry,
 } from './types';
@@ -36,7 +36,7 @@ import {
 const TRACKED: ReadonlySet<Entity> = new Set(['task', 'project']);
 
 /** Fields slate fills in, never shown as an agent's edit. */
-const SERVER_FIELDS = new Set(['number', 'agent']);
+const SERVER_FIELDS = new Set(['short_id', 'old_id', 'agent']);
 /** The server refuses stamps further ahead of its clock than this. */
 const MAX_LEAD_MS = 5 * 60 * 1000;
 
@@ -45,7 +45,6 @@ export function rowKey(entity: Entity, id: string): string {
 }
 
 export class Replica {
-  readonly spaces = new SvelteMap<string, Space>();
   readonly labels = new SvelteMap<string, Label>();
   readonly interests = new SvelteMap<string, Interest>();
   readonly projects = new SvelteMap<string, Project>();
@@ -116,7 +115,6 @@ export class Replica {
 
   table<E extends Entity>(entity: E): SvelteMap<string, Rows[E]> {
     const tables = {
-      space: this.spaces,
       label: this.labels,
       interest: this.interests,
       project: this.projects,
@@ -158,7 +156,7 @@ export class Replica {
 
   /**
    * Sets fields on a row, locally first, and queues them for the server.
-   * Fields go in the order given, so put references (space_id) before
+   * Fields go in the order given, so put references (task_id) before
    * anything that depends on them.
    */
   edit<E extends Entity>(entity: E, id: string, fields: Partial<Rows[E]>): void {
@@ -179,10 +177,10 @@ export class Replica {
     this.onLocalEdit?.();
   }
 
-  /** Makes a new row and returns its id. */
+  /** Makes a new row and returns its id. A task gets its short id with it. */
   create<E extends Entity>(entity: E, fields: Partial<Rows[E]>): string {
     const id = uuidv7();
-    this.edit(entity, id, fields);
+    this.edit(entity, id, entity === 'task' ? { short_id: newShortId(), ...fields } : fields);
     return id;
   }
 
@@ -317,10 +315,6 @@ export class Replica {
     if (c.entity === 'task') {
       const task = row as unknown as Task;
       if (c.field === 'status') task.completed = c.value === 'done' ? ms : null;
-      // A move to another space gets a new number from the server.
-      if (c.field === 'space_id' && (table.get(c.id) as Task | undefined)?.space_id !== c.value) {
-        task.number = null;
-      }
     }
     this.put(c.entity, c.id, row);
     this.dirtyRows.add(key);
@@ -357,9 +351,8 @@ export class Replica {
   /**
    * Puts back the fields of changes the server refused, each to what it
    * was before, unless a newer change has set the field since. Returns
-   * false if any can't be put back this way (no `prev`, from an older app;
-   * or a task's move to another space, whose number the server set), and
-   * the whole copy needs pulling again.
+   * false if any can't be put back this way (no `prev`, from an older app),
+   * and the whole copy needs pulling again.
    */
   restore(refused: OutboxItem[]): boolean {
     let all = true;
@@ -368,7 +361,7 @@ export class Replica {
       const key = rowKey(item.entity, item.id);
       const clocks = { ...this.hlc.get(key) };
       if (clocks[item.field] !== item.hlc) continue;
-      if (!item.prev || (item.entity === 'task' && item.field === 'space_id')) {
+      if (!item.prev) {
         all = false;
         continue;
       }

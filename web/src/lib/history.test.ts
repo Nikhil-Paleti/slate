@@ -5,20 +5,18 @@ import { Replica } from './replica.svelte';
 
 function seed(): Replica {
   const r = new Replica(new MemoryStore(), 'web-test0001');
-  r.edit('space', 'p', { key: 'PER', name: 'Personal' });
   r.edit('interest', 'k', { name: 'Kernels', state: 'active' });
-  r.edit('project', 'mm', { space_id: 'p', name: 'Matmul', description: 'A tiling study', interest_id: 'k' });
-  r.edit('task', 'a', { space_id: 'p', project_id: 'mm', title: 'Write a tiled kernel', status: 'done' });
-  r.edit('task', 'b', { space_id: 'p', title: 'Old sketch', description: 'intro\nTiles on paper', archived_at: 5 });
-  r.edit('task', 'n', { space_id: 'p', project_id: 'mm', title: 'CUTLASS docs', kind: 'note' });
+  r.edit('project', 'mm', { name: 'Matmul', description: 'A tiling study', interest_id: 'k' });
+  r.edit('task', 'a', { project_id: 'mm', title: 'Write a tiled kernel', status: 'done' });
+  r.edit('task', 'b', { title: 'Old sketch', description: 'intro\nTiles on paper', archived_at: 5 });
+  r.edit('task', 'n', { project_id: 'mm', title: 'CUTLASS docs', kind: 'note' });
   r.edit('checkitem', 'c', { task_id: 'n', text: 'Read the tiling chapter' });
-  r.edit('task', 'g', { space_id: 'p', title: 'Groceries' });
+  r.edit('task', 'g', { title: 'Groceries' });
   return r;
 }
 
 const q = (over: Partial<HistoryQuery>): HistoryQuery => ({
   text: '',
-  space: 'all',
   kind: null,
   project: null,
   interest: null,

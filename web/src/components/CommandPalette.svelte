@@ -1,5 +1,5 @@
 <script lang="ts">
-  // ⌘K: type to find any task in any space by key, title or the text in
+  // ⌘K: type to find any task by its id, title or the text in
   // it, archived ones last, or to run a
   // command. ↵ opens or runs, ⌘↵ (Ctrl+↵ off Apple) marks the task done,
   // ⌥↵ makes a new task from what's typed.
@@ -64,7 +64,6 @@
   ]);
 
   function open(task: Task) {
-    if (screen.space !== 'all' && task.space_id && task.space_id !== screen.space) ui.showSpace(task.space_id);
     ui.selected = task.id;
     ui.open = task.id;
   }
