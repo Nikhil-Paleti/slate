@@ -21,6 +21,7 @@ pub fn list_habits_schema() -> Value {
         "properties": {
             "date": { "type": "string", "description": DATE },
             "archived": { "type": "boolean", "description": "List paused habits instead. Default false." },
+            "space": { "type": "string", "description": "Only the habits in this space: its name or id." },
             "history": { "type": "integer", "minimum": 1, "maximum": 400, "description": "Also list each habit's check-ins over this many days up to the date: only days ticked or skipped." }
         },
         "additionalProperties": false
@@ -205,7 +206,10 @@ pub async fn list_habits(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let today = date_arg(&args)?;
     let names = names(ctx).await?;
     let filter = Filter {
-        only: names.only(),
+        only: match args["space"].as_str() {
+            Some(space) => Some(vec![names.space(space)?.id.clone()]),
+            None => names.only(),
+        },
         archived: Some(args["archived"].as_bool() == Some(true)),
         all: false,
     };
@@ -627,6 +631,11 @@ mod tests {
             json!({"name": "Run", "space": "Personal"}),
         )
         .await;
+        for (space, n) in [("Personal", 1), ("Work", 0)] {
+            let args = json!({ "space": space });
+            let r = tool_as(&app, "Claude", "list_habits", args).await;
+            assert_eq!(text(&r)["habits"].as_array().unwrap().len(), n, "{r}");
+        }
         assert_eq!(r["isError"], false, "{r}");
         let r = tool_as(&app, "n8n", "list_habits", json!({})).await;
         assert!(items(&text(&r), "habits").is_empty());
