@@ -4,7 +4,7 @@ import { canvasId, cardsOn, framesOn, place } from './canvas';
 import { addLink } from './links';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
-import { createTopic, deleteSpace, heldBy, makeSpace, moveTopic, unsorted } from './topics';
+import { createTopic, deleteSpace, heldBy, makeSpace, moveTopic, restoreSpace, unsorted } from './topics';
 
 /** Home, Garden and Trips; Shed in Home and Garden, Beds in Garden alone. */
 function seed() {
@@ -135,6 +135,57 @@ describe('topics', () => {
     expect(r.tasks.get('dig')).toMatchObject({ deleted: false, topic_id: null });
     expect(task(r, 'dig')).toEqual(['trips']);
     expect(r.tasks.get('roof')!.deleted).toBe(true);
+  });
+
+  it('undoes a delete later, from what the space kept', () => {
+    for (const to of ['trips', 'home', null]) {
+      const r = seed();
+      addSpace(r, 'task', 'dig', 'home');
+      place(r, { kind: 'space', id: 'garden' }, 'mow', { x: 10, y: 20, w: 232, h: 0 });
+      place(r, { kind: 'space', id: 'garden' }, 'both', { x: 10, y: 90, w: 232, h: 0 });
+      const cards = () => ['garden', 'home', 'trips'].map((id) => cardsOn(r, canvasId(id)).map((c) => c.task.id));
+      const before = [shown(r), cards()];
+      deleteSpace(r, r.spaces.get('garden')!, to);
+      expect(r.spaces.get('garden')!.removed).not.toBeNull();
+      if (to) place(r, { kind: 'space', id: to }, 'mow', { x: 0, y: 0, w: 232, h: 0 });
+      restoreSpace(r, 'garden');
+      expect([shown(r), cards()]).toEqual(before);
+      expect(r.spaces.get('garden')!.removed).toBeNull();
+      restoreSpace(r, 'garden');
+      expect(shown(r)).toEqual(before[0]);
+    }
+  });
+
+  it('leaves work that was moved or edited since a delete as it is', () => {
+    const r = seed();
+    const undo = deleteSpace(r, r.spaces.get('garden')!, 'trips');
+    setSpaces(r, 'task', 'mow', ['home']);
+    setSpaces(r, 'topic', 'beds', ['home']);
+    r.edit('task', 'both', { title: 'Seeds and bulbs', status: 'done' });
+    undo();
+    expect([task(r, 'mow'), topic(r, 'beds'), topic(r, 'shed')]).toEqual([['home'], ['home'], ['home', 'garden']]);
+    expect(r.tasks.get('both')).toMatchObject({ title: 'Seeds and bulbs', status: 'done' });
+    expect(task(r, 'both')).toEqual(['garden', 'trips']);
+  });
+
+  it('keeps work deleted that was brought back and deleted again', () => {
+    const r = seed();
+    r.edit('topic', 'shed', { deleted: true });
+    r.edit('task', 'roof', { space_id: 'garden' });
+    deleteSpace(r, r.spaces.get('garden')!, 'trips');
+    // Its topic comes back and takes it.
+    r.edit('topic', 'shed', { deleted: false });
+    r.edit('task', 'mow', { deleted: true });
+    restoreSpace(r, 'garden');
+    expect(task(r, 'roof')).toEqual(['home', 'garden']);
+    expect(r.tasks.get('mow')!.deleted).toBe(true);
+
+    deleteSpace(r, r.spaces.get('garden')!, null);
+    r.edit('task', 'dig', { deleted: false });
+    r.edit('task', 'dig', { deleted: true });
+    restoreSpace(r, 'garden');
+    expect(r.tasks.get('dig')!.deleted).toBe(true);
+    expect(r.topics.get('beds')!.deleted).toBe(false);
   });
 
   it('puts a set of edits back, and takes away the rows they made', () => {
