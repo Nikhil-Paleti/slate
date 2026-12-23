@@ -172,7 +172,7 @@ pub async fn delete_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let id = deleted_named(w.tx(), names, Entity::Topic, &given)?
                 .ok_or_else(|| ToolError(format!("no deleted topic {given:?}")))?;
             set_deleted(w, Entity::Topic, &id, false)?;
-            return Ok(super::topics::topic_view(w.tx(), &id)?);
+            return Ok(super::topics::topic_view(w.tx(), names, &id)?);
         }
         let topic = names.topic(&given)?;
         set_deleted(w, Entity::Topic, &topic.id, true)?;
