@@ -5,7 +5,6 @@ pub mod archive;
 pub mod areas;
 pub mod auth;
 pub mod canvas;
-pub mod capacity;
 pub mod checklist;
 pub mod closing;
 pub mod db;

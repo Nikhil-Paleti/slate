@@ -1,6 +1,5 @@
 //! `/api/interests`: things he keeps coming back to, with their spaces,
-//! next step and time. Any number can be active; each one's budget counts
-//! in its spaces' weeks (`/api/spaces/{id}/week`), which say when he's over.
+//! next step and time. Any number can be active.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -63,7 +62,6 @@ async fn post(
         ("color", json!("")),
         ("icon", json!("")),
         ("position", json!("")),
-        ("budget", Value::Null),
         ("deleted", json!(false)),
     ];
     let id = create(

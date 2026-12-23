@@ -24,6 +24,9 @@ pub fn gone(name: &str) -> Option<&'static str> {
         "start_timer" | "stop_timer" | "get_timer" => {
             Some("slate has no timers. When the work is done, add it with log_time.")
         }
+        "set_budget" => Some(
+            "slate has no weekly hours or budgets. Plan a task with its estimate and do_on instead.",
+        ),
         _ => None,
     }
 }
