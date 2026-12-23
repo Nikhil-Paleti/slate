@@ -305,18 +305,18 @@ describe('list screen', () => {
   it('nests subtasks under their parent, folds them, and can list them separately', async () => {
     const s = await screen();
     s.ui.showInbox();
-    const kid = s.session.replica.create('task', { space_id: 'w', title: 'Write the repro', parent_id: 'i1', status: 'done' });
+    const kid = s.session.replica.create('task', { space_id: 'w', title: 'Write the repro', parent_id: 'i1', status: 'todo' });
     s.ui.layout = 'list';
     const target = document.createElement('div');
     document.body.append(target);
     const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
 
-    // Under its parent, once, though it's done and the parent isn't.
+    // Under its parent, once, though its status isn't the parent's.
     expect(target.querySelectorAll(`[data-task="${kid}"]`)).toHaveLength(1);
     expect(target.querySelector(`[data-task="${kid}"]`)!.classList.contains('mica-tree-child')).toBe(true);
     expect(target.querySelector(`[data-task="${kid}"] .mica-parent-line`)).toBeNull();
-    expect(target.querySelector('[data-task="i1"] .mica-progress-count')?.textContent?.trim()).toBe('1/1');
+    expect(target.querySelector('[data-task="i1"] .mica-progress-count')?.textContent?.trim()).toBe('0/1');
 
     target.querySelector<HTMLButtonElement>('[data-task="i1"] button.mica-tree-fold')!.click();
     flushSync();
@@ -325,6 +325,29 @@ describe('list screen', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     flushSync();
     expect(target.querySelector(`[data-task="${kid}"]`)).not.toBeNull();
+
+    // Done, it leaves for Done, under a quiet copy of its parent that opens the parent.
+    s.session.replica.edit('task', kid, { status: 'done' });
+    flushSync();
+    expect(target.querySelector(`[data-task="${kid}"]`)).toBeNull();
+    expect(target.querySelector('[data-task="i1"] button.mica-tree-fold')).toBeNull();
+    const done = [...target.querySelectorAll<HTMLButtonElement>('button.mica-list-group-toggle')].find((b) => b.textContent?.includes('Done'))!;
+    expect(done.querySelector('.mica-list-group-count')?.textContent?.trim()).toBe('2');
+    done.click();
+    flushSync();
+    const copy = target.querySelector<HTMLElement>('[data-row="i1:done"]')!;
+    expect(copy.textContent).toContain('Fix flaky test');
+    expect(copy.classList.contains('muted')).toBe(true);
+    expect(copy.dataset.task).toBeUndefined();
+    expect(copy.querySelector('[aria-label^="Archive"], .due')).toBeNull();
+    expect(copy.querySelector('.mica-progress-count')?.textContent?.trim()).toBe('1/1');
+    expect(target.querySelector(`[data-task="${kid}"]`)!.classList.contains('mica-tree-child')).toBe(true);
+    copy.querySelector<HTMLButtonElement>('.open')!.click();
+    flushSync();
+    expect(s.ui.open).toBe('i1');
+    // Only the row pressed is marked, not the task's own.
+    expect(target.querySelector('[data-task="i1"] .open')!.getAttribute('aria-current')).toBeNull();
+    s.ui.open = null;
 
     const group = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Group: '))!;
     group.click();

@@ -130,10 +130,10 @@ describe('view', () => {
       ['In progress', 1],
       ['Todo', 3],
       ['Backlog', 1],
+      ['Done', 1],
     ]);
     expect(groups[0]!.rows.map((r) => [r.task.id, r.child, r.kids, r.away])).toEqual([
-      ['parent', false, 2, false],
-      ['kid1', true, 0, false],
+      ['parent', false, 1, false],
       ['kid2', true, 0, false],
     ]);
     expect(groups[1]!.rows.map((r) => r.task.id)).toEqual(['urgent', 'low', 'none']);
@@ -151,7 +151,7 @@ describe('view', () => {
     ];
     const at: Record<string, string> = { read: 'f1', kid: 'f2', ship: 'f2', stale: 'gone' };
     const frames = { frames: [{ id: 'f1', name: 'Reading' }, { id: 'f2', name: '' }, { id: 'f3', name: 'Empty' }], of: (t: Task) => at[t.id] ?? null };
-    const groups = groupTasks(tasks, 'frame', 'nested', new Set(), frames);
+    const groups = groupTasks(tasks, 'frame', 'nested', undefined, frames);
     expect(groups.map((g) => [g.key, g.name, g.frame, g.count])).toEqual([
       ['f1', 'Reading', 'f1', 1],
       ['f2', 'Untitled frame', 'f2', 1],
@@ -165,10 +165,48 @@ describe('view', () => {
     expect(groupTasks(tasks, 'frame').map((g) => g.name)).toEqual(['Todo', 'Done']);
   });
 
+  it('moves a closed subtask to its own group, under a copy of its parent', () => {
+    const tasks = [
+      task('parent', { status: 'in_progress', priority: 3 }),
+      task('open', { parent_id: 'parent', status: 'todo' }),
+      task('done1', { parent_id: 'parent', status: 'done', created: 1 }),
+      task('done2', { parent_id: 'parent', status: 'done', created: 2 }),
+      task('dropped', { parent_id: 'parent', status: 'canceled' }),
+      task('shipped', { status: 'done', priority: 1 }),
+      task('step', { parent_id: 'shipped', status: 'done' }),
+    ];
+    const groups = groupTasks(tasks, 'status');
+    // The copy sorts with the rest there, and only the closed work counts.
+    expect(groups.map((g) => [g.name, g.count, g.rows.map((r) => [r.key, r.task.id, r.copy, r.under ?? null, r.kids])])).toEqual([
+      ['In progress', 1, [['parent', 'parent', false, null, 1], ['open', 'open', false, 'parent', 0]]],
+      [
+        'Done',
+        3,
+        [
+          ['shipped', 'shipped', false, null, 1],
+          ['step', 'step', false, 'shipped', 0],
+          ['parent:done', 'parent', true, null, 2],
+          ['done1', 'done1', false, 'parent:done', 0],
+          ['done2', 'done2', false, 'parent:done', 0],
+        ],
+      ],
+      ['Canceled', 1, [['parent:canceled', 'parent', true, null, 1], ['dropped', 'dropped', false, 'parent:canceled', 0]]],
+    ]);
+    // The parent and its copy fold on their own.
+    const folded = groupTasks(tasks, 'status', 'nested', (key) => key !== 'parent:done');
+    expect(folded[0]!.rows).toHaveLength(2);
+    expect(folded[1]!.rows.map((r) => r.key)).toEqual(['shipped', 'step', 'parent:done']);
+    expect(folded[1]!.count).toBe(3);
+    // Grouped by anything else there's no group to move to, so they stay with their parent.
+    const medium = groupTasks(tasks, 'priority').find((g) => g.name === 'Medium')!;
+    expect(medium.rows.map((r) => r.task.id)).toEqual(['parent', 'done1', 'dropped', 'open', 'done2']);
+    expect(medium.count).toBe(1);
+  });
+
   it('shows each subtask once, and folds them away under their parent', () => {
     const tasks = [
       task('parent', { status: 'in_progress' }),
-      task('kid1', { parent_id: 'parent', status: 'done', created: 2 }),
+      task('kid1', { parent_id: 'parent', status: 'todo', created: 2 }),
       task('kid2', { parent_id: 'parent', status: 'in_progress', created: 3 }),
       task('other', { status: 'todo' }),
     ];
@@ -180,7 +218,7 @@ describe('view', () => {
       ['Todo', 1],
     ]);
 
-    const folded = groupTasks(tasks, 'status', 'nested', new Set(['parent']));
+    const folded = groupTasks(tasks, 'status', 'nested', (key) => key !== 'parent');
     expect(ids(folded)).toEqual(['parent', 'other']);
     expect(folded[0]!.rows[0]!.kids).toBe(2);
 
@@ -193,8 +231,13 @@ describe('view', () => {
           ['kid2', false, true],
         ],
       ],
-      ['Todo', [['other', false, false]]],
-      ['Done', [['kid1', false, true]]],
+      [
+        'Todo',
+        [
+          ['other', false, false],
+          ['kid1', false, true],
+        ],
+      ],
     ]);
     expect(separate[0]!.count).toBe(2);
   });

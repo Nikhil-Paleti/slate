@@ -30,7 +30,7 @@
   import TopicDialogs from './components/TopicDialogs.svelte';
   import { moveCard, setPriority, setStatus } from './lib/actions';
   import { canvasId, cardsOn } from './lib/canvas';
-  import { Chord, isTyping, moveSelection, plain } from './lib/keys';
+  import { Chord, isTyping, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
   import { openInOf, settingsOf, themeColorOf } from './lib/settings';
@@ -269,7 +269,9 @@
   $effect(() => {
     const id = ui.selected;
     if (!id) return;
-    document.querySelector(`[data-task="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+    const row = screen.selectedRow;
+    const el = row === null ? null : document.querySelector(`[data-row="${CSS.escape(row)}"]`);
+    (el ?? document.querySelector(`[data-task="${CSS.escape(id)}"]`))?.scrollIntoView({ block: 'nearest' });
   });
 
   /** N then T makes a topic, N then H a habit, N then A an area. */
@@ -361,7 +363,7 @@
     else if (onCanvas() && (key.startsWith('Arrow') || key === 'Enter' || key === 'j' || key === 'k')) return;
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
-      ui.selected = moveSelection(screen.order, ui.selected, step);
+      screen.move(step);
       if (ui.open && ui.selected) ui.step(ui.selected);
     } else if (key === 'Enter' && ui.selected) {
       ui.open = ui.selected;
