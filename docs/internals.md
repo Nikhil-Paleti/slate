@@ -3,37 +3,48 @@
 The data model, the HTTP API and sync, for anyone building a client or
 changing the server.
 
-The app, the command line and the agent tools say area and topic. The
-database, the HTTP API and sync keep the names they started with: an area
-is an interest, a topic is a project.
+The app says card for a task or a note. Everywhere else it's a task, and a
+note is a task with no status.
 
 ## Data
 
-- **Spaces**: the ones you make, each with a name and a key (`GDN`). The
-  key stays put once the space has tasks, since their ids use it. Deleting
-  a space deletes its tasks, projects, habits and labels. Leave the space
-  out of a query for the All view.
-- **Projects**: in a space, with status and progress (done over live tasks),
-  and an optional `color` like an interest's; with none (`""`) it takes its
-  main interest's.
-- **Tasks**: title, markdown description, status (`backlog`, `todo`,
-  `in_progress`, `done`, `canceled`), priority (0 none, 1 urgent, 2 high,
-  3 medium, 4 low), labels, due date, project, and one level of subtasks.
-  A task's `do_on` is the day you mean to work on it, apart from its due
-  date, and `do_at` (24-hour `HH:MM`) the time on that day; its
-  `estimate` (minutes) is how long that takes. A `do_at` with no `do_on`
-  means nothing and apps ignore it.
-  A task has one home: a project, an interest (`interest_id`, only when it
-  has no project), or neither, which puts it in its space's Inbox. Its
-  `kind` is `task`, or `note` for a link, idea or reference kept on a
-  project or interest. Notes are made and edited like tasks, but stay out
-  of task lists, the board and the hours; changing `kind` turns one into
-  the other.
-  Each gets a short id counted per space, like `WRK-12` or `PER-3`. Moving
-  a task to another space gives it the next number there, and its old id
-  still finds it; its project and the old space's labels come off, and its
-  subtasks go along.
-- **Archive**: tasks (notes too) and projects have `archived_at`, the
+- **Spaces**: the parts of your life you keep coming back to (home, Rust,
+  pickleball), with a `name`, a one-line `why`, `notes`, a `state`
+  (`active`, `someday`, `archived`), `color` and `icon`. A space's own
+  `notes` text is its description.
+- **Topics**: in one space or more, with status and progress (done over
+  live tasks), and an optional `color` like a space's; with none (`""`) it
+  takes its main space's. `space_id` is the main one.
+- **Tasks**: title, markdown description, `status` (`backlog`, `todo`,
+  `in_progress`, `done`, `canceled`, or null for a note), priority (0 none,
+  1 urgent, 2 high, 3 medium, 4 low), labels, due date, topic, and one level
+  of subtasks. `estimate` (minutes) is how long it should take, and `do_on`
+  the day you mean to do it, apart from its due date. `do_at` (24-hour
+  `HH:MM`) is the time on that day; with no `do_on` it means nothing and
+  apps ignore it.
+  A task's home is a topic (`topic_id`), a space (`space_id`, only when it
+  has no topic), or neither.
+- **Notes**: a task with no status, for a link, idea or reference. It has no
+  subtasks, and stays out of Today, a topic's progress and the calendar.
+  Giving it a status makes it a task, and taking the status away makes it a
+  note again; its estimate, days and time entries stay. A task with subtasks
+  keeps its status.
+- **Plans**: a new task needs an `estimate` and a `do_on` day, and so does a
+  note that gets a status. A subtask needs neither: it's part of its parent's
+  plan. An open task that has both can't lose one. The API refuses
+  with `needs_plan`; sync never does, so nothing made offline is lost. A task
+  without a plan, from before this or from an old app, keeps its status and
+  can be edited, and moving it to `todo` or `in_progress` asks for both.
+- **Ids**: a task has a `short_id`, 8 random characters like `7k3m9x2q`: the
+  digits and the letters but i, l, o and u, read in either case, with o as 0
+  and i or l as 1 (`core/src/short_id.rs`). The device that makes the task
+  makes it, and the server fills in one that's missing. It never changes,
+  but for one case: when two devices made the same one, the task whose id
+  came first keeps it, and the server writes the other a new one. A task
+  from before random ids also has its `old_id`, like `PER-12`, which only the
+  server writes. Every older one it had, from moving between the spaces of
+  the time, still finds it.
+- **Archive**: tasks (notes too) and topics have `archived_at`, the
   time they were archived (Unix ms), or null while live. It sits beside
   status, so a done task stays done. Archived work stays editable,
   searchable and counted; it only drops out of everyday views. Setting
@@ -42,17 +53,18 @@ is an interest, a topic is a project.
   `closed_at` is when status became `done` or `canceled`, null while
   open; the server keeps it and devices work it out from the status
   change's clock.
-- **Closed**: a project he's finished with is `done` or `canceled` and
-  archived, and a closed interest is `archived`. What's in one keeps its
-  own status, so reopening brings it back as it was. `PATCH` a project
+- **Closed**: a topic he's finished with is `done` or `canceled` and
+  archived, and a closed space is `archived`. What's in one keeps its
+  own status, so reopening brings it back as it was. `PATCH` a topic
   with `closed` (true or false) sets both fields; reopening also makes its
-  main interest active if every one it's in is archived. Projects show
+  main space active if every one it's in is archived. Topics show
   `closed`, true for one that's only done or only archived too. A new open
-  task in a closed project or interest reopens it, and the answer names
+  task in a closed topic or space reopens it, and so does a note there that
+  gets an open status, and the answer names
   what it opened in `reopened`; a note doesn't, and nor does a task that
   comes in through sync (the web app does it before it syncs).
-- **Labels**: per space or shared.
-- **Habits**: in a space, with a schedule (`{"every":"day"}`,
+- **Labels**: shared by every space.
+- **Habits**: in a space or none (`space_id`), with a schedule (`{"every":"day"}`,
   `{"days":[1,3,5]}` with Monday = 1, or `{"per_week":3}`), a daily
   `target` (1 for a plain tick), notes, an optional `starts` date,
   `archived` to pause one, and how it looks: a `color` from mica's label
@@ -60,23 +72,16 @@ is an interest, a topic is a project.
   `red`, `gray`) and an `icon` name from mica's icons (`book`). Both
   default to `""`. The web app shows every habit in its theme, whatever its
   `color`, and one with no icon by its first letter.
-- **Interests**: things you keep coming back to (RL, pickleball), with a
-  `name`, a one-line `why`, `notes`, a `state` (`active`, `someday`,
-  `archived`), `color` and `icon`. An interest has no space: projects,
-  tasks and habits carry an `interest_id`, so one interest can have work
-  and personal sides. A task in a project follows its project's interest
-  and can't name its own. An interest's own `notes` text is its
-  description.
-- **Area items**: more areas for a topic, task or note than the one in its
-  own `interest_id`. Each joins an area (`interest_id`) to one topic
-  (`project_id`) or one task or note (`task_id`), and is never edited, only
-  added or deleted. Its id is `area_` and the same hash as a link's, of
-  `<topic or task id>|<area id>`, so the same area added on two devices is
-  one row. A task or note in a topic is in all of the topic's areas, and
-  its own area items add more. Lists, filters and counts take in every area;
-  the **main area** alone gives the color and gets the time, so no hour
-  counts twice. It's the first that isn't archived: the `interest_id` of
-  the topic (or of a task with no topic), then the others in the areas'
+- **Space items**: more spaces for a topic, task or note than the one in its
+  own `space_id`. Each joins a space (`space_id`) to one topic (`topic_id`)
+  or one task or note (`task_id`), and is never edited, only added or
+  deleted. Its id is `area_` and the same hash as a link's, of
+  `<topic or task id>|<space id>`, so the same space added on two devices is
+  one row. A task or note in a topic is in all of the topic's spaces, and
+  its own space items add more. Lists, filters and counts take in every
+  space; the **main space** alone gives the color and gets the time, so no
+  hour counts twice. It's the first that isn't archived: the `space_id` of
+  the topic (or of a task with no topic), then the others in the spaces'
   order.
 - **Check-ins**: one per habit per day, with id `<habit id>_<yyyymmdd>` so
   every device names the same day the same way. `count` (0 is not done)
@@ -94,16 +99,16 @@ is an interest, a topic is a project.
   FNV-1a passes, bases `cbf29ce484222325` and `6c62272e07bb0142`, in hex;
   `relates` puts its two ids in sorted order), so the same link made on two
   devices is one row.
-- **Canvases**: a project's or an interest's plane of tasks and notes. Each
-  has one, with id `canvas_<its id>` and its `project_id` or
-  `interest_id`, so every device names it the same way.
+- **Canvases**: a topic's or a space's plane of tasks and notes. Each
+  has one, with id `canvas_<its id>` and its `topic_id` or
+  `space_id`, so every device names it the same way.
 - **Placements**: where a task sits on a canvas: `canvas_id`, `task_id`
   and `rect`, `"x,y,w,h"` in whole numbers (a `w` or `h` of 0 lets the app
   choose). One task can sit on several canvases. Every task and note belongs
-  on the canvas of its project, or of the interest it's in when it has none,
-  and on the canvas of each interest it was put in besides (its own area
-  items), done ones too. One that's in an interest only through its project
-  shows on the project's canvas alone, the same one from every interest. Work
+  on the canvas of its topic, or of the space it's in when it has none,
+  and on the canvas of each space it was put in besides (its own space
+  items), done ones too. One that's in a space only through its topic
+  shows on the topic's canvas alone, the same one from every space. Work
   with no placement there yet gets one at a free spot (a subtask under its
   parent) when the app opens the canvas, and MCP's `create_task` places it
   at once. A placement's id is `place_` and the same
@@ -122,57 +127,58 @@ is an interest, a topic is a project.
   it's set. `archive_after_days` (1 to 3653): done or canceled work is
   archived once it has been closed that long; nothing is until it's set.
   The server looks when it starts and every hour, archives as slate (so
-  the change shows and can be undone), skips projects with open tasks,
+  the change shows and can be undone), skips topics with open tasks,
   and leaves alone anything unarchived after it closed. `open_in` (`page`
   or `side`): how the app opens a task or note, over the whole page or in
   the bar beside the list; the whole page until it's set. `topic_view`
-  (`list`, `board` or `canvas`) and `area_view` (`tasks` or `canvas`): the
-  view a project's and an interest's page open in; the canvas until it's
+  (`list`, `board` or `canvas`) and `space_view` (`tasks` or `canvas`): the
+  view a topic's and a space's page open in; the canvas until it's
   set. One he switches keeps its own view, in that browser. `theme_color`
   (`blue`, `violet`, `magenta`, `red`, `orange`, `yellow`, `green` or
   `cyan`, mica's accents): the whole app's color, on every device; blue
   until it's set.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
-  to `ended_at` (Unix ms), with an optional `note`. A running timer is an
-  entry with no `ended_at` yet. Several tasks can each have a running
-  timer, one per task: if two devices start one on the same task while
-  apart, the one started first keeps running and the server deletes the
-  other. Entries added by hand send `ended_at` before `started_at`.
+  to `ended_at` (Unix ms), with an optional `note`. They're added by hand,
+  after the fact: slate has no timers, and an entry with no `ended_at` is
+  refused. A device sends `ended_at` before `started_at`.
 
-Ids are made by clients (UUIDv7) so they can create things offline. Deletes
+Rows' own ids are made by clients (UUIDv7) so they can create things offline. Deletes
 are soft so they sync.
 
 ## API
+
+Every path here starts with `/api/v2`, so `GET /tasks` is
+`GET /api/v2/tasks`. The ones without it, from before areas became spaces
+(`/api/tasks` and the rest), answer `426` with the code `old_client` and what
+to do: reload the tab, or update the `slate` command.
 
 All JSON. Errors look like `{"error": {"code": "...", "message": "..."}}`.
 
 | Endpoint | |
 | --- | --- |
-| `GET /api/me` | who is calling: `user`, `via`, `token`, `scope` |
-| `GET/POST /api/spaces`, `GET/PATCH/DELETE /api/spaces/{id}` | |
-| `GET/POST /api/labels`, `GET/PATCH/DELETE /api/labels/{id}` | `?space=` |
-| `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}` | `?space=`, `?status=`, `?archived=`; a new one needs `areas`, see below |
-| `GET/POST /api/tasks`, `GET/PATCH/DELETE /api/tasks/{id or WRK-12}` | see below |
-| `GET/POST /api/habits`, `GET/PATCH/DELETE /api/habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
-| `GET /api/search?q=` | full-text search; see below |
-| `GET /api/review?from=` | a period's finished work; see below |
-| `GET/POST /api/interests`, `GET/PATCH/DELETE /api/interests/{id}` | `?state=` |
-| `GET/PATCH /api/settings` | `{"evening_at": "21:00", "week_start": 0}`; null clears; empty until set |
-| `PUT /api/habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
-| `POST /api/tasks/{id or WRK-12}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
-| `PATCH/DELETE /api/checklist/{id}` | `text`, `done`, `position` |
-| `POST /api/links` | `{"from": "PER-9", "to": "PER-17", "kind": "blocks"}` (ids or short ids); the same link again answers 200 with the first |
-| `DELETE /api/links/{id}` | |
-| `GET /api/timer` | every running timer as `timers`, and the newest as `running` |
-| `POST /api/tasks/{id or WRK-12}/timer` | starts a timer beside the others (optional `note`; `"switch": true` stops the others) |
-| `POST /api/tasks/{id or WRK-12}/timer/stop` | stops that task's timer |
-| `POST /api/timer/stop` | stops every timer |
-| `POST /api/tasks/{id or WRK-12}/time` | time added by hand: `started_at`, `ended_at` (Unix ms), `note` |
-| `PATCH/DELETE /api/time/{id}` | `started_at`, `ended_at`, `note`, `task_id` |
-| `GET /api/time` | entries on some days: `?from=`, `?to=` (YYYY-MM-DD, default today), `?task=` |
-| `POST /api/sync/push`, `GET /api/sync/pull?since=` | sync |
-| `GET /api/sync/stream` | server-sent events: when to pull |
-| `POST /mcp` | MCP (Streamable HTTP); see Agents |
+| `GET /me` | who is calling: `user`, `via`, `token`, `scope` |
+| `GET/POST /spaces`, `GET/PATCH/DELETE /spaces/{id}` | `?state=` |
+| `GET/POST /labels`, `GET/PATCH/DELETE /labels/{id}` | |
+| `GET/POST /topics`, `GET/PATCH/DELETE /topics/{id}` | `?space=`, `?status=`, `?archived=`; a new one needs `spaces`, see below |
+| `GET/POST /tasks`, `GET/PATCH/DELETE /tasks/{id}` | see below |
+| `GET/POST /habits`, `GET/PATCH/DELETE /habits/{id}` | `?space=`, `?archived=true\|all`, `?today=`, `?history=` |
+| `GET /search?q=` | full-text search; see below |
+| `GET /review?from=` | a period's finished work; see below |
+| `GET/PATCH /settings` | `{"evening_at": "21:00", "week_start": 0}`; null clears; empty until set |
+| `PUT /habits/{id}/checkins/{date}` | `{"count": 1}`, `{"count": 0}`, `{"skipped": true}` |
+| `POST /tasks/{id}/checklist` | `{"text": "Eggs"}`; goes at the end unless `position` is given |
+| `PATCH/DELETE /checklist/{id}` | `text`, `done`, `position` |
+| `POST /links` | `{"from": "PER-9", "to": "PER-17", "kind": "blocks"}` (any of a task's ids); the same link again answers 200 with the first |
+| `DELETE /links/{id}` | |
+| `POST /tasks/{id}/time` | time added by hand: `started_at`, `ended_at` (Unix ms), `note` |
+| `PATCH/DELETE /time/{id}` | `started_at`, `ended_at`, `note`, `task_id` |
+| `GET /time` | entries on some days: `?from=`, `?to=` (YYYY-MM-DD, default today), `?task=` |
+| `POST /sync/push`, `GET /sync/pull?since=` | sync |
+| `GET /sync/stream` | server-sent events: when to pull |
+| `POST /mcp` (just that, with nothing before it) | MCP (Streamable HTTP); see Agents |
+
+A task is named by its row's id, its short id or an old one (`7k3m9x2q`,
+`PER-12`), in paths and wherever a field takes a task.
 
 Habits come with `stats`: `current` and `best` streak (in days, or weeks
 for per-week habits), `rate` over the last 30 days, `week_done` and
@@ -181,56 +187,56 @@ day, so pass `?today=YYYY-MM-DD`; a day ends at 4 AM. `GET` one habit adds
 a year of `checkins` (`?history=` days).
 
 Tasks come with `checklist` (`total`, `done`) and `subtasks` counts,
-and `time`: `own_ms` on the task itself, `total_ms` with its subtasks,
-and whether a timer `running` on it. `GET` one task adds its `children`,
+and `time`: `own_ms` on the task itself and `total_ms` with its subtasks. `GET` one task adds its `children`,
 its `checklist_items` in order, its `time_entries`, newest first, and
 its `links`, each with its `role` from this task's side (`blocks`,
 `blocked_by`, `relates`, `source_of`, `came_from`) and the `task` at the
 other end.
-Projects, tasks and notes come with `areas`, the ids of every area they're
+They show their `short_id`, and `old_id` when there is one.
+Topics, tasks and notes come with `spaces`, the ids of every space they're
 in, the main one first, and take the same list in `POST` and `PATCH` (or
-`interest_id`, for the main one alone). A project needs at least one; a
-task can have none. On a task in a project, the project's areas always
-stay, and only the others in the list are its own.
-Projects come with `time_ms`, all the time on their tasks. A running
-timer counts up to now. In `GET /api/time`, each entry's `in_range_ms` is
-the part inside those days and `total_ms` adds them up; a day runs 4 AM to
-4 AM in `SLATE_TIMEZONE`, like habits.
+`space_id`, for the main one alone). A topic needs at least one; a task or
+note can have none. On a task in a topic, the topic's spaces always stay, and
+only the others in the list are its own.
+Topics come with `time_ms`, all the time on their tasks. In `GET /time`,
+each entry's `in_range_ms` is the part inside those days and `total_ms` adds
+them up; a day runs 4 AM to 4 AM in `SLATE_TIMEZONE`, like habits.
 
-Interests come with the `spaces` they reach (keys), `counts` (`open_tasks`,
-`done_tasks`, `projects`, `habits`, `open_notes`; a project in several
-interests counts in each, and nothing archived counts as open),
-`next_task` (the first open one, work in progress first), `time` (`week_ms` over the last 7 days, `total_ms`)
-and `last_active_at`. Tasks, projects and habits show their `interest_id`.
+Spaces come with `counts` (`open_tasks`, `done_tasks`, `topics`, `habits`,
+`open_notes`; a topic in several spaces counts in each, and nothing archived
+counts as open), `next_task` (the first open one, work in progress first),
+`time` (`week_ms` over the last 7 days, `total_ms`) and `last_active_at`.
 
-Task list filters: `space`, `status` (comma separated), `project`, `label`,
+Task list filters: `space` (its own or its topic's, any of them), `status`
+(comma separated, `none` for notes), `topic`, `label`,
 `priority`, `parent` (an id, or `none` for top level), `due_before`,
 `due_after`, `do_on_before`, `do_on_after` (each a YYYY-MM-DD bound), `q`
-(words in the title or description, as search reads them), `interest`
-(its own or its project's, any of them), `inbox=true` (no project and no interest at all), `kind` (`task`, the
-default, `note` or `all`), `archived` (`exclude`, the default, `only` or
+(words in the title or description, as search reads them), `no_space=true`
+(no topic and no space at all), `needs_plan=true` (open, with no estimate or
+no day, and not a subtask), `notes` (`exclude`, the default, `only` or
+`include`), `archived` (`exclude`, the default, `only` or
 `include`), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
 `limit`.
 
 The server keeps a full-text index (SQLite FTS5) over task and note titles,
-descriptions, checklist items and time-entry notes, and project names and
+descriptions, checklist items and time-entry notes, and topic names and
 descriptions, archived work included. Triggers keep it in step with every
-write; it's never synced. `GET /api/search?q=` reads it: every word must
+write; it's never synced. `GET /search?q=` reads it: every word must
 match, the start of a word counts and `"quoted words"` match as a phrase.
-Filters: `space`, `project`, `interest`, `kind` (`task`, `note` or
-`project`), `status`, `from` and `to` (YYYY-MM-DD, on when work closed, or
+Filters: `space`, `topic`, `kind` (`task`, `note` or
+`topic`), `status`, `from` and `to` (YYYY-MM-DD, on when work closed, or
 was made if open), `archived` (`include`, the default, `only` or
 `exclude`), `limit` (50, up to 500). Results come live first, then
 archived, best match first, each with the item, `matched` (its fields that
 matched) and a `snippet` with matches in `**`.
 
-`GET /api/review?from=YYYY-MM-DD[&to=][&space=]` (to is today when left
-out) reviews those days: tasks done and projects finished in them, by
-interest and then project, with the time tracked in them and how many
+`GET /review?from=YYYY-MM-DD[&to=][&space=]` (to is today when left
+out) reviews those days: tasks done and topics finished in them, by
+space and then topic, with the time tracked in them and how many
 tasks were canceled. Archived work counts; notes don't.
 
-Work is archived when it is itself, or its project or parent task is, or
-every area it's in is (a project: itself or every area it's in). Tasks and projects show this as
+Work is archived when it is itself, or its topic or parent task is, or
+every space it's in is (a topic: itself or every space it's in). Tasks and topics show this as
 `archived`; `archived_at` is only their own. Lists leave archived work out
 unless asked.
 
@@ -243,7 +249,7 @@ offline edits to different fields on different devices both survive.
 A device keeps an outbox. It pushes it:
 
 ```json
-POST /api/sync/push
+POST /api/v2/sync/push
 {"client_id": "mac", "changes": [
   {"entity": "task", "id": "...", "field": "title", "value": "Ship it",
    "hlc": "0001796500000000-00000-mac"}
@@ -254,7 +260,7 @@ and gets `accepted`, `stale` or `rejected` (with a code) for each. Push
 and pull answers carry the server's clock as `now`; a device whose clock is
 more than 30 seconds off stamps its changes by the server's time, and
 stamps again any change refused as `clock_skew` (more than 5 minutes ahead). Then it
-pulls `GET /api/sync/pull?since=<cursor>` until `more` is false, applying
+pulls `GET /api/v2/sync/pull?since=<cursor>` until `more` is false, applying
 the same rule. `since=0` is a full snapshot.
 
 Each time slate starts, the change log's seq jumps ahead to the clock, and
@@ -264,7 +270,12 @@ gets `409 cursor_unknown`: it clears its copy, pulls from 0 and lays its
 unsynced edits back on top. Edits that had synced after the backup are
 gone everywhere, as they are on the server.
 
-While it's open, a device listens on `GET /api/sync/stream`. It's
+The sync paths from before (`/api/sync/...`) answer `426` too, before they
+read anything, so a tab on an older app can neither send old names nor lose
+work: it keeps its outbox and asks for a reload. The new app gives what's
+waiting there today's names, then pushes it.
+
+While it's open, a device listens on `GET /api/v2/sync/stream`. It's
 server-sent events: a `changes` event with `{"cursor": N}` right away and
 after every write, where `N` is the newest seq. When `N` differs from the
 device's cursor, it pulls. The stream ends every 10 minutes and the browser
@@ -276,7 +287,7 @@ themselves), so a client can mark changes made by agents.
 
 The log keeps only the newest write to each field, so what agents changed
 on tasks and notes is kept apart, in `agent_changes`, from the day the
-server first had that table (`since`). `GET /api/tasks/{id}/agent-changes`
+server first had that table (`since`). `GET /api/v2/tasks/{id}/agent-changes`
 lists a task's, newest first: `field`, `old` and new `value`, `agent`, `at`,
 and `settled`, null while it stands, `undone` once the owner put the old
 value back, or `changed` once something else was written over it. A task an
