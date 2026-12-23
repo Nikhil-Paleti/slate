@@ -101,19 +101,21 @@ fn labels() {
     s.slate(&["label", "add", "home", "--shared"]).ok();
 }
 
-/// What the server does with it is for the server's own tests.
 #[test]
 fn makes_a_topic_a_space() {
     let s = Server::new();
     s.space("life", "Life");
     let body = json!({"id": "launch", "name": "Launch", "spaces": ["life"]});
     s.api("POST", "/api/v2/topics", Some(body));
-    let make = ["topic", "make-space", "lau"];
-    assert_eq!(
-        s.slate(&[&make[..], &["--json"]].concat()).json(),
-        json!({"make_space_from_topic": {"topic": "launch"}})
-    );
-    assert_eq!(s.slate(&make).ok(), "Launch is a space now, not a topic\n");
+    s.slate(&["add", "Write the post 1h fri @launch"]).ok();
     let run = s.slate(&["topic", "make-space", "nope"]);
     assert!(run.stderr().contains("no topic"), "{}", run.stderr());
+
+    assert_eq!(
+        s.slate(&["topic", "make-space", "lau"]).ok(),
+        "Launch is a space now, not a topic\n"
+    );
+    assert_eq!(s.slate(&["topics", "-a"]).ok(), "No topics.\n");
+    let out = s.slate(&["ls", "-s", "launch"]).ok();
+    assert!(out.contains("Write the post"), "{out}");
 }

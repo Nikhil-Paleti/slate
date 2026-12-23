@@ -129,7 +129,7 @@ enum Command {
     },
     /// What's planned for today, what's late, and what it adds up to.
     Today,
-    /// Your day settings: slate settings --evening 21:00
+    /// See or change your settings: slate settings --evening 21:00
     Settings(settings::SettingsArgs),
     /// Mark tasks canceled.
     Cancel {
@@ -220,13 +220,13 @@ enum Command {
     Label(labels::Command),
     /// Today's habits: ✓ done, ○ still to do, – skipped, · not today.
     Habits(habits::ListArgs),
-    /// Tick, skip, make or look back at a habit.
+    /// Tick, skip, make, change, delete or look back at a habit.
     #[command(subcommand)]
     Habit(habits::Command),
     /// Spaces: what you keep coming back to, with next steps and time.
     #[command(aliases = ["areas", "interests"])]
     Spaces(spaces::ListArgs),
-    /// Add, show, start, park, close or edit a space.
+    /// Add, show, change, start, park, close or delete a space.
     #[command(subcommand, aliases = ["area", "interest"])]
     Space(spaces::Command),
     /// List, add, fix or remove time spent on tasks.

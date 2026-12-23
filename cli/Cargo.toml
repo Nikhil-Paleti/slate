@@ -30,9 +30,7 @@ ureq = { version = "3.6", default-features = false, features = ["rustls-no-provi
 
 [dev-dependencies]
 axum = "0.8"
-# Pinned while the server moves to spaces and /api/v2, so its changes on the
-# way there don't break these tests. It goes back to path = ".." with v2.
-slate-server = { package = "slate", git = "https://github.com/Nikhil-Paleti/slate", rev = "a97f7d1fc7a433cae25d91b9b0246d34f6fec0cb" }
+slate-server = { package = "slate", path = ".." }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "net"] }
 

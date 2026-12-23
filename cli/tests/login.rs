@@ -188,9 +188,12 @@ fn keep_token_only_changes_the_server() {
 
 #[test]
 fn a_server_from_before_says_so() {
-    let s = Server::new();
-    let url = format!("{}/old", s.url);
-    let run = s.slate_with(&["login", "--with-token", "--url", &url], &[], Some(TOKEN));
+    let s = Server::older();
+    let run = s.slate_with(
+        &["login", "--with-token", "--url", &s.url],
+        &[],
+        Some(TOKEN),
+    );
     assert_eq!(run.code(), 1);
     assert_eq!(
         run.stderr(),

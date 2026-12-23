@@ -17,7 +17,7 @@ fn adds_and_edits_estimates_and_do_on() {
     let run = s.slate(&["edit", "task-001", "--est", "none"]);
     assert_eq!(run.code(), 1, "a planned task keeps its plan");
     assert!(
-        run.stderr().contains("an estimate and a day"),
+        run.stderr().contains("needs an estimate: give it -e 45m"),
         "{}",
         run.stderr()
     );
