@@ -94,6 +94,7 @@
     "deleted": false,
     "evening_at": null,
     "open_in": null,
+    "theme_color": null,
     "topic_view": null,
     "week_start": null
   },

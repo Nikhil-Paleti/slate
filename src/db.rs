@@ -60,6 +60,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/035_area_items.sql")),
     Migration::Sql(include_str!("../migrations/036_agent_changes.sql")),
     Migration::Sql(include_str!("../migrations/037_default_views.sql")),
+    Migration::Sql(include_str!("../migrations/038_theme_color.sql")),
 ];
 
 /// Handle to the database, cheap to clone.
