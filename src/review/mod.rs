@@ -10,10 +10,12 @@ use jiff::civil::Date;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
+use crate::activity;
 use crate::timer::LIVE;
 
 mod estimates;
 mod places;
+mod plans;
 #[cfg(test)]
 mod tests;
 mod work;
@@ -53,17 +55,28 @@ impl Days {
     fn holds(&self, at: i64) -> bool {
         self.start <= at && at < self.end
     }
+
+    fn each(&self) -> impl Iterator<Item = Date> + use<> {
+        let to = self.to;
+        self.from
+            .series(Span::new().days(1))
+            .take_while(move |d| *d <= to)
+    }
 }
 
-/// The review of `days`, beside `before`. `only` keeps to some spaces, for
-/// an agent limited to them.
+/// The review of `days`, beside `before`. `today` is slate's day now, and
+/// `only` keeps to some spaces, for an agent limited to them.
 pub fn review(
     c: &Connection,
     days: &Days,
     before: &Days,
+    today: Date,
     only: Option<&[String]>,
 ) -> rusqlite::Result<Value> {
     let work = work::load(c, only)?;
+    let since = activity::since(c)?;
+    let plans = plans::Plans::read(&work, &activity::replans(c, 0)?);
+
     let time = time_in(c, &work, days)?;
     let found = places::places(c, &work, &time, days, only)?;
     let (estimates, untimed) = estimates::estimates(&work, days);
@@ -79,6 +92,7 @@ pub fn review(
             "to": before.to.to_string(),
             "done": done.count(),
             "time_ms": time_in(c, &work, before)?.values().sum::<i64>(),
+            "plans": plans.kept(before, since, today),
         })
     } else {
         Value::Null
@@ -95,6 +109,8 @@ pub fn review(
         "previous": previous,
         "spaces": found.spaces,
         "estimates": estimates,
+        "plans": plans.kept(days, since, today),
+        "slipped": plans.slipped(days, today),
     }))
 }
 

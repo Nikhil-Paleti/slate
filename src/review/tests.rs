@@ -18,7 +18,7 @@ fn at(day: i8, hour: i64) -> i64 {
     start + (hour - 4) * HOUR
 }
 
-/// A slate to write to as him or an agent.
+/// A slate that kept changes from the start, for writing as him or an agent.
 struct Week {
     app: TestApp,
     count: u32,
@@ -27,6 +27,11 @@ struct Week {
 impl Week {
     async fn new() -> Week {
         let app = TestApp::new().await;
+        app.engine
+            .db
+            .call(|c| Ok(c.execute("UPDATE task_activity_since SET at = 0", [])?))
+            .await
+            .unwrap();
         Week { app, count: 0 }
     }
 
@@ -81,7 +86,8 @@ impl Week {
             .call(move |c| {
                 let days = Days::new(from, to)?;
                 let before = days.before(None)?;
-                Ok(review(c, &days, &before, only.as_deref())?)
+                let today = date(2026, 5, 11);
+                Ok(review(c, &days, &before, today, only.as_deref())?)
             })
             .await
             .unwrap()
@@ -163,6 +169,82 @@ async fn says_what_was_done_and_where() {
 }
 
 #[tokio::test]
+async fn a_plan_is_kept_when_its_day_ends_with_the_task_done() {
+    let mut w = Week::new().await;
+    let sunday = at(3, 12);
+    for id in [
+        "kept",
+        "moved",
+        "ahead",
+        "late",
+        "dropped",
+        "waiting",
+        "undecided",
+    ] {
+        w.task(id, sunday, json!({"do_on": "2026-05-04"})).await;
+    }
+    w.set("kept", at(4, 20), json!({"status": "done"})).await;
+    // Moved on the day itself, twice, then done on time.
+    w.set("moved", at(4, 20), json!({"do_on": "2026-05-05"}))
+        .await;
+    w.set("moved", at(5, 20), json!({"do_on": "2026-05-08"}))
+        .await;
+    w.set("moved", at(8, 20), json!({"status": "done"})).await;
+    // Moved before the day came, so Monday was never missed.
+    w.set("ahead", at(3, 20), json!({"do_on": "2026-05-06"}))
+        .await;
+    w.set("ahead", at(5, 20), json!({"status": "done"})).await;
+    w.set("late", at(7, 20), json!({"status": "done"})).await;
+    w.set("dropped", at(6, 20), json!({"status": "canceled"}))
+        .await;
+    // A slip of the finger isn't a plan.
+    let two = at(4, 12) + 60_000;
+    w.set("undecided", at(4, 12), json!({"do_on": "2026-05-05"}))
+        .await;
+    w.set("undecided", two, json!({"do_on": "2026-05-04"}))
+        .await;
+    w.set("undecided", at(4, 13), json!({"status": "done"}))
+        .await;
+
+    let r = w.the_week().await;
+    // Kept: kept, ahead, undecided and moved's Friday. Missed: moved's
+    // Monday and Tuesday, late, waiting.
+    assert_eq!(
+        r["plans"],
+        json!({"from": "2026-05-04", "planned": 8, "kept": 4})
+    );
+    let slipped = r["slipped"].as_array().unwrap();
+    let said: Vec<_> = slipped
+        .iter()
+        .map(|s| {
+            format!(
+                "{} {} {}",
+                s["title"].as_str().unwrap(),
+                s["days_late"],
+                s["moves"]
+            )
+        })
+        .collect();
+    assert_eq!(said, ["waiting 6 0", "moved 4 2", "late 3 0"]);
+    assert_eq!(slipped[1]["first_planned"], "2026-05-04");
+    assert_eq!(slipped[1]["planned"], "2026-05-08");
+    assert_eq!(slipped[0]["closed_at"], Value::Null);
+
+    // Nothing is known of plans from before changes were kept.
+    let since = at(6, 12);
+    w.app
+        .engine
+        .db
+        .call(move |c| Ok(c.execute("UPDATE task_activity_since SET at = ?1", [since])?))
+        .await
+        .unwrap();
+    let r = w.the_week().await;
+    assert_eq!(r["plans"]["from"], "2026-05-07");
+    let r = w.review(date(2026, 5, 4), date(2026, 5, 5), None).await;
+    assert_eq!(r["plans"], Value::Null);
+}
+
+#[tokio::test]
 async fn sets_time_beside_estimates() {
     let mut w = Week::new().await;
     let sunday = at(3, 12);
@@ -195,7 +277,11 @@ async fn an_empty_slate_has_nothing_to_say() {
     assert_eq!((&r["done"], &r["time_ms"]), (&json!(0), &json!(0)));
     assert_eq!(r["previous"], Value::Null, "nothing to compare with");
     assert_eq!(r["estimates"], Value::Null);
-    assert_eq!(r["spaces"], json!([]));
+    assert_eq!(
+        r["plans"],
+        json!({"from": "2026-05-04", "planned": 0, "kept": 0})
+    );
+    assert_eq!((&r["spaces"], &r["slipped"]), (&json!([]), &json!([])));
 }
 
 #[test]

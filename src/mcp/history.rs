@@ -137,7 +137,8 @@ pub async fn review(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let out = crate::review::review(c, &days, &before, names.only().as_deref())?;
+            let today = crate::habits::server_today();
+            let out = crate::review::review(c, &days, &before, today, names.only().as_deref())?;
             Ok(out)
         })
         .await

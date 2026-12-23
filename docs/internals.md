@@ -178,6 +178,14 @@ tool all show its numbers (`src/review`). Archived work counts.
   `worked_on` but isn't done, and the time. Work counts in its main space.
 - `estimates`: over the finished tasks with both, the minutes estimated and
   the time spent, and the five `furthest_off`. Null when there are none.
+- `plans`: each day a task was planned for while that day ran is one plan
+  (`planned`), `kept` when the task was done by its end. So one moved from
+  Monday, on Monday, and done on Tuesday counts as one missed and one kept.
+  Null when the period is from before slate kept changes; `from` is the
+  first day it can say.
+- `slipped`: tasks done, or still open, two days or more after the first
+  day they were planned for, with `days_late` and how many `moves` to a
+  later day.
 
 A task is named by its row's id, its short id or an old one (`7k3m9x2q`,
 `PER-12`), in paths and wherever a field takes a task.

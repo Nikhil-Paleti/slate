@@ -2,10 +2,12 @@
 
 use std::collections::HashMap;
 
+use jiff::civil::Date;
 use rusqlite::Connection;
 use rusqlite::types::Value as Sql;
 use serde_json::{Value, json};
 
+use crate::habits::{habit_day, server_zone};
 use crate::space_items;
 use crate::timer::LIVE;
 
@@ -20,6 +22,8 @@ pub struct Work {
     pub status: Option<String>,
     pub created_at: i64,
     pub closed_at: Option<i64>,
+    /// The day it's planned for now, YYYY-MM-DD.
+    pub do_on: Option<Date>,
     /// Minutes.
     pub estimate: Option<i64>,
     pub parent: Option<String>,
@@ -66,7 +70,7 @@ pub fn load(c: &Connection, only: Option<&[String]>) -> rusqlite::Result<HashMap
              SELECT e.task_id AS id, sum(max(0, e.ended_at - e.started_at)) AS ms
              FROM timeentries e WHERE {LIVE} GROUP BY 1)
          SELECT t.id, t.short_id, t.old_id, t.title, t.status IS NULL, t.status, t.created_at,
-                t.closed_at, t.estimate, t.parent_id, ch.agent,
+                t.closed_at, t.do_on, t.estimate, t.parent_id, ch.agent,
                 coalesce(spent.ms, 0)
          FROM tasks t
          LEFT JOIN spent ON spent.id = t.id
@@ -83,12 +87,21 @@ pub fn load(c: &Connection, only: Option<&[String]>) -> rusqlite::Result<HashMap
             status: r.get(5)?,
             created_at: r.get(6)?,
             closed_at: r.get(7)?,
-            estimate: r.get(8)?,
-            parent: r.get(9)?,
-            set_by: r.get(10)?,
-            time_ms: r.get(11)?,
+            do_on: r
+                .get::<_, Option<String>>(8)?
+                .and_then(|d| crate::habits::parse_date(&d)),
+            estimate: r.get(9)?,
+            parent: r.get(10)?,
+            set_by: r.get(11)?,
+            time_ms: r.get(12)?,
         };
         Ok((work.id.clone(), work))
     })?
     .collect()
+}
+
+/// The slate day (4 AM to 4 AM) a moment falls on.
+pub fn day_of(ms: i64) -> Date {
+    let at = jiff::Timestamp::from_millisecond(ms).unwrap_or_default();
+    habit_day(at, server_zone())
 }
