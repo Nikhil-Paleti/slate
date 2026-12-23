@@ -441,7 +441,7 @@ pub fn rm(ctx: &Ctx, a: RmArgs) -> Done {
         }
         let n = tasks.len();
         eprint!(
-            "Delete {}? This can't be undone from slate. [y/N] ",
+            "Delete {}? slate restore brings back what you delete. [y/N] ",
             if n == 1 {
                 "it".to_owned()
             } else {
@@ -470,4 +470,15 @@ pub fn rm(ctx: &Ctx, a: RmArgs) -> Done {
         format!("Deleted {}", keys.join(", "))
     });
     Ok(())
+}
+
+/// `slate restore`: brings deleted tasks back, by the ids they had.
+pub fn restore(ctx: &Ctx, keys: &[String]) -> Done {
+    let mut back = Vec::new();
+    for key in keys {
+        ctx.api
+            .tool("delete_task", &json!({ "id": key, "restore": true }))?;
+        back.push(get(ctx, key)?);
+    }
+    show_changed(ctx, back)
 }
