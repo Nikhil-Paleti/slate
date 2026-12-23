@@ -1,0 +1,301 @@
+//! One made-up week in May 2026, Monday the 4th to Sunday the 10th, looked
+//! at on the Monday after.
+
+use jiff::civil::{Date, date};
+use serde_json::{Value, json};
+
+use super::{Days, review};
+
+use crate::engine::{Author, Change};
+use crate::hlc::Hlc;
+use crate::testutil::TestApp;
+
+const HOUR: i64 = 3_600_000;
+
+/// `hour` on the clock on that day of May, as Unix ms.
+fn at(day: i8, hour: i64) -> i64 {
+    let (start, _) = crate::timer::days_ms(date(2026, 5, day), date(2026, 5, day)).unwrap();
+    start + (hour - 4) * HOUR
+}
+
+/// A slate that kept changes from the start, for writing as him or an agent.
+struct Week {
+    app: TestApp,
+    count: u32,
+}
+
+impl Week {
+    async fn new() -> Week {
+        let app = TestApp::new().await;
+        app.engine
+            .db
+            .call(|c| Ok(c.execute("UPDATE task_activity_since SET at = 0", [])?))
+            .await
+            .unwrap();
+        Week { app, count: 0 }
+    }
+
+    async fn write(&mut self, who: &str, ms: i64, entity: &str, id: &str, fields: Value) {
+        let mut changes = Vec::new();
+        for (field, value) in fields.as_object().unwrap() {
+            self.count += 1;
+            let hlc = Hlc {
+                ms: ms as u64,
+                counter: self.count,
+                node: "mac".into(),
+            };
+            changes.push(Change {
+                entity: entity.into(),
+                id: id.into(),
+                field: field.clone(),
+                value: value.clone(),
+                hlc: hlc.to_string(),
+            });
+        }
+        let mut author = Author::user("Nikhil");
+        author.agent = (who != "me").then(|| who.to_owned());
+        let out = self.app.engine.push(author, "mac".into(), changes).await;
+        for o in out.unwrap() {
+            assert_eq!(serde_json::to_value(o).unwrap()["result"], "accepted");
+        }
+    }
+
+    async fn task(&mut self, id: &str, ms: i64, fields: Value) {
+        let mut all = json!({"title": id, "status": "todo"});
+        all.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        self.write("me", ms, "task", id, all).await;
+    }
+
+    async fn set(&mut self, id: &str, ms: i64, fields: Value) {
+        self.write("me", ms, "task", id, fields).await;
+    }
+
+    async fn spend(&mut self, task: &str, ms: i64, minutes: i64) {
+        let id = format!("e{}", self.count);
+        let fields = json!({"ended_at": ms + minutes * 60_000, "started_at": ms, "task_id": task});
+        self.write("me", ms + minutes * 60_000, "timeentry", &id, fields)
+            .await;
+    }
+
+    async fn review(&self, from: Date, to: Date, only: Option<Vec<String>>) -> Value {
+        self.app
+            .engine
+            .db
+            .call(move |c| {
+                let days = Days::new(from, to)?;
+                let before = days.before(None)?;
+                let today = date(2026, 5, 11);
+                Ok(review(c, &days, &before, today, only.as_deref())?)
+            })
+            .await
+            .unwrap()
+    }
+
+    async fn the_week(&self) -> Value {
+        self.review(date(2026, 5, 4), date(2026, 5, 10), None).await
+    }
+}
+
+fn titles(list: &Value) -> Vec<&str> {
+    let list = list.as_array().unwrap();
+    list.iter().map(|t| t["title"].as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn says_what_was_done_and_where() {
+    let mut w = Week::new().await;
+    let long_ago = at(1, 10);
+    w.write("me", long_ago, "space", "home", json!({"name": "Home"}))
+        .await;
+    let shed = json!({"name": "Shed", "space_id": "home"});
+    w.write("me", long_ago, "topic", "shed", shed).await;
+    w.task("saw", long_ago, json!({"topic_id": "shed"})).await;
+    w.task("nail", long_ago, json!({"topic_id": "shed"})).await;
+    w.task("tap", long_ago, json!({"space_id": "home"})).await;
+    w.task("papers", long_ago, json!({})).await;
+    w.task("early", long_ago, json!({})).await;
+    w.task("no", long_ago, json!({})).await;
+    w.set("early", at(2, 12), json!({"status": "done"})).await;
+    w.set("saw", at(5, 20), json!({"status": "done"})).await;
+    w.write("Codex", at(6, 20), "task", "tap", json!({"status": "done"}))
+        .await;
+    w.set("no", at(6, 21), json!({"status": "canceled"})).await;
+    w.spend("saw", at(5, 18), 90).await;
+    w.spend("nail", at(6, 18), 30).await;
+    // Past 4 AM: two hours of this are Thursday's, one is Friday's.
+    w.spend("papers", at(7, 26), 180).await;
+
+    let r = w.the_week().await;
+    assert_eq!((&r["done"], &r["done_by_agents"]), (&json!(2), &json!(1)));
+    assert_eq!((&r["canceled"], &r["done_untimed"]), (&json!(1), &json!(1)));
+    assert_eq!(r["time_ms"], 5 * HOUR);
+    assert_eq!(r["previous"]["done"], 1, "{}", r["previous"]);
+    assert_eq!(r["previous"]["from"], "2026-04-27");
+
+    let home = &r["spaces"][0];
+    assert_eq!(home["space"]["name"], "Home");
+    assert_eq!(
+        (&home["done"], &home["time_ms"]),
+        (&json!(2), &json!(2 * HOUR))
+    );
+    let shed = &home["topics"][0];
+    assert_eq!(shed["topic"]["name"], "Shed");
+    assert_eq!(titles(&shed["done"]), ["saw"]);
+    assert_eq!(shed["done"][0]["time_ms"], 90 * 60_000);
+    assert_eq!(
+        titles(&shed["worked_on"]),
+        ["nail"],
+        "open, with time on it"
+    );
+    assert_eq!(home["topics"][1]["topic"], Value::Null);
+    assert_eq!(home["topics"][1]["done"][0]["agent"], "Codex");
+    assert_eq!(
+        r["spaces"][1]["space"],
+        Value::Null,
+        "in no space comes last"
+    );
+
+    let only = w
+        .review(
+            date(2026, 5, 4),
+            date(2026, 5, 10),
+            Some(vec!["home".into()]),
+        )
+        .await;
+    assert!(!only.to_string().contains("papers"), "{only}");
+    assert_eq!(only["done"], 2);
+}
+
+#[tokio::test]
+async fn a_plan_is_kept_when_its_day_ends_with_the_task_done() {
+    let mut w = Week::new().await;
+    let sunday = at(3, 12);
+    for id in [
+        "kept",
+        "moved",
+        "ahead",
+        "late",
+        "dropped",
+        "waiting",
+        "undecided",
+    ] {
+        w.task(id, sunday, json!({"do_on": "2026-05-04"})).await;
+    }
+    w.set("kept", at(4, 20), json!({"status": "done"})).await;
+    // Moved on the day itself, twice, then done on time.
+    w.set("moved", at(4, 20), json!({"do_on": "2026-05-05"}))
+        .await;
+    w.set("moved", at(5, 20), json!({"do_on": "2026-05-08"}))
+        .await;
+    w.set("moved", at(8, 20), json!({"status": "done"})).await;
+    // Moved before the day came, so Monday was never missed.
+    w.set("ahead", at(3, 20), json!({"do_on": "2026-05-06"}))
+        .await;
+    w.set("ahead", at(5, 20), json!({"status": "done"})).await;
+    w.set("late", at(7, 20), json!({"status": "done"})).await;
+    w.set("dropped", at(6, 20), json!({"status": "canceled"}))
+        .await;
+    // A slip of the finger isn't a plan.
+    let two = at(4, 12) + 60_000;
+    w.set("undecided", at(4, 12), json!({"do_on": "2026-05-05"}))
+        .await;
+    w.set("undecided", two, json!({"do_on": "2026-05-04"}))
+        .await;
+    w.set("undecided", at(4, 13), json!({"status": "done"}))
+        .await;
+
+    let r = w.the_week().await;
+    // Kept: kept, ahead, undecided and moved's Friday. Missed: moved's
+    // Monday and Tuesday, late, waiting.
+    assert_eq!(
+        r["plans"],
+        json!({"from": "2026-05-04", "planned": 8, "kept": 4})
+    );
+    let slipped = r["slipped"].as_array().unwrap();
+    let said: Vec<_> = slipped
+        .iter()
+        .map(|s| {
+            format!(
+                "{} {} {}",
+                s["title"].as_str().unwrap(),
+                s["days_late"],
+                s["moves"]
+            )
+        })
+        .collect();
+    assert_eq!(said, ["waiting 6 0", "moved 4 2", "late 3 0"]);
+    assert_eq!(slipped[1]["first_planned"], "2026-05-04");
+    assert_eq!(slipped[1]["planned"], "2026-05-08");
+    assert_eq!(slipped[0]["closed_at"], Value::Null);
+
+    // Nothing is known of plans from before changes were kept.
+    let since = at(6, 12);
+    w.app
+        .engine
+        .db
+        .call(move |c| Ok(c.execute("UPDATE task_activity_since SET at = ?1", [since])?))
+        .await
+        .unwrap();
+    let r = w.the_week().await;
+    assert_eq!(r["plans"]["from"], "2026-05-07");
+    let r = w.review(date(2026, 5, 4), date(2026, 5, 5), None).await;
+    assert_eq!(r["plans"], Value::Null);
+}
+
+#[tokio::test]
+async fn sets_time_beside_estimates() {
+    let mut w = Week::new().await;
+    let sunday = at(3, 12);
+    w.task("roof", sunday, json!({"estimate": 60})).await;
+    w.task("step", sunday, json!({"estimate": 15, "parent_id": "roof"}))
+        .await;
+    w.task("spot-on", sunday, json!({"estimate": 30})).await;
+    w.task("guessless", sunday, json!({})).await;
+    w.task("untimed", sunday, json!({"estimate": 30})).await;
+    w.spend("roof", at(4, 10), 60).await;
+    w.spend("step", at(4, 12), 40).await;
+    w.spend("spot-on", at(4, 14), 30).await;
+    w.spend("guessless", at(4, 16), 30).await;
+    for id in ["step", "roof", "spot-on", "guessless", "untimed"] {
+        w.set(id, at(5, 20), json!({"status": "done"})).await;
+    }
+    let r = w.the_week().await;
+    let e = &r["estimates"];
+    assert_eq!((&e["tasks"], &e["estimate"]), (&json!(2), &json!(90)));
+    assert_eq!(e["time_ms"], 130 * 60_000, "a subtask's time counts once");
+    assert_eq!(titles(&e["furthest_off"]), ["roof"]);
+    assert_eq!(e["furthest_off"][0]["time_ms"], 100 * 60_000);
+    assert_eq!(r["done_untimed"], 1);
+}
+
+#[tokio::test]
+async fn an_empty_slate_has_nothing_to_say() {
+    let w = Week::new().await;
+    let r = w.the_week().await;
+    assert_eq!((&r["done"], &r["time_ms"]), (&json!(0), &json!(0)));
+    assert_eq!(r["previous"], Value::Null, "nothing to compare with");
+    assert_eq!(r["estimates"], Value::Null);
+    assert_eq!(
+        r["plans"],
+        json!({"from": "2026-05-04", "planned": 0, "kept": 0})
+    );
+    assert_eq!((&r["spaces"], &r["slipped"]), (&json!([]), &json!([])));
+}
+
+#[test]
+fn compares_with_as_many_days() {
+    let days = Days::new(date(2026, 3, 1), date(2026, 3, 31)).unwrap();
+    let before = days.before(None).unwrap();
+    assert_eq!(
+        (before.from, before.to),
+        (date(2026, 1, 29), date(2026, 2, 28))
+    );
+    // February is shorter, and stops where March begins.
+    let before = days.before(Some(date(2026, 2, 1))).unwrap();
+    assert_eq!(
+        (before.from, before.to),
+        (date(2026, 2, 1), date(2026, 2, 28))
+    );
+}

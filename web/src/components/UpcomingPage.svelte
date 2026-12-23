@@ -40,7 +40,7 @@
     </ListGroup>
   {:else}
     {#if screen.session.loaded}
-      <EmptyState title="Nothing coming up" description="Give a task a Do on or due day to see it here." />
+      <EmptyState title="Nothing coming up" description="Give a task a day or a due date to see it here." />
     {/if}
   {/each}
 </main>
