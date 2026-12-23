@@ -115,8 +115,43 @@ fn by_id(list: &[Value]) -> HashMap<String, String> {
         .collect()
 }
 
+/// How long a task should take and the day to do it (red once missed), or
+/// which of the two it lacks. A note and a subtask need neither.
+fn plan_cells(st: Style, i: &Value, today: Date) -> Vec<String> {
+    let status = i["status"].as_str();
+    let closed = matches!(status, Some("done" | "canceled"));
+    let estimate = i["estimate"].as_i64().filter(|_| status.is_some());
+    let day = i["do_on"].as_str().filter(|_| status.is_some());
+    let mut cells = Vec::new();
+    if let Some(m) = estimate {
+        cells.push(st.dim(&format!("~{}", crate::estimate::show(m))));
+    }
+    if let Some(day) = day {
+        let at = i["do_at"].as_str().map(|t| format!(" {t}"));
+        let (text, when) = match day.parse::<Date>() {
+            Ok(d) => dates::short(d, today),
+            Err(_) => (day.to_owned(), When::Later),
+        };
+        let text = text + &at.unwrap_or_default();
+        cells.push(match when {
+            _ if closed => st.dim(&text),
+            When::Overdue => st.red(&text),
+            _ => text,
+        });
+    }
+    if status.is_some() && !closed && i["parent_id"].is_null() {
+        match (estimate, day) {
+            (None, None) => cells.push(st.dim("no plan")),
+            (None, _) => cells.push(st.dim("no estimate")),
+            (_, None) => cells.push(st.dim("no day")),
+            _ => {}
+        }
+    }
+    cells
+}
+
 /// One task as table cells: id, status, priority, then the title with its
-/// labels, topic, subtask and checklist counts and due date.
+/// labels, topic, subtask and checklist counts, plan and deadline.
 pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     let closed = matches!(i["status"].as_str(), Some("done" | "canceled"));
     let mut title = i["title"].as_str().unwrap_or("").to_owned();
@@ -145,11 +180,9 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     if list["total"].as_i64().unwrap_or(0) > 0 {
         extra.push(st.dim(&format!("☑{}/{}", list["done"], list["total"])));
     }
+    extra.extend(plan_cells(st, i, today));
     if let Some(due) = i["due"].as_str() {
-        extra.push(due_cell(st, due, today, closed));
-    }
-    if let Some(m) = i["estimate"].as_i64() {
-        extra.push(st.dim(&format!("~{}", crate::estimate::show(m))));
+        extra.push(format!("due {}", due_cell(st, due, today, closed)));
     }
     if i["archived"].as_bool() == Some(true) {
         extra.push(st.dim("archived"));
@@ -345,6 +378,7 @@ mod tests {
         let i = json!({
             "short_id": "PER-3", "title": "Renew car registration", "status": "todo",
             "priority": 2, "labels": ["e"], "topic_id": "h", "due": "2026-12-11",
+            "estimate": 90, "do_on": "2026-12-07", "do_at": "10:00",
             "subtasks": {"total": 2, "done": 1}, "checklist": {"total": 3, "done": 0},
         });
         let today = jiff::civil::date(2026, 12, 6);
@@ -354,8 +388,18 @@ mod tests {
                 "PER-3",
                 "○ Todo",
                 "High",
-                "Renew car registration  #errand @HomeStuff 1/2 ☑0/3 Fri"
+                "Renew car registration  #errand @HomeStuff 1/2 ☑0/3 ~1h30 tomorrow 10:00 due Fri"
             ]
         );
+        let title = |i: Value| row(st, &i, &names, today)[3].clone();
+        let i = |status: Value| json!({"title": "Paint", "status": status});
+        assert_eq!(title(i(json!("backlog"))), "Paint  no plan");
+        assert_eq!(title(i(json!("done"))), "Paint");
+        assert_eq!(title(i(Value::Null)), "Paint", "a note needs none");
+        let mut half = i(json!("todo"));
+        half["estimate"] = json!(30);
+        assert_eq!(title(half.clone()), "Paint  ~30m no day");
+        half["parent_id"] = json!("a");
+        assert_eq!(title(half), "Paint  ~30m", "nor does a subtask");
     }
 }
