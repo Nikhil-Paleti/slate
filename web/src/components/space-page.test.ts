@@ -100,12 +100,12 @@ describe('space page', () => {
     unmount(comp);
   });
 
-  it('says nothing was logged instead of drawing eight empty bars', async () => {
+  it('leaves the last 8 weeks out until there is time in them', async () => {
     const { target, session, comp } = await spacePage();
     session.replica.edit('timeentry', 'e1', { deleted: true });
     flushSync();
-    expect(target.querySelector('.history .mica-sparkbars')).toBeNull();
-    expect(target.querySelector('.history')?.textContent).toContain('Nothing logged yet');
+    expect(target.querySelector('.week')).toBeNull();
+    expect(target.textContent).not.toContain('Last 8 weeks');
     unmount(comp);
   });
 
