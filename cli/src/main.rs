@@ -11,6 +11,7 @@ mod dates;
 mod edit;
 mod estimate;
 mod habits;
+mod history;
 mod hours;
 mod labels;
 mod links;
@@ -79,6 +80,18 @@ enum Command {
     Show {
         /// Its short id, like WRK-12.
         task: String,
+    },
+    /// Show what agents changed on a task, numbered, newest first.
+    History {
+        /// Its short id, like WRK-12.
+        task: String,
+    },
+    /// Put back one change an agent made: slate undo WRK-12 3
+    Undo {
+        /// Its short id, like WRK-12.
+        task: String,
+        /// The change's number in slate history.
+        change: i64,
     },
     /// Put a task before or after another in your order:
     /// slate move WRK-12 --before WRK-3
@@ -303,6 +316,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Search(a) => search::search(&ctx, a),
         Command::Review(a) => review::review(&ctx, a),
         Command::Show { task } => tasks::show(&ctx, &task),
+        Command::History { task } => history::show(&ctx, &task),
+        Command::Undo { task, change } => history::undo(&ctx, &task, change),
         Command::Move(a) => edit::place(&ctx, a),
         Command::Edit(a) => edit::edit(&ctx, a),
         Command::Done { tasks } => edit::set_status(&ctx, &tasks, "done"),
