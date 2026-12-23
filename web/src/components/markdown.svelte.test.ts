@@ -42,7 +42,7 @@ describe('pictures in Markdown', () => {
 
   it('says when one is not sent yet', async () => {
     const pictures = new Pictures(new MemoryFiles(), { send: async () => {}, get: async () => null });
-    const id = await pictures.add(png());
+    const id = pictures.add(png());
     await pictures.saved(pictureText(id, ''));
     const { img, done } = await show(pictureText(id, ''), new Pictures(pictures['store'], pictures['api']));
     await vi.waitFor(() => expect(img().title).toBe('Not sent to slate yet'));
