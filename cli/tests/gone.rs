@@ -36,5 +36,8 @@ fn old_commands_say_what_to_use() {
         assert_eq!(e["error"]["code"], "gone", "{args:?}");
     }
     let help = s.slate(&["--help"]).ok();
-    assert!(!help.contains("timer") && !help.contains("hours"), "{help}");
+    for gone in ["timer", "t", "hours", "week", "use"] {
+        let listed = |l: &str| l.split_whitespace().next() == Some(gone);
+        assert!(!help.lines().any(listed), "{gone}: {help}");
+    }
 }
