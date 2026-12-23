@@ -193,7 +193,7 @@ pub const TOOLS: &[Tool] = &[
         topic's or area's by default (where it already is), or any topic's or \
         area's, where it shows that it lives elsewhere. It goes to a free place, or beside the card named in near (and into that \
         card's frame), or into the frame named in frame. A card already on the canvas stays \
-        put unless near or frame moves it. Use it to lay out related notes and tasks, like a \
+        put unless near or frame moves it, or out_of_frame takes it out of the one it's in. Use it to lay out related notes and tasks, like a \
         paper's notes beside each other. Returns the canvas outline.",
         schema: canvas::place_on_canvas_schema,
         writes: true,
@@ -230,6 +230,15 @@ pub const TOOLS: &[Tool] = &[
         schema: canvas::update_frame_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "delete_frame",
+        title: "Remove a frame",
+        description: "Takes a frame off a canvas by name; restore true draws it again. The cards in it stay where \
+        they are, in no frame. Returns the canvas.",
+        schema: delete::delete_frame_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "link_tasks",
@@ -677,6 +686,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "remove_from_canvas" => canvas::remove_from_canvas(ctx, args).await,
         "create_frame" => canvas::create_frame(ctx, args).await,
         "update_frame" => canvas::update_frame(ctx, args).await,
+        "delete_frame" => delete::delete_frame(ctx, args).await,
         "link_tasks" => links::link_tasks(ctx, args).await,
         "unlink_tasks" => links::unlink_tasks(ctx, args).await,
         "get_timer" => time::get_timer(ctx).await,
@@ -765,6 +775,7 @@ mod tests {
                 "batch",
                 "update_checklist_item",
                 "remove_from_canvas",
+                "delete_frame",
                 "unlink_tasks",
                 "delete_topic",
                 "delete_space",

@@ -49,6 +49,17 @@ pub fn delete_habit_schema() -> Value {
     })
 }
 
+pub fn delete_frame_schema() -> Value {
+    let mut props = super::canvas::home_props("it's on");
+    props.insert(
+        "frame".into(),
+        json!({ "type": "string", "description": "The frame's name or its id (see get_canvas)." }),
+    );
+    props.insert("restore".into(), json!({ "type": "boolean", "description": "true draws a removed one again where it was. Default false." }));
+    json!({ "type": "object", "properties": props, "required": ["frame"],
+            "additionalProperties": false })
+}
+
 /// Whether the call asks to bring something back instead of deleting it.
 fn restoring(args: &Value) -> Result<bool, ToolError> {
     match &args["restore"] {
@@ -193,6 +204,43 @@ pub async fn delete_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         Ok(json!({ "deleted": habit["name"], "id": id }))
     })
     .await
+}
+
+/// `delete_frame`: answers with the canvas as it is without it, or with it
+/// again.
+pub async fn delete_frame(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let restore = restoring(&args)?;
+    let given = args["frame"].as_str().unwrap_or_default().trim().to_owned();
+    if given.is_empty() {
+        return Err(ToolError("frame is required: its name or id".into()));
+    }
+    let (home, name) = in_write(ctx, move |w, names| {
+        let (home, name) = super::canvas::home(w.tx(), names, &args)?;
+        let canvas = home.canvas_id();
+        let id = if restore {
+            w.tx()
+                .query_row(
+                    "SELECT id FROM frames WHERE canvas_id = ?1 AND deleted = 1
+                       AND (id = ?2 OR lower(name) = lower(?2))
+                     ORDER BY updated_at DESC, id LIMIT 1",
+                    [&canvas, &given],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?
+                .ok_or_else(|| {
+                    ToolError(format!("no removed frame {given:?} on {name}'s canvas"))
+                })?
+        } else {
+            let frames = crate::canvas::frames(w.tx(), &canvas)?;
+            super::canvas::find_frame(&frames, &given, &name)?
+                .id
+                .clone()
+        };
+        set_deleted(w, Entity::Frame, &id, !restore)?;
+        Ok((home, name))
+    })
+    .await?;
+    super::canvas::show(ctx, home, name).await
 }
 
 #[cfg(test)]
