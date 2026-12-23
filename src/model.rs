@@ -186,7 +186,6 @@ enum Kind {
     /// Text of at most this many characters that only the server writes.
     ServerText(usize),
     Time,
-    OptTime,
     /// A moment in Unix milliseconds, or null.
     OptAt,
     OptClock,
@@ -255,7 +254,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::CheckItem, "position") => Text(POSITION),
         (Entity::TimeEntry, "task_id") => Ref(Entity::Task),
         (Entity::TimeEntry, "started_at") => Time,
-        (Entity::TimeEntry, "ended_at") => OptTime,
+        (Entity::TimeEntry, "ended_at") => Time,
         (Entity::TimeEntry, "note") => Text(500),
         // The agent whose tool call made the entry; set by the server.
         (Entity::TimeEntry, "agent") => ServerText(NAME),
@@ -414,13 +413,6 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
             v => match v.as_i64() {
                 Some(ms) if valid_time(ms) => Ok(Sql::Integer(ms)),
                 _ => Err(bad("a time in Unix milliseconds, or null")),
-            },
-        },
-        Kind::OptTime => match value {
-            Value::Null => Ok(Sql::Null),
-            v => match v.as_i64() {
-                Some(ms) if valid_time(ms) => Ok(Sql::Integer(ms)),
-                _ => Err(bad("a time in Unix milliseconds, or null while running")),
             },
         },
         Kind::Rect => match value.as_str() {
@@ -1090,7 +1082,6 @@ mod tests {
             ok(Entity::TimeEntry, "started_at", json!(t)),
             Sql::Integer(t)
         );
-        assert_eq!(ok(Entity::TimeEntry, "ended_at", json!(null)), Sql::Null);
         assert_eq!(ok(Entity::TimeEntry, "ended_at", json!(t)), Sql::Integer(t));
         assert_eq!(
             code(Entity::TimeEntry, "started_at", json!(null)),
@@ -1104,6 +1095,11 @@ mod tests {
         assert_eq!(
             code(Entity::TimeEntry, "ended_at", json!("10:00")),
             "invalid_value"
+        );
+        assert_eq!(
+            code(Entity::TimeEntry, "ended_at", json!(null)),
+            "invalid_value",
+            "an entry always has its end"
         );
         assert_eq!(
             code(Entity::TimeEntry, "minutes", json!(5)),

@@ -21,14 +21,12 @@ struct Group {
     time_ms: i64,
 }
 
-/// The review of `[from, to)` (Unix ms), now being `now` for running
-/// timers. `space` narrows it to one space and `spaces` to some (an agent
-/// limited to them).
+/// The review of `[from, to)` (Unix ms). `space` narrows it to one space and
+/// `spaces` to some (an agent limited to them).
 pub fn review(
     c: &Connection,
     from: i64,
     to: i64,
-    now: i64,
     space: Option<&str>,
     spaces: Option<&[String]>,
 ) -> rusqlite::Result<Value> {
@@ -75,21 +73,18 @@ pub fn review(
         }));
     }
 
-    let mut time_args = args.clone();
-    time_args.push(now.into());
-    let now_arg = time_args.len();
     let mut stmt = c.prepare(&format!(
         "SELECT i.project_id, {main},
-                sum(max(0, min(coalesce(e.ended_at, ?{now_arg}), ?2) - max(e.started_at, ?1)))
+                sum(max(0, min(e.ended_at, ?2) - max(e.started_at, ?1)))
          FROM timeentries e
          JOIN tasks i ON i.id = e.task_id AND i.deleted = 0
          LEFT JOIN spaces s ON s.id = i.space_id
          WHERE e.deleted = 0 AND e.started_at IS NOT NULL
-           AND e.started_at < ?2 AND coalesce(e.ended_at, ?{now_arg}) > ?1{scope}
+           AND e.started_at < ?2 AND e.ended_at > ?1{scope}
          GROUP BY 1, 2",
         main = areas::task_main("i")
     ))?;
-    let mut rows = stmt.query(rusqlite::params_from_iter(&time_args))?;
+    let mut rows = stmt.query(rusqlite::params_from_iter(&args))?;
     while let Some(r) = rows.next()? {
         let ms: i64 = r.get(2)?;
         if ms > 0 {

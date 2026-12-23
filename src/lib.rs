@@ -19,6 +19,7 @@ pub mod interests;
 pub mod links;
 pub mod mcp;
 pub mod model;
+pub mod moves;
 pub mod note_move;
 pub mod order;
 pub mod purge;

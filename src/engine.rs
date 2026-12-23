@@ -1625,7 +1625,7 @@ mod tests {
     }
 
     #[test]
-    fn notes_take_no_timers() {
+    fn notes_take_no_time() {
         let mut c = conn();
         let t = |id: &str| change("task", id, "title", json!(id), WALL, "mac");
         push(&mut c, "mac", &[t("n"), t("a")]);
@@ -1651,13 +1651,13 @@ mod tests {
             "mac",
             &[entry("e1", "n"), entry("e2", "a"), started("e2")],
         );
-        assert_eq!(codes(out), ["note_timer", "ok", "ok"]);
+        assert_eq!(codes(out), ["note_time", "ok", "ok"]);
         let out = push(
             &mut c,
             "mac",
             &[change("task", "a", "kind", json!("note"), WALL + 1, "mac")],
         );
-        assert_eq!(codes(out), ["note_timer"]);
+        assert_eq!(codes(out), ["ok"], "time it had stays");
     }
 
     #[test]

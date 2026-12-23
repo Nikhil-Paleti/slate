@@ -60,7 +60,6 @@ async fn review(
                 c,
                 start,
                 end,
-                crate::timer::now_ms(),
                 q.space.as_deref(),
                 None,
             )?)

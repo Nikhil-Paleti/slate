@@ -63,6 +63,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/038_theme_color.sql")),
     Migration::Sql(include_str!("../migrations/039_topic_color.sql")),
     Migration::Sql(include_str!("../migrations/040_expand_subtasks.sql")),
+    Migration::Rust(crate::moves::end_timers),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -155,6 +156,13 @@ pub fn schema_version(conn: &Connection) -> rusqlite::Result<usize> {
 
 fn migrate(conn: &mut Connection) -> anyhow::Result<Vec<String>> {
     run_migrations(conn, MIGRATIONS)
+}
+
+/// Brings a test's database up to schema `version`, to fill it in as it
+/// stood then.
+#[cfg(test)]
+pub fn migrate_to(conn: &mut Connection, version: usize) -> anyhow::Result<Vec<String>> {
+    run_migrations(conn, &MIGRATIONS[..version])
 }
 
 /// Applies the migrations the database hasn't had, each in its own
