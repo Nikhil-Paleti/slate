@@ -51,7 +51,7 @@ pub fn places(
         })
         .collect();
     here.sort_by_key(|w| (w.closed_at.unwrap_or(i64::MAX), w.id.clone()));
-    let homes = homes(c, &here)?;
+    let homes = homes(c, &here, only)?;
     let mut out = Found::default();
     let mut groups: BTreeMap<Home, Group> = BTreeMap::new();
     for w in here {
@@ -134,18 +134,39 @@ fn name(c: &Connection, table: &str, id: &str) -> rusqlite::Result<String> {
 }
 
 /// The home of each of these tasks, by id.
-fn homes(c: &Connection, work: &[&Work]) -> rusqlite::Result<HashMap<String, Home>> {
+fn homes(
+    c: &Connection,
+    work: &[&Work],
+    only: Option<&[String]>,
+) -> rusqlite::Result<HashMap<String, Home>> {
     let ids: Vec<&str> = work.iter().map(|w| w.id.as_str()).collect();
     c.prepare(&format!(
-        "SELECT t.id, {main}, p.id FROM tasks t
-         LEFT JOIN topics p ON p.id = t.topic_id AND p.deleted = 0
+        "SELECT t.id, {all}, p.id FROM tasks t
+         LEFT JOIN topics p ON p.id = t.topic_id AND p.deleted = 0 AND (?2 IS NULL OR {seen})
          WHERE t.id IN (SELECT value FROM json_each(?1))",
-        main = space_items::task_main("t")
+        all = space_items::task_all("t"),
+        seen = space_items::topic_in_any("p", "?2")
     ))?
-    .query_map([json!(ids).to_string()], |r| {
-        Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))
-    })?
+    .query_map(
+        rusqlite::params![json!(ids).to_string(), only.map(|o| json!(o).to_string())],
+        |r| {
+            Ok((
+                r.get(0)?,
+                (first_of(&r.get::<_, String>(1)?, only), r.get(2)?),
+            ))
+        },
+    )?
     .collect()
+}
+
+/// The main one of these spaces (a JSON list, the main one first), or for an
+/// agent limited to some, the first of its own.
+fn first_of(spaces: &str, only: Option<&[String]>) -> Option<String> {
+    let spaces: Vec<String> = serde_json::from_str(spaces).unwrap_or_default();
+    let mut seen = spaces
+        .into_iter()
+        .filter(|s| only.is_none_or(|o| o.contains(s)));
+    seen.next()
 }
 
 type FinishedTopic = (String, Option<String>, i64);
@@ -162,13 +183,14 @@ fn finished_topics(
         within = format!(" AND {}", space_items::topic_in_any("i", "?3"));
     }
     c.prepare(&format!(
-        "SELECT i.id, {main}, i.closed_at FROM topics i
+        "SELECT i.id, {all}, i.closed_at FROM topics i
          WHERE i.deleted = 0 AND i.status = 'done'
            AND i.closed_at >= ?1 AND i.closed_at < ?2{within}",
-        main = space_items::topic_main("i")
+        all = space_items::topic_all("i")
     ))?
     .query_map(rusqlite::params_from_iter(&args), |r| {
-        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        let spaces: String = r.get(1)?;
+        Ok((r.get(0)?, first_of(&spaces, only), r.get(2)?))
     })?
     .collect()
 }

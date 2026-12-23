@@ -225,7 +225,7 @@ fn view(c: &Connection, names: &Names, made: &Made) -> Result<Value, ToolError> 
         Made::Task(id) => {
             read::task_view(c, names, id)?.ok_or_else(|| ToolError("the task is gone".into()))
         }
-        Made::Topic(id) => Ok(topics::topic_view(c, id)?),
+        Made::Topic(id) => Ok(topics::topic_view(c, names, id)?),
         Made::Label(l) => Ok(l.clone()),
         Made::Habit(id) => habits::new_habit_view(c, id),
         Made::CheckIn(id, date) => habits::habit_view(c, id, *date),
@@ -269,6 +269,26 @@ fn made_kind(c: &Connection, id: &str) -> rusqlite::Result<Option<&'static str>>
     Ok(None)
 }
 
+/// Whether the caller may still see a topic, habit or frame it made: it may
+/// have moved to a space the caller isn't let into. The rest see to that
+/// themselves.
+fn still_there(c: &Connection, names: &Names, kind: &str, id: &str) -> rusqlite::Result<bool> {
+    let find =
+        |sql: &str| -> rusqlite::Result<Option<String>> { c.query_row(sql, [id], |r| r.get(0)) };
+    Ok(!names.limited
+        || match kind {
+            "topic" => names.topic_name(id).is_some(),
+            "habit" => find("SELECT space_id FROM habits WHERE id = ?1")?
+                .is_some_and(|s| names.space_name(&s).is_some()),
+            "frame" => match find("SELECT canvas_id FROM frames WHERE id = ?1")? {
+                Some(on) => crate::canvas::home_of(c, &on)?
+                    .is_some_and(|h| canvas::home_name(names, &h).is_some()),
+                None => false,
+            },
+            _ => true,
+        })
+}
+
 /// When a batch with this key already ran: what it made, as it is now.
 fn already_ran(c: &Connection, names: &Names, prefix: &str) -> Result<Option<Value>, ToolError> {
     let mut items: Vec<Value> = Vec::new();
@@ -276,6 +296,7 @@ fn already_ran(c: &Connection, names: &Names, prefix: &str) -> Result<Option<Val
     while let Some(kind) = made_kind(c, &derived_id(prefix, n))? {
         let id = derived_id(prefix, n);
         let item = match kind {
+            _ if !still_there(c, names, kind, &id)? => None,
             "task" => read::task_view(c, names, &id)?,
             "checkitem" => {
                 let task: String =
@@ -284,7 +305,7 @@ fn already_ran(c: &Connection, names: &Names, prefix: &str) -> Result<Option<Val
                     })?;
                 read::task_view(c, names, &task)?
             }
-            "topic" => Some(topics::topic_view(c, &id)?),
+            "topic" => Some(topics::topic_view(c, names, &id)?),
             "label" => c
                 .query_row("SELECT name FROM labels WHERE id = ?1", [&id], |r| {
                     Ok(json!({ "name": r.get::<_, String>(0)? }))
