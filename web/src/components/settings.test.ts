@@ -103,6 +103,17 @@ describe('settings', () => {
     unmount(comp);
   });
 
+  it('keeps subtasks folded until he turns that off', async () => {
+    const { session, comp } = await setup();
+    const toggle = document.querySelector<HTMLElement>('section[aria-label="Tasks and notes"] [role="switch"]')!;
+    expect([toggle.getAttribute('aria-label'), toggle.getAttribute('aria-checked')]).toEqual(['Expand subtasks by default', 'false']);
+    toggle.click();
+    flushSync();
+    expect(settingsOf(session.replica).expand_subtasks).toBe(true);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    unmount(comp);
+  });
+
   it('opens topics and areas on the canvas until he picks another view', async () => {
     const { session, ui, comp } = await setup();
     const choice = (label: string, text: string) =>
@@ -146,7 +157,7 @@ describe('settings', () => {
 
   it('turns the device copy off, which reloads into online-only', async () => {
     const { target, comp, went } = await setup();
-    const toggle = document.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    const toggle = document.querySelector<HTMLButtonElement>('section[aria-label="This device"] [role="switch"]')!;
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     toggle.click();
     await new Promise((r) => setTimeout(r, 20));
@@ -160,7 +171,7 @@ describe('settings', () => {
     session.sync.stop();
     session.replica.edit('task', 'x', { space_id: 'space-work', title: 'Offline thing' });
     session.sync.connection = 'offline';
-    const toggle = document.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    const toggle = document.querySelector<HTMLButtonElement>('section[aria-label="This device"] [role="switch"]')!;
     toggle.click();
     await new Promise((r) => setTimeout(r, 20));
     flushSync();

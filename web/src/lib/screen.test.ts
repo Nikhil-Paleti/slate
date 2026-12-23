@@ -3,6 +3,7 @@ import { Api } from './api';
 import { MemoryStore } from './persist';
 import { Screen } from './screen.svelte';
 import { Session } from './session.svelte';
+import { setExpandSubtasks } from './settings';
 import { fakeServer, hlc } from './test/fake-server';
 import { Ui } from './ui.svelte';
 
@@ -39,9 +40,9 @@ describe('Screen', () => {
     const { screen } = await setup();
     expect(screen.space).toBe('w');
     expect(screen.spaceName).toBe('Work');
-    // The done one is in Done, under a copy of its parent.
+    // The done one is in Done, folded under a copy of its parent.
     expect(screen.groups.map((g) => g.name)).toEqual(['In progress', 'Done']);
-    expect(screen.order).toEqual(['i1', 'i1:done', 'i2']);
+    expect(screen.order).toEqual(['i1', 'i1:done']);
     expect(screen.key(screen.tasks[0]!)).toBe('WRK-41');
     expect(screen.progressOf(screen.tasks[0]!)).toEqual({ done: 1, total: 1 });
     expect(screen.projectProgress.get('perf')).toEqual({ done: 1, total: 2 });
@@ -50,11 +51,11 @@ describe('Screen', () => {
   it('follows the space and topic choices', async () => {
     const { screen, ui } = await setup();
     ui.showSpace('all');
-    expect(screen.order).toEqual(['i1', 'i3', 'i1:done', 'i2']);
+    expect(screen.order).toEqual(['i1', 'i3', 'i1:done']);
     ui.showSpace('w');
     ui.showProject('perf');
     expect(screen.title).toBe('Perf dashboard');
-    expect(screen.order).toEqual(['i1', 'i1:done', 'i2']);
+    expect(screen.order).toEqual(['i1', 'i1:done']);
   });
 
   it('narrows each page by its own filters', async () => {
@@ -71,12 +72,12 @@ describe('Screen', () => {
     ui.showSpace('w');
     expect(screen.order).toEqual(['i1']);
     ui.showProject('perf');
-    expect(screen.order).toEqual(['i1', 'i1:done', 'i2']);
+    expect(screen.order).toEqual(['i1', 'i1:done']);
     expect(screen.filterKinds('list')).not.toContain('area');
     screen.filter({ priority: ['1'] });
     expect([screen.order, screen.empty]).toEqual([[], 'filtered']);
     screen.filter({});
-    expect(screen.order).toEqual(['i1', 'i1:done', 'i2']);
+    expect(screen.order).toEqual(['i1', 'i1:done']);
   });
 
   it('lets go of a selected row its filters hide', async () => {
@@ -110,7 +111,8 @@ describe('Screen', () => {
   });
 
   it('folds subtasks with Left and Right, and lists them separately', async () => {
-    const { screen, ui } = await setup();
+    const { screen, ui, session } = await setup();
+    setExpandSubtasks(session.replica, true);
     ui.selected = 'i2';
     expect(screen.foldSelected('ArrowRight')).toBe(false);
     expect(screen.foldSelected('ArrowLeft')).toBe(true);
@@ -127,8 +129,19 @@ describe('Screen', () => {
     expect(screen.parentOf(screen.groups[1]!.rows[0]!.task)?.id).toBe('i1');
   });
 
+  it('starts subtasks folded or not by his setting, and keeps what he opened', async () => {
+    const { screen, session } = await setup();
+    expect(screen.order).toEqual(['i1', 'i1:done']);
+    screen.fold('i1:done', false);
+    expect(screen.order).toEqual(['i1', 'i1:done', 'i2']);
+    screen.fold('i1:done', true);
+    setExpandSubtasks(session.replica, true);
+    expect([screen.isOpen('i1:done'), screen.isOpen('i1')]).toEqual([false, true]);
+  });
+
   it('goes through a task and its copy one at a time', async () => {
     const { screen, ui } = await setup();
+    screen.fold('i1:done', false);
     const at = () => [ui.selected, screen.selectedRow];
     screen.move(1);
     expect(at()).toEqual(['i1', 'i1']);

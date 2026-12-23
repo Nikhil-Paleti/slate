@@ -296,6 +296,11 @@ describe('view', () => {
     const ids = (cols: ReturnType<typeof boardColumns>) => cols.map((c) => c.tasks.map((i) => i.id));
     expect(ids(boardColumns(tasks, 'status'))).toEqual([[], ['parent', 'stray'], []]);
     expect(ids(boardColumns(tasks, 'status', 'separate'))).toEqual([[], ['parent', 'stray'], ['kid']]);
+    // With a Done column, a done subtask goes there and not in its parent's card.
+    const more = [...tasks, task('ticked', { parent_id: 'parent', status: 'done' }), task('step', { parent_id: 'done', status: 'done' })];
+    expect(ids(boardColumns(more, 'status'))).toEqual([[], ['parent', 'stray'], []]);
+    expect(ids(boardColumns(more, 'status', 'nested', ['todo', 'done']))).toEqual([['parent'], ['done', 'ticked']]);
+    expect(boardColumns(more, 'priority', 'nested', ['todo', 'done']).flatMap((c) => c.tasks.map((i) => i.id))).toEqual(['done', 'parent']);
   });
 });
 

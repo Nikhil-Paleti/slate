@@ -7,7 +7,7 @@ fn settings_start_empty_and_are_his_to_set() {
     let s = Server::with_spaces();
     assert_eq!(
         s.slate(&["settings"]).ok(),
-        "evening starts  -\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nareas open in   -\ntheme           -\n"
+        "evening starts  -\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nareas open in   -\nsubtasks        folded\ntheme           -\n"
     );
     let v = s.slate(&["settings", "--json"]).json();
     assert!(v["evening_at"].is_null(), "no default");
@@ -18,7 +18,7 @@ fn settings_start_empty_and_are_his_to_set() {
     assert_eq!(v["evening_at"], "21:30");
     assert_eq!(
         s.slate(&["settings"]).ok(),
-        "evening starts  21:30\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nareas open in   -\ntheme           -\n"
+        "evening starts  21:30\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nareas open in   -\nsubtasks        folded\ntheme           -\n"
     );
 
     let run = s.slate(&["settings", "--evening", "9pm"]);
@@ -82,6 +82,17 @@ fn settings_start_empty_and_are_his_to_set() {
         .json();
     assert!(v["topic_view"].is_null());
     assert_eq!(v["area_view"], "tasks");
+
+    let v = s.slate(&["settings", "--expand-subtasks", "on"]).ok();
+    assert!(v.contains("subtasks        expanded\n"), "{v}");
+    let v = s
+        .slate(&["settings", "--expand-subtasks", "off", "--json"])
+        .json();
+    assert_eq!(v["expand_subtasks"], false);
+    assert_ne!(
+        s.slate(&["settings", "--expand-subtasks", "none"]).code(),
+        0
+    );
 
     let v = s.slate(&["settings", "--theme", "Green"]).ok();
     assert!(v.ends_with("theme           green\n"), "{v}");
