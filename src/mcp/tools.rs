@@ -332,9 +332,10 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "update_settings",
         title: "Update settings",
-        description: "Sets the owner's auto-archive delay: done or canceled work is archived \
-        once it has been closed that many days, in every space. null turns it off. get_context \
-        shows the current settings. Change it only when the owner asks.",
+        description: "Changes the owner's settings: when finished work is archived, when the \
+        evening starts, the day weeks start on, how tasks and topics open, and the app's color. \
+        Send only what changes; null goes back to the app's own choice. get_context shows them \
+        as they are. Change them only when the owner asks.",
         schema: settings::update_settings_schema,
         writes: true,
         destructive: false,
