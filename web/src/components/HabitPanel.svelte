@@ -24,7 +24,7 @@
     type GridDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
-  import { COLOR_OPTIONS } from '../lib/color';
+  import { THEME } from '../lib/color';
   import { hasPointer } from '../lib/keyboard.svelte';
   import {
     HABIT_ICONS,
@@ -33,7 +33,6 @@
     checkinId,
     dayMark,
     dayName,
-    habitHue,
     habitStats,
     scheduleText,
     tap,
@@ -140,7 +139,7 @@
   }}
 >
   {#snippet header()}
-    <IconChip {icon} color={habitHue(habit)} size="sm">
+    <IconChip {icon} color={THEME} size="sm">
       {#if !icon}{habit.name.trim().slice(0, 1).toUpperCase()}{/if}
     </IconChip>
     <span class="where">Habit · {space}{habit.archived ? ' · archived' : ''}</span>
@@ -176,7 +175,6 @@
           class="ring"
           value={st.today.count}
           max={habit.target}
-          color={habitHue(habit)}
           size={44}
           doneStyle="tick"
           toggle={habit.target === 1}
@@ -193,7 +191,6 @@
           weekStart={screen.weekStart}
           day={dayState}
           today={screen.day}
-          color={habitHue(habit)}
           {describeDay}
           onselect={onday}
         />
@@ -211,7 +208,7 @@
     {#if weekdays.some((v) => v !== null)}
       <section class="group">
         <Subhead title="By weekday" level={3} />
-        <WeekdayBars label="{habit.name}, done by weekday" values={weekdays} color={habitHue(habit)} />
+        <WeekdayBars label="{habit.name}, done by weekday" values={weekdays} />
         <p class="hint">Share of each weekday done over the last 12 weeks.</p>
       </section>
     {/if}
@@ -280,14 +277,6 @@
 
     <section class="group">
       <Subhead title="Look" level={3} />
-      <Select
-        id="h-color"
-        label="Color"
-        showLabel
-        options={COLOR_OPTIONS}
-        value={habitHue(habit)}
-        onchange={(v) => editHabit(replica, habit, { color: v })}
-      />
       <IconSelect
         id="h-icon"
         icons={HABIT_ICONS}
@@ -374,7 +363,7 @@
   }
 
   .flame.on {
-    color: var(--mica-label-orange-text);
+    color: var(--mica-primary);
   }
 
   .hint {

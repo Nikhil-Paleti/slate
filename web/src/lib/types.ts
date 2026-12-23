@@ -158,7 +158,7 @@ export interface Habit extends Base {
   starts: string | null;
   archived: boolean;
   position: string;
-  /** One of mica's label hues, or '' to let the app pick (see habitHue). */
+  /** One of mica's label hues, or ''. The app shows every habit in its theme (see color.ts). */
   color: string;
   /** A mica icon name like 'book', or '' for a plain dot. */
   icon: string;

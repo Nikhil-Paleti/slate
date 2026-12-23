@@ -24,16 +24,14 @@
   } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
   import { createHabit } from '../lib/actions';
-  import { COLOR_OPTIONS } from '../lib/color';
+  import { THEME } from '../lib/color';
   import {
     HABIT_ICONS,
     OFTEN_OPTIONS,
     checkIn,
     dayMark,
     dayName,
-    habitHue,
     habitOn,
-    nextHue,
     scheduleText,
     stripMarks,
     tap,
@@ -61,12 +59,8 @@
     screen.ui.creating = null;
     adding = true;
   });
-  /** The new habit's look: the least used hue to start, and no icon. */
-  let color = $state('blue');
+  /** The new habit's icon: none to start. */
   let icon = $state('');
-  $effect(() => {
-    if (adding) color = nextHue(replica.habits.values());
-  });
   const uid = $props.id();
   const formId = `${uid}-new`;
   let name = $state('');
@@ -89,7 +83,7 @@
     e.preventDefault();
     const s = schedule();
     if (!addTo || !s) return;
-    if (createHabit(replica, addTo, name, s, Number(target), screen.day, screen.habits, { color, icon })) {
+    if (createHabit(replica, addTo, name, s, Number(target), screen.day, screen.habits, icon)) {
       name = '';
       icon = '';
       often = 'day';
@@ -138,7 +132,7 @@
 {/snippet}
 
 {#snippet chip(h: Habit)}
-  <IconChip icon={iconOf(h)} color={habitHue(h)} size={phone ? 'md' : 'sm'}>
+  <IconChip icon={iconOf(h)} color={THEME} size={phone ? 'md' : 'sm'}>
     {#if !iconOf(h)}{h.name.trim().slice(0, 1).toUpperCase()}{/if}
   </IconChip>
 {/snippet}
@@ -169,7 +163,6 @@
     class="ring"
     value={t?.count ?? 0}
     max={h.target}
-    color={habitHue(h)}
     {size}
     doneStyle="tick"
     toggle={h.target === 1}
@@ -219,12 +212,6 @@
         </div>
       {/if}
       <TextField label="Times a day" type="number" min="1" max="99" bind:value={target} />
-      <div class="look">
-        <IconChip icon={icon || undefined} color={color} size="sm">
-          {#if !icon}{name.trim().slice(0, 1).toUpperCase()}{/if}
-        </IconChip>
-        <Select label="Color" showLabel options={COLOR_OPTIONS} bind:value={color} />
-      </div>
       <IconSelect icons={HABIT_ICONS} none="First letter" letter={name.trim().slice(0, 1).toUpperCase()} bind:value={icon} />
     </form>
     {#snippet footer()}
@@ -264,7 +251,6 @@
                     day={(d) => dayMark(replica, h, d)}
                     describeDay={(d) => dayName(replica, h, d.date, d.level)}
                     today={screen.day}
-                    color={habitHue(h)}
                   />
                 {:else if column.id === 'streak'}
                   {@render streakOf(st)}
@@ -351,12 +337,6 @@
     color: var(--mica-on-surface-variant);
   }
 
-  .look {
-    display: flex;
-    align-items: center;
-    gap: var(--mica-space-2);
-  }
-
   .days {
     display: flex;
     flex-wrap: wrap;
@@ -400,7 +380,7 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    color: var(--mica-label-orange-text);
+    color: var(--mica-primary);
   }
 
   .hint {

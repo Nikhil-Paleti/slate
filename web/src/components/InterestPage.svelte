@@ -10,7 +10,8 @@
   import { keyHint } from '../lib/keyboard.svelte';
   import { Badge, Button, EmptyState, Icon, IconChip, ListColumns, ListGroup, Menu, PageHeader, SegmentedControl, Sparkbars, iconPath, media, type MenuItem, type Option } from 'mica';
   import { MediaQuery } from 'svelte/reactivity';
-  import { habitHue, scheduleText } from '../lib/habits';
+  import { THEME } from '../lib/color';
+  import { scheduleText } from '../lib/habits';
   import { STATE_NAMES, budgetIn, editInterest, hoursText, taskGroups } from '../lib/interests';
   import { toggleTimer } from '../lib/time';
   import CanvasView from './CanvasView.svelte';
@@ -137,7 +138,7 @@
             {@const hIcon = h.icon && iconPath(h.icon) ? h.icon : undefined}
             <Button variant="ghost" size="sm" title={scheduleText(h)} onclick={() => (ui.showHabits(), (ui.habit = h.id))}>
               {#snippet icon()}
-                <IconChip icon={hIcon} color={habitHue(h)} size="xs">
+                <IconChip icon={hIcon} color={THEME} size="xs">
                   {#if !hIcon}{h.name.trim().slice(0, 1).toUpperCase()}{/if}
                 </IconChip>
               {/snippet}
