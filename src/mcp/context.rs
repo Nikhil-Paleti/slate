@@ -3,13 +3,13 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::names::{Names, priority_name};
 use super::tools::{Ctx, ToolResult};
 use crate::habits::{self, Filter};
-use crate::{interests, timer};
+use crate::interests;
 
 /// Most in-progress tasks shown per space; `in_progress_more` says if there
 /// were more.
@@ -34,8 +34,8 @@ pub async fn get_context(ctx: &Ctx<'_>) -> ToolResult {
 }
 
 /// The context for what `names` lets the caller see. Each space carries its
-/// own projects, labels, habits, interests, work in progress and running
-/// timers; `shared` holds what belongs to no one space.
+/// own projects, labels, habits, interests and work in progress; `shared`
+/// holds what belongs to no one space.
 pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     let today = habits::server_today();
     let progress = project_progress(c)?;
@@ -49,7 +49,6 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
         today,
     )?;
     let active = interests::list(c, Some("active"))?;
-    let timers = running(c)?;
     let notes = open_notes(c)?;
     let topic_areas = topic_areas(c)?;
 
@@ -126,14 +125,6 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
             "this_week".into(),
             week(&crate::capacity::week(c, &s.id, today)?),
         );
-        let here: Vec<&Value> = timers
-            .iter()
-            .filter(|(space_id, _)| space_id == &s.id)
-            .map(|(_, entry)| entry)
-            .collect();
-        if !here.is_empty() {
-            o.insert("timers".into(), json!(here));
-        }
         spaces.push(out);
     }
 
@@ -282,28 +273,6 @@ fn in_progress(c: &Connection, space_id: &str) -> rusqlite::Result<(Vec<Value>, 
     Ok((rows, more))
 }
 
-/// The running timers, newest first, each with its task's space.
-fn running(c: &Connection) -> rusqlite::Result<Vec<(String, Value)>> {
-    let mut out = Vec::new();
-    for e in timer::running_all(c)? {
-        let Some(task_id) = e["task_id"].as_str() else {
-            continue;
-        };
-        let space: Option<String> = c
-            .query_row("SELECT space_id FROM tasks WHERE id = ?1", [task_id], |r| {
-                r.get(0)
-            })
-            .optional()?
-            .flatten();
-        let minutes = e["duration_ms"].as_i64().unwrap_or_default() / 60_000;
-        if let Some(s) = space {
-            let entry = json!({ "task": e["task"], "title": e["task_title"], "minutes": minutes });
-            out.push((s, entry));
-        }
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use crate::mcp::test::{seed, tool};
@@ -344,8 +313,6 @@ mod tests {
             json!({"topic": "Launch", "areas": ["Kernels"]}),
         )
         .await;
-        tool(&app, "start_timer", json!({"id": "WRK-1"})).await;
-        tool(&app, "start_timer", json!({"id": "PER-1"})).await;
 
         let out = tool(&app, "get_context", json!({})).await;
         let (work, personal) = (&out["spaces"][0], &out["spaces"][1]);
@@ -358,8 +325,6 @@ mod tests {
         assert_eq!(work["in_progress"][0]["id"], "WRK-1");
         assert_eq!(work["in_progress"][0]["priority"], "urgent");
         assert_eq!(work["areas"][0]["name"], "Kernels");
-        assert_eq!(work["timers"][0]["task"], "WRK-1");
-        assert_eq!(work["timers"].as_array().map(Vec::len), Some(1));
         assert_eq!(work["habits"], json!([]));
 
         assert_eq!(personal["key"], "PER");
@@ -368,7 +333,6 @@ mod tests {
         assert_eq!(personal["habits"][0]["name"], "Walk");
         assert_eq!(personal["habits"][0]["today"]["done"], false);
         assert_eq!(personal["areas"], json!([]));
-        assert_eq!(personal["timers"][0]["task"], "PER-1");
 
         assert_eq!(out["shared"]["labels"], json!(["errand"]));
         assert_eq!(
