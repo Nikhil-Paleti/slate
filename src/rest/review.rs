@@ -21,7 +21,6 @@ pub struct ReviewQuery {
     pub from: Option<String>,
     /// Last day, YYYY-MM-DD, included; today when left out.
     pub to: Option<String>,
-    pub space: Option<String>,
 }
 
 /// The period as `[from, to)` Unix ms, and its days, from the query.
@@ -44,7 +43,7 @@ pub fn period(
     Ok((start, end, from.to_string(), to.to_string()))
 }
 
-/// `GET /api/review?from=2026-01-01[&to=2026-12-31][&space=]`: tasks done
+/// `GET /api/review?from=2026-01-01[&to=2026-12-31]`: tasks done
 /// and projects finished in those days, by interest and then project, with
 /// the time tracked in them and how many tasks were canceled. Days run
 /// 4 AM to 4 AM like time reports. Archived work counts.
@@ -55,15 +54,7 @@ async fn review(
     let (start, end, from, to) = period(q.from.as_deref(), q.to.as_deref())?;
     let mut out = engine
         .db
-        .call(move |c| {
-            Ok(crate::review::review(
-                c,
-                start,
-                end,
-                q.space.as_deref(),
-                None,
-            )?)
-        })
+        .call(move |c| Ok(crate::review::review(c, start, end, None)?))
         .await?;
     out["from"] = from.into();
     out["to"] = to.into();
@@ -81,33 +72,29 @@ mod tests {
         let app = TestApp::new().await;
         let now = crate::hlc::wall_ms() as i64;
         let rows = [
-            ("space", "p", json!({"name": "Personal", "key": "PER"})),
+            ("interest", "p", json!({"name": "Personal"})),
             ("interest", "k", json!({"name": "Kernels"})),
             (
                 "project",
                 "mm",
-                json!({"space_id": "p", "name": "Matmul", "interest_id": "k", "status": "done", "archived_at": now}),
+                json!({"name": "Matmul", "interest_id": "k", "status": "done", "archived_at": now}),
             ),
             (
                 "task",
                 "a",
-                json!({"space_id": "p", "project_id": "mm", "title": "Tile it", "status": "done"}),
+                json!({"project_id": "mm", "title": "Tile it", "status": "done"}),
             ),
             (
                 "task",
                 "b",
-                json!({"space_id": "p", "project_id": "mm", "title": "Skip it", "status": "canceled"}),
+                json!({"project_id": "mm", "title": "Skip it", "status": "canceled"}),
             ),
-            (
-                "task",
-                "c",
-                json!({"space_id": "p", "title": "Groceries", "status": "done"}),
-            ),
-            ("task", "d", json!({"space_id": "p", "title": "Still open"})),
+            ("task", "c", json!({"title": "Groceries", "status": "done"})),
+            ("task", "d", json!({"title": "Still open"})),
             (
                 "task",
                 "n",
-                json!({"space_id": "p", "project_id": "mm", "title": "A note", "kind": "note", "status": "done"}),
+                json!({"project_id": "mm", "title": "A note", "kind": "note", "status": "done"}),
             ),
             (
                 "timeentry",

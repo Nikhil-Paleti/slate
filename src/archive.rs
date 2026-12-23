@@ -226,25 +226,19 @@ mod tests {
 
     async fn seed() -> TestApp {
         let app = TestApp::new().await;
-        set(
-            &app,
-            Entity::Space,
-            "p",
-            json!({"name": "Personal", "key": "PER"}),
-        )
-        .await;
+        set(&app, Entity::Interest, "p", json!({"name": "Personal"})).await;
         set(
             &app,
             Entity::Project,
             "old",
-            json!({"space_id": "p", "name": "Old", "status": "done"}),
+            json!({"name": "Old", "status": "done"}),
         )
         .await;
         set(
             &app,
             Entity::Project,
             "left",
-            json!({"space_id": "p", "name": "Leftovers", "status": "done"}),
+            json!({"name": "Leftovers", "status": "done"}),
         )
         .await;
         for (id, status, project) in [
@@ -258,11 +252,17 @@ mod tests {
                 &app,
                 Entity::Task,
                 id,
-                json!({"space_id": "p", "title": id, "status": status, "project_id": project}),
+                json!({"title": id, "status": status, "project_id": project}),
             )
             .await;
         }
-        set(&app, Entity::Task, "note", json!({"space_id": "p", "title": "Paper", "kind": "note", "project_id": "old", "status": "done"})).await;
+        set(
+            &app,
+            Entity::Task,
+            "note",
+            json!({"title": "Paper", "kind": "note", "project_id": "old", "status": "done"}),
+        )
+        .await;
         for (table, id, days) in [
             ("tasks", "done", 40),
             ("tasks", "gone", 31),

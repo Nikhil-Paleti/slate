@@ -10,6 +10,7 @@
   import { today } from '../lib/view';
   import RowArchive from './RowArchive.svelte';
   import TaskRow from './TaskRow.svelte';
+  import { quoted } from '../lib/names';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -42,7 +43,7 @@
   /** Plans these tasks for `to`, with an Undo. */
   function moveAll(tasks: Task[], to: string, name: string) {
     const undo = planFor(screen.session.replica, tasks, to);
-    ui.say(tasks.length === 1 ? `Moved ${screen.key(tasks[0]!)} to ${name}` : `Moved ${tasks.length} tasks to ${name}`, undo);
+    ui.say(tasks.length === 1 ? `Moved ${quoted(tasks[0]!)} to ${name}` : `Moved ${tasks.length} tasks to ${name}`, undo);
   }
 
   // Each section shows its own count, so the header keeps to one short line that fits a phone.
@@ -56,7 +57,7 @@
     description={!screen.session.loaded
       ? screen.session.reload
         ? 'Reload to open slate.'
-        : 'Loading your tasks…'
+        : 'Loading your cards…'
       : isToday
         ? longDate(screen.now)
         : planned
@@ -78,7 +79,7 @@
   {#each sections as section (section.key)}
     <ListGroup title={section.key === 'today' && evening ? 'Still on your plate' : section.name} count={section.tasks.length} collapsible={false}>
       {#snippet actions()}
-        {#if section.key === 'overdue' || section.key === 'earlier'}
+        {#if section.key === 'late' || (isToday && section.key === 'due')}
           <Button variant="ghost" size="sm" onclick={() => moveAll(section.tasks, now, 'today')}>
             {section.tasks.length === 1 ? 'Move to today' : 'Move all to today'}
           </Button>
@@ -91,7 +92,6 @@
       {#each section.tasks as task (task.id)}
         <TaskRow
           {task}
-          key={screen.key(task)}
           child={false}
           selected={ui.selected === task.id}
           labels={screen.labelsOf(task)}

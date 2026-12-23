@@ -137,7 +137,7 @@ describe('space page', () => {
 
     target.querySelector<HTMLButtonElement>('[data-task="t2"] .open')!.click();
     expect(ui.open).toBe('t2');
-    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New task'))!.click();
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New card'))!.click();
     expect(ui.adding).toBe('');
     unmount(comp);
   });
@@ -149,7 +149,7 @@ describe('space page', () => {
     });
     const titles = () => [...target.querySelectorAll('.tasks .mica-list-group-title')].map((t) => t.textContent?.trim());
     const count = (name: string) => screen.filterOptions('status').find((o) => o.name === name)?.count;
-    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['status', 'priority', 'due', 'topic']);
+    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['status', 'priority', 'day', 'due', 'topic']);
     expect([count('Todo'), count('Done')]).toEqual([1, 1]);
     // No priority on any of the three, but the done one isn't on the page.
     expect(screen.filterOptions('priority').at(-1)!.count).toBe(2);
@@ -163,7 +163,7 @@ describe('space page', () => {
 
     screen.filter({ topic: ['flash'], priority: ['1'] });
     flushSync();
-    expect(target.textContent).toContain('No tasks match');
+    expect(target.textContent).toContain('No cards match');
     [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Clear filters')!.click();
     flushSync();
     expect(titles()).toEqual(['Flash attention', 'Quiet one', 'No topic']);

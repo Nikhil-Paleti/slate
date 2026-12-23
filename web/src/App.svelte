@@ -42,6 +42,7 @@
   import { keepTheme, showTheme } from './lib/theme';
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
+  import { quoted } from './lib/names';
 
   // Tests pass their own session and ui; the app makes its own. Both are
   // fixed for the app's life, so they're read once.
@@ -256,8 +257,8 @@
     (el ?? document.querySelector(`[data-task="${CSS.escape(id)}"]`))?.scrollIntoView({ block: 'nearest' });
   });
 
-  /** N then T makes a topic, N then H a habit, N then A a space. */
-  const newChord = new Chord('n', ['n', 't', 'h', 'a']);
+  /** N then T makes a topic, N then S a space, N then H a habit. */
+  const newChord = new Chord('n', ['t', 's', 'h']);
 
   /** Whether the page has views to switch: the Inbox, a topic or a space. */
   const hasViews = () => ui.page === 'tasks' || screen.space !== null;
@@ -318,8 +319,7 @@
       e.preventDefault();
       return;
     }
-    if (chord === 'n') ui.newNote();
-    else if (chord) ui.create(chord === 't' ? 'topic' : chord === 'h' ? 'habit' : 'space');
+    if (chord) ui.create(chord === 't' ? 'topic' : chord === 'h' ? 'habit' : 'space');
     else if (key === 'c' && !e.shiftKey) ui.adding = '';
     else if (ui.settings) return; // The rest act on the page behind it.
     else if (e.shiftKey && hasViews() && ui.view === 'board' && !ui.open && key.startsWith('Arrow')) {
@@ -456,7 +456,7 @@
   </Picker>
 {:else if ui.moving && target}
   <Picker
-    title="Move {screen.key(target)} to topic"
+    title="Move {quoted(target)} to topic"
     options={topicChoices(session.replica, target)}
     current={target.topic_id}
     onpick={(to: string | null) => {

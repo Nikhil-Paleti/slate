@@ -57,7 +57,7 @@ describe('checklist in the task panel', () => {
       ['Eggs', true],
       ['Milk', false],
     ]);
-    expect(target.querySelector('[aria-label="Checklist of PER-2"]')).not.toBeNull();
+    expect(target.querySelector('[aria-label="Checklist of Groceries"]')).not.toBeNull();
     expect(target.textContent).toContain('1 of 2 done');
     unmount(comp);
   });

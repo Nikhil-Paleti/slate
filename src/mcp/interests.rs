@@ -1,8 +1,9 @@
 //! Tools for interests: the things Nikhil keeps coming back to, each with
-//! its projects, tasks and habits across spaces.
+//! its projects, tasks and habits.
 //!
-//! An interest has no space, so an agent limited to some spaces sees only
-//! the interests that reach them, and can't make or change interests.
+//! An agent limited to some of them sees only those, and can't make or
+//! change any: a new one would be out of its sight, and a limit goes by
+//! name.
 
 use serde_json::{Value, json};
 
@@ -70,7 +71,6 @@ fn short(i: &Value, now: i64) -> Value {
         "name": i["name"],
         "why": i["why"],
         "state": if i["state"] == "archived" { json!("closed") } else { i["state"].clone() },
-        "spaces": i["spaces"],
         "next_step": match (next["short_id"].as_str(), next["title"].as_str()) {
             (Some(id), Some(t)) => json!(format!("{id} {t}")),
             (None, Some(t)) => json!(t),
@@ -90,28 +90,6 @@ fn now_ms() -> i64 {
     jiff::Timestamp::now().as_millisecond()
 }
 
-/// Whether a limited agent may see this interest: it reaches one of its spaces.
-fn visible(ctx: &Ctx<'_>, i: &Value) -> bool {
-    let Some(only) = &ctx.spaces else {
-        return true;
-    };
-    i["spaces"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .any(|k| only.iter().any(|o| o.eq_ignore_ascii_case(k)))
-}
-
-fn refuse_limited(ctx: &Ctx<'_>) -> Result<(), ToolError> {
-    match ctx.spaces {
-        Some(_) => Err(ToolError(
-            "areas span spaces, so only an agent with every space can change them".into(),
-        )),
-        None => Ok(()),
-    }
-}
-
 /// The schema of the `area` argument other tools take.
 pub fn link_schema(what: &str) -> Value {
     json!({ "type": ["string", "null"], "description": format!(
@@ -126,14 +104,8 @@ pub fn areas_schema(what: &str) -> Value {
     ) })
 }
 
-/// The ids of the areas an argument names, in its order. An agent limited to
-/// some spaces can use only the areas that reach them.
-pub fn area_ids(
-    c: &rusqlite::Connection,
-    names: &Names,
-    arg: &Value,
-    field: &str,
-) -> Result<Vec<String>, ToolError> {
+/// The ids of the areas an argument names, in its order.
+pub fn area_ids(names: &Names, arg: &Value, field: &str) -> Result<Vec<String>, ToolError> {
     let bad = || ToolError(format!("{field} is a list of area names"));
     let given = match arg {
         Value::Null => return Ok(Vec::new()),
@@ -143,17 +115,7 @@ pub fn area_ids(
     let mut ids = Vec::new();
     for name in given {
         let name = name.as_str().ok_or_else(bad)?;
-        let id = interests::resolve(c, name)?.map_err(ToolError)?;
-        if names.limited {
-            let area = interests::read(c, &id)?.unwrap_or(Value::Null);
-            let reaches = area["spaces"].as_array().is_some_and(|keys| {
-                keys.iter()
-                    .any(|k| names.spaces.iter().any(|s| k == s.key.as_str()))
-            });
-            if !reaches {
-                return Err(ToolError(format!("no area {name:?}; see list_areas")));
-            }
-        }
+        let id = names.area(name)?.id.clone();
         if !ids.contains(&id) {
             ids.push(id);
         }
@@ -164,14 +126,13 @@ pub fn area_ids(
 /// Works `add_areas` and `remove_areas` into the `areas` to write, starting
 /// from the ones given or else the ones it's in now.
 pub fn add_and_remove(
-    c: &rusqlite::Connection,
     names: &Names,
     args: &Value,
     now: &Value,
     f: &mut Fields,
 ) -> Result<(), ToolError> {
-    let add = area_ids(c, names, &args["add_areas"], "add_areas")?;
-    let remove = area_ids(c, names, &args["remove_areas"], "remove_areas")?;
+    let add = area_ids(names, &args["add_areas"], "add_areas")?;
+    let remove = area_ids(names, &args["remove_areas"], "remove_areas")?;
     if add.is_empty() && remove.is_empty() {
         return Ok(());
     }
@@ -184,19 +145,10 @@ pub fn add_and_remove(
 }
 
 /// Turns an `area` argument into an `interest_id` value: an id, or null.
-/// An agent limited to some spaces can't link to interests it can't see.
-pub fn link(c: &rusqlite::Connection, limited: bool, arg: &Value) -> Result<Value, ToolError> {
-    if limited {
-        return Err(ToolError(
-            "areas span spaces, so only an agent with every space can link them".into(),
-        ));
-    }
+pub fn link(names: &Names, arg: &Value) -> Result<Value, ToolError> {
     match arg {
         Value::Null => Ok(Value::Null),
-        Value::String(name) => interests::resolve(c, name)
-            .map_err(|e| ToolError(e.to_string()))?
-            .map(Value::from)
-            .map_err(ToolError),
+        Value::String(name) => Ok(json!(names.area(name)?.id)),
         _ => Err(ToolError("area must be a name or null".into())),
     }
 }
@@ -204,17 +156,26 @@ pub fn link(c: &rusqlite::Connection, limited: bool, arg: &Value) -> Result<Valu
 /// `list_interests`.
 pub async fn list_interests(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let state = args["state"].as_str().map(|s| stored_state(s).to_owned());
+    let only = ctx.spaces.clone();
     let rows = ctx
         .engine
         .db
-        .call(move |c| Ok(interests::list(c, state.as_deref())?))
+        .call(move |c| {
+            let names = Names::load(c, only.as_deref())?;
+            let mut rows = interests::list(c, state.as_deref())?;
+            rows.retain(|i| {
+                i["id"]
+                    .as_str()
+                    .is_some_and(|id| names.area_name(id).is_some())
+            });
+            Ok(rows)
+        })
         .await?;
     let all_states = args["state"].is_null();
     let now = now_ms();
     let out: Vec<Value> = rows
         .iter()
         .filter(|i| !(all_states && i["state"] == "archived"))
-        .filter(|i| visible(ctx, i))
         .map(|i| short(i, now))
         .collect();
     let active = rows.iter().filter(|i| i["state"] == "active").count();
@@ -258,7 +219,7 @@ pub fn interest_view(c: &rusqlite::Connection, id: &str) -> ToolResult {
 pub(super) fn refuse_limited_names(names: &Names) -> Result<(), ToolError> {
     match names.limited {
         true => Err(ToolError(
-            "areas span spaces, so only an agent with every space can change them".into(),
+            "only an agent that may use every area can make or change them".into(),
         )),
         false => Ok(()),
     }
@@ -302,7 +263,7 @@ pub fn update_interest_in(
 ) -> Result<String, ToolError> {
     refuse_limited_names(names)?;
     let which = args["area"].as_str().unwrap_or_default();
-    let id = interests::resolve(w.tx(), which)?.map_err(ToolError)?;
+    let id = names.area(which)?.id.clone();
     let f = fields(args)?;
     if f.is_empty() {
         return Err(ToolError("nothing to change".into()));
@@ -313,21 +274,19 @@ pub fn update_interest_in(
 
 /// `create_interest`.
 pub async fn create_interest(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    refuse_limited(ctx)?;
     let id = in_write(ctx, move |w, names| create_interest_in(w, names, &args)).await?;
     show(ctx, id).await
 }
 
 /// `update_interest`.
 pub async fn update_interest(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    refuse_limited(ctx)?;
     let id = in_write(ctx, move |w, names| update_interest_in(w, names, &args)).await?;
     show(ctx, id).await
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{ME, flat, seed, tool, tool_as, tool_error};
+    use crate::mcp::test::{ME, items, seed, tool, tool_as, tool_error};
     use crate::testutil::TestApp;
     use axum::http::{Method, StatusCode};
     use serde_json::{Value, json};
@@ -364,7 +323,6 @@ mod tests {
         )
         .await;
         assert_eq!(rl["state"], "active");
-        assert_eq!(rl["spaces"], json!(["WRK"]));
         assert_eq!(rl["next_step"], "00000001 Fix login bug");
         assert_eq!(rl["open_tasks"], 1);
 
@@ -392,7 +350,7 @@ mod tests {
         .await;
 
         let all = tool(&app, "list_areas", json!({})).await;
-        assert_eq!(all["active"], 4);
+        assert_eq!(all["active"], 6, "with the two from the start");
         let names: Vec<&str> = all["areas"]
             .as_array()
             .unwrap()
@@ -401,7 +359,7 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["RL", "Rust", "Kernels", "Pickleball"],
+            ["Work", "Personal", "RL", "Rust", "Kernels", "Pickleball"],
             "closed left out"
         );
         // The old name for closed still works.
@@ -425,7 +383,7 @@ mod tests {
                 tool(
                     app,
                     "create_task",
-                    json!({"space": "PER", "title": format!("For {name}"), "areas": [name]}),
+                    json!({"title": format!("For {name}"), "areas": [name]}),
                 )
                 .await["areas"][0]
                     .clone()
@@ -437,7 +395,7 @@ mod tests {
         let err = tool_error(
             &app,
             "create_task",
-            json!({"space": "PER", "title": "Which one", "areas": ["ru"]}),
+            json!({"title": "Which one", "areas": ["ru"]}),
         )
         .await;
         assert!(err.contains("\"Rust\" or \"Rust embedded\""), "{err}");
@@ -465,7 +423,7 @@ mod tests {
         let t = tool(
             &app,
             "create_task",
-            json!({"space": "PER", "title": "Read the book", "areas": ["rust"]}),
+            json!({"title": "Read the book", "areas": ["rust"]}),
         )
         .await;
         assert_eq!(t["areas"], json!(["Rust"]));
@@ -497,7 +455,7 @@ mod tests {
             json!(["Rust", "Cooking"])
         );
         let both = tool(&app, "list_tasks", json!({"area": "Cooking"})).await;
-        assert_eq!(flat(&both, "tasks")[0]["id"], "00000001");
+        assert_eq!(items(&both, "tasks")[0]["id"], "00000001");
         // The topic's own stays on; only the other comes off.
         assert_eq!(
             edit(json!({"id": "00000001", "remove_areas": ["Rust", "Cooking"]})).await,
@@ -521,7 +479,7 @@ mod tests {
         tool(
             &app,
             "create_habit",
-            json!({"space": "PER", "name": "Cook dinner", "area": "Cooking"}),
+            json!({"name": "Cook dinner", "area": "Cooking"}),
         )
         .await;
         let all = tool(&app, "list_areas", json!({})).await;
@@ -533,22 +491,21 @@ mod tests {
             .unwrap()
             .clone();
         assert_eq!(cooking["habits"], 1);
-        assert_eq!(cooking["spaces"], json!(["WRK", "PER"]));
 
         let msg = tool_error(
             &app,
             "create_task",
-            json!({"space": "PER", "title": "x", "areas": ["Chess"]}),
+            json!({"title": "x", "areas": ["Chess"]}),
         )
         .await;
         assert!(msg.contains("no area"), "{msg}");
     }
 
     #[tokio::test]
-    async fn limited_agents_see_interests_in_their_spaces() {
+    async fn limited_agents_see_only_their_areas() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
-            "n8n=PER;Claude=*"
+            "n8n=Personal;Claude=*"
                 .parse::<crate::mcp::AgentSpaces>()
                 .unwrap(),
         ));
@@ -557,49 +514,25 @@ mod tests {
             serde_json::from_str(r["content"][0]["text"].as_str().unwrap())
                 .unwrap_or_else(|_| r["content"][0]["text"].clone())
         };
-        let r = tool_as(&app, "Claude", "create_area", json!({"name": "Rust"})).await;
-        let rust = text(&r)["id"].as_str().unwrap().to_owned();
-        tool_as(&app, "Claude", "create_area", json!({"name": "Cooking"})).await;
-        let (status, _) = app
-            .request_with(
-                Method::PATCH,
-                "/api/projects/launch",
-                Some(json!({"interest_id": rust})),
-                &ME,
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK);
-
         let r = tool_as(&app, "n8n", "list_areas", json!({})).await;
-        assert_eq!(text(&r)["areas"], json!([]), "Rust is only at work");
-        // One it can see takes a new topic.
-        let (status, _) = app
-            .request_with(
-                Method::PATCH,
-                "/api/tasks/c",
-                Some(json!({"interest_id": rust})),
-                &ME,
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK);
-        let r = tool_as(
-            &app,
-            "n8n",
-            "create_topic",
-            json!({"space": "PER", "name": "Parser", "areas": ["Rust"]}),
-        )
-        .await;
-        assert_eq!(text(&r)["areas"], json!(["Rust"]), "{r}");
-        let r = tool_as(&app, "n8n", "create_area", json!({"name": "Chess"})).await;
-        assert_eq!(r["isError"], true);
-        let r = tool_as(
-            &app,
-            "n8n",
-            "create_task",
-            json!({"space": "PER", "title": "x", "areas": ["Cooking"]}),
-        )
-        .await;
-        assert_eq!(r["isError"], true, "can't link what it can't see");
+        let areas = text(&r)["areas"].clone();
+        assert_eq!(areas.as_array().unwrap().len(), 1, "{r}");
+        assert_eq!(areas[0]["name"], "Personal");
+        // What it adds goes there without saying so.
+        let r = tool_as(&app, "n8n", "create_topic", json!({"name": "Parser"})).await;
+        assert_eq!(text(&r)["areas"], json!(["Personal"]), "{r}");
+        for (name, args) in [
+            ("create_area", json!({"name": "Chess"})),
+            (
+                "update_area",
+                json!({"area": "Personal", "name": "Everything"}),
+            ),
+            ("create_task", json!({"title": "x", "areas": ["Work"]})),
+            ("create_topic", json!({"name": "x", "areas": ["Work"]})),
+        ] {
+            let r = tool_as(&app, "n8n", name, args.clone()).await;
+            assert_eq!(r["isError"], true, "{name} {args}: {r}");
+        }
         let r = tool_as(&app, "Claude", "list_areas", json!({})).await;
         assert_eq!(text(&r)["areas"].as_array().unwrap().len(), 2);
     }

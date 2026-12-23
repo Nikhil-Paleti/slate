@@ -120,14 +120,10 @@ impl TestApp {
 
     /// A topic in no area, as one from before every topic needed one: the
     /// API makes none, but sync still takes them.
-    pub async fn loose_topic(&self, id: &str, space: &str, name: &str) {
+    pub async fn loose_topic(&self, id: &str, name: &str) {
         let (id, fields) = (
             id.to_owned(),
-            [
-                ("space_id", space.to_owned()),
-                ("name", name.to_owned()),
-                ("status", "active".to_owned()),
-            ],
+            [("name", name.to_owned()), ("status", "active".to_owned())],
         );
         self.engine
             .write(crate::engine::Author::server(), move |w| {
