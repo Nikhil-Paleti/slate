@@ -67,6 +67,16 @@ const measure = () => {
     wide: root.scrollWidth - innerWidth,
     saved: [],
   };
+  // The hue of each in OKLab, in degrees: greys and buttons should share one.
+  const hue = (css) => {
+    const [r, g, b] = css.match(/[\d.]+/g).map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459075 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const k = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return Math.round((Math.atan2(0.0259040371 * l + 0.7827717662 * m - 0.808675766 * k, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * k) * 180) / Math.PI + 360) % 360;
+  };
+  out.hues = { frame: hue(out.frame), menu: hue(rgb('var(--mica-surface-container-high)')), text: hue(rgb('var(--mica-on-surface-variant)')), button: hue(out.primary) };
+  out.apart = Math.max(...Object.values(out.hues).map((h) => Math.abs(((h - out.hues.button + 540) % 360) - 180)));
   probe.remove();
   for (const el of document.querySelectorAll('body *')) {
     if (!el.getClientRects().length || el.closest('.mica-badge, .mica-priority-icon, .mica-status-icon')) continue;
