@@ -102,7 +102,7 @@ export class Api {
    */
   async taskId(key: string): Promise<string | null> {
     try {
-      const t = await this.json<{ id?: unknown }>(`/api/tasks/${encodeURIComponent(key)}`);
+      const t = await this.json<{ id?: unknown }>(`/api/v2/tasks/${encodeURIComponent(key)}`);
       return typeof t.id === 'string' ? t.id : null;
     } catch (e) {
       if (e instanceof HttpError && e.status === 404) return null;
@@ -111,17 +111,17 @@ export class Api {
   }
 
   agentChanges(taskId: string): Promise<AgentChanges> {
-    return this.json(`/api/tasks/${encodeURIComponent(taskId)}/agent-changes`);
+    return this.json(`/api/v2/tasks/${encodeURIComponent(taskId)}/agent-changes`);
   }
 
   push(clientId: string, changes: Change[]): Promise<{ results: PushResult[]; now?: number }> {
-    return this.json('/api/sync/push', {
+    return this.json('/api/v2/sync/push', {
       method: 'POST',
       body: JSON.stringify({ client_id: clientId, changes }),
     });
   }
 
   pull(since: number): Promise<PullPage> {
-    return this.json(`/api/sync/pull?since=${since}`);
+    return this.json(`/api/v2/sync/pull?since=${since}`);
   }
 }

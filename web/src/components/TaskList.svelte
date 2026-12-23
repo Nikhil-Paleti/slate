@@ -29,6 +29,7 @@
   import CanvasView from './CanvasView.svelte';
   import GroupMenu, { type Grouping } from './GroupMenu.svelte';
   import ViewBar from './ViewBar.svelte';
+  import { quoted } from '../lib/names';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   /** A topic's page has a canvas and notes too; the phone has no room for a board or a canvas. */
@@ -100,7 +101,7 @@
       const lane = group.frame ? r.frames.get(group.frame)?.lane : null;
       const was = task.status;
       if (lane && was !== lane) setStatus(r, task, lane);
-      ui.say(`${screen.key(task)} moved to ${group.name}`, () => {
+      ui.say(`${quoted(task)} moved to ${group.name}`, () => {
         if (lane && was !== lane) setStatus(r, r.tasks.get(id)!, was);
         back();
       });
@@ -154,7 +155,7 @@
         {#if notes}
           <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
         {:else}
-          <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>
+          <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New card</Button>
         {/if}
       {/if}
       {#if screen.topic}
@@ -203,21 +204,21 @@
             {#snippet action()}<Button variant="primary" onclick={() => location.reload()}>Reload</Button>{/snippet}
           </EmptyState>
         {:else if screen.empty === 'loading'}
-          <SkeletonRows count={8} leading="icon" label="Loading your tasks" />
+          <SkeletonRows count={8} leading="icon" label="Loading your cards" />
         {:else if screen.empty === 'filtered'}
-          <EmptyState title="No tasks match" description="The filters that are on hide every task here.">
+          <EmptyState title="No cards match" description="The filters that are on hide every card here.">
             {#snippet action()}<Button onclick={() => screen.filter({})}>Clear filters</Button>{/snippet}
           </EmptyState>
         {:else if screen.empty === 'done'}
           <EmptyState title="Nothing left to do" description="Every task here is done. Nice work." />
         {:else}
           <EmptyState
-            title="No tasks yet"
+            title="No cards yet"
             description={screen.topic
-              ? `Tasks you add to ${screen.topic.name} show up here.`
-              : 'Tasks you add show up here.'}
+              ? `Cards you add to ${screen.topic.name} show up here.`
+              : 'Cards you add show up here.'}
           >
-            {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/snippet}
+            {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New card</Button>{/snippet}
           </EmptyState>
         {/if}
       {/if}

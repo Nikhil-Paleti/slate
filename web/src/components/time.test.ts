@@ -6,7 +6,7 @@ import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
-import { entriesOf, localParts, runningEntries } from '../lib/time';
+import { entriesOf, localParts } from '../lib/time';
 import { Ui } from '../lib/ui.svelte';
 import TaskPanel from './TaskPanel.svelte';
 import { lastToast } from '../lib/test/toast';
@@ -94,6 +94,12 @@ function submit(target: HTMLElement) {
 }
 
 describe('time in the task panel', () => {
+  it('has nothing to start or stop', async () => {
+    const { target, comp } = await setup();
+    expect(target.querySelector('.time')!.textContent).not.toMatch(/start|stop|timer/i);
+    unmount(comp);
+  });
+
   it('shows its time, with subtasks added', async () => {
     const { target, comp } = await setup();
     const head = target.querySelector('.time .mica-subhead')!.textContent!;
@@ -140,21 +146,6 @@ describe('time in the task panel', () => {
     unmount(comp);
   });
 
-  it('starts and stops the timer', async () => {
-    const { target, session, comp, entries } = await setup();
-    button(target, 'Start timer').click();
-    flushSync();
-    const run = runningEntries(session.replica.timeentries.values())[0];
-    expect(run?.task_id).toBe('i1');
-    expect(button(target, 'Stop').textContent).toMatch(/Stop\s+0:0\d/);
-    button(target, 'Stop').click();
-    flushSync();
-    expect(runningEntries(session.replica.timeentries.values())).toEqual([]);
-    expect(entries()).toHaveLength(2);
-    expect(button(target, 'Start timer')).toBeTruthy();
-    unmount(comp);
-  });
-
   it('adds time after the fact and refuses a backwards span', async () => {
     const { target, comp, entries } = await setup();
     button(target, 'Add time').click();
@@ -168,6 +159,9 @@ describe('time in the task panel', () => {
     const added = entries().find((e) => e.note === 'call')!;
     expect([added.started_at, added.ended_at]).toEqual([at(day, '09:00'), at(day, '10:30')]);
     expect(target.querySelector('form.form')).toBeNull();
+    expect(lastToast()?.text).toBe('Added 1h 30m');
+    lastToast()!.undo!();
+    expect(entries().some((e) => e.note === 'call')).toBe(false);
 
     // An end before the start runs into the next day: from today, that's tomorrow.
     button(target, 'Add time').click();

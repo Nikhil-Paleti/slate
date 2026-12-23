@@ -57,6 +57,24 @@ describe('filters', () => {
     expect(shown(tasks, { due: ['late', 'week'] })).toEqual(['late', 'now', 'last']);
   });
 
+  it('reads the day it is planned for, and finds what needs a plan', () => {
+    const plan = { estimate: 30 };
+    const tasks = [
+      task('late', { do_on: '2026-12-01', ...plan }),
+      task('did', { do_on: '2026-12-01', status: 'done', ...plan }),
+      task('now', { do_on: '2026-12-06', ...plan }),
+      task('part', { parent_id: 'now' }),
+      task('soon', { do_on: '2026-12-13' }),
+      task('far', { do_on: '2026-12-14', ...plan }),
+      task('bare'),
+      task('note', { status: null, do_on: '2026-12-06' }),
+    ];
+    expect(shown(tasks, { day: ['late'] })).toEqual(['late']);
+    expect(shown(tasks, { day: ['today'] })).toEqual(['now', 'part']);
+    expect(shown(tasks, { day: ['week'] })).toEqual(['now', 'part', 'soon']);
+    expect(shown(tasks, { day: ['unplanned'] })).toEqual(['soon', 'bare']);
+  });
+
   it('finds work by label, a deleted one counting as none', () => {
     const tasks = [task('a', { labels: ['errand', 'plan'] }), task('b', { labels: ['gone'] }), task('c')];
     expect(shown(tasks, { label: ['plan'] })).toEqual(['a']);

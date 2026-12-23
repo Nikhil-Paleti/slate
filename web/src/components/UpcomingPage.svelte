@@ -20,7 +20,6 @@
       {#each day.tasks as task (task.id)}
         <TaskRow
           {task}
-          key={screen.key(task)}
           child={false}
           selected={ui.selected === task.id}
           labels={screen.labelsOf(task)}

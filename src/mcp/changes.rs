@@ -49,10 +49,6 @@ fn named(
     let or_id = |name: Option<String>| name.map_or(v.clone(), Value::from);
     let own = |s: &str| Some(s.to_owned());
     Ok(match field {
-        "space_id" => (
-            "space".into(),
-            or_id(id.and_then(|i| names.space_key(i)).and_then(own)),
-        ),
         "project_id" => (
             "topic".into(),
             or_id(id.and_then(|i| names.project_name(i)).and_then(own)),
@@ -265,7 +261,7 @@ mod tests {
         assert!(msg.starts_with("00000003 has no change"), "{msg}");
 
         // A task an agent made.
-        let new = json!({"space": "PER", "title": "From Claude"});
+        let new = json!({"title": "From Claude"});
         as_agent(&app, "create_task", new).await.unwrap();
         let id = json!({"id": "00000004"});
         let log = as_agent(&app, "get_task_history", id).await.unwrap();

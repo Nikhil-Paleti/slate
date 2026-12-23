@@ -83,11 +83,8 @@ mod tests {
 
     async fn setup() -> TestApp {
         let app = TestApp::new().await;
-        app.post(
-            "/api/spaces",
-            json!({"id": "p", "name": "Personal", "key": "PER"}),
-        )
-        .await;
+        app.post("/api/interests", json!({"id": "p", "name": "Personal"}))
+            .await;
         for (id, title, kind) in [
             ("sand", "Sand the doors", "task"),
             ("paint", "Paint the doors", "task"),
@@ -95,7 +92,7 @@ mod tests {
             let (status, out) = app
                 .post(
                     "/api/tasks",
-                    json!({"id": id, "space_id": "p", "title": title, "kind": kind}),
+                    json!({"id": id, "title": title, "kind": kind}),
                 )
                 .await;
             assert_eq!(status, StatusCode::CREATED, "{out}");

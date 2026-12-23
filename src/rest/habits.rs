@@ -41,18 +41,16 @@ fn day(s: Option<&str>) -> ApiResult<Date> {
 
 #[derive(Debug, Default, Deserialize)]
 struct ListQuery {
-    space: Option<String>,
     /// `true` for archived habits only, `all` for both; live ones by default.
     archived: Option<String>,
     today: Option<String>,
 }
 
-/// `GET /api/habits[?space=ID][&archived=true|all][&today=DATE]`.
+/// `GET /api/habits[?archived=true|all][&today=DATE]`.
 async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
     let today = day(q.today.as_deref())?;
     let filter = Filter {
-        space: q.space,
-        spaces: None,
+        only: None,
         archived: Some(q.archived.as_deref() == Some("true")),
         all: q.archived.as_deref() == Some("all"),
     };
@@ -92,7 +90,7 @@ async fn one(
     fetch(&engine, id, today, q.history.unwrap_or(HISTORY_DAYS)).await
 }
 
-/// `POST /api/habits` with `space_id` and `name`; schedule defaults to
+/// `POST /api/habits` with `name`; schedule defaults to
 /// every day, target to 1, color and icon to "" (the app chooses), and the
 /// start to today, as the web app does.
 async fn post(
@@ -119,7 +117,7 @@ async fn post(
         Entity::Habit,
         body,
         &defaults,
-        &["space_id", "name"],
+        &["name"],
     )
     .await?;
     Ok((StatusCode::CREATED, fetch(&engine, id, today, 0).await?))
@@ -193,20 +191,16 @@ mod tests {
 
     async fn setup() -> TestApp {
         let app = TestApp::new().await;
-        app.post(
-            "/api/spaces",
-            json!({"id": "p", "name": "Personal", "key": "PER"}),
-        )
-        .await;
+        app.post("/api/interests", json!({"id": "p", "name": "Personal"}))
+            .await;
         let (status, h) = app
             .post(
                 "/api/habits?today=2026-12-07",
-                json!({"id": "piano", "space_id": "p", "name": "Piano"}),
+                json!({"id": "piano", "name": "Piano"}),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{h}");
         assert_eq!(h["schedule"], json!({"every": "day"}));
-        assert_eq!(h["space_key"], "PER");
         assert_eq!(h["stats"]["current"], 0);
         assert_eq!(h["starts"], "2026-12-07", "a new habit starts today");
         app
@@ -285,7 +279,7 @@ mod tests {
         assert_eq!(list["habits"], json!([]));
         let (_, list) = app.get("/api/habits?archived=true").await;
         assert_eq!(list["habits"].as_array().unwrap().len(), 1);
-        let (_, list) = app.get("/api/habits?archived=all&space=p").await;
+        let (_, list) = app.get("/api/habits?archived=all").await;
         assert_eq!(list["habits"].as_array().unwrap().len(), 1);
 
         let (status, _) = app.request(Method::DELETE, "/api/habits/piano", None).await;
@@ -321,7 +315,7 @@ mod tests {
         let (status, h) = app
             .post(
                 "/api/habits?today=2026-12-07",
-                json!({"space_id": "p", "name": "Read", "color": "blue", "icon": "book"}),
+                json!({"name": "Read", "color": "blue", "icon": "book"}),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{h}");
@@ -347,7 +341,7 @@ mod tests {
         let (status, _) = app
             .post(
                 "/api/habits",
-                json!({"space_id": "p", "name": "Run", "schedule": {"per_week": 9}}),
+                json!({"name": "Run", "schedule": {"per_week": 9}}),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);

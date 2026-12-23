@@ -117,7 +117,7 @@
         {#if notes}
           <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
         {:else}
-          <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New task</Button>
+          <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New card</Button>
         {/if}
       {/if}
       {@render more(space.name, spaceMenu(screen, space, true))}
@@ -189,12 +189,12 @@
       <section class="tasks" aria-label="Tasks">
         <TaskGroups {screen} {phone} home={screen.groupBy !== 'topic'} {topicActions} />
         {#if screen.empty === 'filtered' || (screen.empty === 'done' && filtering(screen.filters))}
-          <EmptyState title="No tasks match" description="The filters that are on hide every task here.">
+          <EmptyState title="No cards match" description="The filters that are on hide every card here.">
             {#snippet action()}<Button onclick={() => screen.filter({})}>Clear filters</Button>{/snippet}
           </EmptyState>
         {:else if !screen.groups.length}
-          <EmptyState title="No open tasks" description={`Tasks under ${space.name} or its topics show up here.`}>
-            {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New task</Button>{/snippet}
+          <EmptyState title="No cards yet" description={`Cards in ${space.name} or its topics show up here.`}>
+            {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={newTask}>New card</Button>{/snippet}
           </EmptyState>
         {/if}
         <div class="new-topic">

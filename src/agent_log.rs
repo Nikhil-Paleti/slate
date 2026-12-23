@@ -212,8 +212,8 @@ mod tests {
             &app,
             "-",
             Method::POST,
-            "/api/spaces",
-            json!({"id": "w", "name": "Work", "key": "WRK"}),
+            "/api/interests",
+            json!({"id": "w", "name": "Work"}),
         )
         .await;
         send(
@@ -221,7 +221,7 @@ mod tests {
             "-",
             Method::POST,
             "/api/tasks",
-            json!({"id": "t", "space_id": "w", "title": "Plan", "priority": 3}),
+            json!({"id": "t", "title": "Plan", "priority": 3}),
         )
         .await;
         app
@@ -291,7 +291,7 @@ mod tests {
             "claude",
             Method::POST,
             "/api/tasks",
-            json!({"id": "a", "space_id": "w", "title": "From claude", "priority": 2, "due": "2027-01-05"}),
+            json!({"id": "a", "title": "From claude", "priority": 2, "due": "2027-01-05"}),
         )
         .await;
         assert_eq!(lines(&app, "a").await, ["made claude null>null stands"]);

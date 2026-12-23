@@ -1,5 +1,4 @@
-//! `get_context`: everything an agent needs to start, in one call, with Work
-//! and Personal (each space) kept apart.
+//! `get_context`: everything an agent needs to start, in one call.
 
 use std::collections::HashMap;
 
@@ -11,7 +10,7 @@ use super::tools::{Ctx, ToolResult};
 use crate::habits::{self, Filter};
 use crate::interests;
 
-/// Most in-progress tasks shown per space; `in_progress_more` says if there
+/// Most in-progress tasks shown; `in_progress_more` says if there
 /// were more.
 const IN_PROGRESS_SHOWN: usize = 20;
 
@@ -33,113 +32,82 @@ pub async fn get_context(ctx: &Ctx<'_>) -> ToolResult {
     Ok(out)
 }
 
-/// The context for what `names` lets the caller see. Each space carries its
-/// own projects, labels, habits, interests and work in progress; `shared`
-/// holds what belongs to no one space.
+/// The context for what `names` lets the caller see.
 pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     let today = habits::server_today();
+    let only = names.only().map(|o| json!(o).to_string());
+    // Live tasks the caller may see, as `t`.
+    let mine = format!(
+        "FROM tasks t WHERE t.deleted = 0 AND (?1 IS NULL OR {}) AND NOT {}",
+        crate::areas::task_in_any("t", "?1"),
+        crate::archive::task_sql("t")
+    );
+    let count = |what: &str| -> rusqlite::Result<i64> {
+        c.query_row(
+            &format!("SELECT count(*) {mine} AND {what}"),
+            [&only],
+            |r| r.get(0),
+        )
+    };
+    let open = "t.kind = 'task' AND t.status IN ('backlog', 'todo', 'in_progress')";
+
     let progress = project_progress(c)?;
-    let overview = names.overview(&progress);
-    let habit_list = habits::list(
+    let notes = open_notes(c)?;
+    let topic_areas = topic_areas(c)?;
+    let topics: Vec<Value> = names
+        .projects
+        .iter()
+        .filter(|p| !p.archived)
+        .map(|p| {
+            let (done, total, status) = progress.get(&p.id).cloned().unwrap_or_default();
+            let areas = topic_areas.get(&p.id).cloned().unwrap_or_default();
+            let mut v = json!({ "id": p.id, "name": p.name, "status": status,
+                                "areas": names.area_names(&json!(areas)),
+                                "done": done, "total": total });
+            if let Some(n) = notes.get(&p.id) {
+                v["open_notes"] = json!(n);
+            }
+            v
+        })
+        .collect();
+    let areas: Vec<Value> = interests::list(c, Some("active"))?
+        .iter()
+        .filter(|i| {
+            i["id"]
+                .as_str()
+                .is_some_and(|id| names.area_name(id).is_some())
+        })
+        .map(interest)
+        .collect();
+    let habits: Vec<Value> = habits::list(
         c,
         &Filter {
-            spaces: names.space_ids(),
+            only: names.only(),
             ..Filter::default()
         },
         today,
-    )?;
-    let active = interests::list(c, Some("active"))?;
-    let notes = open_notes(c)?;
-    let topic_areas = topic_areas(c)?;
-
-    let mut spaces = Vec::new();
-    for (s, mut out) in names
-        .spaces
-        .iter()
-        .zip(overview["spaces"].as_array().cloned().unwrap_or_default())
-    {
-        let habits: Vec<Value> = habit_list
-            .iter()
-            .filter(|h| h["space_id"] == s.id.as_str())
-            .map(habit)
-            .collect();
-        let interests: Vec<Value> = active
-            .iter()
-            .filter(|i| reaches(i, &s.key))
-            .map(interest)
-            .collect();
-        let (in_progress, more) = in_progress(c, &s.id)?;
-        let live = format!(" AND NOT {}", crate::archive::task_sql("tasks"));
-        let open: i64 = c.query_row(
-            &format!(
-                "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'task'
-                   AND status IN ('backlog', 'todo', 'in_progress'){live}"
-            ),
-            [&s.id],
-            |r| r.get(0),
-        )?;
-        let o = out.as_object_mut().expect("a space is an object");
-        for p in o
-            .get_mut("topics")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-        {
-            if let Some(n) = p["id"].as_str().and_then(|id| notes.get(id)) {
-                p["open_notes"] = json!(n);
-            }
-            if let Some(areas) = p["id"].as_str().and_then(|id| topic_areas.get(id)) {
-                p["areas"] = json!(areas);
-            }
-        }
-        o.insert("open_tasks".into(), json!(open));
-        let no_area: i64 = c.query_row(
-            &format!(
-                "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'task'
-                   AND {loose}
-                   AND status IN ('backlog', 'todo', 'in_progress'){live}",
-                loose = crate::areas::task_loose("tasks")
-            ),
-            [&s.id],
-            |r| r.get(0),
-        )?;
-        o.insert("no_area".into(), json!(no_area));
-        let open_notes: i64 = c.query_row(
-            &format!(
-                "SELECT count(*) FROM tasks WHERE space_id = ?1 AND deleted = 0 AND kind = 'note'
-                   AND status NOT IN ('done', 'canceled'){live}"
-            ),
-            [&s.id],
-            |r| r.get(0),
-        )?;
-        if open_notes > 0 {
-            o.insert("open_notes".into(), json!(open_notes));
-        }
-        o.insert("in_progress".into(), json!(in_progress));
-        if more {
-            o.insert("in_progress_more".into(), json!(true));
-        }
-        o.insert("habits".into(), json!(habits));
-        o.insert("areas".into(), json!(interests));
-        spaces.push(out);
-    }
-
-    // Interests that reach no space yet; a limited agent sees none of them.
-    let loose: Vec<Value> = if names.limited {
-        Vec::new()
-    } else {
-        active
-            .iter()
-            .filter(|i| i["spaces"].as_array().is_none_or(Vec::is_empty))
-            .map(interest)
-            .collect()
-    };
-    Ok(json!({
+    )?
+    .iter()
+    .map(|h| habit(names, h))
+    .collect();
+    let labels: Vec<&str> = names.labels.iter().map(|l| l.name.as_str()).collect();
+    let (in_progress, more) = in_progress(c, &mine, &only)?;
+    let mut out = json!({
         "today": today.to_string(),
-        "spaces": spaces,
-        "shared": { "labels": overview["shared_labels"], "areas": loose },
+        "areas": areas,
+        "topics": topics,
+        "labels": labels,
+        "habits": habits,
+        "open_tasks": count(open)?,
+        "no_area": count(&format!("{open} AND {}", crate::areas::task_loose("t")))?,
+        "open_notes": count("t.kind = 'note' AND t.status NOT IN ('done', 'canceled')")?,
+        "in_progress": in_progress,
         "settings": crate::rest::settings::read(c)?,
-    }))
+    });
+    if more {
+        out["in_progress_more"] = json!(true);
+    }
+    Ok(out)
 }
 
 /// Each project's done and live task counts, and its status.
@@ -156,23 +124,19 @@ pub fn project_progress(c: &Connection) -> rusqlite::Result<HashMap<String, (i64
         .collect()
 }
 
-/// Each live topic's areas by name, the main one first.
+/// Each live topic's areas by id, the main one first.
 fn topic_areas(c: &Connection) -> rusqlite::Result<HashMap<String, Vec<String>>> {
-    let mut out: HashMap<String, Vec<String>> = HashMap::new();
-    let mut stmt = c.prepare_cached(&format!(
-        "SELECT p.id, n.name FROM projects p LEFT JOIN json_each({}) a
-         LEFT JOIN interests n ON n.id = a.value
-         WHERE p.deleted = 0 ORDER BY p.id, a.key",
-        crate::areas::topic_all("p")
-    ))?;
-    let rows = stmt.query_map([], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
-    })?;
-    for row in rows {
-        let (id, area) = row?;
-        out.entry(id).or_default().extend(area);
-    }
-    Ok(out)
+    let rows: Vec<(String, String)> = c
+        .prepare_cached(&format!(
+            "SELECT p.id, {} FROM projects p WHERE p.deleted = 0",
+            crate::areas::topic_all("p")
+        ))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, areas)| (id, serde_json::from_str(&areas).unwrap_or_default()))
+        .collect())
 }
 
 /// Each project's open notes, for projects that have any.
@@ -188,20 +152,13 @@ fn open_notes(c: &Connection) -> rusqlite::Result<HashMap<String, i64>> {
     .collect()
 }
 
-fn reaches(i: &Value, key: &str) -> bool {
-    i["spaces"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|k| k.as_str() == Some(key))
-}
-
 /// A habit, short: what today wants.
-fn habit(h: &Value) -> Value {
+fn habit(names: &Names, h: &Value) -> Value {
     let s = &h["stats"];
     json!({
         "id": h["id"],
         "name": h["name"],
+        "area": h["interest_id"].as_str().and_then(|a| names.area_name(a)),
         "schedule": h["schedule"],
         "target": h["target"],
         "week_done": s["week_done"],
@@ -226,18 +183,20 @@ fn interest(i: &Value) -> Value {
     })
 }
 
-/// A space's tasks in progress, most urgent first.
-fn in_progress(c: &Connection, space_id: &str) -> rusqlite::Result<(Vec<Value>, bool)> {
+/// Tasks in progress, most urgent first, from the ones `mine` selects.
+fn in_progress(
+    c: &Connection,
+    mine: &str,
+    only: &Option<String>,
+) -> rusqlite::Result<(Vec<Value>, bool)> {
     let mut stmt = c.prepare_cached(&format!(
-        "SELECT t.short_id, t.title, t.priority, t.due FROM tasks t
-         WHERE t.space_id = ?1 AND t.deleted = 0 AND t.kind = 'task' AND t.status = 'in_progress'
-           AND NOT {}
+        "SELECT t.short_id, t.title, t.priority, t.due {mine}
+           AND t.kind = 'task' AND t.status = 'in_progress'
          ORDER BY CASE t.priority WHEN 0 THEN 5 ELSE t.priority END, t.position, t.created_at
-         LIMIT ?2",
-        crate::archive::task_sql("t")
+         LIMIT ?2"
     ))?;
     let mut rows: Vec<Value> = stmt
-        .query_map(rusqlite::params![space_id, IN_PROGRESS_SHOWN + 1], |r| {
+        .query_map(rusqlite::params![only, IN_PROGRESS_SHOWN + 1], |r| {
             Ok(json!({
                 "id": r.get::<_, String>(0)?,
                 "title": r.get::<_, String>(1)?,
@@ -258,7 +217,7 @@ mod tests {
     use serde_json::json;
 
     #[tokio::test]
-    async fn keeps_each_space_apart() {
+    async fn one_call_has_what_an_agent_needs() {
         let app = TestApp::new().await;
         seed(&app).await;
         tool(
@@ -270,73 +229,44 @@ mod tests {
         tool(
             &app,
             "create_habit",
-            json!({"space": "PER", "name": "Walk"}),
+            json!({"name": "Walk", "area": "Personal"}),
         )
         .await;
+        tool(&app, "create_task", json!({"title": "Loose"})).await;
         tool(
             &app,
-            "create_area",
-            json!({"name": "Kernels", "state": "active"}),
-        )
-        .await;
-        tool(
-            &app,
-            "create_area",
-            json!({"name": "Pickleball", "state": "active"}),
-        )
-        .await;
-        tool(
-            &app,
-            "update_topic",
-            json!({"topic": "Launch", "areas": ["Kernels"]}),
+            "create_task",
+            json!({"title": "Launch checklist", "kind": "note", "topic": "Launch"}),
         )
         .await;
 
         let out = tool(&app, "get_context", json!({})).await;
-        let (work, personal) = (&out["spaces"][0], &out["spaces"][1]);
-        assert_eq!(work["key"], "WRK");
-        assert_eq!(work["topics"][0]["name"], "Launch");
-        assert_eq!(work["topics"][0]["areas"], json!(["Kernels"]));
-        assert_eq!(work["no_area"], 0, "00000001 is in Launch");
-        assert_eq!(work["labels"], json!(["bug"]));
-        assert_eq!(work["open_tasks"], 1);
-        assert_eq!(work["in_progress"][0]["id"], "00000001");
-        assert_eq!(work["in_progress"][0]["priority"], "urgent");
-        assert_eq!(work["areas"][0]["name"], "Kernels");
-        assert_eq!(work["habits"], json!([]));
-
-        assert_eq!(personal["key"], "PER");
-        assert_eq!(personal["open_tasks"], 1);
-        assert_eq!(personal["no_area"], 1);
-        assert_eq!(personal["habits"][0]["name"], "Walk");
-        assert_eq!(personal["habits"][0]["today"]["done"], false);
-        assert_eq!(personal["areas"], json!([]));
-
-        assert_eq!(out["shared"]["labels"], json!(["errand"]));
+        let names: Vec<&str> = out["areas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["Work", "Personal"]);
+        assert_eq!(out["areas"][0]["next_step"], "00000001 Fix login bug");
+        assert_eq!(
+            out["topics"],
+            json!([{"id": "launch", "name": "Launch", "status": "active", "areas": ["Work"],
+                    "done": 1, "total": 2, "open_notes": 1}])
+        );
+        assert_eq!(out["labels"], json!(["bug", "errand"]));
+        assert_eq!(out["open_tasks"], 3);
+        assert_eq!(out["no_area"], 1);
+        assert_eq!(out["open_notes"], 1);
+        assert_eq!(out["in_progress"][0]["id"], "00000001");
+        assert_eq!(out["in_progress"][0]["priority"], "urgent");
+        assert_eq!(out["habits"][0]["name"], "Walk");
+        assert_eq!(out["habits"][0]["area"], "Personal");
+        assert_eq!(out["habits"][0]["today"]["done"], false);
         assert_eq!(
             out["settings"],
             json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "area_view": null, "theme_color": null, "expand_subtasks": false})
         );
-        assert_eq!(out["shared"]["areas"][0]["name"], "Pickleball");
         assert!(out["today"].as_str().is_some());
-    }
-
-    #[tokio::test]
-    async fn list_spaces_still_answers_but_is_not_offered() {
-        let app = TestApp::new().await;
-        let r = crate::mcp::test::call(&app, "tools/list", json!({})).await;
-        let names: Vec<&str> = r["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["name"].as_str().unwrap())
-            .collect();
-        assert_eq!(names[0], "get_context");
-        assert!(!names.contains(&"list_spaces"));
-        seed(&app).await;
-        assert_eq!(
-            tool(&app, "list_spaces", json!({})).await["spaces"][0]["key"],
-            "WRK"
-        );
     }
 }

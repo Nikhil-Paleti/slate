@@ -11,6 +11,7 @@
   import { taskArchived } from '../lib/archive';
   import { isNote, type Task } from '../lib/types';
   import { isClosed } from '../lib/view';
+  import { quoted } from '../lib/names';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -27,7 +28,6 @@
   const found = $derived(
     searchTasks(
       tasks.filter((t) => !taskArchived(t, replica)),
-      (i) => screen.key(i),
       query,
       20,
       moreOf,
@@ -37,7 +37,6 @@
   const archived = $derived(
     searchTasks(
       tasks.filter((t) => taskArchived(t, replica)),
-      (i) => screen.key(i),
       query,
       10,
       moreOf,
@@ -48,7 +47,7 @@
   const all = $derived<Command[]>([
     // slate's own search decides which tasks match; the query in their
     // keywords keeps the palette's letter-by-letter filter from dropping them.
-    ...[...found.map((f) => ({ ...f, group: 'Tasks' })), ...archived.map((f) => ({ ...f, group: 'Archived' }))].map(({ task, key, group }) => ({
+    ...[...found.map((f) => ({ ...f, group: 'Cards' })), ...archived.map((f) => ({ ...f, group: 'Archived' }))].map(({ task, key, group }) => ({
       id: `task-${task.id}`,
       label: task.title || 'Untitled',
       detail: key,
@@ -71,7 +70,7 @@
   function markDone(task: Task) {
     const was = task.status;
     setStatus(replica, task, 'done');
-    ui.say(`${screen.key(task)} marked done`, () => setStatus(replica, task, was));
+    ui.say(`${quoted(task)} marked done`, () => setStatus(replica, task, was));
   }
 
   /**
@@ -94,10 +93,10 @@
   bind:open={() => ui.palette, (v) => (ui.palette = v)}
   bind:query
   commands={all}
-  groups={['Tasks', 'Create', 'Go to', 'Habits', 'View', 'Settings', 'Archived']}
+  groups={['Cards', 'Create', 'Go to', 'Habits', 'View', 'Settings', 'Archived']}
   label="Search or jump"
-  placeholder="Search tasks or type a command"
-  labels={{ empty: hasPointer() ? 'Nothing matches. ⌥↵ makes it a new task.' : 'Nothing matches.' }}
+  placeholder="Search cards or type a command"
+  labels={{ empty: hasPointer() ? 'Nothing matches. ⌥↵ makes it a new card.' : 'Nothing matches.' }}
   hints={hasPointer()}
 >
   {#snippet icon(command)}

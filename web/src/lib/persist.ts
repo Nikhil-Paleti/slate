@@ -4,6 +4,7 @@
 
 import { openDB, deleteDB, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type { Change, Entity, Row } from './types';
+import { upgradeOutbox, type OldRow } from './upgrade';
 
 /** A row plus the clock that set each of its fields. */
 export interface RowRecord {
@@ -73,8 +74,8 @@ export interface Store {
    */
   putCursor(cursor: number, epoch: number): Promise<boolean>;
   /**
-   * Forgets every row and the cursor, keeping the outbox and settings, and
-   * starts a new epoch, which it returns.
+   * Forgets every row and the cursor, keeping the outbox, pictures and
+   * settings, and starts a new epoch, which it returns.
    */
   clearRows(): Promise<number>;
   /** Removes everything this device holds. */
@@ -139,6 +140,27 @@ async function learnCanvases(tx: IDBPTransaction<unknown, ArrayLike<string>, 've
   await tx.objectStore('meta').delete('cursor');
 }
 
+/**
+ * Version 7: areas are called spaces, projects topics, and a note is a task
+ * with no status. Changes still waiting to be pushed get the new names (see
+ * upgrade.ts), read beside the rows as they were. Then rows, agent marks
+ * and the cursor go, and the next sync pulls everything again. Pictures
+ * waiting to be sent, or kept to show offline, get a place of their own.
+ */
+async function moveToSpaces(
+  db: IDBPDatabase<unknown>,
+  tx: IDBPTransaction<unknown, ArrayLike<string>, 'versionchange'>,
+): Promise<void> {
+  db.createObjectStore('files', { keyPath: 'id' });
+  const outbox = tx.objectStore('outbox');
+  const [waiting, rows] = await Promise.all([outbox.getAll(), tx.objectStore('rows').getAll()]);
+  await outbox.clear();
+  for (const item of upgradeOutbox(waiting as OutboxItem[], rows as OldRow[], Date.now())) await outbox.put(item);
+  await tx.objectStore('rows').clear();
+  await tx.objectStore('agentEdits').clear();
+  await tx.objectStore('meta').delete('cursor');
+}
+
 export const DB_NAME = 'slate';
 
 /** What the device copy tells the app about other tabs. */
@@ -170,7 +192,7 @@ export class IdbStore implements Store {
   private open(): Promise<IDBPDatabase> {
     // Arrow functions, so `this.events` is read when the event comes, after
     // the app has set it.
-    return openDB(this.name, 6, {
+    return openDB(this.name, 7, {
       blocked: () => this.events.blocked?.(),
       blocking: () => void this.letGo(),
       async upgrade(db, oldVersion, _newVersion, tx) {
@@ -179,6 +201,7 @@ export class IdbStore implements Store {
           db.createObjectStore('outbox', { keyPath: 'n' });
           db.createObjectStore('agentEdits', { keyPath: 'key' });
           db.createObjectStore('meta');
+          db.createObjectStore('files', { keyPath: 'id' });
           return;
         }
         if (oldVersion < 2) await renameIssuesToTasks(tx);
@@ -186,6 +209,7 @@ export class IdbStore implements Store {
         if (oldVersion < 4) await learnNotes(tx);
         if (oldVersion < 5) await learnSettings(tx);
         if (oldVersion < 6) await learnCanvases(tx);
+        if (oldVersion < 7) await moveToSpaces(db, tx);
       },
     });
   }
