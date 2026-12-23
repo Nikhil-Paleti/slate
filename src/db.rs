@@ -69,6 +69,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/044_spaces_and_topics.sql")),
     Migration::Rust(crate::moves::notes),
     Migration::Sql(include_str!("../migrations/046_files.sql")),
+    Migration::Sql(include_str!("../migrations/047_task_activity.sql")),
 ];
 
 /// Handle to the database, cheap to clone.

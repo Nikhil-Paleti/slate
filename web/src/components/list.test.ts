@@ -3,6 +3,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
+import { planning } from '../lib/planning.svelte';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { setOpenIn } from '../lib/settings';
@@ -217,6 +218,38 @@ describe('list screen', () => {
     unmount(list);
   });
 
+  it('says which tasks need a plan, shows them, and asks for it', async () => {
+    const s = await screen();
+    const r = s.session.replica;
+    const open = [...r.tasks.values()].filter((t) => t.status && t.status !== 'done' && t.status !== 'canceled');
+    for (const t of open) r.edit('task', t.id, { estimate: 30, do_on: '2020-01-02' });
+    const target = document.createElement('div');
+    document.body.append(target);
+    s.ui.showInbox();
+    s.ui.layout = 'list';
+    const list = mount(TaskList, { target, props: { screen: s } });
+    flushSync();
+    const button = (text: string) => [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text);
+    expect(target.textContent).not.toContain('no estimate or day');
+    expect(button('Plan it')).toBeUndefined();
+    // A day gone by is late.
+    expect(target.querySelector('[data-task="i1"] .day .urgent')?.textContent).toBe('Jan 2020');
+
+    r.edit('task', 'i1', { do_on: null });
+    flushSync();
+    expect(target.textContent).toContain('1 task has no estimate or day yet.');
+    button('Show them')!.click();
+    flushSync();
+    expect(s.filters).toEqual({ day: ['unplanned'] });
+    expect(s.tasks.map((t) => t.id)).toEqual(['i1']);
+    expect(target.textContent).not.toContain('no estimate or day yet');
+    button('Plan it')!.click();
+    expect(planning.asked).toMatchObject({ id: 'i1', status: r.tasks.get('i1')!.status });
+    expect(s.ui.open).toBeNull();
+    planning.asked = null;
+    unmount(list);
+  });
+
   it('offers to clear the filters when they hide every task', async () => {
     const s = await screen();
     s.ui.showInbox();
@@ -296,7 +329,7 @@ describe('list screen', () => {
     expect(target.querySelectorAll(`[data-task="${kid}"]`)).toHaveLength(1);
     expect(target.querySelector(`[data-task="${kid}"]`)!.classList.contains('mica-tree-child')).toBe(true);
     expect(target.querySelector(`[data-task="${kid}"] .mica-parent-line`)).toBeNull();
-    expect(target.querySelector('[data-task="i1"] .mica-progress-count')?.textContent?.trim()).toBe('0/1');
+    expect(target.querySelector('[data-task="i1"] .open small')?.textContent).toBe('0/1');
 
     fold().click();
     flushSync();
@@ -320,7 +353,7 @@ describe('list screen', () => {
     expect(copy.classList.contains('muted')).toBe(true);
     expect(copy.dataset.task).toBeUndefined();
     expect(copy.querySelector('[aria-label^="Archive"], .due')).toBeNull();
-    expect(copy.querySelector('.mica-progress-count')?.textContent?.trim()).toBe('1/1');
+    expect(copy.querySelector('.open small')?.textContent).toBe('1 done');
     copy.querySelector<HTMLButtonElement>('button.mica-tree-fold')!.click();
     flushSync();
     expect(target.querySelector(`[data-task="${kid}"]`)!.classList.contains('mica-tree-child')).toBe(true);
