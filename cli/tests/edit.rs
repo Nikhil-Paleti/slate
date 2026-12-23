@@ -236,3 +236,18 @@ fn new_labels_come_with_the_change_or_not_at_all() {
     assert!(out.contains("#errand"), "{out}");
     assert_eq!(run.stderr(), "Made the new label #bills\n");
 }
+
+#[test]
+fn moves_a_task_among_others() {
+    let s = seed();
+    let order = |a: &str, b: &str| {
+        let out = s.slate(&["ls", "--sort", "manual", "--tasks"]).ok();
+        out.find(a).unwrap() < out.find(b).unwrap()
+    };
+    s.slate(&["move", "task-002", "--before", "task-001"]).ok();
+    assert!(order("task-002", "task-001"));
+    let out = s.slate(&["move", "task-002", "--after", "task-001"]).ok();
+    assert!(out.starts_with("task-002"), "{out}");
+    assert!(order("task-001", "task-002"));
+    assert_eq!(s.slate(&["move", "task-002"]).code(), 2, "says where");
+}

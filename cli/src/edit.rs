@@ -476,3 +476,37 @@ pub fn restore(ctx: &Ctx, keys: &[String]) -> Done {
     }
     show_changed(ctx, back)
 }
+
+#[derive(Debug, Args)]
+pub struct MoveArgs {
+    /// Its id, like 7k3m9x2q, or the start of it.
+    task: String,
+
+    /// The task to put it right before: one with the same status, or
+    /// another subtask of the same parent.
+    #[arg(
+        long,
+        value_name = "TASK",
+        required_unless_present = "after",
+        conflicts_with = "after"
+    )]
+    before: Option<String>,
+
+    /// The task to put it right after.
+    #[arg(long, value_name = "TASK")]
+    after: Option<String>,
+}
+
+/// `slate move`.
+pub fn place(ctx: &Ctx, a: MoveArgs) -> Done {
+    let short = |key: &str| get(ctx, key).map(|t| t["short_id"].clone());
+    let id = short(&a.task)?;
+    let mut args = json!({ "id": id });
+    for (way, given) in [("before", &a.before), ("after", &a.after)] {
+        if let Some(other) = given {
+            args[way] = short(other)?;
+        }
+    }
+    ctx.api.tool("update_task", &args)?;
+    show_changed(ctx, vec![get(ctx, id.as_str().unwrap_or_default())?])
+}
