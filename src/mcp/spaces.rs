@@ -1,7 +1,9 @@
-//! Tools that make, rename and delete spaces.
+//! Tools for spaces: the things Nikhil keeps coming back to, each with
+//! its topics, tasks and habits.
 //!
-//! An agent limited to some spaces can't use them: a new space would be
-//! one it can't see, and renaming or deleting is for the owner's agents.
+//! An agent limited to some of them sees only those, and can't make or
+//! change any: a new one would be out of its sight, and a limit goes by
+//! name.
 
 use serde_json::{Value, json};
 
@@ -9,201 +11,526 @@ use super::names::Names;
 use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
 use crate::engine::LocalWriter;
-use crate::model::Entity;
+use crate::model::{Entity, HABIT_COLORS};
 use crate::rest::{self, Fields};
+use crate::spaces;
 
-pub fn create_space_schema() -> Value {
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// A space's states as agents know them. In the data, closed is `archived`.
+const SPACE_STATES: &[&str] = &["active", "someday", "closed"];
+
+fn stored_state(state: &str) -> &str {
+    if state == "closed" { "archived" } else { state }
+}
+
+pub fn list_spaces_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "name": { "type": "string", "description": "Like Garden." },
-            "key": { "type": "string", "description": "1-5 capital letters or digits, starting with a letter, like GAR. Task ids start with it (GAR-1)." }
+            "state": { "type": "string", "enum": SPACE_STATES, "description": "Only this state. Default: all but closed." }
         },
-        "required": ["name", "key"],
         "additionalProperties": false
     })
+}
+
+fn fields_schema(required: &[&str], with_space: bool) -> Value {
+    let mut props = json!({
+        "name": { "type": "string" },
+        "why": { "type": "string", "description": "One line on why it matters to the owner." },
+        "notes": { "type": "string", "description": "Markdown." },
+        "state": { "type": "string", "enum": SPACE_STATES, "description": "active (any number), someday (parked) or closed (finished with: it leaves lists with what's in no other open space, all of it as it was when the space is active again)." },
+        "color": { "type": "string", "enum": HABIT_COLORS },
+        "icon": { "type": "string", "description": "A mica icon name, like cpu or camera." }
+    });
+    if with_space {
+        props["space"] = json!({ "type": "string", "description": "The space's name or id." });
+        props["name"] = json!({ "type": "string", "description": "A new name." });
+    }
+    json!({
+        "type": "object",
+        "properties": props,
+        "required": required,
+        "additionalProperties": false
+    })
+}
+
+pub fn create_space_schema() -> Value {
+    fields_schema(&["name"], false)
 }
 
 pub fn update_space_schema() -> Value {
+    fields_schema(&["space"], true)
+}
+
+/// A space as an agent sees it: short, in minutes and days.
+fn short(i: &Value, now: i64) -> Value {
+    let next = &i["next_task"];
     json!({
-        "type": "object",
-        "properties": {
-            "space": { "type": "string", "description": "Space key or name." },
-            "name": { "type": "string", "description": "A new name." },
-            "key": { "type": "string", "description": "A new key. Only a space with no tasks can change its key." }
+        "id": i["id"],
+        "name": i["name"],
+        "why": i["why"],
+        "state": if i["state"] == "archived" { json!("closed") } else { i["state"].clone() },
+        "next_step": match (next["short_id"].as_str(), next["title"].as_str()) {
+            (Some(id), Some(t)) => json!(format!("{id} {t}")),
+            (None, Some(t)) => json!(t),
+            _ => Value::Null,
         },
-        "required": ["space"],
-        "additionalProperties": false
+        "open_tasks": i["counts"]["open_tasks"],
+        "open_notes": i["counts"]["open_notes"],
+        "topics": i["counts"]["topics"],
+        "habits": i["counts"]["habits"],
+        "minutes_this_week": i["time"]["week_ms"].as_i64().unwrap_or(0) / 60_000,
+        "minutes_total": i["time"]["total_ms"].as_i64().unwrap_or(0) / 60_000,
+        "days_since_active": i["last_active_at"].as_i64().map(|t| (now - t).max(0) / DAY_MS),
     })
 }
 
-pub fn delete_space_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "space": { "type": "string", "description": "Space key or name." }
-        },
-        "required": ["space"],
-        "additionalProperties": false
-    })
+fn now_ms() -> i64 {
+    jiff::Timestamp::now().as_millisecond()
 }
 
-fn refuse_limited(names: &Names) -> Result<(), ToolError> {
-    match names.limited {
-        true => Err(ToolError(
-            "only an agent with every space can make, rename or delete spaces".into(),
-        )),
-        false => Ok(()),
+/// The schema of the `space` argument other tools take.
+pub fn link_schema(what: &str) -> Value {
+    json!({ "type": ["string", "null"], "description": format!(
+        "Space name or id (see list_spaces) this {what} belongs to, or null for none."
+    ) })
+}
+
+/// The schema of the `spaces` argument: every space a topic or a task is in.
+pub fn spaces_schema(what: &str) -> Value {
+    json!({ "type": ["array", "null"], "items": { "type": "string" }, "description": format!(
+        "Space names or ids (see list_spaces), the main one first: {what}"
+    ) })
+}
+
+/// The ids of the spaces an argument names, in its order.
+pub fn space_ids(names: &Names, arg: &Value, field: &str) -> Result<Vec<String>, ToolError> {
+    let bad = || ToolError(format!("{field} is a list of space names"));
+    let given = match arg {
+        Value::Null => return Ok(Vec::new()),
+        Value::Array(a) => a,
+        _ => return Err(bad()),
+    };
+    let mut ids = Vec::new();
+    for name in given {
+        let name = name.as_str().ok_or_else(bad)?;
+        let id = names.space(name)?.id.clone();
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
+/// Works `add_spaces` and `remove_spaces` into the `spaces` to write, starting
+/// from the ones given or else the ones it's in now.
+pub fn add_and_remove(
+    names: &Names,
+    args: &Value,
+    now: &Value,
+    f: &mut Fields,
+) -> Result<(), ToolError> {
+    let add = space_ids(names, &args["add_spaces"], "add_spaces")?;
+    let remove = space_ids(names, &args["remove_spaces"], "remove_spaces")?;
+    if add.is_empty() && remove.is_empty() {
+        return Ok(());
+    }
+    let from = f.get("spaces").unwrap_or(now);
+    let mut ids: Vec<String> = serde_json::from_value(from.clone()).unwrap_or_default();
+    ids.extend(add);
+    ids.retain(|i| !remove.contains(i));
+    f.insert("spaces".into(), json!(ids));
+    Ok(())
+}
+
+/// Turns a `space` argument into a `space_id` value: an id, or null.
+pub fn link(names: &Names, arg: &Value) -> Result<Value, ToolError> {
+    match arg {
+        Value::Null => Ok(Value::Null),
+        Value::String(name) => Ok(json!(names.space(name)?.id)),
+        _ => Err(ToolError("space must be a name or null".into())),
     }
 }
 
-/// The text fields an agent may set on a space, trimmed; keys in capitals.
+/// `list_spaces`.
+pub async fn list_spaces(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let state = args["state"].as_str().map(|s| stored_state(s).to_owned());
+    let only = ctx.spaces.clone();
+    let rows = ctx
+        .engine
+        .db
+        .call(move |c| {
+            let names = Names::load(c, only.as_deref())?;
+            let mut rows = spaces::list(c, state.as_deref())?;
+            rows.retain(|i| {
+                i["id"]
+                    .as_str()
+                    .is_some_and(|id| names.space_name(id).is_some())
+            });
+            Ok(rows)
+        })
+        .await?;
+    let all_states = args["state"].is_null();
+    let now = now_ms();
+    let out: Vec<Value> = rows
+        .iter()
+        .filter(|i| !(all_states && i["state"] == "archived"))
+        .map(|i| short(i, now))
+        .collect();
+    let active = rows.iter().filter(|i| i["state"] == "active").count();
+    Ok(json!({ "spaces": out, "active": active }))
+}
+
+/// The fields an agent may set, trimmed.
 fn fields(args: &Value) -> Result<Fields, ToolError> {
     let mut f = Fields::new();
-    for key in ["name", "key"] {
+    for key in ["name", "why", "notes", "state", "color", "icon"] {
         match &args[key] {
             Value::Null => {}
-            Value::String(s) if s.trim().is_empty() => {
-                return Err(ToolError(format!("{key} can't be empty")));
-            }
-            Value::String(s) if key == "key" => {
-                f.insert(key.into(), json!(s.trim().to_ascii_uppercase()));
-            }
             Value::String(s) => {
                 f.insert(key.into(), json!(s.trim()));
             }
             _ => return Err(ToolError(format!("{key} must be text"))),
         }
     }
+    if let Some(Value::String(s)) = f.get_mut("state") {
+        *s = stored_state(s).to_owned();
+    }
+    if f.get("name").is_some_and(|n| n == "") {
+        return Err(ToolError("name can't be empty".into()));
+    }
     Ok(f)
 }
 
-fn view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Value> {
-    c.query_row("SELECT name, key FROM spaces WHERE id = ?1", [id], |r| {
-        Ok(json!({
-            "name": r.get::<_, String>(0)?,
-            "key": r.get::<_, String>(1)?,
-        }))
-    })
+async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
+    ctx.engine.db.call(move |c| Ok(space_view(c, &id))).await?
 }
 
-/// `create_space` inside an open write.
-fn create_space_in(w: &mut LocalWriter<'_>, names: &Names, args: &Value) -> ToolResult {
-    refuse_limited(names)?;
+/// One space as the space tools answer.
+pub fn space_view(c: &rusqlite::Connection, id: &str) -> ToolResult {
+    let i = spaces::read(c, id)?.ok_or_else(|| ToolError("no such space".into()))?;
+    Ok(short(&i, now_ms()))
+}
+
+pub(super) fn refuse_limited_names(names: &Names) -> Result<(), ToolError> {
+    match names.limited {
+        true => Err(ToolError(
+            "only an agent that may use every space can make or change them".into(),
+        )),
+        false => Ok(()),
+    }
+}
+
+/// `create_space` inside an open write: the new space's id. New ones
+/// start as someday.
+pub fn create_space_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<String, ToolError> {
+    refuse_limited_names(names)?;
     let mut f = fields(args)?;
+    let Some(name) = f.get("name").and_then(Value::as_str) else {
+        return Err(ToolError("name is required".into()));
+    };
+    if spaces::named(w.tx(), name)?.is_some() {
+        return Err(ToolError(format!("a space {name:?} already exists")));
+    }
+    let defaults = [
+        ("why", json!("")),
+        ("notes", json!("")),
+        ("state", json!("someday")),
+        ("color", json!("")),
+        ("icon", json!("")),
+        ("position", json!("")),
+        ("deleted", json!(false)),
+    ];
     f.insert("id".into(), json!(w.new_id()));
-    let defaults = [("position", json!("")), ("deleted", json!(false))];
-    let (id, fields) = rest::prepare(f, &defaults, &["name", "key"])?;
+    let (id, fields) = rest::prepare(f, &defaults, &["name"])?;
     rest::insert_in(w, Entity::Space, &id, fields)?;
-    Ok(view(w.tx(), &id)?)
+    Ok(id)
 }
 
-/// `update_space` inside an open write.
-fn update_space_in(w: &mut LocalWriter<'_>, names: &Names, args: &Value) -> ToolResult {
-    refuse_limited(names)?;
-    let id = names
-        .space(args["space"].as_str().unwrap_or_default())?
-        .id
-        .clone();
+/// `update_space` inside an open write: the space's id.
+pub fn update_space_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<String, ToolError> {
+    refuse_limited_names(names)?;
+    let which = args["space"].as_str().unwrap_or_default();
+    let id = names.space(which)?.id.clone();
     let f = fields(args)?;
     if f.is_empty() {
         return Err(ToolError("nothing to change".into()));
     }
     rest::update_in(w, Entity::Space, &id, f)?;
-    Ok(view(w.tx(), &id)?)
-}
-
-/// `delete_space` inside an open write.
-fn delete_space_in(w: &mut LocalWriter<'_>, names: &Names, args: &Value) -> ToolResult {
-    refuse_limited(names)?;
-    let space = names.space(args["space"].as_str().unwrap_or_default())?;
-    let tasks = rest::spaces::delete_in(w, &space.id)?;
-    Ok(json!({ "deleted": space.key, "tasks": tasks }))
+    Ok(id)
 }
 
 /// `create_space`.
 pub async fn create_space(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    in_write(ctx, move |w, names| create_space_in(w, names, &args)).await
+    let id = in_write(ctx, move |w, names| create_space_in(w, names, &args)).await?;
+    show(ctx, id).await
 }
 
 /// `update_space`.
 pub async fn update_space(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    in_write(ctx, move |w, names| update_space_in(w, names, &args)).await
-}
-
-/// `delete_space`.
-pub async fn delete_space(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    in_write(ctx, move |w, names| delete_space_in(w, names, &args)).await
+    let id = in_write(ctx, move |w, names| update_space_in(w, names, &args)).await?;
+    show(ctx, id).await
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{seed, tool, tool_as, tool_error};
+    use crate::mcp::test::{ME, items, seed, tool, tool_as, tool_error};
     use crate::testutil::TestApp;
-    use serde_json::json;
+    use axum::http::{Method, StatusCode};
+    use serde_json::{Value, json};
 
     #[tokio::test]
-    async fn make_rename_and_delete_a_space() {
+    async fn spaces_over_mcp() {
         let app = TestApp::new().await;
         seed(&app).await;
-        let s = tool(
+        let rl = tool(
             &app,
             "create_space",
-            json!({"name": "Garden", "key": "gar"}),
+            json!({"name": "RL", "why": "Better policies at work"}),
         )
         .await;
-        assert_eq!(s, json!({"name": "Garden", "key": "GAR"}));
-        let msg = tool_error(&app, "create_space", json!({"name": "Other", "key": "GAR"})).await;
-        assert!(msg.contains("already uses the key"), "{msg}");
-        let msg = tool_error(&app, "create_space", json!({"name": "Bad", "key": "1X"})).await;
-        assert!(msg.contains("capital letters"), "{msg}");
+        assert_eq!(rl["state"], "someday");
+        assert_eq!(rl["next_step"], Value::Null);
+        let msg = tool_error(&app, "create_space", json!({"name": "rl"})).await;
+        assert!(msg.contains("already"), "{msg}");
 
-        let s = tool(
+        // Link the Launch topic; its open task becomes the next step.
+        let (status, _) = app
+            .request_with(
+                Method::PATCH,
+                "/api/v2/topics/launch",
+                Some(json!({"space_id": rl["id"]})),
+                &ME,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let rl = tool(
             &app,
             "update_space",
-            json!({"space": "GAR", "name": "Yard", "key": "YRD"}),
+            json!({"space": "RL", "state": "active"}),
         )
         .await;
-        assert_eq!(s, json!({"name": "Yard", "key": "YRD"}));
+        assert_eq!(rl["state"], "active");
+        assert_eq!(rl["next_step"], "00000001 Fix login bug");
+        assert_eq!(rl["open_tasks"], 1);
+
+        for name in ["Rust", "Kernels", "Bazel"] {
+            tool(
+                &app,
+                "create_space",
+                json!({"name": name, "state": "active"}),
+            )
+            .await;
+        }
+        // A fifth active one is fine: nothing caps them.
+        let pb = tool(
+            &app,
+            "create_space",
+            json!({"name": "Pickleball", "state": "active"}),
+        )
+        .await;
+        assert_eq!(pb["state"], "active");
         tool(
             &app,
-            "create_task",
-            json!({"space": "YRD", "title": "Mulch"}),
+            "update_space",
+            json!({"space": "Bazel", "state": "closed"}),
         )
         .await;
-        let msg = tool_error(&app, "update_space", json!({"space": "YRD", "key": "GAR"})).await;
-        assert!(msg.contains("can't change"), "{msg}");
 
-        let out = tool(&app, "delete_space", json!({"space": "Yard"})).await;
-        assert_eq!(out, json!({"deleted": "YRD", "tasks": 1}));
-        let spaces = tool(&app, "list_spaces", json!({})).await;
-        assert!(!spaces.to_string().contains("YRD"), "{spaces}");
-        let found = tool(
-            &app,
-            "list_tasks",
-            json!({"query": "Mulch", "status": "all"}),
-        )
-        .await;
-        assert!(!found.to_string().contains("Mulch"), "{found}");
+        let all = tool(&app, "list_spaces", json!({})).await;
+        assert_eq!(all["active"], 6, "with the two from the start");
+        let names: Vec<&str> = all["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            ["Work", "Personal", "RL", "Rust", "Kernels", "Pickleball"],
+            "closed left out"
+        );
+        // The old name for closed still works.
+        for state in ["closed", "archived"] {
+            let closed = tool(&app, "list_spaces", json!({ "state": state })).await;
+            assert_eq!(closed["spaces"][0]["name"], "Bazel");
+            assert_eq!(closed["spaces"][0]["state"], "closed");
+        }
     }
 
     #[tokio::test]
-    async fn limited_agents_cant_change_spaces() {
+    async fn spaces_by_whole_name_or_a_unique_start() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(&app, "create_space", json!({"name": "Rust"})).await;
+        tool(&app, "create_space", json!({"name": "Rust embedded"})).await;
+        tool(&app, "create_space", json!({"name": "Cooking"})).await;
+        let link = |name: &'static str| {
+            let app = &app;
+            async move {
+                tool(
+                    app,
+                    "create_task",
+                    json!({"title": format!("For {name}"), "spaces": [name]}),
+                )
+                .await["spaces"][0]
+                    .clone()
+            }
+        };
+        assert_eq!(link("rust").await, "Rust", "the whole name wins");
+        assert_eq!(link("rust-emb").await, "Rust embedded");
+        assert_eq!(link("cook").await, "Cooking");
+        let err = tool_error(
+            &app,
+            "create_task",
+            json!({"title": "Which one", "spaces": ["ru"]}),
+        )
+        .await;
+        assert!(err.contains("\"Rust\" or \"Rust embedded\""), "{err}");
+        // Two of one name are never picked between.
+        app.post("/api/v2/spaces", json!({"id": "dup", "name": "cooking"}))
+            .await;
+        let err = tool_error(
+            &app,
+            "update_space",
+            json!({"space": "Cooking", "why": "dinner"}),
+        )
+        .await;
+        assert!(err.contains("could be the space"), "{err}");
+        let err = tool_error(&app, "create_space", json!({"name": "rust"})).await;
+        assert!(err.contains("already exists"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn tasks_topics_and_habits_link_to_spaces() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        tool(&app, "create_space", json!({"name": "Rust"})).await;
+        tool(&app, "create_space", json!({"name": "Cooking"})).await;
+
+        let t = tool(
+            &app,
+            "create_task",
+            json!({"title": "Read the book", "spaces": ["rust"]}),
+        )
+        .await;
+        assert_eq!(t["spaces"], json!(["Rust"]));
+        let edit = async |set: Value| tool(&app, "update_task", set).await["spaces"].clone();
+        // One more, one off, and none.
+        assert_eq!(
+            edit(json!({"id": "00000004", "add_spaces": ["Cooking"]})).await,
+            json!(["Rust", "Cooking"])
+        );
+        assert_eq!(
+            edit(json!({"id": "00000004", "remove_spaces": ["Rust"]})).await,
+            json!(["Cooking"])
+        );
+        assert_eq!(
+            edit(json!({"id": "00000004", "spaces": []})).await,
+            json!([])
+        );
+
+        let p = tool(
+            &app,
+            "update_topic",
+            json!({"topic": "Launch", "spaces": ["Rust"]}),
+        )
+        .await;
+        assert_eq!(p["spaces"], json!(["Rust"]));
+        // A task in the topic is in its spaces, and in any put on by hand.
+        assert_eq!(
+            edit(json!({"id": "00000001", "spaces": ["Cooking"]})).await,
+            json!(["Rust", "Cooking"])
+        );
+        let both = tool(&app, "list_tasks", json!({"space": "Cooking"})).await;
+        assert_eq!(items(&both, "tasks")[0]["id"], "00000001");
+        // The topic's own stays on; only the other comes off.
+        assert_eq!(
+            edit(json!({"id": "00000001", "remove_spaces": ["Rust", "Cooking"]})).await,
+            json!(["Rust"])
+        );
+        let e = tool_error(
+            &app,
+            "update_topic",
+            json!({"topic": "Launch", "remove_spaces": ["Rust"]}),
+        )
+        .await;
+        assert!(e.contains("at least one space"), "{e}");
+        let p = tool(
+            &app,
+            "update_topic",
+            json!({"topic": "Launch", "add_spaces": ["Cooking"], "remove_spaces": ["Rust"]}),
+        )
+        .await;
+        assert_eq!(p["spaces"], json!(["Cooking"]));
+
+        tool(
+            &app,
+            "create_habit",
+            json!({"name": "Cook dinner", "space": "Cooking"}),
+        )
+        .await;
+        let all = tool(&app, "list_spaces", json!({})).await;
+        let cooking = all["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["name"] == "Cooking")
+            .unwrap()
+            .clone();
+        assert_eq!(cooking["habits"], 1);
+
+        let msg = tool_error(
+            &app,
+            "create_task",
+            json!({"title": "x", "spaces": ["Chess"]}),
+        )
+        .await;
+        assert!(msg.contains("no space"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn limited_agents_see_only_their_spaces() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
-            "n8n=PER;Claude=*"
+            "n8n=Personal;Claude=*"
                 .parse::<crate::mcp::AgentSpaces>()
                 .unwrap(),
         ));
         seed(&app).await;
+        let text = |r: &Value| -> Value {
+            serde_json::from_str(r["content"][0]["text"].as_str().unwrap())
+                .unwrap_or_else(|_| r["content"][0]["text"].clone())
+        };
+        let r = tool_as(&app, "n8n", "list_spaces", json!({})).await;
+        let spaces = text(&r)["spaces"].clone();
+        assert_eq!(spaces.as_array().unwrap().len(), 1, "{r}");
+        assert_eq!(spaces[0]["name"], "Personal");
+        // What it adds goes there without saying so.
+        let r = tool_as(&app, "n8n", "create_topic", json!({"name": "Parser"})).await;
+        assert_eq!(text(&r)["spaces"], json!(["Personal"]), "{r}");
         for (name, args) in [
-            ("create_space", json!({"name": "Garden", "key": "GAR"})),
-            ("update_space", json!({"space": "PER", "name": "Home"})),
-            ("delete_space", json!({"space": "PER"})),
+            ("create_space", json!({"name": "Chess"})),
+            (
+                "update_space",
+                json!({"space": "Personal", "name": "Everything"}),
+            ),
+            ("create_task", json!({"title": "x", "spaces": ["Work"]})),
+            ("create_topic", json!({"name": "x", "spaces": ["Work"]})),
         ] {
-            let out = tool_as(&app, "n8n", name, args).await;
-            assert_eq!(out["isError"], true, "{name}: {out}");
-            assert!(out.to_string().contains("every space"), "{name}: {out}");
+            let r = tool_as(&app, "n8n", name, args.clone()).await;
+            assert_eq!(r["isError"], true, "{name} {args}: {r}");
         }
+        let r = tool_as(&app, "Claude", "list_spaces", json!({})).await;
+        assert_eq!(text(&r)["spaces"].as_array().unwrap().len(), 2);
     }
 }

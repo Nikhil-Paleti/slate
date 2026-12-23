@@ -1,31 +1,31 @@
 <script lang="ts">
-  // Closed areas and topics at the foot of a page, folded: areas first, then
+  // Closed spaces and topics at the foot of a page, folded: spaces first, then
   // topics, the last one closed on top. A row opens it, still with everything
-  // in it. Reopen brings it back; a topic that closed with its area comes
-  // back with the area. On an area's own page a topic names only its others.
+  // in it. Reopen brings it back; a topic that closed with its space comes
+  // back with the space. On a space's own page a topic names only its others.
   import { Button, Icon, ListGroup, ListRow, Menu, type MenuItem } from 'mica';
-  import { topicAreas } from '../lib/areas';
+  import { topicSpaces } from '../lib/space-items';
   import { topicClosedAt } from '../lib/closing';
   import type { Screen } from '../lib/screen.svelte';
-  import { areaMenu, bringAreaBack, bringTopicBack, topicMenu } from '../lib/topic-menus';
-  import type { Interest, Project } from '../lib/types';
+  import { spaceMenu, bringSpaceBack, bringTopicBack, topicMenu } from '../lib/topic-menus';
+  import type { Space, Topic } from '../lib/types';
   import { dayLabel } from '../lib/view';
-  import AreaIcon from './AreaIcon.svelte';
+  import SpaceIcon from './SpaceIcon.svelte';
 
   let {
     screen,
     title = 'Closed',
-    areas = [],
+    spaces = [],
     topics,
     here,
-  }: { screen: Screen; title?: string; areas?: Interest[]; topics: Project[]; here?: Interest } = $props();
+  }: { screen: Screen; title?: string; spaces?: Space[]; topics: Topic[]; here?: Space } = $props();
   const ui = $derived(screen.ui);
   let collapsed = $state(true);
 
-  const count = $derived(areas.length + topics.length);
+  const count = $derived(spaces.length + topics.length);
   const shown = $derived([...topics].sort((a, b) => (topicClosedAt(b) ?? 0) - (topicClosedAt(a) ?? 0)));
-  const names = (p: Project, but?: Interest) =>
-    topicAreas(p, screen.session.replica)
+  const names = (p: Topic, but?: Space) =>
+    topicSpaces(p, screen.session.replica)
       .filter((a) => a.id !== but?.id)
       .map((a) => a.name)
       .join(' and ');
@@ -46,18 +46,18 @@
 
 {#if count}
   <ListGroup {title} {count} bind:collapsed>
-    {#each areas as area (area.id)}
-      <ListRow muted onclick={() => ui.showInterest(area.id)}>
-        {#snippet leading()}<AreaIcon {area} />{/snippet}
-        <span class="name">{area.name}</span>
-        {#snippet description()}Area{area.why ? ` · ${area.why}` : ''}{/snippet}
-        {#snippet end()}{@render actions(area.name, areaMenu(screen, area), () => bringAreaBack(screen, area))}{/snippet}
+    {#each spaces as space (space.id)}
+      <ListRow muted onclick={() => ui.showSpace(space.id)}>
+        {#snippet leading()}<SpaceIcon {space} />{/snippet}
+        <span class="name">{space.name}</span>
+        {#snippet description()}Space{space.why ? ` · ${space.why}` : ''}{/snippet}
+        {#snippet end()}{@render actions(space.name, spaceMenu(screen, space), () => bringSpaceBack(screen, space))}{/snippet}
       </ListRow>
     {/each}
     {#each shown as topic (topic.id)}
       {@const at = topicClosedAt(topic)}
       {@const homes = names(topic, here)}
-      <ListRow muted onclick={() => ui.showProject(topic.id)}>
+      <ListRow muted onclick={() => ui.showTopic(topic.id)}>
         {#snippet leading()}<Icon name="projects" size="lg" />{/snippet}
         <span class="name">{topic.name}</span>
         {#snippet description()}

@@ -1,4 +1,4 @@
-//! Tasks and notes: their interest, labels, kind and parent, and the
+//! Tasks and notes: their space, labels, kind and parent, and the
 //! time entries on them.
 
 use rusqlite::Transaction;
@@ -9,20 +9,20 @@ use crate::model::Reject;
 
 /// Checks a change to `field` of the task `id`.
 pub fn check(tx: &Transaction<'_>, id: &str, field: &str, value: &Value) -> Checked {
-    // A task in a project belongs to its project's interest and can't name
-    // its own (src/interests.rs).
-    if field == "interest_id" && !value.is_null() {
-        let in_project: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM tasks t JOIN projects p ON p.id = t.project_id
+    // A task in a topic belongs to its topic's space and can't name
+    // its own (src/space_items.rs).
+    if field == "space_id" && !value.is_null() {
+        let in_topic: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM tasks t JOIN topics p ON p.id = t.topic_id
              WHERE t.id = ?1 AND p.deleted = 0)",
             [id],
             |r| r.get(0),
         )?;
-        if in_project {
+        if in_topic {
             return Ok(Err(Reject::new(
-                "interest_follows_project",
-                "a task in a topic takes its main area from the topic; send areas to put it \
-                 in more, or change the topic's areas",
+                "space_follows_topic",
+                "a task in a topic takes its main space from the topic; send spaces to put it \
+                 in more, or change the topic's spaces",
             )));
         }
     }

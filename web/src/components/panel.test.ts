@@ -27,6 +27,7 @@ async function setup() {
     title: 'Profile the sweep',
     description: '# Goal\nKeep it to **one page**. <script>x</script>',
     priority: 3,
+    status: 'todo',
     old_id: 'WRK-41',
   });
   const session = new Session({
@@ -71,6 +72,15 @@ function field(target: HTMLElement, name: string): HTMLInputElement {
 const titleBox = (target: HTMLElement) =>
   [...target.querySelectorAll<HTMLTextAreaElement>('textarea')].find((a) => a.labels?.[0]?.textContent === 'Title')!;
 
+/** Opens the More menu in the header and presses one of its items. */
+function menu(target: HTMLElement, name: string) {
+  target.querySelector<HTMLButtonElement>('button[aria-label="More"]')!.click();
+  flushSync();
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim().startsWith(name))!;
+  item.click();
+  flushSync();
+}
+
 describe('task panel', () => {
   it('shows the task with its description rendered safely', async () => {
     const { target, comp } = await setup();
@@ -81,7 +91,8 @@ describe('task panel', () => {
     const body = target.querySelector('.body')!;
     expect([...body.children].indexOf(body.querySelector('.description')!)).toBeLessThan([...body.children].indexOf(body.querySelector('.props')!));
     expect(body.querySelector('.props label')?.textContent?.trim()).toBe('Status');
-    expect(target.textContent).toContain('WRK-41');
+    // Its id is only in the menu.
+    expect(target.textContent).not.toContain('WRK-41');
     expect(target.textContent).toMatch(/Priority raised\s*claude ·/);
     unmount(comp);
   });
@@ -94,33 +105,110 @@ describe('task panel', () => {
     unmount(comp);
   });
 
-  it('switches a task to a note, which hides what a note has no use for', async () => {
+  /** The plan box, and its two fields. */
+  const box = () => document.querySelector<HTMLElement>('.mica-dialog');
+  const setEstimate = (root: ParentNode, text: string) => {
+    const field = root.querySelector<HTMLInputElement>('input[aria-label="Estimate"]')!;
+    field.focus();
+    field.value = text;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    choose(document.querySelector<HTMLElement>('[role="option"]')!);
+  };
+  const setDay = (root: ParentNode, shortcut: string) => {
+    root.querySelector<HTMLButtonElement>('button[aria-label^="Day"]')!.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLButtonElement>('.mica-date-field-shortcuts button')].find((b) => b.textContent?.trim() === shortcut)!.click();
+    flushSync();
+  };
+  const press = (name: string) => {
+    [...box()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!.click();
+    flushSync();
+  };
+
+  it('is one card: no status makes it a note, and a status makes it a task with its plan', async () => {
     const { target, session, comp } = await setup();
+    const task = () => session.replica.tasks.get('i1')!;
+    const day = toISODate(new Date());
+    session.replica.edit('task', 'i1', { estimate: 45, do_on: day });
+    flushSync();
     expect(target.querySelector('#p-priority')).not.toBeNull();
-    const note = () => [...target.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent?.trim() === 'Note')!;
-    // A note needs a home first.
-    note().click();
-    flushSync();
-    expect(session.replica.tasks.get('i1')!.kind ?? 'task').toBe('task');
-    expect(note().getAttribute('aria-checked')).toBe('false');
-    session.replica.edit('interest', 'k', { name: 'Kernels', state: 'active' });
-    session.replica.edit('task', 'i1', { interest_id: 'k' });
-    flushSync();
-    note().click();
-    flushSync();
-    expect(session.replica.tasks.get('i1')!.kind).toBe('note');
-    for (const id of ['p-priority', 'p-due', 'p-do-on']) expect(target.querySelector(`#${id}`)).toBeNull();
-    expect(target.textContent).not.toContain('Estimate');
+    pick(target.querySelector<HTMLElement>('#p-status')!, 'No status Note');
+    expect(task().status).toBeNull();
+    expect(lastToast()?.text).toBe('“Profile the sweep” is a note now');
+    for (const id of ['p-priority', 'p-due', 'p-day', 'p-estimate']) expect(target.querySelector(`#${id}`)).toBeNull();
+    expect(target.textContent).toContain('This card is a note.');
     expect(target.textContent).not.toContain('Add a subtask');
+    expect(target.textContent).not.toContain('Add time');
+
+    // It kept its plan, so there's nothing to ask.
+    pick(target.querySelector<HTMLElement>('#p-status')!, 'Backlog');
+    expect(box()).toBeNull();
+    expect(task()).toMatchObject({ status: 'backlog', estimate: 45, do_on: day });
+    expect(lastToast()?.text).toBe('“Profile the sweep” is a task now');
+    lastToast()!.undo!();
+    expect(task().status).toBeNull();
     unmount(comp);
   });
 
-  it('edits status and adds a subtask', async () => {
+  it('asks a note for an estimate and a day before it becomes a task', async () => {
+    const { target, session, comp } = await setup();
+    const task = () => session.replica.tasks.get('i1')!;
+    session.replica.edit('task', 'i1', { status: null });
+    flushSync();
+    const status = () => target.querySelector<HTMLElement>('#p-status')!;
+    pick(status(), 'Todo');
+    expect(box()?.querySelector('h2')?.textContent).toBe('Make it a task');
+    press('Cancel');
+    await vi.waitFor(() => expect(box()).toBeNull());
+    // Cancel leaves it a note, and the field says so.
+    expect(task()).toMatchObject({ status: null, estimate: null, do_on: null });
+    expect(status().textContent).toContain('No status');
+
+    pick(status(), 'Todo');
+    const save = () => [...box()!.querySelectorAll('button')].find((b) => b.type === 'submit')!;
+    expect(save().disabled).toBe(true);
+    setEstimate(box()!, '1h 10m');
+    setDay(box()!, 'Today');
+    expect(save().disabled).toBe(false);
+    press('Make it a task');
+    expect(task()).toMatchObject({ status: 'todo', estimate: 70, do_on: toISODate(new Date()) });
+    lastToast()!.undo!();
+    expect(task()).toMatchObject({ status: null, estimate: null, do_on: null });
+    unmount(comp);
+  });
+
+  it('asks an older task for its plan when it moves to In progress, and lets the rest go', async () => {
+    const { target, session, comp } = await setup();
+    const task = () => session.replica.tasks.get('i1')!;
+    const status = () => target.querySelector<HTMLElement>('#p-status')!;
+    pick(status(), 'Backlog');
+    expect(task().status).toBe('backlog');
+    pick(status(), 'In progress');
+    expect(box()?.querySelector('h2')?.textContent).toBe('Plan it');
+    press('Cancel');
+    await vi.waitFor(() => expect(box()).toBeNull());
+    expect(task().status).toBe('backlog');
+    pick(status(), 'Done');
+    expect(task().status).toBe('done');
+    unmount(comp);
+  });
+
+  it('keeps a task with subtasks a task', async () => {
+    const { target, session, comp } = await setup();
+    addSubtask(session.replica, session.replica.tasks.get('i1')!, 'Run the sweep');
+    flushSync();
+    const status = () => target.querySelector<HTMLElement>('#p-status')!;
+    pick(status(), 'No status Note');
+    expect(session.replica.tasks.get('i1')!.status).toBe('todo');
+    expect(status().textContent).toContain('Todo');
+    expect(lastToast()?.text).toBe('A task with subtasks can’t be a note.');
+    unmount(comp);
+  });
+
+  it('adds a subtask, with no plan of its own', async () => {
     const { target, session, comp } = await setup();
     expect(target.querySelector('label[for="p-status"]')?.textContent?.trim()).toBe('Status');
-    pick(target.querySelector<HTMLElement>('#p-status')!, 'In progress');
-    expect(session.replica.tasks.get('i1')!.status).toBe('in_progress');
-
     const input = field(target, 'New subtask');
     input.value = 'Run the sweep';
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -135,10 +223,10 @@ describe('task panel', () => {
     const { target, session, comp } = await setup();
     [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit description')!.click();
     flushSync();
-    const area = [...target.querySelectorAll<HTMLTextAreaElement>('textarea')].find((a) => a !== titleBox(target))!;
-    area.value = 'Done by Friday';
-    area.dispatchEvent(new Event('input', { bubbles: true }));
-    area.dispatchEvent(new FocusEvent('blur'));
+    const space = [...target.querySelectorAll<HTMLTextAreaElement>('textarea')].find((a) => a !== titleBox(target))!;
+    space.value = 'Done by Friday';
+    space.dispatchEvent(new Event('input', { bubbles: true }));
+    space.dispatchEvent(new FocusEvent('blur'));
     flushSync();
     expect(session.replica.tasks.get('i1')!.description).toBe('Done by Friday');
     expect(target.querySelector('.mica-prose')?.textContent).toBe('Done by Friday');
@@ -206,54 +294,47 @@ describe('task panel', () => {
     unmount(comp);
   });
 
-  it('sets a Do on day apart from the due date', async () => {
+  it('sets its day apart from the due date, and keeps one once it has it', async () => {
     const { target, session, comp } = await setup();
-    target.querySelector<HTMLButtonElement>('#p-do-on')!.click();
-    flushSync();
-    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === 'Tomorrow')!.click();
-    flushSync();
+    const task = () => session.replica.tasks.get('i1')!;
+    setDay(target, 'Tomorrow');
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
-    expect(session.replica.tasks.get('i1')).toMatchObject({ do_on: toISODate(tomorrow), due: null });
+    expect(task()).toMatchObject({ do_on: toISODate(tomorrow), due: null });
+    setDay(target, 'Clear');
+    expect(task().do_on).toBe(toISODate(tomorrow));
+    expect(lastToast()?.text).toContain('A task needs a day.');
+    session.replica.edit('task', 'i1', { status: 'done' });
+    flushSync();
+    setDay(target, 'Clear');
+    expect(task().do_on).toBeNull();
     unmount(comp);
   });
 
-  it('shows the planned time beside the Do on day', async () => {
+  it('shows the planned time beside the day', async () => {
     const { target, session, comp } = await setup();
     session.replica.edit('task', 'i1', { do_on: '2026-12-21', do_at: '15:30' });
     flushSync();
-    const at = target.querySelector('.when [role="group"][aria-label="At"], .when [aria-label="At"]');
-    expect(at).not.toBeNull();
-    expect(at!.textContent).toMatch(/3.*30.*PM|15.*30/);
+    expect(target.querySelector('.when [aria-label="At"]')!.textContent).toMatch(/3.*30.*PM|15.*30/);
     unmount(comp);
   });
 
-  it('takes an estimate in hours and minutes, and asks for one', async () => {
+  it('takes an estimate, typed or picked', async () => {
     const { target, session, comp } = await setup();
     const task = () => session.replica.tasks.get('i1')!;
-    const estimate = () => target.querySelector<HTMLElement>('.estimate')!;
-    const field = () => estimate().querySelector<HTMLInputElement>('input')!;
-    const type = (text: string) => {
-      field().value = text;
-      field().dispatchEvent(new Event('input', { bubbles: true }));
-      field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      flushSync();
-    };
-    // A new task is Todo, which wants an estimate, so it says so.
-    expect(task().status).toBe('todo');
-    expect(estimate().textContent).toContain("Todo wants an estimate.");
-
-    [...estimate().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '1h')!.click();
+    const field = () => target.querySelector<HTMLInputElement>('input[aria-label="Estimate"]')!;
+    expect(field().placeholder).toBe('Add an estimate');
+    session.replica.edit('task', 'i1', { estimate: 50 });
     flushSync();
+    // Open work keeps an estimate, so there's nothing to take it away with.
+    field().click();
+    flushSync();
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.trim())).toEqual(['15m', '30m', '45m', '50m', '1h', '2h', '4h']);
+    setEstimate(target, '1h');
     expect(task().estimate).toBe(60);
-    expect(estimate().textContent).not.toContain('wants an estimate');
-
-    // Days aren't read, and the estimate stays.
-    type('2d');
-    expect(task().estimate).toBe(60);
-
-    type('');
-    expect(task().estimate).toBeNull();
+    setEstimate(target, '1h 10m');
+    expect(task().estimate).toBe(70);
+    expect(field().value).toBe('1h 10m');
     unmount(comp);
   });
 
@@ -262,7 +343,7 @@ describe('task panel', () => {
     const kid = addSubtask(session.replica, session.replica.tasks.get('i1')!, 'Run the sweep')!;
     const other = addSubtask(session.replica, session.replica.tasks.get('i1')!, 'Write it up')!;
     flushSync();
-    expect(target.querySelector('[aria-label="Subtasks of WRK-41"]')).not.toBeNull();
+    expect(target.querySelector('[aria-label="Subtasks of Profile the sweep"]')).not.toBeNull();
     expect(target.textContent).toContain('0 of 2 done');
 
     target.querySelector<HTMLElement>('[role="checkbox"][aria-label="Run the sweep"]')!.click();
@@ -279,7 +360,7 @@ describe('task panel', () => {
     const sub = mount(TaskPanel, { target: child, props: { screen, task: session.replica.tasks.get(kid)! } });
     flushSync();
     expect(sheet().textContent).not.toContain('Subtasks');
-    sheet().querySelector<HTMLButtonElement>('[aria-label="Sub-task of WRK-41, Profile the sweep"]')!.click();
+    sheet().querySelector<HTMLButtonElement>('[aria-label="Subtask of Profile the sweep"]')!.click();
     expect(screen.ui.open).toBe('i1');
     unmount(sub);
   });
@@ -388,11 +469,32 @@ describe('task panel', () => {
     unmount(comp);
   });
 
+  it('copies its link and its id from the menu, the one place that shows the id', async () => {
+    const { target, session, comp } = await setup();
+    session.replica.applyRemote({ entity: 'task', id: 'i1', field: 'short_id', value: '7k3m9x2q', hlc: hlc(9000), seq: 90, author: 'Nikhil' }, true);
+    flushSync();
+    const copied = vi.fn(async (_: string) => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } });
+    menu(target, 'Copy ID');
+    await vi.waitFor(() => expect(lastToast()?.text).toBe('Copied 7k3m9x2q'));
+    menu(target, 'Copy link');
+    expect(copied.mock.calls.map(([t]) => t.replace(location.origin, ''))).toEqual(['7k3m9x2q', '/t/7k3m9x2q']);
+    vi.unstubAllGlobals();
+    unmount(comp);
+  });
+
+  it('says Archive in its header', async () => {
+    const { target, session, comp } = await setup();
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Archive')!.click();
+    expect(session.replica.tasks.get('i1')!.archived_at).not.toBeNull();
+    unmount(comp);
+  });
+
   it('deletes with an undo note', async () => {
-    const { target, session, screen, comp } = await setup();
-    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Delete task')!.click();
+    const { target, session, comp } = await setup();
+    menu(target, 'Delete');
     expect(session.replica.tasks.get('i1')!.deleted).toBe(true);
-    expect(lastToast()?.text).toBe('Deleted WRK-41');
+    expect(lastToast()?.text).toBe('Deleted “Profile the sweep”');
     lastToast()!.undo!();
     expect(session.replica.tasks.get('i1')!.deleted).toBe(false);
     unmount(comp);

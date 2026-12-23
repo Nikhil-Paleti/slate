@@ -8,17 +8,17 @@ const at = (day: string, hour = 12) => dayStartMs(day) + (hour - 4) * 3_600_000;
 
 function seed(): Replica {
   const r = new Replica(new MemoryStore(), 'web-test0001');
-  r.edit('interest', 'k', { name: 'Kernels', state: 'active' });
-  r.edit('project', 'mm', { name: 'Matmul', interest_id: 'k', status: 'done', archived_at: 9 });
-  r.edit('task', 'a', { project_id: 'mm', title: 'Tile it', status: 'done' });
+  r.edit('space', 'k', { name: 'Kernels', state: 'active' });
+  r.edit('topic', 'mm', { name: 'Matmul', space_id: 'k', status: 'done', archived_at: 9 });
+  r.edit('task', 'a', { topic_id: 'mm', title: 'Tile it', status: 'done' });
   r.edit('task', 'b', { title: 'Taxes', status: 'done' });
   r.edit('task', 'c', { title: 'Dropped', status: 'canceled' });
   r.edit('task', 'old', { title: 'Last year', status: 'done' });
-  r.edit('task', 'n', { project_id: 'mm', title: 'A note', kind: 'note', status: 'done' });
+  r.edit('task', 'n', { topic_id: 'mm', title: 'A note', status: null });
   r.edit('timeentry', 'e', { task_id: 'a', started_at: at('2026-03-02', 3), ended_at: at('2026-03-02', 5) });
   // Closed times come from the server; set them as it would.
-  const close = (kind: 'task' | 'project', id: string, ms: number) => {
-    const row = (kind === 'task' ? r.tasks : r.projects).get(id)!;
+  const close = (kind: 'task' | 'topic', id: string, ms: number) => {
+    const row = (kind === 'task' ? r.tasks : r.topics).get(id)!;
     Object.assign(row, { closed: ms });
   };
   close('task', 'a', at('2026-03-01'));
@@ -26,24 +26,24 @@ function seed(): Replica {
   close('task', 'c', at('2026-05-02'));
   close('task', 'old', at('2025-12-31'));
   close('task', 'n', at('2026-05-01'));
-  close('project', 'mm', at('2026-03-02'));
+  close('topic', 'mm', at('2026-03-02'));
   return r;
 }
 
 describe('review', () => {
-  it('groups done work by area then topic, with time, cancels and finished topics', () => {
+  it('groups done work by space then topic, with time, cancels and finished topics', () => {
     const r = seed();
     const got = review(r, '2026-01-01', '2026-12-21', at('2026-12-21'));
     expect(got.done).toBe(2);
     expect(got.canceled).toBe(1);
-    expect(got.projectsFinished).toBe(1);
+    expect(got.topicsFinished).toBe(1);
     expect(got.timeMs).toBe(2 * 3_600_000);
-    expect(got.interests.map((i) => i.interest?.name ?? null)).toEqual(['Kernels', null]);
-    const mm = got.interests[0]!.projects[0]!;
-    expect(mm.project?.name).toBe('Matmul');
+    expect(got.spaces.map((i) => i.space?.name ?? null)).toEqual(['Kernels', null]);
+    const mm = got.spaces[0]!.topics[0]!;
+    expect(mm.topic?.name).toBe('Matmul');
     expect(mm.done.map((t) => t.id)).toEqual(['a']);
     expect(mm.finishedAt).toBe(at('2026-03-02'));
-    expect(got.interests[1]!.projects[0]!.done.map((t) => t.id)).toEqual(['b']);
+    expect(got.spaces[1]!.topics[0]!.done.map((t) => t.id)).toEqual(['b']);
   });
 
   it('clips time to the period and keeps work outside it out', () => {
@@ -51,7 +51,7 @@ describe('review', () => {
     const got = review(r, '2026-03-02', '2026-03-31', at('2026-12-21'));
     expect(got.done).toBe(0);
     expect(got.timeMs).toBe(3_600_000);
-    expect(got.projectsFinished).toBe(1);
+    expect(got.topicsFinished).toBe(1);
   });
 
   it('works out the preset periods', () => {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A project's or an interest's description, in full as Markdown, with a
+  // A topic's or a space's description, in full as Markdown, with a
   // button to edit it. Saves on leaving the box or on ⌘↵; Escape keeps the
   // text as it was.
   import { Button, TextField } from 'mica';

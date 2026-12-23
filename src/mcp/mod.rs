@@ -18,17 +18,16 @@ pub(crate) mod context;
 mod delete;
 mod habits;
 mod history;
-pub(crate) mod interests;
 mod links;
 mod names;
 mod order;
-mod projects;
 mod read;
 pub(crate) mod renamed;
 mod settings;
-mod spaces;
+pub(crate) mod spaces;
 mod time;
 pub mod tools;
+mod topics;
 mod write;
 
 use std::collections::HashMap;
@@ -63,11 +62,13 @@ async fn no_stream() -> Response {
 }
 
 /// Which spaces each agent may use: `SLATE_AGENT_SPACES`, like
-/// `Claude=WRK,PER;n8n=PER;mac-cli=*`. Names are the agent names the proxy
-/// sends, matched without regard to case; `*` as the keys means every space,
-/// and `*` as the name covers agents not listed. Once any limit is set, an
-/// agent that no entry covers sees no spaces at all, so a renamed token
-/// can't slip past it. People signed in themselves always see every space.
+/// `Claude=Work,Personal;n8n=Personal;mac-cli=*`. The key an old space had
+/// (WRK) still stands for what it became. Names are the agent names the
+/// proxy sends, matched without regard to case; `*` as the spaces means every
+/// one, and `*` as the name covers agents not listed. Once any limit is set,
+/// an agent that no entry covers sees nothing, so a renamed token can't slip
+/// past it, and neither can one whose spaces are all gone or renamed. People
+/// signed in themselves always see everything.
 #[derive(Clone, Debug, Default)]
 pub struct AgentSpaces(HashMap<String, Option<Vec<String>>>);
 
@@ -79,19 +80,19 @@ impl std::str::FromStr for AgentSpaces {
         for entry in s.split(';').map(str::trim).filter(|e| !e.is_empty()) {
             let (agent, keys) = entry
                 .split_once('=')
-                .ok_or_else(|| format!("{entry:?} should be agent=KEY,KEY"))?;
+                .ok_or_else(|| format!("{entry:?} should be agent=Name,Name"))?;
             let keys: Vec<String> = keys
                 .split(',')
-                .map(|k| k.trim().to_ascii_uppercase())
+                .map(|k| k.trim().to_owned())
                 .filter(|k| !k.is_empty())
                 .collect();
             if agent.trim().is_empty() || keys.is_empty() {
-                return Err(format!("{entry:?} should be agent=KEY,KEY"));
+                return Err(format!("{entry:?} should be agent=Name,Name"));
             }
             let keys = if keys.iter().any(|k| k == "*") {
                 if keys.len() > 1 {
                     return Err(format!(
-                        "{entry:?}: * means every space, so list nothing with it"
+                        "{entry:?}: * means every one, so list nothing with it"
                     ));
                 }
                 None
@@ -109,7 +110,7 @@ impl AgentSpaces {
         self.0.is_empty()
     }
 
-    /// The space keys this caller is limited to, if any. An agent no entry
+    /// The spaces this caller is limited to, if any, as they were given. An agent no entry
     /// covers gets an empty list: limited to nothing.
     pub fn for_caller(&self, caller: &Caller) -> Option<Vec<String>> {
         if caller.via != "token" || self.0.is_empty() {
@@ -132,28 +133,28 @@ const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 
 /// What the server tells a model when it connects.
-const INSTRUCTIONS: &str = "slate is the owner's task tracker. Tasks live in spaces \
-(like Personal, key PER). Each has a short id like 7k3m9x2q, random and always 8 characters: use it in \
-your calls, and call a task by its title when you talk to the owner, who doesn't see ids. An id from \
-before, like PER-12, still finds its task. Start with get_context: each space with its topics, labels, habits, \
-areas and work in progress. create_task refuses a near duplicate of an open task and \
-names it, so you rarely need to search first. For more than one change, use batch: \
-up to 50 steps in one call, all or nothing. Any task can hold a checklist (like a shopping list): add to it with \
-add_checklist_items and tick items with update_checklist_item. A task can be a note (kind: note): \
-something to keep on a topic or an area that isn't a step to do, like a link, an idea or a \
-course. A note needs a topic or an area. Make one with create_task and kind note, find them with list_tasks and kind note, and \
-flip one to a task with update_task once it becomes work. Notes take no estimate, time or \
-subtasks, and task lists and counts skip them. The Inbox is every \
-task in the space. A task can be in one topic and in any number of areas, or in none \
-(list_tasks with no_area true); a topic is in at least one area, and its tasks are in all of the \
-topic's areas. The first area is the main one: time counts there. Each topic and area has a canvas where tasks and notes sit as cards, grouped in \
-frames and joined by links (link_tasks): get_canvas shows it as an outline, and place_on_canvas \
-puts a card beside a related one or in a frame; you never give positions. The owner tracks time on tasks: \
-log_time adds work once it's done and time_report shows where it went; slate has no timers. Log time \
-only when asked. What you change is named as yours in its history, and the owner can undo \
-it. Don't delete or cancel work unless asked to. The owner also keeps habits (list_habits, \
-check_in): tick one only when told it was done. Areas (list_areas) are \
-the things the owner keeps coming back to, like cooking or a language; any number can be active.";
+const INSTRUCTIONS: &str = "slate is the owner's task tracker. Each task has a short id like \
+7k3m9x2q, random and always 8 characters: use it in your calls, and call a task by its title \
+when you talk to the owner, who doesn't see ids. An id from before, like PER-12, still finds its \
+task. Start with get_context: the spaces, topics, labels, habits and work in progress. create_task \
+refuses a near duplicate of an open task and names it, so you rarely need to search first. For \
+more than one change, use batch: up to 50 steps in one call, all or nothing. Any task can hold a \
+checklist (like a shopping list): add to it with add_checklist_items and tick items with \
+update_checklist_item. A task can be a note (kind: note): something to keep on a topic or a space \
+that isn't a step to do, like a link, an idea or a course. A note needs a topic or a space. Make \
+one with create_task and kind note, find them with list_tasks and kind note, and flip one to a \
+task with update_task once it becomes work. Notes take no estimate, time or subtasks, and task \
+lists and counts skip them. Spaces (list_spaces) are what the owner keeps apart or keeps coming back \
+to, like work, cooking or a language; any number can be active. A task can be in one topic and in \
+any number of spaces, or in none (list_tasks with no_space true); a topic is in at least one space, \
+and its tasks are in all of the topic's spaces. The first space is the main one: time counts there. \
+Each topic and space has a canvas where tasks and notes sit as cards, grouped in frames and joined \
+by links (link_tasks): get_canvas shows it as an outline, and place_on_canvas puts a card beside a \
+related one or in a frame; you never give positions. The owner tracks time on tasks: log_time adds \
+work once it's done and time_report shows where it went; slate has no timers. Log time only when \
+asked. What you change is named as yours in its history, and the owner can undo it. Don't delete \
+or cancel work unless asked to. The owner also keeps habits (list_habits, check_in): tick one only \
+when told it was done.";
 
 async fn handle(
     State(engine): State<Engine>,
@@ -281,15 +282,9 @@ pub(crate) mod test {
         serde_json::from_str(text).unwrap()
     }
 
-    /// The items of a by-space result (`{spaces: [{field: [...]}]}`), in
-    /// space order, as one list.
-    pub fn flat(out: &Value, field: &str) -> Vec<Value> {
-        out["spaces"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .flat_map(|s| s[field].as_array().cloned().unwrap_or_default())
-            .collect()
+    /// The list under `field` of an answer.
+    pub fn items(out: &Value, field: &str) -> Vec<Value> {
+        out[field].as_array().expect("a list").clone()
     }
 
     /// Calls a tool that should fail and returns its message.
@@ -299,8 +294,8 @@ pub(crate) mod test {
         r["content"][0]["text"].as_str().unwrap().to_owned()
     }
 
-    /// Work (WRK) with a Launch project and a bug label, Personal (PER), a
-    /// shared errand label, and a few tasks.
+    /// The spaces Work (with a Launch topic) and Personal, two labels and a
+    /// few tasks.
     pub async fn seed(app: &TestApp) {
         let post = |uri: &'static str, body: Value| async move {
             let (status, out) = app
@@ -309,29 +304,33 @@ pub(crate) mod test {
             assert_eq!(status, StatusCode::CREATED, "{out}");
         };
         post(
-            "/api/spaces",
-            json!({"id": "w", "name": "Work", "key": "WRK", "position": "a"}),
+            "/api/v2/spaces",
+            json!({"id": "w", "name": "Work", "state": "active", "position": "a"}),
         )
         .await;
         post(
-            "/api/spaces",
-            json!({"id": "p", "name": "Personal", "key": "PER", "position": "b"}),
+            "/api/v2/spaces",
+            json!({"id": "p", "name": "Personal", "state": "active", "position": "b"}),
         )
         .await;
         post(
-            "/api/labels",
-            json!({"id": "bug", "space_id": "w", "name": "bug", "color": "#ff0000"}),
+            "/api/v2/labels",
+            json!({"id": "bug", "name": "bug", "color": "#ff0000"}),
         )
         .await;
         post(
-            "/api/labels",
-            json!({"id": "errand", "space_id": null, "name": "errand", "color": "#00ff00"}),
+            "/api/v2/labels",
+            json!({"id": "errand", "name": "errand", "color": "#00ff00"}),
         )
         .await;
-        app.loose_topic("launch", "w", "Launch").await;
-        post("/api/tasks", json!({"id": "a", "space_id": "w", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "project_id": "launch"})).await;
-        post("/api/tasks", json!({"id": "b", "space_id": "w", "title": "Write launch post", "status": "done", "project_id": "launch"})).await;
-        post("/api/tasks", json!({"id": "c", "space_id": "p", "title": "Buy groceries", "due": "2026-12-07", "labels": ["errand"]})).await;
+        post(
+            "/api/v2/topics",
+            json!({"id": "launch", "name": "Launch", "status": "active", "spaces": ["w"]}),
+        )
+        .await;
+        post("/api/v2/tasks", json!({"id": "a", "title": "Fix login bug", "priority": 1, "labels": ["bug"], "topic_id": "launch"})).await;
+        post("/api/v2/tasks", json!({"id": "b", "title": "Write launch post", "status": "done", "topic_id": "launch"})).await;
+        post("/api/v2/tasks", json!({"id": "c", "spaces": ["p"], "title": "Buy groceries", "due": "2026-12-07", "labels": ["errand"]})).await;
     }
 
     #[tokio::test]
@@ -410,7 +409,7 @@ pub(crate) mod test {
     #[tokio::test]
     async fn agent_spaces_parse() {
         let s: super::AgentSpaces = "Claude = wrk, PER ; n8n=PER;".parse().unwrap();
-        assert_eq!(s.0["claude"], Some(vec!["WRK".into(), "PER".into()]));
+        assert_eq!(s.0["claude"], Some(vec!["wrk".into(), "PER".into()]));
         assert_eq!(s.0["n8n"], Some(vec!["PER".into()]));
         let s: super::AgentSpaces = "mac-cli=*;*=PER".parse().unwrap();
         assert_eq!(s.0["mac-cli"], None);
@@ -425,7 +424,9 @@ pub(crate) mod test {
     async fn limited_agents_see_and_change_only_their_spaces() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
-            "n8n=PER;Claude=*".parse::<super::AgentSpaces>().unwrap(),
+            "n8n=Personal;Claude=*"
+                .parse::<super::AgentSpaces>()
+                .unwrap(),
         ));
         seed(&app).await;
         let text = |r: &Value| -> Value {
@@ -433,43 +434,39 @@ pub(crate) mod test {
                 .unwrap_or_else(|_| r["content"][0]["text"].clone())
         };
 
-        let r = tool_as(&app, "n8n", "list_spaces", json!({})).await;
-        let spaces = text(&r)["spaces"].clone();
-        assert_eq!(spaces.as_array().unwrap().len(), 1);
-        assert_eq!(spaces[0]["key"], "PER");
-        let r = tool_as(&app, "n8n", "get_context", json!({})).await;
-        let spaces = text(&r)["spaces"].clone();
-        assert_eq!(spaces.as_array().unwrap().len(), 1);
-        assert_eq!(spaces[0]["key"], "PER");
-        assert_eq!(text(&r)["shared"]["labels"], json!(["errand"]));
+        for name in ["list_spaces", "get_context"] {
+            let out = text(&tool_as(&app, "n8n", name, json!({})).await);
+            let spaces = items(&out, "spaces");
+            assert_eq!(spaces.len(), 1, "{out}");
+            assert_eq!(spaces[0]["name"], "Personal");
+        }
+        let context = text(&tool_as(&app, "n8n", "get_context", json!({})).await);
+        assert_eq!(context["topics"], json!([]));
+        assert_eq!(context["open_tasks"], 1);
         let r = tool_as(&app, "n8n", "list_tasks", json!({"status": "all"})).await;
-        let tasks = flat(&text(&r), "tasks");
+        let tasks = items(&text(&r), "tasks");
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0]["id"], "00000003");
-        assert_eq!(text(&r)["spaces"].as_array().unwrap().len(), 1, "only PER");
 
         for (name, args) in [
-            ("list_tasks", json!({"space": "WRK"})),
+            ("list_tasks", json!({"space": "Work"})),
             ("get_task", json!({"id": "00000001"})),
             ("update_task", json!({"id": "00000001", "title": "x"})),
-            ("update_task", json!({"id": "00000003", "space": "WRK"})),
-            ("create_task", json!({"space": "WRK", "title": "x"})),
-            (
-                "create_task",
-                json!({"space": "PER", "title": "x", "parent": "00000001"}),
-            ),
+            ("update_task", json!({"id": "00000003"})),
+            ("create_task", json!({"title": "x", "spaces": ["Work"]})),
+            ("update_task", json!({"id": "00000003", "spaces": []})),
+            ("create_task", json!({"title": "x", "parent": "00000001"})),
             ("update_topic", json!({"topic": "Launch", "status": "done"})),
-            ("create_label", json!({"name": "shared"})),
             (
                 "batch",
                 json!({"steps": [
-                    {"tool": "create_task", "args": {"space": "PER", "title": "fine"}},
-                    {"tool": "create_task", "args": {"space": "WRK", "title": "x"}}
+                    {"tool": "create_task", "args": {"title": "fine"}},
+                    {"tool": "create_task", "args": {"title": "x", "topic": "Launch"}}
                 ]}),
             ),
             (
                 "batch",
-                json!({"steps": [{"tool": "create_area", "args": {"name": "x"}}]}),
+                json!({"steps": [{"tool": "create_space", "args": {"name": "x"}}]}),
             ),
         ] {
             let r = tool_as(&app, "n8n", name, args.clone()).await;
@@ -477,7 +474,7 @@ pub(crate) mod test {
         }
         let r = tool_as(&app, "n8n", "list_tasks", json!({"query": "fine"})).await;
         assert!(
-            flat(&text(&r), "tasks").is_empty(),
+            items(&text(&r), "tasks").is_empty(),
             "the batch saved nothing"
         );
         let r = tool_as(
@@ -497,7 +494,7 @@ pub(crate) mod test {
             ("x-auth-scope", "read-write"),
         ];
         let (status, _) = app
-            .request_with(Method::GET, "/api/tasks", None, &n8n)
+            .request_with(Method::GET, "/api/v2/tasks", None, &n8n)
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
 
@@ -515,7 +512,7 @@ pub(crate) mod test {
             json!({"status": "all"}),
         )
         .await;
-        assert!(flat(&text(&r), "tasks").is_empty());
+        assert!(items(&text(&r), "tasks").is_empty());
         let other = [
             ("x-auth-user", "Nikhil"),
             ("x-auth-via", "token"),
@@ -523,7 +520,7 @@ pub(crate) mod test {
             ("x-auth-scope", "read-write"),
         ];
         let (status, _) = app
-            .request_with(Method::GET, "/api/tasks", None, &other)
+            .request_with(Method::GET, "/api/v2/tasks", None, &other)
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
     }

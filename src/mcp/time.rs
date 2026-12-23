@@ -205,9 +205,9 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                     Err(e) => return Ok(Err(e)),
                 },
             };
-            let spaces = names.space_ids();
+            let only = names.only();
             let (entries, total) =
-                timer::report(c, start, end, task_id.as_deref(), spaces.as_deref())?;
+                timer::report(c, start, end, task_id.as_deref(), only.as_deref())?;
             Ok(Ok((entries, total, names)))
         })
         .await??;
@@ -233,7 +233,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             None => by.push(Row {
                 id: key,
                 title: e["task_title"].clone(),
-                space: json!(e["space_id"].as_str().and_then(|s| names.space_key(s))),
+                space: json!(e["space_id"].as_str().and_then(|a| names.space_name(a))),
                 ms,
                 agents,
             }),
@@ -242,28 +242,26 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     by.sort_by_key(|r| std::cmp::Reverse(r.ms));
     let agent_ms: i64 = by.iter().map(|r| r.agents).sum();
     let listed: Vec<Value> = entries.iter().take(MAX_REPORT_ENTRIES).map(entry).collect();
-    // Time by space (Work, Personal), each with its tasks.
-    let tasks: Vec<Value> = by
-        .iter()
-        .map(|r| {
-            let mut t = json!({ "id": r.id, "title": r.title, "minutes": minutes(r.ms), "space": r.space, "ms": r.ms });
-            if r.agents > 0 {
-                t["agent_minutes"] = json!(minutes(r.agents));
-            }
-            t
-        })
-        .collect();
-    let mut spaces = names.by_space(tasks, "tasks", None);
-    for s in &mut spaces {
-        let list = s["tasks"].as_array_mut().expect("a list");
-        let ms: i64 = list.iter().filter_map(|t| t["ms"].as_i64()).sum();
-        for t in list.iter_mut() {
-            let t = t.as_object_mut().expect("an object");
-            t.remove("ms");
-            t.remove("space");
+    // Time by space, each with its tasks: a task's counts in its main one.
+    let mut spaces: Vec<(Value, i64, Vec<Value>)> = Vec::new();
+    for r in &by {
+        let mut t = json!({ "id": r.id, "title": r.title, "minutes": minutes(r.ms) });
+        if r.agents > 0 {
+            t["agent_minutes"] = json!(minutes(r.agents));
         }
-        s["minutes"] = json!(minutes(ms));
+        match spaces.iter_mut().find(|(a, ..)| *a == r.space) {
+            Some((_, ms, tasks)) => {
+                *ms += r.ms;
+                tasks.push(t);
+            }
+            None => spaces.push((r.space.clone(), r.ms, vec![t])),
+        }
     }
+    spaces.sort_by_key(|(_, ms, _)| std::cmp::Reverse(*ms));
+    let spaces: Vec<Value> = spaces
+        .into_iter()
+        .map(|(space, ms, tasks)| json!({ "space": space, "minutes": minutes(ms), "tasks": tasks }))
+        .collect();
     let clock = timer::clock_ms(&entries, start, end.min(timer::now_ms()));
     let mut out = json!({
         "from": from.to_string(),
@@ -330,13 +328,13 @@ mod tests {
         )
         .await;
         assert_eq!(r["total_minutes"], 120);
-        assert_eq!(r["spaces"][0]["key"], "WRK");
+        assert_eq!(r["spaces"][0]["space"], "Work");
         assert_eq!(r["spaces"][0]["minutes"], 100);
         assert_eq!(
             r["spaces"][0]["tasks"][0],
             json!({"id": "00000001", "title": "Fix login bug", "minutes": 100})
         );
-        assert_eq!(r["spaces"][1]["key"], "PER");
+        assert_eq!(r["spaces"][1]["space"], "Personal");
         assert_eq!(r["spaces"][1]["minutes"], 20);
         assert_eq!(r["entries"].as_array().unwrap().len(), 3);
         let r = tool(
@@ -387,7 +385,7 @@ mod tests {
     async fn limited_agents_only_touch_their_spaces() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
-            "n8n=PER;Claude=*"
+            "n8n=Personal;Claude=*"
                 .parse::<crate::mcp::AgentSpaces>()
                 .unwrap(),
         ));

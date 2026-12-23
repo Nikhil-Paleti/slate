@@ -67,8 +67,9 @@ struct Args {
     scope_header: Option<String>,
 
     /// Limit agents to some spaces over MCP, by the agent name the proxy sends:
-    /// `Claude=WRK,PER;n8n=PER;mac-cli=*`. Once set, an agent no entry covers
-    /// sees no spaces; `*=KEY` covers agents not listed. Needs SLATE_AGENT_HEADER.
+    /// `Claude=Work,Personal;n8n=Personal;mac-cli=*`. Once set, an agent no
+    /// entry covers sees nothing; `*=Personal` covers agents not listed. Needs
+    /// SLATE_AGENT_HEADER.
     #[arg(long, env = "SLATE_AGENT_SPACES", default_value = "")]
     agent_spaces: slate::mcp::AgentSpaces,
 
@@ -80,12 +81,12 @@ struct Args {
 
 #[derive(Debug, clap::Subcommand)]
 enum Command {
-    /// Remove a deleted space and everything in it for good: its tasks,
-    /// projects, labels, habits, time and their change history. Delete the
+    /// Remove a deleted space and everything deleted in it for good: its
+    /// tasks, topics, habits, time and their change history. Delete the
     /// space in the app first, stop slate, and back up the database. Without
     /// --yes it only says what would go.
     PurgeSpace {
-        /// The deleted space's key, like WRK, or its id.
+        /// The deleted space's name, its id, or the key it once had, like WRK.
         space: String,
         /// Really remove it.
         #[arg(long)]
@@ -116,16 +117,16 @@ async fn purge(db: &std::path::Path, space: &str, yes: bool) -> anyhow::Result<(
     }
     let db = slate::db::Db::open(db)?;
     let space = space.to_owned();
-    let (key, purged) = db
+    let (name, purged) = db
         .call(move |c| {
-            let (id, key) = slate::purge::find_deleted(c, &space)?;
-            Ok((key, slate::purge::purge_space(c, &id, !yes)?))
+            let (id, name) = slate::purge::find_deleted(c, &space)?;
+            Ok((name, slate::purge::purge_space(c, &id, !yes)?))
         })
         .await?;
     if yes {
-        println!("Purged {key}: {purged}.");
+        println!("Purged {name}: {purged}.");
     } else {
-        println!("Purging {key} would remove {purged}.");
+        println!("Purging {name} would remove {purged}.");
         println!(
             "Nothing changed. Stop slate, back up the database, then run this again with --yes."
         );

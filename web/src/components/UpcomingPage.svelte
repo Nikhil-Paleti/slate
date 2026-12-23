@@ -3,7 +3,6 @@
   // with their times.
   import { EmptyState, ListGroup, PageHeader } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
-  import { toggleTimer } from '../lib/time';
   import { upcoming } from '../lib/upcoming';
   import RowArchive from './RowArchive.svelte';
   import TaskRow from './TaskRow.svelte';
@@ -21,7 +20,6 @@
       {#each day.tasks as task (task.id)}
         <TaskRow
           {task}
-          key={screen.key(task)}
           child={false}
           selected={ui.selected === task.id}
           labels={screen.labelsOf(task)}
@@ -29,8 +27,6 @@
           progress={screen.progressOf(task)}
           checklist={screen.checklistProgressOf(task)}
           time={screen.timeOf(task)}
-          running={screen.timerOn(task.id) !== null}
-          ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
           now={screen.now}
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}

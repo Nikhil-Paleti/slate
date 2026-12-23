@@ -9,22 +9,21 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Entity {
-    Space,
     Label,
-    Project,
+    Topic,
     Task,
     Habit,
     Checkin,
     CheckItem,
     TimeEntry,
-    Interest,
+    Space,
     Setting,
     Link,
     Canvas,
     Placement,
     Frame,
-    /// A further area of a topic, task or note (see src/areas.rs).
-    AreaItem,
+    /// A further space of a topic, task or note (see src/space_items.rs).
+    SpaceItem,
     /// A file he added; only the server writes these (src/files).
     File,
 }
@@ -32,63 +31,60 @@ pub enum Entity {
 impl Entity {
     pub fn table(self) -> &'static str {
         match self {
-            Entity::Space => "spaces",
             Entity::Label => "labels",
-            Entity::Project => "projects",
+            Entity::Topic => "topics",
             Entity::Task => "tasks",
             Entity::Habit => "habits",
             Entity::Checkin => "checkins",
             Entity::CheckItem => "checkitems",
             Entity::TimeEntry => "timeentries",
-            Entity::Interest => "interests",
+            Entity::Space => "spaces",
             Entity::Setting => "settings",
             Entity::Link => "links",
             Entity::Canvas => "canvases",
             Entity::Placement => "placements",
             Entity::Frame => "frames",
-            Entity::AreaItem => "areaitems",
+            Entity::SpaceItem => "spaceitems",
             Entity::File => "files",
         }
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Entity::Space => "space",
             Entity::Label => "label",
-            Entity::Project => "project",
+            Entity::Topic => "topic",
             Entity::Task => "task",
             Entity::Habit => "habit",
             Entity::Checkin => "checkin",
             Entity::CheckItem => "checkitem",
             Entity::TimeEntry => "timeentry",
-            Entity::Interest => "interest",
+            Entity::Space => "space",
             Entity::Setting => "setting",
             Entity::Link => "link",
             Entity::Canvas => "canvas",
             Entity::Placement => "placement",
             Entity::Frame => "frame",
-            Entity::AreaItem => "areaitem",
+            Entity::SpaceItem => "spaceitem",
             Entity::File => "file",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
-            "space" => Entity::Space,
             "label" => Entity::Label,
-            "project" => Entity::Project,
+            "topic" => Entity::Topic,
             "task" => Entity::Task,
             "habit" => Entity::Habit,
             "checkin" => Entity::Checkin,
             "checkitem" => Entity::CheckItem,
             "timeentry" => Entity::TimeEntry,
-            "interest" => Entity::Interest,
+            "space" => Entity::Space,
             "setting" => Entity::Setting,
             "link" => Entity::Link,
             "canvas" => Entity::Canvas,
             "placement" => Entity::Placement,
             "frame" => Entity::Frame,
-            "areaitem" => Entity::AreaItem,
+            "spaceitem" => Entity::SpaceItem,
             "file" => Entity::File,
             _ => return None,
         })
@@ -119,16 +115,11 @@ impl std::fmt::Display for Reject {
     }
 }
 
-pub const PROJECT_STATUSES: &[&str] = &["planned", "active", "paused", "done", "canceled"];
-/// Active interests are being worked on now; someday ones are parked.
-pub const INTEREST_STATES: &[&str] = &["active", "someday", "archived"];
+pub const TOPIC_STATUSES: &[&str] = &["planned", "active", "paused", "done", "canceled"];
+/// Active spaces are being worked on now; someday ones are parked.
+pub const SPACE_STATES: &[&str] = &["active", "someday", "archived"];
 /// The longest estimate slate takes, in minutes: a month of days.
 pub const MAX_ESTIMATE: i64 = slate_core::duration::MAX_MINUTES;
-/// Minutes in a week: the most any weekly budget can be.
-pub const WEEK_MIN: i64 = 60 * 24 * 7;
-/// Minutes in a day.
-pub const DAY_MIN: i64 = 60 * 24;
-
 /// The longest auto-archive delay: ten years of days.
 pub const MAX_ARCHIVE_DAYS: i64 = 3653;
 
@@ -138,9 +129,9 @@ pub const MAX_FILE_MB: i64 = 10_000;
 /// How a task or note opens: over the whole page, or in the bar beside the list.
 pub const OPEN_IN: &[&str] = &["page", "side"];
 
-/// The views a project's page and an interest's page can open in.
+/// The views a topic's page and a space's page can open in.
 pub const TOPIC_VIEWS: &[&str] = &["list", "board", "canvas"];
-pub const AREA_VIEWS: &[&str] = &["tasks", "canvas"];
+pub const SPACE_VIEWS: &[&str] = &["tasks", "canvas"];
 
 /// The colors the app's theme comes in: mica's accents.
 pub const THEME_COLORS: &[&str] = &[
@@ -172,7 +163,6 @@ pub enum Writer {
 #[derive(Debug, Clone, Copy)]
 enum Kind {
     Text(usize),
-    Key,
     Color,
     /// The id of a row of this entity.
     Ref(Entity),
@@ -187,7 +177,6 @@ enum Kind {
     Date,
     Int(i64, i64),
     OptInt(i64, i64),
-    Budget,
     Schedule,
     Icon,
     /// A task's short id, as `slate_core::short_id` writes one.
@@ -209,24 +198,16 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
     const MARKDOWN: usize = 100_000;
     Some(match (entity, field) {
         (_, "deleted") => Bool,
-        (Entity::Space, "name") => Text(NAME),
-        (Entity::Space, "key") => Key,
-        (Entity::Space, "position") => Text(POSITION),
-        (Entity::Space, "weekly_min") => OptInt(0, WEEK_MIN),
-        (Entity::Space, "day_min") => OptInt(1, DAY_MIN),
-        (Entity::Label, "space_id") => OptRef(Entity::Space),
         (Entity::Label, "name") => Text(NAME),
         (Entity::Label, "color") => Color,
-        (Entity::Project, "space_id") => Ref(Entity::Space),
-        (Entity::Project, "name") => Text(NAME),
-        (Entity::Project, "description") => Text(MARKDOWN),
-        (Entity::Project, "status") => Enum(PROJECT_STATUSES),
-        (Entity::Project, "color") => Enum(HABIT_COLORS),
-        (Entity::Project, "position") => Text(POSITION),
-        (Entity::Project, "interest_id") => OptRef(Entity::Interest),
-        (Entity::Project, "archived_at") => OptAt,
-        (Entity::Task, "space_id") => Ref(Entity::Space),
-        (Entity::Task, "project_id") => OptRef(Entity::Project),
+        (Entity::Topic, "name") => Text(NAME),
+        (Entity::Topic, "description") => Text(MARKDOWN),
+        (Entity::Topic, "status") => Enum(TOPIC_STATUSES),
+        (Entity::Topic, "color") => Enum(HABIT_COLORS),
+        (Entity::Topic, "position") => Text(POSITION),
+        (Entity::Topic, "space_id") => OptRef(Entity::Space),
+        (Entity::Topic, "archived_at") => OptAt,
+        (Entity::Task, "topic_id") => OptRef(Entity::Topic),
         (Entity::Task, "parent_id") => OptRef(Entity::Task),
         (Entity::Task, "title") => Text(500),
         (Entity::Task, "description") => Text(MARKDOWN),
@@ -237,13 +218,12 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "position") => Text(POSITION),
         (Entity::Task, "short_id") => ShortId,
         (Entity::Task, "old_id") => ServerText(NAME),
-        (Entity::Task, "interest_id") => OptRef(Entity::Interest),
+        (Entity::Task, "space_id") => OptRef(Entity::Space),
         (Entity::Task, "estimate") => OptInt(1, MAX_ESTIMATE),
         (Entity::Task, "do_on") => OptDate,
         (Entity::Task, "do_at") => OptClock,
         (Entity::Task, "kind") => Enum(TASK_KINDS),
         (Entity::Task, "archived_at") => OptAt,
-        (Entity::Habit, "space_id") => Ref(Entity::Space),
         (Entity::Habit, "name") => Text(NAME),
         (Entity::Habit, "notes") => Text(MARKDOWN),
         (Entity::Habit, "schedule") => Schedule,
@@ -253,8 +233,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Habit, "position") => Text(POSITION),
         (Entity::Habit, "color") => Enum(HABIT_COLORS),
         (Entity::Habit, "icon") => Icon,
-        (Entity::Habit, "interest_id") => OptRef(Entity::Interest),
-        (Entity::Habit, "minutes") => OptInt(1, DAY_MIN),
+        (Entity::Habit, "space_id") => OptRef(Entity::Space),
         (Entity::Checkin, "habit_id") => Ref(Entity::Habit),
         (Entity::Checkin, "date") => Date,
         (Entity::Checkin, "count") => Int(0, 999),
@@ -269,20 +248,19 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::TimeEntry, "note") => Text(500),
         // The agent whose tool call made the entry; set by the server.
         (Entity::TimeEntry, "agent") => ServerText(NAME),
-        (Entity::Interest, "name") => Text(NAME),
-        (Entity::Interest, "why") => Text(500),
-        (Entity::Interest, "notes") => Text(MARKDOWN),
-        (Entity::Interest, "state") => Enum(INTEREST_STATES),
-        (Entity::Interest, "color") => Enum(HABIT_COLORS),
-        (Entity::Interest, "icon") => Icon,
-        (Entity::Interest, "position") => Text(POSITION),
-        (Entity::Interest, "budget") => Budget,
+        (Entity::Space, "name") => Text(NAME),
+        (Entity::Space, "why") => Text(500),
+        (Entity::Space, "notes") => Text(MARKDOWN),
+        (Entity::Space, "state") => Enum(SPACE_STATES),
+        (Entity::Space, "color") => Enum(HABIT_COLORS),
+        (Entity::Space, "icon") => Icon,
+        (Entity::Space, "position") => Text(POSITION),
         (Entity::Setting, "evening_at") => OptClock,
         (Entity::Setting, "week_start") => OptInt(0, 6),
         (Entity::Setting, "archive_after_days") => OptInt(1, MAX_ARCHIVE_DAYS),
         (Entity::Setting, "open_in") => OptEnum(OPEN_IN),
         (Entity::Setting, "topic_view") => OptEnum(TOPIC_VIEWS),
-        (Entity::Setting, "area_view") => OptEnum(AREA_VIEWS),
+        (Entity::Setting, "space_view") => OptEnum(SPACE_VIEWS),
         (Entity::Setting, "theme_color") => OptEnum(THEME_COLORS),
         (Entity::Setting, "expand_subtasks") => Bool,
         (Entity::Setting, "file_max_mb") => OptInt(1, MAX_FILE_MB),
@@ -290,8 +268,8 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Link, "from_id") => Ref(Entity::Task),
         (Entity::Link, "to_id") => Ref(Entity::Task),
         (Entity::Link, "kind") => Enum(LINK_KINDS),
-        (Entity::Canvas, "project_id") => OptRef(Entity::Project),
-        (Entity::Canvas, "interest_id") => OptRef(Entity::Interest),
+        (Entity::Canvas, "topic_id") => OptRef(Entity::Topic),
+        (Entity::Canvas, "space_id") => OptRef(Entity::Space),
         (Entity::Placement, "canvas_id") => Ref(Entity::Canvas),
         (Entity::Placement, "task_id") => Ref(Entity::Task),
         (Entity::Placement, "rect") => Rect,
@@ -300,9 +278,9 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Frame, "color") => Enum(HABIT_COLORS),
         (Entity::Frame, "rect") => Rect,
         (Entity::Frame, "lane") => OptEnum(TASK_STATUSES),
-        (Entity::AreaItem, "project_id") => Ref(Entity::Project),
-        (Entity::AreaItem, "interest_id") => Ref(Entity::Interest),
-        (Entity::AreaItem, "task_id") => Ref(Entity::Task),
+        (Entity::SpaceItem, "topic_id") => Ref(Entity::Topic),
+        (Entity::SpaceItem, "space_id") => Ref(Entity::Space),
+        (Entity::SpaceItem, "task_id") => Ref(Entity::Task),
         (Entity::File, "name" | "mime") => ServerText(NAME),
         (Entity::File, "size" | "width" | "height") => ServerInt,
         _ => return None,
@@ -350,10 +328,6 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
         Kind::Text(max) => match value.as_str() {
             Some(s) if s.chars().count() <= max => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad(&format!("a string of at most {max} characters"))),
-        },
-        Kind::Key => match value.as_str() {
-            Some(s) if valid_key(s) => Ok(Sql::Text(s.to_owned())),
-            _ => Err(bad("1-5 capital letters or digits, starting with a letter")),
         },
         Kind::Color => match value.as_str() {
             Some(s) if valid_color(s) => Ok(Sql::Text(s.to_owned())),
@@ -415,13 +389,6 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
                 Some(n) if (lo..=hi).contains(&n) => Ok(Sql::Integer(n)),
                 _ => Err(bad(&format!("a whole number from {lo} to {hi}, or null"))),
             },
-        },
-        Kind::Budget => match valid_budget(value) {
-            Some(Value::Null) => Ok(Sql::Null),
-            Some(canonical) => Ok(Sql::Text(canonical.to_string())),
-            None => Err(bad(
-                r#"minutes a week per space, like {"<space id>": 240}, or null"#,
-            )),
         },
         Kind::Time => match value.as_i64() {
             Some(ms) if valid_time(ms) => Ok(Sql::Integer(ms)),
@@ -502,14 +469,6 @@ pub fn valid_id(s: &str) -> bool {
     crate::hlc::valid_node(s)
 }
 
-fn valid_key(s: &str) -> bool {
-    let b = s.as_bytes();
-    (1..=5).contains(&b.len())
-        && b[0].is_ascii_uppercase()
-        && b.iter()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
-}
-
 /// An icon name like `book` or `arrow-up`, or "" for none. The app draws
 /// a plain dot for a name its icon set doesn't have.
 fn valid_icon(s: &str) -> bool {
@@ -576,31 +535,6 @@ pub fn valid_date(s: &str) -> bool {
     (1..=days).contains(&d)
 }
 
-/// An interest's budget: space id to minutes a week. Spaces with 0 are
-/// dropped, and an empty budget is stored as null.
-fn valid_budget(value: &Value) -> Option<Value> {
-    let map = match value {
-        Value::Null => return Some(Value::Null),
-        Value::Object(m) => m,
-        _ => return None,
-    };
-    let mut out = serde_json::Map::new();
-    for (space, minutes) in map {
-        let m = minutes.as_i64().filter(|m| (0..=WEEK_MIN).contains(m))?;
-        if space.is_empty() || space.len() > 64 {
-            return None;
-        }
-        if m > 0 {
-            out.insert(space.clone(), Value::from(m));
-        }
-    }
-    Some(if out.is_empty() {
-        Value::Null
-    } else {
-        Value::Object(out)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -632,10 +566,6 @@ mod tests {
             Sql::Text(r#"["a","b"]"#.into())
         );
         assert_eq!(
-            ok(Entity::Space, "key", json!("WRK")),
-            Sql::Text("WRK".into())
-        );
-        assert_eq!(
             ok(Entity::Label, "color", json!("#ff8800")),
             Sql::Text("#ff8800".into())
         );
@@ -661,12 +591,14 @@ mod tests {
             code(Entity::Task, "labels", json!(["a", "a"])),
             "invalid_value"
         );
-        assert_eq!(code(Entity::Task, "space_id", json!(null)), "invalid_value");
+        assert_eq!(
+            code(Entity::Checkin, "habit_id", json!(null)),
+            "invalid_value"
+        );
         assert_eq!(
             code(Entity::Task, "title", json!("x".repeat(501))),
             "invalid_value"
         );
-        assert_eq!(code(Entity::Space, "key", json!("wrk")), "invalid_value");
         assert_eq!(code(Entity::Label, "color", json!("red")), "invalid_value");
     }
 
@@ -709,10 +641,10 @@ mod tests {
     }
 
     #[test]
-    fn topics_and_areas_open_in_a_view_they_have() {
+    fn topics_and_spaces_open_in_a_view_they_have() {
         for (field, good, bad) in [
             ("topic_view", TOPIC_VIEWS, "tasks"),
-            ("area_view", AREA_VIEWS, "board"),
+            ("space_view", SPACE_VIEWS, "board"),
         ] {
             for view in good {
                 assert_eq!(
@@ -805,18 +737,14 @@ mod tests {
         );
         assert_eq!(code(Entity::Task, "kind", json!("idea")), "invalid_value");
         assert_eq!(code(Entity::Task, "kind", json!(null)), "invalid_value");
-        assert_eq!(
-            code(Entity::Project, "kind", json!("note")),
-            "unknown_field"
-        );
+        assert_eq!(code(Entity::Topic, "kind", json!("note")), "unknown_field");
     }
 
     #[test]
     fn references_name_their_entity() {
         for (entity, field, to) in [
-            (Entity::Label, "space_id", Entity::Space),
             (Entity::Task, "parent_id", Entity::Task),
-            (Entity::Task, "interest_id", Entity::Interest),
+            (Entity::Task, "space_id", Entity::Space),
             (Entity::Checkin, "habit_id", Entity::Habit),
             (Entity::Link, "to_id", Entity::Task),
             (Entity::Placement, "canvas_id", Entity::Canvas),
@@ -825,49 +753,6 @@ mod tests {
         }
         assert_eq!(reference(Entity::Task, "title"), None);
         assert_eq!(reference(Entity::Task, "nope"), None);
-    }
-
-    #[test]
-    fn budget_fields() {
-        assert_eq!(
-            ok(Entity::Space, "weekly_min", json!(2400)),
-            Sql::Integer(2400)
-        );
-        assert_eq!(ok(Entity::Space, "weekly_min", json!(0)), Sql::Integer(0));
-        assert_eq!(ok(Entity::Space, "weekly_min", json!(null)), Sql::Null);
-        assert_eq!(
-            code(Entity::Space, "weekly_min", json!(WEEK_MIN + 1)),
-            "invalid_value"
-        );
-        assert_eq!(code(Entity::Space, "day_min", json!(0)), "invalid_value");
-        assert_eq!(ok(Entity::Habit, "minutes", json!(30)), Sql::Integer(30));
-        assert_eq!(
-            code(Entity::Habit, "minutes", json!(DAY_MIN + 1)),
-            "invalid_value"
-        );
-        assert_eq!(
-            ok(
-                Entity::Interest,
-                "budget",
-                json!({"w": 240, "p": 0, "a": 60})
-            ),
-            Sql::Text(r#"{"a":60,"w":240}"#.into())
-        );
-        assert_eq!(ok(Entity::Interest, "budget", json!({"p": 0})), Sql::Null);
-        assert_eq!(ok(Entity::Interest, "budget", json!(null)), Sql::Null);
-        assert_eq!(
-            code(Entity::Interest, "budget", json!(240)),
-            "invalid_value"
-        );
-        assert_eq!(
-            code(Entity::Interest, "budget", json!({"w": "4h"})),
-            "invalid_value"
-        );
-        assert_eq!(
-            code(Entity::Interest, "budget", json!({"w": -1})),
-            "invalid_value"
-        );
-        assert_eq!(code(Entity::Habit, "estimate", json!(30)), "unknown_field");
     }
 
     #[test]
@@ -909,48 +794,38 @@ mod tests {
     }
 
     #[test]
-    fn interest_fields() {
+    fn space_fields() {
         assert_eq!(
-            ok(Entity::Interest, "state", json!("someday")),
+            ok(Entity::Space, "state", json!("someday")),
             Sql::Text("someday".into())
         );
         assert_eq!(
-            code(Entity::Interest, "state", json!("paused")),
+            code(Entity::Space, "state", json!("paused")),
             "invalid_value"
         );
+        assert_eq!(code(Entity::Space, "state", json!(null)), "invalid_value");
         assert_eq!(
-            code(Entity::Interest, "state", json!(null)),
-            "invalid_value"
-        );
-        assert_eq!(
-            ok(Entity::Interest, "why", json!("Faster training at work")),
+            ok(Entity::Space, "why", json!("Faster training at work")),
             Sql::Text("Faster training at work".into())
         );
         assert_eq!(
-            code(Entity::Interest, "why", json!("x".repeat(501))),
+            code(Entity::Space, "why", json!("x".repeat(501))),
             "invalid_value"
         );
         assert_eq!(
-            ok(Entity::Interest, "color", json!("teal")),
+            ok(Entity::Space, "color", json!("teal")),
             Sql::Text("teal".into())
         );
         assert_eq!(
-            ok(Entity::Interest, "icon", json!("cpu")),
+            ok(Entity::Space, "icon", json!("cpu")),
             Sql::Text("cpu".into())
         );
-        assert_eq!(
-            code(Entity::Interest, "space_id", json!("w")),
-            "unknown_field"
-        );
-        for entity in [Entity::Project, Entity::Task, Entity::Habit] {
-            assert_eq!(ok(entity, "interest_id", json!(null)), Sql::Null);
-            assert_eq!(
-                ok(entity, "interest_id", json!("rl")),
-                Sql::Text("rl".into())
-            );
+        for entity in [Entity::Topic, Entity::Task, Entity::Habit] {
+            assert_eq!(ok(entity, "space_id", json!(null)), Sql::Null);
+            assert_eq!(ok(entity, "space_id", json!("rl")), Sql::Text("rl".into()));
         }
         assert_eq!(
-            code(Entity::Checkin, "interest_id", json!("rl")),
+            code(Entity::Checkin, "space_id", json!("rl")),
             "unknown_field"
         );
     }
@@ -978,14 +853,10 @@ mod tests {
     #[test]
     fn canvas_fields() {
         assert_eq!(
-            ok(Entity::Canvas, "project_id", json!("pr")),
+            ok(Entity::Canvas, "topic_id", json!("pr")),
             Sql::Text("pr".into())
         );
-        assert_eq!(ok(Entity::Canvas, "interest_id", json!(null)), Sql::Null);
-        assert_eq!(
-            code(Entity::Canvas, "space_id", json!("w")),
-            "unknown_field"
-        );
+        assert_eq!(ok(Entity::Canvas, "space_id", json!(null)), Sql::Null);
         assert_eq!(Entity::parse("canvas"), Some(Entity::Canvas));
         assert_eq!(Entity::Canvas.table(), "canvases");
     }
@@ -1060,7 +931,7 @@ mod tests {
     #[test]
     fn archive_fields() {
         let t = 1_800_000_000_000_i64;
-        for entity in [Entity::Task, Entity::Project] {
+        for entity in [Entity::Task, Entity::Topic] {
             assert_eq!(ok(entity, "archived_at", json!(t)), Sql::Integer(t));
             assert_eq!(ok(entity, "archived_at", json!(null)), Sql::Null);
             assert_eq!(code(entity, "archived_at", json!(true)), "invalid_value");
@@ -1209,13 +1080,13 @@ mod schema_fixture {
     fn all() -> Vec<Entity> {
         use Entity::*;
         let all = vec![
-            Space, Label, Interest, Project, Task, Habit, Checkin, CheckItem, TimeEntry, Setting,
-            Link, Canvas, Placement, Frame, AreaItem, File,
+            Label, Space, Topic, Task, Habit, Checkin, CheckItem, TimeEntry, Setting, Link, Canvas,
+            Placement, Frame, SpaceItem, File,
         ];
         for e in &all {
             match e {
-                Space | Label | Interest | Project | Task | Habit | Checkin | CheckItem
-                | TimeEntry | Setting | Link | Canvas | Placement | Frame | AreaItem | File => {}
+                Label | Space | Topic | Task | Habit | Checkin | CheckItem | TimeEntry
+                | Setting | Link | Canvas | Placement | Frame | SpaceItem | File => {}
             }
         }
         all
@@ -1236,7 +1107,7 @@ mod schema_fixture {
         };
         match (kind, &v) {
             (Kind::Bool, Value::Number(n)) => Value::Bool(n.as_i64() != Some(0)),
-            (Kind::Labels | Kind::Schedule | Kind::Budget, Value::String(s)) => {
+            (Kind::Labels | Kind::Schedule, Value::String(s)) => {
                 serde_json::from_str(s).unwrap_or(v)
             }
             _ => v,

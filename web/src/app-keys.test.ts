@@ -28,10 +28,10 @@ async function setup() {
   });
   await session.open();
   const r = session.replica;
-  r.edit('project', 'p', { name: 'Sweep', position: 'a' });
-  r.edit('task', 'a', { title: 'First', old_id: 'WRK-1', project_id: 'p', position: 'a' });
-  r.edit('task', 'b', { title: 'Second', old_id: 'WRK-2', project_id: 'p', position: 'b' });
-  r.edit('task', 'c', { title: 'Third', old_id: 'WRK-3', project_id: 'p', position: 'c' });
+  r.edit('topic', 'p', { name: 'Sweep', position: 'a' });
+  r.edit('task', 'a', { title: 'First', old_id: 'WRK-1', topic_id: 'p', position: 'a', status: 'todo' });
+  r.edit('task', 'b', { title: 'Second', old_id: 'WRK-2', topic_id: 'p', position: 'b', status: 'todo' });
+  r.edit('task', 'c', { title: 'Third', old_id: 'WRK-3', topic_id: 'p', position: 'c', status: 'todo' });
   const ui = new Ui(localStorage);
   const target = document.createElement('div');
   document.body.append(target);
@@ -78,7 +78,7 @@ describe('list keys', () => {
     ['Today', (ui: Ui) => ui.showToday()],
     ['Upcoming', (ui: Ui) => ui.showUpcoming()],
     ['Habits', (ui: Ui) => ui.showHabits()],
-    ['Areas', (ui: Ui) => ui.showInterests()],
+    ['Spaces', (ui: Ui) => ui.showSpaces()],
     ['Archive', (ui: Ui) => ui.showArchive()],
   ] as const) {
     it(`leaves J, K, Enter, L and B alone on ${page}, where no task list shows`, async () => {
@@ -110,7 +110,7 @@ describe('list keys', () => {
 
   it('leaves the hidden tasks alone while a topic shows its notes', async () => {
     const { ui } = await setup();
-    ui.showProject('p');
+    ui.showTopic('p');
     ui.layout = 'list';
     ui.pageTab = 'notes';
     ui.selected = 'a';
@@ -121,7 +121,7 @@ describe('list keys', () => {
 
   it('leaves a topic’s notes for another of its views with L, B and V', async () => {
     const { ui } = await setup();
-    ui.showProject('p');
+    ui.showTopic('p');
     for (const [key, layout] of [['b', 'board'], ['v', 'canvas'], ['l', 'list']] as const) {
       ui.pageTab = 'notes';
       flushSync();
@@ -130,11 +130,11 @@ describe('list keys', () => {
     }
   });
 
-  it('work on an area’s page too', async () => {
+  it('work on a space’s page too', async () => {
     const { ui, session } = await setup();
-    const area = session.replica.create('interest', { name: 'Home', state: 'active', deleted: false, position: 'a' });
-    session.replica.edit('task', 'a', { interest_id: area, project_id: null });
-    ui.showInterest(area);
+    const space = session.replica.create('space', { name: 'Home', state: 'active', deleted: false, position: 'a' });
+    session.replica.edit('task', 'a', { space_id: space, topic_id: null });
+    ui.showSpace(space);
     ui.pageTab = 'notes';
     flushSync();
     press('l');
@@ -184,7 +184,7 @@ describe('E', () => {
   });
 });
 
-describe('S, P, M and T', () => {
+describe('S, P and M', () => {
   const picker = (title: string) =>
     [...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes(title));
 
@@ -199,21 +199,29 @@ describe('S, P, M and T', () => {
 
   for (const [page, show] of [
     ['Habits', (ui: Ui) => ui.showHabits()],
-    ['Areas', (ui: Ui) => ui.showInterests()],
+    ['Spaces', (ui: Ui) => ui.showSpaces()],
     ['Calendar', (ui: Ui) => ui.showCalendar()],
   ] as const) {
     it(`leave a row selected on another page alone on ${page}`, async () => {
-      const { ui, session } = await setup();
+      const { ui } = await setup();
       ui.showInbox();
       ui.selected = 'a';
       show(ui);
       flushSync();
-      for (const key of ['s', 'p', 'm', 't']) press(key);
+      for (const key of ['s', 'p', 'm']) press(key);
       expect(picker('Status') || picker('Priority') || picker('Move')).toBe(false);
       expect(ui.moving).toBe(false);
-      expect([...session.replica.timeentries.values()]).toEqual([]);
     });
   }
+
+  it('T starts no timer: slate has none', async () => {
+    const { ui, session } = await setup();
+    ui.showInbox();
+    ui.selected = 'a';
+    flushSync();
+    press('t');
+    expect(session.replica.timeentries.size).toBe(0);
+  });
 
   it('act on the open task on any page', async () => {
     const { ui } = await setup();
