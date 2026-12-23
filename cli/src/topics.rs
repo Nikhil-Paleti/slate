@@ -3,6 +3,7 @@
 use clap::{Args, Subcommand};
 use serde_json::{Map, Value, json};
 
+use crate::habits::{HUES, hue};
 use crate::out::{Done, Fail, Style, table};
 use crate::resolve::{self, enc};
 use crate::{Ctx, order};
@@ -40,6 +41,29 @@ pub struct ListArgs {
     closed: bool,
 }
 
+#[derive(Debug, Args)]
+pub struct EditArgs {
+    /// Its name, or the start of it.
+    topic: String,
+    /// Look in this space only.
+    #[arg(short, long)]
+    space: Option<String>,
+    /// New name.
+    #[arg(long)]
+    name: Option<String>,
+    /// planned, active, paused, done or canceled.
+    #[arg(long)]
+    status: Option<String>,
+    /// New description, in markdown.
+    #[arg(short, long)]
+    description: Option<String>,
+    /// Its own color in the app, or none for its main area's.
+    #[arg(long, value_parser = HUES)]
+    color: Option<String>,
+    #[command(flatten)]
+    areas: crate::areas::Change,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Make a topic.
@@ -59,26 +83,12 @@ pub enum Command {
         /// one first.
         #[arg(short, long, required = true, alias = "interest", short_alias = 'i')]
         area: Vec<String>,
+        /// Its own color in the app. Default: its main area's.
+        #[arg(long, value_parser = HUES)]
+        color: Option<String>,
     },
     /// Change a topic.
-    Edit {
-        /// Its name, or the start of it.
-        topic: String,
-        /// Look in this space only.
-        #[arg(short, long)]
-        space: Option<String>,
-        /// New name.
-        #[arg(long)]
-        name: Option<String>,
-        /// planned, active, paused, done or canceled.
-        #[arg(long)]
-        status: Option<String>,
-        /// New description, in markdown.
-        #[arg(short, long)]
-        description: Option<String>,
-        #[command(flatten)]
-        areas: crate::areas::Change,
-    },
+    Edit(EditArgs),
     /// Close a topic you're done with: it leaves lists with everything in
     /// it, which stays as it is, editable and searchable.
     #[command(alias = "archive")]
@@ -199,6 +209,7 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
             status,
             description,
             area,
+            color,
         } => add(
             ctx,
             &name,
@@ -206,23 +217,9 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
             status.as_deref(),
             description,
             &area,
+            color.as_deref(),
         ),
-        Command::Edit {
-            topic,
-            space,
-            name,
-            status,
-            description,
-            areas,
-        } => edit(
-            ctx,
-            &topic,
-            space.as_deref(),
-            name,
-            status.as_deref(),
-            description,
-            &areas,
-        ),
+        Command::Edit(a) => edit(ctx, a),
         Command::Show { topic, space } => show(ctx, &topic, space.as_deref()),
         Command::Close { topic, space } => close(ctx, &topic, space.as_deref(), true),
         Command::Reopen { topic, space } => close(ctx, &topic, space.as_deref(), false),
@@ -288,6 +285,7 @@ fn add(
     status: Option<&str>,
     description: Option<String>,
     area: &[String],
+    color: Option<&str>,
 ) -> Done {
     let name = name.trim();
     if name.is_empty() {
@@ -318,6 +316,9 @@ fn add(
     if let Some(d) = description {
         body["description"] = json!(d);
     }
+    if let Some(c) = color {
+        body["color"] = json!(hue(c));
+    }
     let made = ctx.api.post("/api/projects", &body)?;
     let st = ctx.style;
     let key = space["key"].as_str().unwrap_or_default();
@@ -326,37 +327,32 @@ fn add(
     Ok(())
 }
 
-fn edit(
-    ctx: &Ctx,
-    topic: &str,
-    space: Option<&str>,
-    name: Option<String>,
-    status: Option<&str>,
-    description: Option<String>,
-    areas: &crate::areas::Change,
-) -> Done {
-    let space = resolve::space(ctx, space)?;
+fn edit(ctx: &Ctx, a: EditArgs) -> Done {
+    let space = resolve::space(ctx, a.space.as_deref())?;
     let topics = resolve::topics(ctx, space.as_ref().and_then(|s| s["id"].as_str()))?;
-    let found = resolve::pick_topic(&topics, topic)?;
+    let found = resolve::pick_topic(&topics, &a.topic)?;
     let mut body = Map::new();
-    if let Some(n) = name {
+    if let Some(n) = a.name {
         if n.trim().is_empty() {
             return Err("the name can't be empty".into());
         }
         body.insert("name".into(), json!(n.trim()));
     }
-    if let Some(s) = status {
+    if let Some(s) = &a.status {
         body.insert("status".into(), json!(topic_status(s)?));
     }
-    if let Some(d) = description {
+    if let Some(d) = a.description {
         body.insert("description".into(), json!(d));
     }
-    if let Some(list) = areas.apply(ctx, found)? {
+    if let Some(c) = &a.color {
+        body.insert("color".into(), json!(hue(c)));
+    }
+    if let Some(list) = a.areas.apply(ctx, found)? {
         body.insert("areas".into(), list);
     }
     if body.is_empty() {
         return Err(
-            "nothing to change; pass --name, --status, -d, -a, --add-area or --remove-area".into(),
+            "nothing to change; pass --name, --status, --color, -d, -a, --add-area or --remove-area".into(),
         );
     }
     let id = found["id"].as_str().unwrap_or_default();

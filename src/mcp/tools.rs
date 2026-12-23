@@ -301,6 +301,16 @@ pub const TOOLS: &[Tool] = &[
         destructive: false,
     },
     Tool {
+        name: "list_topics",
+        title: "List topics",
+        description: "Every topic in full, by space and in the owner's order: description, status, areas, color and \
+        done/total tasks. get_context names the open ones more briefly; use this for their \
+        descriptions, or with closed true for the finished ones.",
+        schema: projects::list_projects_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
         name: "create_topic",
         title: "Create a topic",
         description: "Creates a topic (a group of tasks with progress) in a space, in one area or more. Status \
@@ -312,7 +322,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "update_topic",
         title: "Update a topic",
-        description: "Renames a topic or changes its description, areas or status, found by name \
+        description: "Renames a topic or changes its description, areas, color or status, found by name \
         or id, or closes it (closed true) with everything in it when it's finished, or reopens it. Send only what changes.",
         schema: projects::update_project_schema,
         writes: true,
@@ -645,6 +655,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "stop_timer" => time::stop_timer(ctx, args).await,
         "log_time" => time::log_time(ctx, args).await,
         "time_report" => time::time_report(ctx, args).await,
+        "list_topics" => projects::list_projects(ctx, args).await,
         "create_topic" => projects::create_project(ctx, args).await,
         "update_topic" => projects::update_project(ctx, args).await,
         "update_settings" => settings::update_settings(ctx, args).await,

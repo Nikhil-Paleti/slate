@@ -48,6 +48,10 @@ fn topics_with_progress() {
     let out = s.slate(&["projects"]).ok();
     assert!(out.starts_with("PER  Kitchen redo"), "{out}");
 
+    for (color, kept) in [("teal", "teal"), ("none", "")] {
+        let edited = s.slate(&["topic", "edit", "taxes", "--color", color, "--json"]);
+        assert_eq!(edited.json()["color"], kept);
+    }
     let edited = s
         .slate(&[
             "topic", "edit", "kitchen", "--status", "complete", "--name", "Kitchen", "--json",

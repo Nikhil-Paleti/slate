@@ -3,7 +3,7 @@
 //! The server works out streaks; the CLI only says which day it is here
 //! (`?today=`), with the day running until 4 AM like everywhere else.
 
-use clap::{Args, Subcommand, ValueEnum};
+use clap::{Args, Subcommand};
 use jiff::civil::Date;
 use serde_json::{Value, json};
 
@@ -46,19 +46,14 @@ pub struct Day {
     date: Option<String>,
 }
 
-/// A habit's color in the app: one of mica's label hues.
-#[derive(Debug, Clone, Copy, ValueEnum)]
-#[value(rename_all = "lower")]
-pub enum Hue {
-    Blue,
-    Orange,
-    Teal,
-    Amber,
-    Purple,
-    Pink,
-    Green,
-    Red,
-    Gray,
+/// The colors a habit or a topic can have: mica's label hues, or none.
+pub const HUES: [&str; 10] = [
+    "blue", "orange", "teal", "amber", "purple", "pink", "green", "red", "gray", "none",
+];
+
+/// One of [`HUES`] as slate keeps it.
+pub fn hue(name: &str) -> &str {
+    if name == "none" { "" } else { name }
 }
 
 #[derive(Debug, Args)]
@@ -81,8 +76,8 @@ pub struct AddArgs {
     #[arg(short, long)]
     notes: Option<String>,
     /// A color to keep with it. The app shows every habit in its theme.
-    #[arg(long, value_enum)]
-    color: Option<Hue>,
+    #[arg(long, value_parser = HUES)]
+    color: Option<String>,
     /// Its icon in the app, like book, dumbbell, drop, pen or music.
     #[arg(long)]
     icon: Option<String>,
@@ -378,7 +373,7 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
         body["notes"] = json!(n);
     }
     if let Some(c) = color {
-        body["color"] = json!(c.to_possible_value().map(|v| v.get_name().to_owned()));
+        body["color"] = json!(hue(&c));
     }
     if let Some(i) = icon {
         body["icon"] = json!(i);
