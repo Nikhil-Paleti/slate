@@ -12,7 +12,7 @@ fn old_commands_say_what_to_use() {
     let hours =
         "slate has no weekly hours or budgets any more. See what today adds up to: slate today";
     let space = "slate has no default space any more: tasks are all in one list. \
-                 Narrow it with -a, like slate ls -a home";
+                 Narrow it with -s, like slate ls -s home";
     for (args, says) in [
         (&["timer"][..], timers),
         (&["timer", "start", "PER-1", "-m", "receipts"], timers),
@@ -23,6 +23,10 @@ fn old_commands_say_what_to_use() {
         (&["area", "budget", "kern", "WRK", "4h"], hours),
         (&["habit", "minutes", "build", "1h30"], hours),
         (&["use", "WRK"], space),
+        (
+            &["space", "rename", "home", "House"],
+            "rename a space with: slate space edit Home --name House",
+        ),
     ] {
         let run = s.slate(args);
         assert_eq!(run.code(), 1, "{args:?}");

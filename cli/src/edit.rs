@@ -26,19 +26,19 @@ pub struct EditArgs {
     #[arg(short, long)]
     priority: Option<String>,
 
-    /// Due day: today, fri, dec 24, 2026-12-24, or none to clear it.
+    /// The deadline: today, fri, dec 24, 2026-12-24, or none to clear it.
     #[arg(long, value_name = "DAY")]
     due: Option<String>,
 
     /// How long it should take: 45m, 2h, 1h30, or none to clear it.
-    #[arg(long, visible_alias = "est", value_name = "LENGTH")]
+    #[arg(short, long, visible_alias = "est", value_name = "LENGTH")]
     estimate: Option<String>,
 
-    /// The day to work on it: today, fri, dec 24, or none to clear it.
+    /// The day to do it: today, fri, dec 24, or none to clear it.
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
 
-    /// The time to work on it: 10:00, 3pm, or none to clear it. With no
+    /// The time to do it: 10:00, 3pm, or none to clear it. With no
     /// day set, it's today.
     #[arg(long, value_name = "TIME")]
     at: Option<String>,
@@ -48,7 +48,7 @@ pub struct EditArgs {
     topic: Option<String>,
 
     #[command(flatten)]
-    areas: crate::areas::Change,
+    spaces: crate::spaces::Change,
 
     /// Add a label; repeat for more. Made if it doesn't exist.
     #[arg(short, long)]
@@ -67,7 +67,7 @@ pub struct EditArgs {
     description: Option<String>,
 
     /// Edit the description in $VISUAL or $EDITOR.
-    #[arg(short, long)]
+    #[arg(long)]
     editor: bool,
 
     /// Make it a note: it leaves task lists. A task with
@@ -140,8 +140,8 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         };
         body.insert("project_id".into(), topic);
     }
-    if let Some(areas) = a.areas.apply(ctx, &task)? {
-        body.insert("areas".into(), areas);
+    if let Some(spaces) = a.spaces.apply(ctx, &task)? {
+        body.insert("areas".into(), spaces);
     }
 
     let labels = resolve::labels(ctx)?;
@@ -224,10 +224,10 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         let saved = crate::save::with_new_labels(ctx, Some(&task_id), &body, &new_labels)?;
         // The new labels, for showing the row.
         let labels = resolve::labels(ctx)?;
-        a.areas.note_left(ctx, &saved)?;
+        a.spaces.note_left(ctx, &saved)?;
         return show_row(ctx, "Updated", &saved, &labels, &topics);
     };
-    a.areas.note_left(ctx, &updated)?;
+    a.spaces.note_left(ctx, &updated)?;
     show_row(ctx, "Updated", &updated, &labels, &topics)
 }
 
@@ -320,12 +320,17 @@ pub fn now_ms() -> i64 {
         .unwrap_or_default()
 }
 
-/// `slate start`: in progress, with an estimate if given.
+/// `slate start`: in progress, with an estimate if given, and on today if
+/// it has no day.
 pub fn start(ctx: &Ctx, keys: &[String], estimate: Option<&str>) -> Done {
     let mut changed = Vec::new();
     for key in keys {
         let task = get(ctx, key)?;
         let mut body = json!({ "status": "in_progress" });
+        // Starting it is planning it for today.
+        if task["do_on"].is_null() && task["parent_id"].is_null() {
+            body["do_on"] = json!(dates::today().to_string());
+        }
         if let Some(e) = estimate {
             body["estimate"] = json!(crate::estimate::minutes(e)?);
         }
@@ -334,13 +339,13 @@ pub fn start(ctx: &Ctx, keys: &[String], estimate: Option<&str>) -> Done {
     show_changed(ctx, changed)
 }
 
-/// `slate reopen`: back to Todo, or to Backlog when it has no estimate,
-/// since Todo needs one.
+/// `slate reopen`: back to Todo, or to Backlog when it has no plan, since
+/// Todo needs one.
 pub fn reopen(ctx: &Ctx, keys: &[String]) -> Done {
     let mut changed = Vec::new();
     for key in keys {
         let task = get(ctx, key)?;
-        let status = if task["estimate"].is_null() {
+        let status = if task["estimate"].is_null() || task["do_on"].is_null() {
             "backlog"
         } else {
             "todo"

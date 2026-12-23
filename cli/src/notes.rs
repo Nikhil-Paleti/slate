@@ -1,17 +1,17 @@
 //! `slate notes` and `slate note add`: the notes on a topic or an
-//! area, for links, ideas and references that aren't work to do. A note
+//! space, for links, ideas and references that aren't work to do. A note
 //! is a task of kind note, so the task commands work on it by its id:
 //! `slate done PER-55`, `slate edit PER-55 --task`, `slate rm PER-55`.
-//! Name the topic with -t or the area with -a.
+//! Name the topic with -t or the space with -s.
 
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
 use crate::out::{Done, Fail, Style};
 use crate::resolve::{enc, home, pick_topic, topics};
-use crate::{Ctx, areas};
+use crate::{Ctx, spaces};
 
-/// Whose notes: a topic or an area.
+/// Whose notes: a topic or a space.
 #[derive(Debug, Args)]
 pub struct Whose {
     /// A topic's name, or the start of it.
@@ -20,13 +20,13 @@ pub struct Whose {
         long,
         alias = "project",
         short_alias = 'p',
-        conflicts_with = "area",
-        required_unless_present = "area"
+        conflicts_with = "space",
+        required_unless_present = "space"
     )]
     topic: Option<String>,
-    /// An area's name, or the start of it.
-    #[arg(short, long, alias = "interest", short_alias = 'i')]
-    area: Option<String>,
+    /// A space's name, or the start of it.
+    #[arg(short, long, aliases = ["area", "interest"], short_aliases = ['a', 'i'])]
+    space: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -45,17 +45,17 @@ pub enum Command {
     },
 }
 
-/// A topic or area, found, with its notes.
+/// A topic or space, found, with its notes.
 pub struct Owner {
-    /// What the API calls it: "project" (a topic) or "interest" (an area).
+    /// What the API calls it: "project" (a topic) or "interest" (a space).
     pub kind: &'static str,
     pub id: String,
     pub name: String,
     pub notes: Vec<Value>,
 }
 
-/// The notes on a topic or an area, in their order, done ones too. An
-/// area's come with its topics' notes, each named by its topic, its own last.
+/// The notes on a topic or a space, in their order, done ones too. An
+/// space's come with its topics' notes, each named by its topic, its own last.
 pub fn notes_of(ctx: &Ctx, kind: &str, id: &str) -> Result<Vec<Value>, Fail> {
     let q = format!("kind=note&sort=manual&{kind}={}", enc(id));
     let found = ctx.api.get(&format!("/api/tasks?{q}"))?;
@@ -73,20 +73,20 @@ pub fn notes_of(ctx: &Ctx, kind: &str, id: &str) -> Result<Vec<Value>, Fail> {
     Ok(notes)
 }
 
-/// Finds the topic or area and reads its notes.
+/// Finds the topic or space and reads its notes.
 pub fn owner(ctx: &Ctx, whose: &Whose) -> Result<Owner, Fail> {
-    let (kind, id) = match (&whose.topic, &whose.area) {
+    let (kind, id) = match (&whose.topic, &whose.space) {
         (Some(name), _) => {
             let list = topics(ctx)?;
             let p = pick_topic(&list, name)?;
             ("project", p["id"].as_str().unwrap_or_default().to_owned())
         }
         (None, Some(name)) => {
-            let list = areas::all(ctx)?;
-            let i = areas::pick(&list, name)?;
+            let list = spaces::all(ctx)?;
+            let i = spaces::pick(&list, name)?;
             ("interest", i["id"].as_str().unwrap_or_default().to_owned())
         }
-        (None, None) => return Err(Fail::new("name a topic with -t or an area with -a")),
+        (None, None) => return Err(Fail::new("name a topic with -t or a space with -s")),
     };
     let found = ctx.api.get(&format!("/api/{kind}s/{}", enc(&id)))?;
     Ok(Owner {
@@ -143,7 +143,7 @@ pub fn print(ctx: &Ctx, owner: &Owner) {
         if owner.notes.is_empty() {
             format!(
                 "{head}\nNo notes yet: slate note add -{} {:?} <notes>",
-                if owner.kind == "project" { "t" } else { "a" },
+                if owner.kind == "project" { "t" } else { "s" },
                 owner.name
             )
         } else {

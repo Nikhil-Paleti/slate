@@ -77,9 +77,9 @@ pub struct AddArgs {
     #[arg(long)]
     icon: Option<String>,
 
-    /// An area it's for (see slate areas).
-    #[arg(short, long, alias = "interest", short_alias = 'i')]
-    area: Option<String>,
+    /// A space it's for (see slate spaces).
+    #[arg(short, long, aliases = ["area", "interest"], short_aliases = ['a', 'i'])]
+    space: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -291,7 +291,7 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
         notes,
         color,
         icon,
-        area,
+        space,
     } = a;
     let name = name.trim();
     if name.is_empty() {
@@ -347,8 +347,8 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
     if let Some(i) = icon {
         body["icon"] = json!(i);
     }
-    if let Some(i) = area {
-        body["interest_id"] = crate::areas::flag(ctx, &i)?;
+    if let Some(i) = space {
+        body["interest_id"] = crate::spaces::flag(ctx, &i)?;
     }
     let made = ctx.api.post(&format!("/api/habits?today={today}"), &body)?;
     let st = ctx.style;
@@ -363,7 +363,7 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
 }
 
 /// The server's rule for an icon name, checked here for a plainer error.
-fn valid_icon(s: &str) -> bool {
+pub fn valid_icon(s: &str) -> bool {
     s.len() <= 32
         && s.starts_with(|c: char| c.is_ascii_lowercase())
         && s.bytes()

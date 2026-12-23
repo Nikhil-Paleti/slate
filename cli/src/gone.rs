@@ -2,7 +2,7 @@
 //! instead, so an old habit or script learns the new way from the error.
 
 use crate::out::{Done, EXIT_FAILED, Fail};
-use crate::{Command, areas, habits};
+use crate::{Command, habits, spaces};
 
 /// Whatever an old command was given: none of it is read.
 #[derive(Debug, clap::Args)]
@@ -20,7 +20,9 @@ pub fn wants_json(c: &Command) -> bool {
         | Command::Week(a)
         | Command::Use(a)
         | Command::Habit(habits::Command::Minutes(a))
-        | Command::Area(areas::Command::Budget(a)) => a.rest.iter().any(|r| r == "--json"),
+        | Command::Space(spaces::Command::Budget(a) | spaces::Command::Rename(a)) => {
+            a.rest.iter().any(|r| r == "--json")
+        }
         _ => false,
     }
 }
@@ -42,7 +44,7 @@ pub fn timers() -> Done {
 }
 
 /// Weekly hours and what only fed them: `slate hours`, `slate week`,
-/// `slate area budget` and `slate habit minutes`.
+/// `slate space budget` and `slate habit minutes`.
 pub fn hours() -> Done {
     gone(
         "slate has no weekly hours or budgets any more. See what today adds up to: \
@@ -54,6 +56,11 @@ pub fn hours() -> Done {
 pub fn default_space() -> Done {
     gone(
         "slate has no default space any more: tasks are all in one list. \
-         Narrow it with -a, like slate ls -a home",
+         Narrow it with -s, like slate ls -s home",
     )
+}
+
+/// `slate space rename`.
+pub fn rename_space() -> Done {
+    gone("rename a space with: slate space edit Home --name House")
 }

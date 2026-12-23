@@ -5,7 +5,7 @@ use serde_json::json;
 
 fn seed() -> Server {
     let s = Server::new();
-    s.area("life", "Life");
+    s.space("life", "Life");
     s.api(
         "POST",
         "/api/labels",
@@ -68,7 +68,7 @@ fn filters() {
     assert_eq!(ids(&s, &["-q", "launch"]), ["PER-2"]);
     assert_eq!(ids(&s, &["-n", "1"]), ["PER-1"]);
     assert_eq!(ids(&s, &["--unestimated"]), ["PER-3"]);
-    assert_eq!(ids(&s, &["--no-area"]), ["PER-2", "PER-3"], "no topic");
+    assert_eq!(ids(&s, &["--no-space"]), ["PER-2", "PER-3"], "no topic");
 }
 
 #[test]

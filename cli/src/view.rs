@@ -81,13 +81,13 @@ pub fn due_cell(st: Style, due: &str, today: Date, closed: bool) -> String {
     }
 }
 
-/// Names for ids, so rows can show `#bug` and `@Launch`. Areas are only for
+/// Names for ids, so rows can show `#bug` and `@Launch`. Spaces are only for
 /// the full view of one task.
 #[derive(Default)]
 pub struct Names {
     pub labels: HashMap<String, String>,
     pub topics: HashMap<String, String>,
-    pub areas: HashMap<String, String>,
+    pub spaces: HashMap<String, String>,
 }
 
 impl Names {
@@ -99,8 +99,8 @@ impl Names {
         }
     }
 
-    pub fn with_areas(mut self, areas: &[Value]) -> Self {
-        self.areas = by_id(areas);
+    pub fn with_spaces(mut self, spaces: &[Value]) -> Self {
+        self.spaces = by_id(spaces);
         self
     }
 }
@@ -211,15 +211,15 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
     if !labels.is_empty() {
         facts.push(labels.join(" "));
     }
-    let areas: Vec<&str> = i["areas"]
+    let spaces: Vec<&str> = i["areas"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .map(|id| names.areas.get(id).map(String::as_str).unwrap_or(id))
+        .map(|id| names.spaces.get(id).map(String::as_str).unwrap_or(id))
         .collect();
-    if !areas.is_empty() {
-        facts.push(format!("in {}", areas.join(", ")));
+    if !spaces.is_empty() {
+        facts.push(format!("in {}", spaces.join(", ")));
     }
     out.push_str(&facts.join(&st.dim(" · ")));
     out.push('\n');

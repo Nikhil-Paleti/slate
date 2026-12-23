@@ -5,7 +5,7 @@ use serde_json::json;
 
 fn seed() -> Server {
     let s = Server::new();
-    s.area("life", "Life");
+    s.space("life", "Life");
     s.api(
         "POST",
         "/api/labels",
@@ -110,7 +110,7 @@ fn edit_needs_a_change_and_good_values() {
 fn edits_the_description_in_the_editor() {
     let s = seed();
     let run = s.slate_with(
-        &["edit", "PER-1", "-e", "--json"],
+        &["edit", "PER-1", "--editor", "--json"],
         &[
             ("SLATE_TOKEN", common::TOKEN),
             ("EDITOR", "sed -i s/old/new/"),
@@ -121,14 +121,14 @@ fn edits_the_description_in_the_editor() {
 
     // Saving without changes leaves it alone.
     let run = s.slate_with(
-        &["edit", "PER-1", "-e"],
+        &["edit", "PER-1", "--editor"],
         &[("SLATE_TOKEN", common::TOKEN), ("EDITOR", "true")],
         None,
     );
     assert!(run.ok().starts_with("Unchanged PER-1"));
 
     let run = s.slate_with(
-        &["edit", "PER-1", "-e"],
+        &["edit", "PER-1", "--editor"],
         &[("SLATE_TOKEN", common::TOKEN), ("EDITOR", "false")],
         None,
     );
@@ -148,13 +148,15 @@ fn status_shortcuts() {
     assert_eq!(run.code(), 1, "In progress needs an estimate");
     let out = s.slate(&["start", "PER-2", "-e", "1h"]).ok();
     assert!(out.starts_with("PER-2  ◐"), "{out}");
+    let day = &s.api("GET", "/api/tasks/PER-2", None)["do_on"];
+    assert!(day.is_string(), "starting it is planning it for today");
     s.slate(&["cancel", "PER-1"]).ok();
     assert_eq!(s.api("GET", "/api/tasks/PER-1", None)["status"], "canceled");
     s.slate(&["reopen", "PER-1"]).ok();
     assert_eq!(
         s.api("GET", "/api/tasks/PER-1", None)["status"],
         "backlog",
-        "no estimate"
+        "no plan"
     );
 
     let run = s.slate(&["done", "PER-1", "PER-9"]);
