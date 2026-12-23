@@ -62,8 +62,7 @@ fn notes_from_the_terminal() {
         "{out}"
     );
 
-    // Notes aren't tasks.
-    let ls = s.slate(&["ls"]).ok();
+    let ls = s.slate(&["ls", "--tasks"]).ok();
     assert!(!ls.contains("Brand kit"), "{ls}");
 
     s.slate(&["space", "add", "Blender"]).ok();

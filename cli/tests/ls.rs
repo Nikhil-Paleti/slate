@@ -81,7 +81,7 @@ fn filters() {
     );
     assert_eq!(ids(&s, &["-q", "launch"]), ["task-002"]);
     assert_eq!(ids(&s, &["-n", "1"]), ["task-001"]);
-    assert_eq!(ids(&s, &["--unestimated"]), ["task-003"]);
+    assert_eq!(ids(&s, &["--needs-plan"]), ["task-003"]);
     assert_eq!(
         ids(&s, &["--no-space"]),
         ["task-002", "task-003"],
@@ -99,7 +99,50 @@ fn text_rows() {
          task-002  ◐ In progress  Medium  Write launch post  ~1h30 Jan 2 2030\n\
          task-003  ◌ Backlog      ·       Buy groceries  no plan due Jan 1 2020\n"
     );
-    assert_eq!(s.slate(&["ls", "-q", "nothing"]).ok(), "No tasks.\n");
+    assert_eq!(
+        s.slate(&["ls", "-q", "nothing"]).ok(),
+        "No tasks or notes.\n"
+    );
+}
+
+#[test]
+fn notes_in_their_own_group() {
+    let s = seed();
+    for body in [
+        json!({"title": "Press list", "status": null, "topic_id": "launch"}),
+        json!({"title": "Knife guide", "status": null, "space_id": "life", "description": "https://example.com/knives"}),
+    ] {
+        s.api("POST", "/api/v2/tasks", Some(body));
+    }
+    assert_eq!(
+        s.slate(&["ls", "-s", "life"]).ok(),
+        "task-001  ○ Todo  Urgent  Fix login bug  #bug @Launch 1/1 ~45m Jan 2 2030\n\
+         \n\
+         Notes 2\n  \
+         task-005 Press list  in Launch\n  \
+         task-006 Knife guide  https://example.com/knives\n"
+    );
+    let notes = ["task-005", "task-006"];
+    assert_eq!(ids(&s, &["--notes"]), notes);
+    assert_eq!(ids(&s, &["--status", "note"]), notes);
+    assert_eq!(ids(&s, &["--status", "done,note"]).len(), 3);
+    assert_eq!(ids(&s, &[]).len(), 5, "tasks and notes");
+    assert_eq!(ids(&s, &["--all"]).len(), 6);
+    assert_eq!(ids(&s, &["--tasks"]).len(), 3);
+    assert_eq!(ids(&s, &["--tasks", "--all"]).len(), 4);
+    for only_tasks in [
+        &["--needs-plan"][..],
+        &["-p", "none"],
+        &["--on", "2099-01-01"],
+        &["--due", "2099-01-01"],
+        &["--parent", "task-001", "-a"],
+    ] {
+        for id in ids(&s, only_tasks) {
+            assert!(!notes.contains(&id.as_str()), "{only_tasks:?}: {id}");
+        }
+    }
+    let out = s.slate(&["ls", "--notes", "-q", "nothing"]).ok();
+    assert_eq!(out, "No notes.\n");
 }
 
 #[test]

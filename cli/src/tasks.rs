@@ -14,7 +14,8 @@ const OPEN: &str = "backlog,todo,in_progress";
 
 #[derive(Debug, Args)]
 pub struct LsArgs {
-    /// Statuses, comma separated: todo,in_progress. Default: not done or canceled.
+    /// Statuses, comma separated: todo,in_progress, or note. Default: notes
+    /// and every task not done or canceled.
     #[arg(long, value_delimiter = ',', conflicts_with_all = ["all", "notes"])]
     status: Vec<String>,
 
@@ -50,9 +51,9 @@ pub struct LsArgs {
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
 
-    /// Only tasks with no estimate.
-    #[arg(long)]
-    unestimated: bool,
+    /// Only open tasks that lack an estimate or a day.
+    #[arg(long, alias = "unestimated")]
+    needs_plan: bool,
 
     /// Subtasks of this task (7k3m).
     #[arg(long, value_name = "TASK", conflicts_with = "top")]
@@ -83,9 +84,37 @@ pub struct LsArgs {
     #[arg(short = 'n', long)]
     limit: Option<usize>,
 
-    /// List notes (links, ideas, things to keep) instead of tasks.
-    #[arg(long)]
+    /// Only notes: links, ideas and things to keep.
+    #[arg(long, conflicts_with = "tasks")]
     notes: bool,
+
+    /// Only tasks, no notes.
+    #[arg(long)]
+    tasks: bool,
+}
+
+impl LsArgs {
+    /// Whether notes are listed too. Not with a filter on what only tasks
+    /// have.
+    fn with_notes(&self) -> bool {
+        let of_tasks = self.priority.is_some()
+            || self.due.is_some()
+            || self.on.is_some()
+            || self.needs_plan
+            || self.parent.is_some();
+        !self.tasks && !of_tasks && self.status.is_empty()
+    }
+}
+
+/// A status as the list takes it: `none` is a note.
+fn list_status(word: &str) -> Result<&'static str, Fail> {
+    if ["note", "notes", "none"]
+        .iter()
+        .any(|n| word.trim().eq_ignore_ascii_case(n))
+    {
+        return Ok("none");
+    }
+    view::status(word).ok_or_else(|| Fail::new(format!("unknown status {word:?}")))
 }
 
 /// The task's row id, from any of its ids.
@@ -164,17 +193,24 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     } else if a.with_archived {
         q.push(("archived", "include".into()));
     }
+    let mut status = a
+        .status
+        .iter()
+        .map(|s| list_status(s))
+        .collect::<Result<Vec<_>, _>>()?;
     if !a.all && !a.notes {
-        let status = if a.status.is_empty() {
-            OPEN.to_owned()
-        } else {
-            a.status
-                .iter()
-                .map(|s| view::status(s).ok_or_else(|| Fail::new(format!("unknown status {s:?}"))))
-                .collect::<Result<Vec<_>, _>>()?
-                .join(",")
-        };
-        q.push(("status", status));
+        if status.is_empty() {
+            status.push(OPEN);
+            if a.with_notes() {
+                status.push("none");
+            }
+        }
+        q.push(("status", status.join(",")));
+    }
+    if a.notes {
+        q.push(("notes", "only".into()));
+    } else if a.with_notes() || status.contains(&"none") {
+        q.push(("notes", "include".into()));
     }
     if let Some(p) = &a.priority {
         let p = view::priority(p).ok_or_else(|| Fail::new(format!("unknown priority {p:?}")))?;
@@ -188,8 +224,8 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
         let day = dates::flag(d, dates::today())?.ok_or("--on needs a day")?;
         q.push(("do_on_before", day.to_string()));
     }
-    if a.unestimated {
-        q.push(("unestimated", "true".into()));
+    if a.needs_plan {
+        q.push(("needs_plan", "true".into()));
     }
     if let Some(name) = a.space.as_deref().filter(|n| *n != "all") {
         let spaces = crate::spaces::all(ctx)?;
@@ -209,9 +245,6 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     }
     if let Some(s) = &a.sort {
         q.push(("sort", s.clone()));
-    }
-    if a.notes {
-        q.push(("notes", "only".into()));
     }
 
     let labels = resolve::labels(ctx)?;
@@ -257,13 +290,31 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     let st = ctx.style;
     ctx.out.show(&found, || {
         if tasks.is_empty() {
-            return if a.notes { "No notes." } else { "No tasks." }.into();
+            return match (a.notes, a.with_notes()) {
+                (true, _) => "No notes.",
+                (_, true) => "No tasks or notes.",
+                _ => "No tasks.",
+            }
+            .into();
         }
+        let (mut notes, tasks): (Vec<Value>, Vec<Value>) =
+            tasks.into_iter().partition(|i| i["status"].is_null());
         let rows: Vec<Vec<String>> = tasks
             .iter()
             .map(|i| view::row(st, i, &names, today))
             .collect();
-        table(&rows)
+        let mut groups = Vec::new();
+        if !rows.is_empty() {
+            groups.push(table(&rows));
+        }
+        if !notes.is_empty() {
+            for n in &mut notes {
+                let topic = n["topic_id"].as_str().and_then(|t| names.topics.get(t));
+                n["topic"] = json!(topic);
+            }
+            groups.push(crate::notes::text(st, &notes));
+        }
+        groups.join("\n\n")
     });
     Ok(())
 }

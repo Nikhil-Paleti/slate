@@ -144,6 +144,12 @@ impl Keep {
 fn query(what: &str, q: &str) -> (String, Option<Vec<Keep>>) {
     let mut out: Vec<String> = Vec::new();
     let mut keep = Vec::new();
+    // Asked for by status, which takes them all already.
+    let q = if q.contains("none") && q.contains("status=") {
+        q.replace("notes=include", "")
+    } else {
+        q.to_owned()
+    };
     for (k, v) in q.split('&').filter_map(|p| p.split_once('=')) {
         let (k, v) = match (what, k, v) {
             ("tasks", "notes", "include") => ("kind", "all".to_owned()),

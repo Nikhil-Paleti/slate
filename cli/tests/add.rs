@@ -124,14 +124,14 @@ fn adds_and_lists_notes() {
     assert_eq!(note["topic_id"], "home");
     s.slate(&["add", "Fix the gate 1h today"]).ok();
 
-    let tasks = s.slate(&["ls", "--json"]).json();
+    let tasks = s.slate(&["ls", "--tasks", "--json"]).json();
     let titles: Vec<_> = tasks["tasks"]
         .as_array()
         .unwrap()
         .iter()
         .map(|t| &t["title"])
         .collect();
-    assert_eq!(titles, ["Fix the gate"], "notes stay out of task lists");
+    assert_eq!(titles, ["Fix the gate"], "--tasks leaves notes out");
     let notes = s.slate(&["ls", "--notes"]).ok();
     assert!(notes.contains("Paint colours"), "{notes}");
     assert!(!notes.contains("Fix the gate"), "{notes}");
@@ -215,7 +215,7 @@ fn a_task_needs_a_plan() {
     assert!(run.stderr().contains("\"needs_plan\""), "{}", run.stderr());
     assert_eq!(
         s.slate(&["ls", "--all"]).ok(),
-        "No tasks.\n",
+        "No tasks or notes.\n",
         "none was made"
     );
 
