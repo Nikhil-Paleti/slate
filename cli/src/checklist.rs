@@ -196,42 +196,20 @@ pub fn run(ctx: &Ctx, c: Command) -> Done {
         }
         Command::Mv { item, to, .. } => {
             let id = item_id(pick(&list, &item)?);
-            for (id, position) in place_at(&list, &id, to.saturating_sub(1)) {
+            let now: Vec<(String, String)> = list
+                .iter()
+                .map(|i| {
+                    let position = i["position"].as_str().unwrap_or_default();
+                    (item_id(i), position.to_owned())
+                })
+                .collect();
+            for (id, position) in order::place_at(&now, &id, to.saturating_sub(1)) {
                 patch(ctx, &id, json!({ "position": position }))?;
             }
         }
     }
     print(ctx, &get(ctx, &key)?);
     Ok(())
-}
-
-/// New positions after moving item `id` to `index` (from 0), like the web
-/// app's placeAt: one change, or every item renumbered when there's no room.
-fn place_at(list: &[Value], id: &str, index: usize) -> Vec<(String, String)> {
-    let pos = |i: &Value| i["position"].as_str().unwrap_or_default().to_owned();
-    let others: Vec<&Value> = list.iter().filter(|i| i["id"] != id).collect();
-    let at = index.min(others.len());
-    let before = if at > 0 {
-        pos(others[at - 1])
-    } else {
-        String::new()
-    };
-    let after = others.get(at).map(|i| pos(i));
-    if let Some(key) = order::between(&before, after.as_deref()) {
-        if !(at > 0 && before.is_empty()) {
-            return vec![(id.to_owned(), key)];
-        }
-    }
-    let mut ids: Vec<String> = others.iter().map(|i| item_id(i)).collect();
-    ids.insert(at, id.to_owned());
-    ids.into_iter()
-        .zip(order::spread(list.len()))
-        .filter(|(i, key)| {
-            list.iter()
-                .find(|x| x["id"] == i.as_str())
-                .is_none_or(|x| pos(x) != *key)
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -265,21 +243,6 @@ mod tests {
                 .contains("1 Eggs, 2 Oat milk")
         );
         assert!(pick(&[], "1").unwrap_err().message.contains("no checklist"));
-    }
-
-    #[test]
-    fn moves_one_item_or_renumbers() {
-        let list = [
-            item("a", "", "i", false),
-            item("b", "", "r", false),
-            item("c", "", "v", false),
-        ];
-        assert_eq!(place_at(&list, "c", 0), [("c".to_owned(), "9".to_owned())]);
-        assert_eq!(place_at(&list, "a", 9), [("a".to_owned(), "x".to_owned())]);
-        let tight = [item("a", "", "", false), item("b", "", "", false)];
-        let moved = place_at(&tight, "b", 0);
-        assert_eq!(moved.len(), 2, "{moved:?}");
-        assert_eq!(moved[0].0, "b");
     }
 
     #[test]

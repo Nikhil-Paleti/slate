@@ -155,7 +155,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "update_checklist_item",
         title: "Tick a checklist item",
-        description: "Ticks or unticks, renames or removes one item on a task's checklist, \
+        description: "Ticks or unticks, renames, moves or removes one item on a task's checklist, \
         named by its number (1 is the first) or its text. Returns the task in full.",
         schema: checklist::update_checklist_item_schema,
         writes: true,
