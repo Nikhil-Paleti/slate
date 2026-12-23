@@ -60,6 +60,14 @@ function type(text: string, into: HTMLTextAreaElement = title()) {
   flushSync();
 }
 
+/** Writes in the description, by pasting. */
+function write(into: HTMLElement, words: string) {
+  const e = new Event('paste', { bubbles: true, cancelable: true });
+  Object.assign(e, { clipboardData: { files: [], types: ['text/plain'], getData: (t: string) => (t === 'text/plain' ? words : '') } });
+  into.dispatchEvent(e);
+  flushSync();
+}
+
 afterEach(async () => {
   await toastSettled();
   if (comp) unmount(comp);
@@ -136,17 +144,27 @@ describe('a new card', () => {
     expect([title().value, ui.depth]).toEqual(['', 1]);
   });
 
-  it("keeps a description that's typed first, with no title", async () => {
-    const { r } = await setup();
-    press('c');
-    button('Add a description…').click();
+  it("keeps a description that's typed first, with no title, however it's left", async () => {
+    const { r, ui, past } = await setup();
+    ui.showTopic('shed');
     flushSync();
-    type('Ask the neighbor', page()!.querySelector<HTMLTextAreaElement>('.description textarea')!);
-    page()!.querySelector<HTMLTextAreaElement>('.description textarea')!.blur();
-    flushSync();
-    press('Escape', document.body);
-    expect(page()).toBeNull();
-    expect([...r.tasks.values()].find((t) => t.description === 'Ask the neighbor')).toMatchObject({ title: '', status: null, deleted: false });
+    const ways: [string, () => void][] = [
+      ['escape', () => { page()!.querySelector('.description [contenteditable="true"]')!.dispatchEvent(new FocusEvent('blur')); flushSync(); (document.activeElement as HTMLElement).blur(); press('Escape', document.body); }],
+      ['browser', () => past.go(-1)],
+      ['sidebar', () => ui.showToday()],
+    ];
+    for (const [name, leave] of ways) {
+      ui.showTopic('shed');
+      flushSync();
+      press('c', document.body);
+      const box = page()!.querySelector<HTMLElement>('.description [contenteditable="true"]')!;
+      box.focus();
+      write(box, name);
+      leave();
+      flushSync();
+      await tick();
+      expect([...r.tasks.values()].filter((t) => t.description === name && !t.deleted), name).toMatchObject([{ title: '', topic_id: 'shed', status: null }]);
+    }
   });
 
   it("starts in a board column's status, and opens over the page even with the side bar picked", async () => {
