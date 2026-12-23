@@ -74,7 +74,7 @@ impl Show {
 /// How often the server looks for work to archive by itself.
 pub const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Archives done and canceled work that has been closed longer than his
 /// `archive_after_days`, as changes by slate he can see and undo. Does

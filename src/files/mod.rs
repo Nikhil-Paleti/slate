@@ -3,6 +3,7 @@
 pub mod picture;
 pub mod record;
 pub mod store;
+pub mod sweep;
 
 use std::io;
 use std::path::{Path, PathBuf};
