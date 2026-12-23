@@ -1,6 +1,5 @@
 //! Interests: reading one with what hangs off it. Shared by the REST API
-//! and the MCP tools. Nothing caps how many are active: his hours do, and
-//! each space's week (src/capacity.rs) shows when a budget goes past them.
+//! and the MCP tools. Nothing caps how many are active.
 //!
 //! What an area holds, and which one is a task's main area, is in
 //! src/areas.rs. Counts and lists take in everything the area holds; time
@@ -21,7 +20,7 @@ use crate::timer::{LIVE, NOW_MS, duration_sql};
 /// work, so no count of tasks, next step or hour sees them.
 static TASKS: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "SELECT t.id, t.space_id, t.status, t.number, t.title, t.position,
+        "SELECT t.id, t.space_id, t.status, t.short_id, t.old_id, t.title, t.position,
                 t.created_at, t.completed_at, {} AS put_away
          FROM tasks t WHERE t.deleted = 0 AND t.kind = 'task' AND {}",
         task_put_away("t"),
@@ -49,13 +48,6 @@ static ITEM_SPACES: LazyLock<String> = LazyLock::new(|| {
 
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
-/// One live interest, or None.
-/// An interest's budget as stored: null, or space id to minutes a week.
-fn budget(text: Option<String>) -> Value {
-    text.and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or(Value::Null)
-}
-
 /// The keys of the live spaces an interest reaches through anything linked,
 /// in the sidebar's order.
 fn reached(c: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
@@ -73,11 +65,11 @@ fn reached(c: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
     .collect()
 }
 
+/// One live interest, or None.
 pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     let Some(mut out) = c
         .query_row(
-            "SELECT id, name, why, notes, state, color, icon, position, created_at, updated_at,
-                    budget
+            "SELECT id, name, why, notes, state, color, icon, position, created_at, updated_at
              FROM interests WHERE id = ?1 AND deleted = 0",
             [id],
             |r| {
@@ -92,7 +84,6 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
                     "position": r.get::<_, String>(7)?,
                     "created_at": r.get::<_, i64>(8)?,
                     "updated_at": r.get::<_, i64>(9)?,
-                    "budget": budget(r.get::<_, Option<String>>(10)?),
                 }))
             },
         )
@@ -103,24 +94,6 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
 
     // The spaces it reaches, as keys (WRK, PER), through anything linked.
     let spaces = reached(c, id)?;
-
-    // The budget by space key, for agents and the CLI: {"WRK": 240}.
-    let mut by_key = serde_json::Map::new();
-    if let Some(budget) = out["budget"].as_object() {
-        for (space, minutes) in budget {
-            let key: Option<String> = c
-                .query_row(
-                    "SELECT key FROM spaces WHERE id = ?1 AND deleted = 0",
-                    [space],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if let Some(key) = key {
-                by_key.insert(key, minutes.clone());
-            }
-        }
-    }
-    out["budget_by_key"] = Value::Object(by_key);
 
     let (open, done): (i64, i64) = c.query_row(
         &format!(
@@ -151,8 +124,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     let next = c
         .query_row(
             &format!(
-                "SELECT x.id, s.key, x.number, x.title FROM ({tasks}) x
-                 LEFT JOIN spaces s ON s.id = x.space_id
+                "SELECT x.id, x.short_id, x.old_id, x.title FROM ({tasks}) x
                  WHERE x.status NOT IN ('done', 'canceled') AND NOT x.put_away
                  ORDER BY CASE x.status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END,
                           x.position, x.created_at
@@ -161,14 +133,10 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
             ),
             [id],
             |r| {
-                let key: Option<String> = r.get(1)?;
-                let number: Option<i64> = r.get(2)?;
                 Ok(json!({
                     "id": r.get::<_, String>(0)?,
-                    "identifier": match (key, number) {
-                        (Some(k), Some(n)) if !k.is_empty() => Some(format!("{k}-{n}")),
-                        _ => None,
-                    },
+                    "short_id": r.get::<_, Option<String>>(1)?,
+                    "old_id": r.get::<_, Option<String>>(2)?,
                     "title": r.get::<_, String>(3)?,
                 }))
             },

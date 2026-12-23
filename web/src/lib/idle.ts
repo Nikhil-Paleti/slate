@@ -70,7 +70,7 @@ export class IdleNudge {
   constructor(
     private r: Replica,
     private activity: Activity,
-    /** A task's short name: WRK-12. */
+    /** A task's id. */
     private name: (taskId: string) => string,
   ) {}
 

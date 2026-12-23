@@ -3,7 +3,7 @@ import { dayMarks, dayPlan, isEvening, longDate, nextDay } from './today';
 import { blank, type Task } from './types';
 
 const NOW = new Date(2026, 11, 6, 9);
-const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), space_id: 'p', ...f });
+const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), ...f });
 const shape = (tasks: Task[], day = '2026-12-06') =>
   dayPlan(tasks, day, NOW).map((s) => [s.key, s.tasks.map((i) => i.id)]);
 

@@ -1,16 +1,15 @@
 //! Reads how long something takes, as people type it: 90m, 1h30, 1h30m,
-//! 1.5h, 1:30, 45 (minutes) or, once a space's day length is set, 1d.
+//! 1.5h, 1:30 or 45 (minutes).
 //! The reading itself is slate_core's, shared with the `slate` command;
 //! this words its errors for the server.
 
-/// Minutes in `text`. `day` is the space's day length in minutes, if set.
-pub fn minutes(text: &str, day: Option<i64>) -> Result<i64, String> {
+/// Minutes in `text`. A day has no set length, so 2d can't be read.
+pub fn minutes(text: &str) -> Result<i64, String> {
     use slate_core::duration::{self, Error};
-    duration::minutes(text, day).map_err(|e| match e {
-        Error::Unreadable => format!("can't read the length {text:?}; try 90m, 1h, 1h30 or 1.5h"),
-        Error::NeedsDay => "this space has no day length yet, so give hours, like 8h \
-             (or set it with set_budget's day)"
-            .into(),
+    duration::minutes(text, None).map_err(|e| match e {
+        Error::Unreadable | Error::NeedsDay => {
+            format!("can't read the length {text:?}; try 90m, 1h, 1h30 or 1.5h")
+        }
         Error::OutOfRange => format!(
             "{text:?} is out of range; give from 1m to {}h",
             crate::model::MAX_ESTIMATE / 60
@@ -19,13 +18,13 @@ pub fn minutes(text: &str, day: Option<i64>) -> Result<i64, String> {
 }
 
 /// Minutes from a JSON value: a whole number of minutes or text like 1h30.
-pub fn from_json(v: &serde_json::Value, day: Option<i64>) -> Result<i64, String> {
+pub fn from_json(v: &serde_json::Value) -> Result<i64, String> {
     match v {
         serde_json::Value::Number(n) => n
             .as_i64()
             .filter(|m| (1..=crate::model::MAX_ESTIMATE).contains(m))
             .ok_or_else(|| "a length in minutes must be a whole number of at least 1".into()),
-        serde_json::Value::String(s) => minutes(s, day),
+        serde_json::Value::String(s) => minutes(s),
         _ => Err("give a length as minutes (90) or text (1h30)".into()),
     }
 }
@@ -50,37 +49,27 @@ mod tests {
             ("15 min", 15),
             ("2 hours", 120),
         ] {
-            assert_eq!(minutes(text, None), Ok(want), "{text}");
+            assert_eq!(minutes(text), Ok(want), "{text}");
         }
-    }
-
-    #[test]
-    fn days_need_a_day_length() {
-        assert!(
-            minutes("1d", None)
-                .unwrap_err()
-                .contains("no day length yet")
-        );
-        assert_eq!(minutes("1d", Some(480)), Ok(480));
-        assert_eq!(minutes("1d2h", Some(360)), Ok(480));
-        assert_eq!(minutes("0.5d", Some(480)), Ok(240));
     }
 
     #[test]
     fn refuses_nonsense() {
-        for text in ["", "abc", "1x", "0", "0m", "1:75", "30m15", "-5m"] {
-            assert!(minutes(text, None).is_err(), "{text}");
+        for text in [
+            "", "abc", "1x", "1d", "1d4h", "0", "0m", "1:75", "30m15", "-5m",
+        ] {
+            assert!(minutes(text).is_err(), "{text}");
         }
-        assert!(minutes("1000h", None).is_err());
+        assert!(minutes("1000h").is_err());
     }
 
     #[test]
     fn json_lengths() {
-        assert_eq!(from_json(&serde_json::json!(45), None), Ok(45));
-        assert_eq!(from_json(&serde_json::json!("2h"), None), Ok(120));
-        assert!(from_json(&serde_json::json!(0), None).is_err());
-        assert!(from_json(&serde_json::json!(1.5), None).is_err());
-        assert!(from_json(&serde_json::json!(true), None).is_err());
+        assert_eq!(from_json(&serde_json::json!(45)), Ok(45));
+        assert_eq!(from_json(&serde_json::json!("2h")), Ok(120));
+        assert!(from_json(&serde_json::json!(0)).is_err());
+        assert!(from_json(&serde_json::json!(1.5)).is_err());
+        assert!(from_json(&serde_json::json!(true)).is_err());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Habits in the space: a ring to tick today and the streak. A habit's
+  // The habits: a ring to tick today and the streak. A habit's
   // panel has its year, to fill in a day that was missed. New habit adds one.
   import {
     Button,
@@ -43,12 +43,11 @@
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const replica = $derived(screen.session.replica);
-  const spaceId = $derived(screen.space !== 'all' ? screen.space : null);
   const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   const archived = $derived(
     [...replica.habits.values()]
-      .filter((h) => !h.deleted && h.archived && (spaceId === null || h.space_id === spaceId))
+      .filter((h) => !h.deleted && h.archived)
       .sort((a, b) => a.name.localeCompare(b.name)),
   );
 
@@ -68,10 +67,6 @@
   let often = $state('day');
   let days = $state<number[]>([1, 2, 3, 4, 5]);
   let target = $state('1');
-  /** In all spaces, the space the new habit goes to. */
-  let chosenSpace = $state<string | undefined>();
-  const addTo = $derived(spaceId ?? chosenSpace ?? screen.spaces[0]?.id);
-  const spaceOptions = $derived(screen.spaces.map((s) => ({ value: s.id, label: s.name })));
 
   function schedule(): Schedule | null {
     if (often === 'day') return { every: 'day' };
@@ -82,8 +77,8 @@
   function add(e: SubmitEvent) {
     e.preventDefault();
     const s = schedule();
-    if (!addTo || !s) return;
-    if (createHabit(replica, addTo, name, s, Number(target), screen.day, screen.habits, icon)) {
+    if (!s) return;
+    if (createHabit(replica, name, s, Number(target), screen.day, screen.habits, icon)) {
       name = '';
       icon = '';
       often = 'day';
@@ -155,7 +150,6 @@
   {#if h.target > 1}· {t?.count ?? 0} of {h.target} {dayWord}{/if}
   {#if t?.skipped}· skipped {dayWord}{/if}
   {#if 'per_week' in h.schedule}· {st?.weekDone ?? 0} of {h.schedule.per_week} this week{/if}
-  {#if screen.space === 'all'}· {screen.spaces.find((s) => s.id === h.space_id)?.name ?? ''}{/if}
 {/snippet}
 
 {#snippet ring(h: Habit, t: Stats['today'] | undefined, size: number)}
@@ -185,10 +179,10 @@
 {/snippet}
 
 <main class="habits" class:phone>
-  <PageHeader title="Habits" breadcrumb={[{ label: screen.spaceName }]}>
+  <PageHeader title="Habits">
     {#snippet actions()}
       <!-- The phone's New button, by the tab bar, already adds one. -->
-      {#if screen.spaces.length && !phone}
+      {#if !phone}
         <Button onclick={() => (adding = true)}>New habit</Button>
       {/if}
     {/snippet}
@@ -197,9 +191,6 @@
   <Dialog bind:open={adding} title="New habit" size="sm">
     <form id={formId} class="add" onsubmit={add}>
       <TextField label="Habit name" placeholder="Read" bind:value={name} autofocus />
-      {#if !spaceId}
-        <Select label="Space" showLabel options={spaceOptions} value={addTo} onchange={(v) => (chosenSpace = v)} />
-      {/if}
       <Select label="How often" showLabel options={OFTEN_OPTIONS} bind:value={often} />
       {#if often === 'days'}
         <div class="field">
@@ -290,7 +281,7 @@
     <EmptyState
       title="No habits yet"
       description="Something to do every day or week, with a streak to keep."
-      action={screen.spaces.length ? newHabit : undefined}
+      action={newHabit}
     />
   {/if}
   {#if archived.length}

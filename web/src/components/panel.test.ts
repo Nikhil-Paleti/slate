@@ -16,19 +16,18 @@ import { lastToast } from '../lib/test/toast';
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'task' | 'label', id: string, fields: Record<string, unknown>, agent?: string) => {
+  const put = (entity: 'task' | 'label', id: string, fields: Record<string, unknown>, agent?: string) => {
     for (const [field, value] of Object.entries(fields)) {
       server.add({ entity, id, field, value, hlc: hlc(t++) }, 'Nikhil', agent);
     }
   };
-  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  put('label', 'perf', { space_id: 'w', name: 'perf', color: '#4b4acf' });
+  put('label', 'perf', { name: 'perf', color: '#4b4acf' });
   put('task', 'i1', {
-    space_id: 'w',
+    
     title: 'Profile the sweep',
     description: '# Goal\nKeep it to **one page**. <script>x</script>',
     priority: 3,
-    number: 41,
+    old_id: 'WRK-41',
   });
   const session = new Session({
     storage: localStorage,
@@ -229,7 +228,7 @@ describe('task panel', () => {
     unmount(comp);
   });
 
-  it('takes an estimate, in days once the space has a day length, and warns without one', async () => {
+  it('takes an estimate in hours and minutes, and asks for one', async () => {
     const { target, session, comp } = await setup();
     const task = () => session.replica.tasks.get('i1')!;
     const estimate = () => target.querySelector<HTMLElement>('.estimate')!;
@@ -240,22 +239,18 @@ describe('task panel', () => {
       field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       flushSync();
     };
-    // A new task is Todo: counted in the week only with an estimate, so it says so.
+    // A new task is Todo, which wants an estimate, so it says so.
     expect(task().status).toBe('todo');
-    expect(estimate().textContent).toContain("Todo without an estimate isn't counted in the week.");
+    expect(estimate().textContent).toContain("Todo wants an estimate.");
 
     [...estimate().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '1h')!.click();
     flushSync();
     expect(task().estimate).toBe(60);
-    expect(estimate().textContent).not.toContain('without an estimate');
+    expect(estimate().textContent).not.toContain('wants an estimate');
 
-    // No day length yet: days aren't read, and the estimate stays.
+    // Days aren't read, and the estimate stays.
     type('2d');
     expect(task().estimate).toBe(60);
-    session.replica.edit('space', 'w', { day_min: 450 });
-    flushSync();
-    type('2d');
-    expect(task().estimate).toBe(900);
 
     type('');
     expect(task().estimate).toBeNull();
@@ -307,8 +302,6 @@ describe('task panel', () => {
     const server = fakeServer();
     const add = (field: string, value: unknown, at: number, agent?: string) =>
       server.add({ entity: 'task', id: 'i1', field, value, hlc: hlc(at) }, 'Nikhil', agent);
-    server.add({ entity: 'space', id: 'w', field: 'key', value: 'WRK', hlc: hlc(1) });
-    add('space_id', 'w', 1);
     add('title', 'Profile the sweep', 2);
     add('priority', 1, 5000, 'claude');
     add('status', 'done', 7000);
