@@ -36,7 +36,7 @@ fn the_start_of_an_id_is_enough() {
     s.task(json!({"id": "b", "title": "Buy bread"}));
     s.slate(&["archive", "b"]).ok();
     let id = s.short_id(1);
-    for given in [&id[..4], &id[..4].to_uppercase(), &id, "PER-1"] {
+    for given in [&id[..4], &id[..4].to_uppercase(), &id] {
         let out = s.slate(&["show", given]).ok();
         assert!(out.starts_with("task-001  Ship v1"), "{given}: {out}");
     }

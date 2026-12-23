@@ -4,8 +4,6 @@
 
 #![allow(dead_code)]
 
-mod v2;
-
 use std::cell::RefCell;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -16,7 +14,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 use slate_server::auth::{Auth, IdentityHeaders, Owner, PROXY_SECRET_HEADER, ProxySecrets};
-use slate_server::{db::Db, engine::Engine};
+use slate_server::{db::Db, engine::Engine, files::Files};
 
 pub const TOKEN: &str = "tsr_good";
 pub const READ_TOKEN: &str = "tsr_read";
@@ -54,6 +52,8 @@ async fn fake_proxy(mut req: Request, next: Next) -> Response {
 pub struct Server {
     pub url: String,
     pub config: tempfile::TempDir,
+    /// Where the server keeps its files.
+    _files: tempfile::TempDir,
     /// The tasks' short ids, in the order they were made.
     ids: RefCell<Vec<String>>,
     _rt: tokio::runtime::Runtime,
@@ -62,6 +62,7 @@ pub struct Server {
 impl Server {
     pub fn start() -> Self {
         let rt = tokio::runtime::Runtime::new().unwrap();
+        let folder = tempfile::tempdir().unwrap();
         let (listener, app) = rt.block_on(async {
             let engine = Engine::open(Db::open_in_memory().unwrap()).await.unwrap();
             let auth = Auth::Proxy {
@@ -74,10 +75,9 @@ impl Server {
                 )
                 .unwrap(),
             };
-            // The layer in front changes paths, so routing comes after it.
-            let app = axum::Router::new()
-                .fallback_service(slate_server::app(engine, auth))
-                .layer(middleware::from_fn(v2::layer))
+            let files = Files::in_folder(folder.path()).unwrap();
+            let app = slate_server::app(engine, auth)
+                .layer(axum::Extension(files))
                 .layer(middleware::from_fn(fake_proxy));
             (
                 tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(),
@@ -89,6 +89,7 @@ impl Server {
         Server {
             url,
             config: tempfile::tempdir().unwrap(),
+            _files: folder,
             ids: RefCell::default(),
             _rt: rt,
         }
@@ -96,32 +97,39 @@ impl Server {
 
     /// A Wi-Fi sign-in page in place of slate: 200 and HTML for everything.
     pub fn web_page() -> Self {
+        Self::fake(|| async { axum::response::Html("<html>Sign in to the Wi-Fi</html>") })
+    }
+
+    /// A slate from before /api/v2, which knows none of its paths.
+    pub fn older() -> Self {
+        Self::fake(|| async {
+            let error = serde_json::json!({"code": "not_found", "message": "no such endpoint"});
+            let body = axum::Json(serde_json::json!({ "error": error }));
+            (StatusCode::NOT_FOUND, body)
+        })
+    }
+
+    fn fake<H: axum::handler::Handler<T, ()>, T: 'static>(answer: H) -> Self {
         let rt = tokio::runtime::Runtime::new().unwrap();
+        let folder = tempfile::tempdir().unwrap();
         let listener = rt
             .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
             .unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let app = axum::Router::new()
-            .fallback(|| async { axum::response::Html("<html>Sign in to the Wi-Fi</html>") });
+        let app = axum::Router::new().fallback(answer);
         rt.spawn(async move { axum::serve(listener, app).await.unwrap() });
         Server {
             url,
             config: tempfile::tempdir().unwrap(),
+            _files: folder,
             ids: RefCell::default(),
             _rt: rt,
         }
     }
 
-    /// Starts the server as it is once set up, with the one space (PER)
-    /// everything goes in.
+    /// Starts a server with nothing in it.
     pub fn new() -> Self {
-        let s = Self::start();
-        s.raw(
-            "POST",
-            "/old/api/spaces",
-            Some(serde_json::json!({"id": "p", "name": "Personal", "key": "PER"})),
-        );
-        s
+        Self::start()
     }
 
     /// Makes a space: a topic needs one.

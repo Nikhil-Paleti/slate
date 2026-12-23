@@ -45,6 +45,22 @@ impl From<&str> for Fail {
     }
 }
 
+/// The server says which fields a task's plan lacks; here they're flags.
+fn plan_flags(message: &str) -> String {
+    let Some((what, _)) = message.split_once(": send ") else {
+        return message.to_owned();
+    };
+    let flags: Vec<&str> = [("an estimate", "-e 45m"), ("a day", "--on fri")]
+        .iter()
+        .filter(|(lacks, _)| what.contains(lacks))
+        .map(|(_, flag)| *flag)
+        .collect();
+    format!(
+        "{what}: give it {}, or make it a note with slate edit --note",
+        flags.join(" and ")
+    )
+}
+
 impl From<api::Error> for Fail {
     fn from(e: api::Error) -> Self {
         let message = e.to_string();
@@ -54,10 +70,14 @@ impl From<api::Error> for Fail {
                 message,
                 exit: EXIT_AUTH,
             },
+            api::Error::Api { code, .. } if code == "needs_plan" => Fail {
+                code: "needs_plan",
+                message: plan_flags(&message),
+                exit: EXIT_FAILED,
+            },
             api::Error::Api { code, .. } => Fail {
                 code: match code.as_str() {
                     "not_found" => "not_found",
-                    "needs_plan" => "needs_plan",
                     "old_client" => "old_client",
                     "old_server" => "old_server",
                     _ => "api_error",
@@ -234,5 +254,19 @@ mod tests {
         ]);
         assert_eq!(t, "\x1b[1mWRK\x1b[0m    Work  x\nPERSO  P");
         assert_eq!(Style { on: false }.red("x"), "x");
+    }
+
+    #[test]
+    fn a_missing_plan_is_said_in_flags() {
+        assert_eq!(
+            plan_flags("7k3m9x2q needs a day: send do_on (YYYY-MM-DD), or make it a note"),
+            "7k3m9x2q needs a day: give it --on fri, or make it a note with slate edit --note"
+        );
+        assert_eq!(
+            plan_flags("it needs an estimate and a day: send estimate and do_on"),
+            "it needs an estimate and a day: give it -e 45m and --on fri, \
+             or make it a note with slate edit --note"
+        );
+        assert_eq!(plan_flags("no"), "no");
     }
 }

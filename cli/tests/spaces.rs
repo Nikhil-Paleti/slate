@@ -162,7 +162,7 @@ fn work_can_be_in_several_spaces() {
     assert!(run.stderr().contains("--space <SPACE>"), "{}", run.stderr());
     let run = s.slate(&["topic", "add", "Shed", "-s", "none"]);
     assert!(
-        run.stderr().contains("at least one area"),
+        run.stderr().contains("at least one space"),
         "{}",
         run.stderr()
     );
@@ -295,24 +295,17 @@ fn the_old_words_still_work() {
     );
 }
 
-/// What the server does with it is for the server's own tests.
 #[test]
 fn deleting_one_says_where_its_work_goes() {
     let s = Server::new();
-    s.space("home", "Home");
-    s.space("garden", "Garden");
+    for (id, name) in [("home", "Home"), ("garden", "Garden"), ("trips", "Trips")] {
+        s.space(id, name);
+    }
+    s.slate(&["topic", "add", "Shed", "-s", "home"]).ok();
+    s.slate(&["add", "Buy hinges 15m fri", "-s", "home"]).ok();
+    s.slate(&["add", "Book a cabin 15m fri", "-s", "trips"])
+        .ok();
     let rm = |args: &[&str]| s.slate(&[&["space", "rm"], args].concat());
-
-    let asked = rm(&["home", "--move-to", "gar", "--yes", "--json"]).json();
-    let want = json!({"space": "home", "move_to": "garden"});
-    assert_eq!(asked, json!({ "remove_space": want }));
-    let asked = rm(&["Home", "--with-everything", "-y", "--json"]).json();
-    let want = json!({"space": "home", "delete_contents": true});
-    assert_eq!(asked, json!({ "remove_space": want }));
-    assert_eq!(
-        rm(&["Home", "--move-to", "Garden", "-y"]).ok(),
-        "Deleted Home: its work goes to Garden\n"
-    );
 
     for (args, says) in [
         (&["Home", "-y"][..], "--move-to"),
@@ -324,4 +317,19 @@ fn deleting_one_says_where_its_work_goes() {
         assert_ne!(run.code(), 0, "{args:?}");
         assert!(run.stderr().contains(says), "{args:?}: {}", run.stderr());
     }
+
+    assert_eq!(
+        rm(&["home", "--move-to", "gar", "-y"]).ok(),
+        "Deleted Home: its work goes to Garden\n"
+    );
+    let out = s.slate(&["ls", "-s", "garden"]).ok();
+    assert!(out.contains("Buy hinges"), "{out}");
+    let shed = s.slate(&["topics", "--json"]).json();
+    assert_eq!(shed["topics"][0]["spaces"], json!(["garden"]));
+
+    let gone = rm(&["Trips", "--with-everything", "-y", "--json"]).json();
+    assert_eq!(gone["deleted_with_it"]["tasks"], 1);
+    let left = s.slate(&["spaces"]).ok();
+    assert!(left.contains("Garden") && !left.contains("Trips"), "{left}");
+    assert!(!s.slate(&["ls", "-a"]).ok().contains("cabin"));
 }
