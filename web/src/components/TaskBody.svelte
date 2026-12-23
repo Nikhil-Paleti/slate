@@ -28,8 +28,7 @@
   import Checklist from './Checklist.svelte';
   import Links from './Links.svelte';
   import EstimateField from './EstimateField.svelte';
-  import Markdown from './Markdown.svelte';
-  import MarkdownField from './MarkdownField.svelte';
+  import PageText from './PageText.svelte';
   import PlanBox from './PlanBox.svelte';
   import TimeTracker from './TimeTracker.svelte';
 
@@ -122,20 +121,14 @@
     ...screen.topicsFor(task).map((p) => ({ value: p.id as string | null, label: p.name })),
   ]);
 
-  let editingDescription = $state(false);
   let detailsOpen = $state(false);
   let newChild = $state('');
   let labelPick = $state<string | undefined>();
 
-  // Another task here (its parent, a subtask) starts with its description read, not edited.
-  $effect(() => {
-    void task.id;
-    editingDescription = false;
-  });
-
-  function saveDescription(text: string) {
-    act.describe(replica, task, text);
-    editingDescription = false;
+  /** `id` because the last of it can be saved as another task takes its place. */
+  function saveDescription(text: string, id: string) {
+    const it = task.id === id ? task : replica.tasks.get(id);
+    if (it) act.describe(replica, it, text);
   }
 
   function addChild(e: SubmitEvent) {
@@ -232,14 +225,16 @@
   {/if}
 
   <div class="description">
-    {#if editingDescription}
-      <MarkdownField text={task.description} onsave={saveDescription} />
-    {:else if task.description.trim()}
-      <Markdown text={task.description} large={page} onchange={(text) => act.describe(replica, task, text)} />
-      <Button variant="ghost" size="sm" onclick={() => (editingDescription = true)}>Edit description</Button>
-    {:else}
-      <Button variant="ghost" size="sm" onclick={() => (editingDescription = true)}>Add a description…</Button>
-    {/if}
+    {#key task.id}
+      <PageText
+        of={task.id}
+        text={task.description}
+        onsave={saveDescription}
+        placeholder={note ? 'Write your note…' : 'Add a description…'}
+        label={note ? 'Note' : 'Description'}
+        large={page}
+      />
+    {/key}
   </div>
 {/snippet}
 
@@ -614,18 +609,6 @@
 
   .props :global(.add-label) {
     width: 140px;
-  }
-
-  .description {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    align-items: flex-start;
-  }
-
-  /* The button's words, not its clear edge, line up with the text above. */
-  .description > :global(.mica-button) {
-    margin-left: calc(-1 * var(--mica-space-3));
   }
 
   .subs {

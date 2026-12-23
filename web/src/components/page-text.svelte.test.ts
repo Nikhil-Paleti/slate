@@ -1,0 +1,210 @@
+// @vitest-environment happy-dom
+import { flushSync, mount, unmount } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { filesIn, pictureText } from '../lib/markdown';
+import { MemoryFiles, Pictures } from '../lib/pictures.svelte';
+import WritePage from '../lib/test/WritePage.svelte';
+
+const png = (name: string, type = 'image/png') => new File([new Uint8Array(4)], name, { type });
+
+beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
+afterEach(() => void vi.useRealTimers());
+
+function setup(text: string, { withPictures = true, pictures: given }: { withPictures?: boolean; pictures?: Pictures } = {}) {
+  const api = { send: vi.fn(async (_id: string, _name: string, _blob: Blob) => {}), get: async () => null };
+  const pictures = given ?? (withPictures ? new Pictures(new MemoryFiles(), api) : undefined);
+  // What the app does: what's saved is what it shows next.
+  const props = $state({ of: 'a', text, pictures, placeholder: 'Add a description…', onsave: vi.fn((t: string) => void (props.text = t)) });
+  const target = document.createElement('div');
+  document.body.append(target);
+  const comp = mount(WritePage, { target, props });
+  flushSync();
+  const page = target.querySelector<HTMLElement>('[contenteditable="true"]')!;
+  /** Pastes or drops, as the browser would hand it over. */
+  const give = (kind: 'paste' | 'drop', files: File[], data: Record<string, string> = {}) => {
+    const e = new Event(kind, { bubbles: true, cancelable: true });
+    const items = { files, types: [...Object.keys(data), ...(files.length ? ['Files'] : [])], getData: (t: string) => data[t] ?? '' };
+    Object.assign(e, { [kind === 'paste' ? 'clipboardData' : 'dataTransfer']: items });
+    page.dispatchEvent(e);
+    flushSync();
+  };
+  const write = (words: string) => give('paste', [], { 'text/plain': words });
+  return { api, props, target, page, give, write, done: () => unmount(comp) };
+}
+
+describe('writing on the page', () => {
+  it('shows the text as it reads, with nothing to press first', () => {
+    const { page, props, done } = setup('# Goal\n\nKeep it to **one page**. <script>x</script>\n\n- [ ] one');
+    expect(page.querySelector('h1')?.textContent).toBe('Goal');
+    expect(page.querySelector('strong')?.textContent).toBe('one page');
+    expect(page.querySelector('script')).toBeNull();
+    expect(page.getAttribute('aria-label')).toBe('Description');
+    done();
+    // Looking changes nothing.
+    expect(props.onsave).not.toHaveBeenCalled();
+  });
+
+  it('says what goes there while it is empty', () => {
+    const { page, write, done } = setup('');
+    expect(page.querySelector('.hint')?.getAttribute('data-hint')).toBe('Add a description…');
+    write('x');
+    expect(page.querySelector('.hint')).toBeNull();
+    done();
+  });
+
+  it('saves a moment after he stops, when he leaves, and when it goes away', () => {
+    const { page, props, write, done } = setup('');
+    write('one');
+    vi.advanceTimersByTime(900);
+    expect(props.onsave).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(200);
+    expect(props.onsave).toHaveBeenLastCalledWith('one', 'a');
+    flushSync();
+    write(' two');
+    page.dispatchEvent(new FocusEvent('blur'));
+    expect(props.onsave).toHaveBeenLastCalledWith('one two', 'a');
+    flushSync();
+    write(' three');
+    done();
+    expect(props.onsave).toHaveBeenLastCalledWith('one two three', 'a');
+    expect(props.onsave).toHaveBeenCalledTimes(3);
+  });
+
+  it('saves now and then while he goes on without a stop', () => {
+    const { props, write, done } = setup('');
+    for (let n = 0; n < 24; n++) {
+      write('x');
+      vi.advanceTimersByTime(500);
+    }
+    expect(props.onsave).toHaveBeenCalledTimes(1);
+    done();
+  });
+
+  it('ticks a box, changing only that one', () => {
+    const src = 'Before\n- [ ] one\n    - [ ] two\n* [x] three';
+    const { page, props, done } = setup(src);
+    const boxes = () => [...page.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(boxes().map((b) => b.getAttribute('aria-label'))).toEqual(['one', 'two', 'three']);
+    boxes()[1]!.click();
+    vi.advanceTimersByTime(1100);
+    expect(props.onsave).toHaveBeenLastCalledWith(src.replace('[ ] two', '[x] two'), 'a');
+    flushSync();
+    boxes()[2]!.click();
+    vi.advanceTimersByTime(1100);
+    expect(props.onsave).toHaveBeenLastCalledWith(src.replace('[ ] two', '[x] two').replace('[x] three', '[ ] three'), 'a');
+    done();
+  });
+
+  it('takes in an edit from elsewhere and keeps what he is typing', () => {
+    const { page, props, write, done } = setup('First.');
+    write('Mine. ');
+    props.text = 'First.\n\nBy an agent.';
+    flushSync();
+    expect(page.textContent).toBe('Mine. First.By an agent.');
+    expect(props.onsave).toHaveBeenLastCalledWith('Mine. First.\n\nBy an agent.', 'a');
+    flushSync();
+    // With nothing of his in it, it's just shown.
+    vi.advanceTimersByTime(10 * 60 * 1000);
+    props.onsave.mockClear();
+    props.text = 'All new.';
+    flushSync();
+    expect(page.textContent).toBe('All new.');
+    vi.advanceTimersByTime(5000);
+    expect(props.onsave).not.toHaveBeenCalled();
+    done();
+  });
+
+  it('pastes Markdown as what it says, and an address over words as a link', () => {
+    const { page, give, write, done } = setup('');
+    write('## Plan\n\n- a\n- b');
+    expect(page.querySelector('h2')?.textContent).toBe('Plan');
+    expect(page.querySelectorAll('li')).toHaveLength(2);
+    // From a code editor it comes with colors that say nothing.
+    give('paste', [], { 'text/plain': '\n\n# Big', 'text/html': '<div style="color:red"><span># Big</span></div>' });
+    expect(page.querySelector('h1')?.textContent).toBe('Big');
+    done();
+  });
+});
+
+describe('pictures on the page', () => {
+  it('go in where they are pasted, and are sent once saved', async () => {
+    const { api, props, page, give, done } = setup('Before after');
+    give('paste', [png('image.png')]);
+    const id = page.querySelector<HTMLImageElement>('img[data-file]')!.dataset.file!;
+    expect(api.send).not.toHaveBeenCalled();
+    page.dispatchEvent(new FocusEvent('blur'));
+    expect(filesIn(props.text)).toEqual([id]);
+    expect(props.text).toContain('![Picture](slate-file:');
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(api.send).toHaveBeenCalledTimes(1));
+    expect(api.send.mock.calls[0]![0]).toBe(id);
+    done();
+  });
+
+  it('go in several at once, named after their files', () => {
+    const { page, give, done } = setup('');
+    give('paste', [png('garden-gate_old.png'), png('IMG 2.jpeg', 'image/jpeg')]);
+    expect([...page.querySelectorAll<HTMLImageElement>('img[data-file]')].map((i) => i.alt)).toEqual(['garden gate old', 'IMG 2']);
+    done();
+  });
+
+  it('say why one is not taken, and leave the text alone', () => {
+    const { target, page, give, done } = setup('Text');
+    give('paste', [png('a.svg', 'image/svg+xml')]);
+    expect(page.textContent).toBe('Text');
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('slate takes PNG');
+    done();
+  });
+
+  it('are not taken when text comes with them', () => {
+    const { page, give, done } = setup('');
+    give('paste', [png('image.png')], { 'text/plain': 'words' });
+    expect(page.textContent).toBe('words');
+    expect(page.querySelector<HTMLImageElement>('img[data-file]')).toBeNull();
+    done();
+  });
+
+  it('come from the file window too', () => {
+    const { target, page, done } = setup('Text');
+    const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [png('gate.png')] });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(page.querySelector<HTMLImageElement>('img[data-file]')?.alt).toBe('gate');
+    done();
+  });
+
+  it('have no button where there are none to be had', () => {
+    const { target, done } = setup('Text', { withPictures: false });
+    expect(target.querySelector('button, input')).toBeNull();
+    done();
+  });
+
+  it('show once they are here, and say why until then', async () => {
+    vi.useRealTimers();
+    let has: Blob | null = null;
+    const api = { send: async () => {}, get: vi.fn(async () => has) };
+    const pictures = new Pictures(new MemoryFiles(), api);
+    const { page, done } = setup(pictureText('x', 'The gate'), { pictures });
+    const img = page.querySelector<HTMLImageElement>('img[data-file]')!;
+    expect(img.alt).toBe('The gate');
+    await vi.waitFor(() => expect(img.alt).toBe("The gate (hasn't reached slate yet)"));
+    has = png('gate.png');
+    pictures.lookAgain();
+    await vi.waitFor(() => expect(img.src).toMatch(/^blob:/));
+    expect(img.alt).toBe('The gate');
+    done();
+  });
+
+  it('say when they are not sent yet', async () => {
+    vi.useRealTimers();
+    const store = new MemoryFiles();
+    const api = { send: async () => {}, get: async () => null };
+    const added = new Pictures(store, api);
+    const id = added.add(png('gate.png'));
+    await added.saved(pictureText(id, ''));
+    const { page, done } = setup(pictureText(id, ''), { pictures: new Pictures(store, api) });
+    await vi.waitFor(() => expect(page.querySelector<HTMLImageElement>('img[data-file]')!.title).toBe('Not sent to slate yet'));
+    done();
+  });
+});

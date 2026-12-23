@@ -85,8 +85,8 @@ describe('task panel', () => {
   it('shows the task with its description rendered safely', async () => {
     const { target, comp } = await setup();
     expect(target.querySelector('h1')?.textContent).toBe('Goal');
-    expect(target.querySelector('.md strong')?.textContent).toBe('one page');
-    expect(target.querySelector('.md script')).toBeNull();
+    expect(target.querySelector('.mica-prose strong')?.textContent).toBe('one page');
+    expect(target.querySelector('.mica-prose script')).toBeNull();
     // The description comes before the properties, and Status leads them.
     const body = target.querySelector('.body')!;
     expect([...body.children].indexOf(body.querySelector('.description')!)).toBeLessThan([...body.children].indexOf(body.querySelector('.props')!));
@@ -221,15 +221,13 @@ describe('task panel', () => {
 
   it('edits the description and title in place', async () => {
     const { target, session, comp } = await setup();
-    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit description')!.click();
+    const page = target.querySelector<HTMLElement>('.description [contenteditable="true"]')!;
+    const e = new Event('paste', { bubbles: true, cancelable: true });
+    Object.assign(e, { clipboardData: { files: [], types: ['text/plain'], getData: (t: string) => (t === 'text/plain' ? 'Done by Friday. ' : '') } });
+    page.dispatchEvent(e);
+    page.dispatchEvent(new FocusEvent('blur'));
     flushSync();
-    const space = [...target.querySelectorAll<HTMLTextAreaElement>('textarea')].find((a) => a !== titleBox(target))!;
-    space.value = 'Done by Friday';
-    space.dispatchEvent(new Event('input', { bubbles: true }));
-    space.dispatchEvent(new FocusEvent('blur'));
-    flushSync();
-    expect(session.replica.tasks.get('i1')!.description).toBe('Done by Friday');
-    expect(target.querySelector('.mica-prose')?.textContent).toBe('Done by Friday');
+    expect(session.replica.tasks.get('i1')!.description).toBe('# Done by Friday. Goal\nKeep it to **one page**. <script>x</script>');
 
     // The title wraps in a box that grows with it, so a long one shows whole.
     const title = titleBox(target);
@@ -248,16 +246,16 @@ describe('task panel', () => {
     const { target, session, comp } = await setup();
     session.replica.edit('task', 'i1', { description: 'Before\n- [ ] one\n  - [ ] two\n- [x] three' });
     flushSync();
-    const box = (line: number) => target.querySelector<HTMLInputElement>(`.md [data-line="${line}"]`)!;
-    box(2).focus();
-    box(2).click();
-    flushSync();
-    expect(session.replica.tasks.get('i1')!.description).toBe('Before\n- [ ] one\n  - [x] two\n- [x] three');
-    expect([1, 2, 3].map((n) => box(n).checked)).toEqual([false, true, true]);
-    await vi.waitFor(() => expect(document.activeElement).toBe(box(2)));
-    box(3).click();
-    flushSync();
-    expect(session.replica.tasks.get('i1')!.description).toBe('Before\n- [ ] one\n  - [x] two\n- [ ] three');
+    const box = (name: string) => target.querySelector<HTMLInputElement>(`.description [aria-label="${name}"]`)!;
+    const saved = () => {
+      target.querySelector('.description [contenteditable="true"]')!.dispatchEvent(new FocusEvent('blur'));
+      flushSync();
+      return session.replica.tasks.get('i1')!.description;
+    };
+    box('two').click();
+    expect(saved()).toBe('Before\n- [ ] one\n  - [x] two\n- [x] three');
+    box('three').click();
+    expect(saved()).toBe('Before\n- [ ] one\n  - [x] two\n- [ ] three');
     unmount(comp);
   });
 

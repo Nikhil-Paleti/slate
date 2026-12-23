@@ -25,6 +25,7 @@
     "idb": "^8.0.4",
     "mica": "github:Nikhil-Paleti/mica#v0.23.12",
     "prosemirror-commands": "^1.7.3",
+    "prosemirror-gapcursor": "^1.4.1",
     "prosemirror-history": "^1.5.3",
     "prosemirror-inputrules": "^1.7.0",
     "prosemirror-keymap": "^1.2.3",
