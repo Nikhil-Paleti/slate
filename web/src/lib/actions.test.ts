@@ -5,10 +5,7 @@ import {
   unarchiveTask,
   newTopic,
   moveCard,
-  dropNote,
   makeNote,
-  moveNote,
-  noteGroupKey,
   rename,
   planFor,
   planAt,
@@ -18,7 +15,7 @@ import {
   setStatus,
   toggleLabel,
 } from './actions';
-import { NOTES, boardColumns, notesIn, visible } from './view';
+import { NOTES, boardColumns, visible } from './view';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 
@@ -178,40 +175,16 @@ describe('archive', () => {
 });
 
 describe('notes', () => {
-  function withNotes() {
+  it('reorder among the others in the Notes column', () => {
     const r = replica();
-    for (const [id, position] of [['a', 'g'], ['b', 'n'], ['c', 'u']] as const) {
-      r.edit('task', id, { topic_id: 'proj', status: null, title: id.toUpperCase(), position });
-    }
-    const notes = () => notesIn(r.tasks.values(), 'proj');
-    const order = () => notes().map((t) => t.id);
-    return { r, notes, order };
-  }
-
-  it('reorders a note among the others', () => {
-    const { r, notes, order } = withNotes();
-    moveNote(r, notes(), r.tasks.get('c')!, 0);
-    expect(order()).toEqual(['c', 'a', 'b']);
-    moveNote(r, notes(), r.tasks.get('c')!, 2);
-    expect(order()).toEqual(['a', 'b', 'c']);
-    // Dropped on the group's header, it goes to the end.
-    moveNote(r, notes(), r.tasks.get('a')!);
-    expect(order()).toEqual(['b', 'c', 'a']);
-  });
-
-  it("drops a note in its own topic's group, and in no other topic's", () => {
-    const { r, notes, order } = withNotes();
-    r.edit('topic', 'proj', { name: 'Launch' });
-    r.edit('task', 'own', { space_id: 'home', status: null, title: 'Own', position: 'b' });
-    const groups = () => [
-      { topic: r.topics.get('proj')!, notes: notes() },
-      { topic: null, notes: [r.tasks.get('own')!] },
-    ];
-    const drop = (id: string, to: string, index?: number) => dropNote(r, groups(), r.tasks.get(id)!, to, index);
-    expect(drop('c', noteGroupKey('proj'), 0)).toBe(true);
-    expect(order()).toEqual(['c', 'a', 'b']);
-    expect(drop('c', noteGroupKey(null), 0)).toBe(false);
-    expect(drop('own', noteGroupKey('proj'), 0)).toBe(false);
-    expect(order()).toEqual(['c', 'a', 'b']);
+    for (const [id, position] of [['a', 'g'], ['b', 'n'], ['c', 'u']] as const) r.edit('task', id, { status: null, title: id, position });
+    const notes = () => boardColumns([...r.tasks.values()], 'status')[0]!;
+    const move = (id: string, index: number) => {
+      expect(moveCard(r, notes(), r.tasks.get(id)!, index)).toBeNull();
+      return notes().tasks.map((t) => t.id);
+    };
+    expect(move('c', 0)).toEqual(['c', 'a', 'b']);
+    expect(move('c', 2)).toEqual(['a', 'b', 'c']);
+    expect(r.tasks.get('c')!.status).toBeNull();
   });
 });

@@ -33,7 +33,6 @@
   /** Opens quick-add with this column's status or priority (and the topic being looked at). */
   function addIn(key: string) {
     const col = columnOf(key);
-    if (col?.note) return ui.newNote();
     ui.addTo = col?.status ? { status: col.status } : col?.priority !== undefined ? { priority: col.priority } : null;
     ui.adding = '';
   }

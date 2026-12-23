@@ -108,25 +108,12 @@ describe('list keys', () => {
     expect(ui.selected).toBe('a');
   });
 
-  it('leaves the hidden tasks alone while a topic shows its notes', async () => {
-    const { ui } = await setup();
-    ui.showTopic('p');
-    ui.layout = 'list';
-    ui.pageTab = 'notes';
-    ui.selected = 'a';
-    flushSync();
-    press('j');
-    expect(ui.selected).toBe('a');
-  });
-
-  it('leaves a topic’s notes for another of its views with L, B and V', async () => {
+  it('switch a topic between its views with L, B and V', async () => {
     const { ui } = await setup();
     ui.showTopic('p');
     for (const [key, layout] of [['b', 'board'], ['v', 'canvas'], ['l', 'list']] as const) {
-      ui.pageTab = 'notes';
-      flushSync();
       press(key);
-      expect([ui.pageTab, ui.layout]).toEqual(['tasks', layout]);
+      expect(ui.view).toBe(layout);
     }
   });
 
@@ -135,7 +122,7 @@ describe('list keys', () => {
     const space = session.replica.create('space', { name: 'Home', state: 'active', deleted: false, position: 'a' });
     session.replica.edit('task', 'a', { space_id: space, topic_id: null });
     ui.showSpace(space);
-    ui.pageTab = 'notes';
+    ui.pageTab = 'board';
     flushSync();
     press('l');
     expect(ui.view).toBe('list');

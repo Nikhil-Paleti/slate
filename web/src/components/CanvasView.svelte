@@ -240,13 +240,11 @@
   }
 
   /**
-   * Tab beside a card starts a new one next to it, linked to it, of the same
-   * kind; so does a line drawn out of a card onto the ground, there.
+   * Tab beside a card starts a new one next to it, linked to it; so does a
+   * line drawn out of a card onto the ground, there.
    */
   function besideOne(id: string, at?: CanvasPoint) {
     ui.addTo = { beside: { home, id, at } };
-    const task = r.tasks.get(id);
-    ui.addingNote = !!task && isNote(task);
     ui.adding = '';
   }
 

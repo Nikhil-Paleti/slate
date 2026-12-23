@@ -197,9 +197,9 @@ describe('phone', () => {
     // A topic is part of Spaces, so that tab stays lit.
     expect(ui.tab).toBe('spaces');
     expect(ui.topic).toBe('home');
-    // It has the same filters, and its notes are its other view.
+    // It has the same filters, and one view: its tasks and notes in a list.
     expect(filters()).toEqual(['Status', 'Priority', 'Day', 'Due']);
-    expect([...target.querySelectorAll('.list [aria-label="View"] [role="radio"]')].map((v) => v.textContent?.trim())).toEqual(['List', 'Notes']);
+    expect([...target.querySelectorAll('.list [aria-label="View"] [role="radio"]')].map((v) => v.textContent?.trim())).toEqual([]);
 
     target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
     flushSync();

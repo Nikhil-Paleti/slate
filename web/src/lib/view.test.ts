@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { AgentEdit } from './persist';
 import { blank, type Topic, type Task } from './types';
 import {
+  spaceNotesIn,
   NONE,
   agentEditText,
   agentMarks,
-  spaceNotesIn,
-  notesIn,
   ago,
   sinceText,
   firstLine,
@@ -319,19 +318,6 @@ describe('view', () => {
   });
 });
 
-describe('topic notes', () => {
-  it("lists a topic's notes in the person's order", () => {
-    const all = [
-      task('b', { status: null, topic_id: 'p', position: 'b' }),
-      task('a', { status: null, topic_id: 'p', position: 'a' }),
-      task('t', { topic_id: 'p' }),
-      task('x', { status: null, topic_id: 'other' }),
-      task('gone', { status: null, topic_id: 'p', deleted: true }),
-    ];
-    expect(notesIn(all, 'p').map((t) => t.id)).toEqual(['a', 'b']);
-  });
-});
-
 describe('space notes', () => {
   const space = (id: string) => ({ ...blank('space', id), name: id });
   const topic = (id: string, fields: Partial<Topic> = {}) => ({ ...blank('topic', id), ...fields });
@@ -354,11 +340,11 @@ describe('space notes', () => {
     note('old', { topic_id: 'attic' }),
     task('work', { topic_id: 'shed' }),
   ];
-  const inSpace = (id: string) => spaceNotesIn(notes, id, [shed], rows).map((g) => [g.topic?.id ?? null, g.notes.map((t) => t.id)]);
+  const inSpace = (id: string) => spaceNotesIn(notes, id, [shed], rows).map((t) => t.id);
 
   it("brings a shared topic's notes to each of its spaces, beside the space's own", () => {
-    expect(inSpace('home')).toEqual([['shed', ['in-shed']], [null, ['both', 'own']]]);
-    expect(inSpace('garden')).toEqual([['shed', ['in-shed']], [null, ['both']]]);
+    expect(inSpace('home')).toEqual(['in-shed', 'own', 'both']);
+    expect(inSpace('garden')).toEqual(['in-shed', 'both']);
   });
 });
 
