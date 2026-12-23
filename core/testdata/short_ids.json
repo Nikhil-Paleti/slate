@@ -1,0 +1,22 @@
+{
+  "encode": [
+    { "bytes": [0, 0, 0, 0, 0], "id": "00000000" },
+    { "bytes": [255, 255, 255, 255, 255], "id": "zzzzzzzz" },
+    { "bytes": [0, 0, 0, 0, 1], "id": "00000001" },
+    { "bytes": [128, 0, 0, 0, 0], "id": "g0000000" },
+    { "bytes": [18, 52, 86, 120, 154], "id": "28t5cy4t" },
+    { "bytes": [61, 210, 7, 99, 240], "id": "7q90erzg" }
+  ],
+  "read": [
+    { "given": "7k3m9x2q", "id": "7k3m9x2q" },
+    { "given": "7K3M9X2Q", "id": "7k3m9x2q" },
+    { "given": " 7k3m9x2q ", "id": "7k3m9x2q" },
+    { "given": "oOiIlL00", "id": "00111100" },
+    { "given": "7k3m9x2", "id": null },
+    { "given": "7k3m9x2qq", "id": null },
+    { "given": "7k3m9x2u", "id": null },
+    { "given": "7k3m-9x2", "id": null },
+    { "given": "PER-1234", "id": null },
+    { "given": "", "id": null }
+  ]
+}
