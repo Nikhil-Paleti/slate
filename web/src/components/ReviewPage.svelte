@@ -107,7 +107,7 @@
             {#each p.done as t (t.id)}
               <ListRow size="sm" class="review-task" onclick={() => openTask(t)}>
                 {#snippet leading()}<Icon name="check" size="lg" />{/snippet}
-                <span class="name"><span class="key mono">{screen.key(t)}</span> {t.title || 'Untitled'}</span>
+                <span class="name">{t.title || 'Untitled'}</span>
               </ListRow>
             {/each}
           {/if}
@@ -153,10 +153,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .key {
-    color: var(--mica-on-surface-variant);
   }
 
   :global(.review-task) {

@@ -1,26 +1,22 @@
-// What a day holds, for the Today screens: on today, what's late, what
-// was planned for an earlier day and is still open, what's planned or due
-// today, what's under way, and the few urgent or high things that come
-// next; on any other day, what's planned or due then. Each task shows
-// once, in the first section that holds it. A day's planned tasks come in
-// time order, those with a time first.
+// What a day holds, for the Today screens: on today, what's late (planned
+// for an earlier day and still open), what's planned for today, what's due
+// by today with no day until then, what's under way, and the few urgent or
+// high things that come next; on any other day, what's planned and what's
+// due then. Each task shows once, in the first section that holds it. A
+// day's planned tasks come in time order, those with a time first.
 
+import { minutesOf } from './plan';
 import type { Task } from './types';
-import { compareTasks, isClosed, today } from './view';
+import { compareTasks, daysBetween, isClosed, today } from './view';
 
 export interface Section {
-  key: 'overdue' | 'earlier' | 'today' | 'day' | 'progress' | 'next';
+  key: 'late' | 'today' | 'day' | 'due' | 'progress' | 'next';
   name: string;
   tasks: Task[];
 }
 
 /** How many urgent or high tasks "Up next" shows. */
 export const UP_NEXT = 5;
-
-/** On `day`: planned for it, or due then with no other day planned. */
-export function onDay(i: Task, day: string): boolean {
-  return i.do_on === day || (i.do_on === null && i.due === day);
-}
 
 /** Timed tasks first, by time; the rest keep their order. */
 export function byTime(a: Task, b: Task): number {
@@ -45,15 +41,27 @@ export function dayPlan(tasks: Iterable<Task>, day: string, now = new Date()): S
     return { key, name, tasks: picked };
   };
   const timed = (s: Section): Section => ({ ...s, tasks: [...s.tasks].sort(byTime) });
-  if (day !== t) return [timed(take('day', 'Planned', (i) => onDay(i, day)))].filter((s) => s.tasks.length);
+  /** Its day comes only after it's due, or never. */
+  const unplannedBy = (i: Task, by: string) => i.do_on === null || i.do_on > by;
+  if (day !== t) {
+    return [
+      timed(take('day', 'Planned', (i) => i.do_on === day)),
+      take('due', 'Due', (i) => i.due === day && unplannedBy(i, day)),
+    ].filter((s) => s.tasks.length);
+  }
+  const late = take('late', 'Late', (i) => i.do_on !== null && i.do_on < t);
   return [
-    // Late unless he has since planned it for today or later.
-    take('overdue', 'Overdue', (i) => i.due !== null && i.due < t && (i.do_on === null || i.do_on < t)),
-    take('earlier', 'From earlier', (i) => i.do_on !== null && i.do_on < t),
-    timed(take('today', 'Today', (i) => onDay(i, t))),
+    { ...late, tasks: late.tasks.sort((a, b) => daysBetween(b.do_on!, a.do_on!) || byTime(a, b)) },
+    timed(take('today', 'Today', (i) => i.do_on === t)),
+    take('due', 'Due', (i) => i.due !== null && i.due <= t && unplannedBy(i, t)),
     take('progress', 'In progress', (i) => i.status === 'in_progress'),
     take('next', 'Up next', (i) => i.priority === 1 || i.priority === 2, UP_NEXT),
   ].filter((s) => s.tasks.length);
+}
+
+/** The minutes a day's plan adds up to: what's late, and what's planned for the day. */
+export function plannedMinutes(plan: readonly Section[]): number {
+  return minutesOf(plan.filter((s) => s.key === 'late' || s.key === 'today' || s.key === 'day').flatMap((s) => s.tasks));
 }
 
 /**

@@ -25,7 +25,7 @@ pub fn routes() -> Router<Engine> {
 /// entry on the project's tasks.
 static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
-        "SELECT p.id, p.space_id, p.name, p.description, p.status, p.position,
+        "SELECT p.id, p.name, p.description, p.status, p.position,
                 p.created_at, p.updated_at, p.interest_id, p.archived_at,
                 p.closed_at, p.color, {archived} AS archived, {areas} AS areas,
                 count(i.id) FILTER (WHERE i.status != 'canceled') AS total,
@@ -48,7 +48,6 @@ fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     let archived: bool = r.get("archived")?;
     Ok(json!({
         "id": r.get::<_, String>("id")?,
-        "space_id": r.get::<_, Option<String>>(1)?,
         "name": r.get::<_, String>("name")?,
         "description": r.get::<_, String>("description")?,
         "color": r.get::<_, String>("color")?,
@@ -57,10 +56,10 @@ fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "position": r.get::<_, String>("position")?,
         "created_at": r.get::<_, i64>("created_at")?,
         "updated_at": r.get::<_, i64>("updated_at")?,
-        "interest_id": r.get::<_, Option<String>>(8)?,
+        "interest_id": r.get::<_, Option<String>>("interest_id")?,
         "areas": super::json_text(r, "areas")?,
-        "archived_at": r.get::<_, Option<i64>>(9)?,
-        "closed_at": r.get::<_, Option<i64>>(10)?,
+        "archived_at": r.get::<_, Option<i64>>("archived_at")?,
+        "closed_at": r.get::<_, Option<i64>>("closed_at")?,
         "archived": archived,
         "progress": {
             "done": done,
@@ -92,14 +91,13 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
 
 #[derive(Debug, Deserialize)]
 struct ListQuery {
-    space: Option<String>,
     status: Option<String>,
     /// `exclude` (the default), `only` or `include`; a project is archived
     /// when it is or its interest is.
     archived: Option<String>,
 }
 
-/// `GET /api/projects[?space=ID][&status=active][&archived=only]`, in
+/// `GET /api/projects[?status=active][&archived=only]`, in
 /// position order.
 async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
     let show = crate::archive::Show::parse(q.archived.as_deref()).map_err(ApiError::BadRequest)?;
@@ -107,13 +105,13 @@ async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiRe
         .db
         .call(move |c| {
             let mut stmt = c.prepare_cached(&format!(
-                "{} AND (?1 IS NULL OR p.space_id = ?1) AND (?2 IS NULL OR p.status = ?2){}
+                "{} AND (?1 IS NULL OR p.status = ?1){}
                  GROUP BY p.id ORDER BY p.position, p.created_at",
                 *SELECT,
                 show.clause(&crate::archive::project_sql("p")),
             ))?;
             let rows = stmt
-                .query_map([q.space, q.status], to_json)?
+                .query_map([q.status], to_json)?
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(rows)
         })
@@ -125,7 +123,7 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
     fetch(&engine, id).await
 }
 
-/// `POST /api/projects` with `space_id`, `name` and its area or areas.
+/// `POST /api/projects` with `name` and its area or areas.
 async fn post(
     State(engine): State<Engine>,
     caller: Caller,
@@ -144,7 +142,7 @@ async fn post(
         Entity::Project,
         body,
         &defaults,
-        &["space_id", "name"],
+        &["name"],
     )
     .await?;
     Ok((StatusCode::CREATED, fetch(&engine, id).await?))
@@ -190,7 +188,6 @@ mod tests {
         app.post(
             "/api/sync/push",
             json!({"client_id": "mac", "changes": [
-                set("space_id", json!("w"), 0),
                 set("project_id", json!("launch"), 1),
                 set("status", json!(status), 2),
             ]}),
@@ -202,15 +199,12 @@ mod tests {
     async fn progress_counts_done_over_live_tasks() {
         let app = TestApp::new().await;
         app.area("a").await;
-        app.post(
-            "/api/spaces",
-            json!({"id": "w", "name": "Work", "key": "WRK"}),
-        )
-        .await;
+        app.post("/api/interests", json!({"id": "w", "name": "Work"}))
+            .await;
         let (status, p) = app
             .post(
                 "/api/projects",
-                json!({"id": "launch", "space_id": "w", "name": "Launch", "status": "active", "areas": ["a"]}),
+                json!({"id": "launch", "name": "Launch", "status": "active", "areas": ["a"]}),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED);
@@ -232,7 +226,7 @@ mod tests {
         assert_eq!(p["progress"]["done"], 1);
         assert_eq!(p["progress"]["total"], 3);
 
-        let (_, list) = app.get("/api/projects?space=w&status=active").await;
+        let (_, list) = app.get("/api/projects?status=active").await;
         assert_eq!(list["projects"].as_array().unwrap().len(), 1);
         let (_, none) = app.get("/api/projects?status=done").await;
         assert_eq!(none["projects"], json!([]));
@@ -252,15 +246,12 @@ mod tests {
     async fn a_topic_has_no_color_until_it_is_given_one() {
         let app = TestApp::new().await;
         app.area("a").await;
-        app.post(
-            "/api/spaces",
-            json!({"id": "w", "name": "Work", "key": "WRK"}),
-        )
-        .await;
+        app.post("/api/interests", json!({"id": "w", "name": "Work"}))
+            .await;
         let (_, p) = app
             .post(
                 "/api/projects",
-                json!({"id": "launch", "space_id": "w", "name": "Launch", "areas": ["a"]}),
+                json!({"id": "launch", "name": "Launch", "areas": ["a"]}),
             )
             .await;
         assert_eq!(p["color"], "");
@@ -285,100 +276,61 @@ mod tests {
     async fn new_rows_go_at_the_end() {
         let app = TestApp::new().await;
         app.area("a").await;
-        for (id, key) in [("w", "WRK"), ("p", "PER")] {
-            app.post("/api/spaces", json!({"id": id, "name": key, "key": key}))
+        for id in ["w", "p"] {
+            app.post("/api/interests", json!({"id": id, "name": id}))
                 .await;
         }
         let pos = |v: &Value| v["position"].as_str().unwrap().to_owned();
         let (_, a) = app
-            .post(
-                "/api/projects",
-                json!({"space_id": "w", "name": "A", "areas": ["a"]}),
-            )
+            .post("/api/projects", json!({"name": "A", "areas": ["a"]}))
             .await;
         let (_, b) = app
-            .post(
-                "/api/projects",
-                json!({"space_id": "w", "name": "B", "areas": ["a"]}),
-            )
-            .await;
-        let (_, other) = app
-            .post(
-                "/api/projects",
-                json!({"space_id": "p", "name": "C", "areas": ["a"]}),
-            )
+            .post("/api/projects", json!({"name": "B", "areas": ["a"]}))
             .await;
         assert!(!pos(&a).is_empty() && pos(&a) < pos(&b), "{a} {b}");
-        assert_eq!(pos(&other), pos(&a), "each space has its own list");
         let (_, given) = app
             .post(
                 "/api/projects",
-                json!({"space_id": "w", "name": "D", "position": "0", "areas": ["a"]}),
+                json!({"name": "D", "position": "0", "areas": ["a"]}),
             )
             .await;
         assert_eq!(pos(&given), "0", "a position given is kept");
-        let (_, spaces) = app.get("/api/spaces").await;
-        let keys: Vec<&str> = spaces["spaces"]
+        let (_, areas) = app.get("/api/interests").await;
+        let ids: Vec<&str> = areas["interests"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|s| s["key"].as_str().unwrap())
+            .map(|s| s["id"].as_str().unwrap())
             .collect();
-        assert_eq!(keys, ["WRK", "PER"]);
+        assert_eq!(ids, ["a", "w", "p"]);
     }
 
     #[tokio::test]
     async fn a_new_project_is_active() {
         let app = TestApp::new().await;
         app.area("a").await;
-        app.post(
-            "/api/spaces",
-            json!({"id": "w", "name": "Work", "key": "WRK"}),
-        )
-        .await;
+        app.post("/api/interests", json!({"id": "w", "name": "Work"}))
+            .await;
         let (_, p) = app
-            .post(
-                "/api/projects",
-                json!({"space_id": "w", "name": "Launch", "areas": ["a"]}),
-            )
+            .post("/api/projects", json!({"name": "Launch", "areas": ["a"]}))
             .await;
         assert_eq!(p["status"], "active", "as the web app and CLI make it");
     }
 
     #[tokio::test]
-    async fn project_needs_a_real_space() {
-        let app = TestApp::new().await;
-        let (status, _) = app.post("/api/projects", json!({"name": "Launch"})).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        let (status, body) = app
-            .post(
-                "/api/projects",
-                json!({"name": "Launch", "space_id": "nope"}),
-            )
-            .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(body["error"]["code"], "missing_reference");
-    }
-
-    #[tokio::test]
     async fn a_topic_is_in_one_area_or_more() {
         let app = TestApp::new().await;
-        app.post(
-            "/api/spaces",
-            json!({"id": "w", "name": "Work", "key": "WRK"}),
-        )
-        .await;
+        app.post("/api/interests", json!({"id": "w", "name": "Work"}))
+            .await;
         for a in ["a", "b", "c"] {
             app.area(a).await;
         }
-        let new = |areas: Value| json!({"id": "t", "space_id": "w", "name": "T", "areas": areas});
+        let new = |areas: Value| json!({"id": "t", "name": "T", "areas": areas});
         for bad in [json!([]), json!("a"), json!(["nope"])] {
             let (status, out) = app.post("/api/projects", new(bad)).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
         }
-        let (status, out) = app
-            .post("/api/projects", json!({"space_id": "w", "name": "T"}))
-            .await;
+        let (status, out) = app.post("/api/projects", json!({"name": "T"})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(
             out["error"]["message"]
@@ -426,7 +378,7 @@ mod tests {
         assert_eq!(t["name"], "T", "a refused change saves nothing");
 
         // One from before the rule can still be edited, then sorted.
-        app.loose_topic("old", "w", "Old").await;
+        app.loose_topic("old", "Old").await;
         let edit = async |body: Value| {
             app.request(Method::PATCH, "/api/projects/old", Some(body))
                 .await

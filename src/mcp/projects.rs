@@ -15,7 +15,7 @@ pub fn list_projects_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "space": { "type": "string", "description": "Space key or name. Default: every space." },
+            "area": { "type": "string", "description": "An area's name, for the topics in it." },
             "closed": { "type": "boolean", "description": "true lists only the closed ones, false (the default) only those that aren't." }
         },
         "additionalProperties": false
@@ -31,14 +31,13 @@ pub fn create_project_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "space": { "type": "string", "description": "Space key or name." },
             "name": { "type": "string" },
             "description": { "type": "string", "description": "Markdown." },
             "status": { "type": "string", "enum": PROJECT_STATUS, "description": "Default planned." },
             "color": color_schema(),
             "areas": super::interests::areas_schema("the areas the topic goes in, one or more. Its color comes from the main one, and its time counts there.")
         },
-        "required": ["space", "name", "areas"],
+        "required": ["name", "areas"],
         "additionalProperties": false
     })
 }
@@ -48,7 +47,6 @@ pub fn update_project_schema() -> Value {
         "type": "object",
         "properties": {
             "topic": { "type": "string", "description": "The topic's name or id." },
-            "space": { "type": "string", "description": "Space key, only needed if two topics share the name." },
             "name": { "type": "string", "description": "A new name." },
             "description": { "type": "string", "description": "Markdown." },
             "status": { "type": "string", "enum": PROJECT_STATUS },
@@ -72,7 +70,6 @@ pub fn create_label_schema() -> Value {
         "type": "object",
         "properties": {
             "name": { "type": "string" },
-            "space": { "type": "string", "description": "Space key or name. Leave out for a label every space can use." },
             "color": { "type": "string", "description": "#rrggbb. Leave it out for the colour the app would pick for the name." }
         },
         "required": ["name"],
@@ -100,10 +97,9 @@ fn text_fields(args: &Value) -> Result<Fields, ToolError> {
 
 /// A project as agents see it, with its progress.
 pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Value> {
-    let names = Names::load(c, None)?;
     c.query_row(
         &format!(
-            "SELECT p.name, p.status, p.space_id, p.description, 
+            "SELECT p.name, p.status, p.description,
                     (SELECT json_group_array(n.name ORDER BY a.key) FROM json_each({areas}) a
                      JOIN interests n ON n.id = a.value),
                     count(i.id) FILTER (WHERE i.status = 'done'),
@@ -115,22 +111,20 @@ pub fn project_view(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Valu
         ),
         [id],
         |r| {
-            let space: Option<String> = r.get(2)?;
             let mut v = json!({
                 "id": id,
                 "name": r.get::<_, String>(0)?,
-                "space": space.as_deref().and_then(|s| names.space_key(s)),
                 "status": r.get::<_, String>(1)?,
-                "description": r.get::<_, String>(3)?,
-                "areas": serde_json::from_str::<Value>(&r.get::<_, String>(4)?).unwrap_or_default(),
-                "done": r.get::<_, i64>(5)?,
-                "total": r.get::<_, i64>(6)?,
+                "description": r.get::<_, String>(2)?,
+                "areas": serde_json::from_str::<Value>(&r.get::<_, String>(3)?).unwrap_or_default(),
+                "done": r.get::<_, i64>(4)?,
+                "total": r.get::<_, i64>(5)?,
             });
-            let color: String = r.get(8)?;
+            let color: String = r.get(7)?;
             if !color.is_empty() {
                 v["color"] = json!(color);
             }
-            if r.get::<_, bool>(7)? || matches!(v["status"].as_str(), Some("done" | "canceled")) {
+            if r.get::<_, bool>(6)? || matches!(v["status"].as_str(), Some("done" | "canceled")) {
                 v["closed"] = json!(true);
             }
             Ok(v)
@@ -152,21 +146,17 @@ pub fn create_project_in(
     names: &Names,
     args: &Value,
 ) -> Result<String, ToolError> {
-    let space = names
-        .space(args["space"].as_str().unwrap_or_default())?
-        .id
-        .clone();
     let mut f = text_fields(args)?;
     if !f.contains_key("name") {
         return Err(ToolError("name is required".into()));
     }
-    if names.has_project(f["name"].as_str().unwrap_or_default(), Some(&space)) {
-        return Err(ToolError(
-            "that space already has a topic with this name".into(),
-        ));
+    if names.has_project(f["name"].as_str().unwrap_or_default()) {
+        return Err(ToolError("there's a topic with this name already".into()));
     }
-    f.insert("space_id".into(), json!(space));
-    let areas = super::interests::area_ids(w.tx(), names, &args["areas"], "areas")?;
+    let areas = match (&args["areas"], names.home()) {
+        (Value::Null, Some(home)) => vec![home.id.clone()],
+        (given, _) => super::interests::area_ids(names, given, "areas")?,
+    };
     f.insert("areas".into(), json!(areas));
     let defaults = [
         ("description", json!("")),
@@ -176,7 +166,7 @@ pub fn create_project_in(
         ("deleted", json!(false)),
     ];
     f.insert("id".into(), json!(w.new_id()));
-    let (id, fields) = rest::prepare(f, &defaults, &["space_id", "name"])?;
+    let (id, fields) = rest::prepare(f, &defaults, &["name"])?;
     rest::insert_in(w, Entity::Project, &id, fields)?;
     Ok(id)
 }
@@ -187,21 +177,17 @@ pub fn update_project_in(
     names: &Names,
     args: &Value,
 ) -> Result<String, ToolError> {
-    let space = match args["space"].as_str() {
-        Some(s) => Some(names.space(s)?.id.clone()),
-        None => None,
-    };
     let id = names
-        .project(args["topic"].as_str().unwrap_or_default(), space.as_deref())?
+        .project(args["topic"].as_str().unwrap_or_default())?
         .id
         .clone();
     let mut f = text_fields(args)?;
     if let Some(areas) = args.get("areas") {
-        let ids = super::interests::area_ids(w.tx(), names, areas, "areas")?;
+        let ids = super::interests::area_ids(names, areas, "areas")?;
         f.insert("areas".into(), json!(ids));
     }
     let now = rest::projects::read(w.tx(), &id)?.map_or(Value::Null, |p| p["areas"].clone());
-    super::interests::add_and_remove(w.tx(), names, args, &now, &mut f)?;
+    super::interests::add_and_remove(names, args, &now, &mut f)?;
     if let Some(closed) = args.get("closed") {
         f.insert("closed".into(), closed.clone());
     }
@@ -210,6 +196,12 @@ pub fn update_project_in(
     }
     if !f.is_empty() {
         rest::update_in(w, Entity::Project, &id, f)?;
+        let areas = rest::projects::read(w.tx(), &id)?.map_or(Value::Null, |p| p["areas"].clone());
+        if !names.sees(&areas) {
+            return Err(ToolError(
+                "you may only work in your own areas: keep the topic in one of them".into(),
+            ));
+        }
     }
     super::order::place_topic_in(w, names, &id, args)?;
     Ok(id)
@@ -225,24 +217,11 @@ pub fn create_label_in(
     if name.is_empty() {
         return Err(ToolError("name is required".into()));
     }
-    let space = match args["space"].as_str() {
-        Some(s) => Some(names.space(s)?),
-        None if names.limited => {
-            return Err(ToolError(
-                "you may only make labels in your own spaces; give a space".into(),
-            ));
-        }
-        None => None,
-    };
-    if names
-        .label_named(name, space.map(|s| s.id.as_str()))
-        .is_some()
-    {
-        return Err(ToolError(format!("a label {name:?} already exists there")));
+    if names.label_named(name).is_some() {
+        return Err(ToolError(format!("a label {name:?} already exists")));
     }
     let mut f = Fields::new();
     f.insert("name".into(), json!(name));
-    f.insert("space_id".into(), json!(space.map(|s| &s.id)));
     f.insert(
         "color".into(),
         args.get("color")
@@ -252,7 +231,7 @@ pub fn create_label_in(
     f.insert("id".into(), json!(w.new_id()));
     let (id, fields) = rest::prepare(f, &[("deleted", json!(false))], &["name"])?;
     rest::insert_in(w, Entity::Label, &id, fields)?;
-    Ok(json!({ "name": name, "space": space.map(|s| &s.key) }))
+    Ok(json!({ "name": name }))
 }
 
 /// `list_topics`: each in full, in the owner's order.
@@ -268,27 +247,26 @@ pub async fn list_projects(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
-            let space = match args["space"].as_str() {
-                Some(s) => match names.space(s) {
-                    Ok(s) => Some(s.id.clone()),
-                    Err(e) => return Ok(Err(e)),
-                },
+            let area = match args["area"].as_str() {
+                Some(a) => Some(names.area(a)?.name.clone()),
                 None => None,
             };
             let mut topics = Vec::new();
             for p in &names.projects {
-                if space.is_some() && p.space_id != space {
-                    continue;
-                }
                 let topic = project_view(c, &p.id)?;
-                if (topic["closed"] == true) == closed {
+                let within = area.as_ref().is_none_or(|a| {
+                    topic["areas"]
+                        .as_array()
+                        .is_some_and(|l| l.contains(&json!(a)))
+                });
+                if within && (topic["closed"] == true) == closed {
                     topics.push(topic);
                 }
             }
-            Ok(Ok(names.by_space(topics, "topics", space.as_deref())))
+            Ok(topics)
         })
-        .await??;
-    Ok(json!({ "spaces": out }))
+        .await?;
+    Ok(json!({ "topics": out }))
 }
 
 /// `create_project`.
@@ -310,7 +288,7 @@ pub async fn create_label(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 #[cfg(test)]
 mod tests {
-    use crate::mcp::test::{flat, seed, tool, tool_error};
+    use crate::mcp::test::{items, seed, tool, tool_error};
     use crate::testutil::TestApp;
     use serde_json::{Value, json};
 
@@ -319,7 +297,7 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         let ids = |out: &Value| -> Vec<String> {
-            flat(out, "tasks")
+            items(out, "tasks")
                 .iter()
                 .map(|t| t["id"].as_str().unwrap_or_default().to_owned())
                 .collect()
@@ -346,9 +324,8 @@ mod tests {
         let live = tool(&app, "list_tasks", json!({})).await;
         assert!(ids(&live).is_empty(), "the topic took 00000001 along");
         let context = tool(&app, "get_context", json!({})).await;
-        let work = &context["spaces"][0];
-        assert_eq!(work["topics"], json!([]), "{work}");
-        assert_eq!(work["open_tasks"], 0);
+        assert_eq!(context["topics"], json!([]), "{context}");
+        assert_eq!(context["open_tasks"], 0);
 
         // Still named, to bring it back.
         let p = tool(
@@ -378,7 +355,7 @@ mod tests {
         // The old name for it, and a new task in a closed one, which opens it.
         let old = json!({"topic": "Launch", "archived": true});
         assert_eq!(tool(&app, "update_topic", old).await["closed"], true);
-        let more = json!({"space": "WRK", "title": "Post an update", "topic": "Launch"});
+        let more = json!({"title": "Post an update", "topic": "Launch"});
         let more = tool(&app, "create_task", more).await;
         assert_eq!(more["reopened"], json!(["Launch"]));
         assert!(more.get("archived").is_none(), "{more}");
@@ -392,19 +369,14 @@ mod tests {
         let p = tool(
             &app,
             "create_topic",
-            json!({"space": "PER", "name": "Move house", "status": "active", "areas": ["Home"]}),
+            json!({"name": "Move house", "status": "active", "areas": ["Home"]}),
         )
         .await;
         assert_eq!(p["name"], "Move house");
-        assert_eq!(p["space"], "PER");
+        assert_eq!(p["areas"], json!(["Home"]));
         assert_eq!(p["status"], "active");
         assert_eq!(p["total"], 0);
-        let msg = tool_error(
-            &app,
-            "create_topic",
-            json!({"space": "PER", "name": "move house"}),
-        )
-        .await;
+        let msg = tool_error(&app, "create_topic", json!({"name": "move house"})).await;
         assert!(msg.contains("already"), "{msg}");
 
         let p = tool(
@@ -414,8 +386,7 @@ mod tests {
         )
         .await;
         assert_eq!(p["status"], "done");
-        assert_eq!(p["done"], 1);
-        assert_eq!(p["total"], 2);
+        assert_eq!((&p["done"], &p["total"]), (&json!(1), &json!(2)));
         assert!(p.get("color").is_none());
 
         // The list has each in full, closed ones only when asked.
@@ -423,24 +394,26 @@ mod tests {
         let p = tool(&app, "update_topic", color).await;
         assert_eq!(p["color"], "teal");
         let open = tool(&app, "list_topics", json!({})).await;
-        assert_eq!(flat(&open, "topics"), [p]);
-        let closed = tool(&app, "list_topics", json!({"space": "WRK", "closed": true})).await;
-        let closed = flat(&closed, "topics");
+        assert_eq!(items(&open, "topics"), [p]);
+        let closed = tool(&app, "list_topics", json!({"closed": true})).await;
+        let closed = items(&closed, "topics");
         assert_eq!(closed.len(), 1);
         assert_eq!(closed[0]["description"], "Shipped");
-        let msg = tool_error(&app, "list_topics", json!({"space": "HOME"})).await;
-        assert!(msg.contains("no space"), "{msg}");
-        let new = json!({"space": "PER", "name": "Garden", "areas": ["Home"]});
+        let msg = tool_error(&app, "list_topics", json!({"area": "Garage"})).await;
+        assert!(msg.contains("no area"), "{msg}");
+        let home = tool(&app, "list_topics", json!({"area": "home"})).await;
+        assert_eq!(home["topics"].as_array().unwrap().len(), 1);
+        let work = tool(&app, "list_topics", json!({"area": "Work"})).await;
+        assert_eq!(work["topics"], json!([]), "Launch is done");
+        let new = json!({"name": "Garden", "areas": ["Home"]});
         tool(&app, "create_topic", new).await;
         let first = json!({"topic": "Garden", "before": "move"});
         tool(&app, "update_topic", first).await;
-        let open = flat(&tool(&app, "list_topics", json!({})).await, "topics");
+        let open = items(&tool(&app, "list_topics", json!({})).await, "topics");
         assert_eq!((&open[0]["name"], open.len()), (&json!("Garden"), 2));
-        for (other, want) in [("Garden", "itself"), ("Launch", "in that space")] {
-            let bad = json!({"topic": "Garden", "after": other});
-            let msg = tool_error(&app, "update_topic", bad).await;
-            assert!(msg.contains(want), "{msg}");
-        }
+        let bad = json!({"topic": "Garden", "after": "Garden"});
+        let msg = tool_error(&app, "update_topic", bad).await;
+        assert!(msg.contains("itself"), "{msg}");
         let bad = json!({"topic": "Launch", "color": "#ff0000"});
         let msg = tool_error(&app, "update_topic", bad).await;
         assert!(msg.contains("color"), "{msg}");
@@ -457,33 +430,22 @@ mod tests {
     async fn labels() {
         let app = TestApp::new().await;
         seed(&app).await;
-        let l = tool(
-            &app,
-            "create_label",
-            json!({"name": "home", "space": "PER"}),
-        )
-        .await;
-        assert_eq!(l, json!({"name": "home", "space": "PER"}));
-        let shared = tool(
+        let l = tool(&app, "create_label", json!({"name": "home"})).await;
+        assert_eq!(l, json!({"name": "home"}));
+        tool(
             &app,
             "create_label",
             json!({"name": "waiting", "color": "#ffaa00"}),
         )
         .await;
-        assert_eq!(shared["space"], json!(null));
-        let msg = tool_error(
-            &app,
-            "create_label",
-            json!({"name": "errand", "space": "WRK"}),
-        )
-        .await;
+        let msg = tool_error(&app, "create_label", json!({"name": "errand"})).await;
         assert!(msg.contains("already exists"), "{msg}");
         let msg = tool_error(&app, "create_label", json!({"name": "x", "color": "red"})).await;
         assert!(msg.contains("color"), "{msg}");
         let task = tool(
             &app,
             "create_task",
-            json!({"space": "PER", "title": "Fix tap", "labels": ["home", "waiting"]}),
+            json!({"title": "Fix tap", "labels": ["home", "waiting"]}),
         )
         .await;
         assert_eq!(task["labels"], json!(["home", "waiting"]));

@@ -85,11 +85,21 @@ pub fn task_main(t: &str) -> String {
 /// SQL that is true when the topic `p` is in the area `area` (a numbered SQL
 /// parameter; it's read more than once).
 pub fn topic_in(p: &str, area: &str) -> String {
+    topic_where(p, &format!("= {area}"))
+}
+
+/// [`topic_in`] for any of several areas: `areas` is a numbered SQL
+/// parameter with a JSON array of their ids.
+pub fn topic_in_any(p: &str, areas: &str) -> String {
+    topic_where(p, &format!("IN (SELECT value FROM json_each({areas}))"))
+}
+
+fn topic_where(p: &str, area: &str) -> String {
     format!(
         "{p}.id IN (
-            SELECT bp.id FROM projects bp WHERE bp.interest_id = {area}
+            SELECT bp.id FROM projects bp WHERE bp.interest_id {area}
             UNION ALL SELECT bx.project_id FROM areaitems bx
-            WHERE bx.interest_id = {area} AND bx.deleted = 0 AND bx.project_id IS NOT NULL)"
+            WHERE bx.interest_id {area} AND bx.deleted = 0 AND bx.project_id IS NOT NULL)"
     )
 }
 
@@ -97,17 +107,27 @@ pub fn topic_in(p: &str, area: &str) -> String {
 /// numbered SQL parameter; it's read more than once). It starts from the
 /// area, so SQLite works the list out once, from indexes.
 pub fn task_in(t: &str, area: &str) -> String {
+    task_where(t, &format!("= {area}"))
+}
+
+/// [`task_in`] for any of several areas: `areas` is a numbered SQL parameter
+/// with a JSON array of their ids.
+pub fn task_in_any(t: &str, areas: &str) -> String {
+    task_where(t, &format!("IN (SELECT value FROM json_each({areas}))"))
+}
+
+fn task_where(t: &str, area: &str) -> String {
     format!(
         "{t}.id IN (
             SELECT bt.id FROM projects bp JOIN tasks bt ON bt.project_id = bp.id
             WHERE bp.deleted = 0 AND {topic}
             UNION ALL SELECT bt.id FROM tasks bt
-            WHERE bt.interest_id = {area}
+            WHERE bt.interest_id {area}
               AND NOT EXISTS (SELECT 1 FROM projects bp
                               WHERE bp.id = bt.project_id AND bp.deleted = 0)
             UNION ALL SELECT bx.task_id FROM areaitems bx
-            WHERE bx.interest_id = {area} AND bx.deleted = 0 AND bx.task_id IS NOT NULL)",
-        topic = topic_in("bp", area)
+            WHERE bx.interest_id {area} AND bx.deleted = 0 AND bx.task_id IS NOT NULL)",
+        topic = topic_where("bp", area)
     )
 }
 
@@ -296,7 +316,7 @@ mod tests {
                     }
                     Ok(())
                 };
-                set(Entity::Space, "p", json!({"name": "Personal", "key": "PER"}))?;
+                set(Entity::Interest, "p", json!({"name": "Personal"}))?;
                 for (id, at) in [("home", "a"), ("garden", "b"), ("trips", "c")] {
                     set(
                         Entity::Interest,
@@ -307,14 +327,14 @@ mod tests {
                 set(
                     Entity::Project,
                     "shed",
-                    json!({"space_id": "p", "name": "Shed", "interest_id": "home", "status": "active"}),
+                    json!({"name": "Shed", "interest_id": "home", "status": "active"}),
                 )?;
                 for (id, fields) in [
-                    ("t-shed", json!({"space_id": "p", "project_id": "shed"})),
-                    ("t-both", json!({"space_id": "p", "project_id": "shed"})),
-                    ("t-own", json!({"space_id": "p", "interest_id": "home"})),
-                    ("t-far", json!({"space_id": "p"})),
-                    ("t-loose", json!({"space_id": "p"})),
+                    ("t-shed", json!({"project_id": "shed"})),
+                    ("t-both", json!({"project_id": "shed"})),
+                    ("t-own", json!({"interest_id": "home"})),
+                    ("t-far", json!({"description": ""})),
+                    ("t-loose", json!({"description": ""})),
                 ] {
                     set(Entity::Task, id, fields)?;
                     set(Entity::Task, id, json!({"title": id, "status": "todo"}))?;
@@ -413,7 +433,6 @@ mod tests {
         let (_, garden) = app.get("/api/interests/garden").await;
         assert_eq!(garden["counts"]["open_tasks"], 2);
         assert_eq!(garden["counts"]["projects"], 1);
-        assert_eq!(garden["spaces"], json!(["PER"]));
         let (_, found) = app.get("/api/search?q=shed&interest=garden").await;
         let kinds: Vec<&Value> = found["results"]
             .as_array()

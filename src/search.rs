@@ -24,9 +24,8 @@ const FIELDS: [&str; 4] = ["title", "description", "checklist", "notes"];
 #[derive(Debug, Default, Clone)]
 pub struct Query {
     pub q: String,
-    pub space: Option<String>,
-    /// Only these spaces (an agent limited to some spaces).
-    pub spaces: Option<Vec<String>>,
+    /// Only work in these areas (an agent limited to them).
+    pub only: Option<Vec<String>>,
     pub project: Option<String>,
     /// Work of this interest: a task in a project counts for the project's.
     pub interest: Option<String>,
@@ -167,11 +166,11 @@ fn tasks(
         Some("note") => w.sql.push_str(" AND i.kind = 'note'"),
         _ => {}
     }
-    if let Some(space) = &q.space {
-        w.add(" AND i.space_id = ?", Sql::Text(space.clone()));
-    }
-    if let Some(spaces) = &q.spaces {
-        w.any("i.space_id", spaces);
+    if let Some(only) = &q.only {
+        w.add(
+            &format!(" AND {}", crate::areas::task_in_any("i", "?")),
+            Sql::Text(json!(only).to_string()),
+        );
     }
     if let Some(project) = &q.project {
         w.add(" AND i.project_id = ?", Sql::Text(project.clone()));
@@ -199,8 +198,7 @@ fn tasks(
         "SELECT s.id, {archived}, {hits}
          FROM search JOIN search_ids s ON s.n = search.rowid AND s.kind = 'task'
          JOIN tasks i ON i.id = s.id AND i.deleted = 0
-         LEFT JOIN spaces sp ON sp.id = i.space_id
-         WHERE search MATCH ?1 AND coalesce(sp.deleted, 0) = 0{}",
+         WHERE search MATCH ?1{}",
         w.sql,
         hits = hit_columns(),
     );
@@ -233,11 +231,11 @@ fn projects(
     let archived = crate::archive::project_sql("p");
     let mut w = Where::new(fts);
     w.sql.push_str(&show.clause(&archived));
-    if let Some(space) = &q.space {
-        w.add(" AND p.space_id = ?", Sql::Text(space.clone()));
-    }
-    if let Some(spaces) = &q.spaces {
-        w.any("p.space_id", spaces);
+    if let Some(only) = &q.only {
+        w.add(
+            &format!(" AND {}", crate::areas::topic_in_any("p", "?")),
+            Sql::Text(json!(only).to_string()),
+        );
     }
     if let Some(project) = &q.project {
         w.add(" AND p.id = ?", Sql::Text(project.clone()));
@@ -265,8 +263,7 @@ fn projects(
         "SELECT s.id, {archived}, {hits}
          FROM search JOIN search_ids s ON s.n = search.rowid AND s.kind = 'project'
          JOIN projects p ON p.id = s.id AND p.deleted = 0
-         LEFT JOIN spaces sp ON sp.id = p.space_id
-         WHERE search MATCH ?1 AND coalesce(sp.deleted, 0) = 0{}",
+         WHERE search MATCH ?1{}",
         w.sql,
         hits = hit_columns(),
     );
@@ -337,25 +334,19 @@ mod tests {
     #[tokio::test]
     async fn the_index_follows_every_write() {
         let app = TestApp::new().await;
-        set(
-            &app,
-            Entity::Space,
-            "p",
-            json!({"name": "Personal", "key": "PER"}),
-        )
-        .await;
+        set(&app, Entity::Interest, "p", json!({"name": "Personal"})).await;
         set(
             &app,
             Entity::Project,
             "k",
-            json!({"space_id": "p", "name": "Kernels", "description": "Learn CUDA tiling"}),
+            json!({"name": "Kernels", "description": "Learn CUDA tiling"}),
         )
         .await;
         set(
             &app,
             Entity::Task,
             "t",
-            json!({"space_id": "p", "title": "Write a matmul", "description": "Use shared memory"}),
+            json!({"title": "Write a matmul", "description": "Use shared memory"}),
         )
         .await;
         set(

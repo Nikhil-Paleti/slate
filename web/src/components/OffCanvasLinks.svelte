@@ -54,7 +54,7 @@
               {#if isNote(other)}<Icon name="note" size="lg" />{:else}<StatusIcon status={other.status!} />{/if}
             {/snippet}
             {other.title || 'Untitled'}
-            {#snippet description()}{roles.map((x) => ROLE_NAMES[x]).join(', ')} {screen.key(other)}{/snippet}
+            {#snippet description()}{roles.map((x) => ROLE_NAMES[x]).join(', ')}{/snippet}
             {#snippet end()}
               {#if !taskArchived(other, screen.session.replica)}
                 <Button size="sm" variant="ghost" label="Put {other.title || 'Untitled'} on this canvas" onclick={() => (close(), onput(other))}>

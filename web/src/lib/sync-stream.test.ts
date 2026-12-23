@@ -15,7 +15,7 @@ function setup() {
     streams.push(s);
     return () => void (s.closed = true);
   };
-  const sync = new Sync(replica, new Api('', server.fetch), { signedOut: () => {}, problem: () => {} }, opener);
+  const sync = new Sync(replica, new Api('', server.fetch), { signedOut: () => {}, problem: () => {}, outdated: () => {} }, opener);
   replica.onLocalEdit = null;
   return { server, sync, streams };
 }

@@ -38,9 +38,8 @@ fn set_schema() -> Value {
 
 pub fn update_tasks_schema() -> Value {
     let mut wh = where_schema();
-    wh["description"] = json!(
-        "Which tasks, as list_tasks takes it: open tasks in every space unless it says otherwise."
-    );
+    wh["description"] =
+        json!("Which tasks, as list_tasks takes it: open tasks unless it says otherwise.");
     let mut set = set_schema();
     set["description"] = json!("What to change on each, as update_task takes it (without id).");
     json!({
@@ -162,7 +161,7 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         }
         let mut out = json!({
             "updated": ids.len(),
-            "tasks_by_space": names.by_space(tasks, "tasks", None),
+            "tasks": tasks,
         });
         if dry_run {
             out["dry_run"] = json!(true);
@@ -189,7 +188,7 @@ mod tests {
         tool(
             app,
             "create_task",
-            json!({"space": "WRK", "title": title, "labels": ["bug"]}),
+            json!({"title": title, "labels": ["bug"]}),
         )
         .await;
     }
@@ -203,18 +202,13 @@ mod tests {
         let out = tool(
             &app,
             "update_tasks",
-            json!({"where": {"space": "WRK", "label": "bug"}, "expect": 3,
+            json!({"where": {"label": "bug"}, "expect": 3,
                    "set": {"priority": "high", "add_labels": ["errand"]}}),
         )
         .await;
         assert_eq!(out["updated"], 3);
-        let list = tool(
-            &app,
-            "list_tasks",
-            json!({"space": "WRK", "priority": "high"}),
-        )
-        .await;
-        let tasks = list["spaces"][0]["tasks"].as_array().unwrap();
+        let list = tool(&app, "list_tasks", json!({"priority": "high"})).await;
+        let tasks = list["tasks"].as_array().unwrap();
         assert_eq!(tasks.len(), 3);
         assert!(
             tasks
@@ -240,7 +234,7 @@ mod tests {
         );
         assert!(msg.contains("nothing was changed"), "{msg}");
         let list = tool(&app, "list_tasks", json!({"label": "bug"})).await;
-        assert_eq!(list["spaces"][0]["tasks"].as_array().unwrap().len(), 2);
+        assert_eq!(list["tasks"].as_array().unwrap().len(), 2);
     }
 
     #[tokio::test]
@@ -257,14 +251,7 @@ mod tests {
         .await;
         assert!(msg.contains("nothing was changed"), "{msg}");
         let list = tool(&app, "list_tasks", json!({"priority": "low"})).await;
-        assert!(
-            list["spaces"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|s| s["tasks"].as_array().unwrap().is_empty()),
-            "{list}"
-        );
+        assert_eq!(list["tasks"], json!([]));
     }
 
     #[tokio::test]
@@ -274,17 +261,11 @@ mod tests {
         let out = tool(
             &app,
             "update_tasks",
-            json!({"where": {"space": "PER"}, "expect": 1, "set": {"title": "Buy food"}, "dry_run": true}),
+            json!({"where": {"area": "Personal"}, "expect": 1, "set": {"title": "Buy food"}, "dry_run": true}),
         )
         .await;
         assert_eq!(out["dry_run"], true);
-        let per = out["tasks_by_space"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|s| s["key"] == "PER")
-            .unwrap();
-        assert_eq!(per["tasks"][0]["title"], "Buy food");
+        assert_eq!(out["tasks"][0]["title"], "Buy food");
         let task = tool(&app, "get_task", json!({"id": "00000003"})).await;
         assert_eq!(task["title"], "Buy groceries");
     }

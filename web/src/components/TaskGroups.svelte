@@ -10,6 +10,7 @@
   import type { ListRow as Row } from '../lib/view';
   import RowArchive from './RowArchive.svelte';
   import TaskRow, { rowColumns } from './TaskRow.svelte';
+  import { titleOf } from '../lib/names';
 
   let {
     screen,
@@ -81,7 +82,6 @@
           rowKey={row.key}
           copy={row.copy}
           task={row.task}
-          key={screen.key(row.task)}
           child={row.child}
           selected={screen.selectedRow === row.key}
           labels={screen.labelsOf(row.task)}
@@ -94,7 +94,7 @@
           expanded={row.kids ? screen.isOpen(row.key) : undefined}
           ontoggle={(open) => screen.fold(row.key, !open)}
           onparent={() => toParent(row)}
-          parent={parent ? { key: screen.key(parent), title: parent.title || 'Untitled' } : null}
+          parent={parent ? titleOf(parent) : null}
           onopenparent={() => parent && openTask(parent.id)}
           onselect={() => ui.selectRow(row.task.id, row.key)}
           onopen={() => (ui.open = row.task.id)}

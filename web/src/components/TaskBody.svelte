@@ -13,7 +13,7 @@
   import type { AgentChanges } from '../lib/api';
   import { addedSpaces, removeSpace, topicSpaces } from '../lib/space-items';
   import type { Screen } from '../lib/screen.svelte';
-  import { copyTaskLink } from '../lib/share';
+  import { PARENT_WORDS, titleOf } from '../lib/names';
   import { isNote, TASK_STATUSES, type Space, type Task } from '../lib/types';
   import {
     PRIORITY_NAMES,
@@ -34,7 +34,6 @@
     task,
     page = false,
     phone = false,
-    onclose,
     ref = $bindable(),
   }: {
     screen: Screen;
@@ -43,15 +42,12 @@
     page?: boolean;
     /** A page on a phone: the details wait in a sheet at the bottom. */
     phone?: boolean;
-    /** Puts it away, making the change in the same move: the delete that closes it. */
-    onclose: (also?: () => void) => void;
     /** The element all of it sits in. */
     ref?: HTMLElement;
   } = $props();
   const replica = $derived(screen.session.replica);
   const ui = $derived(screen.ui);
 
-  const key = $derived(screen.key(task));
   const topic = $derived(screen.topicOf(task));
   const parent = $derived(task.parent_id ? replica.tasks.get(task.parent_id) : undefined);
   const children = $derived(screen.childrenOf(task));
@@ -115,7 +111,6 @@
   let detailsOpen = $state(false);
   let draft = $state('');
   let newChild = $state('');
-  let copied = $state(false);
   let labelPick = $state<string | undefined>();
 
   // Another task here (its parent, a subtask) starts with its description read, not edited.
@@ -134,13 +129,6 @@
     editingDescription = false;
   }
 
-  async function copyLink() {
-    if (!task.short_id) return;
-    await copyTaskLink(task.short_id);
-    copied = true;
-    setTimeout(() => (copied = false), 1500);
-  }
-
   function addChild(e: SubmitEvent) {
     e.preventDefault();
     const id = act.addSubtask(replica, task, newChild);
@@ -154,18 +142,12 @@
   function leave(space: Space) {
     if (note && !topic && added.length === 1) return ui.say('A note needs a topic or a space');
     const id = task.id;
-    ui.say(`Took ${key} out of ${space.name}`, replica.withUndo(() => removeSpace(replica, 'task', id, space.id)));
+    ui.say(`Took it out of ${space.name}`, replica.withUndo(() => removeSpace(replica, 'task', id, space.id)));
   }
 
   function addLabel(id: string) {
     act.toggleLabel(replica, task, id);
     labelPick = undefined;
-  }
-
-  function remove() {
-    const it = task;
-    onclose(() => act.remove(replica, it));
-    ui.say(`Deleted ${key}`, () => act.restore(replica, it));
   }
 
   // Escape in a field leaves the field; anywhere else is for what shows the task.
@@ -212,7 +194,7 @@
 <!-- What it is: its parent, title and description. -->
 {#snippet words()}
   {#if parent}
-    <ParentLine tag={screen.key(parent)} title={parent.title} onclick={() => (ui.open = parent.id)} />
+    <ParentLine tag="" labels={PARENT_WORDS} title={titleOf(parent)} onclick={() => (ui.open = parent.id)} />
   {/if}
 
   <!-- Text until he's on it. It grows with a long title; Enter finishes it, and a pasted line break becomes a space. -->
@@ -432,7 +414,7 @@
       <ListGroup title="Subtasks" collapsible={false}>
         {#snippet actions()}
           {#if progress}
-            <ProgressCount format="long" value={progress.done} max={progress.total} label="Subtasks of {key}" />
+            <ProgressCount format="long" value={progress.done} max={progress.total} label="Subtasks of {titleOf(task)}" />
           {/if}
         {/snippet}
         {#each children as kid (kid.id)}
@@ -446,9 +428,6 @@
               />
             {/snippet}
             {kid.title}
-            {#snippet end()}
-              <span class="mono">{screen.key(kid)}</span>
-            {/snippet}
           </ListRow>
         {/each}
       </ListGroup>
@@ -480,22 +459,12 @@
   </ListGroup>
 {/snippet}
 
-<!-- Putting it away. -->
-{#snippet putAway()}
-  <div class="delete">
-    <!-- The side bar has this in its header. -->
-    {#if page}<Button variant="ghost" size="sm" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</Button>{/if}
-    <Button variant="ghost" size="sm" onclick={remove}>Delete {note ? 'note' : 'task'}</Button>
-  </div>
-{/snippet}
-
 <!-- What sits beside a page's text, or in a phone's sheet. -->
 {#snippet aside()}
   <div class="column">
     {@render details()}
     {@render spent()}
     {@render history()}
-    {@render putAway()}
   </div>
 {/snippet}
 
@@ -503,7 +472,7 @@
 <div class="body" class:page bind:this={ref} {onkeydown}>
   {#if page}
     <!-- Focused as the page opens, so Space, Page Down and the arrows scroll it at once: autofocus is where mica's page motion puts focus. -->
-    <div {@attach (el) => el.setAttribute('autofocus', '')} class="text" role="group" aria-label="{key} {task.title}" tabindex="-1">
+    <div {@attach (el) => el.setAttribute('autofocus', '')} class="text" role="group" aria-label={titleOf(task)} tabindex="-1">
       <div class="column">
         {@render words()}
         <Checklist {screen} {task} />
@@ -534,7 +503,6 @@
     {@render spent()}
     {@render subtasks()}
     {@render history()}
-    {@render putAway()}
   {/if}
 </div>
 
@@ -678,13 +646,5 @@
     display: flex;
     flex-direction: column;
     gap: var(--mica-space-2);
-  }
-
-  .delete {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--mica-space-2);
-    align-self: flex-start;
-    margin-left: calc(-1 * var(--mica-space-3));
   }
 </style>
