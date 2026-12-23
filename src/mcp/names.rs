@@ -1,4 +1,4 @@
-//! Names for ids. Agents talk in names (the Kernels area, the "bug" label,
+//! Names for ids. Agents talk in names (the Kernels space, the "bug" label,
 //! the Launch topic, 7k3m9x2q); the database keeps ids. This loads the small
 //! tables once per call so both directions are a lookup.
 
@@ -11,7 +11,7 @@ use super::tools::ToolError;
 use crate::resolve::{Pick, either, exact, pick};
 
 #[derive(Debug)]
-pub struct Area {
+pub struct Space {
     pub id: String,
     pub name: String,
 }
@@ -23,38 +23,38 @@ pub struct Label {
 }
 
 #[derive(Debug)]
-pub struct Project {
+pub struct Topic {
     pub id: String,
     pub name: String,
-    /// Archived itself or with its areas: still named, left out of the
+    /// Archived itself or with its spaces: still named, left out of the
     /// overview.
     pub archived: bool,
 }
 
-/// Every live area, label and project the caller may see.
+/// Every live space, label and topic the caller may see.
 pub struct Names {
-    pub areas: Vec<Area>,
+    pub spaces: Vec<Space>,
     pub labels: Vec<Label>,
-    pub projects: Vec<Project>,
-    area_name: HashMap<String, String>,
+    pub topics: Vec<Topic>,
+    space_name: HashMap<String, String>,
     label_name: HashMap<String, String>,
-    project_name: HashMap<String, String>,
-    /// Limited to the areas in `areas` (see [`super::AgentSpaces`]).
+    topic_name: HashMap<String, String>,
+    /// Limited to the spaces in `spaces` (see [`super::AgentSpaces`]).
     pub limited: bool,
 }
 
-/// The ids of the areas that `only` names, or None when that's everything:
-/// each is an area's name, or the key an old space had (PER), which stands
+/// The ids of the spaces that `only` names, or None when that's everything:
+/// each is a space's name, or the key an old space had (PER), which stands
 /// for what that space became. One that fits nothing gives nothing.
 fn allowed(
     c: &Connection,
-    areas: &[Area],
+    spaces: &[Space],
     only: &[String],
 ) -> rusqlite::Result<Option<Vec<String>>> {
     let mut ids = Vec::new();
     for given in only {
         let given = given.trim();
-        let named = areas
+        let named = spaces
             .iter()
             .find(|a| a.name.trim().to_lowercase() == given.to_lowercase());
         if let Some(a) = named {
@@ -75,26 +75,26 @@ fn allowed(
 }
 
 impl Names {
-    /// Loads what the caller may see: everything, or only the areas in
-    /// `only` with their projects. Labels are everyone's.
+    /// Loads what the caller may see: everything, or only the spaces in
+    /// `only` with their topics. Labels are everyone's.
     pub fn load(c: &Connection, only: Option<&[String]>) -> rusqlite::Result<Self> {
-        let mut areas: Vec<Area> = c
+        let mut spaces: Vec<Space> = c
             .prepare_cached(
-                "SELECT id, name FROM interests WHERE deleted = 0 ORDER BY position, created_at",
+                "SELECT id, name FROM spaces WHERE deleted = 0 ORDER BY position, created_at",
             )?
             .query_map([], |r| {
-                Ok(Area {
+                Ok(Space {
                     id: r.get(0)?,
                     name: r.get(1)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
         let ids = match only {
-            Some(only) => allowed(c, &areas, only)?,
+            Some(only) => allowed(c, &spaces, only)?,
             None => None,
         };
         if let Some(ids) = &ids {
-            areas.retain(|a| ids.contains(&a.id));
+            spaces.retain(|a| ids.contains(&a.id));
         }
         let labels: Vec<Label> = c
             .prepare_cached("SELECT id, name FROM labels WHERE deleted = 0 ORDER BY name")?
@@ -105,16 +105,16 @@ impl Names {
                 })
             })?
             .collect::<Result<_, _>>()?;
-        let mine: Vec<&str> = areas.iter().map(|a| a.id.as_str()).collect();
-        let projects: Vec<Project> = c
+        let mine: Vec<&str> = spaces.iter().map(|a| a.id.as_str()).collect();
+        let topics: Vec<Topic> = c
             .prepare_cached(&format!(
-                "SELECT id, name, {} FROM projects p WHERE deleted = 0 AND (?1 IS NULL OR {})
+                "SELECT id, name, {} FROM topics p WHERE deleted = 0 AND (?1 IS NULL OR {})
                  ORDER BY position, created_at",
-                crate::archive::project_sql("p"),
-                crate::areas::topic_in_any("p", "?1")
+                crate::archive::topic_sql("p"),
+                crate::space_items::topic_in_any("p", "?1")
             ))?
             .query_map([ids.as_ref().map(|_| json!(mine).to_string())], |r| {
-                Ok(Project {
+                Ok(Topic {
                     id: r.get(0)?,
                     name: r.get(1)?,
                     archived: r.get(2)?,
@@ -123,7 +123,7 @@ impl Names {
             .collect::<Result<_, _>>()?;
         Ok(Names {
             limited: ids.is_some(),
-            area_name: areas
+            space_name: spaces
                 .iter()
                 .map(|a| (a.id.clone(), a.name.clone()))
                 .collect(),
@@ -131,55 +131,55 @@ impl Names {
                 .iter()
                 .map(|l| (l.id.clone(), l.name.clone()))
                 .collect(),
-            project_name: projects
+            topic_name: topics
                 .iter()
                 .map(|p| (p.id.clone(), p.name.clone()))
                 .collect(),
-            areas,
+            spaces,
             labels,
-            projects,
+            topics,
         })
     }
 
-    /// Whether the caller may see work in these areas (a list of ids).
-    pub fn sees(&self, areas: &Value) -> bool {
+    /// Whether the caller may see work in these spaces (a list of ids).
+    pub fn sees(&self, spaces: &Value) -> bool {
         !self.limited
-            || areas
+            || spaces
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
-                .any(|a| self.area_name.contains_key(a))
+                .any(|a| self.space_name.contains_key(a))
     }
 
     /// A task by any of its ids, if the caller may see it.
     pub fn find_task(&self, c: &Connection, given: &str) -> rusqlite::Result<Option<Value>> {
-        Ok(crate::rest::tasks::read(c, given.trim())?.filter(|i| self.sees(&i["areas"])))
+        Ok(crate::rest::tasks::read(c, given.trim())?.filter(|i| self.sees(&i["spaces"])))
     }
 
-    /// The ids of the areas the caller is limited to, if it is.
+    /// The ids of the spaces the caller is limited to, if it is.
     pub fn only(&self) -> Option<Vec<String>> {
         self.limited
-            .then(|| self.areas.iter().map(|a| a.id.clone()).collect())
+            .then(|| self.spaces.iter().map(|a| a.id.clone()).collect())
     }
 
-    /// The areas a limited caller's new work goes in when it names none.
-    pub fn home(&self) -> Option<&Area> {
-        self.areas.first().filter(|_| self.limited)
+    /// The spaces a limited caller's new work goes in when it names none.
+    pub fn home(&self) -> Option<&Space> {
+        self.spaces.first().filter(|_| self.limited)
     }
 
-    pub fn area_name(&self, id: &str) -> Option<&str> {
-        self.area_name.get(id).map(String::as_str)
+    pub fn space_name(&self, id: &str) -> Option<&str> {
+        self.space_name.get(id).map(String::as_str)
     }
 
-    /// The names of the areas in a list of ids, without any the caller
+    /// The names of the spaces in a list of ids, without any the caller
     /// can't see.
-    pub fn area_names(&self, ids: &Value) -> Vec<&str> {
+    pub fn space_names(&self, ids: &Value) -> Vec<&str> {
         ids.as_array()
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
-            .filter_map(|id| self.area_name(id))
+            .filter_map(|id| self.space_name(id))
             .collect()
     }
 
@@ -187,20 +187,20 @@ impl Names {
         self.label_name.get(id).map(String::as_str)
     }
 
-    pub fn project_name(&self, id: &str) -> Option<&str> {
-        self.project_name.get(id).map(String::as_str)
+    pub fn topic_name(&self, id: &str) -> Option<&str> {
+        self.topic_name.get(id).map(String::as_str)
     }
 
-    /// An area by name or id, as [`crate::resolve::pick`] reads names.
-    pub fn area(&self, given: &str) -> Result<&Area, ToolError> {
+    /// A space by name or id, as [`crate::resolve::pick`] reads names.
+    pub fn space(&self, given: &str) -> Result<&Space, ToolError> {
         let given = given.trim();
-        match pick(given, &self.areas, |a| &a.id, |a| vec![&a.name]) {
+        match pick(given, &self.spaces, |a| &a.id, |a| vec![&a.name]) {
             Pick::One(a) => Ok(a),
             Pick::Many(m) => Err(ToolError(format!(
-                "{given:?} could be the area {}; give more of the name",
+                "{given:?} could be the space {}; give more of the name",
                 either(m.iter().map(|a| &a.name))
             ))),
-            Pick::None => Err(ToolError(format!("no area {given:?}; see list_areas"))),
+            Pick::None => Err(ToolError(format!("no space {given:?}; see list_spaces"))),
         }
     }
 
@@ -232,10 +232,10 @@ impl Names {
         }
     }
 
-    /// A project by name or id, as [`crate::resolve::pick`] reads names.
-    pub fn project(&self, given: &str) -> Result<&Project, ToolError> {
+    /// A topic by name or id, as [`crate::resolve::pick`] reads names.
+    pub fn topic(&self, given: &str) -> Result<&Topic, ToolError> {
         let given = given.trim();
-        match pick(given, &self.projects, |p| &p.id, |p| vec![&p.name]) {
+        match pick(given, &self.topics, |p| &p.id, |p| vec![&p.name]) {
             Pick::One(p) => Ok(p),
             Pick::Many(m) => Err(ToolError(format!(
                 "{given:?} could be the topic {}; give more of the name, or its id",
@@ -243,15 +243,15 @@ impl Names {
             ))),
             Pick::None => Err(ToolError(format!(
                 "no topic {given:?}{}; call get_context for the topics",
-                did_you_mean(given, self.projects.iter().map(|p| p.name.as_str()))
+                did_you_mean(given, self.topics.iter().map(|p| p.name.as_str()))
             ))),
         }
     }
 
-    /// Whether a project is called `name`: the whole name.
-    pub fn has_project(&self, name: &str) -> bool {
+    /// Whether a topic is called `name`: the whole name.
+    pub fn has_topic(&self, name: &str) -> bool {
         !matches!(
-            exact(name, &self.projects, |p| &p.id, |p| vec![&p.name]),
+            exact(name, &self.topics, |p| &p.id, |p| vec![&p.name]),
             Pick::None
         )
     }
@@ -339,12 +339,12 @@ impl Names {
         if i["archived"] == true {
             o.insert("archived".into(), json!(true));
         }
-        if let Some(p) = i["project_id"].as_str() {
-            o.insert("topic".into(), json!(self.project_name(p).unwrap_or(p)));
+        if let Some(p) = i["topic_id"].as_str() {
+            o.insert("topic".into(), json!(self.topic_name(p).unwrap_or(p)));
         }
-        let areas = self.area_names(&i["areas"]);
-        if full || !areas.is_empty() {
-            o.insert("areas".into(), json!(areas));
+        let spaces = self.space_names(&i["spaces"]);
+        if full || !spaces.is_empty() {
+            o.insert("spaces".into(), json!(spaces));
         }
         let labels = ids(&i["labels"]);
         if !labels.is_empty() {
@@ -396,9 +396,9 @@ mod tests {
     fn database() -> Connection {
         let c = crate::db::Db::open_in_memory().unwrap().into_connection();
         c.execute_batch(
-            "INSERT INTO interests (id, name, position, created_at, updated_at) VALUES
+            "INSERT INTO spaces (id, name, position, created_at, updated_at) VALUES
                  ('w', 'Work', 'a', 0, 0), ('p', 'Personal', 'b', 0, 0);
-             INSERT INTO projects (id, interest_id, name, position, created_at, updated_at) VALUES
+             INSERT INTO topics (id, space_id, name, position, created_at, updated_at) VALUES
                  ('l', 'w', 'Launch', 'a', 0, 0), ('lp', 'w', 'Launch party', 'b', 0, 0),
                  ('q', 'p', 'Q1 planning', 'c', 0, 0);
              INSERT INTO labels (id, name, created_at, updated_at) VALUES
@@ -414,16 +414,16 @@ mod tests {
         Names::load(&database(), None).unwrap()
     }
 
-    /// A limit names areas, or old spaces by their keys, and one that fits
+    /// A limit names spaces, or old spaces by their keys, and one that fits
     /// nothing lets nothing through.
     #[test]
-    fn a_limit_goes_by_area_name_or_old_key() {
+    fn a_limit_goes_by_space_name_or_old_key() {
         let c = database();
         let load = |only: &[&str]| {
             let only: Vec<String> = only.iter().map(|s| s.to_string()).collect();
             let n = Names::load(&c, Some(&only)).unwrap();
-            let areas: Vec<String> = n.areas.iter().map(|a| a.id.clone()).collect();
-            (n.limited, areas.join(","), n.projects.len())
+            let spaces: Vec<String> = n.spaces.iter().map(|a| a.id.clone()).collect();
+            (n.limited, spaces.join(","), n.topics.len())
         };
         assert_eq!(load(&["personal"]), (true, "p".into(), 1));
         assert_eq!(load(&["wrk"]), (true, "w".into(), 2));
@@ -434,18 +434,18 @@ mod tests {
         let n = Names::load(&c, Some(&["wrk".into()])).unwrap();
         assert!(n.sees(&json!(["p", "w"])));
         assert!(!n.sees(&json!(["p"])));
-        assert!(!n.sees(&json!([])), "loose work is no area's");
+        assert!(!n.sees(&json!([])), "loose work is no space's");
     }
 
     #[test]
     fn names_resolve_by_id_whole_name_then_start() {
         let n = names();
-        assert_eq!(n.area("wo").unwrap().id, "w");
-        assert_eq!(n.area("per").unwrap().id, "p");
-        assert_eq!(n.project("launch").unwrap().id, "l");
-        assert_eq!(n.project("q1-planning").unwrap().id, "q");
-        assert_eq!(n.project("q1").unwrap().id, "q");
-        let e = n.project("lau").unwrap_err().0;
+        assert_eq!(n.space("wo").unwrap().id, "w");
+        assert_eq!(n.space("per").unwrap().id, "p");
+        assert_eq!(n.topic("launch").unwrap().id, "l");
+        assert_eq!(n.topic("q1-planning").unwrap().id, "q");
+        assert_eq!(n.topic("q1").unwrap().id, "q");
+        let e = n.topic("lau").unwrap_err().0;
         assert!(e.contains("\"Launch\" or \"Launch party\""), "{e}");
         assert_eq!(n.label("#bu").unwrap().id, "lb");
         let e = n.label("b").unwrap_err().0;
@@ -453,8 +453,8 @@ mod tests {
         // Whether a name is taken goes by whole names only.
         assert!(n.label_named("bu").is_none());
         assert!(n.label_named("Bug").is_some());
-        assert!(!n.has_project("Laun"));
-        assert!(n.has_project("launch party"));
+        assert!(!n.has_topic("Laun"));
+        assert!(n.has_topic("launch party"));
     }
 
     #[test]

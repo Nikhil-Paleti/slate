@@ -7,8 +7,8 @@ use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
-use crate::areas::{task_in_any, task_main};
 use crate::model::Reject;
+use crate::space_items::{task_in_any, task_main};
 
 /// Now in Unix ms, in SQL.
 pub const NOW_MS: &str = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
@@ -39,18 +39,18 @@ pub fn children_sql(task_col: &str) -> String {
     )
 }
 
-/// Time on a project's live tasks (subtasks carry the project too).
-pub fn project_sql(project_col: &str) -> String {
+/// Time on a topic's live tasks (subtasks carry the topic too).
+pub fn topic_sql(topic_col: &str) -> String {
     format!(
         "(SELECT coalesce(sum({}), 0) FROM timeentries e JOIN tasks pi ON pi.id = e.task_id
-          WHERE pi.project_id = {project_col} AND pi.deleted = 0 AND {LIVE})",
+          WHERE pi.topic_id = {topic_col} AND pi.deleted = 0 AND {LIVE})",
         duration_sql()
     )
 }
 
 fn select() -> String {
     format!(
-        "SELECT e.id, e.task_id, i.short_id, i.title, {main} AS main_area, e.started_at, e.ended_at,
+        "SELECT e.id, e.task_id, i.short_id, i.title, {main} AS main_space, e.started_at, e.ended_at,
                 e.note, e.created_at, e.updated_at, {dur} AS duration_ms, e.agent
          FROM timeentries e
          LEFT JOIN tasks i ON i.id = e.task_id
@@ -66,7 +66,7 @@ pub fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "task_id": r.get::<_, Option<String>>("task_id")?,
         "task": r.get::<_, Option<String>>("short_id")?,
         // Where its time counts.
-        "interest_id": r.get::<_, Option<String>>("main_area")?,
+        "space_id": r.get::<_, Option<String>>("main_space")?,
         "task_title": r.get::<_, Option<String>>("title")?,
         "started_at": r.get::<_, i64>("started_at")?,
         "ended_at": r.get::<_, i64>("ended_at")?,
@@ -95,7 +95,7 @@ pub fn entries(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
 }
 
 /// Entries that overlap `[from, to)` (Unix ms), oldest first, and the time
-/// inside that window. `only` limits them to tasks in those areas.
+/// inside that window. `only` limits them to tasks in those spaces.
 pub fn report(
     c: &Connection,
     from: i64,
@@ -117,7 +117,7 @@ pub fn report(
         ));
     }
     let sql = format!(
-        "SELECT e.id, e.task_id, i.short_id, i.title, {main} AS main_area, e.started_at, e.ended_at,
+        "SELECT e.id, e.task_id, i.short_id, i.title, {main} AS main_space, e.started_at, e.ended_at,
                 e.note, e.created_at, e.updated_at, {dur} AS duration_ms,
                 max(0, min(e.ended_at, ?2) - max(e.started_at, ?1)) AS inside,
                 e.agent

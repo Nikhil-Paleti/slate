@@ -152,11 +152,11 @@ mod tests {
         ];
         let space = serde_json::json!({"name": "Home"});
         let (code, _) = app
-            .request_with(Method::POST, "/api/interests", Some(space.clone()), &evil)
+            .request_with(Method::POST, "/api/spaces", Some(space.clone()), &evil)
             .await;
         assert_eq!(code, StatusCode::FORBIDDEN);
         let (code, _) = app
-            .request_with(Method::GET, "/api/interests", None, &evil)
+            .request_with(Method::GET, "/api/spaces", None, &evil)
             .await;
         assert_eq!(code, StatusCode::OK, "reads are left to CORS");
         let own = [
@@ -164,7 +164,7 @@ mod tests {
             ("host", "slate.example"),
         ];
         let (code, _) = app
-            .request_with(Method::POST, "/api/interests", Some(space), &own)
+            .request_with(Method::POST, "/api/spaces", Some(space), &own)
             .await;
         assert_eq!(code, StatusCode::CREATED);
     }

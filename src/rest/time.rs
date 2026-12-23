@@ -223,7 +223,7 @@ mod tests {
     }
 
     async fn fill(app: TestApp) -> TestApp {
-        app.post("/api/interests", json!({"id": "p", "name": "Personal"}))
+        app.post("/api/spaces", json!({"id": "p", "name": "Personal"}))
             .await;
         app.loose_topic("home", "Home").await;
         for (id, title, parent) in [
@@ -235,7 +235,7 @@ mod tests {
                 .post(
                     "/api/tasks",
                     json!({"id": id, "title": title,
-                           "parent_id": parent, "project_id": "home"}),
+                           "parent_id": parent, "topic_id": "home"}),
                 )
                 .await;
             assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -264,7 +264,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn totals_add_up_to_parents_and_projects() {
+    async fn totals_add_up_to_parents_and_topics() {
         let app = setup().await;
         let now = now_ms();
         let add = |task: &'static str, hours: i64| {
@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(a["time"]["total_ms"], 3 * HOUR, "the subtask's hour counts");
         let (_, list) = app.get("/api/tasks?parent=none&sort=created").await;
         assert_eq!(list["tasks"][0]["time"]["total_ms"], 3 * HOUR);
-        let (_, home) = app.get("/api/projects/home").await;
+        let (_, home) = app.get("/api/topics/home").await;
         assert_eq!(home["time_ms"], 6 * HOUR);
 
         // A deleted subtask's time drops out.
