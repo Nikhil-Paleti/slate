@@ -63,7 +63,7 @@ pub fn update_task_schema() -> Value {
     let mut props = task_fields();
     props.insert(
         "id".into(),
-        json!({ "type": "string", "description": "Short id, e.g. WRK-12." }),
+        json!({ "type": "string", "description": "Short id, e.g. 7k3m9x2q." }),
     );
     props.insert("space".into(), json!({ "type": "string", "description": "Move to this space, with its subtasks. It gets a new short id there (the old one still finds it); its topic and the old space's labels come off unless given." }));
     props.insert("archived".into(), json!({ "type": "boolean", "description": "true archives it: it leaves lists, the board and get_context but stays editable, searchable and counted, and its subtasks go with it. false brings it back. Setting an archived task back to an open status brings it back too." }));
@@ -295,7 +295,7 @@ pub fn near_duplicate(
     // A letter off per 12, so short titles must match exactly.
     let allowed = want.chars().count() / 12;
     let mut stmt = c.prepare_cached(
-        "SELECT s.key || '-' || t.number, t.title FROM tasks t JOIN spaces s ON s.id = t.space_id
+        "SELECT t.short_id, t.title FROM tasks t
          WHERE t.space_id = ?1 AND t.deleted = 0 AND t.kind = ?2
            AND t.status IN ('backlog', 'todo', 'in_progress')",
     )?;
@@ -406,7 +406,7 @@ pub fn update_task_in(
     args: &Value,
 ) -> Result<String, ToolError> {
     let Some(given) = args["id"].as_str() else {
-        return Err(ToolError("id is required, e.g. WRK-12".into()));
+        return Err(ToolError("id is required, e.g. 7k3m9x2q".into()));
     };
     let Some(task) = names.find_task(w.tx(), given)? else {
         return Err(ToolError(format!("no task {given:?}")));
@@ -491,17 +491,17 @@ mod tests {
             "create_task",
             json!({"space": "Work", "title": "  Ship the beta ", "priority": "high",
                    "labels": ["bug"], "topic": "launch", "due": "2026-12-24",
-                   "parent": "WRK-1"}),
+                   "parent": "00000001"}),
         )
         .await;
-        assert_eq!(new["id"], "WRK-3");
+        assert_eq!(new["id"], "00000004");
         assert_eq!(new["title"], "Ship the beta");
         assert_eq!(new["status"], "backlog", "no estimate, so Backlog");
         assert_eq!(new["priority"], "high");
         assert_eq!(new["labels"], json!(["bug"]));
         assert_eq!(new["topic"], "Launch");
         assert_eq!(new["due"], "2026-12-24");
-        assert_eq!(new["parent"], "WRK-1");
+        assert_eq!(new["parent"], "00000001");
 
         let plain = tool(
             &app,
@@ -509,7 +509,7 @@ mod tests {
             json!({"space": "PER", "title": "Call mom"}),
         )
         .await;
-        assert_eq!(plain["id"], "PER-2");
+        assert_eq!(plain["id"], "00000005");
         assert!(plain.get("labels").is_none());
     }
 
@@ -520,7 +520,7 @@ mod tests {
         let kid = tool(
             &app,
             "create_task",
-            json!({"space": "WRK", "title": "Repro the bug", "parent": "WRK-1"}),
+            json!({"space": "WRK", "title": "Repro the bug", "parent": "00000001"}),
         )
         .await;
         assert_eq!(kid["topic"], "Launch", "{kid}");
@@ -534,7 +534,7 @@ mod tests {
         let moved = tool(
             &app,
             "update_task",
-            json!({"id": loose["id"], "parent": "WRK-1"}),
+            json!({"id": loose["id"], "parent": "00000001"}),
         )
         .await;
         assert_eq!(moved["topic"], "Launch", "{moved}");
@@ -542,7 +542,7 @@ mod tests {
         let far = tool(
             &app,
             "create_task",
-            json!({"space": "PER", "title": "Far away", "parent": "WRK-1"}),
+            json!({"space": "PER", "title": "Far away", "parent": "00000001"}),
         )
         .await;
         assert!(far.get("topic").is_none(), "{far}");
@@ -578,7 +578,7 @@ mod tests {
         let moved = tool(
             &app,
             "update_task",
-            json!({"id": "PER-1", "new_labels": ["home"]}),
+            json!({"id": "00000003", "new_labels": ["home"]}),
         )
         .await;
         assert_eq!(moved["labels"], json!(["errand", "home"]));
@@ -629,7 +629,12 @@ mod tests {
         let msg = tool_error(&app, "update_task", json!({"id": id, "kind": "idea"})).await;
         assert!(msg.contains("task or note"), "{msg}");
         // A loose task can't become a note until it has a home.
-        let msg = tool_error(&app, "update_task", json!({"id": "PER-1", "kind": "note"})).await;
+        let msg = tool_error(
+            &app,
+            "update_task",
+            json!({"id": "00000003", "kind": "note"}),
+        )
+        .await;
         assert!(msg.contains("needs a topic or an area"), "{msg}");
         // A note has no Backlog: one made from a backlog task, or asked for
         // in Backlog, is in Todo.
@@ -664,7 +669,7 @@ mod tests {
             let msg =
                 tool_error(&app, "create_task", json!({"space": "WRK", "title": title})).await;
             assert!(
-                msg.starts_with("WRK-1 \"Fix login bug\" is already open"),
+                msg.starts_with("00000001 \"Fix login bug\" is already open"),
                 "{title}: {msg}"
             );
         }
@@ -703,13 +708,13 @@ mod tests {
         tool(
             &app,
             "add_checklist_items",
-            json!({"id": "PER-1", "items": ["Milk", "Eggs", "Bread"]}),
+            json!({"id": "00000003", "items": ["Milk", "Eggs", "Bread"]}),
         )
         .await;
         let out = tool(
             &app,
             "update_task",
-            json!({"id": "PER-1", "priority": "high",
+            json!({"id": "00000003", "priority": "high",
                    "checklist_edits": [{"item": 1, "remove": true}, {"item": 2, "done": true},
                                        {"item": "bread", "text": "Rye bread"}],
                    "add_checklist": ["Coffee"]}),
@@ -728,17 +733,17 @@ mod tests {
         tool(
             &app,
             "update_task",
-            json!({"id": "PER-1", "add_checklist": ["Tea"]}),
+            json!({"id": "00000003", "add_checklist": ["Tea"]}),
         )
         .await;
         let msg = tool_error(
             &app,
             "update_task",
-            json!({"id": "PER-1", "title": "Shop", "checklist_edits": [{"item": 1, "done": false}, {"item": 9, "done": true}]}),
+            json!({"id": "00000003", "title": "Shop", "checklist_edits": [{"item": 1, "done": false}, {"item": 9, "done": true}]}),
         )
         .await;
         assert!(msg.contains("9"), "{msg}");
-        let task = tool(&app, "get_task", json!({"id": "PER-1"})).await;
+        let task = tool(&app, "get_task", json!({"id": "00000003"})).await;
         assert_eq!(task["title"], "Buy groceries");
         assert_eq!(task["checklist"][0]["done"], true);
         assert_eq!(task["checklist"].as_array().unwrap().len(), 4);
@@ -811,22 +816,32 @@ mod tests {
         let out = tool(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "estimate": "1h30", "do_on": "2026-12-18", "do_at": "14:00"}),
+            json!({"id": "00000001", "estimate": "1h30", "do_on": "2026-12-18", "do_at": "14:00"}),
         )
         .await;
         assert_eq!(out["estimate_minutes"], 90);
         assert_eq!(out["do_on"], "2026-12-18");
         assert_eq!(out["do_at"], "14:00");
-        let out = tool(&app, "update_task", json!({"id": "WRK-1", "estimate": 45})).await;
+        let out = tool(
+            &app,
+            "update_task",
+            json!({"id": "00000001", "estimate": 45}),
+        )
+        .await;
         assert_eq!(out["estimate_minutes"], 45);
         let msg = tool_error(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "do_on": null, "do_at": "15:00"}),
+            json!({"id": "00000001", "do_on": null, "do_at": "15:00"}),
         )
         .await;
         assert!(msg.contains("send do_on"), "{msg}");
-        let out = tool(&app, "update_task", json!({"id": "WRK-1", "do_on": null})).await;
+        let out = tool(
+            &app,
+            "update_task",
+            json!({"id": "00000001", "do_on": null}),
+        )
+        .await;
         assert!(
             out.get("do_at").is_none(),
             "a time goes with its day: {out}"
@@ -840,7 +855,7 @@ mod tests {
             let out = tool(
                 &app,
                 "update_task",
-                json!({"id": "WRK-1", "priority": word}),
+                json!({"id": "00000001", "priority": word}),
             )
             .await;
             assert_eq!(
@@ -854,14 +869,14 @@ mod tests {
         let out = tool(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "estimate_minutes": 50}),
+            json!({"id": "00000001", "estimate_minutes": 50}),
         )
         .await;
         assert_eq!(out["estimate_minutes"], 50, "the name tasks show works too");
         let out = tool(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "estimate": null, "do_on": null, "do_at": null}),
+            json!({"id": "00000001", "estimate": null, "do_on": null, "do_at": null}),
         )
         .await;
         assert!(
@@ -875,8 +890,12 @@ mod tests {
             (json!("1d"), "try 90m, 1h"),
             (json!(0), "at least 1"),
         ] {
-            let msg =
-                tool_error(&app, "update_task", json!({"id": "WRK-1", "estimate": est})).await;
+            let msg = tool_error(
+                &app,
+                "update_task",
+                json!({"id": "00000001", "estimate": est}),
+            )
+            .await;
             assert!(msg.contains(want), "{est}: {msg}");
         }
     }
@@ -888,7 +907,7 @@ mod tests {
         let out = tool(
             &app,
             "update_task",
-            json!({"id": "wrk-1", "status": "in_progress", "estimate": "1h", "add_labels": ["errand"]}),
+            json!({"id": "00000001", "status": "in_progress", "estimate": "1h", "add_labels": ["errand"]}),
         )
         .await;
         assert_eq!(out["status"], "in_progress");
@@ -898,23 +917,28 @@ mod tests {
         let out = tool(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "remove_labels": ["bug"], "topic": null, "due": "2027-01-02"}),
+            json!({"id": "00000001", "remove_labels": ["bug"], "topic": null, "due": "2027-01-02"}),
         )
         .await;
         assert_eq!(out["labels"], json!(["errand"]));
         assert!(out.get("topic").is_none());
         assert_eq!(out["due"], "2027-01-02");
 
-        let moved = tool(&app, "update_task", json!({"id": "PER-1", "space": "WRK"})).await;
-        assert_eq!(moved["id"], "WRK-3");
+        let moved = tool(
+            &app,
+            "update_task",
+            json!({"id": "00000003", "space": "WRK"}),
+        )
+        .await;
+        assert_eq!(moved["id"], "00000003");
         assert_eq!(moved["space"], "WRK");
 
-        let msg = tool_error(&app, "update_task", json!({"id": "WRK-1"})).await;
+        let msg = tool_error(&app, "update_task", json!({"id": "00000001"})).await;
         assert!(msg.contains("nothing to change"), "{msg}");
         let msg = tool_error(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "priority": "asap"}),
+            json!({"id": "00000001", "priority": "asap"}),
         )
         .await;
         assert!(msg.contains("priority"), "{msg}");

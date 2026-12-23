@@ -64,6 +64,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/039_topic_color.sql")),
     Migration::Sql(include_str!("../migrations/040_expand_subtasks.sql")),
     Migration::Rust(crate::moves::end_timers),
+    Migration::Rust(crate::moves::task_ids),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -653,7 +654,9 @@ mod tests {
             1
         );
         assert_eq!(
-            count("SELECT count(*) FROM changes WHERE entity = 'task'"),
+            count(
+                "SELECT count(*) FROM changes WHERE entity = 'task' AND field NOT IN ('short_id', 'old_id')"
+            ),
             2
         );
         assert_eq!(
@@ -664,7 +667,11 @@ mod tests {
             count("SELECT count(*) FROM changes WHERE entity = 'issue' OR field = 'issue_id'"),
             0
         );
-        assert_eq!(seqs(&conn), before, "seqs stay as they were");
+        assert_eq!(
+            seqs(&conn)[..before.len()],
+            before,
+            "seqs stay as they were"
+        );
         // No table or index is still named after issues.
         assert_eq!(
             count("SELECT count(*) FROM sqlite_schema WHERE name LIKE '%issue%'"),

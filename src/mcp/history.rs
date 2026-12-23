@@ -175,7 +175,7 @@ mod tests {
         tool(
             &app,
             "update_task",
-            json!({"id": "WRK-2", "archived": true, "description": "Posted on the blog"}),
+            json!({"id": "00000002", "archived": true, "description": "Posted on the blog"}),
         )
         .await;
 
@@ -183,7 +183,7 @@ mod tests {
         let results = out["results"].as_array().unwrap();
         assert_eq!(results.len(), 2, "{out}");
         assert_eq!(results[0]["kind"], "topic");
-        assert_eq!(results[1]["id"], "WRK-2");
+        assert_eq!(results[1]["id"], "00000002");
         assert_eq!(results[1]["archived"], true, "archived, and last");
 
         let out = tool(&app, "search", json!({"query": "blog"})).await;

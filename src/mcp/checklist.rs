@@ -19,7 +19,7 @@ pub fn add_checklist_items_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "id": { "type": "string", "description": "The task's short id, e.g. PER-12." },
+            "id": { "type": "string", "description": "The task's short id, e.g. 7k3m9x2q." },
             "items": {
                 "type": "array",
                 "items": { "type": "string" },
@@ -36,7 +36,7 @@ pub fn update_checklist_item_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "id": { "type": "string", "description": "The task's short id, e.g. PER-12." },
+            "id": { "type": "string", "description": "The task's short id, e.g. 7k3m9x2q." },
             "item": {
                 "type": ["integer", "string"],
                 "description": "The item's number in the checklist (1 is the first) or its text."
@@ -69,7 +69,7 @@ fn task(
         None => Err(ToolError(format!("no task {given:?}"))),
         Some(i) => {
             let id = i["id"].as_str().unwrap_or_default().to_owned();
-            let key = i["identifier"].as_str().unwrap_or(&id).to_owned();
+            let key = i["short_id"].as_str().unwrap_or(&id).to_owned();
             Ok((id, key))
         }
     })
@@ -315,10 +315,10 @@ mod tests {
         let out = tool(
             &app,
             "add_checklist_items",
-            json!({"id": "per-1", "items": ["Eggs", " Oat milk ", "Bread"]}),
+            json!({"id": "00000003", "items": ["Eggs", " Oat milk ", "Bread"]}),
         )
         .await;
-        assert_eq!(out["id"], "PER-1");
+        assert_eq!(out["id"], "00000003");
         assert_eq!(
             out["checklist"][1],
             json!({"n": 2, "text": "Oat milk", "done": false})
@@ -327,34 +327,34 @@ mod tests {
         let out = tool(
             &app,
             "update_checklist_item",
-            json!({"id": "PER-1", "item": "milk", "done": true}),
+            json!({"id": "00000003", "item": "milk", "done": true}),
         )
         .await;
         assert_eq!(out["checklist"][1]["done"], true);
         let out = tool(
             &app,
             "update_checklist_item",
-            json!({"id": "PER-1", "item": 3, "text": "Sourdough"}),
+            json!({"id": "00000003", "item": 3, "text": "Sourdough"}),
         )
         .await;
         assert_eq!(out["checklist"][2]["text"], "Sourdough");
         let out = tool(
             &app,
             "update_checklist_item",
-            json!({"id": "PER-1", "item": "EGGS", "remove": true}),
+            json!({"id": "00000003", "item": "EGGS", "remove": true}),
         )
         .await;
         assert_eq!(out["checklist"].as_array().unwrap().len(), 2);
         assert_eq!(out["checklist"][0]["n"], 1);
 
-        let task = tool(&app, "get_task", json!({"id": "PER-1"})).await;
+        let task = tool(&app, "get_task", json!({"id": "00000003"})).await;
         assert_eq!(task["checklist"][0]["text"], "Oat milk");
         let list = tool(&app, "list_tasks", json!({"space": "PER"})).await;
         assert_eq!(
             list["spaces"][0]["tasks"][0]["checklist"],
             json!({"total": 2, "done": 1})
         );
-        let plain = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        let plain = tool(&app, "get_task", json!({"id": "00000001"})).await;
         assert!(plain.get("checklist").is_none());
     }
 
@@ -365,34 +365,34 @@ mod tests {
         let msg = tool_error(
             &app,
             "update_checklist_item",
-            json!({"id": "PER-1", "item": 1, "done": true}),
+            json!({"id": "00000003", "item": 1, "done": true}),
         )
         .await;
         assert!(msg.contains("no checklist"), "{msg}");
         tool(
             &app,
             "add_checklist_items",
-            json!({"id": "PER-1", "items": ["Eggs", "Egg cups"]}),
+            json!({"id": "00000003", "items": ["Eggs", "Egg cups"]}),
         )
         .await;
         let msg = tool_error(
             &app,
             "update_checklist_item",
-            json!({"id": "PER-1", "item": "egg", "done": true}),
+            json!({"id": "00000003", "item": "egg", "done": true}),
         )
         .await;
         assert!(msg.contains("more than one"), "{msg}");
         let msg = tool_error(
             &app,
             "update_checklist_item",
-            json!({"id": "PER-1", "item": 9, "done": true}),
+            json!({"id": "00000003", "item": 9, "done": true}),
         )
         .await;
         assert!(msg.contains("1. Eggs; 2. Egg cups"), "{msg}");
         let msg = tool_error(
             &app,
             "update_checklist_item",
-            json!({"id": "PER-1", "item": 1}),
+            json!({"id": "00000003", "item": 1}),
         )
         .await;
         assert!(msg.contains("nothing to change"), "{msg}");
@@ -406,7 +406,7 @@ mod tests {
         let msg = tool_error(
             &app,
             "add_checklist_items",
-            json!({"id": "PER-1", "items": [" "]}),
+            json!({"id": "00000003", "items": [" "]}),
         )
         .await;
         assert!(msg.contains("none empty"), "{msg}");

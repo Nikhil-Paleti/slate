@@ -61,7 +61,7 @@ fn some_of(rows: &[Value]) -> String {
     let mut ids: Vec<&str> = rows
         .iter()
         .take(5)
-        .filter_map(|r| r["identifier"].as_str())
+        .filter_map(|r| r["short_id"].as_str())
         .collect();
     if rows.len() > 5 {
         ids.push("…");
@@ -141,7 +141,7 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         }
         let mut ids = Vec::with_capacity(rows.len());
         for row in &rows {
-            let short = row["identifier"].as_str().unwrap_or_default().to_owned();
+            let short = row["short_id"].as_str().unwrap_or_default().to_owned();
             // Names again each time, so labels new_labels made are found.
             let names = Names::load(w.tx(), only.as_deref())?;
             let mut step = set.clone();
@@ -233,7 +233,7 @@ mod tests {
         )
         .await;
         assert!(
-            msg.starts_with("the filter matches 2 tasks (WRK-1, WRK-3), not 1"),
+            msg.starts_with("the filter matches 2 tasks (00000001, 00000004), not 1"),
             "{msg}"
         );
         assert!(msg.contains("nothing was changed"), "{msg}");
@@ -245,7 +245,7 @@ mod tests {
     async fn a_failed_task_changes_none() {
         let app = TestApp::new().await;
         seed(&app).await;
-        // WRK-3 has no estimate, so it can't move to todo; WRK-1 can't either.
+        // 00000004 has no estimate, so it can't move to todo; 00000001 can't either.
         add(&app, "Crash on save").await;
         let msg = tool_error(
             &app,
@@ -283,7 +283,7 @@ mod tests {
             .find(|s| s["key"] == "PER")
             .unwrap();
         assert_eq!(per["tasks"][0]["title"], "Buy food");
-        let task = tool(&app, "get_task", json!({"id": "PER-1"})).await;
+        let task = tool(&app, "get_task", json!({"id": "00000003"})).await;
         assert_eq!(task["title"], "Buy groceries");
     }
 
@@ -298,7 +298,7 @@ mod tests {
                 .starts_with("expect is how many")
         );
         assert!(
-            err(json!({"where": {}, "expect": 1, "set": {"id": "WRK-1"}}))
+            err(json!({"where": {}, "expect": 1, "set": {"id": "00000001"}}))
                 .await
                 .contains("takes no id")
         );

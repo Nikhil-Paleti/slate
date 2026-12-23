@@ -68,7 +68,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "get_task",
         title: "Show a task",
-        description: "Shows one task in full by its short id (e.g. PER-12): description (markdown), \
+        description: "Shows one task in full by its short id (e.g. 7k3m9x2q): description (markdown), \
         labels, topic, areas (the main one first), due date, parent, subtasks, checklist (numbered from 1), links \
         to other tasks (blocks, blocked_by, relates, source_of, came_from), and the canvases \
         it sits on, with the frame it's in on each.",
@@ -640,15 +640,15 @@ mod tests {
         let msg = tool_error(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "priority": "low", "titel": "Fix the login bug"}),
+            json!({"id": "00000001", "priority": "low", "titel": "Fix the login bug"}),
         )
         .await;
         assert!(msg.contains("\"titel\""), "{msg}");
         assert!(msg.contains("title") && msg.contains("add_labels"), "{msg}");
-        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        let task = tool(&app, "get_task", json!({"id": "00000001"})).await;
         assert_eq!(task["title"], "Fix login bug", "nothing changed");
         assert_eq!(task["priority"], "urgent", "nothing changed");
-        let msg = tool_error(&app, "get_context", json!({"id": "WRK-1"})).await;
+        let msg = tool_error(&app, "get_context", json!({"id": "00000001"})).await;
         assert!(msg.ends_with("it takes none"), "{msg}");
     }
 

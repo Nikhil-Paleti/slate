@@ -24,10 +24,10 @@ fn task_arg(body: &Fields, name: &str) -> ApiResult<String> {
     body.get(name)
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .ok_or_else(|| ApiError::BadRequest(format!("{name} is required: a task id or WRK-12")))
+        .ok_or_else(|| ApiError::BadRequest(format!("{name} is required: a task's id")))
 }
 
-/// `POST /api/links` with `from` and `to` (ids or WRK-12) and `kind`
+/// `POST /api/links` with `from` and `to` (ids) and `kind`
 /// (`blocks`, `relates` or `source`). The link's id comes from its two tasks
 /// and kind (see [`links::link_id`]). The same link made twice is one link:
 /// the second answers 200 with the first.
@@ -109,7 +109,7 @@ mod tests {
         let (status, link) = app
             .post(
                 "/api/links",
-                json!({"from": "PER-1", "to": "paint", "kind": "blocks"}),
+                json!({"from": "00000001", "to": "paint", "kind": "blocks"}),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{link}");
@@ -122,23 +122,23 @@ mod tests {
         let (status, again) = app
             .post(
                 "/api/links",
-                json!({"from": "sand", "to": "PER-2", "kind": "blocks"}),
+                json!({"from": "sand", "to": "00000002", "kind": "blocks"}),
             )
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(again["id"], link["id"]);
 
-        let (_, sand) = app.get("/api/tasks/PER-1").await;
+        let (_, sand) = app.get("/api/tasks/00000001").await;
         assert_eq!(sand["links"][0]["role"], "blocks");
-        assert_eq!(sand["links"][0]["task"]["identifier"], "PER-2");
-        let (_, paint) = app.get("/api/tasks/PER-2").await;
+        assert_eq!(sand["links"][0]["task"]["short_id"], "00000002");
+        let (_, paint) = app.get("/api/tasks/00000002").await;
         assert_eq!(paint["links"][0]["role"], "blocked_by");
         assert_eq!(paint["links"][0]["task"]["title"], "Sand the doors");
 
         let path = format!("/api/links/{}", link["id"].as_str().unwrap());
         let (status, _) = app.request(Method::DELETE, &path, None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        let (_, paint) = app.get("/api/tasks/PER-2").await;
+        let (_, paint) = app.get("/api/tasks/00000002").await;
         assert_eq!(paint["links"], json!([]));
 
         // Made again, it's the same row back.

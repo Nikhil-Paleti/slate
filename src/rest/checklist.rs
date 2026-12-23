@@ -1,5 +1,5 @@
 //! Checklist items on tasks. They're added through their task
-//! (`POST /api/tasks/{id or WRK-12}/checklist`) and changed by their own id;
+//! (`POST /api/tasks/{id}/checklist`) and changed by their own id;
 //! `GET /api/tasks/{id}` lists them as `checklist_items`.
 
 use axum::extract::{Path, State};
@@ -30,7 +30,7 @@ async fn fetch(engine: &Engine, id: String) -> ApiResult<Json<Value>> {
         .ok_or_else(|| not_found(Entity::CheckItem))
 }
 
-/// `POST /api/tasks/{id or WRK-12}/checklist` with `text`, and optionally
+/// `POST /api/tasks/{id}/checklist` with `text`, and optionally
 /// `done` and `position`. Goes at the end unless a position is given.
 async fn add(
     State(engine): State<Engine>,
@@ -119,7 +119,7 @@ mod tests {
     async fn add_tick_reorder_delete() {
         let app = setup().await;
         let (status, eggs) = app
-            .post("/api/tasks/PER-1/checklist", json!({"text": "Eggs"}))
+            .post("/api/tasks/00000001/checklist", json!({"text": "Eggs"}))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{eggs}");
         assert_eq!(eggs["task_id"], "shop");
@@ -137,7 +137,7 @@ mod tests {
         assert!(eggs["position"].as_str() < milk["position"].as_str());
         assert!(milk["position"].as_str() < bread["position"].as_str());
 
-        let (_, task) = app.get("/api/tasks/PER-1").await;
+        let (_, task) = app.get("/api/tasks/00000001").await;
         assert_eq!(task["checklist"], json!({"total": 3, "done": 1}));
         let texts: Vec<_> = task["checklist_items"]
             .as_array()

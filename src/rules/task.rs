@@ -27,6 +27,16 @@ pub fn check(tx: &Transaction<'_>, id: &str, field: &str, value: &Value) -> Chec
         }
     }
 
+    // A short id is set once, or links to it would open nothing.
+    if field == "short_id"
+        && crate::ids::of(tx, id)?.is_some_and(|now| Some(now.as_str()) != value.as_str())
+    {
+        return Ok(Err(Reject::new(
+            "short_id_set",
+            "a task's short id never changes",
+        )));
+    }
+
     if field == "labels" {
         for label in value
             .as_array()
