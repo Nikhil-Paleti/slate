@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Fields, insert_in, not_found, prepare, remove, update};
+use super::{Fields, insert_in, not_found, prepare, remove};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::{ApiError, ApiResult};
@@ -45,7 +45,7 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
            (SELECT count(*) FROM checkitems k
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1) AS checklist_done,
            {own} AS own_ms, {children} AS children_ms,
-           i.space_id, i.estimate, i.do_on, i.kind, i.do_at,
+           i.space_id, i.estimate, i.do_on, i.do_at,
            i.archived_at, i.closed_at, {archived} AS archived, {spaces} AS spaces
     FROM tasks i
     WHERE i.deleted = 0"
@@ -65,7 +65,7 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "parent_id": r.get::<_, Option<String>>("parent_id")?,
         "title": r.get::<_, String>("title")?,
         "description": r.get::<_, String>("description")?,
-        "status": r.get::<_, String>("status")?,
+        "status": r.get::<_, Option<String>>("status")?,
         "priority": r.get::<_, i64>("priority")?,
         "labels": serde_json::from_str::<Value>(&labels).unwrap_or_else(|_| json!([])),
         "due": r.get::<_, Option<String>>("due")?,
@@ -89,7 +89,6 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "spaces": super::json_text(r, "spaces")?,
         "estimate": r.get::<_, Option<i64>>("estimate")?,
         "do_on": r.get::<_, Option<String>>("do_on")?,
-        "kind": r.get::<_, String>("kind")?,
         "do_at": r.get::<_, Option<String>>("do_at")?,
         "archived_at": r.get::<_, Option<i64>>("archived_at")?,
         "closed_at": r.get::<_, Option<i64>>("closed_at")?,
@@ -141,9 +140,9 @@ pub struct ListQuery {
     /// Words that must all appear in the title or description, each as a
     /// word or the start of one; quoted words as a phrase.
     pub q: Option<String>,
-    /// `task` (the default: notes stay out), `note` for notes only, or
-    /// `all` for both.
-    pub kind: Option<String>,
+    /// `exclude` (the default, unless `status` asks for `none`), `only` or
+    /// `include`.
+    pub notes: Option<String>,
     /// `exclude` (the default: archived work stays out), `only` or
     /// `include`. Work is archived when it is, or its topic, parent task
     /// or space is.
@@ -164,17 +163,6 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
         args.push(v);
         sql.push_str(&clause.replace('?', &format!("?{}", args.len())));
     };
-    match q.kind.as_deref().unwrap_or("task") {
-        "all" => {}
-        kind if model::TASK_KINDS.contains(&kind) => {
-            arg(&mut sql, " AND i.kind = ?", Sql::Text(kind.to_owned()))
-        }
-        other => {
-            return Err(ApiError::BadRequest(format!(
-                "unknown kind {other:?}; use task, note or all"
-            )));
-        }
-    }
     let show = crate::archive::Show::parse(q.archived.as_deref()).map_err(ApiError::BadRequest)?;
     sql.push_str(&show.clause(&crate::archive::task_sql("i")));
     if let Some(only) = &q.only {
@@ -184,19 +172,34 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
             Sql::Text(json!(only).to_string()),
         );
     }
-    if let Some(statuses) = &q.status {
-        let list: Vec<&str> = statuses
+    let notes = match q.notes.as_deref() {
+        None => None,
+        Some("exclude") => Some(false),
+        Some("only" | "include") => Some(true),
+        Some(other) => {
+            return Err(ApiError::BadRequest(format!(
+                "unknown notes {other:?}; use exclude, only or include"
+            )));
+        }
+    };
+    if q.notes.as_deref() == Some("only") {
+        sql.push_str(" AND i.status IS NULL");
+    } else if let Some(statuses) = &q.status {
+        let mut list: Vec<&str> = statuses
             .split(',')
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .collect();
+        let all = list.len();
+        list.retain(|s| *s != "none");
+        let with_notes = list.len() < all && notes != Some(false);
         if let Some(bad) = list.iter().find(|s| !model::TASK_STATUSES.contains(s)) {
             return Err(ApiError::BadRequest(format!(
-                "unknown status {bad:?}; use {}",
+                "unknown status {bad:?}; use {}, or none for notes",
                 model::TASK_STATUSES.join(", ")
             )));
         }
-        sql.push_str(" AND i.status IN (");
+        sql.push_str(" AND (i.status IN (");
         for (n, s) in list.iter().enumerate() {
             if n > 0 {
                 sql.push(',');
@@ -204,6 +207,12 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
             arg(&mut sql, "?", Sql::Text((*s).to_owned()));
         }
         sql.push(')');
+        if with_notes {
+            sql.push_str(" OR i.status IS NULL");
+        }
+        sql.push(')');
+    } else if notes != Some(true) {
+        sql.push_str(" AND i.status IS NOT NULL");
     }
     if let Some(topic) = &q.topic {
         arg(&mut sql, " AND i.topic_id = ?", Sql::Text(topic.clone()));
@@ -417,7 +426,8 @@ async fn post(
     Ok((StatusCode::CREATED, Json(task)))
 }
 
-/// `PATCH /api/v2/tasks/{id}` with the fields to change.
+/// `PATCH /api/v2/tasks/{id}` with the fields to change. A note given an
+/// open status opens a closed topic or space as a new task does.
 async fn patch(
     State(engine): State<Engine>,
     caller: Caller,
@@ -425,8 +435,17 @@ async fn patch(
     Json(body): Json<Fields>,
 ) -> ApiResult<Json<Value>> {
     let id = resolve(&engine, id).await?;
-    update(&engine, caller.author(), Entity::Task, id.clone(), body).await?;
-    fetch(&engine, id).await
+    let of = id.clone();
+    let reopened = engine
+        .write(caller.author(), move |w| {
+            crate::closing::update_task_in(w, &of, body)
+        })
+        .await?;
+    let Json(mut task) = fetch(&engine, id).await?;
+    if !reopened.is_empty() {
+        task["reopened"] = json!(reopened);
+    }
+    Ok(Json(task))
 }
 
 /// `DELETE /api/v2/tasks/{id}`. Subtasks stay; they just lose
@@ -454,9 +473,16 @@ mod tests {
         let changes: Vec<Value> = rows
             .iter()
             .enumerate()
-            .map(|(n, (entity, id, fields))| (n, entity, id, fields))
+            .map(|(n, (entity, id, fields))| {
+                // A task that isn't a note, unless it says so.
+                let mut fields = fields.clone();
+                if *entity == "task" && fields.get("title").is_some() && fields.get("status").is_none() {
+                    fields["status"] = json!("todo");
+                }
+                (n, entity, id, fields)
+            })
             .flat_map(|(n, entity, id, fields)| {
-                fields.as_object().unwrap().iter().enumerate().map(move |(m, (f, v))| {
+                fields.as_object().unwrap().clone().into_iter().enumerate().map(move |(m, (f, v))| {
                     let hlc = Hlc { ms: now, counter: (n * 20 + m) as u32, node: "mac".into() };
                     json!({"entity": entity, "id": id, "field": f, "value": v, "hlc": hlc.to_string()})
                 })
@@ -537,7 +563,7 @@ mod tests {
                 (
                     "task",
                     "n",
-                    json!({"title": "Launch notes", "topic_id": "launch", "kind": "note"}),
+                    json!({"title": "Launch notes", "topic_id": "launch", "status": null}),
                 ),
                 ("task", "c", json!({"archived_at": at})),
             ],
@@ -559,7 +585,7 @@ mod tests {
         seed(&app, &[("topic", "launch", json!({"archived_at": at}))]).await;
         assert_eq!(ids(&app, "").await, Vec::<String>::new());
         assert_eq!(
-            ids(&app, "?archived=only&kind=all").await,
+            ids(&app, "?archived=only&notes=include").await,
             ["a", "b", "c", "a1", "r", "n"]
         );
         let (_, a1) = app.get("/api/v2/tasks/a1").await;
@@ -595,20 +621,26 @@ mod tests {
             &[(
                 "task",
                 "n",
-                json!({"title": "Rust book", "topic_id": "launch", "kind": "note"}),
+                json!({"title": "Rust book", "topic_id": "launch", "status": null}),
             )],
         )
         .await;
         assert_eq!(ids(&app, "").await, ["a", "b", "c", "a1"]);
-        assert_eq!(ids(&app, "?kind=note").await, ["n"]);
+        assert_eq!(ids(&app, "?notes=only").await, ["n"]);
         assert_eq!(
-            ids(&app, "?kind=all&topic=launch&sort=manual").await,
+            ids(&app, "?notes=include&topic=launch&sort=manual").await,
             ["n", "b", "a"]
         );
         let (_, n) = app.get("/api/v2/tasks/n").await;
-        assert_eq!(n["kind"], "note");
+        assert_eq!(n["status"], json!(null));
         let (_, a) = app.get("/api/v2/tasks/a").await;
-        assert_eq!(a["kind"], "task");
+        assert_eq!(a["status"], "todo");
+        assert_eq!(
+            ids(&app, "?status=in_progress,none&notes=include").await,
+            ["b", "n"]
+        );
+        assert_eq!(ids(&app, "?status=none").await, ["n"]);
+        assert_eq!(ids(&app, "?status=todo&notes=only").await, ["n"]);
     }
 
     #[tokio::test]
@@ -828,7 +860,7 @@ mod tests {
             "?do_on_before=fri",
             "?due_after=2026-13-01",
             "?do_on_after=today",
-            "?kind=idea",
+            "?notes=yes",
         ] {
             let (status, _) = app.get(&format!("/api/v2/tasks{q}")).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{q}");
@@ -1086,16 +1118,10 @@ mod tests {
         assert_eq!(i["spaces"], json!([]), "a task can be in none");
         assert_eq!(ids(&app, "?no_space=true").await, ["i"]);
 
-        // A note lives somewhere, and a second space is enough.
-        patch(json!({"spaces": ["a", "b"], "kind": "note"})).await;
-        patch(json!({"space_id": null})).await;
-        let (status, out) = app
-            .request(
-                Method::PATCH,
-                "/api/v2/tasks/i",
-                Some(json!({"spaces": []})),
-            )
-            .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
+        // So can a note.
+        let i = patch(json!({"spaces": ["a", "b"], "status": null})).await;
+        assert_eq!(i["spaces"], json!(["a", "b"]));
+        let i = patch(json!({"spaces": []})).await;
+        assert_eq!((&i["status"], &i["spaces"]), (&json!(null), &json!([])));
     }
 }

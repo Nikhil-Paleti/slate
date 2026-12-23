@@ -77,9 +77,8 @@ fn link_json(r: &Row<'_>, task_id: &str) -> rusqlite::Result<Value> {
             "short_id": r.get::<_, Option<String>>(5)?,
             "old_id": r.get::<_, Option<String>>(6)?,
             "title": r.get::<_, String>(7)?,
-            "status": r.get::<_, String>(8)?,
-            "kind": r.get::<_, String>(9)?,
-            "spaces": serde_json::from_str::<Value>(&r.get::<_, String>(10)?).unwrap_or_default(),
+            "status": r.get::<_, Option<String>>(8)?,
+            "spaces": serde_json::from_str::<Value>(&r.get::<_, String>(9)?).unwrap_or_default(),
         },
     }))
 }
@@ -88,7 +87,7 @@ fn link_json(r: &Row<'_>, task_id: &str) -> rusqlite::Result<Value> {
 /// Links to a deleted task are left out.
 pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
     let mut stmt = c.prepare_cached(&format!(
-        "SELECT l.id, l.kind, l.from_id, l.to_id, o.id, o.short_id, o.old_id, o.title, o.status, o.kind,
+        "SELECT l.id, l.kind, l.from_id, l.to_id, o.id, o.short_id, o.old_id, o.title, o.status,
                 {}
          FROM links l
          JOIN tasks o ON o.id = CASE WHEN l.from_id = ?1 THEN l.to_id ELSE l.from_id END

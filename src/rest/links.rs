@@ -85,15 +85,9 @@ mod tests {
         let app = TestApp::new().await;
         app.post("/api/v2/spaces", json!({"id": "p", "name": "Personal"}))
             .await;
-        for (id, title, kind) in [
-            ("sand", "Sand the doors", "task"),
-            ("paint", "Paint the doors", "task"),
-        ] {
+        for (id, title) in [("sand", "Sand the doors"), ("paint", "Paint the doors")] {
             let (status, out) = app
-                .post(
-                    "/api/v2/tasks",
-                    json!({"id": id, "title": title, "kind": kind}),
-                )
+                .post("/api/v2/tasks", json!({"id": id, "title": title}))
                 .await;
             assert_eq!(status, StatusCode::CREATED, "{out}");
         }

@@ -102,9 +102,9 @@ mod tests {
             ("space", "k", json!({"name": "Kernels"})),
             ("topic", "mm", json!({"name": "Matmul study", "space_id": "k", "description": "tiling"})),
             ("task", "a", json!({"topic_id": "mm", "title": "Write a tiled matmul", "status": "done"})),
-            ("task", "b", json!({"title": "Read about kernels", "description": "warp shuffles"})),
-            ("task", "n", json!({"topic_id": "mm", "title": "CUTLASS docs", "kind": "note", "description": "tiled layouts"})),
-            ("task", "old", json!({"title": "Old tiled sketch", "archived_at": 1_800_000_000_000_i64})),
+            ("task", "b", json!({"status": "todo", "title": "Read about kernels", "description": "warp shuffles"})),
+            ("task", "n", json!({"topic_id": "mm", "title": "CUTLASS docs", "status": null, "description": "tiled layouts"})),
+            ("task", "old", json!({"status": "todo", "title": "Old tiled sketch", "archived_at": 1_800_000_000_000_i64})),
             ("checkitem", "c", json!({"task_id": "b", "text": "Shared memory tiling"})),
         ]
         .iter()

@@ -1,4 +1,4 @@
-//! Tasks and notes: their space, labels, kind and parent, and the
+//! Tasks and notes: their space, labels, status and parent, and the
 //! time entries on them.
 
 use rusqlite::Transaction;
@@ -52,7 +52,7 @@ pub fn check(tx: &Transaction<'_>, id: &str, field: &str, value: &Value) -> Chec
 
     // A note stands on its own: it is never a subtask and never holds any.
     let note_subtask = |msg: &str| Ok(Err(Reject::new("note_subtask", msg)));
-    if field == "kind" && value.as_str() == Some("note") {
+    if field == "status" && value.is_null() {
         let (has_parent, has_children): (bool, bool) = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND parent_id IS NOT NULL),
                     EXISTS (SELECT 1 FROM tasks WHERE parent_id = ?1 AND deleted = 0)",
@@ -99,10 +99,13 @@ pub fn check(tx: &Transaction<'_>, id: &str, field: &str, value: &Value) -> Chec
     Ok(Ok(()))
 }
 
-/// Whether the task `task` is a note.
+/// Whether the task `task` is a note: its status was set, to null. One that
+/// has none yet is still on its way in, field by field.
 fn is_note(tx: &Transaction<'_>, task: &str) -> rusqlite::Result<bool> {
     tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND kind = 'note')",
+        "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND status IS NULL)
+            AND EXISTS (SELECT 1 FROM changes
+                        WHERE entity = 'task' AND entity_id = ?1 AND field = 'status')",
         [task],
         |r| r.get(0),
     )

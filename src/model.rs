@@ -111,6 +111,7 @@ impl std::fmt::Display for Reject {
 }
 
 pub const TOPIC_STATUSES: &[&str] = &["planned", "active", "paused", "done", "canceled"];
+pub const TASK_STATUSES: &[&str] = &["backlog", "todo", "in_progress", "done", "canceled"];
 /// Active spaces are being worked on now; someday ones are parked.
 pub const SPACE_STATES: &[&str] = &["active", "someday", "archived"];
 /// The longest estimate slate takes, in minutes: a month of days.
@@ -132,10 +133,6 @@ pub const THEME_COLORS: &[&str] = &[
 
 /// The one settings row's id: settings are his, not per device.
 pub const SETTINGS_ID: &str = "me";
-
-pub const TASK_STATUSES: &[&str] = &["backlog", "todo", "in_progress", "done", "canceled"];
-/// What a task is: work to do, or a note to keep.
-pub const TASK_KINDS: &[&str] = &["task", "note"];
 /// How two tasks are linked: the first blocks the second, the two relate,
 /// or the first is the source of the second (a note that a task came from).
 pub const LINK_KINDS: &[&str] = &["blocks", "relates", "source"];
@@ -202,7 +199,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "parent_id") => OptRef(Entity::Task),
         (Entity::Task, "title") => Text(500),
         (Entity::Task, "description") => Text(MARKDOWN),
-        (Entity::Task, "status") => Enum(TASK_STATUSES),
+        (Entity::Task, "status") => OptEnum(TASK_STATUSES),
         (Entity::Task, "priority") => Priority,
         (Entity::Task, "labels") => Labels,
         (Entity::Task, "due") => OptDate,
@@ -213,7 +210,6 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "estimate") => OptInt(1, MAX_ESTIMATE),
         (Entity::Task, "do_on") => OptDate,
         (Entity::Task, "do_at") => OptClock,
-        (Entity::Task, "kind") => Enum(TASK_KINDS),
         (Entity::Task, "archived_at") => OptAt,
         (Entity::Habit, "name") => Text(NAME),
         (Entity::Habit, "notes") => Text(MARKDOWN),
@@ -709,18 +705,11 @@ mod tests {
     }
 
     #[test]
-    fn task_kinds() {
-        assert_eq!(
-            ok(Entity::Task, "kind", json!("note")),
-            Sql::Text("note".into())
-        );
-        assert_eq!(
-            ok(Entity::Task, "kind", json!("task")),
-            Sql::Text("task".into())
-        );
-        assert_eq!(code(Entity::Task, "kind", json!("idea")), "invalid_value");
-        assert_eq!(code(Entity::Task, "kind", json!(null)), "invalid_value");
-        assert_eq!(code(Entity::Topic, "kind", json!("note")), "unknown_field");
+    fn a_note_is_a_task_with_no_status() {
+        assert_eq!(ok(Entity::Task, "status", json!(null)), Sql::Null);
+        assert_eq!(code(Entity::Task, "status", json!("idea")), "invalid_value");
+        assert_eq!(code(Entity::Task, "kind", json!("note")), "unknown_field");
+        assert_eq!(code(Entity::Topic, "status", json!(null)), "invalid_value");
     }
 
     #[test]

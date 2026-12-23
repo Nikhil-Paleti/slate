@@ -162,8 +162,8 @@ fn tasks(
     let mut w = Where::new(fts);
     w.sql.push_str(&show.clause(&archived));
     match q.kind.as_deref() {
-        Some("task") => w.sql.push_str(" AND i.kind = 'task'"),
-        Some("note") => w.sql.push_str(" AND i.kind = 'note'"),
+        Some("task") => w.sql.push_str(" AND i.status IS NOT NULL"),
+        Some("note") => w.sql.push_str(" AND i.status IS NULL"),
         _ => {}
     }
     if let Some(only) = &q.only {
@@ -211,7 +211,10 @@ fn tasks(
     let mut out = Vec::with_capacity(rows.len());
     for (id, archived, rank, snippet, matched) in rows {
         if let Some(task) = crate::rest::tasks::read(c, &id)? {
-            let kind = task["kind"].as_str().unwrap_or("task").to_owned();
+            let kind = match task["status"].is_null() {
+                true => "note",
+                false => "task",
+            };
             out.push((
                 archived,
                 rank,

@@ -67,6 +67,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Rust(crate::moves::task_ids),
     Migration::Rust(crate::old_spaces::retire),
     Migration::Sql(include_str!("../migrations/044_spaces_and_topics.sql")),
+    Migration::Rust(crate::moves::notes),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -728,7 +729,7 @@ mod tests {
                  ('setting', 'me', 'area_view', '"tasks"', '14', 'mac');"#,
         )
         .unwrap();
-        migrate(&mut conn).unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..44]).unwrap();
         let all = |sql: &str| -> Vec<String> {
             conn.prepare(sql)
                 .unwrap()
