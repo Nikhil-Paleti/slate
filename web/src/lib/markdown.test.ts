@@ -39,9 +39,28 @@ describe('renderMarkdown', () => {
     for (const not of ['a | b\nc | d', 'a | b\n---', '| a | b |\n|---|', '| a |']) expect(md(not)).not.toContain('<table');
   });
 
+  it('puts lists and other blocks inside a list item', () => {
+    expect(md('- a\n  - b\n    1. c\n  - d\n- e')).toBe('<ul><li>a<ul><li>b<ol><li>c</li></ol></li><li>d</li></ul></li><li>e</li></ul>');
+    expect(md('1. a\n\t- [x] b\n2. c')).toBe('<ol><li>a<ul><li class="task"><input type="checkbox" disabled checked> b</li></ul></li><li>c</li></ol>');
+    expect(md('- a\n  more\n\n  Then\n\n  ```\n    x\n  ```\n- b\n\nAfter')).toBe(
+      '<ul><li>a<br>more<p>Then</p><pre><code>  x</code></pre></li><li>b</li></ul><p>After</p>',
+    );
+  });
+
+  it('keeps a list whole across blank lines, and its first number', () => {
+    expect(md('1. a\n\n2. b')).toBe('<ol><li>a</li><li>b</li></ol>');
+    expect(md('3. c\n4. d')).toBe('<ol start="3"><li>c</li><li>d</li></ol>');
+    expect(md('- a\n\n1. b')).toBe('<ul><li>a</li></ul><ol><li>b</li></ol>');
+  });
+
+  it('stops nesting before it gets too deep', () => {
+    expect(md('>'.repeat(50000)).length).toBeLessThan(60000 * 5);
+    expect(md(Array.from({ length: 300 }, (_, n) => `${' '.repeat(n * 2)}- x`).join('\n'))).toContain('x');
+  });
+
   it('gets past a heading set in from the edge', () => {
     expect(md('  # Goal')).toBe('<h1>Goal</h1>');
-    expect(md('- one\n  ## Two')).toBe('<ul><li>one</li></ul><h2>Two</h2>');
+    expect(md('- one\n  ## Two')).toBe('<ul><li>one<h2>Two</h2></li></ul>');
     expect(md('    # deep')).toBe('<p>    # deep</p>');
   });
 
