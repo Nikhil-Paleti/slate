@@ -16,7 +16,7 @@ export function pick(trigger: HTMLElement, label: string): void {
   const words = (o: HTMLElement) => {
     const copy = o.cloneNode(true) as HTMLElement;
     for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
-    return copy.textContent?.trim();
+    return copy.textContent?.replace(/\s+/g, ' ').trim();
   };
   const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => words(o) === label);
   if (!option) throw new Error(`no option "${label}"`);

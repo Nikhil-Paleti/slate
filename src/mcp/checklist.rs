@@ -360,7 +360,7 @@ mod tests {
 
         let task = tool(&app, "get_task", json!({"id": "00000003"})).await;
         assert_eq!(task["checklist"][0]["text"], "Oat milk");
-        let list = tool(&app, "list_tasks", json!({"area": "Personal"})).await;
+        let list = tool(&app, "list_tasks", json!({"space": "Personal"})).await;
         assert_eq!(
             list["tasks"][0]["checklist"],
             json!({"total": 2, "done": 1})

@@ -1,7 +1,7 @@
 <script module lang="ts">
   import type { ListColumn } from 'mica';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Task } from '../lib/types';
+  import { isNote, type Task } from '../lib/types';
 
   /**
    * The list's columns on wide screens, left to right. The less a column
@@ -49,7 +49,7 @@
       if (!child && screen.labelsOf(task).length) filled.add('labels');
       if (screen.progressOf(task)) filled.add('subtasks');
       if (screen.checklistProgressOf(task)) filled.add('checklist');
-      if (task.estimate !== null || screen.timeOf(task)) filled.add('time');
+      if (!isNote(task) && (task.estimate !== null || screen.timeOf(task))) filled.add('time');
     }
     return taskColumns(filled);
   }
@@ -63,13 +63,13 @@
     ParentLine,
     PriorityIcon,
     ProgressCount,
-    StatusIcon,
     TreeRow,
   } from 'mica';
   import type { TaskTime } from '../lib/time';
   import type { Label } from '../lib/types';
   import { PARENT_WORDS, titleOf } from '../lib/names';
   import { clockLabel, dueLabel, isClosed, type Progress } from '../lib/view';
+  import CardIcon from './CardIcon.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import LabelChips from './LabelChips.svelte';
   import TimeBadge from './TimeBadge.svelte';
@@ -147,7 +147,8 @@
   } = $props();
 
   const name = $derived(titleOf(task));
-  const due = $derived(dueLabel(task, now));
+  const note = $derived(isNote(task));
+  const due = $derived(note ? null : dueLabel(task, now));
 
   /**
    * The row folding or unfolding, passed up through the bound `expanded`.
@@ -164,10 +165,10 @@
 
 {#snippet lead()}
   {#if day}
-    <StatusIcon status={task.status!} priority={task.priority} />
+    <CardIcon {task} priority />
   {:else}
-    <PriorityIcon priority={task.priority} />
-    <StatusIcon status={task.status!} />
+    {#if note}<span class="gap"></span>{:else}<PriorityIcon priority={task.priority} />{/if}
+    <CardIcon {task} />
   {/if}
 {/snippet}
 
@@ -196,7 +197,7 @@
   {#if progress}<span class="extra"><ProgressCount value={progress.done} max={progress.total} label="Subtasks of {name}" /></span>{/if}
   {#if !copy}
   {#if checklist}<span class="extra"><ChecklistCount progress={checklist} /></span>{/if}
-  <span class="tracked"><TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {name}" /></span>
+  {#if !note}<span class="tracked"><TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {name}" /></span>{/if}
   {#if !child}
     {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
     {#if home}<span class="topic">{home}</span>{/if}
@@ -208,8 +209,8 @@
 {/snippet}
 
 {#snippet cell(column: ListColumn)}
-  {#if column.id === 'priority'}<PriorityIcon priority={task.priority} />
-  {:else if column.id === 'status'}<StatusIcon status={task.status!} />
+  {#if column.id === 'priority'}{#if !note}<PriorityIcon priority={task.priority} />{/if}
+  {:else if column.id === 'status'}<CardIcon {task} />
   {:else if column.id === 'title'}{name}
   {:else if column.id === 'subtasks'}{#if progress}<ProgressCount
         value={progress.done}
@@ -220,6 +221,7 @@
     <!-- The parent's own row has the rest. -->
   {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}
+  {:else if column.id === 'time' && note}<!-- A note takes no time. -->
   {:else if column.id === 'time'}<TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {name}" />
   {:else if child}
     <!-- Subtasks share their parent's labels, topic and due line. -->
@@ -286,6 +288,12 @@
 {/if}
 
 <style>
+  /* Where a task has its priority, so titles line up. */
+  .gap {
+    flex: none;
+    width: var(--mica-icon-lg);
+  }
+
   .labels {
     display: flex;
     min-width: 0;

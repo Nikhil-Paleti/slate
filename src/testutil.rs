@@ -118,7 +118,7 @@ impl TestApp {
         self.request(Method::GET, uri, None).await
     }
 
-    /// A topic in no area, as one from before every topic needed one: the
+    /// A topic in no space, as one from before every topic needed one: the
     /// API makes none, but sync still takes them.
     pub async fn loose_topic(&self, id: &str, name: &str) {
         let (id, fields) = (
@@ -128,7 +128,7 @@ impl TestApp {
         self.engine
             .write(crate::engine::Author::server(), move |w| {
                 for (field, value) in fields {
-                    w.set(crate::model::Entity::Project, &id, field, value.into())?;
+                    w.set(crate::model::Entity::Topic, &id, field, value.into())?;
                 }
                 Ok(())
             })
@@ -136,10 +136,10 @@ impl TestApp {
             .unwrap();
     }
 
-    /// An area to put topics in.
-    pub async fn area(&self, id: &str) {
+    /// A space to put topics in.
+    pub async fn space(&self, id: &str) {
         let (status, out) = self
-            .post("/api/interests", serde_json::json!({"id": id, "name": id}))
+            .post("/api/v2/spaces", serde_json::json!({"id": id, "name": id}))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{out}");
     }

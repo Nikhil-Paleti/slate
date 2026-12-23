@@ -72,7 +72,7 @@ describe('calendar', () => {
     ]);
   });
 
-  it('lays tracked time on its days, cut at midnight, a running entry up to now', () => {
+  it('lays tracked time on its days, cut at midnight', () => {
     const at = (day: string, clock: string) => fromLocalParts(day, clock);
     const entry = (id: string, task: string, start: number, end: number | null): TimeEntry => ({
       ...blank('timeentry', id),
@@ -94,13 +94,11 @@ describe('calendar', () => {
       ],
       tasks,
       viewDates('week', '2026-12-23'),
-      at('2026-12-22', '14:20'),
     );
-    expect(items.map((i) => (i.kind === 'time' ? [itemId(i), i.start, i.minutes, i.running] : null))).toEqual([
-      ['e1@2026-12-21', '09:00', 90, false],
-      ['e2@2026-12-21', '23:30', 30, false],
-      ['e2@2026-12-22', '00:00', 45, false],
-      ['e4@2026-12-22', '14:00', 20, true],
+    expect(items.map((i) => (i.kind === 'time' ? [itemId(i), i.start, i.minutes] : null))).toEqual([
+      ['e1@2026-12-21', '09:00', 90],
+      ['e2@2026-12-21', '23:30', 30],
+      ['e2@2026-12-22', '00:00', 45],
     ]);
   });
 

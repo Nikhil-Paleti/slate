@@ -28,10 +28,9 @@
     return t ? t.total - t.own : 0;
   });
 
-  const lengthOf = (e: TimeEntry) => durationOf(e, e.started_at ?? 0);
-  const own = $derived(entries.reduce((sum, e) => sum + lengthOf(e), 0));
+  const own = $derived(entries.reduce((sum, e) => sum + durationOf(e), 0));
   /** The part of it on entries agents added. */
-  const byAgents = $derived(entries.reduce((sum, e) => sum + (e.agent ? lengthOf(e) : 0), 0));
+  const byAgents = $derived(entries.reduce((sum, e) => sum + (e.agent ? durationOf(e) : 0), 0));
 
   let all = $state(false);
   const shown = $derived(all ? entries : entries.slice(0, 5));
@@ -69,7 +68,7 @@
     const t = Date.now();
     const [start, end] = spanFromForm(f.day, f.start, f.end);
     const editing = form.id ? replica.timeentries.get(form.id) : undefined;
-    const why = end === null ? 'Pick an end time.' : spanProblem(start, end, t);
+    const why = spanProblem(start, end, t);
     if (why) {
       problem = why;
       return;
@@ -86,7 +85,7 @@
   function remove(e: TimeEntry) {
     removeEntry(replica, e);
     form = null;
-    screen.ui.say(`Removed ${formatLength(lengthOf(e))} of time`, () => restoreEntry(replica, e));
+    screen.ui.say(`Removed ${formatLength(durationOf(e))} of time`, () => restoreEntry(replica, e));
   }
 
   function dayName(ms: number): string {
@@ -171,7 +170,7 @@
                 {e.agent}
               </Badge>
             {/if}
-            <span class="len">{formatLength(lengthOf(e))}</span>
+            <span class="len">{formatLength(durationOf(e))}</span>
           {/snippet}
         </ListRow>
       {/each}

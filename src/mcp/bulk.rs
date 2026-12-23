@@ -261,7 +261,7 @@ mod tests {
         let out = tool(
             &app,
             "update_tasks",
-            json!({"where": {"area": "Personal"}, "expect": 1, "set": {"title": "Buy food"}, "dry_run": true}),
+            json!({"where": {"space": "Personal"}, "expect": 1, "set": {"title": "Buy food"}, "dry_run": true}),
         )
         .await;
         assert_eq!(out["dry_run"], true);

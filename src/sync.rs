@@ -28,9 +28,9 @@ pub const MAX_PUSH: usize = 1000;
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/sync/push", post(push))
-        .route("/api/sync/pull", get(pull))
-        .route("/api/sync/stream", get(stream))
+        .route("/api/v2/sync/push", post(push))
+        .route("/api/v2/sync/pull", get(pull))
+        .route("/api/v2/sync/stream", get(stream))
 }
 
 /// A stream ends after this long and the browser opens a new one, so a
@@ -79,7 +79,7 @@ impl Drop for StreamSlot {
     }
 }
 
-/// `GET /api/sync/stream`: server-sent events. Each `changes` event carries
+/// `GET /api/v2/sync/stream`: server-sent events. Each `changes` event carries
 /// the change log's newest seq as `{"cursor": N}`; a device whose own cursor
 /// is behind pulls. The first event comes right away, then one after every
 /// write. Events can be merged, so only the newest cursor matters. A quiet
@@ -155,7 +155,7 @@ pub struct PushResponse {
     pub now: u64,
 }
 
-/// `POST /api/sync/push`: applies a device's changes in one transaction.
+/// `POST /api/v2/sync/push`: applies a device's changes in one transaction.
 async fn push(
     State(engine): State<Engine>,
     caller: Caller,
@@ -216,7 +216,7 @@ pub struct PullResponse {
     pub now: u64,
 }
 
-/// `GET /api/sync/pull?since=SEQ&limit=N`: every field whose winning value
+/// `GET /api/v2/sync/pull?since=SEQ&limit=N`: every field whose winning value
 /// changed after `since`, oldest first. `since=0` is a full snapshot. A
 /// `since` this copy of the log never gave out, as after a restore from a
 /// backup, gets 409 `cursor_unknown`: the device starts over from 0.
@@ -290,14 +290,14 @@ mod tests {
         let app = TestApp::new().await;
         let (status, body) = app
             .post(
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 json!({
                     "client_id": "mac",
                     "changes": [
-                        {"entity": "interest", "id": "s1", "field": "name", "value": "Work", "hlc": hlc_at(1, "mac")},
-                        {"entity": "task", "id": "i1", "field": "interest_id", "value": "s1", "hlc": hlc_at(2, "mac")},
+                        {"entity": "space", "id": "s1", "field": "name", "value": "Work", "hlc": hlc_at(1, "mac")},
+                        {"entity": "task", "id": "i1", "field": "space_id", "value": "s1", "hlc": hlc_at(2, "mac")},
                         {"entity": "task", "id": "i1", "field": "priority", "value": 9, "hlc": hlc_at(3, "mac")},
-                        {"entity": "interest", "id": "s1", "field": "name", "value": "Old", "hlc": hlc_at(0, "mac")},
+                        {"entity": "space", "id": "s1", "field": "name", "value": "Old", "hlc": hlc_at(0, "mac")},
                     ]
                 }),
             )
@@ -316,7 +316,7 @@ mod tests {
         let app = TestApp::new().await;
         for id in ["", "server", "has space"] {
             let (status, body) = app
-                .post("/api/sync/push", json!({"client_id": id, "changes": []}))
+                .post("/api/v2/sync/push", json!({"client_id": id, "changes": []}))
                 .await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{id}");
             assert_eq!(body["error"]["code"], "bad_request");
@@ -326,14 +326,14 @@ mod tests {
     #[tokio::test]
     async fn pull_pages_through_the_log_by_cursor() {
         let app = TestApp::new().await;
-        let set = |field: &str, value: serde_json::Value, ms| json!({"entity": "interest", "id": "s1", "field": field, "value": value, "hlc": hlc_at(ms, "mac")});
+        let set = |field: &str, value: serde_json::Value, ms| json!({"entity": "space", "id": "s1", "field": field, "value": value, "hlc": hlc_at(ms, "mac")});
         app.post(
-            "/api/sync/push",
+            "/api/v2/sync/push",
             json!({"client_id": "mac", "changes": [set("name", json!("Work"), 1), set("why", json!("Pay"), 2), set("deleted", json!(false), 3)]}),
         )
         .await;
 
-        let (status, page) = app.get("/api/sync/pull?since=0&limit=2").await;
+        let (status, page) = app.get("/api/v2/sync/pull?since=0&limit=2").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(page["more"], true);
         let fields: Vec<_> = page["changes"]
@@ -347,22 +347,22 @@ mod tests {
         assert_eq!(page["changes"][0]["id"], "s1");
 
         let cursor = page["cursor"].as_i64().unwrap();
-        let (_, rest) = app.get(&format!("/api/sync/pull?since={cursor}")).await;
+        let (_, rest) = app.get(&format!("/api/v2/sync/pull?since={cursor}")).await;
         assert_eq!(rest["more"], false);
         assert_eq!(rest["changes"].as_array().unwrap().len(), 1);
         assert_eq!(rest["changes"][0]["value"], false);
 
         // An edit moves the field to the end of the log.
         app.post(
-            "/api/sync/push",
+            "/api/v2/sync/push",
             json!({"client_id": "mac", "changes": [set("name", json!("Job"), 4)]}),
         )
         .await;
         let last = rest["cursor"].as_i64().unwrap();
-        let (_, new) = app.get(&format!("/api/sync/pull?since={last}")).await;
+        let (_, new) = app.get(&format!("/api/v2/sync/pull?since={last}")).await;
         assert_eq!(new["changes"][0]["value"], "Job");
         let (_, empty) = app
-            .get(&format!("/api/sync/pull?since={}", new["cursor"]))
+            .get(&format!("/api/v2/sync/pull?since={}", new["cursor"]))
             .await;
         assert_eq!(empty["changes"], json!([]));
         assert_eq!(empty["cursor"], new["cursor"]);
@@ -407,7 +407,7 @@ mod tests {
         use axum::body::Body;
         use axum::http::Request;
         use tower::ServiceExt;
-        let req = Request::get("/api/sync/stream")
+        let req = Request::get("/api/v2/sync/stream")
             .body(Body::empty())
             .unwrap();
         app.router.clone().oneshot(req).await.unwrap()
@@ -416,7 +416,7 @@ mod tests {
     #[tokio::test]
     async fn stream_sends_the_cursor_now_and_after_each_write() {
         let app = TestApp::new().await;
-        app.post("/api/interests", json!({"name": "Work"})).await;
+        app.post("/api/v2/spaces", json!({"name": "Work"})).await;
         let res = open_stream(&app).await;
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(res.headers()["content-type"], "text/event-stream");
@@ -425,23 +425,23 @@ mod tests {
         let first = next_event(&mut body).await.unwrap();
         assert!(first.contains("event: changes"), "{first}");
         assert!(first.contains("retry: 2000"), "{first}");
-        let (_, pulled) = app.get("/api/sync/pull?since=0").await;
+        let (_, pulled) = app.get("/api/v2/sync/pull?since=0").await;
         assert_eq!(cursor_of(&first), pulled["cursor"].as_i64().unwrap());
 
         // A REST write and a device push both move it.
-        app.post("/api/interests", json!({"name": "Home"})).await;
+        app.post("/api/v2/spaces", json!({"name": "Home"})).await;
         let second = cursor_of(&next_event(&mut body).await.unwrap());
         assert!(second > cursor_of(&first));
         app.post(
-            "/api/sync/push",
+            "/api/v2/sync/push",
             json!({"client_id": "mac", "changes": [
-                {"entity": "interest", "id": "s9", "field": "name", "value": "X", "hlc": hlc_at(1, "mac")}
+                {"entity": "space", "id": "s9", "field": "name", "value": "X", "hlc": hlc_at(1, "mac")}
             ]}),
         )
         .await;
         let third = cursor_of(&next_event(&mut body).await.unwrap());
         assert!(third > second);
-        let (_, pulled) = app.get("/api/sync/pull?since=0").await;
+        let (_, pulled) = app.get("/api/v2/sync/pull?since=0").await;
         assert_eq!(third, pulled["cursor"].as_i64().unwrap());
     }
 
@@ -468,9 +468,9 @@ mod tests {
     #[tokio::test]
     async fn stale_pushes_send_no_event() {
         let app = TestApp::new().await;
-        let change = json!({"entity": "interest", "id": "s1", "field": "name", "value": "W", "hlc": hlc_at(5, "mac")});
+        let change = json!({"entity": "space", "id": "s1", "field": "name", "value": "W", "hlc": hlc_at(5, "mac")});
         app.post(
-            "/api/sync/push",
+            "/api/v2/sync/push",
             json!({"client_id": "mac", "changes": [change.clone()]}),
         )
         .await;
@@ -478,7 +478,7 @@ mod tests {
         rx.borrow_and_update();
         let (_, body) = app
             .post(
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 json!({"client_id": "mac", "changes": [change]}),
             )
             .await;
@@ -506,18 +506,18 @@ mod tests {
 
     #[tokio::test]
     async fn pull_rejects_negative_cursor() {
-        let (status, _) = TestApp::new().await.get("/api/sync/pull?since=-1").await;
+        let (status, _) = TestApp::new().await.get("/api/v2/sync/pull?since=-1").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
     async fn push_limits_batch_size() {
         let app = TestApp::new().await;
-        let change = json!({"entity": "interest", "id": "s", "field": "name", "value": "x", "hlc": hlc_at(1, "mac")});
+        let change = json!({"entity": "space", "id": "s", "field": "name", "value": "x", "hlc": hlc_at(1, "mac")});
         let changes = vec![change; super::MAX_PUSH + 1];
         let (status, _) = app
             .post(
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 json!({"client_id": "mac", "changes": changes}),
             )
             .await;
@@ -543,7 +543,7 @@ mod tests {
         let (status, _) = app
             .request_with(
                 Method::POST,
-                "/api/interests",
+                "/api/v2/spaces",
                 Some(json!({"id": "w", "name": "Work", "why": "Pay"})),
                 &me,
             )
@@ -552,9 +552,9 @@ mod tests {
         let (status, _) = app
             .request_with(
                 Method::POST,
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 Some(json!({"client_id": "n8n", "changes": [{
-                    "entity": "interest", "id": "w", "field": "name",
+                    "entity": "space", "id": "w", "field": "name",
                     "value": "Job", "hlc": hlc_at(60_000, "n8n"),
                 }]})),
                 &n8n,
@@ -563,7 +563,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
 
         let (_, body) = app
-            .request_with(Method::GET, "/api/sync/pull?since=0", None, &me)
+            .request_with(Method::GET, "/api/v2/sync/pull?since=0", None, &me)
             .await;
         let by_field = |f: &str| {
             body["changes"]
@@ -580,13 +580,13 @@ mod tests {
         assert_eq!(by_field("name")["agent"], "n8n");
     }
 
-    /// Pushes one change setting the area's name.
+    /// Pushes one change setting the space's name.
     async fn rename(app: &TestApp, name: &str, ms: u64) {
         let (status, _) = app
             .post(
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 json!({"client_id": "mac", "changes": [
-                    {"entity": "interest", "id": "s1", "field": "name", "value": name, "hlc": hlc_at(ms, "mac")},
+                    {"entity": "space", "id": "s1", "field": "name", "value": name, "hlc": hlc_at(ms, "mac")},
                 ]}),
             )
             .await;
@@ -594,7 +594,7 @@ mod tests {
     }
 
     async fn cursor_after(app: &TestApp, since: i64) -> (StatusCode, serde_json::Value) {
-        app.get(&format!("/api/sync/pull?since={since}")).await
+        app.get(&format!("/api/v2/sync/pull?since={since}")).await
     }
 
     fn wait_a_moment() {
@@ -685,9 +685,12 @@ mod tests {
         let app = TestApp::new().await;
         let before = crate::hlc::wall_ms();
         let (_, pushed) = app
-            .post("/api/sync/push", json!({"client_id": "mac", "changes": []}))
+            .post(
+                "/api/v2/sync/push",
+                json!({"client_id": "mac", "changes": []}),
+            )
             .await;
-        let (_, pulled) = app.get("/api/sync/pull?since=0").await;
+        let (_, pulled) = app.get("/api/v2/sync/pull?since=0").await;
         let after = crate::hlc::wall_ms();
         for now in [&pushed["now"], &pulled["now"]] {
             let now = now.as_u64().unwrap();
@@ -697,7 +700,7 @@ mod tests {
 
     /// Every winning field a server holds, as a device would pull it.
     async fn state(app: &TestApp) -> std::collections::BTreeMap<String, serde_json::Value> {
-        let (_, page) = app.get("/api/sync/pull?since=0&limit=1000").await;
+        let (_, page) = app.get("/api/v2/sync/pull?since=0&limit=1000").await;
         page["changes"]
             .as_array()
             .unwrap()
@@ -728,18 +731,18 @@ mod tests {
         let base: Vec<serde_json::Value> = {
             let h = |ms| hlc_at(ms, "seed");
             vec![
-                row("interest", "s1", "name", json!("Work"), &h(1)),
-                row("project", "p1", "interest_id", json!("s1"), &h(3)),
-                row("project", "p1", "name", json!("Launch"), &h(4)),
-                row("task", "t1", "interest_id", json!("s1"), &h(5)),
+                row("space", "s1", "name", json!("Work"), &h(1)),
+                row("topic", "p1", "space_id", json!("s1"), &h(3)),
+                row("topic", "p1", "name", json!("Launch"), &h(4)),
+                row("task", "t1", "space_id", json!("s1"), &h(5)),
                 row("task", "t1", "title", json!("Read the paper"), &h(6)),
-                row("task", "t2", "interest_id", json!("s1"), &h(7)),
+                row("task", "t2", "space_id", json!("s1"), &h(7)),
                 row("task", "t2", "title", json!("Try it"), &h(8)),
             ]
         };
         let (a, b) = (|ms| hlc_at(ms, "mac"), |ms| hlc_at(ms, "phone"));
         let mac = vec![
-            row("canvas", &canvas, "project_id", json!("p1"), &a(10)),
+            row("canvas", &canvas, "topic_id", json!("p1"), &a(10)),
             row("placement", &place, "canvas_id", json!(canvas), &a(11)),
             row("placement", &place, "task_id", json!("t1"), &a(12)),
             row("placement", &place, "rect", json!("0,0,232,96"), &a(13)),
@@ -754,7 +757,7 @@ mod tests {
             row("placement", &place, "rect", json!("40,60,300,120"), &a(31)),
         ];
         let phone = vec![
-            row("canvas", &canvas, "project_id", json!("p1"), &b(20)),
+            row("canvas", &canvas, "topic_id", json!("p1"), &b(20)),
             row("placement", &place, "canvas_id", json!(canvas), &b(21)),
             row("placement", &place, "task_id", json!("t1"), &b(22)),
             row("placement", &place, "rect", json!("500,500,232,96"), &b(23)),
@@ -772,7 +775,7 @@ mod tests {
             let app = TestApp::new().await;
             let push = |client: &str, changes: &Vec<serde_json::Value>| {
                 app.post(
-                    "/api/sync/push",
+                    "/api/v2/sync/push",
                     json!({"client_id": client, "changes": changes}),
                 )
             };

@@ -1,9 +1,9 @@
 //! Time tracking, added by hand after the fact:
-//! `POST /api/tasks/{id}/time`, `PATCH`/`DELETE /api/time/{id}`, and
-//! `GET /api/time?from=DATE&to=DATE` lists the time spent on those days:
+//! `POST /api/v2/tasks/{id}/time`, `PATCH`/`DELETE /api/v2/time/{id}`, and
+//! `GET /api/v2/time?from=DATE&to=DATE` lists the time spent on those days:
 //! `total_ms` counts each entry in full, and `clock_ms` counts overlapping
 //! ones once.
-//! `GET /api/tasks/{id}` lists a task's entries as `time_entries`.
+//! `GET /api/v2/tasks/{id}` lists a task's entries as `time_entries`.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -22,9 +22,9 @@ use crate::timer;
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/tasks/{id}/time", post(add))
-        .route("/api/time", get(report))
-        .route("/api/time/{id}", patch(edit).delete(delete))
+        .route("/api/v2/tasks/{id}/time", post(add))
+        .route("/api/v2/time", get(report))
+        .route("/api/v2/time/{id}", patch(edit).delete(delete))
 }
 
 async fn fetch(engine: &Engine, id: String) -> ApiResult<Value> {
@@ -44,7 +44,7 @@ fn time_field(body: &Fields, field: &str) -> ApiResult<Option<i64>> {
     }
 }
 
-/// `POST /api/tasks/{id}/time` with `started_at` and `ended_at`
+/// `POST /api/v2/tasks/{id}/time` with `started_at` and `ended_at`
 /// (Unix ms), and optionally `note`: time added by hand.
 async fn add(
     State(engine): State<Engine>,
@@ -82,7 +82,7 @@ async fn add(
     Ok((StatusCode::CREATED, Json(fetch(&engine, id).await?)))
 }
 
-/// `PATCH /api/time/{id}` with `started_at`, `ended_at`, `note` or
+/// `PATCH /api/v2/time/{id}` with `started_at`, `ended_at`, `note` or
 /// `task_id`. An entry always has an end.
 async fn edit(
     State(engine): State<Engine>,
@@ -122,7 +122,7 @@ async fn edit(
     Ok(Json(fetch(&engine, id).await?))
 }
 
-/// `DELETE /api/time/{id}`.
+/// `DELETE /api/v2/time/{id}`.
 async fn delete(
     State(engine): State<Engine>,
     caller: Caller,
@@ -142,7 +142,7 @@ struct ReportQuery {
     task: Option<String>,
 }
 
-/// `GET /api/time[?from=DATE][&to=DATE][&task=7k3m9x2q]`: entries that
+/// `GET /api/v2/time[?from=DATE][&to=DATE][&task=7k3m9x2q]`: entries that
 /// overlap those days, oldest first, with `in_range_ms` for the part inside
 /// them and `total_ms` for all of it, `agent_ms` for the part agents'
 /// entries ran. Days run 4 AM to 4 AM in the server's
@@ -223,7 +223,7 @@ mod tests {
     }
 
     async fn fill(app: TestApp) -> TestApp {
-        app.post("/api/interests", json!({"id": "p", "name": "Personal"}))
+        app.post("/api/v2/spaces", json!({"id": "p", "name": "Personal"}))
             .await;
         app.loose_topic("home", "Home").await;
         for (id, title, parent) in [
@@ -233,9 +233,9 @@ mod tests {
         ] {
             let (status, body) = app
                 .post(
-                    "/api/tasks",
+                    "/api/v2/tasks",
                     json!({"id": id, "title": title,
-                           "parent_id": parent, "project_id": "home"}),
+                           "parent_id": parent, "topic_id": "home"}),
                 )
                 .await;
             assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -250,21 +250,21 @@ mod tests {
             let (code, body) = app
                 .request(
                     Method::PATCH,
-                    "/api/tasks/00000001",
+                    "/api/v2/tasks/00000001",
                     Some(json!({ "status": status, "estimate": 30 })),
                 )
                 .await;
             assert_eq!(code, StatusCode::OK, "{body}");
         }
-        let (_, task) = app.get("/api/tasks/00000001").await;
+        let (_, task) = app.get("/api/v2/tasks/00000001").await;
         assert_eq!(task["time_entries"], json!([]));
         assert_eq!(task["time"], json!({"own_ms": 0, "total_ms": 0}));
-        let (status, _) = app.post("/api/tasks/00000001/timer", json!({})).await;
+        let (status, _) = app.post("/api/v2/tasks/00000001/timer", json!({})).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "no timers");
     }
 
     #[tokio::test]
-    async fn totals_add_up_to_parents_and_projects() {
+    async fn totals_add_up_to_parents_and_topics() {
         let app = setup().await;
         let now = now_ms();
         let add = |task: &'static str, hours: i64| {
@@ -272,7 +272,7 @@ mod tests {
             async move {
                 let (status, body) = app
                     .post(
-                        &format!("/api/tasks/{task}/time"),
+                        &format!("/api/v2/tasks/{task}/time"),
                         json!({"started_at": now - hours * HOUR - HOUR,
                                "ended_at": now - HOUR, "note": "by hand"}),
                     )
@@ -286,18 +286,18 @@ mod tests {
         add("00000002", 1).await;
         add("00000003", 3).await;
 
-        let (_, a) = app.get("/api/tasks/00000001").await;
+        let (_, a) = app.get("/api/v2/tasks/00000001").await;
         assert_eq!(a["time"]["own_ms"], 2 * HOUR);
         assert_eq!(a["time"]["total_ms"], 3 * HOUR, "the subtask's hour counts");
-        let (_, list) = app.get("/api/tasks?parent=none&sort=created").await;
+        let (_, list) = app.get("/api/v2/tasks?parent=none&sort=created").await;
         assert_eq!(list["tasks"][0]["time"]["total_ms"], 3 * HOUR);
-        let (_, home) = app.get("/api/projects/home").await;
+        let (_, home) = app.get("/api/v2/topics/home").await;
         assert_eq!(home["time_ms"], 6 * HOUR);
 
         // A deleted subtask's time drops out.
-        app.request(Method::DELETE, "/api/tasks/00000002", None)
+        app.request(Method::DELETE, "/api/v2/tasks/00000002", None)
             .await;
-        let (_, a) = app.get("/api/tasks/00000001").await;
+        let (_, a) = app.get("/api/v2/tasks/00000001").await;
         assert_eq!(a["time"]["total_ms"], 2 * HOUR);
     }
 
@@ -307,11 +307,11 @@ mod tests {
         let now = now_ms();
         let (_, e) = app
             .post(
-                "/api/tasks/00000001/time",
+                "/api/v2/tasks/00000001/time",
                 json!({"started_at": now - 2 * HOUR, "ended_at": now - HOUR}),
             )
             .await;
-        let url = format!("/api/time/{}", e["id"].as_str().unwrap());
+        let url = format!("/api/v2/time/{}", e["id"].as_str().unwrap());
 
         let (status, fixed) = app
             .request(
@@ -345,19 +345,19 @@ mod tests {
             .request(Method::PATCH, &url, Some(json!({"note": "x"})))
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
-        let (_, c) = app.get("/api/tasks/00000003").await;
+        let (_, c) = app.get("/api/v2/tasks/00000003").await;
         assert_eq!(c["time"]["own_ms"], 0);
 
         let (status, _) = app
             .post(
-                "/api/tasks/00000001/time",
+                "/api/v2/tasks/00000001/time",
                 json!({"started_at": now - HOUR}),
             )
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "an end is needed");
         let (status, _) = app
             .post(
-                "/api/tasks/00000001/time",
+                "/api/v2/tasks/00000001/time",
                 json!({"started_at": now, "ended_at": now - HOUR}),
             )
             .await;
@@ -373,7 +373,7 @@ mod tests {
         for (task, from, to) in [("00000001", 3 * HOUR, HOUR), ("00000002", 2 * HOUR, HOUR)] {
             let (status, body) = app
                 .post(
-                    &format!("/api/tasks/{task}/time"),
+                    &format!("/api/v2/tasks/{task}/time"),
                     json!({"started_at": now - from, "ended_at": now - to}),
                 )
                 .await;
@@ -382,7 +382,7 @@ mod tests {
         let today = crate::habits::server_today();
         let (_, r) = app
             .get(&format!(
-                "/api/time?from={}&to={today}",
+                "/api/v2/time?from={}&to={today}",
                 today.yesterday().unwrap()
             ))
             .await;
@@ -399,13 +399,13 @@ mod tests {
         let (start, _) = crate::timer::days_ms(yesterday, yesterday).unwrap();
         // Two hours that started an hour before yesterday began.
         app.post(
-            "/api/tasks/00000001/time",
+            "/api/v2/tasks/00000001/time",
             json!({"started_at": start - HOUR, "ended_at": start + HOUR}),
         )
         .await;
-        let (status, _) = app.get("/api/time?from=2020-01-01&to=2026-01-01").await;
+        let (status, _) = app.get("/api/v2/time?from=2020-01-01&to=2026-01-01").await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "years at once are refused");
-        let (status, r) = app.get(&format!("/api/time?from={yesterday}")).await;
+        let (status, r) = app.get(&format!("/api/v2/time?from={yesterday}")).await;
         assert_eq!(status, StatusCode::OK, "{r}");
         assert_eq!(r["from"], yesterday.to_string());
         assert_eq!(r["to"], yesterday.to_string());
@@ -416,18 +416,20 @@ mod tests {
 
         let (_, both) = app
             .get(&format!(
-                "/api/time?from={before}&to={yesterday}&task=00000001"
+                "/api/v2/time?from={before}&to={yesterday}&task=00000001"
             ))
             .await;
         assert_eq!(both["total_ms"], 2 * HOUR);
         let (_, other) = app
-            .get(&format!("/api/time?from={before}&to={today}&task=00000003"))
+            .get(&format!(
+                "/api/v2/time?from={before}&to={today}&task=00000003"
+            ))
             .await;
         assert_eq!(other["entries"], json!([]));
-        let (_, empty_today) = app.get("/api/time").await;
+        let (_, empty_today) = app.get("/api/v2/time").await;
         assert_eq!(empty_today["from"], today.to_string());
         let (status, _) = app
-            .get(&format!("/api/time?from={today}&to={yesterday}"))
+            .get(&format!("/api/v2/time?from={today}&to={yesterday}"))
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
@@ -447,7 +449,7 @@ mod tests {
         let (status, cli) = app
             .request_with(
                 Method::POST,
-                "/api/tasks/a/time",
+                "/api/v2/tasks/a/time",
                 Some(json!({"started_at": now - 3 * HOUR, "ended_at": now - 2 * HOUR})),
                 &token("mac-cli"),
             )
@@ -470,7 +472,7 @@ mod tests {
         let today = crate::habits::server_today();
         let (_, report) = app
             .get(&format!(
-                "/api/time?from={}&to={today}",
+                "/api/v2/time?from={}&to={today}",
                 today.yesterday().unwrap()
             ))
             .await;
@@ -486,7 +488,7 @@ mod tests {
         let (status, fixed) = app
             .request(
                 Method::PATCH,
-                &format!("/api/time/{id}"),
+                &format!("/api/v2/time/{id}"),
                 Some(json!({"note": "reviewed"})),
             )
             .await;
@@ -494,7 +496,7 @@ mod tests {
         assert_eq!(fixed["agent"], "Claude");
         assert_eq!(report["agent_ms"], 20 * 60_000);
         // Devices pull it as a field of the entry, and can't write it.
-        let (_, pulled) = app.get("/api/sync/pull?since=0&limit=1000").await;
+        let (_, pulled) = app.get("/api/v2/sync/pull?since=0&limit=1000").await;
         assert!(
             pulled["changes"]
                 .as_array()

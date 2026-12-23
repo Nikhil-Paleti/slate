@@ -170,12 +170,12 @@ export interface CheckItem extends Base {
   position: string;
 }
 
-/** Time spent on a task. Runs while it has a start and no end. */
+/** Time spent on a task, from its start to its end. */
 export interface TimeEntry extends Base {
   task_id: string | null;
   /** Unix ms. */
   started_at: number | null;
-  /** Unix ms; null while the timer runs. */
+  /** Unix ms. Never null on the server; null here until it arrives. */
   ended_at: number | null;
   note: string;
   /** The agent whose tool call made it; null when he did, in the app or the CLI. Only the server writes it. */

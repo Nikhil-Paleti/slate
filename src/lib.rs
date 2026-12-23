@@ -2,7 +2,6 @@
 
 pub mod agent_log;
 pub mod archive;
-pub mod areas;
 pub mod auth;
 pub mod canvas;
 pub mod checklist;
@@ -12,10 +11,10 @@ pub mod defaults;
 pub mod duration;
 pub mod engine;
 pub mod error;
+pub mod files;
 pub mod habits;
 pub mod hlc;
 pub mod ids;
-pub mod interests;
 pub mod links;
 pub mod mcp;
 pub mod model;
@@ -32,6 +31,8 @@ pub mod review;
 pub mod rules;
 pub mod same_site;
 pub mod search;
+pub mod space_items;
+pub mod spaces;
 pub mod sync;
 pub mod task_home;
 #[cfg(test)]
@@ -43,7 +44,8 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::{Json, Router, routing::get};
+use axum::routing::{any, get};
+use axum::{Json, Router};
 use serde_json::json;
 
 use crate::engine::Engine;
@@ -58,6 +60,7 @@ pub fn app(engine: Engine, auth: auth::Auth) -> Router {
         .merge(rest::routes())
         .merge(mcp::routes())
         .route("/api/config", get(web::config))
+        .route("/api/{*rest}", any(old_client))
         .route_layer(axum::middleware::from_fn_with_state(
             auth.clone(),
             auth::identify,
@@ -70,6 +73,22 @@ pub fn app(engine: Engine, auth: auth::Auth) -> Router {
         .layer(axum::middleware::from_fn(same_site::guard))
         .layer(axum::middleware::from_fn_with_state(auth, auth::proxy_gate))
         .layer(axum::middleware::from_fn(locked_down))
+}
+
+/// Every path from before `/api/v2`: a tab or a command older than this
+/// slate is told what to do, before anything it sent is read. A tab keeps
+/// what it hasn't sent, and the app it reloads into sends it.
+async fn old_client(req: Request) -> error::ApiError {
+    let path = req.uri().path();
+    error::ApiError::OldClient(match path.strip_prefix("/api/") {
+        Some(rest) if rest.starts_with("v2/") => {
+            return error::ApiError::NotFound(format!("nothing at {path}"));
+        }
+        Some(rest) if rest.starts_with("sync/") => {
+            "slate was updated. Reload this tab; what you did here is kept."
+        }
+        _ => "slate was updated. Update the slate command too, or reload the tab.",
+    })
 }
 
 /// Whether slate is up and its database answers. It needs no login, so it
@@ -122,7 +141,34 @@ async fn locked_down(req: Request, next: Next) -> Response {
 #[cfg(test)]
 mod tests {
     use crate::testutil::TestApp;
-    use axum::http::StatusCode;
+    use axum::http::{Method, StatusCode};
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn old_paths_say_to_update_and_save_nothing() {
+        let app = TestApp::new().await;
+        let push = json!({"client_id": "mac", "changes": [
+            {"entity": "interest", "id": "a", "field": "name", "value": "Rust",
+             "hlc": crate::testutil::hlc_at(1, "mac")}]});
+        let (status, out) = app.post("/api/sync/push", push).await;
+        assert_eq!(status, StatusCode::UPGRADE_REQUIRED);
+        assert_eq!(out["error"]["code"], "old_client");
+        let message = out["error"]["message"].as_str().unwrap();
+        assert!(message.contains("Reload this tab"), "{message}");
+        for (method, path) in [
+            (Method::GET, "/api/sync/pull?since=0"),
+            (Method::GET, "/api/tasks"),
+            (Method::PATCH, "/api/tasks/PER-12"),
+            (Method::DELETE, "/api/spaces/w"),
+        ] {
+            let (status, out) = app.request(method, path, None).await;
+            assert_eq!(status, StatusCode::UPGRADE_REQUIRED, "{path}: {out}");
+        }
+        let (_, pull) = app.get("/api/v2/sync/pull?since=0").await;
+        assert_eq!(pull["changes"], json!([]));
+        let (status, _) = app.get("/api/v2/interests").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
 
     #[tokio::test]
     async fn healthz_says_only_ok() {
@@ -138,8 +184,8 @@ mod tests {
         use tower::ServiceExt;
         let app = TestApp::new().await;
         for (path, no_store) in [
-            ("/api/interests", true),
-            ("/api/nope", true),
+            ("/api/v2/spaces", true),
+            ("/api/v2/nope", true),
             ("/healthz", true),
             ("/mcp", true),
             ("/", false),
@@ -170,7 +216,7 @@ mod tests {
         use axum::http::Request;
         use tower::ServiceExt;
         let app = TestApp::with_proxy_raw().await;
-        for path in ["/", "/api/interests"] {
+        for path in ["/", "/api/v2/spaces"] {
             let req = Request::get(path).body(Body::empty()).unwrap();
             let res = app.router.clone().oneshot(req).await.unwrap();
             assert!(res.status().is_client_error(), "{path}");

@@ -6,7 +6,7 @@
   // doesn't fit slides sideways, on a phone with the ones that are on first.
   import { Button, ChipSet, FilterChip, Icon, PriorityIcon, SegmentedControl, StatusIcon, type Option } from 'mica';
   import type { Snippet } from 'svelte';
-  import { FILTER_NAMES, withPicked, type FilterKind } from '../lib/filters';
+  import { FILTER_NAMES, NONE, withPicked, type FilterKind } from '../lib/filters';
   import type { Screen } from '../lib/screen.svelte';
   import type { Priority, TaskStatus } from '../lib/types';
   import type { View } from '../lib/ui.svelte';
@@ -53,7 +53,9 @@
   });
 </script>
 
-{#snippet status(o: Option<string>)}<StatusIcon status={o.value as TaskStatus} label="" />{/snippet}
+{#snippet status(o: Option<string>)}
+  {#if o.value === NONE}<Icon name="note" size="lg" />{:else}<StatusIcon status={o.value as TaskStatus} label="" />{/if}
+{/snippet}
 {#snippet priority(o: Option<string>)}<PriorityIcon priority={Number(o.value) as Priority} label="" />{/snippet}
 {#snippet space(o: Option<string>)}
   {@const space = screen.session.replica.spaces.get(o.value)}

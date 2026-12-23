@@ -262,7 +262,7 @@ pub async fn proxy_gate(State(auth): State<Auth>, mut req: Request, next: Next) 
     }
 }
 
-/// The caller, as the proxy described them. `GET /api/me` sends this back.
+/// The caller, as the proxy described them. `GET /api/v2/me` sends this back.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Caller {
     /// The person.
@@ -335,7 +335,7 @@ pub async fn identify(State(auth): State<Auth>, mut req: Request, next: Next) ->
     next.run(req).await
 }
 
-/// `GET /api/me`: who slate thinks is calling, so the CLI can check a
+/// `GET /api/v2/me`: who slate thinks is calling, so the CLI can check a
 /// token and say which one it is.
 pub async fn me(caller: Caller) -> axum::Json<Caller> {
     axum::Json(caller)
@@ -388,14 +388,14 @@ mod tests {
     async fn proxy_headers_guard_the_api_but_not_healthz() {
         let app = TestApp::with_proxy().await;
         assert_eq!(
-            status(&app, Method::GET, "/api/interests", &[]).await,
+            status(&app, Method::GET, "/api/v2/spaces", &[]).await,
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(
             status(
                 &app,
                 Method::GET,
-                "/api/interests",
+                "/api/v2/spaces",
                 &[("x-auth-user", "Nikhil")]
             )
             .await,
@@ -406,7 +406,7 @@ mod tests {
             status(
                 &app,
                 Method::GET,
-                "/api/interests",
+                "/api/v2/spaces",
                 &[("x-auth-user", ""), ("x-auth-via", "session")]
             )
             .await,
@@ -414,11 +414,11 @@ mod tests {
             "empty user"
         );
         assert_eq!(
-            status(&app, Method::GET, "/api/interests", &ME).await,
+            status(&app, Method::GET, "/api/v2/spaces", &ME).await,
             StatusCode::OK
         );
         assert_eq!(
-            status(&app, Method::POST, "/api/interests", &ME).await,
+            status(&app, Method::POST, "/api/v2/spaces", &ME).await,
             StatusCode::CREATED
         );
         assert_eq!(
@@ -437,11 +437,11 @@ mod tests {
             ("x-auth-scope", "read"),
         ];
         assert_eq!(
-            status(&app, Method::GET, "/api/interests", &read).await,
+            status(&app, Method::GET, "/api/v2/spaces", &read).await,
             StatusCode::OK
         );
         assert_eq!(
-            status(&app, Method::POST, "/api/interests", &read).await,
+            status(&app, Method::POST, "/api/v2/spaces", &read).await,
             StatusCode::FORBIDDEN
         );
     }
@@ -455,13 +455,15 @@ mod tests {
             ("x-auth-agent", "mac-cli"),
             ("x-auth-scope", "read-write"),
         ];
-        let (status, body) = app.request_with(Method::GET, "/api/me", None, &token).await;
+        let (status, body) = app
+            .request_with(Method::GET, "/api/v2/me", None, &token)
+            .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             body,
             serde_json::json!({"user": "Nikhil", "via": "token", "token": "mac-cli", "scope": "read-write"})
         );
-        let (status, _) = app.request_with(Method::GET, "/api/me", None, &[]).await;
+        let (status, _) = app.request_with(Method::GET, "/api/v2/me", None, &[]).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
@@ -469,7 +471,7 @@ mod tests {
     async fn dev_mode_needs_no_headers() {
         let app = TestApp::new().await;
         assert_eq!(
-            status(&app, Method::GET, "/api/interests", &[]).await,
+            status(&app, Method::GET, "/api/v2/spaces", &[]).await,
             StatusCode::OK
         );
     }
@@ -484,7 +486,7 @@ mod tests {
         };
         // Right headers, no secret: as if another program reached the port.
         for path in [
-            "/api/interests",
+            "/api/v2/spaces",
             "/",
             "/index.html",
             "/manifest.webmanifest",
@@ -501,23 +503,23 @@ mod tests {
         );
         let wrong = "wrong-secret-0123456789abcdef0123456789abcdef";
         assert_eq!(
-            status(&app, Method::GET, "/api/interests", &me(wrong)).await,
+            status(&app, Method::GET, "/api/v2/spaces", &me(wrong)).await,
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(
-            status(&app, Method::GET, "/api/interests", &me(&PROXY_SECRET[1..])).await,
+            status(&app, Method::GET, "/api/v2/spaces", &me(&PROXY_SECRET[1..])).await,
             StatusCode::UNAUTHORIZED,
             "a prefix of the secret"
         );
         let mut twice = me(PROXY_SECRET);
         twice.push((super::PROXY_SECRET_HEADER, wrong));
         assert_eq!(
-            status(&app, Method::GET, "/api/interests", &twice).await,
+            status(&app, Method::GET, "/api/v2/spaces", &twice).await,
             StatusCode::UNAUTHORIZED,
             "the secret sent twice"
         );
         assert_eq!(
-            status(&app, Method::GET, "/api/interests", &me(PROXY_SECRET)).await,
+            status(&app, Method::GET, "/api/v2/spaces", &me(PROXY_SECRET)).await,
             StatusCode::OK
         );
         assert_eq!(
@@ -536,9 +538,9 @@ mod tests {
                 ("x-auth-scope", "read-write"),
             ];
             for (method, uri) in [
-                (Method::GET, "/api/interests"),
-                (Method::GET, "/api/me"),
-                (Method::POST, "/api/interests"),
+                (Method::GET, "/api/v2/spaces"),
+                (Method::GET, "/api/v2/me"),
+                (Method::POST, "/api/v2/spaces"),
                 (Method::POST, "/mcp"),
             ] {
                 assert_eq!(
@@ -549,7 +551,7 @@ mod tests {
             }
         }
         assert_eq!(
-            status(&app, Method::GET, "/api/me", &ME).await,
+            status(&app, Method::GET, "/api/v2/me", &ME).await,
             StatusCode::OK
         );
     }
@@ -578,7 +580,7 @@ mod tests {
     async fn me_as(app: &TestApp, headers: &[(&str, &str)]) -> (StatusCode, serde_json::Value) {
         let mut h = headers.to_vec();
         h.push((super::PROXY_SECRET_HEADER, PROXY_SECRET));
-        app.request_with(Method::GET, "/api/me", None, &h).await
+        app.request_with(Method::GET, "/api/v2/me", None, &h).await
     }
 
     #[tokio::test]
@@ -596,7 +598,7 @@ mod tests {
         let (code, _) = app
             .request_with(
                 Method::POST,
-                "/api/interests",
+                "/api/v2/spaces",
                 Some(serde_json::json!({"name": "Home"})),
                 &h,
             )
@@ -694,7 +696,7 @@ mod tests {
             let mut h = ME.to_vec();
             h.push((super::PROXY_SECRET_HEADER, secret));
             assert_eq!(
-                status(&app, Method::GET, "/api/interests", &h).await,
+                status(&app, Method::GET, "/api/v2/spaces", &h).await,
                 StatusCode::OK
             );
         }
