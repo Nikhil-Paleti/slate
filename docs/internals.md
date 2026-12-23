@@ -13,7 +13,9 @@ is an interest, a topic is a project.
   key stays put once the space has tasks, since their ids use it. Deleting
   a space deletes its tasks, projects, habits and labels. Leave the space
   out of a query for the All view.
-- **Projects**: in a space, with status and progress (done over live tasks).
+- **Projects**: in a space, with status and progress (done over live tasks),
+  and an optional `color` like an interest's; with none (`""`) it takes its
+  main interest's.
 - **Tasks**: title, markdown description, status (`backlog`, `todo`,
   `in_progress`, `done`, `canceled`), priority (0 none, 1 urgent, 2 high,
   3 medium, 4 low), labels, due date, project, and one level of subtasks.
@@ -56,7 +58,8 @@ is an interest, a topic is a project.
   `archived` to pause one, and how it looks: a `color` from mica's label
   hues (`blue`, `orange`, `teal`, `amber`, `purple`, `pink`, `green`,
   `red`, `gray`) and an `icon` name from mica's icons (`book`). Both
-  default to `""`, which lets the app choose.
+  default to `""`. The web app shows every habit in its theme, whatever its
+  `color`, and one with no icon by its first letter.
 - **Interests**: things you keep coming back to (RL, pickleball), with a
   `name`, a one-line `why`, `notes`, a `state` (`active`, `someday`,
   `archived`), `color` and `icon`. An interest has no space: projects,
@@ -125,7 +128,10 @@ is an interest, a topic is a project.
   the bar beside the list; the whole page until it's set. `topic_view`
   (`list`, `board` or `canvas`) and `area_view` (`tasks` or `canvas`): the
   view a project's and an interest's page open in; the canvas until it's
-  set. One he switches keeps its own view, in that browser.
+  set. One he switches keeps its own view, in that browser. `theme_color`
+  (`blue`, `violet`, `magenta`, `red`, `orange`, `yellow`, `green` or
+  `cyan`, mica's accents): the whole app's color, on every device; blue
+  until it's set.
 - **Time entries**: time spent on a task (`task_id`), from `started_at`
   to `ended_at` (Unix ms), with an optional `note`. A running timer is an
   entry with no `ended_at` yet. Several tasks can each have a running

@@ -4,15 +4,13 @@
 // one side of it. A task in a live project follows the project's interest,
 // as the server reads it.
 
-import { colorShades } from 'mica';
 import { ownArchived, type ArchiveRows } from './archive';
 import { taskAreas, topicAreas, type AreaRows } from './areas';
-import { habitHue } from './habits';
 import { between } from './order';
 import type { Replica } from './replica.svelte';
 import { durationOf, isLive } from './time';
 import { isNote, type Checkin, type Habit, type Interest, type InterestState, type Project, type Task, type TimeEntry } from './types';
-import { compareTasks, projectColor, type SpaceChoice } from './view';
+import { compareTasks, type SpaceChoice } from './view';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const WEEK_MS = 7 * DAY_MS;
@@ -28,19 +26,6 @@ export const STATE_NAMES: Record<InterestState, string> = {
 };
 
 const STATE_ORDER: Record<InterestState, number> = { active: 0, someday: 1, archived: 2 };
-
-export function interestHue(i: Pick<Interest, 'id' | 'color'>): string {
-  return habitHue(i);
-}
-
-/**
- * The color a project wears: its main interest's, so it reads as part of it, or
- * its own when it has none. Text strength, for an icon or a name.
- */
-export function projectHue(r: Replica, p: Project): string {
-  const main = topicAreas(p, r)[0];
-  return main ? colorShades(interestHue(main)).text : projectColor(p.id);
-}
 
 /** Live interests: active first, then someday, then archived, each in his order. */
 export function sortedInterests(interests: Iterable<Interest>): Interest[] {
