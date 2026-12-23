@@ -11,7 +11,6 @@ mod edit;
 mod estimate;
 mod gone;
 mod habits;
-mod hours;
 mod labels;
 mod links;
 mod notes;
@@ -24,7 +23,6 @@ mod review;
 mod save;
 mod search;
 mod settings;
-mod spaces;
 mod tasks;
 mod time;
 mod topics;
@@ -66,7 +64,7 @@ enum Command {
     /// topic, and today, fri, next mon, dec 24 set the due date. With no
     /// line, slate asks for one, so no quoting is needed.
     Add(tasks::AddArgs),
-    /// List tasks: open ones in the default space, by priority.
+    /// List tasks: open ones, by priority.
     #[command(visible_alias = "list")]
     Ls(tasks::LsArgs),
     /// Search tasks, notes and topics, archived ones too:
@@ -105,11 +103,7 @@ enum Command {
         length: String,
     },
     /// What's on for today: open tasks set for today or earlier, or due.
-    Today(tasks::TodayArgs),
-    /// Your hours for each space: slate hours WRK --week 40h --day 8h
-    Hours(hours::HoursArgs),
-    /// This week against your hours: planned, tracked, left or over.
-    Week(hours::WeekArgs),
+    Today,
     /// Your day settings: slate settings --evening 21:00
     Settings(settings::SettingsArgs),
     /// Mark tasks canceled.
@@ -183,7 +177,7 @@ enum Command {
     #[command(subcommand, alias = "project")]
     Topic(topics::Command),
     /// List labels.
-    Labels(labels::ListArgs),
+    Labels,
     /// Make a label.
     #[command(subcommand)]
     Label(labels::Command),
@@ -215,6 +209,10 @@ enum Command {
     Timer(gone::Args),
     #[command(hide = true)]
     T(gone::Args),
+    #[command(hide = true)]
+    Hours(gone::Args),
+    #[command(hide = true)]
+    Week(gone::Args),
     /// Each space at a glance: open count, work in progress, today's habits,
     /// areas and topics. With --json, all of it.
     Context,
@@ -224,16 +222,8 @@ enum Command {
     /// ...) with their arguments; "as" names a step for later ones to use as
     /// "@name". Example: slate apply plan.json --dry-run
     Apply(agent::ApplyArgs),
-    /// List spaces (* marks the default).
-    Spaces,
-    /// Make, rename or delete a space.
-    #[command(subcommand)]
-    Space(spaces::Command),
-    /// Set the space commands use when --space is left off.
-    Use {
-        /// A space's key or name: WRK, personal.
-        space: String,
-    },
+    #[command(hide = true)]
+    Use(gone::Args),
 }
 
 /// Everything a command needs: settings, the server and how to print.
@@ -270,6 +260,8 @@ fn run(cli: Cli, out: Out) -> Done {
     let mut ctx = Ctx::new(out)?;
     match cli.command {
         Command::Timer(_) | Command::T(_) => gone::timers(),
+        Command::Hours(_) | Command::Week(_) => gone::hours(),
+        Command::Use(_) => gone::default_space(),
         Command::Login(args) => auth::login(&mut ctx, args),
         Command::Logout => auth::logout(&ctx),
         Command::Whoami => auth::whoami(&ctx),
@@ -282,10 +274,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Done { tasks } => edit::set_status(&ctx, &tasks, "done"),
         Command::Start { tasks, estimate } => edit::start(&ctx, &tasks, estimate.as_deref()),
         Command::Est { task, length } => edit::estimate(&ctx, &task, &length),
-        Command::Today(a) => tasks::today(&ctx, a),
-        Command::Hours(a) => hours::hours(&ctx, a),
+        Command::Today => tasks::today(&ctx),
         Command::Settings(a) => settings::settings(&ctx, a),
-        Command::Week(a) => hours::week(&ctx, a),
         Command::Cancel { tasks } => edit::set_status(&ctx, &tasks, "canceled"),
         Command::Reopen { tasks } => edit::reopen(&ctx, &tasks),
         Command::Archive { tasks } => edit::archive(&ctx, &tasks, true),
@@ -299,7 +289,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Note(c) => notes::run(&ctx, c),
         Command::Topics(a) => topics::list(&ctx, a),
         Command::Topic(c) => topics::run(&ctx, c),
-        Command::Labels(a) => labels::list(&ctx, a),
+        Command::Labels => labels::list(&ctx),
         Command::Label(c) => labels::run(&ctx, c),
         Command::Habits(a) => habits::list(&ctx, a),
         Command::Habit(c) => habits::run(&ctx, c),
@@ -309,9 +299,6 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Completions { .. } => unreachable!("handled above"),
         Command::Context => agent::context(&ctx),
         Command::Apply(a) => agent::apply(&ctx, a),
-        Command::Spaces => spaces::list(&ctx),
-        Command::Space(c) => spaces::run(&ctx, c),
-        Command::Use { space } => spaces::use_space(&ctx, &space),
     }
 }
 

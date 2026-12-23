@@ -43,13 +43,7 @@ pub struct EditArgs {
     #[arg(long, value_name = "TIME")]
     at: Option<String>,
 
-    /// Move it to another space, with its subtasks. It gets the next id
-    /// there and the old one still finds it; its topic and the old
-    /// space's labels come off.
-    #[arg(short = 's', long)]
-    space: Option<String>,
-
-    /// A topic in the task's space (the new one with --space), or none.
+    /// A topic, or none.
     #[arg(long, alias = "project")]
     topic: Option<String>,
 
@@ -76,7 +70,7 @@ pub struct EditArgs {
     #[arg(short, long)]
     editor: bool,
 
-    /// Make it a note: it leaves task lists, hours and budgets. A task with
+    /// Make it a note: it leaves task lists. A task with
     /// subtasks or a parent can't be one.
     #[arg(long, conflicts_with_all = ["task_kind", "estimate", "on", "at", "priority", "due", "parent"])]
     note: bool,
@@ -101,18 +95,8 @@ fn id(v: &Value) -> String {
 pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     let task = get(ctx, &a.task)?;
     let task_id = id(&task);
-    let mut space_id = task["space_id"].as_str().unwrap_or_default().to_owned();
     let today = dates::today();
     let mut body = Map::new();
-
-    if let Some(s) = &a.space {
-        let spaces = resolve::spaces(ctx)?;
-        let to = id(resolve::pick_space(&spaces, s)?);
-        if to != space_id {
-            body.insert("space_id".into(), json!(to));
-            space_id = to;
-        }
-    }
 
     if let Some(t) = &a.title {
         if t.trim().is_empty() {
@@ -133,8 +117,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         body.insert("due".into(), json!(due.map(|d| d.to_string())));
     }
     if let Some(e) = &a.estimate {
-        let day = crate::estimate::day_of(ctx, &space_id, e)?;
-        body.insert("estimate".into(), crate::estimate::flag(e, day)?);
+        body.insert("estimate".into(), crate::estimate::flag(e)?);
     }
     if let Some(d) = &a.on {
         let day = dates::flag(d, today)?;
@@ -148,7 +131,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         body.insert("do_at".into(), json!(at));
     }
 
-    let topics = resolve::topics(ctx, Some(&space_id))?;
+    let topics = resolve::topics(ctx)?;
     if let Some(p) = &a.topic {
         let topic = if clears(p) {
             Value::Null
@@ -161,7 +144,7 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         body.insert("areas".into(), areas);
     }
 
-    let labels = resolve::labels(ctx, Some(&space_id))?;
+    let labels = resolve::labels(ctx)?;
     // -l names no label has yet: made with the change, in one write.
     let mut new_labels: Vec<String> = Vec::new();
     if !a.label.is_empty() || !a.unlabel.is_empty() {
@@ -238,10 +221,9 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         ctx.api
             .patch(&format!("/api/tasks/{task_id}"), &Value::Object(body))?
     } else {
-        let saved =
-            crate::save::with_new_labels(ctx, Some(&task_id), &body, &space_id, &new_labels)?;
+        let saved = crate::save::with_new_labels(ctx, Some(&task_id), &body, &new_labels)?;
         // The new labels, for showing the row.
-        let labels = resolve::labels(ctx, Some(&space_id))?;
+        let labels = resolve::labels(ctx)?;
         a.areas.note_left(ctx, &saved)?;
         return show_row(ctx, "Updated", &saved, &labels, &topics);
     };
@@ -345,8 +327,7 @@ pub fn start(ctx: &Ctx, keys: &[String], estimate: Option<&str>) -> Done {
         let task = get(ctx, key)?;
         let mut body = json!({ "status": "in_progress" });
         if let Some(e) = estimate {
-            let day = crate::estimate::day_of(ctx, task["space_id"].as_str().unwrap_or(""), e)?;
-            body["estimate"] = json!(crate::estimate::minutes(e, day)?);
+            body["estimate"] = json!(crate::estimate::minutes(e)?);
         }
         changed.push(ctx.api.patch(&format!("/api/tasks/{}", id(&task)), &body)?);
     }
@@ -373,8 +354,7 @@ pub fn reopen(ctx: &Ctx, keys: &[String]) -> Done {
 /// `slate est WRK-12 1h30`.
 pub fn estimate(ctx: &Ctx, key: &str, length: &str) -> Done {
     let task = get(ctx, key)?;
-    let day = crate::estimate::day_of(ctx, task["space_id"].as_str().unwrap_or(""), length)?;
-    let body = json!({ "estimate": crate::estimate::flag(length, day)? });
+    let body = json!({ "estimate": crate::estimate::flag(length)? });
     let changed = ctx.api.patch(&format!("/api/tasks/{}", id(&task)), &body)?;
     show_changed(ctx, vec![changed])
 }
@@ -395,8 +375,8 @@ fn show_changed(ctx: &Ctx, changed: Vec<Value>) -> Done {
     let st = ctx.style;
     let today = dates::today();
     // Names only matter for labels and topics, which the row shows; one
-    // lookup across spaces covers every task.
-    let names = Names::new(&resolve::labels(ctx, None)?, &resolve::topics(ctx, None)?);
+    // lookup covers every task.
+    let names = Names::new(&resolve::labels(ctx)?, &resolve::topics(ctx)?);
     ctx.out.show(&found, || {
         let rows: Vec<Vec<String>> = changed
             .iter()

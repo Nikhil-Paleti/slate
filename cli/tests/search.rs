@@ -5,7 +5,7 @@ use serde_json::json;
 
 #[test]
 fn finds_words_in_tasks_notes_and_topics() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.area("life", "Life");
     s.api(
         "POST",

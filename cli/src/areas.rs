@@ -31,7 +31,7 @@ pub enum Command {
         #[arg(long)]
         active: bool,
     },
-    /// Show one area: why, spaces, next step, tasks and time.
+    /// Show one area: why, next step, tasks and time.
     Show {
         /// Its name, or the start of it.
         area: String,
@@ -65,15 +65,8 @@ pub enum Command {
         #[arg(short, long)]
         why: Option<String>,
     },
-    /// Time a week for an area in a space: slate area budget rl WRK 4h
-    Budget {
-        /// Its name, or the start of it.
-        area: String,
-        /// The space, like WRK or Personal.
-        space: String,
-        /// 4h, 90m, or none to take the space off.
-        length: String,
-    },
+    #[command(hide = true)]
+    Budget(crate::gone::Args),
     /// Time on each area over the last seven days.
     Week,
 }
@@ -213,16 +206,6 @@ fn state_cell(st: Style, s: &str) -> String {
     }
 }
 
-fn spaces_cell(i: &Value) -> String {
-    i["spaces"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 fn next_cell(i: &Value) -> Option<String> {
     let n = &i["next_task"];
     let title = n["title"].as_str()?;
@@ -250,7 +233,6 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
                 vec![
                     st.bold(i["name"].as_str().unwrap_or_default()),
                     state_cell(st, i["state"].as_str().unwrap_or_default()),
-                    st.dim(&spaces_cell(i)),
                     if week > 0 {
                         length(week)
                     } else {
@@ -273,46 +255,9 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
         Command::Park { area } => set_state(ctx, &area, "someday"),
         Command::Close { area } => set_state(ctx, &area, "archived"),
         Command::Edit { area, name, why } => edit(ctx, &area, name, why),
-        Command::Budget {
-            area,
-            space,
-            length,
-        } => budget(ctx, &area, &space, &length),
+        Command::Budget(_) => crate::gone::hours(),
         Command::Week => week(ctx),
     }
-}
-
-fn budget(ctx: &Ctx, area: &str, space: &str, length: &str) -> Done {
-    let minutes = crate::estimate::length(length)?;
-    let spaces = crate::resolve::spaces(ctx)?;
-    let space = crate::resolve::pick_space(&spaces, space)?;
-    let key = space["key"].as_str().unwrap_or_default().to_owned();
-    let areas = all(ctx)?;
-    let found = pick(&areas, area)?;
-    let id = found["id"].as_str().unwrap_or_default().to_owned();
-    // set_budget changes this one space's share in a single write, so a
-    // change made elsewhere to another space's share in the meantime stays.
-    ctx.api.tool(
-        "set_budget",
-        &json!({"area": id, "per_week": {key: minutes}}),
-    )?;
-    let updated = ctx.api.get(&format!("/api/interests/{}", enc(&id)))?;
-    let st = ctx.style;
-    ctx.out.show(&updated, || {
-        let parts: Vec<String> = updated["budget_by_key"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .filter_map(|(k, m)| Some(format!("{} {k}", crate::estimate::show(m.as_i64()?))))
-            .collect();
-        let name = st.bold(updated["name"].as_str().unwrap_or_default());
-        if parts.is_empty() {
-            format!("{name} has no time budget now")
-        } else {
-            format!("{name}: {} a week", parts.join(", "))
-        }
-    });
-    Ok(())
 }
 
 fn add(ctx: &Ctx, name: &str, why: Option<String>, active: bool) -> Done {
@@ -411,10 +356,9 @@ fn show(ctx: &Ctx, area: &str) -> Done {
     let st = ctx.style;
     ctx.out.show(i, || {
         let mut lines = vec![format!(
-            "{}  {}  {}",
+            "{}  {}",
             st.bold(i["name"].as_str().unwrap_or_default()),
-            state_cell(st, i["state"].as_str().unwrap_or_default()),
-            st.dim(&spaces_cell(i))
+            state_cell(st, i["state"].as_str().unwrap_or_default())
         )];
         if let Some(why) = i["why"].as_str().filter(|w| !w.is_empty()) {
             lines.push(why.to_owned());

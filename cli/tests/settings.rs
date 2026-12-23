@@ -4,7 +4,7 @@ use common::Server;
 
 #[test]
 fn settings_start_empty_and_are_his_to_set() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     assert_eq!(
         s.slate(&["settings"]).ok(),
         "evening starts  -\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nareas open in   -\n"

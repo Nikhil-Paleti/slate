@@ -447,11 +447,10 @@ impl Names {
             o.insert("checklist".into(), i["checklist"].clone());
         }
         let total = i["time"]["total_ms"].as_i64().unwrap_or(0);
-        let running = i["time"]["running"].as_bool().unwrap_or(false);
-        if total > 0 || running {
+        if total > 0 {
             let min = |ms: i64| (ms + 30_000) / 60_000;
             let own = i["time"]["own_ms"].as_i64().unwrap_or(0);
-            let mut time = json!({ "minutes": min(own), "running": running });
+            let mut time = json!({ "minutes": min(own) });
             if total != own {
                 time["with_subtasks"] = json!(min(total));
             }

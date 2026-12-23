@@ -4,12 +4,12 @@ use common::Server;
 use serde_json::json;
 
 fn seed() -> Server {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.area("life", "Life");
     s.api(
         "POST",
         "/api/labels",
-        Some(json!({"id": "errand", "space_id": "p", "name": "errand", "color": "#ff0000"})),
+        Some(json!({"id": "errand", "name": "errand", "color": "#ff0000"})),
     );
     s.api(
         "POST",
@@ -180,28 +180,6 @@ fn rm_asks_first() {
 }
 
 #[test]
-fn moves_a_task_to_another_space() {
-    let s = seed();
-    s.api(
-        "POST",
-        "/api/projects",
-        Some(json!({"id": "launch", "space_id": "w", "name": "Launch", "areas": ["life"]})),
-    );
-    let task = s
-        .slate(&[
-            "edit", "PER-1", "--space", "work", "--topic", "launch", "--json",
-        ])
-        .json();
-    assert_eq!(task["space_id"], "w");
-    assert_eq!(task["project_id"], "launch", "looked up in the new space");
-    assert_eq!(task["labels"], json!([]), "errand is Personal's");
-    assert_eq!(task["identifier"], "WRK-1");
-    // The old id still finds it.
-    let old = s.slate(&["show", "PER-1", "--json"]).json();
-    assert_eq!(old["id"], "a");
-}
-
-#[test]
 fn turns_a_task_into_a_note_and_back() {
     let s = seed();
     // A note needs a topic or an area to live on.
@@ -216,7 +194,7 @@ fn turns_a_task_into_a_note_and_back() {
         .slate(&["edit", "PER-2", "--note", "--topic", "home", "--json"])
         .json();
     assert_eq!(note["kind"], "note");
-    let open = s.slate(&["ls", "-s", "per", "--json"]).json();
+    let open = s.slate(&["ls", "--json"]).json();
     assert!(!open.to_string().contains("Fix the sink"), "{open}");
 
     let task = s.slate(&["edit", "PER-2", "--task", "--json"]).json();

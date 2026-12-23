@@ -4,12 +4,12 @@ use common::Server;
 use serde_json::json;
 
 fn seed() -> Server {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.area("life", "Life");
     s.api(
         "POST",
         "/api/labels",
-        Some(json!({"id": "errand", "space_id": "p", "name": "errand", "color": "#ff0000"})),
+        Some(json!({"id": "errand", "name": "errand", "color": "#ff0000"})),
     );
     s.api(
         "POST",
@@ -25,8 +25,6 @@ fn adds_from_a_quick_add_line() {
     let task = s
         .slate(&[
             "add",
-            "-s",
-            "per",
             "Renew car registration !high #errand #car 2030-01-04 @home",
             "--json",
         ])
@@ -45,13 +43,11 @@ fn adds_from_a_quick_add_line() {
         None,
     );
     assert_eq!(made["name"], "car");
-    assert_eq!(made["space_id"], "p");
 }
 
 #[test]
 fn text_output_and_flags() {
     let s = seed();
-    s.slate(&["use", "PER"]).ok();
     let out = s
         .slate(&[
             "add", "Call", "the", "bank", "-p", "urgent", "-l", "errand", "--topic", "home",
@@ -67,31 +63,31 @@ fn text_output_and_flags() {
 }
 
 #[test]
-fn subtasks_take_the_parents_space() {
+fn subtasks_take_sit_under_their_parent() {
     let s = seed();
-    s.slate(&["add", "-s", "work", "Ship v1"]).ok();
+    s.slate(&["add", "Ship v1"]).ok();
     let task = s
         .slate(&[
             "add",
             "--parent",
-            "WRK-1",
+            "PER-1",
             "Write tests",
             "-d",
             "All of them",
             "--json",
         ])
         .json();
-    assert_eq!(task["identifier"], "WRK-2");
+    assert_eq!(task["identifier"], "PER-2");
     assert_eq!(task["description"], "All of them");
-    let parent = s.api("GET", "/api/tasks/WRK-1", None);
-    assert_eq!(parent["children"][0]["identifier"], "WRK-2");
+    let parent = s.api("GET", "/api/tasks/PER-1", None);
+    assert_eq!(parent["children"][0]["identifier"], "PER-2");
 }
 
 #[test]
 fn reads_the_line_from_stdin() {
     let s = seed();
     let run = s.slate_with(
-        &["add", "-s", "PER", "--json"],
+        &["add", "--json"],
         &[("SLATE_TOKEN", common::TOKEN)],
         Some("Water plants !low tomorrow\n"),
     );
@@ -102,12 +98,9 @@ fn reads_the_line_from_stdin() {
 }
 
 #[test]
-fn needs_a_space_and_a_title() {
+fn needs_a_title() {
     let s = seed();
-    let run = s.slate(&["add", "Something"]);
-    assert_eq!(run.code(), 1);
-    assert!(run.stderr().contains("which space?"), "{}", run.stderr());
-    let run = s.slate(&["add", "-s", "PER", "!high #errand"]);
+    let run = s.slate(&["add", "!high #errand"]);
     assert_eq!(run.code(), 1);
     assert!(run.stderr().contains("needs a title"), "{}", run.stderr());
 }
@@ -118,8 +111,6 @@ fn adds_and_lists_notes() {
     let note = s
         .slate(&[
             "add",
-            "-s",
-            "per",
             "Paint colours #errand @home",
             "--note",
             "-d",
@@ -130,9 +121,9 @@ fn adds_and_lists_notes() {
     assert_eq!(note["kind"], "note");
     assert_eq!(note["status"], "todo");
     assert_eq!(note["project_id"], "home");
-    s.slate(&["add", "-s", "per", "Fix the gate"]).ok();
+    s.slate(&["add", "Fix the gate"]).ok();
 
-    let tasks = s.slate(&["ls", "-s", "per", "--json"]).json();
+    let tasks = s.slate(&["ls", "--json"]).json();
     let titles: Vec<_> = tasks["tasks"]
         .as_array()
         .unwrap()
@@ -140,43 +131,35 @@ fn adds_and_lists_notes() {
         .map(|t| &t["title"])
         .collect();
     assert_eq!(titles, ["Fix the gate"], "notes stay out of task lists");
-    let notes = s.slate(&["ls", "-s", "per", "--notes"]).ok();
+    let notes = s.slate(&["ls", "--notes"]).ok();
     assert!(notes.contains("Paint colours"), "{notes}");
     assert!(!notes.contains("Fix the gate"), "{notes}");
 
-    let run = s.slate(&["add", "-s", "per", "Read !high", "--note"]);
+    let run = s.slate(&["add", "Read !high", "--note"]);
     assert_eq!(run.code(), 1);
     assert!(run.stderr().contains("no priority"), "{}", run.stderr());
-    let run = s.slate(&["add", "-s", "per", "Read", "--note", "-e", "1h"]);
+    let run = s.slate(&["add", "Read", "--note", "-e", "1h"]);
     assert_eq!(run.code(), 2, "clap turns away an estimate on a note");
-    let run = s.slate(&["add", "-s", "per", "Loose idea", "--note"]);
+    let run = s.slate(&["add", "Loose idea", "--note"]);
     assert_eq!(run.code(), 1);
     assert!(
         run.stderr().contains("needs a topic or an area"),
         "{}",
         run.stderr()
     );
-    let empty = s.slate(&["ls", "-s", "work", "--notes"]).ok();
+    let empty = Server::new().slate(&["ls", "--notes"]).ok();
     assert!(empty.contains("No notes."), "{empty}");
 }
 
 #[test]
 fn add_and_edit_a_time_of_day() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     let t = s
-        .slate(&[
-            "add",
-            "-s",
-            "wrk",
-            "Call the dentist",
-            "--at",
-            "3pm",
-            "--json",
-        ])
+        .slate(&["add", "Call the dentist", "--at", "3pm", "--json"])
         .json();
     assert_eq!(t["do_at"], "15:00");
     assert!(t["do_on"].is_string(), "a time alone means today");
-    let id = t["key"].as_str().unwrap_or("WRK-1").to_owned();
+    let id = t["key"].as_str().unwrap_or("PER-1").to_owned();
     let out = s.slate(&["show", &id]).ok();
     assert!(out.contains("at 15:00"), "{out}");
 
@@ -191,15 +174,15 @@ fn add_and_edit_a_time_of_day() {
 fn new_labels_come_with_the_task_or_not_at_all() {
     let s = seed();
     // The task fails (a note needs a home), so the label isn't made.
-    let run = s.slate(&["add", "-s", "per", "--note", "An idea #typo"]);
+    let run = s.slate(&["add", "--note", "An idea #typo"]);
     assert_eq!(run.code(), 1, "{}", run.stderr());
     let labels = s.api("GET", "/api/labels", None).to_string();
     assert!(!labels.contains("typo"), "{labels}");
 
-    let run = s.slate(&["add", "-s", "per", "Fix the gate #fence #errand"]);
+    let run = s.slate(&["add", "Fix the gate #fence #errand"]);
     let out = run.ok();
     assert!(out.contains("#fence"), "{out}");
     assert_eq!(run.stderr(), "Made the new label #fence\n");
     // The same title again is made, as with no new labels.
-    s.slate(&["add", "-s", "per", "Fix the gate #gate"]).ok();
+    s.slate(&["add", "Fix the gate #gate"]).ok();
 }

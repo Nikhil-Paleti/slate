@@ -4,16 +4,16 @@ use common::{Server, TOKEN};
 
 const PLAN: &str = r#"[
   {"tool": "create_area", "args": {"name": "Rust", "state": "active"}},
-  {"tool": "create_topic", "args": {"space": "WRK", "name": "Kernels", "areas": ["Rust"]}, "as": "k"},
+  {"tool": "create_topic", "args": {"space": "PER", "name": "Kernels", "areas": ["Rust"]}, "as": "k"},
   {"tool": "create_task", "as": "t",
-   "args": {"space": "WRK", "title": "Write a matmul kernel", "topic": "@k", "checklist": ["Naive"]}},
+   "args": {"space": "PER", "title": "Write a matmul kernel", "topic": "@k", "checklist": ["Naive"]}},
   {"tool": "update_task", "args": {"id": "@t", "status": "in_progress", "estimate": "2h"}},
   {"tool": "create_task", "args": {"space": "PER", "title": "Book a court"}}
 ]"#;
 
 #[test]
 fn apply_runs_steps_and_context_shows_each_space() {
-    let s = Server::with_spaces();
+    let s = Server::new();
 
     let out = s
         .slate_with(
@@ -34,8 +34,8 @@ fn apply_runs_steps_and_context_shows_each_space() {
     assert_eq!(
         out,
         " 1. create_area  Rust\n 2. create_topic  Kernels\n \
-         3. create_task  WRK-1 Write a matmul kernel\n \
-         4. update_task  WRK-1 Write a matmul kernel\n 5. create_task  PER-1 Book a court\n"
+         3. create_task  PER-1 Write a matmul kernel\n \
+         4. update_task  PER-1 Write a matmul kernel\n 5. create_task  PER-2 Book a court\n"
     );
     let again = s
         .slate_with(
@@ -52,21 +52,21 @@ fn apply_runs_steps_and_context_shows_each_space() {
     let out = s.slate(&["context"]).ok();
     assert_eq!(
         out,
-        "Work (WRK)  1 open\n  doing  WRK-1 Write a matmul kernel\n  areas  Rust\n  topics Kernels 0/1\n\n\
-         Personal (PER)  1 open\n"
+        "Personal (PER)  2 open\n  doing  PER-1 Write a matmul kernel\n  areas  Rust\n  \
+         topics Kernels 0/1\n"
     );
     let json = s.slate(&["context", "--json"]).json();
-    assert_eq!(json["spaces"][1]["key"], "PER");
+    assert_eq!(json["spaces"][0]["key"], "PER");
 
     let bad = s.slate_with(
         &["apply"],
         &[("SLATE_TOKEN", TOKEN)],
-        Some(r#"{"steps": [{"tool": "update_task", "args": {"id": "WRK-9", "title": "x"}}]}"#),
+        Some(r#"{"steps": [{"tool": "update_task", "args": {"id": "PER-9", "title": "x"}}]}"#),
     );
     assert_eq!(bad.code(), 1);
     assert!(
         bad.stderr()
-            .contains("step 1 (update_task): no task \"WRK-9\"; nothing was saved"),
+            .contains("step 1 (update_task): no task \"PER-9\"; nothing was saved"),
         "{}",
         bad.stderr()
     );

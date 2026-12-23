@@ -5,7 +5,7 @@ use serde_json::json;
 
 #[test]
 fn reviews_this_year_by_area_and_topic() {
-    let s = Server::with_spaces();
+    let s = Server::new();
     s.api(
         "POST",
         "/api/interests",
