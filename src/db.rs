@@ -64,6 +64,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/039_topic_color.sql")),
     Migration::Sql(include_str!("../migrations/040_expand_subtasks.sql")),
     Migration::Rust(crate::moves::end_timers),
+    Migration::Sql(include_str!("../migrations/046_files.sql")),
 ];
 
 /// Handle to the database, cheap to clone.

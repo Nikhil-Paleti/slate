@@ -24,6 +24,14 @@
     "task_id": null,
     "text": ""
   },
+  "file": {
+    "deleted": false,
+    "height": 0,
+    "mime": "",
+    "name": "",
+    "size": 0,
+    "width": 0
+  },
   "frame": {
     "canvas_id": null,
     "color": "",
@@ -95,7 +103,9 @@
     "deleted": false,
     "evening_at": null,
     "expand_subtasks": false,
+    "file_max_mb": null,
     "open_in": null,
+    "remove_files_after_days": null,
     "theme_color": null,
     "topic_view": null,
     "week_start": null

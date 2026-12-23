@@ -33,6 +33,8 @@ pub fn read(c: &Connection) -> rusqlite::Result<Value> {
                     "topic_view": r.get::<_, Option<String>>("topic_view")?,
                     "area_view": r.get::<_, Option<String>>("area_view")?,
                     "theme_color": r.get::<_, Option<String>>("theme_color")?,
+                    "file_max_mb": r.get::<_, Option<i64>>("file_max_mb")?,
+                    "remove_files_after_days": r.get::<_, Option<i64>>("remove_files_after_days")?,
                     "expand_subtasks": r.get::<_, bool>("expand_subtasks")?,
                 }))
             },
@@ -42,7 +44,7 @@ pub fn read(c: &Connection) -> rusqlite::Result<Value> {
         json!({
             "evening_at": null, "week_start": null, "archive_after_days": null,
             "open_in": null, "topic_view": null, "area_view": null, "theme_color": null,
-            "expand_subtasks": false,
+            "file_max_mb": null, "remove_files_after_days": null, "expand_subtasks": false,
         })
     }))
 }
@@ -85,7 +87,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             s,
-            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "area_view": null, "theme_color": null, "expand_subtasks": false})
+            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "area_view": null, "theme_color": null, "file_max_mb": null, "remove_files_after_days": null, "expand_subtasks": false})
         );
 
         let (status, s) = app

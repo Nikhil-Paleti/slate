@@ -25,6 +25,8 @@ pub enum Entity {
     Frame,
     /// A further area of a topic, task or note (see src/areas.rs).
     AreaItem,
+    /// A file he added; only the server writes these (src/files).
+    File,
 }
 
 impl Entity {
@@ -45,6 +47,7 @@ impl Entity {
             Entity::Placement => "placements",
             Entity::Frame => "frames",
             Entity::AreaItem => "areaitems",
+            Entity::File => "files",
         }
     }
 
@@ -65,6 +68,7 @@ impl Entity {
             Entity::Placement => "placement",
             Entity::Frame => "frame",
             Entity::AreaItem => "areaitem",
+            Entity::File => "file",
         }
     }
 
@@ -85,6 +89,7 @@ impl Entity {
             "placement" => Entity::Placement,
             "frame" => Entity::Frame,
             "areaitem" => Entity::AreaItem,
+            "file" => Entity::File,
             _ => return None,
         })
     }
@@ -126,6 +131,9 @@ pub const DAY_MIN: i64 = 60 * 24;
 
 /// The longest auto-archive delay: ten years of days.
 pub const MAX_ARCHIVE_DAYS: i64 = 3653;
+
+/// The highest limit he can put on a picture's size, in MB.
+pub const MAX_FILE_MB: i64 = 10_000;
 
 /// How a task or note opens: over the whole page, or in the bar beside the list.
 pub const OPEN_IN: &[&str] = &["page", "side"];
@@ -274,6 +282,8 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Setting, "area_view") => OptEnum(AREA_VIEWS),
         (Entity::Setting, "theme_color") => OptEnum(THEME_COLORS),
         (Entity::Setting, "expand_subtasks") => Bool,
+        (Entity::Setting, "file_max_mb") => OptInt(1, MAX_FILE_MB),
+        (Entity::Setting, "remove_files_after_days") => OptInt(1, MAX_ARCHIVE_DAYS),
         (Entity::Link, "from_id") => Ref(Entity::Task),
         (Entity::Link, "to_id") => Ref(Entity::Task),
         (Entity::Link, "kind") => Enum(LINK_KINDS),
@@ -290,6 +300,8 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::AreaItem, "project_id") => Ref(Entity::Project),
         (Entity::AreaItem, "interest_id") => Ref(Entity::Interest),
         (Entity::AreaItem, "task_id") => Ref(Entity::Task),
+        (Entity::File, "name" | "mime") => ServerText(NAME),
+        (Entity::File, "size" | "width" | "height") => ServerInt,
         _ => return None,
     })
 }
@@ -1183,12 +1195,12 @@ mod schema_fixture {
         use Entity::*;
         let all = vec![
             Space, Label, Interest, Project, Task, Habit, Checkin, CheckItem, TimeEntry, Setting,
-            Link, Canvas, Placement, Frame, AreaItem,
+            Link, Canvas, Placement, Frame, AreaItem, File,
         ];
         for e in &all {
             match e {
                 Space | Label | Interest | Project | Task | Habit | Checkin | CheckItem
-                | TimeEntry | Setting | Link | Canvas | Placement | Frame | AreaItem => {}
+                | TimeEntry | Setting | Link | Canvas | Placement | Frame | AreaItem | File => {}
             }
         }
         all
