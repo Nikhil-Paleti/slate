@@ -308,7 +308,8 @@ export class Replica {
     const row = { ...(table.get(c.id) ?? blank(c.entity, c.id)) } as Record<string, unknown> & Row;
     const ms = msOf(c.hlc);
     row[c.field] = c.value;
-    row.created = row.created ? Math.min(row.created, ms) : ms;
+    // What the upgrade wrote in a field that had no clock has none here either.
+    if (ms) row.created = row.created ? Math.min(row.created, ms) : ms;
     row.updated = Math.max(row.updated, ms);
     if ((c.entity === 'task' || c.entity === 'topic') && c.field === 'status') {
       // Closed at the first done or canceled, as the server keeps it.

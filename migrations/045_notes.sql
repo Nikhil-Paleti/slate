@@ -38,5 +38,11 @@ UPDATE agent_changes SET field = 'status',
     settled = coalesce(settled, 'changed')
 WHERE field = 'kind';
 
+-- An agent's change to a note's status is over too: undone, it would make
+-- the note a task.
+UPDATE agent_changes SET settled = 'changed'
+WHERE field = 'status' AND settled IS NULL
+  AND task_id IN (SELECT id FROM tasks WHERE kind = 'note');
+
 DROP INDEX tasks_kind;
 ALTER TABLE tasks DROP COLUMN kind;

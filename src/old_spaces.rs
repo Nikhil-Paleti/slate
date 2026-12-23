@@ -110,6 +110,12 @@ fn new_area(tx: &Transaction<'_>, name: &str, deleted: bool) -> anyhow::Result<S
     put(tx, AREA, &id, "state", &json!("active"))?;
     put(tx, AREA, &id, "position", &json!(place))?;
     put(tx, AREA, &id, "deleted", &json!(deleted))?;
+    // A new row, so no edit waits for it, and devices read when it was made
+    // from its clock.
+    tx.execute(
+        "UPDATE changes SET hlc = ?1 WHERE entity = 'interest' AND entity_id = ?2",
+        params![format!("{now:016}-00000-{SERVER_NODE}"), id],
+    )?;
     Ok(id)
 }
 
@@ -603,11 +609,14 @@ mod tests {
             ["EMP|EMP", "GAR|Garden", "WRK|Work"]
         );
         // An edit made offline before the upgrade is newer than the move,
-        // whose clock is the one the field had, or the oldest.
+        // whose clock is the one the field had, or the oldest. Only a new
+        // area, which no edit can be waiting for, says when it was made.
         assert_eq!(
             all(
                 &c,
-                "SELECT DISTINCT hlc FROM changes WHERE client_id = 'server' ORDER BY hlc"
+                "SELECT DISTINCT hlc FROM changes c WHERE client_id = 'server' AND NOT EXISTS (
+                     SELECT 1 FROM interests a WHERE a.id = c.entity_id AND a.name IN ('EMP', 'Work'))
+                 ORDER BY hlc"
             ),
             [super::OLDEST, "0000000000005000-00000-mac"]
         );

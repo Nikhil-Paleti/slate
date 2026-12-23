@@ -138,10 +138,14 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
             "SELECT id FROM habits WHERE deleted = 1 AND space_id = ?1",
         ),
         // Labels belong to everyone; one that's deleted goes once no task
-        // that stays has it.
+        // that stays has it. One the upgrade made part of another is kept: a
+        // device may still name it.
         (
             "label",
-            "SELECT id FROM labels WHERE deleted = 1 AND ?1 IS NOT NULL AND NOT EXISTS (
+            "SELECT id FROM labels WHERE deleted = 1 AND ?1 IS NOT NULL
+               AND id NOT IN (SELECT a.old_id FROM label_aliases a
+                              JOIN labels k ON k.id = a.label_id AND k.deleted = 0)
+               AND NOT EXISTS (
                  SELECT 1 FROM tasks t, json_each(t.labels) j WHERE j.value = labels.id
                    AND t.id NOT IN (SELECT id FROM purge WHERE entity = 'task'))",
         ),

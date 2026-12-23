@@ -87,6 +87,9 @@ describe('Replica', () => {
     expect(task.title).toBe('new');
     expect(task.completed).toBe(1500);
     expect(task.created).toBe(1500);
+    // The upgrade's own changes have no time, and don't say when it was made.
+    r.applyRemote(remote('old_id', 'PER-1', 0), true);
+    expect(r.tasks.get('i1')!.created).toBe(1500);
     expect(task.updated).toBe(2000);
   });
 
