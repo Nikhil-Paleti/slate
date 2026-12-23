@@ -8,10 +8,10 @@ import { Replica } from './replica.svelte';
 function seed(): Replica {
   const r = new Replica(new MemoryStore(), 'web-test0001');
   for (const id of ['home', 'garden']) r.edit('interest', id, { name: id, state: 'active', deleted: false, position: id });
-  r.edit('project', 'shed', { space_id: 's', name: 'Shed', interest_id: 'home', status: 'paused' });
+  r.edit('project', 'shed', { name: 'Shed', interest_id: 'home', status: 'paused' });
   r.edit('areaitem', 'x', { interest_id: 'garden', project_id: 'shed', deleted: false });
-  r.edit('project', 'attic', { space_id: 's', name: 'Attic', interest_id: 'home', status: 'active' });
-  for (const p of ['shed', 'attic']) r.edit('task', `t-${p}`, { space_id: 's', project_id: p, title: p, status: 'todo' });
+  r.edit('project', 'attic', { name: 'Attic', interest_id: 'home', status: 'active' });
+  for (const p of ['shed', 'attic']) r.edit('task', `t-${p}`, { project_id: p, title: p, status: 'todo' });
   return r;
 }
 const topic = (r: Replica, id: string) => r.projects.get(id)!;
@@ -91,7 +91,7 @@ describe('closing an area', () => {
 
 describe('a new task in a closed topic or area', () => {
   const add = (r: Replica, fields: Record<string, unknown>) => {
-    const id = r.create('task', { space_id: 's', title: 'More', status: 'todo', ...fields });
+    const id = r.create('task', { title: 'More', status: 'todo', ...fields });
     return reopenHome(r, r.tasks.get(id)!);
   };
 

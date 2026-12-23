@@ -155,9 +155,14 @@ pub fn insert_in(
         fields.push(("project_id".into(), Value::from(project)));
     }
     end_position(w.tx(), entity, &mut fields)?;
-    // A task's project goes first, as in [`update_in`].
-    let (first, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(f, _)| f == "project_id");
-    for (field, value) in first.into_iter().chain(rest) {
+    // A short id the caller made goes in before slate makes one, then a
+    // task's project, as in [`update_in`].
+    fields.sort_by_key(|(f, _)| match f.as_str() {
+        "short_id" => 0,
+        "project_id" => 1,
+        _ => 2,
+    });
+    for (field, value) in fields {
         w.set(entity, id, &field, value)?;
     }
     if let Some(areas) = areas {
@@ -400,16 +405,6 @@ fn set_in(
             body.insert("project_id".into(), Value::from(project));
         }
     }
-    // A task's timer follows its status (see timer::follow_status).
-    let status_change = match (entity, body.get("status")) {
-        (Entity::Task, Some(Value::String(to))) => {
-            let was: String =
-                w.tx()
-                    .query_row("SELECT status FROM tasks WHERE id = ?1", [id], |r| r.get(0))?;
-            Some((was, to.clone()))
-        }
-        _ => None,
-    };
     let gate =
         entity == Entity::Task && (body.contains_key("status") || body.contains_key("estimate"));
     let home = entity == Entity::Task
@@ -447,9 +442,6 @@ fn set_in(
     }
     if planned {
         needs_day(w.tx(), id)?;
-    }
-    if let Some((was, to)) = status_change {
-        crate::timer::follow_status(w, id, &was, &to, crate::timer::now_ms())?;
     }
     if closed == Some(false) {
         crate::closing::open_topic_area_in(w, id)?;
@@ -532,8 +524,7 @@ pub fn default_task_status(body: &Fields) -> Value {
 fn needs_estimate(c: &Connection, id: &str) -> anyhow::Result<()> {
     let (status, estimate, key, kind): (String, Option<i64>, Option<String>, String) = c
         .query_row(
-            "SELECT t.status, t.estimate, s.key || '-' || t.number, t.kind
-         FROM tasks t LEFT JOIN spaces s ON s.id = t.space_id WHERE t.id = ?1",
+            "SELECT status, estimate, short_id, kind FROM tasks WHERE id = ?1",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;

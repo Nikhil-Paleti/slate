@@ -48,15 +48,15 @@ describe('Session', () => {
     await settle();
     session.sync.stop();
     server.status = 503;
-    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'From the old tab' });
+    session.replica.edit('task', 'x', { title: 'From the old tab' });
     await session.sync.cycle();
-    expect(store.outbox.size).toBe(2);
+    expect(store.outbox.size).toBe(1);
 
     server.status = null;
     const next = new Session({ storage, store, api: new Api('', server.fetch), openStream: null, navigate: () => {} });
     next.replica.onLocalEdit = null;
     await next.open();
-    next.replica.edit('task', 'y', { space_id: 'space-work', title: 'From the new tab' });
+    next.replica.edit('task', 'y', { title: 'From the new tab' });
     await next.sync.cycle();
     next.sync.stop();
     expect(next.unsynced).toBe(0);
@@ -66,27 +66,9 @@ describe('Session', () => {
     expect(titles.find((c) => c.id === 'y')!.hlc.endsWith(next.replica.clientId)).toBe(true);
   });
 
-  it('starts a new account with no spaces; he makes his own', async () => {
-    const { server, session } = setup();
-    await session.open();
-    await settle();
-    expect(session.replica.spaces.size).toBe(0);
-    expect(server.log.filter((c) => c.entity === 'space')).toEqual([]);
-    session.sync.stop();
-  });
-
-  it('leaves existing spaces alone', async () => {
-    const { server, session } = setup();
-    server.add({ entity: 'space', id: 'mine', field: 'key', value: 'HOME', hlc: hlc(1000) });
-    await session.open();
-    await settle();
-    expect([...session.replica.spaces.keys()]).toEqual(['mine']);
-    session.sync.stop();
-  });
-
   it('wipes the device copy when the login service stops knowing the browser', async () => {
     const { server, storage, store, session, went } = setup();
-    server.add({ entity: 'space', id: 'mine', field: 'key', value: 'HOME', hlc: hlc(1000) });
+    server.add({ entity: 'interest', id: 'mine', field: 'name', value: 'Home', hlc: hlc(1000) });
     await session.open();
     await session.replica.flush();
     expect(store.rows.size).toBe(1);
@@ -101,16 +83,16 @@ describe('Session', () => {
 
   it('keeps unsynced changes when the login service stops knowing the browser, and sends them after', async () => {
     const { server, storage, store, session, went } = setup();
-    server.add({ entity: 'space', id: 'mine', field: 'key', value: 'HOME', hlc: hlc(1000) });
+    server.add({ entity: 'interest', id: 'mine', field: 'name', value: 'Home', hlc: hlc(1000) });
     await session.open();
     await settle();
     server.status = 401;
-    session.replica.edit('task', 'x', { space_id: 'mine', title: 'Written offline' });
+    session.replica.edit('task', 'x', { title: 'Written offline' });
     await session.sync.cycle();
     await settle();
     expect(went).toEqual([null]);
     expect(store.rows.size).toBe(0);
-    expect(store.outbox.size).toBe(2);
+    expect(store.outbox.size).toBe(1);
     const id = storage.m.get('slate.client');
     expect(session.replica.clientId.startsWith(`${id}-`)).toBe(true);
 
@@ -140,8 +122,8 @@ describe('Session', () => {
     await session.open();
     await settle();
     session.sync.stop();
-    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'Last thing' });
-    expect(session.unsynced).toBe(2);
+    session.replica.edit('task', 'x', { title: 'Last thing' });
+    expect(session.unsynced).toBe(1);
     await session.signOut();
     expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);
     expect(went).toEqual(['https://login.example.test/logout']);
@@ -162,7 +144,7 @@ describe('Session', () => {
     const { server, session } = setup();
     await session.open();
     await settle();
-    session.replica.edit('task', 'moved', { space_id: 'space-work', title: 'Moved' });
+    session.replica.edit('task', 'moved', { title: 'Moved' });
     server.formerIds.set('PER-3', 'moved');
     expect(await session.findTask('per-3')).toBe('moved');
     expect(await session.findTask('PER-9')).toBeNull();
@@ -197,11 +179,11 @@ describe('Session', () => {
     await session.open();
     await settle();
     server.status = 503;
-    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'Offline thing' });
+    session.replica.edit('task', 'x', { title: 'Offline thing' });
     await session.sync.cycle();
     expect(await session.setOnlineOnly(true)).toBe(false);
     expect(storage.m.has('slate.onlineOnly')).toBe(false);
-    expect(session.unsynced).toBe(2);
+    expect(session.unsynced).toBe(1);
     expect(went).toEqual([]);
     session.sync.stop();
   });
@@ -211,7 +193,7 @@ describe('Session', () => {
     await session.open();
     await settle();
     session.sync.stop();
-    session.replica.edit('task', 'x', { space_id: 'space-work', title: 'Last thing' });
+    session.replica.edit('task', 'x', { title: 'Last thing' });
     session.sync.connection = 'online';
     expect(await session.setOnlineOnly(true)).toBe(true);
     expect(server.log.some((c) => c.id === 'x' && c.field === 'title')).toBe(true);

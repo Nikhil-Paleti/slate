@@ -63,6 +63,8 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Sql(include_str!("../migrations/038_theme_color.sql")),
     Migration::Sql(include_str!("../migrations/039_topic_color.sql")),
     Migration::Sql(include_str!("../migrations/040_expand_subtasks.sql")),
+    Migration::Rust(crate::moves::end_timers),
+    Migration::Rust(crate::moves::task_ids),
 ];
 
 /// Handle to the database, cheap to clone.
@@ -155,6 +157,13 @@ pub fn schema_version(conn: &Connection) -> rusqlite::Result<usize> {
 
 fn migrate(conn: &mut Connection) -> anyhow::Result<Vec<String>> {
     run_migrations(conn, MIGRATIONS)
+}
+
+/// Brings a test's database up to schema `version`, to fill it in as it
+/// stood then.
+#[cfg(test)]
+pub fn migrate_to(conn: &mut Connection, version: usize) -> anyhow::Result<Vec<String>> {
+    run_migrations(conn, &MIGRATIONS[..version])
 }
 
 /// Applies the migrations the database hasn't had, each in its own
@@ -645,7 +654,9 @@ mod tests {
             1
         );
         assert_eq!(
-            count("SELECT count(*) FROM changes WHERE entity = 'task'"),
+            count(
+                "SELECT count(*) FROM changes WHERE entity = 'task' AND field NOT IN ('short_id', 'old_id')"
+            ),
             2
         );
         assert_eq!(
@@ -656,7 +667,11 @@ mod tests {
             count("SELECT count(*) FROM changes WHERE entity = 'issue' OR field = 'issue_id'"),
             0
         );
-        assert_eq!(seqs(&conn), before, "seqs stay as they were");
+        assert_eq!(
+            seqs(&conn)[..before.len()],
+            before,
+            "seqs stay as they were"
+        );
         // No table or index is still named after issues.
         assert_eq!(
             count("SELECT count(*) FROM sqlite_schema WHERE name LIKE '%issue%'"),

@@ -10,16 +10,18 @@
 //! who changed what.
 
 pub(crate) mod batch;
-mod budget;
 mod bulk;
 mod canvas;
+mod changes;
 mod checklist;
 pub(crate) mod context;
+mod delete;
 mod habits;
 mod history;
 pub(crate) mod interests;
 mod links;
 mod names;
+mod order;
 mod projects;
 mod read;
 pub(crate) mod renamed;
@@ -131,27 +133,27 @@ pub const INVALID_PARAMS: i64 = -32602;
 
 /// What the server tells a model when it connects.
 const INSTRUCTIONS: &str = "slate is the owner's task tracker. Tasks live in spaces \
-(like Personal, key PER) and have short ids like PER-12; use those ids when you talk \
-about a task. Start with get_context: each space with its topics, labels, habits, \
+(like Personal, key PER). Each has a short id like 7k3m9x2q, random and always 8 characters: use it in \
+your calls, and call a task by its title when you talk to the owner, who doesn't see ids. An id from \
+before, like PER-12, still finds its task. Start with get_context: each space with its topics, labels, habits, \
 areas and work in progress. create_task refuses a near duplicate of an open task and \
 names it, so you rarely need to search first. For more than one change, use batch: \
 up to 50 steps in one call, all or nothing. Any task can hold a checklist (like a shopping list): add to it with \
 add_checklist_items and tick items with update_checklist_item. A task can be a note (kind: note): \
 something to keep on a topic or an area that isn't a step to do, like a link, an idea or a \
 course. A note needs a topic or an area. Make one with create_task and kind note, find them with list_tasks and kind note, and \
-flip one to a task with update_task once it becomes work. Notes take no estimate, timer or \
+flip one to a task with update_task once it becomes work. Notes take no estimate, time or \
 subtasks, and task lists and counts skip them. The Inbox is every \
 task in the space. A task can be in one topic and in any number of areas, or in none \
 (list_tasks with no_area true); a topic is in at least one area, and its tasks are in all of the \
 topic's areas. The first area is the main one: time counts there. Each topic and area has a canvas where tasks and notes sit as cards, grouped in \
 frames and joined by links (link_tasks): get_canvas shows it as an outline, and place_on_canvas \
 puts a card beside a related one or in a frame; you never give positions. The owner tracks time on tasks: \
-start_timer and stop_timer (several can run, one per task), log_time for time after the fact, \
-time_report for where it went; start or log time only when asked. What you change is named as yours in its history, and the owner can undo \
+log_time adds work once it's done and time_report shows where it went; slate has no timers. Log time \
+only when asked. What you change is named as yours in its history, and the owner can undo \
 it. Don't delete or cancel work unless asked to. The owner also keeps habits (list_habits, \
 check_in): tick one only when told it was done. Areas (list_areas) are \
-the things the owner keeps coming back to, like cooking or a language; any number can be active, and each one's \
-budget counts in its spaces' weeks, which get_context shows against the owner's hours.";
+the things the owner keeps coming back to, like cooking or a language; any number can be active.";
 
 async fn handle(
     State(engine): State<Engine>,
@@ -443,18 +445,18 @@ pub(crate) mod test {
         let r = tool_as(&app, "n8n", "list_tasks", json!({"status": "all"})).await;
         let tasks = flat(&text(&r), "tasks");
         assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0]["id"], "PER-1");
+        assert_eq!(tasks[0]["id"], "00000003");
         assert_eq!(text(&r)["spaces"].as_array().unwrap().len(), 1, "only PER");
 
         for (name, args) in [
             ("list_tasks", json!({"space": "WRK"})),
-            ("get_task", json!({"id": "WRK-1"})),
-            ("update_task", json!({"id": "WRK-1", "title": "x"})),
-            ("update_task", json!({"id": "PER-1", "space": "WRK"})),
+            ("get_task", json!({"id": "00000001"})),
+            ("update_task", json!({"id": "00000001", "title": "x"})),
+            ("update_task", json!({"id": "00000003", "space": "WRK"})),
             ("create_task", json!({"space": "WRK", "title": "x"})),
             (
                 "create_task",
-                json!({"space": "PER", "title": "x", "parent": "WRK-1"}),
+                json!({"space": "PER", "title": "x", "parent": "00000001"}),
             ),
             ("update_topic", json!({"topic": "Launch", "status": "done"})),
             ("create_label", json!({"name": "shared"})),
@@ -482,7 +484,7 @@ pub(crate) mod test {
             &app,
             "n8n",
             "update_task",
-            json!({"id": "PER-1", "status": "done"}),
+            json!({"id": "00000003", "status": "done"}),
         )
         .await;
         assert_eq!(r["isError"], false, "{r}");

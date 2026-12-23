@@ -1,12 +1,11 @@
 //! `slate review`: what got done in a year or a stretch of months, by
-//! area and topic, with the time tracked. Archived work counts.
+//! space and topic, with the time tracked. Archived work counts.
 
 use clap::Args;
 use jiff::civil::Date;
 use serde_json::Value;
 
 use crate::out::{Done, Fail, Style};
-use crate::resolve::{self, enc};
 use crate::{Ctx, dates};
 
 #[derive(Debug, Args)]
@@ -26,10 +25,6 @@ pub struct ReviewArgs {
     /// The last day, with --from. Default: today.
     #[arg(long, value_name = "DAY", requires = "from")]
     to: Option<String>,
-
-    /// Space key or name. Default: every space.
-    #[arg(short, long)]
-    space: Option<String>,
 
     /// List each task done, not just the counts.
     #[arg(short, long)]
@@ -75,12 +70,9 @@ pub fn review(ctx: &Ctx, a: ReviewArgs) -> Done {
         let end = Date::new(year, 12, 31).map_err(|_| Fail::new(format!("no year {year}")))?;
         (from, end.min(today))
     };
-    let mut path = format!("/api/review?from={from}&to={to}");
-    let space = resolve::space(ctx, a.space.as_deref().or(Some("all")))?;
-    if let Some(id) = space.as_ref().and_then(|s| s["id"].as_str()) {
-        path.push_str(&format!("&space={}", enc(id)));
-    }
-    let found = ctx.api.get(&path)?;
+    let found = ctx
+        .api
+        .get(&format!("/api/v2/review?from={from}&to={to}"))?;
     let st = ctx.style;
     ctx.out.show(&found, || text(st, &found, a.tasks));
     Ok(())
@@ -93,9 +85,9 @@ fn count(n: i64, one: &str, many: &str) -> String {
 fn text(st: Style, r: &Value, tasks: bool) -> String {
     let n = |k: &str| r[k].as_i64().unwrap_or(0);
     let mut head = vec![count(n("done"), "task done", "tasks done")];
-    if n("projects_finished") > 0 {
+    if n("topics_finished") > 0 {
         head.push(count(
-            n("projects_finished"),
+            n("topics_finished"),
             "topic finished",
             "topics finished",
         ));
@@ -110,8 +102,8 @@ fn text(st: Style, r: &Value, tasks: bool) -> String {
         r["to"].as_str().unwrap_or(""),
         head.join(", ")
     )];
-    for i in r["interests"].as_array().into_iter().flatten() {
-        let name = i["interest"]["name"].as_str().unwrap_or("No area");
+    for i in r["spaces"].as_array().into_iter().flatten() {
+        let name = i["space"]["name"].as_str().unwrap_or("No space");
         out.push(String::new());
         out.push(format!(
             "{}  {}",
@@ -122,13 +114,10 @@ fn text(st: Style, r: &Value, tasks: bool) -> String {
                 crate::time::length(i["time_ms"].as_i64().unwrap_or(0))
             ))
         ));
-        for p in i["projects"].as_array().into_iter().flatten() {
+        for p in i["topics"].as_array().into_iter().flatten() {
             let done = p["done"].as_array().cloned().unwrap_or_default();
-            let mut name = p["project"]["name"]
-                .as_str()
-                .unwrap_or("No topic")
-                .to_owned();
-            if p["project"]["finished_at"].is_i64() {
+            let mut name = p["topic"]["name"].as_str().unwrap_or("No topic").to_owned();
+            if p["topic"]["finished_at"].is_i64() {
                 name = format!("{name} {}", st.green("finished"));
             }
             out.push(format!(
@@ -143,7 +132,7 @@ fn text(st: Style, r: &Value, tasks: bool) -> String {
                 for t in &done {
                     out.push(format!(
                         "    {} {}",
-                        st.dim(t["identifier"].as_str().unwrap_or("")),
+                        st.dim(t["short_id"].as_str().unwrap_or("")),
                         t["title"].as_str().unwrap_or("")
                     ));
                 }

@@ -85,8 +85,7 @@ impl Client {
     }
 
     /// Runs one of the server's agent tools (POST /mcp, tools/call) and
-    /// returns its JSON answer. For changes only a tool makes in one write,
-    /// like one space's share of an area's budget.
+    /// returns its JSON answer. For changes only a tool makes in one write.
     pub fn tool(&self, name: &str, args: &Value) -> Result<Value> {
         let out = self.post(
             "/mcp",
@@ -230,6 +229,12 @@ fn error_for(status: u16, json: Option<&Value>) -> Error {
         403 => Error::Auth(
             field("message").unwrap_or_else(|| "this token isn't allowed to do that".into()),
         ),
+        // The one answer a server from before /api/v2 has for every path here.
+        404 if field("message").as_deref() == Some("no such endpoint") => Error::Api {
+            status,
+            code: "old_server".into(),
+            message: "this slate server is older than this command: update the server first".into(),
+        },
         _ => Error::Api {
             status,
             code: field("code").unwrap_or_else(|| "http_error".into()),

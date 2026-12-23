@@ -3,13 +3,13 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::names::{Names, priority_name};
 use super::tools::{Ctx, ToolResult};
 use crate::habits::{self, Filter};
-use crate::{interests, timer};
+use crate::interests;
 
 /// Most in-progress tasks shown per space; `in_progress_more` says if there
 /// were more.
@@ -34,8 +34,8 @@ pub async fn get_context(ctx: &Ctx<'_>) -> ToolResult {
 }
 
 /// The context for what `names` lets the caller see. Each space carries its
-/// own projects, labels, habits, interests, work in progress and running
-/// timers; `shared` holds what belongs to no one space.
+/// own projects, labels, habits, interests and work in progress; `shared`
+/// holds what belongs to no one space.
 pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     let today = habits::server_today();
     let progress = project_progress(c)?;
@@ -49,7 +49,6 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
         today,
     )?;
     let active = interests::list(c, Some("active"))?;
-    let timers = running(c)?;
     let notes = open_notes(c)?;
     let topic_areas = topic_areas(c)?;
 
@@ -122,18 +121,6 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
         }
         o.insert("habits".into(), json!(habits));
         o.insert("areas".into(), json!(interests));
-        o.insert(
-            "this_week".into(),
-            week(&crate::capacity::week(c, &s.id, today)?),
-        );
-        let here: Vec<&Value> = timers
-            .iter()
-            .filter(|(space_id, _)| space_id == &s.id)
-            .map(|(_, entry)| entry)
-            .collect();
-        if !here.is_empty() {
-            o.insert("timers".into(), json!(here));
-        }
         spaces.push(out);
     }
 
@@ -217,22 +204,8 @@ fn habit(h: &Value) -> Value {
         "name": h["name"],
         "schedule": h["schedule"],
         "target": h["target"],
-        "minutes": h["minutes"],
         "week_done": s["week_done"],
         "today": { "due": s["today"]["due"], "done": s["today"]["done"], "count": s["today"]["count"] },
-    })
-}
-
-/// A space's week, short: what an agent needs before adding work.
-fn week(w: &Value) -> Value {
-    json!({
-        "week_minutes": w["week_minutes"],
-        "planned_minutes": w["planned_minutes"],
-        "tracked_minutes": w["tracked_minutes"],
-        "left_minutes": w["left_minutes"],
-        "over_minutes": w["over_minutes"],
-        "factor": w["factor"],
-        "unestimated_tasks": w["unestimated_tasks"],
     })
 }
 
@@ -242,14 +215,13 @@ fn interest(i: &Value) -> Value {
     json!({
         "id": i["id"],
         "name": i["name"],
-        "next_step": match (next["identifier"].as_str(), next["title"].as_str()) {
+        "next_step": match (next["short_id"].as_str(), next["title"].as_str()) {
             (Some(id), Some(t)) => json!(format!("{id} {t}")),
             (None, Some(t)) => json!(t),
             _ => Value::Null,
         },
         "open_tasks": i["counts"]["open_tasks"],
         "open_notes": i["counts"]["open_notes"],
-        "budget": i["budget_by_key"],
         "minutes_this_week": i["time"]["week_ms"].as_i64().unwrap_or(0) / 60_000,
     })
 }
@@ -257,8 +229,7 @@ fn interest(i: &Value) -> Value {
 /// A space's tasks in progress, most urgent first.
 fn in_progress(c: &Connection, space_id: &str) -> rusqlite::Result<(Vec<Value>, bool)> {
     let mut stmt = c.prepare_cached(&format!(
-        "SELECT s.key, t.number, t.title, t.priority, t.due FROM tasks t
-         JOIN spaces s ON s.id = t.space_id
+        "SELECT t.short_id, t.title, t.priority, t.due FROM tasks t
          WHERE t.space_id = ?1 AND t.deleted = 0 AND t.kind = 'task' AND t.status = 'in_progress'
            AND NOT {}
          ORDER BY CASE t.priority WHEN 0 THEN 5 ELSE t.priority END, t.position, t.created_at
@@ -267,41 +238,17 @@ fn in_progress(c: &Connection, space_id: &str) -> rusqlite::Result<(Vec<Value>, 
     ))?;
     let mut rows: Vec<Value> = stmt
         .query_map(rusqlite::params![space_id, IN_PROGRESS_SHOWN + 1], |r| {
-            let key: String = r.get(0)?;
-            let number: i64 = r.get(1)?;
             Ok(json!({
-                "id": format!("{key}-{number}"),
-                "title": r.get::<_, String>(2)?,
-                "priority": priority_name(r.get(3)?),
-                "due": r.get::<_, Option<String>>(4)?,
+                "id": r.get::<_, String>(0)?,
+                "title": r.get::<_, String>(1)?,
+                "priority": priority_name(r.get(2)?),
+                "due": r.get::<_, Option<String>>(3)?,
             }))
         })?
         .collect::<Result<_, _>>()?;
     let more = rows.len() > IN_PROGRESS_SHOWN;
     rows.truncate(IN_PROGRESS_SHOWN);
     Ok((rows, more))
-}
-
-/// The running timers, newest first, each with its task's space.
-fn running(c: &Connection) -> rusqlite::Result<Vec<(String, Value)>> {
-    let mut out = Vec::new();
-    for e in timer::running_all(c)? {
-        let Some(task_id) = e["task_id"].as_str() else {
-            continue;
-        };
-        let space: Option<String> = c
-            .query_row("SELECT space_id FROM tasks WHERE id = ?1", [task_id], |r| {
-                r.get(0)
-            })
-            .optional()?
-            .flatten();
-        let minutes = e["duration_ms"].as_i64().unwrap_or_default() / 60_000;
-        if let Some(s) = space {
-            let entry = json!({ "task": e["task"], "title": e["task_title"], "minutes": minutes });
-            out.push((s, entry));
-        }
-    }
-    Ok(out)
 }
 
 #[cfg(test)]
@@ -317,7 +264,7 @@ mod tests {
         tool(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "status": "in_progress", "estimate": "2h"}),
+            json!({"id": "00000001", "status": "in_progress", "estimate": "2h"}),
         )
         .await;
         tool(
@@ -344,22 +291,18 @@ mod tests {
             json!({"topic": "Launch", "areas": ["Kernels"]}),
         )
         .await;
-        tool(&app, "start_timer", json!({"id": "WRK-1"})).await;
-        tool(&app, "start_timer", json!({"id": "PER-1"})).await;
 
         let out = tool(&app, "get_context", json!({})).await;
         let (work, personal) = (&out["spaces"][0], &out["spaces"][1]);
         assert_eq!(work["key"], "WRK");
         assert_eq!(work["topics"][0]["name"], "Launch");
         assert_eq!(work["topics"][0]["areas"], json!(["Kernels"]));
-        assert_eq!(work["no_area"], 0, "WRK-1 is in Launch");
+        assert_eq!(work["no_area"], 0, "00000001 is in Launch");
         assert_eq!(work["labels"], json!(["bug"]));
         assert_eq!(work["open_tasks"], 1);
-        assert_eq!(work["in_progress"][0]["id"], "WRK-1");
+        assert_eq!(work["in_progress"][0]["id"], "00000001");
         assert_eq!(work["in_progress"][0]["priority"], "urgent");
         assert_eq!(work["areas"][0]["name"], "Kernels");
-        assert_eq!(work["timers"][0]["task"], "WRK-1");
-        assert_eq!(work["timers"].as_array().map(Vec::len), Some(1));
         assert_eq!(work["habits"], json!([]));
 
         assert_eq!(personal["key"], "PER");
@@ -368,7 +311,6 @@ mod tests {
         assert_eq!(personal["habits"][0]["name"], "Walk");
         assert_eq!(personal["habits"][0]["today"]["done"], false);
         assert_eq!(personal["areas"], json!([]));
-        assert_eq!(personal["timers"][0]["task"], "PER-1");
 
         assert_eq!(out["shared"]["labels"], json!(["errand"]));
         assert_eq!(

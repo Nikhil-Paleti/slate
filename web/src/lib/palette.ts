@@ -1,4 +1,4 @@
-// What the ⌘K palette finds: tasks across every space by key, title,
+// What the ⌘K palette finds: tasks by id, title,
 // description, checklist or time notes,
 // and the commands that move around the app. Plain functions so the
 // matching is easy to test.
@@ -136,7 +136,6 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
       run: () => ui.create('interest'),
     },
   ];
-  out.push({ id: 'new-space', label: 'Create space', group: 'Create', run: () => (ui.newSpace = true) });
   const replica = screen.session.replica;
   const name = query.trim();
   if (name && !screen.interests.some((i) => i.name.toLowerCase() === name.toLowerCase())) {
@@ -158,8 +157,7 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   if (task) {
     const key = screen.key(task);
     out.push(
-      { id: 'move-project', label: `Move ${key} to topic…`, group: 'Task', keys: ['M'], run: () => (ui.moving = 'project') },
-      { id: 'move-space', label: `Move ${key} to space…`, group: 'Task', run: () => (ui.moving = 'space') },
+      { id: 'move-project', label: `Move ${key} to topic…`, group: 'Task', keys: ['M'], run: () => (ui.moving = true) },
       {
         id: 'archive-task',
         label: `${task.archived_at == null ? 'Archive' : 'Unarchive'} ${key}`,
@@ -173,20 +171,10 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
   go({ id: 'view-inbox', label: 'Go to Inbox', run: () => ui.showInbox() });
   for (const { id, label, filters } of INBOX_WITH)
     go({ id: `view-${id}`, label: `Go to Inbox: ${label}`, run: () => (ui.showInbox(), screen.filter(filters)) });
-  screen.spaces.forEach((s, n) =>
-    go({ id: `space-${s.id}`, label: `Switch to ${s.name}`, keys: [String(n + 1)], run: () => ui.showSpace(s.id) }),
-  );
-  go({
-    id: 'space-all',
-    label: 'Switch to All spaces',
-    keys: [String(screen.spaces.length + 1)],
-    run: () => ui.showSpace('all'),
-  });
   go({ id: 'habits', label: 'Go to Habits', run: () => ui.showHabits() });
   go({ id: 'interests', label: 'Go to Areas', run: () => ui.showInterests() });
   go({ id: 'archive', label: 'Go to Archive', run: () => ui.showArchive() });
   go({ id: 'review', label: 'Go to Review', run: () => ui.showReview() });
-  go({ id: 'spaces', label: 'Manage spaces', run: () => (ui.settings = 'spaces') });
   for (const i of screen.interests)
     go({
       id: `interest-${i.id}`,
@@ -260,8 +248,6 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
     keys: ['?'],
     run: () => (ui.keyHints = !ui.keyHints),
   });
-  for (const s of screen.spaces)
-    out.push({ id: `hours-${s.id}`, label: `Set hours for ${s.name}`, group: 'Settings', run: () => (ui.hours = s.id) });
-  out.push({ id: 'settings', label: 'Open settings', group: 'Settings', run: () => (ui.settings = 'spaces') });
+  out.push({ id: 'settings', label: 'Open settings', group: 'Settings', run: () => (ui.settings = 'tasks') });
   return out;
 }
